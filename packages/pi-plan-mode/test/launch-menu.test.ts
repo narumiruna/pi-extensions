@@ -553,7 +553,7 @@ test("RPC launch admits selected native direct and callable tools without activa
       rpc.dialogs.at(-1)?.title ?? "",
       /Plan policy will allow: codemode, mcp__docs__direct, mcp__docs__read/,
     );
-    await mock.events.get("context")?.[0]?.({ messages: [] }, context.ctx);
+    await mock.events.get("context_with_system")?.[0]?.({ messages: [] }, context.ctx);
     assert.equal(
       await mock.events.get("tool_call")?.[0]?.(
         { toolName: "mcp__docs__read", parentToolCallId: "outer", input: {} },

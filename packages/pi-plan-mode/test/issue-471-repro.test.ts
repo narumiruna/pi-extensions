@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 import { PLAN_MODE_MAX_CHARS } from "../src/completion-tool.js";
+import { CONTEXT_RESTORATION_TYPE } from "../src/context-restoration.js";
+import { modeContractContent } from "../src/mode-contract.js";
 import planModeExtension from "../src/plan-mode.js";
 import { type ActiveImplementationPlan, restorePlanModeState } from "../src/state.js";
 import { createCustomSelectorHarness, createMockContext, createMockPi, restoreMockPlanModeState } from "./support.js";
@@ -31,8 +33,8 @@ function stateEntry(data: Record<string, unknown>) {
   return { type: "custom", customType: STATE_ENTRY_TYPE, data };
 }
 
-function latestState(entries: readonly { data: unknown }[]) {
-  return entries.at(-1)?.data as
+function latestState(entries: readonly { customType: string; data: unknown }[]) {
+  return entries.findLast((entry) => entry.customType === STATE_ENTRY_TYPE)?.data as
     | {
         enabled?: boolean;
         latestPlan?: string;
@@ -205,7 +207,7 @@ test("issue 471: an active implementation plan is restored after compaction remo
   await complete("complete", { plan: PLAN }, undefined, undefined, context.ctx);
   await mock.commands.get("plan")?.handler("implement", context.ctx);
 
-  const contextHook = mock.events.get("context")?.[0];
+  const contextHook = mock.events.get("context_with_system")?.[0];
   assert.ok(contextHook);
   const compactedMessages = [
     {
@@ -218,20 +220,18 @@ test("issue 471: an active implementation plan is restored after compaction remo
     messages: Record<string, unknown>[];
   };
 
-  assert.equal(transformed.messages.length, 4);
-  assert.deepEqual(transformed.messages[0], compactedMessages[0]);
-  assert.match(String(transformed.messages[1]?.content), /CONTRACT v1: NORMAL/u);
-  assert.equal(transformed.messages[2]?.role, "custom");
-  assert.equal(transformed.messages[2]?.customType, "plan-mode-implementation-context");
-  assert.match(String(transformed.messages[2]?.content), /ACTIVE IMPLEMENTATION PLAN/);
-  assert.ok(String(transformed.messages[2]?.content).endsWith(PLAN));
-  assert.deepEqual(transformed.messages[3], compactedMessages[1]);
+  assert.deepEqual(transformed.messages.slice(0, -2), compactedMessages);
+  const mode = transformed.messages.at(-2);
+  assert.equal(mode?.role, "custom");
+  assert.equal(mode?.content, modeContractContent("normal"));
+  const implementation = transformed.messages.at(-1);
+  assert.equal(implementation?.role, "custom");
+  assert.equal(implementation?.customType, "plan-mode-implementation-context");
+  assert.match(String(implementation?.content), /ACTIVE IMPLEMENTATION PLAN/);
+  assert.ok(String(implementation?.content).endsWith(PLAN));
 
-  const persisted = mock.entries.at(-1)?.data as {
-    enabled?: boolean;
-    activeImplementation?: { plan?: string };
-  };
-  assert.equal(persisted.enabled, false);
+  const persisted = latestState(mock.entries);
+  assert.equal(persisted?.enabled, false);
   assert.equal(persisted.activeImplementation?.plan, PLAN);
 });
 
@@ -361,7 +361,7 @@ test("active context avoids exact handoff duplication and replaces stale injecte
   assert.ok(complete);
   await complete("complete", { plan: PLAN }, undefined, undefined, context.ctx);
   await mock.commands.get("plan")?.handler("implement", context.ctx);
-  const contextHook = mock.events.get("context")?.[0];
+  const contextHook = mock.events.get("context_with_system")?.[0];
   assert.ok(contextHook);
 
   const handoff = { role: "user", content: mock.sentUserMessages.at(-1)?.text };
@@ -373,8 +373,9 @@ test("active context avoids exact handoff duplication and replaces stale injecte
     withHandoff.messages.filter((message) => message.customType === "plan-mode-implementation-context").length,
     0,
   );
-  assert.match(String(withHandoff.messages[0]?.content), /CONTRACT v1: NORMAL/u);
-  assert.deepEqual(withHandoff.messages.slice(1), [{ role: "user", content: "plan it" }, handoff]);
+  assert.deepEqual(withHandoff.messages.slice(0, -1), [{ role: "user", content: "plan it" }, handoff]);
+  assert.equal(withHandoff.messages.at(-1)?.role, "custom");
+  assert.equal(withHandoff.messages.at(-1)?.content, modeContractContent("normal"));
 
   const staleHandoff = {
     role: "user",
@@ -383,8 +384,9 @@ test("active context avoids exact handoff duplication and replaces stale injecte
   const withStaleHandoff = (await contextHook({ messages: [staleHandoff, handoff, handoff] }, context.ctx)) as {
     messages: Record<string, unknown>[];
   };
-  assert.match(String(withStaleHandoff.messages[0]?.content), /CONTRACT v1: NORMAL/u);
-  assert.deepEqual(withStaleHandoff.messages.slice(1), [handoff]);
+  assert.deepEqual(withStaleHandoff.messages.slice(0, -1), [handoff]);
+  assert.equal(withStaleHandoff.messages.at(-1)?.role, "custom");
+  assert.equal(withStaleHandoff.messages.at(-1)?.content, modeContractContent("normal"));
 
   const toolCall = {
     role: "assistant",
@@ -413,11 +415,11 @@ test("active context avoids exact handoff duplication and replaces stale injecte
     messages: Record<string, unknown>[];
   };
   for (const transformed of [once.messages, twice.messages]) {
-    assert.deepEqual(transformed[0], compacted[0]);
-    assert.match(String(transformed[1]?.content), /CONTRACT v1: NORMAL/u);
-    assert.equal(transformed[2]?.customType, "plan-mode-implementation-context");
-    assert.match(String(transformed[2]?.content), /PLAN-PERSIST-TEST-42/);
-    assert.deepEqual(transformed.slice(3), [toolCall, toolResult]);
+    assert.deepEqual(transformed.slice(0, -2), [compacted[0], toolCall, toolResult]);
+    assert.equal(transformed.at(-2)?.role, "custom");
+    assert.equal(transformed.at(-2)?.content, modeContractContent("normal"));
+    assert.equal(transformed.at(-1)?.customType, "plan-mode-implementation-context");
+    assert.match(String(transformed.at(-1)?.content), /PLAN-PERSIST-TEST-42/);
     assert.equal(transformed.filter((message) => message.customType === "plan-mode-implementation-context").length, 1);
   }
 });
@@ -445,7 +447,7 @@ test("active plans can be shown and cleared through existing direct routes", asy
   assert.equal(context.statuses.get("plan-mode"), undefined);
   assert.equal(context.widgets.get("plan-mode-plan"), undefined);
   assert.equal(latestState(mock.entries)?.activeImplementation, undefined);
-  const contextHook = mock.events.get("context")?.[0];
+  const contextHook = mock.events.get("context_with_system")?.[0];
   assert.ok(contextHook);
   const transformed = (await contextHook(
     {
@@ -678,15 +680,15 @@ test("starting a new Plan-mode workflow supersedes the active implementation", a
   await mock.commands.get("plan")?.handler("design a replacement", context.ctx);
   assert.equal(context.statuses.get("plan-mode"), "plan active");
   assert.equal(latestState(mock.entries)?.activeImplementation, undefined);
-  const contextHook = mock.events.get("context")?.[0];
+  const contextHook = mock.events.get("context_with_system")?.[0];
   assert.ok(contextHook);
   const transformed = (await contextHook(
     { messages: [oldHandoff, { role: "user", content: "design a replacement" }] },
     context.ctx,
   )) as { messages: Record<string, unknown>[] };
-  assert.match(String(transformed.messages[0]?.content), /CONTRACT v1: PLAN/u);
-  assert.deepEqual(transformed.messages.slice(1, -1), [{ role: "user", content: "design a replacement" }]);
-  assert.equal(transformed.messages.length, 3);
+  assert.deepEqual(transformed.messages.slice(0, -2), [{ role: "user", content: "design a replacement" }]);
+  assert.equal(transformed.messages.at(-2)?.role, "custom");
+  assert.equal(transformed.messages.at(-2)?.content, modeContractContent("plan"));
   assert.equal(transformed.messages.at(-1)?.customType, "plan-mode-interaction");
   assert.match(String(transformed.messages.at(-1)?.content), /INTERACTION CONTRACT v1: QUESTIONS/);
 });
@@ -702,7 +704,7 @@ test("a superseded session start cannot publish stale settings or UI state", asy
     },
   });
   const sessionStart = mock.events.get("session_start")?.[0];
-  const contextHook = mock.events.get("context")?.[0];
+  const contextHook = mock.events.get("context_with_system")?.[0];
   assert.ok(sessionStart);
   assert.ok(contextHook);
   const activeImplementation: ActiveImplementationPlan = {
@@ -761,19 +763,23 @@ test("resume and shutdown retain branch-local implementation state while clearin
 
   await mock.events.get("session_start")?.[0]?.({}, context.ctx);
   assert.equal(context.statuses.get("plan-mode"), "plan implementing");
-  const contextHook = mock.events.get("context")?.[0];
+  const contextHook = mock.events.get("context_with_system")?.[0];
   assert.ok(contextHook);
   const transformed = (await contextHook(
     { messages: [{ role: "branchSummary", summary: "continued branch" }] },
     context.ctx,
   )) as { messages: Record<string, unknown>[] };
-  assert.match(String(transformed.messages[1]?.content), /CONTRACT v1: NORMAL/u);
-  assert.equal(transformed.messages[2]?.customType, "plan-mode-implementation-context");
-  assert.match(String(transformed.messages[2]?.content), /PLAN-PERSIST-TEST-42/);
+  assert.deepEqual(transformed.messages.slice(0, -2), [{ role: "branchSummary", summary: "continued branch" }]);
+  assert.equal(transformed.messages.at(-2)?.role, "custom");
+  assert.equal(transformed.messages.at(-2)?.content, modeContractContent("normal"));
+  assert.equal(transformed.messages.at(-1)?.customType, "plan-mode-implementation-context");
+  assert.match(String(transformed.messages.at(-1)?.content), /PLAN-PERSIST-TEST-42/);
+  assert.ok(mock.entries.every((entry) => entry.customType === CONTEXT_RESTORATION_TYPE));
+  const entriesBeforeShutdown = structuredClone(mock.entries);
 
   await mock.events.get("session_shutdown")?.[0]?.({}, context.ctx);
   assert.equal(context.statuses.get("plan-mode"), undefined);
   assert.equal(context.widgets.get("plan-mode-plan"), undefined);
-  assert.deepEqual(mock.entries, []);
+  assert.deepEqual(mock.entries, entriesBeforeShutdown);
   assert.equal(restoreMockPlanModeState(mock, [resumedEntry]).activeImplementation?.plan, PLAN);
 });

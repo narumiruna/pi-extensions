@@ -3,6 +3,7 @@ import { watch } from "node:fs";
 import { basename, dirname } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import type {
+  ContextEvent,
   ExtensionAPI,
   ExtensionCommandContext,
   ExtensionContext,
@@ -19,6 +20,13 @@ import {
   renderPlanModeCompletion,
   validatePlanText,
 } from "./completion-tool.js";
+import { CONTEXT_BOUNDARY_TYPE, createTranscriptBoundaryLocator, planContextEvent } from "./context-boundary.js";
+import {
+  CONTEXT_RESTORATION_TYPE,
+  contextRestorations,
+  restoreImplementationContext,
+  restoreModeContext,
+} from "./context-restoration.js";
 import {
   DRAFT_CONTRACT_TYPE,
   type DraftAuthorization,
@@ -60,8 +68,8 @@ import {
   hasModeContractArtifact,
   latestModeContract,
   MODE_CONTRACT_MESSAGE_TYPE,
+  modeContractPublicationId,
   type PlanModeContract,
-  reconcileModeContract,
 } from "./mode-contract.js";
 import { createPlanActionController, type FreshImplementationTiming } from "./plan-action-controller.js";
 import { createPlanDraftController, DRAFT_TOOL_NAMES, isActiveNativeDraftTool } from "./plan-draft.js";
@@ -219,7 +227,7 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
   let shortcutInitialized = false;
   let workflowAllowedToolNames: string[] | undefined;
   let pendingWorkflowToolPolicy: PendingWorkflowToolPolicy | undefined;
-  let publishedContractMode: PlanModeContract | undefined;
+  let publishedContract: { mode: PlanModeContract; id?: string } | undefined;
   let modeContractsRelevant = false;
   let readyPresentationIntent: ReadyPresentationIntent | undefined;
   let readyMenuController = new AbortController();
@@ -943,24 +951,60 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
     }
   });
 
-  pi.on("context", async (event, ctx) => {
+  const contextEvent = planContextEvent();
+  const fullTranscript = contextEvent === "context_with_system";
+
+  function transformPlanContext(event: Pick<ContextEvent, "messages">, ctx: ExtensionContext) {
     resolvePendingWorkflowToolPolicy(ctx);
     resolveDraftAdmission(ctx);
+    const activeImplementation = state.enabled ? undefined : state.activeImplementation;
     const result = implementationRetention.transformContext(event.messages, state);
-    if (result.clearActiveImplementationId) {
-      clearActiveImplementation(result.clearActiveImplementationId, ctx);
-    }
-    const messages =
-      state.enabled || modeContractsRelevant
-        ? reconcileModeContract(result.messages, state.enabled ? "plan" : "normal")
-        : result.messages;
-    const interacted = interaction.transformContext(messages, ctx);
     const branch = ctx.sessionManager.getBranch();
-    const withDraft = reconcileDraftContract(interacted, branch, draftAuthorization(ctx, branch), (entry) =>
-      pi.appendEntry(DRAFT_CONTRACT_TYPE, entry),
+    const restorations = contextRestorations(branch);
+    const persist = (type: string, record: unknown) => {
+      try {
+        pi.appendEntry(type, record);
+      } catch (error) {
+        ctx.abort();
+        throw error;
+      }
+    };
+    const expected = state.enabled ? "plan" : "normal";
+    let messages = result.messages;
+    if (state.enabled || modeContractsRelevant) {
+      messages = restoreModeContext(
+        messages,
+        restorations,
+        expected,
+        publishedContract?.mode === expected ? publishedContract.id : undefined,
+        (entry) => persist(CONTEXT_RESTORATION_TYPE, entry),
+      );
+    }
+    if (activeImplementation) {
+      messages = restoreImplementationContext(messages, restorations, activeImplementation, (entry) =>
+        persist(CONTEXT_RESTORATION_TYPE, entry),
+      );
+    }
+    const locate = fullTranscript
+      ? createTranscriptBoundaryLocator(branch, (entry) => persist(CONTEXT_BOUNDARY_TYPE, entry))
+      : undefined;
+    const interacted = interaction.transformContext(messages, ctx, locate, fullTranscript);
+    const withDraft = reconcileDraftContract(
+      interacted,
+      branch,
+      draftAuthorization(ctx, branch),
+      (entry) => persist(DRAFT_CONTRACT_TYPE, entry),
+      locate,
+      fullTranscript,
     );
+    if (result.deliveredImplementation && !ctx.signal?.aborted) {
+      const cleared = implementationRetention.contextDelivered(result.deliveredImplementation);
+      if (cleared) clearActiveImplementation(cleared, ctx);
+    }
     return { messages: withDraft as typeof event.messages };
-  });
+  }
+  if (fullTranscript) pi.on("context_with_system", transformPlanContext);
+  else pi.on("context", transformPlanContext);
 
   pi.on("input", async (event, ctx) => {
     refreshStateForFirstPrompt(ctx);
@@ -1198,9 +1242,11 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
   }
 
   function restoreModeContractTracking(branch: unknown[], restoredState: PlanModeState) {
-    publishedContractMode = latestModeContract(branch)?.mode;
+    const latest = latestModeContract(branch);
+    publishedContract = latest ? { mode: latest.mode, id: modeContractPublicationId(branch[latest.index]) } : undefined;
     modeContractsRelevant =
       hasModeContractArtifact(branch) ||
+      contextRestorations(branch).some((entry) => entry.kind === "mode") ||
       restoredState.enabled ||
       restoredState.savedPlan !== undefined ||
       restoredState.activeImplementation !== undefined ||
@@ -1208,11 +1254,12 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
   }
 
   function publishModeContract(mode: PlanModeContract, ctx: ExtensionContext) {
-    if (publishedContractMode === mode) return true;
-    const { role: _role, timestamp: _timestamp, ...message } = createModeContractMessage(mode);
+    if (publishedContract?.mode === mode) return true;
+    const id = randomUUID();
+    const { role: _role, timestamp: _timestamp, ...message } = createModeContractMessage(mode, Date.now(), id);
     try {
       pi.sendMessage(message, { triggerTurn: false });
-      publishedContractMode = mode;
+      publishedContract = { mode, id };
       modeContractsRelevant = true;
       return true;
     } catch (error: unknown) {
@@ -2496,11 +2543,7 @@ export {
   stripProposedPlanBlocks,
   stripProposedPlanBlocksFromMessage,
 } from "./message-transform.js";
-export {
-  createModeContractMessage,
-  modeContractContent,
-  reconcileModeContract,
-} from "./mode-contract.js";
+export { createModeContractMessage, modeContractContent } from "./mode-contract.js";
 export { buildPlanModePrompt } from "./prompt.js";
 export { normalizePlanModeQuestionParams } from "./question-tool.js";
 export { withRequiredPlanModeTools } from "./required-tools.js";

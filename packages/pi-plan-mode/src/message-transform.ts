@@ -90,42 +90,25 @@ export function messageContainsPlanModeImplementationContextArtifact(message: un
   return unwrapSessionMessage(message).customType === PLAN_IMPLEMENTATION_CONTEXT_MESSAGE_TYPE;
 }
 
-export function injectActiveImplementationContext(messages: unknown[], activeImplementation: ActiveImplementationPlan) {
-  let foundCurrentContext = false;
-  let foundCurrentHandoff = false;
-  const expectedContext = activeImplementationContextContent(activeImplementation);
-  const messagesWithoutStaleContext = messages.filter((message) => {
-    if (messageContainsPlanModeImplementationContextArtifact(message)) {
-      const candidate = unwrapSessionMessage(message);
-      if (!foundCurrentContext && candidate.content === expectedContext) {
-        foundCurrentContext = true;
-        return true;
-      }
-      return false;
-    }
-    if (!messageContainsPlanModeImplementationHandoff(message)) return true;
-    if (!foundCurrentHandoff && messageContainsExactPlanModeImplementationHandoff(message, activeImplementation.plan)) {
-      foundCurrentHandoff = true;
-      return true;
-    }
-    return false;
-  });
-  if (foundCurrentHandoff || foundCurrentContext) return messagesWithoutStaleContext;
+export function isCurrentImplementationContext(message: unknown, implementation: ActiveImplementationPlan) {
+  const candidate = unwrapSessionMessage(message);
+  const details = candidate.details as { implementationId?: string } | undefined;
+  return (
+    candidate.customType === PLAN_IMPLEMENTATION_CONTEXT_MESSAGE_TYPE &&
+    (details?.implementationId === undefined || details.implementationId === implementation.id) &&
+    candidate.content === activeImplementationContextContent(implementation)
+  );
+}
 
-  let insertionIndex = 0;
-  while (isSummaryMessage(messagesWithoutStaleContext[insertionIndex])) insertionIndex += 1;
-  const contextMessage = {
+export function createImplementationContextMessage(implementation: ActiveImplementationPlan) {
+  return {
     role: "custom" as const,
     customType: PLAN_IMPLEMENTATION_CONTEXT_MESSAGE_TYPE,
-    content: expectedContext,
+    content: activeImplementationContextContent(implementation),
+    details: { implementationId: implementation.id },
     display: false,
-    timestamp: activeImplementation.startedAt,
+    timestamp: implementation.startedAt,
   };
-  return [
-    ...messagesWithoutStaleContext.slice(0, insertionIndex),
-    contextMessage,
-    ...messagesWithoutStaleContext.slice(insertionIndex),
-  ];
 }
 
 function activeImplementationContextContent(activeImplementation: ActiveImplementationPlan) {
@@ -276,6 +259,7 @@ function unwrapSessionMessage(message: unknown) {
     toolName?: string;
     toolCallId?: string;
     content?: unknown;
+    details?: unknown;
   };
 }
 

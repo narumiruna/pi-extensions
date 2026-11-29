@@ -1,6 +1,6 @@
 import {
   findHistoryImplementationArtifact,
-  injectActiveImplementationContext,
+  isCurrentImplementationContext,
   isEmptyAssistantMessage,
   messageContainsExactPlanModeImplementationHandoff,
   messageContainsInactivePlanModeArtifact,
@@ -31,12 +31,13 @@ export function implementationRetentionPreview(retention: ImplementationPlanRete
 
 export interface ImplementationContextResult {
   messages: unknown[];
-  clearActiveImplementationId?: string;
+  deliveredImplementation?: ActiveImplementationPlan;
 }
 
 export interface ImplementationRetentionCoordinator {
   restore(activeImplementation: ActiveImplementationPlan | undefined): void;
   transformContext(messages: unknown[], state: PlanModeState): ImplementationContextResult;
+  contextDelivered(activeImplementation: ActiveImplementationPlan): string | undefined;
   implementationSettled(activeImplementation: ActiveImplementationPlan | undefined): string | undefined;
   reset(): void;
 }
@@ -94,7 +95,15 @@ export function createImplementationRetentionCoordinator(): ImplementationRetent
         .filter((message) => !isEmptyAssistantMessage(message));
       if (!activeImplementation) return { messages: filteredMessages };
 
-      const contextualMessages = injectActiveImplementationContext(filteredMessages, activeImplementation);
+      const contextualMessages = filteredMessages.filter((message) => {
+        if (messageContainsPlanModeImplementationContextArtifact(message)) {
+          return isCurrentImplementationContext(message, activeImplementation);
+        }
+        return (
+          !messageContainsPlanModeImplementationHandoff(message) ||
+          messageContainsExactPlanModeImplementationHandoff(message, activeImplementation.plan)
+        );
+      });
       // A busy /plan implement queues its handoff behind an older run. Do not arm cleanup
       // until that exact handoff reaches context; a restored session has no older run to drain.
       const deliveredCurrentHandoff =
@@ -102,17 +111,17 @@ export function createImplementationRetentionCoordinator(): ImplementationRetent
         filteredMessages.some((message) =>
           messageContainsExactPlanModeImplementationHandoff(message, activeImplementation.plan),
         );
-      if (!deliveredCurrentHandoff) return { messages: contextualMessages };
+      return {
+        messages: contextualMessages,
+        deliveredImplementation: deliveredCurrentHandoff ? activeImplementation : undefined,
+      };
+    },
+    contextDelivered(activeImplementation) {
       restoredImplementationAwaitingContext = undefined;
-
       if (activeImplementation.retention === "clear-after-first-run") {
         implementationWithDeliveredContext = activeImplementation.id;
       }
-      return {
-        messages: contextualMessages,
-        clearActiveImplementationId:
-          activeImplementation.retention === "clear-on-start" ? activeImplementation.id : undefined,
-      };
+      return activeImplementation.retention === "clear-on-start" ? activeImplementation.id : undefined;
     },
     implementationSettled(activeImplementation) {
       if (

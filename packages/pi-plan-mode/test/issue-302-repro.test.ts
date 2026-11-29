@@ -21,7 +21,7 @@ test("issue 302: history-only implementation stays ordinary context when Plan Mo
   assert.equal(implementationHandoff, "Implement the plan.");
   assert.equal(context.statuses.get("plan-mode"), undefined);
 
-  const contextHook = mock.events.get("context")?.[0];
+  const contextHook = mock.events.get("context_with_system")?.[0];
   assert.ok(contextHook);
   const implementationMessages = [
     { role: "user", content: "Plan a one-line README change." },
@@ -31,8 +31,8 @@ test("issue 302: history-only implementation stays ordinary context when Plan Mo
   const inactiveContext = (await contextHook({ messages: implementationMessages }, context.ctx)) as {
     messages: unknown[];
   };
-  assert.match(JSON.stringify(inactiveContext.messages[0]), /CONTRACT v1: NORMAL/u);
-  assert.deepEqual(inactiveContext.messages.slice(1), implementationMessages);
+  assert.match(JSON.stringify(inactiveContext.messages.at(-1)), /CONTRACT v1: NORMAL/u);
+  assert.deepEqual(inactiveContext.messages.slice(0, -1), implementationMessages);
 
   await mock.commands.get("plan")?.handler("start", context.ctx);
   assert.equal(context.statuses.get("plan-mode"), "plan active");
@@ -48,8 +48,8 @@ test("issue 302: history-only implementation stays ordinary context when Plan Mo
     messages: unknown[];
   };
 
-  assert.match(JSON.stringify(activeContext.messages[0]), /CONTRACT v1: PLAN/u);
-  assert.deepEqual(activeContext.messages.slice(1, -1), activeMessages);
+  assert.match(JSON.stringify(activeContext.messages.at(-2)), /CONTRACT v1: PLAN/u);
+  assert.deepEqual(activeContext.messages.slice(0, -2), activeMessages);
   assert.equal(interactionContractFromMessage(activeContext.messages.at(-1)), "questions");
   assert.equal(activeContext.messages.length, activeMessages.length + 2);
   assert.match(JSON.stringify(activeContext.messages), /Implement the plan\./);

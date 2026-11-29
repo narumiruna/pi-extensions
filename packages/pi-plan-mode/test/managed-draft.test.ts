@@ -86,7 +86,7 @@ async function fixture(
   const currentMessages = (): unknown[] =>
     mock.sentMessages.map(({ message }) => ({ role: "custom", timestamp: 0, ...(message as object) }));
   const applyContext = async (messages: unknown[] = currentMessages()) =>
-    ((await emit("context", { messages })) as { messages: unknown[] }).messages;
+    ((await emit("context_with_system", { messages })) as { messages: unknown[] }).messages;
   const currentState = () =>
     mock.entries.filter((entry) => entry.customType === "plan-mode-state").at(-1)?.data as PlanModeState;
   return {

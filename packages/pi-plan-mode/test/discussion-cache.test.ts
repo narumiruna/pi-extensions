@@ -27,7 +27,10 @@ test("question/discussion transitions preserve normalized prompt, tools, and the
       { messageType: "user", prompt: "Discuss", systemPrompt: "unchanged leading prompt" },
       context.ctx,
     )) as { systemPrompt?: string } | undefined;
-    const result = (await mock.events.get("context")?.[0]?.({ messages: structuredClone(messages) }, context.ctx)) as {
+    const result = (await mock.events.get("context_with_system")?.[0]?.(
+      { messages: structuredClone(messages) },
+      context.ctx,
+    )) as {
       messages: unknown[];
     };
     const active = mock.rawPi.getActiveTools();

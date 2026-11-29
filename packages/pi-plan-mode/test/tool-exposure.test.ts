@@ -24,7 +24,7 @@ async function fixture(tools: ToolInfo[], activeTools: string[], selected?: stri
   const context = createMockContext();
   await mock.events.get("session_start")?.[0]?.({ reason: "startup" }, context.ctx);
   await mock.commands.get("plan")?.handler("start", context.ctx);
-  const resolve = () => mock.events.get("context")?.[0]?.({ messages: [] }, context.ctx);
+  const resolve = () => mock.events.get("context_with_system")?.[0]?.({ messages: [] }, context.ctx);
   const call = async (name: string, nested = false, input: unknown = {}): Promise<Decision> =>
     (await mock.events.get("tool_call")?.[0]?.(
       { toolName: name, input, ...(nested ? { parentToolCallId: "outer" } : {}) },
@@ -136,7 +136,7 @@ test("callable admissions survive declaration and restoration but hidden calls f
     const branch = f.mock.entries.map((entry) => ({ type: "custom", ...entry }));
     const restored = createMockContext({ sessionManager: { getBranch: () => branch, getEntries: () => branch } });
     await f.mock.events.get("session_start")?.[0]?.({ reason: "resume" }, restored.ctx);
-    await f.mock.events.get("context")?.[0]?.({ messages: [] }, restored.ctx);
+    await f.mock.events.get("context_with_system")?.[0]?.({ messages: [] }, restored.ctx);
     const invoke = () =>
       f.mock.events.get("tool_call")?.[0]?.(
         { toolName: tool.name, input: {}, parentToolCallId: "outer" },
@@ -165,7 +165,7 @@ test("late callable registration resolves before first context only, including a
       const branch = f.mock.entries.map((entry) => ({ type: "custom", ...entry }));
       const restored = createMockContext({ sessionManager: { getBranch: () => branch, getEntries: () => branch } });
       await f.mock.events.get("session_start")?.[0]?.({ reason: "resume" }, restored.ctx);
-      await f.mock.events.get("context")?.[0]?.({ messages: [] }, restored.ctx);
+      await f.mock.events.get("context_with_system")?.[0]?.({ messages: [] }, restored.ctx);
       const result = (await f.mock.events.get("tool_call")?.[0]?.(
         { toolName: name, input: {}, parentToolCallId: "outer" },
         restored.ctx,
@@ -173,7 +173,7 @@ test("late callable registration resolves before first context only, including a
       assert.equal(result?.block !== true, !late);
       await f.mock.commands.get("plan")?.handler("exit", restored.ctx);
       await f.mock.commands.get("plan")?.handler("start", restored.ctx);
-      await f.mock.events.get("context")?.[0]?.({ messages: [] }, restored.ctx);
+      await f.mock.events.get("context_with_system")?.[0]?.({ messages: [] }, restored.ctx);
       assert.equal(
         await f.mock.events.get("tool_call")?.[0]?.(
           { toolName: name, input: {}, parentToolCallId: "outer" },

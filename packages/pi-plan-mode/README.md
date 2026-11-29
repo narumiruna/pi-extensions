@@ -285,7 +285,7 @@ Start fresh and implement, or implementing a saved plan here, puts the complete 
 Later model calls then rely on Pi's normal conversation history and compaction behavior.
 **Through first implementation run** guarantees the exact plan throughout that run, including retries, compaction retries, and queued continuation, then clears active-plan state at `agent_settled`.
 **Until manually cleared** guarantees the exact plan across later turns, resume, and manual or automatic compaction until `/plan exit` or supersession.
-The guaranteed policies avoid a duplicate context block while the original implementation handoff remains available and inject one hidden canonical copy after that handoff is compacted away.
+The guaranteed policies avoid duplicate copies of the exact plan. If compaction drops the original implementation handoff, the extension appends one hidden copy after the retained conversation and keeps it at that position on later requests.
 Reinjection can consume up to the existing 50,000-character plan limit in model context.
 Cleanup is bound to the matching implementation, so an older run settling cannot clear a newer handoff.
 
@@ -329,9 +329,13 @@ The Plan contract explains native-tool opt-in and per-call nested enforcement; t
 **Implement here** retains the Plan dialogue, structured questions, tool calls, completion evidence, and `Implement the plan.` kickoff in order.
 **Start fresh and implement** is the isolation path and transfers only the approved plan plus the Normal contract to a linked session.
 
-The `context` hook filters repeated legacy `plan-mode-context` artifacts but preserves current transition messages.
-If compaction removes the effective transition, the hook inserts one canonical fallback at a deterministic retained-history boundary.
-Repeated transforms leave that fallback in place instead of moving it to the newest turn.
+Plan Mode filters repeated legacy `plan-mode-context` artifacts but preserves current transition messages.
+If compaction removes a required contract, the extension appends it after the retained conversation and records its position on the active branch.
+Later requests keep the restored contract at that position while its preceding messages still match, even if Pi delivers an equivalent copy later.
+
+On Pi 0.87.0 and later, Plan Mode uses `context_with_system` so its own message changes do not fold existing system and tool updates into the leading instructions. Older Pi versions use `context`.
+Legacy recovery records that did not include system messages can establish a new request prefix when upgraded; their recovered positions remain stable afterward while the recorded prefix matches.
+Compaction and deliberate plan removal can change the request prefix.
 An inactive legacy state entry does not inject a Normal contract, so sessions that never entered Plan mode keep their ordinary context after resume or reload.
 Manual `/tree` navigation restores branch-owned Plan state and chooses the matching contract without navigating or adding a branch summary.
 Pi lists hidden transition messages in `/tree`; Plan mode rejects those internal targets, so select an adjacent conversation entry.

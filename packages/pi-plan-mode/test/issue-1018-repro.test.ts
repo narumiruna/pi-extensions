@@ -41,7 +41,7 @@ async function runBeforeAgentStart(fixture: Awaited<ReturnType<typeof startPlan>
 }
 
 async function runContext(fixture: Awaited<ReturnType<typeof startPlan>>) {
-  for (const handler of fixture.mock.events.get("context") ?? []) {
+  for (const handler of fixture.mock.events.get("context_with_system") ?? []) {
     await handler({ messages: [] }, fixture.context.ctx);
   }
 }
@@ -185,7 +185,7 @@ test("a resolved allowlist stays frozen when its active workflow is restored", a
     },
   });
   await fixture.mock.events.get("session_start")?.[0]?.({ reason: "resume" }, replacement.ctx);
-  await fixture.mock.events.get("context")?.[0]?.({ messages: [] }, replacement.ctx);
+  await fixture.mock.events.get("context_with_system")?.[0]?.({ messages: [] }, replacement.ctx);
 
   const result = (await fixture.mock.events.get("tool_call")?.[0]?.(
     { toolName: LATE_TOOL, input: {} },
@@ -214,7 +214,7 @@ test("restoration revalidates a frozen allowed name after late registration", as
   await fixture.mock.events.get("session_start")?.[0]?.({ reason: "resume" }, replacement.ctx);
   fixture.allTools.push(extensionTool(LATE_TOOL));
   fixture.mock.rawPi.setActiveTools([...fixture.mock.rawPi.getActiveTools(), LATE_TOOL]);
-  await fixture.mock.events.get("context")?.[0]?.({ messages: [] }, replacement.ctx);
+  await fixture.mock.events.get("context_with_system")?.[0]?.({ messages: [] }, replacement.ctx);
 
   assert.equal(
     await fixture.mock.events.get("tool_call")?.[0]?.({ toolName: LATE_TOOL, input: {} }, replacement.ctx),
@@ -251,7 +251,7 @@ test("malformed persisted workflow policy fails closed", async () => {
     },
   });
   await mock.events.get("session_start")?.[0]?.({ reason: "resume" }, context.ctx);
-  await mock.events.get("context")?.[0]?.({ messages: [] }, context.ctx);
+  await mock.events.get("context_with_system")?.[0]?.({ messages: [] }, context.ctx);
 
   const result = (await mock.events.get("tool_call")?.[0]?.({ toolName: LATE_TOOL, input: {} }, context.ctx)) as
     | { block?: boolean }
@@ -279,7 +279,7 @@ test("session replacement discards pending intent from the replaced workflow", a
   await mock.commands.get("plan")?.handler("start", replacement.ctx);
   allTools.push(extensionTool(LATE_TOOL));
   mock.rawPi.setActiveTools([...mock.rawPi.getActiveTools(), LATE_TOOL]);
-  await mock.events.get("context")?.[0]?.({ messages: [] }, replacement.ctx);
+  await mock.events.get("context_with_system")?.[0]?.({ messages: [] }, replacement.ctx);
 
   const result = (await mock.events.get("tool_call")?.[0]?.({ toolName: LATE_TOOL, input: {} }, replacement.ctx)) as
     | { block?: boolean }
@@ -316,7 +316,7 @@ test("tree restoration replaces pending intent with the restored selection", asy
   await mock.events.get("session_tree")?.[0]?.({}, context.ctx);
   allTools.push(extensionTool(LATE_TOOL));
   mock.rawPi.setActiveTools([...mock.rawPi.getActiveTools(), LATE_TOOL]);
-  await mock.events.get("context")?.[0]?.({ messages: [] }, context.ctx);
+  await mock.events.get("context_with_system")?.[0]?.({ messages: [] }, context.ctx);
 
   const lateResult = (await mock.events.get("tool_call")?.[0]?.({ toolName: LATE_TOOL, input: {} }, context.ctx)) as
     | { block?: boolean }

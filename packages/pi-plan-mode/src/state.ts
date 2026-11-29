@@ -1,4 +1,5 @@
 import { PLAN_MODE_COMPLETE_TOOL_NAME, planFromCompletionDetails, validatePlanText } from "./completion-tool.js";
+import { type ContextBoundary, parseContextBoundary } from "./context-boundary.js";
 import { type ImplementationModelOverride, isPendingImplementationModelIdentifier } from "./implementation-models.js";
 import type { PlanInteractionMode } from "./interaction-contract.js";
 import { normalizePlanDraftIdentity, type PlanDraftIdentity } from "./plan-draft.js";
@@ -49,7 +50,7 @@ export interface PlanModeWorkflowToolPolicy {
 export interface PlanInteractionRestoration {
   version: 1;
   mode: PlanInteractionMode;
-  boundary: { length: number; hash: string };
+  boundary: ContextBoundary;
 }
 
 export interface PlanModeState {
@@ -136,24 +137,11 @@ export function restorePlanModeState(entries: unknown[], stateEntryType: string)
 }
 
 function normalizeInteractionRestoration(value: unknown): PlanInteractionRestoration | undefined {
-  if (
-    !isRecord(value) ||
-    value.version !== 1 ||
-    (value.mode !== "questions" && value.mode !== "discussion") ||
-    !isRecord(value.boundary)
-  )
+  if (!isRecord(value) || value.version !== 1 || (value.mode !== "questions" && value.mode !== "discussion")) {
     return undefined;
-  const mode = value.mode;
-  const { length, hash } = value.boundary;
-  if (
-    typeof length !== "number" ||
-    !Number.isSafeInteger(length) ||
-    length < 0 ||
-    typeof hash !== "string" ||
-    !/^[a-f0-9]{64}$/u.test(hash)
-  )
-    return undefined;
-  return { version: 1, mode, boundary: { length, hash } };
+  }
+  const boundary = parseContextBoundary(value.boundary);
+  return boundary ? { version: 1, mode: value.mode, boundary } : undefined;
 }
 
 function normalizeWorkflowToolPolicy(value: unknown): PlanModeWorkflowToolPolicy | undefined {
