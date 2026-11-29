@@ -456,8 +456,8 @@ export async function applyMergedSnapshot(
       if (hash !== beforeHashes[relative] && hash !== afterHashes[relative])
         throw new Error("Local content changed at the apply boundary; journal retained, newer bytes untouched.");
     };
-    const revalidateTarget = async (target: string, checkReview = true) => {
-      if (checkReview) await validate();
+    const revalidateTarget = async (target: string) => {
+      await validate();
       const relative = relativeByTarget.get(target);
       if (!relative) throw new Error("Unowned merge target.");
       if (options.scope === "agent-directory") {
@@ -466,7 +466,7 @@ export async function applyMergedSnapshot(
       }
       await assertFilesystemTarget(root, relative, options, removedTargets, currentHashes);
 
-      if (checkReview) await validate();
+      await validate();
       let kind: "missing" | "file" | "directory" = "missing";
       let hash: string | undefined;
       try {
@@ -509,11 +509,9 @@ export async function applyMergedSnapshot(
     if (options.scope === "agent-directory" && plan.deletes.length)
       await recheckAgentDirectoryBudget(root, plan, options);
     for (const target of plan.deletes) {
-      await revalidateTarget(target);
-      await validate();
       if (checkApplyImage) await requireReviewedApplyImage();
       await withSessionWriteProtection([target], async () => {
-        const kind = await revalidateTarget(target, false);
+        const kind = await revalidateTarget(target);
         try {
           if (kind === "directory")
             await fs.rmdir(target); // Only an empty, reviewed directory may be replaced.
@@ -559,7 +557,10 @@ export async function applyMergedSnapshot(
 
         await assertFilesystemTarget(root, relative, options, new Set());
         if (checkApplyImage) await requireReviewedApplyImage();
-        await createMutationParents(item.target, options);
+        await withSessionWriteProtection([item.target], async () => {
+          await validate();
+          await createMutationParents(item.target, options);
+        });
         const temporary = path.join(path.dirname(item.target), `.pi-sync.json.${randomUUID()}.apply`);
         let mode = 0o600;
         try {
@@ -575,9 +576,8 @@ export async function applyMergedSnapshot(
           } finally {
             await handle.close();
           }
-          await revalidateTarget(item.target);
           await withSessionWriteProtection([item.target], async () => {
-            await revalidateTarget(item.target, false);
+            await revalidateTarget(item.target);
             await fs.rename(temporary, item.target);
           });
           await syncDirectory(path.dirname(item.target));

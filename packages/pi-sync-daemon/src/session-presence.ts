@@ -128,7 +128,6 @@ export async function createSessionPresence(root: string): Promise<SessionPresen
         assertLocation();
         signal?.throwIfAborted();
         await publishPrivateRecord(paths, file, value);
-        const deadline = performance.now() + 5_000;
         while (true) {
           assertLocation();
           signal?.throwIfAborted();
@@ -138,8 +137,6 @@ export async function createSessionPresence(root: string): Promise<SessionPresen
             signal?.throwIfAborted();
             return;
           }
-          if (performance.now() >= deadline)
-            throw new Error("Pi Sync is still writing session files; retry or reload when it finishes.");
           await delay(25, undefined, { signal });
         }
       });

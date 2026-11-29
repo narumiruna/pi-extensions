@@ -92,5 +92,5 @@ export function withEngineMutationQueue<T>(target: string, action: () => Promise
 }
 export function withSessionWriteProtection<T>(targets: readonly string[], action: () => Promise<T>) {
   const protect = engineHost().protectSessionWrite;
-  return protect ? protect(targets, action) : action();
+  return protect && targets.length ? protect(targets, action) : action();
 }

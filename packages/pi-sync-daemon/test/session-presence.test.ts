@@ -71,16 +71,35 @@ test("Pi cannot complete publication while an earlier writer is still working", 
     validate,
   );
   const abort = new AbortController();
+  const afterDeadline = Promise.withResolvers<void>();
+  const marker = path.join(paths.directory, "session-write.json");
+  const stat = fs.lstat.bind(fs);
+  let probes = 0;
+  let observeReaders = false;
+  let time = performance.now();
+  const clock = vi.spyOn(performance, "now").mockImplementation(() => time);
+  const observe = vi.spyOn(fs, "lstat").mockImplementation(async (path, ...args) => {
+    if (observeReaders && path === marker) {
+      if (++probes === 1) time += 6_000;
+      else afterDeadline.resolve();
+    }
+    return stat(path, ...args);
+  });
   let ready = false;
   let published: Promise<void> | undefined;
   try {
     await entered.promise;
+    observeReaders = true;
     published = registration.publish([current], undefined, abort.signal).then(() => {
       ready = true;
     });
     void published.catch(() => {});
-    await vi.waitFor(async () => assert.deepEqual(await reader.files(), [current]));
-    await fs.stat(path.join(paths.directory, "session-write.json"));
+    await Promise.race([
+      afterDeadline.promise,
+      published.then(() => assert.fail("Pi became ready while the earlier writer was still live")),
+    ]);
+    assert.deepEqual(await reader.files(), [current]);
+    await fs.stat(marker);
     assert.equal(ready, false);
     finished.resolve();
     await write;
@@ -94,6 +113,40 @@ test("Pi cannot complete publication while an earlier writer is still working", 
     abort.abort();
     finished.resolve();
     await Promise.allSettled([write, published]);
+    observe.mockRestore();
+    clock.mockRestore();
+  }
+});
+
+test("cancellation stops the registration wait without releasing the earlier writer", async (context) => {
+  const { root, sessions, paths, reader } = await fixture(context);
+  const current = path.join(sessions, "current.jsonl");
+  const reached = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const registration = await createSessionPresence(root);
+  const write = reader.protect(
+    [current],
+    async () => {
+      reached.resolve();
+      await release.promise;
+    },
+    validate,
+  );
+  const abort = new AbortController();
+  let waiting: Promise<void> | undefined;
+  try {
+    await reached.promise;
+    waiting = registration.publish([current], undefined, abort.signal);
+    void waiting.catch(() => {});
+    await vi.waitFor(async () => assert.deepEqual(await reader.files(), [current]));
+    abort.abort();
+    await assert.rejects(waiting, { name: "AbortError" });
+    await fs.stat(path.join(paths.directory, "session-write.json"));
+    assert.deepEqual(await reader.files(), [current]);
+  } finally {
+    abort.abort();
+    release.resolve();
+    await Promise.allSettled([write, waiting]);
   }
 });
 

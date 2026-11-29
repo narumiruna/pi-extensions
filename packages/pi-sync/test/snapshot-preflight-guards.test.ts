@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { configureEngineHost, engineHost } from "@narumitw/pi-sync-daemon/engine/host";
 import { test, vi } from "vitest";
 import { createMockContext } from "../../../test/support.js";
 import { applySnapshot, preflightSnapshotMutations } from "../src/snapshot/snapshot-apply.js";
@@ -185,6 +186,42 @@ test("guarded preflight still defers descendants of a file ancestor scheduled fo
     assert.equal(await fs.readFile(ancestor, "utf8"), "before file");
     await assert.rejects(fs.access(path.join(ancestor, "first")), { code: "ENOTDIR" });
   }));
+
+for (const operation of ["delete", "replace"] as const) {
+  test(`merge cannot ${operation} after authorization changes during presence admission`, () =>
+    withTempHome(async (root) => {
+      await fs.mkdir(root, { recursive: true });
+      const target = path.join(root, "AGENTS.md");
+      const original = { path: "AGENTS.md", content: Buffer.from("before") };
+      await fs.writeFile(target, original.content);
+      const before = snapshot([original]);
+      const after = snapshot(operation === "delete" ? [] : [{ ...original, content: Buffer.from("after") }]);
+      const host = engineHost();
+      let authorized = true;
+      configureEngineHost({
+        ...host,
+        async protectSessionWrite(targets, action) {
+          if (
+            targets.includes(target) &&
+            (operation === "delete" || (await fs.readdir(root)).some((name) => name.endsWith(".apply")))
+          )
+            authorized = false;
+          return action();
+        },
+      });
+      try {
+        await assert.rejects(
+          applyMergedSnapshot(before, after, new Set(), { include: ["AGENTS.md"] }, async () => {
+            if (!authorized) throw new Error("test: sync setup changed during protection admission");
+          }),
+          /setup changed during protection admission/u,
+        );
+        assert.equal(await fs.readFile(target, "utf8"), "before");
+      } finally {
+        configureEngineHost(host);
+      }
+    }));
+}
 
 for (const caller of ["merged", "directional"] as const)
   for (const guard of ["abort", "replacement"] as const)
