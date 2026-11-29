@@ -43,8 +43,8 @@ Supported Pi runtimes require Node.js >=22.19.0.
 The durable adapter targets experimental Pi durable APIs within the peer ranges in [`package.json`](./package.json); review its [compatibility and upgrade checks](./docs/durable.md#compatibility) before enabling or upgrading it.
 Pi extensions run with your user permissions. Review the [data-export behavior](#-security-and-privacy) before enabling tracing.
 
-If you already use `pi-langfuse`, uninstall it before loading `pi-otel` to avoid duplicate tracing and slash commands.
-Existing Langfuse settings still work; see [Settings](#settings). Host applications can change their import paths to `@narumitw/pi-otel` or `@narumitw/pi-otel/durable` without renaming their Langfuse factories.
+If you switch from `pi-langfuse`, uninstall it before loading `pi-otel` to avoid duplicate tracing and slash commands, then follow the [settings migration instructions](#settings).
+If you stay on `pi-langfuse`, keep your existing settings unchanged. Host applications switching to `@narumitw/pi-otel` or `@narumitw/pi-otel/durable` can keep their Langfuse factory names.
 
 ## 🚀 Quick start
 
@@ -59,7 +59,7 @@ Start an OpenTelemetry Collector with the OTLP HTTP receiver enabled. Save this 
 
 Restart Pi, run a prompt, then use `/otel` → **Flush completed traces for this session** to send completed traces to the collector. Model and tool metadata are exported; prompts, replies, and tool contents stay local by default.
 
-For Langfuse instead, use `/otel` → **Set up Langfuse for this Pi agent directory** and restart Pi, or keep your existing `pi-langfuse.json`.
+For Langfuse instead, use `/otel` → **Set up Langfuse for this Pi agent directory** and restart Pi.
 
 ## 🧩 Host application embedding
 
@@ -176,9 +176,9 @@ The host remains responsible for authorization, storage, execution cancellation/
 ## ⚙️ Settings
 
 Settings apply to the Pi agent directory, not a project or an individual conversation. Edit `<getAgentDir()>/pi-otel.json` (normally `~/.pi/agent/pi-otel.json`).
-If that file is absent, `pi-otel` reads a legacy `pi-langfuse.json` in the same directory without copying or deleting it.
-An existing `pi-otel.json` always wins, even if invalid; repair it to re-enable tracing.
-To edit a legacy setup with `/otel`, move the file to `pi-otel.json` first, without overwriting an existing file.
+Tracing stays disabled if this file is missing or invalid.
+
+`pi-otel` no longer reads `pi-langfuse.json`. To switch from `pi-langfuse` and keep your Langfuse settings, rename that file to `pi-otel.json` in the same directory without changing its contents. Do not overwrite an existing `pi-otel.json`.
 
 Keep the file private (`chmod 600 ~/.pi/agent/pi-otel.json`). The extension enforces mode `0600` and refuses to load the file if it cannot do so.
 Restart each Pi process to change the backend, endpoint, credentials, or service name; `/reload` cannot replace the process-owned exporter.

@@ -421,68 +421,81 @@ test("generated package copies share runtime session capabilities", async () => 
 
 test.each([
   {
-    filename: "pi-langfuse.json",
+    label: "Langfuse",
+    filename: "pi-otel.json",
     config: { publicKey: "pk-jiti", secretKey: "sk-jiti", baseUrl: "http://127.0.0.1:1" },
+    tracingEnabled: true,
   },
   {
+    label: "OTLP",
     filename: "pi-otel.json",
     config: { backend: "otlp", endpoint: "http://127.0.0.1:1/v1/traces" },
+    tracingEnabled: true,
   },
-])("Pi's Jiti loader can initialize and shut down from $filename", async ({ filename, config }) => {
-  const root = await mkdtemp(join(packageRoot, ".pi-otel-build-test-"));
-  const agentDir = join(root, "agent");
-  const output = join(root, "dist");
-  const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
-  const runtimeSlots = ["v1", "v2"].map((version) => Symbol.for(`@narumitw/pi-langfuse/runtime/${version}`));
-  try {
-    await cp(requireBuildFixture().output, output, { recursive: true });
-    await mkdir(agentDir, { recursive: true });
-    await writeFile(join(agentDir, filename), JSON.stringify(config), { mode: 0o600 });
-    process.env.PI_CODING_AGENT_DIR = agentDir;
-    const loader = new DefaultResourceLoader({
-      cwd: root,
-      agentDir,
-      settingsManager: SettingsManager.inMemory({}),
-      additionalExtensionPaths: [join(output, "index.ts")],
-    });
-    await loader.reload();
-    const loaded = loader.getExtensions();
-    assert.deepEqual(loaded.errors, []);
-    assert.equal(loaded.extensions.length, 1);
-    const extension = loaded.extensions[0];
-    assert.ok(extension?.commands.has("langfuse"));
-    assert.ok(extension?.commands.has("otel"));
-    assert.ok(extension?.handlers.has("session_start"));
-    assert.ok(extension?.handlers.has("session_shutdown"));
-    const command = extension?.commands.get("otel");
-    assert.ok(command);
-    const { ctx, notifications } = createMockContext({
-      hasUI: true,
-      select: async () => "Show setup and privacy help",
-    });
-    await command?.handler("", ctx);
-    assert.match(notifications.at(-1)?.message ?? "", /Pi OTel setup and privacy/u);
-
-    const start = extension?.handlers.get("session_start")?.[0];
-    const shutdown = extension?.handlers.get("session_shutdown")?.[0];
-    assert.ok(start);
-    assert.ok(shutdown);
-    notifications.length = 0;
+  {
+    label: "legacy filename only",
+    filename: "pi-langfuse.json",
+    config: { publicKey: "pk-jiti", secretKey: "sk-jiti", baseUrl: "http://127.0.0.1:1" },
+    tracingEnabled: false,
+  },
+])(
+  "the generated Jiti entry starts and shuts down with $label settings",
+  async ({ filename, config, tracingEnabled }) => {
+    const root = await mkdtemp(join(packageRoot, ".pi-otel-build-test-"));
+    const agentDir = join(root, "agent");
+    const output = join(root, "dist");
+    const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+    const runtimeSlots = ["v1", "v2"].map((version) => Symbol.for(`@narumitw/pi-langfuse/runtime/${version}`));
     try {
-      await start({ type: "session_start", reason: "startup" }, ctx);
-      assert.ok(Reflect.get(globalThis, Symbol.for("@narumitw/pi-langfuse/runtime/v2")));
+      await cp(requireBuildFixture().output, output, { recursive: true });
+      await mkdir(agentDir, { recursive: true });
+      await writeFile(join(agentDir, filename), JSON.stringify(config), { mode: 0o600 });
+      process.env.PI_CODING_AGENT_DIR = agentDir;
+      const loader = new DefaultResourceLoader({
+        cwd: root,
+        agentDir,
+        settingsManager: SettingsManager.inMemory({}),
+        additionalExtensionPaths: [join(output, "index.ts")],
+      });
+      await loader.reload();
+      const loaded = loader.getExtensions();
+      assert.deepEqual(loaded.errors, []);
+      assert.equal(loaded.extensions.length, 1);
+      const extension = loaded.extensions[0];
+      assert.ok(extension?.commands.has("langfuse"));
+      assert.ok(extension?.commands.has("otel"));
+      assert.ok(extension?.handlers.has("session_start"));
+      assert.ok(extension?.handlers.has("session_shutdown"));
+      const command = extension?.commands.get("otel");
+      assert.ok(command);
+      const { ctx, notifications } = createMockContext({
+        hasUI: true,
+        select: async () => "Show setup and privacy help",
+      });
+      await command?.handler("", ctx);
+      assert.match(notifications.at(-1)?.message ?? "", /Pi OTel setup and privacy/u);
+
+      const start = extension?.handlers.get("session_start")?.[0];
+      const shutdown = extension?.handlers.get("session_shutdown")?.[0];
+      assert.ok(start);
+      assert.ok(shutdown);
+      notifications.length = 0;
+      try {
+        await start({ type: "session_start", reason: "startup" }, ctx);
+        assert.equal(Boolean(Reflect.get(globalThis, Symbol.for("@narumitw/pi-langfuse/runtime/v2"))), tracingEnabled);
+        assert.deepEqual(notifications, []);
+      } finally {
+        await shutdown({ type: "session_shutdown", reason: "quit" }, ctx);
+      }
       assert.deepEqual(notifications, []);
     } finally {
-      await shutdown({ type: "session_shutdown", reason: "quit" }, ctx);
+      for (const key of runtimeSlots) Reflect.deleteProperty(globalThis, key);
+      if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+      else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
+      await rm(root, { force: true, recursive: true });
     }
-    assert.deepEqual(notifications, []);
-  } finally {
-    for (const key of runtimeSlots) Reflect.deleteProperty(globalThis, key);
-    if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
-    else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
-    await rm(root, { force: true, recursive: true });
-  }
-});
+  },
+);
 
 test("failed validation and publication preserve the previous runtime", async () => {
   const builder = await loadBuilder();

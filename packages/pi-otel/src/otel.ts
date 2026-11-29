@@ -192,8 +192,8 @@ export function createOtelExtension(dependencies: Partial<ExtensionDependencies>
             configPath = loaded.path;
             const current = loaded.ok ? loaded.config : undefined;
             storedBackend = current ? (current.backend ?? "langfuse") : undefined;
-            if (loaded.legacy || current?.backend === "otlp") {
-              ctx.ui.notify(formatSettingsNotice(configPath, loaded.legacy), "info");
+            if (current?.backend === "otlp") {
+              ctx.ui.notify(formatSettingsNotice(), "info");
               return { kind: "close" };
             }
             const next = await promptForConfig(ctx, current, menuSignal);
@@ -219,7 +219,7 @@ export function createOtelExtension(dependencies: Partial<ExtensionDependencies>
             return { kind: "close" };
           },
           settings: async () => {
-            ctx.ui.notify(formatSettingsNotice(configPath), "info");
+            ctx.ui.notify(formatSettingsNotice(), "info");
             return { kind: "close" };
           },
           help: async () => {
@@ -352,11 +352,8 @@ function displaySettingsPath(path = otelSettingsPath()): string {
   return stripVTControlCharacters(path);
 }
 
-function formatSettingsNotice(path: string | undefined, legacy = false): string {
-  const canonical = displaySettingsPath();
-  return legacy
-    ? `Read-only legacy settings: ${displaySettingsPath(path)}. Move the file to ${canonical} before editing it.`
-    : `Edit the private settings file: ${canonical}. Restart each Pi process to change its export connection.`;
+function formatSettingsNotice(): string {
+  return `Edit the private settings file: ${displaySettingsPath()}. Restart each Pi process to change its export connection.`;
 }
 
 function formatHelp(configPath: string | undefined): string {

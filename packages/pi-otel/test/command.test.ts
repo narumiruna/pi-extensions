@@ -492,38 +492,3 @@ test.each(["tui", "rpc"])("/otel provides collector status, settings, help, and 
     "Show setup and privacy help",
   ]);
 });
-
-test("/otel directs legacy settings to the canonical file instead of overwriting them", async () => {
-  const mock = createMockPi();
-  let inputCount = 0;
-  let writeCount = 0;
-  createOtelExtension({
-    loadConfig: async () => ({
-      ok: true,
-      legacy: true,
-      path: "/config/pi-langfuse.json",
-      warnings: [],
-      config: { publicKey: "test", secretKey: "keep", baseUrl: "https://example.test", captureContent: false },
-    }),
-    writeConfig: async () => {
-      writeCount += 1;
-    },
-    createBackend: async () => new FakeBackend(),
-  })(mock.pi);
-  const { ctx, notifications } = createMockContext({
-    hasUI: true,
-    select: async () => "Update Langfuse for this Pi agent directory (restart required)",
-    input: async () => {
-      inputCount += 1;
-      return undefined;
-    },
-  });
-  await mock.events.get("session_start")?.[0]?.({}, ctx);
-  await mock.commands.get("otel")?.handler("", ctx);
-  assert.match(
-    notifications.at(-1)?.message ?? "",
-    /Read-only legacy settings: \/config\/pi-langfuse\.json.*pi-otel\.json/u,
-  );
-  assert.equal(inputCount, 0);
-  assert.equal(writeCount, 0);
-});

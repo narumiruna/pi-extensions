@@ -60,7 +60,7 @@ test("loadSettings reports missing and unsafe settings without environment fallb
   if (!invalid.ok) assert.match(invalid.reason, /publicKey must be literal/i);
 });
 
-test("canonical settings win, and a missing file reads legacy credentials without migration", async (t) => {
+test("loadSettings uses only the canonical filename", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "pi-otel-legacy-"));
   vi.stubEnv("PI_CODING_AGENT_DIR", dir);
   t.onTestFinished(async () => {
@@ -69,25 +69,27 @@ test("canonical settings win, and a missing file reads legacy credentials withou
   });
   const canonical = join(dir, "pi-otel.json");
   const legacy = join(dir, "pi-langfuse.json");
-  assert.equal((await loadSettings()).missing, true);
-  assert.deepEqual(await readdir(dir), []);
-
   const legacyBytes = '{ "publicKey": "pk-old", "secretKey": "sk-old", "future": true }\n';
-  await writeFile(legacy, legacyBytes, { mode: 0o644 });
-  const fallback = await loadSettings();
-  assert.equal(fallback.ok, true);
-  assert.equal(fallback.legacy, true);
-  assert.equal(fallback.path, legacy);
+  await writeFile(legacy, legacyBytes, { mode: 0o640 });
+  await chmod(legacy, 0o640);
+
+  assert.deepEqual(await loadSettings(), {
+    ok: false,
+    path: canonical,
+    warnings: [],
+    missing: true,
+    reason: `Configuration file not found: ${canonical}`,
+  });
   assert.deepEqual(await readdir(dir), ["pi-langfuse.json"]);
-  assert.equal((await stat(legacy)).mode & 0o777, 0o600);
-  assert.equal(await readFile(legacy, "utf8"), legacyBytes);
+  assert.equal((await stat(legacy)).mode & 0o777, 0o640);
 
   await writeFile(canonical, "{broken", { mode: 0o600 });
-  const invalid = await loadSettings();
-  assert.equal(invalid.ok, false);
-  assert.equal(invalid.legacy, undefined);
-  assert.equal(invalid.path, canonical);
-  assert.equal(await readFile(canonical, "utf8"), "{broken");
+  assert.deepEqual(await loadSettings(), {
+    ok: false,
+    path: canonical,
+    warnings: [],
+    reason: `Failed to parse ${canonical} as JSON; repair the file before retrying.`,
+  });
 
   const otlpBytes = JSON.stringify({ backend: "otlp", endpoint: "http://localhost:4318/custom", future: true });
   await writeFile(canonical, otlpBytes);
