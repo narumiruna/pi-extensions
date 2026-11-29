@@ -320,6 +320,12 @@ no-argument menu. It MAY add documented direct routes for those actions only whe
 needs in the command section applies. Keep `config` only as a compatibility alias or when it describes
 a distinct setup workflow.
 
+### Debug mode
+
+Follow the [Debug mode conventions](debug-mode-conventions.md) when adding or changing opt-in
+logging or agent diagnostics. That guide owns log naming and privacy, optional `codemode` access,
+and verification.
+
 ### Status and persistent UI
 
 - **MUST:** Start each widget displayed above the editor with a full-width horizontal separator using
