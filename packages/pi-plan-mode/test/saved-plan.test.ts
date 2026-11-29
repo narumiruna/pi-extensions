@@ -118,7 +118,7 @@ test("plan save exits Plan mode, restores runtime state, and keeps the plan out 
   assert.equal(latestState(mock.entries)?.latestPlan, undefined);
   assert.equal(latestState(mock.entries)?.activeImplementation, undefined);
 
-  const contextHook = mock.events.get("context")?.[0];
+  const contextHook = mock.events.get("context_with_system")?.[0];
   assert.ok(contextHook);
   const transformed = (await contextHook(
     {
@@ -147,8 +147,8 @@ test("plan save exits Plan mode, restores runtime state, and keeps the plan out 
     },
     context.ctx,
   )) as { messages: unknown[] };
-  assert.match(JSON.stringify(transformed.messages[0]), /CONTRACT v1: NORMAL/u);
-  assert.deepEqual(transformed.messages.slice(1), [{ role: "user", content: "Unrelated work" }]);
+  assert.match(JSON.stringify(transformed.messages.at(-1)), /CONTRACT v1: NORMAL/u);
+  assert.deepEqual(transformed.messages.slice(0, -1), [{ role: "user", content: "Unrelated work" }]);
 
   const entriesBeforeRepeat = mock.entries.length;
   await mock.commands.get("plan")?.handler("save", context.ctx);

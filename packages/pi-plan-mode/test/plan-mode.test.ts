@@ -7,7 +7,7 @@ import { test } from "vitest";
 import { planModeCompleted } from "../src/completion-tool.js";
 import { FINALIZE_PLAN_PROMPT, RETRY_FINALIZE_PLAN_PROMPT } from "../src/finalization-request.js";
 import { INTERACTION_CONTRACT_MESSAGE_TYPE, interactionContractFromMessage } from "../src/interaction-contract.js";
-import { createModeContractMessage, MODE_CONTRACT_MESSAGE_TYPE } from "../src/mode-contract.js";
+import { MODE_CONTRACT_MESSAGE_TYPE, modeContractContent } from "../src/mode-contract.js";
 import planMode, {
   buildPlanModePrompt,
   completePlanArguments,
@@ -19,6 +19,10 @@ import planMode, {
 } from "../src/plan-mode.js";
 import { createMockContext, createMockPi } from "./support.js";
 import { renderMockWidget } from "./widget-support.js";
+
+function latestStateEntry(mock: ReturnType<typeof createMockPi>) {
+  return mock.entries.findLast((entry) => entry.customType === "plan-mode-state");
+}
 
 function assertPlanMessages(mock: ReturnType<typeof createMockPi>, presentationTypes: string[] = []) {
   assert.deepEqual(
@@ -545,7 +549,7 @@ test("manual thinking changes survive active Plan-mode shutdown and resume", asy
     mock.rawPi.setThinkingLevel("high");
     await mock.events.get("session_shutdown")?.[0]?.({}, context.ctx);
 
-    const persisted = mock.entries.at(-1);
+    const persisted = latestStateEntry(mock);
     const persistedEntries = persisted ? [{ type: "custom", ...persisted }] : [];
     const resumedContext = createMockContext({
       sessionManager: {
@@ -1157,7 +1161,7 @@ test("duplicate and replacement completions present only the latest plan once", 
   await mock.events.get("agent_settled")?.[0]?.({}, context.ctx);
   await mock.events.get("agent_settled")?.[0]?.({}, context.ctx);
   assert.equal(selectCalls, 1);
-  assert.equal((mock.entries.at(-1)?.data as { latestPlan?: string })?.latestPlan, "# Replacement");
+  assert.equal((latestStateEntry(mock)?.data as { latestPlan?: string })?.latestPlan, "# Replacement");
 });
 
 test("repeated legacy agent_end events produce one settled presentation", async () => {
@@ -1238,7 +1242,7 @@ test("custom starts preserve a ready plan and its settled presentation", async (
     | undefined;
   assert.ok(execute);
   await execute("complete", { plan: "# Keep ready" }, undefined, undefined, context.ctx);
-  const readyEntry = mock.entries.at(-1);
+  const readyEntry = latestStateEntry(mock);
   for (const content of ["background notification", [{ type: "text", text: "background notification" }]]) {
     await mock.events.get("before_agent_start")?.[0]?.(
       {
@@ -1248,18 +1252,18 @@ test("custom starts preserve a ready plan and its settled presentation", async (
       },
       context.ctx,
     );
-    assert.equal(mock.entries.at(-1), readyEntry);
+    assert.equal(latestStateEntry(mock), readyEntry);
     assert.equal(context.statuses.get("plan-mode"), "plan ready");
   }
   await mock.events.get("agent_settled")?.[0]?.({}, context.ctx);
   assert.equal(selectCalls, 1);
-  assert.equal((mock.entries.at(-1)?.data as { latestPlan?: string })?.latestPlan, "# Keep ready");
+  assert.equal((latestStateEntry(mock)?.data as { latestPlan?: string })?.latestPlan, "# Keep ready");
   await mock.events.get("before_agent_start")?.[0]?.(
     { messageType: "user", prompt: "Revise the plan", systemPrompt: "base" },
     context.ctx,
   );
   assert.equal(context.statuses.get("plan-mode"), "plan active");
-  assert.equal((mock.entries.at(-1)?.data as { latestPlan?: string })?.latestPlan, undefined);
+  assert.equal((latestStateEntry(mock)?.data as { latestPlan?: string })?.latestPlan, undefined);
 });
 
 test("a newer Plan turn cancels stale ready presentation", async () => {
@@ -1346,7 +1350,7 @@ test("inactive context discards completed-plan tool results", async () => {
   const mock = createMockPi({ activeTools: ["read"] });
   planMode(mock.pi);
   const context = createMockContext();
-  const contextHook = mock.events.get("context")?.[0];
+  const contextHook = mock.events.get("context_with_system")?.[0];
   assert.ok(contextHook);
   const assistantWithCalls = {
     role: "assistant",
@@ -1388,9 +1392,13 @@ test("inactive context discards completed-plan tool results", async () => {
 
   await mock.commands.get("plan")?.handler("start", context.ctx);
   const active = (await contextHook({ messages: allMessages }, context.ctx)) as {
-    messages: unknown[];
+    messages: { role: string; customType?: string; content: unknown }[];
   };
-  assert.deepEqual(active.messages.slice(0, -1), [createModeContractMessage("plan", 0), ...allMessages]);
+  assert.deepEqual(active.messages.slice(0, -2), allMessages);
+  const mode = active.messages.at(-2);
+  assert.equal(mode?.role, "custom");
+  assert.equal(mode?.customType, MODE_CONTRACT_MESSAGE_TYPE);
+  assert.equal(mode?.content, modeContractContent("plan"));
   assert.equal(interactionContractFromMessage(active.messages.at(-1)), "questions");
   const repeated = (await contextHook({ messages: active.messages }, context.ctx)) as { messages: unknown[] };
   assert.deepEqual(repeated.messages, active.messages);

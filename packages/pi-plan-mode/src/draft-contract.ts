@@ -1,4 +1,10 @@
-import { createHash } from "node:crypto";
+import {
+  type ContextBoundary,
+  createContextBoundary,
+  type LocateContextBoundary,
+  locateRawBoundary,
+  parseContextBoundary,
+} from "./context-boundary.js";
 import { latestModeContract } from "./mode-contract.js";
 import { DRAFT_READ_LIMIT, isNativeDraftPath } from "./plan-draft.js";
 
@@ -9,7 +15,7 @@ export type DraftAuthorization = { kind: "managed"; path: string } | { kind: "un
 interface DraftContractEntry {
   version: 1;
   authorization: DraftAuthorization;
-  boundary: { length: number; hash: string };
+  boundary: ContextBoundary;
 }
 
 function contractText(authorization: DraftAuthorization) {
@@ -48,24 +54,16 @@ function isCanonicalDraftMessage(value: unknown, content: string) {
   );
 }
 
-function contextHash(messages: readonly unknown[]) {
-  return createHash("sha256").update(JSON.stringify(messages)).digest("hex");
-}
-
 function parseEntry(entry: unknown): DraftContractEntry | undefined {
   const candidate = entry as { type?: string; customType?: string; data?: Partial<DraftContractEntry> } | undefined;
   const data = candidate?.data;
-  const boundary = data?.boundary;
+  const boundary = parseContextBoundary(data?.boundary);
   const authorization = data?.authorization;
   if (
     candidate?.type !== "custom" ||
     candidate.customType !== DRAFT_CONTRACT_TYPE ||
     data?.version !== 1 ||
     !boundary ||
-    !Number.isSafeInteger(boundary.length) ||
-    boundary.length < 0 ||
-    typeof boundary.hash !== "string" ||
-    !/^[a-f0-9]{64}$/u.test(boundary.hash) ||
     !authorization
   )
     return undefined;
@@ -87,6 +85,8 @@ export function reconcileDraftContract(
   branch: unknown[],
   expected: DraftAuthorization | undefined,
   persist: (entry: DraftContractEntry) => void,
+  locate: LocateContextBoundary = locateRawBoundary,
+  fullTranscript = false,
 ) {
   let result = messages;
   let last: { index: number; content: string } | undefined;
@@ -94,8 +94,8 @@ export function reconcileDraftContract(
     const recorded = parseEntry(entry);
     if (!recorded) continue;
     const { boundary, authorization } = recorded;
-    const index = boundary.length;
-    if (index > result.length || boundary.hash !== contextHash(result.slice(0, index))) continue;
+    const index = locate(result, boundary);
+    if (index === undefined) continue;
     const canonical = customMessage(authorization);
     if (!isCanonicalDraftMessage(result[index], canonical.content)) {
       result = [...result.slice(0, index), canonical, ...result.slice(index)];
@@ -107,7 +107,7 @@ export function reconcileDraftContract(
   if (last && last.index > (mode?.index ?? -1) && last.content === contractText(expected)) {
     return result;
   }
-  persist({ version: 1, authorization: expected, boundary: { length: result.length, hash: contextHash(result) } });
+  persist({ version: 1, authorization: expected, boundary: createContextBoundary(result, fullTranscript) });
   return [...result, customMessage(expected)];
 }
 

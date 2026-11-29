@@ -67,7 +67,7 @@ test("issue 1039: denied tools report inactive, unavailable, frozen, and blocked
     activeTools: ["read", CUSTOM_TOOL],
     allTools: [builtinTool("read"), extensionTool(CUSTOM_TOOL)],
   });
-  await deactivated.mock.events.get("context")?.[0]?.({ messages: [] }, deactivated.context.ctx);
+  await deactivated.mock.events.get("context_with_system")?.[0]?.({ messages: [] }, deactivated.context.ctx);
   deactivated.mock.rawPi.setActiveTools(["read", "plan_mode_question", "plan_mode_complete"]);
   assert.deepEqual(await callTool(deactivated, CUSTOM_TOOL), {
     block: true,
@@ -91,7 +91,7 @@ test("issue 1039: denied tools report inactive, unavailable, frozen, and blocked
     activeTools: ["read"],
     allTools: [builtinTool("read"), builtinTool("powershell")],
   });
-  await lateAutomatic.mock.events.get("context")?.[0]?.({ messages: [] }, lateAutomatic.context.ctx);
+  await lateAutomatic.mock.events.get("context_with_system")?.[0]?.({ messages: [] }, lateAutomatic.context.ctx);
   lateAutomatic.mock.rawPi.setActiveTools(["read", "powershell", "plan_mode_question", "plan_mode_complete"]);
   assert.deepEqual(await callTool(lateAutomatic, "powershell"), {
     block: true,

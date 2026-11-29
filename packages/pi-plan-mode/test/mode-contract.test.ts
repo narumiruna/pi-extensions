@@ -1,16 +1,19 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "vitest";
+import { restoreModeContext } from "../src/context-restoration.js";
 import {
   createModeContractMessage,
   latestModeContract,
   MODE_CONTRACT_MESSAGE_TYPE,
   modeContractContent,
   modeContractFromMessage,
-  reconcileModeContract,
+  type PlanModeContract,
 } from "../src/mode-contract.js";
 
 const user = (content: string) => ({ role: "user", content });
+const reconcileModeContract = (messages: unknown[], mode: PlanModeContract) =>
+  restoreModeContext(messages, [], mode, undefined, () => {});
 
 test("mode contracts are bounded, hidden, model-visible, and versioned", () => {
   for (const mode of ["plan", "normal"] as const) {
@@ -47,7 +50,7 @@ test("the exact pre-native-MCP v1 contract preserves the retained request prefix
   assert.equal(modeContractFromMessage({ ...legacy, content: `${legacy.content}\nChanged instructions` }), undefined);
 });
 
-test("reconciliation inserts one deterministic fallback after a leading system and summaries", () => {
+test("reconciliation appends one deterministic fallback after all retained messages", () => {
   const messages = [
     { role: "system", content: "Current instructions", timestamp: 0 },
     { role: "compactionSummary", summary: "Earlier planning" },
@@ -55,9 +58,9 @@ test("reconciliation inserts one deterministic fallback after a leading system a
   ];
   const once = reconcileModeContract(messages, "plan");
   assert.equal(once[0], messages[0]);
-  assert.equal(once[1], messages[1]);
-  assert.equal(latestModeContract(once)?.index, 2);
-  assert.equal((once[2] as { timestamp?: number }).timestamp, 0);
+  assert.deepEqual(once.slice(0, messages.length), messages);
+  assert.equal(latestModeContract(once)?.index, 3);
+  assert.equal((once[3] as { timestamp?: number }).timestamp, 0);
   assert.deepEqual(reconcileModeContract(once, "plan"), once);
 });
 
@@ -78,10 +81,10 @@ test("reconciliation overrides stale, opposite, and legacy artifacts at a stable
   const tail = user("Implement the plan.");
   const reconciled = reconcileModeContract([legacy, stale, opposite, tail], "normal");
 
-  assert.deepEqual(latestModeContract(reconciled), { index: 3, mode: "normal" });
+  assert.deepEqual(latestModeContract(reconciled), { index: 4, mode: "normal" });
   assert.equal(reconciled[0], legacy);
   assert.equal(reconciled[1], stale);
   assert.equal(reconciled[2], opposite);
-  assert.equal(reconciled[4], tail);
+  assert.equal(reconciled[3], tail);
   assert.deepEqual(reconcileModeContract(reconciled, "normal"), reconciled);
 });

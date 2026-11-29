@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "vitest";
+import { modeContractContent } from "../src/mode-contract.js";
 import planMode from "../src/plan-mode.js";
 import type { ImplementationPlanRetention } from "../src/settings.js";
 import { restorePlanModeState } from "../src/state.js";
@@ -16,7 +17,7 @@ function stateEntry(data: Record<string, unknown>) {
 }
 
 function latestState(mock: ReturnType<typeof createMockPi>) {
-  return mock.entries.at(-1)?.data as {
+  return mock.entries.findLast((entry) => entry.customType === STATE_ENTRY_TYPE)?.data as {
     activeImplementation?: {
       id: string;
       plan: string;
@@ -88,7 +89,7 @@ test("active implementation state captures retention and legacy state restores a
 test("keep leaves the accepted plan active after context and settlement", async () => {
   const { mock, context, handoff } = await beginImplementation("keep");
   assert.equal(latestState(mock).activeImplementation?.retention, "keep");
-  const transformed = (await mock.events.get("context")?.[0]?.(
+  const transformed = (await mock.events.get("context_with_system")?.[0]?.(
     { messages: [{ role: "user", content: handoff }] },
     context.ctx,
   )) as { messages: Array<{ content?: unknown }> };
@@ -100,7 +101,7 @@ test("keep leaves the accepted plan active after context and settlement", async 
 
 test("conversation-history implementation uses a short prompt without active-plan injection", async () => {
   const { mock, context, handoff } = await beginImplementation("clear-on-start");
-  const contextHook = mock.events.get("context")?.[0];
+  const contextHook = mock.events.get("context_with_system")?.[0];
   assert.ok(contextHook);
   assert.equal(handoff, "Implement the plan.");
   assert.equal(latestState(mock).activeImplementation, undefined);
@@ -131,9 +132,12 @@ test("conversation-history implementation uses a short prompt without active-pla
   };
   const messages = [planCall, planResult, { role: "user", content: handoff }];
   for (let call = 0; call < 2; call += 1) {
-    const transformed = (await contextHook({ messages }, context.ctx)) as { messages: unknown[] };
-    assert.match(JSON.stringify(transformed.messages[0]), /CONTRACT v1: NORMAL/u);
-    assert.deepEqual(transformed.messages.slice(1), messages);
+    const transformed = (await contextHook({ messages }, context.ctx)) as {
+      messages: { role: string; content: unknown }[];
+    };
+    assert.deepEqual(transformed.messages.slice(0, -1), messages);
+    assert.equal(transformed.messages.at(-1)?.role, "custom");
+    assert.equal(transformed.messages.at(-1)?.content, modeContractContent("normal"));
     assert.doesNotMatch(JSON.stringify(transformed.messages), /plan-mode-implementation-context/);
   }
   await mock.events.get("agent_settled")?.[0]?.({}, context.ctx);
@@ -144,7 +148,7 @@ test("conversation-history context keeps only the latest completed plan before k
   const mock = createMockPi({ activeTools: ["read", "edit"] });
   planMode(mock.pi);
   const context = createMockContext();
-  const contextHook = mock.events.get("context")?.[0];
+  const contextHook = mock.events.get("context_with_system")?.[0];
   assert.ok(contextHook);
   const completion = (id: string, plan: string) => [
     {
@@ -185,7 +189,7 @@ test("conversation-history context does not revive plans across user or summary 
   const mock = createMockPi({ activeTools: ["read", "edit"] });
   planMode(mock.pi);
   const context = createMockContext();
-  const contextHook = mock.events.get("context")?.[0];
+  const contextHook = mock.events.get("context_with_system")?.[0];
   assert.ok(contextHook);
   const planCall = {
     role: "assistant",
@@ -226,7 +230,7 @@ test("conversation-history context drops orphaned completion results", async () 
   const mock = createMockPi({ activeTools: ["read", "edit"] });
   planMode(mock.pi);
   const context = createMockContext();
-  const contextHook = mock.events.get("context")?.[0];
+  const contextHook = mock.events.get("context_with_system")?.[0];
   assert.ok(contextHook);
   const orphanedResult = {
     role: "toolResult",
@@ -246,7 +250,7 @@ test("conversation-history context preserves a legacy proposed plan without rein
   const mock = createMockPi({ activeTools: ["read", "edit"] });
   planMode(mock.pi);
   const context = createMockContext();
-  const contextHook = mock.events.get("context")?.[0];
+  const contextHook = mock.events.get("context_with_system")?.[0];
   assert.ok(contextHook);
   const proposedPlan = {
     role: "assistant",
@@ -266,7 +270,7 @@ test("first-run ignores older settlement and clears only after its handoff conte
   await mock.events.get("agent_settled")?.[0]?.({}, context.ctx);
   assert.equal(latestState(mock).activeImplementation?.retention, "clear-after-first-run");
 
-  const contextHook = mock.events.get("context")?.[0];
+  const contextHook = mock.events.get("context_with_system")?.[0];
   assert.ok(contextHook);
   const firstImplementationContext = (await contextHook(
     { messages: [{ role: "user", content: handoff }] },
@@ -284,7 +288,7 @@ test("first-run ignores older settlement and clears only after its handoff conte
 
 test("an armed older implementation cannot clear a superseding implementation", async () => {
   const { mock, context, handoff } = await beginImplementation("clear-after-first-run");
-  const contextHook = mock.events.get("context")?.[0];
+  const contextHook = mock.events.get("context_with_system")?.[0];
   assert.ok(contextHook);
   await contextHook({ messages: [{ role: "user", content: handoff }] }, context.ctx);
   const firstId = latestState(mock).activeImplementation?.id;
@@ -394,7 +398,10 @@ test("changing Settings does not retroactively change an active implementation",
     );
     assert.equal(latestState(mock).activeImplementation?.retention, "keep");
     const handoff = mock.sentUserMessages.at(-1)?.text ?? "";
-    await mock.events.get("context")?.[0]?.({ messages: [{ role: "user", content: handoff }] }, context.ctx);
+    await mock.events.get("context_with_system")?.[0]?.(
+      { messages: [{ role: "user", content: handoff }] },
+      context.ctx,
+    );
     await mock.events.get("agent_settled")?.[0]?.({}, context.ctx);
     assert.equal(latestState(mock).activeImplementation?.retention, "keep");
   } finally {
@@ -424,7 +431,7 @@ test("restored cleanup policies re-arm safely in the replacement session", async
       },
     });
     await mock.events.get("session_start")?.[0]?.({ reason: "resume" }, context.ctx);
-    const transformed = (await mock.events.get("context")?.[0]?.(
+    const transformed = (await mock.events.get("context_with_system")?.[0]?.(
       { messages: [{ role: "user", content: "Continue after resume" }] },
       context.ctx,
     )) as { messages: unknown[] };

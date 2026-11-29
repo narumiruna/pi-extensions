@@ -589,7 +589,7 @@ test("fresh destination adopts setup state before kickoff for guaranteed-plan po
     assert.equal(context.statuses.get("plan-mode"), "plan implementing");
     assert.deepEqual(mock.rawPi.getActiveTools(), ["read", "edit", "plan_mode_question", "plan_mode_complete"]);
 
-    const firstContext = (await mock.events.get("context")?.[0]?.(
+    const firstContext = (await mock.events.get("context_with_system")?.[0]?.(
       { messages: [{ role: "user", content: handoff }] },
       context.ctx,
     )) as { messages: unknown[] };

@@ -43,7 +43,7 @@ async function captureRequest(
 ): Promise<CapturedRequest> {
   const baseSystemPrompt = "stable base system prompt";
   const beforeStart = mock.events.get("before_agent_start")?.[0];
-  const contextHook = mock.events.get("context")?.[0];
+  const contextHook = mock.events.get("context_with_system")?.[0];
   const beforeResult = (await beforeStart?.({ prompt: phase, systemPrompt: baseSystemPrompt }, ctx)) as
     | { systemPrompt?: string }
     | undefined;

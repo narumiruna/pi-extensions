@@ -27,13 +27,13 @@ export function modeContractContent(mode: PlanModeContract) {
   return mode === "plan" ? `${PLAN_CONTRACT_MARKER}\n${buildPlanModePrompt()}` : NORMAL_CONTRACT;
 }
 
-export function createModeContractMessage(mode: PlanModeContract, timestamp = Date.now()) {
+export function createModeContractMessage(mode: PlanModeContract, timestamp = Date.now(), publicationId?: string) {
   return {
     role: "custom" as const,
     customType: MODE_CONTRACT_MESSAGE_TYPE,
     content: modeContractContent(mode),
     display: false,
-    details: { version: MODE_CONTRACT_VERSION, mode },
+    details: { version: MODE_CONTRACT_VERSION, mode, ...(publicationId ? { publicationId } : {}) },
     timestamp,
   };
 }
@@ -63,34 +63,14 @@ export function latestModeContract(messages: readonly unknown[]) {
   return undefined;
 }
 
-export function reconcileModeContract(messages: unknown[], expected: PlanModeContract) {
-  const latest = latestModeContract(messages);
-  if (latest?.mode === expected) return messages;
-
-  const latestContractIndex = findLatestContractArtifactIndex(messages);
-  const insertionIndex = latestContractIndex >= 0 ? latestContractIndex + 1 : leadingSummaryBoundary(messages);
-  return [
-    ...messages.slice(0, insertionIndex),
-    createModeContractMessage(expected, 0),
-    ...messages.slice(insertionIndex),
-  ];
+export function modeContractPublicationId(message: unknown): string | undefined {
+  const details = unwrapMessage(message).details as { publicationId?: unknown } | undefined;
+  return typeof details?.publicationId === "string" ? details.publicationId : undefined;
 }
 
-function findLatestContractArtifactIndex(messages: readonly unknown[]) {
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    if (unwrapMessage(messages[index]).customType === MODE_CONTRACT_MESSAGE_TYPE) return index;
-  }
-  return -1;
-}
-
-function leadingSummaryBoundary(messages: readonly unknown[]) {
-  let index = unwrapMessage(messages[0]).role === "system" ? 1 : 0;
-  while (index < messages.length) {
-    const role = unwrapMessage(messages[index]).role;
-    if (role !== "compactionSummary" && role !== "branchSummary") break;
-    index += 1;
-  }
-  return index;
+export function modeContractRestorationHash(message: unknown): string | undefined {
+  const details = unwrapMessage(message).details as { restorationHash?: unknown } | undefined;
+  return typeof details?.restorationHash === "string" ? details.restorationHash : undefined;
 }
 
 function unwrapMessage(message: unknown): ContractMessage {

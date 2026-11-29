@@ -1,6 +1,12 @@
-import { createHash } from "node:crypto";
 import type { ExtensionAPI, ExtensionContext, TerminalInputHandler } from "@earendil-works/pi-coding-agent";
 import { getKeybindings, isKeyRelease, isKeyRepeat, type KeyId, matchesKey } from "@earendil-works/pi-tui";
+import {
+  type ContextBoundary,
+  createContextBoundary,
+  type LocateContextBoundary,
+  locateRawBoundary,
+  parseContextBoundary,
+} from "./context-boundary.js";
 import {
   createInteractionContractMessage,
   interactionContractFromMessage,
@@ -31,11 +37,6 @@ interface QuestionInteraction {
   controller: AbortController;
   discussionRequested: boolean;
   unsubscribe(): void;
-}
-
-interface ContextBoundary {
-  length: number;
-  hash: string;
 }
 
 type Contract = ReturnType<typeof createInteractionContractMessage>;
@@ -297,14 +298,23 @@ export function createInteractionCoordinator(pi: ExtensionAPI, dependencies: Int
       pendingAborts.clear();
       ctx.abort();
     },
-    transformContext(messages: unknown[], ctx: ExtensionContext): unknown[] {
+    transformContext(
+      messages: unknown[],
+      ctx: ExtensionContext,
+      locate: LocateContextBoundary = locateRawBoundary,
+      fullTranscript = false,
+    ): unknown[] {
       // Previously visible contracts remain part of the prefix after later mode
       // changes and exits, even when their fire-and-forget publication was lost.
-      const anchored = restoreInteractionHistory(messages, dependencies.getState().interactionRestorations ?? []);
+      const anchored = restoreInteractionHistory(
+        messages,
+        dependencies.getState().interactionRestorations ?? [],
+        locate,
+      );
       if (!dependencies.getState().enabled) return anchored;
       const expected = mode();
       if (latestInteractionContract(anchored)?.mode === expected) return anchored;
-      const boundary = { length: anchored.length, hash: contextHash(anchored) };
+      const boundary = createContextBoundary(anchored, fullTranscript);
       const canonical = createInteractionContractMessage(expected, 0);
       const message = { ...canonical, details: { ...canonical.details, contextBoundary: boundary } };
       const previousState = dependencies.getState();
@@ -331,14 +341,6 @@ export function createInteractionCoordinator(pi: ExtensionAPI, dependencies: Int
   };
 }
 
-function contextHash(messages: unknown[]): string {
-  return createHash("sha256").update(JSON.stringify(messages)).digest("hex");
-}
-
-function boundaryMatches(messages: unknown[], boundary: ContextBoundary): boolean {
-  return boundary.length <= messages.length && contextHash(messages.slice(0, boundary.length)) === boundary.hash;
-}
-
 function insertAtBoundary(messages: unknown[], message: Contract, index: number) {
   return [...messages.slice(0, index), message, ...messages.slice(index)];
 }
@@ -347,23 +349,19 @@ function restorationFromMessage(value: unknown): PlanInteractionRestoration | un
   const mode = interactionContractFromMessage(value);
   if (!mode) return undefined;
   const message = value as Contract & { details: { contextBoundary?: ContextBoundary } };
-  const boundary = message.details?.contextBoundary;
-  if (
-    !boundary ||
-    !Number.isSafeInteger(boundary.length) ||
-    boundary.length < 0 ||
-    typeof boundary.hash !== "string" ||
-    !/^[a-f0-9]{64}$/u.test(boundary.hash)
-  )
-    return undefined;
-  return { version: 1, mode, boundary };
+  const boundary = parseContextBoundary(message.details?.contextBoundary);
+  return boundary ? { version: 1, mode, boundary } : undefined;
 }
 
 function restorationKey(value: PlanInteractionRestoration): string {
-  return `${value.mode}:${value.boundary.length}:${value.boundary.hash}`;
+  return `${value.mode}:${value.boundary.view ?? "legacy"}:${value.boundary.length}:${value.boundary.hash}`;
 }
 
-function restoreInteractionHistory(messages: unknown[], history: readonly PlanInteractionRestoration[]): unknown[] {
+function restoreInteractionHistory(
+  messages: unknown[],
+  history: readonly PlanInteractionRestoration[],
+  locate: LocateContextBoundary,
+): unknown[] {
   const restorations = new Map(history.map((value) => [restorationKey(value), value]));
   for (const message of messages) {
     const restored = restorationFromMessage(message);
@@ -377,10 +375,11 @@ function restoreInteractionHistory(messages: unknown[], history: readonly PlanIn
     });
     // Compaction establishes a new prefix epoch. Do not recreate a historical
     // contract whose original retained boundary no longer exists.
-    if (!boundaryMatches(remaining, restored.boundary)) continue;
+    const index = locate(remaining, restored.boundary);
+    if (index === undefined) continue;
     const canonical = createInteractionContractMessage(restored.mode, 0);
     const message = { ...canonical, details: { ...canonical.details, contextBoundary: restored.boundary } };
-    result = insertAtBoundary(remaining, message, restored.boundary.length);
+    result = insertAtBoundary(remaining, message, index);
   }
   return result;
 }
