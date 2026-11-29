@@ -16,7 +16,10 @@ import { type JsonObject, rewriteCheckpointMarker } from "../src/protocol.js";
 import { requestRemoteCompaction } from "../src/remote.js";
 
 // Choose a wire contract from the resolved SDK version, never from the payload under test.
-const hasDeveloperPrefix = !PI_AI_VERSION.startsWith("1.5.");
+const sdkVersion: string = PI_AI_VERSION;
+const hasDeveloperPrefix = !sdkVersion.startsWith("1.5.");
+const effortMode = !hasDeveloperPrefix ? "request-only" : sdkVersion === "1.6.0" ? "per-turn" : "on-change";
+type Effort = "low" | "high";
 const systemPrompt = "Keep the exact provider-facing system prompt.";
 const model: Model<"openai-codex-responses"> = {
   id: "codex-wire-fixture",
@@ -73,7 +76,7 @@ function userInput(text: string) {
   return { role: "user", content: [{ type: "input_text", text }] };
 }
 
-function effort(level: "low" | "high") {
+function effort(level: Effort) {
   return { type: "configuration_update", reasoning: { effort: level } };
 }
 
@@ -144,7 +147,7 @@ function assertPrefix(baseline: JsonObject, next: JsonObject) {
 async function ordinary(
   provider: Provider,
   messages: Context["messages"],
-  reasoning: "low" | "high",
+  reasoning: Effort,
   id: string,
   replay = false,
 ): Promise<{ body: JsonObject; answer: AssistantMessage }> {
@@ -169,19 +172,33 @@ async function ordinary(
   return { body: requests[0], answer };
 }
 
-function assertEffort(body: JsonObject, levels: ("low" | "high")[]) {
+function requestEffort(body: JsonObject) {
+  return (body.reasoning as JsonObject).effort;
+}
+
+function assertEffort(body: JsonObject, levels: [Effort, ...Effort[]]) {
   const input = inputOf(body);
+  const updates = levels.flatMap((level, index) => {
+    if (effortMode === "per-turn" || (effortMode === "on-change" && index > 0 && level !== levels[index - 1])) {
+      return [{ index, item: effort(level) }];
+    }
+    return [];
+  });
+  assert.equal(
+    requestEffort(body),
+    effortMode === "per-turn" ? "medium" : effortMode === "on-change" ? levels[0] : levels.at(-1),
+  );
   assert.deepEqual(
     input.filter((item) => item.type === "configuration_update"),
-    hasDeveloperPrefix ? levels.map(effort) : [],
+    updates.map(({ item }) => item),
   );
-  assert.equal((body.reasoning as JsonObject).effort, hasDeveloperPrefix ? "medium" : levels.at(-1));
-  if (hasDeveloperPrefix) {
-    assert.deepEqual(input.at(-1), effort(levels.at(-1) ?? "low"));
-    for (const [index, level] of levels.slice(0, -1).entries()) {
+  for (const { index, item } of updates) {
+    if (index === levels.length - 1) {
+      assert.deepEqual(input.at(-1), item);
+    } else {
       const assistantIndex = input.findIndex((item) => item.id === `msg_${index + 1}`);
       assert.ok(assistantIndex > 0);
-      assert.deepEqual(input[assistantIndex - 1], effort(level));
+      assert.deepEqual(input[assistantIndex - 1], item);
     }
   }
 }
@@ -197,19 +214,25 @@ function assertCheckpoint(body: JsonObject) {
   assert.equal(JSON.stringify(input).includes(marker), false);
 }
 
-test(`Codex ${PI_AI_VERSION} preserves ordinary requests, effort changes, and the replay prefix`, async () => {
+test(`Codex ${sdkVersion} preserves ordinary requests, effort changes, and the replay prefix`, async () => {
   const provider = await nativeProvider();
   const initial = [user("Initial task")];
+  const firstHigh = await ordinary(provider, initial, "high", "initial-high");
+  assertEffort(firstHigh.body, ["high"]);
   const first = await ordinary(provider, initial, "low", "1");
   const history = [...initial, first.answer, user("Follow-up task")];
   const second = await ordinary(provider, history, "low", "2");
-  const changed = await ordinary(provider, [...history, second.answer, user("Use higher effort")], "high", "3");
+  const higher = [...history, second.answer, user("Use higher effort")];
+  const changed = await ordinary(provider, higher, "high", "3");
+  const reverted = await ordinary(provider, [...higher, changed.answer, user("Return to low effort")], "low", "4");
   assertPrefix(first.body, second.body);
   assertPrefix(second.body, changed.body);
+  assertPrefix(changed.body, reverted.body);
   assert.deepEqual(inputOf(first.body)[hasDeveloperPrefix ? 1 : 0], userInput("Initial task"));
   assertEffort(first.body, ["low"]);
   assertEffort(second.body, ["low", "low"]);
   assertEffort(changed.body, ["low", "low", "high"]);
+  assertEffort(reverted.body, ["low", "low", "high", "low"]);
 
   // Compaction replaces the old prefix. Stability starts again at this replay.
   const retained = [user(marker), first.answer, user("Retained task")];
@@ -223,11 +246,14 @@ test(`Codex ${PI_AI_VERSION} preserves ordinary requests, effort changes, and th
 });
 
 for (const protocol of ["responses-compact", "remote-v2", "context-management", "recovery"] as const) {
-  test(`Codex ${PI_AI_VERSION} ${protocol} keeps the prepared replay prefix and its retained effort`, async () => {
+  test(`Codex ${sdkVersion} ${protocol} keeps the prepared replay prefix and its retained effort`, async () => {
     const provider = await nativeProvider();
     const first = await ordinary(provider, [user("Initial task")], "low", "1");
-    const messages = [user(marker), first.answer, user("Retained task")];
-    const baseline = await ordinary(provider, messages, "high", "2", true);
+    const retained = [user(marker), first.answer, user("Retained task")];
+    const changed = await ordinary(provider, retained, "high", "2", true);
+    const messages = [...retained, changed.answer, user("Next task")];
+    const baseline = await ordinary(provider, messages, "high", "3", true);
+    assertEffort(baseline.body, ["low", "high", "high"]);
     const requests: JsonObject[] = [];
     const request = {
       provider,
@@ -264,6 +290,7 @@ for (const protocol of ["responses-compact", "remote-v2", "context-management", 
             ? [userInput(RECOVERY_INSTRUCTION)]
             : [];
     assert.deepEqual(inputOf(body), [...inputOf(baseline.body), ...tail]);
+    assert.equal(requestEffort(body), requestEffort(baseline.body));
     assert.deepEqual(body.tools, protocol === "recovery" ? [] : baseline.body.tools);
   });
 }
