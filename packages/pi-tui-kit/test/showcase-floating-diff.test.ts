@@ -35,6 +35,7 @@ for (const mode of ["regular", "fullscreen"] as const) {
     expect(wide).toContain('-title = "Before"');
     expect(wide).toContain('+title = "After"');
     expect(wide).not.toContain(LAST_LINE);
+    expect(fg).toHaveBeenCalledWith("borderMuted", "│");
     expect(fg).toHaveBeenCalledWith("toolDiffAdded", expect.any(String));
     expect(fg).toHaveBeenCalledWith("toolDiffRemoved", expect.any(String));
     expect(renderer.host.getFocusedComponent()).toBe(component);

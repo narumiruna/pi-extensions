@@ -127,7 +127,7 @@ test.for([
   { name: "top right", x: 25, y: 0, horizontal: 1, vertical: -1 },
   { name: "bottom left", x: 0, y: 9, horizontal: -1, vertical: 1 },
   { name: "bottom right", x: 25, y: 9, horizontal: 1, vertical: 1 },
-  { name: "existing bottom-right grip", x: 24, y: 9, horizontal: 1, vertical: 1 },
+  { name: "bottom edge next to the right corner", x: 24, y: 9, horizontal: 1, vertical: 1 },
 ])("native fullscreen resizes from $name and keeps the opposite edges fixed", (edge, t) => {
   const terminal = new FullscreenTerminal();
   const tui = new TuiAltScreen(terminal);

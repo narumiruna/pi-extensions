@@ -27,7 +27,7 @@ export function createFloatingReview(options: ReviewOptions<"review", "confirm">
     },
     minSize: MIN_FLOATING_SIZE,
     requestRender: () => tui.requestRender(),
-    styleBorder: (text) => theme.fg("border", text),
+    styleBorder: (text) => theme.fg("borderMuted", text),
     styleTitle: (text) => theme.fg("accent", theme.bold(text)),
     title: () => ` ${title} `,
     focusOnDrag: true,
