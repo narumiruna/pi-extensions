@@ -6,6 +6,7 @@ import {
   type PiDaemonClient,
   withPiDaemonClient,
 } from "./daemon/pi-client.js";
+import { sessionPresence } from "./daemon/session-presence.js";
 import type { AnySyncConfig } from "./settings/settings-types.js";
 import { startupTransferEnabled } from "./sync/agent-policy.js";
 import { autoPushSessions, startSession } from "./sync/automatic-sync.js";
@@ -31,6 +32,7 @@ export default function sync(pi: ExtensionAPI, dependencies: Partial<SyncDepende
   let initialization = Promise.resolve<AnySyncConfig | false | undefined>(undefined);
   let owner: PiDaemonClient | undefined;
   let ownerManager: ExtensionContext["sessionManager"] | undefined;
+  let presence: ReturnType<typeof sessionPresence> | undefined;
   const exposeDebugTool = registerPiSyncDebug(pi, (ctx) =>
     owner?.debugEnabled && !sessionAbort.signal.aborted && ownerManager === ctx.sessionManager
       ? { client: owner, signal: sessionAbort.signal }
@@ -151,7 +153,7 @@ export default function sync(pi: ExtensionAPI, dependencies: Partial<SyncDepende
       }
     },
   });
-  pi.on("session_start", async (_event, ctx) => {
+  pi.on("session_start", async (event, ctx) => {
     const previousClient = owner;
     shutdownAbort?.abort(new DOMException("Session replaced", "AbortError"));
     shutdownAbort = undefined;
@@ -162,6 +164,8 @@ export default function sync(pi: ExtensionAPI, dependencies: Partial<SyncDepende
     const client = bindPiDaemonClient(ctx, signal, publishTimings);
     owner = client;
     ownerManager = ctx.sessionManager;
+    const registration = sessionPresence(client.root, ctx.sessionManager, event?.previousSessionFile);
+    presence = registration;
     const replacementFile = ctx.sessionManager.getSessionFile?.();
     attention.reset(ctx);
     const previous = initialization;
@@ -169,7 +173,10 @@ export default function sync(pi: ExtensionAPI, dependencies: Partial<SyncDepende
       await previous.catch(() => {});
       if (signal.aborted || owner !== client) return false;
       try {
+        await registration.start(signal);
+        if (signal.aborted || owner !== client) return false;
         await check.stop();
+        if (signal.aborted || owner !== client) return false;
         if (previousClient) {
           // Protect the replacement session before removing old session protection.
           try {
@@ -243,16 +250,27 @@ export default function sync(pi: ExtensionAPI, dependencies: Partial<SyncDepende
   pi.on("model_select", async (_event, ctx) => {
     if (owner && ownerManager === ctx.sessionManager && !sessionAbort.signal.aborted) await owner.update();
   });
-  const pauseForReplacement = async (_event: unknown, ctx: ExtensionContext) => {
+  const pauseForReplacement = async (event: { type: string; targetSessionFile?: string }, ctx: ExtensionContext) => {
     const client = owner;
-    if (!client || ownerManager !== ctx.sessionManager || sessionAbort.signal.aborted) return;
+    const registration = presence;
+    const signal = sessionAbort.signal;
+    if (!client || ownerManager !== ctx.sessionManager || signal.aborted) return;
     const results = await Promise.allSettled([client.pauseForSessionChange(), check.stop()]);
+    if (owner !== client || signal.aborted) return { cancel: true };
     if (results.some((result) => result.status === "rejected")) {
-      if (owner === client && !sessionAbort.signal.aborted)
+      if (owner === client && !signal.aborted)
         ctx.ui.notify(
           "pi-sync could not drain its writer. Repair or stop the existing daemon before changing sessions.",
           "error",
         );
+      return { cancel: true };
+    }
+    try {
+      await registration?.publish(event.targetSessionFile, !event.targetSessionFile, signal);
+      if (owner !== client || signal.aborted) return { cancel: true };
+    } catch (error) {
+      if (owner === client && !signal.aborted && ctx.hasUI)
+        ctx.ui.notify(`pi-sync could not protect the next session: ${safeTerminalText(errorMessage(error))}`, "error");
       return { cancel: true };
     }
     // Another handler can still cancel the SDK transition. Stay paused until
@@ -263,6 +281,7 @@ export default function sync(pi: ExtensionAPI, dependencies: Partial<SyncDepende
   pi.on("session_shutdown", async (event, ctx) => {
     const releaseStatus = status.cleanupFor(ctx);
     const client = owner;
+    const registration = presence;
     if (!client || ownerManager !== ctx.sessionManager) {
       releaseStatus();
       return;
@@ -280,6 +299,8 @@ export default function sync(pi: ExtensionAPI, dependencies: Partial<SyncDepende
     try {
       await initialization.catch(() => {});
       await check.stop();
+      if (signal.aborted || owner !== client) return;
+      await registration?.shutdown(target, signal);
       if (signal.aborted || owner !== client) return;
       if (reason !== "reload") {
         shutdownClient = bindPiDaemonClient(ctx, signal, publishTimings);
@@ -301,6 +322,7 @@ export default function sync(pi: ExtensionAPI, dependencies: Partial<SyncDepende
       if (owner === client) {
         owner = undefined;
         ownerManager = undefined;
+        presence = undefined;
         try {
           attention.reset(ctx);
         } catch {

@@ -3,7 +3,6 @@ import type { Dirent, Stats } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { assertWithinRoot, isDeniedPath, isPathInside, parentPaths, safeJoin, toPosix } from "../paths.js";
-import { syncDirectory } from "../state/json-file.js";
 import { stateDir } from "../state/state-directory.js";
 import { collidingPaths } from "../sync/file-merge-planner.js";
 import {
@@ -421,13 +420,7 @@ async function ensureSafeDirectory(root: string, directory: string, deletePaths:
         if (deletePaths.has(current)) return true;
         throw new Error(`Snapshot path parent is not a directory: ${current}`);
       }
-    } else {
-      if (options.scope === "agent-directory") return true;
-      await fs.mkdir(current);
-      assertMutationCurrent(options);
-      await syncDirectory(path.dirname(current));
-      assertMutationCurrent(options);
-    }
+    } else return true;
   }
   return false;
 }

@@ -156,7 +156,7 @@ export function matchesPublishedIdentity(paths: RuntimePaths, identity: Identity
     closeSync(fd);
   }
 }
-function validBirth(value: unknown): value is string {
+export function validBirth(value: unknown): value is string {
   const fields = typeof value === "string" && birthPattern.exec(value);
   return (
     !!fields &&
@@ -177,7 +177,7 @@ function validOwner(value: unknown, root: string): value is OwnerRecord & Record
     Number(value.pid) <= 2_147_483_647
   );
 }
-async function readPrivateRecord(file: string): Promise<unknown> {
+export async function readPrivateRecord(file: string, description = "daemon identity"): Promise<unknown> {
   let handle: fs.FileHandle | undefined;
   try {
     const before = await fs.lstat(file);
@@ -188,12 +188,15 @@ async function readPrivateRecord(file: string): Promise<unknown> {
       (process.getuid && before.uid !== process.getuid()) ||
       (process.platform !== "win32" && (before.mode & 0o077) !== 0)
     )
-      throw new Error("Unsafe daemon identity file.");
-    handle = await fs.open(file, "r");
+      throw new Error(`Unsafe ${description} file.`);
+    handle = await fs.open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
     const opened = await handle.stat();
-    if (before.dev !== opened.dev || before.ino !== opened.ino)
-      throw new Error("Daemon identity changed while opening.");
-    return JSON.parse(await handle.readFile("utf8"));
+    if (before.dev !== opened.dev || before.ino !== opened.ino || before.size !== opened.size)
+      throw new Error(`The ${description} changed while opening.`);
+    const bytes = Buffer.alloc(8193);
+    const { bytesRead } = await handle.read(bytes, 0, bytes.length, 0);
+    if (bytesRead !== before.size) throw new Error(`The ${description} changed while reading.`);
+    return JSON.parse(bytes.toString("utf8", 0, bytesRead));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
     throw error;
@@ -261,7 +264,7 @@ export async function processExited({ pid, birth }: ProcessIdentity): Promise<bo
 export function publishIdentity(paths: RuntimePaths, identity: Identity) {
   return publishPrivateRecord(paths, paths.identity, identity);
 }
-async function publishPrivateRecord(paths: RuntimePaths, file: string, value: object) {
+export async function publishPrivateRecord(paths: RuntimePaths, file: string, value: object) {
   const temporary = path.join(paths.directory, `.${randomUUID()}.json`);
   const handle = await fs.open(temporary, "wx", 0o600);
   try {

@@ -13,6 +13,7 @@ export interface RpcFixture {
   agent: string;
   cwd: string;
   connect(sessionDir?: string, signal?: AbortSignal, sessionFile?: string): Promise<SyncRpc>;
+  connectBeforeDaemon(sessionDir: string, sessionFile: string): Promise<SyncRpc>;
   startDaemon(): Promise<void>;
   prepare<T>(action: () => Promise<T>): Promise<T>;
   requests: Record<string, unknown>[];
@@ -38,6 +39,7 @@ export async function createRpcFixture(
   let cwd = "";
   let closing = false;
   let storageStarted = false;
+  let coldClient = false;
   let daemonAttempted = false;
   let stopOwner: (() => Promise<unknown>) | undefined;
   let daemonStartup: Promise<void> | undefined;
@@ -90,10 +92,12 @@ export async function createRpcFixture(
       await Promise.allSettled([...preparations]);
       const closed = await Promise.allSettled(clients.map((client) => client.dispose()));
       for (const result of closed) if (result.status === "rejected") failures.push(result.reason);
-      let stopped = !daemonAttempted;
-      if (stopOwner) {
+      let stopped = !daemonAttempted && !coldClient;
+      // Stop any daemon an unconfigured client unexpectedly started before fixture startup.
+      const stop = stopOwner ?? (!daemonAttempted && coldClient ? () => stopDaemon(agent) : undefined);
+      if (stop) {
         try {
-          await stopOwner();
+          await stop();
           assert.equal(await findDaemon(agent), undefined);
           stopped = true;
         } catch (error) {
@@ -187,17 +191,28 @@ export async function createRpcFixture(
     connect(sessionDir, signal = context.signal, sessionFile) {
       return prepare(async () => {
         await startDaemon();
-        if (closing) throw new Error("Pi RPC fixture is closing.");
-        context.signal.throwIfAborted();
-        assert.ok(root);
-        const client = new SyncRpc(root, cwd, extension, sessionDir, signal, sessionFile, model?.tools);
-        clients.push(client);
-        return client;
+        return createClient(sessionDir, signal, sessionFile);
+      });
+    },
+    connectBeforeDaemon(sessionDir, sessionFile) {
+      return prepare(async () => {
+        assert.ok(!daemonAttempted, "The fixture already attempted daemon startup.");
+        coldClient = true;
+        return createClient(sessionDir, context.signal, sessionFile);
       });
     },
     startDaemon,
     prepare,
   };
+
+  function createClient(sessionDir: string | undefined, signal: AbortSignal, sessionFile: string | undefined) {
+    if (closing) throw new Error("Pi RPC fixture is closing.");
+    context.signal.throwIfAborted();
+    assert.ok(root);
+    const client = new SyncRpc(root, cwd, extension, sessionDir, signal, sessionFile, model?.tools);
+    clients.push(client);
+    return client;
+  }
 
   function startDaemon(): Promise<void> {
     return prepare(async () => {

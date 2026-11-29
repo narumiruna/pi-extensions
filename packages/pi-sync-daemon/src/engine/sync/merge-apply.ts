@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { constants, type Stats } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { withEngineMutationQueue as withFileMutationQueue } from "../host.js";
+import { withEngineMutationQueue as withFileMutationQueue, withSessionWriteProtection } from "../host.js";
 import { agentDir } from "../snapshot/session-paths.js";
 import {
   agentDirectoryConfiguredSessionDir,
@@ -18,7 +18,7 @@ import {
   recheckAgentDirectoryBudget,
 } from "../snapshot/snapshot-entry-projection.js";
 import { assertUnexcludedTargets } from "../snapshot/snapshot-exclude-safety.js";
-import { assertCanonicalMutationTargets } from "../snapshot/snapshot-mutation-queues.js";
+import { assertCanonicalMutationTargets, createMutationParents } from "../snapshot/snapshot-mutation-queues.js";
 import { sessionStorageRoot } from "../snapshot/snapshot-paths.js";
 import { snapshotBase64Size } from "../snapshot/snapshot-payload.js";
 import type { Snapshot, SnapshotOptions } from "../snapshot/snapshot-types.js";
@@ -456,8 +456,8 @@ export async function applyMergedSnapshot(
       if (hash !== beforeHashes[relative] && hash !== afterHashes[relative])
         throw new Error("Local content changed at the apply boundary; journal retained, newer bytes untouched.");
     };
-    const revalidateTarget = async (target: string) => {
-      await validate();
+    const revalidateTarget = async (target: string, checkReview = true) => {
+      if (checkReview) await validate();
       const relative = relativeByTarget.get(target);
       if (!relative) throw new Error("Unowned merge target.");
       if (options.scope === "agent-directory") {
@@ -466,7 +466,7 @@ export async function applyMergedSnapshot(
       }
       await assertFilesystemTarget(root, relative, options, removedTargets, currentHashes);
 
-      await validate();
+      if (checkReview) await validate();
       let kind: "missing" | "file" | "directory" = "missing";
       let hash: string | undefined;
       try {
@@ -509,18 +509,19 @@ export async function applyMergedSnapshot(
     if (options.scope === "agent-directory" && plan.deletes.length)
       await recheckAgentDirectoryBudget(root, plan, options);
     for (const target of plan.deletes) {
-      let kind = await revalidateTarget(target);
-      try {
-        const stat = await fs.lstat(target);
-        await validate();
-        kind = stat.isDirectory() ? "directory" : "file";
-        if (checkApplyImage) await requireReviewedApplyImage();
-        if (kind === "directory")
-          await fs.rmdir(target); // Only an empty, reviewed directory may be replaced.
-        else if (kind === "file") await fs.rm(target, { force: true });
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-      }
+      await revalidateTarget(target);
+      await validate();
+      if (checkApplyImage) await requireReviewedApplyImage();
+      await withSessionWriteProtection([target], async () => {
+        const kind = await revalidateTarget(target, false);
+        try {
+          if (kind === "directory")
+            await fs.rmdir(target); // Only an empty, reviewed directory may be replaced.
+          else if (kind === "file") await fs.rm(target, { force: true });
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+        }
+      });
       await syncDirectory(path.dirname(target));
     }
     const requireAbsentDestinations = async () => {
@@ -558,7 +559,7 @@ export async function applyMergedSnapshot(
 
         await assertFilesystemTarget(root, relative, options, new Set());
         if (checkApplyImage) await requireReviewedApplyImage();
-        await fs.mkdir(path.dirname(item.target), { recursive: true });
+        await createMutationParents(item.target, options);
         const temporary = path.join(path.dirname(item.target), `.pi-sync.json.${randomUUID()}.apply`);
         let mode = 0o600;
         try {
@@ -575,7 +576,10 @@ export async function applyMergedSnapshot(
             await handle.close();
           }
           await revalidateTarget(item.target);
-          await fs.rename(temporary, item.target);
+          await withSessionWriteProtection([item.target], async () => {
+            await revalidateTarget(item.target, false);
+            await fs.rename(temporary, item.target);
+          });
           await syncDirectory(path.dirname(item.target));
         } finally {
           await fs.rm(temporary, { force: true });

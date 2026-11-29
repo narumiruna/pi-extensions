@@ -106,7 +106,7 @@ for (const mode of ["print", "json"] as const)
       );
       const { default: extension } = await import("../src/sync-extension.js");
       const mock = createMockPi();
-      const context = createMockContext({ mode, hasUI: false });
+      const context = createMockContext({ mode, hasUI: false, sessionManager: SessionManager.create(agentDir) });
       extension(mock.pi);
       try {
         await mock.events.get("session_start")?.[0]?.({}, context.ctx);
