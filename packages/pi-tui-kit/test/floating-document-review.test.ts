@@ -103,7 +103,7 @@ for (const mode of ["regular", "fullscreen"] as const) {
     expect(plain(frame())).toContain("-old value");
     expect(plain(frame())).toContain("+new value");
     expect(plain(frame())).toContain("  row-0 界 é  ");
-    expect(plain(frame())).toMatch(/^╭─ Review .*changed settings.*╮/u);
+    expect(plain(frame())).toMatch(/^╭╴ Review .*changed settings ╶─+╮/u);
     expect(frame().join("\n")).not.toContain("\x1b[2J");
     expect(frame().join("\n")).not.toContain(CURSOR_MARKER);
     expect(plain(frame())).toContain("q back");
@@ -138,7 +138,8 @@ for (const mode of ["regular", "fullscreen"] as const) {
     const fg = vi.fn(light.fg.bind(light));
     f.theme.fg = fg;
     f.host.invalidate();
-    expect(frame().join("\n")).toContain(light.fg("border", "│"));
+    expect(frame().join("\n")).toContain(light.fg("borderMuted", "│"));
+    expect(fg).toHaveBeenCalledWith("borderMuted", "│");
     expect(fg).toHaveBeenCalledWith("toolDiffContext", expect.any(String));
     for (const [width, height] of [
       [32, 12],

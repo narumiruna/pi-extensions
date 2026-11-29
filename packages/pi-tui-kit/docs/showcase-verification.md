@@ -98,7 +98,7 @@ Ctrl+C: close all demo overlays, including under neste
 
 From the checkout root, run `npm run showcase:tui-kit`, open `/tui-kit-showcase`, and select **Floating diff**. The overlay compares two in-memory text fixtures with three context lines per change. It shows a notice instead of a partial result if the combined input, output, or diff work exceeds its preview bound. It does not read user files, call Git, or accept changes. It does not add a published API or a side-by-side layout.
 
-With Pi fullscreen mouse input enabled, click `−` to collapse the diff into a one-line title at the bottom, or `+` to restore it in its previous mode. The minimized title keeps keyboard focus so you can restore or close it. Click `□` to use the entire visible Pi terminal area, or `❐` to restore the saved size and position. Maximizing does not change the terminal mode. Click `×` for the same return to Showcase as the configured cancel key or Ctrl+C. The blank cells on each side of an icon are part of its click target. The normal and maximized title share the top border, so they do not use an extra document row. If another overlay has focus, clicking the diff's `×` closes only the diff without reopening the menu over the focused overlay.
+With Pi fullscreen mouse input enabled, click `−` to collapse the diff into a one-line title at the bottom, or `+` to restore it in its previous mode. The minimized title keeps keyboard focus so you can restore or close it. Click `□` to use the entire visible Pi terminal area, or `❐` to restore the saved size and position. Maximizing does not change the terminal mode. Click `×` for the same return to Showcase as the configured cancel key or Ctrl+C. The blank cells on each side of an icon are part of its click target. The normal and maximized title share a thin, muted border. A gap separates the title from long horizontal rules without using an extra document row. If another overlay has focus, clicking the diff's `×` closes only the diff without reopening the menu over the focused overlay.
 
 In either TUI mode, `m` minimizes or restores and `z` maximizes or restores the normal size. If those keys conflict with a native action, the title uses `u` or `w` if available; if neither candidate is available for an action, that action is omitted. Pi regular mode does not send mouse clicks to the overlay. If the host consumes Ctrl+C first, the demo warns instead of opening.
 
@@ -109,7 +109,7 @@ The following component frames came from Pi's fullscreen renderer harness, with 
 Wide, top of the diff (72 columns × 16 rows):
 
 ```text
-╭─ Floating diff · m minimize · z maximize ─────────────────── −  □  × ╮
+╭╴ Floating diff · m minimize · z maximize ╶────────────────── −  □  × ╮
 │--- a/settings.toml                                                   │
 │+++ b/settings.toml                                                   │
 │@@ -1,6 +1,6 @@                                                       │
@@ -124,7 +124,7 @@ Wide, top of the diff (72 columns × 16 rows):
 │@@ -19,5 +19,5 @@                                                     │
 │1-12/20                                                               │
 │↑/↓ navigate • esc close                                              │
-╰─────────────────────────────────────────────────────────────────────◢╯
+╰──────────────────────────────────────────────────────────────────────╯
 ```
 
 In the same 80-column terminal, the minimized title (64 columns) and the top of the maximized diff (80 columns):
@@ -132,14 +132,14 @@ In the same 80-column terminal, the minimized title (64 columns) and the top of 
 ```text
 ╶ Floating diff · m restore · ctrl+c close                +  × ╴
 
-╭─ Floating diff · m minimize · z restore size ─────────────────────── −  ❐  × ╮
+╭╴ Floating diff · m minimize · z restore size ╶────────────────────── −  ❐  × ╮
 │--- a/settings.toml                                                           │
 ```
 
 Narrow end after restoring and resizing (32 columns × 9 rows):
 
 ```text
-╭─ Floating diff ───── −  □  × ╮
+╭╴ Floating diff ╶──── −  □  × ╮
 │-theme = "light"              │
 │+message = "你好 🙂 — a long l│
 │ine that wraps inside the wind│
@@ -147,7 +147,7 @@ Narrow end after restoring and resizing (32 columns × 9 rows):
 │+theme = "dark"               │
 │17-21/21                      │
 │↑/↓ navigate • esc close      │
-╰─────────────────────────────◢╯
+╰──────────────────────────────╯
 ```
 
 ## Physical terminal handoff

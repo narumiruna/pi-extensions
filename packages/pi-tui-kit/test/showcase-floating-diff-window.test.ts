@@ -50,7 +50,8 @@ async function openDemo(t: TestContext, mode: Mode, options: Parameters<typeof c
 
 test("native mouse controls keep a single overlay and restore the dragged and resized bounds", async (t) => {
   const w = await openDemo(t, "fullscreen");
-  expect(w.header()).toMatch(/^╭─ Floating diff.*─+ − {2}□ {2}× ╮$/u);
+  expect(w.header()).toMatch(/^╭╴ Floating diff.* ╶─+ − {2}□ {2}× ╮$/u);
+  expect(w.frame().at(-1)).toBe(`╰${"─".repeat(70)}╯`);
   const initial = w.rect();
   const grip = { x: initial.col + 3, y: initial.row };
   w.pointer(0, grip);
@@ -69,8 +70,8 @@ test("native mouse controls keep a single overlay and restore the dragged and re
   w.click("□", -1);
   const maximized = { width: 80, height: 20, col: 0, row: 0 };
   expect(w.rect()).toEqual(maximized);
-  expect(w.header()).toMatch(/^╭─ Floating diff.*─+ − {2}❐ {2}× ╮$/u);
-  expect(w.frame().at(-1)).not.toContain("◢");
+  expect(w.header()).toMatch(/^╭╴ Floating diff.* ╶─+ − {2}❐ {2}× ╮$/u);
+  expect(w.frame().at(-1)).toBe(`╰${"─".repeat(78)}╯`);
   for (const start of [
     { x: 0, y: 0 },
     { x: 1, y: 0 },
@@ -135,8 +136,9 @@ test("the showcase top rule and corner resize beside the title and controls", as
 test("a narrow title shares the top border and leaves the first diff line visible", async (t) => {
   const w = await openDemo(t, "fullscreen", { width: 32, rows: 9 });
   expect(w.rect()).toMatchObject({ width: 28, height: 7 });
-  expect(w.header()).toBe("╭─ Floating diff ─ −  □  × ╮");
+  expect(w.header()).toBe("╭╴ Floating diff ─ −  □  × ╮");
   expect(w.frame()[1]).toContain("--- a/settings.toml");
+  expect(w.frame().at(-1)).toBe(`╰${"─".repeat(26)}╯`);
   w.click("×", 1);
   await expect(w.running).resolves.toBe(true);
 });

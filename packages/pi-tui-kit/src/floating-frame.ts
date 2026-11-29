@@ -156,11 +156,7 @@ export class FloatingFrame implements Component, Focusable {
       return inset ? border("│") + line + border("│") : line;
     });
     if (!inset) return lines;
-    return [
-      this.titleBar(width).line,
-      ...lines,
-      border(this.mode === "normal" ? `╰${"─".repeat(width - 3)}◢╯` : `╰${"─".repeat(width - 2)}╯`),
-    ];
+    return [this.titleBar(width).line, ...lines, border(`╰${"─".repeat(width - 2)}╯`)];
   }
 
   handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
@@ -241,13 +237,14 @@ export class FloatingFrame implements Component, Focusable {
     const labelWidth = visibleWidth(label);
     const gap = available - labelWidth;
     const fill = minimized ? " " : "─";
-    const heading = styleBorder(left) + styleTitle(label);
+    const heading = styleBorder(left === "╭─" && labelWidth > 0 ? "╭╴" : left) + styleTitle(label);
+    const rule = !minimized && labelWidth > 0 && gap >= 3 ? ` ╶${fill.repeat(gap - 2)}` : fill.repeat(gap);
     const line = buttons.length
       ? heading +
-        (gap > 0 ? ` ${styleBorder(fill.repeat(gap - 1))}` : "") +
+        (gap > 0 ? ` ${styleBorder(rule.slice(1))}` : "") +
         buttons.map(({ label }) => controls?.styleButton?.(label) ?? styleTitle(label)).join("") +
         styleBorder(right)
-      : heading + styleBorder(fill.repeat(gap) + right);
+      : heading + styleBorder(rule + right);
     return { line, labelWidth, buttons };
   }
 
