@@ -82,6 +82,7 @@ export async function hello(paths: RuntimePaths, identity: Identity, signal?: Ab
     buildVersion,
     buildId,
     upgradeStop: value.upgradeStop === 1,
+    prefixedLifecycleLog: value.prefixedLifecycleLog === true,
     ignoreFilesRetired: value.ignoreFilesRetired === true,
     autonomousSyncRetired: value.autonomousSyncRetired === true,
     needsUpgrade: buildVersion === undefined || lt(buildVersion, DAEMON_BUILD_VERSION),

@@ -44,7 +44,7 @@ test.skipIf(process.platform === "win32")(
 test("a losing explicit serve launch leaves the recognized owner and lifecycle log untouched", () =>
   fixture(async (root) => {
     const owner = await ensureDaemon(root);
-    const target = path.join(owner.paths.directory, "lifecycle.log");
+    const target = path.join(owner.paths.directory, "pi-sync-lifecycle.log");
     const before = await fs.readFile(target, "utf8");
     await assert.rejects(exec(process.execPath, [cli, "serve", "--root", root]));
     assert.equal(await fs.readFile(target, "utf8"), before);
@@ -80,6 +80,10 @@ test("CLI status explains a retired recovery blocker without starting a daemon o
 
 test("simultaneous first clients share a detached owner that survives launcher exit", () =>
   fixture(async (root) => {
+    const paths = await runtimePaths(root);
+    await privateDirectory(paths.directory);
+    const legacyLog = path.join(paths.directory, "lifecycle.log");
+    await fs.writeFile(legacyLog, "previous owner evidence\n", { mode: 0o600 });
     const first = exec(process.execPath, [cli, "start", "--root", root]);
     const second = exec(process.execPath, [cli, "start", "--root", root]);
     const launched = await Promise.all([first, second]);
@@ -99,6 +103,9 @@ test("simultaneous first clients share a detached owner that survives launcher e
     assert.match(status.buildId, /^[a-f0-9]{64}$/u);
     assert.equal(status.expectedBuildId, status.buildId);
     assert.equal(status.buildComparison, "match");
+    assert.equal(status.lifecycleLog, path.join(paths.directory, "pi-sync-lifecycle.log"));
+    assert.match(await fs.readFile(status.lifecycleLog, "utf8"), /"phase":"ready"/u);
+    assert.equal(await fs.readFile(legacyLog, "utf8"), "previous owner evidence\n");
     assert.equal(Object.hasOwn(status, "token"), false);
     assert.equal(stdout.includes(connected.identity.token), false);
     assert.equal(stderr, "");
