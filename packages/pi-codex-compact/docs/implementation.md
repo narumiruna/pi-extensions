@@ -25,18 +25,21 @@ The stored [checkpoint schema](../src/checkpoint.ts) is version 3. Older v1 and 
 
 See [model-switch validation](model-switch-validation.md) for the reproduced failure, regression coverage, and observed cross-model backend compatibility.
 
-### Pi 1.6 wire verification
+### Codex wire verification
 
-The offline Codex fixture uses Pi's real provider adapter with a fake HTTP endpoint. It verifies
-that Pi 1.5 sends the system prompt in `instructions`, while Pi 1.6 sends it as the first
-`developer` item. It also checks that Pi 1.6 retains `configuration_update` effort items through
-ordinary requests, compaction, checkpoint replay, and recovery.
+The offline Codex fixture uses Pi's real provider adapter with a fake HTTP endpoint. It checks
+that Pi 1.5 sends the system prompt in `instructions` and the current effort in `reasoning.effort`.
+Starting with Pi 1.6, the system prompt is the first `developer` item. For models that support
+mid-conversation effort changes, Pi 1.6.0 uses `medium` in `reasoning.effort` and adds a
+`configuration_update` for each turn. Starting with Pi 1.6.1, the adapter keeps the initial effort
+in `reasoning.effort` and adds updates only when effort changes. The fixture checks that
+compaction, checkpoint replay, and recovery preserve the applicable layout.
 
 Hosted acceptance and cache behavior for this request layout remain unverified. A maintainer with
 an approved Codex account and the selected protocol's entitlement can compact and continue a
-synthetic, disposable Pi 1.6 session, then check that the server accepts the checkpoint and that
-continuation uses the retained context. Inspect cache usage separately; request-prefix equality
-alone does not prove a cache hit. Do not use production history for this check.
+synthetic, disposable session on the Pi version under test, then check that the server accepts
+the checkpoint and that continuation uses the retained context. Inspect cache usage separately;
+request-prefix equality alone does not prove a cache hit. Do not use production history for this check.
 
 ## Provider changes
 
