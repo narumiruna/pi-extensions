@@ -1,4 +1,5 @@
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { createActivityController } from "./activity-controller.js";
 import { sanitizeSubagentDisplayText } from "./display-text.js";
 import { registerMessageRenderers } from "./message-renderers.js";
 import {
@@ -16,7 +17,8 @@ export interface SubagentsDependencies extends SubagentToolsDependencies {
 
 export default function subagents(pi: ExtensionAPI, dependencies: SubagentsDependencies = {}): void {
   registerMessageRenderers(pi);
-  const tools = registerSubagentTools(pi, dependencies);
+  const tools = registerSubagentTools(pi, dependencies, (jobId, ctx) => activity.attach(jobId, ctx));
+  const activity = createActivityController(pi, tools.runtime);
   const widget = createSubagentWidgetController(tools.runtime);
   const store = dependencies.settingsStore ?? new SubagentSettingsStore(subagentSettingsPath());
   let activeContext: ExtensionContext | undefined;
@@ -113,6 +115,7 @@ export default function subagents(pi: ExtensionAPI, dependencies: SubagentsDepen
             await tools.runtime.cancel(jobId);
           },
           showSettings: (actionSignal) => openSettings(ctx, actionSignal, isCurrent),
+          activity: (jobId) => activity.view(ctx, jobId),
           widget: widget.controls(ctx),
         });
       })();
@@ -142,10 +145,12 @@ export default function subagents(pi: ExtensionAPI, dependencies: SubagentsDepen
     cyclePhase = ctx.signal === undefined ? "idle" : "running";
     const isCurrent = () => generation === sessionGeneration && !signal.aborted && ownsSession(ctx);
     const errors: unknown[] = [];
-    try {
-      if (previousContext) widget.shutdown(previousContext);
-    } catch (error) {
-      errors.push(error);
+    for (const release of [activity.stop, () => previousContext && widget.shutdown(previousContext)]) {
+      try {
+        release();
+      } catch (error) {
+        errors.push(error);
+      }
     }
     // A failed UI handoff must still stop old children, menus, and pending saves.
     // Do not initialize another runtime or widget after that failure.
@@ -163,6 +168,7 @@ export default function subagents(pi: ExtensionAPI, dependencies: SubagentsDepen
     if (!isCurrent()) return;
     settings = { ...loaded.settings };
     widget.start(ctx, settings, cyclePhase);
+    activity.start(ctx);
     ready = true;
     if (loaded.diagnostics.length > 0) {
       const message = sanitizeSubagentDisplayText(`Subagent settings: ${loaded.diagnostics.join(" ")}`);
@@ -225,6 +231,7 @@ export default function subagents(pi: ExtensionAPI, dependencies: SubagentsDepen
     menuOpen = false;
     owner.abort();
     owner = new AbortController();
+    activity.navigate(ctx);
     widget.start(ctx, settings, cyclePhase);
     ready = true;
   });
@@ -238,10 +245,12 @@ export default function subagents(pi: ExtensionAPI, dependencies: SubagentsDepen
     cyclePhase = "idle";
     owner.abort();
     const errors: unknown[] = [];
-    try {
-      widget.shutdown(ctx);
-    } catch (error) {
-      errors.push(error);
+    for (const release of [activity.stop, () => widget.shutdown(ctx)]) {
+      try {
+        release();
+      } catch (error) {
+        errors.push(error);
+      }
     }
     await joinCleanup(
       [() => tools.shutdown(), ...[...menuTasks].map((task) => () => task), () => store.flush()],

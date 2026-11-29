@@ -246,6 +246,38 @@ async function handle(command) {
   assert.match(result.limitations.join("\n"), /malformed or oversized/i);
 });
 
+test.each([false, true])(
+  "runChild isolates post-prompt activity from the final result (observer throws: %s)",
+  async (throws) => {
+    installFakePi(`
+event({ type: "tool_execution_start", toolCallId: "before-accept" });
+async function handle(command) {
+  if (command.type !== "prompt") return;
+  respond(command);
+  event({ type: "tool_execution_start", toolCallId: "during-prompt" });
+  event(message("authoritative output"));
+  event({ type: "agent_settled" });
+  event({ type: "tool_execution_start", toolCallId: "after-settlement" });
+}
+`);
+    const events: unknown[] = [];
+    const result = await runChild(
+      childRequest({
+        onActivity(event) {
+          events.push(event);
+          if (throws) throw new Error("Card observer failed");
+        },
+      }),
+    );
+    assert.equal(result.state, "completed");
+    assert.equal(result.result, "authoritative output");
+    assert.deepEqual(result.limitations, []);
+    assert.deepEqual(events[0], { type: "tool_execution_start", toolCallId: "during-prompt" });
+    assert.equal(events.length, throws ? 1 : 2);
+    if (!throws) assert.match(JSON.stringify(events[1]), /authoritative output/u);
+  },
+);
+
 test("runChild exposes RPC steering only after prompt acceptance", async () => {
   installFakePi(`
 async function handle(command) {

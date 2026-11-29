@@ -45,7 +45,8 @@ test.each(["shutdown", "replacement", "same-manager replacement"] as const)(
     const storageEntered = deferred();
     const storageDrain = deferred();
     const failures = [
-      new Error("UI clear failed"),
+      new Error("redraw bridge clear failed"),
+      new Error("status widget clear failed"),
       new Error("domain shutdown failed"),
       new Error("menu failed"),
       new Error("storage flush failed"),
@@ -55,14 +56,14 @@ test.each(["shutdown", "replacement", "same-manager replacement"] as const)(
       menuOwner = options;
       menuEntered.resolve();
       await menuDrain.promise;
-      throw failures[2];
+      throw failures[3];
     });
     const command = invoke(f.mock, f.context);
     await menuEntered.promise;
     const shutdown = f.tools.shutdown;
     vi.spyOn(f.tools, "shutdown").mockImplementationOnce(async () => {
       await shutdown();
-      throw failures[1];
+      throw failures[2];
     });
     const start = vi.spyOn(f.tools, "startSession");
     const flush = f.store.flush.bind(f.store);
@@ -70,13 +71,20 @@ test.each(["shutdown", "replacement", "same-manager replacement"] as const)(
       storageEntered.resolve();
       await storageDrain.promise;
       await flush();
-      throw failures[3];
+      throw failures[4];
     });
     const load = vi.spyOn(f.store, "load");
     const ctx = f.context.ctx as ExtensionContext;
-    const writes = vi.spyOn(ctx.ui, "setWidget").mockImplementationOnce(() => {
-      throw failures[0];
-    });
+    const { ACTIVITY_REDRAW_WIDGET_KEY } = await import("../src/activity-controller.js");
+    const { SUBAGENT_WIDGET_KEY } = await import("../src/widget.js");
+    const writes = vi
+      .spyOn(ctx.ui, "setWidget")
+      .mockImplementationOnce(() => {
+        throw failures[0];
+      })
+      .mockImplementationOnce(() => {
+        throw failures[1];
+      });
     const replacement = createMockContext({
       mode: "tui",
       ...(operation === "same-manager replacement" ? { sessionManager: ctx.sessionManager } : {}),
@@ -126,7 +134,10 @@ test.each(["shutdown", "replacement", "same-manager replacement"] as const)(
       }
       assert.equal(start.mock.calls.length, 0, "a failed UI handoff must not start another runtime");
       assert.equal(load.mock.calls.length, 0, "a failed UI handoff must not load a new widget");
-      assert.equal(writes.mock.calls.length, 1);
+      assert.deepEqual(writes.mock.calls, [
+        [ACTIVITY_REDRAW_WIDGET_KEY, undefined],
+        [SUBAGENT_WIDGET_KEY, undefined],
+      ]);
       assert.equal(replacement.widgets.size, 0);
       assert.equal(f.context.notifications.length, 0, "stale menu errors must not use the old UI");
       assert.deepEqual(f.mock.sentMessages, [], "old jobs must not deliver stale completion");

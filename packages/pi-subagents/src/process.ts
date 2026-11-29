@@ -260,6 +260,8 @@ async function executeProcess(
     rejectPendingCommands(rpcInputError);
   };
 
+  let activityReady = false;
+  let onActivity = request.onActivity;
   const decoder = new JsonLineDecoder(
     (value) => {
       const event = value as AssistantEvent;
@@ -299,8 +301,16 @@ async function executeProcess(
         return;
       }
       if (event.type === "agent_settled") {
+        activityReady = false;
         onAgentSettled();
         return;
+      }
+      if (activityReady && onActivity) {
+        try {
+          onActivity(value);
+        } catch {
+          onActivity = undefined;
+        }
       }
       if (event.type === "message_end" && event.message?.role === "assistant") {
         const text = (event.message.content ?? [])
@@ -498,6 +508,7 @@ async function executeProcess(
             throw new Error("Subagent RPC prompt was superseded.");
           }
           ready = true;
+          activityReady = true;
           if (timeoutMs !== undefined) {
             deadline = setTimeout(() => {
               timedOut = true;

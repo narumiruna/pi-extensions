@@ -58,6 +58,7 @@ export interface ChildRequest {
   communication: BrokerCredentials;
   signal: AbortSignal;
   onControl?: (control: ChildControl) => void;
+  onActivity?: (event: unknown) => void;
 }
 
 export interface JobSummary {
