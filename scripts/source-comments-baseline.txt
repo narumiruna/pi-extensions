@@ -1181,8 +1181,6 @@
 "packages/pi-notify/src/settings.ts"	e783cc1a768872d2927d575dd1c90d96f669cf8f1071ea7d8aedf30fd6499a73
 "packages/pi-notify/src/settings.ts"	f69453a5316a29b0f8779340c88c03bdba042ae358e422d79a8300a774db3775
 "packages/pi-notify/src/text.ts"	efd7951a707a3fc5c33973861f57ad8a44eefe3d788fdcad99ab4d0ae3db7493
-"packages/pi-otel/src/config.ts"	189702eacf509a6dfc27dc280b15268c7f216b2265e556714ebbc8fce41e4737
-"packages/pi-otel/src/config.ts"	911e7d87816168e44f4f44a3249b7373971fe29c68c916c8427ddbdc86cd7091
 "packages/pi-otel/src/durable-projection.ts"	2a8815a4f1924273662011575b085ab731a509ba7f16ca15fe4c1a65441f07e4
 "packages/pi-otel/src/durable-projection.ts"	5d8e5ce4b7cd56998b396b724a441aacf0d8b6bfeece42160b7abb7e5968ae51
 "packages/pi-otel/src/durable-projection.ts"	7f2d6b65a4d7c7e4adc17ca4fa973720c82ee2046f289ad5c416b2905fb59e98

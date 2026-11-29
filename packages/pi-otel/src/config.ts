@@ -9,7 +9,6 @@ import { DEFAULT_BASE_URL } from "./runtime-defaults.js";
 export { DEFAULT_BASE_URL } from "./runtime-defaults.js";
 
 const CONFIG_FILE_NAME = "pi-otel.json";
-const LEGACY_CONFIG_FILE_NAME = "pi-langfuse.json";
 
 export interface LangfuseConfig {
   backend?: "langfuse";
@@ -36,7 +35,6 @@ export type SettingsResult = NormalizedSettings<TracingSettings> & {
   path: string;
   warnings: string[];
   missing?: true;
-  legacy?: true;
 };
 
 export function otelSettingsPath(): string {
@@ -111,20 +109,6 @@ async function readLangfuseDocumentForUpdate(path: string): Promise<Record<strin
 }
 
 export async function loadSettings(path = otelSettingsPath()): Promise<SettingsResult> {
-  const current = await readSettings(path, normalizeSettings);
-  if (!current.missing || path !== otelSettingsPath()) return current;
-
-  // Read legacy Langfuse credentials without creating or replacing the canonical file.
-  const legacy = await readSettings(join(dirname(path), LEGACY_CONFIG_FILE_NAME), normalizeLangfuseConfig);
-  // A concurrent setup can create the canonical file while the legacy read is in flight.
-  const latest = await readSettings(path, normalizeSettings);
-  return latest.missing && !legacy.missing ? { ...legacy, legacy: true } : latest;
-}
-
-async function readSettings(
-  path: string,
-  normalize: (value: unknown) => NormalizedSettings<TracingSettings>,
-): Promise<SettingsResult> {
   await configSaveQueues.get(path);
   const warnings: string[] = [];
   const permissionFailure = await ensurePrivatePermissions(path, warnings);
@@ -164,7 +148,7 @@ async function readSettings(
     };
   }
 
-  const normalized = normalize(parsed);
+  const normalized = normalizeSettings(parsed);
   if (!normalized.ok) return { ok: false, path, warnings, reason: normalized.reason };
   return { ok: true, config: normalized.config, path, warnings };
 }
