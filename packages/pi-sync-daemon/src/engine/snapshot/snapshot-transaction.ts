@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { withSessionWriteProtection } from "../host.js";
 import { syncDirectory, writeJson } from "../state/json-file.js";
 import { withLock } from "../state/lock.js";
 import { syncMutationParents } from "../state/mutation-directory-sync.js";
@@ -13,7 +14,7 @@ import { agentDirectoryConfiguredSessionDir, scanAgentDirectoryInventory } from 
 import { caseReplacementSpelling, coalesceCaseReplacements } from "./snapshot-case-replacement.js";
 import { assertProjectedAgentDirectoryBudget, recheckAgentDirectoryBudget } from "./snapshot-entry-projection.js";
 import { assertUnexcludedTargets } from "./snapshot-exclude-safety.js";
-import { withMissingTargetQueues, withTargetQueues } from "./snapshot-mutation-queues.js";
+import { createMutationParents, withMissingTargetQueues, withTargetQueues } from "./snapshot-mutation-queues.js";
 import { sessionStorageRoot } from "./snapshot-paths.js";
 import {
   prepareSessionRootTransition,
@@ -210,58 +211,61 @@ export async function applySnapshotTransaction(
           if (scoped && plan.writes.length)
             await recheckAgentDirectoryBudget(root, { deletes: [], writes: plan.writes }, options);
 
-          await retireRemovalIntent(
-            transaction.directory,
-            transaction.journal,
-            transaction.journal.entries.filter(
-              (entry) => entry.removalPending && (entry.afterImage !== "missing" || (entry.postFiles?.length ?? 0) > 0),
-            ),
-            options,
+          await withSessionWriteProtection(
+            writes.map(({ target }) => target),
+            async () => {
+              await retireRemovalIntent(
+                transaction.directory,
+                transaction.journal,
+                transaction.journal.entries.filter(
+                  (entry) =>
+                    entry.removalPending && (entry.afterImage !== "missing" || (entry.postFiles?.length ?? 0) > 0),
+                ),
+                options,
+              );
+              // Only this uninterrupted call knows which deleted writes have not attempted installation yet.
+              const uninstalledWrites = new Set(transaction.deletedWrites);
+              for (const item of writes) {
+                options.signal?.throwIfAborted();
+                const entry = entriesByTarget.get(item.target);
+                if (!entry) throw new Error("Unowned transaction target.");
+                const deletedByThisCall = uninstalledWrites.delete(entry.target);
+                if (options.scope === "agent-directory")
+                  await assertUnexcludedTargets(transaction.journal.root, [item.target], options);
+                await verifyTarget(transaction.directory, entry, transaction.journal, options, deletedByThisCall);
+                options.validateMutation?.();
+                options.signal?.throwIfAborted();
+
+                await createMutationParents(item.target, options);
+                options.validateMutation?.();
+                options.signal?.throwIfAborted();
+                const temp = path.join(path.dirname(item.target), `.pi-sync.json.${randomUUID()}.apply`);
+                try {
+                  let mode = 0o600;
+                  try {
+                    const stat = await fs.lstat(item.target);
+                    if (stat.isFile()) mode = stat.mode & 0o777;
+                  } catch (error) {
+                    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+                  }
+                  const handle = await fs.open(temp, "wx", mode);
+                  try {
+                    await handle.writeFile(item.content);
+                    await handle.sync();
+                  } finally {
+                    await handle.close();
+                  }
+                  await verifyTarget(transaction.directory, entry, transaction.journal, options, deletedByThisCall);
+                  options.validateMutation?.();
+                  options.signal?.throwIfAborted();
+                  await fs.rename(temp, item.target);
+                  await syncDirectory(path.dirname(item.target));
+                } finally {
+                  await fs.rm(temp, { force: true });
+                }
+              }
+            },
           );
-          // Only this uninterrupted call knows which deleted writes have not attempted installation yet.
-          const uninstalledWrites = new Set(transaction.deletedWrites);
-          for (const item of writes) {
-            options.signal?.throwIfAborted();
-            const entry = entriesByTarget.get(item.target);
-            if (!entry) throw new Error("Unowned transaction target.");
-            const deletedByThisCall = uninstalledWrites.delete(entry.target);
-            if (options.scope === "agent-directory")
-              await assertUnexcludedTargets(transaction.journal.root, [item.target], options);
-            await verifyTarget(transaction.directory, entry, transaction.journal, options, deletedByThisCall);
-            options.validateMutation?.();
-            options.signal?.throwIfAborted();
-
-            await fs.mkdir(path.dirname(item.target), { recursive: true });
-            options.validateMutation?.();
-            options.signal?.throwIfAborted();
-            const temp = path.join(path.dirname(item.target), `.pi-sync.json.${randomUUID()}.apply`);
-            try {
-              let mode = 0o600;
-              try {
-                const stat = await fs.lstat(item.target);
-                if (stat.isFile()) mode = stat.mode & 0o777;
-              } catch (error) {
-                if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-              }
-              const handle = await fs.open(temp, "wx", mode);
-              try {
-                await handle.writeFile(item.content);
-                await handle.sync();
-              } finally {
-                await handle.close();
-              }
-              await verifyTarget(transaction.directory, entry, transaction.journal, options, deletedByThisCall);
-              options.signal?.throwIfAborted();
-              options.validateMutation?.();
-
-              options.validateMutation?.();
-              options.signal?.throwIfAborted();
-              await fs.rename(temp, item.target);
-              await syncDirectory(path.dirname(item.target));
-            } finally {
-              await fs.rm(temp, { force: true });
-            }
-          }
           options.validateMutation?.();
           options.signal?.throwIfAborted();
           await syncMutationParents(
@@ -629,7 +633,7 @@ async function restoreQueuedTransaction(
       try {
         options.validateMutation?.();
         options.signal?.throwIfAborted();
-        await fs.mkdir(path.dirname(entry.target), { recursive: true });
+        await withSessionWriteProtection([entry.target], () => createMutationParents(entry.target, options));
         await fs.copyFile(path.join(directory, "before", entry.backupName), temporary);
         // Windows requires write access to flush an existing regular file.
         const handle = await fs.open(temporary, process.platform === "win32" ? "r+" : "r");
@@ -666,15 +670,22 @@ async function restoreQueuedTransaction(
             options.validateMutation?.();
             options.signal?.throwIfAborted();
             if (atRename === before && (await spellingMatches())) return;
-            await retireRestorationIntent(directory, journal, entry, options);
-            const { value: atInstall } = await verifyTarget(directory, entry, journal, options, atRename === "missing");
-            options.validateMutation?.();
-            options.signal?.throwIfAborted();
-            if (atInstall === before && (await spellingMatches())) return;
-
-            options.validateMutation?.();
-            options.signal?.throwIfAborted();
-            await fs.rename(temporary, entry.target);
+            await withSessionWriteProtection([entry.target], async () => {
+              const { value: atInstall } = await verifyTarget(
+                directory,
+                entry,
+                journal,
+                options,
+                atRename === "missing",
+              );
+              if (atInstall === before && (await spellingMatches())) return;
+              await retireRestorationIntent(directory, journal, entry, options);
+              const { value: armed } = await verifyTarget(directory, entry, journal, options, atRename === "missing");
+              if (armed === before && (await spellingMatches())) return;
+              options.validateMutation?.();
+              options.signal?.throwIfAborted();
+              await fs.rename(temporary, entry.target);
+            });
             await syncDirectory(path.dirname(entry.target));
           },
         );
@@ -686,7 +697,7 @@ async function restoreQueuedTransaction(
     try {
       options.validateMutation?.();
       options.signal?.throwIfAborted();
-      await fs.mkdir(path.dirname(entry.target), { recursive: true });
+      await withSessionWriteProtection([entry.target], () => createMutationParents(entry.target, options));
       await assertSafeParents(journal.root, journal.sessionRoot, entry.target);
       if (entry.kind === "directory") {
         await fs.cp(path.join(directory, "before", entry.backupName), temporary, {
@@ -711,15 +722,16 @@ async function restoreQueuedTransaction(
         options.validateMutation?.();
         options.signal?.throwIfAborted();
         if (atRename === before) return;
-        await retireRestorationIntent(directory, journal, entry, options);
-        const { value: atInstall } = await verifyTarget(directory, entry, journal, options, atRename === "missing");
-        options.validateMutation?.();
-        options.signal?.throwIfAborted();
-        if (atInstall === before) return;
-
-        options.validateMutation?.();
-        options.signal?.throwIfAborted();
-        await fs.rename(temporary, entry.target);
+        await withSessionWriteProtection([entry.target], async () => {
+          const { value: atInstall } = await verifyTarget(directory, entry, journal, options, atRename === "missing");
+          if (atInstall === before) return;
+          await retireRestorationIntent(directory, journal, entry, options);
+          const { value: armed } = await verifyTarget(directory, entry, journal, options, atRename === "missing");
+          if (armed === before) return;
+          options.validateMutation?.();
+          options.signal?.throwIfAborted();
+          await fs.rename(temporary, entry.target);
+        });
         await syncDirectory(path.dirname(entry.target));
       });
     } finally {
@@ -749,7 +761,7 @@ async function restoreScopedEntry(
   options.validateMutation?.();
   options.signal?.throwIfAborted();
 
-  await fs.mkdir(path.dirname(entry.target), { recursive: true });
+  await withSessionWriteProtection([entry.target], () => createMutationParents(entry.target, options));
   await assertSafeParents(journal.root, journal.sessionRoot, entry.target);
   if (!entry.vacantInstall) {
     await buildScopedRecoveryStage(directory, entry, options, () => persistJournal(directory, journal));
@@ -801,16 +813,17 @@ async function restoreScopedEntry(
           await persistJournal(directory, journal);
           await verifyStage();
         }
-        if ((await scopedPathIdentity(stage.payload, options)) !== stage.identity)
-          throw new Error("Staged recovery image changed before restoration; preserve evidence for review.");
-        const atInstall = await verifyTarget(directory, entry, journal, options);
-        if (atInstall.value === before && (await spellingMatches())) return;
-        if (atInstall.value !== atRename)
-          throw new Error("Transaction target changed before restoration; preserve evidence for review.");
-        options.validateMutation?.();
-        options.signal?.throwIfAborted();
-
-        await fs.rename(stage.payload, entry.target);
+        await withSessionWriteProtection([entry.target], async () => {
+          if ((await scopedPathIdentity(stage.payload, options)) !== stage.identity)
+            throw new Error("Staged recovery image changed before restoration; preserve evidence for review.");
+          const atInstall = await verifyTarget(directory, entry, journal, options);
+          if (atInstall.value === before && (await spellingMatches())) return;
+          if (atInstall.value !== atRename)
+            throw new Error("Transaction target changed before restoration; preserve evidence for review.");
+          options.validateMutation?.();
+          options.signal?.throwIfAborted();
+          await fs.rename(stage.payload, entry.target);
+        });
         await syncDirectory(path.dirname(entry.target));
         await syncDirectory(path.dirname(stage.payload));
         if ((await verifyTarget(directory, entry, journal, options)).value !== before)
@@ -875,21 +888,24 @@ async function removeOwnedTarget(
     options.validateMutation?.();
     options.signal?.throwIfAborted();
     await persistJournal(directory, journal);
-    const verified = await verifyTarget(directory, entry, journal, options);
-    options.validateMutation?.();
-    options.signal?.throwIfAborted();
-    if (restoringBefore !== undefined && verified.value === restoringBefore) return false;
-    if (current.scoped) {
-      if (current.value !== verified.value) throw new Error("Transaction removal image changed.");
-      await assertUnexcludedTargets(journal.root, [entry.target], options);
-      await removeScopedImage(entry.target, current.scoped, options);
-    } else {
+    const targets = [entry.target, ...(entry.afterTarget ? [entry.afterTarget] : [])];
+    return await withSessionWriteProtection(targets, async () => {
+      const verified = await verifyTarget(directory, entry, journal, options);
       options.validateMutation?.();
       options.signal?.throwIfAborted();
-      await fs.rm(entry.target, { recursive: true, force: true });
-    }
-    await syncDirectory(path.dirname(entry.target));
-    return true;
+      if (restoringBefore !== undefined && verified.value === restoringBefore) return false;
+      if (current.scoped) {
+        if (current.value !== verified.value) throw new Error("Transaction removal image changed.");
+        await assertUnexcludedTargets(journal.root, [entry.target], options);
+        await removeScopedImage(entry.target, current.scoped, options);
+      } else {
+        options.validateMutation?.();
+        options.signal?.throwIfAborted();
+        await fs.rm(entry.target, { recursive: true, force: true });
+      }
+      await syncDirectory(path.dirname(entry.target));
+      return true;
+    });
   } catch (error) {
     if (!scoped) throw error;
     throw new ScopedRemovalError("Scoped transaction removal stopped; preserve transaction and backup for review.", {

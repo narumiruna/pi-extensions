@@ -17,7 +17,7 @@ import { isForegroundTransferIntent } from "./foreground-transfer.js";
 import { createLegacyConsentGuard } from "./legacy-consent-guard.js";
 import { type Execute, type Execution, MAX_SETTINGS_BYTES, record } from "./protocol.js";
 import type { startServer } from "./server.js";
-import { createServiceContext, installServiceHost } from "./service-host.js";
+import { installServiceHost } from "./service-host.js";
 
 function optionsFrom(
   value: unknown,
@@ -76,7 +76,7 @@ export function createEngineService(root: string) {
       if (operation === "diff.review") {
         const { captureDiffReview } = await import("./engine/sync/diff-review-capture.js");
         execution.validate();
-        return captureDiffReview(createServiceContext(execution), payload, execution);
+        return captureDiffReview(await host.context(execution), payload, execution);
       }
       if (operation === "daemon.authorize") {
         return Boolean(await authorizeAfterExit(execution, payload));
@@ -146,7 +146,7 @@ export function createEngineService(root: string) {
         if (!original || JSON.stringify(original.parsed) !== JSON.stringify(saved)) execution.committed();
         return saved;
       }
-      const ctx = createServiceContext(execution);
+      const ctx = await host.context(execution);
       if (operation === "initialize") return initialize(ctx, execution);
       if (operation === "inspect") return inspectForClient(ctx, execution, payload);
       if (operation === "push.foreground" || operation === "pull.foreground") {

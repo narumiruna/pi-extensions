@@ -9,6 +9,7 @@ import type { ForegroundQueueOutcome } from "./foreground-queue-outcome.js";
 import { canonicalRootGuard, processExists } from "./identity.js";
 import { withCleanup } from "./lifecycle.js";
 import { type ClientFacts, type Execution, OWNERSHIP_CLEANUP_REQUIRED } from "./protocol.js";
+import { sessionPathsOverlap, sessionPresenceReader } from "./session-presence.js";
 
 class OwnershipCleanupError extends Error {
   readonly code = OWNERSHIP_CLEANUP_REQUIRED;
@@ -32,6 +33,7 @@ const scope = new AsyncLocalStorage<Scope>();
 export function installServiceHost(root: string) {
   let poisoned: "queue" | "other" | undefined;
   const assertRoot = canonicalRootGuard(root);
+  const presence = sessionPresenceReader(root);
   function current() {
     const value = scope.getStore();
     if (!value) throw new Error("Engine access requires a daemon job.");
@@ -124,6 +126,18 @@ export function installServiceHost(root: string) {
       return root;
     },
     reserveTargets: reserve,
+    protectSessionWrite: (targets, action) => {
+      const { execution } = current();
+      return presence.protect(targets, action, () => {
+        execution.validate();
+        if (
+          targets.some((target) =>
+            execution.liveClients().some((peer) => peer.sessionFile && sessionPathsOverlap(target, peer.sessionFile)),
+          )
+        )
+          throw new Error("A live client's session is protected, including after orderly exit.");
+      });
+    },
     mutate: async (target, action) =>
       reserve([target], async () => {
         const owner = current();
@@ -175,6 +189,11 @@ export function installServiceHost(root: string) {
   });
   return {
     cleanupRequired: () => poisoned !== undefined,
+    async context(execution: Execution) {
+      const files = await presence.files();
+      execution.validate();
+      return createServiceContext(execution, files);
+    },
     async runForeground<T>(execution: Execution, action: () => Promise<T>): Promise<T | ForegroundQueueOutcome> {
       const owner = current();
       if (owner.execution !== execution || !execution.clientId || owner.held.size || owner.foreground)
@@ -217,7 +236,7 @@ export function installServiceHost(root: string) {
   };
 }
 
-export function createServiceContext(execution: Execution): EngineContext {
+export function createServiceContext(execution: Execution, presenceFiles: readonly string[] = []): EngineContext {
   const initial = execution.facts();
   if (!initial) throw new Error("This operation needs an attached client.");
   const facts = () => execution.facts() ?? initial;
@@ -245,7 +264,10 @@ export function createServiceContext(execution: Execution): EngineContext {
       usesDefaultSessionDir: () => facts().sessionDir === undefined,
     },
     get protectedSessionFiles() {
-      return execution.liveClients().flatMap((peer) => (peer.sessionFile ? [peer.sessionFile] : []));
+      return [
+        ...presenceFiles,
+        ...execution.liveClients().flatMap((peer) => (peer.sessionFile ? [peer.sessionFile] : [])),
+      ];
     },
     isIdle: () => execution.participants().every((peer) => peer.idle),
     reload: async () => {

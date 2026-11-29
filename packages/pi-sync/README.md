@@ -48,6 +48,8 @@ Pi loads `dist/index.ts` from the package directory, so build Kit and complete t
 
 Extensions run with Pi's permissions, so install only packages from sources you trust.
 
+Once Pi Sync finishes starting, it protects the open session file even if sync is not configured or the daemon is not yet running. Pull and rollback do not overwrite that file, even with `--force`. Close or upgrade older Pi sessions on the same agent directory before a transfer; older versions do not publish this protection. See [write coordination](./docs/daemon-migration.md#write-coordination-and-disconnection).
+
 Update Pi Sync to get a newer bundled daemon; updating the standalone package does not change this copy. Revoke retained unattended permission before updating, then start Pi or use `/reload`. An older daemon that supports guarded upgrades is replaced only when no sync work is active. If the update is deferred, wait for the work to finish and use `/reload` again. Older builds without this check require a one-time [manual restart](./docs/daemon-migration.md#ownership-and-upgrade). `/sync daemon status` compares the running and expected builds without starting or replacing a daemon.
 
 Use a Pi runtime that satisfies this package’s declared peer floor. Installing an extension dependency does not upgrade a separately installed Pi runtime. The declared Kit floor supplies exact scrolling/paginated review and configured-keybinding support.

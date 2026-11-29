@@ -66,6 +66,7 @@ export interface EngineHost {
   allowConfigMigration?(): boolean;
   mutate<T>(target: string, action: () => Promise<T>): Promise<T>;
   reserveTargets?<T>(targets: readonly string[], action: () => Promise<T>): Promise<T>;
+  protectSessionWrite?<T>(targets: readonly string[], action: () => Promise<T>): Promise<T>;
   review(
     ctx: EngineContext,
     request: ReviewRequest,
@@ -88,4 +89,8 @@ export function getEngineRoot() {
 }
 export function withEngineMutationQueue<T>(target: string, action: () => Promise<T>) {
   return engineHost().mutate(target, action);
+}
+export function withSessionWriteProtection<T>(targets: readonly string[], action: () => Promise<T>) {
+  const protect = engineHost().protectSessionWrite;
+  return protect && targets.length ? protect(targets, action) : action();
 }

@@ -32,3 +32,4 @@ export type {
   RemoteError,
 } from "./protocol.js";
 export { MAX_SETTINGS_BYTES, OWNERSHIP_CLEANUP_REQUIRED, PROTOCOL_VERSION } from "./protocol.js";
+export { createSessionPresence, type SessionPresence } from "./session-presence.js";

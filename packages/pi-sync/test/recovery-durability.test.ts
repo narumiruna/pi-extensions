@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { configureEngineHost, engineHost } from "@narumitw/pi-sync-daemon/engine/host";
 import { initializeSync as startSession } from "@narumitw/pi-sync-daemon/engine/sync/initialization";
 import { test, vi } from "vitest";
 import { createMockContext } from "../../../test/support.js";
@@ -268,6 +269,106 @@ for (const preimage of ["file", "directory"] as const)
           assert.deepEqual(await fs.readdir(transactions), []);
         }
       }));
+
+for (const kind of ["file", "directory"] as const) {
+  test(`refused ${kind} restoration leaves removal intent available for a retry`, () =>
+    withTempHome(async (agentDir) => {
+      const target = path.join(agentDir, "custom");
+      const directory = path.join(agentDir, "pi-sync", "transactions", "interrupted");
+      const backup = path.join(directory, "before", "0");
+      const journal = path.join(directory, "journal.json");
+      await fs.mkdir(path.dirname(backup), { recursive: true });
+      if (kind === "directory") await fs.mkdir(backup);
+      await fs.writeFile(kind === "file" ? backup : path.join(backup, "old.md"), "before");
+      await fs.writeFile(
+        journal,
+        JSON.stringify({
+          version: 4,
+          root: agentDir,
+          entries: [
+            {
+              target,
+              backupName: "0",
+              kind,
+              beforeImage: kind === "file" ? fileImage("before") : directoryImage("before"),
+              afterImage: fileImage("after"),
+              postFiles: [],
+              removalPending: true,
+              replacementStarted: false,
+            },
+          ],
+        }),
+      );
+      const host = engineHost();
+      let blocked = true;
+      let refused = false;
+      configureEngineHost({
+        ...host,
+        async protectSessionWrite(targets, action) {
+          if (
+            blocked &&
+            targets.includes(target) &&
+            (await fs.readdir(agentDir)).some((name) => name.endsWith(kind === "file" ? ".restore" : ".restore-tree"))
+          ) {
+            refused = true;
+            throw new Error("test: presence refused the recovery installation");
+          }
+          return action();
+        },
+      });
+      try {
+        await assert.rejects(recoverPendingSnapshotTransactions(), /presence refused the recovery installation/u);
+        assert.equal(refused, true);
+        await assert.rejects(fs.lstat(target), { code: "ENOENT" });
+        const { entries } = JSON.parse(await fs.readFile(journal, "utf8"));
+        assert.equal(entries[0].removalPending, true);
+        assert.equal(entries[0].replacementStarted, false);
+        blocked = false;
+        await recoverPendingSnapshotTransactions();
+        assert.equal(await fs.readFile(kind === "file" ? target : path.join(target, "old.md"), "utf8"), "before");
+        await assert.rejects(fs.stat(journal), { code: "ENOENT" });
+      } finally {
+        configureEngineHost(host);
+      }
+    }));
+}
+
+test("refused forward installation leaves rollback possible after the protected path is released", () =>
+  withTempHome(async (agentDir) => {
+    await fs.mkdir(agentDir, { recursive: true });
+    const target = path.join(agentDir, "custom");
+    await fs.writeFile(target, "before");
+    const host = engineHost();
+    let blocked = true;
+    configureEngineHost({
+      ...host,
+      async protectSessionWrite(targets, action) {
+        if (blocked && targets.includes(target) && !(await fs.readdir(agentDir)).includes("custom"))
+          throw new Error("test: presence refused installation on the missing path");
+        return action();
+      },
+    });
+    try {
+      await assert.rejects(
+        applySnapshotTransaction({
+          deletes: [target],
+          writes: [{ target, content: Buffer.from("after") }],
+        }),
+        /guarded recovery requires review/u,
+      );
+      const transactions = path.join(agentDir, "pi-sync", "transactions");
+      const [pending] = await fs.readdir(transactions);
+      const { entries } = JSON.parse(await fs.readFile(path.join(transactions, pending, "journal.json"), "utf8"));
+      assert.equal(entries[0].removalPending, true);
+      assert.equal(entries[0].replacementStarted, false);
+      blocked = false;
+      await recoverPendingSnapshotTransactions();
+      assert.equal(await fs.readFile(target, "utf8"), "before");
+      assert.deepEqual(await fs.readdir(transactions), []);
+    } finally {
+      configureEngineHost(host);
+    }
+  }));
 
 test("directory-to-file rename failure retains ambiguous evidence for review", async () =>
   withTempHome(async (agentDir) => {

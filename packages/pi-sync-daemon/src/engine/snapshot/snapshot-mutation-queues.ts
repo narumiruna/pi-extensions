@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { type EngineHost, engineHost, withEngineMutationQueue as withFileMutationQueue } from "../host.js";
+import { syncDirectory } from "../state/json-file.js";
 
 type MutationGuards = { signal?: AbortSignal; validateMutation?: () => void };
 
@@ -70,6 +71,24 @@ async function assertCanonicalParent(target: string, options: MutationGuards) {
 
 export async function assertCanonicalMutationTargets(targets: readonly string[], options: MutationGuards) {
   for (const target of targets) await assertCanonicalParent(target, options);
+}
+
+export async function createMutationParents(target: string, options: MutationGuards) {
+  const parent = path.dirname(target);
+  if (!(await targetMissing(parent, options))) return;
+  await assertCanonicalParent(target, options);
+  const missing: string[] = [];
+  for (let directory = parent; await targetMissing(directory, options); directory = path.dirname(directory)) {
+    if (directory === path.dirname(directory)) throw new Error("Snapshot target has no existing ancestor.");
+    missing.unshift(directory);
+  }
+  for (const directory of missing) {
+    assertCurrent(options);
+    await fs.mkdir(directory);
+    assertCurrent(options);
+    await syncDirectory(path.dirname(directory));
+    assertCurrent(options);
+  }
 }
 
 export async function withTargetQueues<T>(

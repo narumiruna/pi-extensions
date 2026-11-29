@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { constants, type Stats } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { withEngineMutationQueue as withFileMutationQueue } from "../host.js";
+import { withEngineMutationQueue as withFileMutationQueue, withSessionWriteProtection } from "../host.js";
 import { agentDir } from "../snapshot/session-paths.js";
 import {
   agentDirectoryConfiguredSessionDir,
@@ -18,7 +18,7 @@ import {
   recheckAgentDirectoryBudget,
 } from "../snapshot/snapshot-entry-projection.js";
 import { assertUnexcludedTargets } from "../snapshot/snapshot-exclude-safety.js";
-import { assertCanonicalMutationTargets } from "../snapshot/snapshot-mutation-queues.js";
+import { assertCanonicalMutationTargets, createMutationParents } from "../snapshot/snapshot-mutation-queues.js";
 import { sessionStorageRoot } from "../snapshot/snapshot-paths.js";
 import { snapshotBase64Size } from "../snapshot/snapshot-payload.js";
 import type { Snapshot, SnapshotOptions } from "../snapshot/snapshot-types.js";
@@ -509,18 +509,17 @@ export async function applyMergedSnapshot(
     if (options.scope === "agent-directory" && plan.deletes.length)
       await recheckAgentDirectoryBudget(root, plan, options);
     for (const target of plan.deletes) {
-      let kind = await revalidateTarget(target);
-      try {
-        const stat = await fs.lstat(target);
-        await validate();
-        kind = stat.isDirectory() ? "directory" : "file";
-        if (checkApplyImage) await requireReviewedApplyImage();
-        if (kind === "directory")
-          await fs.rmdir(target); // Only an empty, reviewed directory may be replaced.
-        else if (kind === "file") await fs.rm(target, { force: true });
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-      }
+      if (checkApplyImage) await requireReviewedApplyImage();
+      await withSessionWriteProtection([target], async () => {
+        const kind = await revalidateTarget(target);
+        try {
+          if (kind === "directory")
+            await fs.rmdir(target); // Only an empty, reviewed directory may be replaced.
+          else if (kind === "file") await fs.rm(target, { force: true });
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+        }
+      });
       await syncDirectory(path.dirname(target));
     }
     const requireAbsentDestinations = async () => {
@@ -558,7 +557,10 @@ export async function applyMergedSnapshot(
 
         await assertFilesystemTarget(root, relative, options, new Set());
         if (checkApplyImage) await requireReviewedApplyImage();
-        await fs.mkdir(path.dirname(item.target), { recursive: true });
+        await withSessionWriteProtection([item.target], async () => {
+          await validate();
+          await createMutationParents(item.target, options);
+        });
         const temporary = path.join(path.dirname(item.target), `.pi-sync.json.${randomUUID()}.apply`);
         let mode = 0o600;
         try {
@@ -574,8 +576,10 @@ export async function applyMergedSnapshot(
           } finally {
             await handle.close();
           }
-          await revalidateTarget(item.target);
-          await fs.rename(temporary, item.target);
+          await withSessionWriteProtection([item.target], async () => {
+            await revalidateTarget(item.target);
+            await fs.rename(temporary, item.target);
+          });
           await syncDirectory(path.dirname(item.target));
         } finally {
           await fs.rm(temporary, { force: true });
