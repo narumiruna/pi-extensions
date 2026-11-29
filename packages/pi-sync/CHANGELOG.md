@@ -1,5 +1,11 @@
 # @narumitw/pi-sync
 
+## 0.70.2
+
+### Patch Changes
+
+- d114af2: Bundle the daemon that writes the operational `pi-sync-lifecycle.log`. The separate Debug mode log, `pi-sync.log`, is unchanged.
+
 ## 0.70.1
 
 ### Patch Changes
