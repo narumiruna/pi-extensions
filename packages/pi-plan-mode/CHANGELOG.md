@@ -1,5 +1,11 @@
 # @narumitw/pi-plan-mode
 
+## 0.63.4
+
+### Patch Changes
+
+- ef2bb4a: Restore missing mode instructions and approved plans after retained history without moving them on later requests. Preserve Pi system and tool updates in place on hosts that support full-transcript hooks.
+
 ## 0.63.3
 
 ### Patch Changes
