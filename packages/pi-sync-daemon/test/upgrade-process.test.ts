@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, onTestFinished, test, vi } from "vitest";
 import { ensureDaemon } from "../src/client.js";
+import { inspectDaemonStatus } from "../src/daemon-status.js";
 import {
   daemonPaths,
   privateDirectory,
@@ -93,6 +94,16 @@ async function listenOlderDaemon({ paths, owner }: Awaited<ReturnType<typeof fix
   await new Promise<void>((resolve, reject) => server.listen(endpoint.endpoint, resolve).once("error", reject));
   await publishIdentity(paths, owner);
 }
+
+test("status reports the legacy log for an older owner even when a prefixed log exists", async () => {
+  const instance = await fixture();
+  const { paths } = instance;
+  await fs.writeFile(path.join(paths.directory, "pi-sync-lifecycle.log"), "previous owner evidence\n", { mode: 0o600 });
+  await listenOlderDaemon(instance, () => {});
+  const status = await inspectDaemonStatus(paths.root);
+  assert.equal(status.running, true);
+  assert.equal(status.lifecycleLog, path.join(paths.directory, "lifecycle.log"));
+});
 
 test.runIf(process.platform === "linux")(
   "uses the real Linux birth marker when procfs is available",

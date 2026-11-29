@@ -860,6 +860,7 @@ export async function startServer(root: string, execute: Execute, hooks: ServerH
         buildVersion: DAEMON_BUILD_VERSION,
         ...(DAEMON_BUILD_ID && { buildId: DAEMON_BUILD_ID }),
         upgradeStop: 1,
+        prefixedLifecycleLog: true,
         root: identity.root,
         instance: identity.instance,
         pid: identity.pid,

@@ -149,6 +149,7 @@ test("root-bound local handshake rejects a second live daemon and authenticates 
         buildVersion: DAEMON_BUILD_VERSION,
         ...(DAEMON_BUILD_ID && { buildId: DAEMON_BUILD_ID }),
         upgradeStop: 1,
+        prefixedLifecycleLog: true,
         root,
         instance: server.identity.instance,
         pid: process.pid,

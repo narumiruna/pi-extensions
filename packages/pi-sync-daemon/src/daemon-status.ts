@@ -3,6 +3,7 @@ import { gt } from "semver";
 import { DAEMON_BUILD_ID, DAEMON_BUILD_VERSION } from "./build-version.js";
 import { hello } from "./client-transport.js";
 import { processExited, readIdentity, readUpgradeOwner, runtimePaths } from "./identity.js";
+import { LIFECYCLE_LOG_FILENAME } from "./lifecycle-log.js";
 import { PROTOCOL_VERSION } from "./protocol.js";
 
 export async function inspectDaemonStatus(root: string, signal?: AbortSignal) {
@@ -38,7 +39,7 @@ export async function inspectDaemonStatus(root: string, signal?: AbortSignal) {
       ...(build.buildId && { buildId: build.buildId }),
       buildComparison: compareBuild(build),
       ...(build.upgradeStop && { guardedUpgrade: true }),
-      lifecycleLog: path.join(paths.directory, "lifecycle.log"),
+      lifecycleLog: path.join(paths.directory, build.prefixedLifecycleLog ? LIFECYCLE_LOG_FILENAME : "lifecycle.log"),
     };
   } catch {
     signal?.throwIfAborted();

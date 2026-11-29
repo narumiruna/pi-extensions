@@ -1,6 +1,7 @@
 import { closeSync, constants, fstatSync, ftruncateSync, lstatSync, openSync, type Stats, writeSync } from "node:fs";
 import path from "node:path";
 
+export const LIFECYCLE_LOG_FILENAME = "pi-sync-lifecycle.log";
 const MAX_BYTES = 8192;
 type Phase = "starting" | "ready" | "drained" | "failed";
 /** Bounded lifecycle facts only: never log payloads, credentials, provider output, or exception text. */
@@ -10,7 +11,7 @@ export function openLifecycleLog(directory: string) {
     (!process.getuid || value.uid === process.getuid()) && (process.platform === "win32" || (value.mode & 0o077) === 0);
   if (!parent.isDirectory() || parent.isSymbolicLink() || !privateOwner(parent))
     throw new Error("Unsafe lifecycle log directory.");
-  const target = path.join(directory, "lifecycle.log");
+  const target = path.join(directory, LIFECYCLE_LOG_FILENAME);
   const handle = openSync(
     target,
     constants.O_CREAT | constants.O_APPEND | constants.O_RDWR | (constants.O_NOFOLLOW ?? 0),
