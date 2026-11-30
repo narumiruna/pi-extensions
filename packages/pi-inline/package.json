@@ -1,6 +1,6 @@
 {
   "name": "@narumitw/pi-inline",
-  "version": "0.7.4",
+  "version": "0.7.5",
   "description": "Style inline badges and preview local file links in Pi's terminal UI.",
   "type": "module",
   "license": "MIT",
