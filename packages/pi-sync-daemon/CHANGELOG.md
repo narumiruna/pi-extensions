@@ -1,5 +1,11 @@
 # @narumitw/pi-sync-daemon
 
+## 0.16.3
+
+### Patch Changes
+
+- 2c80989: Update the pinned Pi SDK to 1.7.0 in the embedded and standalone Sync daemon.
+
 ## 0.16.2
 
 ### Patch Changes
