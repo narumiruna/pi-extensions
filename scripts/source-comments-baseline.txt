@@ -1409,7 +1409,6 @@
 "packages/pi-starship/src/format/style.ts"	ba3ee917e2e0e2f2c37749b1e997829c25fda32eb101e6008e880931a6dd6b2d
 "packages/pi-starship/src/format/style.ts"	c515fd50badfc5c561816e9360e1fec16cbc07ec39d8cd5cf0d02a884db27ae7
 "packages/pi-starship/src/format/terminal-safety.ts"	90a070b790c6675cd8762137959be4eb04b7113a9bbef324fed56bbe4fbcbcf3
-"packages/pi-starship/src/format/terminal-safety.ts"	a806af8316d04fc09e45e22c0c6de1835f59ed17f4f4a50b6fd2c725e8c41928
 "packages/pi-starship/src/format/theme-colors.ts"	9b6301f873c87c7cf80563c79f8b3ab2f12ae9c9f4cb36d9461d00753b26e2cd
 "packages/pi-starship/src/format/theme-colors.ts"	a13350cc81718b27049092cc02f84c954ea78e07e6c188e7a0c8a948fb7e7254
 "packages/pi-starship/src/format/theme-colors.ts"	cfe14265872ef843e4e5c33342c632bb9006b2a56c9a94b7b66445753369a185

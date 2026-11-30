@@ -14,6 +14,7 @@ Use this authoritative public reference whenever a question or change involves a
 | `git_worktree` | `$symbol`, `$name`, `$path` | Linked worktree name and top-level path |
 | `git_branch` | `$symbol`, `$branch`, `$remote_name`, `$remote_branch` | Local branch and upstream |
 | `github_pr` | `$symbol`, `$number`, `$link`, `$state`, `$checks`, `$review`, `$status` | Current-branch GitHub pull request |
+| `gitlab_mr` | `$symbol`, `$number`, `$link`, `$state`, `$pipeline`, `$review`, `$status` | Current-branch GitLab merge request; disabled by default |
 | `git_commit` | `$symbol`, `$hash`, `$tag` | HEAD hash (seven characters by default) and optional tag |
 | `git_state` | `$symbol`, `$state`, `$progress_current`, `$progress_total` | Rebase, merge, revert, cherry-pick, bisect, or mail-apply state |
 | `git_metrics` | `$symbol`, `$added`, `$deleted` | Added/deleted line totals from the working tree diff |
@@ -342,6 +343,57 @@ Aggregates preserve Pi counters: deleted = index+worktree deleted; modified = wo
 `$ahead_behind` selects divergence when both counts are positive, otherwise ahead, behind, or up-to-date.
 Up-to-date requires a known tracked zero/zero relation, not merely absent upstream metadata, and its default template is empty.
 Clean output, symbols, count style, and ordering remain unchanged unless configured.
+
+### GitLab merge requests
+
+`gitlab_mr` is disabled by default and is not in the built-in root format or presets. Set `disabled = false` and include `$gitlab_mr` or `$all` in the root format to enable it. It can coexist with `github_pr` without changing that module's behavior.
+See [GitLab runtime and security](runtime-and-security.md#gitlab-merge-requests) for `glab` setup, network queries, and refresh behavior.
+
+| Variable | Output |
+| --- | --- |
+| `$symbol` | Configurable prefix, `MR ` by default. |
+| `$number` | The project-local MR number (IID), such as `42`, not the global ID. |
+| `$link` | `!42` linked when Pi enables terminal hyperlinks and the URL is HTTP(S) with no credentials or terminal controls; plain `!42` otherwise. |
+| `$state` | `open`, `draft`, `merged`, or `closed`. |
+| `$pipeline` | The MR's head pipeline result, not a count of checks. |
+| `$review` | `R×` for changes explicitly requested, `R✓` for confirmed approval, or empty. There is no `R?`. |
+| `$status` | The highest-priority compact result, or empty. |
+
+A merged or closed MR returned by `glab` appears for up to 24 hours after a valid `merged_at` or `closed_at` timestamp for that state. It expires without waiting for the next poll. The module does not use `updated_at` or search MR history.
+
+`$pipeline` reads `head_pipeline.status`:
+
+| GitLab status | Output | Meaning |
+| --- | --- | --- |
+| `success` | `✓` | Succeeded |
+| `failed` | `×` | Failed |
+| `created`, `waiting_for_resource`, `preparing`, `pending`, `running`, `scheduled` | `…` | Not finished |
+| `manual` | `!` | Waiting for manual action |
+| `canceled` | `⊘` | Canceled |
+| `skipped` | `-` | Skipped |
+| Missing or unknown | Empty | No confirmed result |
+
+Review is evaluated only for open or draft MRs when the applied module format uses `$review` or `$status`. `R×` takes precedence when `detailed_merge_status` is `requested_changes` or a valid reviewers response reports that state for a reviewer.
+Otherwise `R✓` requires valid reviewer data with no changes requested, an explicit `approvals_left: 0`, and at least one valid approval in `approved_by`. If `approved` is present, it must be `true`.
+The module reads one page of up to 100 reviewers. If the page is full, it can still report an explicit request for changes, but it does not assume the list is complete enough to confirm approval.
+Zero required approvals without actual approval, assigned reviewers, and unrelated merge blockers do not count. GitLab version, tier, and permissions can limit the available evidence. For example, Community Edition can omit `approvals_left`, so `R✓` stays empty when that field is absent. Missing or inconclusive review data does not hide the MR or pipeline and does not mean the MR was rejected.
+
+`$status` takes the first available result in this order:
+
+1. `M` (merged), `C` (closed), or `D` (draft).
+2. Failed pipeline (`×`).
+3. Changes requested (`R×`).
+4. Unfinished pipeline (`…`) or manual action (`!`).
+5. Confirmed approval (`R✓`).
+6. Any other pipeline result (`✓`, `⊘`, or `-`).
+
+The default format omits the separator dot when `$status` is empty. To show pipeline and review together, keep the module enabled and set its format:
+
+```toml
+[gitlab_mr]
+disabled = false
+format = "[ $symbol$link( $pipeline)( $review) ]($style)"
+```
 
 ### Time formats, zones, and ranges
 

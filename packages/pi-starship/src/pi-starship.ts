@@ -11,7 +11,6 @@ import type { StarshipCommandOptions } from "./commands.js";
 import { type LoadedStarshipConfig, loadStarshipConfig, type StarshipConfig, settingsFilePath } from "./config.js";
 import { gitSnapshotEqual, readGitSnapshot } from "./modules/git/runtime.js";
 import {
-  type GithubPrSnapshot,
   type GitSnapshot,
   inspectStatuslineModules,
   reachableModuleRequirements,
@@ -22,7 +21,9 @@ import {
 } from "./modules/index.js";
 import { execWorkspaceCommand } from "./runtime/command.js";
 import { githubPrSnapshotEqual, queryGithubPr } from "./runtime/github-pr.js";
+import { gitlabMrSnapshotEqual, queryGitlabMr } from "./runtime/gitlab-mr.js";
 import { AsyncRefreshController } from "./runtime/refresh-controller.js";
+import { ReviewRefresh } from "./runtime/review-refresh.js";
 import {
   collectWorkspaceSnapshot,
   type WorkspaceExec,
@@ -32,9 +33,7 @@ import {
 import { createFooterHistoryReader, summarizeFooterUsage } from "./usage.js";
 
 const REFRESH_INTERVAL_MS = 30_000;
-const GITHUB_PR_REFRESH_INTERVAL_MS = 60_000;
 const EVENT_DEBOUNCE_MS = 250;
-const MAX_TIMER_DELAY_MS = 2_147_483_647;
 const EMPTY_TOKEN_TOTALS = summarizeFooterUsage([]);
 
 type StarshipCommands = typeof import("./commands.js");
@@ -57,7 +56,6 @@ interface RuntimeState {
   thinkingLevel: string;
   lastCompletedTool?: string;
   git?: GitSnapshot;
-  githubPr?: GithubPrSnapshot;
   workspace?: WorkspaceSnapshot;
   requestRender?: () => void;
   renderPreview?: (loaded: LoadedStarshipConfig, width: number) => string[];
@@ -79,6 +77,7 @@ interface GitRefreshInput {
 interface PiStarshipOptions {
   gitExec?: WorkspaceExec;
   githubPrExec?: WorkspaceExec;
+  gitlabMrExec?: WorkspaceExec;
 }
 
 export default function piStarship(pi: ExtensionAPI, options: PiStarshipOptions = {}) {
@@ -100,13 +99,8 @@ export default function piStarship(pi: ExtensionAPI, options: PiStarshipOptions 
   let disposeFooter: (() => void) | undefined;
   let footerCollecting = false;
   let eventDebounceTimer: ReturnType<typeof setTimeout> | undefined;
-  let githubPrRefreshTimer: ReturnType<typeof setInterval> | undefined;
-  let githubPrExpiryTimer: ReturnType<typeof setTimeout> | undefined;
-  let githubPrGeneration = 0;
-
   const refresh = () => runtime.requestRender?.();
   const ownsRuntime = (ctx: ExtensionContext) => sessionOwner === ctx.sessionManager;
-  const githubPrExec = options.githubPrExec ?? execWorkspaceCommand;
   const gitController = new AsyncRefreshController<GitRefreshInput, GitSnapshot | undefined>({
     async read(input, signal) {
       const requirements = reachableModuleRequirements(input.config);
@@ -141,14 +135,17 @@ export default function piStarship(pi: ExtensionAPI, options: PiStarshipOptions 
       refresh();
     },
   });
-  const githubPrController = new AsyncRefreshController<Pick<RefreshTarget, "cwd">, GithubPrSnapshot | undefined>({
-    read: (input, signal) => queryGithubPr(githubPrExec, input.cwd, signal),
+  const githubPr = new ReviewRefresh({
+    read: (input: { cwd: string }, signal) =>
+      queryGithubPr(options.githubPrExec ?? execWorkspaceCommand, input.cwd, signal),
     equal: githubPrSnapshotEqual,
-    publish(snapshot) {
-      runtime.githubPr = snapshot;
-      scheduleGithubPrExpiry(snapshot);
-      refresh();
-    },
+    onChange: refresh,
+  });
+  const gitlabMr = new ReviewRefresh({
+    read: (input: { cwd: string; needsReview: boolean }, signal) =>
+      queryGitlabMr(options.gitlabMrExec ?? execWorkspaceCommand, { ...input, signal }),
+    equal: gitlabMrSnapshotEqual,
+    onChange: refresh,
   });
   const workspaceController = new AsyncRefreshController<WorkspaceRefreshInput, WorkspaceSnapshot>({
     async read(input, signal) {
@@ -202,63 +199,28 @@ export default function piStarship(pi: ExtensionAPI, options: PiStarshipOptions 
     workspaceController.start(target.generation);
   }
 
-  function clearGithubPrTimers() {
-    if (githubPrRefreshTimer) clearInterval(githubPrRefreshTimer);
-    if (githubPrExpiryTimer) clearTimeout(githubPrExpiryTimer);
-    githubPrRefreshTimer = undefined;
-    githubPrExpiryTimer = undefined;
+  function stopReviews() {
+    githubPr.stop();
+    gitlabMr.stop();
   }
 
-  function stopGithubPr() {
-    clearGithubPrTimers();
-    githubPrController.stop();
-    runtime.githubPr = undefined;
-  }
-
-  function githubPrReachable(): boolean {
-    return Boolean(loaded && !isNativeFooter(loaded) && reachableModuleRequirements(loaded.config).has("github_pr"));
-  }
-
-  function startGithubPr(target: RefreshTarget): boolean {
-    if (!isActiveTarget(target)) return false;
-    stopGithubPr();
-    if (!githubPrReachable()) return false;
-    githubPrController.start(++githubPrGeneration);
-    githubPrRefreshTimer = setInterval(() => {
-      requestGithubPr(target);
-    }, GITHUB_PR_REFRESH_INTERVAL_MS);
-    githubPrRefreshTimer.unref?.();
-    return true;
-  }
-
-  function requestGithubPr(target: RefreshTarget) {
-    if (!isActiveTarget(target) || !githubPrReachable()) return;
-    githubPrController.request({ cwd: target.cwd });
-  }
-
-  function scheduleGithubPrExpiry(snapshot: GithubPrSnapshot | undefined) {
-    if (githubPrExpiryTimer) clearTimeout(githubPrExpiryTimer);
-    githubPrExpiryTimer = undefined;
-    if (snapshot?.expiresAt === undefined) return;
-    const target = activeTarget;
-    if (!target) return;
-    const delay = snapshot.expiresAt - Date.now();
-    if (delay <= 0) {
-      runtime.githubPr = undefined;
-      githubPrController.clear();
-      refresh();
-      return;
-    }
-    githubPrExpiryTimer = setTimeout(
-      () => {
-        githubPrExpiryTimer = undefined;
-        if (!isActiveTarget(target) || runtime.githubPr !== snapshot) return;
-        scheduleGithubPrExpiry(snapshot);
-      },
-      Math.min(delay, MAX_TIMER_DELAY_MS),
+  function startReviews(target: RefreshTarget) {
+    if (!isActiveTarget(target) || !loaded || isNativeFooter(loaded)) return;
+    const requirements = reachableModuleRequirements(loaded.config);
+    const variables = requirements.get("gitlab_mr");
+    githubPr.start(requirements.has("github_pr") ? { cwd: target.cwd } : undefined);
+    gitlabMr.start(
+      variables ? { cwd: target.cwd, needsReview: variables.has("review") || variables.has("status") } : undefined,
     );
-    githubPrExpiryTimer.unref?.();
   }
+
+  function requestReviews(target: RefreshTarget) {
+    if (!isActiveTarget(target)) return;
+    githubPr.request();
+    gitlabMr.request();
+  }
+
+  const collectReviewSnapshots = () => ({ githubPr: githubPr.current, gitlabMr: gitlabMr.current });
 
   const releaseFooter = () => {
     const context = footerContext;
@@ -271,7 +233,7 @@ export default function piStarship(pi: ExtensionAPI, options: PiStarshipOptions 
     clearDebounce();
     gitController.stop();
     workspaceController.stop();
-    stopGithubPr();
+    stopReviews();
     runtime.git = undefined;
     runtime.workspace = undefined;
     runtime.requestRender = undefined;
@@ -302,7 +264,7 @@ export default function piStarship(pi: ExtensionAPI, options: PiStarshipOptions 
     if (collect) {
       gitController.start(target.generation);
       workspaceController.start(target.generation);
-      startGithubPr(target);
+      startReviews(target);
     }
 
     ctx.ui.setFooter((tui, theme, footerData) => {
@@ -314,7 +276,7 @@ export default function piStarship(pi: ExtensionAPI, options: PiStarshipOptions 
           requirements = reachableModuleRequirements(config);
           cachedConfig = config;
         }
-        return runtimeSnapshot(ctx, footerData, runtime, history, requirements);
+        return runtimeSnapshot(ctx, footerData, runtime, collectReviewSnapshots(), history, requirements);
       };
       runtime.requestRender = () => tui.requestRender();
       runtime.renderPreview = (preview, width) => {
@@ -327,7 +289,7 @@ export default function piStarship(pi: ExtensionAPI, options: PiStarshipOptions 
       runtime.inspect = (current) =>
         inspectStatuslineModules(
           current.config,
-          runtimeSnapshot(ctx, footerData, runtime, history),
+          runtimeSnapshot(ctx, footerData, runtime, collectReviewSnapshots(), history),
           runtime.footerWidth ?? 80,
         );
       const unsubscribe = footerData.onBranchChange(() => {
@@ -339,9 +301,9 @@ export default function piStarship(pi: ExtensionAPI, options: PiStarshipOptions 
         runtime.git = undefined;
         restartLocalControllers(target);
         clearDebounce();
-        startGithubPr(target);
+        startReviews(target);
         requestRefresh(target);
-        requestGithubPr(target);
+        requestReviews(target);
         tui.requestRender();
       });
       let lastRender:
@@ -405,7 +367,7 @@ export default function piStarship(pi: ExtensionAPI, options: PiStarshipOptions 
           clearDebounce();
           gitController.stop();
           workspaceController.stop();
-          stopGithubPr();
+          stopReviews();
           runtime.git = undefined;
           runtime.workspace = undefined;
           runtime.requestRender = undefined;
@@ -434,7 +396,7 @@ export default function piStarship(pi: ExtensionAPI, options: PiStarshipOptions 
       };
     });
     requestRefresh(target, "initial");
-    requestGithubPr(target);
+    requestReviews(target);
   };
 
   const installFooter = (ctx: ExtensionContext) => {
@@ -484,9 +446,9 @@ export default function piStarship(pi: ExtensionAPI, options: PiStarshipOptions 
       const target = activeTarget;
       if (target && target === previousTarget) {
         restartLocalControllers(target);
-        startGithubPr(target);
+        startReviews(target);
         requestRefresh(target);
-        requestGithubPr(target);
+        requestReviews(target);
       }
       refresh();
     },
@@ -511,6 +473,7 @@ export default function piStarship(pi: ExtensionAPI, options: PiStarshipOptions 
               getExtensionStatuses: () => new Map(),
             },
             runtime,
+            collectReviewSnapshots(),
           ),
           width,
           getCapabilities().trueColor,
@@ -596,7 +559,7 @@ export default function piStarship(pi: ExtensionAPI, options: PiStarshipOptions 
     runtime.isStreaming = false;
     scheduleRefresh(ctx);
     const target = activeTarget;
-    if (target?.sessionManager === ctx.sessionManager) requestGithubPr(target);
+    if (target?.sessionManager === ctx.sessionManager) requestReviews(target);
     refresh();
   });
   pi.on("ui_prompt_start", (event, ctx) => {
@@ -729,6 +692,7 @@ function runtimeSnapshot(
   ctx: ExtensionContext,
   footerData: Pick<ReadonlyFooterDataProvider, "getGitBranch" | "getExtensionStatuses">,
   runtime: RuntimeState,
+  reviews: Pick<StarshipRuntimeSnapshot, "githubPr" | "gitlabMr">,
   history = createFooterHistoryReader(ctx.sessionManager),
   requirements?: ReturnType<typeof reachableModuleRequirements>,
 ): StarshipRuntimeSnapshot {
@@ -762,7 +726,7 @@ function runtimeSnapshot(
     gitMetrics: runtime.git?.metrics,
     gitStatus: runtime.git?.status,
     gitWorktree: runtime.git?.worktree,
-    githubPr: runtime.githubPr,
+    ...reviews,
     workspace: runtime.workspace,
     extensionStatuses: footerData.getExtensionStatuses(),
     now: new Date(),

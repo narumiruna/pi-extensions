@@ -17,6 +17,7 @@ import { gitStateModule } from "./git/state.js";
 import { gitStatusModule } from "./git/status.js";
 import { gitWorktreeModule } from "./git/worktree.js";
 import { githubPrModule } from "./github-pr.js";
+import { gitlabMrModule } from "./gitlab-mr.js";
 import { jujutsuModules } from "./jujutsu.js";
 import { languageModules } from "./languages.js";
 import { modelModule } from "./model.js";
@@ -39,6 +40,7 @@ const MODULE_IMPLEMENTATIONS = [
   gitWorktreeModule,
   gitBranchModule,
   githubPrModule,
+  gitlabMrModule,
   gitCommitModule,
   gitStateModule,
   gitMetricsModule,
@@ -92,6 +94,7 @@ const MODULE_DESCRIPTIONS = {
   git_status: "Current Git worktree and index status summary.",
   git_worktree: "Current linked Git worktree identity.",
   github_pr: "Current branch's GitHub pull request state, checks, and review.",
+  gitlab_mr: "Current branch's GitLab merge request state, pipeline, and review.",
   golang: "Go version detected in the current workspace.",
   guix_shell: "Current Guix shell state.",
   hostname: "Current host name, normally shown for remote sessions.",

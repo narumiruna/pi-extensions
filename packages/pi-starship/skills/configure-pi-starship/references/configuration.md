@@ -12,7 +12,7 @@ The only configuration source is:
 
 When this file is absent, the extension uses Pi's native footer without creating the file or its parent directory.
 The built-in Starship example remains an editing seed; saving it enables a Starship footer, not Pi's native footer.
-Its root is the explicit sequence `$brand$model$thinking$directory` `$git_branch$git_status$activity$context$time`; it does not start the opt-in GitHub PR query.
+Its root is the explicit sequence `$brand$model$thinking$directory` `$git_branch$git_status$activity$context$time`; it does not reach `$github_pr` or `$gitlab_mr`.
 The first successful settings save creates the file atomically.
 Existing malformed documents are never overwritten.
 
@@ -191,7 +191,7 @@ An exact match is **Currently applied** and cannot be selected again; editing an
 Use **Restore built-in…** for deterministic recovery.
 
 The bundled presets use only pi-starship's local Pi and Git snapshot modules.
-They do not enable the GitHub PR query, cloud/deployment readers, or optional command-backed workspace collectors.
+They do not start GitHub PR or GitLab MR queries, cloud/deployment readers, or optional command-backed workspace collectors.
 They adapt upstream colors and layouts to Pi's runtime information; they do not execute or load Starship, Lualine, Tmux, Powerlevel10k, or Oh My Posh configurations.
 There is no `/starship preset` textual route and no remote preset download.
 
@@ -566,7 +566,7 @@ Invalid literal style expressions warn and render unstyled.
 An invalid root format falls back to the built-in root format; an invalid module format or catalog-owned style field falls back only at that field's module scope.
 `/starship status` reports warnings.
 
-The background-free defaults are: `brand = "bold white"`, `provider`/`model` = `"bold blue"`, `thinking`/`git_branch`/`turn` = `"bold purple"`, `directory`/`git_worktree` = `"cyan bold"`, `github_pr = "bold blue"`, `git_commit = "green bold"`, `git_state`/`activity`/`time` = `"bold yellow"`, `git_status = "red bold"`, `tokens = "bold cyan"`, `cache = "bold green"`, `extension_status = "dimmed white"`, `direnv = "bold bright-yellow"`, and `fill = "bold black"`.
+The background-free defaults are: `brand = "bold white"`, `provider`/`model` = `"bold blue"`, `thinking`/`git_branch`/`turn` = `"bold purple"`, `directory`/`git_worktree` = `"cyan bold"`, `github_pr = "bold blue"`, `git_commit = "green bold"`, `git_state`/`gitlab_mr`/`activity`/`time` = `"bold yellow"`, `git_status = "red bold"`, `tokens = "bold cyan"`, `cache = "bold green"`, `extension_status = "dimmed white"`, `direnv = "bold bright-yellow"`, and `fill = "bold black"`.
 Context, cost, battery, metrics, Jujutsu IDs, and username use state/multi-style fields; see below and the [complete module catalog](module-catalog.md).
 
 ### Pi theme colors

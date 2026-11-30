@@ -1,8 +1,14 @@
+import { getCapabilities } from "@earendil-works/pi-tui";
 import { sanitizeTerminalDocument } from "@narumitw/pi-tui-kit/terminal-document";
 
 const PREFIX = "\u001b]8;;";
 const BEL = "\u0007";
 const ST = "\u001b\\";
+
+export function formatTerminalHyperlink(value: unknown, label: string): string {
+  const url = typeof value === "string" && getCapabilities().hyperlinks ? safeHyperlinkUrl(value) : undefined;
+  return url ? `${PREFIX}${url}${BEL}${label}${PREFIX}${BEL}` : label;
+}
 
 /** Preserve layout and supported HTTP(S) links, never arbitrary terminal controls. */
 export function sanitizeFormatText(value: string): string {
@@ -59,7 +65,6 @@ function findLinkEnd(value: string, start: number): { start: number; end: number
   return undefined;
 }
 
-/** Match the URL policy used by the GitHub collector before generating OSC 8. */
 function safeHyperlinkUrl(value: string): string | undefined {
   if (
     value.length > 4_096 ||

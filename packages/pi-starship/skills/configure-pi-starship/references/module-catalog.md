@@ -27,7 +27,7 @@ All enum values are case-sensitive.
 
 ## Catalog order
 
-`brand` → `provider` → `model` → `thinking` → `directory` → `git_worktree` → `git_branch` → `github_pr` → `git_commit` → `git_state` → `git_metrics` → `git_status` → `jj_bookmark` → `jj_change` → `jj_metrics` → `jj_status` → `package` → `nodejs` → `python` → `rust` → `golang` → `bun` → `deno` → `mise` → `direnv` → `conda` → `pixi` → `nix_shell` → `guix_shell` → `docker_context` → `kubernetes` → `terraform` → `aws` → `gcloud` → `azure` → `openstack` → `os` → `container` → `hostname` → `username` → `memory_usage` → `battery` → `activity` → `context` → `tokens` → `tokens_per_second` → `cache` → `cost` → `time` → `turn` → `fill` → `extension_status`
+`brand` → `provider` → `model` → `thinking` → `directory` → `git_worktree` → `git_branch` → `github_pr` → `gitlab_mr` → `git_commit` → `git_state` → `git_metrics` → `git_status` → `jj_bookmark` → `jj_change` → `jj_metrics` → `jj_status` → `package` → `nodejs` → `python` → `rust` → `golang` → `bun` → `deno` → `mise` → `direnv` → `conda` → `pixi` → `nix_shell` → `guix_shell` → `docker_context` → `kubernetes` → `terraform` → `aws` → `gcloud` → `azure` → `openstack` → `os` → `container` → `hostname` → `username` → `memory_usage` → `battery` → `activity` → `context` → `tokens` → `tokens_per_second` → `cache` → `cost` → `time` → `turn` → `fill` → `extension_status`
 
 ## Module schemas
 
@@ -231,6 +231,23 @@ Accepted style fields:
 | Field | Default |
 | --- | --- |
 | `style` | `"bold blue"` |
+
+### `gitlab_mr`
+
+Current branch's GitLab merge request state, pipeline, and review.
+See [module behavior](modules.md#gitlab-merge-requests) for status symbols and [runtime and security](runtime-and-security.md#gitlab-merge-requests) before enabling network queries.
+
+- Format variables: `$symbol`, `$number`, `$link`, `$state`, `$pipeline`, `$review`, `$status`.
+- Style variables in `format`: `$style`.
+- Default `format`: `"[ $symbol$link( · $status) ]($style)"`.
+- Default `symbol`: `"MR "`.
+- Default `disabled`: `true`.
+
+Accepted style fields:
+
+| Field | Default |
+| --- | --- |
+| `style` | `"bold yellow"` |
 
 ### `git_commit`
 
