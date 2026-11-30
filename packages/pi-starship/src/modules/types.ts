@@ -66,6 +66,16 @@ export interface GithubPrSnapshot {
   readonly expiresAt?: number;
 }
 
+export interface GitlabMrSnapshot {
+  readonly number: string;
+  readonly link: string;
+  readonly state: "open" | "draft" | "merged" | "closed";
+  readonly pipeline: string;
+  readonly review: string;
+  readonly status: string;
+  readonly expiresAt?: number;
+}
+
 export interface GitSnapshot {
   root?: string;
   branch?: GitBranchSnapshot;
@@ -122,6 +132,7 @@ export interface StarshipRuntimeSnapshot {
   gitStatus?: GitStatusSnapshot;
   gitWorktree?: GitWorktreeSnapshot;
   githubPr?: GithubPrSnapshot;
+  gitlabMr?: GitlabMrSnapshot;
   extensionStatuses: ReadonlyMap<string, string>;
   now: Date;
   workspace?: WorkspaceSnapshot;

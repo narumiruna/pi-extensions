@@ -110,6 +110,7 @@ const BUILT_IN_ONLY_MODULES = new Set<ModuleName>([
   "git_worktree",
   "git_branch",
   "github_pr",
+  "gitlab_mr",
   "git_commit",
   "git_state",
   "git_metrics",

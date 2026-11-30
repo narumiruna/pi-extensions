@@ -1,5 +1,6 @@
-import { getCapabilities } from "@earendil-works/pi-tui";
+import { formatTerminalHyperlink } from "../format/terminal-safety.js";
 import type { GithubPrSnapshot, GithubPrState } from "../modules/types.js";
+import { optionalReviewTimestamp, TERMINAL_REVIEW_LIFETIME_MS } from "./review-expiry.js";
 import type { WorkspaceExec } from "./types.js";
 
 const GH_TIMEOUT_MS = 10_000;
@@ -8,8 +9,8 @@ const MAX_GH_OUTPUT_BYTES = 128 * 1024;
 const MAX_URL_LENGTH = 4_096;
 const MAX_CHECKS = 1_000;
 const MAX_FIELD_LENGTH = 128;
-const RFC3339_TIMESTAMP = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?(?:Z|[+-](\d{2}):(\d{2}))$/u;
-export const TERMINAL_PR_LIFETIME_MS = 24 * 60 * 60 * 1_000;
+
+export { TERMINAL_REVIEW_LIFETIME_MS as TERMINAL_PR_LIFETIME_MS };
 
 const GH_PR_FIELDS = [
   "number",
@@ -96,8 +97,8 @@ export function buildGithubPrSnapshot(value: unknown, now = Date.now()): GithubP
     const isDraft = requiredBoolean(pr.isDraft);
     const url = requiredBoundedString(pr.url, MAX_URL_LENGTH, true);
     const state = pullRequestState(pr.state);
-    const closedAt = optionalTimestamp(pr.closedAt);
-    const mergedAt = optionalTimestamp(pr.mergedAt);
+    const closedAt = optionalReviewTimestamp(pr.closedAt);
+    const mergedAt = optionalReviewTimestamp(pr.mergedAt);
     const reviewDecision = reviewDecisionValue(pr.reviewDecision);
     const checks = summarizeChecks(pr.statusCheckRollup);
     const expiresAt = terminalExpiry(state, closedAt, mergedAt);
@@ -110,7 +111,7 @@ export function buildGithubPrSnapshot(value: unknown, now = Date.now()): GithubP
     const status = compactStatus(presentationState, checks, checksText, review);
     const snapshot: GithubPrSnapshot = {
       number: String(number),
-      link: osc8Link(url, `#${number}`),
+      link: formatTerminalHyperlink(url, `#${number}`),
       state: presentationState,
       checks: checksText,
       review,
@@ -137,7 +138,7 @@ function terminalExpiry(
 ): number | undefined {
   if (state === "OPEN") return undefined;
   const terminalAt = state === "MERGED" ? mergedAt : closedAt;
-  return terminalAt === undefined ? undefined : terminalAt + TERMINAL_PR_LIFETIME_MS;
+  return terminalAt === undefined ? undefined : terminalAt + TERMINAL_REVIEW_LIFETIME_MS;
 }
 
 function summarizeChecks(value: unknown): CheckSummary {
@@ -209,30 +210,6 @@ function compactStatus(state: GithubPrState, checks: CheckSummary, checksText: s
   return checksText;
 }
 
-function osc8Link(value: string, label: string): string {
-  if (!getCapabilities().hyperlinks || hasTerminalControls(value)) return label;
-  try {
-    const url = new URL(value);
-    if ((url.protocol !== "http:" && url.protocol !== "https:") || url.username || url.password) {
-      return label;
-    }
-    const normalized = url.toString();
-    if (normalized.length > MAX_URL_LENGTH || hasTerminalControls(normalized)) return label;
-    return `\u001b]8;;${normalized}\u0007${label}\u001b]8;;\u0007`;
-  } catch {
-    return label;
-  }
-}
-
-function hasTerminalControls(value: string): boolean {
-  return Array.from(value).some((character) => {
-    const codePoint = character.codePointAt(0) ?? 0;
-    return (
-      codePoint <= 0x1f || (codePoint >= 0x7f && codePoint <= 0x9f) || (codePoint >= 0xd800 && codePoint <= 0xdfff)
-    );
-  });
-}
-
 function record(value: unknown): Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     throw new Error("Expected PR object");
@@ -262,46 +239,6 @@ function requiredBoundedString(value: unknown, maxLength: number, allowEmpty = f
 function optionalUppercase(value: unknown): string | undefined {
   if (value === null || value === undefined || value === "") return undefined;
   return requiredBoundedString(value, MAX_FIELD_LENGTH).toUpperCase();
-}
-
-function optionalTimestamp(value: unknown): number | undefined {
-  if (value === null || value === undefined || value === "") return undefined;
-  const text = requiredBoundedString(value, MAX_FIELD_LENGTH);
-  const match = RFC3339_TIMESTAMP.exec(text);
-  if (!match) throw new Error("Invalid PR timestamp");
-  const [, yearText, monthText, dayText, hourText, minuteText, secondText, offsetHourText, offsetMinuteText] = match;
-  const year = Number(yearText);
-  const month = Number(monthText);
-  const day = Number(dayText);
-  const hour = Number(hourText);
-  const minute = Number(minuteText);
-  const second = Number(secondText);
-  const offsetHour = Number(offsetHourText ?? 0);
-  const offsetMinute = Number(offsetMinuteText ?? 0);
-  if (
-    month < 1 ||
-    month > 12 ||
-    day < 1 ||
-    day > daysInMonth(year, month) ||
-    hour > 23 ||
-    minute > 59 ||
-    second > 59 ||
-    offsetHour > 23 ||
-    offsetMinute > 59
-  ) {
-    throw new Error("Invalid PR timestamp");
-  }
-  const timestamp = Date.parse(text);
-  if (!Number.isFinite(timestamp)) throw new Error("Invalid PR timestamp");
-  return timestamp;
-}
-
-function daysInMonth(year: number, month: number): number {
-  if (month === 2) {
-    const leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
-    return leapYear ? 29 : 28;
-  }
-  return month === 4 || month === 6 || month === 9 || month === 11 ? 30 : 31;
 }
 
 function pullRequestState(value: unknown): PullRequestState {

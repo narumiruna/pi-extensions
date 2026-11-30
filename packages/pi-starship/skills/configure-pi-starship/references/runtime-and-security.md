@@ -93,6 +93,23 @@ Replace it with root `$github_pr` and an optional `[github_pr]` table.
 If `pi-github-pr` remains installed, its independent `github-pr` status can also appear under `$extension_status`.
 Disable or remove that extension when adopting the native module to avoid duplicate information.
 
+### GitLab merge requests
+
+`$gitlab_mr` is disabled by default. It queries GitLab only when the applied settings enable it and the root `format` names it or reaches it through `$all`, with a custom footer active in TUI mode. Native footer and non-TUI sessions do not query GitLab.
+Set `disabled = true` and apply the change to stop queries even with `$all`.
+
+Install `glab` on `PATH` and authenticate before enabling the module. Use `glab auth login` for GitLab.com or `glab auth login --hostname gitlab.example.com` for a self-managed instance, substituting your hostname.
+The extension runs `glab mr view --output json` directly from the current working directory (`glab.exe` on Windows), without a shell. With no MR argument, `glab` selects the current branch's MR and the instance from the checkout. There is no TOML host or repository override.
+
+Enabling the module can send repository and branch identifiers and MR queries to that instance. The queries are read-only and reuse the existing per-host credentials from `glab auth login`. The child process ignores environment overrides for repository, host, API, remote, Git worktree routing, and credentials, including CI job tokens. It retains ordinary `PATH` and local `glab` settings; prompts, CI auto-login, and update checks are disabled. The extension does not modify Pi's environment or store credentials.
+
+If the [format and MR state call for review](modules.md#gitlab-merge-requests), the MR response does not already report `requested_changes`, and the target project ID is valid, `glab api --method GET` queries `projects/<target-project-id>/merge_requests/<iid>/reviewers?per_page=100` and `projects/<target-project-id>/merge_requests/<iid>/approvals` in parallel. Both use the checkout-selected instance, not the returned MR URL, and use the target project ID even for a fork.
+No comments or diffs are requested. CLI output can include other data such as the MR description; the extension drops unused fields and does not display or log raw output, reviewer identities, or credentials.
+
+The first custom footer installation, branch changes, accepted settings, and agent run completion trigger refreshes, with a 60-second poll while the module is active. A branch change clears the old MR before refreshing. All commands in one refresh share a 10-second deadline. The main query is limited to 128 KiB and each review query to 64 KiB, counting combined stdout and stderr for each command; partial JSON is not accepted.
+If the primary query cannot provide valid core MR data, such as when `glab` is missing, not authenticated, or times out, the module is empty. Unavailable review data leaves the MR and pipeline visible if the main query succeeded.
+Rendering, inspection, and unapplied previews read only the cache and do not start queries.
+
 ### 📦 Package and language modules
 
 Module behavior and formatter syntax are inspired by Starship, with explicit Pi default and safety adaptations.
@@ -246,18 +263,18 @@ There is no `line_break` module; use literal newlines in `format`.
 
 ### 🔄 Cached refresh lifecycle
 
-Workspace (including optional Jujutsu/system readers), Git, and GitHub PR readers start only in TUI sessions and only for reachable enabled modules.
+Workspace (including optional Jujutsu/system readers), Git, GitHub PR, and GitLab MR readers start only in TUI sessions and only for reachable enabled modules.
 Root format reachability, `$all`, module `disabled`, and module-format variables determine file and command requirements.
 Workspace/Git refreshes run at session start, after accepted settings, branch changes, tool/turn completion, and a 30-second fallback.
-GitHub PR uses the narrower lifecycle and 60-second network refresh described above.
-One read runs with at most one latest pending refresh.
+GitHub PR and GitLab MR use independent 60-second network refreshes and the narrower lifecycles described above.
+Each reader allows one refresh at a time and coalesces pending refreshes.
 Immutable snapshot equality suppresses collector-driven redraws, and session or request generations reject stale results.
 The 30-second fallback does not request a redraw for unchanged snapshots.
 For a reachable time module referencing `$time`, or using a non-empty `time_range` other than `"-"`, the fallback also re-evaluates clock output and range visibility from the last rendered snapshot without re-reading session history.
 This includes range-gated symbol-only/static formats; seconds, dates, and ranges use the existing 30-second fallback, not a one-second timer.
 Only changed rendered lines request that redraw; unrelated Pi events can also redraw the footer.
 Background collection continues even when a terminal pane is not visible.
-Shutdown, replacement, footer disposal, branch changes, and accepted settings abort active command work before starting replacements; disabling `github_pr` also stops its query and timers.
+Shutdown, replacement, footer disposal, branch changes, and accepted settings abort active command work before starting replacements; disabling `github_pr` or `gitlab_mr` stops its own query and timers.
 Bounded local filesystem operations may finish, but stale generations cannot publish them.
 Execution identity is retained rather than re-read by the periodic fallback.
 Render and live preview consume snapshots synchronously and perform zero reads or commands.
@@ -266,7 +283,7 @@ Missing, unreadable, malformed, oversized, timed-out, or unavailable sources pro
 Workspace metadata files are capped at 64 KiB unless a smaller bound is stated; direct project detection shares one bounded current-directory listing and never recurses.
 Git command output is capped as described above; Git operation/progress markers are local reads.
 The Cargo package lookup stops after eight parents; Jujutsu root discovery is the separate bounded ancestor walk described above.
-These collectors make no network calls; the native GitHub PR query is the documented background network exception.
+Workspace and Git metadata collection make no network calls; the native GitHub PR and GitLab MR queries are the background network exceptions.
 
 ## 🚧 Limitations
 

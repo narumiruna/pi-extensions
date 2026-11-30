@@ -14,6 +14,7 @@ The extension parses and renders the footer itself, so it does not need the `sta
 - Supports root and module formats, conditional groups, `$all`, styles, palettes, and width-aware `$fill` alignment.
 - Selects provider, model, and thinking styles from exact runtime values with ordered module rules.
 - Provides Pi, model, usage, Git, pull request, package, language, environment, deployment, cloud, and execution modules, with usage totals including persisted cache warming.
+- Shows the current branch's GitLab merge request, pipeline, and confirmed review status after opt-in.
 - Offers an opt-in `tokens_per_second` module for the latest completed response's average output rate.
 - Offers opt-in Jujutsu, native RAM/optional Linux swap, and Linux sysfs battery modules, all disabled by default.
 - Wraps native multiline layouts to terminal width, with an ellipsis fallback for a grapheme wider than the terminal.
@@ -127,6 +128,22 @@ See [tokens per second](./skills/configure-pi-starship/references/modules.md#tok
 The cost module preserves its numeric format and can show provider-total provenance through the optional `$source` variable.
 See [usage semantics](./skills/configure-pi-starship/references/modules.md#usage-semantics) for `provider` versus `unconfirmed`, mixed and older sessions, and the separation from account quotas and balances.
 
+### GitLab merge requests
+
+Install the GitLab CLI (`glab`) and run `glab auth login` before enabling this module. For a self-managed instance, use `glab auth login --hostname gitlab.example.com` with your instance hostname.
+Applying these settings opts in to read-only network queries against the instance selected by `glab` from the current checkout:
+
+```toml
+format = "$git_branch$gitlab_mr"
+
+[gitlab_mr]
+disabled = false
+```
+
+The module is disabled by default. Setting `disabled = false` also makes it available through `$all`; set `disabled = true` and apply to stop queries even when `$all` is present.
+In a branch with a merge request (MR), the footer can show `MR !42 · ×` for a failed pipeline. If no MR is available, the module is empty; if only review data is missing or inconclusive, the review marker is empty.
+See [module behavior](./skills/configure-pi-starship/references/modules.md#gitlab-merge-requests) for status symbols and format options.
+
 ## 🧠 Configuration chat
 
 Open `/starship` → **Configure with agent** to adjust the footer in a separate, temporary conversation.
@@ -236,6 +253,9 @@ Cancelling or losing an upload response cannot undo a Gist already created on Gi
 
 Some opt-in modules read local development, deployment, cloud, host, user, or system metadata, run bounded local commands, or query GitHub through `gh`.
 Review [Runtime and security](./skills/configure-pi-starship/references/runtime-and-security.md) before enabling them or accepting imported settings, especially configured Python executables/arguments and environment detector names.
+
+When enabled and reachable, `$gitlab_mr` can send repository and branch identifiers and MR queries to the checkout's GitLab instance. It polls every 60 seconds while the custom footer is active. It uses existing `glab` credentials and ignores token and routing overrides from the environment. See [GitLab runtime and security](./skills/configure-pi-starship/references/runtime-and-security.md#gitlab-merge-requests).
+
 Jujutsu reads the recorded change without snapshotting dirty files or integrating operations.
 Battery is Linux sysfs only; memory uses native RAM totals with Linux swap only when requested.
 Physical battery-state transitions remain unverified; no cross-platform battery support is claimed.
@@ -270,7 +290,7 @@ The generated runtime is built from `src/index.ts` and does not import back into
 
 ## 🔎 Keywords
 
-Pi Coding Agent, Starship statusline, Starship TOML, terminal footer, native statusline, configuration editing, agent skill, GitHub pull request, prompt cache, cache hit rate, Pi extension
+Pi Coding Agent, Starship statusline, Starship TOML, terminal footer, native statusline, configuration editing, agent skill, GitHub pull request, GitLab merge request, prompt cache, cache hit rate, Pi extension
 
 ## 📄 License
 
