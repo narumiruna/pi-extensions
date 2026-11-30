@@ -10,7 +10,15 @@ const expectedConfig = {
   "min-release-age": "3",
   "ignore-scripts": "false",
   "dangerously-allow-all-scripts": "false",
-  "min-release-age-exclude": "@narumitw/pi-tui-kit",
+  "min-release-age-exclude": [
+    "@narumitw/pi-tui-kit",
+    "@earendil-works/chord",
+    "@earendil-works/pi-agent-core",
+    "@earendil-works/pi-ai",
+    "@earendil-works/pi-coding-agent",
+    "@earendil-works/pi-durable",
+    "@earendil-works/pi-tui",
+  ].join(","),
   before: "null",
 };
 

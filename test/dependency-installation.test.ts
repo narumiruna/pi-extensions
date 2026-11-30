@@ -4,7 +4,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFile
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, test } from "vitest";
 import { npmInvocation } from "../scripts/npm-invocation.mjs";
-import { createNpmRegistry, expectSuccess, repositoryRoot } from "./npm-install-fixture.js";
+import { createNpmRegistry, expectSuccess, piReleaseAgeExclusions, repositoryRoot } from "./npm-install-fixture.js";
 
 const npmVersion = execFileSync(...npmInvocation(["--version"]), { encoding: "utf8" }).trim();
 let registry: Awaited<ReturnType<typeof createNpmRegistry>>;
@@ -133,7 +133,16 @@ for (const spec of ["1.0.1", "^1.0.0"]) {
   });
 }
 
-test("a recent non-Kit release artifact can be verified by URL without weakening age selection", async () => {
+for (const name of piReleaseAgeExclusions) {
+  test(`fresh ${name} resolves while its non-exempt dependency stays age-filtered`, async () => {
+    const cwd = registry.fixture({ dependencies: { [name]: "1.0.1" } });
+    await lock(cwd);
+    assert.equal(registry.lockedVersion(cwd, name), "1.0.1");
+    assert.equal(registry.lockedVersion(cwd, "policy-plain"), "1.0.0");
+  });
+}
+
+test("a recent non-exempt release artifact can be verified by URL without weakening age selection", async () => {
   const cwd = registry.fixture();
   const spec = "policy-plain@1.0.1";
   const named = await registry.npm(cwd, ["pack", spec, "--ignore-scripts", "--json"]);
@@ -178,10 +187,11 @@ test("the Kit age exception does not approve unreviewed transitive scripts", asy
 });
 
 for (const [name, spec] of [
+  ["@earendil-works/policy-plain", "1.0.1"],
   ["@narumitw/policy-plain", "1.0.1"],
   ["@narumitw/pi-tui-kit", "npm:policy-plain@1.0.1"],
 ]) {
-  test(`the Kit age exception does not exempt ${name}@${spec}`, async () => {
+  test(`the age exceptions do not exempt ${name}@${spec}`, async () => {
     const cwd = registry.fixture({ dependencies: { [name]: spec } });
     const result = await registry.npm(cwd, ["install", "--package-lock-only", "--ignore-scripts"]);
     assert.notEqual(result.code, 0);
@@ -244,6 +254,7 @@ for (const [key, value] of [
 for (const exclusion of [
   "@narumitw/other",
   "@narumitw/*",
+  "@earendil-works/*",
   "*",
   "**",
   "@narumitw/pi-tui-*",
@@ -269,7 +280,7 @@ for (const [label, exclusion] of [
     const policy = readFileSync(npmrc, "utf8");
     writeFileSync(
       npmrc,
-      exclusion ? policy + exclusion : policy.replace("min-release-age-exclude[]=@narumitw/pi-tui-kit\n", ""),
+      exclusion ? policy + exclusion : policy.replace("min-release-age-exclude[]=@earendil-works/pi-ai\n", ""),
     );
     const result = await registry.command(cwd, ["scripts/check-install-policy.mjs"]);
     assert.notEqual(result.code, 0);
@@ -277,10 +288,13 @@ for (const [label, exclusion] of [
   });
 }
 
-for (const exclusion of ["", "@narumitw/pi-tui-kit"]) {
-  test(`preflight accepts unchanged effective age policy with env exclusion ${JSON.stringify(exclusion)}`, async () => {
+for (const [label, exclusion] of [
+  ["empty", ""],
+  ["exact list", ["@narumitw/pi-tui-kit", ...piReleaseAgeExclusions].join(",")],
+]) {
+  test(`preflight accepts unchanged effective age policy with ${label} env exclusion`, async () => {
     const cwd = preflightFixture();
-    // npm ignores empty env values; an exact name leaves the effective policy unchanged.
+    // npm ignores empty env values and splits comma-separated entries into package names.
     expectSuccess(
       await registry.command(cwd, ["scripts/check-install-policy.mjs"], {
         npm_config_min_release_age_exclude: exclusion,
