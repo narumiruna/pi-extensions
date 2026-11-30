@@ -1,5 +1,5 @@
 import { createHmac, randomBytes } from "node:crypto";
-import { getMarkdownTheme, type MarkdownTransformContext, type Theme, VERSION } from "@earendil-works/pi-coding-agent";
+import { getMarkdownTheme, type MarkdownTransformContext, type Theme } from "@earendil-works/pi-coding-agent";
 import {
   type DefaultTextStyle,
   Markdown,
@@ -28,10 +28,6 @@ const MARKER = new RegExp(
 const SGR = "\x1b[<";
 const PRIMARY = /^(0|3);(\d+);(\d+)([Mm])$/;
 const POINTER_MOTION = /^35;\d+;\d+M$/;
-
-export function supportsCodeBlockCopy(version = VERSION): boolean {
-  return version === "1.6.0" || version === "1.6.1" || version === "1.7.0";
-}
 
 function fullscreen(tui: TUI): TuiAltScreen | undefined {
   const viewport = tui as TuiAltScreen;
@@ -97,7 +93,6 @@ export function createCodeBlockCopy(
   codeBlockIndent: string | undefined,
   write: (text: string) => Promise<void>,
   notify: (success: boolean) => void,
-  supported = supportsCodeBlockCopy(),
 ) {
   const key = randomBytes(32);
   const sources = new Map<string, string>();
@@ -121,7 +116,7 @@ export function createCodeBlockCopy(
     generation++;
     clearGesture();
     sources.clear();
-    if (supported && !disposed && fullscreen(tui)) {
+    if (!disposed && fullscreen(tui)) {
       tui.invalidate();
       tui.requestRender();
     }
@@ -141,7 +136,6 @@ export function createCodeBlockCopy(
 
   function transform(source: string, context: MarkdownTransformContext): string {
     if (
-      !supported ||
       disposed ||
       mode === "off" ||
       context.isStreaming ||
@@ -278,7 +272,7 @@ export function createCodeBlockCopy(
   }
 
   function observe(input: string): void {
-    if (!supported || disposed || mode === "off") return;
+    if (disposed || mode === "off") return;
     const mouse = input.startsWith(SGR) ? input.slice(SGR.length) : "";
     if (pending !== undefined && POINTER_MOTION.test(mouse)) return;
     const report = PRIMARY.exec(mouse);

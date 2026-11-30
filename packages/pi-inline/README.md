@@ -54,10 +54,9 @@ workspace also work for text previews without any setup. If Pi detects Kitty
 graphics support, hover over a workspace image link such as
 `[Cat Photo](./cat.png)` to see the image.
 
-In fullscreen mode on a supported Pi version, click **Copy code** below a
-fenced block in a user or assistant message. The button is on the left by
-default. It copies the source without fences or display wrapping and shows
-Pi's `Copied!` message in the upper-right corner.
+In fullscreen mode, click **Copy code** below a fenced block in a user or
+assistant message. The button is on the left by default. It copies the source
+without fences or display wrapping and confirms when the copy succeeds.
 
 ## 💬 Commands
 
@@ -165,9 +164,10 @@ turning it off does not remove text from earlier requests or stored history.
 ## 🚧 Limitations
 
 - Rounded badges require a font with Powerline glyphs.
-- **Copy button** and **Click block** require fullscreen SGR mouse reporting on
-  Pi `1.6.0`, `1.6.1`, or `1.7.0`. On other versions or in regular mode, Pi
-  keeps its native behavior and the saved mode is retained.
+- **Copy button** and **Click block** require fullscreen SGR mouse reporting.
+  In regular mode or when Pi does not expose fullscreen viewport and selection
+  information, the extension leaves native selection unchanged and retains the
+  saved mode.
 - Block copying applies to complete, nonempty fenced blocks at the top level of
   user and assistant messages. It does not apply to streaming text, nested
   blocks, tool output, or thinking. If decoration would change the original

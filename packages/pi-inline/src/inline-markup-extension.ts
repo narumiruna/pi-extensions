@@ -6,7 +6,7 @@ import {
   type Theme,
 } from "@earendil-works/pi-coding-agent";
 import type { TUI } from "@earendil-works/pi-tui";
-import { createCodeBlockCopy, supportsCodeBlockCopy } from "./code-block-copy.js";
+import { createCodeBlockCopy } from "./code-block-copy.js";
 import { createLinkMarker } from "./external-link-marker.js";
 import { createHoverPreview } from "./hover-preview.js";
 import { renderInlineMarkup } from "./inline-markup.js";
@@ -172,7 +172,6 @@ export function inlineMarkupExtension(pi: ExtensionAPI): void {
         saveBlocked: Boolean(saved.saveBlocked),
         codeBlockCopyMode: current.codeBlockCopyMode,
         codeBlockCopyButtonPosition: current.codeBlockCopyButtonPosition,
-        canCopyCodeBlocks: supportsCodeBlockCopy(),
         saveCodeBlockCopyMode: (mode, signal) =>
           applyCopySetting(
             signal,

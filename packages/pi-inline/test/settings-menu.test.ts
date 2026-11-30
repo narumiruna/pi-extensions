@@ -80,7 +80,6 @@ async function openMenu(options: Partial<MenuOptions> = {}, bindings?: Keybindin
     saveBlocked: false,
     codeBlockCopyMode: "button",
     codeBlockCopyButtonPosition: "left",
-    canCopyCodeBlocks: true,
     saveCodeBlockCopyMode,
     saveCodeBlockCopyButtonPosition,
     setWikilinks,
@@ -398,9 +397,11 @@ test("does not close the menu for an unchanged save or rewrite an untouched pref
 test("keeps invalid-file settings read-only but allows Wikilinks to change", async () => {
   const menu = await openMenu({ saveBlocked: true });
   expect(text(menu.component.render(60))).toContain("Repair pi-inline.json");
-  menu.send(ENTER, DOWN, ENTER, DOWN, ENTER, CANCEL);
+  menu.send(ENTER, DOWN, ENTER, DOWN, ENTER, DOWN, ENTER, DOWN, ENTER, CANCEL);
   await expect(menu.result).resolves.toBe(false);
   expect(menu.save).not.toHaveBeenCalled();
+  expect(menu.saveCodeBlockCopyMode).not.toHaveBeenCalled();
+  expect(menu.saveCodeBlockCopyButtonPosition).not.toHaveBeenCalled();
   expect(menu.setWikilinks).toHaveBeenCalledExactlyOnceWith(false);
 });
 
