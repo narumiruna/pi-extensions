@@ -7,7 +7,7 @@ import { gunzipSync } from "node:zlib";
 import { test } from "vitest";
 
 const repositoryRoot = process.cwd();
-const workflow = readFileSync(path.join(repositoryRoot, ".github/workflows/release.yml"), "utf8");
+const workflow = readFileSync(path.join(repositoryRoot, ".github/workflows/publish.yml"), "utf8");
 
 test("publish workflow starts mode selection only on main without rerunning CI", () => {
   const selectMode = workflow.slice(workflow.indexOf("  select-mode:\n"), workflow.indexOf("  version:\n"));
