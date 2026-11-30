@@ -18,6 +18,10 @@ import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { readExcerpt } from "../src/filelinks.js";
 import { startInlineSession, stubRawInput } from "./inline-session-fixture.js";
 
+vi.mock("@earendil-works/pi-coding-agent", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@earendil-works/pi-coding-agent")>()),
+  VERSION: "99.0.0",
+}));
 vi.mock("../src/filelinks.js", { spy: true });
 vi.mock("../src/settings-menu.js", () => ({ showInlineSettings: vi.fn() }));
 
@@ -95,7 +99,7 @@ const osc8Params = (line: string) =>
     .map((part) => part.split(";", 1)[0])
     .filter((params) => params.startsWith("id="));
 
-test("shows left copy buttons by default and applies and restores saved positions and modes", async ({
+test("shows left copy buttons on unlisted Pi releases and applies and restores saved settings", async ({
   onTestFinished,
 }) => {
   const session = await fragmentFixture(onTestFinished);

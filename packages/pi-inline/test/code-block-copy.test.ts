@@ -9,7 +9,7 @@ import {
   visibleWidth,
 } from "@earendil-works/pi-tui";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
-import { createCodeBlockCopy, supportsCodeBlockCopy } from "../src/code-block-copy.js";
+import { createCodeBlockCopy } from "../src/code-block-copy.js";
 import type { CodeBlockCopyButtonPosition, CodeBlockCopyMode } from "../src/settings.js";
 
 // biome-ignore lint/suspicious/noControlCharactersInRegex: The renderer uses OSC 8 and SGR.
@@ -43,7 +43,7 @@ const code = `\`\`\`js\n${body}\n\`\`\``;
 
 test.each([12, 23, 80])("renders the same styled rows and cell widths at width %i", (width) => {
   const markdownTheme = getMarkdownTheme();
-  const probe = createCodeBlockCopy(alt, theme, undefined, vi.fn(), vi.fn(), true);
+  const probe = createCodeBlockCopy(alt, theme, undefined, vi.fn(), vi.fn());
   probe.setMode("click");
   const source = `Before\n${code}\nAfter\n\n~~~txt\nmore\n~~~`;
   const original = new Markdown(source, 1, 0, markdownTheme).render(width);
@@ -70,21 +70,34 @@ test.each([
   "```js\nx\n```\u00a0",
   "```js\nx\n```\t\nUnrelated prose\n```",
 ])("does not tag unsupported code: %j", (source) => {
-  const probe = createCodeBlockCopy(alt, theme, undefined, vi.fn(), vi.fn(), true);
+  const probe = createCodeBlockCopy(alt, theme, undefined, vi.fn(), vi.fn());
   probe.setMode("click");
   expect(probe.transform(source, context(80))).toBe(source);
 });
 
-test("does not decorate while off, streaming, unavailable, or outside supported message types", () => {
-  const supported = createCodeBlockCopy(alt, theme, undefined, vi.fn(), vi.fn(), true);
-  expect(supported.transform(code, context(80))).toBe(code);
-  supported.setMode("click");
-  expect(supported.transform(code, { ...context(80), isStreaming: true })).toBe(code);
-  expect(supported.transform(code, { ...context(80), messageType: "assistant-thinking" })).toBe(code);
-  expect(supportsCodeBlockCopy("1.6.2")).toBe(false);
-  const unavailable = createCodeBlockCopy(alt, theme, undefined, vi.fn(), vi.fn(), false);
-  unavailable.setMode("button");
-  expect(unavailable.transform(code, context(80))).toBe(code);
+test.each([
+  ["regular mode", { mode: "regular" }],
+  ["no screen lines", { getScreenLines: undefined }],
+  ["no selection check", { hasActiveSelection: undefined }],
+  ["no viewport offset", { viewportTop: undefined }],
+] as const)("leaves Markdown and mouse input alone with %s", async (_name, overrides) => {
+  const tui = { ...alt, ...overrides } as unknown as TuiAltScreen;
+  const write = vi.fn();
+  const copy = createCodeBlockCopy(tui, theme, undefined, write, vi.fn());
+  copy.setMode("button");
+  expect(copy.transform(code, context(80))).toBe(code);
+  copy.observe("\x1b[<0;1;1M");
+  copy.observe("\x1b[<0;1;1m");
+  await Promise.resolve();
+  expect(write).not.toHaveBeenCalled();
+});
+
+test("does not decorate while off, streaming, or outside supported message types", () => {
+  const copy = createCodeBlockCopy(alt, theme, undefined, vi.fn(), vi.fn());
+  expect(copy.transform(code, context(80))).toBe(code);
+  copy.setMode("click");
+  expect(copy.transform(code, { ...context(80), isStreaming: true })).toBe(code);
+  expect(copy.transform(code, { ...context(80), messageType: "assistant-thinking" })).toBe(code);
 });
 
 test.each([
@@ -99,7 +112,7 @@ test.each([
   { position: "right", width: 6, label: " Copy ", start: 0 },
   { position: "right", width: 5, label: undefined, start: undefined },
 ] as const)("aligns the solid button $position at $width columns", ({ position, width, label, start }) => {
-  const copy = createCodeBlockCopy(alt, theme, undefined, vi.fn(), vi.fn(), true);
+  const copy = createCodeBlockCopy(alt, theme, undefined, vi.fn(), vi.fn());
   copy.setButtonPosition(position);
   copy.setMode("button");
   const rows = new Markdown(code, 0, 0, getMarkdownTheme(), undefined, {
@@ -157,7 +170,7 @@ function fullscreen(
   const markdownTheme = getMarkdownTheme();
   const copyCode = vi.fn(async (_text: string): Promise<void> => {});
   const notify = vi.fn();
-  const gestures = createCodeBlockCopy(tui, theme, undefined, copyCode, notify, true);
+  const gestures = createCodeBlockCopy(tui, theme, undefined, copyCode, notify);
   gestures.setButtonPosition(position);
   gestures.setMode(mode);
   const markdown = new Markdown(source, 1, 0, markdownTheme, undefined, {
@@ -279,7 +292,7 @@ test.each(["click", "button"] as const)(
       fg: (role: string, text: string) => (role === "userMessageText" ? `\x1b[35m${text}\x1b[39m` : text),
       bg: (role: string, text: string) => `${role === "selectedBg" ? buttonBackground : "\x1b[46m"}${text}\x1b[49m`,
     } as unknown as Theme;
-    const probe = createCodeBlockCopy(alt, user, "    ", vi.fn(), vi.fn(), true);
+    const probe = createCodeBlockCopy(alt, user, "    ", vi.fn(), vi.fn());
     probe.setMode(mode);
     const source = `Before\n${code}\nAfter`;
     const result = probe.transform(source, { ...context(60), messageType: "user" });
