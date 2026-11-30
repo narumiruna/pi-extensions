@@ -8,7 +8,7 @@ import { test, vi } from "vitest";
 
 async function withExec(run: (exec: ExtensionAPI["exec"], directory: string) => Promise<void>): Promise<void> {
   const directory = await mkdtemp(join(tmpdir(), "pi-exec-output-"));
-  const settings = SettingsManager.inMemory({ enableInstallTelemetry: false, enableAnalytics: false });
+  const settings = SettingsManager.inMemory({ enableAnalytics: false });
   let exec: ExtensionAPI["exec"] | undefined;
   try {
     const loader = new DefaultResourceLoader({

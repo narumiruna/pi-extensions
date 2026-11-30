@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { type Api, calculateCost, type Model } from "@earendil-works/pi-ai";
 import { VERSION } from "@earendil-works/pi-coding-agent";
 import { type TestContext, test } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
@@ -10,7 +11,7 @@ import { formatUsageStatuslineWithCountdown } from "../src/format.js";
 import { createUsageSettingsRuntime } from "../src/settings.js";
 import type { UsageReport } from "../src/types.js";
 
-const codexModel = {
+const codexModel: Model<Api> = {
   id: "gpt-5.6-sol",
   name: "GPT-5.6 Sol",
   api: "openai-codex-responses",
@@ -381,13 +382,14 @@ test("an already-correct message still consumes its request marker", async (t) =
   await f.fast.refreshCapabilities(f.current.ctx);
   await f.request({ payload: { model: codexModel.id } }, f.current.ctx);
   const message = assistantMessage();
-  // Exact floating-point values emitted by Pi for this worked cost example.
+  // Seed the exact priority cost using the installed Pi version's arithmetic.
+  const baseCost = calculateCost(codexModel, message.usage);
   message.usage.cost = {
-    input: 0.0005,
-    output: 0.0006000000000000001,
-    cacheRead: 0.0000049999999999999996,
-    cacheWrite: 0,
-    total: 0.001105,
+    input: 2 * baseCost.input,
+    output: 2 * baseCost.output,
+    cacheRead: 2 * baseCost.cacheRead,
+    cacheWrite: 2 * baseCost.cacheWrite,
+    total: 2 * baseCost.total,
   };
   assert.equal(await f.messageEnd({ message }, f.current.ctx), undefined);
   message.usage.cost.total = 0;

@@ -76,7 +76,6 @@ export async function withCoreCompatibilityFixture(
         const model = options.provider.getModels()[0];
         assert.ok(model);
         const settingsManager = SettingsManager.inMemory({
-          enableInstallTelemetry: false,
           enableAnalytics: false,
           cacheWarming: "off",
           retry: { enabled: false },
