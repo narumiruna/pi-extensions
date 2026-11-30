@@ -64,9 +64,9 @@
     }
   },
   "devDependencies": {
-    "@earendil-works/pi-coding-agent": "1.6.1",
-    "@earendil-works/pi-durable": "1.6.1",
-    "@earendil-works/chord": "1.6.1",
+    "@earendil-works/pi-coding-agent": "1.7.0",
+    "@earendil-works/pi-durable": "1.7.0",
+    "@earendil-works/chord": "1.7.0",
     "@types/node": "26.6.11",
     "protobufjs": "8.8.1",
     "typescript": "7.0.2",

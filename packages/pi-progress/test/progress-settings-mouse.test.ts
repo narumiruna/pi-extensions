@@ -86,7 +86,7 @@ test("header, borders, descriptions, hints, hover, and secondary buttons do not 
   const setting = screen.row("Show completed");
   screen.tui.mouse({ type: "move", x: 1, y: setting });
   screen.tui.mouse({ type: "click", button: "right", x: 1, y: setting });
-  for (const y of [0, 1, 2, 3, screen.row("Show progress above"), screen.row("Enter/Space"), lines.length - 1]) {
+  for (const y of [0, 1, 2, 3, screen.row("Show progress above"), screen.row(" to change"), lines.length - 1]) {
     screen.tui.mouse({ type: "click", x: 1, y });
   }
   screen.tui.mouse({ type: "wheel", x: 1, y: 0, wheelDelta: 1 });

@@ -46,7 +46,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@narumitw/sync-node-sdk": "npm:@earendil-works/pi-coding-agent@1.6.1",
+    "@narumitw/sync-node-sdk": "npm:@earendil-works/pi-coding-agent@1.7.0",
     "@narumitw/pi-tui-kit": "^0.75.0",
     "fast-xml-parser": "^5.12.1",
     "minimatch": "^11.0.9",
@@ -54,9 +54,9 @@
     "semver": "^7.8.6"
   },
   "devDependencies": {
-    "@earendil-works/pi-ai": "1.6.1",
-    "@earendil-works/pi-coding-agent": "1.6.1",
-    "@earendil-works/pi-tui": "1.6.1",
+    "@earendil-works/pi-ai": "1.7.0",
+    "@earendil-works/pi-coding-agent": "1.7.0",
+    "@earendil-works/pi-tui": "1.7.0",
     "@narumitw/pi-sync-daemon": "^0.16.2",
     "@types/proper-lockfile": "^4.1.4",
     "@types/semver": "^7.8.0",
