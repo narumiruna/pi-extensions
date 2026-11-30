@@ -8,13 +8,14 @@ import path from "node:path";
 import { npmInvocation } from "../scripts/npm-invocation.mjs";
 
 export const repositoryRoot = path.resolve(import.meta.dirname, "..");
-export const piReleaseAgeExclusions = [
+export const piScopePackages = [
   "@earendil-works/chord",
   "@earendil-works/pi-agent-core",
   "@earendil-works/pi-ai",
   "@earendil-works/pi-coding-agent",
   "@earendil-works/pi-durable",
   "@earendil-works/pi-tui",
+  "@earendil-works/policy-plain",
 ];
 const policy = readFileSync(path.join(repositoryRoot, ".npmrc"), "utf8");
 const markerScript = "node -e \"require('node:fs').writeFileSync('marker', 'executed')\"";
@@ -100,9 +101,10 @@ export async function createNpmRegistry() {
   try {
     addPackage("policy-script", { scripts: { postinstall: markerScript } });
     addPackage("policy-plain");
-    addPackage("@earendil-works/policy-plain");
+    addPackage("@earendil-works/policy-script", { scripts: { postinstall: markerScript } });
+    addPackage("@earendil-works-other/policy-plain");
     addPackage("@narumitw/policy-plain");
-    for (const name of piReleaseAgeExclusions) addPackage(name, { dependencies: { "policy-plain": "^1.0.0" } });
+    for (const name of piScopePackages) addPackage(name, { dependencies: { "policy-plain": "^1.0.0" } });
     addPackage("@narumitw/pi-tui-kit", {
       dependencies: { "policy-plain": "^1.0.0", "policy-script": "^1.0.0" },
     });

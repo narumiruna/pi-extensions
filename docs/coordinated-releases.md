@@ -39,7 +39,7 @@ Retryable failures are npm or HTTP 404, 408, 429, and 5xx responses, recognized 
 
 Neither budget guarantees registry propagation. Downloads must be readable through HTTP(S); the guard rejects URLs with credentials and does not add credentials to artifact requests. The guard rejects duplicate or ambiguous packed-directory and stage options. Other arguments pass to the native CLI unchanged for publishing; the read-only stage rejects them. Native npm authentication, provenance, tag creation, and append-only `CHANGESETS_OUTPUT` reporting remain with Changesets; both publishing jobs use the pinned Action to push tags, create GitHub releases, and report tracked publications.
 
-The exact Kit release-age exception in `.npmrc` permits fresh registry resolution. Kit's dependencies still follow the three-day rule unless they have their own exception. Strict install-script review and external users' policies are unchanged.
+The exact Kit release-age exception in `.npmrc` permits fresh registry resolution. Kit's dependencies still follow the three-day rule unless they match an exception, such as `@earendil-works/*`. See the [dependency installation policy](dependency-installation.md#release-age-and-lockfile-maintenance) for scope and script-review rules.
 
 ## Failure and recovery
 
