@@ -30,7 +30,7 @@ const PRIMARY = /^(0|3);(\d+);(\d+)([Mm])$/;
 const POINTER_MOTION = /^35;\d+;\d+M$/;
 
 export function supportsCodeBlockCopy(version = VERSION): boolean {
-  return version === "1.6.0" || version === "1.6.1";
+  return version === "1.6.0" || version === "1.6.1" || version === "1.7.0";
 }
 
 function fullscreen(tui: TUI): TuiAltScreen | undefined {

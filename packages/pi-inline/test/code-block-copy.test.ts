@@ -75,13 +75,23 @@ test.each([
   expect(probe.transform(source, context(80))).toBe(source);
 });
 
+test.each([
+  ["1.6.0", true],
+  ["1.6.1", true],
+  ["1.6.2", false],
+  ["1.7.0-rc.1", false],
+  ["1.7.0", true],
+  ["1.7.1", false],
+])("enables block copying on verified Pi releases only (%s)", (version, supported) => {
+  expect(supportsCodeBlockCopy(version)).toBe(supported);
+});
+
 test("does not decorate while off, streaming, unavailable, or outside supported message types", () => {
   const supported = createCodeBlockCopy(alt, theme, undefined, vi.fn(), vi.fn(), true);
   expect(supported.transform(code, context(80))).toBe(code);
   supported.setMode("click");
   expect(supported.transform(code, { ...context(80), isStreaming: true })).toBe(code);
   expect(supported.transform(code, { ...context(80), messageType: "assistant-thinking" })).toBe(code);
-  expect(supportsCodeBlockCopy("1.6.2")).toBe(false);
   const unavailable = createCodeBlockCopy(alt, theme, undefined, vi.fn(), vi.fn(), false);
   unavailable.setMode("button");
   expect(unavailable.transform(code, context(80))).toBe(code);
@@ -157,7 +167,7 @@ function fullscreen(
   const markdownTheme = getMarkdownTheme();
   const copyCode = vi.fn(async (_text: string): Promise<void> => {});
   const notify = vi.fn();
-  const gestures = createCodeBlockCopy(tui, theme, undefined, copyCode, notify, true);
+  const gestures = createCodeBlockCopy(tui, theme, undefined, copyCode, notify);
   gestures.setButtonPosition(position);
   gestures.setMode(mode);
   const markdown = new Markdown(source, 1, 0, markdownTheme, undefined, {

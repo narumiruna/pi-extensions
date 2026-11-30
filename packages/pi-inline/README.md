@@ -165,9 +165,9 @@ turning it off does not remove text from earlier requests or stored history.
 ## 🚧 Limitations
 
 - Rounded badges require a font with Powerline glyphs.
-- Click-to-copy requires fullscreen SGR mouse reporting and a Pi version whose
-  rendering and selection behavior the extension has verified. On other versions
-  or in regular mode, Pi keeps its native behavior and the saved mode is retained.
+- **Copy button** and **Click block** require fullscreen SGR mouse reporting on
+  Pi `1.6.0`, `1.6.1`, or `1.7.0`. On other versions or in regular mode, Pi
+  keeps its native behavior and the saved mode is retained.
 - Block copying applies to complete, nonempty fenced blocks at the top level of
   user and assistant messages. It does not apply to streaming text, nested
   blocks, tool output, or thinking. If decoration would change the original
