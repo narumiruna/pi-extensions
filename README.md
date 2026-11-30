@@ -227,9 +227,9 @@ cache behavior, and the reviewed shared-module test boundary.
 The [terminal and provider handoff](./docs/verification/terminal-and-provider-handoff.md) retains
 unverified external checks from completed UI changes.
 CI and release use `npm ci` with strict dependency script review. New dependency resolution
-applies a three-day minimum age except for named Kit and Pi packages.
-See [dependency installation policy](./docs/dependency-installation.md) for the exact exceptions,
-script approvals, lockfile-age limitations, failed-update recovery, urgent-patch review, and toolchain upgrades.
+applies a three-day minimum age except for `@narumitw/pi-tui-kit` and packages in the
+`@earendil-works` scope. See [dependency installation policy](./docs/dependency-installation.md)
+for script approvals, lockfile-age limitations, failed-update recovery, urgent-patch review, and toolchain upgrades.
 
 Build generated entries before loading local packages, and use the generic npm pack workflow with an unscoped package name:
 

@@ -4,7 +4,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFile
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, test } from "vitest";
 import { npmInvocation } from "../scripts/npm-invocation.mjs";
-import { createNpmRegistry, expectSuccess, piReleaseAgeExclusions, repositoryRoot } from "./npm-install-fixture.js";
+import { createNpmRegistry, expectSuccess, piScopePackages, repositoryRoot } from "./npm-install-fixture.js";
 
 const npmVersion = execFileSync(...npmInvocation(["--version"]), { encoding: "utf8" }).trim();
 let registry: Awaited<ReturnType<typeof createNpmRegistry>>;
@@ -133,7 +133,7 @@ for (const spec of ["1.0.1", "^1.0.0"]) {
   });
 }
 
-for (const name of piReleaseAgeExclusions) {
+for (const name of piScopePackages) {
   test(`fresh ${name} resolves while its non-exempt dependency stays age-filtered`, async () => {
     const cwd = registry.fixture({ dependencies: { [name]: "1.0.1" } });
     await lock(cwd);
@@ -186,9 +186,21 @@ test("the Kit age exception does not approve unreviewed transitive scripts", asy
   assert.equal(registry.marker(cwd), false);
 });
 
+test("the Pi scope age exception does not approve install scripts", async () => {
+  const name = "@earendil-works/policy-script";
+  const cwd = registry.fixture({ dependencies: { [name]: "1.0.1" } });
+  await lock(cwd);
+  const result = await registry.npm(cwd, ["ci"]);
+  assert.notEqual(result.code, 0);
+  assert.match(result.stderr, /ESTRICTALLOWSCRIPTS/u);
+  assert.equal(registry.lockedVersion(cwd, name), "1.0.1");
+  assert.equal(registry.marker(cwd, name), false);
+});
+
 for (const [name, spec] of [
-  ["@earendil-works/policy-plain", "1.0.1"],
+  ["@earendil-works-other/policy-plain", "1.0.1"],
   ["@narumitw/policy-plain", "1.0.1"],
+  ["@earendil-works/alias", "npm:policy-plain@1.0.1"],
   ["@narumitw/pi-tui-kit", "npm:policy-plain@1.0.1"],
 ]) {
   test(`the age exceptions do not exempt ${name}@${spec}`, async () => {
@@ -200,12 +212,14 @@ for (const [name, spec] of [
   });
 }
 
-test("the Kit age exception follows the registry identity through an alias", async () => {
-  const cwd = registry.fixture({ dependencies: { "kit-alias": "npm:@narumitw/pi-tui-kit@1.0.1" } });
-  await lock(cwd);
-  assert.equal(registry.lockedVersion(cwd, "kit-alias"), "1.0.1");
-  assert.equal(registry.lockedVersion(cwd, "policy-plain"), "1.0.0");
-});
+for (const name of ["@narumitw/pi-tui-kit", "@earendil-works/policy-plain"]) {
+  test(`the age exception for ${name} follows the registry identity through an alias`, async () => {
+    const cwd = registry.fixture({ dependencies: { "policy-alias": `npm:${name}@1.0.1` } });
+    await lock(cwd);
+    assert.equal(registry.lockedVersion(cwd, "policy-alias"), "1.0.1");
+    assert.equal(registry.lockedVersion(cwd, "policy-plain"), "1.0.0");
+  });
+}
 
 test("age filtering does not audit a young existing lock during maintenance or ci", async () => {
   const cwd = registry.fixture({ dependencies: { "policy-plain": "1.0.1" } });
@@ -259,6 +273,7 @@ for (const exclusion of [
   "**",
   "@narumitw/pi-tui-*",
   "@narumitw/pi-tui-kit,policy-plain",
+  "@narumitw/pi-tui-kit,@earendil-works/pi-ai",
 ]) {
   test(`preflight rejects replacement age exclusion ${JSON.stringify(exclusion)}`, async () => {
     const cwd = preflightFixture();
@@ -280,7 +295,7 @@ for (const [label, exclusion] of [
     const policy = readFileSync(npmrc, "utf8");
     writeFileSync(
       npmrc,
-      exclusion ? policy + exclusion : policy.replace("min-release-age-exclude[]=@earendil-works/pi-ai\n", ""),
+      exclusion ? policy + exclusion : policy.replace("min-release-age-exclude[]=@earendil-works/*\n", ""),
     );
     const result = await registry.command(cwd, ["scripts/check-install-policy.mjs"]);
     assert.notEqual(result.code, 0);
@@ -290,7 +305,7 @@ for (const [label, exclusion] of [
 
 for (const [label, exclusion] of [
   ["empty", ""],
-  ["exact list", ["@narumitw/pi-tui-kit", ...piReleaseAgeExclusions].join(",")],
+  ["exact list", "@narumitw/pi-tui-kit,@earendil-works/*"],
 ]) {
   test(`preflight accepts unchanged effective age policy with ${label} env exclusion`, async () => {
     const cwd = preflightFixture();
