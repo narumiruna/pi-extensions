@@ -1,5 +1,11 @@
 # @narumitw/pi-tui-kit
 
+## 0.75.1
+
+### Patch Changes
+
+- 1021ef6: Give floating windows a quieter outline with space around the title and a continuous bottom border. Floating document reviews use the theme's muted border color. Window controls and sizing stay the same.
+
 ## 0.75.0
 
 ### Minor Changes
