@@ -1,3 +1,4 @@
+import { addAbortListener } from "node:events";
 import {
   copyToClipboard,
   type ExtensionAPI,
@@ -22,11 +23,22 @@ import {
   saveCopyButtonStyle,
   savePromptHint,
 } from "./settings.js";
-import { showInlineSettings } from "./settings-menu.js";
 import { createTranscriptCopy } from "./transcript-copy.js";
 import { createWikilinks } from "./wikilinks.js";
 
 const WIDGET_KEY = "pi-inline-markup.preview";
+
+type SettingsMenu = typeof import("./settings-menu.js");
+
+async function waitForMenu(load: () => Promise<SettingsMenu>, signal: AbortSignal): Promise<SettingsMenu | undefined> {
+  const aborted = Promise.withResolvers<undefined>();
+  const listener = addAbortListener(signal, () => aborted.resolve(undefined));
+  try {
+    return await Promise.race([load(), aborted.promise]);
+  } finally {
+    listener[Symbol.dispose]();
+  }
+}
 
 interface Session {
   cwd: string;
@@ -61,7 +73,10 @@ function setWikilinks(session: Session, enabled: boolean): void {
   session.tui.requestRender();
 }
 
-export function inlineMarkupExtension(pi: ExtensionAPI): void {
+export function inlineMarkupExtension(
+  pi: ExtensionAPI,
+  loadSettingsMenu: () => Promise<SettingsMenu> = () => import("./settings-menu.js"),
+): void {
   let session: Session | undefined;
   const writes = new Set<Promise<boolean>>();
 
@@ -146,7 +161,7 @@ export function inlineMarkupExtension(pi: ExtensionAPI): void {
 
   async function handler(args: string, ctx: ExtensionCommandContext): Promise<void> {
     if (args.trim()) throw new Error("Usage: /inline (no arguments)");
-    if (ctx.mode !== "tui") throw new Error("/inline is available only in the terminal UI.");
+    if (ctx.mode !== "tui" || !ctx.hasUI) throw new Error("/inline is available only in the terminal UI.");
     const current = session;
     const active = current?.prompt;
     if (!current || !active || current.owner !== ctx.sessionManager || current.menu) return;
@@ -167,12 +182,20 @@ export function inlineMarkupExtension(pi: ExtensionAPI): void {
       }
     }
     try {
+      let loaded: SettingsMenu | undefined;
+      try {
+        loaded = await waitForMenu(loadSettingsMenu, menu.signal);
+      } catch {
+        if (live()) throw new Error("Could not load Inline settings. Try /inline again or restart Pi.");
+        return;
+      }
+      if (!loaded || !live()) return;
       const saved = await loadPromptSettings(menu.signal);
       if (!live()) return;
       let savedCopyMode = saved.codeBlockCopyMode;
       let savedButtonPosition = saved.codeBlockCopyButtonPosition;
       let savedButtonStyle = saved.copyButtonStyle;
-      const changed = await showInlineSettings(ctx, {
+      const changed = await loaded.showInlineSettings(ctx, {
         signal: menu.signal,
         wikilinks: Boolean(current.wiki),
         setWikilinks: (enabled) => {

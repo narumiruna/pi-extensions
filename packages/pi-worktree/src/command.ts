@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import { formatError, safeNotify } from "./display.js";
 import {
   addWorktree,
   administrativeHistoryOids,
@@ -52,7 +53,7 @@ interface WorktreeMenuState {
   statusCards: WorktreeStatusCard[];
 }
 
-interface WorktreeMenuOwner {
+export interface WorktreeMenuOwner {
   signal: AbortSignal;
   isCurrent(): boolean;
 }
@@ -68,100 +69,85 @@ interface AddBaseProvenance {
   oid: string;
 }
 
-export function registerWorktreeCommand(
+export async function runWorktreeCommand(
   pi: ExtensionAPI,
+  ctx: ExtensionCommandContext,
   settings: WorktreeSettingsRuntime,
-  getMenuOwner: () => WorktreeMenuOwner,
-): void {
-  pi.registerCommand("worktree", {
-    description: "Interactively manage Git worktrees and their default root",
-    handler: async (args, ctx) => {
-      if (args.trim()) {
-        safeNotify(ctx, "/worktree does not accept arguments; run it without arguments to open the menu.", "warning");
-        return;
-      }
-      if (!ctx.hasUI) {
-        safeNotify(ctx, "/worktree requires TUI or RPC mode.", "error");
-        return;
-      }
-
-      try {
-        await ctx.waitForIdle();
-        const records = await listWorktrees(pi, ctx.cwd, ctx.signal);
-        const currentPath = await currentWorktreePath(pi, ctx.cwd, ctx.signal);
-        const root = settings.get();
-        const warning = root.warning ? " — settings warning" : "";
-        const owner = getMenuOwner();
-        const { defineMenu, runMenu } = await import("@narumitw/pi-tui-kit");
-        if (owner.signal.aborted || !owner.isCurrent()) return;
-        const runFlow = async (flow: () => Promise<void>) => {
-          try {
-            await flow();
-          } catch (error) {
-            safeNotify(ctx, formatError(error), "error");
-          }
-          return { kind: "close" } as const;
-        };
-        const state: WorktreeMenuState = { statusCards: [] };
-        type Screen = "main" | "status";
-        type Action = keyof typeof ACTIONS;
-        const menu = defineMenu<WorktreeMenuState, Screen, Action, ExtensionCommandContext>({
-          start: "main",
-          screens: {
-            main: () => ({
-              kind: "actions",
-              title: "Git worktrees",
-              lines: [
-                `Registered: ${records.length}`,
-                `Current: ${currentPath}`,
-                `Worktree root: ${root.effectiveRoot} (${root.source})${warning}`,
-              ],
-              items: Object.entries(ACTIONS).map(([id, label]) => ({
-                id,
-                label,
-                action: id as Action,
-                busyLabel: id === "status" ? "Inspecting worktrees…" : undefined,
-              })),
-              hint: "close",
-            }),
-            status: ({ state: currentState }) => ({
-              kind: "browse",
-              title: "Worktree status",
-              lines: ["Local Git snapshot; no fetch performed."],
-              items: currentState.statusCards,
-              viewportSize: "adaptive",
-              hint: "back",
-            }),
-          },
-          actions: {
-            status: async ({ signal }) => {
-              try {
-                const statusRecords = await listWorktrees(pi, ctx.cwd, signal);
-                state.statusCards = await loadWorktreeStatusCards(pi, statusRecords, currentPath, signal);
-                if (signal.aborted || !owner.isCurrent()) return { kind: "close" };
-                return { kind: "to", screen: "status" };
-              } catch (error) {
-                if (signal.aborted || !owner.isCurrent()) return { kind: "close" };
-                safeNotify(ctx, formatError(error), "error");
-                return { kind: "stay" };
-              }
-            },
-            add: async () => runFlow(() => addFlow(pi, ctx, records, root.effectiveRoot)),
-            switch: async ({ signal }) => runFlow(() => switchFlow(pi, ctx, records, currentPath, signal)),
-            remove: async ({ signal }) => runFlow(() => removeFlow(pi, ctx, records, currentPath, signal)),
-            prune: async () => runFlow(() => pruneFlow(pi, ctx, records)),
-            configure: async () => runFlow(() => configureRootFlow(ctx, settings)),
-          },
-        });
-        await runMenu(ctx, menu, {
-          getState: () => state,
-          signal: owner.signal,
-          isCurrent: owner.isCurrent,
-        });
-      } catch (error) {
-        safeNotify(ctx, formatError(error), "error");
-      }
+  owner: WorktreeMenuOwner,
+): Promise<void> {
+  await ctx.waitForIdle();
+  if (!owner.isCurrent()) return;
+  const records = await listWorktrees(pi, ctx.cwd, owner.signal);
+  if (!owner.isCurrent()) return;
+  const currentPath = await currentWorktreePath(pi, ctx.cwd, owner.signal);
+  if (!owner.isCurrent()) return;
+  const { defineMenu, runMenu } = await import("@narumitw/pi-tui-kit");
+  if (!owner.isCurrent()) return;
+  const root = settings.get();
+  const warning = root.warning ? " — settings warning" : "";
+  const runFlow = async (flow: () => Promise<void>) => {
+    try {
+      await flow();
+    } catch (error) {
+      safeNotify(ctx, formatError(error), "error");
+    }
+    return { kind: "close" } as const;
+  };
+  const state: WorktreeMenuState = { statusCards: [] };
+  type Screen = "main" | "status";
+  type Action = keyof typeof ACTIONS;
+  const menu = defineMenu<WorktreeMenuState, Screen, Action, ExtensionCommandContext>({
+    start: "main",
+    screens: {
+      main: () => ({
+        kind: "actions",
+        title: "Git worktrees",
+        lines: [
+          `Registered: ${records.length}`,
+          `Current: ${currentPath}`,
+          `Worktree root: ${root.effectiveRoot} (${root.source})${warning}`,
+        ],
+        items: Object.entries(ACTIONS).map(([id, label]) => ({
+          id,
+          label,
+          action: id as Action,
+          busyLabel: id === "status" ? "Inspecting worktrees…" : undefined,
+        })),
+        hint: "close",
+      }),
+      status: ({ state: currentState }) => ({
+        kind: "browse",
+        title: "Worktree status",
+        lines: ["Local Git snapshot; no fetch performed."],
+        items: currentState.statusCards,
+        viewportSize: "adaptive",
+        hint: "back",
+      }),
     },
+    actions: {
+      status: async ({ signal }) => {
+        try {
+          const statusRecords = await listWorktrees(pi, ctx.cwd, signal);
+          state.statusCards = await loadWorktreeStatusCards(pi, statusRecords, currentPath, signal);
+          if (signal.aborted || !owner.isCurrent()) return { kind: "close" };
+          return { kind: "to", screen: "status" };
+        } catch (error) {
+          if (signal.aborted || !owner.isCurrent()) return { kind: "close" };
+          safeNotify(ctx, formatError(error), "error");
+          return { kind: "stay" };
+        }
+      },
+      add: async () => runFlow(() => addFlow(pi, ctx, records, root.effectiveRoot)),
+      switch: async ({ signal }) => runFlow(() => switchFlow(pi, ctx, records, currentPath, signal)),
+      remove: async ({ signal }) => runFlow(() => removeFlow(pi, ctx, records, currentPath, signal)),
+      prune: async () => runFlow(() => pruneFlow(pi, ctx, records)),
+      configure: async () => runFlow(() => configureRootFlow(ctx, settings)),
+    },
+  });
+  await runMenu(ctx, menu, {
+    getState: () => state,
+    signal: owner.signal,
+    isCurrent: owner.isCurrent,
   });
 }
 
@@ -707,16 +693,4 @@ async function selectWorktree(
     isCurrent: () => !signal?.aborted,
   });
   return selected;
-}
-
-function safeNotify(ctx: ExtensionCommandContext, message: string, level: "info" | "warning" | "error"): void {
-  try {
-    ctx.ui.notify(stripTerminalControls(message), level);
-  } catch {
-    console.error(message);
-  }
-}
-
-function formatError(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

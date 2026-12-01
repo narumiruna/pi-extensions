@@ -24,15 +24,17 @@ pi install npm:@narumitw/pi-inline
 pi -e npm:@narumitw/pi-inline
 ```
 
-For a local checkout, install dependencies from the repository root and try the
-extension without a build:
+From the repository root, install dependencies and build Inline before loading
+its package directory:
 
 ```bash
 npm install
+npm --workspace @narumitw/pi-inline run build
 pi -e ./packages/pi-inline
 ```
 
-To keep this checkout installed, run `pi install ./packages/pi-inline`.
+To keep the built checkout installed, run `pi install ./packages/pi-inline`.
+For source development, use `pi -e ./packages/pi-inline/src/index.ts`.
 
 ### Migrate from pi-inline-markup
 
@@ -196,9 +198,9 @@ turning it off does not remove text from earlier requests or stored history.
 
 - `src/index.ts` forwards the extension factory to Pi. The rest of `src/` owns
   settings, transcript rendering, hover previews, and the wikilink index.
+- `dist/` contains the published Pi entrypoint, lazy settings UI, and native
+  thumbnail worker. `scripts/build-runtime.mjs` builds this runtime.
 - `test/` covers settings, rendering, session cleanup, and preview boundaries.
-
-The package ships its TypeScript source and needs no build step.
 
 ## 🔎 Keywords
 

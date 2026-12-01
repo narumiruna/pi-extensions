@@ -5,7 +5,7 @@ import {
   type ExtensionContext,
   type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
-import { Bash, type IFileSystem } from "just-bash";
+import type { IFileSystem } from "just-bash";
 import { Type } from "typebox";
 import { boundedText } from "./output.js";
 import { virtualPath } from "./paths.js";
@@ -127,6 +127,8 @@ export function createWorkspaceTools(resolveWorkspace: (ctx: ExtensionContext) =
       }
       try {
         return await resolveWorkspace(ctx).run(signal, async (fs, operationSignal) => {
+          const { Bash } = await import("just-bash");
+          if (operationSignal.aborted) throw new Error("Command aborted.");
           const deadline = new AbortController();
           const timer = setTimeout(() => deadline.abort(), Math.max(1, timeout * 1000));
           const combined = AbortSignal.any([operationSignal, deadline.signal]);

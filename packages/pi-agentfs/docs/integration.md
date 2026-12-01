@@ -59,7 +59,8 @@ Use a controlled agent directory and process environment, and reject unapproved 
 Do not pass host `@file` attachments or arbitrary system-prompt paths. RPC clients must also restrict session switching, import/export, and other host-facing commands.
 
 The absent flag leaves ordinary Pi behavior unchanged. An empty or relative flag value is invalid, not a request for disabled mode.
-When workspace mode is requested, replacements are installed before database initialization; loading, failed, and closed workspaces reject calls without a host fallback.
+When workspace mode is requested, replacements are installed before path validation and before loading the database module.
+Loading, failed, and closed workspaces reject calls without a host fallback.
 Pi can catch extension startup errors and keep running. A process that is alive or a successful RPC state response is not proof that the workspace opened.
 Treat startup diagnostics and RPC `extension_error` records as service failures; do not admit requests on an unverified session.
 For an explicit programmatic readiness barrier, use the SDK factory below.
@@ -86,7 +87,7 @@ createAgentfsExtension(options: { path: string }): ExtensionFactory & {
 ```
 
 The factory validates the explicit path and registers replacements without opening the database during factory loading.
-Opening starts at `session_start`, emitted by `session.bindExtensions()`.
+The database module loads and the workspace opens at `session_start`, emitted by `session.bindExtensions()`.
 Readiness is keyed by the owning `sessionManager`, not by `ctx.ui`, which can be shared in headless mode.
 
 Follow the full runnable [service example](../examples/service.ts). It makes no model requests and uses no API key.
@@ -110,7 +111,7 @@ The sample has these required boundaries:
 5. Check the active tool names, callable tool names, all registered tools, and that every implementation is the registered AgentFS replacement before admitting service requests.
 6. On failure or completion, stop active work, await `session_shutdown`, then dispose the session.
    - In the tested Pi runtime, `session.dispose()` alone does not emit the extension shutdown event.
-   - Shutdown closes the connection after active database work drains; it does not delete the database.
+   - Shutdown waits for pending module loads and active database work to settle, then releases the workspace. It does not delete the database.
 
 The sequence keeps an unready session out of the service request path:
 
@@ -147,8 +148,8 @@ Do not give an untrusted client access to the raw SDK session or allow it to cha
 
 ## Shell contract and bounds
 
-The `bash` tool uses `just-bash` with the same AgentFS connection as the file tools.
-It starts a fresh interpreter at `/` for every call, with `HOME=/` and `PATH=/usr/bin:/bin` instead of `process.env`.
+The `bash` tool loads `just-bash` on first execution, not when the workspace opens or when file tools run.
+It starts a fresh interpreter at `/` for every call with the same AgentFS connection as the file tools, `HOME=/`, and `PATH=/usr/bin:/bin` instead of `process.env`.
 `PATH` is interpreter configuration, not permission to launch host executables.
 Files persist between calls. Changes to cwd, exported variables, shell functions, and other interpreter state do not.
 
@@ -199,6 +200,9 @@ The actual chatbot service and its permission system have not been inspected or 
 Before claiming end-to-end user isolation, the service owner must verify authentication, authorization, database mapping, one-owner database access, session history, attachments, logs, exports, backups, and retention.
 Also verify that no alternate tool, MCP server, extension, auto-loaded resource, direct SDK method, or RPC route exposes host data or another user's resources.
 Use an operating-system isolation boundary when the threat model requires one; this extension is not that boundary.
+
+From a checkout, run `npm run package:pack -- agentfs` to build the SDK output and check the file list. Inspect it for the Pi entry (`src/index.ts`), the SDK entry (`dist/factory.js` and `dist/factory.d.ts`), and both workspace modules (`src/workspace.ts` and `dist/workspace.js`).
+For an installed-package smoke test, create a tarball with `npm pack --workspace @narumitw/pi-agentfs --ignore-scripts --pack-destination <temp-dir>` after the build. Install it in an isolated npm root with a compatible Pi runtime. Load that package directory with Pi in offline RPC mode, with and without an absolute `--agentfs-path` in a temporary directory. Copy the installed `examples/service.ts` to the isolated npm root, then run that copy with `node --experimental-strip-types` and a disposable database path to verify SDK readiness and shutdown. Node does not strip TypeScript types from files under `node_modules`.
 
 The npm name's availability, publication authorization, and trusted publishing setup remain unverified.
 Local package preparation is not approval to publish, change visibility, create release tags, or deploy a service.

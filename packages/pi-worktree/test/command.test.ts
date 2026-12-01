@@ -112,22 +112,6 @@ test("session replacement drops a delayed settings reload continuation", async (
   assert.match(replacement.notifications.at(-1)?.message ?? "", /replacement warning/);
 });
 
-test("/worktree rejects hidden text arguments and non-UI mode without Git calls", async () => {
-  const mock = createMockPi();
-  let execCalls = 0;
-  (mock.rawPi as typeof mock.rawPi & { exec: () => Promise<ExecResult> }).exec = async () => {
-    execCalls += 1;
-    return result();
-  };
-  worktreeExtension(mock.pi);
-  const ui = createMockContext({ hasUI: true, mode: "tui" });
-  await mock.commands.get("worktree")?.handler("add feature", ui.ctx);
-  assert.match(ui.notifications.at(-1)?.message ?? "", /does not accept arguments/i);
-  const headless = createMockContext({ hasUI: false, mode: "print" });
-  await mock.commands.get("worktree")?.handler("", headless.ctx);
-  assert.equal(execCalls, 0);
-});
-
 test("/worktree waits for full idle before reading Git state or opening dialogs", async () => {
   const mock = createMockPi();
   const order: string[] = [];

@@ -35,6 +35,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   vi.restoreAllMocks();
+  vi.doUnmock("../src/workspace.js");
   if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
   else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
   await rm(root, { recursive: true, force: true });
@@ -104,8 +105,8 @@ test("discovery registers SDK tools but creates no workspace resources", async (
   const path = join(root, "absent", "workspace.db");
   const factory = createAgentfsExtension({ path });
   const host = harness();
-  await factory(host.pi);
-  expect([...host.tools.keys()].sort()).toEqual(["bash", "edit", "read", "write"]);
+  expect(factory(host.pi)).toBeUndefined();
+  expect([...host.tools.keys()]).toEqual(["read", "write", "edit", "bash"]);
   expect(open).not.toHaveBeenCalled();
   await expect(access(dirname(path))).rejects.toThrow();
   await expect(factory.ready({})).rejects.toThrow(/bindExtensions/);
@@ -140,8 +141,12 @@ test("loading and failed initialization reject tools and expose readiness errors
 
 test("shutdown drains pending initialization and never publishes it as ready", async () => {
   const { Workspace } = await import("../src/workspace.js");
+  const entered = deferred();
   const gate = deferred();
-  vi.spyOn(Workspace.prototype, "open").mockImplementation(() => gate.promise);
+  vi.spyOn(Workspace.prototype, "open").mockImplementation(() => {
+    entered.resolve();
+    return gate.promise;
+  });
   vi.spyOn(Workspace.prototype, "close").mockResolvedValue();
   const { createAgentfsExtension } = await import("../src/factory.js");
   const factory = createAgentfsExtension({ path: join(root, "workspace.db") });
@@ -150,7 +155,7 @@ test("shutdown drains pending initialization and never publishes it as ready", a
   const ctx = host.context();
   const start = Promise.resolve(host.emit("session_start", ctx));
   const rejected = expect(start).rejects.toThrow(/closed during initialization/);
-  await Promise.resolve();
+  await entered.promise;
   const shutdown = host.emit("session_shutdown", ctx);
   gate.resolve();
   await rejected;
@@ -159,14 +164,53 @@ test("shutdown drains pending initialization and never publishes it as ready", a
   await expect(host.call("read", ctx)).rejects.toThrow(/closed/);
 });
 
+test("shutdown drains initialization cleanup even when the first close fails", async () => {
+  const { Workspace } = await import("../src/workspace.js");
+  const opening = deferred();
+  const releaseOpen = deferred();
+  vi.spyOn(Workspace.prototype, "open").mockImplementation(() => {
+    opening.resolve();
+    return releaseOpen.promise;
+  });
+  const close = vi
+    .spyOn(Workspace.prototype, "close")
+    .mockRejectedValueOnce(new Error("close failed"))
+    .mockResolvedValue();
+  const { createAgentfsExtension } = await import("../src/factory.js");
+  const host = harness();
+  createAgentfsExtension({ path: join(root, "workspace.db") })(host.pi);
+  const ctx = host.context();
+  const start = expect(host.emit("session_start", ctx)).rejects.toThrow(/closed during initialization/);
+  await opening.promise;
+  const drained = vi.fn();
+  const shutdown = Promise.resolve(host.emit("session_shutdown", ctx)).finally(drained);
+  const rejected = expect(shutdown).rejects.toThrow("close failed");
+  try {
+    await expect(host.call("read", ctx)).rejects.toThrow(/closed/);
+    expect(drained).not.toHaveBeenCalled();
+  } finally {
+    releaseOpen.resolve();
+    await Promise.all([start, rejected]);
+  }
+  expect(close).toHaveBeenCalledTimes(2);
+});
+
 test("a delayed start cannot replace a newer workspace for the same session", async () => {
   const { Workspace } = await import("../src/workspace.js");
+  const firstEntered = deferred();
   const firstOpen = deferred();
+  const secondEntered = deferred();
   const secondOpen = deferred();
   const open = vi
     .spyOn(Workspace.prototype, "open")
-    .mockImplementationOnce(() => firstOpen.promise)
-    .mockImplementationOnce(() => secondOpen.promise);
+    .mockImplementationOnce(() => {
+      firstEntered.resolve();
+      return firstOpen.promise;
+    })
+    .mockImplementationOnce(() => {
+      secondEntered.resolve();
+      return secondOpen.promise;
+    });
   const close = vi.spyOn(Workspace.prototype, "close").mockResolvedValue();
   const { createAgentfsExtension } = await import("../src/factory.js");
   const factory = createAgentfsExtension({ path: join(root, "workspace.db") });
@@ -175,13 +219,13 @@ test("a delayed start cannot replace a newer workspace for the same session", as
   const ctx = host.context();
   const firstStart = Promise.resolve(host.emit("session_start", ctx));
   const rejected = expect(firstStart).rejects.toThrow(/closed during initialization/);
-  await Promise.resolve();
+  await firstEntered.promise;
   const secondStart = host.emit("session_start", ctx);
-  await Promise.resolve();
-  expect(open).toHaveBeenCalledTimes(2);
+  await expect(host.call("read", ctx)).rejects.toThrow(/loading/);
+  expect(open).toHaveBeenCalledTimes(1);
   firstOpen.resolve();
   await rejected;
-  await expect(host.call("read", ctx)).rejects.toThrow(/loading/);
+  await secondEntered.promise;
   const ready = factory.ready(ctx.sessionManager);
   secondOpen.resolve();
   await secondStart;
@@ -223,6 +267,10 @@ test("sessionManager isolates headless resources; repeated start replaces only i
 });
 
 test.each([undefined, "", "relative.db", "   "])("CLI flag %j is disabled or fails closed", async (flag) => {
+  const loadWorkspace = vi.fn(() => {
+    throw new Error("Unexpected workspace import");
+  });
+  vi.doMock("../src/workspace.js", loadWorkspace);
   const { default: extension } = await import("../src/agentfs-extension.js");
   const host = harness(flag);
   extension(host.pi);
@@ -238,11 +286,79 @@ test.each([undefined, "", "relative.db", "   "])("CLI flag %j is disabled or fai
     expect(host.tools.size).toBe(0);
   } else {
     await expect(host.emit("session_start", ctx)).rejects.toThrow(/absolute database path/);
-    expect([...host.tools.keys()].sort()).toEqual(["bash", "edit", "read", "write"]);
+    expect([...host.tools.keys()]).toEqual(["read", "write", "edit", "bash"]);
     await expect(host.call("read", ctx)).rejects.toThrow(/failed/);
     expect(() => host.emit("user_bash", ctx)).toThrow(/blocks ! and !!/);
   }
+  expect(loadWorkspace).not.toHaveBeenCalled();
 });
+
+test("a rejected workspace import leaves CLI replacement tools and the host-bash block in place", async () => {
+  const loadWorkspace = vi.fn(() => {
+    throw new Error("Database module unavailable");
+  });
+  vi.doMock("../src/workspace.js", loadWorkspace);
+  const { default: extension } = await import("../src/agentfs-extension.js");
+  const host = harness(join(root, "workspace.db"));
+  extension(host.pi);
+  const ctx = host.context();
+  const start = Promise.resolve(host.emit("session_start", ctx));
+  expect([...host.tools.keys()]).toEqual(["read", "write", "edit", "bash"]);
+  expect(() => host.emit("user_bash", ctx)).toThrow(/blocks ! and !!/);
+  await expect(start).rejects.toThrow();
+  expect(loadWorkspace).toHaveBeenCalledOnce();
+  for (const tool of host.tools.keys()) await expect(host.call(tool, ctx)).rejects.toThrow(/failed/);
+  await host.emit("session_shutdown", ctx);
+  await expect(host.call("bash", ctx)).rejects.toThrow(/closed/);
+  expect(() => host.emit("user_bash", ctx)).toThrow(/blocks ! and !!/);
+});
+
+test.each(["shutdown", "replacement"])(
+  "%s drains a late workspace import without opening for the old owner",
+  async (action) => {
+    const entered = deferred();
+    const gate = deferred();
+    const open = vi.fn(async () => {});
+    const close = vi.fn(async () => {});
+    vi.doMock("../src/workspace.js", async () => {
+      entered.resolve();
+      await gate.promise;
+      return {
+        Workspace: class {
+          open = open;
+          close = close;
+        },
+      };
+    });
+    const { default: extension } = await import("../src/agentfs-extension.js");
+    const host = harness(join(root, "late.db"));
+    extension(host.pi);
+    const ctx = host.context();
+    const start = Promise.resolve(host.emit("session_start", ctx));
+    const rejected = expect(start).rejects.toThrow(/closed during initialization/);
+    await entered.promise;
+    await expect(host.call("read", ctx)).rejects.toThrow(/loading/);
+    expect(() => host.emit("user_bash", ctx)).toThrow(/blocks ! and !!/);
+    let settled = false;
+    const done = Promise.resolve(host.emit(action === "shutdown" ? "session_shutdown" : "session_start", ctx)).then(
+      () => {
+        settled = true;
+      },
+    );
+    try {
+      await expect(host.call("read", ctx)).rejects.toThrow(action === "shutdown" ? /closed/ : /loading/);
+      expect(settled).toBe(false);
+      expect(open).not.toHaveBeenCalled();
+    } finally {
+      gate.resolve();
+      await Promise.all([rejected, done]);
+    }
+    expect(open).toHaveBeenCalledTimes(action === "shutdown" ? 0 : 1);
+    await host.emit("session_shutdown", ctx);
+    expect(close).toHaveBeenCalledTimes(action === "shutdown" ? 0 : 1);
+    await expect(host.call("bash", ctx)).rejects.toThrow(/closed/);
+  },
+);
 
 test("CLI path is fixed per instance and enabled SDK mode blocks user bash", async () => {
   const { Workspace } = await import("../src/workspace.js");
@@ -265,7 +381,7 @@ test("CLI path is fixed per instance and enabled SDK mode blocks user bash", asy
   expect(() => sdk.emit("user_bash", sdk.context())).toThrow(/blocks ! and !!/);
 });
 
-async function sdkSession(factory: ExtensionFactory, databasePath?: string, eager = true) {
+async function sdkSession(extension: ExtensionFactory | string, databasePath?: string) {
   const cwd = join(root, "cwd");
   const agentDir = join(root, "agent");
   await mkdir(cwd, { recursive: true });
@@ -278,7 +394,9 @@ async function sdkSession(factory: ExtensionFactory, databasePath?: string, eage
     cwd,
     agentDir,
     settingsManager,
-    extensionFactories: [factory],
+    ...(typeof extension === "string"
+      ? { additionalExtensionPaths: [extension] }
+      : { extensionFactories: [extension] }),
     noExtensions: true,
     noSkills: true,
     noPromptTemplates: true,
@@ -337,7 +455,7 @@ async function sdkSession(factory: ExtensionFactory, databasePath?: string, eage
       .sort(),
   ).toEqual(["bash", "edit", "read", "write"]);
   const registered = loader.getExtensions().extensions[0];
-  if (eager) {
+  if (typeof extension !== "string") {
     for (const name of ["read", "write", "edit", "bash"]) {
       expect(created.session.getToolDefinition(name)).toBe(registered?.tools.get(name)?.definition);
     }
@@ -350,8 +468,8 @@ async function shutdown(session: Awaited<ReturnType<typeof createAgentSession>>[
   session.dispose();
 }
 
-test("real SDK inventory is exactly four, and operations persist through a new session", async () => {
-  const { createAgentfsExtension } = await import("../src/factory.js");
+test("the built SDK export registers four tools and shares persistent files with the shell", async () => {
+  const { createAgentfsExtension } = await import("@narumitw/pi-agentfs");
   const path = join(root, "workspace.db");
   const factory = createAgentfsExtension({ path });
   const { session } = await sdkSession(factory, path);
@@ -360,8 +478,11 @@ test("real SDK inventory is exactly four, and operations persist through a new s
     await session.bindExtensions({});
     await factory.ready(session.sessionManager);
     const write = session.agent.state.tools.find((tool) => tool.name === "write");
-    if (!write) throw new Error("Missing write tool");
+    const bash = session.agent.state.tools.find((tool) => tool.name === "bash");
+    if (!write || !bash) throw new Error("Missing workspace tool");
     await write.execute("write", { path: "/kept.txt", content: "persisted" });
+    const result = await bash.execute("shell", { command: "cat /kept.txt" });
+    expect(result.content).toEqual([{ type: "text", text: "persisted" }]);
   } finally {
     await shutdown(session);
   }
@@ -378,19 +499,21 @@ test("real SDK inventory is exactly four, and operations persist through a new s
   }
 });
 
-test("real Pi late CLI activation replaces all four callable tools before requests", async () => {
-  const { default: extension } = await import("../src/agentfs-extension.js");
-  const { session, extensionsResult } = await sdkSession(extension, undefined, false);
+test("Pi Jiti loads the declared package entry and replaces all four tools before first use", async () => {
+  const { session, extensionsResult } = await sdkSession(resolve("packages/pi-agentfs"));
   const before = session.getToolDefinition("read");
+  const callable = session.getCallableToolNames();
+  const active = session.getActiveToolNames();
   try {
     session.extensionRunner.setFlagValue("agentfs-path", join(root, "late.db"));
     const errors: unknown[] = [];
     await session.bindExtensions({ onError: (error) => errors.push(error) });
     expect(errors).toEqual([]);
-    expect(session.getCallableToolNames().sort()).toEqual(["bash", "edit", "read", "write"]);
-    expect(session.getActiveToolNames().sort()).toEqual(["bash", "edit", "read", "write"]);
+    expect(session.getCallableToolNames()).toEqual(callable);
+    expect(session.getActiveToolNames()).toEqual(active);
     expect(session.getToolDefinition("read")).not.toBe(before);
     const registered = extensionsResult.extensions[0];
+    expect([...(registered?.tools.keys() ?? [])]).toEqual(["read", "write", "edit", "bash"]);
     for (const name of ["read", "write", "edit", "bash"]) {
       expect(session.getToolDefinition(name)).toBe(registered?.tools.get(name)?.definition);
     }
