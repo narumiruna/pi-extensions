@@ -232,6 +232,28 @@ test("canonical entries take precedence over older plural state, including expli
   assert.equal(loaded.legacyQueueState, undefined);
 });
 
+test("canonical clear takes precedence over a newer legacy entry", () => {
+  const state = loadGoalStateFromSession(
+    branch(
+      { customType: "goal-state", data: { goal: null } },
+      { customType: "goals-state", data: { goals: [active] } },
+    ),
+  );
+  assert.equal(state.goal, undefined);
+  assert.equal(state.legacyQueueState, undefined);
+});
+
+test("only the latest legacy entry is authoritative, even if malformed", () => {
+  const older = { customType: "goals-state", data: { goals: [active] } };
+  const newest = storedGoal("newest", "active");
+  const latest = loadGoalStateFromSession(branch(older, { customType: "goals-state", data: { goals: [newest] } }));
+  assert.equal(latest.goal?.text, newest.text);
+
+  const malformed = loadGoalStateFromSession(branch(older, { customType: "goals-state", data: "invalid" }));
+  assert.equal(malformed.goal, undefined);
+  assert.equal(malformed.legacyQueueState, undefined);
+});
+
 test("legacy plural state is inert unless it contains exactly one ordinary goal", () => {
   const pendingUnshift = { objective: "urgent", tokenBudget: 3_000 };
   const loaded = loadGoalStateFromSession(

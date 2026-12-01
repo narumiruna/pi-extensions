@@ -12,7 +12,17 @@ const childEntrySources = [childBridgeSource, childReadinessSource];
 export const { buildRuntime, validateEagerGraph, validateGeneratedFiles, publishRuntime } = createRuntimeBuilder({
   packageRoot: resolve(dirname(fileURLToPath(import.meta.url)), ".."),
   temporaryPrefix: ".pi-subagents",
-  forbiddenEagerInputs: ["src/menu.ts", "src/settings-ui.ts"],
+  forbiddenEagerInputs: [
+    "src/menu.ts",
+    "src/settings-ui.ts",
+    "src/spawn-implementation.ts",
+    "src/process.ts",
+    "src/rpc-line-decoder.ts",
+    "src/resource-attachments.ts",
+    "src/skill-attachments.ts",
+    "src/child-communication-tools.ts",
+    "src/child-readiness.ts",
+  ],
   forbiddenEagerExternals: ["@narumitw/pi-tui-kit"],
   // Passive framing and terminal text helpers stay eager; interactive Kit APIs stay lazy.
   allowedEagerExternals: [
@@ -28,6 +38,7 @@ export const { buildRuntime, validateEagerGraph, validateGeneratedFiles, publish
   ].join("\n"),
   entries: {
     index: "src/index.ts",
+    "spawn-implementation": "src/spawn-implementation.ts",
     "child-communication-bridge": childBridgeSource,
     "child-readiness-probe": childReadinessSource,
   },
@@ -47,13 +58,13 @@ export const { buildRuntime, validateEagerGraph, validateGeneratedFiles, publish
     }
   },
   async validateFiles({ outputDirectory }) {
-    const mainSource = await readFile(join(outputDirectory, "index.ts"), "utf8");
+    const spawnSource = await readFile(join(outputDirectory, "spawn-implementation.ts"), "utf8");
     for (const [file, label] of [
       ["child-communication-bridge.ts", "child bridge"],
       ["child-readiness-probe.ts", "child readiness probe"],
     ]) {
-      if (!mainSource.includes(`"./${file}"`)) {
-        throw new Error(`Generated main entry does not reference the generated ${label}`);
+      if (!spawnSource.includes(`"./${file}"`)) {
+        throw new Error(`Generated spawn implementation does not reference the generated ${label}`);
       }
     }
   },

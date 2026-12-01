@@ -46,7 +46,13 @@ export async function startInlineSession(
     widget = typeof content === "function" ? content(tui, previewTheme) : undefined;
   });
   const settings = vi.mocked(showInlineSettings).mockReset().mockResolvedValue(false);
-  const ctx = { cwd, mode: "tui", sessionManager: {}, ui: { setWidget } } as unknown as ExtensionCommandContext;
+  const ctx = {
+    cwd,
+    mode: "tui",
+    hasUI: true,
+    sessionManager: {},
+    ui: { setWidget },
+  } as unknown as ExtensionCommandContext;
   const startWidget = (mode: ExtensionContext["mode"] = "tui") =>
     start({ type: "session_start", reason: "startup" }, { ...ctx, mode });
   await startWidget();

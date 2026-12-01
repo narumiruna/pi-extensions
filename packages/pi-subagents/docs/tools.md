@@ -14,7 +14,7 @@
 | `thinkingLevel` | `string` | No | `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`; defaults to the main agent's level. |
 | `timeout` | `number` | No | Seconds; `> 0` through `2,147,483.647`; no default. |
 
-Starts one job and returns its `jobId` without waiting for child startup. The child always receives `subagent_send` and `subagent_wait`.
+Starts one job and returns its `jobId` without waiting for child startup. The child always receives `subagent_send` and `subagent_wait`. See [Startup and first spawn](./design-principles.md#startup-and-first-spawn) for when the parent loads the launcher.
 
 Select `codemode` explicitly with the other required tools, for example `tools: ["read", "grep", "codemode"]`.
 Pi's built-in codemode extension runs scripts against the child's callable tools, including `subagent_send` and `subagent_wait`; automatic resource discovery stays disabled.

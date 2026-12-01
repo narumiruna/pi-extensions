@@ -1,5 +1,7 @@
 import { type DebugEvent, debugJobResult, debugOperation } from "@narumitw/pi-sync-daemon/engine/debug-log";
 
+export { appendDebugEvent } from "@narumitw/pi-sync-daemon/engine/debug-log";
+
 export function observeDebugJob(operation: string, append: (event: DebugEvent) => void) {
   const kind = debugOperation(operation);
   if (!kind) return undefined;

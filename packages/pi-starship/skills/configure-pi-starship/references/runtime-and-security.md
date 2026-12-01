@@ -267,6 +267,8 @@ Workspace (including optional Jujutsu/system readers), Git, GitHub PR, and GitLa
 Root format reachability, `$all`, module `disabled`, and module-format variables determine file and command requirements.
 Workspace/Git refreshes run at session start, after accepted settings, branch changes, tool/turn completion, and a 30-second fallback.
 GitHub PR and GitLab MR use independent 60-second network refreshes and the narrower lifecycles described above.
+Git, GitHub PR, and GitLab MR load their readers only when applied settings require them.
+The footer renders without waiting for those readers and updates when they publish a snapshot.
 Each reader allows one refresh at a time and coalesces pending refreshes.
 Immutable snapshot equality suppresses collector-driven redraws, and session or request generations reject stale results.
 The 30-second fallback does not request a redraw for unchanged snapshots.

@@ -81,7 +81,8 @@ The extension has no settings file or extension-specific environment variables.
 Enable it with `--agentfs-path <absolute-database-path>` at CLI/RPC startup, or pass `{ path }` to `createAgentfsExtension()` in the SDK.
 The path is fixed for that extension runtime; tools cannot change it.
 
-Without the CLI flag, the extension stays disabled and leaves ordinary Pi tools unchanged.
+Without the CLI flag, the extension leaves ordinary Pi tools unchanged and does not load the database workspace.
+When enabled, the workspace opens at session startup; `just-bash` loads only when the `bash` tool runs.
 An explicitly invalid path is not disabled mode: requested workspace tools reject operations during loading, after initialization failure, or after closure. They never switch to host tools.
 SDK callers must check loader errors, `onError`, and `await extension.ready(session.sessionManager)` after `bindExtensions()` before admitting requests.
 See [SDK startup and shutdown](./docs/integration.md#sdk-startup-and-shutdown) and the runnable [service example](./examples/service.ts).

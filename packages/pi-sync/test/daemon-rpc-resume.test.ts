@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { type ClientFacts, DaemonConnection, findDaemon } from "@narumitw/pi-sync-daemon";
-import { beforeEach, test, vi } from "vitest";
+import { beforeEach, describe, test, vi } from "vitest";
 import { createRpcFixture, type RpcFixture } from "./daemon-rpc-fixture.js";
 import type { SyncRpc } from "./daemon-rpc-helpers.js";
 import { startObservableRpcOwner } from "./daemon-rpc-owner.js";
@@ -291,94 +291,85 @@ test("real Pi RPC recovery does not replay a push interrupted by heartbeat expir
   assert.equal(fixture.storage.resources.size, 0);
 });
 
-test.each(["before-accept", "after-accept"] as const)(
-  "real Pi RPC completes the original pull silently after a queue-release answer is dropped %s",
-  async (fault) => {
+describe("queue-release retry in real Pi RPC", () => {
+  let seeded: { file: string; remote: string; initialInstalls: number };
+
+  beforeEach(async () => {
     const file = path.join(fixture.agent, "AGENTS.md");
     const remote = await fs.readFile(file, "utf8");
     await checkedCommand("/sync push --yes", "Pushed 1 files");
     await fs.writeFile(file, "Synthetic local instructions before pull.\n");
-    const initialInstalls = await daemon.installs();
-    const storageFrom = fixture.storage.requests.length;
-    const wireFrom = (await daemon.inspect()).length;
-    const outputFrom = client.records.length;
-    await daemon.dropQueueRelease(fault);
+    seeded = { file, remote, initialInstalls: await daemon.installs() };
+  });
 
-    const pull = checkedCommand("/sync pull --force --yes", "Pulled 1 files");
-    void pull.catch(() => {});
-    // Tie success to a terminal poll of the original job, not to the transport's retry outcome.
-    const terminal = await vi.waitFor(
-      async () => {
-        const wire = (await daemon.inspect()).slice(wireFrom);
-        const submitted = wire.find(({ method, operation }) => method === "submit" && operation === "pull");
-        const dropped = wire.find(({ release }) => release?.dropped === fault);
-        assert.ok(submitted?.id && dropped?.release, "No matching pull and injected queue-release fault");
-        assert.equal(dropped.release.job, submitted.id);
-        const done = wire.find(
-          ({ method, job }) => method === "poll" && job?.id === submitted.id && job?.phase === "done",
-        );
-        assert.ok(done?.job, `Original pull did not complete after ${fault} drop: ${JSON.stringify(dropped)}`);
-        return done.job;
-      },
-      { timeout: 2_000 },
-    );
-    await pull;
-    await checkedDaemonStatus();
-    await checkedCommand("/sync diff", "No file differences.");
-    await sameSessionWire();
-    await client.close();
-    const wire = (await daemon.inspect()).slice(wireFrom);
-    const submissions = wire.filter(({ method, operation }) => method === "submit" && operation !== "shutdown");
-    assert.deepEqual(
-      submissions.map(({ operation }) => operation),
-      ["pull", "diff"],
-    );
-    const pullId = submissions[0]?.id;
-    assert.ok(pullId);
-    assert.deepEqual(terminal, { id: pullId, phase: "done", result: "applied" });
+  test.each(["before-accept", "after-accept"] as const)(
+    "completes the original pull silently after a queue-release answer is dropped %s",
+    async (fault) => {
+      const { file, remote, initialInstalls } = seeded;
+      const storageFrom = fixture.storage.requests.length;
+      const wireFrom = (await daemon.inspect()).length;
+      const outputFrom = client.records.length;
+      await daemon.dropQueueRelease(fault);
 
-    const answers = wire.filter(({ release }) => release?.job === pullId);
-    const [first, retry] = answers;
-    assert.ok(first?.id && first.release?.reservation);
-    assert.equal(first.release.dropped, fault);
-    assert.equal(first.release.accepted, fault === "after-accept");
-    for (const { id, release } of answers) {
-      assert.equal(id, first.id, "Retry must answer the original callback ID");
-      assert.equal(release?.reservation, first.release.reservation);
-      assert.equal(release?.client, attached.id);
-      assert.equal(release?.value, true);
-      assert.equal(release?.error, undefined);
-    }
-    if (fault === "before-accept") {
-      assert.equal(answers.length, 2);
-      assert.equal(retry?.release?.accepted, true, JSON.stringify(answers));
-    } else {
-      // A fresh poll may retire the retained answer before a retry. If the retry
-      // does reach the daemon, its stale rejection is not the job result.
-      assert.ok(answers.length <= 2, JSON.stringify(answers));
-      if (retry) {
-        assert.equal(retry.release?.accepted, false);
-        assert.match(retry.error?.message ?? "", /Stale or foreign callback response/u);
+      await checkedCommand("/sync pull --force --yes", "Pulled 1 files");
+      await checkedDaemonStatus();
+      await checkedCommand("/sync diff", "No file differences.");
+      await sameSessionWire();
+      await client.close();
+      const wire = (await daemon.inspect()).slice(wireFrom);
+      const submissions = wire.filter(({ method, operation }) => method === "submit" && operation !== "shutdown");
+      assert.deepEqual(
+        submissions.map(({ operation }) => operation),
+        ["pull", "diff"],
+      );
+      const pullId = submissions[0]?.id;
+      assert.ok(pullId);
+      const terminal = wire.find(({ method, job }) => method === "poll" && job?.id === pullId && job.phase === "done");
+      assert.deepEqual(terminal?.job, { id: pullId, phase: "done", result: "applied" });
+
+      const answers = wire.filter(({ release }) => release?.job === pullId);
+      const [first, retry] = answers;
+      assert.ok(first?.id && first.release?.reservation);
+      assert.equal(first.release.dropped, fault);
+      assert.equal(first.release.accepted, fault === "after-accept");
+      for (const { id, release } of answers) {
+        assert.equal(id, first.id, "Retry must answer the original callback ID");
+        assert.equal(release?.reservation, first.release.reservation);
+        assert.equal(release?.client, attached.id);
+        assert.equal(release?.value, true);
+        assert.equal(release?.error, undefined);
       }
-    }
-    assert.equal(await daemon.installs(), initialInstalls + 1, "Pulled instructions must be installed once");
-    assert.equal(await fs.readFile(file, "utf8"), remote);
-    assert.ok(
-      fixture.storage.requests.slice(storageFrom).every(({ method }) => method === "GET" || method === "PROPFIND"),
-      "The pull and diff must not publish remote writes",
-    );
-    const output = client.records.slice(outputFrom).filter(({ type }) => type === "extension_ui_request");
-    const notifications = output.filter(({ method }) => method === "notify");
-    assert.equal(notifications.length, 3, JSON.stringify(notifications));
-    assert.match(String(notifications[0]?.message), /^Pulled 1 files from /u);
-    assert.match(String(notifications[1]?.message), /^pi-sync-daemon: connected\n/u);
-    assert.match(String(notifications[2]?.message), /^sync setup: home\b.*No file differences\./su);
-    const status = output.filter(({ method, statusKey }) => method === "setStatus" && statusKey === "sync");
-    assert.ok(status.length > 0, "No sync status records");
-    assert.equal(status.at(-1)?.statusText, undefined);
-    assert.ok(
-      status.every(({ statusText }) => !/recover|unavailable|reconnect|blocked/iu.test(String(statusText))),
-      JSON.stringify(status),
-    );
-  },
-);
+      if (fault === "before-accept") {
+        assert.equal(answers.length, 2);
+        assert.equal(retry?.release?.accepted, true, JSON.stringify(answers));
+      } else {
+        // A fresh poll may retire the retained answer before a retry. If the retry
+        // does reach the daemon, its stale rejection is not the job result.
+        assert.ok(answers.length <= 2, JSON.stringify(answers));
+        if (retry) {
+          assert.equal(retry.release?.accepted, false);
+          assert.match(retry.error?.message ?? "", /Stale or foreign callback response/u);
+        }
+      }
+      assert.equal(await daemon.installs(), initialInstalls + 1, "Pulled instructions must be installed once");
+      assert.equal(await fs.readFile(file, "utf8"), remote);
+      assert.ok(
+        fixture.storage.requests.slice(storageFrom).every(({ method }) => method === "GET" || method === "PROPFIND"),
+        "The pull and diff must not publish remote writes",
+      );
+      const output = client.records.slice(outputFrom).filter(({ type }) => type === "extension_ui_request");
+      const notifications = output.filter(({ method }) => method === "notify");
+      assert.equal(notifications.length, 3, JSON.stringify(notifications));
+      assert.match(String(notifications[0]?.message), /^Pulled 1 files from /u);
+      assert.match(String(notifications[1]?.message), /^pi-sync-daemon: connected\n/u);
+      assert.match(String(notifications[2]?.message), /^sync setup: home\b.*No file differences\./su);
+      const status = output.filter(({ method, statusKey }) => method === "setStatus" && statusKey === "sync");
+      assert.ok(status.length > 0, "No sync status records");
+      assert.equal(status.at(-1)?.statusText, undefined);
+      assert.ok(
+        status.every(({ statusText }) => !/recover|unavailable|reconnect|blocked/iu.test(String(statusText))),
+        JSON.stringify(status),
+      );
+    },
+  );
+});

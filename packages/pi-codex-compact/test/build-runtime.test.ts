@@ -12,7 +12,12 @@ import { createMockContext } from "../../../test/support.js";
 
 const { packageRoot, loadBuilder } = registerRuntimeBuilderContract({
   packageId: "pi-codex-compact",
-  forbiddenEagerInputs: ["src/settings-menu.ts"],
+  forbiddenEagerInputs: [
+    "src/settings-menu.ts",
+    "src/remote-compact.ts",
+    "src/remote-v2.ts",
+    "src/remote-context-management.ts",
+  ],
   forbiddenEagerExternals: ["@narumitw/pi-tui-kit"],
 });
 

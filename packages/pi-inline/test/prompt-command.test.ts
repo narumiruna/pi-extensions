@@ -22,8 +22,9 @@ vi.mock("../src/settings.js", { spy: true });
 afterEach(() => vi.unstubAllEnvs());
 
 type Menu = Parameters<typeof showInlineSettings>[1];
+type LoadMenu = NonNullable<Parameters<typeof import("../src/index.js").default>[1]>;
 
-async function fixture(onTestFinished: (cleanup: () => void | Promise<void>) => void) {
+async function fixture(onTestFinished: (cleanup: () => void | Promise<void>) => void, loadMenu?: LoadMenu) {
   const cwd = await mkdtemp(join(tmpdir(), "pi-inline-command-"));
   onTestFinished(() => rm(cwd, { recursive: true, force: true }));
   vi.stubEnv("PI_CODING_AGENT_DIR", cwd);
@@ -31,11 +32,14 @@ async function fixture(onTestFinished: (cleanup: () => void | Promise<void>) => 
   const settingsPath = join(cwd, "pi-inline.json");
   const handlers = new Map<string, unknown>();
   const register = vi.fn<ExtensionAPI["registerCommand"]>();
-  extension({
-    on: (event: string, handler: unknown) => handlers.set(event, handler),
-    registerCommand: register,
-    registerMarkdownTransformer: vi.fn(),
-  } as unknown as ExtensionAPI);
+  extension(
+    {
+      on: (event: string, handler: unknown) => handlers.set(event, handler),
+      registerCommand: register,
+      registerMarkdownTransformer: vi.fn(),
+    } as unknown as ExtensionAPI,
+    loadMenu,
+  );
   const start = handlers.get("session_start") as ExtensionHandler<SessionStartEvent>;
   const shutdown = handlers.get("session_shutdown") as ExtensionHandler<SessionShutdownEvent>;
   const beforeStart = handlers.get("before_agent_start") as ExtensionHandler<BeforeAgentStartEvent>;
@@ -75,12 +79,13 @@ async function fixture(onTestFinished: (cleanup: () => void | Promise<void>) => 
     reload,
     restart,
     stop,
+    dispose: () => widget?.dispose?.(),
     writeSettings: (value: unknown) => writeFile(settingsPath, JSON.stringify(value)),
     readSettings: async () => JSON.parse(await readFile(settingsPath, "utf8")) as unknown,
-    async run() {
+    async run(args = "", overrides?: Partial<ExtensionCommandContext>) {
       const command = commands.get("inline");
       if (!command) throw new Error("Unregistered command: inline");
-      await command.handler("", ctx);
+      await command.handler(args, { ...ctx, ...overrides });
     },
     async currentHint() {
       const options: BeforeAgentStartEvent["systemPromptOptions"] = {
@@ -109,6 +114,75 @@ async function fixture(onTestFinished: (cleanup: () => void | Promise<void>) => 
     },
   };
 }
+
+test("only an eligible owned command loads the menu and concurrent opens share that owner slot", async ({
+  onTestFinished,
+}) => {
+  const pending = Promise.withResolvers<{ showInlineSettings: typeof showInlineSettings }>();
+  const loadMenu = vi.fn<LoadMenu>().mockReturnValue(pending.promise);
+  const host = await fixture(onTestFinished, loadMenu);
+  expect(loadMenu).not.toHaveBeenCalled();
+  await expect(host.run("on")).rejects.toThrow("no arguments");
+  for (const mode of ["rpc", "print", "json"] as const) {
+    await expect(host.run("", { mode })).rejects.toThrow("terminal UI");
+  }
+  await expect(host.run("", { hasUI: false })).rejects.toThrow("terminal UI");
+  await host.run("", { sessionManager: {} as ExtensionCommandContext["sessionManager"] });
+  expect(loadMenu).not.toHaveBeenCalled();
+
+  const opened = Promise.withResolvers<void>();
+  const closed = Promise.withResolvers<boolean>();
+  host.menu.mockImplementationOnce(() => {
+    opened.resolve();
+    return closed.promise;
+  });
+  const running = host.run();
+  await host.run();
+  expect(loadMenu).toHaveBeenCalledOnce();
+  expect(host.menu).not.toHaveBeenCalled();
+  pending.resolve({ showInlineSettings });
+  await opened.promise;
+  await host.run();
+  expect(loadMenu).toHaveBeenCalledOnce();
+  expect(host.menu).toHaveBeenCalledOnce();
+  closed.resolve(false);
+  await running;
+  await host.run();
+  expect(loadMenu).toHaveBeenCalledTimes(2);
+  expect(host.menu).toHaveBeenCalledTimes(2);
+});
+
+test("reports a current import failure and releases the menu slot for another attempt", async ({ onTestFinished }) => {
+  const loadMenu = vi.fn<LoadMenu>().mockRejectedValueOnce(new Error("missing chunk"));
+  loadMenu.mockResolvedValue({ showInlineSettings });
+  const host = await fixture(onTestFinished, loadMenu);
+  await expect(host.run()).rejects.toThrow("Could not load Inline settings");
+  expect(host.menu).not.toHaveBeenCalled();
+  await host.run();
+  expect(host.menu).toHaveBeenCalledOnce();
+});
+
+test.for(["dispose", "stop", "restart"] as const)(
+  "releases a waiting command on %s without opening or reporting a late import",
+  async (action, { onTestFinished }) => {
+    const pending = Promise.withResolvers<{ showInlineSettings: typeof showInlineSettings }>();
+    const loadMenu = vi.fn<LoadMenu>().mockReturnValueOnce(pending.promise).mockResolvedValue({ showInlineSettings });
+    const host = await fixture(onTestFinished, loadMenu);
+    const command = host.run();
+    expect(loadMenu).toHaveBeenCalledOnce();
+    await host[action]();
+    await command;
+    if (action === "stop") pending.reject(new Error("late failure"));
+    else pending.resolve({ showInlineSettings });
+    await Promise.resolve();
+    expect(host.menu).not.toHaveBeenCalled();
+    expect(host.confirm).not.toHaveBeenCalled();
+    expect(host.notify).not.toHaveBeenCalled();
+    if (action !== "restart") await host.restart();
+    await host.run();
+    expect(host.menu).toHaveBeenCalledOnce();
+  },
+);
 
 test("saves a changed toggle before asking and keeps the active hint when reload is declined", async ({
   onTestFinished,

@@ -5,8 +5,8 @@ import { registerRuntimeBuilderContract } from "../../../test/runtime-builder-co
 
 const { packageRoot, loadBuilder } = registerRuntimeBuilderContract({
   packageId: "pi-lsp",
-  forbiddenEagerInputs: [],
-  forbiddenEagerExternals: ["@narumitw/pi-tui-kit"],
+  forbiddenEagerInputs: ["src/lsp-client.ts"],
+  forbiddenEagerExternals: ["@narumitw/pi-tui-kit", "cross-spawn"],
 });
 
 test("generated runtime is loadable by Pi's Jiti resource loader", async () => {

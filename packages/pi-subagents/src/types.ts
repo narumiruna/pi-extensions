@@ -1,6 +1,8 @@
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import type { ExtensionAttachment } from "./resource-attachments.js";
 
+export const CHILD_COMMUNICATION_TOOL_NAMES = ["subagent_send", "subagent_wait"] as const;
+
 export const JOB_STATES = ["queued", "running", "completed", "partial", "failed", "timed_out", "cancelled"] as const;
 
 export type SubagentJobState = (typeof JOB_STATES)[number];

@@ -572,7 +572,6 @@
 "packages/pi-fleet/src/fleet-controller.ts"	df48ba64091443d0d1618f822f049e042bbdc800c1f610654c82ef09d7ad8215
 "packages/pi-fleet/src/fleet-controller.ts"	df48ba64091443d0d1618f822f049e042bbdc800c1f610654c82ef09d7ad8215
 "packages/pi-fleet/src/fleet-controller.ts"	df48ba64091443d0d1618f822f049e042bbdc800c1f610654c82ef09d7ad8215
-"packages/pi-fleet/src/terminal.ts"	5427ec04094fa7a73a5b04ed815b8ba40eaaefc80e80db46bce35aa99b399559
 "packages/pi-fleet/src/transport.ts"	0df8e970ec98f0c0ea2aa959f7c59d3581d090ea1438b862e2dd59cae05d1d8d
 "packages/pi-github-pr/src/github-pr.ts"	e44259d0f9c6ba2eee256a575310e5dfa4c13b9274e69e5ce94171c8c4a63302
 "packages/pi-goal/src/accounting.ts"	9507820f4cc947bcdf940b7b90c4d90cf008f74e2b3ea4f9ec1467705563b59d

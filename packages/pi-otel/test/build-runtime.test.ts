@@ -10,7 +10,7 @@ import { createMockContext } from "../../../test/support.js";
 
 const packageRoot = resolve("packages/pi-otel");
 const builderUrl = pathToFileURL(join(packageRoot, "scripts/build-runtime.mjs")).href;
-const forbiddenEagerInputs: readonly string[] = ["src/runtime.ts"];
+const forbiddenEagerInputs: readonly string[] = ["src/runtime.ts", "src/tracing.ts"];
 
 type BuildMetadata = {
   outputs?: Record<
@@ -469,7 +469,7 @@ test.each([
       const command = extension?.commands.get("otel");
       assert.ok(command);
       const { ctx, notifications } = createMockContext({
-        hasUI: true,
+        mode: "rpc",
         select: async () => "Show setup and privacy help",
       });
       await command?.handler("", ctx);

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
 import {
   FleetController,
@@ -651,6 +651,56 @@ test("pre-split failure rolls back an automatic group while readiness timeout ke
   assert.equal((await timeout.snapshot()).connected, true);
   await timeout.sessionShutdown({ reason: "quit" }, secondContext.ctx);
 });
+
+test.each(["cancel", "replace", "reject"] as const)(
+  "first-use launch import: %s cannot create a backend or group",
+  async (outcome) => {
+    const runtime = harness();
+    const controller = new FleetController(runtime.mock.pi, runtime.deps);
+    const original = createMockContext({ mode: "rpc", hasUI: true, confirm: async () => true });
+    const replacement = createMockContext({ mode: "rpc", hasUI: true, confirm: async () => true });
+    const cancellation = new AbortController();
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const loadError = new Error("fixture launch runtime failed to load");
+    vi.doMock("../src/launch-runtime.js", async (importOriginal) => {
+      entered.resolve();
+      await release.promise;
+      if (outcome === "reject") throw loadError;
+      return importOriginal<typeof import("../src/launch-runtime.js")>();
+    });
+    let activeContext = original.ctx;
+    try {
+      await controller.sessionStart({ reason: "startup" }, original.ctx);
+      const expectedError = {
+        cancel: /aborted/u,
+        replace: /stale/u,
+        reject: (error: unknown) => error instanceof Error && (error === loadError || error.cause === loadError),
+      }[outcome];
+      const rejected = assert.rejects(controller.spawn(original.ctx, {}, cancellation.signal), expectedError);
+      await entered.promise;
+      let replacing: Promise<void> | undefined;
+      if (outcome === "cancel") cancellation.abort();
+      if (outcome === "replace") {
+        replacing = controller.sessionStart({ reason: "startup" }, replacement.ctx);
+        assert.equal(controller.sessionSignal.aborted, true);
+      }
+      release.resolve();
+      await rejected;
+      if (replacing) {
+        await replacing;
+        activeContext = replacement.ctx;
+      }
+      assert.equal(runtime.tmuxCreated, 0);
+      assert.equal(runtime.transports.length, 0);
+      assert.equal((await controller.snapshot()).connected, false);
+    } finally {
+      release.resolve();
+      vi.doUnmock("../src/launch-runtime.js");
+      await controller.sessionShutdown({ reason: "quit" }, activeContext);
+    }
+  },
+);
 
 function memorySettingsRuntime(
   overrides: Partial<FleetSettings> = {},

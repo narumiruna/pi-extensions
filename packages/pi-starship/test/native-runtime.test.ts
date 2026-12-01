@@ -17,9 +17,40 @@ vi.mock("../src/commands.js", () => ({
   },
 }));
 
+const collectorReaders = [
+  ["../src/modules/git/runtime.js", "readGitSnapshot"],
+  ["../src/runtime/github-pr.js", "queryGithubPr"],
+  ["../src/runtime/gitlab-mr.js", "queryGitlabMr"],
+] as const;
+type CollectorReader = (typeof collectorReaders)[number][1];
+
+function trackCollectorImports(release = Promise.resolve()) {
+  const allStarted = Promise.withResolvers<void>();
+  const imported = vi.fn<(reader: CollectorReader) => void>(() => {
+    if (imported.mock.calls.length === collectorReaders.length) allStarted.resolve();
+  });
+  const read = vi.fn<(reader: CollectorReader) => void>();
+  for (const [path, reader] of collectorReaders) {
+    vi.doMock(path, async (original) => {
+      imported(reader);
+      await release;
+      const module = await original<Record<CollectorReader, (...args: unknown[]) => unknown>>();
+      return {
+        ...module,
+        [reader]: (...args: unknown[]) => {
+          read(reader);
+          return module[reader](...args);
+        },
+      };
+    });
+  }
+  return { imported, read, allStarted: allStarted.promise };
+}
+
 const roots: string[] = [];
 const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
 afterEach(() => {
+  for (const [path] of collectorReaders) vi.doUnmock(path);
   if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
   else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
@@ -125,7 +156,7 @@ for (const nativeState of ["missing", "restored"] as const) {
       // Applying the visible candidate must enable collectors without reload.
       state.options.apply(candidate, state.context.ctx);
       const applied = mount(state.context);
-      await Promise.resolve();
+      await vi.dynamicImportSettled();
       assert.ok(collect.mock.calls.length > 0);
       assert.ok(vi.getTimerCount() > 0);
       if (format.includes("git_branch")) assert.ok(state.exec.mock.calls.length > execCalls);
@@ -238,6 +269,7 @@ test("native restore aborts pending collectors and rejects late publication", as
   });
   state.options.apply(validateConfigDocument(state.path, "format = '$github_pr$git_branch'\n"), state.context.ctx);
   const mounted = mount(state.context);
+  await vi.dynamicImportSettled();
   assert.ok(signals.length >= 2);
   state.options.apply(nativeFooterConfig(state.path), state.context.ctx);
   assert.ok(signals.every((signal) => signal.aborted));
@@ -261,6 +293,128 @@ function result(value: unknown): Awaited<ReturnType<WorkspaceExec>> {
 function mrResult(iid: number, fields: Record<string, unknown> = {}) {
   return result({ iid, state: "opened", draft: false, head_pipeline: { status: "success" }, ...fields });
 }
+
+const vcsFormat = "format = 'ready $git_branch $github_pr $gitlab_mr'\n";
+const vcsDocument = `${vcsFormat}${mrSettings}`;
+
+const prResult = result({
+  number: 7,
+  isDraft: false,
+  url: "https://github.com/example/fixture/pull/7",
+  state: "OPEN",
+  statusCheckRollup: [],
+});
+
+test.each([
+  ["enabled but unreachable", `format = 'ready'\n${mrSettings}`, "tui"],
+  [
+    "explicitly disabled",
+    `${vcsFormat}[git_branch]\ndisabled = true\n[github_pr]\ndisabled = true\n[gitlab_mr]\ndisabled = true\n`,
+    "tui",
+  ],
+  ["non-TUI", vcsDocument, "rpc"],
+] as const)("collectors stay unloaded when %s, even during a preview", async (_label, document, mode) => {
+  vi.useFakeTimers();
+  const readers = trackCollectorImports();
+  const state = await setup(document, mode);
+  try {
+    state.options.preview?.(validateConfigDocument(state.path, vcsDocument), state.context.ctx);
+    if (mode === "tui") {
+      const footer = mount(state.context);
+      assert.equal(footer.text(), "ready");
+      footer.branchChange();
+    }
+    await state.emit("agent_end");
+    await vi.advanceTimersByTimeAsync(120_000);
+    await vi.dynamicImportSettled();
+    assert.deepEqual(readers.imported.mock.calls, []);
+    assert.deepEqual(state.exec.mock.calls, []);
+    assert.deepEqual(state.gitlabMrExec.mock.calls, []);
+  } finally {
+    await state.emit("session_shutdown");
+  }
+});
+
+test.each([
+  ["$git_branch", "readGitSnapshot", "ready  🌿 fixture"],
+  ["$github_pr", "queryGithubPr", "ready  PR #7 · -"],
+  ["$gitlab_mr", "queryGitlabMr", "ready  MR !42 · ✓"],
+] as const)("only %s loads its reader and publishes the first refresh", async (format, reader, expected) => {
+  const readers = trackCollectorImports();
+  const state = await setup();
+  try {
+    state.exec.mockImplementation(async (command, args) => {
+      if (command.startsWith("gh")) return prResult;
+      if (args.includes("status")) return { ...result(null), stdout: "# branch.head fixture\n" };
+      return { ...result(null), code: 1 };
+    });
+    state.gitlabMrExec.mockResolvedValue(mrResult(42));
+    state.options.apply(
+      validateConfigDocument(state.path, `format = 'ready ${format}'\n${mrSettings}`),
+      state.context.ctx,
+    );
+    const footer = mount(state.context);
+    assert.equal(footer.text(), "ready");
+    await vi.dynamicImportSettled();
+    assert.deepEqual(readers.imported.mock.calls, [[reader]]);
+    assert.deepEqual(readers.read.mock.calls, [[reader]]);
+    assert.ok(footer.requestRender.mock.calls.length > 0);
+    assert.equal(footer.text(), expected);
+  } finally {
+    await state.emit("session_shutdown");
+  }
+});
+
+test("a rejected reader import leaves the footer and other readers usable", async () => {
+  const state = await setup();
+  vi.doMock("../src/runtime/gitlab-mr.js", () => {
+    throw new Error("unavailable reader");
+  });
+  try {
+    state.exec.mockResolvedValue(prResult);
+    state.options.apply(
+      validateConfigDocument(state.path, `format = 'ready $github_pr $gitlab_mr'\n${mrSettings}`),
+      state.context.ctx,
+    );
+    const footer = mount(state.context);
+    await vi.dynamicImportSettled();
+    assert.equal(footer.text(), "ready  PR #7 · -");
+    assert.equal(state.gitlabMrExec.mock.calls.length, 0);
+  } finally {
+    await state.emit("session_shutdown");
+  }
+});
+
+test.each(["settings", "disposal", "replacement", "shutdown"] as const)(
+  "%s cancels all collectors while their imports are pending",
+  async (boundary) => {
+    vi.useFakeTimers();
+    const release = Promise.withResolvers<void>();
+    const state = await setup();
+    const readers = trackCollectorImports(release.promise);
+    const replacement = createMockContext({ mode: "tui", cwd: state.root });
+    try {
+      state.options.apply(validateConfigDocument(state.path, vcsDocument), state.context.ctx);
+      const footer = mount(state.context);
+      assert.equal(footer.text(), "ready");
+      await readers.allStarted;
+
+      if (boundary === "settings") state.options.apply(custom(), state.context.ctx);
+      else if (boundary === "disposal") footer.component.dispose?.();
+      else if (boundary === "replacement") await state.emit("session_start", replacement.ctx);
+      else await state.emit("session_shutdown");
+
+      release.resolve();
+      await vi.dynamicImportSettled();
+      assert.deepEqual(readers.read.mock.calls, []);
+      assert.equal(footer.text(), boundary === "settings" ? "custom footer" : "");
+    } finally {
+      release.resolve();
+      await state.emit("session_shutdown", boundary === "replacement" ? replacement.ctx : state.context.ctx);
+    }
+    assert.equal(vi.getTimerCount(), 0);
+  },
+);
 
 test.each([
   ["native", undefined, "tui"],
@@ -298,7 +452,7 @@ test("only applying a GitLab preview starts its collector, and disabling stops i
 
   state.options.apply(draft, state.context.ctx);
   const footer = mount(state.context);
-  await vi.advanceTimersByTimeAsync(0);
+  await vi.dynamicImportSettled();
   assert.match(footer.text(), /preview.*MR !42 · ✓/u);
   assert.equal(preview.unsubscribe.mock.calls.length, 1);
   assert.equal(state.gitlabMrExec.mock.calls.length, 1);
@@ -320,26 +474,19 @@ test("GitLab and GitHub refresh independently, coalesce refreshes, and clear old
     .mockResolvedValueOnce(mrResult(42))
     .mockImplementationOnce(() => stale.promise)
     .mockResolvedValue(mrResult(85));
-  state.exec.mockResolvedValue(
-    result({
-      number: 7,
-      isDraft: false,
-      url: "https://github.com/example/fixture/pull/7",
-      state: "OPEN",
-      statusCheckRollup: [],
-    }),
-  );
+  state.exec.mockResolvedValue(prResult);
   state.options.apply(
     validateConfigDocument(state.path, mrLinkOnly.replace("$gitlab_mr", "$github_pr$gitlab_mr")),
     state.context.ctx,
   );
   const footer = mount(state.context);
-  await vi.advanceTimersByTimeAsync(0);
+  await vi.dynamicImportSettled();
   assert.match(footer.text(), /PR #7.*!42/u);
 
   await state.emit("agent_end");
   await state.emit("agent_end");
   await vi.advanceTimersByTimeAsync(60_000);
+  await vi.dynamicImportSettled();
   assert.equal(state.gitlabMrExec.mock.calls.length, 2);
   const staleCall = state.gitlabMrExec.mock.calls[1]?.[2];
   assert.ok(staleCall?.signal && !staleCall.signal.aborted);
@@ -347,13 +494,14 @@ test("GitLab and GitHub refresh independently, coalesce refreshes, and clear old
   assert.equal(footer.text(), "");
   assert.equal(staleCall.signal.aborted, true);
   stale.resolve(mrResult(999));
-  await vi.advanceTimersByTimeAsync(0);
+  await vi.dynamicImportSettled();
   assert.equal(state.gitlabMrExec.mock.calls.length, 3);
   assert.match(footer.text(), /PR #7.*!85/u);
   assert.doesNotMatch(footer.text(), /!999/u);
 
   footer.requestRender.mockClear();
   await vi.advanceTimersByTimeAsync(60_000);
+  await vi.dynamicImportSettled();
   assert.equal(state.gitlabMrExec.mock.calls.length, 4);
   assert.equal(footer.requestRender.mock.calls.length, 0);
   assert.ok(state.gitlabMrExec.mock.calls.every(([, args]) => args.join(" ") === "mr view --output json"));
@@ -371,7 +519,7 @@ test.each(["settings", "disposal", "replacement", "shutdown"] as const)(
     );
     state.options.apply(validateConfigDocument(state.path, mrDocument), state.context.ctx);
     const footer = mount(state.context);
-    await vi.advanceTimersByTimeAsync(0);
+    await vi.dynamicImportSettled();
     const requests = state.gitlabMrExec.mock.calls;
     assert.equal(requests.length, 3);
     assert.equal(requests[1]?.[2].signal, requests[2]?.[2].signal);
@@ -404,6 +552,7 @@ test("a terminal MR disappears at expiry before the next scheduled query", async
   state.gitlabMrExec.mockResolvedValue(mrResult(42, { state: "merged", merged_at: "2026-01-01T00:00:01Z" }));
   state.options.apply(validateConfigDocument(state.path, mrDocument), state.context.ctx);
   const footer = mount(state.context);
+  await vi.dynamicImportSettled();
   await vi.advanceTimersByTimeAsync(999);
   assert.equal(footer.text(), "MR !42 · M");
   footer.requestRender.mockClear();

@@ -2,7 +2,6 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { type BrokerSendAcknowledgement, type MessageBroker, sanitizeTerminalText } from "./message-broker.js";
 import { COMPLETION_MESSAGE_TYPE } from "./message-renderers.js";
 import { modelVisibleJson, requireBoundedModelText } from "./model-output.js";
-import { runChild as defaultRunChild } from "./process.js";
 import type { ExtensionAttachment } from "./resource-attachments.js";
 import {
   type ChildControl,
@@ -44,8 +43,10 @@ interface InternalJob extends JobSummary {
   generation: number;
 }
 
+type ChildRunner = (request: ChildRequest) => Promise<ChildResult>;
+
 export interface RuntimeDependencies {
-  runChild?: (request: ChildRequest) => Promise<ChildResult>;
+  runChild?: ChildRunner;
   now?: () => number;
 }
 
@@ -85,7 +86,7 @@ export interface StartJobInput {
 
 export class SubagentRuntime {
   private readonly jobs = new Map<string, InternalJob>();
-  private readonly runChild: (request: ChildRequest) => Promise<ChildResult>;
+  private readonly runChild?: ChildRunner;
   private readonly now: () => number;
   private counter = 0;
   private generation = 0;
@@ -98,7 +99,7 @@ export class SubagentRuntime {
     private readonly broker: MessageBroker,
     dependencies: RuntimeDependencies = {},
   ) {
-    this.runChild = dependencies.runChild ?? defaultRunChild;
+    this.runChild = dependencies.runChild;
     this.now = dependencies.now ?? Date.now;
   }
 
@@ -138,11 +139,13 @@ export class SubagentRuntime {
       }));
   }
 
-  start(input: StartJobInput): { jobId: string; state: "queued"; timeout?: number } {
+  start(input: StartJobInput, defaultRunChild?: ChildRunner): { jobId: string; state: "queued"; timeout?: number } {
     if (!this.sessionActive) {
       throw new Error("Subagent runtime is unavailable because the session is not active.");
     }
     this.broker.assertReady();
+    const runChild = this.runChild ?? defaultRunChild;
+    if (!runChild) throw new Error("Subagent child launcher is unavailable.");
     this.prune();
     const active = [...this.jobs.values()].filter((job) => !isTerminal(job.state)).length;
     if (active >= MAX_ACTIVE_JOBS) {
@@ -200,7 +203,7 @@ export class SubagentRuntime {
       this.notifyJobsChanged();
       let child: ChildResult;
       try {
-        child = await this.runChild({
+        child = await runChild({
           task: input.task,
           tools: [...input.tools],
           skills: [...input.skills],

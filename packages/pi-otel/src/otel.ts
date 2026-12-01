@@ -85,6 +85,8 @@ export function createOtelExtension(dependencies: Partial<ExtensionDependencies>
         const createBackend = dependencies.createBackend;
         const ownsRuntime = createBackend !== undefined;
         const config = result.config;
+        const { TraceRecorder: Recorder } = await import("./tracing.js");
+        if (!isCurrent()) return undefined;
         let runtime: LangfuseRuntime;
         if (createBackend) {
           runtime = createLangfuseRuntimeFromBackend(await createBackend(config));
@@ -102,6 +104,7 @@ export function createOtelExtension(dependencies: Partial<ExtensionDependencies>
         }
         return {
           runtime,
+          Recorder,
           releaseIfStale: async (reason) => {
             if (ownsRuntime || reason === "quit") await runtime.shutdown();
           },

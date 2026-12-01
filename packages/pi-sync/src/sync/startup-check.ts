@@ -4,7 +4,6 @@ import { isMissingConfigError } from "../settings/config-errors.js";
 import type { AnySyncConfig } from "../settings/settings-types.js";
 import { snapshotOptionsForContext } from "../snapshot/session-paths.js";
 import { withStateDirectoryAccess } from "../state/state-directory.js";
-import { readStateForConfig, syncStateFingerprint } from "../state/sync-state-store.js";
 import type { SyncAttentionController } from "../ui/sync-attention.js";
 import { setSyncStatus } from "../ui/sync-status.js";
 import { safeTerminalText } from "../ui/terminal-text.js";
@@ -101,6 +100,9 @@ export function createStartupCheck(
               inspectSync(captured, snapshotOptionsForContext(ctx, captured), signal, undefined, timings),
             );
             throwIfAborted(signal);
+            const { readStateForConfig, syncStateFingerprint } = await import("../state/sync-state-store.js");
+            throwIfAborted(signal);
+            if (!isCurrent()) return;
             const latest = await loadConfigForCheck(undefined, signal);
             throwIfAborted(signal);
             if (syncCheckConfigFingerprint(latest) !== identity) return;

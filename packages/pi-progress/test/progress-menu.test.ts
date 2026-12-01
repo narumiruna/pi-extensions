@@ -4,7 +4,7 @@ import { type ExtensionCommandContext, initTheme } from "@earendil-works/pi-codi
 import { KeybindingsManager, TUI_KEYBINDINGS, visibleWidth } from "@earendil-works/pi-tui";
 import { createRpcHarness, createTuiHarness } from "@narumitw/pi-tui-kit/testing";
 import { test, vi } from "vitest";
-import { DEFAULT_PROGRESS_SETTINGS } from "../src/settings.js";
+import { DEFAULT_PROGRESS_SETTINGS, progressSettingsPath } from "../src/settings.js";
 import { createContext, createHarness, setProgress } from "./progress-harness.js";
 
 initTheme("dark");
@@ -45,8 +45,8 @@ test("TUI opens a Kit main menu and read-only Status and Help views", async () =
   const status = frame(tui);
   assert.match(status, /Progress Status/u);
   assert.match(status, /3 total, 1 completed, 1 in progress, 1 blocked/u);
-  // Long temporary paths can wrap after the label or inside the path.
-  assert.match(status, /User settings:\s+[\s\S]*?pi-progress\.json/u);
+  const renderedPath = status.split("User settings:")[1]?.trimStart().replaceAll("\n", "");
+  assert.ok(renderedPath?.startsWith(progressSettingsPath()), status);
   assert.doesNotMatch(status, /^→/mu);
   tui.press("tui.select.cancel");
   await tui.waitForOpen();

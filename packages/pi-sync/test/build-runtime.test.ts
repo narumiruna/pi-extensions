@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
-import { join } from "node:path";
+import { createRequire } from "node:module";
+import { dirname, join, resolve } from "node:path";
 import { DefaultResourceLoader, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { stopDaemon } from "@narumitw/pi-sync-daemon";
+import { build } from "esbuild";
 import { afterAll, describe, test } from "vitest";
 import {
   type BuildMetadata,
@@ -16,52 +18,87 @@ import { adoptFixtureRoot } from "./daemon-test-helpers.js";
 import { v3WebDavSettings } from "./helpers.js";
 import { deferred } from "./startup-check-helpers.js";
 
+const deferredHostInputs = [
+  "src/daemon/client-debug.ts",
+  "src/state/sync-state-store.ts",
+  "src/sync/debug-tool-execution.ts",
+];
+const deferredDaemonLeaves = ["engine/debug-check", "engine/debug-log", "engine/state/sync-state-store"];
+const forbiddenEagerInputs = [
+  "src/commands/command-handler.ts",
+  "src/commands/command-execution.ts",
+  ...deferredHostInputs,
+  "src/sync/setup-switch.ts",
+  "src/sync/sync-operations.ts",
+  "src/sync/sync-inspection.ts",
+  "src/ui/manager-ui.ts",
+  "src/ui/setup/setup-wizard.ts",
+  "src/ui/setup/setup-switcher.ts",
+  "src/ui/setup/setup-actions.ts",
+  "src/ui/setup/s3-ui.ts",
+  "src/ui/setup/setup-location-ui.ts",
+  "src/ui/manager-result-dispatcher.ts",
+  "src/ui/file-selection.ts",
+  "src/ui/remote-selection-ui.ts",
+];
 const { packageRoot, loadBuilder } = registerRuntimeBuilderContract({
   packageId: "pi-sync",
-  forbiddenEagerInputs: [
-    "src/commands/command-handler.ts",
-    "src/commands/command-execution.ts",
-    "src/sync/setup-switch.ts",
-    "src/sync/sync-operations.ts",
-    "src/sync/sync-inspection.ts",
-    "src/ui/manager-ui.ts",
-    "src/ui/setup/setup-wizard.ts",
-    "src/ui/setup/setup-switcher.ts",
-    "src/ui/setup/setup-actions.ts",
-    "src/ui/setup/s3-ui.ts",
-    "src/ui/setup/setup-location-ui.ts",
-    "src/ui/manager-result-dispatcher.ts",
-    "src/ui/file-selection.ts",
-    "src/ui/remote-selection-ui.ts",
+  forbiddenEagerInputs,
+  forbiddenEagerExternals: [
+    "@narumitw/pi-tui-kit",
+    "fast-xml-parser",
+    ...deferredDaemonLeaves.map((leaf) => `#pi-sync-daemon/${leaf}`),
   ],
-  forbiddenEagerExternals: ["@narumitw/pi-tui-kit", "fast-xml-parser"],
   includeDynamicExternals: true,
   additionalRuntimeDirectory: "daemon",
+});
+
+test("source startup host graph excludes debug and background state code", async () => {
+  const { metafile } = await build({
+    absWorkingDir: packageRoot,
+    entryPoints: ["src/index.ts"],
+    bundle: true,
+    format: "esm",
+    platform: "node",
+    packages: "external",
+    metafile: true,
+    write: false,
+  });
+  const visited = new Set<string>();
+  const externals = new Set<string>();
+  function visit(file: string) {
+    if (visited.has(file)) return;
+    visited.add(file);
+    for (const imported of metafile.inputs[file]?.imports ?? []) {
+      if (imported.kind === "dynamic-import") continue;
+      if (imported.external) externals.add(imported.path);
+      else visit(imported.path);
+    }
+  }
+  visit("src/index.ts");
+  for (const file of deferredHostInputs) {
+    assert.ok(metafile.inputs[file], `${file} missing from source graph`);
+    assert.equal(visited.has(file), false, `${file} became eager`);
+  }
+  const require = createRequire(join(packageRoot, "package.json"));
+  const daemonRoot = dirname(require.resolve("@narumitw/pi-sync-daemon"));
+  await assertDaemonLeavesDeferred(daemonRoot, "@narumitw/pi-sync-daemon", externals);
 });
 
 test("generated runtime preserves every first-use import boundary", async () => {
   const builder = await loadBuilder();
   const root = await mkdtemp(join(packageRoot, ".pi-sync-build-test-"));
   try {
-    const metadata = await builder.buildRuntime({ outputDirectory: join(root, "dist") });
-    const { eagerInputs } = builder.validateEagerGraph(metadata);
+    const outputDirectory = join(root, "dist");
+    const metadata = await builder.buildRuntime({ outputDirectory });
+    const { eagerInputs, eagerOutputs } = builder.validateEagerGraph(metadata);
+    const externals = [...eagerOutputs]
+      .flatMap((file) => metadata.outputs?.[file]?.imports ?? [])
+      .filter(({ external, kind }) => external && kind !== "dynamic-import")
+      .map(({ path }) => path);
+    await assertDaemonLeavesDeferred(join(outputDirectory, "daemon/dist"), "#pi-sync-daemon", externals);
     assertSourceBoundaries(metadata);
-    for (const lazyInput of [
-      "src/commands/command-handler.ts",
-      "src/commands/command-execution.ts",
-      "src/sync/setup-switch.ts",
-      "src/sync/sync-operations.ts",
-      "src/sync/sync-inspection.ts",
-      "src/ui/manager-ui.ts",
-      "src/ui/setup/setup-wizard.ts",
-      "src/ui/setup/setup-switcher.ts",
-      "src/ui/setup/setup-actions.ts",
-      "src/ui/setup/s3-ui.ts",
-      "src/ui/setup/setup-location-ui.ts",
-      "src/ui/manager-result-dispatcher.ts",
-      "src/ui/file-selection.ts",
-      "src/ui/remote-selection-ui.ts",
-    ]) {
+    for (const lazyInput of forbiddenEagerInputs) {
       assert.equal(
         [...eagerInputs].some((input) => input.endsWith(`/${lazyInput}`)),
         false,
@@ -431,6 +468,41 @@ test("source boundary audit rejects backend UI imports and static cycles", () =>
     /static source import cycle/u,
   );
 });
+
+async function assertDaemonLeavesDeferred(root: string, alias: string, specifiers: Iterable<string>) {
+  const entries = new Set<string>();
+  for (const path of specifiers) {
+    if (path === alias) entries.add(join(root, "index.js"));
+    else if (path.startsWith(`${alias}/engine/`)) entries.add(join(root, `${path.slice(alias.length + 1)}.js`));
+  }
+  assert.ok(entries.has(join(root, "index.js")), "Startup must retain the public client contract");
+  const files = (await listFiles(root)).filter((file) => /\.m?js$/u.test(file));
+  const { metafile } = await build({
+    absWorkingDir: root,
+    entryPoints: files,
+    outdir: "validation",
+    bundle: false,
+    format: "esm",
+    platform: "node",
+    metafile: true,
+    write: false,
+  });
+  const graph = new Map(
+    Object.values(metafile.outputs).map((file) => [resolve(root, file.entryPoint ?? ""), file.imports]),
+  );
+  for (const file of entries) {
+    const imports = graph.get(file);
+    assert.ok(imports, `${file} missing from daemon graph`);
+    for (const { path, kind } of imports) {
+      if (kind !== "dynamic-import" && /^\.\.?\//u.test(path)) entries.add(resolve(dirname(file), path));
+    }
+  }
+  for (const leaf of deferredDaemonLeaves) {
+    const file = join(root, `${leaf}.js`);
+    assert.ok(graph.has(file), `${file} missing from daemon build`);
+    assert.equal(entries.has(file), false, `${file} is reachable from the eager daemon graph`);
+  }
+}
 
 function assertSourceBoundaries(metadata: BuildMetadata) {
   const inputs = metadata.inputs;

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { ExecResult } from "@earendil-works/pi-coding-agent";
 import { getCapabilities, setCapabilities } from "@earendil-works/pi-tui";
 import { afterAll, beforeEach, test, vi } from "vitest";
-import { createMockContext, createMockPi } from "../../../test/support.js";
+import { createMockContext as createContext, createMockPi } from "../../../test/support.js";
 import githubPr, {
   formatCompactStatus,
   formatLinkedStatus,
@@ -18,6 +18,10 @@ import githubPr, {
 type ExecOptions = { cwd?: string; signal?: AbortSignal; timeout?: number; maxBuffer?: number };
 type ExecCall = { command: string; args: string[]; options?: ExecOptions };
 type ExecFunction = (command: string, args: string[], options?: ExecOptions) => Promise<ExecResult>;
+
+function createMockContext(overrides: Record<string, unknown> = {}) {
+  return createContext({ mode: "rpc", ...overrides });
+}
 
 const ambientGhHost = process.env.GH_HOST;
 const ambientCapabilities = getCapabilities();
@@ -85,6 +89,25 @@ test("github-pr registers only passive lifecycle events", () => {
   assert.equal(mock.commands.size, 0);
   assert.deepEqual(mock.tools, []);
   assert.deepEqual([...mock.events.keys()].sort(), ["agent_end", "session_shutdown", "session_start"]);
+});
+
+test.each(["print", "json"])("skips all status work in %s mode", async (mode) => {
+  const mock = createMockPi();
+  const exec = vi.fn(async () => textResult("", 128));
+  Object.assign(mock.rawPi, { exec });
+  githubPr(mock.pi);
+  const { ctx, statuses } = createMockContext({ mode, hasUI: false });
+  const emit = async (name: string) => {
+    for (const handler of mock.events.get(name) ?? []) await handler({}, ctx);
+  };
+  try {
+    await emit("session_start");
+    await emit("agent_end");
+    assert.equal(exec.mock.calls.length, 0);
+    assert.equal(statuses.size, 0);
+  } finally {
+    await emit("session_shutdown");
+  }
 });
 
 test("normalizeGhPrView summarizes approved reviews, failing checks, and comments", () => {

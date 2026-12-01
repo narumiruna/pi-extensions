@@ -245,7 +245,7 @@ Canonical user settings are read from `<Pi agent directory>/pi-progress.json`, n
 
 `displayMode` accepts `adaptive`, `expanded`, or `collapsed`.
 `maxVisibleItems` accepts `null` or an integer from 1 through 50. `enabled`, `showCompleted`, and `showProgress` are booleans.
-Use `/progress settings` in TUI mode to edit these five display preferences. Enter or Space changes a value; the item limit opens a number input. Enter a whole number from 1 to 50, or leave it blank for no limit. Invalid input stays open for correction.
+Use `/progress settings` in TUI mode to edit these five display preferences. The editor loads when first opened, not at startup. Enter or Space changes a value; the item limit opens a number input. Enter a whole number from 1 to 50, or leave it blank for no limit. Invalid input stays open for correction.
 The screen uses the shared Kit frame with full-width top and bottom rules. When fewer than five rows remain for the screen, it omits the rules to retain the active setting or input field.
 Each successful save applies immediately. Closing the screen cancels pending work, but a save already publishing can still finish and apply to the current session; completed saves are not undone. Ctrl+C always closes the screen.
 A failed save reports an error and restores the displayed value. Invalid existing files must be repaired before saving.

@@ -10,7 +10,7 @@ import { localConfigPath, withConfigReplacementInstalledHookForTest } from "../s
 import { updateLocalConfig } from "../src/settings/settings-store.js";
 import type { PiSyncSettingsV3 } from "../src/settings/settings-types.js";
 import { withStateDirectoryAccess } from "../src/state/state-directory.js";
-import { lockPath, writeStateForConfig } from "../src/state/sync-state-store.js";
+import { lockPath, syncStateFingerprint, writeStateForConfig } from "../src/state/sync-state-store.js";
 import { setSyncStatus } from "../src/ui/sync-status.js";
 import { readClientDebug } from "./client-debug-records.js";
 import { adoptFixtureRoot } from "./daemon-test-helpers.js";
@@ -143,6 +143,55 @@ test.each(["completed", "reload"] as const)("background startup timing honors %s
       );
     }
   }),
+);
+
+test.each(["shutdown", "settings change", "failure"] as const)(
+  "%s during background state-store import prevents a stale read",
+  (boundary) =>
+    configured(async () => {
+      const { default: sync } = await import("../src/sync-extension.js");
+      const entered = deferred();
+      const release = deferred();
+      const readStateForConfig = vi.fn();
+      vi.doMock("../src/state/sync-state-store.js", async () => {
+        entered.resolve();
+        await release.promise;
+        if (boundary === "failure") throw new Error("unavailable state-store module");
+        return { readStateForConfig, syncStateFingerprint };
+      });
+      const mock = createMockPi();
+      const context = createMockContext({ mode: "rpc" });
+      const completion = observeCheckCompletion(context.ctx);
+      const shutdown = () => mock.events.get("session_shutdown")?.[0]?.({ reason: "reload" }, context.ctx);
+      sync(mock.pi, {
+        loadSyncInspection: async () => ({
+          inspectSync: (config) => inspectionFixture(config, { localChanged: true }),
+        }),
+      });
+      let stopped: Promise<unknown> | undefined;
+      try {
+        await mock.events.get("session_start")?.[0]?.({ reason: "startup" }, context.ctx);
+        await Promise.race([entered.promise, completion.completed.then(() => assert.fail("Import was not reached."))]);
+        if (boundary === "shutdown") stopped = Promise.resolve(shutdown());
+        if (boundary === "settings change")
+          await fs.writeFile(localConfigPath(), JSON.stringify(v3S3Settings({ automatic: false })));
+        release.resolve();
+        await (stopped ?? completion.completed);
+        assert.equal(readStateForConfig.mock.calls.length, 0);
+        assert.equal(context.statuses.get("sync"), undefined);
+        if (boundary === "failure")
+          assert.match(
+            context.notifications.at(-1)?.message ?? "",
+            /startup check skipped: .*No startup transfer was performed/u,
+          );
+        else assert.deepEqual(context.notifications, []);
+      } finally {
+        release.resolve();
+        vi.doUnmock("../src/state/sync-state-store.js");
+        if (stopped) await stopped;
+        else await shutdown();
+      }
+    }),
 );
 
 test("disabled status remains active when the session starts without a sync setup", async () => {

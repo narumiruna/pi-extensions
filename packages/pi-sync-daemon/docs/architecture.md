@@ -15,7 +15,11 @@ flowchart LR
     Engine -->|Acquire and acknowledge release| PiQueue[Participating Pi mutation queues]
 ```
 
-`src/index.ts` exposes the lightweight IPC client, wire types, and hashes. It must not import the service, backend, watcher, or model runtime. `src/engine-service.ts` dispatches a closed operation set. `src/engine/host.ts` defines the engine's process boundary. The daemon never imports another extension or loads user extensions.
+`src/index.ts` exposes the lightweight IPC client, wire types, and hashes. Its startup graph includes owner lookup, authenticated IPC, launch checks, and session presence, but excludes the service, backend, watcher, and model runtime. Diagnostics and recovery load their implementations when called. Foreground recovery reserves its one attempt before loading, then rechecks the original job, participant, and root before requesting a stop.
+
+The client loads paged review code only for an exact review offer with an opted-in presenter. It rechecks the participant and callback before presentation, page requests, and the final decision. Cancellation and load failure do not approve the offer. Legacy review callback handling does not load the exact-offer implementation.
+
+The CLI loads the launcher only for `start` or `restart`, and the status inspector only for `status`. `serve` keeps the existing build check, readiness messages, and authenticated owner publication. `src/engine-service.ts` dispatches a closed operation set, and `src/engine/host.ts` defines the engine's process boundary. The daemon never imports another extension or loads user extensions.
 
 `@narumitw/pi-sync-daemon` is a non-extension library and Node service in `packages/pi-sync-daemon/`, with `pi-sync-daemon` as its executable. The `pi-` prefix identifies its Pi Sync scope; it does not declare `pi.extensions`. The rename preserves existing IPC namespaces, authorization digests, and settings/state formats. The Pi client retains its own UI, commands, and status protocol.
 

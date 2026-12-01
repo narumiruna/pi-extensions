@@ -8,7 +8,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { getCapabilities, getCellDimensions, Text } from "@earendil-works/pi-tui";
-import { sanitizeTerminalText } from "@narumitw/pi-tui-kit";
+import { sanitizeTerminalText } from "@narumitw/pi-tui-kit/terminal-text";
 import { Type } from "typebox";
 import { effectiveAppearance, PreviewSession } from "./preview-session.js";
 import { LIMITS, rasterWidth } from "./rasterizer.js";

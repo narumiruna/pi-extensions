@@ -9,7 +9,6 @@ import { renderProgressWidget, sanitizeProgressText } from "./progress-renderer.
 
 export { COMPLETION_SUMMARY_MS, WIDGET_KEY } from "./progress-presentation.js";
 
-import { showProgressSettings } from "./progress-settings-ui.js";
 import {
   allProgressCompleted,
   cloneProgressSteps,
@@ -185,12 +184,21 @@ export default function progressWidgetExtension(pi: ExtensionAPI, dependencies: 
     signal: AbortSignal,
     isCurrent: () => boolean,
   ): Promise<"back" | "close" | "stale"> => {
-    if (signal.aborted || !isCurrent()) return "stale";
+    if (!ctx.hasUI || signal.aborted || !isCurrent()) return "stale";
     if (ctx.mode !== "tui") {
       ctx.ui.notify(sanitizeProgressText(`Edit settings manually: ${progressSettingsPath()}; then /reload.`), "info");
       return "back";
     }
-    return showProgressSettings(ctx, {
+    const canOpen = () => ctx.hasUI && ctx.mode === "tui" && !signal.aborted && isCurrent();
+    let settingsUI: typeof import("./progress-settings-ui.js");
+    try {
+      settingsUI = await import("./progress-settings-ui.js");
+    } catch (error) {
+      if (!canOpen()) return "stale";
+      throw error;
+    }
+    if (!canOpen()) return "stale";
+    return settingsUI.showProgressSettings(ctx, {
       signal,
       isCurrent,
       get: () => cloneSettings(settings),

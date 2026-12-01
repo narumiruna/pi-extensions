@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { collectSupportedFiles, resolveRoot, resolveSupportedFile } from "./files.js";
-import { LspClient } from "./lsp-client.js";
+import type { LspClient } from "./lsp-client.js";
 import { applyTextEdits, collectWorkspaceEdits, hasOverlappingTextEdits } from "./text-edits.js";
 import type { CodeAction, DiagnosticEntry, LspServerAdapter, LspTextEdit, StatusContext } from "./types.js";
 
@@ -129,6 +129,8 @@ async function withLspClient<T>(
   activity: "diagnostics" | "fix",
   operation: (client: LspClient) => Promise<T>,
 ): Promise<T> {
+  throwIfAborted(signal, adapter);
+  const { LspClient } = await import("./lsp-client.js");
   throwIfAborted(signal, adapter);
   const client = new LspClient(adapter, adapter.defaultCommand, root, timeoutMs);
   const abort = () => client.close();

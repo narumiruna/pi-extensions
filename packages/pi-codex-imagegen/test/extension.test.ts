@@ -147,7 +147,12 @@ it("writes original bytes to the exact session-relative path with default-enable
   const h = await setup();
   await h.emit("session_start");
   expect(h.tool().exposure).toBe("direct");
-  const result = await h.execute({ prompt: "  unmodified prompt  ", path: "assets/cube" });
+  h.request.mockImplementationOnce(async () => {
+    expect((await fs.stat(join(h.root, "assets"))).isDirectory()).toBe(true);
+    await expect(fs.stat(join(h.root, "assets", "cube"))).rejects.toMatchObject({ code: "ENOENT" });
+    return { base64: IMAGE, requestId: "fixture-request" };
+  });
+  const result = await h.execute({ prompt: "  unmodified prompt  ", path: "unused/../assets/cube" });
   const details = result.details as { path: string; requestId: string };
   expect(details.path).toBe(join(h.root, "assets", "cube"));
   expect(h.tool().parameters).toMatchObject({ required: ["prompt", "path"] });

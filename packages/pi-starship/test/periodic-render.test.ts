@@ -99,7 +99,7 @@ async function setup(document: string, width = 80, initialColors?: ThemeColors, 
     footer.dispose?.();
     await emit("session_shutdown");
   });
-  await vi.advanceTimersByTimeAsync(0);
+  await vi.dynamicImportSettled();
   footer.render(width);
   render.mockClear();
   const entries = vi.spyOn((context.ctx as ExtensionContext).sessionManager, "getEntries");
@@ -230,8 +230,11 @@ test("static time formats still enter and leave local-clock visibility ranges", 
 test("unchanged periodic collectors do not request renders or scan session history", async () => {
   const h = await setup("format = '$git_branch$package'\n");
   const initial = readers.git.mock.calls.length;
-  await vi.advanceTimersByTimeAsync(90_000);
-  expect(readers.git.mock.calls.length).toBe(initial + 3);
+  for (let interval = 1; interval <= 3; interval++) {
+    await vi.advanceTimersByTimeAsync(30_000);
+    await vi.dynamicImportSettled();
+    expect(readers.git.mock.calls.length).toBe(initial + interval);
+  }
   expect(readers.workspace.mock.calls.at(-1)?.[0]).toMatchObject({ reason: "periodic" });
   expect(h.render).not.toHaveBeenCalled();
   expect(h.entries).not.toHaveBeenCalled();
@@ -384,7 +387,7 @@ test("failed refreshes keep an already empty footer quiet", async () => {
 
 test("changed Git snapshots redraw, equal results do not, and missing results clear output", async () => {
   const h = await setup("format = '$git_branch'\n");
-  const { parseGitStatusPorcelain } = await import("../src/pi-starship.js");
+  const { parseGitStatusPorcelain } = await import("../src/modules/git/runtime.js");
   readers.git.mockResolvedValue({
     branch: { name: "changed", detached: false },
     status: parseGitStatusPorcelain(""),

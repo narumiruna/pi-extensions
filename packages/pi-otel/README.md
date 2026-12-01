@@ -176,7 +176,7 @@ The host remains responsible for authorization, storage, execution cancellation/
 ## ⚙️ Settings
 
 Settings apply to the Pi agent directory, not a project or an individual conversation. Edit `<getAgentDir()>/pi-otel.json` (normally `~/.pi/agent/pi-otel.json`).
-Tracing stays disabled if this file is missing or invalid.
+Tracing stays disabled if this file is missing or invalid. Pi OTel loads the recorder and exporter during session startup, only after it validates the settings. The recorder is ready before the first trace event.
 
 `pi-otel` no longer reads `pi-langfuse.json`. To switch from `pi-langfuse` and keep your Langfuse settings, rename that file to `pi-otel.json` in the same directory without changing its contents. Do not overwrite an existing `pi-otel.json`.
 

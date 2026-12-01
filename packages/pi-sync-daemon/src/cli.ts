@@ -2,8 +2,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { DAEMON_BUILD_ID, DAEMON_BUILD_VERSION } from "./build-version.js";
 import { requestDaemon } from "./client-transport.js";
-import { DaemonUpgradeBlockedError, ensureDaemon, restartDaemon } from "./daemon-startup.js";
-import { inspectDaemonStatus } from "./daemon-status.js";
+import { DaemonUpgradeBlockedError } from "./daemon-upgrade-error.js";
 import { privateDirectory, readIdentity, runtimePaths } from "./identity.js";
 import { openLifecycleLog } from "./lifecycle-log.js";
 
@@ -111,11 +110,13 @@ export async function main(args: readonly string[]) {
     return;
   }
   if (command === "start" || command === "restart") {
+    const { ensureDaemon, restartDaemon } = await import("./daemon-startup.js");
     const { identity } = await (command === "start" ? ensureDaemon(root) : restartDaemon(root));
     console.log(JSON.stringify({ running: true, root: identity.root, instance: identity.instance, pid: identity.pid }));
     return;
   }
   if (command === "status") {
+    const { inspectDaemonStatus } = await import("./daemon-status.js");
     const status = await inspectDaemonStatus(root);
     const retiredPolicy = await retiredPolicyBlocker(status.root);
     console.log(JSON.stringify({ ...status, ...(retiredPolicy ? { retiredPolicy } : {}) }));

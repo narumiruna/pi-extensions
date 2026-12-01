@@ -6,6 +6,7 @@ import type { PiDaemonClient } from "../src/daemon/pi-client.js";
 import { validateSettingsDocument } from "../src/settings/settings-validation.js";
 import { registerPiSyncDebug } from "../src/sync/debug-tool.js";
 import { v3WebDavSettings } from "./data-fixtures.js";
+import { deferred } from "./startup-check-helpers.js";
 
 function fixture(mode: "tui" | "print" | "json") {
   const pi = createMockPi({ activeTools: ["read", "edit"] });
@@ -93,6 +94,45 @@ test.each(["setup", "owner", "tool cancelled", "session shut down"] as const)(
           : { name: "AbortError" };
     await assert.rejects(harness.recheck(toolAbort.signal), expected);
     assert.equal(harness.run.mock.calls.length, 1);
+  },
+);
+
+test.each(["owner replaced", "tool cancelled", "session shut down", "load failed"] as const)(
+  "%s during first debug tool import prevents execution",
+  async (boundary) => {
+    const entered = deferred();
+    const release = deferred();
+    const executeDebugTool = vi.fn();
+    vi.doMock("../src/sync/debug-tool-execution.js", async () => {
+      entered.resolve();
+      await release.promise;
+      if (boundary === "load failed") throw new Error("private path in import failure");
+      return { executeDebugTool };
+    });
+    const harness = fixture("tui");
+    const abort = new AbortController();
+    const expected =
+      boundary === "owner replaced"
+        ? /session was replaced/u
+        : boundary === "load failed"
+          ? { message: "Pi Sync debug could not load." }
+          : { name: "AbortError" };
+    const pending = assert.rejects(harness.recheck(abort.signal), expected);
+    try {
+      await Promise.race([entered.promise, pending.then(() => assert.fail("Import was not reached."))]);
+      if (boundary === "owner replaced") harness.replaceOwner();
+      if (boundary === "tool cancelled") abort.abort();
+      if (boundary === "session shut down") harness.controller.abort();
+      release.resolve();
+      await pending;
+      assert.equal(executeDebugTool.mock.calls.length, 0);
+      assert.equal(harness.readSettings.mock.calls.length, 0);
+      assert.equal(harness.run.mock.calls.length, 0);
+    } finally {
+      release.resolve();
+      vi.doUnmock("../src/sync/debug-tool-execution.js");
+      await pending;
+    }
   },
 );
 

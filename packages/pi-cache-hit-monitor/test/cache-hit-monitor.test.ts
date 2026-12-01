@@ -94,8 +94,9 @@ function createContext(mode: ExtensionContext["mode"] = "tui", initialEntries: S
   let entries = initialEntries;
   const widgets: WidgetRecord[] = [];
   const notifications: [string, "info" | "warning" | "error" | undefined][] = [];
+  const readBranch = vi.fn(() => entries);
   const sessionManager = {
-    getBranch: () => entries,
+    getBranch: readBranch,
   } as unknown as ExtensionContext["sessionManager"];
   const ctx = {
     mode,
@@ -117,6 +118,7 @@ function createContext(mode: ExtensionContext["mode"] = "tui", initialEntries: S
     ctx,
     notifications,
     widgets,
+    readBranch,
     setEntries(next: SessionEntry[]) {
       entries = next;
     },
@@ -167,6 +169,37 @@ test("stays hidden by default, then previews and finalizes detailed metrics when
   assert.match(compared, /loss 25\.5 pp/);
   assert.match(compared, /re-billed 400 \(40\.0%\)/);
   assert.match(compared, /miss premium ~\$0\.0044/);
+});
+
+test("does not reconstruct a hidden branch until the monitor is shown", async () => {
+  const harness = createHarness();
+  const initial = messageEntry(assistant(200, 800));
+  const current = createContext("rpc", [initial]);
+  const changed = assistant(900, 100);
+  const compact = { type: "compaction", id: "compact", parentId: null } as SessionEntry;
+
+  await harness.emit("session_start", {}, current.ctx);
+  await harness.emit("message_start", { message: changed }, current.ctx);
+  await harness.emit("message_update", { message: changed }, current.ctx);
+  await harness.emit("message_end", { message: changed }, current.ctx);
+  await harness.emit("agent_end", {}, current.ctx);
+  current.setEntries([initial, compact, messageEntry(changed)]);
+  await harness.emit("session_compact", {}, current.ctx);
+  await harness.emit("session_tree", {}, current.ctx);
+  await harness.emit("agent_settled", {}, current.ctx);
+  assert.equal(current.readBranch.mock.calls.length, 0);
+  assert.equal(current.widgets.length, 0);
+
+  await harness.command("", current.ctx);
+  assert.equal(current.readBranch.mock.calls.length, 1);
+  assert.match(renderWidget(current.widgets.at(-1))?.join("\n") ?? "", /hit 10\.0%/);
+  await harness.command("", current.ctx);
+  current.setEntries([initial]);
+  await harness.emit("session_tree", {}, current.ctx);
+  assert.equal(current.readBranch.mock.calls.length, 1);
+  await harness.command("", current.ctx);
+  assert.match(renderWidget(current.widgets.at(-1))?.join("\n") ?? "", /hit 80\.0%/);
+  await harness.emit("session_shutdown", {}, current.ctx);
 });
 
 test("does not display all-zero cache fields until the provider reports cache activity", async () => {

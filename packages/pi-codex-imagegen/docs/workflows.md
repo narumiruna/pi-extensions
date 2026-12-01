@@ -27,7 +27,7 @@ The command requires TUI mode and accepts no arguments. The enabled tool also wo
 
 ## Request sequence
 
-The extension checks the destination before making the HTTP request. After each asynchronous step, it checks whether the session and request still own the operation before continuing.
+The extension loads the artifact code only when generation starts, then checks the destination before contacting the provider. After each asynchronous step, it checks whether the session and request still own the operation before continuing.
 
 ```mermaid
 sequenceDiagram
@@ -39,6 +39,7 @@ sequenceDiagram
 
     Caller->>Extension: Prompt, path, background option
     Extension->>Extension: Check session, input, and busy state
+    Extension->>Extension: Load artifact code and recheck ownership
     Extension->>Files: Preflight path; create parent directories if needed
     Extension->>Pi: getProviderAuth("openai-codex")
     Pi-->>Extension: Resolved OAuth authentication

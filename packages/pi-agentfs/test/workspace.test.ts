@@ -38,6 +38,7 @@ function deferred() {
 }
 afterEach(async () => {
   vi.restoreAllMocks();
+  vi.doUnmock("just-bash");
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   await Promise.all(workspaces.splice(0).map((workspace) => workspace.close()));
@@ -159,6 +160,64 @@ describe("virtual paths and file operations", () => {
 });
 
 describe("restricted shell and workspace ownership", () => {
+  it("leaves the shell module unloaded by file tools and fails without fallback if the shell import rejects", async () => {
+    const loadBash = vi.fn(() => {
+      throw new Error("Shell module unavailable");
+    });
+    vi.doMock("just-bash", loadBash);
+    const { call, dir } = await fixture();
+    await call("write", { path: "/file", content: "before" });
+    await call("edit", { path: "/file", edits: [{ oldText: "before", newText: "after" }] });
+    expect(output(await call("read", { path: "/file" }))).toBe("after");
+    await expect(call("bash", { command: "pwd", timeout: 0 })).rejects.toThrow(/Timeout/);
+    expect(loadBash).not.toHaveBeenCalled();
+    const marker = join(dir, "host-marker");
+    await expect(call("bash", { command: `echo no > '${marker}'` })).rejects.toThrow();
+    expect(loadBash).toHaveBeenCalledOnce();
+    await expect(readFile(marker)).rejects.toThrow();
+    await expect(call("read", { path: marker })).rejects.toThrow();
+    expect(output(await call("read", { path: "/file" }))).toBe("after");
+  });
+  it.each(["abort", "shutdown"])(
+    "%s during the first shell import prevents interpreter construction",
+    async (action) => {
+      const entered = deferred();
+      const gate = deferred();
+      const construct = vi.fn();
+      vi.doMock("just-bash", async () => {
+        entered.resolve();
+        await gate.promise;
+        return {
+          Bash: class {
+            constructor() {
+              construct();
+            }
+          },
+        };
+      });
+      const { call, workspace } = await fixture();
+      const controller = new AbortController();
+      const pending = call("bash", { command: "pwd" }, controller.signal);
+      const rejected = expect(pending).rejects.toThrow(/aborted/i);
+      await entered.promise;
+      let drained = false;
+      if (action === "abort") controller.abort();
+      const done = (
+        action === "shutdown" ? workspace.close() : call("read", { path: "/missing" }).catch(() => undefined)
+      ).then(() => {
+        drained = true;
+      });
+      try {
+        // Wait for the empty operation to settle if the queue drains prematurely.
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        expect(drained).toBe(false);
+      } finally {
+        gate.resolve();
+        await Promise.all([rejected, done]);
+      }
+      expect(construct).not.toHaveBeenCalled();
+    },
+  );
   it("shares file content across directory listing, search, pipes, redirects, and edits", async () => {
     const { call } = await fixture();
     await call("write", { path: "/notes/input", content: "alpha\nbeta\nalpha\n" });

@@ -1,13 +1,26 @@
 import type { ExtensionAPI, ExtensionContext, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { validateDatabasePath } from "./paths.js";
 import { createWorkspaceTools } from "./tools.js";
-import { Workspace } from "./workspace.js";
+import type { Workspace } from "./workspace.js";
 
 type WorkspaceState = {
   status: "loading" | "ready" | "failed" | "closed";
   workspace?: Workspace;
   initialization: Promise<void>;
+  closing?: Promise<void>;
 };
+
+function closeState(state: WorkspaceState): Promise<void> {
+  state.status = "closed";
+  state.closing ??= (async () => {
+    try {
+      await state.workspace?.close();
+    } finally {
+      await state.initialization.catch(() => undefined);
+    }
+  })();
+  return state.closing;
+}
 
 export type AgentfsExtension = ExtensionFactory & {
   /** Call after session.bindExtensions(); Pi reports lifecycle errors without rejecting that call. */
@@ -59,20 +72,26 @@ export function installAgentfsLifecycle(
 
     const key = ctx.sessionManager;
     const previous = states.get(key);
-    if (previous) previous.status = "closed";
     const state: WorkspaceState = { status: "loading", initialization: Promise.resolve() };
-    const isCurrent = () => states.get(key) === state && state.status !== "closed";
+    const assertCurrent = () => {
+      if (states.get(key) !== state || state.status === "closed") {
+        throw new Error("AgentFS workspace was closed during initialization");
+      }
+    };
     states.set(key, state);
     // Replace host tools before validation or opening. Pi swallows session_start errors.
     if (!registerDuringLoad) registerTools();
     state.initialization = (async () => {
       try {
-        await previous?.workspace?.close();
-        if (!isCurrent()) throw new Error("AgentFS workspace was closed during initialization");
-        validateDatabasePath(path);
-        state.workspace = new Workspace(path);
+        if (previous) await closeState(previous);
+        assertCurrent();
+        const databasePath = path;
+        validateDatabasePath(databasePath);
+        const { Workspace } = await import("./workspace.js");
+        assertCurrent();
+        state.workspace = new Workspace(databasePath);
         await state.workspace.open();
-        if (!isCurrent()) throw new Error("AgentFS workspace was closed during initialization");
+        assertCurrent();
         state.status = "ready";
       } catch (error) {
         if (state.status !== "closed") state.status = "failed";
@@ -86,10 +105,8 @@ export function installAgentfsLifecycle(
   pi.on("session_shutdown", async (_event, ctx) => {
     const state = states.get(ctx.sessionManager);
     if (!state) return;
-    state.status = "closed";
-    await state.workspace?.close();
     // Also drain a pending open, including its cleanup, before shutdown returns.
-    await state.initialization.catch(() => undefined);
+    await closeState(state);
   });
 }
 

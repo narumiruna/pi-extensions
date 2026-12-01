@@ -13,17 +13,19 @@
     "file-preview"
   ],
   "files": [
-    "src",
+    "dist",
     "README.md",
     "CHANGELOG.md",
     "LICENSE"
   ],
   "pi": {
     "extensions": [
-      "./src/index.ts"
+      "./dist/index.ts"
     ]
   },
   "scripts": {
+    "build": "node ./scripts/build-runtime.mjs",
+    "prepack": "npm run build",
     "check": "biome check . && npm run typecheck",
     "format": "biome check --write .",
     "typecheck": "tsc --noEmit"

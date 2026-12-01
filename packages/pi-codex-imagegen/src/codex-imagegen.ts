@@ -12,7 +12,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { Container, Image, Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
-import { decodeImage, preflightOutput, publishImage } from "./artifacts.js";
+import type { publishImage } from "./artifacts.js";
 import { generateImageRequest, getImageAuthStatus, MAX_PROMPT_CHARS } from "./image-client.js";
 import type { showImagegenMenu } from "./menu.js";
 import { type ImagegenSettings, SettingsStore } from "./settings.js";
@@ -63,7 +63,7 @@ interface SessionState {
 }
 interface Dependencies {
   request: typeof generateImageRequest;
-  publish: typeof publishImage;
+  publish?: typeof publishImage;
   menu: typeof showImagegenMenu;
 }
 
@@ -81,7 +81,6 @@ function modelText(value: string, fallback: string): string {
 export function createImagegenExtension(overrides: Partial<Dependencies> = {}) {
   const dependencies: Dependencies = {
     request: generateImageRequest,
-    publish: publishImage,
     menu: async (ctx, owner) => {
       const { showImagegenMenu } = await import("./menu.js");
       if (owner.signal.aborted || !owner.isCurrent()) return;
@@ -156,7 +155,9 @@ export function createImagegenExtension(overrides: Partial<Dependencies> = {}) {
       const releaseOwnership = retainOwnership(state);
       if (ctx.hasUI) ctx.ui.setStatus(STATUS_KEY, "Generating image");
       const task = (async () => {
-        await preflightOutput({
+        const artifacts = await import("./artifacts.js");
+        check(state, signal, tool);
+        await artifacts.preflightOutput({
           cwd,
           path,
           signal,
@@ -172,8 +173,8 @@ export function createImagegenExtension(overrides: Partial<Dependencies> = {}) {
           { signal, isCurrent: ownsRequest },
         );
         check(state, signal, tool);
-        const image = decodeImage(response.base64);
-        const saved = await dependencies.publish(image, {
+        const image = artifacts.decodeImage(response.base64);
+        const saved = await (dependencies.publish ?? artifacts.publishImage)(image, {
           cwd,
           path,
           signal,

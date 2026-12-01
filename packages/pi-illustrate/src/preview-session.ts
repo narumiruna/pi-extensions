@@ -7,7 +7,7 @@ import {
   Image,
   truncateToWidth,
 } from "@earendil-works/pi-tui";
-import { sanitizeTerminalText } from "@narumitw/pi-tui-kit";
+import { sanitizeTerminalText } from "@narumitw/pi-tui-kit/terminal-text";
 import {
   type Appearance,
   type DiagramLayout,

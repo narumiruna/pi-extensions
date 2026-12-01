@@ -34,7 +34,7 @@ For one invocation without saving an installation:
 pi -e ./packages/pi-inspect
 ```
 
-Extensions run with Pi's permissions; review the source before installing. An unbuilt local checkout must run the package build before loading the package directory. Published packages include a prebuilt TypeScript runtime for Pi's Jiti loader and browser assets; they need no development server. Factory loading does not start the server or read those assets.
+Extensions run with Pi's permissions; review the source before installing. An unbuilt local checkout must run the package build before loading the package directory. Published packages include a prebuilt TypeScript runtime for Pi's Jiti loader and browser assets; they need no development server. The collector and server load only after you confirm opening the viewer. Startup does not read the browser assets.
 
 Root `npm install` builds only browser assets during prepare, including Pi's production-only Git installation path, which retains source entrypoints. Frontend/build dependencies remain production dependencies so asset-free Git checkouts can build with dev dependencies omitted. Rebuild the package after source changes. Runtime and browser output have separate directories; a failed build/prepack stops packaging, but publication of the two directories is not one transaction.
 

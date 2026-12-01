@@ -40,7 +40,7 @@ import { validateContextManagementHistory } from "./context-management.js";
 import { type CompactionRoute, resolveCompactionRoute } from "./model-api.js";
 import { hasCheckpointMarker, rewriteCheckpointMarker } from "./protocol.js";
 import { RejectedRoutes, rejectionRouteKey } from "./rejection-state.js";
-import { requestRemoteCompaction } from "./remote.js";
+import { type RemoteCompactionRequest, requestRemoteCompaction } from "./remote.js";
 import {
   type CodexCompactSettings,
   type CodexCompactSettingsRuntime,
@@ -232,7 +232,7 @@ async function compactRemotely(
       messages: convertToLlm(current.messages),
       tools: activeTools(pi),
     };
-    const response = await requestRemoteCompaction({
+    const request: RemoteCompactionRequest = {
       provider,
       model,
       context,
@@ -293,7 +293,8 @@ async function compactRemotely(
           ? failure.response
           : observeSseRejections(failure.response, requestSignal, recordRejection);
       },
-    });
+    };
+    const response = await requestRemoteCompaction(request, stillCurrent);
     if (!stillCurrent()) return { cancel: true };
     const replacementHistory =
       route.protocol === "context-management"

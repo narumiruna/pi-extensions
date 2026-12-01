@@ -6,6 +6,7 @@ import lockfile from "proper-lockfile";
 import { gt } from "semver";
 import { DAEMON_BUILD_ID, DAEMON_BUILD_VERSION, readInstalledDaemonBuild } from "./build-version.js";
 import { DaemonError, hello, requestDaemon } from "./client-transport.js";
+import { DaemonUpgradeBlockedError, upgradeBlockers } from "./daemon-upgrade-error.js";
 import {
   canonicalRootGuard,
   clearUpgradeOwner,
@@ -24,24 +25,7 @@ import {
 } from "./identity.js";
 import { type Identity, OWNERSHIP_CLEANUP_REQUIRED, record } from "./protocol.js";
 
-const upgradeBlockers = {
-  busy: "Daemon update deferred while sync work is active. Let it finish, then use /reload or retry the daemon CLI.",
-  repair:
-    "Daemon update blocked by uncertain consent or queue cleanup. Follow the daemon recovery guide before retrying.",
-  unattended: "Review or revoke unattended Pi Sync permission before stopping or replacing the daemon.",
-  legacy:
-    "This older daemon does not support guarded upgrades. Let sync work finish, run restart from the intended daemon CLI, then /reload.",
-};
-
-export class DaemonUpgradeBlockedError extends Error {
-  constructor(
-    readonly instance: string,
-    reason: keyof typeof upgradeBlockers,
-  ) {
-    super(upgradeBlockers[reason]);
-    this.name = "DaemonUpgradeBlockedError";
-  }
-}
+export { DaemonUpgradeBlockedError } from "./daemon-upgrade-error.js";
 
 function matchesBuild(version?: string, id?: string) {
   return version === DAEMON_BUILD_VERSION && id === DAEMON_BUILD_ID;

@@ -6,11 +6,8 @@ import { getCapabilities, setCapabilities, visibleWidth } from "@earendil-works/
 import { createTuiHarness } from "@narumitw/pi-tui-kit/testing";
 import { afterAll, test, vi } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
-import piStarshipRuntime, {
-  parseGitStatusPorcelain,
-  parseGitWorktree,
-  wrapFormattedStatusline,
-} from "../src/pi-starship.js";
+import { parseGitStatusPorcelain, parseGitWorktree } from "../src/modules/git/runtime.js";
+import piStarshipRuntime, { wrapFormattedStatusline } from "../src/pi-starship.js";
 
 const lifecycleAgentDir = mkdtempSync(join(tmpdir(), "pi-starship-lifecycle-suite-"));
 const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
@@ -288,6 +285,7 @@ test("native PR refresh clears branch state, aborts stale work, and stops on foo
   assert.match(stripAnsi(footer.render(300).join("\n")), /PR #123 · ✓1/u);
 
   await emit(mock.events, "agent_end", {}, context.ctx);
+  await flushAsync();
   assert.equal(prCalls, 2);
   branchChange?.();
   assert.equal(prCalls, 2);
@@ -303,6 +301,7 @@ test("native PR refresh clears branch state, aborts stale work, and stops on foo
   assert.match(stripAnsi(footer.render(300).join("\n")), /PR #456/u);
 
   await emit(mock.events, "agent_end", {}, context.ctx);
+  await flushAsync();
   assert.equal(prCalls, 4);
   footer.dispose();
   assert.equal(prSignals[3]?.aborted, true);
@@ -357,6 +356,7 @@ test("accepted settings disable and re-enable native PR refresh immediately", as
     assert.match(stripAnsi(footer.render(300).join("\n")), /#123/u);
 
     await emit(mock.events, "agent_end", {}, context.ctx);
+    await flushAsync();
     assert.equal(prCalls, 2);
     const disableSettings = mock.commands.get("starship")?.handler("settings", context.ctx);
     await tui.waitForOpen();
@@ -440,6 +440,7 @@ test("same-cwd session replacement aborts and rejects stale native PR publicatio
   const oldContext = createMockContext({ mode: "tui", cwd: "/work/shared" });
   const newContext = createMockContext({ mode: "tui", cwd: "/work/shared" });
   await emit(mock.events, "session_start", {}, oldContext.ctx);
+  await flushAsync();
   let staleBranchChange: (() => void) | undefined;
   const oldFooter = (oldContext.footer as FooterFactory)(
     { requestRender() {} },
@@ -478,6 +479,7 @@ test("same-cwd session replacement aborts and rejects stale native PR publicatio
   assert.match(stripAnsi(footer.render(300).join("\n")), /#222/u);
 
   await emit(mock.events, "agent_end", {}, newContext.ctx);
+  await flushAsync();
   assert.equal(signals.length, 3);
   await emit(mock.events, "session_shutdown", {}, newContext.ctx);
   assert.equal(signals[2]?.aborted, true);
@@ -812,6 +814,7 @@ test("stale Git results from a replaced session cannot overwrite the new footer"
   const oldContext = createMockContext({ mode: "tui", cwd: join(tmpdir(), "old") });
   const newContext = createMockContext({ mode: "tui", cwd: join(tmpdir(), "new") });
   await emit(mock.events, "session_start", {}, oldContext.ctx);
+  await flushAsync();
   await emit(mock.events, "session_shutdown", {}, oldContext.ctx);
   await emit(mock.events, "session_start", {}, newContext.ctx);
   first.resolve(
@@ -858,6 +861,7 @@ test("stale worktree identity from a replaced session cannot overwrite the new f
   const oldContext = createMockContext({ mode: "tui", cwd: "/work/old" });
   const newContext = createMockContext({ mode: "tui", cwd: "/work/new" });
   await emit(mock.events, "session_start", {}, oldContext.ctx);
+  await flushAsync();
   await emit(mock.events, "session_shutdown", {}, oldContext.ctx);
   await emit(mock.events, "session_start", {}, newContext.ctx);
   oldWorktree.resolve(gitResult("/work/old\n/work/main/.git\n/work/main/.git/worktrees/old\n"));
@@ -1025,5 +1029,5 @@ function deferred<T>() {
 }
 
 async function flushAsync() {
-  await new Promise((resolve) => setImmediate(resolve));
+  await vi.dynamicImportSettled();
 }

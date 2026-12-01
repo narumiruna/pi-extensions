@@ -325,7 +325,9 @@ test.each(["cancel", "shutdown", "cwd", "trust"] as const)(
     const entered = deferred();
     const release = deferred();
     const resolve = resources.resolveResourceAttachments;
+    let validationSignal: AbortSignal | undefined;
     vi.spyOn(resources, "resolveResourceAttachments").mockImplementationOnce(async (...args) => {
+      validationSignal = args[1].signal;
       entered.resolve();
       await release.promise;
       return resolve(...args);
@@ -337,11 +339,15 @@ test.each(["cancel", "shutdown", "cwd", "trust"] as const)(
     await entered.promise;
     const ctx = context.ctx as ExtensionContext;
     if (change === "cancel") controller.abort();
-    if (change === "shutdown") await session.runtime.shutdown();
-    if (change === "cwd") ctx.cwd = "/changed-workspace";
-    if (change === "trust") ctx.isProjectTrusted = () => false;
-    release.resolve();
-    await rejected;
+    const shutdown = change === "shutdown" ? session.shutdown() : undefined;
+    try {
+      if (change === "cwd") ctx.cwd = "/changed-workspace";
+      if (change === "trust") ctx.isProjectTrusted = () => false;
+      assert.equal(validationSignal?.aborted, change === "cancel" || change === "shutdown");
+    } finally {
+      release.resolve();
+      await Promise.all([rejected, shutdown]);
+    }
     assert.deepEqual(requests, []);
   },
 );

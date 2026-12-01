@@ -47,7 +47,7 @@ Before each Git mutation, the extension runs its safety checks and shows the exa
 ## 💬 Commands
 
 Run `/worktree` to inspect, create, switch, or remove Git worktrees, prune stale metadata, and configure the default root in TUI or RPC mode.
-It accepts no arguments; print and JSON modes reject it before any Git call.
+It accepts no arguments; print and JSON modes stop before loading the command implementation or running Git.
 Git must be installed and Pi must be inside a non-bare worktree.
 Destructive changes require confirmation and never delete branches; review [Safety boundaries](#-safety-boundaries), including ignored-file and recovery-pointer loss.
 See [Add defaults](#-add-defaults) for creation rules and [Pi workspace switching](#-pi-workspace-switching) for conversation transfer and failure recovery.
@@ -182,7 +182,8 @@ Use Git directly for force removal, branch deletion, custom prune expiry, detach
 packages/pi-worktree/
 ├── src/                               # Authoritative implementation and helpers
 │   ├── index.ts                       # Thin Pi entrypoint
-│   └── worktree.ts                    # Worktree manager and lifecycle
+│   ├── worktree.ts                    # Command registration and settings lifecycle
+│   └── command.ts                     # Git manager, loaded on first valid invocation
 ├── dist/                              # Generated Jiti runtime
 ├── scripts/build-runtime.mjs          # Runtime builder
 └── test/                              # Behavior and lifecycle coverage

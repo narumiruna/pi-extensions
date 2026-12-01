@@ -140,13 +140,6 @@ export async function queryGitlabMr(exec: WorkspaceExec, options: QueryOptions):
   });
 }
 
-export function gitlabMrSnapshotEqual(
-  left: GitlabMrSnapshot | undefined,
-  right: GitlabMrSnapshot | undefined,
-): boolean {
-  return JSON.stringify(left) === JSON.stringify(right);
-}
-
 function gitlabMrEnvironment(
   source: Readonly<Record<string, string | undefined>> = process.env,
 ): Record<string, string | undefined> {
