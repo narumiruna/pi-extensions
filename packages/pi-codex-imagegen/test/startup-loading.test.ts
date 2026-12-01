@@ -6,6 +6,7 @@ import type { ExtensionCommandContext, ExtensionContext } from "@earendil-works/
 import { build } from "esbuild";
 import { afterEach, expect, it, vi } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
+import type { generateImageRequest } from "../src/image-client.js";
 import type { showImagegenMenu } from "../src/menu.js";
 
 function deferred<T>() {
@@ -23,6 +24,7 @@ afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
   vi.useRealTimers();
   vi.doUnmock("../src/menu.js");
+  vi.doUnmock("../src/artifacts.js");
   vi.resetModules();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
@@ -87,7 +89,7 @@ async function fixture(menu?: typeof showImagegenMenu) {
   };
 }
 
-it("keeps the source startup graph free of menu, editor, settings UI, and Kit imports", async () => {
+it("keeps artifact validation and menu code out of the source startup graph", async () => {
   const { metafile } = await build({
     absWorkingDir: fileURLToPath(new URL("..", import.meta.url)),
     entryPoints: ["src/index.ts"],
@@ -114,18 +116,104 @@ it("keeps the source startup graph free of menu, editor, settings UI, and Kit im
   };
   visit("src/index.ts");
   expect([...files].sort()).toEqual([
-    "src/artifacts.ts",
     "src/codex-imagegen.ts",
     "src/image-client.ts",
     "src/index.ts",
     "src/settings.ts",
   ]);
   expect([...external].some((path) => path.startsWith("@narumitw/pi-tui-kit"))).toBe(false);
-  expect(metafile.inputs["src/codex-imagegen.ts"]?.imports).toContainEqual(
-    expect.objectContaining({ path: "src/menu.ts", kind: "dynamic-import" }),
-  );
+  expect(external).not.toContain("node:zlib");
+  for (const path of ["src/menu.ts", "src/artifacts.ts"]) {
+    expect(metafile.inputs["src/codex-imagegen.ts"]?.imports).toContainEqual(
+      expect.objectContaining({ path, kind: "dynamic-import" }),
+    );
+  }
   for (const path of ["src/menu.ts", "src/prompt-editor.ts", "src/settings-screen.ts", "src/output-path-input.ts"])
     expect(Object.keys(metafile.inputs)).toContain(path);
+});
+
+async function generationFixture() {
+  const root = await mkdtemp(join(tmpdir(), "imagegen-artifact-loading-"));
+  vi.stubEnv("PI_CODING_AGENT_DIR", join(root, "agent"));
+  vi.resetModules();
+  const imported = deferred<void>();
+  const ready = deferred<void>();
+  const preflight = vi.fn(async () => {});
+  const request = vi.fn<typeof generateImageRequest>(async () => {
+    throw new Error("Fake provider not available");
+  });
+  vi.doMock("../src/artifacts.js", async () => {
+    imported.resolve();
+    await ready.promise;
+    return { preflightOutput: preflight };
+  });
+  const mock = createMockPi();
+  const { createImagegenExtension } = await import("../src/codex-imagegen.js");
+  createImagegenExtension({ request })(mock.pi);
+  vi.useFakeTimers();
+  const { ctx } = createMockContext({ cwd: root, mode: "rpc" });
+  const emit = async (type: "session_start" | "session_shutdown") => {
+    for (const handler of mock.events.get(type) ?? []) await handler({ type, reason: "reload" }, ctx);
+  };
+  const tasks: Promise<unknown>[] = [];
+  cleanup.push(async () => {
+    ready.resolve();
+    await emit("session_shutdown");
+    await Promise.allSettled(tasks);
+    await rm(root, { recursive: true, force: true });
+  });
+  await emit("session_start");
+  const execute = (signal?: AbortSignal) => {
+    const tool = mock.tools.at(-1);
+    if (typeof tool?.execute !== "function") throw new Error("Missing imagegen tool");
+    const task = Promise.resolve(
+      tool.execute("image", { prompt: "fixture", path: "output/image" }, signal, undefined, ctx),
+    );
+    tasks.push(task);
+    void task.catch(() => {});
+    return task;
+  };
+  return { emit, execute, imported: imported.promise, ready, preflight, request };
+}
+
+it.each(["cancel", "shutdown", "replacement"] as const)(
+  "blocks preflight and provider use when the first artifact import loses ownership on %s",
+  async (end) => {
+    const h = await generationFixture();
+    const caller = new AbortController();
+    const running = h.execute(caller.signal);
+    const cancelled = expect(running).rejects.toMatchObject({ name: "AbortError" });
+    await h.imported;
+    await expect(h.execute()).rejects.toThrow("already running");
+    if (end === "cancel") caller.abort();
+    const lifecycle = end === "cancel" ? undefined : h.emit(end === "shutdown" ? "session_shutdown" : "session_start");
+    expect(h.preflight).not.toHaveBeenCalled();
+    h.ready.resolve();
+    await cancelled;
+    await lifecycle;
+    expect(h.preflight).not.toHaveBeenCalled();
+    expect(h.request).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+    if (end !== "shutdown") {
+      await expect(h.execute()).rejects.toThrow("Fake provider not available");
+      expect(h.preflight).toHaveBeenCalledTimes(1);
+      expect(h.request).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0);
+    }
+  },
+);
+
+it("surfaces artifact import failure and releases the busy state without preflight or provider use", async () => {
+  const h = await generationFixture();
+  const loadFailure = { cause: expect.objectContaining({ message: "Artifact import failed" }) };
+  const running = expect(h.execute()).rejects.toMatchObject(loadFailure);
+  await h.imported;
+  h.ready.reject(new Error("Artifact import failed"));
+  await running;
+  await expect(h.execute()).rejects.toMatchObject(loadFailure);
+  expect(h.preflight).not.toHaveBeenCalled();
+  expect(h.request).not.toHaveBeenCalled();
+  expect(vi.getTimerCount()).toBe(0);
 });
 
 it("registers synchronously, imports only on first menu use, and releases the tracked flow", async () => {

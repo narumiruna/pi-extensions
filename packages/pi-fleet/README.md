@@ -268,7 +268,7 @@ packages/pi-fleet/
 └── test/                              # Behavior and lifecycle coverage
 ```
 
-The generated runtime is built from `src/index.ts` and does not import back into `src`.
+The generated runtime is built from `src/index.ts` and does not import back into `src`. Startup applies settings, joins the launch group for a child, and restores group membership on reload. A valid spawn loads the terminal adapters and launcher before preflight; other Fleet actions do not load them.
 
 ## 🔎 Keywords
 

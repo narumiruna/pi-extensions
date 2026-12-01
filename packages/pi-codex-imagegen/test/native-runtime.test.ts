@@ -614,6 +614,24 @@ it("opens the default lazy menu through Pi's Jiti package loader without changin
   }
 });
 
+it("resolves the lazy artifact module through Pi's Jiti package loader before checking authentication", async () => {
+  const f = await fixture({ packageEntry: true });
+  f.responses.push([call(TOOL, { prompt: "An image", path: "." })]);
+  await f.session.prompt("Reject the directory destination before auth.");
+  expect(resultFor(f.session, TOOL)).toMatchObject({
+    isError: true,
+    content: [expect.objectContaining({ type: "text", text: expect.stringContaining("destination is a directory") })],
+  });
+  f.responses.push([call(TOOL, { prompt: "An image", path: "preflight/../assets/image" })]);
+  await f.session.prompt("Resolve the destination before rejecting missing auth.");
+  expect(resultFor(f.session, TOOL)).toMatchObject({
+    isError: true,
+    content: [expect.objectContaining({ type: "text", text: expect.stringContaining("Sign in") })],
+  });
+  expect(await readdir(join(directory, "assets"))).toEqual([]);
+  expect(f.errors).toEqual([]);
+});
+
 it("loads the declared source package through DefaultResourceLoader and runs registration, startup, command rejection, and shutdown", async () => {
   let shutdowns = 0;
   const f = await fixture({

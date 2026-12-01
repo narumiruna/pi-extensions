@@ -13,7 +13,6 @@ import {
   MAX_READINESS_FRAME_BYTES,
   serializeChildBootstrap,
 } from "./broker-credentials.js";
-import { CHILD_COMMUNICATION_TOOL_NAMES } from "./child-communication-tools.js";
 import {
   assertChildModelPair,
   assertChildModelState,
@@ -24,7 +23,7 @@ import {
 import { sanitizeTerminalText } from "./message-broker.js";
 import { JsonLineDecoder } from "./rpc-line-decoder.js";
 import { resolveTimeoutMs } from "./timeout.js";
-import type { ChildControl, ChildRequest, ChildResult } from "./types.js";
+import { CHILD_COMMUNICATION_TOOL_NAMES, type ChildControl, type ChildRequest, type ChildResult } from "./types.js";
 
 export { resolveTimeoutMs };
 

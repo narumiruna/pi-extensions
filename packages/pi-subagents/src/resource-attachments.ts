@@ -9,6 +9,14 @@ import * as path from "node:path";
 import { DefaultPackageManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import ignore from "ignore";
 import {
+  hasControlCharacter,
+  MAX_ATTACHED_EXTENSIONS,
+  MAX_ATTACHED_SKILLS,
+  MAX_RESOURCE_PATH_BYTES,
+  MAX_SELECTED_TOOLS,
+  resolveToolName,
+} from "./attachment-metadata.js";
+import {
   addAttachmentIgnoreRules,
   type IgnoreMatcher,
   isAbortError,
@@ -19,9 +27,10 @@ import {
   toolSourceId,
   toPosixPath,
 } from "./attachment-utils.js";
-import { CHILD_COMMUNICATION_TOOL_NAMES } from "./child-communication-tools.js";
 import { assertLoadablePackageSkills, assertLoadableSkills } from "./skill-attachments.js";
+import { CHILD_COMMUNICATION_TOOL_NAMES } from "./types.js";
 
+export { MAX_ATTACHED_EXTENSIONS, MAX_ATTACHED_SKILLS, MAX_SELECTED_TOOLS } from "./attachment-metadata.js";
 export {
   MAX_SKILL_IGNORE_BYTES,
   MAX_SKILL_SCAN_BYTES,
@@ -29,11 +38,6 @@ export {
   MAX_SKILL_SCAN_ENTRIES,
 } from "./skill-attachments.js";
 
-export const MAX_ATTACHED_SKILLS = 16;
-export const MAX_ATTACHED_EXTENSIONS = 16;
-export const MAX_SELECTED_TOOLS = 64;
-export const MAX_RESOURCE_PATH_BYTES = 4 * 1024;
-export const MAX_TOOL_NAME_LENGTH = 128;
 export const MAX_EXTENSION_SCAN_DEPTH = 32;
 export const MAX_EXTENSION_SCAN_ENTRIES = 4_096;
 export const MAX_EXTENSION_METADATA_BYTES = 1024 * 1024;
@@ -710,26 +714,8 @@ function hasExtensionGlob(value: string): boolean {
   return value.includes("*") || value.includes("?");
 }
 
-export function resolveToolName(value: unknown, kind: "work" | "extension"): string {
-  if (typeof value !== "string" || !value.trim()) throw new Error(`Subagent ${kind} tool name is required.`);
-  const name = value.trim();
-  if (value.length > MAX_TOOL_NAME_LENGTH || hasControlCharacter(value) || /[,*?]/u.test(name) || /^[+-]/u.test(name)) {
-    throw new Error(
-      `Subagent ${kind} tool name must be exact: at most ${MAX_TOOL_NAME_LENGTH} characters without commas, controls, wildcards, or a leading + or -.`,
-    );
-  }
-  return name;
-}
-
 function isLocalPath(value: string): boolean {
   if (value.startsWith("//") || value.startsWith("\\\\")) return false;
   if (path.isAbsolute(value) || path.win32.isAbsolute(value)) return true;
   return !/^[a-z][a-z0-9+.-]*:/iu.test(value);
-}
-
-function hasControlCharacter(value: string): boolean {
-  return [...value].some((character) => {
-    const codePoint = character.codePointAt(0) ?? 0;
-    return codePoint <= 0x1f || (codePoint >= 0x7f && codePoint <= 0x9f);
-  });
 }

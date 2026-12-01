@@ -1,12 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { ancestry } from "./ancestry.js";
-import { Collector } from "./collector.js";
-import { SessionFeed } from "./feed.js";
+import type { Collector } from "./collector.js";
+import type { SessionFeed } from "./feed.js";
 import { recordedLeaf } from "./identity.js";
 import type { SkillView } from "./model.js";
-import { branch, detail } from "./projection.js";
-import { startServer, type ViewerServer } from "./server.js";
+import type { startServer, ViewerServer } from "./server.js";
 
 interface Owner {
   controller: AbortController;
@@ -24,20 +23,17 @@ export interface Dependencies {
 }
 // Browser launchers return no data; retain only a small diagnostic budget.
 const BROWSER_LAUNCH_MAX_BUFFER = 16 * 1024;
-const defaults: Dependencies = {
-  start: startServer,
-  async launch(pi, url, signal) {
-    const command = process.platform === "darwin" ? "open" : process.platform === "win32" ? "explorer.exe" : "xdg-open";
-    const result = await pi.exec(command, [url], {
-      signal,
-      timeout: 5000,
-      maxBuffer: BROWSER_LAUNCH_MAX_BUFFER,
-    });
-    return !result.truncated && !result.killed && result.code === 0;
-  },
+const launchBrowser: Dependencies["launch"] = async (pi, url, signal) => {
+  const command = process.platform === "darwin" ? "open" : process.platform === "win32" ? "explorer.exe" : "xdg-open";
+  const result = await pi.exec(command, [url], {
+    signal,
+    timeout: 5000,
+    maxBuffer: BROWSER_LAUNCH_MAX_BUFFER,
+  });
+  return !result.truncated && !result.killed && result.code === 0;
 };
 
-export function registerInspector(pi: ExtensionAPI, deps: Dependencies = defaults): void {
+export function registerInspector(pi: ExtensionAPI, deps?: Dependencies): void {
   const owners = new Map<ExtensionContext["sessionManager"], Owner>();
   const epochs = new WeakMap<ExtensionContext["sessionManager"], object>();
   function epochFor(ctx: ExtensionContext): object {
@@ -165,6 +161,8 @@ export function registerInspector(pi: ExtensionAPI, deps: Dependencies = default
           { signal: owner.controller.signal },
         );
         if (!alive(owner) || !accepted) return;
+        const { Collector, SessionFeed, branch, detail, startServer } = await import("./viewer-runtime.js");
+        if (!alive(owner)) return;
         const options = ctx.getSystemPromptOptions();
         owner.skills = (options.skills ?? [])
           .slice(0, 257) // One sentinel lets the snapshot disclose an incomplete catalog.
@@ -181,7 +179,7 @@ export function registerInspector(pi: ExtensionAPI, deps: Dependencies = default
             if (alive(owner)) owner.server?.invalidate(revision);
           },
         });
-        const server = await deps.start({
+        const server = await (deps?.start ?? startServer)({
           // This eager entry module has the same package-root depth in src and dist.
           // Pass the base explicitly so server chunks never resolve assets from their own directory.
           assetBase: new URL("../browser-dist/", import.meta.url),
@@ -203,7 +201,7 @@ export function registerInspector(pi: ExtensionAPI, deps: Dependencies = default
       const url = owner.server.url;
       let launched = false;
       try {
-        launched = await deps.launch(pi, url, owner.controller.signal);
+        launched = await (deps?.launch ?? launchBrowser)(pi, url, owner.controller.signal);
       } catch {
         /* URL fallback; no command stderr or token logging. */
       }

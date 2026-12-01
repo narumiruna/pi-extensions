@@ -15,11 +15,22 @@ import { createTuiHarness } from "@narumitw/pi-tui-kit/testing";
 import { afterAll, describe, test } from "vitest";
 import { type BuildMetadata, registerRuntimeBuilderContract } from "../../../test/runtime-builder-contract.js";
 import { createMockContext } from "../../../test/support.js";
+import { installFakePi } from "./child-process-fixture.js";
 import { createLoaderQueue } from "./loader-queue.js";
 
 const { packageRoot, loadBuilder } = registerRuntimeBuilderContract({
   packageId: "pi-subagents",
-  forbiddenEagerInputs: ["src/menu.ts", "src/settings-ui.ts"],
+  forbiddenEagerInputs: [
+    "src/menu.ts",
+    "src/settings-ui.ts",
+    "src/spawn-implementation.ts",
+    "src/process.ts",
+    "src/rpc-line-decoder.ts",
+    "src/resource-attachments.ts",
+    "src/skill-attachments.ts",
+    "src/child-communication-tools.ts",
+    "src/child-readiness.ts",
+  ],
   forbiddenEagerExternals: ["@narumitw/pi-tui-kit"],
   allowedEagerExternals: [
     "@narumitw/pi-tui-kit/editor-status-widget",
@@ -30,6 +41,7 @@ const { packageRoot, loadBuilder } = registerRuntimeBuilderContract({
   ],
   entries: {
     index: "src/index.ts",
+    "spawn-implementation": "src/spawn-implementation.ts",
     "child-communication-bridge": "src/child-communication-bridge.ts",
     "child-readiness-probe": "src/child-readiness-probe.ts",
   },
@@ -52,6 +64,11 @@ function validMetadata(): BuildMetadata {
           },
         ],
         inputs: { "src/index.ts": {}, "src/subagents.ts": {} },
+      },
+      "dist/spawn-implementation.js": {
+        entryPoint: "src/spawn-implementation.ts",
+        imports: [],
+        inputs: { "src/process.ts": {} },
       },
       "dist/child-communication-bridge.js": {
         entryPoint: childBridgeSource,
@@ -122,17 +139,22 @@ test("eager graph validation keeps child-only entries separate and packages exte
   assert.throws(() => builder.validateEagerGraph(missingReadiness), /no src\/child-readiness-probe.ts entrypoint/u);
 });
 
-test("generated main entry references the generated child entries", async () => {
+test("the generated lazy spawn implementation keeps both child entry URLs alongside it", async () => {
   const builder = await loadBuilder();
   const root = await mkdtemp(join(packageRoot, ".pi-subagents-build-test-"));
   try {
     const output = join(root, "dist");
-    await builder.buildRuntime({ outputDirectory: output });
-    const mainPath = join(output, "index.ts");
-    const mainSource = await readFile(mainPath, "utf8");
-    assert.match(mainSource, /"\.\/child-communication-bridge\.ts"/u);
-    assert.match(mainSource, /"\.\/child-readiness-probe\.ts"/u);
-    await writeFile(mainPath, mainSource.replaceAll('"./child-readiness-probe.ts"', '"./wrong-probe.ts"'));
+    const metadata = await builder.buildRuntime({ outputDirectory: output });
+    const { eagerInputs } = builder.validateEagerGraph(metadata);
+    assert.equal(eagerInputs.has("/src/process.ts"), false);
+    assert.equal(eagerInputs.has("/src/resource-attachments.ts"), false);
+    const mainSource = await readFile(join(output, "index.ts"), "utf8");
+    assert.match(mainSource, /import\("\.\/spawn-implementation\.ts"\)/u);
+    const spawnPath = join(output, "spawn-implementation.ts");
+    const spawnSource = await readFile(spawnPath, "utf8");
+    assert.match(spawnSource, /new URL\("\.\/child-communication-bridge\.ts", import\.meta\.url\)/u);
+    assert.match(spawnSource, /new URL\("\.\/child-readiness-probe\.ts", import\.meta\.url\)/u);
+    await writeFile(spawnPath, spawnSource.replaceAll('"./child-readiness-probe.ts"', '"./wrong-probe.ts"'));
     await assert.rejects(
       builder.validateGeneratedFiles(output),
       /does not reference the generated child readiness probe/u,
@@ -217,6 +239,92 @@ describe("generated Jiti entrypoints", { concurrent: false, shuffle: false }, ()
       },
     );
   });
+
+  test.for(["source", "generated"] as const)(
+    "%s Jiti spawn validates attachments and uses both child entry URLs without a model",
+    async (entry, { signal }) => {
+      await ensureFixture();
+      const entryDirectory = entry === "source" ? join(packageRoot, "src") : output;
+      await loaders.run(
+        () =>
+          new DefaultResourceLoader({
+            cwd: root,
+            agentDir,
+            settingsManager: SettingsManager.inMemory({}),
+            additionalExtensionPaths: [join(entryDirectory, "index.ts")],
+          }),
+        signal,
+        async (loader) => {
+          const loaded = loader.getExtensions();
+          assert.deepEqual(loaded.errors, []);
+          const main = loaded.extensions[0];
+          assert.ok(main);
+          const spawnTool = main.tools.get("subagent_spawn")?.definition;
+          const waitTool = main.tools.get("subagent_wait")?.definition;
+          assert.ok(spawnTool?.execute && waitTool?.execute);
+          const { ctx } = createMockContext({
+            cwd: root,
+            mode: "rpc",
+            model: { provider: "fixture", id: "model" },
+            thinkingLevel: "off",
+            isProjectTrusted: () => true,
+            modelRegistry: { getRegisteredProviderIds: () => [], getProviderAuthStatus: () => ({ source: "none" }) },
+          });
+          const previousPackageDirectory = process.env.PI_PACKAGE_DIR;
+          const previousDepth = process.env.PI_SUBAGENT_DEPTH;
+          process.env.PI_SUBAGENT_DEPTH = "0";
+          try {
+            const childFiles = ["child-communication-bridge.ts", "child-readiness-probe.ts"].map((file) =>
+              join(entryDirectory, file),
+            );
+            installFakePi(
+              root,
+              `
+const childFiles = process.argv.flatMap((arg, i) => arg === "-e" ? [process.argv[i + 1]] : []);
+if (JSON.stringify(childFiles) !== ${JSON.stringify(JSON.stringify(childFiles))} || !childFiles.every(fs.existsSync)) {
+  throw new Error("Invalid child entry paths");
+}
+async function handle(command) {
+  if (command.type !== "prompt") return;
+  respond(command);
+  event(message("fake child completed"));
+  event({ type: "agent_settled" });
+}
+`,
+            );
+            for (const handler of main.handlers.get("session_start") ?? []) await handler({}, ctx);
+            await assert.rejects(
+              spawnTool.execute("invalid", { task: "fixture", skills: ["missing-skill"] }, signal, undefined, ctx),
+              /Subagent skill/u,
+            );
+            const spawn = async () => {
+              const result = await spawnTool.execute("spawn", { task: "fixture" }, signal, undefined, ctx);
+              const { jobId, state } = result.details as { jobId: string; state: string };
+              assert.equal(state, "queued");
+              const terminal = await waitTool.execute("wait", { jobId }, signal, undefined, ctx);
+              return terminal.details as { state: string; result?: string; error?: string };
+            };
+            const completed = await spawn();
+            assert.equal(completed.state, "completed", completed.error);
+            assert.equal(completed.result, "fake child completed");
+            await rm(join(root, "pi-core", "fake-pi.mjs"));
+            const failed = await spawn();
+            assert.equal(failed.state, "failed");
+            assert.match(failed.error ?? "", /ENOENT/u);
+          } finally {
+            try {
+              for (const handler of main.handlers.get("session_shutdown") ?? []) await handler({}, ctx);
+            } finally {
+              if (previousPackageDirectory === undefined) delete process.env.PI_PACKAGE_DIR;
+              else process.env.PI_PACKAGE_DIR = previousPackageDirectory;
+              if (previousDepth === undefined) delete process.env.PI_SUBAGENT_DEPTH;
+              else process.env.PI_SUBAGENT_DEPTH = previousDepth;
+            }
+          }
+        },
+      );
+    },
+  );
 
   test("generated message renderers use the real host's injected expansion hints", async ({ signal }) => {
     await ensureFixture();

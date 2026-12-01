@@ -30,6 +30,15 @@ export default function cacheHitMonitor(pi: ExtensionAPI): void {
   let widgetState: EditorStatusWidgetState = { collapsed: false };
 
   const ownsSession = (ctx: ExtensionContext): boolean => ctx.sessionManager === activeSession;
+  const isVisible = (ctx: ExtensionContext): boolean => visible && ownsSession(ctx);
+
+  const resetSamples = (): void => {
+    finalizedSamples = [];
+    summaryRecords = [];
+    cacheReportingProviders.clear();
+    currentEpoch = 0;
+    streamingSample = undefined;
+  };
 
   const resolveCostModel = (ctx: ExtensionContext, provider: string, model: string) =>
     ctx.modelRegistry.find(provider, model);
@@ -64,7 +73,7 @@ export default function cacheHitMonitor(pi: ExtensionAPI): void {
   };
 
   const publish = (ctx: ExtensionContext): void => {
-    if (!visible || !ctx.hasUI || !ownsSession(ctx)) return;
+    if (!isVisible(ctx) || !ctx.hasUI) return;
     const view = createCacheMonitorView(finalizedSamples, streamingSample, {
       activeEpoch: currentEpoch,
       summaryRecords,
@@ -105,7 +114,10 @@ export default function cacheHitMonitor(pi: ExtensionAPI): void {
         widgetState.collapsed = false;
         restore(ctx);
         publish(ctx);
-      } else clearWidget(ctx);
+      } else {
+        clearWidget(ctx);
+        resetSamples();
+      }
       ctx.ui.notify(`Cache hit monitor ${visible ? "shown" : "hidden"}.`, "info");
     },
   });
@@ -118,17 +130,17 @@ export default function cacheHitMonitor(pi: ExtensionAPI): void {
     visible = false;
     widgetState = { collapsed: false };
     publishedSignature = undefined;
-    restore(ctx);
+    resetSamples();
   });
 
   pi.on("message_start", (event, ctx) => {
-    if (!ownsSession(ctx) || event.message.role !== "assistant") return;
+    if (!isVisible(ctx) || event.message.role !== "assistant") return;
     streamingSample = undefined;
     publish(ctx);
   });
 
   pi.on("message_update", (event, ctx) => {
-    if (!ownsSession(ctx) || event.message.role !== "assistant") return;
+    if (!isVisible(ctx) || event.message.role !== "assistant") return;
     const sample = sampleMessage(event.message, ctx);
     if (!sample || (streamingSample && cacheSamplesEqual(streamingSample, sample))) return;
     if (sample.cacheRead > 0 || sample.cacheWrite > 0) {
@@ -139,7 +151,7 @@ export default function cacheHitMonitor(pi: ExtensionAPI): void {
   });
 
   pi.on("message_end", (event, ctx) => {
-    if (!ownsSession(ctx) || event.message.role !== "assistant") return;
+    if (!isVisible(ctx) || event.message.role !== "assistant") return;
     const sample = sampleMessage(event.message, ctx);
     streamingSample = undefined;
     if (sample) {
@@ -152,37 +164,25 @@ export default function cacheHitMonitor(pi: ExtensionAPI): void {
   });
 
   pi.on("agent_end", (_event, ctx) => {
-    if (!ownsSession(ctx) || !streamingSample) return;
+    if (!isVisible(ctx) || !streamingSample) return;
     streamingSample = undefined;
     publish(ctx);
   });
 
-  pi.on("session_compact", (_event, ctx) => {
-    if (!ownsSession(ctx)) return;
+  const reconcileBranch = (_event: unknown, ctx: ExtensionContext) => {
+    if (!isVisible(ctx)) return;
     restore(ctx);
     publish(ctx);
-  });
-
-  pi.on("session_tree", (_event, ctx) => {
-    if (!ownsSession(ctx)) return;
-    restore(ctx);
-    publish(ctx);
-  });
-
-  pi.on("agent_settled", (_event, ctx) => {
-    if (!ownsSession(ctx)) return;
-    restore(ctx);
-    publish(ctx);
-  });
+  };
+  pi.on("session_compact", reconcileBranch);
+  pi.on("session_tree", reconcileBranch);
+  pi.on("agent_settled", reconcileBranch);
 
   pi.on("session_shutdown", (_event, ctx) => {
     if (!ownsSession(ctx)) return;
     clearWidget(ctx);
     activeSession = undefined;
-    finalizedSamples = [];
-    summaryRecords = [];
-    cacheReportingProviders.clear();
-    streamingSample = undefined;
+    resetSamples();
     visible = false;
     widgetState = { collapsed: false };
   });

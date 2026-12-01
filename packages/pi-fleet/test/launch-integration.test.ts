@@ -2,17 +2,22 @@ import assert from "node:assert/strict";
 import { type ChildProcessWithoutNullStreams, execFileSync, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdtemp, readdir, realpath, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
 import { FleetController, type FleetControllerDependencies } from "../src/fleet-controller.js";
+import { MAX_UNIX_SOCKET_PATH_BYTES } from "../src/runtime-directory.js";
 import { FleetTransport } from "../src/transport.js";
 
 const posixTest = process.platform === "win32" ? test.skip : test;
 
 posixTest("fake tmux launches a real child endpoint, propagates cwd and launch id, and delivers kickoff", async () => {
-  const runtimeBase = await mkdtemp("/tmp/pi-fleet-launch-integration-");
-  const childCwd = await mkdtemp("/tmp/pi-fleet-child-cwd-");
+  const scratch = tmpdir();
+  const sampleSocket = join(scratch, "fleet-XXXXXX", "x".repeat(32), `${"x".repeat(24)}.sock`);
+  const shortScratch = Buffer.byteLength(sampleSocket) <= MAX_UNIX_SOCKET_PATH_BYTES ? scratch : "/tmp";
+  const runtimeBase = await mkdtemp(join(shortScratch, "fleet-"));
+  const childCwd = await mkdtemp(join(scratch, "fleet-cwd-"));
   const canonicalChildCwd = await realpath(childCwd);
   const fixturePath = compiledFixture("launch-child-fixture.js");
   let child: ChildProcessWithoutNullStreams | undefined;

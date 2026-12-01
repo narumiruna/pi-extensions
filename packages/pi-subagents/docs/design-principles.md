@@ -28,6 +28,13 @@ Give each subagent a self-contained task containing only the context needed to c
 
 If work depends on substantial history from the current conversation, continue in the current thread instead of copying that history into a new subagent.
 
+## Startup and first spawn
+
+The parent registers tool schemas and renderers immediately and binds its message broker at session start.
+The first `subagent_spawn` loads attachment validation and the child launcher before it can admit a job.
+Session replacement or shutdown cancels pending validation and waits for in-flight imports to settle without admitting stale work.
+The build emits the lazy launcher beside both child entrypoints so the same relative child URLs work in source and generated output.
+
 ## Simplicity over feature breadth
 
 Keep the architecture explicit, minimal, and easy to understand.

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   DefaultResourceLoader,
@@ -19,18 +20,24 @@ initTheme("dark");
 
 const { packageRoot, loadBuilder } = registerRuntimeBuilderContract({
   packageId: "pi-progress",
-  forbiddenEagerInputs: [],
+  forbiddenEagerInputs: ["src/progress-settings-ui.ts"],
   forbiddenEagerExternals: [],
 });
 
 test("generated runtime is loadable by Pi's Jiti resource loader", async () => {
   const builder = await loadBuilder();
-  const root = await mkdtemp(join(packageRoot, ".pi-progress-build-test-"));
-  const agentDir = join(root, "agent");
-  const output = join(root, "dist");
+  const buildRoot = await mkdtemp(join(packageRoot, ".pi-progress-build-test-"));
+  let root: string | undefined;
   const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
   try {
-    await builder.buildRuntime({ outputDirectory: output });
+    root = await mkdtemp(join(tmpdir(), "pi-progress-lifecycle-"));
+    const agentDir = join(root, "agent");
+    const output = join(buildRoot, "dist");
+    const metadata = await builder.buildRuntime({ outputDirectory: output });
+    assert.equal(builder.validateEagerGraph(metadata).eagerInputs.has("/src/progress-settings-ui.ts"), false);
+    assert.ok(
+      Object.values(metadata.outputs ?? {}).some((chunk) => chunk.entryPoint === "src/progress-settings-ui.ts"),
+    );
     await mkdir(agentDir, { recursive: true });
     await writeFile(
       join(agentDir, "pi-progress.json"),
@@ -119,11 +126,16 @@ test("generated runtime is loadable by Pi's Jiti resource loader", async () => {
     // Exercise the emitted menu's lazy import through Pi's Jiti-loaded runtime.
     const choices = ["Status", "Back", "Settings", "Close"];
     const dialogs: { title: string; options: string[] }[] = [];
+    let rpcCustomCalls = 0;
     const rpcCtx = {
       ...ctx,
       mode: "rpc",
       ui: {
         ...ctx.ui,
+        custom: () => {
+          rpcCustomCalls++;
+          throw new Error("RPC cannot mount a TUI screen");
+        },
         select: async (title: string, options: string[]) => {
           dialogs.push({ title, options });
           return choices.shift();
@@ -134,23 +146,35 @@ test("generated runtime is loadable by Pi's Jiti resource loader", async () => {
     assert.equal(choices.length, 0);
     assert.equal(dialogs.length, 4);
     assert.match(dialogs[1]?.title ?? "", /Progress Status/u);
-    assert.ok(notifications.some(({ message }) => /Edit settings manually:/u.test(message)));
+    await command.handler("settings", rpcCtx);
+    assert.equal(rpcCustomCalls, 0);
+    assert.deepEqual(
+      notifications,
+      Array(2).fill({
+        message: `Edit settings manually: ${join(agentDir, "pi-progress.json")}; then /reload.`,
+        type: "info",
+      }),
+    );
     const screen = createTuiHarness({ width: 80 });
     Object.assign(ctx.ui, { custom: screen.custom });
     const settingsCommand = command.handler("settings", ctx as ExtensionCommandContext);
-    await screen.waitForOpen();
-    const settingsFrame = screen.render();
-    for (let index = 0; index < 3; index++) screen.press("tui.select.down");
-    screen.press("tui.select.confirm");
-    screen.type("25");
-    const itemLimitFrame = screen.render();
-    screen.press("ctrl+c");
-    await settingsCommand;
-    screen.dispose();
-    assert.equal(settingsFrame[0], "─".repeat(80));
-    assert.equal(settingsFrame.at(-1), "─".repeat(80));
-    assert.match(itemLimitFrame.join("\n"), /Visible item limit/u);
-    assert.match(itemLimitFrame.join("\n"), /> 25/u);
+    try {
+      await screen.waitForOpen();
+      const settingsFrame = screen.render();
+      for (let index = 0; index < 3; index++) screen.press("tui.select.down");
+      screen.press("tui.select.confirm");
+      screen.type("25");
+      const itemLimitFrame = screen.render();
+      screen.press("ctrl+c");
+      await settingsCommand;
+      assert.equal(settingsFrame[0], "─".repeat(80));
+      assert.equal(settingsFrame.at(-1), "─".repeat(80));
+      assert.match(itemLimitFrame.join("\n"), /Visible item limit/u);
+      assert.match(itemLimitFrame.join("\n"), /> 25/u);
+    } finally {
+      screen.dispose();
+      await settingsCommand;
+    }
     await command.handler("clear", ctx as ExtensionCommandContext);
     assert.deepEqual(widgets.at(-1), { key: "progress", content: undefined });
     assert.deepEqual(notifications.at(-1), {
@@ -172,7 +196,8 @@ test("generated runtime is loadable by Pi's Jiti resource loader", async () => {
   } finally {
     if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
     else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
-    await rm(root, { force: true, recursive: true });
+    await rm(buildRoot, { force: true, recursive: true });
+    if (root) await rm(root, { force: true, recursive: true });
   }
 });
 

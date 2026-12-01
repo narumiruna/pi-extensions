@@ -72,7 +72,7 @@ For example, select Remote V2 explicitly on a compatible backend:
 }
 ```
 
-The default `auto` protocol uses Remote V2 for Codex Responses and unary `responses/compact` for OpenAI and Azure OpenAI Responses. Other APIs remain Pi-native unless explicitly configured.
+The default `auto` protocol uses Remote V2 for Codex Responses and unary `responses/compact` for OpenAI and Azure OpenAI Responses. Other APIs remain Pi-native unless explicitly configured. The selected remote transport loads on its first compaction, not on session startup.
 Menu changes apply immediately. Manual file edits take effect on `/reload` or the next session start. Invalid settings files remain unchanged and make the menu read-only until repaired and reloaded.
 
 See the [settings reference](./docs/settings.md) for all fields, defaults, accepted values, custom API configuration, and save/reload behavior. This extension does not read `~/.codex/config.toml`.

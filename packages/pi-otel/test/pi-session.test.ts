@@ -2,8 +2,15 @@ import assert from "node:assert/strict";
 import { test, vi } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
 import { createPiLangfuseSession, createPiLangfuseSessionController } from "../src/pi-session.js";
-import { createLangfuseRuntimeFromBackend } from "../src/runtime-core.js";
+import { createLangfuseRuntimeFromBackend, type LangfuseRuntime } from "../src/runtime-core.js";
+import { TraceRecorder as Recorder } from "../src/tracing.js";
 import { FakeBackend } from "./support.js";
+
+type ResolvedSession = {
+  runtime: LangfuseRuntime;
+  Recorder: typeof Recorder;
+  releaseIfStale?: (reason: string) => Promise<void>;
+};
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -467,7 +474,7 @@ test("stale session shutdown does not flush or close a replacement session", asy
   const runtime = createLangfuseRuntimeFromBackend(backend);
   const cleanup = deferred<void>();
   const controller = createPiLangfuseSessionController({
-    resolveSession: async () => ({ runtime }),
+    resolveSession: async () => ({ runtime, Recorder }),
     beforeSessionDispose: async () => cleanup.promise,
     flushOnReplacement: true,
     shutdownRuntimeOnQuit: true,
@@ -502,7 +509,7 @@ test("final quit shuts down a retained runtime after a replacement session canno
   const controller = createPiLangfuseSessionController({
     resolveSession: async () => {
       resolveCalls += 1;
-      return resolveCalls === 1 ? { runtime } : undefined;
+      return resolveCalls === 1 ? { runtime, Recorder } : undefined;
     },
     onShutdownError: (error) => shutdownErrors.push(error),
     flushOnReplacement: true,
@@ -532,7 +539,7 @@ test("final quit shuts down a retained runtime after a replacement session canno
 test("final quit retains a shared runtime created by never-bound stale initialization", async () => {
   const backend = new FakeBackend();
   const runtime = createLangfuseRuntimeFromBackend(backend);
-  const firstStart = deferred<{ runtime: typeof runtime; releaseIfStale: (reason: string) => Promise<void> }>();
+  const firstStart = deferred<ResolvedSession>();
   const initializationStarted = deferred<void>();
   const staleReasons: string[] = [];
   let resolveCalls = 0;
@@ -554,6 +561,7 @@ test("final quit retains a shared runtime created by never-bound stale initializ
   await mock.events.get("session_start")?.[0]?.({}, ctx);
   firstStart.resolve({
     runtime,
+    Recorder,
     releaseIfStale: async (reason) => {
       staleReasons.push(reason);
     },
@@ -571,7 +579,7 @@ test("final quit retains a shared runtime created by never-bound stale initializ
 test("final quit joins every superseded initialization before returning", async () => {
   const backend = new FakeBackend();
   const runtime = createLangfuseRuntimeFromBackend(backend);
-  const firstStart = deferred<{ runtime: typeof runtime; releaseIfStale: (reason: string) => Promise<void> }>();
+  const firstStart = deferred<ResolvedSession>();
   const initializationStarted = deferred<void>();
   const staleReasons: string[] = [];
   let resolveCalls = 0;
@@ -601,6 +609,7 @@ test("final quit joins every superseded initialization before returning", async 
 
   firstStart.resolve({
     runtime,
+    Recorder,
     releaseIfStale: async (reason) => {
       staleReasons.push(reason);
       if (reason === "quit") await runtime.shutdown();
@@ -619,7 +628,7 @@ test("runtime shutdown wins a race with asynchronous trace initialization", asyn
   const runtime = createLangfuseRuntimeFromBackend(backend);
   const git = deferred<{ branch: string; detached: false }>();
   const controller = createPiLangfuseSessionController({
-    resolveSession: async () => ({ runtime }),
+    resolveSession: async () => ({ runtime, Recorder }),
     resolveGitMetadata: async () => git.promise,
   });
   const mock = createMockPi();
@@ -643,7 +652,7 @@ test("runtime shutdown wins a race with asynchronous trace initialization", asyn
 test("disposing during asynchronous session initialization joins cleanup and leaves the shared runtime open", async () => {
   const backend = new FakeBackend();
   const runtime = createLangfuseRuntimeFromBackend(backend);
-  const start = deferred<{ runtime: typeof runtime }>();
+  const start = deferred<ResolvedSession>();
   const controller = createPiLangfuseSessionController({
     resolveSession: async () => start.promise,
   });
@@ -660,7 +669,7 @@ test("disposing during asynchronous session initialization joins cleanup and lea
   await Promise.resolve();
   assert.equal(disposeSettled, false);
 
-  start.resolve({ runtime });
+  start.resolve({ runtime, Recorder });
   await Promise.all([pendingStart, pendingDispose]);
 
   assert.equal(disposeSettled, true);
@@ -675,10 +684,7 @@ test("session shutdown reports stale initialization cleanup failures", async () 
   const backend = new FakeBackend();
   const runtime = createLangfuseRuntimeFromBackend(backend);
   const cleanupError = new Error("stale cleanup failed");
-  const start = deferred<{
-    runtime: typeof runtime;
-    releaseIfStale: () => Promise<void>;
-  }>();
+  const start = deferred<ResolvedSession>();
   const shutdownErrors: unknown[] = [];
   const controller = createPiLangfuseSessionController({
     resolveSession: async () => start.promise,
@@ -693,6 +699,7 @@ test("session shutdown reports stale initialization cleanup failures", async () 
   const pendingShutdown = Promise.resolve(mock.events.get("session_shutdown")?.[0]?.({ reason: "quit" }, ctx));
   start.resolve({
     runtime,
+    Recorder,
     releaseIfStale: async () => {
       throw cleanupError;
     },
@@ -707,10 +714,7 @@ test("controller disposal reports stale initialization cleanup failures", async 
   const backend = new FakeBackend();
   const runtime = createLangfuseRuntimeFromBackend(backend);
   const cleanupError = new Error("dispose cleanup failed");
-  const start = deferred<{
-    runtime: typeof runtime;
-    releaseIfStale: () => Promise<void>;
-  }>();
+  const start = deferred<ResolvedSession>();
   const controller = createPiLangfuseSessionController({
     resolveSession: async () => start.promise,
   });
@@ -724,6 +728,7 @@ test("controller disposal reports stale initialization cleanup failures", async 
   const disposeFailure = assert.rejects(pendingDispose, /dispose cleanup failed/u);
   start.resolve({
     runtime,
+    Recorder,
     releaseIfStale: async () => {
       throw cleanupError;
     },

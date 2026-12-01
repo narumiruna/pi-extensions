@@ -160,9 +160,9 @@ export function loadGoalStateFromSession(ctx: SessionContext): LoadedGoalState {
     );
   }
 
-  const legacyEntry = entries
-    .filter((entry) => entry.type === "custom" && entry.customType === LEGACY_GOALS_STATE_ENTRY_TYPE)
-    .pop();
+  const legacyEntry = entries.findLast(
+    (entry) => entry.type === "custom" && entry.customType === LEGACY_GOALS_STATE_ENTRY_TYPE,
+  );
   return legacyEntry ? loadLegacyGoalsState(legacyEntry.data) : emptyGoalState();
 }
 

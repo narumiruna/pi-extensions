@@ -9,7 +9,6 @@ import { getCapabilities, truncateToWidth, visibleWidth, wrapTextWithAnsi } from
 import { completeStarshipArguments } from "./command-contract.js";
 import type { StarshipCommandOptions } from "./commands.js";
 import { type LoadedStarshipConfig, loadStarshipConfig, type StarshipConfig, settingsFilePath } from "./config.js";
-import { gitSnapshotEqual, readGitSnapshot } from "./modules/git/runtime.js";
 import {
   type GitSnapshot,
   inspectStatuslineModules,
@@ -20,8 +19,6 @@ import {
   type WorkspaceSnapshot,
 } from "./modules/index.js";
 import { execWorkspaceCommand } from "./runtime/command.js";
-import { githubPrSnapshotEqual, queryGithubPr } from "./runtime/github-pr.js";
-import { gitlabMrSnapshotEqual, queryGitlabMr } from "./runtime/gitlab-mr.js";
 import { AsyncRefreshController } from "./runtime/refresh-controller.js";
 import { ReviewRefresh } from "./runtime/review-refresh.js";
 import {
@@ -112,6 +109,8 @@ export default function piStarship(pi: ExtensionAPI, options: PiStarshipOptions 
             Boolean(input.config.modules.directory.styles.repo_root_style)));
       if (!gitReachable) return undefined;
       try {
+        const { readGitSnapshot } = await import("./modules/git/runtime.js");
+        if (signal.aborted) return undefined;
         return await readGitSnapshot(pi, input.cwd, {
           includeMetrics: requirements.has("git_metrics"),
           includeTag:
@@ -129,22 +128,28 @@ export default function piStarship(pi: ExtensionAPI, options: PiStarshipOptions 
         return undefined;
       }
     },
-    equal: gitSnapshotEqual,
+    equal: snapshotEqual,
     publish(snapshot) {
       runtime.git = snapshot;
       refresh();
     },
   });
   const githubPr = new ReviewRefresh({
-    read: (input: { cwd: string }, signal) =>
-      queryGithubPr(options.githubPrExec ?? execWorkspaceCommand, input.cwd, signal),
-    equal: githubPrSnapshotEqual,
+    async read(input: { cwd: string }, signal) {
+      const { queryGithubPr } = await import("./runtime/github-pr.js");
+      if (signal.aborted) return undefined;
+      return queryGithubPr(options.githubPrExec ?? execWorkspaceCommand, input.cwd, signal);
+    },
+    equal: snapshotEqual,
     onChange: refresh,
   });
   const gitlabMr = new ReviewRefresh({
-    read: (input: { cwd: string; needsReview: boolean }, signal) =>
-      queryGitlabMr(options.gitlabMrExec ?? execWorkspaceCommand, { ...input, signal }),
-    equal: gitlabMrSnapshotEqual,
+    async read(input: { cwd: string; needsReview: boolean }, signal) {
+      const { queryGitlabMr } = await import("./runtime/gitlab-mr.js");
+      if (signal.aborted) return undefined;
+      return queryGitlabMr(options.gitlabMrExec ?? execWorkspaceCommand, { ...input, signal });
+    },
+    equal: snapshotEqual,
     onChange: refresh,
   });
   const workspaceController = new AsyncRefreshController<WorkspaceRefreshInput, WorkspaceSnapshot>({
@@ -753,10 +758,6 @@ export function wrapFormattedStatusline(format: string, width: number): string[]
   );
 }
 
-export {
-  parseGitDiffShortstat,
-  parseGitState,
-  parseGitStatusPorcelain,
-  parseGitStatusPorcelainV2,
-  parseGitWorktree,
-} from "./modules/git/runtime.js";
+function snapshotEqual<Snapshot>(left: Snapshot, right: Snapshot): boolean {
+  return JSON.stringify(left) === JSON.stringify(right);
+}

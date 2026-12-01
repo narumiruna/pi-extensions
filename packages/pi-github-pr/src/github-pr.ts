@@ -215,7 +215,8 @@ export default function githubPr(pi: ExtensionAPI, options: GithubPrOptions = {}
     closeBranchWatcher();
     branchWatch.generation += 1;
     branchWatch.session += 1;
-    branchWatch.sessionManager = ctx.sessionManager;
+    branchWatch.sessionManager = ctx.hasUI ? ctx.sessionManager : undefined;
+    if (!ctx.hasUI) return;
     clearStatus(ctx);
     const session = branchWatch.session;
     const generation = branchWatch.generation;
@@ -241,7 +242,7 @@ export default function githubPr(pi: ExtensionAPI, options: GithubPrOptions = {}
   });
 
   pi.on("agent_end", async (_event, ctx) => {
-    if (ctx.sessionManager !== branchWatch.sessionManager || ctx.signal?.aborted) return;
+    if (!ctx.hasUI || ctx.sessionManager !== branchWatch.sessionManager || ctx.signal?.aborted) return;
     const session = branchWatch.session;
     const generation = branchWatch.generation;
     cancelRefresh(branchWatch);

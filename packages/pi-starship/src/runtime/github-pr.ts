@@ -124,13 +124,6 @@ export function buildGithubPrSnapshot(value: unknown, now = Date.now()): GithubP
   }
 }
 
-export function githubPrSnapshotEqual(
-  left: GithubPrSnapshot | undefined,
-  right: GithubPrSnapshot | undefined,
-): boolean {
-  return JSON.stringify(left) === JSON.stringify(right);
-}
-
 function terminalExpiry(
   state: PullRequestState,
   closedAt: number | undefined,

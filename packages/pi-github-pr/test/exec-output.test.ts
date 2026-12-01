@@ -171,7 +171,7 @@ test.each([
   };
   Object.assign(mock.rawPi, { exec });
   githubPr(mock.pi, { refreshIntervalMs: 100 });
-  const context = createMockContext({ cwd: "/repo" });
+  const context = createMockContext({ mode: "rpc", cwd: "/repo" });
   const emit = async (name: string) => {
     for (const handler of mock.events.get(name) ?? []) await handler({}, context.ctx);
   };
@@ -220,8 +220,8 @@ test("a replaced session's late truncated query cannot clear its replacement's s
   };
   Object.assign(mock.rawPi, { exec });
   githubPr(mock.pi, { refreshIntervalMs: 100 });
-  const oldContext = createMockContext({ cwd: "/old" });
-  const currentContext = createMockContext({ cwd: "/current" });
+  const oldContext = createMockContext({ mode: "rpc", cwd: "/old" });
+  const currentContext = createMockContext({ mode: "rpc", cwd: "/current" });
   const emit = async (name: string, context: ReturnType<typeof createMockContext>) => {
     for (const handler of mock.events.get(name) ?? []) await handler({}, context.ctx);
   };

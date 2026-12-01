@@ -471,7 +471,3 @@ function isConflict(indexStatus: string, worktreeStatus: string): boolean {
 export function gitStatusEqual(left: GitStatusSnapshot | undefined, right: GitStatusSnapshot | undefined): boolean {
   return JSON.stringify(left) === JSON.stringify(right);
 }
-
-export function gitSnapshotEqual(left: GitSnapshot | undefined, right: GitSnapshot | undefined): boolean {
-  return JSON.stringify(left) === JSON.stringify(right);
-}

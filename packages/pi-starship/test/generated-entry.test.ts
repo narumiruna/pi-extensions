@@ -78,7 +78,7 @@ esac
         cwd: root,
         agentDir,
         settingsManager: SettingsManager.inMemory({}),
-        additionalExtensionPaths: [join(process.cwd(), "packages/pi-starship")],
+        additionalExtensionPaths: [join(import.meta.dirname, "..")],
       });
       await loader.reload();
       const loaded = loader.getExtensions();
@@ -108,7 +108,7 @@ esac
             onBranchChange: () => () => {},
           } as never,
         );
-        inspect();
+        assert.equal(stripVTControlCharacters(component.render(80).join("\n")).trim(), "");
         assert.equal(await ready.promise, "MR !42 · R✓");
         const command = extension.commands.get("starship");
         assert.ok(command);

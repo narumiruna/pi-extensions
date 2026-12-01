@@ -1,8 +1,15 @@
 import { StringEnum } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { type Static, Type } from "typebox";
-import { assertChildBootstrapCapacity, MAX_BOOTSTRAP_BYTES } from "./broker-credentials.js";
-import { CHILD_COMMUNICATION_TOOL_NAMES } from "./child-communication-tools.js";
+import {
+  MAX_ATTACHED_EXTENSIONS,
+  MAX_ATTACHED_SKILLS,
+  MAX_RESOURCE_PATH_BYTES,
+  MAX_SELECTED_TOOLS,
+  MAX_TOOL_NAME_LENGTH,
+  resolveToolName,
+} from "./attachment-metadata.js";
+import { MAX_BOOTSTRAP_BYTES } from "./broker-credentials.js";
 import { MAX_MCP_SERVER_NAME_LENGTH, MAX_MCP_SERVERS, resolveMcpServers } from "./mcp-selection.js";
 import {
   type BrokerInboundMessage,
@@ -16,20 +23,10 @@ import {
 } from "./message-broker.js";
 import { BROKER_MESSAGE_TYPE } from "./message-renderers.js";
 import { modelVisibleJson, requireBoundedModelText } from "./model-output.js";
-import { assertChildCommandCapacity, selectedChildTools } from "./process.js";
-import {
-  MAX_ATTACHED_EXTENSIONS,
-  MAX_ATTACHED_SKILLS,
-  MAX_RESOURCE_PATH_BYTES,
-  MAX_SELECTED_TOOLS,
-  MAX_TOOL_NAME_LENGTH,
-  resolveResourceAttachments,
-  resolveToolName,
-} from "./resource-attachments.js";
 import { type RuntimeDependencies, type SubagentModelOverrides, SubagentRuntime } from "./runtime.js";
 import { prepareTimeoutArguments, resolveTimeoutMs } from "./timeout.js";
 import { subagentToolProgress, subagentToolRenderers } from "./tool-renderers.js";
-import { SUBAGENT_THINKING_LEVELS, type SubagentThinkingLevel } from "./types.js";
+import { CHILD_COMMUNICATION_TOOL_NAMES, SUBAGENT_THINKING_LEVELS, type SubagentThinkingLevel } from "./types.js";
 
 const MAX_TASK_BYTES = 50 * 1024;
 const MAX_TOOLS = MAX_SELECTED_TOOLS;
@@ -207,6 +204,8 @@ export function registerSubagentTools(
   const onMessage = (message: BrokerInboundMessage) => deliverMessage(pi, message);
   const broker = dependencies.createBroker?.(onMessage) ?? new MessageBroker({ onMessage });
   const runtime = new SubagentRuntime(pi, broker, dependencies);
+  const spawnTasks = new Set<Promise<unknown>>();
+  let spawnOwner: { controller: AbortController; ready: boolean } | undefined;
   let lifecycle = Promise.resolve();
 
   pi.registerTool({
@@ -224,60 +223,85 @@ export function registerSubagentTools(
       const task = validateTask(params.task, "subagent_spawn");
       const tools = resolveTools(params.tools);
       const mcpServers = resolveMcpServers(params.mcpServers);
+      const owner = spawnOwner;
+      if (!owner?.ready) throw new Error("Subagent runtime is unavailable because the session is not active.");
+      const sessionGeneration = runtime.getSessionGeneration();
+      const ownerSignal = owner.controller.signal;
       const cwd = ctx.cwd;
       const projectTrusted = ctx.isProjectTrusted();
-      const sessionGeneration = runtime.getSessionGeneration();
-      onUpdate?.(subagentToolProgress("spawn"));
-      const attachments = await resolveResourceAttachments(
-        { skills: params.skills, extensions: params.extensions },
-        { cwd, projectTrusted, coreTools: tools, signal },
-      );
-      throwIfAborted(signal, "Subagent spawn was cancelled");
-      if (runtime.getSessionGeneration() !== sessionGeneration) {
-        throw new Error("Subagent spawn session changed during attachment validation; retry the request.");
+      const assertCurrent = () => {
+        throwIfAborted(signal, "Subagent spawn was cancelled");
+        if (ownerSignal.aborted || runtime.getSessionGeneration() !== sessionGeneration) {
+          throw new Error("Subagent spawn session changed during attachment validation; retry the request.");
+        }
+        if (ctx.cwd !== cwd || ctx.isProjectTrusted() !== projectTrusted) {
+          throw new Error("Subagent spawn context changed during attachment validation; retry the request.");
+        }
+      };
+      const work = (async () => {
+        onUpdate?.(subagentToolProgress("spawn"));
+        assertCurrent();
+        const launch = await import("./spawn-implementation.js");
+        assertCurrent();
+        const attachments = await launch.resolveResourceAttachments(
+          { skills: params.skills, extensions: params.extensions },
+          {
+            cwd,
+            projectTrusted,
+            coreTools: tools,
+            signal: signal ? AbortSignal.any([signal, ownerSignal]) : ownerSignal,
+          },
+        );
+        assertCurrent();
+        const { provider, model, modelOverrides } = resolveChildModel(ctx, params, attachments.extensions.length > 0);
+        const defaultThinkingLevel = resolveThinkingLevel(ctx.thinkingLevel ?? pi.getThinkingLevel());
+        const thinkingLevel = resolveThinkingLevel(params.thinkingLevel ?? defaultThinkingLevel);
+        resolveTimeoutMs(params.timeout);
+        launch.assertChildCommandCapacity(
+          {
+            tools,
+            mcpServers,
+            skills: attachments.skills,
+            extensions: attachments.extensions,
+            thinkingLevel,
+            projectTrusted,
+          },
+          dependencies.platform,
+        );
+        launch.assertChildBootstrapCapacity(
+          launch.selectedChildTools({ tools, extensions: attachments.extensions }),
+          { provider, model, thinkingLevel },
+          mcpServers.length ? { servers: mcpServers, projectTrusted } : undefined,
+        );
+        assertCurrent();
+        return toolResult(
+          runtime.start(
+            {
+              task,
+              tools,
+              mcpServers,
+              skills: attachments.skills,
+              extensions: attachments.extensions,
+              toolSources: attachments.toolSources,
+              provider,
+              model,
+              modelOverrides,
+              thinkingLevel,
+              defaultThinkingLevel,
+              cwd,
+              timeout: params.timeout,
+              projectTrusted,
+            },
+            launch.runChild,
+          ),
+        );
+      })();
+      spawnTasks.add(work);
+      try {
+        return await work;
+      } finally {
+        spawnTasks.delete(work);
       }
-      if (ctx.cwd !== cwd || ctx.isProjectTrusted() !== projectTrusted) {
-        throw new Error("Subagent spawn context changed during attachment validation; retry the request.");
-      }
-      const { provider, model, modelOverrides } = resolveChildModel(ctx, params, attachments.extensions.length > 0);
-      const defaultThinkingLevel = resolveThinkingLevel(ctx.thinkingLevel ?? pi.getThinkingLevel());
-      const thinkingLevel = resolveThinkingLevel(params.thinkingLevel ?? defaultThinkingLevel);
-      resolveTimeoutMs(params.timeout);
-      assertChildCommandCapacity(
-        {
-          tools,
-          mcpServers,
-          skills: attachments.skills,
-          extensions: attachments.extensions,
-          thinkingLevel,
-          projectTrusted,
-        },
-        dependencies.platform,
-      );
-      assertChildBootstrapCapacity(
-        selectedChildTools({ tools, extensions: attachments.extensions }),
-        { provider, model, thinkingLevel },
-        mcpServers.length ? { servers: mcpServers, projectTrusted } : undefined,
-      );
-      throwIfAborted(signal, "Subagent spawn was cancelled");
-      return toolResult(
-        runtime.start({
-          task,
-          tools,
-          mcpServers,
-          skills: attachments.skills,
-          extensions: attachments.extensions,
-          toolSources: attachments.toolSources,
-          provider,
-          model,
-          modelOverrides,
-          thinkingLevel,
-          defaultThinkingLevel,
-          cwd,
-          timeout: params.timeout,
-          projectTrusted,
-        }),
-      );
     },
   });
 
@@ -350,27 +374,28 @@ export function registerSubagentTools(
     },
   });
 
-  const queueLifecycle = (operation: () => Promise<void>): Promise<void> => {
-    const work = lifecycle.then(operation, operation);
+  const queueLifecycle = (start: boolean): Promise<void> => {
+    const previous = spawnOwner;
+    const next = start ? { controller: new AbortController(), ready: false } : undefined;
+    spawnOwner = next;
+    const work = lifecycle.then(async () => {
+      try {
+        await runtime.shutdown();
+      } finally {
+        await Promise.allSettled(spawnTasks);
+        await broker.shutdown();
+      }
+      if (!next || next.controller.signal.aborted) return;
+      runtime.beginSession();
+      await broker.start().catch(() => undefined);
+      if (!next.controller.signal.aborted) next.ready = true;
+    });
     lifecycle = work.catch(() => undefined);
+    previous?.controller.abort();
     return work;
   };
 
-  return {
-    runtime,
-    startSession: () =>
-      queueLifecycle(async () => {
-        await runtime.shutdown();
-        await broker.shutdown();
-        runtime.beginSession();
-        await broker.start().catch(() => undefined);
-      }),
-    shutdown: () =>
-      queueLifecycle(async () => {
-        await runtime.shutdown();
-        await broker.shutdown();
-      }),
-  };
+  return { runtime, startSession: () => queueLifecycle(true), shutdown: () => queueLifecycle(false) };
 }
 
 function deliverMessage(pi: ExtensionAPI, message: BrokerInboundMessage): void {

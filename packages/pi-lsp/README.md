@@ -132,8 +132,9 @@ Parameters:
 
 ## 🛑 Cancellation and shutdown
 
-Cancellation stops the current server and prevents further diagnostics routes or fix writes once observed.
-Session shutdown, replacement, and reload cancel and await all LSP calls owned by that session before teardown completes, including partially initialized servers.
+Pi LSP loads its client only when a tool call is ready to start a server. Pi still registers both tools and checks settings at session startup.
+Cancellation before the client finishes loading prevents the server from starting. Once started, cancellation stops the current server and prevents further diagnostics routes or fix writes.
+Session shutdown, replacement, and reload cancel and await all LSP calls owned by that session before teardown completes, including calls waiting for the client to load and partially initialized servers.
 Other sessions retain their own calls, even when they share a headless UI.
 A completed write is not rolled back if cancellation arrives during subsequent server shutdown.
 

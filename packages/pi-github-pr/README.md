@@ -74,7 +74,7 @@ When rendered by `pi-statusline`, the `github-pr` icon comes from its icon setti
 
 The extension runs passively:
 
-- On session start, it checks the current branch in the background without delaying Pi startup.
+- In TUI and RPC modes, it checks the current branch in the background on session start. Print and JSON modes do not watch the branch or run `gh`.
 - On a Git branch change, it clears the old status immediately and refreshes the new branch.
 - While the session is open, it refreshes every 60 seconds and after each agent turn.
 - If an agent turn is aborted, it keeps the last successful status instead of reporting a GitHub failure.

@@ -10,7 +10,7 @@ The widget starts hidden in every session.
 - Previews provider-reported cache usage while an assistant response streams.
 - Compares each request with the previous request in the current cache prefix epoch.
 - Reports weighted active-branch totals, including compaction, branch-summary, and confirmed cache-warming usage.
-- Restores metrics after session start, compaction, tree navigation, and settled agent work.
+- Restores metrics when shown and updates them after compaction, tree navigation, and settled agent work.
 - Keeps provider and model labels terminal-safe and every widget line within the available width.
 - Adds no tools, messages, system instructions, or provider payload changes.
 
@@ -74,7 +74,7 @@ When aggregate usage omits cache accounting, the request count, tokens, and prom
 
 While visible, the widget updates from `message_update` as soon as the provider reports usage and finalizes on `message_end`.
 Cache comparisons reset across compaction and branch-summary boundaries because those events create a new cache prefix epoch, while session totals continue to include usage records visible on the active branch.
-The extension rebuilds state after session start, compaction, tree navigation, and `agent_settled`, and also reconciles the branch whenever the widget is shown.
+The extension does not scan branch history while the widget is hidden. When shown, it rebuilds metrics from the current branch and reconciles them after compaction, tree navigation, and `agent_settled`.
 An idle warm that completes while the widget is already visible appears at the next deterministic lifecycle event or after hiding and showing the widget; Pi's extension API does not expose a warm-completion event.
 See the [cache accounting decision](https://github.com/narumiruna/pi-extensions/blob/main/docs/adr/0005-pi-cache-hit-monitor-confirmed-usage.md) for the rationale.
 The extension clears its widget during session replacement and shutdown and ignores events from stale sessions.

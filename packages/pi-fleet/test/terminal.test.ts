@@ -1,12 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import {
-  createTerminalLaunchError,
-  isTerminalLaunchError,
-  normalizeTerminal,
-  resolveTerminalPreference,
-  terminalPreferenceLabel,
-} from "../src/terminal.js";
+import { createTerminalLaunchError, isTerminalLaunchError } from "../src/launch-runtime.js";
+import { normalizeTerminal, resolveTerminalPreference, terminalPreferenceLabel } from "../src/terminal.js";
 import { ZellijLaunchError } from "../src/zellij.js";
 
 test("terminal helpers normalize, label, and classify terminal values", () => {

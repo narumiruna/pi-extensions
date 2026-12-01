@@ -1,13 +1,8 @@
 import type { ExtensionAPI, ExtensionContext, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { resolveGitMetadata } from "./git.js";
 import { getLangfuseRuntimeInternal, type LangfuseRuntime } from "./runtime-core.js";
-import {
-  type ContextSnapshot,
-  type GitMetadata,
-  sanitizeTraceValue,
-  TraceRecorder,
-  type TraceRecorderOptions,
-} from "./tracing.js";
+import { sanitizeTraceValue } from "./sanitizer.js";
+import type { ContextSnapshot, GitMetadata, TraceRecorder, TraceRecorderOptions } from "./tracing.js";
 
 export interface PiLangfuseSessionOptions {
   traceName?: string;
@@ -27,6 +22,7 @@ export interface PiLangfuseSession {
 
 interface ResolvedSession {
   runtime: LangfuseRuntime;
+  Recorder: typeof TraceRecorder;
   options?: PiLangfuseSessionOptions;
   releaseIfStale?(reason: string): Promise<void>;
 }
@@ -83,7 +79,11 @@ export function createPiLangfuseSession(
 ): PiLangfuseSession {
   const sessionOptions = snapshotSessionOptions(options);
   return createPiLangfuseSessionController({
-    resolveSession: async () => ({ runtime, options: sessionOptions }),
+    async resolveSession(_ctx, isCurrent) {
+      const { TraceRecorder: Recorder } = await import("./tracing.js");
+      if (isCurrent()) return { runtime, Recorder, options: sessionOptions };
+      return undefined;
+    },
   });
 }
 
@@ -225,7 +225,7 @@ export function createPiLangfuseSessionController(
     try {
       const internal = getLangfuseRuntimeInternal(resolved.runtime);
       const recorderOptions = createRecorderOptions(ctx, resolved.options);
-      const recorder = new TraceRecorder(internal.backend, recorderOptions);
+      const recorder = new resolved.Recorder(internal.backend, recorderOptions);
       const nextBinding = {} as ActiveBinding;
       const releaseRuntime = internal.registerSession((statusMessage) => {
         closeBinding(nextBinding, statusMessage, lastSnapshot);

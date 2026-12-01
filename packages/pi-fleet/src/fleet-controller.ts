@@ -8,8 +8,8 @@ import type {
   SessionStartEvent,
 } from "@earendil-works/pi-coding-agent";
 import { consumeLaunchEnvelope, type FleetLaunchEnvelope, launchEnvelopeEnvironment } from "./launch-envelope.js";
-import { createPiLauncher, type PiLauncher } from "./launcher.js";
-import { type PiInvocation, resolvePiInvocation } from "./pi-invocation.js";
+import type { PiLauncher } from "./launcher.js";
+import type { PiInvocation } from "./pi-invocation.js";
 import {
   createGroup,
   DEFAULT_MESSAGE_TTL_MS,
@@ -27,11 +27,8 @@ import { putReloadHandoff, takeReloadHandoff } from "./reload-handoff.js";
 import { FLEET_MESSAGE_TYPE, type FleetMessageDetails } from "./renderer.js";
 import { createInMemoryFleetSettingsRuntime, type FleetSettingsRuntime } from "./settings.js";
 import {
-  createDefaultTerminalPort,
-  createTerminalLaunchError,
   type FleetTerminal,
   type FleetTerminalPort,
-  isTerminalLaunchError,
   normalizeTerminal,
   resolveTerminalPreference,
   type TerminalSplitDirection,
@@ -97,6 +94,13 @@ export interface FleetControllerDependencies {
   runtimeBaseDirectory?: string;
 }
 
+export type FleetLaunchDependencies = Pick<
+  FleetControllerDependencies,
+  "createTmux" | "createGhostty" | "createZellij" | "resolveInvocation" | "createLauncher"
+>;
+
+type FleetSessionDependencies = Omit<FleetControllerDependencies, keyof FleetLaunchDependencies>;
+
 export interface FleetSnapshot {
   connected: boolean;
   groupId?: string;
@@ -138,15 +142,9 @@ interface Membership {
   rollbackLaunch?: object;
 }
 
-export function defaultFleetControllerDependencies(pi: ExtensionAPI): FleetControllerDependencies {
+function defaultFleetSessionDependencies(): FleetSessionDependencies {
   return {
     createTransport: (options) => new FleetTransport(options),
-    createTmux: () => createDefaultTerminalPort(pi, "tmux"),
-    createGhostty: () => createDefaultTerminalPort(pi, "ghostty"),
-    createZellij: () => createDefaultTerminalPort(pi, "zellij"),
-    resolveInvocation: (args) => resolvePiInvocation(args),
-    createLauncher: (invocation, directory, embeddedEnvironment) =>
-      createPiLauncher(invocation, directory, embeddedEnvironment),
     realpath,
     isDirectory: async (value) => (await stat(value)).isDirectory(),
     now: Date.now,
@@ -165,12 +163,15 @@ export class FleetController {
   private membership: Membership | undefined;
   private membershipMutation: Promise<void> = Promise.resolve();
   private readonly ownedTasks = new Set<Promise<unknown>>();
+  private readonly deps: FleetSessionDependencies;
 
   constructor(
     private readonly pi: ExtensionAPI,
-    private readonly deps: FleetControllerDependencies = defaultFleetControllerDependencies(pi),
+    private readonly injectedDependencies?: FleetControllerDependencies,
     private readonly settings: FleetSettingsRuntime = createInMemoryFleetSettingsRuntime(),
-  ) {}
+  ) {
+    this.deps = injectedDependencies ?? defaultFleetSessionDependencies();
+  }
 
   async sessionStart(event: Pick<SessionStartEvent, "reason">, ctx: ExtensionContext): Promise<void> {
     if (this.activeSessionManager && this.activeSessionManager !== ctx.sessionManager) {
@@ -415,12 +416,19 @@ export class FleetController {
     const launchId = this.deps.randomId("launch");
     const kickoffCapability = this.deps.randomId("kickoff");
     const name = normalizeOptionalText(input.name, "name", 200) ?? `Fleet ${launchId.slice(-6)}`;
+    throwIfAborted(operationSignal, "Pi Fleet launch aborted");
+    const { createTerminalLaunchError, defaultLaunchDependencies, isTerminalLaunchError } = await import(
+      "./launch-runtime.js"
+    );
+    if (!this.isCurrent(owner, ownerGeneration)) throw staleError();
+    throwIfAborted(operationSignal, "Pi Fleet launch aborted");
+    const launch = this.injectedDependencies ?? defaultLaunchDependencies(this.pi);
     const terminalAdapter =
       terminal === "tmux"
-        ? this.deps.createTmux()
+        ? launch.createTmux()
         : terminal === "ghostty"
-          ? this.deps.createGhostty()
-          : this.deps.createZellij();
+          ? launch.createGhostty()
+          : launch.createZellij();
     const terminalVersion = await terminalAdapter.assertAvailable(operationSignal);
     if (!this.isCurrent(owner, ownerGeneration)) throw staleError();
     if (launchSettings.confirmSessionLaunch) {
@@ -438,6 +446,7 @@ export class FleetController {
       if (!this.isCurrent(owner, ownerGeneration)) throw staleError();
       if (!confirmed) throw abortError("Pi Fleet launch cancelled before creating a split");
     }
+    throwIfAborted(operationSignal, "Pi Fleet launch aborted");
     const rollbackOwner = {};
     let claimedMembership: Membership | undefined;
     let splitCreated = false;
@@ -448,9 +457,11 @@ export class FleetController {
     try {
       const membership = await this.claimSpawnMembership(ctx, operationSignal, rollbackOwner);
       claimedMembership = membership;
+      if (!this.isCurrent(owner, ownerGeneration)) throw staleError();
+      throwIfAborted(operationSignal, "Pi Fleet launch aborted");
       const directory = membership.transport.endpointManifest?.directory;
       if (!directory) throw new Error("Pi Fleet runtime directory is unavailable");
-      const invocation = this.deps.resolveInvocation(["--name", name]);
+      const invocation = launch.resolveInvocation(["--name", name]);
       const envelope: FleetLaunchEnvelope = {
         invite: membership.invite,
         parentSessionId: ctx.sessionManager.getSessionId(),
@@ -469,12 +480,13 @@ export class FleetController {
           : {}),
       };
       const launchEnvironment = launchEnvelopeEnvironment(envelope);
-      launcher = await this.deps.createLauncher(
+      launcher = await launch.createLauncher(
         invocation,
         directory,
         terminal === "zellij" ? launchEnvironment : undefined,
       );
       if (!this.isCurrent(owner, ownerGeneration)) throw staleError();
+      throwIfAborted(operationSignal, "Pi Fleet launch aborted");
       const split = await terminalAdapter.spawnSplit({
         direction,
         cwd,

@@ -11,8 +11,6 @@ import {
 } from "./message-broker.js";
 import { prepareTimeoutArguments, resolveTimeoutMs } from "./timeout.js";
 
-export const CHILD_COMMUNICATION_TOOL_NAMES = ["subagent_send", "subagent_wait"] as const;
-
 const SendParameters = Type.Object(
   {
     requestId: Type.Optional(

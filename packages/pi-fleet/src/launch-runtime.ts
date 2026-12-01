@@ -1,0 +1,68 @@
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { FleetLaunchDependencies } from "./fleet-controller.js";
+import { GhosttyAdapter, GhosttyLaunchError } from "./ghostty.js";
+import { createPiLauncher } from "./launcher.js";
+import { resolvePiInvocation } from "./pi-invocation.js";
+import type { FleetTerminal, FleetTerminalPort } from "./terminal.js";
+import { TmuxAdapter, TmuxLaunchError } from "./tmux.js";
+import { ZellijAdapter, ZellijLaunchError } from "./zellij.js";
+
+const TERMINAL_MAX_BUFFER = 16 * 1024;
+
+export function defaultLaunchDependencies(pi: ExtensionAPI): FleetLaunchDependencies {
+  return {
+    createTmux: () => createDefaultTerminalPort(pi, "tmux"),
+    createGhostty: () => createDefaultTerminalPort(pi, "ghostty"),
+    createZellij: () => createDefaultTerminalPort(pi, "zellij"),
+    resolveInvocation: (args) => resolvePiInvocation(args),
+    createLauncher: createPiLauncher,
+  };
+}
+
+export function createDefaultTerminalPort(pi: ExtensionAPI, terminal: FleetTerminal): FleetTerminalPort {
+  const options = {
+    execute: async (
+      command: string,
+      args: string[],
+      execution: {
+        signal?: AbortSignal;
+        timeoutMs: number;
+      },
+    ) =>
+      pi.exec(command, args, {
+        ...(execution.signal ? { signal: execution.signal } : {}),
+        timeout: execution.timeoutMs,
+        maxBuffer: TERMINAL_MAX_BUFFER,
+      }),
+  };
+  switch (terminal) {
+    case "tmux":
+      return new TmuxAdapter(options);
+    case "ghostty":
+      return new GhosttyAdapter(options);
+    case "zellij":
+      return new ZellijAdapter(options);
+  }
+}
+
+export function isTerminalLaunchError(
+  error: unknown,
+): error is GhosttyLaunchError | TmuxLaunchError | ZellijLaunchError {
+  return error instanceof GhosttyLaunchError || error instanceof TmuxLaunchError || error instanceof ZellijLaunchError;
+}
+
+export function createTerminalLaunchError(
+  terminal: FleetTerminal,
+  message: string,
+  splitCreated: boolean,
+  terminalId?: string,
+): GhosttyLaunchError | TmuxLaunchError | ZellijLaunchError {
+  switch (terminal) {
+    case "tmux":
+      return new TmuxLaunchError(message, splitCreated, terminalId);
+    case "ghostty":
+      return new GhosttyLaunchError(message, splitCreated, terminalId);
+    case "zellij":
+      return new ZellijLaunchError(message, splitCreated, terminalId);
+  }
+}
