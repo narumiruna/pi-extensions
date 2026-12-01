@@ -14,7 +14,7 @@ import { beforeEach, describe, test } from "vitest";
 import { bindMockToolLoadout, createMockContext } from "../../../test/support.js";
 import { WebDavSyncBackend } from "../src/backends/webdav/webdav-backend.js";
 import { loadConfig } from "../src/settings/config.js";
-import { writeStateForConfig } from "../src/state/sync-state-store.js";
+import { readStateForConfig, writeStateForConfig } from "../src/state/sync-state-store.js";
 import { readClientDebug } from "./client-debug-records.js";
 import { snapshot, v3WebDavSettings } from "./helpers.js";
 import { MockWebDavServer } from "./mock-webdav-server.js";
@@ -32,6 +32,27 @@ const cases = [
   { name: "TUI confirmed Force push", mode: "tui", action: "force", direction: "push" },
   { name: "RPC declined Force pull preview", mode: "rpc", action: "decline-preview", direction: "pull" },
   { name: "RPC confirmed Force pull", mode: "rpc", action: "force", direction: "pull" },
+  {
+    name: "RPC reviewed differences and forced first Pull",
+    mode: "rpc",
+    action: "force",
+    direction: "pull",
+    firstSync: true,
+  },
+  {
+    name: "RPC reviewed differences and forced first Push",
+    mode: "rpc",
+    action: "force",
+    direction: "push",
+    firstSync: true,
+  },
+  {
+    name: "RPC reviewed differences and declined first Push",
+    mode: "rpc",
+    action: "decline-preview",
+    direction: "push",
+    firstSync: true,
+  },
   { name: "RPC reviewed a changed Force pull again", mode: "rpc", action: "refresh-force", direction: "pull" },
   { name: "TUI cancelled direct /sync push review", mode: "tui", action: "review-push" },
   { name: "RPC History", mode: "rpc", action: "history" },
@@ -46,6 +67,7 @@ describe.each(cases)("package-directory Jiti $name", (scenario) => {
   beforeEach(async ({ onTestFinished }) => {
     const { action, mode } = scenario;
     const direction = "direction" in scenario ? scenario.direction : undefined;
+    const firstSync = "firstSync" in scenario;
     const root = await mkdtemp(join(tmpdir(), "pi-sync-flat-smoke-"));
     const agentDir = join(root, "agent");
     const previous = process.env.PI_CODING_AGENT_DIR;
@@ -140,7 +162,8 @@ describe.each(cases)("package-directory Jiti $name", (scenario) => {
     };
     const conflict =
       action === "force" || action === "decline-force" || action === "decline-preview" || action === "refresh-force";
-    if (direction) {
+    if (firstSync) await backend.publishSnapshot(remote, { kind: "missing" });
+    else if (direction) {
       const baseText = (direction === "push") !== conflict ? remoteText : localText;
       const base =
         baseText === remoteText
@@ -193,6 +216,8 @@ describe.each(cases)("package-directory Jiti $name", (scenario) => {
     let refreshedReview = false;
     let allowHandover = false;
     let selected = false;
+    let requestedDifferences = false;
+    const forceLabel = direction && `Force ${direction}…`;
     let menuCountAtActivation = 0;
     const activate = () => {
       selected = true;
@@ -207,8 +232,13 @@ describe.each(cases)("package-directory Jiti $name", (scenario) => {
       select: async (title: string, options: string[]) => {
         menus.push(title);
         choicesSeen.push(options);
-        const review = `Review Force ${direction}…`;
-        if (options.includes(review)) return action === "decline-force" ? "Back" : review;
+        if (forceLabel && options.includes(forceLabel)) {
+          if (firstSync && !requestedDifferences) {
+            requestedDifferences = true;
+            return "Review differences";
+          }
+          return action === "decline-force" ? "Back" : forceLabel;
+        }
         if (options.includes("No, cancel")) {
           if (action === "refresh-force" && firstApproval) {
             refreshedReview = true;
@@ -252,8 +282,11 @@ describe.each(cases)("package-directory Jiti $name", (scenario) => {
             if (!selected) tui.press("ctrl+c");
           }
         } else if (direction && frame.includes(`${direction === "push" ? "Push" : "Pull"} stopped`)) {
-          if (action !== "decline-force") tui.press("tui.select.down");
-          tui.press("tui.select.confirm");
+          if (action === "decline-force") tui.press("tui.select.cancel");
+          else {
+            tui.press("tui.select.down");
+            tui.press("tui.select.confirm");
+          }
         } else if (direction && frame.includes(`Force ${direction}?`)) {
           if (action === "force") tui.press("tui.select.down");
           tui.press("tui.select.confirm");
@@ -368,15 +401,25 @@ describe.each(cases)("package-directory Jiti $name", (scenario) => {
       } else if (action === "apply" || conflict) {
         if (conflict && mode === "tui") {
           const offer = frames.find((frame) => frame.includes("Push stopped"));
-          assert.match(offer ?? "", /→ Back/u);
-          assert.match(offer ?? "", /Review Force push…/u);
+          assert.match(offer ?? "", /→ Review differences/u);
+          assert.match(offer ?? "", /Force push…/u);
           if (action === "force")
             assert.match(frames.find((frame) => frame.includes("Force push?")) ?? "", /→ No, cancel/u);
         } else if (conflict) {
+          assert.ok(forceLabel);
           assert.deepEqual(
-            choicesSeen.find((items) => items.includes("Review Force pull…")),
-            ["Back", "Review Force pull…", "Done"],
+            choicesSeen.find((items) => items.includes(forceLabel)),
+            ["Review differences", forceLabel, "Back", "Done"],
           );
+          if (firstSync) {
+            assert.equal(choicesSeen.filter((items) => items.includes(forceLabel)).length, 2);
+            const comparison = notices.findIndex(({ message }) => message.includes("Different: AGENTS.md"));
+            const success = notices.findIndex(({ message }) => /^(Pushed|Pulled)\b/u.test(message));
+            assert.ok(
+              comparison >= 0 && (action === "force" ? comparison < success : success === -1),
+              JSON.stringify(notices),
+            );
+          }
           if (action === "refresh-force") {
             assert.equal(firstApproval, true);
             assert.equal(refreshedReview, true);
@@ -415,6 +458,8 @@ describe.each(cases)("package-directory Jiti $name", (scenario) => {
           assert.equal(Buffer.from(pushed.files[0]?.contentBase64 ?? "", "base64").toString(), localText);
           assert.ok((await backend.listHistory()).some(({ snapshotId }) => snapshotId === remote.id));
         } else assert.equal(head.snapshotId, remote.id);
+        if (firstSync)
+          assert.equal((await readStateForConfig(config)).lastAppliedSnapshot, applied ? head.snapshotId : undefined);
       } else if (action === "review-push") {
         const [initial, moved] = frames.filter((frame) => frame.includes("Push pi settings?"));
         assert.match(initial ?? "", /→ No, cancel/u);

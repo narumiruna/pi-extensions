@@ -142,7 +142,7 @@ instead of partial patches.
 | Confirmed daemon exit | Release quarantined Pi grants only after ESRCH | Apply-gate tests |
 | Busy participating client / changed generation | Stop or refuse automatic work; invalidate stale approval | Lifecycle tests |
 | Manual directional command / remote-selection decision across IPC | Restore the typed decision for command and recovery routing; preserve the existing resolution menu | Actual daemon error-routing tests |
-| Manager Push or Pull / both sides changed | Apply the chosen source within the bound setup after retaining the destination's previous version; no second confirmation or background grant | Manager route, restore point and directional IPC tests |
+| Manager Push or Pull / destination conflict | Return a conflict without writing, including before the first accepted baseline. A fresh Force preview and explicit approval precede replacement. Pull keeps a verified local backup; Push preserves the previous remote head | Manager route, restore point and directional IPC tests |
 | Manager transfer / unconfirmed queue release | Drain the original job with a bounded cleanup deadline; do not dispatch queued jobs after quarantine; allow an authenticated stop only for an eligible terminal job with no other active work | Queue failure and foreground stop tests |
 | Foreground replacement / pre-write proof or verified result | Verify the same owner's exit even if its stop reply is lost; recheck the checkpoint before one continuation, or return the verified result without writing again; preserve uncertain evidence | Recovery and replay tests |
 | Pi edit/write during apply, inside or outside the agent root | Hold the actual public Pi queue; recheck preimages | Real `createEditTool` race tests |

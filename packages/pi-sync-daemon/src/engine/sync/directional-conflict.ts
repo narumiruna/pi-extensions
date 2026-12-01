@@ -32,10 +32,6 @@ export function needsDirectionalForce(
     (path) =>
       !protectedPaths.has(path) && current.get(path) !== accepted.get(path) && current.get(path) !== proposed.get(path),
   );
-  if (conflicts && !state.lastAppliedSnapshot)
-    throw new Error(
-      "This destination has no accepted sync baseline. Review first sync with Sync… before replacing content.",
-    );
   if (!conflicts && intent === "review-force")
     throw new Error("The destination no longer has a content conflict. Start a normal transfer again.");
   return conflicts;
