@@ -80,6 +80,54 @@ test("an invalid settings document cannot opt in to client diagnostics", () =>
     }
   }));
 
+test.each(["shutdown", "replacement", "failure"] as const)(
+  "pending startup diagnostics import handles %s without stale writes",
+  (boundary) =>
+    withTempHome(async (root) => {
+      const entered = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      const appendDebugEvent = vi.fn();
+      const { default: sync } = await import("../src/sync-extension.js");
+      vi.doMock("../src/daemon/client-debug.js", async () => {
+        entered.resolve();
+        await release.promise;
+        if (boundary === "failure") throw new Error("private path in import failure");
+        return { appendDebugEvent };
+      });
+      const mock = createMockPi({ activeTools: ["read"] });
+      const first = createMockContext({ mode: "rpc" });
+      const next = createMockContext({ mode: "rpc" });
+      sync(mock.pi);
+      const start = (ctx: typeof first.ctx) => mock.events.get("session_start")?.[0]?.({ reason: "startup" }, ctx);
+      const shutdown = (ctx: typeof first.ctx) => mock.events.get("session_shutdown")?.[0]?.({ reason: "reload" }, ctx);
+      let startup: Promise<unknown> | undefined;
+      let transition: Promise<unknown> | undefined;
+      try {
+        await writeSettings(root, { ...emptyCatalog, debug: true });
+        startup = Promise.resolve(start(first.ctx));
+        await Promise.race([entered.promise, startup.then(() => assert.fail("Import was not reached."))]);
+        if (boundary === "replacement") {
+          await writeSettings(root, { ...emptyCatalog, debug: false });
+          transition = Promise.resolve(start(next.ctx));
+        } else if (boundary === "shutdown") transition = Promise.resolve(shutdown(first.ctx));
+        release.resolve();
+        await startup;
+        await transition;
+        assert.equal(appendDebugEvent.mock.calls.length, 0);
+        assert.equal(await findDaemon(root), undefined);
+        assert.deepEqual(mock.rawPi.getActiveTools(), boundary === "failure" ? ["read", "pi_sync_debug"] : ["read"]);
+        assert.ok(first.notifications.every(({ level }) => level === "info"));
+        assert.deepEqual(next.notifications, []);
+      } finally {
+        release.resolve();
+        vi.doUnmock("../src/daemon/client-debug.js");
+        await startup?.catch(() => {});
+        await transition?.catch(() => {});
+        await shutdown(boundary === "replacement" ? next.ctx : first.ctx);
+      }
+    }),
+);
+
 test("startup logs attach and handover-blocked submission with the daemon's own job ID", () =>
   withTempHome(async (root) => {
     await writeSettings(root, { ...v3S3Settings(), debug: true });
@@ -168,7 +216,7 @@ test.each(["abort", "replace"] as const)("%s fences a pending request's late dia
     const { ctx } = createMockContext({ mode: "rpc", cwd: root });
     const controller = new AbortController();
     const client = bindPiDaemonClient(ctx, controller.signal);
-    client.setDebugPreference(true);
+    await client.setDebugPreference(true);
     const entered = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
     const run = vi.spyOn(DaemonConnection.prototype, "run").mockImplementation(async () => {

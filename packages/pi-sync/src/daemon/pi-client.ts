@@ -23,7 +23,7 @@ import {
   requestDaemon,
   waitForDaemonExit,
 } from "@narumitw/pi-sync-daemon";
-import { appendDebugEvent, type DebugEvent } from "@narumitw/pi-sync-daemon/engine/debug-log";
+import type { DebugEvent } from "@narumitw/pi-sync-daemon/engine/debug-log";
 import { type ConfigAuthority, configureEngineHost } from "@narumitw/pi-sync-daemon/engine/host";
 import {
   type LocalConfigDocument,
@@ -43,7 +43,7 @@ import {
 } from "../ui/sync-status.js";
 import { safeTerminalText } from "../ui/terminal-text.js";
 import { PiApplyGate } from "./apply-gate.js";
-import { observeDebugJob } from "./client-debug.js";
+import type { observeDebugJob } from "./client-debug.js";
 import { type DirectionalCheckpoint, isForegroundDirection, runDirectionalRecovery } from "./directional-recovery.js";
 import { createQueueReleaseUI, type QueueReleaseEvent } from "./queue-release-ui.js";
 import { quarantineClient, recoverDetachedClients } from "./recovery.js";
@@ -285,6 +285,7 @@ export class PiDaemonClient {
   private initialized = false;
   private startupDebug = false;
   private debug = false;
+  private diagnostics?: typeof import("./client-debug.js");
   private participantIdentity = { id: randomUUID(), generation: randomUUID() };
   get id() {
     return this.participantIdentity.id;
@@ -329,14 +330,18 @@ export class PiDaemonClient {
     if (!this.debug || !this.ownsContactUI() || this.pendingReload)
       throw new Error("Pi Sync debug is not available in this session.");
   }
-  setDebugPreference(debug: boolean) {
+  async setDebugPreference(debug: boolean) {
     this.debug = debug && this.ctx.hasUI && (this.ctx.mode === "tui" || this.ctx.mode === "rpc");
+    if (!this.debug || this.diagnostics) return;
+    const diagnostics = await import("./client-debug.js").catch(() => undefined);
+    this.validate();
+    if (this.debug) this.diagnostics = diagnostics;
   }
   recordDebug(event: DebugEvent) {
-    if (!this.debug || this.protectionOnly || this.pendingReload || !this.ownsContactUI()) return;
+    if (!this.debug || !this.diagnostics || this.protectionOnly || this.pendingReload || !this.ownsContactUI()) return;
     try {
       this.validate();
-      appendDebugEvent(this.root, "pi-sync", event);
+      this.diagnostics.appendDebugEvent(this.root, "pi-sync", event);
     } catch {}
   }
   private modelBinding(): ClientFacts["model"] {
@@ -851,7 +856,9 @@ export class PiDaemonClient {
     onCommit?: () => void,
     reload?: AbortController,
   ) {
-    const diagnostics = this.debug ? observeDebugJob(operation, (event) => this.recordDebug(event)) : undefined;
+    const diagnostics = this.debug
+      ? this.diagnostics?.observeDebugJob(operation, (event) => this.recordDebug(event))
+      : undefined;
     const result = this.work
       .then(() => this.runCurrent(operation, payload, signal, ctx, onCommit, reload, diagnostics))
       .catch((error: unknown) => {
@@ -1077,8 +1084,9 @@ export class PiDaemonClient {
   }
   async markReady(debug: boolean) {
     this.validate();
+    await this.setDebugPreference(debug);
+    this.validate();
     this.startupDebug = debug;
-    this.setDebugPreference(debug);
     this.initialized = true;
     await this.update();
     this.validate();

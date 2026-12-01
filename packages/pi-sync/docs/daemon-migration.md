@@ -88,6 +88,8 @@ A new Pi Sync client records its open session in the private runtime directory b
 
 Protection starts after Pi Sync finishes registering, not before Pi core opens the session on initial startup. Both the client and running daemon must include this change. Close or upgrade older Pi processes that share the agent directory. Pi sessions without this extension, clients that fail to register, external editors, and shell commands are not covered. A warning in TUI or RPC identifies a registration failure in that Pi. An absent record does not prove that no such writer exists.
 
+The Pi host loads the debug writer after it validates the Debug mode setting and before writing the first eligible record. It loads the debug tool implementation on the first permitted call. A background startup check loads the sync state reader before comparing the inspected state with current local state. These imports do not defer settings validation, authenticated attach, or pending transaction recovery. See the [startup audit](https://github.com/narumiruna/pi-extensions/blob/main/docs/benchmarks/2026-12-01-package-startup-audit.md) for the host and embedded daemon measurements.
+
 Retired clients cannot authorize work or keep the daemon running by presence alone. Ambiguous disconnect and orderly exit retain protection while the PID lives; a confirmed replacement can hand over the registration. A contact timeout revokes work; it does not release an acquired mutation grant. A grant with uncertain release stays held until explicit release or confirmed daemon exit. Preimage checks, conditional publication, backups, and journal recovery still apply.
 
 When a running daemon expires a Pi client's heartbeat (for example, during

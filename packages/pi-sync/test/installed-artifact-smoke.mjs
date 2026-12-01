@@ -22,6 +22,7 @@ const daemon = join(sync, "dist/daemon");
 const embedded = await manifest(daemon);
 const runtime = join(daemon, "dist");
 const cli = join(runtime, "cli.js");
+const expectedBuildId = JSON.parse(await readFile(join(runtime, "build-id.json"), "utf8"));
 assert.notEqual(embedded.version, extensionManifest.version);
 assert.equal(embedded.version, (await manifest(standalone)).version);
 assert.throws(() => createRequire(join(sync, "package.json")).resolve("@narumitw/pi-sync-daemon"), {
@@ -37,6 +38,7 @@ process.env.PI_CODING_AGENT_DIR = agentDir;
 let loaded;
 let ctx;
 let observedOwner;
+let launchedByPi;
 const ownedChildren = [];
 const alternateDirs = [];
 try {
@@ -74,6 +76,7 @@ export default function () {
     loaded = loader.getExtensions();
     assert.deepEqual(loaded.errors, []);
     assert.equal(loaded.extensions.length, 2);
+    loaded.runtime.getActiveTools = () => [];
     const notices = [];
     ctx = {
       cwd: root,
@@ -85,7 +88,33 @@ export default function () {
       isProjectTrusted: () => false,
       ui: { notify: (message) => notices.push(message), setStatus() {}, setWidget() {} },
     };
+    await writeFile(
+      join(agentDir, "pi-sync.json"),
+      JSON.stringify({
+        version: 3,
+        activeSyncSetup: "home",
+        onSwitch: "ask-before-pull",
+        storageConnections: {
+          loopback: {
+            type: "webdav",
+            url: "http://127.0.0.1:9/dav",
+            credentials: { username: "fixture", password: "fixture" },
+          },
+        },
+        syncSetups: {
+          home: {
+            storage: { connection: "loopback", path: "pi-sync/home" },
+            sync: { include: ["settings.json"], automatic: false },
+          },
+        },
+      }),
+      { mode: 0o600 },
+    );
     await emit("session_start", "startup");
+    launchedByPi = await findDaemon(agentDir);
+    assert.ok(launchedByPi, "the configured Jiti entry must start its embedded daemon");
+    observedOwner = launchedByPi.identity;
+    await checkEmbeddedOwner(launchedByPi);
     await loaded.extensions[0].commands.get("sync").handler("help", ctx);
     assert.ok(
       notices.some((message) => message.includes("daemon [")),
@@ -99,8 +128,11 @@ export default function () {
   await checkNativeDependencies();
   const first = await ensureDaemon(agentDir);
   observedOwner = first.identity;
+  assert.equal(first.identity.instance, launchedByPi.identity.instance, "reuse the owner started by the Pi host");
   await checkEmbeddedOwner(first);
   assert.equal((await ensureDaemon(agentDir)).identity.instance, first.identity.instance);
+  await emit("session_shutdown", "quit");
+  ctx = undefined;
 
   const paths = await runtimePaths(agentDir);
   const identity = await readFile(paths.identity);
@@ -164,6 +196,7 @@ async function checkEmbeddedOwner(owner) {
   const status = JSON.parse(execFileSync(process.execPath, [cli, "status", "--root", agentDir], { encoding: "utf8" }));
   assert.equal(status.running, true);
   assert.equal(status.buildVersion, embedded.version);
+  assert.equal(status.buildId, expectedBuildId);
   assert.equal(status.pid, owner.identity.pid);
 }
 

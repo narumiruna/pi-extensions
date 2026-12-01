@@ -304,7 +304,8 @@ export default function sync(pi: ExtensionAPI, dependencies: Partial<SyncDepende
       if (signal.aborted || owner !== client) return;
       if (reason !== "reload") {
         shutdownClient = bindPiDaemonClient(ctx, signal, publishTimings);
-        shutdownClient.setDebugPreference(client.debugEnabled);
+        await shutdownClient.setDebugPreference(client.debugEnabled);
+        if (signal.aborted || owner !== client) return;
         await shutdownClient.setBusy("shutdown", true);
         const attached = await shutdownClient.attachExisting();
         if (!signal.aborted && owner === client && attached)

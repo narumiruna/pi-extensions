@@ -1,7 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { DaemonError, requestDaemon } from "./client-transport.js";
-import { stopDaemonAfterForegroundQueueFailure } from "./daemon-recovery.js";
 import { sameDiffReviewBinding } from "./diff-review-binding.js";
 import {
   DIFF_REVIEW_REQUEST_MS,
@@ -13,7 +12,7 @@ import {
 import { isForegroundDirection, isForegroundQueueOutcome } from "./foreground-queue-outcome.js";
 import { canonicalRootGuard, type RuntimePaths, readProcessBirth } from "./identity.js";
 import { withCleanup } from "./lifecycle.js";
-import { type MergeReviewPresenter, presentPagedReview, reviewScope } from "./paged-review.js";
+import type { MergeReviewPresenter } from "./paged-review.js";
 import {
   type Callback,
   type ClientEvent,
@@ -54,6 +53,11 @@ interface PendingCallback {
   kind: string;
   job: string;
   releaseCursor?: number;
+}
+
+interface ExactReviewOwner {
+  facts: ClientFacts;
+  lifecycle: number;
 }
 
 const MAX_COMPLETED_CALLBACKS = 4096;
@@ -556,12 +560,14 @@ export class DaemonConnection {
     });
   }
   canRecoverForeground(job: string): boolean {
+    return !this.foregroundRecovery?.attempted && this.ownsForegroundRecovery(job);
+  }
+  private ownsForegroundRecovery(job: string): boolean {
     const target = this.foregroundRecovery;
     return (
       !!target &&
       target.job === job &&
       target.generation === this.facts.generation &&
-      !target.attempted &&
       this.attached &&
       !this.closed &&
       !this.admitting &&
@@ -579,8 +585,20 @@ export class DaemonConnection {
       throw new Error("The current Pi session could not verify a completed transfer for daemon recovery.");
     target.assertRoot();
     target.attempted = true;
+    const facts = { ...this.facts };
+    const lifecycle = this.lifecycleRevision;
     const owned = AbortSignal.any([signal, this.controller.signal, AbortSignal.timeout(FOREGROUND_RECOVERY_MS)]);
-    await stopDaemonAfterForegroundQueueFailure(this.paths, this.identity, { ...target, client: this.facts.id }, owned);
+    const { stopDaemonAfterForegroundQueueFailure } = await import("./daemon-recovery.js");
+    owned.throwIfAborted();
+    if (
+      lifecycle !== this.lifecycleRevision ||
+      !sameDiffReviewBinding(facts, this.facts) ||
+      this.foregroundRecovery !== target ||
+      !this.ownsForegroundRecovery(job)
+    )
+      throw new Error("The current Pi session could not verify a completed transfer for daemon recovery.");
+    target.assertRoot();
+    await stopDaemonAfterForegroundQueueFailure(this.paths, this.identity, { ...target, client: facts.id }, owned);
     await this.closeLocal();
     target.assertRoot();
   }
@@ -641,7 +659,10 @@ export class DaemonConnection {
       if (this.completedCallbacks.size + this.callbacks.size >= MAX_COMPLETED_CALLBACKS) this.uncertain = true;
       const controller = new AbortController();
       const foreground = this.pendingJobs.has(callback.job);
-      const reviewGeneration = callback.review?.offer !== undefined ? this.facts.generation : undefined;
+      const reviewOwner =
+        callback.review?.offer !== undefined
+          ? { facts: { ...this.facts }, lifecycle: this.lifecycleRevision }
+          : undefined;
       this.callbacks.set(callback.id, {
         controller,
         kind: callback.kind,
@@ -654,7 +675,9 @@ export class DaemonConnection {
         try {
           if ((this.uncertain || this.resumeUncertain) && callback.kind !== "queue-release")
             throw new Error("Client is draining uncertain work.");
-          value = await this.performCallback(callback, controller.signal);
+          value = await (reviewOwner
+            ? this.performExactReview(callback, controller.signal, reviewOwner)
+            : this.performCallback(callback, controller.signal));
         } catch {
           failed = true;
         }
@@ -671,10 +694,10 @@ export class DaemonConnection {
             this.identity,
             "answer",
             {
-              client: this.facts.id,
+              client: reviewOwner?.facts.id ?? this.facts.id,
               id: callback.id,
-              ...(reviewGeneration !== undefined ? { generation: reviewGeneration } : {}),
-              ...(failed || (reviewGeneration !== undefined && controller.signal.aborted)
+              ...(reviewOwner ? { generation: reviewOwner.facts.generation } : {}),
+              ...(failed || (reviewOwner && !this.ownsExactReview(callback, controller.signal, reviewOwner))
                 ? { error: "Client callback cancelled or failed." }
                 : { value }),
             },
@@ -756,19 +779,47 @@ export class DaemonConnection {
       if (retrying || state === "unconfirmed") this.reportRelease(callback, foreground, state);
     }
   }
+  private ownsExactReview(callback: Callback, signal: AbortSignal, owner: ExactReviewOwner): boolean {
+    return (
+      !signal.aborted &&
+      !this.callbackIO.signal.aborted &&
+      owner.lifecycle === this.lifecycleRevision &&
+      !this.closed &&
+      !this.pausing &&
+      !this.disposing &&
+      !this.uncertain &&
+      this.contactResumeState === "idle" &&
+      this.contactState !== "expired" &&
+      this.contactState !== "inactive" &&
+      this.callbacks.get(callback.id)?.controller.signal === signal &&
+      sameDiffReviewBinding(owner.facts, this.facts)
+    );
+  }
+  private async performExactReview(callback: Callback, signal: AbortSignal, owner: ExactReviewOwner) {
+    const present = this.options.mergeReview;
+    if (!present) throw new Error("Exact review offer requires an opted-in presenter.");
+    const owned = AbortSignal.any([signal, this.callbackIO.signal]);
+    const requireCurrent = () => {
+      owned.throwIfAborted();
+      if (!this.ownsExactReview(callback, signal, owner)) throw new Error("Exact review participant changed.");
+    };
+    owned.throwIfAborted();
+    const { presentPagedReview, reviewScope } = await import("./paged-review.js");
+    requireCurrent();
+    return presentPagedReview(
+      reviewScope(this.identity, owner.facts, callback),
+      callback,
+      owned,
+      present,
+      (params, pageSignal) => {
+        requireCurrent();
+        return requestDaemon(this.paths, this.identity, "review-page", params, pageSignal);
+      },
+    );
+  }
   private async performCallback(callback: Callback, signal: AbortSignal) {
     const reference = callback.review;
     if (!reference) return this.options.callback(callback, signal);
-    if (reference.offer !== undefined) {
-      if (!this.options.mergeReview) throw new Error("Exact review offer requires an opted-in presenter.");
-      return presentPagedReview(
-        reviewScope(this.identity, this.facts, callback),
-        callback,
-        AbortSignal.any([signal, this.callbackIO.signal]),
-        this.options.mergeReview,
-        (params, owned) => requestDaemon(this.paths, this.identity, "review-page", params, owned),
-      );
-    }
     if (
       callback.kind !== "merge-review" ||
       !record(callback.payload) ||

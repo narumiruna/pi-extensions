@@ -16,14 +16,20 @@ const toolText = (request: Record<string, unknown> | undefined) =>
 const confirmations = (client: SyncRpc) =>
   client.records.filter((entry) => entry.type === "extension_ui_request" && entry.method === "confirm");
 
-for (const debug of [false, true]) {
-  describe(`debug tool in real Pi RPC (debug ${debug ? "on" : "off"})`, () => {
+for (const [entry, debug] of [
+  ["source", false],
+  ["source", true],
+  ["generated", false],
+  ["generated", true],
+] as const) {
+  describe(`${entry} debug tool in real Pi RPC (debug ${debug ? "on" : "off"})`, () => {
     let fixture: RpcFixture;
     let client: SyncRpc;
     let action: "latest" | "recheck";
     beforeEach(async (context) => {
       action = "recheck";
-      fixture = await createRpcFixture(context, path.resolve("packages/pi-sync"), undefined, {
+      const extension = path.resolve(entry === "source" ? "packages/pi-sync/src/index.ts" : "packages/pi-sync");
+      fixture = await createRpcFixture(context, extension, undefined, {
         tools: debug ? "" : `read,edit,${name}`,
         callTool: (request) =>
           tools(request)?.some((tool) => tool.function.name === name) && messages(request)?.at(-1)?.role === "user"

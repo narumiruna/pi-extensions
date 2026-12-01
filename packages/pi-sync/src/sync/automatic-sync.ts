@@ -34,7 +34,9 @@ export async function startSession(
     client.validate();
     throwIfAborted(signal);
     const debug = settings?.debug ?? false;
-    client.setDebugPreference(debug);
+    await client.setDebugPreference(debug);
+    client.validate();
+    throwIfAborted(signal);
     configureSyncStatus(ctx, settings?.showStatus ?? true);
     const { stateDirectoryMigrationNotice } = await import("../state/state-directory.js");
     client.validate();
