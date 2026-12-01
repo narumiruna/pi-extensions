@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { gunzipSync } from "node:zlib";
 import {
   DirectionalDestinationConflict,
   DirectionalReviewChangedError,
@@ -9,7 +10,7 @@ import {
 import { pull, push } from "@narumitw/pi-sync-daemon/engine/sync/sync-operations";
 import { test, vi } from "vitest";
 import { createMockContext } from "../../../test/support.js";
-import { readStateForConfig } from "../src/state/sync-state-store.js";
+import { readStateForConfig, statePathForConfig } from "../src/state/sync-state-store.js";
 import { snapshot, withTempHome } from "./helpers.js";
 import { createMergeFixture, mergeOptions } from "./merged-sync-fixture.js";
 
@@ -43,21 +44,93 @@ for (const [name, base, destination, candidate, protectedPaths, conflict] of [
     }));
 }
 
-test("first sync can seed an empty destination but cannot force an unaccepted one", () =>
+test("without a baseline, only destinations with different existing content need Force review", () =>
   withTempHome(async (root) => {
     const { config } = await createMergeFixture(root);
     const state = { version: 1, profile: config.snapshotIdentity, lastFileHashes: {} };
-    const proposed = image({ "AGENTS.md": "new" });
-    const different = image({ "AGENTS.md": "not yet accepted" });
-    const protectedPaths = new Set<string>();
-    assert.equal(needsDirectionalForce("reject-conflicts", config, state, undefined, proposed, protectedPaths), false);
-    assert.equal(needsDirectionalForce("reject-conflicts", config, state, proposed, proposed, protectedPaths), false);
-    for (const intent of ["reject-conflicts", "review-force"] as const)
-      assert.throws(
-        () => needsDirectionalForce(intent, config, state, different, proposed, protectedPaths),
-        /no accepted sync baseline/u,
+    const proposed = image({ "AGENTS.md": "new", "prompts/source.md": "new file" });
+    const protectedPaths = new Set<string>(["prompts/protected.md"]);
+    for (const destination of [
+      undefined,
+      proposed,
+      image({ "AGENTS.md": "new" }),
+      image({ "prompts/protected.md": "preserved" }),
+    ]) {
+      assert.equal(
+        needsDirectionalForce("reject-conflicts", config, state, destination, proposed, protectedPaths),
+        false,
       );
+      assert.throws(
+        () => needsDirectionalForce("review-force", config, state, destination, proposed, protectedPaths),
+        /no longer has a content conflict/u,
+      );
+    }
+    for (const destination of [image({ "AGENTS.md": "different" }), image({ "prompts/destination.md": "only here" })]) {
+      assert.equal(
+        needsDirectionalForce("reject-conflicts", config, state, destination, proposed, protectedPaths),
+        true,
+      );
+      assert.equal(needsDirectionalForce("review-force", config, state, destination, proposed, protectedPaths), true);
+    }
   }));
+
+for (const approve of [false, true]) {
+  test(`first-sync Force pull ${approve ? "backs up and replaces" : "does not touch"} local files`, () =>
+    withTempHome(async (root) => {
+      const f = await createMergeFixture(root);
+      await fs.rm(statePathForConfig(f.config));
+      const target = path.join(root, "AGENTS.md");
+      const localOnly = path.join(root, "prompts/only-here.md");
+      await fs.writeFile(target, "local instructions");
+      await fs.mkdir(path.dirname(localOnly));
+      await fs.writeFile(localOnly, "local prompt");
+      const backups = path.join(root, "pi-sync/backups");
+      const preview: string[] = [];
+      let commits = 0;
+      const { ctx } = createMockContext({
+        mode: "rpc",
+        select: async (title: string, choices: string[]) => {
+          preview.push(title);
+          return approve ? choices.find((choice) => choice.startsWith("Yes, ")) : "No, cancel";
+        },
+      });
+      const options = {
+        ...mergeOptions,
+        yes: false,
+        onCommit: () => {
+          commits += 1;
+        },
+      };
+      const run = (intent: "reject-conflicts" | "review-force") =>
+        pull(ctx, { ...options, directionalAction: { intent, validate() {} } }, () => f.backend);
+      await assert.rejects(run("reject-conflicts"), DirectionalDestinationConflict);
+      assert.deepEqual(preview, []);
+      assert.equal(commits, 0);
+      assert.equal((await readStateForConfig(f.config)).lastAppliedSnapshot, undefined);
+      await assert.rejects(fs.access(backups), { code: "ENOENT" });
+
+      assert.equal(await run("review-force"), approve ? "applied" : "cancelled");
+      assert.match(preview[0] ?? "", /Force pull\?/u);
+      assert.equal(preview.length, 1);
+      assert.equal(commits, Number(approve));
+      assert.deepEqual(await f.backend.readHead(), f.baseHead);
+      if (approve) {
+        assert.equal(await fs.readFile(target, "utf8"), "original instructions\n");
+        await assert.rejects(fs.access(localOnly), { code: "ENOENT" });
+        assert.equal((await readStateForConfig(f.config)).lastAppliedSnapshot, f.base.id);
+        const [backup] = await fs.readdir(backups);
+        assert.ok(backup);
+        const backupContent = gunzipSync(await fs.readFile(path.join(backups, backup))).toString("utf8");
+        assert.ok(backupContent.includes(Buffer.from("local instructions").toString("base64")));
+        assert.ok(backupContent.includes(Buffer.from("local prompt").toString("base64")));
+      } else {
+        assert.equal(await fs.readFile(target, "utf8"), "local instructions");
+        assert.equal(await fs.readFile(localOnly, "utf8"), "local prompt");
+        assert.equal((await readStateForConfig(f.config)).lastAppliedSnapshot, undefined);
+        await assert.rejects(fs.access(backups), { code: "ENOENT" });
+      }
+    }));
+}
 
 test("Force push requires a fresh preview if the remote head moves after approval", () =>
   withTempHome(async (root) => {

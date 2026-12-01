@@ -121,12 +121,12 @@ for (const [label, route] of setupActions) {
 }
 
 for (const direction of ["push", "pull"] as const) {
-  for (const stop of ["stale setup", "session replaced", "back"] as const) {
-    test(`${direction} conflict does not schedule Force after ${stop}`, () =>
+  for (const stop of ["stale before Force", "stale before comparison", "session replaced", "back"] as const) {
+    test(`${direction} conflict does not schedule a follow-up after ${stop}`, () =>
       configured(async () => {
         const owner = new AbortController();
         const label = direction === "push" ? "Push to remote" : "Pull from remote";
-        const review = `Review Force ${direction}…`;
+        const review = `Force ${direction}…`;
         const seen: string[][] = [];
         const context = createMockContext({
           mode: "rpc",
@@ -137,7 +137,7 @@ for (const direction of ["push", "pull"] as const) {
             if (stop === "back") return "Back";
             if (stop === "session replaced") owner.abort();
             else await updateLocalConfig((settings) => ({ ...settings, activeSyncSetup: "work" }));
-            return review;
+            return stop === "stale before comparison" ? "Review differences" : review;
           },
         });
         const intents: Array<RunRouteIntent | undefined> = [];
@@ -156,6 +156,40 @@ for (const direction of ["push", "pull"] as const) {
         );
       }));
   }
+}
+
+for (const [direction, label] of [
+  ["pull", "Pull from remote"],
+  ["push", "Push to remote"],
+] as const) {
+  test(`RPC ${direction} conflict offers a comparison and a separate Force review`, () =>
+    configured(async () => {
+      const force = `Force ${direction}…`;
+      const choices = [label, "Review differences", force];
+      const menus: string[][] = [];
+      const context = createMockContext({
+        mode: "rpc",
+        select: async (_title: string, items: string[]) => {
+          menus.push(items);
+          return choices.shift();
+        },
+      });
+      const fingerprint = syncCheckConfigFingerprint(await loadConfig("home"));
+      const calls: Array<{ route: string; setup?: string; intent?: RunRouteIntent }> = [];
+      await showSyncManager(context.ctx, async (route, _signal, _commit, setup, _dialog, _retry, intent) => {
+        calls.push({ route, setup, intent });
+        if (intent?.intent === "reject-conflicts") return { kind: "destination-conflict" };
+        return { kind: "completed", outcome: route === direction ? "applied" : undefined };
+      });
+      assert.equal(menus.length, 3);
+      assert.deepEqual(menus[1]?.slice(0, 3), ["Review differences", force, "Back"]);
+      assert.deepEqual(menus[2], menus[1]);
+      assert.deepEqual(calls, [
+        { route: direction, setup: "home", intent: { intent: "reject-conflicts", fingerprint } },
+        { route: "diff", setup: "home", intent: undefined },
+        { route: direction, setup: "home", intent: { intent: "review-force", fingerprint } },
+      ]);
+    }));
 }
 
 for (const change of ["automatic-transfer", "connection", "included-paths", "secret-scan"] as const) {

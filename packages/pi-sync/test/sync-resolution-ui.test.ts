@@ -168,6 +168,85 @@ test("resolution reviews exact differences and invokes local-wins push through t
   });
 });
 
+for (const [width, rows] of [
+  [32, 18],
+  [80, 24],
+] as const) {
+  test(`first-sync review offers a way back to the initial source choices at ${width}x${rows}`, async () => {
+    await withConfiguredDecision(async (base) => {
+      const decision: SyncDecision = {
+        ...base,
+        kind: "first-sync-settings-diverged",
+        review: "Different: settings.json",
+      };
+      const key = (action: string) => (action === "tui.select.confirm" ? "x" : undefined);
+      const tui = createTuiHarness({
+        width,
+        rows,
+        keybindings: {
+          matches: (input, action) => input === key(action),
+          getKeys: (action) => (action === "tui.select.confirm" ? ["x"] : []),
+        },
+      });
+      const { ctx } = createMockContext({ mode: "tui", hasUI: true, custom: tui.custom });
+      let routes = 0;
+      const running = showSyncResolution(ctx, decision, async () => {
+        routes += 1;
+        return { kind: "completed" };
+      });
+      try {
+        await tui.waitForOpen();
+        tui.send("x");
+        await tui.waitForOpen();
+        const review = tui.render();
+        assert.ok(review.every((line) => visibleWidth(line) <= width));
+        assert.match(review.join(" "), /Different: settings\.json/u);
+        assert.match(review.join(" "), /x Choose initial source/u);
+        tui.send("x");
+        await tui.waitForOpen();
+        const choices = tui.render().join("\n");
+        assert.match(choices, /Use local as initial source/u);
+        assert.match(choices, /Use remote as initial sourc/u);
+        assert.equal(routes, 0);
+        tui.press("ctrl+c");
+        assert.deepEqual(await running, { kind: "closed" });
+      } finally {
+        tui.dispose();
+        await running;
+      }
+    });
+  });
+}
+
+test("RPC first-sync review returns to the source choices without allowing a transfer from the preview", async () => {
+  await withConfiguredDecision(async (base) => {
+    const decision: SyncDecision = {
+      ...base,
+      kind: "first-sync-settings-diverged",
+      review: "Different: settings.json",
+    };
+    const choices = ["Review differences (recommended)", "Choose initial source", "Back"];
+    const menus: string[][] = [];
+    const { ctx } = createMockContext({
+      mode: "rpc",
+      select: async (_title: string, items: string[]) => {
+        menus.push(items);
+        return choices.shift();
+      },
+    });
+    const routes: string[] = [];
+    const result = await showSyncResolution(ctx, decision, async (route) => {
+      routes.push(route);
+      return { kind: "completed" };
+    });
+    assert.deepEqual(routes, []);
+    assert.deepEqual(result, { kind: "back" });
+    assert.ok(menus[1]?.includes("Choose initial source"));
+    assert.ok(menus[2]?.includes("Use local as initial source…"));
+    assert.ok(menus[2]?.includes("Use remote as initial source…"));
+  });
+});
+
 test("cancelling a remote-wins preparation drains work and returns to resolution", async () => {
   await withConfiguredDecision(async (decision) => {
     const tui = createTuiHarness({ width: 60, rows: 18 });

@@ -90,7 +90,19 @@ export async function showSyncManager(
     let result = await run("reject-conflicts");
     if (signal.aborted || !isCurrent()) return { kind: "close" as const };
     if (result.kind === "destination-conflict") {
-      const choice = await showDirectionalConflict(menuContext, direction, review.setupName, signal, isCurrent);
+      const choice = await showDirectionalConflict(
+        menuContext,
+        direction,
+        review.setupName,
+        signal,
+        isCurrent,
+        async (diffSignal) => {
+          if (!(await matchesManagerReview(review.fingerprint, diffSignal))) {
+            return { kind: diffSignal.aborted || !isCurrent() ? "close" : "back" };
+          }
+          return reviewDifferences(review, diffSignal);
+        },
+      );
       if (signal.aborted || !isCurrent() || choice === "close") return { kind: "close" as const };
       if (choice === "back") return { kind: "stay" as const };
       if (!(await matchesManagerReview(review.fingerprint, signal)))
@@ -228,14 +240,7 @@ export async function showSyncManager(
         });
         return { kind: result.kind === "closed" ? "close" : "stay" };
       },
-      diff: async ({ state, signal }) => {
-        const review = state.manager.configReview;
-        if (!review) return { kind: "stay" };
-        const intent =
-          ctx.mode === "tui" ? { intent: "read-diff" as const, fingerprint: review.fingerprint } : undefined;
-        const result = await runRoute("diff", signal, undefined, review.setupName, undefined, undefined, intent);
-        return { kind: signal.aborted || !isCurrent() || result?.kind === "closed" ? "close" : "stay" };
-      },
+      diff: ({ state, signal }) => reviewDifferences(state.manager.configReview, signal),
       "daemon-recovery": async ({ signal }) => {
         await runRoute("daemon recover", signal);
         return { kind: "stay" };
@@ -264,6 +269,16 @@ export async function showSyncManager(
       },
     },
   });
+  async function reviewDifferences(
+    review: State["manager"]["configReview"],
+    signal: AbortSignal,
+  ): Promise<{ kind: "close" | "stay" }> {
+    if (signal.aborted || !isCurrent()) return { kind: "close" };
+    if (!review) return { kind: "stay" };
+    const intent = ctx.mode === "tui" ? { intent: "read-diff" as const, fingerprint: review.fingerprint } : undefined;
+    const result = await runRoute("diff", signal, undefined, review.setupName, undefined, undefined, intent);
+    return { kind: signal.aborted || !isCurrent() || result?.kind === "closed" ? "close" : "stay" };
+  }
   async function matchesManagerReview(fingerprint: string | undefined, signal: AbortSignal, settings = false) {
     try {
       const config = await (settings ? loadSettingsConfig() : loadConfig());
@@ -357,39 +372,45 @@ async function showDirectionalConflict(
   setup: string,
   signal: AbortSignal,
   isCurrent: () => boolean,
-): Promise<"review" | "back" | "close"> {
-  let selected = false;
+  reviewDifferences: (signal: AbortSignal) => Promise<{ kind: "stay" | "back" | "close" }>,
+): Promise<"force" | "back" | "close"> {
+  const isPull = direction === "pull";
+  let force = false;
   const menu = defineMenu<undefined, "conflict", "choose", ExtensionCommandContext>({
     start: "conflict",
     screens: {
       conflict: () => ({
         kind: "choice",
-        title: `${direction === "push" ? "Push" : "Pull"} stopped · ${safeTerminalText(setup)}`,
+        title: `${isPull ? "Pull" : "Push"} stopped · ${safeTerminalText(setup)}`,
         lines: [
-          direction === "push"
-            ? "Push would overwrite remote changes since the last accepted sync."
-            : "Pull would overwrite local changes since the last accepted sync.",
+          isPull ? "Pull would discard local differences." : "Push would discard remote differences.",
           "No content was written.",
         ],
         items: [
+          { id: "diff", label: "Review differences", description: "Compare files without transferring." },
+          {
+            id: "force",
+            label: `Force ${direction}…`,
+            description: `Review which ${isPull ? "local" : "remote"} files to replace or remove.`,
+          },
           { id: "back", label: "Back" },
-          { id: "review", label: `Review Force ${direction}…` },
         ],
         action: "choose",
-        initialItemId: "back",
+        initialItemId: "diff",
         hint: ctx.mode === "rpc" ? "close" : "back",
       }),
     },
     actions: {
-      choose: ({ itemId }) => {
-        selected = itemId === "review";
+      choose: ({ itemId, signal }) => {
+        if (itemId === "diff") return reviewDifferences(signal);
+        force = itemId === "force";
         return { kind: "back" };
       },
     },
   });
   const result = await runMenu(ctx, menu, { getState: () => undefined, signal, isCurrent });
   if (signal.aborted || !isCurrent() || result.kind !== "closed" || result.reason === "close") return "close";
-  return selected ? "review" : "back";
+  return force ? "force" : "back";
 }
 
 function syncMainMenuItem(

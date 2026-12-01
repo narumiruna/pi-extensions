@@ -67,6 +67,9 @@ export async function showSyncResolution(
         content: state.review,
         format: { kind: "text" },
         viewportSize: "adaptive",
+        ...(state.kind.startsWith("first-sync-")
+          ? { confirm: { id: "initial-source", label: "Choose initial source", action: "back" as const } }
+          : {}),
         hint: "back",
       }),
     },

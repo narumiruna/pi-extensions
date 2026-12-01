@@ -12,6 +12,7 @@ import {
   type RunRouteResult,
   runCancellableTask,
 } from "../src/ui/cancellable-operation.js";
+import { showSyncDiffReview } from "../src/ui/diff-review.js";
 import { showSyncManager } from "../src/ui/manager-ui.js";
 import { v3S3Settings, withTempHome } from "./helpers.js";
 
@@ -435,29 +436,97 @@ test("palette retains its selected row across normal, narrow, short and zero-wid
   });
 });
 
-for (const cancel of ["remapped Back", "hard Ctrl+C"] as const) {
-  test(`the conflict offer respects ${cancel} without selecting Force`, async () => {
-    await withPalette(async ({ tui, routeStarted, completeRoute, routes, running }) => {
+for (const [direction, title] of [
+  ["pull", "Pull stopped"],
+  ["push", "Push stopped"],
+] as const) {
+  for (const cancel of ["remapped Back", "hard Ctrl+C"] as const) {
+    test(`the ${direction} conflict offer respects ${cancel} without selecting Force`, async () => {
+      await withPalette(async ({ tui, routeStarted, completeRoute, routes, running }) => {
+        tui.send("j");
+        if (direction === "push") tui.send("j");
+        tui.send("x");
+        assert.equal((await routeStarted).route, direction);
+        completeRoute({ kind: "destination-conflict" });
+        await vi.waitFor(() => assert.ok(tui.render().some((line) => line.includes(title))));
+        for (const [width, rows] of [
+          [32, 18],
+          [80, 24],
+        ] as const) {
+          const frame = tui.resize({ width, rows });
+          assert.match(selectedLabel(frame) ?? "", /^Review differences(?:\s|$)/u);
+          assert.ok(frame.some((line) => line.includes(`Force ${direction}…`)));
+          assert.ok(frame.every((line) => visibleWidth(line) <= width));
+        }
+        if (cancel === "remapped Back") {
+          tui.send("q");
+          await vi.waitFor(() => assert.ok(tui.render().some((line) => line.includes("Manage sync"))));
+        } else {
+          tui.press("ctrl+c");
+          await running;
+        }
+        assert.deepEqual(
+          routes.map(({ route }) => route),
+          [direction],
+        );
+      }, remappedKeys());
+    });
+  }
+}
+
+test("Pull conflict opens the read-only file comparison and Back returns without forcing a transfer", () =>
+  configured(async () => {
+    const tui = createTuiHarness({ width: 80, rows: 24, keybindings: remappedKeys() });
+    const { ctx } = createMockContext({ mode: "tui", custom: tui.custom });
+    const calls: Array<{ route: string; target?: string; intent?: RunRouteIntent }> = [];
+    let releases = 0;
+    const running = showSyncManager(ctx, async (route, signal, _onCommit, target, _dialog, _retry, intent) => {
+      calls.push({ route, target, intent });
+      if (intent?.intent === "reject-conflicts") return { kind: "destination-conflict" };
+      if (route !== "diff") return { kind: "failed" };
+      const result = await showSyncDiffReview(
+        ctx,
+        async () => ({
+          kind: "review",
+          id: "fixture",
+          lines: ["1 changed file"],
+          files: [{ id: "one", path: "settings.json", status: "different" }],
+          async read() {
+            return { kind: "stale" };
+          },
+          async close() {
+            releases += 1;
+          },
+        }),
+        signal,
+      );
+      return { kind: result === "close" ? "closed" : "completed" };
+    });
+    try {
+      await tui.waitForOpen();
       tui.send("j");
       tui.send("x");
-      assert.equal((await routeStarted).route, "pull");
-      completeRoute({ kind: "destination-conflict" });
-      await vi.waitFor(() => assert.ok(tui.render().some((line) => line.includes("Pull stopped"))));
-      assert.equal(selectedLabel(tui.render()), "Back");
-      if (cancel === "remapped Back") {
-        tui.send("q");
-        await vi.waitFor(() => assert.ok(tui.render().some((line) => line.includes("Manage sync"))));
-      } else {
-        tui.press("ctrl+c");
-        await running;
-      }
+      await vi.waitFor(() => assert.match(tui.render().join("\n"), /Pull stopped/u));
+      tui.send("x");
+      await vi.waitFor(() => assert.match(tui.render().join("\n"), /View differences[\s\S]*settings\.json/u));
+      tui.send("q");
+      await vi.waitFor(() => assert.match(tui.render().join("\n"), /Pull stopped/u));
+      assert.equal(releases, 1);
       assert.deepEqual(
-        routes.map(({ route }) => route),
-        ["pull"],
+        calls.map(({ route, target, intent }) => [route, target, intent?.intent]),
+        [
+          ["pull", "home", "reject-conflicts"],
+          ["diff", "home", "read-diff"],
+        ],
       );
-    }, remappedKeys());
-  });
-}
+      assert.equal(calls[0]?.intent?.fingerprint, calls[1]?.intent?.fingerprint);
+      tui.press("ctrl+c");
+      await running;
+    } finally {
+      tui.dispose();
+      await running;
+    }
+  }));
 
 for (const cancel of ["remapped Back", "hard Ctrl+C"] as const) {
   test(`${cancel} closes the main menu under non-default keybindings without routing`, async () => {

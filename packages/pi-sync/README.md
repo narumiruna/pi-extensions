@@ -86,9 +86,11 @@ Remote status: Not checked
 Last applied snapshot: Never synced
 ```
 
-Use **Sync…** (**Sync now** in RPC) to merge both ways. **Push to remote** uses this device's version for managed files; **Pull from remote** uses the remote version. After daemon handover, choosing either action transfers without another confirmation if it will not discard a destination change since the last accepted sync. This includes protecting local edits when only this device changed. Use **View differences** first if you want to review all changes, including additions and deletions. If the destination has conflicting content but no accepted baseline, use **Sync…** for first-sync review.
+Use **Sync…** (**Sync now** in RPC) to merge both ways. **Push to remote** uses this device's version for managed files; **Pull from remote** uses the remote version. After daemon handover, these two actions transfer without another confirmation if they will not discard destination changes.
 
-If a transfer stops before writing because it would discard a destination change, choose **Review Force push…** or **Review Force pull…**. Review the exact changes before confirming; cancellation is the default. A stale preview cannot authorize a write, and unrelated errors do not offer Force. Push preserves the previous remote version in **History**; Pull creates a local backup before applying changes. See [Recover excluded files from History](#recover-excluded-files-from-history) for files the current rules no longer select.
+If either action would discard destination changes, including on first sync, choose **Review differences** to compare without transferring, or **Force pull…** / **Force push…** to review the exact changes and confirm replacement. Pull backs up local files before applying. Push preserves the previous remote version in **History**; see [Recover excluded files from History](#recover-excluded-files-from-history) for files the current rules no longer select.
+
+A stale preview cannot authorize a write, and unrelated errors do not offer Force.
 
 Selecting a direction does not authorize background transfers or model use. If a file-queue release cannot be confirmed, Pi Sync [recovers the original job when it can](./docs/daemon-migration.md#recover-from-uncertain-daemon-cleanup). It never repeats a known commit, guesses when the write outcome is unknown, or reuses a Force approval for another attempt. For a pending journal from the retired ignore-file policy, follow the [manual recovery guide](./skills/configure-pi-sync/references/configuration.md#retired-ignore-file-policy).
 
@@ -158,7 +160,7 @@ Then choose one reviewed direction:
   It applies the [secret-scan setting](./skills/configure-pi-sync/references/configuration.md#secret-scanning), shows the exact remote publication effect, re-reads a changed remote head, and asks again if the reviewed plan changed.
 - **Use remote content and replace local…** uses the existing forced-pull path.
   It shows exact local writes and deletions, protects the live session, and creates a local backup before applying.
-- First sync uses **Use local as initial source…** and **Use remote as initial source…** labels.
+- On first sync, select **Choose initial source** from the difference review to return to **Use local as initial source…** and **Use remote as initial source…**. This does not start a transfer.
   An empty remote offers **Push local content…** only.
 
 Cancelling a preparation or confirmation returns to conflict resolution with no side effects.
