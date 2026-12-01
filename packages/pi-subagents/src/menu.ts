@@ -1,6 +1,7 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { defineMenu, runConfirmation, runMenu, runTask, sanitizeTerminalText } from "@narumitw/pi-tui-kit";
 import type { EditorStatusItemHandle } from "@narumitw/pi-tui-kit/editor-status-collection";
+import type { ActivityView } from "./activity-controller.js";
 import type { SubagentSettings } from "./settings.js";
 import { JOB_STATES, type JobSummary } from "./types.js";
 import type { SubagentWidgetControls } from "./widget.js";
@@ -18,6 +19,7 @@ interface SubagentsMenuOptions {
   getState(): SubagentsMenuState;
   cancelJob(jobId: string, signal: AbortSignal): Promise<void>;
   showSettings(signal: AbortSignal): Promise<"back" | "close" | "stale">;
+  activity?(jobId: string): ActivityView | undefined;
   widget?: SubagentWidgetControls;
 }
 
@@ -30,7 +32,7 @@ export async function showSubagentsMenu(ctx: ExtensionCommandContext, options: S
   const menu = defineMenu<
     SubagentsMenuState,
     "main" | "jobs" | "job" | "status" | "help",
-    "selectJob" | "cancelJob" | "settings" | "itemView"
+    "selectJob" | "cancelJob" | "settings" | "itemView" | "activity"
   >({
     start: "main",
     screens: {
@@ -65,10 +67,13 @@ export async function showSubagentsMenu(ctx: ExtensionCommandContext, options: S
           kind: "actions",
           title: "Subagent Job",
           lines: job ? jobLines(job) : ["This job is no longer available."],
-          items:
-            job && isActive(job)
+          items: [
+            ...(ctx.mode === "tui" && job && options.activity?.(job.jobId)
+              ? [{ id: "activity", label: "Activity", action: "activity" as const }]
+              : []),
+            ...(job && isActive(job)
               ? [
-                  { id: "cancel", label: "Cancel job…", action: "cancelJob" },
+                  { id: "cancel", label: "Cancel job…", action: "cancelJob" as const },
                   ...(widget && selectedItem
                     ? [
                         { id: "expand", label: "Widget: job details", action: "itemView" as const },
@@ -77,7 +82,8 @@ export async function showSubagentsMenu(ctx: ExtensionCommandContext, options: S
                       ]
                     : []),
                 ]
-              : [],
+              : []),
+          ],
           hint: "back",
         };
       },
@@ -116,6 +122,17 @@ export async function showSubagentsMenu(ctx: ExtensionCommandContext, options: S
       }),
     },
     actions: {
+      activity: async ({ signal }) => {
+        if (!current(signal) || ctx.mode !== "tui") return { kind: "close" };
+        const jobId = selectedJobId;
+        if (jobId === undefined) return { kind: "stay" };
+        const { showActivityMenu } = await import("./activity-menu.js");
+        if (!current(signal)) return { kind: "close" };
+        const activity = options.activity?.(jobId);
+        if (!activity) return { kind: "stay" };
+        const reason = await showActivityMenu(ctx, { ...activity, signal, isCurrent: () => current(signal) });
+        return { kind: current(signal) && reason === "back" ? "stay" : "close" };
+      },
       itemView: ({ itemId, signal }) => {
         if (!current(signal)) return { kind: "close" };
         if (itemId === "compact" || itemId === "expand" || itemId === "remove") selectedItem?.[itemId]();

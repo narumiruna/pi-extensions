@@ -203,6 +203,7 @@ export interface RegisteredSubagentTools {
 export function registerSubagentTools(
   pi: ExtensionAPI,
   dependencies: SubagentToolsDependencies = {},
+  onSpawn?: (jobId: string, ctx: ExtensionContext) => void,
 ): RegisteredSubagentTools {
   const onMessage = (message: BrokerInboundMessage) => deliverMessage(pi, message);
   const broker = dependencies.createBroker?.(onMessage) ?? new MessageBroker({ onMessage });
@@ -260,24 +261,24 @@ export function registerSubagentTools(
         mcpServers.length ? { servers: mcpServers, projectTrusted } : undefined,
       );
       throwIfAborted(signal, "Subagent spawn was cancelled");
-      return toolResult(
-        runtime.start({
-          task,
-          tools,
-          mcpServers,
-          skills: attachments.skills,
-          extensions: attachments.extensions,
-          toolSources: attachments.toolSources,
-          provider,
-          model,
-          modelOverrides,
-          thinkingLevel,
-          defaultThinkingLevel,
-          cwd,
-          timeout: params.timeout,
-          projectTrusted,
-        }),
-      );
+      const job = runtime.start({
+        task,
+        tools,
+        mcpServers,
+        skills: attachments.skills,
+        extensions: attachments.extensions,
+        toolSources: attachments.toolSources,
+        provider,
+        model,
+        modelOverrides,
+        thinkingLevel,
+        defaultThinkingLevel,
+        cwd,
+        timeout: params.timeout,
+        projectTrusted,
+      });
+      onSpawn?.(job.jobId, ctx);
+      return toolResult(job);
     },
   });
 

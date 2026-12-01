@@ -1,4 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { SubagentActivity } from "./activity.js";
 import { type BrokerSendAcknowledgement, type MessageBroker, sanitizeTerminalText } from "./message-broker.js";
 import { COMPLETION_MESSAGE_TYPE } from "./message-renderers.js";
 import { modelVisibleJson, requireBoundedModelText } from "./model-output.js";
@@ -23,6 +24,7 @@ interface StopRequest {
 }
 
 interface InternalJob extends JobSummary {
+  activity?: SubagentActivity;
   controller: AbortController;
   tools: string[];
   terminal: Promise<void>;
@@ -92,6 +94,7 @@ export class SubagentRuntime {
   private sessionActive = false;
   private omittedJobs = 0;
   private readonly jobListeners = new Set<() => void>();
+  private readonly activityListeners = new Set<(jobId: string) => void>();
 
   constructor(
     private readonly pi: ExtensionAPI,
@@ -118,6 +121,29 @@ export class SubagentRuntime {
   subscribeJobs(listener: () => void): () => void {
     this.jobListeners.add(listener);
     return () => this.jobListeners.delete(listener);
+  }
+
+  trackActivity(jobId: string): boolean {
+    const job = this.jobs.get(jobId);
+    if (!this.sessionActive || job?.state !== "queued" || job.activity) return false;
+    job.activity = new SubagentActivity();
+    return true;
+  }
+
+  clearActivity(jobId: string): void {
+    const job = this.jobs.get(jobId);
+    if (job) job.activity = undefined;
+  }
+
+  getActivity(jobId: string) {
+    const job = this.jobs.get(jobId);
+    if (!this.sessionActive || !job?.activity) return undefined;
+    return { jobId, state: job.state, ...job.activity.snapshot() };
+  }
+
+  subscribeActivity(listener: (jobId: string) => void): () => void {
+    this.activityListeners.add(listener);
+    return () => this.activityListeners.delete(listener);
   }
 
   activeJobsForDisplay(): ActiveJobDisplay[] {
@@ -198,6 +224,8 @@ export class SubagentRuntime {
       job.state = "running";
       job.startedAt = this.now();
       this.notifyJobsChanged();
+      const activity = job.activity;
+      if (activity) this.notifyActivity(jobId);
       let child: ChildResult;
       try {
         child = await this.runChild({
@@ -220,6 +248,18 @@ export class SubagentRuntime {
           projectTrusted: input.projectTrusted,
           communication,
           signal: controller.signal,
+          ...(activity && {
+            onActivity: (event: unknown) => {
+              if (
+                job.generation !== this.generation ||
+                job.activity !== activity ||
+                job.stopRequest ||
+                job.state !== "running"
+              )
+                return;
+              if (activity.apply(event)) this.notifyActivity(jobId);
+            },
+          }),
           onControl: (control) => {
             if (job.state !== "running" || job.stopRequest || job.generation !== this.generation) return;
             job.control = control;
@@ -372,6 +412,7 @@ export class SubagentRuntime {
   async shutdown(): Promise<void> {
     if (!this.sessionActive) return;
     this.sessionActive = false;
+    for (const job of this.jobs.values()) job.activity = undefined;
     const active = [...this.jobs.values()].filter((job) => !isTerminal(job.state));
     await Promise.allSettled(
       active.map((job) =>
@@ -413,6 +454,14 @@ export class SubagentRuntime {
     }
   }
 
+  private notifyActivity(jobId: string): void {
+    for (const listener of this.activityListeners) {
+      try {
+        listener(jobId);
+      } catch {}
+    }
+  }
+
   private finish(job: InternalJob, child: ChildResult, deliver: boolean): void {
     if (isTerminal(job.state)) return;
     job.state = child.state;
@@ -423,6 +472,10 @@ export class SubagentRuntime {
     job.rejectControl(new Error("Subagent job is no longer active."));
     this.broker.revokeJob(job.jobId);
     job.resolveTerminal();
+    if (job.activity) {
+      job.activity.finish();
+      this.notifyActivity(job.jobId);
+    }
     this.notifyJobsChanged();
     if (deliver) this.deliver(job);
     this.prune();
@@ -492,15 +545,17 @@ export class SubagentRuntime {
     const expired = [...this.jobs.values()].filter(
       (job) => isTerminal(job.state) && (job.finishedAt ?? job.createdAt) < now - TERMINAL_RETENTION_MS,
     );
-    for (const job of expired) {
-      if (this.jobs.delete(job.jobId)) this.omittedJobs++;
-    }
+    for (const job of expired) this.evict(job);
     const terminal = [...this.jobs.values()]
       .filter((job) => isTerminal(job.state))
       .sort((left, right) => (left.finishedAt ?? 0) - (right.finishedAt ?? 0));
-    for (const job of terminal.slice(0, Math.max(0, terminal.length - MAX_RETAINED_TERMINAL_JOBS))) {
-      if (this.jobs.delete(job.jobId)) this.omittedJobs++;
-    }
+    for (const job of terminal.slice(0, Math.max(0, terminal.length - MAX_RETAINED_TERMINAL_JOBS))) this.evict(job);
+  }
+
+  private evict(job: InternalJob): void {
+    if (!this.jobs.delete(job.jobId)) return;
+    this.omittedJobs++;
+    if (job.activity) this.notifyActivity(job.jobId);
   }
 }
 

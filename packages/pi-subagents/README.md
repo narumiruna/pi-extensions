@@ -65,7 +65,8 @@ The call returns a `jobId` immediately, and the job continues in the background.
 Continue useful main-agent work until the result is required or a completion arrives.
 A completion starts a new main-agent model turn if the main agent is idle.
 
-In TUI mode, the widget above the editor shows queued and running tasks; no new parameter is required.
+In TUI mode, each job adds a live activity card to the conversation. Expand it to see the latest text and tool calls, or open **Activity** from the job details in `/subagents`.
+The widget above the editor still shows queued and running tasks; no new parameter is required.
 
 Use messaging only when needed:
 

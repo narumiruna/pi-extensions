@@ -201,6 +201,11 @@ async function createRuntime(consumer: Consumer, observerFirst = false) {
   const menuFrames: string[] = [];
   const tui = createTuiHarness({ width: 100, rows: 36 });
   let mounted: (Component & { dispose?(): void }) | undefined;
+  let activityMount: typeof mounted;
+  const activityKey =
+    consumer === "subagents"
+      ? (await import("../packages/pi-subagents/src/activity-controller.js")).ACTIVITY_REDRAW_WIDGET_KEY
+      : undefined;
   let lines: string[] | undefined;
   const widgetTui = { terminal: { rows: 36 }, requestRender() {} } as unknown as TUI;
   const ui: ExtensionUIContext = {
@@ -217,7 +222,18 @@ async function createRuntime(consumer: Consumer, observerFirst = false) {
     notify(message) {
       notifications.push(message);
     },
-    setWidget(key, content) {
+    setWidget(key, content, options) {
+      if (key === activityKey) {
+        activityMount?.dispose?.();
+        activityMount = undefined;
+        if (content !== undefined) {
+          assert.ok(typeof content === "function");
+          assert.equal(options?.placement, "belowEditor");
+          activityMount = content(widgetTui, ui.theme);
+          assert.deepEqual(activityMount.render(100), [], "the activity redraw bridge takes no rows");
+        }
+        return;
+      }
       assert.equal(key, consumer);
       mounted?.dispose?.();
       mounted = undefined;
@@ -249,11 +265,13 @@ async function createRuntime(consumer: Consumer, observerFirst = false) {
         "shutdown releases every fake child",
       );
       assert.equal(mounted, undefined, "shutdown clears the owned widget");
+      assert.equal(activityMount, undefined, "shutdown clears the separate redraw bridge");
       assert.equal(lines, undefined, "shutdown clears RPC widget lines");
       assert.deepEqual(errors, []);
     } finally {
       session.dispose();
       mounted?.dispose?.();
+      activityMount?.dispose?.();
     }
   };
   const rpc =
