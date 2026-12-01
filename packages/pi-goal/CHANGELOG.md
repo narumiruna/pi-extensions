@@ -1,5 +1,11 @@
 # @narumitw/pi-goal
 
+## 0.55.12
+
+### Patch Changes
+
+- aede3f3: Stop the legacy goal-state lookup at the newest matching entry without allocating a list of all matches.
+
 ## 0.55.11
 
 ### Patch Changes

@@ -1,5 +1,11 @@
 # @narumitw/pi-cache-hit-monitor
 
+## 0.1.10
+
+### Patch Changes
+
+- aede3f3: Skip branch-history scans while the widget is hidden. Rebuild metrics from the active branch when shown.
+
 ## 0.1.9
 
 ### Patch Changes

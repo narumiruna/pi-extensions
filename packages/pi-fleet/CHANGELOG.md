@@ -1,5 +1,11 @@
 # @narumitw/pi-fleet
 
+## 0.3.16
+
+### Patch Changes
+
+- aede3f3: Load terminal adapters and launcher code on the first valid spawn instead of at startup. Keep settings, child admission, and reload rejoin ready at session start.
+
 ## 0.3.15
 
 ### Patch Changes

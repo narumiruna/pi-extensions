@@ -1,5 +1,11 @@
 # @narumitw/pi-agentfs
 
+## 0.2.13
+
+### Patch Changes
+
+- 6197738: Load the AgentFS database workspace only when opted in and load the shell interpreter only when the `bash` tool runs. Keep tool registration, SDK readiness, and host fallback protections unchanged.
+
 ## 0.2.12
 
 ### Patch Changes

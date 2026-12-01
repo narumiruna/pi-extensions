@@ -1,5 +1,11 @@
 # @narumitw/pi-sync-daemon
 
+## 0.16.5
+
+### Patch Changes
+
+- a71f120: Load paged review, diagnostics, and recovery when requested instead of when importing the daemon client. Load launcher and status code only for their CLI routes. Keep the authenticated readiness checks and existing public API unchanged.
+
 ## 0.16.4
 
 ### Patch Changes

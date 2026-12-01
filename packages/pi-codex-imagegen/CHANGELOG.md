@@ -1,5 +1,11 @@
 # @narumitw/pi-codex-imagegen
 
+## 0.2.9
+
+### Patch Changes
+
+- aede3f3: Load image validation and file-writing code when generation starts instead of at Pi startup. Destination checks still run before the provider request.
+
 ## 0.2.8
 
 ### Patch Changes

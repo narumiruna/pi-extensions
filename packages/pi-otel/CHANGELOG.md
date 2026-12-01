@@ -2,6 +2,12 @@
 
 Versions through 0.54.3 were released as `@narumitw/pi-langfuse`.
 
+## 0.56.1
+
+### Patch Changes
+
+- aede3f3: Skip loading the trace recorder when tracing is unconfigured. Configured sessions still record and flush from the first event.
+
 ## 0.56.0
 
 ### Minor Changes

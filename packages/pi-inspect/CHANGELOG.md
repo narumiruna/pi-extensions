@@ -1,5 +1,11 @@
 # @narumitw/pi-inspect
 
+## 0.4.3
+
+### Patch Changes
+
+- aede3f3: Load the collector and local viewer server after consent instead of during Pi startup.
+
 ## 0.4.2
 
 ### Patch Changes
