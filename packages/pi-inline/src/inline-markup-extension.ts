@@ -6,21 +6,24 @@ import {
   type Theme,
 } from "@earendil-works/pi-coding-agent";
 import type { TUI } from "@earendil-works/pi-tui";
-import { createCodeBlockCopy } from "./code-block-copy.js";
 import { createLinkMarker } from "./external-link-marker.js";
 import { createHoverPreview } from "./hover-preview.js";
 import { renderInlineMarkup } from "./inline-markup.js";
 import {
   type CodeBlockCopyButtonPosition,
   type CodeBlockCopyMode,
+  type CopyButtonStyle,
   DEFAULT_CODE_BLOCK_COPY_BUTTON_POSITION,
+  DEFAULT_COPY_BUTTON_STYLE,
   loadPromptSettings,
   type PromptHintSettings,
   saveCodeBlockCopyButtonPosition,
   saveCodeBlockCopyMode,
+  saveCopyButtonStyle,
   savePromptHint,
 } from "./settings.js";
 import { showInlineSettings } from "./settings-menu.js";
+import { createTranscriptCopy } from "./transcript-copy.js";
 import { createWikilinks } from "./wikilinks.js";
 
 const WIDGET_KEY = "pi-inline-markup.preview";
@@ -31,9 +34,10 @@ interface Session {
   tui: TUI;
   owner: ExtensionContext["sessionManager"];
   marker: ReturnType<typeof createLinkMarker>;
-  copy: ReturnType<typeof createCodeBlockCopy>;
+  copy: ReturnType<typeof createTranscriptCopy>;
   codeBlockCopyMode: CodeBlockCopyMode;
   codeBlockCopyButtonPosition: CodeBlockCopyButtonPosition;
+  copyButtonStyle: CopyButtonStyle;
   clearWidget(): void;
   dismissPreview(): void;
   wiki?: ReturnType<typeof createWikilinks>;
@@ -72,10 +76,13 @@ export function inlineMarkupExtension(pi: ExtensionAPI): void {
       ui.setWidget(
         WIDGET_KEY,
         (tui, theme) => {
-          const copy = createCodeBlockCopy(tui, theme, indent, copyToClipboard, (success) => {
-            if (hasUI && session === current) {
-              ui.notify(success ? "Code copied" : "Could not copy the code block.", success ? "info" : "error");
-            }
+          const copy = createTranscriptCopy(tui, theme, indent, copyToClipboard, (success, kind) => {
+            if (!hasUI || session !== current) return;
+            const [copied, failed] =
+              kind === "code"
+                ? ["Code copied", "Could not copy the code block."]
+                : ["File path copied", "Could not copy the file path."];
+            ui.notify(success ? copied : failed, success ? "info" : "error");
           });
           const preview = createHoverPreview(tui, theme, cwd, (href) => current.wiki?.findPreview(href), marker, copy);
           const current: Session = {
@@ -87,6 +94,7 @@ export function inlineMarkupExtension(pi: ExtensionAPI): void {
             copy,
             codeBlockCopyMode: "off",
             codeBlockCopyButtonPosition: DEFAULT_CODE_BLOCK_COPY_BUTTON_POSITION,
+            copyButtonStyle: DEFAULT_COPY_BUTTON_STYLE,
             clearWidget: () => ui.setWidget(WIDGET_KEY, undefined),
             dismissPreview: preview.dismiss,
           };
@@ -113,7 +121,9 @@ export function inlineMarkupExtension(pi: ExtensionAPI): void {
       session.prompt = snapshot.prompt;
       session.codeBlockCopyMode = snapshot.codeBlockCopyMode;
       session.codeBlockCopyButtonPosition = snapshot.codeBlockCopyButtonPosition;
+      session.copyButtonStyle = snapshot.copyButtonStyle;
       session.copy.setButtonPosition(snapshot.codeBlockCopyButtonPosition);
+      session.copy.setButtonStyle(snapshot.copyButtonStyle);
       session.copy.setMode(snapshot.codeBlockCopyMode);
       if (snapshot.saveBlocked && hasUI)
         ui.notify("pi-inline: Invalid or unreadable settings were ignored.", "warning");
@@ -161,6 +171,7 @@ export function inlineMarkupExtension(pi: ExtensionAPI): void {
       if (!live()) return;
       let savedCopyMode = saved.codeBlockCopyMode;
       let savedButtonPosition = saved.codeBlockCopyButtonPosition;
+      let savedButtonStyle = saved.copyButtonStyle;
       const changed = await showInlineSettings(ctx, {
         signal: menu.signal,
         wikilinks: Boolean(current.wiki),
@@ -172,6 +183,7 @@ export function inlineMarkupExtension(pi: ExtensionAPI): void {
         saveBlocked: Boolean(saved.saveBlocked),
         codeBlockCopyMode: current.codeBlockCopyMode,
         codeBlockCopyButtonPosition: current.codeBlockCopyButtonPosition,
+        copyButtonStyle: current.copyButtonStyle,
         saveCodeBlockCopyMode: (mode, signal) =>
           applyCopySetting(
             signal,
@@ -190,6 +202,16 @@ export function inlineMarkupExtension(pi: ExtensionAPI): void {
               savedButtonPosition = position;
               current.codeBlockCopyButtonPosition = position;
               current.copy.setButtonPosition(position);
+            },
+          ),
+        saveCopyButtonStyle: (style, signal) =>
+          applyCopySetting(
+            signal,
+            () => saveCopyButtonStyle(savedButtonStyle, style, signal),
+            () => {
+              savedButtonStyle = style;
+              current.copyButtonStyle = style;
+              current.copy.setButtonStyle(style);
             },
           ),
         async save(change, signal) {
@@ -237,7 +259,9 @@ export function inlineMarkupExtension(pi: ExtensionAPI): void {
     const { messageType } = context;
     if (!session || (messageType !== "user" && messageType !== "assistant")) return markdown;
     const { cwd, theme, wiki, marker, copy } = session;
-    const decorated = renderInlineMarkup(markdown, cwd, theme, messageType === "user", wiki, marker);
+    const decorated = renderInlineMarkup(markdown, cwd, theme, messageType === "user", wiki, marker, (href) =>
+      copy.renderPathButton(href, context),
+    );
     return copy.transform(decorated, context);
   });
 }

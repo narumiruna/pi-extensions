@@ -12,12 +12,19 @@ import {
 import {
   type CodeBlockCopyButtonPosition,
   type CodeBlockCopyMode,
+  type CopyButtonStyle,
   DEFAULT_CODE_BLOCK_COPY_BUTTON_POSITION,
+  DEFAULT_COPY_BUTTON_STYLE,
 } from "./settings.js";
 
 const parser = new Marked();
-const BUTTON = " Copy code ";
-const COMPACT_BUTTON = " Copy ";
+const COPY_ICON = "⧉";
+const CODE_BUTTON_TEXT = " Copy code ";
+const COMPACT_CODE_BUTTON = " Copy ";
+const PATH_BUTTON_TEXT = "Copy\u00a0path";
+const PATH_MARKER_OPEN = "\x1b]8;id=pi-inline-path-";
+const PATH_MARKER = new RegExp(`${PATH_MARKER_OPEN.replace("]", "\\]")}([a-f0-9]{64});\x07`, "g");
+const OSC8_CLOSE = "\x1b]8;;\x07";
 const COPY_DELAY = 501;
 const MARKER_OPEN = "\x1b]8;id=pi-inline-code-";
 const MARKER_CLOSE = "\x1b]8;id=pi-inline-code-end;\x07";
@@ -28,6 +35,8 @@ const MARKER = new RegExp(
 const SGR = "\x1b[<";
 const PRIMARY = /^(0|3);(\d+);(\d+)([Mm])$/;
 const POINTER_MOTION = /^35;\d+;\d+M$/;
+
+type CopyKind = "code" | "path";
 
 function fullscreen(tui: TUI): TuiAltScreen | undefined {
   const viewport = tui as TuiAltScreen;
@@ -87,17 +96,19 @@ function withoutMarker(
   return before + after.replaceAll(MARKER_CLOSE, "");
 }
 
-export function createCodeBlockCopy(
+export function createTranscriptCopy(
   tui: TUI,
   theme: Theme,
   codeBlockIndent: string | undefined,
   write: (text: string) => Promise<void>,
-  notify: (success: boolean) => void,
+  notify: (success: boolean, kind: CopyKind) => void,
 ) {
   const key = randomBytes(32);
   const sources = new Map<string, string>();
+  const paths = new Map<string, string>();
   let mode: CodeBlockCopyMode = "off";
   let buttonPosition: CodeBlockCopyButtonPosition = DEFAULT_CODE_BLOCK_COPY_BUTTON_POSITION;
+  let buttonStyle: CopyButtonStyle = DEFAULT_COPY_BUTTON_STYLE;
   let generation = 0;
   let disposed = false;
   let writing = false;
@@ -116,6 +127,7 @@ export function createCodeBlockCopy(
     generation++;
     clearGesture();
     sources.clear();
+    paths.clear();
     if (!disposed && fullscreen(tui)) {
       tui.invalidate();
       tui.requestRender();
@@ -134,28 +146,48 @@ export function createCodeBlockCopy(
     if (mode === "button") resetLayout();
   }
 
+  function setButtonStyle(next: CopyButtonStyle): void {
+    if (next === buttonStyle) return;
+    buttonStyle = next;
+    resetLayout();
+  }
+
+  function canDecorate(context: MarkdownTransformContext): boolean {
+    return (
+      !disposed &&
+      !context.isStreaming &&
+      (context.messageType === "assistant" || context.messageType === "user") &&
+      Boolean(fullscreen(tui))
+    );
+  }
+
+  const paint = (label: string) => {
+    const text = theme.fg("text", label);
+    return buttonStyle === "icon" ? text : theme.bg("selectedBg", text);
+  };
+  const pathButtonLabel = () => (buttonStyle === "icon" ? COPY_ICON : PATH_BUTTON_TEXT);
+
+  function renderPathButton(href: string, context: MarkdownTransformContext): string {
+    const label = pathButtonLabel();
+    if (!canDecorate(context) || !href.isWellFormed() || !(context.availableWidth >= visibleWidth(label))) return "";
+    const id = createHmac("sha256", key).update(`${generation}\0${href}`).digest("hex");
+    paths.set(id, href);
+    return ` ${PATH_MARKER_OPEN}${id};\x07${paint(label)}${OSC8_CLOSE}`;
+  }
+
   function transform(source: string, context: MarkdownTransformContext): string {
-    if (
-      disposed ||
-      mode === "off" ||
-      context.isStreaming ||
-      (context.messageType !== "assistant" && context.messageType !== "user") ||
-      !fullscreen(tui)
-    )
-      return source;
+    if (mode === "off" || !canDecorate(context) || (!source.includes("```") && !source.includes("~~~"))) return source;
     const width = context.availableWidth;
-    if (
-      !(width >= 1) ||
-      (mode === "button" && width < COMPACT_BUTTON.length) ||
-      (!source.includes("```") && !source.includes("~~~"))
-    )
-      return source;
-    const buttonSpace = buttonPosition === "right" ? Math.max(COMPACT_BUTTON.length, width - 1) : width;
-    const buttonLabel = buttonSpace >= BUTTON.length ? BUTTON : COMPACT_BUTTON;
-    const buttonStart = buttonPosition === "right" ? buttonSpace - buttonLabel.length : 0;
-    const buttonEnd = buttonStart + buttonLabel.length;
-    const button =
-      mode === "button" ? " ".repeat(buttonStart) + theme.bg("selectedBg", theme.fg("text", buttonLabel)) : undefined;
+    const compactLabel = buttonStyle === "icon" ? ` ${COPY_ICON} ` : COMPACT_CODE_BUTTON;
+    const minButtonWidth = visibleWidth(compactLabel);
+    if (!(width >= (mode === "button" ? minButtonWidth : 1))) return source;
+    const buttonSpace = buttonPosition === "right" ? Math.max(minButtonWidth, width - 1) : width;
+    const buttonLabel =
+      buttonStyle === "text" && buttonSpace >= visibleWidth(CODE_BUTTON_TEXT) ? CODE_BUTTON_TEXT : compactLabel;
+    const buttonWidth = visibleWidth(buttonLabel);
+    const buttonStart = buttonPosition === "right" ? buttonSpace - buttonWidth : 0;
+    const buttonEnd = buttonStart + buttonWidth;
+    const button = mode === "button" ? " ".repeat(buttonStart) + paint(buttonLabel) : undefined;
     const normalized = source.replace(/\r\n?/g, "\n");
     const tokens = parser.lexer(normalized);
     const expanded = normalized.includes("\t") ? codePositions(normalized.replaceAll("\t", "   ")) : undefined;
@@ -238,6 +270,20 @@ export function createCodeBlockCopy(
     )
       return;
     const line = viewport.getScreenLines()[y] ?? "";
+    const location = `${x}:${y}:${viewport.terminal.columns}:${viewport.terminal.rows}:${viewport.viewportTop}`;
+    const label = pathButtonLabel();
+    for (const match of line.matchAll(PATH_MARKER)) {
+      const text = paths.get(match[1]);
+      if (text === undefined) continue;
+      const start = visibleWidth(line.slice(0, match.index));
+      if (
+        x >= start &&
+        x < start + visibleWidth(label) &&
+        stripTerminalSequences(line.slice(match.index + match[0].length)).startsWith(label)
+      )
+        return { text, viewport, id: `path:${match[1]}:${location}`, kind: "path" as const, delayed: false };
+    }
+    if (mode === "off") return;
     const match = MARKER.exec(line);
     if (!match || match[3] !== (mode === "click" ? "c" : "b")) return;
     const text = sources.get(match[1]);
@@ -247,11 +293,13 @@ export function createCodeBlockCopy(
     return {
       text,
       viewport,
-      id: `${match[1]}:${match[2]}:${x}:${y}:${viewport.terminal.columns}:${viewport.terminal.rows}:${viewport.viewportTop}`,
+      id: `code:${match[1]}:${match[2]}:${location}`,
+      kind: "code" as const,
+      delayed: mode === "click",
     };
   }
 
-  async function copy(text: string): Promise<void> {
+  async function copy(text: string, kind: CopyKind): Promise<void> {
     if (writing || disposed) return;
     const active = generation;
     writing = true;
@@ -268,11 +316,11 @@ export function createCodeBlockCopy(
     const viewport = fullscreen(tui);
     if (!viewport) return;
     if (success && typeof viewport.flash === "function") viewport.flash("Copied!");
-    else notify(success);
+    else notify(success, kind);
   }
 
   function observe(input: string): void {
-    if (disposed || mode === "off") return;
+    if (disposed) return;
     const mouse = input.startsWith(SGR) ? input.slice(SGR.length) : "";
     if (pending !== undefined && POINTER_MOTION.test(mouse)) return;
     const report = PRIMARY.exec(mouse);
@@ -294,9 +342,10 @@ export function createCodeBlockCopy(
     const activate = () => {
       pending = undefined;
       const fresh = target(x, y);
-      if (!disposed && fresh?.id === original && !fresh.viewport.hasActiveSelection()) void copy(current.text);
+      if (!disposed && fresh?.id === original && !fresh.viewport.hasActiveSelection())
+        void copy(fresh.text, fresh.kind);
     };
-    if (mode === "button") {
+    if (!current.delayed) {
       const action = gesture;
       queueMicrotask(() => {
         if (gesture === action) activate();
@@ -309,6 +358,8 @@ export function createCodeBlockCopy(
   return {
     setMode,
     setButtonPosition,
+    setButtonStyle,
+    renderPathButton,
     transform,
     observe,
     clearGesture,
@@ -317,6 +368,7 @@ export function createCodeBlockCopy(
       generation++;
       clearGesture();
       sources.clear();
+      paths.clear();
     },
   };
 }
