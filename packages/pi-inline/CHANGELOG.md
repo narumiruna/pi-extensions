@@ -1,5 +1,11 @@
 # @narumitw/pi-inline
 
+## 0.8.0
+
+### Minor Changes
+
+- 2f00d6a: Add copy buttons next to styled local Markdown file links. Use icons without a background by default, with a Text option in `/inline` for both file paths and code blocks.
+
 ## 0.7.5
 
 ### Patch Changes
