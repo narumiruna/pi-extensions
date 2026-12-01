@@ -204,7 +204,7 @@ export function registerSubagentTools(
   const onMessage = (message: BrokerInboundMessage) => deliverMessage(pi, message);
   const broker = dependencies.createBroker?.(onMessage) ?? new MessageBroker({ onMessage });
   const runtime = new SubagentRuntime(pi, broker, dependencies);
-  const spawnTasks = new Set<Promise<unknown>>();
+  const spawnLoads = new Set<Promise<typeof import("./spawn-implementation.js")>>();
   let spawnOwner: { controller: AbortController; ready: boolean } | undefined;
   let lifecycle = Promise.resolve();
 
@@ -238,12 +238,14 @@ export function registerSubagentTools(
           throw new Error("Subagent spawn context changed during attachment validation; retry the request.");
         }
       };
-      const work = (async () => {
-        onUpdate?.(subagentToolProgress("spawn"));
-        assertCurrent();
-        const launch = await import("./spawn-implementation.js");
-        assertCurrent();
-        const attachments = await launch.resolveResourceAttachments(
+      onUpdate?.(subagentToolProgress("spawn"));
+      assertCurrent();
+      const loading = import("./spawn-implementation.js");
+      spawnLoads.add(loading);
+      const launch = await loading.finally(() => spawnLoads.delete(loading));
+      assertCurrent();
+      const attachments = await launch
+        .resolveResourceAttachments(
           { skills: params.skills, extensions: params.extensions },
           {
             cwd,
@@ -251,57 +253,54 @@ export function registerSubagentTools(
             coreTools: tools,
             signal: signal ? AbortSignal.any([signal, ownerSignal]) : ownerSignal,
           },
-        );
-        assertCurrent();
-        const { provider, model, modelOverrides } = resolveChildModel(ctx, params, attachments.extensions.length > 0);
-        const defaultThinkingLevel = resolveThinkingLevel(ctx.thinkingLevel ?? pi.getThinkingLevel());
-        const thinkingLevel = resolveThinkingLevel(params.thinkingLevel ?? defaultThinkingLevel);
-        resolveTimeoutMs(params.timeout);
-        launch.assertChildCommandCapacity(
+        )
+        .catch((error: unknown) => {
+          assertCurrent();
+          throw error;
+        });
+      assertCurrent();
+      const { provider, model, modelOverrides } = resolveChildModel(ctx, params, attachments.extensions.length > 0);
+      const defaultThinkingLevel = resolveThinkingLevel(ctx.thinkingLevel ?? pi.getThinkingLevel());
+      const thinkingLevel = resolveThinkingLevel(params.thinkingLevel ?? defaultThinkingLevel);
+      resolveTimeoutMs(params.timeout);
+      launch.assertChildCommandCapacity(
+        {
+          tools,
+          mcpServers,
+          skills: attachments.skills,
+          extensions: attachments.extensions,
+          thinkingLevel,
+          projectTrusted,
+        },
+        dependencies.platform,
+      );
+      launch.assertChildBootstrapCapacity(
+        launch.selectedChildTools({ tools, extensions: attachments.extensions }),
+        { provider, model, thinkingLevel },
+        mcpServers.length ? { servers: mcpServers, projectTrusted } : undefined,
+      );
+      assertCurrent();
+      return toolResult(
+        runtime.start(
           {
+            task,
             tools,
             mcpServers,
             skills: attachments.skills,
             extensions: attachments.extensions,
+            toolSources: attachments.toolSources,
+            provider,
+            model,
+            modelOverrides,
             thinkingLevel,
+            defaultThinkingLevel,
+            cwd,
+            timeout: params.timeout,
             projectTrusted,
           },
-          dependencies.platform,
-        );
-        launch.assertChildBootstrapCapacity(
-          launch.selectedChildTools({ tools, extensions: attachments.extensions }),
-          { provider, model, thinkingLevel },
-          mcpServers.length ? { servers: mcpServers, projectTrusted } : undefined,
-        );
-        assertCurrent();
-        return toolResult(
-          runtime.start(
-            {
-              task,
-              tools,
-              mcpServers,
-              skills: attachments.skills,
-              extensions: attachments.extensions,
-              toolSources: attachments.toolSources,
-              provider,
-              model,
-              modelOverrides,
-              thinkingLevel,
-              defaultThinkingLevel,
-              cwd,
-              timeout: params.timeout,
-              projectTrusted,
-            },
-            launch.runChild,
-          ),
-        );
-      })();
-      spawnTasks.add(work);
-      try {
-        return await work;
-      } finally {
-        spawnTasks.delete(work);
-      }
+          launch.runChild,
+        ),
+      );
     },
   });
 
@@ -382,7 +381,7 @@ export function registerSubagentTools(
       try {
         await runtime.shutdown();
       } finally {
-        await Promise.allSettled(spawnTasks);
+        await Promise.allSettled(spawnLoads);
         await broker.shutdown();
       }
       if (!next || next.controller.signal.aborted) return;

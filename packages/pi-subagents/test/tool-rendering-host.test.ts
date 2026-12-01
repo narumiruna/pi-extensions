@@ -176,6 +176,7 @@ for (const { action, args, pending } of fixtures) {
     const call = { type: "toolCall" as const, id: "execution", name: definition.name, arguments: args };
     const message = { ...fauxAssistantMessage(""), content: [call] };
     try {
+      await registered.startSession();
       const outcome = await runToolCall(call, {
         tools: [tool],
         assistantMessage: message,
