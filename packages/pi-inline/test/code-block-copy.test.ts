@@ -9,8 +9,8 @@ import {
   visibleWidth,
 } from "@earendil-works/pi-tui";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
-import { createCodeBlockCopy } from "../src/code-block-copy.js";
 import type { CodeBlockCopyButtonPosition, CodeBlockCopyMode } from "../src/settings.js";
+import { createTranscriptCopy } from "../src/transcript-copy.js";
 
 // biome-ignore lint/suspicious/noControlCharactersInRegex: The renderer uses OSC 8 and SGR.
 const meta = /\x1b\]8;id=pi-inline-code-(?:end;\x07|[a-f0-9]{64}-\d+-[cbr]-\d+-\d+;\x07\x1b\[39m)/g;
@@ -43,7 +43,7 @@ const code = `\`\`\`js\n${body}\n\`\`\``;
 
 test.each([12, 23, 80])("renders the same styled rows and cell widths at width %i", (width) => {
   const markdownTheme = getMarkdownTheme();
-  const probe = createCodeBlockCopy(alt, theme, undefined, vi.fn(), vi.fn());
+  const probe = createTranscriptCopy(alt, theme, undefined, vi.fn(), vi.fn());
   probe.setMode("click");
   const source = `Before\n${code}\nAfter\n\n~~~txt\nmore\n~~~`;
   const original = new Markdown(source, 1, 0, markdownTheme).render(width);
@@ -70,7 +70,7 @@ test.each([
   "```js\nx\n```\u00a0",
   "```js\nx\n```\t\nUnrelated prose\n```",
 ])("does not tag unsupported code: %j", (source) => {
-  const probe = createCodeBlockCopy(alt, theme, undefined, vi.fn(), vi.fn());
+  const probe = createTranscriptCopy(alt, theme, undefined, vi.fn(), vi.fn());
   probe.setMode("click");
   expect(probe.transform(source, context(80))).toBe(source);
 });
@@ -83,7 +83,7 @@ test.each([
 ] as const)("leaves Markdown and mouse input alone with %s", async (_name, overrides) => {
   const tui = { ...alt, ...overrides } as unknown as TuiAltScreen;
   const write = vi.fn();
-  const copy = createCodeBlockCopy(tui, theme, undefined, write, vi.fn());
+  const copy = createTranscriptCopy(tui, theme, undefined, write, vi.fn());
   copy.setMode("button");
   expect(copy.transform(code, context(80))).toBe(code);
   copy.observe("\x1b[<0;1;1M");
@@ -93,7 +93,7 @@ test.each([
 });
 
 test("does not decorate while off, streaming, or outside supported message types", () => {
-  const copy = createCodeBlockCopy(alt, theme, undefined, vi.fn(), vi.fn());
+  const copy = createTranscriptCopy(alt, theme, undefined, vi.fn(), vi.fn());
   expect(copy.transform(code, context(80))).toBe(code);
   copy.setMode("click");
   expect(copy.transform(code, { ...context(80), isStreaming: true })).toBe(code);
@@ -101,31 +101,38 @@ test("does not decorate while off, streaming, or outside supported message types
 });
 
 test.each([
-  { position: "left", width: 40, label: " Copy code ", start: 0 },
-  { position: "left", width: 11, label: " Copy code ", start: 0 },
-  { position: "left", width: 10, label: " Copy ", start: 0 },
-  { position: "left", width: 6, label: " Copy ", start: 0 },
-  { position: "left", width: 5, label: undefined, start: undefined },
-  { position: "right", width: 40, label: " Copy code ", start: 28 },
-  { position: "right", width: 12, label: " Copy code ", start: 0 },
-  { position: "right", width: 11, label: " Copy ", start: 4 },
-  { position: "right", width: 6, label: " Copy ", start: 0 },
-  { position: "right", width: 5, label: undefined, start: undefined },
-] as const)("aligns the solid button $position at $width columns", ({ position, width, label, start }) => {
-  const copy = createCodeBlockCopy(alt, theme, undefined, vi.fn(), vi.fn());
+  { style: "icon", position: "left", width: 40, label: " ⧉ ", start: 0 },
+  { style: "icon", position: "left", width: 3, label: " ⧉ ", start: 0 },
+  { style: "icon", position: "left", width: 2, label: undefined, start: undefined },
+  { style: "icon", position: "right", width: 40, label: " ⧉ ", start: 36 },
+  { style: "icon", position: "right", width: 3, label: " ⧉ ", start: 0 },
+  { style: "text", position: "left", width: 40, label: " Copy code ", start: 0 },
+  { style: "text", position: "left", width: 10, label: " Copy ", start: 0 },
+  { style: "text", position: "left", width: 5, label: undefined, start: undefined },
+  { style: "text", position: "right", width: 40, label: " Copy code ", start: 28 },
+  { style: "text", position: "right", width: 11, label: " Copy ", start: 4 },
+] as const)("aligns the $style button $position at $width columns", ({ style, position, width, label, start }) => {
+  const copy = createTranscriptCopy(alt, theme, undefined, vi.fn(), vi.fn());
   copy.setButtonPosition(position);
+  copy.setButtonStyle(style);
   copy.setMode("button");
   const rows = new Markdown(code, 0, 0, getMarkdownTheme(), undefined, {
     transform: (source, availableWidth) => copy.transform(source, context(availableWidth)),
   }).render(width);
   expect(rows.every((line) => visibleWidth(line) <= width)).toBe(true);
-  const row = rows.find((line) => line.includes(buttonBackground));
+  const buttonRows = rows.filter(
+    (line) =>
+      line.includes("pi-inline-code-") && ["⧉", "Copy", "Copy code"].includes(stripTerminalSequences(line).trim()),
+  );
   if (label === undefined) {
-    expect(row).toBeUndefined();
+    expect(buttonRows).toEqual([]);
     return;
   }
-  expect(row).toContain(`${buttonBackground}${label}\x1b[49m`);
-  expect(visibleWidth(row?.split(buttonBackground)[0] ?? "")).toBe(start);
+  expect(buttonRows).toHaveLength(1);
+  const [row] = buttonRows;
+  if (style === "text") expect(row).toContain(`${buttonBackground}${label}\x1b[49m`);
+  else expect(row).not.toContain(buttonBackground);
+  expect(stripTerminalSequences(row).trimEnd()).toBe(" ".repeat(start) + label.trimEnd());
 });
 
 function fullscreen(
@@ -170,7 +177,7 @@ function fullscreen(
   const markdownTheme = getMarkdownTheme();
   const copyCode = vi.fn(async (_text: string): Promise<void> => {});
   const notify = vi.fn();
-  const gestures = createCodeBlockCopy(tui, theme, undefined, copyCode, notify);
+  const gestures = createTranscriptCopy(tui, theme, undefined, copyCode, notify);
   gestures.setButtonPosition(position);
   gestures.setMode(mode);
   const markdown = new Markdown(source, 1, 0, markdownTheme, undefined, {
@@ -259,11 +266,11 @@ test.for([0, 1])(
 
 test.for([
   ["left", -1],
-  ["left", "Copy code".length],
+  ["left", 1],
   ["right", -1],
-  ["right", "Copy code".length],
+  ["right", 1],
 ] as const)(
-  "copies immediately from painted button padding (%s, offset %i)",
+  "copies immediately within the icon hit area (%s, offset %i)",
   async ([position, offset], { onTestFinished }) => {
     const fixture = fullscreen(onTestFinished, "button", position);
     const bodyPoint = fixture.point();
@@ -271,7 +278,7 @@ test.for([
     await vi.advanceTimersByTimeAsync(501);
     expect(fixture.copyCode).not.toHaveBeenCalled();
     fixture.scroll(200);
-    const button = fixture.point("Copy code");
+    const button = fixture.point("⧉");
     fixture.click(button.x - 2, button.y);
     await Promise.resolve();
     expect(fixture.copyCode).not.toHaveBeenCalled();
@@ -292,12 +299,13 @@ test.each(["click", "button"] as const)(
       fg: (role: string, text: string) => (role === "userMessageText" ? `\x1b[35m${text}\x1b[39m` : text),
       bg: (role: string, text: string) => `${role === "selectedBg" ? buttonBackground : "\x1b[46m"}${text}\x1b[49m`,
     } as unknown as Theme;
-    const probe = createCodeBlockCopy(alt, user, "    ", vi.fn(), vi.fn());
+    const probe = createTranscriptCopy(alt, user, "    ", vi.fn(), vi.fn());
     probe.setMode(mode);
     const source = `Before\n${code}\nAfter`;
     const result = probe.transform(source, { ...context(60), messageType: "user" });
     expect(result).toContain("pi-inline-code-");
-    if (mode === "button") expect(result).toContain(`${buttonBackground} Copy code \x1b[49m`);
+    if (mode === "button") expect(result).toContain(" ⧉ ");
+    expect(result).not.toContain(buttonBackground);
   },
 );
 
@@ -341,7 +349,7 @@ test("reports a clipboard failure without retrying", async ({ onTestFinished }) 
   fixture.click(x, y);
   await vi.advanceTimersByTimeAsync(501);
   expect(fixture.copyCode).toHaveBeenCalledOnce();
-  expect(fixture.notify).toHaveBeenCalledExactlyOnceWith(false);
+  expect(fixture.notify).toHaveBeenCalledExactlyOnceWith(false, "code");
   fixture.tui.renderNow(true);
   expect(fixture.tui.getScreenLines().map(stripTerminalSequences).join("\n")).not.toContain("Copied!");
 });

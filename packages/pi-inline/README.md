@@ -9,7 +9,7 @@ Style badges and preview local file citations in Pi's terminal transcript withou
 
 - Display decorative badges, linked badges, and local Markdown links in user and assistant messages.
 - Hover over a file link in fullscreen mode to preview local text files, including files outside the workspace, or workspace images.
-- Copy a whole code block with the **Copy code** button in fullscreen mode.
+- Copy local Markdown destinations and whole code blocks with fullscreen copy buttons.
 - Turn on filename lookup for wikilinks in the current session.
 - Edit or turn off the system prompt hint for badges and file citations.
 
@@ -54,9 +54,11 @@ workspace also work for text previews without any setup. If Pi detects Kitty
 graphics support, hover over a workspace image link such as
 `[Cat Photo](./cat.png)` to see the image.
 
-In fullscreen mode, click **Copy code** below a fenced block in a user or
-assistant message. The button is on the left by default. It copies the source
-without fences or display wrapping and confirms when the copy succeeds.
+In fullscreen mode, click **⧉** next to a styled file link to copy its Markdown
+destination, including percent escapes and fragments such as `#L12`. This does
+not open or read the file. Click **⧉** below a fenced code block to copy the
+source without fences or display wrapping. Use **Copy Button Style** in
+`/inline` to show text instead.
 
 ## 💬 Commands
 
@@ -71,14 +73,17 @@ If you used `/inline-markup`, switch to `/inline`; the old command was removed.
 - **Edit Prompt Hint…** opens a multiline editor with the saved text, even if
   the hint is Off.
 - **Code Block Copy** saves and applies immediately, without a reload.
-  **Copy button** (default) adds a filled `Copy code` button below each block.
-  Narrow views use `Copy` when the full label does not fit. **Click block**
+  **Copy button** (default) adds a button below each block. **Click block**
   hides the button and copies about half a second after a single click, leaving
   double-clicking and dragging to Pi. Moving the pointer alone after release
-  does not cancel copying. **Off** leaves Pi's native selection and `/copy`
-  command unchanged.
-- **Copy Button Position** saves and applies immediately. Choose **Left**
-  (default) or **Right**. This only affects **Copy button** mode.
+  does not cancel copying. **Off** disables block copying, not file path
+  copying. Pi's native selection and `/copy` command still work.
+- **Copy Button Position** aligns the code block button **Left** (default) or
+  **Right**. It saves and applies immediately.
+- **Copy Button Style** applies to both file links and code blocks.
+  **Icon** (default) adds no background color. **Text** shows a filled button
+  and may shorten **Copy code** to **Copy** in narrow views. The setting saves
+  and applies immediately.
 
 After a prompt hint change is saved, Pi asks whether to reload. Choose No to
 keep the saved change without applying it to the current session. Apply it later
@@ -134,7 +139,8 @@ The former `externalPreviewRoots` field is ignored and can be removed.
 
 `codeBlockCopyMode` accepts `"button"` (the default), `"click"`, and `"off"`.
 `codeBlockCopyButtonPosition` accepts `"left"` (the default) and `"right"`.
-An invalid mode disables block copying. An invalid position uses the default.
+`copyButtonStyle` accepts `"icon"` (the default) and `"text"`.
+An invalid mode disables block copying. An invalid position or style uses the default.
 Invalid settings block saves until you repair the file. If you edit the file by
 hand, reload Pi to apply it.
 
@@ -164,15 +170,13 @@ turning it off does not remove text from earlier requests or stored history.
 ## 🚧 Limitations
 
 - Rounded badges require a font with Powerline glyphs.
-- **Copy button** and **Click block** require fullscreen SGR mouse reporting.
-  In regular mode or when Pi does not expose fullscreen viewport and selection
-  information, the extension leaves native selection unchanged and retains the
-  saved mode.
-- Block copying applies to complete, nonempty fenced blocks at the top level of
-  user and assistant messages. It does not apply to streaming text, nested
-  blocks, tool output, or thinking. If decoration would change the original
-  rendering, the extension leaves the message unchanged. The button is omitted
-  when there is not enough room.
+- Copy buttons and **Click block** require fullscreen SGR mouse reporting
+  and apply to finished user and assistant messages. In regular mode or when
+  Pi does not expose fullscreen viewport and selection information, the
+  extension leaves native selection unchanged and retains the saved settings.
+- Block copying applies to complete, nonempty fenced blocks at the top level.
+  If decoration would change the original rendering, the extension leaves the
+  code block unchanged. Buttons need enough room for their label.
 - Hover previews require fullscreen mode, OSC 8 hyperlinks, and mouse movement
   reports without a button press. Pi does not request these reports in tmux,
   Zellij, or GNU Screen.

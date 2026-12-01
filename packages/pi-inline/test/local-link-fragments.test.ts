@@ -2,25 +2,28 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { getMarkdownTheme, initTheme } from "@earendil-works/pi-coding-agent";
+import { copyToClipboard, getMarkdownTheme, initTheme } from "@earendil-works/pi-coding-agent";
 import {
   type Component,
   getOsc8LinkAtColumn,
   Markdown,
   type OverlayHandle,
   ProcessTerminal,
+  ScrollView,
   setCapabilityOverrides,
   stripTerminalSequences,
+  type Terminal,
   TuiAltScreen,
   visibleWidth,
 } from "@earendil-works/pi-tui";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { readExcerpt } from "../src/filelinks.js";
-import { startInlineSession, stubRawInput } from "./inline-session-fixture.js";
+import { previewTheme, startInlineSession, stubRawInput } from "./inline-session-fixture.js";
 
 vi.mock("@earendil-works/pi-coding-agent", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@earendil-works/pi-coding-agent")>()),
   VERSION: "99.0.0",
+  copyToClipboard: vi.fn(async (_text: string): Promise<void> => {}),
 }));
 vi.mock("../src/filelinks.js", { spy: true });
 vi.mock("../src/settings-menu.js", () => ({ showInlineSettings: vi.fn() }));
@@ -37,6 +40,7 @@ beforeAll(async () => {
 });
 
 afterEach(() => {
+  vi.mocked(copyToClipboard).mockClear();
   vi.useRealTimers();
 });
 
@@ -56,6 +60,7 @@ async function fragmentFixture(onTestFinished: (cleanup: () => void) => void) {
   const session = await startInlineSession(extension, fixtureRoot, tui);
   onTestFinished(session.stop);
   const screen = vi.spyOn(tui, "getScreenLines");
+  const flash = vi.spyOn(tui, "flash").mockImplementation(() => {});
   const hide = vi.fn();
   const show = vi.spyOn(tui, "showOverlay").mockReturnValue({ hide } as unknown as OverlayHandle);
   return {
@@ -64,9 +69,12 @@ async function fragmentFixture(onTestFinished: (cleanup: () => void) => void) {
     screen,
     show,
     hide,
-    draw(source: string) {
+    flash,
+    draw(source: string, isStreaming = false) {
       const width = terminal.columns;
-      const rows = [...new Markdown(session.render(source), 0, 0, getMarkdownTheme()).render(width)];
+      const rows = [
+        ...new Markdown(session.render(source, "user", width, isStreaming), 0, 0, getMarkdownTheme()).render(width),
+      ];
       Object.freeze(rows);
       screen.mockReturnValue(rows);
       expect(rows.every((row) => visibleWidth(row) <= width)).toBe(true);
@@ -97,7 +105,27 @@ const osc8Params = (line: string) =>
     .split("\x1b]8;")
     .slice(1)
     .map((part) => part.split(";", 1)[0])
-    .filter((params) => params.startsWith("id="));
+    .filter((params) => params.startsWith("id=") && !params.startsWith("id=pi-inline-path-"));
+
+function mouse(col: number, row: number, report: "press" | "release" | "drag") {
+  process.stdin.emit(
+    "data",
+    `\x1b[<${report === "drag" ? 32 : 0};${col + 1};${row + 1}${report === "release" ? "m" : "M"}`,
+  );
+}
+
+async function click(col: number, row = 0) {
+  mouse(col, row, "press");
+  mouse(col, row, "release");
+  await Promise.resolve();
+}
+
+function buttonColumn(line: string, label = "⧉"): number {
+  const text = stripTerminalSequences(line);
+  const start = text.indexOf(label);
+  expect(start).toBeGreaterThanOrEqual(0);
+  return visibleWidth(text.slice(0, start));
+}
 
 test("shows left copy buttons on unlisted Pi releases and applies and restores saved settings", async ({
   onTestFinished,
@@ -105,13 +133,9 @@ test("shows left copy buttons on unlisted Pi releases and applies and restores s
   const session = await fragmentFixture(onTestFinished);
   const source = "[[Note]] [README](./README.md)\n\n```js\nconst example = 3;\n```";
   const button = session.draw(source);
-  const buttonColumn = (rows: readonly string[]) =>
-    rows
-      .map(stripTerminalSequences)
-      .find((line) => line.trim() === "Copy code")
-      ?.indexOf("Copy code");
+  const codeButton = (rows: readonly string[]) => rows.find((line) => stripTerminalSequences(line).trim() === "⧉");
   expect(button.join("\n")).toContain("pi-inline-code-");
-  expect(buttonColumn(button)).toBe(1);
+  expect(buttonColumn(codeButton(button) ?? "")).toBe(1);
   expect(button.join("\n")).toContain("./README.md");
   const saveMode = async (mode: "click" | "button" | "off") => {
     session.settings.mockImplementationOnce(async (_ctx, options) => {
@@ -129,20 +153,170 @@ test("shows left copy buttons on unlisted Pi releases and applies and restores s
   };
   try {
     await savePosition("right");
-    const rightColumn = buttonColumn(session.draw(source));
+    const rightColumn = buttonColumn(codeButton(session.draw(source)) ?? "");
     expect(rightColumn).toBeGreaterThan(1);
     await session.startWidget();
-    expect(buttonColumn(session.draw(source))).toBe(rightColumn);
+    expect(buttonColumn(codeButton(session.draw(source)) ?? "")).toBe(rightColumn);
     await saveMode("click");
     const click = session.draw(source);
     expect(click.join("\n")).toContain("pi-inline-code-");
-    expect(click.map(stripTerminalSequences).join("\n")).not.toContain("Copy code");
+    expect(codeButton(click)).toBeUndefined();
     await saveMode("off");
-    expect(session.draw(source).join("\n")).not.toContain("pi-inline-code-");
+    const off = session.draw(source).join("\n");
+    expect(off).not.toContain("pi-inline-code-");
+    expect(off).toContain("pi-inline-path-");
   } finally {
     await savePosition("left");
     await saveMode("button");
   }
+});
+
+test("copies the selected Markdown destination, not its label or resolved URL", async ({ onTestFinished }) => {
+  const session = await fragmentFixture(onTestFinished);
+  const hrefs = ["./not%20present.md#L2-L5", "../missing.md"];
+  const [line] = session.draw(`[筆記](${hrefs[0]})[Next](${hrefs[1]})`);
+  const column = buttonColumn(line);
+  const second = visibleWidth(stripTerminalSequences(line).split("⧉", 2).join("⧉"));
+  expect(getOsc8LinkAtColumn(line, 0)).toBe(pathToFileURL(join(fixtureRoot, "not present.md")).href);
+  expect(getOsc8LinkAtColumn(line, column)).toBeUndefined();
+  expect(getOsc8LinkAtColumn(line, second)).toBeUndefined();
+  await click(0);
+  await click(column - 1);
+  expect(copyToClipboard).not.toHaveBeenCalled();
+  await click(column);
+  await click(second);
+  expect(vi.mocked(copyToClipboard).mock.calls).toEqual(hrefs.map((href) => [href]));
+  expect(session.flash).toHaveBeenCalledTimes(2);
+});
+
+test("lets Pi open the link itself but not its adjacent copy button", async ({ onTestFinished }) => {
+  onTestFinished(stubRawInput());
+  let input: ((data: string) => void) | undefined;
+  const noop = () => {};
+  const terminal: Terminal = {
+    columns: 40,
+    rows: 10,
+    kittyProtocolActive: false,
+    start(listener) {
+      input = listener;
+    },
+    stop: noop,
+    drainInput: async () => {},
+    write: noop,
+    moveBy: noop,
+    hideCursor: noop,
+    showCursor: noop,
+    clearLine: noop,
+    clearFromCursor: noop,
+    clearScreen: noop,
+    setTitle: noop,
+    setProgress: noop,
+    setProgramStatus: noop,
+  };
+  const openUrl = vi.fn();
+  const nativeCopy = vi.fn(async (): Promise<true> => true);
+  const tui = new TuiAltScreen(terminal, false, undefined, { openUrl, copySelection: nativeCopy });
+  const session = await startInlineSession(extension, fixtureRoot, tui);
+  onTestFinished(session.stop);
+  const href = "./notes.md#L2";
+  const markdown = new Markdown(`[Notes](${href})`, 0, 0, getMarkdownTheme(), undefined, {
+    transform: (source, width) => session.render(source, "assistant", width),
+  });
+  tui.setLayoutRoot(new ScrollView(markdown, { primary: true }));
+  tui.start();
+  onTestFinished(() => tui.stop());
+  tui.renderNow(true);
+  const col = buttonColumn(tui.getScreenLines()[0]);
+  for (const x of [col, 0]) {
+    for (const suffix of ["M", "m"]) {
+      const report = `\x1b[<0;${x + 1};1${suffix}`;
+      input?.(report);
+      process.stdin.emit("data", report);
+    }
+    await Promise.resolve();
+    if (x === col) expect(openUrl).not.toHaveBeenCalled();
+  }
+  expect(openUrl).toHaveBeenCalledExactlyOnceWith(pathToFileURL(join(fixtureRoot, "notes.md")).href);
+  expect(copyToClipboard).toHaveBeenCalledExactlyOnceWith(href);
+  expect(nativeCopy).not.toHaveBeenCalled();
+});
+
+test("changes both copy buttons to text immediately and restores the style after session replacement", async ({
+  onTestFinished,
+}) => {
+  const session = await fragmentFixture(onTestFinished);
+  const href = "./README.md";
+  const source = `[README](${href})\n\n~~~\nbody\n~~~`;
+  const background = "\x1b[44m";
+  const bg = vi
+    .spyOn(previewTheme, "bg")
+    .mockImplementation((role, text) => (role === "selectedBg" ? `${background}${text}\x1b[49m` : text));
+  onTestFinished(() => bg.mockRestore());
+  const icons = session.draw(source).filter((row) => stripTerminalSequences(row).includes("⧉"));
+  expect(icons).toHaveLength(2);
+  expect(icons.join("\n")).not.toContain(background);
+  const saveStyle = async (style: "icon" | "text") => {
+    const saved = vi.fn();
+    session.settings.mockImplementationOnce(async (_ctx, options) => {
+      saved(options.copyButtonStyle, await options.saveCopyButtonStyle(style, options.signal));
+      return false;
+    });
+    await session.runCommand();
+    expect(saved).toHaveBeenCalledExactlyOnceWith(style === "icon" ? "text" : "icon", true);
+  };
+  try {
+    await saveStyle("text");
+    for (const restart of [false, true]) {
+      if (restart) {
+        await session.startWidget();
+        session.columns.mockReturnValue(14);
+      }
+      const rows = session.draw(source);
+      const visible = rows.map(stripTerminalSequences).join("\n");
+      expect(visible).not.toContain("⧉");
+      expect(visible).toContain("Copy code");
+      const label = "Copy\u00a0path";
+      const row = rows.findIndex((line) => stripTerminalSequences(line).includes(label));
+      expect(row).toBe(restart ? 1 : 0);
+      expect(rows[row]).toContain(`${background}${label}\x1b[49m`);
+      const col = buttonColumn(rows[row], label) + visibleWidth(label) - 1;
+      expect(getOsc8LinkAtColumn(rows[row], col)).toBeUndefined();
+      await click(col, row);
+    }
+    expect(vi.mocked(copyToClipboard).mock.calls).toEqual([[href], [href]]);
+  } finally {
+    await saveStyle("icon");
+  }
+});
+
+test("copies a wrapped local link without requiring terminal hyperlink support", async ({ onTestFinished }) => {
+  const session = await fragmentFixture(onTestFinished);
+  setCapabilityOverrides({ hyperlinks: false });
+  onTestFinished(() => setCapabilityOverrides({ hyperlinks: true }));
+  session.columns.mockReturnValue(14);
+  const source = `[${"Long ".repeat(6)}label](./file.md)`;
+  const rows = session.draw(source);
+  const row = rows.findIndex((line) => stripTerminalSequences(line).includes("⧉"));
+  expect(row).toBeGreaterThan(0);
+  await click(buttonColumn(rows[row]), row);
+  expect(copyToClipboard).toHaveBeenCalledExactlyOnceWith("./file.md");
+  expect(session.draw(source, true).join("\n")).not.toContain("pi-inline-path-");
+});
+
+test("cancels path copying on drag, a changed target, or session replacement", async ({ onTestFinished }) => {
+  const session = await fragmentFixture(onTestFinished);
+  const [line] = session.draw("[Note](./old.md)");
+  const col = buttonColumn(line);
+  mouse(col, 0, "press");
+  mouse(col + 1, 0, "drag");
+  mouse(col, 0, "release");
+  mouse(col, 0, "press");
+  session.draw("[Note](./new.md)");
+  mouse(col, 0, "release");
+  await session.startWidget();
+  session.screen.mockReturnValue([line]);
+  await click(col);
+  expect(copyToClipboard).not.toHaveBeenCalled();
 });
 
 test("opens one README while hovering adjacent, wrapped, and restored links to different excerpts", async ({
@@ -175,8 +349,8 @@ test("opens one README while hovering adjacent, wrapped, and restored links to d
   expect(osc8Params(renderHistory()[0])).toEqual(params);
   for (const [col, included, excluded] of [
     [0, "Source line 5", "Source line 20"],
-    [visibleWidth("📄\u00a0Fifth"), "Source line 20", "Source line 5"],
-    [visibleWidth("📄\u00a0Fifth📄\u00a0Twentieth"), "Fixture heading", "README.md#L"],
+    [visibleWidth("📄\u00a0Fifth ⧉"), "Source line 20", "Source line 5"],
+    [visibleWidth("📄\u00a0Fifth ⧉📄\u00a0Twentieth ⧉"), "Fixture heading", "README.md#L"],
   ] as const) {
     expect(getOsc8LinkAtColumn(row, col)).toBe(pathToFileURL(path).href);
     const card = session.nextCard();

@@ -16,14 +16,18 @@ export const DEFAULT_CODE_BLOCK_COPY_MODE = "button";
 export const CODE_BLOCK_COPY_BUTTON_POSITIONS = ["left", "right"] as const;
 export type CodeBlockCopyButtonPosition = (typeof CODE_BLOCK_COPY_BUTTON_POSITIONS)[number];
 export const DEFAULT_CODE_BLOCK_COPY_BUTTON_POSITION = "left";
+export const COPY_BUTTON_STYLES = ["icon", "text"] as const;
+export type CopyButtonStyle = (typeof COPY_BUTTON_STYLES)[number];
+export const DEFAULT_COPY_BUTTON_STYLE = "icon";
 
 type InlineSettings = {
   prompt: PromptHintSettings;
   codeBlockCopyMode: CodeBlockCopyMode;
   codeBlockCopyButtonPosition: CodeBlockCopyButtonPosition;
+  copyButtonStyle: CopyButtonStyle;
   saveBlocked?: true;
 };
-type SettingsKey = PromptHintChange["key"] | "codeBlockCopyMode" | "codeBlockCopyButtonPosition";
+type SettingsKey = PromptHintChange["key"] | "codeBlockCopyMode" | "codeBlockCopyButtonPosition" | "copyButtonStyle";
 type SettingsDocument = Record<string, unknown>;
 
 type DocumentSnapshot = { document: SettingsDocument; source?: string; stat?: BigIntStats };
@@ -107,6 +111,10 @@ function isCodeBlockCopyButtonPosition(value: unknown): value is CodeBlockCopyBu
   return CODE_BLOCK_COPY_BUTTON_POSITIONS.includes(value as CodeBlockCopyButtonPosition);
 }
 
+function isCopyButtonStyle(value: unknown): value is CopyButtonStyle {
+  return COPY_BUTTON_STYLES.includes(value as CopyButtonStyle);
+}
+
 function resolveSettings(document: SettingsDocument | undefined): InlineSettings {
   const prompt = document && readPromptHint(document);
   const mode =
@@ -117,14 +125,18 @@ function resolveSettings(document: SettingsDocument | undefined): InlineSettings
     (Object.hasOwn(document, "codeBlockCopyButtonPosition")
       ? document.codeBlockCopyButtonPosition
       : DEFAULT_CODE_BLOCK_COPY_BUTTON_POSITION);
+  const style =
+    document && (Object.hasOwn(document, "copyButtonStyle") ? document.copyButtonStyle : DEFAULT_COPY_BUTTON_STYLE);
   const validMode = isCodeBlockCopyMode(mode);
   const validPosition = isCodeBlockCopyButtonPosition(position);
+  const validStyle = isCopyButtonStyle(style);
   const settings: InlineSettings = {
     prompt: prompt ?? { ...DEFAULT_PROMPT_HINT },
     codeBlockCopyMode: prompt && validMode ? mode : "off",
     codeBlockCopyButtonPosition: validPosition ? position : DEFAULT_CODE_BLOCK_COPY_BUTTON_POSITION,
+    copyButtonStyle: validStyle ? style : DEFAULT_COPY_BUTTON_STYLE,
   };
-  if (!prompt || !validMode || !validPosition) settings.saveBlocked = true;
+  if (!prompt || !validMode || !validPosition || !validStyle) settings.saveBlocked = true;
   return settings;
 }
 
@@ -146,6 +158,7 @@ export async function loadPromptSettings(signal: AbortSignal): Promise<InlineSet
       prompt: { ...DEFAULT_PROMPT_HINT },
       codeBlockCopyMode: "off",
       codeBlockCopyButtonPosition: DEFAULT_CODE_BLOCK_COPY_BUTTON_POSITION,
+      copyButtonStyle: DEFAULT_COPY_BUTTON_STYLE,
     };
   }
   return resolveSettings(document);
@@ -260,6 +273,16 @@ export async function saveCodeBlockCopyButtonPosition(
   return saveSetting("codeBlockCopyButtonPosition", expected, value, signal);
 }
 
+export async function saveCopyButtonStyle(
+  expected: CopyButtonStyle,
+  value: CopyButtonStyle,
+  signal: AbortSignal,
+): Promise<boolean> {
+  if (signal.aborted) return false;
+  if (!isCopyButtonStyle(value)) throw new Error("Select Icon or Text for the copy button style.");
+  return saveSetting("copyButtonStyle", expected, value, signal);
+}
+
 async function saveSetting(
   key: SettingsKey,
   baseline: boolean | string,
@@ -279,6 +302,7 @@ async function saveSetting(
         promptHintText: settings.prompt.text,
         codeBlockCopyMode: settings.codeBlockCopyMode,
         codeBlockCopyButtonPosition: settings.codeBlockCopyButtonPosition,
+        copyButtonStyle: settings.copyButtonStyle,
       }[key];
       if (current !== baseline) {
         fail = stale;

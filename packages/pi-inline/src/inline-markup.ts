@@ -68,6 +68,7 @@ export function renderInlineMarkup(
   userMessage: boolean,
   wiki: ReturnType<typeof createWikilinks> | undefined,
   linkMarker: ReturnType<typeof createLinkMarker>,
+  pathButton: (href: string) => string,
 ): string {
   if (!markdown.includes("[[") && !markdown.includes("](")) return markdown;
 
@@ -127,7 +128,7 @@ export function renderInlineMarkup(
     const href = untag(token.href);
     const target = classifyLinkPath(root, href);
     if (!token.text.startsWith(start.marker) || !target) return;
-    const mark = (text: string) => linkMarker.mark(text, href, target);
+    const mark = (text: string) => linkMarker.mark(text, href, target) + pathButton(href);
     const { offset } = start;
     const end = offset + untag(token.raw).length;
     if (start.linkedBadge !== undefined) {

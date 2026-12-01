@@ -574,7 +574,7 @@ test.for([
   });
   expect(session.render("[**bold**](./example.ts#L2-L3)")).toBe("[**bold**](./example.ts#L2-L3)");
   const screen = new Markdown(session.render(link), 0, 0, getMarkdownTheme()).render(80);
-  expect(stripTerminalSequences(screen[0]).trimEnd()).toBe(label);
+  expect(stripTerminalSequences(screen[0]).trimEnd()).toBe(`${label} ⧉`);
   for (const col of [0, visibleWidth(label) - 1]) {
     expect(getOsc8LinkAtColumn(screen[0], col)).toBe(pathToFileURL(path).href);
   }

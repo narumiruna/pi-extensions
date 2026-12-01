@@ -45,6 +45,7 @@ async function openMenu(options: Partial<MenuOptions> = {}, bindings?: Keybindin
   const saveCodeBlockCopyButtonPosition = vi
     .fn<MenuOptions["saveCodeBlockCopyButtonPosition"]>()
     .mockResolvedValue(true);
+  const saveCopyButtonStyle = vi.fn<MenuOptions["saveCopyButtonStyle"]>().mockResolvedValue(true);
   const closed = vi.fn();
   const requestRender = vi.fn();
   const terminal = { rows: 24 };
@@ -80,8 +81,10 @@ async function openMenu(options: Partial<MenuOptions> = {}, bindings?: Keybindin
     saveBlocked: false,
     codeBlockCopyMode: "button",
     codeBlockCopyButtonPosition: "left",
+    copyButtonStyle: "icon",
     saveCodeBlockCopyMode,
     saveCodeBlockCopyButtonPosition,
+    saveCopyButtonStyle,
     setWikilinks,
     save,
     ...options,
@@ -102,6 +105,7 @@ async function openMenu(options: Partial<MenuOptions> = {}, bindings?: Keybindin
     save,
     saveCodeBlockCopyMode,
     saveCodeBlockCopyButtonPosition,
+    saveCopyButtonStyle,
   };
 }
 
@@ -153,6 +157,23 @@ test("saves the button position independently without closing the menu", async (
   await vi.waitFor(() => expect(menu.notify).toHaveBeenCalledExactlyOnceWith("write failed", "error"));
   expect(text(menu.component.render(100))).toMatch(/Copy Button Position +Right/u);
   menu.send("\x1b");
+  await expect(menu.result).resolves.toBe(false);
+});
+
+test("changes the button style with remapped keys and retains it on failure", async () => {
+  const menu = await openMenu({}, { "tui.select.down": "j", "tui.select.confirm": "f2" });
+  menu.send("j", "j", "j", "j", "j");
+  expect(text(menu.component.render(100))).toMatch(/Copy Button Style +Icon/u);
+  menu.send("\x1bOQ");
+  await menu.component.waitForPending?.();
+  expect(menu.saveCopyButtonStyle).toHaveBeenCalledExactlyOnceWith("text", expect.any(AbortSignal));
+  expect(text(menu.component.render(100))).toMatch(/Copy Button Style +Text/u);
+  menu.saveCopyButtonStyle.mockRejectedValueOnce(new Error("write failed"));
+  menu.send("\x1bOQ");
+  await menu.component.waitForPending?.();
+  expect(menu.notify).toHaveBeenCalledExactlyOnceWith("write failed", "error");
+  expect(text(menu.component.render(100))).toMatch(/Copy Button Style +Text/u);
+  menu.send(HARD_CANCEL);
   await expect(menu.result).resolves.toBe(false);
 });
 
@@ -397,11 +418,12 @@ test("does not close the menu for an unchanged save or rewrite an untouched pref
 test("keeps invalid-file settings read-only but allows Wikilinks to change", async () => {
   const menu = await openMenu({ saveBlocked: true });
   expect(text(menu.component.render(60))).toContain("Repair pi-inline.json");
-  menu.send(ENTER, DOWN, ENTER, DOWN, ENTER, DOWN, ENTER, DOWN, ENTER, CANCEL);
+  menu.send(ENTER, DOWN, ENTER, DOWN, ENTER, DOWN, ENTER, DOWN, ENTER, DOWN, ENTER, CANCEL);
   await expect(menu.result).resolves.toBe(false);
   expect(menu.save).not.toHaveBeenCalled();
   expect(menu.saveCodeBlockCopyMode).not.toHaveBeenCalled();
   expect(menu.saveCodeBlockCopyButtonPosition).not.toHaveBeenCalled();
+  expect(menu.saveCopyButtonStyle).not.toHaveBeenCalled();
   expect(menu.setWikilinks).toHaveBeenCalledExactlyOnceWith(false);
 });
 

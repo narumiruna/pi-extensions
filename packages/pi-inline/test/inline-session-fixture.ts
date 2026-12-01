@@ -72,8 +72,13 @@ export async function startInlineSession(
       });
       return commands.get("inline")?.handler("", ctx);
     },
-    render(markdown: string, messageType: MarkdownTransformContext["messageType"] = "user") {
-      return transform(markdown, { messageType, isStreaming: false, availableWidth: 80 });
+    render(
+      markdown: string,
+      messageType: MarkdownTransformContext["messageType"] = "user",
+      availableWidth = 80,
+      isStreaming = false,
+    ) {
+      return transform(markdown, { messageType, isStreaming, availableWidth });
     },
     async promptSections(mode: ExtensionContext["mode"] = "tui") {
       const systemPromptOptions: BeforeAgentStartEvent["systemPromptOptions"] = {
