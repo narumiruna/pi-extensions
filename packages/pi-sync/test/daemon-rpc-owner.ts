@@ -11,6 +11,7 @@ interface WireRecord {
   operation?: string;
   facts?: ClientFacts;
   contact?: string;
+  bootstrapReplyDropped?: boolean;
   job?: Pick<JobView, "id" | "phase" | "error" | "result">;
   error?: { name: string; message: string };
   release?: {
@@ -100,6 +101,7 @@ export async function startObservableRpcOwner(agent: string, signal: AbortSignal
     expire: (holdIdlePolls = false) => control<ClientFacts[]>("expire", holdIdlePolls),
     release: () => control<void>("release"),
     dropQueueRelease: (fault: QueueReleaseFault) => control<void>("drop-queue-release", fault),
+    dropBootstrapReply: () => control<void>("drop-bootstrap-reply"),
     inspect: () => control<WireRecord[]>("inspect"),
     installs: () => control<number>("installs"),
     async stop() {

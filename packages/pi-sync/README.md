@@ -119,6 +119,8 @@ Unresolved paths stay unchanged on each side. A backup and recovery journal prot
 
 ### Restore sync access
 
+If `/sync` or `pi_sync_debug` reports an unavailable session binding, check for pending recovery before using `/reload` to reattach Pi Sync. Reload can run an already enabled [Startup transfer](#opt-in-automatic-transfer); it does not resolve uncertain writes. After reattaching, check `/sync daemon status` before retrying a transfer. If daemon ownership or cleanup is uncertain, follow the [daemon recovery guide](./docs/daemon-migration.md#recover-from-uncertain-daemon-cleanup) instead of retrying.
+
 While an operation is running, the manager shows its command and process ID, disables sync and settings changes, and puts **Refresh operation status** first.
 When an active guard still protects lock metadata, the manager asks you to wait because another Pi Sync process may be starting or finishing.
 It never offers lock removal while an owner or guard may still be active.

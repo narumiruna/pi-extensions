@@ -12,6 +12,7 @@ const engine = createEngineService(root);
 const wire = [];
 const releases = new Map();
 let dropRelease;
+let dropBootstrap = false;
 let installs = 0;
 const rename = fs.rename;
 const applyTarget = path.join(root, "AGENTS.md");
@@ -66,6 +67,12 @@ http.createServer = (listener) =>
     const end = response.end;
     response.end = function (body, ...args) {
       const { result, error } = JSON.parse(body);
+      if (dropBootstrap && method === "startup.bootstrap" && result === true && !error) {
+        dropBootstrap = false;
+        record.bootstrapReplyDropped = true;
+        response.destroy();
+        return this;
+      }
       if (record.release) {
         record.release.accepted = this.statusCode === 200 && !error;
         if (record.release.accepted && dropRelease === "after-accept") {
@@ -134,6 +141,10 @@ async function perform(command, option) {
       if (dropRelease || !["before-accept", "after-accept"].includes(option))
         throw new Error("Invalid or overlapping queue-release fault.");
       dropRelease = option;
+      return;
+    case "drop-bootstrap-reply":
+      if (dropBootstrap) throw new Error("Overlapping bootstrap fault.");
+      dropBootstrap = true;
       return;
     case "inspect":
       return wire;
