@@ -1,5 +1,11 @@
 # @narumitw/pi-github-pr
 
+## 0.49.11
+
+### Patch Changes
+
+- aede3f3: Skip background Git and pull-request checks in print and JSON modes, where there is no statusline output.
+
 ## 0.49.10
 
 ### Patch Changes

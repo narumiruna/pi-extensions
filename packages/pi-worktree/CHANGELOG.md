@@ -1,5 +1,11 @@
 # @narumitw/pi-worktree
 
+## 0.51.16
+
+### Patch Changes
+
+- 6197738: Load Git worktree management only when `/worktree` runs in TUI or RPC mode. Keep settings reload and shutdown ordering unchanged, and discard a pending menu if its session changes.
+
 ## 0.51.15
 
 ### Patch Changes

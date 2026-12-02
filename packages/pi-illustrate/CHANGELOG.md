@@ -1,5 +1,11 @@
 # @narumitw/pi-illustrate
 
+## 0.2.7
+
+### Patch Changes
+
+- 6197738: Reduce startup work by loading only Kit's terminal sanitizer instead of the full Kit library. Diagram rendering and terminal output are unchanged.
+
 ## 0.2.6
 
 ### Patch Changes

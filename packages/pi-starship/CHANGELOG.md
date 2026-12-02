@@ -1,5 +1,11 @@
 # @narumitw/pi-starship
 
+## 0.68.1
+
+### Patch Changes
+
+- aede3f3: Defer Git, GitHub pull request, and GitLab merge request collection code until the configured footer needs it.
+
 ## 0.68.0
 
 ### Minor Changes

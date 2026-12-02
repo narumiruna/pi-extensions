@@ -1,5 +1,11 @@
 # @narumitw/pi-lsp
 
+## 0.49.13
+
+### Patch Changes
+
+- aede3f3: Load the LSP client only when a selected tool route needs to start a server. Keep tool registration, configuration checks, and session shutdown behavior unchanged.
+
 ## 0.49.12
 
 ### Patch Changes

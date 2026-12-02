@@ -1,5 +1,11 @@
 # @narumitw/pi-subagents
 
+## 4.1.5
+
+### Patch Changes
+
+- aede3f3: Defer attachment validation and child launcher loading until the first spawn, while keeping tools and messaging ready at session start.
+
 ## 4.1.4
 
 ### Patch Changes

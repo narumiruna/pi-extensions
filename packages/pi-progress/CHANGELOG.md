@@ -2,6 +2,12 @@
 
 This changelog retains the published `@narumitw/pi-todo` predecessor history below the first `pi-progress` release.
 
+## 0.8.6
+
+### Patch Changes
+
+- aede3f3: Load the Progress settings screen on first use in TUI mode instead of at startup. RPC still reports the settings file path without opening the editor.
+
 ## 0.8.5
 
 ### Patch Changes

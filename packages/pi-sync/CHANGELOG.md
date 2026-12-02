@@ -1,5 +1,11 @@
 # @narumitw/pi-sync
 
+## 0.70.6
+
+### Patch Changes
+
+- a71f120: Reduce cold Pi Sync startup work by loading client diagnostics only when enabled or used, and loading the sync state reader only when a check or command needs it. Session protection, daemon admission, and recovery still finish at the same readiness boundaries.
+
 ## 0.70.5
 
 ### Patch Changes

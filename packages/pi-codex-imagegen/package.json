@@ -1,6 +1,6 @@
 {
   "name": "@narumitw/pi-codex-imagegen",
-  "version": "0.2.8",
+  "version": "0.2.9",
   "description": "Pi image generation through the Codex image endpoint, without a Codex agent.",
   "type": "module",
   "license": "MIT",

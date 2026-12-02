@@ -1,5 +1,11 @@
 # @narumitw/pi-inline
 
+## 0.8.1
+
+### Patch Changes
+
+- 6197738: Reduce startup time by loading the settings UI on the first `/inline` command and shipping a generated Pi runtime. Build Inline before loading its package directory from a local checkout; the source entry remains available for development.
+
 ## 0.8.0
 
 ### Minor Changes
