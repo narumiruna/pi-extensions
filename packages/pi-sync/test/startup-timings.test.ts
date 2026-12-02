@@ -210,11 +210,19 @@ test("startup reports uncertain readiness after retiring the current client", as
     });
     const mock = createMockPi();
     const context = createMockContext({ mode: "tui" });
+    const loadCommandHandler = vi.fn(async () => {
+      throw new Error("Unexpected command load after retirement");
+    });
     try {
-      sync(mock.pi);
+      sync(mock.pi, { loadCommandHandler });
       await mock.events.get("session_start")?.[0]?.({}, context.ctx);
       assert.equal(bootstrap.mock.calls.length, 1);
       assert.ok(context.notifications.some(({ message }) => message.includes("Startup readiness is uncertain")));
+      const command = mock.commands.get("sync");
+      assert.ok(command);
+      await command.handler("daemon status", context.ctx);
+      assert.match(context.notifications.at(-1)?.message ?? "", /session binding is unavailable.*\/reload/u);
+      assert.equal(loadCommandHandler.mock.calls.length, 0);
     } finally {
       bootstrap.mockRestore();
       await mock.events.get("session_shutdown")?.[0]?.({ reason: "reload" }, context.ctx);

@@ -51,6 +51,8 @@ test("generated Jiti runtime reviews and stops a daemon through RPC without star
       const replacement = await findDaemon(root);
       assert.ok(replacement);
       assert.notEqual(replacement.identity.instance, owner.identity.instance);
+      await command.handler("daemon status", ctx);
+      assert.match(notifications.at(-1)?.message ?? "", new RegExp(`PID: ${replacement.identity.pid}`, "u"));
       assert.ok(!notifications.some((item) => item.level === "error"));
     } finally {
       for (const shutdown of extension?.handlers.get("session_shutdown") ?? [])

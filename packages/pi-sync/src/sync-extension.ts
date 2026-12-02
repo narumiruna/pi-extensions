@@ -3,6 +3,7 @@ import { completeSyncArguments, retiredSyncCommandGuidance, splitArgs } from "./
 import {
   bindPiDaemonClient,
   installPiDaemonHost,
+  PI_SYNC_BINDING_UNAVAILABLE,
   type PiDaemonClient,
   withPiDaemonClient,
 } from "./daemon/pi-client.js";
@@ -20,46 +21,57 @@ import { createSyncAttentionController } from "./ui/sync-attention.js";
 import { createSyncStatusPublisher } from "./ui/sync-status.js";
 import { safeTerminalText } from "./ui/terminal-text.js";
 
+type SyncSession = {
+  client: PiDaemonClient;
+  abort: AbortController;
+  check: ReturnType<typeof createStartupCheck>;
+  presence?: ReturnType<typeof sessionPresence>;
+  releaseStatus: () => void;
+  initialization: Promise<AnySyncConfig | false | undefined>;
+  shutdown?: { abort?: AbortController; done: Promise<void> };
+};
+
 export default function sync(pi: ExtensionAPI, dependencies: Partial<SyncDependencies> = {}) {
   installPiDaemonHost();
   const loaders = createSyncLoaders(dependencies);
   const attention = createSyncAttentionController();
   const status = createSyncStatusPublisher(pi.events);
   const publishTimings = registerStartupTimings(pi);
-  const check = createStartupCheck(loaders, attention, 30_000, publishTimings);
-  let sessionAbort = new AbortController();
-  let shutdownAbort: AbortController | undefined;
-  let initialization = Promise.resolve<AnySyncConfig | false | undefined>(undefined);
-  let owner: PiDaemonClient | undefined;
-  let ownerManager: ExtensionContext["sessionManager"] | undefined;
-  let presence: ReturnType<typeof sessionPresence> | undefined;
-  const exposeDebugTool = registerPiSyncDebug(pi, (ctx) =>
-    owner?.debugEnabled && !sessionAbort.signal.aborted && ownerManager === ctx.sessionManager
-      ? { client: owner, signal: sessionAbort.signal }
-      : undefined,
-  );
+  const beforeStart = new AbortController();
+  let session: SyncSession | undefined;
+  const sessionFor = (ctx: ExtensionContext) => (session?.client.isFor(ctx.sessionManager) ? session : undefined);
+  const owns = (current: SyncSession) => session === current && current.client.isCurrent();
+  const exposeDebugTool = registerPiSyncDebug(pi, (ctx) => {
+    const current = sessionFor(ctx);
+    if (current?.client.debugEnabled) return { client: current.client, signal: current.client.signal };
+  });
 
   pi.registerCommand("sync", {
     description: "Sync Pi settings through Git, WebDAV, R2, or S3-compatible storage",
     getArgumentCompletions: completeSyncArguments,
     handler: async (args, ctx) => {
-      if (!ctx.hasUI) throw new Error("/sync requires TUI or RPC mode so results and safety prompts are observable.");
+      if (!ctx.hasUI || (ctx.mode !== "tui" && ctx.mode !== "rpc"))
+        throw new Error("/sync requires TUI or RPC mode so results and safety prompts are observable.");
       const retired = retiredSyncCommandGuidance(splitArgs(args)[0]);
       if (retired) {
         ctx.ui.notify(retired, "warning");
         return;
       }
-      status.bind(ctx);
-      const signal = sessionAbort.signal;
-      const client = owner;
-      if (!client || ownerManager !== ctx.sessionManager) {
-        if (splitArgs(args)[0] !== "help") throw new Error("pi-sync session is not ready.");
+      const current = sessionFor(ctx);
+      if (!current || !owns(current)) {
+        if (beforeStart.signal.aborted || splitArgs(args)[0] !== "help") {
+          ctx.ui.notify(PI_SYNC_BINDING_UNAVAILABLE, "error");
+          return;
+        }
+        status.bind(ctx);
         const commands = await loaders.commands();
-        if (signal.aborted || owner) return;
+        if (beforeStart.signal.aborted) return;
         ctx.isIdle();
-        await commands.handleCommand(args, ctx, signal, loaders, attention);
+        await commands.handleCommand(args, ctx, beforeStart.signal, loaders, attention);
         return;
       }
+      const { client, check, initialization } = current;
+      const { signal } = client;
       const reload = new AbortController();
       const commandSignal = combineSignals(signal, reload.signal);
       try {
@@ -69,7 +81,10 @@ export default function sync(pi: ExtensionAPI, dependencies: Partial<SyncDepende
             const [command, action, ...extra] = splitArgs(args);
             const recover = command === "daemon" && action === "recover";
             const ready = recover ? undefined : await initialization;
-            if (signal.aborted || owner !== client) return;
+            if (!owns(current)) {
+              if (session === current && !signal.aborted) ctx.ui.notify(PI_SYNC_BINDING_UNAVAILABLE, "error");
+              return;
+            }
             const needsDaemonRecovery = () => client.ownershipCleanupRequired;
             if (recover || (!command && needsDaemonRecovery())) {
               if (recover && extra.length) {
@@ -77,7 +92,7 @@ export default function sync(pi: ExtensionAPI, dependencies: Partial<SyncDepende
                 return;
               }
               const commands = await loaders.commands();
-              if (signal.aborted || owner !== client) return;
+              if (!owns(current)) return;
               await commands.handleCommand(
                 args,
                 ctx,
@@ -95,9 +110,9 @@ export default function sync(pi: ExtensionAPI, dependencies: Partial<SyncDepende
             try {
               await client.setBusy("command", true, requiresContact);
               busyPublished = requiresContact;
-              if (signal.aborted || owner !== client) return;
+              if (!owns(current)) return;
               if (!daemonStatus) await check.stop();
-              if (signal.aborted || owner !== client) return;
+              if (!owns(current)) return;
               if (
                 ready === false &&
                 command !== "help" &&
@@ -113,12 +128,12 @@ export default function sync(pi: ExtensionAPI, dependencies: Partial<SyncDepende
               }
               if (command === "unlock" || command === "migrate-state") {
                 const { stateDirectoryMigrationNotice } = await import("./state/state-directory.js");
-                if (signal.aborted || owner !== client) return;
+                if (!owns(current)) return;
                 // Recovery cannot guess an authoritative root when roots coexist or are unsafe.
                 stateDirectoryMigrationNotice();
               }
               const commands = await loaders.commands();
-              if (signal.aborted || owner !== client) return;
+              if (!owns(current)) return;
               await commands.handleCommand(
                 args,
                 ctx,
@@ -130,12 +145,12 @@ export default function sync(pi: ExtensionAPI, dependencies: Partial<SyncDepende
               );
             } catch (error) {
               client.recordOwnershipFailure(error);
-              if (!commandSignal.aborted && owner === client) {
+              if (!commandSignal.aborted && owns(current)) {
                 ctx.ui.notify(`pi-sync command unavailable: ${safeTerminalText(errorMessage(error))}`, "error");
                 if (command === "unlock" || command === "migrate-state") throw error;
               }
             } finally {
-              if (!signal.aborted && owner === client) {
+              if (owns(current)) {
                 // Recovery can publish busy facts after bypassing the initial contact check.
                 const publish = busyPublished || daemonStatus || command === "unlock" || command === "migrate-state";
                 // Release local busy state even if contact failed; do not mask the command result.
@@ -144,9 +159,10 @@ export default function sync(pi: ExtensionAPI, dependencies: Partial<SyncDepende
             }
           },
           reload,
+          client,
         );
         // Pi reload awaits our shutdown hook. Neither daemon work nor old UI may await reload.
-        if (!signal.aborted && owner === client && client.canReload(reload)) await ctx.reload();
+        if (owns(current) && client.canReload(reload)) await ctx.reload();
       } finally {
         client.releaseReload(reload);
         reload.abort();
@@ -154,52 +170,94 @@ export default function sync(pi: ExtensionAPI, dependencies: Partial<SyncDepende
     },
   });
   pi.on("session_start", async (event, ctx) => {
-    const previousClient = owner;
-    shutdownAbort?.abort(new DOMException("Session replaced", "AbortError"));
-    shutdownAbort = undefined;
-    sessionAbort.abort(new DOMException("Session replaced", "AbortError"));
-    const releaseStatus = status.start(ctx);
-    sessionAbort = new AbortController();
-    const signal = sessionAbort.signal;
-    const client = bindPiDaemonClient(ctx, signal, publishTimings);
-    owner = client;
-    ownerManager = ctx.sessionManager;
-    const registration = sessionPresence(client.root, ctx.sessionManager, event?.previousSessionFile);
-    presence = registration;
-    const replacementFile = ctx.sessionManager.getSessionFile?.();
-    attention.reset(ctx);
-    const previous = initialization;
-    initialization = withPiDaemonClient(ctx, async () => {
-      await previous.catch(() => {});
-      if (signal.aborted || owner !== client) return false;
+    const previous = session;
+    const replaced = new DOMException("Session replaced", "AbortError");
+    beforeStart.abort(replaced);
+    previous?.shutdown?.abort?.abort(replaced);
+    previous?.abort.abort(replaced);
+    const previousCheck = previous?.check.stop();
+    const retirePrevious = async (replacementFile?: string) => {
+      if (!previous) return;
+      const shutdown = previous.shutdown?.done;
+      await previous.initialization.catch(() => {});
+      await previousCheck;
       try {
-        await registration.start(signal);
-        if (signal.aborted || owner !== client) return false;
-        await check.stop();
-        if (signal.aborted || owner !== client) return false;
-        if (previousClient) {
-          // Protect the replacement session before removing old session protection.
-          try {
-            await client.attachExisting({ allowUpgrade: true });
-          } catch {
-            /* Initialization below reports an unavailable owner. */
+        await (shutdown ?? previous.client.disposeForShutdown("resume", replacementFile));
+      } catch {
+        /* Plain, detached recovery owns uncertain grants; no closed ctx is retained. */
+      }
+    };
+    const abort = new AbortController();
+    let client: PiDaemonClient | undefined;
+    let releaseStatus: () => void;
+    try {
+      client = bindPiDaemonClient(ctx, abort.signal, publishTimings);
+      releaseStatus = status.start(ctx);
+    } catch (error) {
+      const retirement = retirePrevious();
+      if (previous && !previous.shutdown) previous.shutdown = { done: retirement };
+      abort.abort(error);
+      if (session === previous) {
+        try {
+          attention.reset(ctx);
+        } catch {}
+      }
+      await Promise.allSettled([retirement, client?.disposeForShutdown("resume")]);
+      previous?.releaseStatus();
+      if (session === previous) session = undefined;
+      throw error;
+    }
+    const { signal } = client;
+    const check = createStartupCheck(loaders, attention, 30_000, publishTimings);
+    const current: SyncSession = {
+      client,
+      abort,
+      check,
+      releaseStatus,
+      initialization: Promise.resolve(undefined),
+    };
+    session = current;
+    current.initialization = Promise.resolve().then(async () => {
+      try {
+        let replacementFile: string | undefined;
+        try {
+          if (previous) await previous.initialization.catch(() => {});
+          if (!owns(current)) return false;
+          client.validate();
+          const manager = ctx.sessionManager;
+          replacementFile = manager.getSessionFile?.();
+          current.presence = sessionPresence(client.root, manager, event?.previousSessionFile);
+          attention.reset(ctx);
+          await current.presence.start(signal);
+          if (previous) {
+            await previousCheck;
+            if (!owns(current)) return false;
+            // Protect the replacement session before removing old session protection.
+            try {
+              await client.attachExisting({ allowUpgrade: true });
+            } catch {
+              /* Initialization below reports an unavailable owner. */
+            }
           }
-          try {
-            await previousClient.disposeForShutdown("resume", replacementFile);
-          } catch {
-            /* Plain, detached recovery owns uncertain grants; no closed ctx is retained. */
-          }
-          await client.finishReattachment();
+        } finally {
+          await retirePrevious(replacementFile);
         }
-        if (signal.aborted || owner !== client) return false;
-        return (await startSession(ctx, signal, publishTimings))?.config;
+        if (!owns(current)) return false;
+        if (previous) await client.finishReattachment();
+        if (!owns(current)) return false;
+        return (await withPiDaemonClient(ctx, () => startSession(ctx, signal, publishTimings), undefined, client))
+          ?.config;
       } catch (error) {
-        if (!signal.aborted && owner === client) {
+        if (session === current && !signal.aborted) {
           try {
             ctx.isIdle();
             client.recordOwnershipFailure(error);
             if (ctx.hasUI) {
-              const advice = client.ownershipCleanupRequired ? " Open /sync to recover the daemon." : "";
+              const advice = !client.isCurrent()
+                ? ` ${PI_SYNC_BINDING_UNAVAILABLE}`
+                : client.ownershipCleanupRequired
+                  ? " Open /sync to recover the daemon."
+                  : "";
               ctx.ui.notify(`pi-sync recovery required: ${safeTerminalText(errorMessage(error))}${advice}`, "error");
             }
           } catch {
@@ -210,66 +268,90 @@ export default function sync(pi: ExtensionAPI, dependencies: Partial<SyncDepende
       }
     });
     try {
-      const ready = await initialization;
-      if (!signal.aborted && owner === client) exposeDebugTool(client.debugEnabled);
+      const ready = await current.initialization;
+      if (session === current && !signal.aborted) exposeDebugTool(client.debugEnabled);
       if (ready === false) {
         client.disableQueueReleaseUI();
-        releaseStatus();
+        current.releaseStatus();
       }
-      if (ready && !signal.aborted && owner === client && (ready.automatic || startupTransferEnabled(ready)))
-        await withPiDaemonClient(ctx, async () => {
-          check.start(
-            ctx,
-            signal,
-            ready,
-            client.debugEnabled ? (report) => client.recordDebug({ event: "startup-timings", report }) : undefined,
-          );
-        });
+      if (ready && owns(current) && (ready.automatic || startupTransferEnabled(ready)))
+        await withPiDaemonClient(
+          ctx,
+          async () => {
+            check.start(
+              ctx,
+              signal,
+              ready,
+              client.debugEnabled ? (report) => client.recordDebug({ event: "startup-timings", report }) : undefined,
+            );
+          },
+          undefined,
+          client,
+        );
     } catch (error) {
       client.disableQueueReleaseUI();
-      releaseStatus();
-      throw error;
+      current.releaseStatus();
+      if (owns(current)) throw error;
     }
   });
-  pi.on("agent_start", async (_event, ctx) => {
-    const client = owner;
-    if (!client || ownerManager !== ctx.sessionManager || sessionAbort.signal.aborted) return;
-    if (!ctx.hasUI || !["tui", "rpc"].includes(ctx.mode)) await client.attachExisting();
-    await client.setBusy("agent", true);
-    if (owner === client && !sessionAbort.signal.aborted) await check.interrupt(ctx);
-  });
-  pi.on("agent_settled", async (_event, ctx) => {
-    const client = owner;
-    if (!client || ownerManager !== ctx.sessionManager || sessionAbort.signal.aborted) return;
-    await client.setBusy("agent", false);
-    if (owner === client && !sessionAbort.signal.aborted)
-      await withPiDaemonClient(ctx, async () => {
-        check.settled(ctx);
-      });
-  });
-  pi.on("model_select", async (_event, ctx) => {
-    if (owner && ownerManager === ctx.sessionManager && !sessionAbort.signal.aborted) await owner.update();
-  });
-  const pauseForReplacement = async (event: { type: string; targetSessionFile?: string }, ctx: ExtensionContext) => {
-    const client = owner;
-    const registration = presence;
-    const signal = sessionAbort.signal;
-    if (!client || ownerManager !== ctx.sessionManager || signal.aborted) return;
-    const results = await Promise.allSettled([client.pauseForSessionChange(), check.stop()]);
-    if (owner !== client || signal.aborted) return { cancel: true };
-    if (results.some((result) => result.status === "rejected")) {
-      if (owner === client && !signal.aborted)
-        ctx.ui.notify(
-          "pi-sync could not drain its writer. Repair or stop the existing daemon before changing sessions.",
-          "error",
+
+  const whileOwned = async (ctx: ExtensionContext, action: (current: SyncSession) => Promise<void>) => {
+    const current = sessionFor(ctx);
+    if (!current || !owns(current)) return;
+    try {
+      await action(current);
+    } catch (error) {
+      if (owns(current)) throw error;
+    }
+  };
+  pi.on("agent_start", (_event, ctx) =>
+    whileOwned(ctx, async (current) => {
+      const { client, check } = current;
+      if (!ctx.hasUI || !["tui", "rpc"].includes(ctx.mode)) {
+        await client.attachExisting();
+        if (!owns(current)) return;
+      }
+      await client.setBusy("agent", true);
+      if (owns(current)) await check.interrupt(ctx);
+    }),
+  );
+  pi.on("agent_settled", (_event, ctx) =>
+    whileOwned(ctx, async (current) => {
+      const { client, check } = current;
+      await client.setBusy("agent", false);
+      if (owns(current))
+        await withPiDaemonClient(
+          ctx,
+          async () => {
+            check.settled(ctx);
+          },
+          undefined,
+          client,
         );
+    }),
+  );
+  pi.on("model_select", (_event, ctx) => whileOwned(ctx, ({ client }) => client.update()));
+
+  const pauseForReplacement = async (event: { type: string; targetSessionFile?: string }, ctx: ExtensionContext) => {
+    const current = sessionFor(ctx);
+    if (!current || current.client.signal.aborted) return;
+    const { client, presence, check } = current;
+    const { signal } = client;
+    if (!owns(current) || !presence) return { cancel: true };
+    const results = await Promise.allSettled([client.pauseForSessionChange(), check.stop()]);
+    if (!owns(current)) return { cancel: true };
+    if (results.some((result) => result.status === "rejected")) {
+      ctx.ui.notify(
+        "pi-sync could not drain its writer. Repair or stop the existing daemon before changing sessions.",
+        "error",
+      );
       return { cancel: true };
     }
     try {
-      await registration?.publish(event.targetSessionFile, !event.targetSessionFile, signal);
-      if (owner !== client || signal.aborted) return { cancel: true };
+      await presence.publish(event.targetSessionFile, !event.targetSessionFile, signal);
+      if (!owns(current)) return { cancel: true };
     } catch (error) {
-      if (owner === client && !signal.aborted && ctx.hasUI)
+      if (owns(current) && ctx.hasUI)
         ctx.ui.notify(`pi-sync could not protect the next session: ${safeTerminalText(errorMessage(error))}`, "error");
       return { cancel: true };
     }
@@ -278,70 +360,73 @@ export default function sync(pi: ExtensionAPI, dependencies: Partial<SyncDepende
   };
   pi.on("session_before_switch", pauseForReplacement);
   pi.on("session_before_fork", pauseForReplacement);
+
   pi.on("session_shutdown", async (event, ctx) => {
-    const releaseStatus = status.cleanupFor(ctx);
-    const client = owner;
-    const registration = presence;
-    if (!client || ownerManager !== ctx.sessionManager) {
-      releaseStatus();
+    const current = sessionFor(ctx);
+    if (!current) {
+      if (!session) status.cleanupFor(ctx)();
       return;
     }
+    if (current.shutdown) return current.shutdown.done;
+    const { client, check, initialization, releaseStatus } = current;
+    const canPush = owns(current);
     const controller = new AbortController();
-    shutdownAbort?.abort(new DOMException("Session shut down again", "AbortError"));
-    shutdownAbort = controller;
-    const signal = combineSignals(controller.signal, AbortSignal.timeout(30_000));
-    const reason = typeof event === "object" && event ? (event as { reason?: string }).reason : undefined;
-    const target =
-      typeof event === "object" && event ? (event as { targetSessionFile?: string }).targetSessionFile : undefined;
-    // Cancel old dialogs/settings work now, while the SDK context is still active.
-    sessionAbort.abort(new DOMException("Session shutting down", "AbortError"));
-    let shutdownClient: PiDaemonClient | undefined;
-    try {
-      await initialization.catch(() => {});
-      await check.stop();
-      if (signal.aborted || owner !== client) return;
-      await registration?.shutdown(target, signal);
-      if (signal.aborted || owner !== client) return;
-      if (reason !== "reload") {
-        shutdownClient = bindPiDaemonClient(ctx, signal, publishTimings);
-        await shutdownClient.setDebugPreference(client.debugEnabled);
-        if (signal.aborted || owner !== client) return;
-        await shutdownClient.setBusy("shutdown", true);
-        const attached = await shutdownClient.attachExisting();
-        if (!signal.aborted && owner === client && attached)
-          await withPiDaemonClient(ctx, () => autoPushSessions(ctx, signal, loaders));
-      }
-    } catch (error) {
-      if (!signal.aborted && owner === client) {
-        try {
-          ctx.ui.notify(`pi-sync shutdown skipped: ${safeTerminalText(errorMessage(error))}`, "warning");
-        } catch {
-          /* SDK context was replaced. */
-        }
-      }
-    } finally {
-      if (owner === client) {
-        owner = undefined;
-        ownerManager = undefined;
-        presence = undefined;
-        try {
-          attention.reset(ctx);
-        } catch {
-          /* Cleanup never depends on an active SDK context. */
-        }
-      }
+    const signal = AbortSignal.any([controller.signal, client.replacementSignal, AbortSignal.timeout(30_000)]);
+    const isEnding = () => session === current && !signal.aborted;
+    const reason = event?.reason;
+    const target = event && "targetSessionFile" in event ? event.targetSessionFile : undefined;
+    const done = Promise.resolve().then(async () => {
+      let shutdownClient: PiDaemonClient | undefined;
       try {
-        await client.disposeForShutdown(reason, target);
+        await initialization.catch(() => {});
+        await check.stop();
+        if (!isEnding()) return;
+        await current.presence?.shutdown(target, signal);
+        if (!isEnding() || !canPush || !client.ownsBinding() || reason === "reload") return;
+        const endingClient = client.createShutdownClient(ctx, signal);
+        shutdownClient = endingClient;
+        await endingClient.setDebugPreference(client.debugEnabled);
+        if (!isEnding() || !endingClient.isCurrent()) return;
+        await endingClient.setBusy("shutdown", true);
+        if (!isEnding() || !endingClient.isCurrent()) return;
+        const attached = await endingClient.attachExisting();
+        if (isEnding() && endingClient.isCurrent() && attached)
+          await withPiDaemonClient(ctx, (owned) => autoPushSessions(owned, signal, loaders), undefined, endingClient);
+      } catch (error) {
+        if (isEnding() && client.ownsBinding()) {
+          try {
+            ctx.ui.notify(`pi-sync shutdown skipped: ${safeTerminalText(errorMessage(error))}`, "warning");
+          } catch {
+            /* SDK context was replaced. */
+          }
+        }
       } finally {
+        if (session === current) {
+          if (client.ownsBinding()) {
+            try {
+              attention.reset(ctx);
+            } catch {
+              /* Cleanup never depends on an active SDK context. */
+            }
+          }
+        }
         try {
-          await shutdownClient?.disposeForShutdown(reason, target);
+          await client.disposeForShutdown(reason, target);
         } finally {
-          controller.abort();
-          releaseStatus();
+          try {
+            await shutdownClient?.disposeForShutdown(reason, target);
+          } finally {
+            controller.abort();
+            releaseStatus();
+            if (session === current) session = undefined;
+          }
         }
       }
-      if (shutdownAbort === controller) shutdownAbort = undefined;
-    }
+    });
+    current.shutdown = { abort: controller, done };
+    // Cancel old dialogs/settings work now, while the SDK context is still active.
+    current.abort.abort(new DOMException("Session shutting down", "AbortError"));
+    await done;
   });
 }
 export type { SyncDependencies } from "./sync/sync-loaders.js";

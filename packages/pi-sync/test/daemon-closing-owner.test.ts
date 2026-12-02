@@ -224,10 +224,7 @@ for (const invalidation of ["session cancellation", "disposal", "replacement", "
         f.exited.resolve();
         await rejected;
         await disposal;
-        assert.equal(
-          waitingSignal().aborted,
-          invalidation === "session cancellation" || invalidation === "request cancellation",
-        );
+        assert.equal(waitingSignal().aborted, invalidation !== "disposal");
         assert.equal(transport.ensure.mock.calls.length, 1);
         assert.equal(f.connections.length, 1);
         assert.equal(f.connections[0]?.run.mock.calls.length, 0);
@@ -578,7 +575,7 @@ test("an older compatible owner is protection-only unless an interactive replace
     try {
       const start = f.events.length;
       assert.equal(await replacement.attachExisting({ allowUpgrade: true }), true);
-      assert.deepEqual(transport.ensure.mock.calls, [[replacement.root, f.session.signal]]);
+      assert.deepEqual(transport.ensure.mock.calls, [[replacement.root, replacement.signal]]);
       assert.deepEqual(f.events.slice(start), ["new:attach"]);
       assert.equal(transport.stop.mock.calls.length, 0);
       assert.equal(transport.wait.mock.calls.length, 0);

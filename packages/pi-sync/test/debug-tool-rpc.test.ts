@@ -157,62 +157,68 @@ for (const [entry, debug] of [
   });
 }
 
-test.for([
+describe.each([
   { mode: "on", debug: true, allowed: true },
   { mode: "only", debug: true, allowed: true },
   { mode: "only", debug: false, allowed: true },
   { mode: "only", debug: true, allowed: false },
-] as const)("codemode $mode with debug=$debug and allowlisted=$allowed", async ({ mode, debug, allowed }, context) => {
-  const fixture = await createRpcFixture(context, [path.resolve("packages/pi-sync"), "builtin:codemode"], undefined, {
-    tools: ["read", "edit", "codemode", ...(allowed ? [name] : [])].join(","),
-    callTool: (request) =>
-      tools(request)?.some((tool) => tool.function.name === "codemode") && messages(request)?.at(-1)?.role === "user"
-        ? {
-            name: "codemode",
-            arguments: {
-              code: `return "${name}" in tools && ALL_TOOLS.some((tool) => tool.name === "${name}")
-  ? await tools.${name}({ action: "recheck" })
-  : "not callable";`,
-            },
-          }
-        : undefined,
-  });
-  const client = await fixture.prepare(async () => {
-    const pi = path.join(fixture.agent, "settings.json");
-    const sync = path.join(fixture.agent, "pi-sync.json");
-    await fs.writeFile(pi, JSON.stringify({ ...JSON.parse(await fs.readFile(pi, "utf8")), codemode: { mode } }));
-    await fs.writeFile(sync, JSON.stringify({ ...JSON.parse(await fs.readFile(sync, "utf8")), debug }));
-    const client = await fixture.connect();
-    await client.start();
-    return client;
+] as const)("codemode $mode with debug=$debug and allowlisted=$allowed", ({ mode, debug, allowed }) => {
+  let fixture: RpcFixture;
+  let client: SyncRpc;
+  beforeEach(async (context) => {
+    fixture = await createRpcFixture(context, [path.resolve("packages/pi-sync"), "builtin:codemode"], undefined, {
+      tools: ["read", "edit", "codemode", ...(allowed ? [name] : [])].join(","),
+      callTool: (request) =>
+        tools(request)?.some((tool) => tool.function.name === "codemode") && messages(request)?.at(-1)?.role === "user"
+          ? {
+              name: "codemode",
+              arguments: {
+                code: `return "${name}" in tools && ALL_TOOLS.some((tool) => tool.name === "${name}")
+    ? await tools.${name}({ action: "recheck" })
+    : "not callable";`,
+              },
+            }
+          : undefined,
+    });
+    client = await fixture.prepare(async () => {
+      const pi = path.join(fixture.agent, "settings.json");
+      const sync = path.join(fixture.agent, "pi-sync.json");
+      await fs.writeFile(pi, JSON.stringify({ ...JSON.parse(await fs.readFile(pi, "utf8")), codemode: { mode } }));
+      await fs.writeFile(sync, JSON.stringify({ ...JSON.parse(await fs.readFile(sync, "utf8")), debug }));
+      const client = await fixture.connect();
+      await client.start();
+      return client;
+    });
   });
 
-  await client.prompt("Recheck through codemode.");
-  assert.deepEqual(confirmations(client), []);
-  const [initial, followup] = fixture.requests;
-  assert.ok(initial && followup);
-  const expectedNames = mode === "on" ? ["read", "edit", "codemode", name] : ["codemode"];
-  assert.deepEqual(
-    tools(initial).map((tool) => tool.function.name),
-    expectedNames,
-  );
-  assert.deepEqual(tools(followup), tools(initial));
-  assert.deepEqual(messages(followup).slice(0, messages(initial).length), messages(initial));
+  test("preserves tool order and enforces the Debug mode and tool allowlist gates", async () => {
+    await client.prompt("Recheck through codemode.");
+    assert.deepEqual(confirmations(client), []);
+    const [initial, followup] = fixture.requests;
+    assert.ok(initial && followup);
+    const expectedNames = mode === "on" ? ["read", "edit", "codemode", name] : ["codemode"];
+    assert.deepEqual(
+      tools(initial).map((tool) => tool.function.name),
+      expectedNames,
+    );
+    assert.deepEqual(tools(followup), tools(initial));
+    assert.deepEqual(messages(followup).slice(0, messages(initial).length), messages(initial));
 
-  const definition = tools(initial).find((tool) => tool.function.name === (mode === "only" ? "codemode" : name));
-  const result = toolText(followup) ?? "";
-  assert.match(result, /Script completed/u);
-  if (debug && allowed) {
-    assert.ok(definition?.function.description.includes(mode === "on" ? `tools.${name}` : `### \`${name}\``));
-    assert.match(result, /"kind":"fresh"/u);
-    assert.doesNotMatch(result, /127\.0\.0\.1|AGENTS\.md|Test-owned parent instructions/u);
-    const methods = fixture.storage.requests.map(({ method }) => method);
-    assert.ok(methods.length > 0 && methods.every((method) => method === "GET" || method === "PROPFIND"));
-  } else {
-    assert.ok(!definition?.function.description.includes(name));
-    assert.match(result, /not callable/u);
-    assert.equal(fixture.storage.requests.length, 0);
-  }
+    const definition = tools(initial).find((tool) => tool.function.name === (mode === "only" ? "codemode" : name));
+    const result = toolText(followup) ?? "";
+    assert.match(result, /Script completed/u);
+    if (debug && allowed) {
+      assert.ok(definition?.function.description.includes(mode === "on" ? `tools.${name}` : `### \`${name}\``));
+      assert.match(result, /"kind":"fresh"/u);
+      assert.doesNotMatch(result, /127\.0\.0\.1|AGENTS\.md|Test-owned parent instructions/u);
+      const methods = fixture.storage.requests.map(({ method }) => method);
+      assert.ok(methods.length > 0 && methods.every((method) => method === "GET" || method === "PROPFIND"));
+    } else {
+      assert.ok(!definition?.function.description.includes(name));
+      assert.match(result, /not callable/u);
+      assert.equal(fixture.storage.requests.length, 0);
+    }
+  });
 });
 
 describe("existing startup checks with Debug mode", () => {
