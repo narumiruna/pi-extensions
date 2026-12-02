@@ -680,21 +680,28 @@ test("unlock reports when a dead owner's guard is still expiring", async () => {
   });
 });
 
-test("concurrent withLock calls never execute together", async () => {
+test("withLock rejects a competing call while the first holds the lock", async (context) => {
   await withTempHome(async () => {
-    let active = 0;
-    let maxActive = 0;
-    const run = () =>
-      withLock("test", async () => {
-        active += 1;
-        maxActive = Math.max(maxActive, active);
-        await new Promise((resolve) => setTimeout(resolve, 25));
-        active -= 1;
-      });
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const releaseHolder = () => release.resolve();
+    context.signal.addEventListener("abort", releaseHolder, { once: true });
+    const holder = withLock("holder", async () => {
+      entered.resolve();
+      await release.promise;
+    });
 
-    const results = await Promise.allSettled([run(), run()]);
-    assert.equal(results.filter((result) => result.status === "fulfilled").length, 1);
-    assert.equal(maxActive, 1);
+    try {
+      await Promise.race([entered.promise, holder.then(() => assert.fail("The holder did not acquire the lock."))]);
+      await assert.rejects(
+        withLock("contender", async () => assert.fail("The contender entered the critical section.")),
+        { code: "ELOCKED" },
+      );
+    } finally {
+      releaseHolder();
+      context.signal.removeEventListener("abort", releaseHolder);
+      await holder;
+    }
   });
 });
 

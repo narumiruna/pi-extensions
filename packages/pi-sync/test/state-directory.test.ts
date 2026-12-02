@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { fork } from "node:child_process";
+import { once } from "node:events";
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "vitest";
@@ -166,16 +168,49 @@ test("active state access defers migration without moving or recreating the lega
   });
 });
 
-test("concurrent upgraded processes serialize one migration", async () => {
+test("a second process defers migration while the first holds the guard", async (context) => {
   await withTempHome(async (agentDir) => {
     const legacy = path.join(agentDir, ".pisync");
+    const canonical = path.join(agentDir, "pi-sync");
     mkdirSync(legacy, { recursive: true });
     writeFileSync(path.join(legacy, "default.state.json"), "state");
 
-    const results = await Promise.all([migrateLegacyStateDirectory(), migrateLegacyStateDirectory()]);
+    const child = fork(new URL("./fixtures/state-migration.mjs", import.meta.url), [agentDir], {
+      execArgv: [],
+      stdio: ["ignore", "ignore", "inherit", "ipc"],
+    });
+    const closed = new Promise<[number | null, NodeJS.Signals | null]>((resolve) => {
+      child.once("close", (code, signal) => resolve([code, signal]));
+    });
+    const close = async () => {
+      if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+      await closed;
+    };
+    context.onTestFinished(close);
 
-    assert.deepEqual(results.map((result) => result.status).sort(), ["migrated", "ready"]);
-    assert.equal(readFileSync(path.join(stateDir(), "default.state.json"), "utf8"), "state");
+    try {
+      const [message] = await Promise.race([
+        once(child, "message", { signal: context.signal }),
+        closed.then(([code, signal]) =>
+          assert.fail(`Migration process exited before publication (${code ?? signal}).`),
+        ),
+      ]);
+      assert.equal(message, "guard-held");
+
+      assert.equal((await migrateLegacyStateDirectory()).status, "deferred");
+      assert.equal(existsSync(canonical), false);
+      assert.equal(readFileSync(path.join(legacy, "default.state.json"), "utf8"), "state");
+
+      await new Promise<void>((resolve, reject) => {
+        child.send("publish", (error) => (error ? reject(error) : resolve()));
+      });
+      assert.deepEqual(await closed, [0, null]);
+      assert.equal((await migrateLegacyStateDirectory()).status, "ready");
+      assert.equal(existsSync(legacy), false);
+      assert.equal(readFileSync(path.join(canonical, "default.state.json"), "utf8"), "state");
+    } finally {
+      await close();
+    }
   });
 });
 

@@ -6,7 +6,7 @@ import path from "node:path";
 import { test } from "vitest";
 import { parseGitBlobBatch, readGitBlobs, runGit } from "../src/backends/git/git-runner.js";
 
-test("Git runner strips inherited Git control variables and closes stdin", async () => {
+test("Git runner strips inherited Git control variables", async () => {
   const previous = process.env.GIT_DIR;
   const root = mkdtempSync(path.join(os.tmpdir(), "pi-sync-git-env-"));
   process.env.GIT_DIR = "/credential-bearing/untrusted/repository";
@@ -34,6 +34,12 @@ test("Git runner strips inherited Git control variables and closes stdin", async
     if (previous === undefined) delete process.env.GIT_DIR;
     else process.env.GIT_DIR = previous;
   }
+});
+
+test("Git runner closes stdin when there is no input", async () => {
+  const alias = "!if IFS= read -r line; then exit 1; fi; printf eof";
+  const result = await runGit(["-c", `alias.eof=${alias}`, "eof"], { timeoutMs: 2_500 });
+  assert.equal(result.stdout.toString("utf8"), "eof");
 });
 
 test("Git runner reports a missing executable without hanging", async () => {
