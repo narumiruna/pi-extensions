@@ -103,7 +103,7 @@ export async function createRpcFixture(
     return disposal;
   });
   const setup = (async () => {
-    root = await fs.mkdtemp(path.join(os.tmpdir(), "pi-sync-rpc-"));
+    root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "pi-sync-rpc-")));
     context.signal.throwIfAborted();
     agent = path.join(root, "agent");
     cwd = path.join(root, "project");

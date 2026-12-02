@@ -71,7 +71,7 @@ function assertApplied(pulling: Awaited<ReturnType<typeof prepare>>["pulling"]) 
 let fixture: RpcFixture;
 let prepared: Awaited<ReturnType<typeof prepare>>;
 beforeEach(async (context) => {
-  fixture = await createRpcFixture(context);
+  fixture = await createRpcFixture(context, path.resolve("packages/pi-sync"));
   prepared = await fixture.prepare(() => prepare(fixture));
 });
 
