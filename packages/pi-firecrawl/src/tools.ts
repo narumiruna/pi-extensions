@@ -1,10 +1,12 @@
+import { StringEnum } from "@earendil-works/pi-ai";
 import { DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES, defineTool, formatSize } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { cleanObject, firecrawlRequest, jsonResult, withStatus } from "./client.js";
 import { FIRECRAWL_TOOL_NAMES } from "./tool-names.js";
 
 const StringArray = Type.Array(Type.String());
-const SitemapOption = Type.Union([Type.Literal("include"), Type.Literal("skip"), Type.Literal("only")], {
+const SITEMAP_OPTIONS = ["include", "skip", "only"] as const;
+const SitemapOption = StringEnum(SITEMAP_OPTIONS, {
   description: 'Sitemap handling: "include", "skip", or "only".',
 });
 const OUTPUT_LIMIT_DESCRIPTION = `Output is truncated to ${DEFAULT_MAX_LINES} lines or ${formatSize(DEFAULT_MAX_BYTES)}; complete truncated responses are saved temporarily and their path is returned.`;
