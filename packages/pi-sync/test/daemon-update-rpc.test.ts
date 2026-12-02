@@ -20,7 +20,7 @@ const daemonManifest = "dist/daemon/package.json";
 const daemonBuildId = "dist/daemon/dist/build-id.json";
 const oldVersion = "0.0.0";
 const oldId = "0".repeat(64);
-async function setup(context: TestContext, older: boolean, includeSessions = false) {
+async function setupDaemon(context: TestContext, older: boolean, includeSessions = false) {
   let cleanup: (() => Promise<void>) | undefined;
   const installation = await fs.mkdtemp(path.join(source, ".pi-sync-build-test-"));
   context.onTestFinished(async () => {
@@ -58,15 +58,14 @@ async function setup(context: TestContext, older: boolean, includeSessions = fal
       }
     },
   );
-  const { agent, requests, cwd } = fixture;
+  const { agent } = fixture;
   if (includeSessions) {
     const file = path.join(agent, "pi-sync.json");
     const settings = JSON.parse(await fs.readFile(file, "utf8"));
     settings.syncSetups.home.sync.include.push("sessions");
     await fs.writeFile(file, JSON.stringify(settings));
   }
-  const client = await fixture.connect();
-  await client.start();
+  await fixture.startDaemon();
   const original = await inspectDaemonStatus(agent);
   assert.ok(original.running);
   assert.equal(original.buildVersion, older ? oldVersion : original.expectedBuildVersion);
@@ -79,16 +78,19 @@ async function setup(context: TestContext, older: boolean, includeSessions = fal
       ),
     );
   return {
-    agent,
-    cwd,
-    client,
+    ...fixture,
     original,
-    requests,
-    storage: fixture.storage,
-    connect: fixture.connect,
     installNewBuild,
-    restart: () => run("restart", agent),
+    restart: () => fixture.prepare(() => run("restart", agent)),
   };
+}
+
+async function setup(context: TestContext, older: boolean, includeSessions = false) {
+  const staged = await setupDaemon(context, older, includeSessions);
+  const client = await staged.connect();
+  await client.start();
+  assert.deepEqual(await inspectDaemonStatus(staged.agent), staged.original);
+  return { ...staged, client };
 }
 
 describe("diagnostics without an attached owner", () => {
@@ -345,13 +347,12 @@ describe("after a same-version build update", () => {
 });
 
 describe("explicit same-version restart", () => {
-  let staged: Awaited<ReturnType<typeof setup>>;
+  let staged: Awaited<ReturnType<typeof setupDaemon>>;
   beforeEach(async (context) => {
-    staged = await setup(context, false);
+    staged = await setupDaemon(context, false);
     await staged.installNewBuild();
-    await staged.client.close();
   });
-  test("the intended CLI replaces the original build", async () => {
+  test("the intended CLI replaces the original idle build", async () => {
     const { agent, original, requests, restart } = staged;
     await restart();
     const replacement = await inspectDaemonStatus(agent);
