@@ -24,8 +24,6 @@ const RATIO_WINDOWS = [
  * Live responses observed on 2026-09-12 omit both `used` and `remaining` on untouched rows and may report only
  * `remaining` once usage starts, so a row with a positive `limit` and no counters means zero usage, and when only
  * one counter is present the other is derived from `limit`. Counters that are present but malformed stay rejected.
- * Live responses observed on 2026-12-02 report the weekly ratio row as `limit_7d` next to `limit_5h`, so both
- * `limit_week` and `limit_7d` map to the weekly window and the first valid ratio wins when a response carries both.
  */
 export function normalizeKimiCodingUsagePayload(payload: KimiCodingUsagePayload, capturedAt: number): UsageReport {
   const root = asObject(payload);
@@ -71,12 +69,12 @@ export function normalizeKimiCodingUsagePayload(payload: KimiCodingUsagePayload,
   if (usages) {
     const ratioWindowIds = new Set<string>();
     for (const window of RATIO_WINDOWS) {
+      if (ratioWindowIds.has(window.id)) continue;
       const raw = usages[window.key];
       if (raw === undefined || ("windowMinutes" in window && explicitWindows.has(window.windowMinutes))) continue;
       const bucket = parseRatioWindow(raw, window.id, window.label);
       if (bucket) {
-        if (ratioWindowIds.has(bucket.id)) continue;
-        ratioWindowIds.add(bucket.id);
+        ratioWindowIds.add(window.id);
         buckets.push({
           ...bucket,
           ...("windowMinutes" in window ? { windowMinutes: window.windowMinutes } : {}),

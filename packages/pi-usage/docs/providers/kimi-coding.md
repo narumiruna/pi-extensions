@@ -19,7 +19,8 @@ Live responses omit both `used` and `remaining` on untouched rows and may report
 A monthly-plan response reported in [issue #1390](https://github.com/narumiruna/pi-extensions/issues/1390) supplies `usages.limit_month_total.used_ratio` without a count-based monthly row; the extension shows its remaining percentage and `reset_time` as a monthly bucket without inventing a fixed month duration.
 Monthly ratio support is verified with sanitized fixtures, not an authenticated live-account check. A maintainer with an eligible Kimi account can compare `/usage` and the statusline with the account's monthly quota; live response and wallet behavior remain unverified by these fixtures.
 The same map can supply `limit_5h`, `limit_week`, or the equivalent `limit_7d` weekly key when those windows are not present in `limits` or `usage`; `limit_month_code` is not a second total quota.
-When a response carries both weekly ratio keys, `limit_week` wins and `limit_7d` is ignored.
+If `limit_week` has a valid ratio, the extension ignores `limit_7d`, even if that row is malformed.
+If `limit_week` is absent or has an invalid ratio, the extension uses `limit_7d` when its ratio is valid.
 Explicit count-based windows with identifiable durations take precedence, including duplicate or malformed count rows, so ratio rows cannot mask their unavailable state.
 Ratios must be finite numbers between zero and one; unknown map keys, malformed rows, invalid timestamps, and unknown count-based units do not receive guessed semantics.
 The top-level wallet may be `boosterWallet` or `booster_wallet` (the former takes precedence when both are present); its nested fields retain their existing camelCase validation.

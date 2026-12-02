@@ -193,16 +193,54 @@ test("Kimi ratio-only plans accept limit_7d as the weekly ratio key", () => {
   assert.equal(report.notes, undefined);
 });
 
-test("Kimi weekly ratio keeps limit_week when limit_7d is also present", () => {
+test.each([
+  {
+    name: "prefers limit_week when both ratios are valid",
+    week: 0.25,
+    sevenDays: 0.9,
+    weeklyUsed: [25],
+    malformed: false,
+  },
+  {
+    name: "ignores a malformed limit_7d after a valid limit_week",
+    week: 0.25,
+    sevenDays: 1.5,
+    weeklyUsed: [25],
+    malformed: false,
+  },
+  {
+    name: "falls back to limit_7d after a malformed limit_week",
+    week: 1.5,
+    sevenDays: 0.9,
+    weeklyUsed: [90],
+    malformed: true,
+  },
+  {
+    name: "omits the weekly window when both ratios are malformed",
+    week: 1.5,
+    sevenDays: -0.1,
+    weeklyUsed: [],
+    malformed: true,
+  },
+])("Kimi weekly ratio $name", ({ week, sevenDays, weeklyUsed, malformed }) => {
   const report = normalizeKimiCodingUsagePayload(
-    { usages: { limit_week: { used_ratio: 0.25 }, limit_7d: { used_ratio: 0.9 } } },
+    {
+      usages: {
+        limit_5h: { used_ratio: 0.5 },
+        limit_week: { used_ratio: week },
+        limit_7d: { used_ratio: sevenDays },
+      },
+    },
     710,
   );
   assert.deepEqual(
-    report.buckets.map((bucket) => [bucket.id, bucket.used]),
-    [["weekly", 25]],
+    report.buckets.filter((bucket) => bucket.id === "weekly").map((bucket) => bucket.used),
+    weeklyUsed,
   );
-  assert.equal(report.notes, undefined);
+  assert.deepEqual(
+    report.notes,
+    malformed ? ["Unsupported, malformed, or duplicate plan windows were unavailable."] : undefined,
+  );
 });
 
 test("Kimi explicit weekly count windows take precedence over the limit_7d ratio", () => {
