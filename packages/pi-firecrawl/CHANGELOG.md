@@ -1,5 +1,15 @@
 # @narumitw/pi-firecrawl
 
+## 0.52.0
+
+### Minor Changes
+
+- 0365b5e: Migrate `@narumitw/pi-firecrawl` from the Firecrawl v1 API to v2 before the December 10, 2026 v1 shutdown. Update the default base URL to `https://api.firecrawl.dev/v2`, replace v1-only scrape/crawl/map parameters (`jsonOptions`, `allowBackwardLinks`, `ignoreSitemap`, `sitemapOnly`) with their v2 equivalents (`formats` object items, `crawlEntireDomain`, `sitemap`), remove `maxDepth`, and add `maxDiscoveryDepth`. Note that `maxDiscoveryDepth` is not equivalent to `maxDepth`: it limits link hops rather than URL path segments (so a deeply nested page linked from the root can pass `maxDiscoveryDepth: 1`); use `includePaths` or `excludePaths` for path-depth filtering.
+
+### Patch Changes
+
+- 7e6178d: Migrate the old hosted Firecrawl v1 URL to v2 when it is set through either endpoint environment variable. This includes equivalent HTTPS URLs with the default port or a mixed-case hostname. Leave custom URLs unchanged. Reject retired v1 request options before sending them and show their replacements. Keep the five-result search default unless the caller sets a limit.
+
 ## 0.51.6
 
 ### Patch Changes
