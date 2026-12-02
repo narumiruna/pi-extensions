@@ -430,15 +430,19 @@ async function saveToChosenProfile(
   raw: string,
 ): Promise<ProfileDocument | "close" | undefined> {
   const { settingsPath } = options;
-  const profiles = listProfiles(settingsPath);
+  let unreadable = false;
+  const profiles = listProfiles(settingsPath, () => {
+    unreadable = true;
+  });
   const invalid = new Set(profiles.filter((profile) => !candidateFor(options, profile.rawDocument).loaded));
   const selected = await runLiveChoice(ctx, {
     title: "Save draft to a profile",
+    lines: unreadable ? ["Some profiles are not listed because they could not be read."] : undefined,
     items: [
       { id: NEW_PROFILE, label: "New profile…", description: "Enter a profile name" },
       ...profiles.map((profile) => ({
         id: documentId(profile),
-        label: safe(profile.name),
+        label: displayProfileName(profile.name),
         description: invalid.has(profile) ? "Invalid profile · repair in Profiles" : "Replace after confirmation",
         disabled: invalid.has(profile),
       })),
@@ -470,7 +474,7 @@ async function saveToChosenProfile(
     if (!profile) return undefined;
   }
 
-  const filename = safe(`${profile.name}.toml`);
+  const filename = displayProfileName(`${profile.name}.toml`);
   if (invalid.has(profile)) throw new Error(`Invalid profile: ${filename}. Repair it in Profiles before replacing it.`);
   flow.ensure(profile);
   const confirmed = await flow.dialog(() =>
@@ -531,7 +535,17 @@ async function saveNamedCopy(
 }
 
 function notifyProfileSaved(ctx: ExtensionCommandContext, saved: ProfileDocument) {
-  ctx.ui.notify(`Profile saved: ${safe(saved.name)}. Active settings are unchanged.`, "info");
+  ctx.ui.notify(`Profile saved: ${displayProfileName(saved.name)}. Active settings are unchanged.`, "info");
+}
+
+export function displayProfileName(name: string): string {
+  return safe(
+    name.replace(/\s+/gu, (spaces) =>
+      spaces === " "
+        ? spaces
+        : [...spaces].map((space) => `\\u${space.charCodeAt(0).toString(16).padStart(4, "0")}`).join(""),
+    ),
+  );
 }
 
 async function actionScreen(

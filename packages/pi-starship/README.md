@@ -186,8 +186,8 @@ Choose **Continue** in the exact-draft save review; cancelling discards the temp
 
 **The agent never writes the active settings file or profiles.** When idle with a valid draft, press **Ctrl+S** to save it as a profile; the gray editor-border hint shows the active save key.
 If Ctrl+S conflicts with a native editing, cancel, or message action, **F2** is used instead. If both are reserved, saving is unavailable until one shortcut is free; no save shortcut is shown.
-Review the exact draft, then choose a destination from **Save draft to a profile**. Choose the first row, **New profile…**, and enter an unused name to create a profile. You can search the list to select an existing profile.
-Selecting an existing profile or entering its name asks you to confirm replacement of the complete saved file. If the file changes while you confirm, Starship does not replace it. Repair invalid profiles from **Profiles** first. To keep both versions, save under a new name.
+Review the exact draft, then choose a destination from **Save draft to a profile**. Choose the first row, **New profile…**, and enter an unused name to create a profile. You can search the list to select an existing profile. The list omits unreadable files; you can still save under an unused name.
+Selecting an existing profile or entering its name asks you to confirm replacement of the complete saved file. The list and confirmation show repeated spaces and other whitespace as escape sequences, such as `\u2028`, so distinct names stay distinguishable. If the file changes while you confirm, Starship does not replace it. Repair invalid profiles from **Profiles** first. To keep both versions, save under a new name.
 A separate confirmation asks whether to apply the saved profile to the current footer without reload. Applying retains the previous active document in History.
 Declining closes the chat, keeps the saved profile, and leaves active settings unchanged; an application failure also retains the profile.
 Applying can start enabled module commands and network requests; review those settings first.

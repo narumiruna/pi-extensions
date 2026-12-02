@@ -46,7 +46,7 @@ The configured cancel action stops a response and restores undelivered messages;
 Failed or aborted responses restore undelivered input without automatic restart.
 Ctrl+C discards the flow, clears both queues, and restores the active footer unless its session was replaced.
 When idle with a valid draft, Ctrl+S opens the Save draft as profile flow directly; its gray editor-border hint switches to F2 if Ctrl+S is reserved, or is omitted when both keys conflict.
-After exact-draft review, **Save draft to a profile** lists **New profile…** first, followed by searchable saved profiles. An unused name creates a profile. Selecting a saved profile or typing its name requires confirmation before replacing the complete file. Repair invalid profiles from **Profiles** first.
+After exact-draft review, **Save draft to a profile** lists **New profile…** first, followed by searchable saved profiles. An unused name creates a profile even when unreadable files are omitted from the list. Selecting a saved profile or typing its name requires confirmation before replacing the complete file. Repeated spaces and other whitespace appear as escape sequences in the list and confirmation. Repair invalid profiles from **Profiles** first.
 After saving, the host asks whether to apply that profile through managed History and atomic replacement; declining keeps the profile without changing active settings.
 Cancelling selection, naming, or replacement returns to the chat with the draft intact. Closing or session replacement removes the temporary draft, not any saved profile.
 Application checks the initial disk snapshot, loaded revision, and saved profile identity, blocks detected concurrent changes, and warns before explicitly repairing an invalid original.

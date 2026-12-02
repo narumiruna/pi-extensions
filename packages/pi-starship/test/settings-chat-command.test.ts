@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import fs, { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
@@ -495,6 +496,91 @@ for (const route of ["listed", "typed"] as const) {
       assert.equal(f.applied, route === "listed" ? 1 : 0);
       assert.equal(listHistory(f.settingsPath).length, f.applied);
     } finally {
+      await f.dispose();
+    }
+  });
+}
+
+test("the picker, replacement prompt, and apply prompt distinguish legal whitespace in profile names", async () => {
+  const names = [
+    ["work prod", "work prod"],
+    ["work  prod", "work\\u0020\\u0020prod"],
+    ["work\u00a0prod", "work\\u00a0prod"],
+    ["work\u2028prod", "work\\u2028prod"],
+    ["work\u2029prod", "work\\u2029prod"],
+  ] as const;
+  const f = fixture();
+  for (const [name] of names) createProfile(f.settingsPath, name, "format = '$model'\n");
+  const messages: string[] = [];
+  f.ctx.ui.confirm = async (title, message) => {
+    messages.push(message);
+    return title === "Replace saved profile?";
+  };
+  try {
+    await f.submit();
+    await f.openProfilePicker();
+    const frame = f.tui.render().join("\n");
+    for (const [, label] of names) assert.ok(frame.includes(label), label);
+    f.tui.type("work\\u2028prod");
+    assert.ok(f.tui.render().join("\n").includes("→ work\\u2028prod"));
+    f.tui.press("tui.select.confirm");
+    assert.equal(await f.running, "close");
+    assert.equal(messages.length, 2);
+    assert.ok(messages[0]?.includes("work\\u2028prod.toml"));
+    assert.ok(messages[1]?.includes("Profile saved: work\\u2028prod."));
+    for (const [name] of names) {
+      const expected = name === "work\u2028prod" ? "# retained\nformat = '$directory'\n" : "format = '$model'\n";
+      assert.equal(readProfile(f.settingsPath, name).rawDocument, expected);
+    }
+    assert.equal(f.applied, 0);
+  } finally {
+    await f.dispose();
+  }
+});
+
+for (const name of ["Fresh", "unreadable"] as const) {
+  test(`an unreadable profile does not hide the picker or let a save overwrite it: ${name}`, async () => {
+    const f = fixture();
+    const profile = createProfile(f.settingsPath, "Unreadable", "format = 'original'\n");
+    createProfile(f.settingsPath, "Readable", "format = 'other'\n");
+    const open = fs.openSync;
+    let readable = false;
+    const mock = vi.spyOn(fs, "openSync").mockImplementation((path, flags, mode) => {
+      if (!readable && path === profile.path) throw Object.assign(new Error("Permission denied"), { code: "EACCES" });
+      return open(path, flags, mode);
+    });
+    syncBuiltinESMExports();
+    const prompts: string[] = [];
+    f.ctx.ui.input = async () => name;
+    f.ctx.ui.confirm = async (title) => {
+      prompts.push(title);
+      return false;
+    };
+    try {
+      await f.submit();
+      await f.openProfilePicker();
+      const frame = f.tui.render().join("\n");
+      assert.match(frame, /Some profiles are not listed/u);
+      assert.match(frame, /→ New profile…[\s\S]*Readable/u);
+      assert.doesNotMatch(frame, /Unreadable/u);
+      f.tui.press("tui.select.confirm");
+      if (name === "unreadable") {
+        await f.tui.waitForOpen();
+        assert.match(f.tui.render().join("\n"), /to save profile/u);
+        assert.ok(f.context.notifications.some((item) => item.message.includes("unavailable")));
+        f.tui.send("\x03");
+      }
+      assert.equal(await f.running, "close");
+      assert.deepEqual(prompts, name === "Fresh" ? ["Apply saved profile?"] : []);
+      if (name === "Fresh") {
+        assert.equal(readProfile(f.settingsPath, name).rawDocument, "# retained\nformat = '$directory'\n");
+      }
+      readable = true;
+      assert.equal(readProfile(f.settingsPath, profile.name).rawDocument, "format = 'original'\n");
+      assert.equal(f.applied, 0);
+    } finally {
+      mock.mockRestore();
+      syncBuiltinESMExports();
       await f.dispose();
     }
   });

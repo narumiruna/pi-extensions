@@ -218,7 +218,7 @@ export function assertProfileUnchanged(settingsPath: string, expected: ProfileDo
   assertExpected(readProfile(settingsPath, expected.name), expected);
 }
 
-export function listProfiles(settingsPath: string): ProfileDocument[] {
+export function listProfiles(settingsPath: string, onReadError?: (error: unknown) => void): ProfileDocument[] {
   const directory = profileDirectory(settingsPath);
   if (!checkedDirectory(directory)) return [];
   const profiles: ProfileDocument[] = [];
@@ -230,9 +230,14 @@ export function listProfiles(settingsPath: string): ProfileDocument[] {
     } catch {
       continue;
     }
-    const stat = statIfPresent(join(directory, filename));
-    if (!stat?.isFile() || stat.isSymbolicLink()) continue;
-    profiles.push(readProfile(settingsPath, name));
+    try {
+      const stat = statIfPresent(join(directory, filename));
+      if (!stat?.isFile() || stat.isSymbolicLink()) continue;
+      profiles.push(readProfile(settingsPath, name));
+    } catch (error) {
+      if (!onReadError) throw error;
+      onReadError(error);
+    }
   }
   return profiles;
 }
@@ -309,7 +314,7 @@ export function findListedProfileForSave(
   if (profile && otherProfiles.length === 0 && matching.length === 1 && matching[0] === `${profile.name}.toml`) {
     return profile;
   }
-  throw new Error(`Profile name is ambiguous, unavailable, or changed: ${filename}. Open the save picker again.`);
+  throw new Error("The profile name is ambiguous, unavailable, or changed. Open the save picker again.");
 }
 
 function assertExpected<T extends Document>(current: T, expected: T): void {
