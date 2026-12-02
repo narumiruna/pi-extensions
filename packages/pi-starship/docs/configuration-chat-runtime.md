@@ -6,8 +6,8 @@ See the [README](../README.md#-configuration-chat) for user controls, draft safe
 
 ## Scope and compatibility
 
-This change replaces the chat's parent-hosted fullscreen overlay and manual history paging.
-It does not change the independent configuration agent, tool permissions, model-visible instructions, authentication, transcript retention, settings format, profile storage, review, apply confirmation, or conflict checks.
+The fullscreen host replaced the chat's parent-hosted fullscreen overlay and manual history paging.
+That change did not modify the independent configuration agent, tool permissions, model-visible instructions, authentication, transcript retention, settings format, profile storage, review, apply confirmation, or conflict checks.
 No new command, setting, or extension dependency is introduced.
 
 History uses native `tui.altScreen.*` viewport actions, including `tui.altScreen.pageUp` and `tui.altScreen.pageDown`, plus native wheel routing.
@@ -32,7 +32,7 @@ History is the primary `ScrollView` under a `VStack` layout root, not a focused 
 Native message components retain Pi's Markdown, tool output, spacing, and user-message presentation.
 Only the history scrolls. At constrained heights, diagnostics yield first and a preview that cannot fit is hidden rather than clipped.
 
-The host transfers terminal ownership before entering the chat and returns it before existing review and save screens run.
+The host transfers terminal ownership before entering the chat and returns it before the draft review and profile save workflow run.
 
 ```mermaid
 flowchart TD
@@ -41,7 +41,7 @@ flowchart TD
     V --> H[Primary ScrollView: history]
     V --> D[Fixed dock: queue, editor, diagnostics, preview]
     C -->|Save or close: stop child and restore parent| R[Parent TUI active]
-    R --> S[Existing review and save screens]
+    R --> S[Draft review and profile save workflow]
     S -->|Return to chat| C
 ```
 
@@ -58,7 +58,7 @@ The lifecycle acceptance rules are:
 - Cancel work on session replacement or shutdown without using an obsolete context or restoring its editor text.
   - Restart the shared parent TUI if a session/tree transition leaves that terminal active; do not restart it after shutdown.
   - Join fullscreen teardown in the registered shutdown cleanup before disposing the draft.
-- Restore terminal ownership before parent-hosted review, profile-name, or apply-confirmation UI.
+- Restore terminal ownership before parent-hosted draft review, profile selection, naming, replacement, or apply confirmation.
   - Keep the existing draft and input behavior when that workflow returns to the chat.
 
 These are verification requirements, not evidence that every terminal or platform has passed.
@@ -118,8 +118,8 @@ Automated or PTY tests do not establish physical wheel behavior or IME candidate
    - Expected: native editor behavior is retained, expanded paste text is intact, and undelivered messages return to the editor without an automatic restart.
 5. Discard with Ctrl+C, including with a nested chat overlay focused when available.
    - Expected: the owning flow closes, the temporary draft and preview are removed, and unrelated parent overlays are unchanged.
-6. Reopen, make a valid draft, enter save review, cancel the name prompt, and return to chat. Repeat to save a disposable profile and decline application.
-   - Expected: parent ownership returns before review; returning to chat retains its draft/input behavior; declining application keeps the saved profile and leaves active settings unchanged.
+6. Reopen, make a valid draft, and continue from save review to the profile list. Select a disposable saved profile, decline replacement, and return to chat. Repeat with **New profile…**, enter an unused name, and decline application. Check both paths in a narrow terminal.
+   - Expected: parent ownership returns before review. Declining replacement preserves the saved file and the chat draft. Declining application keeps the new profile and leaves active settings unchanged.
 7. After each terminal restoration finishes, send a separate printable input and a separate viewport input to the parent.
    - Expected: the first separate input reaches the parent normally without another handoff key; no child redraw follows. Bytes combined with the exit key are not a replay guarantee.
 8. Exercise session replacement, `/reload`, and shutdown from supported paths.

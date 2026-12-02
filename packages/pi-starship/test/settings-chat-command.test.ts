@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, unlinkSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import { KeybindingsManager, TUI_KEYBINDINGS, visibleWidth } from "@earendil-works/pi-tui";
 import { createTuiHarness } from "@narumitw/pi-tui-kit/testing";
 import { test, vi } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
@@ -16,6 +17,7 @@ function fixture(
   original: string | null = "# retained\nformat = '$model'\n",
   overrides: Partial<StarshipCommandOptions> = {},
   route: "chat" | "command" = "chat",
+  keybindings?: KeybindingsManager,
 ) {
   const root = mkdtempSync(join(tmpdir(), "starship-chat-command-"));
   const settingsPath = join(root, "pi-starship.toml");
@@ -25,7 +27,7 @@ function fixture(
   let applied = 0;
   let cleanup: (() => Promise<void>) | undefined;
   const previews: Array<LoadedStarshipConfig | undefined> = [];
-  const tui = createTuiHarness({ rows: 40 });
+  const tui = createTuiHarness({ rows: 40, keybindings });
   const listeners = new Set<(data: string) => unknown>();
   const context = createMockContext({
     mode: "tui",
@@ -89,6 +91,19 @@ function fixture(
     route === "command"
       ? handleStarshipCommand("", ctx, { ...options, getMenuOwner: () => owner })
       : showSettingsAgentChat(ctx, options, owner);
+  async function openSaveReview() {
+    const previous = tui.openCount;
+    tui.send("\x13");
+    await vi.waitFor(() => assert.ok(tui.openCount > previous));
+    await tui.waitForOpen();
+    assert.match(tui.render().join("\n"), /Review draft before saving/u);
+  }
+  async function openProfilePicker() {
+    await openSaveReview();
+    tui.send(keybindings ? "y" : "\r");
+    await tui.waitForOpen();
+    assert.match(tui.render().join("\n"), /Save draft to a profile/u);
+  }
   return {
     root,
     settingsPath,
@@ -128,13 +143,12 @@ function fixture(
       tui.send("\r");
       await tui.waitForPending();
     },
-    async chooseSave(continueReview = true) {
-      const previous = tui.openCount;
-      tui.send("\x13");
-      await vi.waitFor(() => assert.ok(tui.openCount > previous));
-      await tui.waitForOpen();
-      assert.match(tui.render().join("\n"), /Review draft before saving/u);
-      if (continueReview) tui.press("tui.select.confirm");
+    openSaveReview,
+    openProfilePicker,
+    async chooseSave() {
+      await openProfilePicker();
+      assert.match(tui.render().join("\n"), /→ New profile…/u);
+      tui.press("tui.select.confirm");
     },
     async dispose() {
       controller.abort();
@@ -400,9 +414,9 @@ test("declining application keeps the saved profile and leaves active settings u
   }
 });
 
-test("invalid and duplicate names retry without overwriting profiles or applying early", async () => {
+test("invalid names retry without changing other profiles or applying early", async () => {
   const f = fixture();
-  const names = ["../unsafe", "taken", "新介面"];
+  const names = ["../unsafe", "新介面"];
   let attempts = 0;
   let confirmations = 0;
   createProfile(f.settingsPath, "taken", "format = '$model'\n");
@@ -420,16 +434,226 @@ test("invalid and duplicate names retry without overwriting profiles or applying
     await f.submit();
     await f.chooseSave();
     assert.equal(await f.running, "close");
-    assert.equal(attempts, 3);
+    assert.equal(attempts, 2);
     assert.equal(confirmations, 1);
     assert.equal(readProfile(f.settingsPath, "taken").rawDocument, "format = '$model'\n");
     assert.equal(listProfiles(f.settingsPath).length, 2);
     assert.ok(f.context.notifications.some((item) => /Invalid profile name/u.test(item.message)));
-    assert.ok(f.context.notifications.some((item) => /already exists/u.test(item.message)));
   } finally {
     await f.dispose();
   }
 });
+
+for (const route of ["listed", "typed"] as const) {
+  test(`${route} replacement confirms the exact filename before saving, then separately offers apply`, async () => {
+    const name = "Café";
+    const oldDocument = "format = '$model'\n";
+    const f = fixture();
+    createProfile(f.settingsPath, name, oldDocument);
+    let namePrompts = 0;
+    let applyPrompts = 0;
+    const decisions: Array<{ title: string; message: string; profile: string | undefined; active: string }> = [];
+    f.ctx.ui.input = async () => {
+      namePrompts += 1;
+      return "CAFE\u0301";
+    };
+    f.ctx.ui.confirm = async (title, message) => {
+      decisions.push({
+        title,
+        message,
+        profile: readProfile(f.settingsPath, name).rawDocument,
+        active: readFileSync(f.settingsPath, "utf8"),
+      });
+      if (title === "Replace saved profile?") return true;
+      applyPrompts += 1;
+      return route === "listed";
+    };
+    try {
+      await f.submit();
+      if (route === "typed") await f.chooseSave();
+      else {
+        await f.openProfilePicker();
+        f.tui.press("tui.select.down");
+        assert.match(f.tui.render().join("\n"), /→ Café/u);
+        assert.match(f.previews.at(-1)?.rawDocument ?? "", /\$directory/u);
+        f.tui.press("tui.select.confirm");
+      }
+      assert.equal(await f.running, route === "listed" ? "applied" : "close");
+      assert.equal(namePrompts, route === "listed" ? 0 : 1);
+      assert.equal(applyPrompts, 1);
+      assert.deepEqual(
+        decisions.map((item) => item.title),
+        ["Replace saved profile?", "Apply saved profile?"],
+      );
+      assert.match(decisions[0]?.message ?? "", /Café\.toml.*Active settings will not change/u);
+      assert.deepEqual(
+        decisions.map((item) => item.profile),
+        [oldDocument, "# retained\nformat = '$directory'\n"],
+      );
+      assert.ok(decisions.every((item) => item.active === "# retained\nformat = '$model'\n"));
+      assert.equal(listProfiles(f.settingsPath).length, 1);
+      assert.equal(f.applied, route === "listed" ? 1 : 0);
+      assert.equal(listHistory(f.settingsPath).length, f.applied);
+    } finally {
+      await f.dispose();
+    }
+  });
+}
+
+test("save picker keeps New first, searches saved profiles, and honors configured actions in a bounded frame", async () => {
+  const keys = new KeybindingsManager(TUI_KEYBINDINGS, {
+    "tui.select.confirm": "y",
+    "tui.select.down": "j",
+    "tui.select.cancel": "q",
+  });
+  const f = fixture(undefined, {}, "chat", keys);
+  createProfile(f.settingsPath, "Alpha", "format = 'a'\n");
+  createProfile(f.settingsPath, "Beta", "format = 'b'\n");
+  try {
+    await f.submit();
+    f.tui.type("Unsent draft question");
+    await f.openProfilePicker();
+    const frame = f.tui.resize({ width: 80, rows: 30 });
+    assert.match(frame.join("\n"), /→ New profile…[\s\S]*Alpha[\s\S]*Beta/u);
+    assert.match(frame[0] ?? "", /^─+$/u);
+    assert.match(frame.at(-1) ?? "", /^─+$/u);
+    f.tui.send("j");
+    assert.match(f.tui.render().join("\n"), /→ Alpha/u);
+    const narrow = f.tui.resize({ width: 20, rows: 6 });
+    assert.ok(narrow.length <= 3 && narrow.every((row) => visibleWidth(row) <= 20));
+    assert.match(narrow.join("\n"), /Alpha/u);
+    assert.ok(f.tui.render(1).every((row) => visibleWidth(row) <= 1));
+    f.tui.resize({ width: 80, rows: 30 });
+    f.tui.type("Beta");
+    assert.match(f.tui.render().join("\n"), /→ Beta/u);
+    assert.doesNotMatch(f.tui.render().join("\n"), /Alpha/u);
+    f.tui.send("q");
+    await f.tui.waitForOpen();
+    assert.match(f.tui.render().join("\n"), /Unsent draft question/u);
+    assert.match(f.previews.at(-1)?.rawDocument ?? "", /\$directory/u);
+    assert.equal(f.applied, 0);
+    f.tui.send("\x03");
+    assert.equal(await f.running, "close");
+  } finally {
+    await f.dispose();
+  }
+});
+
+for (const exit of ["Escape", "Ctrl+C", "disposal", "session replacement"] as const) {
+  test(`${exit} from the save picker does not open a prompt or publish a profile`, async () => {
+    const f = fixture();
+    let prompts = 0;
+    f.ctx.ui.input = async () => {
+      prompts += 1;
+      return "must-not-save";
+    };
+    try {
+      await f.submit();
+      await f.openProfilePicker();
+      if (exit === "Escape") {
+        f.tui.send("\x1b");
+        await f.tui.waitForOpen();
+        assert.match(f.tui.render().join("\n"), /to save profile/u);
+        assert.equal(existsSync(f.draftPath ?? ""), true);
+        f.tui.send("\x03");
+      } else if (exit === "Ctrl+C") f.tui.send("\x03");
+      else if (exit === "disposal") f.tui.dispose();
+      else f.controller.abort();
+      assert.equal(await f.running, "close");
+      assert.equal(prompts, 0);
+      assert.equal(listProfiles(f.settingsPath).length, 0);
+      assert.equal(existsSync(f.draftPath ?? ""), false);
+    } finally {
+      await f.dispose();
+    }
+  });
+}
+
+for (const result of ["decline", "edit", "remove", "shutdown", "Ctrl+C"] as const) {
+  test(`${result} during deferred replacement never publishes a draft`, async () => {
+    const f = fixture();
+    const oldDocument = "format = 'original'\n";
+    const profile = createProfile(f.settingsPath, "Saved", oldDocument);
+    const started = Promise.withResolvers<AbortSignal | undefined>();
+    const pending = Promise.withResolvers<boolean>();
+    const titles: string[] = [];
+    f.ctx.ui.confirm = async (title, _message, options) => {
+      titles.push(title);
+      started.resolve(options?.signal);
+      return pending.promise;
+    };
+    try {
+      await f.submit();
+      await f.openProfilePicker();
+      f.tui.press("tui.select.down");
+      f.tui.press("tui.select.confirm");
+      const signal = await started.promise;
+      assert.ok(signal);
+      assert.equal(f.inputListeners, 1);
+      if (result === "edit") writeFileSync(profile.path, "format = 'external edit'\n");
+      if (result === "remove") unlinkSync(profile.path);
+      const shutdown = result === "shutdown" ? f.cleanup?.() : undefined;
+      if (result === "Ctrl+C") f.sendRaw("\x03");
+      pending.resolve(result !== "decline");
+      await shutdown;
+      if (result === "shutdown" || result === "Ctrl+C") assert.equal(signal.aborted, true);
+      else {
+        await f.tui.waitForOpen();
+        assert.match(f.tui.render().join("\n"), /to save profile/u);
+        assert.equal(existsSync(f.draftPath ?? ""), true);
+        f.tui.send("\x03");
+      }
+      assert.equal(await f.running, "close");
+      assert.deepEqual(titles, ["Replace saved profile?"]);
+      assert.equal(f.inputListeners, 0);
+      assert.equal(f.applied, 0);
+      assert.equal(readFileSync(f.settingsPath, "utf8"), "# retained\nformat = '$model'\n");
+      if (result === "remove") assert.equal(existsSync(profile.path), false);
+      else
+        assert.equal(
+          readFileSync(profile.path, "utf8"),
+          result === "edit" ? "format = 'external edit'\n" : oldDocument,
+        );
+    } finally {
+      pending.resolve(false);
+      await f.dispose();
+    }
+  });
+}
+
+for (const failure of ["newly occupied", "invalid TOML", "invalid UTF-8"] as const) {
+  test(`${failure} at the typed destination does not open confirmation or write the draft`, async () => {
+    const f = fixture();
+    const invalidBytes = failure === "invalid TOML" ? Buffer.from("format = [") : Buffer.from([0xff]);
+    if (failure !== "newly occupied") {
+      const profile = createProfile(f.settingsPath, "Name", "");
+      writeFileSync(profile.path, invalidBytes);
+    }
+    const titles: string[] = [];
+    f.ctx.ui.input = async () => {
+      if (failure === "newly occupied") createProfile(f.settingsPath, "Name", "format = 'external'\n");
+      return "name";
+    };
+    f.ctx.ui.confirm = async (title) => {
+      titles.push(title);
+      return false;
+    };
+    try {
+      await f.submit();
+      await f.chooseSave();
+      await f.tui.waitForOpen();
+      assert.match(f.tui.render().join("\n"), /to save profile/u);
+      f.tui.send("\x03");
+      assert.equal(await f.running, "close");
+      assert.deepEqual(titles, []);
+      const stored = readProfile(f.settingsPath, "Name").rawBytes;
+      assert.deepEqual(stored, failure === "newly occupied" ? Buffer.from("format = 'external'\n") : invalidBytes);
+      assert.match(f.context.notifications.at(-1)?.message ?? "", /changed|Repair it in Profiles/u);
+    } finally {
+      await f.dispose();
+    }
+  });
+}
 
 for (const cancellation of ["cancel", "owner abort", "hard cancel", "runtime change"] as const) {
   test(`naming ${cancellation} cannot save a profile or apply settings`, async () => {
@@ -478,18 +702,23 @@ test("profile storage failure never opens the apply confirmation", async () => {
   writeFileSync(join(f.root, "pi-starship"), "not a directory");
   let attempts = 0;
   let confirmed = false;
-  f.ctx.ui.input = async () => (++attempts === 1 ? "blocked" : undefined);
+  f.ctx.ui.input = async () => {
+    attempts += 1;
+    return "blocked";
+  };
   f.ctx.ui.confirm = async () => {
     confirmed = true;
     return true;
   };
   try {
     await f.submit();
-    await f.chooseSave();
+    await f.openSaveReview();
+    f.tui.press("tui.select.confirm");
     await f.tui.waitForOpen();
+    assert.match(f.tui.render().join("\n"), /to save profile/u);
     f.tui.send("\x03");
     assert.equal(await f.running, "close");
-    assert.equal(attempts, 2);
+    assert.equal(attempts, 0);
     assert.equal(confirmed, false);
     assert.equal(f.applied, 0);
     assert.equal(readFileSync(f.settingsPath, "utf8"), "# retained\nformat = '$model'\n");
@@ -568,7 +797,7 @@ test("disposing the save review cannot reopen chat or publish settings", async (
   };
   try {
     await f.submit();
-    await f.chooseSave(false);
+    await f.openSaveReview();
     f.tui.dispose();
     assert.equal(await f.running, "close");
     assert.equal(confirmed, false);

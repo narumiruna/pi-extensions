@@ -46,9 +46,9 @@ The configured cancel action stops a response and restores undelivered messages;
 Failed or aborted responses restore undelivered input without automatic restart.
 Ctrl+C discards the flow, clears both queues, and restores the active footer unless its session was replaced.
 When idle with a valid draft, Ctrl+S opens the Save draft as profile flow directly; its gray editor-border hint switches to F2 if Ctrl+S is reserved, or is omitted when both keys conflict.
-Saving requires exact-draft review and a profile name; invalid or existing names are rejected without overwriting a profile.
+After exact-draft review, **Save draft to a profile** lists **New profile…** first, followed by searchable saved profiles. An unused name creates a profile. Selecting a saved profile or typing its name requires confirmation before replacing the complete file. Repair invalid profiles from **Profiles** first.
 After saving, the host asks whether to apply that profile through managed History and atomic replacement; declining keeps the profile without changing active settings.
-Cancelling naming returns to the chat without saving; closing or session replacement removes the temporary draft, not any saved profile.
+Cancelling selection, naming, or replacement returns to the chat with the draft intact. Closing or session replacement removes the temporary draft, not any saved profile.
 Application checks the initial disk snapshot, loaded revision, and saved profile identity, blocks detected concurrent changes, and warns before explicitly repairing an invalid original.
 Chat content and settings read by the agent go to the selected model provider; the child uses the opening model/thinking selection with Pi authentication, has no shell tool, and does not persist its transcript or change the main conversation.
 The fullscreen view uses Pi's native user/assistant/tool message components. Short gray status and control labels sit on the editor borders; the live preview ends at the terminal bottom, in the saved footer's position.

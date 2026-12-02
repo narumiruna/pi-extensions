@@ -10,9 +10,11 @@ import {
   deleteHistory,
   deleteProfile,
   duplicateProfile,
+  findListedProfileForSave,
   type HistoryDocument,
   listHistory,
   listProfiles,
+  normalizeProfileName,
   type ProfileDocument,
   readHistory,
   readProfile,
@@ -43,6 +45,7 @@ interface Candidate {
 
 const PREVIEW_NOTICE = "Preview uses the current runtime snapshot only; unavailable module data can be empty.";
 const SAVE_CURRENT = "save-current";
+const NEW_PROFILE = "new-profile";
 class FlowEnded extends Error {}
 
 /** Profiles are independent copies. Only applyCandidate may replace active settings. */
@@ -70,12 +73,16 @@ export async function saveAsProfile(
   options: StarshipCommandOptions,
   owner: WorkflowOwner,
   raw: string,
+  destination: "new" | "choose" = "new",
 ): Promise<ProfileDocument | "close" | undefined> {
   if (!interactive(ctx) || !current(owner)) return undefined;
   const flow = createFlow(ctx, options, owner);
   try {
     candidateFor(options, raw, true);
-    const saved = await saveNamedCopy(ctx, options, flow, raw);
+    const saved =
+      destination === "choose"
+        ? await saveToChosenProfile(ctx, options, flow, raw)
+        : await saveNamedCopy(ctx, options, flow, raw);
     flow.ensure();
     return saved;
   } catch (error) {
@@ -416,6 +423,86 @@ async function applyReviewedCandidate(
   return result;
 }
 
+async function saveToChosenProfile(
+  ctx: ExtensionCommandContext,
+  options: StarshipCommandOptions,
+  flow: ReturnType<typeof createFlow>,
+  raw: string,
+): Promise<ProfileDocument | "close" | undefined> {
+  const { settingsPath } = options;
+  const profiles = listProfiles(settingsPath);
+  const invalid = new Set(profiles.filter((profile) => !candidateFor(options, profile.rawDocument).loaded));
+  const selected = await runLiveChoice(ctx, {
+    title: "Save draft to a profile",
+    items: [
+      { id: NEW_PROFILE, label: "New profile…", description: "Enter a profile name" },
+      ...profiles.map((profile) => ({
+        id: documentId(profile),
+        label: safe(profile.name),
+        description: invalid.has(profile) ? "Invalid profile · repair in Profiles" : "Replace after confirmation",
+        disabled: invalid.has(profile),
+      })),
+    ],
+    initialItemId: NEW_PROFILE,
+    enableSearch: profiles.length > 0,
+    confirmLabel: "select",
+    hint: "back",
+    signal: flow.signal,
+    isCurrent: flow.current,
+  });
+  flow.ensure();
+  if (selected.kind === "stale" || (selected.kind === "closed" && selected.reason === "close")) return "close";
+  if (selected.kind !== "selected") return undefined;
+
+  let profile: ProfileDocument | undefined;
+  if (selected.itemId === NEW_PROFILE) {
+    const name = await askProfileName(ctx, flow);
+    flow.ensure();
+    if (name === undefined) return undefined;
+    profile = findListedProfileForSave(settingsPath, name, profiles);
+    if (!profile) {
+      const saved = createProfile(settingsPath, name, raw);
+      notifyProfileSaved(ctx, saved);
+      return saved;
+    }
+  } else {
+    profile = profiles.find((item) => documentId(item) === selected.itemId);
+    if (!profile) return undefined;
+  }
+
+  const filename = safe(`${profile.name}.toml`);
+  if (invalid.has(profile)) throw new Error(`Invalid profile: ${filename}. Repair it in Profiles before replacing it.`);
+  flow.ensure(profile);
+  const confirmed = await flow.dialog(() =>
+    ctx.ui.confirm(
+      "Replace saved profile?",
+      `Replace the complete contents of ${filename} with this draft? Active settings will not change.`,
+      { signal: flow.signal },
+    ),
+  );
+  flow.ensure();
+  if (!confirmed) return undefined;
+  const saved = saveProfile(settingsPath, profile.name, raw, profile);
+  notifyProfileSaved(ctx, saved);
+  return saved;
+}
+
+async function askProfileName(ctx: ExtensionCommandContext, flow: ReturnType<typeof createFlow>) {
+  while (flow.current()) {
+    const name = await flow.dialog(() =>
+      ctx.ui.input("Save as a profile", "Profile name (without .toml)", { signal: flow.signal }),
+    );
+    flow.ensure();
+    if (name === undefined) return undefined;
+    try {
+      return normalizeProfileName(name);
+    } catch (error) {
+      report(ctx, flow, error);
+    }
+  }
+  throw new FlowEnded();
+}
+
 async function saveNamedCopy(
   ctx: ExtensionCommandContext,
   options: StarshipCommandOptions,
@@ -434,13 +521,17 @@ async function saveNamedCopy(
         source?.kind === "profile"
           ? duplicateProfile(options.settingsPath, source.name, name, source)
           : createProfile(options.settingsPath, name, requireText(raw));
-      ctx.ui.notify(`Profile saved: ${safe(saved.name)}. Active settings are unchanged.`, "info");
+      notifyProfileSaved(ctx, saved);
       return saved;
     } catch (error) {
       report(ctx, flow, error);
     }
   }
   throw new FlowEnded();
+}
+
+function notifyProfileSaved(ctx: ExtensionCommandContext, saved: ProfileDocument) {
+  ctx.ui.notify(`Profile saved: ${safe(saved.name)}. Active settings are unchanged.`, "info");
 }
 
 async function actionScreen(

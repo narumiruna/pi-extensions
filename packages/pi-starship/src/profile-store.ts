@@ -284,11 +284,32 @@ function collisionKey(name: string): string {
   return name.normalize("NFC").toUpperCase().toLowerCase().toUpperCase().toLowerCase().normalize("NFC");
 }
 
-function assertAvailable(directory: string, filename: string): void {
+function matchingFilenames(directory: string, filename: string): string[] {
   const key = collisionKey(filename);
-  if (readdirSync(directory).some((entry) => collisionKey(entry) === key)) {
+  return readdirSync(directory).filter((entry) => collisionKey(entry) === key);
+}
+
+function assertAvailable(directory: string, filename: string): void {
+  if (matchingFilenames(directory, filename).length > 0) {
     throw new Error(`Document name already exists: ${filename}`);
   }
+}
+
+export function findListedProfileForSave(
+  settingsPath: string,
+  name: string,
+  listed: readonly ProfileDocument[],
+): ProfileDocument | undefined {
+  const filename = `${normalizeProfileName(name)}.toml`;
+  const key = collisionKey(filename);
+  const directory = profileDirectory(settingsPath);
+  const matching = checkedDirectory(directory) ? matchingFilenames(directory, filename) : [];
+  const [profile, ...otherProfiles] = listed.filter((item) => collisionKey(`${item.name}.toml`) === key);
+  if (!profile && matching.length === 0) return undefined;
+  if (profile && otherProfiles.length === 0 && matching.length === 1 && matching[0] === `${profile.name}.toml`) {
+    return profile;
+  }
+  throw new Error(`Profile name is ambiguous, unavailable, or changed: ${filename}. Open the save picker again.`);
 }
 
 function assertExpected<T extends Document>(current: T, expected: T): void {

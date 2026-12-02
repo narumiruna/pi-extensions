@@ -116,6 +116,9 @@ def run(action, mode):
                 send(b"\x13")
                 wait_for("Review draft before saving")
                 send(b"\r")
+                picker_frame = wait_for("Save draft to a profile") + wait_for("New profile…")
+                assert "→ New profile…" in picker_frame
+                send(b"\r")
                 wait_for("Save as a profile")
                 send(b"smoke-footer\r")
                 wait_for("Apply saved profile?")

@@ -162,7 +162,7 @@ These tool limits are not an operating-system sandbox for extension code.
 The native editor retains editing, newline, submission, and large-paste behavior.
 While the agent runs, normal submission queues a steering message for the next assistant turn; `app.message.followUp` queues a message after the current task finishes.
 The default follow-up key is Alt+Enter, or Ctrl+Q on Windows and WSL; when idle, it submits normally.
-Tool output starts with the main conversation's current expansion setting (collapsed by default in Pi). Ctrl+O follows `app.tools.expand` and changes only this side thread; its setting is retained when returning from review or profile naming. Completed tool blocks also support native click-to-toggle behavior.
+Tool output starts with the main conversation's current expansion setting (collapsed by default in Pi). Ctrl+O follows `app.tools.expand` and changes only this side thread; its setting is retained when returning from review or profile selection. Completed tool blocks also support native click-to-toggle behavior.
 Tool arguments, progress, results, errors, and edit previews use Pi's built-in read/write/edit renderers and lifecycle. Edit previews can read only the owned draft. Native renderer rules still apply: Ctrl+O does not force an edit diff to collapse if Pi's edit renderer keeps it visible.
 Pending messages appear in gray above the editor, with a count on its upper border; the view shows at most three pending rows.
 Use `app.message.dequeue` (Alt+Up, or Alt+Q on Windows and WSL) to restore queued messages to the editor.
@@ -186,16 +186,17 @@ Choose **Continue** in the exact-draft save review; cancelling discards the temp
 
 **The agent never writes the active settings file or profiles.** When idle with a valid draft, press **Ctrl+S** to save it as a profile; the gray editor-border hint shows the active save key.
 If Ctrl+S conflicts with a native editing, cancel, or message action, **F2** is used instead. If both are reserved, saving is unavailable until one shortcut is free; no save shortcut is shown.
-Review the exact draft and enter a profile name; invalid or existing names require another name, without overwriting profiles.
-After the profile is saved, a separate confirmation asks whether to apply it to the current footer without reload, retaining the previous active document in History.
+Review the exact draft, then choose a destination from **Save draft to a profile**. Choose the first row, **New profile…**, and enter an unused name to create a profile. You can search the list to select an existing profile.
+Selecting an existing profile or entering its name asks you to confirm replacement of the complete saved file. If the file changes while you confirm, Starship does not replace it. Repair invalid profiles from **Profiles** first. To keep both versions, save under a new name.
+A separate confirmation asks whether to apply the saved profile to the current footer without reload. Applying retains the previous active document in History.
 Declining closes the chat, keeps the saved profile, and leaves active settings unchanged; an application failure also retains the profile.
 Applying can start enabled module commands and network requests; review those settings first.
-Cancelling the name prompt returns to the chat without saving. Closing, discarding, session replacement, or shutdown removes the temporary draft, not a previously saved profile.
+Cancelling profile selection, naming, or replacement returns to the chat with the draft intact. Closing, discarding, session replacement, or shutdown removes the temporary draft, not a previously saved profile.
 Detected changes to disk, loaded settings, or the saved profile block stale application; this is not a cross-process lock.
 Saving a repair of an invalid original document requires an explicit repair warning in the confirmation.
 
 The parent TUI is suspended while the chat owns the shared terminal; only one renderer is active at a time.
-Terminal ownership returns before the existing parent-hosted review, profile-name, and apply-confirmation screens open.
+Terminal ownership returns before the parent-hosted draft review, profile selection, and confirmation screens open.
 This intentionally deviates from Pi's guidance not to create a second terminal renderer in an extension: Starship uses a separate fullscreen host for native history scrolling and a fixed dock, with lifecycle tests required for safe ownership transfer.
 It is not a claim of official support or a diagnosis or verified fix of the originally reported wheel/key failure.
 See [Configuration chat runtime](https://github.com/narumiruna/pi-extensions/blob/main/packages/pi-starship/docs/configuration-chat-runtime.md) in the repository for ownership rules, verification evidence, and the maintainer's physical-terminal checklist. The [shared fullscreen handoff record](https://github.com/narumiruna/pi-extensions/blob/main/packages/pi-tui-kit/docs/fullscreen-handoff.md) records the Kit extraction's two-consumer proof, checks, and physical/release limits; it does not change chat permissions, input policy, or save behavior.

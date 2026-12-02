@@ -95,6 +95,7 @@ export async function showSettingsAgentChat(
         options,
         { ...owner, isCurrent: () => owner.isCurrent() && draft.revision === revision },
         candidate.rawDocument ?? "",
+        "choose",
       );
       if (!owner.isCurrent() || saved === "close") return "close";
       draft.assertRevision(revision);
