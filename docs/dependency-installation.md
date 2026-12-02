@@ -30,6 +30,8 @@ A range may select an older eligible version; a fresh exact version or range wit
 
 If an update fails, inspect the manifest and lockfile diff, then use Git to restore only that attempted update or choose eligible versions and rerun verification. The updater requires a clean worktree before mutation but can leave manifest edits when npm rejects a proposal; there is no automatic rollback.
 
+When npm proposes a forced downgrade, prefer a compatible upgrade or a targeted override for the vulnerable dependency. Overrides apply only to the install root that declares them. Run `npm audit` separately for the workspace root, [`packages/pi-caffeinate/test/docker`](../packages/pi-caffeinate/test/docker), and [`packages/pi-lsp/test/docker`](../packages/pi-lsp/test/docker). Workspace overrides do not affect those Docker installs or downstream consumers' installs.
+
 For an urgent patch, prefer an eligible fixed version where possible. Otherwise review the artifact, advisory, age exception, and exact resulting lockfile diff explicitly, and obtain maintainer approval for a targeted temporary exception during lockfile generation. Do not broaden the permanent exception list, disable strict policy, or silently add overrides to CI. Subsequent normal installs must pass the unchanged preflight and script policy; retaining the reviewed lock does not establish that every entry is three days old.
 
 ## Dependency compatibility

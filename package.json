@@ -114,10 +114,12 @@
       "@tursodatabase/database-common": "0.8.4"
     },
     "brace-expansion": "5.0.12",
+    "cross-spawn@7.0.x": "7.1.0",
     "just-bash": {
       "guarded-fetch": "0.1.6",
       "sprintf-js": "npm:@lvcabral/sprintf@1.2.2"
     },
+    "minimatch@>=11.0.0 <11.0.8": "11.0.9",
     "node-domexception": "npm:@profoundlogic/node-domexception@1.0.2",
     "protobufjs@7": "7.6.5",
     "undici@7": "7.30.1",

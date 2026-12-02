@@ -11,6 +11,8 @@
     "typescript": "7.0.2"
   },
   "overrides": {
+    "cross-spawn@7.0.x": "7.1.0",
+    "minimatch@>=11.0.0 <11.0.8": "11.0.9",
     "undici@8": "8.12.4"
   }
 }
