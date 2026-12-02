@@ -60,7 +60,7 @@ The default endpoint is `https://api.firecrawl.dev/v2`. For a custom endpoint th
 export FIRECRAWL_API_URL=https://firecrawl.example.com/v2
 ```
 
-`FIRECRAWL_API_URL` takes precedence over `FIRECRAWL_BASE_URL`. If either variable selects the old hosted URL (`https://api.firecrawl.dev/v1`), the extension uses v2 without changing your environment. Update or remove the old value when you next edit your configuration. Custom URLs are not migrated.
+`FIRECRAWL_API_URL` takes precedence over `FIRECRAWL_BASE_URL`. If either variable selects the old hosted HTTPS endpoint (`https://api.firecrawl.dev/v1`), the extension uses v2 without changing your environment. This also works with `:443` or mixed-case hostnames. Update or remove the old value when you next edit your configuration. Custom URLs are not migrated.
 The API key remains in the environment and is sent only as a bearer credential to the configured Firecrawl endpoint.
 
 Open `/firecrawl settings` in TUI mode to edit Tool mode and the five capability switches.

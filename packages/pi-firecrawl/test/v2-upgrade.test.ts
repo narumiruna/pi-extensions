@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { type JsonObject, validateToolArguments } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, test, vi } from "vitest";
 import { createMockContext } from "../../../test/support.js";
-import { resetConfiguredApiUrl } from "../src/client.js";
+import { normalizeApiUrl, resetConfiguredApiUrl } from "../src/client.js";
 import { crawlTool, mapTool, scrapeTool, searchTool } from "../src/tools.js";
 
 const page = { url: "https://example.test" };
@@ -44,6 +44,24 @@ test.each([
     endpoint: "https://api.firecrawl.dev/v2",
   },
   {
+    name: "old hosted primary override with the HTTPS default port",
+    primary: "https://api.firecrawl.dev:443/v1",
+    fallback: undefined,
+    endpoint: "https://api.firecrawl.dev/v2",
+  },
+  {
+    name: "old hosted alias with a mixed-case scheme and hostname",
+    primary: undefined,
+    fallback: "HTTPS://API.Firecrawl.Dev/v1",
+    endpoint: "https://api.firecrawl.dev/v2",
+  },
+  {
+    name: "old hosted override with an equivalent path",
+    primary: "https://api.firecrawl.dev/v1/.",
+    fallback: undefined,
+    endpoint: "https://api.firecrawl.dev/v2",
+  },
+  {
     name: "custom primary override with the same path",
     primary: "https://firecrawl.example.test/v1/",
     fallback: "https://api.firecrawl.dev/v1",
@@ -58,6 +76,20 @@ test.each([
 
   assert.equal(fetch.mock.calls.length, 1);
   assert.equal(fetch.mock.calls[0]?.[0], `${endpoint}/scrape`);
+});
+
+test.each([
+  "http://api.firecrawl.dev/v1",
+  "https://api.firecrawl.dev:8443/v1",
+  "https://api.firecrawl.dev.example.test/v1",
+  "https://api.firecrawl.dev/V1",
+  "https://api.firecrawl.dev/v1//.",
+  "https://user@api.firecrawl.dev/v1",
+  "https://api.firecrawl.dev/v1?",
+  "https://api.firecrawl.dev/v1#",
+  "not a URL",
+])("Firecrawl does not rewrite a distinct or invalid endpoint: %s", (endpoint) => {
+  assert.equal(normalizeApiUrl(endpoint), endpoint);
 });
 
 const retiredCalls = [
