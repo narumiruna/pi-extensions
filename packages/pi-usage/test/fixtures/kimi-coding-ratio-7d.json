@@ -1,0 +1,6 @@
+{
+  "usages": {
+    "limit_5h": { "used_ratio": 0.1505, "reset_time": "2030-01-04T00:00:00Z" },
+    "limit_7d": { "used_ratio": 0.2154, "reset_time": "2030-01-11T00:00:00Z" }
+  }
+}

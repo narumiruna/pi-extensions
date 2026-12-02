@@ -59,6 +59,7 @@ test("Kimi fixtures are sanitized and contain no credential or account fields", 
     "malformed",
     "booster-wallet",
     "remaining-only",
+    "ratio-7d",
     "empty",
   ]) {
     const text = readFileSync(new URL(`./fixtures/kimi-coding-${name}.json`, import.meta.url), "utf8");
@@ -176,6 +177,45 @@ test("Kimi ratio-only plans show five-hour, weekly, and monthly windows without 
     ],
   );
   assert.equal(formatUsageStatusline(report, undefined, STATIC_STATUS_NOW), "kimi 5h:56% · wk:75% · mo:21%");
+});
+
+test("Kimi ratio-only plans accept limit_7d as the weekly ratio key", () => {
+  const report = normalizeKimiCodingUsagePayload(fixture("ratio-7d"), 700);
+  assert.deepEqual(
+    report.buckets.map(({ id, unit, windowMinutes }) => ({ id, unit, windowMinutes })),
+    [
+      { id: "five-hour", unit: "percent", windowMinutes: 300 },
+      { id: "weekly", unit: "percent", windowMinutes: 10_080 },
+    ],
+  );
+  assert.equal(report.buckets[1]?.resetsAt, Date.parse("2030-01-11T00:00:00Z") / 1000);
+  assert.match(formatUsageReport(report, "current"), /Weekly window:\s+22% used · 78% left \(resets /u);
+  assert.equal(report.notes, undefined);
+});
+
+test("Kimi weekly ratio keeps limit_week when limit_7d is also present", () => {
+  const report = normalizeKimiCodingUsagePayload(
+    { usages: { limit_week: { used_ratio: 0.25 }, limit_7d: { used_ratio: 0.9 } } },
+    710,
+  );
+  assert.deepEqual(
+    report.buckets.map((bucket) => [bucket.id, bucket.used]),
+    [["weekly", 25]],
+  );
+  assert.equal(report.notes, undefined);
+});
+
+test("Kimi explicit weekly count windows take precedence over the limit_7d ratio", () => {
+  const report = normalizeKimiCodingUsagePayload(
+    { usage: { limit: "100", used: "22", remaining: "78" }, usages: { limit_7d: { used_ratio: 0.9 } } },
+    720,
+  );
+  assert.deepEqual(
+    report.buckets.map((bucket) => [bucket.id, bucket.unit]),
+    [["weekly", "count"]],
+  );
+  assert.equal(report.buckets[0]?.used, 22);
+  assert.equal(report.notes, undefined);
 });
 
 test("Kimi ratio windows never override explicit windows or mask duplicates", () => {
