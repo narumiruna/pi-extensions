@@ -1,4 +1,4 @@
-export type * from "@narumitw/pi-sync-daemon/engine/snapshot/session-paths";
+export type * from "../engine/snapshot/session-paths.js";
 export {
   agentDir,
   configuredSessionDir,
@@ -8,4 +8,4 @@ export {
   sessionDirForApply,
   sessionDirFromContext,
   snapshotOptionsForContext,
-} from "@narumitw/pi-sync-daemon/engine/snapshot/session-paths";
+} from "../engine/snapshot/session-paths.js";

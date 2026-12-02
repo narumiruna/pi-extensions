@@ -1,4 +1,4 @@
-export type * from "@narumitw/pi-sync-daemon/engine/settings/settings-management";
+export type * from "../engine/settings/settings-management.js";
 export {
   addStorageConnection,
   addSyncSetup,
@@ -8,4 +8,4 @@ export {
   saveNewV3Settings,
   updateStorageConnection,
   updateSyncSetup,
-} from "@narumitw/pi-sync-daemon/engine/settings/settings-management";
+} from "../engine/settings/settings-management.js";

@@ -1,6 +1,6 @@
 import "./engine-process-host.js";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
-import { inspectSync } from "@narumitw/pi-sync-daemon/engine/sync/sync-inspection";
+import { inspectSync } from "../src/engine/sync/sync-inspection.js";
 import { type ContinuousClock, createContinuousSync } from "../src/sync/continuous-sync.js";
 import { syncBoth } from "../src/sync/sync-mutations.js";
 import { agentContext, selectRemote } from "./agent-test-helpers.js";
@@ -57,7 +57,7 @@ const service = createContinuousSync(
       },
     }),
     loadSyncOperations: async () => ({
-      ...(await import("@narumitw/pi-sync-daemon/engine/sync/sync-operations")),
+      ...(await import("../src/engine/sync/sync-operations.js")),
       syncBoth: async (...args) => {
         inFlight++;
         try {

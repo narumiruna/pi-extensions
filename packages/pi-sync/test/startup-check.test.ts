@@ -4,7 +4,6 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { test, vi } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
-import { withPiDaemonClient } from "../src/daemon/pi-client.js";
 import { loadConfig } from "../src/settings/config.js";
 import { localConfigPath, withConfigReplacementInstalledHookForTest } from "../src/settings/config-file.js";
 import { updateLocalConfig } from "../src/settings/settings-store.js";
@@ -12,11 +11,9 @@ import type { PiSyncSettingsV3 } from "../src/settings/settings-types.js";
 import { withStateDirectoryAccess } from "../src/state/state-directory.js";
 import { lockPath, syncStateFingerprint, writeStateForConfig } from "../src/state/sync-state-store.js";
 import { setSyncStatus } from "../src/ui/sync-status.js";
-import { readClientDebug } from "./client-debug-records.js";
-import { adoptFixtureRoot } from "./daemon-test-helpers.js";
+import { readDebugRecords } from "./debug-records.js";
 import { installEngineFixtureHost } from "./engine-host.js";
 import { v3S3Settings, v3WebDavSettings, withTempHome } from "./helpers.js";
-import { initializationGate } from "./initialization-gate.js";
 import { MockWebDavServer } from "./mock-webdav-server.js";
 import { contextUi, deferred, inspectionFixture, observeCheckCompletion } from "./startup-check-helpers.js";
 
@@ -25,7 +22,7 @@ async function configured(run: (agentDir: string) => Promise<void>) {
     await fs.mkdir(agentDir, { recursive: true });
     await fs.writeFile(localConfigPath(), JSON.stringify(v3S3Settings({ automatic: true })));
     await fs.writeFile(path.join(agentDir, "settings.json"), "{}\n");
-    await adoptFixtureRoot(agentDir);
+
     await run(agentDir);
   });
 }
@@ -118,7 +115,7 @@ test.each(["completed", "reload"] as const)("background startup timing honors %s
       } else {
         release.resolve();
         const report = await publication.promise;
-        const records = await readClientDebug(root);
+        const records = await readDebugRecords(root);
         assert.equal(
           records.filter((record) => record.event === "startup-timings" && record.report === report).length,
           1,
@@ -129,7 +126,7 @@ test.each(["completed", "reload"] as const)("background startup timing honors %s
       await shutdown();
     }
     if (boundary === "reload") {
-      const records = await readClientDebug(root);
+      const records = await readDebugRecords(root);
       assert.equal(
         records.some(
           (record) =>
@@ -214,14 +211,12 @@ test("disabled status remains active when the session starts without a sync setu
 
     await mock.events.get("session_start")?.[0]?.({}, context.ctx);
     const configuredSettings = v3S3Settings() as PiSyncSettingsV3;
-    await withPiDaemonClient(context.ctx, () =>
-      updateLocalConfig((settings) => ({
-        ...settings,
-        activeSyncSetup: configuredSettings.activeSyncSetup,
-        storageConnections: configuredSettings.storageConnections,
-        syncSetups: configuredSettings.syncSetups,
-      })),
-    );
+    await updateLocalConfig((settings) => ({
+      ...settings,
+      activeSyncSetup: configuredSettings.activeSyncSetup,
+      storageConnections: configuredSettings.storageConnections,
+      syncSetups: configuredSettings.syncSetups,
+    }));
     setSyncStatus(context.ctx, "sync ⇡");
 
     assert.equal(context.statuses.get("sync"), undefined);
@@ -328,14 +323,12 @@ for (const mutation of ["automatic", "include", "destination", "credentials", "s
         settings.activeSyncSetup = "work";
       }
       if (mutation === "state")
-        await withPiDaemonClient(context.ctx, async () =>
-          writeStateForConfig(await loadConfig(), {
-            version: 2,
-            profile: "home",
-            lastAppliedSnapshot: "newer",
-            lastFileHashes: {},
-          }),
-        );
+        await writeStateForConfig(await loadConfig(), {
+          version: 2,
+          profile: "home",
+          lastAppliedSnapshot: "newer",
+          lastFileHashes: {},
+        });
       else await fs.writeFile(localConfigPath(), mutation === "invalid" ? "{broken" : JSON.stringify(settings));
       release.resolve();
       await completion.completed;
@@ -438,7 +431,7 @@ test("check deadline aborts underlying work and reports one actionable warning",
   });
 });
 
-test("recovery completes before startup or foreground mutations become available", async () => {
+test.each(["automatic work", "foreground transfer"] as const)("startup recovery gates %s", async (caller) => {
   await configured(async (agentDir) => {
     const { default: sync } = await import("../src/sync-extension.js");
     const directory = path.join(agentDir, "pi-sync/transactions/interrupted");
@@ -463,7 +456,7 @@ test("recovery completes before startup or foreground mutations become available
         ],
       }),
     );
-    const gate = await initializationGate(agentDir);
+    let checks = 0;
     let mutations = 0;
     const mock = createMockPi();
     sync(mock.pi, {
@@ -474,24 +467,48 @@ test("recovery completes before startup or foreground mutations become available
             mutations++;
           },
         }) as never,
-      loadSyncInspection: async () => ({ inspectSync: (config) => inspectionFixture(config) }),
+      loadSyncInspection: async () => ({
+        inspectSync: async (config) => {
+          assert.equal(await fs.readFile(target, "utf8"), "original instructions");
+          checks++;
+          return inspectionFixture(config);
+        },
+      }),
     });
     const context = createMockContext({ mode: "rpc" });
-    const startup = mock.events.get("session_start")?.[0]?.({}, context.ctx);
+    const entered = deferred();
+    const release = deferred();
+    vi.doMock("../src/engine/sync/initialization.js", async (original) => {
+      const engine = await original<typeof import("../src/engine/sync/initialization.js")>();
+      return {
+        initializeSync: async (...args: Parameters<typeof engine.initializeSync>) => {
+          entered.resolve();
+          await release.promise;
+          return engine.initializeSync(...args);
+        },
+      };
+    });
+    const starting = mock.events.get("session_start")?.[0]?.({}, context.ctx);
     try {
-      await gate.initializing;
-      const command = mock.commands.get("sync")?.handler("push --yes", context.ctx);
+      await Promise.race([entered.promise, Promise.resolve(starting).then(() => assert.fail("Recovery did not run."))]);
+      const running =
+        caller === "foreground transfer" ? mock.commands.get("sync")?.handler("push --yes", context.ctx) : undefined;
+      assert.equal(checks, 0);
       assert.equal(mutations, 0);
-      gate.release();
-      await startup;
-      await command;
-      assert.equal(mutations, 1);
+      assert.equal(await fs.readFile(target, "utf8"), "interrupted instructions");
+      release.resolve();
+      await starting;
+      await running;
+      assert.equal(checks, 0);
+      assert.equal(mutations, caller === "foreground transfer" ? 1 : 0);
+      assert.ok(context.notifications.some(({ message }) => /No new transfer ran/u.test(message)));
+      assert.equal(await fs.readFile(target, "utf8"), "original instructions");
       await assert.rejects(fs.access(directory), { code: "ENOENT" });
     } finally {
-      gate.release();
-      await startup;
+      release.resolve();
+      await starting;
       await mock.events.get("session_shutdown")?.[0]?.({ reason: "reload" }, context.ctx);
-      await gate.close();
+      vi.doUnmock("../src/engine/sync/initialization.js");
     }
   });
 });

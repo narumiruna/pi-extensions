@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
-import { inspectSync } from "@narumitw/pi-sync-daemon/engine/sync/sync-inspection";
 import { vi } from "vitest";
+import { inspectSync } from "../src/engine/sync/sync-inspection.js";
 import { loadConfig } from "../src/settings/config.js";
 import { localConfigPath } from "../src/settings/config-file.js";
 import type { PiSyncSettingsV3 } from "../src/settings/settings-types.js";
@@ -44,7 +44,7 @@ export function continuousDependencies(
         inspectSync(config, options, signal, () => backend, timings),
     }),
     loadSyncOperations: async () => ({
-      ...(await import("@narumitw/pi-sync-daemon/engine/sync/sync-operations")),
+      ...(await import("../src/engine/sync/sync-operations.js")),
       syncBoth: (ctx, options) => syncBoth(ctx, options, () => backend),
     }),
     ...overrides,

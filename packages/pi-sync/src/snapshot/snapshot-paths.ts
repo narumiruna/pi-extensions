@@ -1,2 +1,2 @@
-export type * from "@narumitw/pi-sync-daemon/engine/snapshot/snapshot-paths";
-export { sessionStorageRoot } from "@narumitw/pi-sync-daemon/engine/snapshot/snapshot-paths";
+export type * from "../engine/snapshot/snapshot-paths.js";
+export { sessionStorageRoot } from "../engine/snapshot/snapshot-paths.js";

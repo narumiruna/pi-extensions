@@ -1,9 +1,9 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import type { DiffReviewPreview } from "@narumitw/pi-sync-daemon";
 import { defineMenu, runMenu } from "@narumitw/pi-tui-kit";
 import { runDocumentReview } from "@narumitw/pi-tui-kit/document-review";
-import type { ActiveDiffReview, OpenDiffReviewResult } from "../daemon/diff-review.js";
-import { captureMutationOwner } from "../sync/sync-local.js";
+import type { DiffReviewPreview } from "../engine/diff-review-types.js";
+import { captureMutationOwner } from "../engine/sync/mutation-owner.js";
+import type { ActiveDiffReview, OpenDiffReviewResult } from "../sync/local-diff-review.js";
 import { type CancellableTaskResult, runCancellableTask } from "./cancellable-operation.js";
 import { safeTerminalText, snapshotPathLabel } from "./terminal-text.js";
 
@@ -24,6 +24,7 @@ export async function showSyncDiffReview(
   open: OpenReview,
   signal?: AbortSignal,
 ): Promise<"close" | undefined> {
+  if (ctx.mode !== "tui" || !ctx.hasUI) return "close";
   const validateOwner = captureMutationOwner(ctx, signal);
   const isCurrent = () => {
     try {

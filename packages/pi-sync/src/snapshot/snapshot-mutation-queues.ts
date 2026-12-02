@@ -1,6 +1,6 @@
-export type * from "@narumitw/pi-sync-daemon/engine/snapshot/snapshot-mutation-queues";
+export type * from "../engine/snapshot/snapshot-mutation-queues.js";
 export {
   assertCanonicalMutationTargets,
   withMissingTargetQueues,
   withTargetQueues,
-} from "@narumitw/pi-sync-daemon/engine/snapshot/snapshot-mutation-queues";
+} from "../engine/snapshot/snapshot-mutation-queues.js";

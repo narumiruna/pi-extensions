@@ -69,9 +69,7 @@ dependency for other packages.
 ## Reference: Pi Sync
 
 [Pi Sync](../packages/pi-sync/README.md#debug-mode) uses `debug: true` in `pi-sync.json`. In TUI and
-RPC, the client captures it at session start; the daemon reads it at its next applicable owner or
-job boundary. Both write `pi-sync.log`, using `source` to distinguish `pi-sync` from `pi-sync-daemon`.
-The daemon's operational `pi-sync-lifecycle.log` is separate and stays in its private runtime
-directory. `pi_sync_debug` offers `latest` for a bounded local summary and `recheck` for a read of
-the configured remote without a confirmation prompt.
+RPC, it reads the preference at session start and writes eligible records to `pi-sync.log`.
+`pi_sync_debug` offers `latest` for a bounded local summary and `recheck` for a read of the
+configured remote without a confirmation prompt.
 That remote read is specific to Pi Sync, not a requirement for other packages.

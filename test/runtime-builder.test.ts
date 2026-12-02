@@ -148,9 +148,11 @@ test("shared validation inventories exact static, re-export, dynamic and require
     }
     await writeFile(
       join(output, "index.ts"),
-      `${banner}\nexport const text = './missing.ts'; // import './also-missing.ts'\n`,
+      `${banner}\nimport './chunks/present.ts';\nexport const text = './missing.ts'; // import './also-missing.ts'\n`,
     );
-    await builder.validateGeneratedFiles(output);
+    const alias = join(root, "alias");
+    await symlink(output, alias, "dir");
+    await builder.validateGeneratedFiles(alias);
   });
 });
 

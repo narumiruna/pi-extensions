@@ -4,9 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { createEventBus, type ExtensionCommandContext, type ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { stopDaemon } from "@narumitw/pi-sync-daemon";
 import { afterEach, beforeEach, test, vi } from "vitest";
-import { MockResolverServer } from "../packages/pi-sync/test/mock-resolver-server.js";
 import { MockWebDavServer } from "../packages/pi-sync/test/mock-webdav-server.js";
 import { createMockContext, createMockPi } from "./support.js";
 
@@ -37,7 +35,6 @@ let root: string;
 let agentDir: string;
 let previousAgentDir: string | undefined;
 let storage: MockWebDavServer;
-let resolver: MockResolverServer;
 let sync: typeof import("../packages/pi-sync/src/index.js").default;
 let statusline: typeof import("../packages/pi-statusline/src/index.js").default;
 const cleanup: Array<() => void | Promise<void>> = [];
@@ -47,10 +44,6 @@ beforeEach(async () => {
   agentDir = join(root, "agent");
   await mkdir(agentDir);
   storage = await new MockWebDavServer({ username: "test", password: "test" }).start();
-  resolver = new MockResolverServer(() => {
-    throw new Error("Status display must never request a model.");
-  });
-  await resolver.start();
   previousAgentDir = process.env.PI_CODING_AGENT_DIR;
   process.env.PI_CODING_AGENT_DIR = agentDir;
   vi.resetModules();
@@ -69,23 +62,14 @@ afterEach(async () => {
       failures.push(error);
     }
   }
-  let stopped = false;
   try {
-    await stopDaemon(agentDir);
-    stopped = true;
+    await storage.close();
   } catch (error) {
     failures.push(error);
   }
-  for (const close of [() => resolver.close(), () => storage.close()]) {
-    try {
-      await close();
-    } catch (error) {
-      failures.push(error);
-    }
-  }
   if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
   else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
-  if (stopped) await rm(root, { recursive: true, force: true });
+  await rm(root, { recursive: true, force: true });
   if (failures.length) throw new AggregateError(failures, "Extension status cleanup failed");
 });
 
@@ -119,8 +103,8 @@ async function configure(showStatus = true, debug = false) {
     { mode: 0o600 },
   );
   const { installEngineFixtureHost } = await import("../packages/pi-sync/test/engine-host.js");
-  const { installPiDaemonHost } = await import("../packages/pi-sync/src/daemon/pi-client.js");
-  const { push } = await import("@narumitw/pi-sync-daemon/engine/sync/sync-operations");
+  const { installLocalHost } = await import("../packages/pi-sync/src/runtime/local-host.js");
+  const { push } = await import("../packages/pi-sync/src/engine/sync/sync-operations.js");
   storage.options.password = "test";
   await writeFile(join(agentDir, "AGENTS.md"), "Test-owned stable content.\n");
   installEngineFixtureHost();
@@ -135,16 +119,12 @@ async function configure(showStatus = true, debug = false) {
       reload: false,
     });
   } finally {
-    installPiDaemonHost();
+    installLocalHost();
   }
-  const { adoptFixtureRoot } = await import("../packages/pi-sync/test/daemon-test-helpers.js");
-  await adoptFixtureRoot(agentDir);
 }
 
-async function makeContext() {
-  const value = createMockContext({ mode: "tui", cwd: root });
-  await resolver.configure(agentDir, value.ctx);
-  return value;
+function makeContext() {
+  return createMockContext({ mode: "tui", cwd: root });
 }
 
 function mockOn(bus: ReturnType<typeof createEventBus>) {
@@ -242,7 +222,7 @@ for (const order of ["sync-first", "statusline-first"] as const) {
     if (order === "statusline-first") statusline(consumer.pi);
     registerProducer();
     if (order === "sync-first") statusline(consumer.pi);
-    const context = await makeContext();
+    const context = makeContext();
     cleanup.push(() => emit(producer, "session_shutdown", context.ctx));
     cleanup.push(() => emit(consumer, "session_shutdown", context.ctx));
     const checking = nextActivity(bus, "checking");
@@ -319,7 +299,7 @@ test("a failed startup check respects Show sync status Off without hiding warnin
   storage.options.password = "invalid";
   sync(producer.pi, unusedLoaders);
   statusline(consumer.pi);
-  const context = await makeContext();
+  const context = makeContext();
   cleanup.push(() => emit(producer, "session_shutdown", context.ctx));
   cleanup.push(() => emit(consumer, "session_shutdown", context.ctx));
   await emit(consumer, "session_start", context.ctx);
@@ -353,7 +333,7 @@ test("a failed startup check respects Show sync status Off without hiding warnin
     )
       disabledCheckFinished.resolve();
   };
-  const disabled = await makeContext();
+  const disabled = makeContext();
   const disabledCtx = disabled.ctx as ExtensionCommandContext;
   const notify = disabledCtx.ui.notify.bind(disabledCtx.ui);
   disabledCtx.ui.notify = (message, level) => {

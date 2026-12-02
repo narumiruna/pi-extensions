@@ -193,7 +193,7 @@ try {
   function assertSkillCatalog(systemPrompt: string) {
     assert.match(systemPrompt, /<name>configure-pi-sync<\/name>/u);
     assert.match(systemPrompt, /<description>Explain Pi Sync settings/u);
-    assert.doesNotMatch(systemPrompt, /Make and verify a clear, authorized local edit/u);
+    assert.doesNotMatch(systemPrompt, /name the exact row in \*\*\/sync → Settings\*\*/u);
   }
   await prompt("How do I compare two Git branches without changing them?");
   assert.equal(requests.length, 1);
@@ -224,13 +224,13 @@ try {
     const request = latestUserMessage();
     assert.match(request, /<skill name=\\"configure-pi-sync/u);
     assert.ok(request.includes(message));
-    assert.ok(request.includes("Make and verify a clear, authorized local edit"));
-    assert.ok(request.includes("expected: documentFingerprint(document), next"));
+    assert.ok(request.includes("name the exact row in **/sync → Settings**"));
+    assert.ok(request.includes("Do not edit `pi-sync.json` with a file tool or script"));
     assert.ok(request.includes("start with read-only local checks"));
-    assert.ok(request.includes("Recover after ignore-file support was removed"));
-    assert.ok(request.includes("Do not start or replace the daemon, downgrade packages, remove or rewrite settings"));
-    assert.ok(request.includes("needsUpgrade: false"));
-    assert.ok(request.includes("A schema-valid change is not proof of user review or consent"));
+    assert.ok(request.includes("For retired `.syncignore` support"));
+    assert.ok(request.includes("Do not start, stop, replace, or authorize any owner"));
+    assert.ok(request.includes("Do not substitute another remote read"));
+    assert.doesNotMatch(request, /settings\.cas|needsUpgrade/u);
   }
   const beforeReload = requests.length;
   await send("prompt", { message: "/skill-smoke-reload" });
@@ -240,7 +240,7 @@ try {
   await prompt("Where can I check which folders Pi Sync skips?");
   assertSkillCatalog(latestSystemPrompt());
   await prompt("/skill:configure-pi-sync What changed after reload?");
-  assert.match(latestUserMessage(), /Make and verify a clear, authorized local edit/u);
+  assert.match(latestUserMessage(), /name the exact row in \*\*\/sync → Settings\*\*/u);
   assert.match(latestUserMessage(), /What changed after reload\?/u);
   cli.stdin?.end();
   assert.equal(await exited, 0, stderr);

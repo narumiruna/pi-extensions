@@ -1,5 +1,7 @@
 # Package startup changes and decisions
 
+The Pi Sync and daemon results are historical. They do not measure the [in-process Pi Sync runtime](../../packages/pi-sync/docs/daemon-retirement.md).
+
 This follow-up implements the safe, measured cuts from the [38-package startup audit](2026-12-01-package-startup-audit.md). It keeps registration, required settings and recovery, and first-request tool definitions on the startup path. It moves optional implementations to first use. No package was published.
 
 ## Combined result
@@ -73,6 +75,6 @@ Figures are standalone first-RPC medians unless labeled otherwise. These tests e
 
 ## Compatibility and remaining checks
 
-Follow [extension conventions](../extension-conventions.md), [settings](../extension-settings.md), [generated runtime verification](../runtime-builder.md), and [ADR 0009](../adr/0009-pi-sync-ship-daemon-in-package.md). Source and generated checks keep command/tool rendering and registration available, exercise representative lazy paths through Pi Jiti, verify cleanup after replacement/shutdown, and keep configuration and the first-request model prefix unchanged. Pack and runtime checks are offline/local fixtures, not evidence of new registry publication.
+Follow [extension conventions](../extension-conventions.md), [settings](../extension-settings.md), [generated runtime verification](../runtime-builder.md), and, for this historical daemon build only, [ADR 0009](../adr/0009-pi-sync-ship-daemon-in-package.md). Source and generated checks keep command/tool rendering and registration available, exercise representative lazy paths through Pi Jiti, verify cleanup after replacement/shutdown, and keep configuration and the first-request model prefix unchanged. Pack and runtime checks are offline/local fixtures, not evidence of new registry publication.
 
-Before claiming real-terminal readiness, compare the first Inline settings frame and copy/hover, Illustrate's Kitty preview, and Starship/Statusline's footer on a supported terminal. Native Fleet terminal adapters and other OS-specific behavior were not exercised outside deterministic fixtures. A maintained registry version and explicit publish approval are separate release requirements. Pi Sync must adopt any newly published daemon build through the documented version/Changeset workflow; the local test packages use the fresh workspace build.
+Before claiming real-terminal readiness, compare the first Inline settings frame and copy/hover, Illustrate's Kitty preview, and Starship/Statusline's footer on a supported terminal. Native Fleet terminal adapters and other OS-specific behavior were not exercised outside deterministic fixtures. A maintained registry version and explicit publish approval are separate release requirements. At the time of this audit, Pi Sync needed a separate Changeset to adopt a new daemon build. The local test packages used the fresh workspace build.

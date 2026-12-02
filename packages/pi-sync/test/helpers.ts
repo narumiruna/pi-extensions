@@ -1,8 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { stopDaemon } from "@narumitw/pi-sync-daemon";
 import { installEngineFixtureHost } from "./engine-host.js";
 
 installEngineFixtureHost();
@@ -12,7 +11,7 @@ export { requiredConfig, snapshot, v3S3Settings, v3WebDavSettings } from "./data
 const fixtureCleanups = new AsyncLocalStorage<Array<() => Promise<void>>>();
 export function registerFixtureCleanup(cleanup: () => Promise<void>) {
   const owned = fixtureCleanups.getStore();
-  if (!owned) throw new Error("A disposable fixture must own this client.");
+  if (!owned) throw new Error("A disposable fixture must own this session.");
   owned.push(cleanup);
 }
 
@@ -37,15 +36,14 @@ export async function withTempHome<T>(fn: (agentDir: string) => Promise<T>) {
   } catch (error) {
     failures.push(error);
   }
-  const cleanupResults = await Promise.allSettled(cleanups.toReversed().map((cleanup) => cleanup()));
-  for (const result of cleanupResults) if (result.status === "rejected") failures.push(result.reason);
-  // Shared service lifetime never permits leaking disposable test owners.
-  let stopped = false;
   try {
-    if (existsSync(agentDir)) await stopDaemon(agentDir);
-    stopped = true;
-  } catch (error) {
-    failures.push(error);
+    for (const cleanup of cleanups.toReversed()) {
+      try {
+        await cleanup();
+      } catch (error) {
+        failures.push(error);
+      }
+    }
   } finally {
     if (previousHome === undefined) delete process.env.HOME;
     else process.env.HOME = previousHome;
@@ -56,7 +54,7 @@ export async function withTempHome<T>(fn: (agentDir: string) => Promise<T>) {
     if (previousSessionDir === undefined) delete process.env.PI_CODING_AGENT_SESSION_DIR;
     else process.env.PI_CODING_AGENT_SESSION_DIR = previousSessionDir;
     try {
-      if (stopped) rmSync(home, { recursive: true, force: true });
+      rmSync(home, { recursive: true, force: true });
     } catch (error) {
       failures.push(error);
     }

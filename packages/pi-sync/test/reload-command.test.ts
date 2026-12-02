@@ -6,7 +6,6 @@ import { type KeyId, matchesKey } from "@earendil-works/pi-tui";
 import { createTuiHarness } from "@narumitw/pi-tui-kit/testing";
 import { test, vi } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
-import { adoptFixtureRoot } from "./daemon-test-helpers.js";
 import { v3WebDavSettings, withTempHome } from "./helpers.js";
 import { MockWebDavServer } from "./mock-webdav-server.js";
 
@@ -33,7 +32,7 @@ test("History rollback closes the loader and manager before reloading", () =>
     const reloads: Array<{ loaderOpen: boolean; listeners: number }> = [];
     const confirmations: string[] = [];
     const selections: string[] = [];
-    const { ctx } = createMockContext({
+    const { ctx, notifications } = createMockContext({
       mode: "tui",
       cwd: agentDir,
       custom: tui.custom,
@@ -65,7 +64,7 @@ test("History rollback closes the loader and manager before reloading", () =>
       await fs.writeFile(path.join(agentDir, "pi-sync.json"), JSON.stringify(settings), { mode: 0o600 });
       const { default: sync } = await import("../src/sync-extension.js");
       sync(mock.pi);
-      await adoptFixtureRoot(agentDir);
+
       await mock.events.get("session_start")?.[0]?.({ reason: "startup" }, ctx);
       const command = mock.commands.get("sync");
       assert.ok(command);
@@ -84,7 +83,10 @@ test("History rollback closes the loader and manager before reloading", () =>
       }
       assert.match(tui.render().join("\n"), /→ History/u);
       tui.send("l");
-      await vi.waitFor(() => assert.equal(reloads.length, 1), { timeout: 2_000 });
+      await vi.waitFor(
+        () => assert.equal(reloads.length, 1, JSON.stringify({ notifications, selections, confirmations })),
+        { timeout: 2_000 },
+      );
       assert.deepEqual(reloads, [{ loaderOpen: false, listeners: 0 }]);
       await vi.waitFor(() => assert.equal(returned, true));
       assert.equal(tui.openCount, 2, "do not reopen the manager on the old runtime");

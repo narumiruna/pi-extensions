@@ -1,6 +1,6 @@
-export type * from "@narumitw/pi-sync-daemon/engine/backends/sync-backend";
+export type * from "../engine/backends/sync-backend.js";
 export {
   expectedRemoteHead,
   SyncBackendConflictError,
   SyncBackendPublicationOutcomeUnknownError,
-} from "@narumitw/pi-sync-daemon/engine/backends/sync-backend";
+} from "../engine/backends/sync-backend.js";

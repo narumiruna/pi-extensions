@@ -1,6 +1,6 @@
-export type * from "@narumitw/pi-sync-daemon/engine/snapshot/snapshot-case-replacement";
+export type * from "../engine/snapshot/snapshot-case-replacement.js";
 export {
   caseReplacementSpelling,
   coalesceCaseReplacements,
   isCaseReplacement,
-} from "@narumitw/pi-sync-daemon/engine/snapshot/snapshot-case-replacement";
+} from "../engine/snapshot/snapshot-case-replacement.js";

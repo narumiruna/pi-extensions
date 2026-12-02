@@ -211,8 +211,8 @@ do not invalidate otherwise successful output. Workspace selection can silently 
 selector when others match, so validating the complete returned inventory is necessary.
 
 Sync's four pure data factories live in `packages/pi-sync/test/data-fixtures.ts`, whose only runtime
-import is `node:crypto`. `helpers.ts` re-exports them and retains engine-host installation, unique
-homes, environment restoration, daemon shutdown, and fixture cleanup unchanged. Only the audited
+import is `node:crypto`. At the time of this study, `helpers.ts` re-exported them and retained engine-host installation,
+unique homes, environment restoration, daemon shutdown, and fixture cleanup unchanged. Only the audited
 `exclude-policy.test.ts` and `s3-client-safety.test.ts` consumers change their import boundary.
 A fresh-process regression invokes all four factories and permits only the emitted data module and
 `node:crypto`; value tests pin metadata, payloads, hashes, defaults, and override semantics.

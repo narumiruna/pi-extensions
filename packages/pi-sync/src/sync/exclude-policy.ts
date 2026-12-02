@@ -1,6 +1,6 @@
-export type * from "@narumitw/pi-sync-daemon/engine/sync/exclude-policy";
+export type * from "../engine/sync/exclude-policy.js";
 export {
   compileSyncExclude,
   normalizeSyncExclude,
   sameSyncExclude,
-} from "@narumitw/pi-sync-daemon/engine/sync/exclude-policy";
+} from "../engine/sync/exclude-policy.js";

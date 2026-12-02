@@ -1,7 +1,7 @@
-export type * from "@narumitw/pi-sync-daemon/engine/sync/continuous-errors";
+export type * from "../engine/sync/continuous-errors.js";
 export {
   boundedRetryDelay,
   ContinuousError,
   continuousFailure,
   retryAfter,
-} from "@narumitw/pi-sync-daemon/engine/sync/continuous-errors";
+} from "../engine/sync/continuous-errors.js";

@@ -1,19 +1,10 @@
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import {
-  diff,
-  doctor,
-  history,
-  pull,
-  push,
-  rollback,
-  status,
-  syncBoth,
-} from "@narumitw/pi-sync-daemon/engine/sync/sync-operations";
 import { test } from "vitest";
 import { createMockContext } from "../../../test/support.js";
 import type { CommandOptions } from "../src/commands/command-types.js";
+import { diff, doctor, history, pull, push, rollback, status, syncBoth } from "../src/engine/sync/sync-operations.js";
 import { localConfigPath } from "../src/settings/config-file.js";
 import { withTempHome } from "./helpers.js";
 import { MockWebDavServer } from "./mock-webdav-server.js";

@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted and implemented in the workspace. This record does not establish publication or production readiness.
+Superseded by [daemon retirement](../../packages/pi-sync/docs/daemon-retirement.md). This record describes the old package design and does not establish publication or production readiness.
 
 ## Context
 
@@ -38,5 +38,5 @@ If the dependency or compatibility contract cannot be met, do not ship the packa
 
 ## Related decisions
 
-- [Daemon ownership and safety contract](../../packages/pi-sync-daemon/docs/architecture.md)
+- [Legacy daemon ownership and safety contract](https://github.com/narumiruna/pi-extensions/blob/8b38fefa8a5f9afb5a8d1125935dd691f7055584/packages/pi-sync-daemon/docs/architecture.md)
 - [Coordinated releases and artifact readiness](../coordinated-releases.md)

@@ -3,9 +3,9 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { initializeSync as startSession } from "@narumitw/pi-sync-daemon/engine/sync/initialization";
 import { test, vi } from "vitest";
 import { createMockContext } from "../../../test/support.js";
+import { initializeSync as startSession } from "../src/engine/sync/initialization.js";
 import { configuredSessionDir, sessionDirForApply } from "../src/snapshot/session-paths.js";
 import { sessionStorageRoot } from "../src/snapshot/snapshot-paths.js";
 import {

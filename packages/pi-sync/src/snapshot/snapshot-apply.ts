@@ -1,4 +1,4 @@
-export type * from "@narumitw/pi-sync-daemon/engine/snapshot/snapshot-apply";
+export type * from "../engine/snapshot/snapshot-apply.js";
 export {
   addTopLevelCaseVariantDeletes,
   appliedFileHashMap,
@@ -6,4 +6,4 @@ export {
   preflightSnapshotApply,
   preflightSnapshotMutations,
   protectSnapshotApplyPlan,
-} from "@narumitw/pi-sync-daemon/engine/snapshot/snapshot-apply";
+} from "../engine/snapshot/snapshot-apply.js";

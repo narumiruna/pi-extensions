@@ -8,13 +8,6 @@ try {
         pi.on("session_start", () => {
           process.send?.({ type: "ready" });
         });
-        pi.registerCommand("test-sync-pending", {
-          description: "Owned pending-command cancellation fixture",
-          handler: async () => {
-            process.send?.({ type: "pending" });
-            await new Promise(() => {});
-          },
-        });
         pi.registerCommand("test-sync-reload", {
           description: "Owned lifecycle smoke",
           handler: async (_args, ctx) => {

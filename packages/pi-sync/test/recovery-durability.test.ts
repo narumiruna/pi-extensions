@@ -3,10 +3,10 @@ import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { configureEngineHost, engineHost } from "@narumitw/pi-sync-daemon/engine/host";
-import { initializeSync as startSession } from "@narumitw/pi-sync-daemon/engine/sync/initialization";
 import { test, vi } from "vitest";
 import { createMockContext } from "../../../test/support.js";
+import { configureEngineHost, engineHost } from "../src/engine/host.js";
+import { initializeSync as startSession } from "../src/engine/sync/initialization.js";
 import { applySnapshotTransaction, recoverPendingSnapshotTransactions } from "../src/snapshot/snapshot-transaction.js";
 import { withTempHome } from "./helpers.js";
 

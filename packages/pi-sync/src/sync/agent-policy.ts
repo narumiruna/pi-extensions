@@ -1,4 +1,4 @@
-export type * from "@narumitw/pi-sync-daemon/engine/sync/agent-policy";
+export type * from "../engine/sync/agent-policy.js";
 export {
   AGENT_INPUT_BYTES,
   AGENT_MAX_ATTEMPTS,
@@ -7,4 +7,4 @@ export {
   AGENT_OUTPUT_BYTES,
   AGENT_TIMEOUT_MS,
   startupTransferEnabled,
-} from "@narumitw/pi-sync-daemon/engine/sync/agent-policy";
+} from "../engine/sync/agent-policy.js";

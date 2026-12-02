@@ -1,2 +1,2 @@
-export type * from "@narumitw/pi-sync-daemon/engine/sync/merge-apply";
-export { applyMergedSnapshot, preflightMergedTargets } from "@narumitw/pi-sync-daemon/engine/sync/merge-apply";
+export type * from "../engine/sync/merge-apply.js";
+export { applyMergedSnapshot, preflightMergedTargets } from "../engine/sync/merge-apply.js";

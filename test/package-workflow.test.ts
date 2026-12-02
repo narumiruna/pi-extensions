@@ -13,8 +13,8 @@ const script = fileURLToPath(new URL("../scripts/run-package-workflow.mjs", impo
 
 test.each([
   ["sync", "@narumitw/pi-sync"],
-  ["sync-daemon", "@narumitw/pi-sync-daemon"],
-  ["pi-sync-daemon", "@narumitw/pi-sync-daemon"],
+  ["fixture-cli", "@narumitw/pi-fixture-cli"],
+  ["pi-fixture-cli", "@narumitw/pi-fixture-cli"],
   ["plain-service", "plain-service"],
 ])("package pack resolves the exact workspace for %s", async (name, workspace) => {
   await fixture(async ({ run }) => {
@@ -23,18 +23,18 @@ test.each([
 });
 test.each([0, 1])("service install uses npm and checks visibility first (view=%s)", async (status) => {
   await fixture(async ({ run }) => {
-    const calls = await run("install", "pi-sync-daemon", status);
+    const calls = await run("install", "pi-fixture-cli", status);
     assert.deepEqual(
       calls,
       status === 0
         ? [
-            ["npm", "view", "@narumitw/pi-sync-daemon", "version"],
-            ["npm", "install", "--global", "@narumitw/pi-sync-daemon"],
+            ["npm", "view", "@narumitw/pi-fixture-cli", "version"],
+            ["npm", "install", "--global", "@narumitw/pi-fixture-cli"],
           ]
         : [
-            ["npm", "view", "@narumitw/pi-sync-daemon", "version"],
-            ["npm", "--workspace", "@narumitw/pi-sync-daemon", "run", "build"],
-            ["npm", "install", "--global", "./packages/pi-sync-daemon"],
+            ["npm", "view", "@narumitw/pi-fixture-cli", "version"],
+            ["npm", "--workspace", "@narumitw/pi-fixture-cli", "run", "build"],
+            ["npm", "install", "--global", "./packages/pi-fixture-cli"],
           ],
     );
   });
@@ -49,7 +49,7 @@ test.each([0, 1])("extension install keeps the existing Pi alias behavior (view=
 });
 test("invalid package arguments cannot escape workspace resolution", async () => {
   await fixture(async ({ run }) => {
-    await assert.rejects(run("pack", "../pi-sync-daemon"), /invalid package name/u);
+    await assert.rejects(run("pack", "../pi-fixture-cli"), /invalid package name/u);
   });
 });
 for (const platform of ["win32", "linux"]) {
@@ -57,7 +57,7 @@ for (const platform of ["win32", "linux"]) {
     test(`npm uses the executable CLI without a shell (${platform}, npm_execpath=${String(npmExecpath)})`, async () => {
       await fixture(
         async ({ run, calls }) => {
-          await run("pack", "sync-daemon");
+          await run("pack", "sync");
           const npmCli =
             npmExecpath ??
             (platform === "win32"
@@ -66,7 +66,7 @@ for (const platform of ["win32", "linux"]) {
           assert.deepEqual(calls, [
             {
               command: npmCli ? process.execPath : "npm",
-              args: [...(npmCli ? [npmCli] : []), "--workspace", "@narumitw/pi-sync-daemon", "pack", "--dry-run"],
+              args: [...(npmCli ? [npmCli] : []), "--workspace", "@narumitw/pi-sync", "pack", "--dry-run"],
               options: { stdio: "inherit" },
             },
           ]);
@@ -103,7 +103,7 @@ for (const result of [{ status: 17 }, { status: null }, { status: null, error: "
   test(`required command failures retain their status (${JSON.stringify(result)})`, async () => {
     await fixture(
       async ({ run, calls }) => {
-        await assert.rejects(run("pack", "sync-daemon"), { code: result.status ?? 1 });
+        await assert.rejects(run("pack", "sync"), { code: result.status ?? 1 });
         assert.equal(calls.length, 1);
       },
       { platform: "win32", results: [result] },
@@ -114,9 +114,9 @@ for (const result of [{ status: 17 }, { status: null }, { status: null, error: "
 test("a failed local service build stops before installation", async () => {
   await fixture(
     async ({ run, calls }) => {
-      await assert.rejects(run("install", "sync-daemon", 1), { code: 23 });
+      await assert.rejects(run("install", "fixture-cli", 1), { code: 23 });
       assert.equal(calls.length, 2);
-      assert.deepEqual(calls[1]?.args.slice(-4), ["--workspace", "@narumitw/pi-sync-daemon", "run", "build"]);
+      assert.deepEqual(calls[1]?.args.slice(-4), ["--workspace", "@narumitw/pi-fixture-cli", "run", "build"]);
     },
     { platform: "win32", results: [{ status: 1 }, { status: 23 }] },
   );
@@ -125,7 +125,7 @@ test("a failed local service build stops before installation", async () => {
 test("optional registry failures continue but spawn failures stop", async () => {
   await fixture(
     async ({ run, calls }) => {
-      await run("doctor", "@narumitw/pi-sync-daemon");
+      await run("doctor", "@narumitw/pi-sync");
       assert.equal(calls.length, 5);
       assert.ok(calls.every(({ command }) => command === process.execPath));
     },
@@ -133,7 +133,7 @@ test("optional registry failures continue but spawn failures stop", async () => 
   );
   await fixture(
     async ({ run, calls }) => {
-      await assert.rejects(run("install", "sync-daemon"), /fixture spawn failure/u);
+      await assert.rejects(run("install", "sync"), /fixture spawn failure/u);
       assert.equal(calls.length, 1);
     },
     { platform: "win32", results: [{ status: null, error: "fixture spawn failure" }] },
@@ -169,7 +169,7 @@ async function fixture(
   try {
     for (const [directory, manifest] of [
       ["pi-sync", { name: "@narumitw/pi-sync", pi: { extensions: ["./src/index.ts"] } }],
-      ["pi-sync-daemon", { name: "@narumitw/pi-sync-daemon", bin: { "pi-sync-daemon": "./dist/cli.js" } }],
+      ["pi-fixture-cli", { name: "@narumitw/pi-fixture-cli", bin: { "pi-fixture-cli": "./dist/cli.js" } }],
       ["plain-service", { name: "plain-service", bin: { "plain-service": "./dist/cli.js" } }],
     ] as const) {
       const folder = path.join(root, "packages", directory);

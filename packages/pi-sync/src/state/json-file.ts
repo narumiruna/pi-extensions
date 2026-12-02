@@ -1,2 +1,2 @@
-export type * from "@narumitw/pi-sync-daemon/engine/state/json-file";
-export { readJsonIfExists, syncDirectory, writeJson } from "@narumitw/pi-sync-daemon/engine/state/json-file";
+export type * from "../engine/state/json-file.js";
+export { readJsonIfExists, syncDirectory, writeJson } from "../engine/state/json-file.js";

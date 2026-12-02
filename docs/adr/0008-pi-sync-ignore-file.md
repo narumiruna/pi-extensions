@@ -89,4 +89,4 @@ Until settings commit, the old policy is authoritative. A verified starter or pr
 
 - [Pi Sync v3 settings model](0003-pi-sync-v3-settings-model.md) — existing setup and connection ownership.
 - [Portable included-content policy](0004-pi-sync-portable-selection-policy.md) — existing snapshot comparison and adoption behavior.
-- [Pi Sync daemon ownership and safety contract](../../packages/pi-sync-daemon/docs/architecture.md) — settings authority and apply safety.
+- [Legacy Pi Sync daemon ownership and safety contract](https://github.com/narumiruna/pi-extensions/blob/8b38fefa8a5f9afb5a8d1125935dd691f7055584/packages/pi-sync-daemon/docs/architecture.md) — settings authority and apply safety.

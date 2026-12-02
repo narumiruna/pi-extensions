@@ -61,7 +61,7 @@ jobs:
         if: steps.tests.outputs.test-root == 'true' || steps.tests.outputs.packages != '[]'
         run: >-
           tar -czf "$RUNNER_TEMP/ci-test-inputs.tar.gz" --
-          packages/*/dist packages/pi-inspect/browser-dist packages/pi-sync-daemon/.daemon-build.json
+          packages/*/dist packages/pi-inspect/browser-dist
           node_modules/.cache/pi-extensions-test
 
       - name: Upload test inputs

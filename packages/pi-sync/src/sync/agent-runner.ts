@@ -1,2 +1,2 @@
-export type * from "@narumitw/pi-sync-daemon/engine/sync/agent-runner";
-export { resolverResources, runAgentResolver } from "@narumitw/pi-sync-daemon/engine/sync/agent-runner";
+export type * from "../engine/sync/agent-runner.js";
+export { resolverResources, runAgentResolver } from "../engine/sync/agent-runner.js";

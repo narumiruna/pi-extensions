@@ -2,14 +2,21 @@
 
 ## Settings and migration
 
-- Propose settings changes through the public daemon authority instead of adding an independent Pi-side writer.
-- Queue complete client mutations before prerequisite awaits so rapid commands retain invocation order.
-- Do not treat an absent operation lock as proof that no idle older process exists during state-directory migration.
-- Require explicit migration confirmation, serialize upgraded state and cache users against the guard, keep legacy state active until migration, and fail closed when old and new roots coexist.
+- Route settings saves through the engine writer and hold its cross-process lock from validation of the latest document through atomic replacement.
+- Queue each complete settings mutation before prerequisite awaits and preserve unrelated fields and private permissions.
+- Require explicit migration confirmation, serialize state and cache users against the guard, keep legacy state active until migration, and fail closed when old and new roots coexist.
 
-## Engine boundary
+## Engine and lifecycle
 
-- Use documented `@narumitw/pi-sync-daemon` exports and keep engine safety rules in `packages/pi-sync-daemon/AGENTS.md` with their implementation.
+- Keep the engine in the Pi process and keep `/sync daemon` free of legacy process control and IPC.
+- Refuse writes when legacy ownership is live or uncertain, and never infer that idle older Pi processes are absent from an empty operation lock.
+- Use Pi's file mutation queues and settings lock for managed writes, retain cross-process sync locking, and refuse managed local writes when another registered Pi process uses the same agent directory.
+- Protect known active session files and recheck session and root identity at write boundaries.
+- Keep startup and shutdown transfers behind their existing opt-ins, and let print and JSON modes register presence without changing managed files or doing sync work.
+- Keep snapshot content IDs, backend references, and opaque backend revisions distinct, and retain conditional publication for forced transfers.
+- Close Git stdin, strip inherited Git control variables, and disable prompts, hooks, pagers, and editors in non-interactive Git subprocesses.
+- Serialize Git cache mutations and reconcile remote refs after ambiguous publication failures.
+- Defer descendant preflight when replacing an ancestor file with a directory and journal `ENOTDIR` descendants as missing for recovery.
 
 ## Interaction model
 

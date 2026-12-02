@@ -1,8 +1,8 @@
-export type * from "@narumitw/pi-sync-daemon/engine/state/state-directory";
+export type * from "../engine/state/state-directory.js";
 export {
   legacyStateDir,
   migrateLegacyStateDirectory,
   stateDir,
   stateDirectoryMigrationNotice,
   withStateDirectoryAccess,
-} from "@narumitw/pi-sync-daemon/engine/state/state-directory";
+} from "../engine/state/state-directory.js";

@@ -1,6 +1,6 @@
-export type * from "@narumitw/pi-sync-daemon/engine/sync/sync-decision";
+export type * from "../engine/sync/sync-decision.js";
 export {
   createSyncDecision,
   isSyncDecisionRequiredError,
   SyncDecisionRequiredError,
-} from "@narumitw/pi-sync-daemon/engine/sync/sync-decision";
+} from "../engine/sync/sync-decision.js";

@@ -1,4 +1,4 @@
-export type * from "@narumitw/pi-sync-daemon/engine/sync/merge-journal";
+export type * from "../engine/sync/merge-journal.js";
 export {
   clearMergeJournal,
   mergeJournalIdentity,
@@ -7,4 +7,4 @@ export {
   requireNoMergeJournal,
   retireMergeJournal,
   writeMergeJournal,
-} from "@narumitw/pi-sync-daemon/engine/sync/merge-journal";
+} from "../engine/sync/merge-journal.js";

@@ -1,7 +1,7 @@
-export type * from "@narumitw/pi-sync-daemon/engine/sync/agent-store";
+export type * from "../engine/sync/agent-store.js";
 export {
   readAgentCandidate,
   replaceRefusedAgentCandidate,
   saveAgentCandidate,
   withAgentClaim,
-} from "@narumitw/pi-sync-daemon/engine/sync/agent-store";
+} from "../engine/sync/agent-store.js";

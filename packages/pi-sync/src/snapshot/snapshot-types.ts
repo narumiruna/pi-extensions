@@ -1,1 +1,1 @@
-export type * from "@narumitw/pi-sync-daemon/engine/snapshot/snapshot-types";
+export type * from "../engine/snapshot/snapshot-types.js";

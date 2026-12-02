@@ -1,2 +1,2 @@
-export type * from "@narumitw/pi-sync-daemon/engine/sync/settings-conflicts";
-export { resolveSettingsConflicts } from "@narumitw/pi-sync-daemon/engine/sync/settings-conflicts";
+export type * from "../engine/sync/settings-conflicts.js";
+export { resolveSettingsConflicts } from "../engine/sync/settings-conflicts.js";

@@ -1,11 +1,11 @@
 # Pi Sync settings reference
 
 This is the authoritative public settings reference for Pi Sync.
-The configuration skill applies explicitly requested local settings and ignore-rule edits and investigates Pi Sync errors. The user performs operations that require a separate review.
+The configuration skill explains settings and investigates Pi Sync errors. It does not edit settings. Use **/sync → Settings** for changes.
 
 - **Configure a setup:** [Required fields](#settings-ownership-and-required-fields), [Manager](#editing-in-the-manager), [Version 3 example](#complete-version-3-example), [Backends](#required-backend-shapes)
 - **Choose what syncs:** [Agent-directory scope](#agent-directory-scope), [Included content](#included-content), [Excluded paths](#excluded-paths), [Transfer size limits](#transfer-size-limits), [Machine-local settings fields](#settings-field-merge-and-machine-local-fields)
-- **Manage automatic work:** [Controls and approval](#automatic-sync-controls), [Startup transfer](#automatic-startup-transfer), [Autonomous sync](#autonomous-sync), [Daemon lifetime](#daemon-lifetime-and-unattended-permission), [Continuous sync](#continuous-sync)
+- **Manage automatic work:** [Controls and approval](#automatic-sync-controls), [Startup transfer](#automatic-startup-transfer), [Autonomous sync](#autonomous-sync), [Daemon retirement](#daemon-lifetime-and-unattended-permission), [Continuous sync](#continuous-sync)
 - **Handle problems:** [Status](#status-display), [Debug mode](#debug-mode), [Secret scanning](#secret-scanning), [Diagnostics](#diagnostics), [Local troubleshooting](#local-troubleshooting), [Merge and partial progress](#content-merge-and-partial-progress), [Old settings and recovery](#unsupported-old-settings-and-recovery)
 
 ## ⚙️ Settings
@@ -59,8 +59,10 @@ Do not downgrade the settings version when an option is turned off.
 
 Two independent controls remain available:
 
-- **Automatic sync** (`sync.automatic`) enables startup observation and selected-content shutdown pushes when sessions are included.
-- **Startup transfer** (`sync.automaticTransfer`) enables one eligible startup transfer.
+- **Automatic sync** (`sync.automatic`) enables startup observation in TUI and RPC and can push the selected content on shutdown when sessions are included.
+- **Startup transfer** (`sync.automaticTransfer`) enables one eligible startup transfer in TUI and RPC.
+
+Print and JSON modes do not run these automatic checks or transfers or apply pending transactions. They can still register their presence to protect local files. `/reload` skips the shutdown push.
 
 **Autonomous sync** and **Continuous sync** are retired. Their legacy flags confer no transfer or model permission.
 
@@ -83,8 +85,10 @@ The main menu shows cached status separately from transfer, inspection, and mana
 **Last applied snapshot** shows an ID, not an application time. The menu shortens long IDs; **History** shows the full IDs.
 See the [TUI behavior contract](https://github.com/narumiruna/pi-extensions/blob/main/packages/pi-sync/docs/tui-contract.md) for scopes and transfer branches.
 
-RPC reports the manual settings path and offers the existing setup/connection catalog dialogs, not the TUI preference or masked-credential editors.
-Print/JSON do not support `/sync`; use the private settings file directly.
+RPC reports the settings path and offers setup and connection catalog dialogs, not the TUI preference or masked-credential editors. Print and JSON do not support `/sync`. Use a TUI session for routine settings changes.
+
+If an offline manual change is necessary, close all Pi processes that use the agent directory and [verify exit of any old daemon owner](#daemon-lifetime-and-unattended-permission) first. Keep a private copy of the valid original, preserve unrelated fields and private permissions, and verify the change on the next session start. Do not edit an unsupported document to bypass recovery. A manual change does not replace a required preference, privacy, policy, or transfer review.
+
 Use `/sync help` to list supported commands.
 
 ### Complete version 3 example
@@ -128,7 +132,7 @@ Use `/sync help` to list supported commands.
       },
       "sync": {
         "include": ["settings.json", "AGENTS.md", "skills", "prompts", "themes"],
-        "automatic": true
+        "automatic": false
       }
     },
     "git-backup": {
@@ -188,8 +192,7 @@ Automatic sync alone does not perform startup transfers or open dialogs; review 
 Print/JSON skip startup checks.
 Checks compare local hashes and remote metadata against the last sync baseline, so revision changes and missing baselines require review rather than proving a file conflict.
 
-The setting still permits automatic shutdown pushes of selected content when `sessions` is included; this is not limited to uploading session files. Print/JSON require an already running, reviewed service and never launch one for shutdown.
-Reload skips shutdown push.
+The setting can also authorize a shutdown push in TUI and RPC when `sessions` is included. The push covers all selected content, not just sessions. Print and JSON modes and `/reload` skip the shutdown push.
 Settings changes apply to subsequent operations; changing this setting does not schedule another startup check until the next session start.
 Foreground `/sync` cancels a pending check before opening Settings.
 The check deadline is 30 seconds plus bounded cleanup. This one-shot policy has no polling. For a fresh baseline-relative comparison, ask Pi to recheck in [Debug mode](#debug-mode).
@@ -228,23 +231,20 @@ When `false`, pi-sync clears and suppresses status text for background checks, m
 TUI review widgets and TUI/RPC notifications remain available, and lifecycle cleanup still clears any stale status owned by pi-sync.
 
 Pi Sync also publishes optional semantic metadata through the [extension-neutral status protocol](https://github.com/narumiruna/pi-extensions/blob/main/packages/pi-statusline/docs/extension-status-protocol.md).
-Pi Statusline uses that metadata for quiet display: waiting for changes and another local monitoring owner are hidden, while active work uses short static markers.
+Pi Statusline uses that metadata to show short static markers for active work.
 The existing configured icon identifies Sync without an extra duplicate label.
 Native Pi footers, RPC observers, and older or absent metadata consumers still receive the original readable status value.
 This is not permission to sync, change retry policy, or erase recovery evidence.
 
-Retry and blocked states keep a short reason: `temp` (temporary service/network failure), `busy` (lock contention), `stale` (changed evidence), `auth` (authentication), `storage` (local storage), `review` (safety barrier), `model` (resolver/model failure or exhausted candidate attempts), `limit` (request-window allowance), or `unknown` (unclassified failure).
-Settings or private-state repair uses `repair`.
-A request-window limit is not a currency budget; exhausted attempts for one candidate remain a model block, not a timer-based allowance reset.
 Use the manager and [local troubleshooting](#local-troubleshooting) to inspect recovery requirements rather than treating a short marker as a complete diagnosis.
 
 <a id="debug-startup-timings"></a>
 
 ### Debug mode
 
-The top-level user setting `debug` is an optional boolean and defaults to `false` for every setup. Use **/sync → Settings → Debug mode** or edit `<getAgentDir()>/pi-sync.json` (normally `~/.pi/agent/pi-sync.json`). UI changes save immediately through the existing ordered, atomic settings writer. There is no project or environment override.
+The top-level user setting `debug` is an optional boolean and defaults to `false` for every setup. Use **/sync → Settings → Debug mode**. UI changes save immediately through the ordered, atomic settings writer. There is no project or environment override.
 
-Pi uses the saved value from session start, including `/reload`, new, resume, and fork, for client logging, timing display, and `pi_sync_debug` availability in TUI and RPC. The daemon uses the agent directory's validated setting for file logging, not a connected client's value. It applies changes at the next applicable owner or job boundary without a restart. A missing or false `debug` value does not enable logging; the daemon can skip records when it cannot validate settings. Turning on Debug mode does not start a new check or transfer, or grant permission for work after Pi exits.
+Pi uses the saved value from session start, including `/reload`, new, resume, and fork, for logging, timing display, and `pi_sync_debug` availability in TUI and RPC. Turning on Debug mode does not start a check or transfer or grant permission for work after Pi exits.
 
 #### Ask Pi to explain a check
 
@@ -252,17 +252,17 @@ Pi uses the saved value from session start, including `/reload`, new, resume, an
 
 A summary can include times, where the check came from, whether a previous sync was recorded, which side changed, whether file selections agree, file counts, and fixed failure categories. Stale, unavailable, and not-run results are not evidence of equality. Results omit secrets, setup names and fingerprints, addresses, paths, device names, snapshot IDs, content, and raw errors or log lines.
 
-#### Shared log
+<a id="shared-log"></a>
 
-Pi Sync and the daemon append directly to one private file, `<getAgentDir()>/pi-sync.log` (normally `~/.pi/agent/pi-sync.log`). Each line is a JSON record. Filter the `source` field for `pi-sync` to see client initialization, connection and request outcomes, or `pi-sync-daemon` to see daemon owner, timing, and job outcomes. Print and JSON modes add no client log writes and do not launch a daemon to log.
+#### Private log
 
-Manager actions use `push.foreground` and `pull.foreground`, including a resumed ignore-rule Pull. Match the `operationId` across sources for each attempt. A retry uses a new ID. The daemon can record a completed transfer even if the client reports that queue recovery failed afterward. `started` alone does not show that a transfer ran; the action may still be waiting for review.
+Pi Sync appends JSON records to `<getAgentDir()>/pi-sync.log` (normally `~/.pi/agent/pi-sync.log`). Print and JSON modes do not write this log. Records with `source: "pi-sync-daemon"` are from legacy releases and are not evidence of a currently running daemon. The old operational `pi-sync-lifecycle.log` is also historical; neither log is a recovery journal.
 
-Records use fixed events and outcomes rather than error text. They can include timestamps, process IDs, durations, counts, and an opaque operation ID when available, but not credentials, local paths, remote addresses, synced content, subprocess output, or model data. Neither timestamps nor file order prove which action caused another. The file is private (`0600` on POSIX when created). Logging is best effort: an unsafe file or write failure can leave records missing without causing a sync failure. The daemon's bounded operational `pi-sync-lifecycle.log` is separate and not controlled by Debug mode. The daemon CLI `status` command reports its path when it verifies the running owner. Neither file is a recovery journal.
+Records use fixed events and outcomes rather than error text. They can include timestamps, process IDs, durations, counts, and an opaque operation ID when available, but not credentials, local paths, remote addresses, synced content, subprocess output, or model data. Neither timestamps nor file order prove which action caused another. The file is private (`0600` on POSIX when created). Logging is best effort: an unsafe file or write failure can leave records missing without causing a sync failure.
 
 `pi-sync.log` at the agent root stays local regardless of the selection policy. Include and re-include rules cannot override this protection. If an older setup or remote snapshot included this name, preserve the local and remote data and review the reported settings or snapshot error. Do not force a pull or use the error as a reason to rewrite remote history. Protection does not erase previously retained snapshots.
 
-Set `debug` to `false` or remove it to stop new logging at the boundaries above. Existing bytes remain; the log is not rotated or deleted automatically. Stop all Pi Sync clients and the daemon for that agent directory before archiving or removing the file. Store archives outside the agent directory, especially before downgrading to a version that may not protect this path. Review the file before sharing it.
+Turn **Debug mode** off and start a new session or use `/reload` to stop new logging in that Pi process. Existing bytes remain; the log is not rotated or deleted automatically. Close all Pi processes that use the agent directory and verify that no legacy daemon owner is running before archiving or removing it. Store archives outside the agent directory, especially before downgrading to a version that may not protect this path. Review the file before sharing it.
 
 #### Startup timing display
 
@@ -299,11 +299,11 @@ If a WebDAV publication activated a snapshot but left its entry missing, open **
 
 ### Local troubleshooting
 
-Use the first concrete error, not a generic recovery hint appended to it. Start with checks that do not contact storage or start the daemon.
+Use the first concrete error, not a generic recovery hint appended to it. Start with checks that do not contact storage.
 
 | Error or symptom | Local check and next action |
 | --- | --- |
-| **Autonomous sync requires a separate policy review** | This message comes from an older build. Upgrade or close old Pi clients and [verify the old daemon has exited](#daemon-lifetime-and-unattended-permission). Use reviewed **Sync now** or independently enable **Startup transfer**. |
+| **Autonomous sync requires a separate policy review** | This message comes from an older build. Close old Pi processes and [verify the old daemon has exited](#daemon-lifetime-and-unattended-permission) before upgrading. Use reviewed **Sync now** or independently enable **Startup transfer**. |
 | **Agent directory changed or has an unsafe filesystem layout** | The local scan could not establish a stable filesystem view. Use file metadata to check the agent root, Pi's `settings.json`, the effective session directory (including any `--session-dir` override), and in-scope paths. Symlinks in the session directory path and hard-linked candidate files can trigger this error; ordinary symlinks encountered in the directory scan are skipped. Check whether another Pi process or editor is changing files during the scan. Do not change synchronization settings unless the evidence identifies a relevant setting; this error alone does not identify a path or field. |
 | **Transfer blocked by size limits** | Check the reported paths and byte counts. Use `/sync diff`, then narrow the selection or review a different source. See [transfer size limits](#transfer-size-limits). |
 | **Malformed or unsupported settings** | Check the canonical path and documented version and field constraints. Preserve the original private bytes and follow [settings recovery](#unsupported-old-settings-and-recovery); do not replace the document with defaults. |
@@ -327,10 +327,10 @@ If only the remote snapshot or last accepted sync is blocked, keep your current 
 
 Changing the storage location cannot fix invalid local settings or clear a pending recovery. Use the steps below if local settings still use the retired policy or an ignore-file operation needs recovery. For other settings errors, see [settings recovery](#unsupported-old-settings-and-recovery).
 
-1. Stop automatic work and close the other Pi clients on the same agent directory. Back up the settings, rule files, and pending journals privately. If needed, use the last compatible Pi Sync release (`@narumitw/pi-sync@0.67.3`, with its bundled daemon `0.13.3`). For a standalone daemon, use matching release `@narumitw/pi-sync-daemon@0.13.3`. [Drain and verify the current owner's exit](https://github.com/narumiruna/pi-extensions/blob/main/packages/pi-sync/docs/daemon-migration.md#ownership-and-upgrade) before changing builds. Do not overwrite a running installation or reuse an older settings backup over newer bytes.
+1. Stop automatic work and close the other Pi clients on the same agent directory. Back up the settings, rule files, and pending journals privately. If needed, use the last compatible Pi Sync release (`@narumitw/pi-sync@0.67.3`, with its bundled daemon `0.13.3`). For a standalone daemon, use matching release `@narumitw/pi-sync-daemon@0.13.3`. [Drain and verify the old owner's exit](https://github.com/narumiruna/pi-extensions/blob/main/packages/pi-sync/docs/daemon-retirement.md#stop-and-verify-the-old-owner-before-upgrading) before changing builds. Do not overwrite a running installation or reuse an older settings backup over newer bytes.
 2. In the compatible version, finish pending recovery using the original setup. If the remote has files you want that are not available locally, review a Pull before changing setups. A snapshot with only a policy fingerprint requires the matching local rules. Preserve the old remote and its history.
 3. Switch to an existing compatible **Selected paths** setup or use **Sync setups… → Add sync setup → Recommended Pi settings** at a separate empty storage location. For Git, use a separate branch. Select **Switch only** and keep session and automatic transfers off while reviewing scope. The old include list may be gone; choose paths explicitly, and do not treat a retired rule file as sync content. Once no setup uses it, archive it outside the agent directory or exclude it before using directory scope.
-4. After pending recovery is clear, use **Remove sync setup…** to remove the old local setup in the compatible version. This does not delete remote data. If the replacement setup's accepted state came from a settings file that still had retired setups, use a reviewed transfer with the compatible build after removing them, or give the replacement setup a [fresh storage location](#start-at-a-fresh-storage-location). Then upgrade and review the first transfer. Confirm all devices use the intended destination before turning automation back on.
+4. After pending recovery is clear, use **Remove sync setup…** to remove the old local setup in the compatible version. This does not delete remote data. If the replacement setup's accepted state came from a settings file that still had retired setups, use a reviewed transfer with the compatible build after removing them, or give the replacement setup a [fresh storage location](#start-at-a-fresh-storage-location). Then [stop and verify exit of the legacy owner](#daemon-lifetime-and-unattended-permission) before upgrading, and review the first transfer in the new release. Confirm all devices use the intended destination before turning automation back on.
 
 Use `/skill:configure-pi-sync` for help selecting the right branch of this workflow. The skill does not downgrade packages, edit retired settings, clear recovery evidence, or execute a transfer.
 
@@ -349,7 +349,7 @@ A legacy directory setup in a version 7 or later settings document can use:
 
 The agent directory is Pi's active agent root, normally `~/.pi/agent/`. Every eligible file is selected unless excluded. A re-inclusion restores an excluded path and only the descendants its rule matches. Literal directories match their subtrees. Rules are relative to the agent root; `sessions/` and `sessions` are equivalent in this scope. The `*`, `?`, and `**` syntax below applies to both lists. List order does not affect matching. If both lists are omitted, all eligible files are selected; the setup wizard saves its starter exclusions explicitly instead of adding them on every read.
 
-Pi's `auth.json`, `trust.json`, their locks, and Pi Sync's settings and service state cannot be re-included. Pi's settings lock, dynamic model catalog cache and its lock, `crashes.json`, `pi-debug.log`, and [Pi Sync's `pi-sync.log`](#shared-log) also stay local. Session paths remain local until explicitly enabled with `sync.sessions: true` (and not still excluded by a rule). The interactive flow requires a privacy acknowledgement. Symlinks are not followed. Agent-directory transfers do not move Pi's session storage root. Before moving a custom session store yourself, remove its old copy from the agent directory or exclude its old path explicitly. Pi Sync protects the current and default session locations, not unidentified old copies. Review what will transfer; the secret scan cannot identify every sensitive file.
+Pi's `auth.json`, `trust.json`, their locks, and Pi Sync's settings and private state cannot be re-included. Pi's settings lock, dynamic model catalog cache and its lock, `crashes.json`, `pi-debug.log`, and [Pi Sync's `pi-sync.log`](#shared-log) also stay local. Session paths remain local until explicitly enabled with `sync.sessions: true` (and not still excluded by a rule). The interactive flow requires a privacy acknowledgement. Symlinks are not followed. Agent-directory transfers do not move Pi's session storage root. Before moving a custom session store yourself, remove its old copy from the agent directory or exclude its old path explicitly. Pi Sync protects the current and default session locations, not unidentified old copies. Review what will transfer; the secret scan cannot identify every sensitive file.
 
 The agent-directory scan and projected transfer result are limited to 64 MiB of file content, 16,384 files, and 65,536 visited entries. The projected result counts retained protected sessions and entries such as empty directories that are not stored in a snapshot. Directional apply and merged apply rescan before planned deletions and again before writes. The projection uses current sizes for retained files, but it does not lock out unrelated writers. `settings.json` has a separate 1 MiB limit for session routing. If local files change after review, reopen the transfer preview. A directory replacement is refused if it would remove an unreviewed or excluded descendant.
 
@@ -404,7 +404,7 @@ Use **Add custom path…** for any needed path.
 
 Adding `sessions` requires a privacy acknowledgement in interactive flows.
 Session JSONL can contain prompts, tool output, file paths, images, and secrets.
-Pull protects the currently open session file; restart Pi or resume a pulled session to use newly synchronized conversations.
+Pull protects known active session files. Restart Pi or resume a pulled session to use newly synchronized conversations.
 
 ### Excluded paths
 
@@ -445,7 +445,7 @@ RPC remains read-only and shows the manual settings path.
 
 Collection skips excluded content before reading its bytes and prunes excluded directories.
 Pi's own session-directory configuration may still need to be read to resolve a session root; exclusions do not replace Pi configuration resolution.
-Push, pull, merged/automatic sync, previews, rollback, accepted hashes, conflict/model evidence, and watcher hints honor the same rules.
+Push, pull, merged and automatic sync, previews, rollback, accepted hashes, and conflict evidence honor the same rules.
 Excluded local files are not overwritten or deleted; ancestor replacements that would remove excluded descendants are refused.
 New publications omit matching remote files even if those files were previously preserved, while other unselected remote content retains its preservation behavior.
 Old history and backups are **not erased**.
@@ -462,7 +462,7 @@ To return to an older client, stop automatic work, resolve pending recovery with
 
 Use **/sync → Settings → Max file size** or **Max directory size** for the current setup. The file limit applies to each included file. The directory limit applies to the sum of included files in each directory below the logical sync root, including the logical `sessions/` tree. A nested file contributes once to each of its parent directories below that root. The root itself has no size limit from this setting. A size equal to the limit passes.
 
-Both settings default to **Off** and can be set independently. Enter `Off` or a positive whole number of MiB (`1 MiB = 1,048,576 bytes`) whose byte count is a safe integer. The settings file takes JSON numbers, not strings, booleans, zero, fractions, or `null`. In RPC or other non-TUI use, close Pi Sync clients, drain and stop the daemon, and verify owner exit before editing the canonical private `pi-sync.json`. Keep unrelated fields and private permissions. For example, in a version-9 document, add the following fields to the existing `syncSetups.<name>.sync` object:
+Both settings default to **Off** and can be set independently. Enter `Off` or a positive whole number of MiB (`1 MiB = 1,048,576 bytes`) whose byte count is a safe integer. The settings file takes JSON numbers, not strings, booleans, zero, fractions, or `null`. For non-TUI use, follow the [offline editing precautions](#editing-in-the-manager). For example, in a version-9 document, add the following fields to the existing `syncSetups.<name>.sync` object:
 
 ```json
 {
@@ -471,15 +471,15 @@ Both settings default to **Off** and can be set independently. Enter `Off` or a 
 }
 ```
 
-Omit a key to turn that limit Off. There is no project or environment override. Older documents are not changed merely because both limits are Off. To enable a limit manually, set the document's top-level `version` to `9` in the same edit. In the TUI, review the compatibility warning before the first save that upgrades the file. **Close or upgrade older Pi Sync clients and daemon builds that share this agent directory before enabling a limit.** Older processes cannot use any setup in the version-9 document, even after both limits are cleared. Each device enforces its own limits, with no snapshot format change or remote settings migration. See [daemon ownership and upgrade](https://github.com/narumiruna/pi-extensions/blob/main/packages/pi-sync/docs/daemon-migration.md#ownership-and-upgrade) if the running owner does not support the limits.
+Omit a key to turn that limit Off. There is no project or environment override. Older documents are not changed merely because both limits are Off. To enable a limit manually, set the document's top-level `version` to `9` in the same edit. In the TUI, review the compatibility warning before the first save that upgrades the file. **Close or upgrade older Pi processes that share this agent directory before enabling a limit.** Older releases without version 9 support cannot use any setup in the version-9 document, even after both limits are cleared. Each device enforces its own limits, with no snapshot format change or remote settings migration.
 
-A saved change applies to subsequent transfer attempts. It starts no transfer and grants no new automatic permission. If the change invalidates existing permission, review automatic transfers again through the existing controls. The daemon measures the actual uncompressed bytes after content selection, portable field projection, and any applicable merge or conflict resolution. It checks each side's proposed image separately, so the same path on both sides does not count twice. With partial sync or live-session protection, count only what belongs to that side's selected result. Ignored paths, preserved out-of-scope content, and old destination bytes outside that result do not count. Neither do transport encoding, backups, or History.
+A saved change applies to subsequent transfer attempts. It starts no transfer and grants no new automatic permission. If the change invalidates existing permission, review automatic transfers again through the existing controls. Pi Sync measures the actual uncompressed bytes after content selection, portable field projection, and any applicable merge or conflict resolution. It checks each side's proposed image separately, so the same path on both sides does not count twice. With partial sync or live-session protection, count only what belongs to that side's selected result. Ignored paths, preserved out-of-scope content, and old destination bytes outside that result do not count. Neither do transport encoding, backups, or History.
 
 A violation blocks new publication or local apply without skipping the offending files or advancing the accepted baseline. This applies to automatic work and reviewed rollback. Neither `--force` nor `--yes` bypasses it. The error lists a bounded set of relative paths, measured sizes, and limits, plus the omitted count if there are more findings. An unchanged automatic size violation is a safety block, not a transient retry. The existing scan, decode, merge, and backend bounds still apply and can stop work earlier.
 
 Use `/sync diff` to inspect the difference or policy mismatch. For example, if `skills/local-cache/` makes `skills/` exceed an 8 MiB directory cap, exclude `skills/local-cache` in Settings. Check the new selection, then use `/sync push` and confirm the reviewed direction if this device is authoritative. Review any policy replacement separately; a legacy policy mismatch can require a reviewed `/sync push --force` without `--yes`. If the remote is authoritative, use a reviewed `/sync pull` with an applicable selection. Previous remote versions remain in History; Pull keeps its local backup, so a compliant source can replace larger managed destination bytes without losing the restore point.
 
-Read-only reviews remain available. A new limit does not prevent verified reconciliation of an already committed transfer. A pending local-only merge can still be blocked: matching local files do not prove that the interrupted transfer wrote them. When a limit is on, local-only merge recovery also stops if it finds new or changed included files outside the journal's recorded images. Keep the settings, backups, and journals. Review the limits and verify the local and remote snapshots with a compatible daemon before retrying. Turning both limits Off restores the previous size policy for future transfers without changing version 9 or rewriting history.
+Read-only reviews remain available. A new limit does not prevent verified reconciliation of an already committed transfer. A pending local-only merge can still be blocked: matching local files do not prove that the interrupted transfer wrote them. When a limit is on, local-only merge recovery also stops if it finds new or changed included files outside the journal's recorded images. Keep the settings, backups, and journals. Review the limits and verify the local and remote snapshots with a compatible Pi Sync release before retrying. Turning both limits Off restores the previous size policy for future transfers without changing version 9 or rewriting history.
 
 ### Automatic startup transfer
 
@@ -519,7 +519,7 @@ Unknown fields remain preserved and malformed/invalid files block saves, just as
 **Retired:** `sync.agentMode` has no effect. Use reviewed **Sync now** or the independent **Startup transfer** setting. Existing conflict evidence and journals remain available for reviewed recovery. See [daemon lifetime and unattended permission](#daemon-lifetime-and-unattended-permission) for upgrade precautions.
 
 <details>
-<summary>Historical behavior in older versions</summary>
+<summary>Legacy Autonomous sync behavior (not supported by this release)</summary>
 
 Autonomous sync uses the unchanged `sync.agentMode` key, an optional per-setup boolean that defaults to `false`.
 Open **Settings → Autonomous sync** and review the setup, destination, content policy, transfer authorization, model disclosure, costs, and autonomous writes before enabling. For directory scope, the review shows session opt-in separately from path rules.
@@ -631,18 +631,10 @@ No Pi core changes or other extension are required.
 
 ### Daemon lifetime and unattended permission
 
-For configured interactive work or an explicit setup or command, Pi starts the daemon bundled with the Pi Sync npm package or connects to an existing compatible owner. The daemon runs in a separate Node.js process, not as another Pi extension or an OS service. Unconfigured reads create no service or settings. The daemon owns the shared lifetime decision. For standalone and bundled CLI commands, see the [daemon CLI guide](https://github.com/narumiruna/pi-extensions/blob/main/packages/pi-sync/docs/daemon-migration.md#daemon-cli).
-
-When no registered live client PID remains for that canonical agent directory, a fixed 30-second grace period starts. Explicit CLI start without clients follows the same rule. Live passive, disconnected, publishing, and orderly retired PIDs keep the service alive. Detach, heartbeat loss, and an empty active-participant list are not proof of exit. `/reload`, `/new`, fork, and resume preserve shared ownership while their Pi process remains alive. A client arriving before shutdown becomes final cancels automatic exit. There is no new setting, environment variable, or keep-alive flag.
-
-After grace, the service stops new automatic work, cancels cancellable work, and drains committed writes, monitor work, queue-release acknowledgements, persistence, and owned callbacks before safe exit. Closing adds no final sync or model request and preserves journals, backups, request accounting, and existing transfer permissions. The next eligible interactive client or explicit command can restart through singleton startup only after the old owner's exit is proven. Print/JSON never launch a service; they can attach passively to an existing owner to protect their sessions and pause automatic work.
-
-Before the first daemon-owned mutation, close or upgrade older Pi processes and review `/sync daemon handover`. An absent lock does not prove that an idle older process is absent. Settings and existing state/snapshot formats remain authoritative in the same locations; Pi proposes settings changes and the daemon serializes their publication.
-
-The new daemon does not honor retained after-exit grants. Revoke legacy grants before replacing an older owner and follow the [upgrade guide](https://github.com/narumiruna/pi-extensions/blob/main/packages/pi-sync/docs/daemon-migration.md#ownership-and-upgrade) to verify that it exits. Older clients and daemons can still act on preserved settings.
+**Retired:** Pi Sync runs in Pi's process. It does not start a daemon or use IPC, and retained after-exit grants confer no permission. `/sync daemon` only shows retirement guidance. Older releases can still act on preserved settings and grants. Before upgrading, [close old Pi processes and stop and verify the old owner](https://github.com/narumiruna/pi-extensions/blob/main/packages/pi-sync/docs/daemon-retirement.md).
 
 <details>
-<summary>Historical authorization in older versions</summary>
+<summary>Legacy daemon authorization (not supported by this release)</summary>
 
 Existing Automatic, Autonomous, and Continuous consent does not authorize zero-client work. `/sync daemon allow-after-exit` requires Autonomous and Continuous to be enabled, then separately reviews the setup, selected private content, recurring costs, and independently available provider/model. `/sync daemon revoke-after-exit` stops new unattended work. Setup changes invalidate the saved digest. Changing an interactive client’s model, working directory, or session-directory binding revokes older unattended grants; reverting that binding does not restore them. Reopen the review to grant permission again. A valid grant for the active setup keeps service lifetime under the existing fingerprint and binding rules without granting new work permissions. A grant for another setup, a revoked grant, or a stale fingerprint does not. Temporary provider or backend unavailability does not itself revoke a valid grant. Lifetime checks do not call a model, contact a provider or storage, or execute credential commands.
 
@@ -657,7 +649,7 @@ A failed consent write blocks automatic work in that service instance. Uncertain
 **Retired:** `sync.continuous` has no effect. Pi Sync no longer watches files or polls storage for recurring transfers. Preserved scheduler records do not authorize work. Use reviewed **Sync now** or the independent **Startup transfer** setting.
 
 <details>
-<summary>Historical behavior in older versions</summary>
+<summary>Legacy Continuous sync behavior (not supported by this release)</summary>
 
 `sync.continuous` is an optional per-setup boolean that defaults to `false`.
 Open **Settings → Continuous sync** after enabling Autonomous sync. For directory scope, the review shows session opt-in separately from path rules.
@@ -681,7 +673,7 @@ Turning Autonomous sync off also stops monitoring; a saved Continuous sync On va
 A control-file change during monitoring is detected by a watcher or the five-second local control check.
 If monitoring is already off, external enablement requires the next session start or a foreground `/sync` command.
 Print/JSON do not launch a service. If one already exists, they attach passive session facts and pause its automatic work until that client leaves.
-Service lifetime follows the [30-second grace and active-setup after-exit exception](#daemon-lifetime-and-unattended-permission); zero-client work still needs that separate permission.
+For that release's service lifetime and after-exit permission, see the [legacy daemon guide](https://github.com/narumiruna/pi-extensions/blob/main/packages/pi-sync/docs/daemon-migration.md#lifetime-is-not-consent).
 
 Upgrade all Pi processes sharing an agent directory before enabling Continuous sync.
 Older releases do not implement its election or automatic accounting.
@@ -851,7 +843,7 @@ A clean line merge is not proof of semantic correctness.
 
 Same-session content merge accepts only complete validated Pi v3 histories with exact immutable byte prefixes and comparable local/remote extensions.
 It rejects malformed/partial records, migrations, identity/header changes, duplicate ids, broken parent references, compaction rewrites and divergent appends.
-The current loaded session and its aliases remain protected; active sessions in other processes are not discoverable through this mechanism.
+Loaded session files and their aliases are protected when Pi Sync knows their active paths. This protection does not discover processes that do not register.
 Nothing resumes a pulled conversation.
 
 Partial progress stores per-path accepted hashes separately from the observed remote head.
@@ -893,7 +885,7 @@ Recovery:
 4. review **Storage location** in **/sync → Settings**, inspect file differences with `/sync diff`, and review the first pull or push;
 5. restore the retained file and a compatible older package only if rolling back.
 
-If your processes reject a newer settings version, keep the document and use compatible Pi Sync and daemon builds. In particular, [clearing transfer size limits](#transfer-size-limits) never downgrades version 9. Do not use the recovery steps above to replace a newer document.
+If your processes reject a newer settings version, keep the document and use a compatible Pi Sync release. In particular, [clearing transfer size limits](#transfer-size-limits) never downgrades version 9. Do not use the recovery steps above to replace a newer document.
 
 Malformed, invalid, unsupported, symlinked, or concurrently changed documents remain untouched.
 Failed UI saves keep the previous file and displayed/effective state.

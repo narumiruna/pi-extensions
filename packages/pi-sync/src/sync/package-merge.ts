@@ -1,2 +1,2 @@
-export type * from "@narumitw/pi-sync-daemon/engine/sync/package-merge";
-export { mergePackageVersions } from "@narumitw/pi-sync-daemon/engine/sync/package-merge";
+export type * from "../engine/sync/package-merge.js";
+export { mergePackageVersions } from "../engine/sync/package-merge.js";

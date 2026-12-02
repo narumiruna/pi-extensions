@@ -1,1 +1,1 @@
-export type * from "@narumitw/pi-sync-daemon/engine/state/state-types";
+export type * from "../engine/state/state-types.js";

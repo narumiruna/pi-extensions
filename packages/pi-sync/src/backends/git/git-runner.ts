@@ -1,7 +1,7 @@
-export type * from "@narumitw/pi-sync-daemon/engine/backends/git/git-runner";
+export type * from "../../engine/backends/git/git-runner.js";
 export {
   GitCommandError,
   parseGitBlobBatch,
   readGitBlobs,
   runGit,
-} from "@narumitw/pi-sync-daemon/engine/backends/git/git-runner";
+} from "../../engine/backends/git/git-runner.js";

@@ -1,1 +1,1 @@
-export type * from "@narumitw/pi-sync-daemon/engine/backends/backend-types";
+export type * from "../engine/backends/backend-types.js";

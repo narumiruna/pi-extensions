@@ -1,2 +1,2 @@
-export type * from "@narumitw/pi-sync-daemon/engine/sync/merge-transfer-error";
-export { mergeTransferError } from "@narumitw/pi-sync-daemon/engine/sync/merge-transfer-error";
+export type * from "../engine/sync/merge-transfer-error.js";
+export { mergeTransferError } from "../engine/sync/merge-transfer-error.js";

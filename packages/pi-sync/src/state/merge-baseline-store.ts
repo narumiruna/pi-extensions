@@ -1,8 +1,8 @@
-export type * from "@narumitw/pi-sync-daemon/engine/state/merge-baseline-store";
+export type * from "../engine/state/merge-baseline-store.js";
 export {
   hasCurrentMergeBaseline,
   pruneMergeBaselines,
   readMergeAncestor,
   readMergeAncestors,
   stageMergeBaseline,
-} from "@narumitw/pi-sync-daemon/engine/state/merge-baseline-store";
+} from "../engine/state/merge-baseline-store.js";

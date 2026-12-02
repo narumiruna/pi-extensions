@@ -1,4 +1,4 @@
-export type * from "@narumitw/pi-sync-daemon/engine/backends/git/git-storage";
+export type * from "../../engine/backends/git/git-storage.js";
 export {
   GIT_MANIFEST_VERSION,
   isGitPayloadSizeAllowed,
@@ -11,4 +11,4 @@ export {
   requireGitManifest,
   validateGitPublicationTree,
   validateGitSnapshot,
-} from "@narumitw/pi-sync-daemon/engine/backends/git/git-storage";
+} from "../../engine/backends/git/git-storage.js";

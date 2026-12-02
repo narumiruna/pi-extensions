@@ -46,7 +46,7 @@ These extensions are part of my daily Pi setup:
 | [`pi-codex-compact`](./packages/pi-codex-compact) | Spend a little more for better compaction quality. |
 | [`pi-stamp`](./packages/pi-stamp) | See useful details for each response, such as its timestamp. |
 | [`pi-starship`](./packages/pi-starship) | Match Pi's footer to my Starship shell setup. |
-| [`pi-sync`](./packages/pi-sync) | Sync my Pi configuration across all my devices through S3. |
+| [`pi-sync`](./packages/pi-sync) | Sync Pi settings across devices through Git, WebDAV, R2, or S3. |
 | [`pi-usage`](./packages/pi-usage) | Check my Codex usage and limit reset times without opening Codex. |
 
 ## 📦 Choose an extension
@@ -101,7 +101,7 @@ The deprecated combined `pi-workflow` package has no atomic Plan-to-Goal replace
 | [`pi-dotenv`](./packages/pi-dotenv) | Load one explicit dotenv file early enough for provider credential discovery during normal Pi startup. | `pi install npm:@narumitw/pi-dotenv` |
 | [`pi-recall`](./packages/pi-recall) | Save selected text messages locally and preview or quote them across Pi sessions. | `pi install npm:@narumitw/pi-recall` |
 | [`pi-usage`](./packages/pi-usage) | View provider usage, limits, reset times, and API balances with `/usage`. | `pi install npm:@narumitw/pi-usage` |
-| [`pi-sync`](./packages/pi-sync) | Sync allowlisted Pi settings and optional sessions through Cloudflare R2 or S3-compatible storage. | `pi install npm:@narumitw/pi-sync` |
+| [`pi-sync`](./packages/pi-sync) | Sync selected Pi settings and optional sessions through Git, WebDAV, R2, or S3. | `pi install npm:@narumitw/pi-sync` |
 
 ### Status and observability
 
@@ -125,7 +125,6 @@ Choose either `pi-starship` or `pi-statusline`; do not enable both footer extens
 
 | Package | Use it for | Install |
 | --- | --- | --- |
-| [`@narumitw/pi-sync-daemon`](./packages/pi-sync-daemon) | Detached synchronization owner used by Pi Sync; not a Pi extension. | Bundled in Pi Sync; [standalone CLI available separately](./packages/pi-sync-daemon#-install) |
 | [`pi-tui-kit`](./packages/pi-tui-kit) | Extend `@earendil-works/pi-tui` with reusable navigation helpers and declarative action, detail, settings, and multi-select flows. | `npm install @narumitw/pi-tui-kit` |
 
 Libraries are runtime dependencies for extension authors, not standalone Pi extensions. New standard
@@ -143,7 +142,9 @@ Install the repository as one Pi package:
 pi install git:github.com/narumiruna/pi-extensions
 ```
 
-The repository root Pi manifest explicitly lists every extension under `packages/`, so this enables all of them. Its install prepare step generates Kit and pi-sync-daemon runtime JavaScript, then builds Inspector browser assets without hook setup, even when Pi omits development dependencies; normal package builds still emit library declarations.
+The repository root Pi manifest explicitly lists every extension under `packages/`, so this enables all of them. Its install prepare step generates Kit runtime JavaScript and builds Inspector browser assets without hook setup, even when Pi omits development dependencies. The normal Kit build still emits library declarations.
+
+If you used a daemon-based Pi Sync release, [stop the old daemon and verify its exit](./packages/pi-sync/docs/daemon-retirement.md) before using the new source entrypoint on the same agent directory.
 
 To load only selected extensions, replace the installed package entry in `~/.pi/agent/settings.json` with a resource filter:
 

@@ -1,6 +1,8 @@
 # Daemon migration and release restrictions
 
-The daemon migration is experimental. Publication and production cutover require separate approval. Keep the restrictions below until their owners complete the required checks.
+> **Legacy guide:** This record applies only to daemon-based Pi Sync releases. The current release does not ship or control a daemon. Follow the [retirement cutover guide](./daemon-retirement.md) before upgrading; use the CLI section below only with a compatible legacy installation.
+
+The original daemon migration was experimental. Its publication and production restrictions are historical, not evidence for the current release.
 
 ## Daemon CLI
 

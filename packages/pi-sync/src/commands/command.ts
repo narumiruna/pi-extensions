@@ -13,11 +13,6 @@ export const SYNC_COMMANDS = [
   { name: "files", description: "Choose included content" },
   { name: "diff", description: "Show local/remote diff" },
   { name: "conflicts", description: "Review private unresolved conflict groups" },
-  {
-    name: "daemon",
-    description: "Review service handover and unattended permission",
-    usageSuffix: " [status|recover|handover|allow-after-exit|revoke-after-exit]",
-  },
   { name: "push", description: "Upload local settings" },
   { name: "pull", description: "Apply remote settings" },
   { name: "sync", description: "Push or pull as needed" },
@@ -111,6 +106,9 @@ export function parseOptions(args: string[]): CommandOptions {
 }
 
 export function retiredSyncCommandGuidance(command: string | undefined): string | undefined {
+  if (command === "daemon") {
+    return "/sync daemon was retired. Close older Pi sessions and stop the old daemon with its compatible CLI before retrying. Keep journals and backups.";
+  }
   if (command === "status") {
     return "/sync status was retired. Use /sync diff to view file differences, or ask Pi to recheck the current setup in Debug mode.";
   }
@@ -136,12 +134,6 @@ export function validateCommandOptions(command: string, options: CommandOptions)
   if (options.stale && command !== "unlock") {
     throw new Error(`--stale is not supported by /sync ${command}.`);
   }
-  if (command === "daemon" && options.args.length <= 1) {
-    const action = options.args[0];
-    if (action !== undefined && !DAEMON_ACTIONS.some((value) => value === action))
-      throw new Error(`Unknown daemon action: ${action}`);
-    return;
-  }
   const expectedValues = command === "rollback" || command === "use" ? 1 : 0;
   if (options.args.length !== expectedValues) {
     if (command === "rollback") throw new Error("Usage: /sync rollback <snapshot-id> [--yes] [--setup <name>]");
@@ -149,8 +141,6 @@ export function validateCommandOptions(command: string, options: CommandOptions)
     throw new Error(`Unexpected argument for /sync ${command}: ${options.args.join(" ")}`);
   }
 }
-
-const DAEMON_ACTIONS = ["status", "recover", "handover", "allow-after-exit", "revoke-after-exit"] as const;
 
 export function completeSyncArguments(argumentPrefix: string): CommandArgumentCompletion[] | null {
   const prefix = argumentPrefix.trimStart();
@@ -170,15 +160,6 @@ export function completeSyncArguments(argumentPrefix: string): CommandArgumentCo
   if (command === "use") {
     if (args.length > 1 || (trailingSpace && args.length > 0)) return null;
     return completeSetupValue(prefix, trailingSpace ? "" : (args[0] ?? ""));
-  }
-  if (command === "daemon") {
-    if (args.length > 1 || (trailingSpace && args.length > 0)) return null;
-    const current = trailingSpace ? "" : (args[0] ?? "");
-    const base = trailingSpace ? prefix : prefix.slice(0, prefix.length - current.length);
-    const matches = DAEMON_ACTIONS.filter((action) => action.startsWith(current));
-    return matches.length
-      ? matches.map((action) => ({ value: `${base}${action}`, label: action, description: "Daemon control" }))
-      : null;
   }
   const flagCompletions = syncFlagCompletions(command);
   if (!flagCompletions) return null;
@@ -258,12 +239,10 @@ export function usage() {
     `Commands: ${commands}`,
     "In the /sync manager, Push to remote and Pull from remote use the chosen source and preserve a restore point without a second confirmation. Direct commands retain their existing review and flags.",
     "To review file differences without transferring files, use /sync diff. For check summaries or a fresh read-only recheck, start or /reload Pi with Debug mode enabled and ask Pi to use pi_sync_debug.",
-    "Daemon diagnostics: /sync daemon status shows service status. /sync daemon recover reviews and stops the existing daemon without starting a replacement or retrying a transfer.",
     `Automatic sync: ${AUTOMATIC_SYNC_DESCRIPTION}`,
     `Startup transfer: ${STARTUP_TRANSFER_DESCRIPTION}`,
     "Automatic transfer at startup is a separate opt-in: one conflict-free established-baseline transfer at idle in TUI/RPC, with conditional/lease publication and no resource reload.",
     "Autonomous sync and Continuous sync are retired. Saved flags no longer transfer files or call a model. Use Sync now to review a transfer or enable Startup transfer for one eligible startup sync.",
-    "New after-exit grants are not supported. Use /sync daemon revoke-after-exit to clear a retained grant.",
     "Settings: open /sync → Settings to review sync setups and storage connections. Use /sync init or edit pi-sync.json in the Pi agent directory for manual setup. Version 1 and version 2 settings are unsupported and are never rewritten.",
   ].join("\n");
 }

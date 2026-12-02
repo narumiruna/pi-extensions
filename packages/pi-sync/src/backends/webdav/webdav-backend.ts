@@ -1,4 +1,4 @@
-export type * from "@narumitw/pi-sync-daemon/engine/backends/webdav/webdav-backend";
+export type * from "../../engine/backends/webdav/webdav-backend.js";
 export {
   historyPath,
   latestPath,
@@ -7,4 +7,4 @@ export {
   snapshotsPath,
   WebDavSyncBackend,
   webDavBackendIdentity,
-} from "@narumitw/pi-sync-daemon/engine/backends/webdav/webdav-backend";
+} from "../../engine/backends/webdav/webdav-backend.js";

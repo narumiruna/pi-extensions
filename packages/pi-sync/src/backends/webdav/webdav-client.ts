@@ -1,6 +1,6 @@
-export type * from "@narumitw/pi-sync-daemon/engine/backends/webdav/webdav-client";
+export type * from "../../engine/backends/webdav/webdav-client.js";
 export {
   WebDavClient,
   WebDavHttpError,
   WebDavPreconditionError,
-} from "@narumitw/pi-sync-daemon/engine/backends/webdav/webdav-client";
+} from "../../engine/backends/webdav/webdav-client.js";

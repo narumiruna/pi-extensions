@@ -19,11 +19,15 @@ The shared tool does not own runtime source, settings, commands, UI, model-visib
 
 ## Production Git preparation
 
-`scripts/prepare.mjs` prepares Kit, then pi-sync-daemon, before Inspector assets; Git hook installation is a separate, explicit `prek install` step. Their thin `prepare-kit-runtime.mjs` and `prepare-daemon-runtime.mjs` wrappers use `scripts/prepare-workspace-runtime.mjs`. Pi Git installs omit development dependencies and link both workspaces, so preparation emits their source modules as ESM JavaScript without TypeScript tooling; the daemon also requires and marks its CLI entry executable. It does not bundle package imports or collapse lazy boundaries. Exact relative targets and source maps are validated before staged output replaces `dist`; failed publication restores the previous directory, and failed restoration retains a named backup. Concurrent preparers and crash recovery are not supported.
+`scripts/prepare.mjs` prepares the Kit runtime before building Inspector assets. Git hook installation is a separate `prek install` step. Pi Git installs omit development dependencies, so `scripts/prepare-kit-runtime.mjs` emits ESM JavaScript without TypeScript tooling. It preserves package imports and lazy boundaries. The preparer validates exact relative targets and source maps before replacing `dist`. If publication fails, it restores the previous directory or retains a named backup. Concurrent preparation and crash recovery are not supported.
 
-This runtime-only preparation does not replace either library’s package build or prepack: those still generate declarations for library consumers. Root checks rebuild both complete libraries before typechecks and tests. `test/prepare-kit-runtime.test.ts` verifies output, failure recovery, and a clean production layout without development tools through Pi’s Jiti loader, including Edit Scope’s lazy menu, Kit’s lazy questionnaire, Pi Sync’s source/lazy Help route, and standalone daemon start/API/stop.
+This preparation does not replace the Kit package build or prepack, which still emit library declarations. Root checks build Kit before typechecks and consumer tests. `test/prepare-kit-runtime.test.ts` verifies output, failure recovery, and production loading through Pi's Jiti loader without development tools.
 
-## Pi Sync's embedded daemon
+<a id="pi-syncs-embedded-daemon"></a>
+
+## Legacy Pi Sync embedded daemon
+
+The following records the old build and smoke procedure. It applies only to historical revisions before [daemon retirement](../packages/pi-sync/docs/daemon-retirement.md). Current Pi Sync builds its engine with the normal Jiti runtime and does not stage or load a separate process.
 
 Build the complete local `@narumitw/pi-sync-daemon` workspace before building or packing `@narumitw/pi-sync`. The dependency-ordered root `npm run build` builds both in that order. The daemon's full build hashes its source and build inputs before compilation and rejects changes detected before writing `.daemon-build.json` in the workspace root, outside published `dist`. Build from stable inputs; the comparison does not make concurrent editing or building safe. Pi Sync checks that the workspace version matches its `devDependencies` range, that resolution points to that workspace, and that the record matches current source, build inputs, and emitted JavaScript and maps. Runtime-only Git preparation is not a substitute for this build; it serves the repository's source entrypoint.
 
@@ -73,7 +77,7 @@ The original migration replaced import-like string matching with parsed, non-bun
 
 ## Builder contract
 
-See [`createRuntimeBuilder`](../scripts/runtime-builder.mjs) for wrapper options and callback arguments. Package validators add to the common checks; they cannot replace them. If a wrapper designates an `additionalRuntimeDirectory` outside the common `.ts` inventory, the package must validate that directory separately.
+See [`createRuntimeBuilder`](../scripts/runtime-builder.mjs) for wrapper options and callback arguments. Package validators add to the common checks; they cannot replace them.
 
 Only `dist` and the wrapper's test-output prefix are writable. Staging must be a build-owned sibling, and symlink outputs, staging links and parent aliases are rejected. Output ownership is checked again after validation. Publication preserves the previous directory until staging validates, restores it if the final rename fails, and retains a recovery backup if restoration itself fails. This is same-filesystem rename publication, not a cross-process lock or crash-durable transaction; concurrent builds of one destination are not supported.
 

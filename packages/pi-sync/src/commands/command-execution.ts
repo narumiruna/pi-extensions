@@ -1,10 +1,17 @@
 import type { ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { isDestinationConflict } from "@narumitw/pi-sync-daemon";
-import { showDaemonStatus } from "../daemon/daemon-status-ui.js";
-import { CompletedDirectionalRecoveryError } from "../daemon/directional-recovery.js";
-import { type PiDaemonClient, piDaemonClient, remoteOperation } from "../daemon/pi-client.js";
+import { engineHost } from "../engine/host.js";
+import { DirectionalDestinationConflict, DirectionalReviewChangedError } from "../engine/sync/directional-conflict.js";
+import { engineContext } from "../runtime/local-host.js";
+import { loadConfigForCheck, syncCheckConfigFingerprint } from "../settings/config.js";
 import { activeLocalConfigPath, createLocalConfigDocument, localConfigPath } from "../settings/config-file.js";
 import { localConfigTemplate, readLocalConfigObject } from "../settings/settings-store.js";
+import type { AnySyncConfig } from "../settings/settings-types.js";
+import { unlock } from "../state/lock.js";
+import {
+  migrateLegacyStateDirectory,
+  stateDirectoryMigrationNotice,
+  withStateDirectoryAccess,
+} from "../state/state-directory.js";
 import { throwIfAborted } from "../sync/signals.js";
 import { syncErrorGuidance } from "../sync/sync-error-guidance.js";
 import { errorMessage, isSyncDecisionRequiredError, SetupPullRequiresUiError } from "../sync/sync-errors.js";
@@ -84,7 +91,6 @@ export async function executeCommand(
   ctx = trackOperationDialogs(ctx, onDialog);
   const directional = intent?.intent === "read-diff" ? undefined : intent;
   try {
-    const directionalClient = directional === undefined ? undefined : piDaemonClient(ctx);
     const command = await resolveSyncCommand(rawArgs, ctx);
     if (signal?.aborted || !command) return { kind: "completed" };
     const { subcommand, rest } = command;
@@ -93,10 +99,10 @@ export async function executeCommand(
       ctx.ui.notify(retired, "warning");
       return { kind: "failed" };
     }
-    if (directionalClient && directional) {
+    if (directional) {
       if ((subcommand !== "push" && subcommand !== "pull") || rest.length || !setup || retryRefusal)
         throw new Error("Invalid directional action.");
-      return await runDirectionalAction(directionalClient, ctx, subcommand, setup, directional, signal, onCommit);
+      return await runDirectionalAction(loaders, ctx, subcommand, setup, directional, signal, onCommit);
     }
     const options = parseOptions(rest);
     if (setup !== undefined) options.setup = setup;
@@ -110,26 +116,6 @@ export async function executeCommand(
     if (retryRefusal) throw new Error("Model retries are no longer supported. Use reviewed manual sync.");
 
     switch (subcommand) {
-      case "daemon": {
-        const client = piDaemonClient(ctx);
-        const action = options.args[0] ?? "status";
-        if (action === "recover") {
-          if (rest.length !== 1) throw new Error("Usage: /sync daemon recover");
-          const { recoverDaemonOwnership } = await import("../daemon/ownership-recovery.js");
-          await recoverDaemonOwnership(ctx, client, signal);
-        } else if (action === "handover") {
-          await client.run("daemon.handover", {}, options.signal);
-        } else if (action === "allow-after-exit") {
-          throw new Error("Continuous sync was retired. New after-exit grants are not supported.");
-        } else if (action === "revoke-after-exit") {
-          await client.run("daemon.handover", {}, options.signal);
-          const policy = (await client.run("daemon.policy", {}, options.signal)) as { fingerprint: string };
-          await client.run("daemon.authorize", { fingerprint: policy.fingerprint, afterExit: false }, options.signal);
-        } else if (action === "status") {
-          await showDaemonStatus(ctx, client, options.signal);
-        } else throw new Error("Use /sync daemon status|recover|handover|allow-after-exit|revoke-after-exit.");
-        return { kind: "completed" };
-      }
       case "help":
         ctx.ui.notify(usage(), "info");
         return { kind: "completed" };
@@ -185,8 +171,8 @@ export async function executeCommand(
       case "sync": {
         const operations = await loaders.operations();
         throwIfAborted(options.signal);
-        const outcome = await operations.syncBoth(ctx, options);
-        return { kind: "completed", ...(retryRefusal && outcome && outcome !== "archived" ? { outcome } : {}) };
+        await operations.syncBoth(ctx, options);
+        return { kind: "completed" };
       }
       case "history": {
         const operations = await loaders.operations();
@@ -204,7 +190,9 @@ export async function executeCommand(
         await migrateStateDirectory(ctx, options);
         return { kind: "completed" };
       case "unlock":
-        await remoteOperation(ctx, "unlock", options);
+        stateDirectoryMigrationNotice();
+        engineHost().validateWrite?.();
+        await withStateDirectoryAccess(async () => unlock(await engineContext(ctx), options));
         return { kind: "completed" };
       default:
         ctx.ui.notify(`Unknown /sync command: ${subcommand}\n\n${usage()}`, "warning");
@@ -230,7 +218,7 @@ export async function executeCommand(
 }
 
 async function runDirectionalAction(
-  client: PiDaemonClient,
+  loaders: SyncLoaders,
   ctx: ExtensionCommandContext,
   direction: "push" | "pull",
   setup: string,
@@ -238,47 +226,63 @@ async function runDirectionalAction(
   signal: AbortSignal | undefined,
   onCommit: (() => void) | undefined,
 ): Promise<RunRouteResult> {
+  const validate = (config: AnySyncConfig) => {
+    signal?.throwIfAborted();
+    if (config.setupName !== setup || syncCheckConfigFingerprint(config) !== directional.fingerprint)
+      throw new Error("The sync setup changed. Reopen the action before transferring.");
+  };
+  const operations = await loaders.operations();
+  validate(await loadConfigForCheck(undefined, signal));
+  const run = () =>
+    operations[direction](ctx, {
+      ...parseOptions([]),
+      reload: false,
+      setup,
+      signal,
+      onCommit,
+      directionalAction: { intent: directional.intent, validate },
+    });
   try {
-    const operation = `${direction}.foreground`;
-    const result = await client.run(operation, { setup, ...directional }, signal, ctx, onCommit);
-    if (!client.canReportDirectionalResult()) return { kind: "failed" };
-    if (
-      signal?.aborted &&
-      !(result && typeof result === "object" && "outcome" in result && result.outcome === "applied")
-    )
-      return { kind: "failed" };
-    if (directional.intent === "reject-conflicts" && isDestinationConflict(result))
-      return { kind: "destination-conflict" };
-    if (
-      typeof result !== "object" ||
-      result === null ||
-      !("outcome" in result) ||
-      (result.outcome !== "applied" && result.outcome !== "cancelled") ||
-      ("message" in result && typeof result.message !== "string")
-    ) {
-      throw new Error("Invalid result from directional synchronization.");
+    let outcome: Awaited<ReturnType<typeof run>>;
+    try {
+      outcome = await run();
+    } catch (error) {
+      if (!(error instanceof DirectionalReviewChangedError) || directional.intent !== "review-force") throw error;
+      validate(await loadConfigForCheck(undefined, signal));
+      outcome = await run();
     }
-    if ("message" in result && typeof result.message === "string" && result.message)
-      ctx.ui.notify(safeTerminalText(result.message), "info");
-    return signal?.aborted ? { kind: "failed" } : { kind: "completed", outcome: result.outcome };
+    return { kind: "completed", ...(outcome ? { outcome } : {}) };
   } catch (error) {
-    const completed = error instanceof CompletedDirectionalRecoveryError;
-    if (!client.canReportDirectionalResult() || (signal?.aborted && !completed)) return { kind: "failed" };
-    if (!signal?.aborted) setSyncStatus(ctx, undefined);
-    const message = safeTerminalText(errorMessage(error));
-    ctx.ui.notify(completed ? message : message.slice(0, 1200), "error");
-    return { kind: "failed" };
+    if (
+      error instanceof DirectionalDestinationConflict &&
+      directional.intent === "reject-conflicts" &&
+      !signal?.aborted
+    )
+      return { kind: "destination-conflict" };
+    throw error;
   }
 }
 
 async function migrateStateDirectory(ctx: ExtensionCommandContext, options: CommandOptions) {
-  const result = (await remoteOperation(ctx, "migrate-state", options)) as
-    | { status: string; message?: string }
-    | undefined;
+  stateDirectoryMigrationNotice();
+  if (
+    !options.yes &&
+    !(await ctx.ui.confirm(
+      "Migrate pi-sync state directory",
+      "Confirm that every older Pi process is closed. Preserve both roots and pending journals on failure.",
+      { signal: options.signal },
+    ))
+  ) {
+    if (!options.signal?.aborted) ctx.ui.notify("Pi Sync state migration cancelled.", "info");
+    return;
+  }
+  throwIfAborted(options.signal);
+  engineHost().validateWrite?.();
+  const result = await migrateLegacyStateDirectory();
   throwIfAborted(options.signal);
   ctx.ui.notify(
-    result?.message ?? "pi-sync already uses the canonical pi-sync/ state directory.",
-    result?.status === "deferred" ? "warning" : "info",
+    result.status === "ready" ? "pi-sync already uses the canonical pi-sync/ state directory." : result.message,
+    result.status === "deferred" ? "warning" : "info",
   );
 }
 

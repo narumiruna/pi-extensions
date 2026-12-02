@@ -12,6 +12,7 @@ export interface CommandOptions {
   setup?: string;
   automaticFingerprint?: string;
   diffReviewFingerprint?: string;
+  directionalAction?: import("../engine/commands/command-types.js").CommandOptions["directionalAction"];
   signal?: AbortSignal;
   onCommit?: () => void;
   /** In-memory startup diagnostics only; never persisted or sent to a backend. */

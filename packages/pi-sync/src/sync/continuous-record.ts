@@ -1,4 +1,4 @@
-export type * from "@narumitw/pi-sync-daemon/engine/sync/continuous-record";
+export type * from "../engine/sync/continuous-record.js";
 export {
   continuousStatusLines,
   normalizeContinuousClock,
@@ -7,4 +7,4 @@ export {
   reserveContinuousRequest,
   updateContinuousRecord,
   validateContinuousRecord,
-} from "@narumitw/pi-sync-daemon/engine/sync/continuous-record";
+} from "../engine/sync/continuous-record.js";

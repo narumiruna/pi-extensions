@@ -1,2 +1,2 @@
-export type * from "@narumitw/pi-sync-daemon/engine/sync/conflict-groups";
-export { conflictGroups } from "@narumitw/pi-sync-daemon/engine/sync/conflict-groups";
+export type * from "../engine/sync/conflict-groups.js";
+export { conflictGroups } from "../engine/sync/conflict-groups.js";

@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
-import * as operations from "@narumitw/pi-sync-daemon/engine/sync/sync-operations";
 import { test, vi } from "vitest";
 import { createMockContext } from "../../../test/support.js";
 import type { SyncBackend } from "../src/backends/sync-backend.js";
 import { handleCommand, resolveSelectionAttention } from "../src/commands/command-handler.js";
+import * as operations from "../src/engine/sync/sync-operations.js";
 import { loadConfig, syncCheckConfigFingerprint } from "../src/settings/config.js";
 import { localConfigPath } from "../src/settings/config-file.js";
 import { withLock } from "../src/state/lock.js";
@@ -71,7 +71,7 @@ test("cancelling a real push confirmation preserves the hint and all content wit
       new AbortController().signal,
       createSyncLoaders({
         loadSyncOperations: async () => ({
-          ...operations,
+          ...(await import("../src/sync/sync-operations.js")),
           push: (
             ctx: Parameters<typeof operations.push>[0],
             options: Parameters<typeof operations.push>[1],

@@ -1,6 +1,6 @@
-export type * from "@narumitw/pi-sync-daemon/engine/backends/git/git-backend";
+export type * from "../../engine/backends/git/git-backend.js";
 export {
   GitSyncBackend,
   gitBackendIdentity,
   isSupportedGitVersion,
-} from "@narumitw/pi-sync-daemon/engine/backends/git/git-backend";
+} from "../../engine/backends/git/git-backend.js";

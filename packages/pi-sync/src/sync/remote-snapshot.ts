@@ -1,7 +1,7 @@
-export type * from "@narumitw/pi-sync-daemon/engine/sync/remote-snapshot";
+export type * from "../engine/sync/remote-snapshot.js";
 export {
   formatRemoteSelectionStatus,
   readRemoteSnapshot,
   readSnapshotForHead,
   requireCompatibleRemoteSelection,
-} from "@narumitw/pi-sync-daemon/engine/sync/remote-snapshot";
+} from "../engine/sync/remote-snapshot.js";
