@@ -4,6 +4,9 @@ import { cleanObject, firecrawlRequest, jsonResult, withStatus } from "./client.
 import { FIRECRAWL_TOOL_NAMES } from "./tool-names.js";
 
 const StringArray = Type.Array(Type.String());
+const SitemapOption = Type.Union([Type.Literal("include"), Type.Literal("skip"), Type.Literal("only")], {
+  description: 'Sitemap handling: "include", "skip", or "only".',
+});
 const OUTPUT_LIMIT_DESCRIPTION = `Output is truncated to ${DEFAULT_MAX_LINES} lines or ${formatSize(DEFAULT_MAX_BYTES)}; complete truncated responses are saved temporarily and their path is returned.`;
 
 export const scrapeTool = defineTool({
@@ -14,11 +17,19 @@ export const scrapeTool = defineTool({
     url: Type.String({ description: "URL to scrape." }),
     formats: Type.Optional(
       Type.Array(
-        Type.String({
-          description:
-            "Requested Firecrawl output format, such as markdown, html, rawHtml, links, screenshot, or json.",
-        }),
-        { description: "Firecrawl output formats. Defaults to Firecrawl's API default." },
+        Type.Union([
+          Type.String({
+            description:
+              "Requested Firecrawl output format, such as markdown, html, rawHtml, links, screenshot, summary, images, or branding.",
+          }),
+          Type.Record(Type.String(), Type.Any(), {
+            description:
+              'Structured Firecrawl v2 format object, such as { type: "json", prompt, schema } or { type: "screenshot", fullPage: true }.',
+          }),
+        ]),
+        {
+          description: "Firecrawl v2 output formats (strings or format objects). Defaults to Firecrawl's API default.",
+        },
       ),
     ),
     onlyMainContent: Type.Optional(Type.Boolean({ description: "Return only the main page content when supported." })),
@@ -39,7 +50,6 @@ export const scrapeTool = defineTool({
         description: "Additional HTTP headers Firecrawl should use while fetching the target URL.",
       }),
     ),
-    jsonOptions: Type.Optional(Type.Any({ description: "Firecrawl jsonOptions for structured extraction." })),
     actions: Type.Optional(
       Type.Array(Type.Any(), {
         description: "Firecrawl browser actions to perform before scraping.",
@@ -62,12 +72,14 @@ export const crawlTool = defineTool({
   parameters: Type.Object({
     url: Type.String({ description: "Starting URL for the crawl." }),
     limit: Type.Optional(Type.Number({ description: "Maximum number of pages to crawl." })),
-    maxDepth: Type.Optional(Type.Number({ description: "Maximum crawl depth when supported." })),
+    maxDiscoveryDepth: Type.Optional(Type.Number({ description: "Maximum link-hop discovery depth when supported." })),
     includePaths: Type.Optional(Type.Array(Type.String(), { description: "URL path patterns to include." })),
     excludePaths: Type.Optional(Type.Array(Type.String(), { description: "URL path patterns to exclude." })),
-    allowBackwardLinks: Type.Optional(Type.Boolean({ description: "Allow crawling backward links when supported." })),
+    crawlEntireDomain: Type.Optional(
+      Type.Boolean({ description: "Allow crawling sibling and parent URLs across the domain." }),
+    ),
     allowExternalLinks: Type.Optional(Type.Boolean({ description: "Allow crawling external links when supported." })),
-    ignoreSitemap: Type.Optional(Type.Boolean({ description: "Ignore sitemap discovery." })),
+    sitemap: Type.Optional(SitemapOption),
     deduplicateSimilarURLs: Type.Optional(Type.Boolean({ description: "Deduplicate similar URLs when supported." })),
     scrapeOptions: Type.Optional(Type.Any({ description: "Firecrawl scrapeOptions applied to crawled pages." })),
     webhook: Type.Optional(Type.Any({ description: "Firecrawl webhook configuration." })),
@@ -108,8 +120,7 @@ export const mapTool = defineTool({
   parameters: Type.Object({
     url: Type.String({ description: "Website URL to map." }),
     search: Type.Optional(Type.String({ description: "Optional search term to filter discovered URLs." })),
-    ignoreSitemap: Type.Optional(Type.Boolean({ description: "Ignore sitemap discovery." })),
-    sitemapOnly: Type.Optional(Type.Boolean({ description: "Only use sitemap URLs when supported." })),
+    sitemap: Type.Optional(SitemapOption),
     includeSubdomains: Type.Optional(Type.Boolean({ description: "Include subdomains when supported." })),
     limit: Type.Optional(Type.Number({ description: "Maximum number of URLs to return." })),
   }),

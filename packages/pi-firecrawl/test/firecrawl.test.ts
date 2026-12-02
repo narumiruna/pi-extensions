@@ -152,8 +152,8 @@ test("firecrawl rejects non-finite settings timestamps before publication", asyn
 });
 
 test("firecrawl helpers trim URLs, parse payloads, and remove undefined fields", async () => {
-  assert.equal(normalizeApiUrl(" https://example.test/v1/// "), "https://example.test/v1");
-  assert.equal(normalizeApiUrl(undefined), "https://api.firecrawl.dev/v1");
+  assert.equal(normalizeApiUrl(" https://example.test/v2/// "), "https://example.test/v2");
+  assert.equal(normalizeApiUrl(undefined), "https://api.firecrawl.dev/v2");
   assert.deepEqual(parseResponseBody('{"ok":true}'), { ok: true });
   assert.equal(parseResponseBody("not json"), "not json");
   assert.equal(formatPayload({ ok: true }), '{"ok":true}');
@@ -306,13 +306,38 @@ test("all five Firecrawl tools bound oversized successful responses", async () =
       assert.ok(text.split("\n").length <= DEFAULT_MAX_LINES);
       assert.match(text, /Output truncated/);
     }
-    assert.deepEqual(paths, ["/v1/scrape", "/v1/crawl", "/v1/crawl/crawl-id", "/v1/map", "/v1/search"]);
+    assert.deepEqual(paths, ["/v2/scrape", "/v2/crawl", "/v2/crawl/crawl-id", "/v2/map", "/v2/search"]);
   } finally {
     globalThis.fetch = originalFetch;
     if (previousApiKey === undefined) delete process.env.FIRECRAWL_API_KEY;
     else process.env.FIRECRAWL_API_KEY = previousApiKey;
     if (artifactOwner) await cleanupResponseArtifacts(artifactOwner);
   }
+});
+
+test("Firecrawl tool schemas expose v2 parameters and omit removed v1 keys", () => {
+  const mock = createMockPi();
+  firecrawl(mock.pi);
+  const byName = new Map(mock.tools.map((tool) => [tool.name, tool]));
+  const propertiesOf = (name: string) =>
+    Object.keys((byName.get(name)?.parameters as { properties?: Record<string, unknown> })?.properties ?? {});
+
+  const scrapeProps = propertiesOf(SCRAPE_TOOL);
+  assert.equal(scrapeProps.includes("jsonOptions"), false);
+  assert.equal(scrapeProps.includes("formats"), true);
+
+  const crawlProps = propertiesOf(CRAWL_TOOL);
+  assert.equal(crawlProps.includes("maxDepth"), false);
+  assert.equal(crawlProps.includes("allowBackwardLinks"), false);
+  assert.equal(crawlProps.includes("ignoreSitemap"), false);
+  assert.equal(crawlProps.includes("maxDiscoveryDepth"), true);
+  assert.equal(crawlProps.includes("crawlEntireDomain"), true);
+  assert.equal(crawlProps.includes("sitemap"), true);
+
+  const mapProps = propertiesOf(MAP_TOOL);
+  assert.equal(mapProps.includes("ignoreSitemap"), false);
+  assert.equal(mapProps.includes("sitemapOnly"), false);
+  assert.equal(mapProps.includes("sitemap"), true);
 });
 
 test("firecrawl bounds oversized non-2xx responses and saves their exact raw body", async () => {
