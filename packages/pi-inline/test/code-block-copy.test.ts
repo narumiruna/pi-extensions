@@ -101,38 +101,30 @@ test("does not decorate while off, streaming, or outside supported message types
 });
 
 test.each([
-  { style: "icon", position: "left", width: 40, label: " 📋 ", start: 0 },
-  { style: "icon", position: "left", width: 4, label: " 📋 ", start: 0 },
-  { style: "icon", position: "left", width: 3, label: undefined, start: undefined },
-  { style: "icon", position: "right", width: 40, label: " 📋 ", start: 35 },
-  { style: "icon", position: "right", width: 4, label: " 📋 ", start: 0 },
-  { style: "text", position: "left", width: 40, label: " Copy code ", start: 0 },
-  { style: "text", position: "left", width: 10, label: " Copy ", start: 0 },
-  { style: "text", position: "left", width: 5, label: undefined, start: undefined },
-  { style: "text", position: "right", width: 40, label: " Copy code ", start: 28 },
-  { style: "text", position: "right", width: 11, label: " Copy ", start: 4 },
-] as const)("aligns the $style button $position at $width columns", ({ style, position, width, label, start }) => {
+  { position: "left", width: 40, start: 0 },
+  { position: "left", width: 4, start: 0 },
+  { position: "left", width: 3, start: undefined },
+  { position: "right", width: 40, start: 35 },
+  { position: "right", width: 4, start: 0 },
+] as const)("aligns the icon button $position at $width columns", ({ position, width, start }) => {
   const copy = createTranscriptCopy(alt, theme, undefined, vi.fn(), vi.fn());
   copy.setButtonPosition(position);
-  copy.setButtonStyle(style);
   copy.setMode("button");
   const rows = new Markdown(code, 0, 0, getMarkdownTheme(), undefined, {
     transform: (source, availableWidth) => copy.transform(source, context(availableWidth)),
   }).render(width);
   expect(rows.every((line) => visibleWidth(line) <= width)).toBe(true);
   const buttonRows = rows.filter(
-    (line) =>
-      line.includes("pi-inline-code-") && ["📋", "Copy", "Copy code"].includes(stripTerminalSequences(line).trim()),
+    (line) => line.includes("pi-inline-code-") && stripTerminalSequences(line).trim() === "📋",
   );
-  if (label === undefined) {
+  if (start === undefined) {
     expect(buttonRows).toEqual([]);
     return;
   }
   expect(buttonRows).toHaveLength(1);
   const [row] = buttonRows;
-  if (style === "text") expect(row).toContain(`${buttonBackground}${label}\x1b[49m`);
-  else expect(row).not.toContain(buttonBackground);
-  expect(stripTerminalSequences(row).trimEnd()).toBe(" ".repeat(start) + label.trimEnd());
+  expect(row).not.toContain(buttonBackground);
+  expect(stripTerminalSequences(row).trimEnd()).toBe(`${" ".repeat(start + 1)}📋`);
 });
 
 function fullscreen(

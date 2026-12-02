@@ -11,10 +11,8 @@ import { createPromptHintEditor } from "./prompt-hint-editor.js";
 import {
   CODE_BLOCK_COPY_BUTTON_POSITIONS,
   CODE_BLOCK_COPY_MODES,
-  COPY_BUTTON_STYLES,
   type CodeBlockCopyButtonPosition,
   type CodeBlockCopyMode,
-  type CopyButtonStyle,
   type PromptHintChange,
   type PromptHintSettings,
 } from "./settings.js";
@@ -28,17 +26,14 @@ interface InlineSettingsOptions {
   saveBlocked: boolean;
   codeBlockCopyMode: CodeBlockCopyMode;
   codeBlockCopyButtonPosition: CodeBlockCopyButtonPosition;
-  copyButtonStyle: CopyButtonStyle;
   saveCodeBlockCopyMode(mode: CodeBlockCopyMode, signal: AbortSignal): Promise<boolean>;
   saveCodeBlockCopyButtonPosition(position: CodeBlockCopyButtonPosition, signal: AbortSignal): Promise<boolean>;
-  saveCopyButtonStyle(style: CopyButtonStyle, signal: AbortSignal): Promise<boolean>;
   save(change: PromptHintChange, signal: AbortSignal): Promise<boolean>;
 }
 
 const VALUES = ["On", "Off"];
 const COPY_LABELS: Record<CodeBlockCopyMode, string> = { click: "Click block", button: "Copy button", off: "Off" };
 const POSITION_LABELS: Record<CodeBlockCopyButtonPosition, string> = { left: "Left", right: "Right" };
-const STYLE_LABELS: Record<CopyButtonStyle, string> = { icon: "Icon", text: "Text" };
 
 function onOff(enabled: boolean) {
   return enabled ? "On" : "Off";
@@ -62,7 +57,6 @@ export async function showInlineSettings(
       let saving: string | undefined;
       let copyMode = options.codeBlockCopyMode;
       let buttonPosition = options.codeBlockCopyButtonPosition;
-      let buttonStyle = options.copyButtonStyle;
       let editor: ReturnType<typeof createPromptHintEditor> | undefined;
       let focused = false;
       let renderedWidth = 0;
@@ -172,13 +166,6 @@ export async function showInlineSettings(
             : CODE_BLOCK_COPY_BUTTON_POSITIONS.map((position) => POSITION_LABELS[position]),
           description: "Align the button below code blocks.",
         },
-        {
-          id: "copyButtonStyle",
-          label: "Copy Button Style",
-          currentValue: STYLE_LABELS[buttonStyle],
-          values: options.saveBlocked ? undefined : COPY_BUTTON_STYLES.map((style) => STYLE_LABELS[style]),
-          description: "Show an icon or text on file path and code block copy buttons.",
-        },
       ];
       const list = new SettingsList(
         items,
@@ -219,18 +206,6 @@ export async function showInlineSettings(
                 () => {
                   buttonPosition = position;
                   list.updateValue(id, POSITION_LABELS[position]);
-                },
-              );
-          }
-          if (id === "copyButtonStyle") {
-            list.updateValue(id, STYLE_LABELS[buttonStyle]);
-            const style = COPY_BUTTON_STYLES.find((style) => STYLE_LABELS[style] === value);
-            if (style)
-              saveCopySetting(
-                () => options.saveCopyButtonStyle(style, signal),
-                () => {
-                  buttonStyle = style;
-                  list.updateValue(id, STYLE_LABELS[style]);
                 },
               );
           }

@@ -43,6 +43,7 @@ try {
     setCellDimensions,
     stripTerminalSequences,
     TuiAltScreen,
+    visibleWidth,
   } = await import(sdkEntry("@earendil-works/pi-tui", codingAgent));
   const settingsManager = SettingsManager.inMemory({});
   const loader = new DefaultResourceLoader({
@@ -117,18 +118,21 @@ try {
       await handler({ type: "before_agent_start", systemPromptOptions: options }, ctx);
     }
     assert.deepEqual(options.sections, { other: "Unchanged", inline_formatting: "Fixture hint" });
-    const markdown = extension.markdownTransformer.transformer("[Fixture](./fixture.png)", {
+    const markdown = extension.markdownTransformer.transformer("[Fixture](./fixture.png)\n\n~~~\nbody\n~~~", {
       messageType: "assistant",
       isStreaming: false,
       availableWidth: 80,
     });
     const lines = new Markdown(markdown, 0, 0, getMarkdownTheme()).render(80);
-    assert.equal(getOsc8LinkAtColumn(lines[0], 0), "./fixture.png");
-    assert.match(stripTerminalSequences(lines[0]), /Fixture Copy\u00a0path/u);
+    const labelColumn = visibleWidth("🖼️\u00a0");
+    assert.equal(getOsc8LinkAtColumn(lines[0], 0), undefined);
+    assert.equal(getOsc8LinkAtColumn(lines[0], labelColumn), "./fixture.png");
+    assert.equal(stripTerminalSequences(lines[0]).trimEnd(), "🖼️\u00a0Fixture");
+    assert.ok(lines.some((line) => stripTerminalSequences(line).trim() === "📋"));
 
     await extension.commands.get("inline").handler("", ctx);
     assert.match(menu ?? "", /Inline Settings/u);
-    assert.match(menu, /Copy Button Style +Text/u);
+    assert.doesNotMatch(menu, /Copy Button Style/u);
     assert.deepEqual(notices, []);
 
     const overlay = Promise.withResolvers();
@@ -149,7 +153,7 @@ try {
       2_000,
     );
     try {
-      process.stdin.emit("data", "\x1b[<35;1;1M");
+      process.stdin.emit("data", `\x1b[<35;${labelColumn + 1};1M`);
       const [preview] = (await overlay.promise).render(80);
       assert.ok(preview.includes("\x1b_Ga=T,f=100"), "preview does not contain a Kitty PNG upload");
       const payload = preview.split("\x1b_G")[1].split("\x1b\\")[0];

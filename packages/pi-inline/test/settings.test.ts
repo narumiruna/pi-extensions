@@ -17,7 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { INLINE_FORMATTING_PROMPT } from "../src/prompt.js";
-import type { CodeBlockCopyButtonPosition, CodeBlockCopyMode, CopyButtonStyle } from "../src/settings.js";
+import type { CodeBlockCopyButtonPosition, CodeBlockCopyMode } from "../src/settings.js";
 
 vi.mock("node:fs/promises", { spy: true });
 
@@ -30,7 +30,6 @@ const defaultSnapshot = {
   prompt: defaults,
   codeBlockCopyMode: "button",
   codeBlockCopyButtonPosition: "left",
-  copyButtonStyle: "icon",
 };
 const blockedSnapshot = { ...defaultSnapshot, codeBlockCopyMode: "off", saveBlocked: true };
 const signal = new AbortController().signal;
@@ -80,7 +79,6 @@ test("loads defaults and leaves a missing user settings directory untouched unti
   await expect(settings.savePromptHint(defaults, textChange(defaults.text), signal)).resolves.toBe(false);
   await expect(settings.saveCodeBlockCopyMode("button", "button", signal)).resolves.toBe(false);
   await expect(settings.saveCodeBlockCopyButtonPosition("left", "left", signal)).resolves.toBe(false);
-  await expect(settings.saveCopyButtonStyle("icon", "icon", signal)).resolves.toBe(false);
   await expect(lstat(agentDir)).rejects.toMatchObject({ code: "ENOENT" });
   expect(open).not.toHaveBeenCalled();
   expect(writeFile).not.toHaveBeenCalled();
@@ -358,24 +356,24 @@ test("rejects an invalid requested copy button position before accessing the fil
   expect(lstat).not.toHaveBeenCalled();
 });
 
-test("validates, persists, and reads the copy button style without discarding unknown fields", async () => {
-  const invalid = "Icon" as CopyButtonStyle;
-  await expect(settings.saveCopyButtonStyle("icon", invalid, signal)).rejects.toThrow("Select Icon or Text");
-  expect(lstat).not.toHaveBeenCalled();
-
-  const invalidDocument = await setDocument({ copyButtonStyle: invalid, future: "keep" });
-  await expect(settings.loadPromptSettings(signal)).resolves.toEqual({ ...defaultSnapshot, saveBlocked: true });
-  await expect(settings.saveCopyButtonStyle("icon", "text", signal)).rejects.toThrow("Repair the user");
-  await expectIntact(invalidDocument);
-
-  await setDocument({ future: "keep" });
-  const save = settings.saveCopyButtonStyle("icon", "text", signal);
-  const load = settings.loadPromptSettings(signal);
-  await expect(save).resolves.toBe(true);
-  await expect(load).resolves.toEqual({ ...defaultSnapshot, copyButtonStyle: "text" });
-  await expect(settings.saveCopyButtonStyle("icon", "text", signal)).rejects.toThrow("Settings changed.");
-  expect(JSON.parse(await readFile(settingsFile, "utf8"))).toEqual({ future: "keep", copyButtonStyle: "text" });
-});
+test.for(["text", "icon", { unexpected: true }])(
+  "ignores and preserves a retired copy button style (%j)",
+  async (style) => {
+    const source = await setDocument({ copyButtonStyle: style, future: "keep" });
+    await expect(settings.loadPromptSettings(signal)).resolves.toEqual(defaultSnapshot);
+    await expectIntact(source);
+    await expect(settings.saveCodeBlockCopyButtonPosition("left", "right", signal)).resolves.toBe(true);
+    await expect(settings.loadPromptSettings(signal)).resolves.toEqual({
+      ...defaultSnapshot,
+      codeBlockCopyButtonPosition: "right",
+    });
+    expect(JSON.parse(await readFile(settingsFile, "utf8"))).toEqual({
+      copyButtonStyle: style,
+      future: "keep",
+      codeBlockCopyButtonPosition: "right",
+    });
+  },
+);
 
 test("orders rapid reads and field updates through a directory alias and rejects stale edits", async () => {
   const actualAgentDir = join(base, "agent-target");

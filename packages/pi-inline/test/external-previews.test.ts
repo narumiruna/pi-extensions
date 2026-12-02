@@ -148,8 +148,8 @@ function fixture(onTestFinished: (cleanup: () => void) => void) {
       screen.mockImplementation(() => [...lines]);
       return lines[0];
     },
-    async hover() {
-      process.stdin.emit("data", "\x1b[<35;1;1M");
+    async hover(col = visibleWidth("📄\u00a0")) {
+      process.stdin.emit("data", `\x1b[<35;${col + 1};1M`);
       await vi.advanceTimersByTimeAsync(250);
     },
   };
@@ -180,18 +180,19 @@ test.for([true, false])(
     const href = `${plans}/rename%20plan.md#L2-L3`;
     const relative = "../plans/rename%20plan.md#L2-L3";
     const url = pathToFileURL(plan).href;
-    for (const [source, link, label] of [
-      [`[rename plan](${href})`, url, "📄\u00a0rename plan"],
-      [`[rename plan](${relative})`, url, "📄\u00a0rename plan"],
-      ["[rename plan](<../plans/rename plan.md#L2-L3>)", url, "📄\u00a0rename plan"],
-      [`[[[rename plan](${relative})]]`, url, "\uE0B6\u00a0rename\u00a0plan\u00a0\uE0B4"],
-      [`[[[rename plan]]](${href})`, url, "\uE0B6\u00a0rename\u00a0plan\u00a0\uE0B4"],
-      ["[Workspace](./README.md)", "./README.md", "📄\u00a0Workspace"],
-      ["[Photo](../plans/image.png)", "../plans/image.png", "🖼️\u00a0Photo"],
+    for (const [source, link, icon, label] of [
+      [`[rename plan](${href})`, url, "📄", "rename plan"],
+      [`[rename plan](${relative})`, url, "📄", "rename plan"],
+      ["[rename plan](<../plans/rename plan.md#L2-L3>)", url, "📄", "rename plan"],
+      [`[[[rename plan](${relative})]]`, url, "📄", "\uE0B6\u00a0rename\u00a0plan\u00a0\uE0B4"],
+      [`[[[rename plan]]](${href})`, url, "📄", "\uE0B6\u00a0rename\u00a0plan\u00a0\uE0B4"],
+      ["[Workspace](./README.md)", "./README.md", "📄", "Workspace"],
+      ["[Photo](../plans/image.png)", "../plans/image.png", "🖼️", "Photo"],
     ]) {
       const line = session.link(source);
-      expect(stripTerminalSequences(line).trimEnd()).toBe(`${label} 📋`);
-      expect(getOsc8LinkAtColumn(line, 0)).toBe(hyperlinks ? link : undefined);
+      expect(stripTerminalSequences(line).trimEnd()).toBe(`${icon}\u00a0${label}`);
+      expect(getOsc8LinkAtColumn(line, 0)).toBeUndefined();
+      expect(getOsc8LinkAtColumn(line, visibleWidth(`${icon}\u00a0`))).toBe(hyperlinks ? link : undefined);
     }
     for (const source of [
       "[Note](https://example.test/a.md)",
@@ -285,6 +286,7 @@ test.for([
       return { hide: session.hide } as unknown as OverlayHandle;
     });
     const rendered = session.link(source);
+    await session.hover(0);
     expect(readExcerpt).not.toHaveBeenCalled();
     await session.hover();
     await shown.promise;
