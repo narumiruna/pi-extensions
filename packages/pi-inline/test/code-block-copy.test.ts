@@ -101,11 +101,11 @@ test("does not decorate while off, streaming, or outside supported message types
 });
 
 test.each([
-  { style: "icon", position: "left", width: 40, label: " ⧉ ", start: 0 },
-  { style: "icon", position: "left", width: 3, label: " ⧉ ", start: 0 },
-  { style: "icon", position: "left", width: 2, label: undefined, start: undefined },
-  { style: "icon", position: "right", width: 40, label: " ⧉ ", start: 36 },
-  { style: "icon", position: "right", width: 3, label: " ⧉ ", start: 0 },
+  { style: "icon", position: "left", width: 40, label: " 📋 ", start: 0 },
+  { style: "icon", position: "left", width: 4, label: " 📋 ", start: 0 },
+  { style: "icon", position: "left", width: 3, label: undefined, start: undefined },
+  { style: "icon", position: "right", width: 40, label: " 📋 ", start: 35 },
+  { style: "icon", position: "right", width: 4, label: " 📋 ", start: 0 },
   { style: "text", position: "left", width: 40, label: " Copy code ", start: 0 },
   { style: "text", position: "left", width: 10, label: " Copy ", start: 0 },
   { style: "text", position: "left", width: 5, label: undefined, start: undefined },
@@ -122,7 +122,7 @@ test.each([
   expect(rows.every((line) => visibleWidth(line) <= width)).toBe(true);
   const buttonRows = rows.filter(
     (line) =>
-      line.includes("pi-inline-code-") && ["⧉", "Copy", "Copy code"].includes(stripTerminalSequences(line).trim()),
+      line.includes("pi-inline-code-") && ["📋", "Copy", "Copy code"].includes(stripTerminalSequences(line).trim()),
   );
   if (label === undefined) {
     expect(buttonRows).toEqual([]);
@@ -266,9 +266,13 @@ test.for([0, 1])(
 
 test.for([
   ["left", -1],
+  ["left", 0],
   ["left", 1],
+  ["left", 2],
   ["right", -1],
+  ["right", 0],
   ["right", 1],
+  ["right", 2],
 ] as const)(
   "copies immediately within the icon hit area (%s, offset %i)",
   async ([position, offset], { onTestFinished }) => {
@@ -278,9 +282,11 @@ test.for([
     await vi.advanceTimersByTimeAsync(501);
     expect(fixture.copyCode).not.toHaveBeenCalled();
     fixture.scroll(200);
-    const button = fixture.point("⧉");
-    fixture.click(button.x - 2, button.y);
-    await Promise.resolve();
+    const button = fixture.point("📋");
+    for (const outside of [-2, 3]) {
+      fixture.click(button.x + outside, button.y);
+      await Promise.resolve();
+    }
     expect(fixture.copyCode).not.toHaveBeenCalled();
     fixture.click(button.x + offset, button.y);
     await Promise.resolve();
@@ -304,7 +310,7 @@ test.each(["click", "button"] as const)(
     const source = `Before\n${code}\nAfter`;
     const result = probe.transform(source, { ...context(60), messageType: "user" });
     expect(result).toContain("pi-inline-code-");
-    if (mode === "button") expect(result).toContain(" ⧉ ");
+    if (mode === "button") expect(result).toContain(" 📋 ");
     expect(result).not.toContain(buttonBackground);
   },
 );

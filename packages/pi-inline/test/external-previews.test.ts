@@ -190,7 +190,7 @@ test.for([true, false])(
       ["[Photo](../plans/image.png)", "../plans/image.png", "🖼️\u00a0Photo"],
     ]) {
       const line = session.link(source);
-      expect(stripTerminalSequences(line).trimEnd()).toBe(`${label} ⧉`);
+      expect(stripTerminalSequences(line).trimEnd()).toBe(`${label} 📋`);
       expect(getOsc8LinkAtColumn(line, 0)).toBe(hyperlinks ? link : undefined);
     }
     for (const source of [

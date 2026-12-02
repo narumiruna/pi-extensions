@@ -120,7 +120,7 @@ async function click(col: number, row = 0) {
   await Promise.resolve();
 }
 
-function buttonColumn(line: string, label = "⧉"): number {
+function buttonColumn(line: string, label = "📋"): number {
   const text = stripTerminalSequences(line);
   const start = text.indexOf(label);
   expect(start).toBeGreaterThanOrEqual(0);
@@ -133,7 +133,7 @@ test("shows left copy buttons on unlisted Pi releases and applies and restores s
   const session = await fragmentFixture(onTestFinished);
   const source = "[[Note]] [README](./README.md)\n\n```js\nconst example = 3;\n```";
   const button = session.draw(source);
-  const codeButton = (rows: readonly string[]) => rows.find((line) => stripTerminalSequences(line).trim() === "⧉");
+  const codeButton = (rows: readonly string[]) => rows.find((line) => stripTerminalSequences(line).trim() === "📋");
   expect(button.join("\n")).toContain("pi-inline-code-");
   expect(buttonColumn(codeButton(button) ?? "")).toBe(1);
   expect(button.join("\n")).toContain("./README.md");
@@ -176,14 +176,16 @@ test("copies the selected Markdown destination, not its label or resolved URL", 
   const hrefs = ["./not%20present.md#L2-L5", "../missing.md"];
   const [line] = session.draw(`[筆記](${hrefs[0]})[Next](${hrefs[1]})`);
   const column = buttonColumn(line);
-  const second = visibleWidth(stripTerminalSequences(line).split("⧉", 2).join("⧉"));
+  const second = visibleWidth(stripTerminalSequences(line).split("📋", 2).join("📋"));
   expect(getOsc8LinkAtColumn(line, 0)).toBe(pathToFileURL(join(fixtureRoot, "not present.md")).href);
-  expect(getOsc8LinkAtColumn(line, column)).toBeUndefined();
-  expect(getOsc8LinkAtColumn(line, second)).toBeUndefined();
+  for (const col of [column, column + 1, second, second + 1]) {
+    expect(getOsc8LinkAtColumn(line, col)).toBeUndefined();
+  }
   await click(0);
   await click(column - 1);
+  await click(column + 2);
   expect(copyToClipboard).not.toHaveBeenCalled();
-  await click(column);
+  await click(column + 1);
   await click(second);
   expect(vi.mocked(copyToClipboard).mock.calls).toEqual(hrefs.map((href) => [href]));
   expect(session.flash).toHaveBeenCalledTimes(2);
@@ -226,7 +228,7 @@ test("lets Pi open the link itself but not its adjacent copy button", async ({ o
   tui.start();
   onTestFinished(() => tui.stop());
   tui.renderNow(true);
-  const col = buttonColumn(tui.getScreenLines()[0]);
+  const col = buttonColumn(tui.getScreenLines()[0]) + 1;
   for (const x of [col, 0]) {
     for (const suffix of ["M", "m"]) {
       const report = `\x1b[<0;${x + 1};1${suffix}`;
@@ -252,7 +254,7 @@ test("changes both copy buttons to text immediately and restores the style after
     .spyOn(previewTheme, "bg")
     .mockImplementation((role, text) => (role === "selectedBg" ? `${background}${text}\x1b[49m` : text));
   onTestFinished(() => bg.mockRestore());
-  const icons = session.draw(source).filter((row) => stripTerminalSequences(row).includes("⧉"));
+  const icons = session.draw(source).filter((row) => stripTerminalSequences(row).includes("📋"));
   expect(icons).toHaveLength(2);
   expect(icons.join("\n")).not.toContain(background);
   const saveStyle = async (style: "icon" | "text") => {
@@ -273,7 +275,7 @@ test("changes both copy buttons to text immediately and restores the style after
       }
       const rows = session.draw(source);
       const visible = rows.map(stripTerminalSequences).join("\n");
-      expect(visible).not.toContain("⧉");
+      expect(visible).not.toContain("📋");
       expect(visible).toContain("Copy code");
       const label = "Copy\u00a0path";
       const row = rows.findIndex((line) => stripTerminalSequences(line).includes(label));
@@ -296,7 +298,7 @@ test("copies a wrapped local link without requiring terminal hyperlink support",
   session.columns.mockReturnValue(14);
   const source = `[${"Long ".repeat(6)}label](./file.md)`;
   const rows = session.draw(source);
-  const row = rows.findIndex((line) => stripTerminalSequences(line).includes("⧉"));
+  const row = rows.findIndex((line) => stripTerminalSequences(line).includes("📋"));
   expect(row).toBeGreaterThan(0);
   await click(buttonColumn(rows[row]), row);
   expect(copyToClipboard).toHaveBeenCalledExactlyOnceWith("./file.md");
@@ -349,8 +351,8 @@ test("opens one README while hovering adjacent, wrapped, and restored links to d
   expect(osc8Params(renderHistory()[0])).toEqual(params);
   for (const [col, included, excluded] of [
     [0, "Source line 5", "Source line 20"],
-    [visibleWidth("📄\u00a0Fifth ⧉"), "Source line 20", "Source line 5"],
-    [visibleWidth("📄\u00a0Fifth ⧉📄\u00a0Twentieth ⧉"), "Fixture heading", "README.md#L"],
+    [visibleWidth("📄\u00a0Fifth 📋"), "Source line 20", "Source line 5"],
+    [visibleWidth("📄\u00a0Fifth 📋📄\u00a0Twentieth 📋"), "Fixture heading", "README.md#L"],
   ] as const) {
     expect(getOsc8LinkAtColumn(row, col)).toBe(pathToFileURL(path).href);
     const card = session.nextCard();
