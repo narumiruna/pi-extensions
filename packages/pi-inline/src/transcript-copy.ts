@@ -18,7 +18,7 @@ import {
 } from "./settings.js";
 
 const parser = new Marked();
-const COPY_ICON = "⧉";
+const COPY_ICON = "📋";
 const CODE_BUTTON_TEXT = " Copy code ";
 const COMPACT_CODE_BUTTON = " Copy ";
 const PATH_BUTTON_TEXT = "Copy\u00a0path";

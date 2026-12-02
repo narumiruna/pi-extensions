@@ -56,9 +56,9 @@ workspace also work for text previews without any setup. If Pi detects Kitty
 graphics support, hover over a workspace image link such as
 `[Cat Photo](./cat.png)` to see the image.
 
-In fullscreen mode, click **⧉** next to a styled file link to copy its Markdown
+In fullscreen mode, click **📋** next to a styled file link to copy its Markdown
 destination, including percent escapes and fragments such as `#L12`. This does
-not open or read the file. Click **⧉** below a fenced code block to copy the
+not open or read the file. Click **📋** below a fenced code block to copy the
 source without fences or display wrapping. Use **Copy Button Style** in
 `/inline` to show text instead.
 
