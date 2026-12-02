@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { HorizontalRule } from "@narumitw/pi-tui-kit";
 import { test } from "vitest";
-import { F2, PLAN, withDiscussion } from "./discussion-support.js";
+import { DISCUSSION_KEY_INPUT, PLAN, withDiscussion } from "./discussion-support.js";
 import { createMockContext } from "./support.js";
 import { createMockWidget, widgetClick } from "./widget-support.js";
 
@@ -24,7 +24,7 @@ test("retains Plan mode disclosure across interaction and ready-plan updates, wi
       assert.deepEqual(component.render(120), [divider("Planning", true)]);
       component.dispose?.();
 
-      await f.dispatch(F2);
+      await f.dispatch(DISCUSSION_KEY_INPUT);
       assert.equal(f.state().interactionMode, "discussion");
       component = createMockWidget(f.context.widgets.get(KEY));
       assert.deepEqual(component.render(120), [divider("Free discussion", true)]);

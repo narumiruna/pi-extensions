@@ -31,11 +31,13 @@ import * as settingsModule from "../src/settings.js";
 import { createPlanPaneHost } from "./plan-pane-support.js";
 import { waitForSettingsWatch } from "./settings-watch-support.js";
 import { createMockContext, createMockPi } from "./support.js";
+import { renderMockWidget } from "./widget-support.js";
 
 const KEY = "ctrl+alt+p";
 const NEXT_KEY = "ctrl+alt+y";
 const INPUT = "\u001b[112;7u";
 const NEXT_INPUT = "\u001b[121;7u";
+const ALT_S_INPUT = "\u001b[115;3u";
 
 type AppKeybindings = KeybindingsManager & {
   getEffectiveConfig(): Parameters<ExtensionRunner["getShortcuts"]>[0];
@@ -194,6 +196,7 @@ async function createShortcutFixture(initial: KeyId | undefined, bindings?: Keyb
       idle = value;
     },
     frame: () => terminal.render().map(stripTerminalSequences).join("\n"),
+    planWidget: () => renderMockWidget(context.widgets.get("plan-mode-plan")).join("\n"),
     async complete(plan: string) {
       const tool = runner.getToolDefinition("plan_mode_complete");
       assert.ok(tool);
@@ -241,7 +244,7 @@ for (const [name, initial, next] of [
   test(`watched shortcut ${name} stays pending until runtime reload`, async () => {
     await withShortcut(initial, async (f) => {
       const startup = f.registrations();
-      assert.deepEqual([...startup.keys()], initial ? [initial, "f2", "f4"] : ["f2", "f4"]);
+      assert.deepEqual([...startup.keys()], initial ? [initial, "alt+s", "f4"] : ["alt+s", "f4"]);
       await f.change(next);
       assert.deepEqual(f.registrations(), startup, "settings reload must not change Pi's registered shortcuts");
       f.press(INPUT);
@@ -257,7 +260,7 @@ for (const [name, initial, next] of [
       await f.runner.emit({ type: "session_start", reason: "new" });
       assert.deepEqual(f.registrations(), startup);
       await f.reload();
-      assert.deepEqual([...f.registrations().keys()], next ? [next, "f2", "f4"] : ["f2", "f4"]);
+      assert.deepEqual([...f.registrations().keys()], next ? [next, "alt+s", "f4"] : ["alt+s", "f4"]);
       f.press(next === NEXT_KEY ? NEXT_INPUT : INPUT);
       assert.equal(f.active(), next !== undefined);
     });
@@ -292,7 +295,7 @@ for (const boundary of ["shutdown", "replacement"] as const) {
     else await shutdown({ reason: "quit" }, oldContext.ctx);
     resolveRead({ kind: "loaded", settings: { thinkingLevel: "inherit", toggleShortcut: KEY } });
     await pendingStart;
-    assert.deepEqual([...mock.shortcuts.keys()], boundary === "replacement" ? [NEXT_KEY, "f2", "f4"] : []);
+    assert.deepEqual([...mock.shortcuts.keys()], boundary === "replacement" ? [NEXT_KEY, "alt+s", "f4"] : []);
     if (boundary === "replacement") await shutdown({ reason: "quit" }, nextContext.ctx);
   });
 }
@@ -332,6 +335,49 @@ test.each([
   [true, true],
 ] as const)("F4 conflict detection for %j", (binding, available) => {
   assert.equal(paneShortcutAvailable({ binding: Array.isArray(binding) ? [...binding] : binding }), available);
+});
+
+test("native editor dispatch switches discussion in both directions without submitting the draft", async () => {
+  await withShortcut(undefined, async (f) => {
+    await f.runner.getCommand("plan")?.handler("start", f.runner.createCommandContext());
+    assert.match(f.planWidget(), /Alt\+S: switch to free discussion/u);
+    f.terminal.send("\u001bOQ");
+    assert.equal(f.active(), true);
+    f.terminal.send(ALT_S_INPUT);
+    assert.equal(f.context.statuses.get("plan-mode"), "plan discussion");
+    assert.match(f.planWidget(), /Alt\+S: enable questionnaires/u);
+    f.terminal.send(ALT_S_INPUT);
+    assert.equal(f.active(), true);
+    assert.equal(f.terminal.editor.getExpandedText(), "main draft");
+    assert.equal(f.mock.sentUserMessages.length, 0);
+  });
+});
+
+test("the Plan-mode toggle takes priority when assigned Alt+S", async () => {
+  await withShortcut("alt+s", async (f) => {
+    assert.equal(f.registrations().get("alt+s")?.description, "Toggle Plan mode");
+    f.terminal.send(ALT_S_INPUT);
+    assert.equal(f.active(), true);
+    assert.match(f.planWidget(), /Use \/plan to switch to free discussion/u);
+    f.terminal.send(ALT_S_INPUT);
+    assert.equal(f.active(), false);
+  });
+});
+
+test("an effective native Alt+S binding takes priority and remains usable", async () => {
+  await withShortcut(
+    undefined,
+    async (f) => {
+      await f.runner.getCommand("plan")?.handler("start", f.runner.createCommandContext());
+      assert.equal(f.registrations().has("alt+s"), false);
+      assert.match(f.planWidget(), /Use \/plan to switch to free discussion/u);
+      f.terminal.send(ALT_S_INPUT);
+      f.terminal.send("x");
+      assert.equal(f.terminal.editor.getExpandedText(), "main drafxt");
+      assert.equal(f.active(), true);
+    },
+    { "tui.editor.cursorLeft": ["left", "ALT+S" as KeyId] },
+  );
 });
 
 test("the Plan-mode toggle retains F4 if explicitly assigned", async () => {

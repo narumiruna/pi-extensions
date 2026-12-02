@@ -38,11 +38,12 @@ Revisions reuse the same draft. Reload, resume, and tree navigation restore acce
 ## Questionnaires and free discussion
 
 Every new Plan workflow starts with questionnaires enabled.
-In TUI, F2 switches the active workflow between questionnaires and free discussion only while the main editor is idle or that workflow's questionnaire is open.
+In TUI, Alt+S switches the active workflow between questionnaires and free discussion only while the main editor is idle or that workflow's questionnaire is open.
 It does not leave Plan mode or change its tool policy, including whether the model can edit a managed draft.
-If any effective native Pi keybinding uses F2, Plan mode does not register or display F2 and does not choose a replacement key.
+If Alt+S conflicts with an effective native Pi keybinding or the configured `toggleShortcut`, Plan mode does not register or show Alt+S and does not choose a replacement key.
 Use **Switch to free discussion** or **Enable questionnaires** in the active `/plan` menu instead, including when a completed plan is ready.
-The widget shows F2 only when available, otherwise the `/plan` entry point.
+Use the same menu if your terminal intercepts Alt+S or if Option+S types a character on macOS. To send Alt+S on macOS, configure your terminal to send Meta for Option.
+The widget shows Alt+S when the shortcut is available; otherwise it points to `/plan`.
 The existing `toggleShortcut` setting still controls entry to and exit from Plan mode, not this interaction switch.
 
 Switching from an open questionnaire closes it, discards every unfinished answer, custom answer, and note, and stops its run's automatic continuation.
@@ -59,7 +60,7 @@ Further discussion uses the existing plan revision flow.
 The interaction mode restores with its active workflow after reload, resume, branch navigation, and compaction; old sessions without this state use questionnaires.
 Leaving, saving, or handing off the plan does not carry discussion mode into the next workflow.
 
-RPC uses the same active `/plan` menu while idle; it does not receive the TUI F2 shortcut.
+RPC uses the same active `/plan` menu while idle; it does not receive the TUI Alt+S shortcut.
 RPC questionnaire cancellation keeps its existing behavior and does not switch interaction mode.
 Other running work and unrelated dialogs do not accept the toggle.
 Print and JSON modes do not add interactive UI or an interaction-switch route.
@@ -68,7 +69,7 @@ Print and JSON modes do not add interactive UI or an interaction-switch route.
 
 Wait for Pi's run to settle before starting, exiting, saving, exporting a ready plan, implementing, or using another state-changing menu action or configured shortcut.
 Busy transitions leave state unchanged and report a warning in TUI/RPC or an error in print/JSON mode.
-The scoped F2 switch inside the current questionnaire is the only interaction-switch exception described above.
+The Alt+S switch inside the current questionnaire is the only interaction-switch exception described above.
 An ordinary follow-up or `/plan finalize` can still run while Plan mode is active because neither changes its mode contract.
 
 `show`, `save`, `export`, and `implement` require an applicable stored plan; `finalize` requires active Plan mode.

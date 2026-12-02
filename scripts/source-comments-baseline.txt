@@ -1241,17 +1241,14 @@
 "packages/pi-plan-mode/src/interaction-contract.ts"	f02b061178e6d120d2eff6f3ad46a6ac5c50fd44830a3ba62c9b937ae375cc89
 "packages/pi-plan-mode/src/interaction-contract.ts"	fe250bf4f51372070e532d61bd26d6ae4edbf9c170695703fdceb947055ab0ec
 "packages/pi-plan-mode/src/interaction-coordinator.ts"	032f050d1e728ea9dc6203debafe1db3cae84eb7a9e614fa32038881b2aedee8
-"packages/pi-plan-mode/src/interaction-coordinator.ts"	1f0a51a2b391591054a1e3ca4ccc901ad998c2e583e2fa19aa56b7ebaa7068f5
 "packages/pi-plan-mode/src/interaction-coordinator.ts"	3526e4a613d5c15e755fd48b3b996ec49c481d086da71877099cdef2cb3ba258
 "packages/pi-plan-mode/src/interaction-coordinator.ts"	3be5fca421d82e193b569a6f8afdda4077094d386c4ffbf5af418b2b3e18a4ef
 "packages/pi-plan-mode/src/interaction-coordinator.ts"	50b1acfe93dda3bc165efdfd28a615a2ab8ce5480027df216100f0a28dc79eb7
-"packages/pi-plan-mode/src/interaction-coordinator.ts"	523afacadb31fdaa7bfa35a8cbdc25a8dda940b8ca658783782a449da55d46ac
 "packages/pi-plan-mode/src/interaction-coordinator.ts"	59ea63e2fc6c10cfb3d171c880409b878d70f43fd9406c011c0ee5d467cc3656
 "packages/pi-plan-mode/src/interaction-coordinator.ts"	5e368acaa7bcad499801ef9da2c8de8a46ef10be5dd5c0a2988b1e5a325522d0
 "packages/pi-plan-mode/src/interaction-coordinator.ts"	6c23e5d627839123855b2049fbc0f44f461791ee697643d8c26429b9336f71bd
 "packages/pi-plan-mode/src/interaction-coordinator.ts"	80b36e6e5b5dfd94da318c92ce63f860e4a2caa80551c0f8a4e13f42777c9910
 "packages/pi-plan-mode/src/interaction-coordinator.ts"	9049a751c6554d32851b39c5792866f0d11bde88d5789c6cc5245d9d7b5e8f5c
-"packages/pi-plan-mode/src/interaction-coordinator.ts"	9f048b7a1a6f71612b9c51e4734d049644d80c3615289d2f63599c7e8e637211
 "packages/pi-plan-mode/src/interaction-coordinator.ts"	a33608e20c821b3168597e68cd6fef5da34082360401055f64cd7d931c0363ed
 "packages/pi-plan-mode/src/interaction-coordinator.ts"	aaa320e521d2e752fca249c8cef789847a09cb9c688857ed30bd2ed9657f639c
 "packages/pi-plan-mode/src/message-transform.ts"	1ea55ddda02bf44792e829842c3c83be910769978acf981f5875e8306cf41b3b

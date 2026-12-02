@@ -38,7 +38,7 @@ export const DISCUSSION_QUESTIONS = [
     ],
   },
 ];
-export const F2 = "\u001bOQ";
+export const DISCUSSION_KEY_INPUT = "\u001b[115;3u";
 export const PLAN = "# Discussion plan\n\n1. Implement the agreed change.\n2. Run focused checks.";
 
 interface ToolResult {

@@ -66,7 +66,7 @@ test("question/discussion transitions preserve normalized prompt, tools, and the
     flushContracts();
     const first = await snapshot();
     assert.deepEqual(first.messages.slice(0, normal.messages.length), normal.messages);
-    const toggle = mock.shortcuts.get("f2");
+    const toggle = mock.shortcuts.get("alt+s");
     assert.ok(toggle);
     let previous = first;
     for (const mode of ["discussion", "discussion", "questions", "questions"] as const) {
