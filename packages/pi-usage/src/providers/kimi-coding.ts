@@ -8,6 +8,7 @@ const FIXED_POINT_UNITS_PER_CENT = 1_000_000;
 const RATIO_WINDOWS = [
   { key: "limit_5h", id: "five-hour", label: "Five-hour window", windowMinutes: FIVE_HOUR_WINDOW_MINUTES },
   { key: "limit_week", id: "weekly", label: "Weekly window", windowMinutes: WEEKLY_WINDOW_MINUTES },
+  { key: "limit_7d", id: "weekly", label: "Weekly window", windowMinutes: WEEKLY_WINDOW_MINUTES },
   { key: "limit_month_total", id: "monthly", label: "Monthly window" },
 ] as const;
 
@@ -66,11 +67,14 @@ export function normalizeKimiCodingUsagePayload(payload: KimiCodingUsagePayload,
   const usages = asObject(root.usages);
   if (root.usages !== undefined && !usages) omittedWindow = true;
   if (usages) {
+    const ratioWindowIds = new Set<string>();
     for (const window of RATIO_WINDOWS) {
+      if (ratioWindowIds.has(window.id)) continue;
       const raw = usages[window.key];
       if (raw === undefined || ("windowMinutes" in window && explicitWindows.has(window.windowMinutes))) continue;
       const bucket = parseRatioWindow(raw, window.id, window.label);
       if (bucket) {
+        ratioWindowIds.add(window.id);
         buckets.push({
           ...bucket,
           ...("windowMinutes" in window ? { windowMinutes: window.windowMinutes } : {}),

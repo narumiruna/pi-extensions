@@ -59,6 +59,7 @@ test("Kimi fixtures are sanitized and contain no credential or account fields", 
     "malformed",
     "booster-wallet",
     "remaining-only",
+    "ratio-7d",
     "empty",
   ]) {
     const text = readFileSync(new URL(`./fixtures/kimi-coding-${name}.json`, import.meta.url), "utf8");
@@ -176,6 +177,83 @@ test("Kimi ratio-only plans show five-hour, weekly, and monthly windows without 
     ],
   );
   assert.equal(formatUsageStatusline(report, undefined, STATIC_STATUS_NOW), "kimi 5h:56% · wk:75% · mo:21%");
+});
+
+test("Kimi ratio-only plans accept limit_7d as the weekly ratio key", () => {
+  const report = normalizeKimiCodingUsagePayload(fixture("ratio-7d"), 700);
+  assert.deepEqual(
+    report.buckets.map(({ id, unit, windowMinutes }) => ({ id, unit, windowMinutes })),
+    [
+      { id: "five-hour", unit: "percent", windowMinutes: 300 },
+      { id: "weekly", unit: "percent", windowMinutes: 10_080 },
+    ],
+  );
+  assert.equal(report.buckets[1]?.resetsAt, Date.parse("2030-01-11T00:00:00Z") / 1000);
+  assert.match(formatUsageReport(report, "current"), /Weekly window:\s+22% used · 78% left \(resets /u);
+  assert.equal(report.notes, undefined);
+});
+
+test.each([
+  {
+    name: "prefers limit_week when both ratios are valid",
+    week: 0.25,
+    sevenDays: 0.9,
+    weeklyUsed: [25],
+    malformed: false,
+  },
+  {
+    name: "ignores a malformed limit_7d after a valid limit_week",
+    week: 0.25,
+    sevenDays: 1.5,
+    weeklyUsed: [25],
+    malformed: false,
+  },
+  {
+    name: "falls back to limit_7d after a malformed limit_week",
+    week: 1.5,
+    sevenDays: 0.9,
+    weeklyUsed: [90],
+    malformed: true,
+  },
+  {
+    name: "omits the weekly window when both ratios are malformed",
+    week: 1.5,
+    sevenDays: -0.1,
+    weeklyUsed: [],
+    malformed: true,
+  },
+])("Kimi weekly ratio $name", ({ week, sevenDays, weeklyUsed, malformed }) => {
+  const report = normalizeKimiCodingUsagePayload(
+    {
+      usages: {
+        limit_5h: { used_ratio: 0.5 },
+        limit_week: { used_ratio: week },
+        limit_7d: { used_ratio: sevenDays },
+      },
+    },
+    710,
+  );
+  assert.deepEqual(
+    report.buckets.filter((bucket) => bucket.id === "weekly").map((bucket) => bucket.used),
+    weeklyUsed,
+  );
+  assert.deepEqual(
+    report.notes,
+    malformed ? ["Unsupported, malformed, or duplicate plan windows were unavailable."] : undefined,
+  );
+});
+
+test("Kimi explicit weekly count windows take precedence over the limit_7d ratio", () => {
+  const report = normalizeKimiCodingUsagePayload(
+    { usage: { limit: "100", used: "22", remaining: "78" }, usages: { limit_7d: { used_ratio: 0.9 } } },
+    720,
+  );
+  assert.deepEqual(
+    report.buckets.map((bucket) => [bucket.id, bucket.unit]),
+    [["weekly", "count"]],
+  );
+  assert.equal(report.buckets[0]?.used, 22);
+  assert.equal(report.notes, undefined);
 });
 
 test("Kimi ratio windows never override explicit windows or mask duplicates", () => {
