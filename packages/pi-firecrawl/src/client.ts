@@ -2,6 +2,7 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { boundResponseText, formatJsonResult } from "./response-format.js";
 
 const DEFAULT_API_URL = "https://api.firecrawl.dev/v2";
+const RETIRED_HOSTED_API_ROOT = "https://api.firecrawl.dev/v1/";
 const STATUS_KEY = "firecrawl";
 
 let apiUrl = normalizeApiUrl(process.env.FIRECRAWL_API_URL ?? process.env.FIRECRAWL_BASE_URL);
@@ -57,7 +58,8 @@ export function hasApiKey() {
 }
 
 export function normalizeApiUrl(value: string | undefined) {
-  return (value?.trim() || DEFAULT_API_URL).replace(/\/+$/, "");
+  const normalized = (value?.trim() || DEFAULT_API_URL).replace(/\/+$/, "");
+  return URL.parse(`${normalized}/`)?.href === RETIRED_HOSTED_API_ROOT ? DEFAULT_API_URL : normalized;
 }
 
 export function parseResponseBody(responseText: string) {

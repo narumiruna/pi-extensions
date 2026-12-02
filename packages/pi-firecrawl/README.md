@@ -54,13 +54,13 @@ Set a Firecrawl API key before running Pi:
 export FIRECRAWL_API_KEY=fc-your-key
 ```
 
-Optional API endpoint override:
+The default endpoint is `https://api.firecrawl.dev/v2`. For a custom endpoint that supports v2, set `FIRECRAWL_API_URL`:
 
 ```bash
-export FIRECRAWL_API_URL=https://api.firecrawl.dev/v2
+export FIRECRAWL_API_URL=https://firecrawl.example.com/v2
 ```
 
-`FIRECRAWL_BASE_URL` is also accepted for compatibility.
+`FIRECRAWL_API_URL` takes precedence over `FIRECRAWL_BASE_URL`. If either variable selects the old hosted HTTPS endpoint (`https://api.firecrawl.dev/v1`), the extension uses v2 without changing your environment. This also works with `:443` or mixed-case hostnames. Update or remove the old value when you next edit your configuration. Custom URLs are not migrated.
 The API key remains in the environment and is sent only as a bearer credential to the configured Firecrawl endpoint.
 
 Open `/firecrawl settings` in TUI mode to edit Tool mode and the five capability switches.
@@ -109,7 +109,15 @@ The legacy filename is deprecated and will be removed in a future major release.
 - `firecrawl_crawl` — start a site crawl job and return the Firecrawl job id.
 - `firecrawl_crawl_status` — check a crawl job status and retrieve completed crawl data.
 - `firecrawl_map` — discover URLs for a site.
-- `firecrawl_search` — search the web through Firecrawl and optionally scrape result pages.
+- `firecrawl_search` — search the web through Firecrawl and optionally scrape result pages. Defaults to five results, even though Firecrawl v2 defaults to ten. Set `limit` to a different value when needed.
+
+### Upgrade tool calls from Firecrawl v1
+
+- Replace `jsonOptions` with a `formats` item such as `{ "type": "json", "prompt": "Extract the page title." }`. Replace `"screenshot@fullPage"` with `{ "type": "screenshot", "fullPage": true }`. These replacements also apply inside `scrapeOptions` on crawl and search calls.
+- On crawl calls, replace `allowBackwardLinks` with `crawlEntireDomain`. Use `includePaths` or `excludePaths` instead of `maxDepth` to limit URL path depth. `maxDiscoveryDepth` limits link hops, not URL path depth.
+- On crawl and map calls, replace `ignoreSitemap: true` with `sitemap: "skip"`. On map calls, replace `sitemapOnly: true` with `sitemap: "only"`. For normal discovery, omit `sitemap` or set it to `"include"`.
+
+If your code parses tool output, use `data.web` for search results and `links[].url` for map URLs. See [Firecrawl's migration guide](https://docs.firecrawl.dev/migrate-to-v2) for more details.
 
 ### Tool exposure
 
