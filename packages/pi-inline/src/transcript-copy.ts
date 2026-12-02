@@ -12,16 +12,11 @@ import {
 import {
   type CodeBlockCopyButtonPosition,
   type CodeBlockCopyMode,
-  type CopyButtonStyle,
   DEFAULT_CODE_BLOCK_COPY_BUTTON_POSITION,
-  DEFAULT_COPY_BUTTON_STYLE,
 } from "./settings.js";
 
 const parser = new Marked();
-const COPY_ICON = "📋";
-const CODE_BUTTON_TEXT = " Copy code ";
-const COMPACT_CODE_BUTTON = " Copy ";
-const PATH_BUTTON_TEXT = "Copy\u00a0path";
+const CODE_BUTTON = " 📋 ";
 const PATH_MARKER_OPEN = "\x1b]8;id=pi-inline-path-";
 const PATH_MARKER = new RegExp(`${PATH_MARKER_OPEN.replace("]", "\\]")}([a-f0-9]{64});\x07`, "g");
 const OSC8_CLOSE = "\x1b]8;;\x07";
@@ -105,10 +100,9 @@ export function createTranscriptCopy(
 ) {
   const key = randomBytes(32);
   const sources = new Map<string, string>();
-  const paths = new Map<string, string>();
+  const paths = new Map<string, { href: string; icon: string }>();
   let mode: CodeBlockCopyMode = "off";
   let buttonPosition: CodeBlockCopyButtonPosition = DEFAULT_CODE_BLOCK_COPY_BUTTON_POSITION;
-  let buttonStyle: CopyButtonStyle = DEFAULT_COPY_BUTTON_STYLE;
   let generation = 0;
   let disposed = false;
   let writing = false;
@@ -146,12 +140,6 @@ export function createTranscriptCopy(
     if (mode === "button") resetLayout();
   }
 
-  function setButtonStyle(next: CopyButtonStyle): void {
-    if (next === buttonStyle) return;
-    buttonStyle = next;
-    resetLayout();
-  }
-
   function canDecorate(context: MarkdownTransformContext): boolean {
     return (
       !disposed &&
@@ -161,33 +149,21 @@ export function createTranscriptCopy(
     );
   }
 
-  const paint = (label: string) => {
-    const text = theme.fg("text", label);
-    return buttonStyle === "icon" ? text : theme.bg("selectedBg", text);
-  };
-  const pathButtonLabel = () => (buttonStyle === "icon" ? COPY_ICON : PATH_BUTTON_TEXT);
-
-  function renderPathButton(href: string, context: MarkdownTransformContext): string {
-    const label = pathButtonLabel();
-    if (!canDecorate(context) || !href.isWellFormed() || !(context.availableWidth >= visibleWidth(label))) return "";
+  function renderPathButton(href: string, icon: string, context: MarkdownTransformContext): string {
+    if (!canDecorate(context) || !href.isWellFormed() || !(context.availableWidth >= visibleWidth(icon))) return "";
     const id = createHmac("sha256", key).update(`${generation}\0${href}`).digest("hex");
-    paths.set(id, href);
-    return ` ${PATH_MARKER_OPEN}${id};\x07${paint(label)}${OSC8_CLOSE}`;
+    paths.set(id, { href, icon });
+    return `${PATH_MARKER_OPEN}${id};\x07${theme.fg("text", icon)}${OSC8_CLOSE}`;
   }
 
   function transform(source: string, context: MarkdownTransformContext): string {
     if (mode === "off" || !canDecorate(context) || (!source.includes("```") && !source.includes("~~~"))) return source;
     const width = context.availableWidth;
-    const compactLabel = buttonStyle === "icon" ? ` ${COPY_ICON} ` : COMPACT_CODE_BUTTON;
-    const minButtonWidth = visibleWidth(compactLabel);
-    if (!(width >= (mode === "button" ? minButtonWidth : 1))) return source;
-    const buttonSpace = buttonPosition === "right" ? Math.max(minButtonWidth, width - 1) : width;
-    const buttonLabel =
-      buttonStyle === "text" && buttonSpace >= visibleWidth(CODE_BUTTON_TEXT) ? CODE_BUTTON_TEXT : compactLabel;
-    const buttonWidth = visibleWidth(buttonLabel);
-    const buttonStart = buttonPosition === "right" ? buttonSpace - buttonWidth : 0;
+    const buttonWidth = visibleWidth(CODE_BUTTON);
+    if (!(width >= (mode === "button" ? buttonWidth : 1))) return source;
+    const buttonStart = buttonPosition === "right" ? Math.max(0, width - buttonWidth - 1) : 0;
     const buttonEnd = buttonStart + buttonWidth;
-    const button = mode === "button" ? " ".repeat(buttonStart) + paint(buttonLabel) : undefined;
+    const button = mode === "button" ? " ".repeat(buttonStart) + theme.fg("text", CODE_BUTTON) : undefined;
     const normalized = source.replace(/\r\n?/g, "\n");
     const tokens = parser.lexer(normalized);
     const expanded = normalized.includes("\t") ? codePositions(normalized.replaceAll("\t", "   ")) : undefined;
@@ -250,7 +226,7 @@ export function createTranscriptCopy(
       count++;
       const clean = withoutMarker(line, marker, { prefix: foreground[0], suffix: foreground[1] });
       if (marker[3] === "b") {
-        if (clean === undefined || stripTerminalSequences(clean).trim() !== buttonLabel.trim()) return source;
+        if (clean === undefined || stripTerminalSequences(clean).trim() !== CODE_BUTTON.trim()) return source;
       } else if (clean === undefined || clean !== original[originalRow++]) return source;
     }
     if (count !== markedRows || originalRow !== original.length) return source;
@@ -271,17 +247,16 @@ export function createTranscriptCopy(
       return;
     const line = viewport.getScreenLines()[y] ?? "";
     const location = `${x}:${y}:${viewport.terminal.columns}:${viewport.terminal.rows}:${viewport.viewportTop}`;
-    const label = pathButtonLabel();
     for (const match of line.matchAll(PATH_MARKER)) {
-      const text = paths.get(match[1]);
-      if (text === undefined) continue;
+      const path = paths.get(match[1]);
+      if (!path) continue;
       const start = visibleWidth(line.slice(0, match.index));
       if (
         x >= start &&
-        x < start + visibleWidth(label) &&
-        stripTerminalSequences(line.slice(match.index + match[0].length)).startsWith(label)
+        x < start + visibleWidth(path.icon) &&
+        stripTerminalSequences(line.slice(match.index + match[0].length)).startsWith(path.icon)
       )
-        return { text, viewport, id: `path:${match[1]}:${location}`, kind: "path" as const, delayed: false };
+        return { text: path.href, viewport, id: `path:${match[1]}:${location}`, kind: "path" as const, delayed: false };
     }
     if (mode === "off") return;
     const match = MARKER.exec(line);
@@ -358,7 +333,6 @@ export function createTranscriptCopy(
   return {
     setMode,
     setButtonPosition,
-    setButtonStyle,
     renderPathButton,
     transform,
     observe,

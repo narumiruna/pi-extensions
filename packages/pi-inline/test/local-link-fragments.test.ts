@@ -18,7 +18,7 @@ import {
 } from "@earendil-works/pi-tui";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { readExcerpt } from "../src/filelinks.js";
-import { previewTheme, startInlineSession, stubRawInput } from "./inline-session-fixture.js";
+import { startInlineSession, stubRawInput } from "./inline-session-fixture.js";
 
 vi.mock("@earendil-works/pi-coding-agent", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@earendil-works/pi-coding-agent")>()),
@@ -100,6 +100,8 @@ async function fragmentFixture(onTestFinished: (cleanup: () => void) => void) {
   };
 }
 
+const fileLabelColumn = visibleWidth("📄\u00a0");
+
 const osc8Params = (line: string) =>
   line
     .split("\x1b]8;")
@@ -171,21 +173,43 @@ test("shows left copy buttons on unlisted Pi releases and applies and restores s
   }
 });
 
+test.for([80, 24])("uses a leading file-type copy button at %i columns", async (width, { onTestFinished }) => {
+  const session = await fragmentFixture(onTestFinished);
+  session.columns.mockReturnValue(width);
+  for (const [source, href, icon, label] of [
+    ["[README.md](./README.md)", "./README.md", "📄", "README.md"],
+    ["[`src/index.ts`](./src/index.ts)", "./src/index.ts", "📄", "src/index.ts"],
+    ["[Diagram](./diagram.png)", "./diagram.png", "🖼️", "Diagram"],
+    ["[[[Guide]]](./guide%20draft.md)", "./guide%20draft.md", "📄", "\uE0B6\u00a0Guide\u00a0\uE0B4"],
+    ["[[[Diagram](./photo.webp)]]", "./photo.webp", "🖼️", "\uE0B6\u00a0Diagram\u00a0\uE0B4"],
+  ] as const) {
+    const [line] = session.draw(source);
+    expect(stripTerminalSequences(line).trimEnd()).toBe(`${icon}\u00a0${label}`);
+    const cells = visibleWidth(icon);
+    for (let x = 0; x <= cells; x++) expect(getOsc8LinkAtColumn(line, x)).toBeUndefined();
+    expect(getOsc8LinkAtColumn(line, cells + 1)).toBe(href);
+    const count = vi.mocked(copyToClipboard).mock.calls.length;
+    await click(cells);
+    await click(cells + 1);
+    expect(copyToClipboard).toHaveBeenCalledTimes(count);
+    for (let x = 0; x < cells; x++) await click(x);
+    expect(vi.mocked(copyToClipboard).mock.calls.slice(count)).toEqual(Array.from({ length: cells }, () => [href]));
+  }
+});
+
 test("copies the selected Markdown destination, not its label or resolved URL", async ({ onTestFinished }) => {
   const session = await fragmentFixture(onTestFinished);
-  const hrefs = ["./not%20present.md#L2-L5", "../missing.md"];
+  const hrefs = ["./not%20present.md#L2-L5", "../missing.png"];
   const [line] = session.draw(`[筆記](${hrefs[0]})[Next](${hrefs[1]})`);
-  const column = buttonColumn(line);
-  const second = visibleWidth(stripTerminalSequences(line).split("📋", 2).join("📋"));
-  expect(getOsc8LinkAtColumn(line, 0)).toBe(pathToFileURL(join(fixtureRoot, "not present.md")).href);
-  for (const col of [column, column + 1, second, second + 1]) {
-    expect(getOsc8LinkAtColumn(line, col)).toBeUndefined();
-  }
-  await click(0);
-  await click(column - 1);
-  await click(column + 2);
+  expect(stripTerminalSequences(line).trimEnd()).toBe("📄\u00a0筆記\u2060🖼️\u00a0Next");
+  const second = visibleWidth("📄\u00a0筆記\u2060");
+  expect(getOsc8LinkAtColumn(line, fileLabelColumn)).toBe(pathToFileURL(join(fixtureRoot, "not present.md")).href);
+  expect(getOsc8LinkAtColumn(line, second + fileLabelColumn)).toBe(hrefs[1]);
+  for (const col of [0, 1, second, second + 1]) expect(getOsc8LinkAtColumn(line, col)).toBeUndefined();
+  await click(fileLabelColumn);
+  await click(second + fileLabelColumn - 1);
   expect(copyToClipboard).not.toHaveBeenCalled();
-  await click(column + 1);
+  await click(1);
   await click(second);
   expect(vi.mocked(copyToClipboard).mock.calls).toEqual(hrefs.map((href) => [href]));
   expect(session.flash).toHaveBeenCalledTimes(2);
@@ -228,87 +252,69 @@ test("lets Pi open the link itself but not its adjacent copy button", async ({ o
   tui.start();
   onTestFinished(() => tui.stop());
   tui.renderNow(true);
-  const col = buttonColumn(tui.getScreenLines()[0]) + 1;
-  for (const x of [col, 0]) {
+  for (const x of [1, fileLabelColumn]) {
     for (const suffix of ["M", "m"]) {
       const report = `\x1b[<0;${x + 1};1${suffix}`;
       input?.(report);
       process.stdin.emit("data", report);
     }
     await Promise.resolve();
-    if (x === col) expect(openUrl).not.toHaveBeenCalled();
+    if (x === 1) expect(openUrl).not.toHaveBeenCalled();
   }
   expect(openUrl).toHaveBeenCalledExactlyOnceWith(pathToFileURL(join(fixtureRoot, "notes.md")).href);
   expect(copyToClipboard).toHaveBeenCalledExactlyOnceWith(href);
   expect(nativeCopy).not.toHaveBeenCalled();
 });
 
-test("changes both copy buttons to text immediately and restores the style after session replacement", async ({
-  onTestFinished,
-}) => {
+test("keeps copy icons inactive outside fullscreen or while streaming", async ({ onTestFinished }) => {
+  const regular = await startInlineSession(extension, fixtureRoot);
+  onTestFinished(regular.stop);
   const session = await fragmentFixture(onTestFinished);
-  const href = "./README.md";
-  const source = `[README](${href})\n\n~~~\nbody\n~~~`;
-  const background = "\x1b[44m";
-  const bg = vi
-    .spyOn(previewTheme, "bg")
-    .mockImplementation((role, text) => (role === "selectedBg" ? `${background}${text}\x1b[49m` : text));
-  onTestFinished(() => bg.mockRestore());
-  const icons = session.draw(source).filter((row) => stripTerminalSequences(row).includes("📋"));
-  expect(icons).toHaveLength(2);
-  expect(icons.join("\n")).not.toContain(background);
-  const saveStyle = async (style: "icon" | "text") => {
-    const saved = vi.fn();
-    session.settings.mockImplementationOnce(async (_ctx, options) => {
-      saved(options.copyButtonStyle, await options.saveCopyButtonStyle(style, options.signal));
-      return false;
-    });
-    await session.runCommand();
-    expect(saved).toHaveBeenCalledExactlyOnceWith(style === "icon" ? "text" : "icon", true);
-  };
-  try {
-    await saveStyle("text");
-    for (const restart of [false, true]) {
-      if (restart) {
-        await session.startWidget();
-        session.columns.mockReturnValue(14);
-      }
-      const rows = session.draw(source);
-      const visible = rows.map(stripTerminalSequences).join("\n");
-      expect(visible).not.toContain("📋");
-      expect(visible).toContain("Copy code");
-      const label = "Copy\u00a0path";
-      const row = rows.findIndex((line) => stripTerminalSequences(line).includes(label));
-      expect(row).toBe(restart ? 1 : 0);
-      expect(rows[row]).toContain(`${background}${label}\x1b[49m`);
-      const col = buttonColumn(rows[row], label) + visibleWidth(label) - 1;
-      expect(getOsc8LinkAtColumn(rows[row], col)).toBeUndefined();
-      await click(col, row);
-    }
-    expect(vi.mocked(copyToClipboard).mock.calls).toEqual([[href], [href]]);
-  } finally {
-    await saveStyle("icon");
+  const source = "[A](./a.md) [P](./p.png) [[[A]]](./a.md) [[note]]";
+  const visible = "📄\u00a0A 🖼️\u00a0P \uE0B6\u00a0A\u00a0\uE0B4 \uE0B6\u00a0note\u00a0\uE0B4";
+  const [regularLine] = new Markdown(regular.render(source), 0, 0, getMarkdownTheme()).render(80);
+  const [streaming] = session.draw(source, true);
+  for (const line of [regularLine, streaming]) {
+    expect(stripTerminalSequences(line).trimEnd()).toBe(visible);
+    expect(line).not.toContain("pi-inline-path-");
   }
+  await click(0);
+  expect(copyToClipboard).not.toHaveBeenCalled();
 });
 
-test("copies a wrapped local link without requiring terminal hyperlink support", async ({ onTestFinished }) => {
+test("only marks a path copy icon when it fits", async ({ onTestFinished }) => {
+  const session = await fragmentFixture(onTestFinished);
+  const source = "[A](./a.md)";
+  expect(session.render(source, "user", 1)).not.toContain("pi-inline-path-");
+  session.columns.mockReturnValue(2);
+  const [icon, label] = session.draw(source);
+  expect(stripTerminalSequences(icon)).toBe("📄");
+  expect(stripTerminalSequences(label).trim()).toBe("A");
+  await click(1);
+  expect(copyToClipboard).toHaveBeenCalledExactlyOnceWith("./a.md");
+});
+
+test.for([
+  ["Before link ", 0],
+  ["1234567890123456789 ", 1],
+] as const)("keeps the wrapped copy icon with its label after %j", async ([intro, row], { onTestFinished }) => {
   const session = await fragmentFixture(onTestFinished);
   setCapabilityOverrides({ hyperlinks: false });
   onTestFinished(() => setCapabilityOverrides({ hyperlinks: true }));
-  session.columns.mockReturnValue(14);
-  const source = `[${"Long ".repeat(6)}label](./file.md)`;
-  const rows = session.draw(source);
-  const row = rows.findIndex((line) => stripTerminalSequences(line).includes("📋"));
-  expect(row).toBeGreaterThan(0);
-  await click(buttonColumn(rows[row]), row);
+  session.columns.mockReturnValue(24);
+  const rows = session.draw(`${intro}[${"Long ".repeat(6)}label](./file.md)`);
+  expect(rows.length).toBeGreaterThan(1);
+  const beforeIcon = row === 0 ? intro : "";
+  expect(stripTerminalSequences(rows[row])).toContain(`${beforeIcon}📄\u00a0Long`);
+  expect(rows.filter((line) => line.includes("pi-inline-path-"))).toEqual([rows[row]]);
+  await click(visibleWidth(beforeIcon) + 1, row);
   expect(copyToClipboard).toHaveBeenCalledExactlyOnceWith("./file.md");
-  expect(session.draw(source, true).join("\n")).not.toContain("pi-inline-path-");
 });
 
 test("cancels path copying on drag, a changed target, or session replacement", async ({ onTestFinished }) => {
   const session = await fragmentFixture(onTestFinished);
   const [line] = session.draw("[Note](./old.md)");
-  const col = buttonColumn(line);
+  const col = 0;
   mouse(col, 0, "press");
   mouse(col + 1, 0, "drag");
   mouse(col, 0, "release");
@@ -342,6 +348,7 @@ test("opens one README while hovering adjacent, wrapped, and restored links to d
   await indexed.promise;
   const [wikiLink] = session.draw("[[./README.md]]");
   expect(getOsc8LinkAtColumn(wikiLink, 0)).toBe(pathToFileURL(path).href);
+  expect(wikiLink).not.toContain("pi-inline-path-");
 
   const renderHistory = () => session.draw(history.content);
   const [row] = renderHistory();
@@ -350,9 +357,9 @@ test("opens one README while hovering adjacent, wrapped, and restored links to d
   expect(new Set(params).size).toBe(3);
   expect(osc8Params(renderHistory()[0])).toEqual(params);
   for (const [col, included, excluded] of [
-    [0, "Source line 5", "Source line 20"],
-    [visibleWidth("📄\u00a0Fifth 📋"), "Source line 20", "Source line 5"],
-    [visibleWidth("📄\u00a0Fifth 📋📄\u00a0Twentieth 📋"), "Fixture heading", "README.md#L"],
+    [fileLabelColumn, "Source line 5", "Source line 20"],
+    [visibleWidth("📄\u00a0Fifth") + fileLabelColumn, "Source line 20", "Source line 5"],
+    [visibleWidth("📄\u00a0Fifth📄\u00a0Twentieth") + fileLabelColumn, "Fixture heading", "README.md#L"],
   ] as const) {
     expect(getOsc8LinkAtColumn(row, col)).toBe(pathToFileURL(path).href);
     const card = session.nextCard();
@@ -376,7 +383,7 @@ test("opens one README while hovering adjacent, wrapped, and restored links to d
   expect(session.hide).toHaveBeenCalledTimes(4);
   expect(osc8Params(renderHistory()[0])[0]).not.toBe(params[0]);
   const restoredCard = session.nextCard();
-  await session.hover(0);
+  await session.hover(fileLabelColumn);
   expect(await restoredCard).toContain("Source line 5");
   expect(history.content).toBe(`${fifth}${twentieth}${heading}`);
   expect(await session.promptSections()).toEqual(prompt);
@@ -393,7 +400,7 @@ test.for(["pointer move", "screen change", "shutdown", "replacement", "invalidat
     const pending = Promise.withResolvers<Awaited<ReturnType<typeof readExcerpt>>>();
     read.mockReturnValueOnce(pending.promise);
     onTestFinished(() => pending.resolve(undefined));
-    await session.hover(0);
+    await session.hover(fileLabelColumn);
     const [[, , signal]] = read.mock.calls;
     expect(signal.aborted).toBe(false);
 
@@ -406,7 +413,7 @@ test.for(["pointer move", "screen change", "shutdown", "replacement", "invalidat
     } else if (action === "replacement") {
       await session.startWidget();
       session.screen.mockReturnValue([row]);
-      await session.hover(0);
+      await session.hover(fileLabelColumn);
       expect(read).toHaveBeenCalledOnce();
     } else {
       const listeners = process.stdin.listenerCount("data");
@@ -427,7 +434,7 @@ test.for(["pointer move", "screen change", "shutdown", "replacement", "invalidat
       expect(session.setWidget).toHaveBeenLastCalledWith("pi-inline-markup.preview", undefined);
       expect(process.stdin.listenerCount("data")).toBe(listeners - 1);
       expect(session.render(twentieth)).toBe(twentieth);
-      await session.hover(0);
+      await session.hover(fileLabelColumn);
       expect(read).toHaveBeenCalledOnce();
     }
     if (action !== "screen change") expect(signal.aborted).toBe(true);
@@ -453,14 +460,14 @@ test("rejects unmarked or mismatched file URLs and leaves non-TUI Markdown alone
     row.replace(url, "./README.md#L5"),
   ]) {
     session.screen.mockReturnValue([invalid]);
-    await session.hover(0);
+    await session.hover(fileLabelColumn);
   }
   setCapabilityOverrides({ hyperlinks: false });
   onTestFinished(() => setCapabilityOverrides({ hyperlinks: true }));
   const [plain] = session.draw(source);
-  expect(getOsc8LinkAtColumn(plain, 0)).toBeUndefined();
+  expect(getOsc8LinkAtColumn(plain, fileLabelColumn)).toBeUndefined();
   expect(osc8Params(plain)).toEqual([]);
-  await session.hover(0);
+  await session.hover(fileLabelColumn);
   expect(read).not.toHaveBeenCalled();
   for (const mode of ["rpc", "print", "json"] as const) {
     await session.startWidget(mode);

@@ -523,7 +523,7 @@ test.for(["leave", "dispose", "resize", "show and leave"] as const)(
     read.mockClear();
     read.mockReturnValueOnce(pending.promise);
     onTestFinished(() => pending.resolve(undefined));
-    process.stdin.emit("data", "\x1b[<35;1;1M");
+    process.stdin.emit("data", "\x1b[<35;4;1M");
     await vi.advanceTimersByTimeAsync(250);
     expect(read).toHaveBeenCalledOnce();
     const signal = read.mock.calls[0][2];
@@ -551,8 +551,8 @@ test.for(["leave", "dispose", "resize", "show and leave"] as const)(
 
 test.for([
   ["[`readExcerpt()`](./example.ts#L2-L3)", "📄\u00a0readExcerpt()", "example.ts"],
-  ["[[[`readExcerpt()`](./example.ts#L2-L3)]]", "\uE0B6\u00a0readExcerpt()\u00a0\uE0B4", "example.ts"],
-  ["[[[readExcerpt()]]](./example.ts#L2-L3)", "\uE0B6\u00a0readExcerpt()\u00a0\uE0B4", "example.ts"],
+  ["[[[`readExcerpt()`](./example.ts#L2-L3)]]", "📄\u00a0\uE0B6\u00a0readExcerpt()\u00a0\uE0B4", "example.ts"],
+  ["[[[readExcerpt()]]](./example.ts#L2-L3)", "📄\u00a0\uE0B6\u00a0readExcerpt()\u00a0\uE0B4", "example.ts"],
   ["[CI workflow](./.github/workflows/ci.yml#L2-L3)", "📄\u00a0CI workflow", ".github/workflows/ci.yml"],
   ["[Notes](./notes%20%E7%AD%86%E8%A8%98%23v1.md#L2-L3)", "📄\u00a0Notes", "notes 筆記#v1.md"],
 ] as const)("hovers the line-range link %s", async ([link, label, file], { onTestFinished }) => {
@@ -574,8 +574,9 @@ test.for([
   });
   expect(session.render("[**bold**](./example.ts#L2-L3)")).toBe("[**bold**](./example.ts#L2-L3)");
   const screen = new Markdown(session.render(link), 0, 0, getMarkdownTheme()).render(80);
-  expect(stripTerminalSequences(screen[0]).trimEnd()).toBe(`${label} 📋`);
-  for (const col of [0, visibleWidth(label) - 1]) {
+  expect(stripTerminalSequences(screen[0]).trimEnd()).toBe(label);
+  expect(getOsc8LinkAtColumn(screen[0], 0)).toBeUndefined();
+  for (const col of [visibleWidth("📄\u00a0"), visibleWidth(label) - 1]) {
     expect(getOsc8LinkAtColumn(screen[0], col)).toBe(pathToFileURL(path).href);
   }
   vi.spyOn(tui, "getScreenLines").mockImplementation(() => [...screen]);
@@ -761,7 +762,7 @@ test.for(["leave", "escape", "resize", "shutdown"] as const)(
     onTestFinished(session.stop);
     const row = action === "resize" ? 20 : 0;
     const indent = action === "escape" ? 64 : 4;
-    const pointer = indent + 1;
+    const pointer = indent + visibleWidth("🖼️\u00a0");
     const imageWidth = 29;
     const expectedColumn = Math.min(pointer, columns - imageWidth);
     const rightColumn = expectedColumn + imageWidth;
@@ -847,7 +848,9 @@ test("cancels a pending image read when the session widget is replaced", async (
   const session = await startSession(tui);
   onTestFinished(session.stop);
   const screen = new Markdown(session.render("[Cat Photo](./cat.png#frame)"), 0, 0, getMarkdownTheme()).render(80);
-  expect(getOsc8LinkAtColumn(screen[0], 0)).toBe(pathToFileURL(join(fixtureRoot, "cat.png")).href);
+  expect(getOsc8LinkAtColumn(screen[0], visibleWidth("🖼️\u00a0"))).toBe(
+    pathToFileURL(join(fixtureRoot, "cat.png")).href,
+  );
   vi.spyOn(tui, "getScreenLines").mockImplementation(() => [...screen]);
   const overlay = vi.spyOn(tui, "showOverlay");
   const pending = Promise.withResolvers<string>();

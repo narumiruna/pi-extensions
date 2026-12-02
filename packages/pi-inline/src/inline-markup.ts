@@ -36,9 +36,10 @@ function asCodeSpan(text: string): string {
   return fence + text + fence;
 }
 
-function renderFileLabel(label: string, href: string, path: string, theme: Theme, inlineCode: boolean): string {
-  const prefix = previewImageMime(path) ? "🖼️\u00a0" : "📄\u00a0";
-  const text = inlineCode ? theme.fg("mdLink", prefix) + theme.fg("mdCode", label) : theme.fg("mdLink", prefix + label);
+function renderFileLabel(label: string, href: string, prefix: string, theme: Theme, inlineCode: boolean): string {
+  const text = inlineCode
+    ? (prefix ? theme.fg("mdLink", prefix) : "") + theme.fg("mdCode", label)
+    : theme.fg("mdLink", prefix + label);
   return getCapabilities().hyperlinks ? hyperlink(text, href) : text;
 }
 
@@ -68,7 +69,7 @@ export function renderInlineMarkup(
   userMessage: boolean,
   wiki: ReturnType<typeof createWikilinks> | undefined,
   linkMarker: ReturnType<typeof createLinkMarker>,
-  pathButton: (href: string) => string,
+  pathButton: (href: string, icon: string) => string,
 ): string {
   if (!markdown.includes("[[") && !markdown.includes("](")) return markdown;
 
@@ -128,12 +129,20 @@ export function renderInlineMarkup(
     const href = untag(token.href);
     const target = classifyLinkPath(root, href);
     if (!token.text.startsWith(start.marker) || !target) return;
-    const mark = (text: string) => linkMarker.mark(text, href, target) + pathButton(href);
+    const mark = (label: string, badge: boolean, inlineCode = false) => {
+      const icon = previewImageMime(target.path) ? "🖼️" : "📄";
+      const button = pathButton(href, icon);
+      const text = badge
+        ? renderBadge(label, theme, userMessage, href)
+        : renderFileLabel(label, href, button ? "" : `${icon}\u00a0`, theme, inlineCode);
+      const link = linkMarker.mark(text, href, target);
+      return button ? `${button}\u00a0${link}` : link;
+    };
     const { offset } = start;
     const end = offset + untag(token.raw).length;
     if (start.linkedBadge !== undefined) {
       const label = cleanBadgeLabel(start.linkedBadge);
-      if (label) replacements.set(id, { offset, end, text: mark(renderBadge(label, theme, userMessage, href)) });
+      if (label) replacements.set(id, { offset, end, text: mark(label, true) });
       return;
     }
     const parts = token.tokens;
@@ -157,11 +166,7 @@ export function renderInlineMarkup(
     replacements.set(id, {
       offset: wrapped ? offset - 2 : offset,
       end: wrapped ? end + 2 : end,
-      text: mark(
-        wrapped
-          ? renderBadge(label, theme, userMessage, href)
-          : renderFileLabel(label, href, target.path, theme, code !== undefined),
-      ),
+      text: mark(label, wrapped, code !== undefined),
     });
   });
 

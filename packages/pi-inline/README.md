@@ -56,11 +56,11 @@ workspace also work for text previews without any setup. If Pi detects Kitty
 graphics support, hover over a workspace image link such as
 `[Cat Photo](./cat.png)` to see the image.
 
-In fullscreen mode, click **📋** next to a styled file link to copy its Markdown
-destination, including percent escapes and fragments such as `#L12`. This does
-not open or read the file. Click **📋** below a fenced code block to copy the
-source without fences or display wrapping. Use **Copy Button Style** in
-`/inline` to show text instead.
+In fullscreen mode, click **📄** or **🖼️** before a styled file link or linked
+badge to copy its Markdown destination, including percent escapes and fragments
+such as `#L12`. This does not open or read the file. Click the label or badge
+to open the link, or hover over it to preview supported files. Click **📋**
+below a fenced code block to copy the source without fences or display wrapping.
 
 ## 💬 Commands
 
@@ -82,10 +82,6 @@ If you used `/inline-markup`, switch to `/inline`; the old command was removed.
   copying. Pi's native selection and `/copy` command still work.
 - **Copy Button Position** aligns the code block button **Left** (default) or
   **Right**. It saves and applies immediately.
-- **Copy Button Style** applies to both file links and code blocks.
-  **Icon** (default) adds no background color. **Text** shows a filled button
-  and may shorten **Copy code** to **Copy** in narrow views. The setting saves
-  and applies immediately.
 
 After a prompt hint change is saved, Pi asks whether to reload. Choose No to
 keep the saved change without applying it to the current session. Apply it later
@@ -114,12 +110,12 @@ still goes through, Pi tells you to run `/reload`.
   Paths can point outside that directory, including with `../`. Encode spaces
   as `%20` and `#` in a filename as `%23`. The icon does not indicate that a
   file exists or has a preview.
-- **Click:** For a styled local path with a non-empty `#` anchor and no query,
-  the extension sends a `file://` URL for the file, without the anchor. It does
-  not ask the terminal or editor to jump to a line or heading.
-- **Hover:** Use `#L12` for one source line or `#L12-L20` (also `#L12-20`)
-  for an inclusive range. These previews show literal source. A Markdown heading
-  anchor previews the file without selecting the heading.
+- **Click the label or badge:** For a styled local path with a non-empty `#`
+  anchor and no query, the extension sends a `file://` URL without the anchor.
+  It does not ask the terminal or editor to jump to a line or heading.
+- **Hover over the label or badge:** Use `#L12` for one source line or `#L12-L20`
+  (also `#L12-20`) for an inclusive range. These previews show literal source.
+  A Markdown heading anchor previews the file without selecting the heading.
 
 When wikilinks are on, `[[README]]` looks up files under Pi's working directory,
 `[[README.md|Guide]]` sets a custom label, and `[[./README.md]]` selects an exact
@@ -137,12 +133,12 @@ User settings use `pi-inline.json` in Pi's agent directory (by default
 symbolic link. If its content is invalid, repair it before saving through the
 menu. Settings writes are ordered within one Pi process, not between processes.
 Finish saving before editing the file by hand or from another Pi process.
-The former `externalPreviewRoots` field is ignored and can be removed.
+The former `externalPreviewRoots` and `copyButtonStyle` fields are ignored.
+Copy buttons now use icons only, even if the saved style was `"text"`.
 
 `codeBlockCopyMode` accepts `"button"` (the default), `"click"`, and `"off"`.
 `codeBlockCopyButtonPosition` accepts `"left"` (the default) and `"right"`.
-`copyButtonStyle` accepts `"icon"` (the default) and `"text"`.
-An invalid mode disables block copying. An invalid position or style uses the default.
+An invalid mode disables block copying. An invalid position uses the default.
 Invalid settings block saves until you repair the file. If you edit the file by
 hand, reload Pi to apply it.
 
