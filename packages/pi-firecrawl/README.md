@@ -57,7 +57,7 @@ export FIRECRAWL_API_KEY=fc-your-key
 Optional API endpoint override:
 
 ```bash
-export FIRECRAWL_API_URL=https://api.firecrawl.dev/v1
+export FIRECRAWL_API_URL=https://api.firecrawl.dev/v2
 ```
 
 `FIRECRAWL_BASE_URL` is also accepted for compatibility.
