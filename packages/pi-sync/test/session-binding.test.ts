@@ -46,14 +46,16 @@ for (const manager of ["same", "different"] as const) {
         publications.push(this);
         throw failure;
       });
-      const pending = Promise.resolve(f.settled({}, f.first.ctx));
+      const pending = Promise.resolve().then(() => f.settled({}, f.first.ctx));
       const oldCommand = f.withPiDaemonClient(f.first.ctx, async (ctx) => {
         await release.promise;
         return f.piDaemonClient(ctx);
       });
       const rejected = assert.rejects(oldCommand, { name: "AbortError" });
+      let active = f.first;
       try {
-        await entered.promise;
+        await Promise.race([entered.promise, pending.then(() => assert.fail("Settling did not reach setBusy."))]);
+        active = next;
         await f.start({ reason: "resume" }, next.ctx);
         const replacement = f.piDaemonClient(next.ctx);
         assert.notEqual(replacement, old);
@@ -72,7 +74,87 @@ for (const manager of ["same", "different"] as const) {
         release.resolve();
         busy.mockRestore();
         await Promise.allSettled([pending, rejected]);
-        await f.shutdown({ reason: "reload" }, next.ctx);
+        await f.shutdown({ reason: "reload" }, active.ctx);
+      }
+    }));
+}
+
+for (const failureAt of ["binding", "status startup"] as const) {
+  test(`failed ${failureAt} retires captured clients without clearing a newer binding`, () =>
+    withTempHome(async () => {
+      const f = await fixture();
+      const ctx = f.first.ctx;
+      const previous = f.piDaemonClient(ctx);
+      const failed = createMockContext({ mode: "rpc" });
+      const failure = new Error(`Failed ${failureAt}.`);
+      const entered = deferred();
+      const release = deferred();
+      type Client = InstanceType<typeof f.PiDaemonClient>;
+      const disposals: Client[] = [];
+      const dispose = f.PiDaemonClient.prototype.disposeForShutdown;
+      const cleanup = vi.spyOn(f.PiDaemonClient.prototype, "disposeForShutdown").mockImplementation(async function (
+        this: Client,
+        reason,
+        target,
+      ) {
+        disposals.push(this);
+        if (this === previous) {
+          entered.resolve();
+          await release.promise;
+        }
+        await dispose.call(this, reason, target);
+      });
+      let partial: Client | undefined;
+      const bind = f.PiDaemonClient.bind;
+      const binding = vi.spyOn(f.PiDaemonClient, "bind").mockImplementationOnce((...args) => {
+        if (failureAt === "binding") throw failure;
+        partial = bind(...args);
+        return partial;
+      });
+      if (failureAt === "status startup") {
+        Object.defineProperty(failed.ctx, "hasUI", {
+          get: () => {
+            throw failure;
+          },
+        });
+      }
+      const rejected = assert.rejects(
+        async () => f.start({ reason: "resume" }, failed.ctx),
+        (error) => error === failure,
+      );
+      let retry: Promise<unknown> | undefined;
+      try {
+        await Promise.race([
+          entered.promise,
+          rejected.then(() => assert.fail("Failed startup did not retire the previous client.")),
+        ]);
+        assert.equal(previous.signal.aborted, true);
+        retry = Promise.resolve(f.start({ reason: "resume" }, ctx));
+        const current = f.piDaemonClient(ctx);
+        assert.notEqual(current, previous);
+        release.resolve();
+        await Promise.all([rejected, retry]);
+        assert.equal(f.piDaemonClient(ctx), current);
+        assert.equal(previous.ownsBinding(), false);
+        assert.deepEqual(
+          disposals.filter((client) => client === previous),
+          [previous],
+        );
+        if (failureAt === "status startup") {
+          assert.ok(partial);
+          assert.equal(partial.ownsBinding(), false);
+          assert.deepEqual(
+            disposals.filter((client) => client === partial),
+            [partial],
+          );
+        }
+      } finally {
+        release.resolve();
+        await Promise.allSettled([rejected, retry]);
+        binding.mockRestore();
+        cleanup.mockRestore();
+        await partial?.dispose();
+        await f.shutdown({ reason: "reload" }, ctx);
       }
     }));
 }
@@ -106,11 +188,11 @@ test("overlapping shutdowns share cleanup without installing a shutdown-only cli
       this.validate();
       return false;
     });
-    const ending = Promise.resolve(f.shutdown({ reason: "quit" }, ctx));
+    const ending = Promise.resolve().then(() => f.shutdown({ reason: "quit" }, ctx));
     let repeated: Promise<unknown> | undefined;
     let replacement: Promise<unknown> | undefined;
     try {
-      await entered.promise;
+      await Promise.race([entered.promise, ending.then(() => assert.fail("Shutdown did not reach attachExisting."))]);
       assert.ok(worker && worker !== client);
       assert.throws(() => f.piDaemonClient(ctx), { name: "AbortError" });
       repeated = Promise.resolve(f.shutdown({ reason: "quit" }, ctx));

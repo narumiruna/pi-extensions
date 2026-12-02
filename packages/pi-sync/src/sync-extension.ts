@@ -28,7 +28,7 @@ type SyncSession = {
   presence?: ReturnType<typeof sessionPresence>;
   releaseStatus: () => void;
   initialization: Promise<AnySyncConfig | false | undefined>;
-  shutdown?: { abort: AbortController; done: Promise<void> };
+  shutdown?: { abort?: AbortController; done: Promise<void> };
 };
 
 export default function sync(pi: ExtensionAPI, dependencies: Partial<SyncDependencies> = {}) {
@@ -173,21 +173,50 @@ export default function sync(pi: ExtensionAPI, dependencies: Partial<SyncDepende
     const previous = session;
     const replaced = new DOMException("Session replaced", "AbortError");
     beforeStart.abort(replaced);
-    previous?.shutdown?.abort.abort(replaced);
+    previous?.shutdown?.abort?.abort(replaced);
     previous?.abort.abort(replaced);
+    const previousCheck = previous?.check.stop();
+    const retirePrevious = async (replacementFile?: string) => {
+      if (!previous) return;
+      const shutdown = previous.shutdown?.done;
+      await previous.initialization.catch(() => {});
+      await previousCheck;
+      try {
+        await (shutdown ?? previous.client.disposeForShutdown("resume", replacementFile));
+      } catch {
+        /* Plain, detached recovery owns uncertain grants; no closed ctx is retained. */
+      }
+    };
     const abort = new AbortController();
-    const client = bindPiDaemonClient(ctx, abort.signal, publishTimings);
+    let client: PiDaemonClient | undefined;
+    let releaseStatus: () => void;
+    try {
+      client = bindPiDaemonClient(ctx, abort.signal, publishTimings);
+      releaseStatus = status.start(ctx);
+    } catch (error) {
+      const retirement = retirePrevious();
+      if (previous && !previous.shutdown) previous.shutdown = { done: retirement };
+      abort.abort(error);
+      if (session === previous) {
+        try {
+          attention.reset(ctx);
+        } catch {}
+      }
+      await Promise.allSettled([retirement, client?.disposeForShutdown("resume")]);
+      previous?.releaseStatus();
+      if (session === previous) session = undefined;
+      throw error;
+    }
     const { signal } = client;
     const check = createStartupCheck(loaders, attention, 30_000, publishTimings);
     const current: SyncSession = {
       client,
       abort,
       check,
-      releaseStatus: status.start(ctx),
+      releaseStatus,
       initialization: Promise.resolve(undefined),
     };
     session = current;
-    const previousCheck = previous?.check.stop();
     current.initialization = Promise.resolve().then(async () => {
       try {
         let replacementFile: string | undefined;
@@ -211,14 +240,7 @@ export default function sync(pi: ExtensionAPI, dependencies: Partial<SyncDepende
             }
           }
         } finally {
-          if (previous) {
-            await previousCheck;
-            try {
-              await (previous.shutdown?.done ?? previous.client.disposeForShutdown("resume", replacementFile));
-            } catch {
-              /* Plain, detached recovery owns uncertain grants; no closed ctx is retained. */
-            }
-          }
+          await retirePrevious(replacementFile);
         }
         if (!owns(current)) return false;
         if (previous) await client.finishReattachment();
