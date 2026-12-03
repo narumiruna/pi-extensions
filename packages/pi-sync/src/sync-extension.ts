@@ -225,7 +225,6 @@ export default function sync(pi: ExtensionAPI, dependencies: Partial<SyncDepende
     const current = sessionFor(ctx);
     if (!current) return;
     if (current.ending) return current.ending;
-    const canPush = owns(current);
     current.controller.abort();
     const end = new AbortController();
     current.end = end;
@@ -237,7 +236,6 @@ export default function sync(pi: ExtensionAPI, dependencies: Partial<SyncDepende
         if (signal.aborted || session !== current) return;
         if (existsSync(current.owner.root)) await current.presence.shutdown(target, signal);
         if (
-          canPush &&
           !current.recovered &&
           (await current.initialization) !== false &&
           !signal.aborted &&
