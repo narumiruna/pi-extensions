@@ -1,6 +1,8 @@
 # Autonomous and Continuous sync recovery boundaries
 
-Pi Sync distinguishes a rejected pre-publication observation from an uncertain publication. Only proven freshness failures retry automatically. Unknown errors do not become retryable because their text looks temporary.
+This is a historical audit of the retired Autonomous and Continuous sync implementations. Its commands and model diagnostics are not available in the current release.
+
+The audited implementation distinguishes a rejected pre-publication observation from an uncertain publication. Only proven freshness failures retry automatically. Unknown errors do not become retryable because their text looks temporary.
 
 ## Failure classification audit
 

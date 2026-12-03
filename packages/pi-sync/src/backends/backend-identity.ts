@@ -1,5 +1,5 @@
-export type * from "@narumitw/pi-sync-daemon/engine/backends/backend-identity";
+export type * from "../engine/backends/backend-identity.js";
 export {
   backendIdentityCoordinates,
   normalizeEndpointIdentity,
-} from "@narumitw/pi-sync-daemon/engine/backends/backend-identity";
+} from "../engine/backends/backend-identity.js";

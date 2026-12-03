@@ -1,8 +1,9 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { debugCheckFailure, summarizeDebugInspection } from "@narumitw/pi-sync-daemon/engine/debug-check";
-import { readLatestDebugCheck } from "@narumitw/pi-sync-daemon/engine/debug-log";
-import type { PiDaemonClient } from "../daemon/pi-client.js";
-import { configFromSettings, syncCheckConfigFingerprint, syncConfigReviewFingerprint } from "../settings/config.js";
+import { debugCheckFailure, summarizeDebugInspection } from "../engine/debug-check.js";
+import { readLatestDebugCheck } from "../engine/debug-log.js";
+import { loadConfigForCheck, syncCheckConfigFingerprint, syncConfigReviewFingerprint } from "../settings/config.js";
+import { snapshotOptionsForContext } from "../snapshot/session-paths.js";
+import { inspectSync } from "./sync-inspection.js";
 
 const RECHECK_TIMEOUT_MS = 30_000;
 
@@ -13,41 +14,41 @@ function toolResult(value: unknown) {
 export async function executeDebugTool(
   action: unknown,
   ctx: ExtensionContext,
-  client: PiDaemonClient,
+  root: string,
   signal: AbortSignal,
   validate: () => void,
 ) {
   async function readSetup() {
     validate();
     try {
-      const { settings } = await client.readStartupSettings(signal);
+      const config = await loadConfigForCheck(undefined, signal);
       validate();
-      if (settings) return configFromSettings(settings);
+      return config;
     } catch {
       validate();
+      throw new Error("The current Pi Sync setup is not available. Review /sync → Settings.");
     }
-    throw new Error("The current Pi Sync setup is not available. Review /sync → Settings.");
   }
   const setup = await readSetup();
-  validate();
   if (action === "latest") {
-    const last = readLatestDebugCheck(client.root, syncConfigReviewFingerprint(setup));
+    const last = readLatestDebugCheck(root, syncConfigReviewFingerprint(setup));
     if (last.kind === "unavailable") throw new Error("The private Pi Sync debug log is unavailable.");
     if (last.kind === "no-record") return toolResult({ kind: "no-record" });
     return toolResult({ kind: "historical", ...last.check });
   }
   if (action !== "recheck") throw new Error("Choose latest or recheck.");
-  if (client.ownershipCleanupRequired) throw new Error("Pi Sync needs recovery. Open /sync daemon status.");
   const fingerprint = syncCheckConfigFingerprint(setup);
   const deadline = AbortSignal.timeout(RECHECK_TIMEOUT_MS);
-  const recheckSignal = AbortSignal.any([signal, deadline]);
-  let result: unknown;
+  const combined = AbortSignal.any([signal, deadline]);
+  let inspected: Awaited<ReturnType<typeof inspectSync>>;
   try {
-    result = await client.run(
-      "inspect",
-      { setup: setup.setupName, fingerprint, origin: "recheck" },
-      recheckSignal,
-      ctx,
+    inspected = await inspectSync(
+      setup,
+      snapshotOptionsForContext(ctx, setup),
+      combined,
+      undefined,
+      undefined,
+      async () => validate(),
     );
   } catch (error) {
     validate();
@@ -56,11 +57,9 @@ export async function executeDebugTool(
   }
   validate();
   if (deadline.aborted) throw new Error("Pi Sync recheck failed: timeout.");
-  const latest = await readSetup();
-  validate();
-  if (fingerprint !== syncCheckConfigFingerprint(latest))
+  if (fingerprint !== syncCheckConfigFingerprint(await readSetup()))
     throw new Error("Pi Sync setup changed during recheck. Ask to recheck the new setup.");
-  const summary = summarizeDebugInspection(result);
+  const summary = summarizeDebugInspection(inspected);
   if (!summary) throw new Error("Pi Sync did not return a valid check result.");
   return toolResult({ kind: "fresh", time: new Date().toISOString(), origin: "recheck", summary });
 }

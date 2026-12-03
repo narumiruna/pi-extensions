@@ -1,7 +1,7 @@
-export type * from "@narumitw/pi-sync-daemon/engine/state/operation-availability";
+export type * from "../engine/state/operation-availability.js";
 export {
   classifyOperationAvailability,
   inspectOperationAvailability,
   operationBlocksChanges,
   operationCanRecover,
-} from "@narumitw/pi-sync-daemon/engine/state/operation-availability";
+} from "../engine/state/operation-availability.js";

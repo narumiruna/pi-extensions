@@ -126,10 +126,8 @@ test("version 3 rejects missing references and backend-field mixing", async () =
     await writeSettings(agentDir, missing);
     await assert.rejects(loadConfig(), /missing storage connection/u);
 
-    const mixed = settings("git") as ReturnType<typeof settings> & {
-      syncSetups: { home: { storage: Record<string, unknown> } };
-    };
-    mixed.syncSetups.home.storage.bucket = "wrong";
+    const mixed = settings("git");
+    Object.assign(mixed.syncSetups.home.storage, { bucket: "wrong" });
     await writeSettings(agentDir, mixed);
     await assert.rejects(loadConfig(), /Git sync setup.*mixes backend fields/u);
   });

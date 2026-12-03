@@ -148,6 +148,6 @@ Final verification: `npm run check` passes; `npm test` passes all 526 files with
 
 ## Limits and evidence
 
-Node cannot provide atomic content CAS against arbitrary external writers; pause those writers for stronger exclusion. Only this process's current session is protected. No resources, model prefix or active tools are changed by transfer. POSIX directory syncing is exercised; Windows and compiled-binary paths are not claimed verified. No live storage/provider transfer is required by deterministic tests.
+Node cannot provide atomic content CAS against arbitrary external writers; pause those writers for stronger exclusion. This audit predates the [current multi-Pi write protections](../README.md#-backend-and-recovery-model); only the current process's session was protected in this audit. No resources, model prefix or active tools are changed by transfer. POSIX directory syncing is exercised; Windows and compiled-binary paths are not claimed verified. No live storage/provider transfer is required by deterministic tests.
 
 Root check and 492 files / 6,346 tests passed before the final documentation and additional rollback/parser hardening; final gate counts and packaging evidence belong in the PR handoff, not an inferred completion claim here.

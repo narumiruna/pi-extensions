@@ -1,4 +1,4 @@
-export type * from "@narumitw/pi-sync-daemon/engine/backends/s3/s3-backend";
+export type * from "../../engine/backends/s3/s3-backend.js";
 export {
   encodeKey,
   historyKey,
@@ -8,4 +8,4 @@ export {
   s3BackendIdentity,
   snapshotKey,
   storageRoot,
-} from "@narumitw/pi-sync-daemon/engine/backends/s3/s3-backend";
+} from "../../engine/backends/s3/s3-backend.js";

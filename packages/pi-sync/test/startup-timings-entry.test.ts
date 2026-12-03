@@ -12,7 +12,6 @@ import {
   STARTUP_TIMING_ENTRY,
   type StartupTimingEntry,
 } from "../src/ui/startup-timings-entry.js";
-import { readClientDebug } from "./client-debug-records.js";
 import { v3S3Settings, withTempHome } from "./helpers.js";
 
 const report = "pi-sync debug: local initialization (completed)\nsettings read: 1.0 ms\ntotal: 2.0 ms";
@@ -31,23 +30,16 @@ for (const mode of ["tui", "rpc", "print", "json"] as const) {
 }
 
 for (const mode of ["tui", "rpc"] as const) {
-  test(`daemon startup timings keep separate lines in ${mode}`, () =>
+  test(`local startup timings keep separate lines in ${mode}`, () =>
     withTempHome(async (agentDir) => {
       await fs.mkdir(agentDir, { recursive: true });
       await fs.writeFile(path.join(agentDir, "pi-sync.json"), JSON.stringify({ ...v3S3Settings(), debug: true }));
-      const { adoptFixtureRoot } = await import("./daemon-test-helpers.js");
-      const { bindPiDaemonClient } = await import("../src/daemon/pi-client.js");
-      await adoptFixtureRoot(agentDir);
+      const { default: sync } = await import("../src/sync-extension.js");
       const mock = createMockPi();
       const { ctx, notifications } = createMockContext({ mode, cwd: agentDir });
-      const client = bindPiDaemonClient(ctx, new AbortController().signal, registerStartupTimings(mock.pi));
-      client.setDebugPreference(true);
+      sync(mock.pi);
       try {
-        await client.run("initialize", {});
-        assert.equal(
-          (await readClientDebug(agentDir)).some(({ event }) => event === "startup-timings"),
-          false,
-        );
+        await mock.events.get("session_start")?.[0]?.({ reason: "startup" }, ctx);
         let lines: string[];
         if (mode === "tui") {
           const entries = mock.entries.filter((entry) => entry.customType === STARTUP_TIMING_ENTRY);
@@ -72,12 +64,11 @@ for (const mode of ["tui", "rpc"] as const) {
             "pi-sync debug: local initialization (completed)",
             "transaction recovery: <duration>",
             "settings read: <duration>",
-            "config resolution: <duration>",
             "total: <duration>",
           ],
         );
       } finally {
-        await client.dispose();
+        await mock.events.get("session_shutdown")?.[0]?.({ reason: "reload" }, ctx);
       }
     }));
 }

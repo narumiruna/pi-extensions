@@ -1,2 +1,2 @@
-export type * from "@narumitw/pi-sync-daemon/engine/sync/merged-sync";
-export { mergeSync } from "@narumitw/pi-sync-daemon/engine/sync/merged-sync";
+export type * from "../engine/sync/merged-sync.js";
+export { mergeSync } from "../engine/sync/merged-sync.js";

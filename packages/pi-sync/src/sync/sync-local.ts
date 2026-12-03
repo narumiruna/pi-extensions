@@ -1,6 +1,6 @@
-export type * from "@narumitw/pi-sync-daemon/engine/sync/sync-local";
+export type * from "../engine/sync/sync-local.js";
 export {
   backupLocal,
   captureMutationOwner,
   protectedSessionPaths,
-} from "@narumitw/pi-sync-daemon/engine/sync/sync-local";
+} from "../engine/sync/sync-local.js";

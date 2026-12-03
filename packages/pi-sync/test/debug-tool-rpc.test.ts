@@ -2,9 +2,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, describe, test, vi } from "vitest";
-import { createRpcFixture, type RpcFixture } from "./daemon-rpc-fixture.js";
-import type { SyncRpc } from "./daemon-rpc-helpers.js";
-import { adoptFixtureRoot } from "./daemon-test-helpers.js";
+import type { SyncRpc } from "./pi-rpc-client.js";
+import { createRpcFixture, type RpcFixture } from "./pi-rpc-fixture.js";
 
 const name = "pi_sync_debug";
 type Message = { role: string; content?: string };
@@ -29,7 +28,7 @@ for (const [entry, debug] of [
     beforeEach(async (context) => {
       action = "recheck";
       const extension = path.resolve(entry === "source" ? "packages/pi-sync/src/index.ts" : "packages/pi-sync");
-      fixture = await createRpcFixture(context, extension, undefined, {
+      fixture = await createRpcFixture(context, extension, {
         tools: debug ? "" : `read,edit,${name}`,
         callTool: (request) =>
           tools(request)?.some((tool) => tool.function.name === name) && messages(request)?.at(-1)?.role === "user"
@@ -40,7 +39,7 @@ for (const [entry, debug] of [
         const file = path.join(fixture.agent, "pi-sync.json");
         const settings = JSON.parse(await fs.readFile(file, "utf8"));
         await fs.writeFile(file, JSON.stringify({ ...settings, debug }));
-        client = await fixture.connect();
+        client = fixture.connect();
         await client.start();
       });
     });
@@ -87,23 +86,13 @@ for (const [entry, debug] of [
           .split("\n")
           .map((line) => JSON.parse(line));
         const observed = entries.find((entry) => entry.event === "check" && entry.origin === "recheck");
-        assert.ok(observed?.operationId, "Expected a correlated recheck in the daemon's debug log");
-        assert.ok(
-          entries.some(
-            (job) =>
-              job.event === "job" &&
-              job.operation === "inspect" &&
-              job.outcome === "completed" &&
-              job.operationId === observed.operationId,
-          ),
-        );
+        assert.ok(observed, "Expected a recheck in the local debug log");
         assert.doesNotMatch(contents, /AGENTS\.md|127\.0\.0\.1|Test-owned parent instructions/u);
         action = "latest";
         assert.deepEqual(await prompt(), {
           kind: "historical",
           origin: "recheck",
           time: observed.time,
-          operationId: observed.operationId,
           summary,
         });
         assert.equal(fixture.storage.requests.length, methods.length);
@@ -166,7 +155,7 @@ describe.each([
   let fixture: RpcFixture;
   let client: SyncRpc;
   beforeEach(async (context) => {
-    fixture = await createRpcFixture(context, [path.resolve("packages/pi-sync"), "builtin:codemode"], undefined, {
+    fixture = await createRpcFixture(context, [path.resolve("packages/pi-sync"), "builtin:codemode"], {
       tools: ["read", "edit", "codemode", ...(allowed ? [name] : [])].join(","),
       callTool: (request) =>
         tools(request)?.some((tool) => tool.function.name === "codemode") && messages(request)?.at(-1)?.role === "user"
@@ -185,7 +174,7 @@ describe.each([
       const sync = path.join(fixture.agent, "pi-sync.json");
       await fs.writeFile(pi, JSON.stringify({ ...JSON.parse(await fs.readFile(pi, "utf8")), codemode: { mode } }));
       await fs.writeFile(sync, JSON.stringify({ ...JSON.parse(await fs.readFile(sync, "utf8")), debug }));
-      const client = await fixture.connect();
+      const client = fixture.connect();
       await client.start();
       return client;
     });
@@ -231,9 +220,8 @@ describe("existing startup checks with Debug mode", () => {
       const settings = JSON.parse(await fs.readFile(file, "utf8"));
       settings.syncSetups.home.sync.automatic = true;
       await fs.writeFile(file, JSON.stringify({ ...settings, debug: true }));
-      await fixture.startDaemon();
-      await adoptFixtureRoot(fixture.agent);
-      client = await fixture.connect();
+
+      client = fixture.connect();
       await client.start();
     });
   });
@@ -257,7 +245,7 @@ describe("existing startup checks with Debug mode", () => {
       .split("\n")
       .map((line) => JSON.parse(line))
       .filter((event) => event.event === "check");
-    assert.equal(checks.length, 1, "Expected one startup check in the daemon's debug log");
+    assert.equal(checks.length, 1, "Expected one startup check in the local debug log");
     assert.equal(checks[0].origin, "startup");
     assert.equal(checks[0].summary.outcome, "checked");
     assert.deepEqual(

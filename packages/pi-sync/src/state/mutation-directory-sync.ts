@@ -1,2 +1,2 @@
-export type * from "@narumitw/pi-sync-daemon/engine/state/mutation-directory-sync";
-export { syncMutationParents } from "@narumitw/pi-sync-daemon/engine/state/mutation-directory-sync";
+export type * from "../engine/state/mutation-directory-sync.js";
+export { syncMutationParents } from "../engine/state/mutation-directory-sync.js";

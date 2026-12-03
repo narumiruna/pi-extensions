@@ -1,4 +1,4 @@
-export type * from "@narumitw/pi-sync-daemon/engine/sync/sync-policy";
+export type * from "../engine/sync/sync-policy.js";
 export {
   BUILT_IN_SYNC_ROOTS,
   canonicalSnapshotPathForConfig,
@@ -36,4 +36,4 @@ export {
   syncSelectionHasContent,
   syncSessionsSelected,
   validateSnapshotSelection,
-} from "@narumitw/pi-sync-daemon/engine/sync/sync-policy";
+} from "../engine/sync/sync-policy.js";

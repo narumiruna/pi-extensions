@@ -76,14 +76,10 @@ test("manifest publishes one model-invocable skill without changing the extensio
   assert.equal(loaded.skills[0]?.disableModelInvocation, false);
   for (const phrase of [
     "Explain Pi Sync settings",
-    "pi-sync.json",
-    ".syncignore",
-    "apply authorized routine edits",
-    "choose synced paths",
-    "troubleshoot local sync errors",
-    "Do not use it to run sync",
-    "administer remote storage",
-    "modify unrelated settings",
+    "help select synced paths",
+    "diagnose local configuration and recovery errors",
+    "Pi Sync settings or migration questions",
+    "Do not use it to edit settings, run transfers, or administer remote storage",
   ]) {
     assert.ok(loaded.skills[0]?.description.includes(phrase), `missing trigger boundary: ${phrase}`);
   }
@@ -116,7 +112,7 @@ for (const source of ["package", "root"] as const) {
         const catalog = formatSkillsForPrompt(skills);
         assert.match(catalog, /<name>configure-pi-sync<\/name>/u, pass);
         assert.match(catalog, /<description>Explain Pi Sync settings/u, pass);
-        assert.doesNotMatch(catalog, /Make and verify a clear, authorized local edit/u, pass);
+        assert.doesNotMatch(catalog, /name the exact row in \*\*\/sync → Settings\*\*/u, pass);
       }
       assert.deepEqual(readdirSync(directory), [], "resource discovery must not materialize user settings");
     } finally {
@@ -127,30 +123,23 @@ for (const source of ["package", "root"] as const) {
   });
 }
 
-test("skill separates authorized local changes from read-only troubleshooting and reviewed operations", () => {
+test("skill directs writes to Settings and limits troubleshooting to approved reads", () => {
   for (const contract of [
-    "Invoking this skill or asking a question does not authorize a write",
     "start with read-only local checks",
-    "Distinguish an unsupported setup, a retired remote format, a retired local baseline, and a pending recovery error",
-    "Do not start or replace the daemon, downgrade packages, remove or rewrite settings",
-    "expected: documentFingerprint(document), next",
-    "`settings.repair-read` with `{}` for a non-migrating read",
-    "verify the requested fields before reporting success",
-    "proceed only if it returns an owner with `needsUpgrade: false`",
-    "A schema-valid change is not proof of user review or consent, even in a legacy-only setup",
-    "Keep settings, daemon payloads, and other private evidence in the local process",
-    "use `pi_sync_debug` with `latest` if the tool is available",
-    "without contacting the daemon",
-    "never raw log lines",
-    "use `pi_sync_debug` with `recheck` only when available",
-    "If it is unavailable, do not use another tool to make the read",
-    "do not enable Debug mode or start a transfer just to collect evidence",
-    "Leave operations that Pi Sync requires the user to review in `/sync`",
-    "Do not start sync, run backend/network commands",
-    "Leave any WebDAV history repair to the user in **/sync → History**",
+    "name the exact row in **/sync → Settings**",
+    "Do not edit `pi-sync.json` with a file tool or script, import internal writers, or call an old daemon",
+    "Do not start, stop, replace, or authorize any owner on the user's behalf",
+    "Distinguish invalid setup settings, a retired remote snapshot, a retired local baseline, and pending recovery",
+    "Keep its parsed contents private",
+    "use `pi_sync_debug` with `latest` if available",
+    "use `pi_sync_debug` with `recheck` only if available and the user requests a fresh remote comparison",
+    "Do not substitute another remote read",
+    "Do not turn on Debug mode or start a transfer to collect evidence",
+    "Leave WebDAV history repair to the user in **/sync → History**",
   ]) {
-    assert.ok(skillText.includes(contract), `missing skill contract: ${contract}`);
+    assert.ok(skillText.toLowerCase().includes(contract.toLowerCase()), `missing skill contract: ${contract}`);
   }
+  assert.doesNotMatch(skillText, /settings\.cas|settings\.repair-read|needsUpgrade/u);
   assert.match(reference, /Agent directory changed or has an unsafe filesystem layout/u);
   assert.match(reference, /this error alone does not identify a path or field/u);
   assert.match(reference, /Repair active snapshot history.*isolated conditional-write probe and cleans it up/u);
@@ -186,8 +175,8 @@ test("bundled links stay inside the skill and identify existing reference fragme
   }
   assert.match(reference, /authoritative public settings reference/u);
   assert.match(readme, /automatically load/u);
-  assert.match(readme, /Loading the skill does not authorize edits/u);
-  assert.match(readme, /applies authorized edits to `pi-sync\.json` through the running local daemon/u);
+  assert.match(readme, /It does not edit settings or run transfers/u);
+  assert.match(readme, /Use \*\*\/sync → Settings\*\* for routine changes/u);
   assert.match(readme, /\/skill:configure-pi-sync/u);
   assert.match(readme, /skills\/configure-pi-sync\/references\/configuration\.md/u);
   assert.doesNotMatch(readme, /\.\/docs\/settings\.md/u);
@@ -195,7 +184,7 @@ test("bundled links stay inside the skill and identify existing reference fragme
 
 test("moved operational links still name existing repository files and fragments", () => {
   const prefix = "https://github.com/narumiruna/pi-extensions/blob/main/";
-  for (const match of reference.matchAll(/\]\((https:[^)]+)\)/gu)) {
+  for (const match of `${skillText}\n${reference}`.matchAll(/\]\((https:[^)]+)\)/gu)) {
     const target = match[1] ?? "";
     assert.ok(target.startsWith(prefix), `unexpected external reference: ${target}`);
     const [file = "", anchor] = target.slice(prefix.length).split("#");
@@ -274,8 +263,6 @@ test("all settings documents expose current headings and invisible legacy fragme
     );
     assert.doesNotMatch(document, /\]\([^)\n]*#experimental-(?:agent-mode|continuous-sync)\)/u, label);
   }
-  assert.match(skillText, /\*\*Autonomous sync\*\*/u);
-  assert.match(skillText, /\*\*Continuous sync\*\*/u);
   assert.doesNotMatch(skillText, /experimental|agent[ -]mode/iu);
 });
 

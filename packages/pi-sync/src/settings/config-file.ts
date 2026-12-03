@@ -1,4 +1,4 @@
-export type * from "@narumitw/pi-sync-daemon/engine/settings/config-file";
+export type * from "../engine/settings/config-file.js";
 export {
   activeLocalConfigPath,
   consumeLocalConfigMigrationNotice,
@@ -16,4 +16,4 @@ export {
   withConfigReplacementInstalledHookForTest,
   withLocalConfigFileLock,
   withMissingConfigReadProbeHookForTest,
-} from "@narumitw/pi-sync-daemon/engine/settings/config-file";
+} from "../engine/settings/config-file.js";

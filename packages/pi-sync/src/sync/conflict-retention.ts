@@ -1,2 +1,2 @@
-export type * from "@narumitw/pi-sync-daemon/engine/sync/conflict-retention";
-export { pruneCompletedConflicts } from "@narumitw/pi-sync-daemon/engine/sync/conflict-retention";
+export type * from "../engine/sync/conflict-retention.js";
+export { pruneCompletedConflicts } from "../engine/sync/conflict-retention.js";

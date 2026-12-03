@@ -175,10 +175,14 @@ test("a second process defers migration while the first holds the guard", async 
     mkdirSync(legacy, { recursive: true });
     writeFileSync(path.join(legacy, "default.state.json"), "state");
 
-    const child = fork(new URL("./fixtures/state-migration.mjs", import.meta.url), [agentDir], {
-      execArgv: [],
-      stdio: ["ignore", "ignore", "inherit", "ipc"],
-    });
+    const child = fork(
+      path.resolve("node_modules/.cache/pi-extensions-test/packages/pi-sync/test/state-migration-child.js"),
+      [agentDir],
+      {
+        execArgv: [],
+        stdio: ["ignore", "ignore", "inherit", "ipc"],
+      },
+    );
     const closed = new Promise<[number | null, NodeJS.Signals | null]>((resolve) => {
       child.once("close", (code, signal) => resolve([code, signal]));
     });

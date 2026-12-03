@@ -1,7 +1,7 @@
 import { BorderedLoader, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { getKeybindings, isKeyRelease, Key, matchesKey, truncateToWidth } from "@earendil-works/pi-tui";
-import type { ForegroundTransferIntent } from "@narumitw/pi-sync-daemon";
 import { formatInteractionHints, runCustomInteraction } from "@narumitw/pi-tui-kit";
+import type { ForegroundTransferIntent } from "../engine/foreground-transfer.js";
 import type { SetupPullOutcome } from "../sync/setup-switch.js";
 import type { SyncDecision } from "../sync/sync-decision.js";
 import type { RemoteSelectionDecision } from "../sync/sync-policy.js";

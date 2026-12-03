@@ -1,2 +1,2 @@
-export type * from "@narumitw/pi-sync-daemon/engine/backends/backend-factory";
-export { createSyncBackend } from "@narumitw/pi-sync-daemon/engine/backends/backend-factory";
+export type * from "../engine/backends/backend-factory.js";
+export { createSyncBackend } from "../engine/backends/backend-factory.js";

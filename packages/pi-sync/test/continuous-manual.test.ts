@@ -18,7 +18,7 @@ for (const route of ["sync", "sync --invalid-flag", "diff", "sync --setup other"
       const mock = agentContext(selectRemote);
       const loaders = createSyncLoaders({
         loadSyncOperations: async () => ({
-          ...(await import("@narumitw/pi-sync-daemon/engine/sync/sync-operations")),
+          ...(await import("../src/sync/sync-operations.js")),
           syncBoth: async () => "applied" as const,
           diff: async () => {},
         }),
@@ -50,7 +50,7 @@ test("Sync now in the manager uses the same explicit retry boundary", async () =
     const retried: (string | undefined)[] = [];
     const loaders = createSyncLoaders({
       loadSyncOperations: async () => ({
-        ...(await import("@narumitw/pi-sync-daemon/engine/sync/sync-operations")),
+        ...(await import("../src/sync/sync-operations.js")),
         syncBoth: async () => "applied" as const,
       }),
     });

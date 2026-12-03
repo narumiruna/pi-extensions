@@ -1,2 +1,2 @@
-export type * from "@narumitw/pi-sync-daemon/engine/snapshot/snapshot-codec";
-export { decodeSnapshot, encodeSnapshot } from "@narumitw/pi-sync-daemon/engine/snapshot/snapshot-codec";
+export type * from "../engine/snapshot/snapshot-codec.js";
+export { decodeSnapshot, encodeSnapshot } from "../engine/snapshot/snapshot-codec.js";

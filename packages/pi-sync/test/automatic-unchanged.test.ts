@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { inspectSync } from "@narumitw/pi-sync-daemon/engine/sync/sync-inspection";
 import { test, vi } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
+import { inspectSync } from "../src/engine/sync/sync-inspection.js";
 import { loadConfig } from "../src/settings/config.js";
 import { updateLocalConfig } from "../src/settings/settings-store.js";
 import { readMergeAncestors } from "../src/state/merge-baseline-store.js";
@@ -18,7 +18,6 @@ import { withAgentSyncLock } from "../src/sync/agent-sync.js";
 import { mergeJournalIdentity, mergeJournalPath, writeMergeJournal } from "../src/sync/merge-journal.js";
 import { createStartupTimings } from "../src/sync/startup-timings.js";
 import { syncBoth } from "../src/sync/sync-mutations.js";
-import { adoptFixtureRoot } from "./daemon-test-helpers.js";
 import { withEngineFixtureHost } from "./engine-host.js";
 import { withTempHome } from "./helpers.js";
 import { createMergeFixture, mergeOptions } from "./merged-sync-fixture.js";
@@ -94,7 +93,7 @@ test("startup passes one collector through inspection and unchanged automatic tr
   await withTempHome(async (root) => {
     const f = await fixture(root);
     await updateLocalConfig((settings) => ({ ...settings, debug: true }));
-    await adoptFixtureRoot(root);
+
     const { default: sync } = await import("../src/sync-extension.js");
     const mock = createMockPi();
     const context = createMockContext({ mode: "rpc" });

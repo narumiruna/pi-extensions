@@ -1,11 +1,7 @@
 import assert from "node:assert/strict";
-import fs from "node:fs/promises";
-import path from "node:path";
-import { findDaemon } from "@narumitw/pi-sync-daemon";
 import { beforeEach, test } from "vitest";
-import { createRpcFixture, type RpcFixture } from "./daemon-rpc-fixture.js";
-import type { SyncRpc } from "./daemon-rpc-helpers.js";
-import { adoptFixtureRoot } from "./daemon-test-helpers.js";
+import type { SyncRpc } from "./pi-rpc-client.js";
+import { createRpcFixture, type RpcFixture } from "./pi-rpc-fixture.js";
 
 let fixture: RpcFixture;
 let first: SyncRpc;
@@ -13,9 +9,8 @@ let review: Awaited<ReturnType<typeof openPushReview>>;
 
 beforeEach(async (context) => {
   fixture = await createRpcFixture(context);
-  await fixture.startDaemon();
-  await adoptFixtureRoot(fixture.agent);
-  first = await fixture.connect();
+
+  first = fixture.connect();
   await first.start();
   review = await openPushReview(first);
 });
@@ -55,14 +50,12 @@ async function openPushReview(client: SyncRpc) {
 
 test("a second real Pi finishes configured startup while an unrelated push review stays open", async () => {
   assert.equal(review.settled(), false, "The push must still be waiting for review");
-  const second = await fixture.connect();
+  const second = fixture.connect();
   await second.start();
-  const daemon = await findDaemon(fixture.agent);
-  assert.ok(daemon);
-  const persisted = JSON.parse(await fs.readFile(path.join(daemon.paths.directory, "clients.json"), "utf8")) as {
-    clients: { pid: number; ready?: boolean }[];
-  };
-  assert.equal(persisted.clients.find((peer) => peer.pid === second.child.pid)?.ready, true);
+  assert.equal(
+    second.records.some(({ type }) => type === "extension_error"),
+    false,
+  );
   assert.equal(review.settled(), false, "The second Pi must become ready before the push review is answered");
   first.child.stdin?.write(`${JSON.stringify({ type: "extension_ui_response", id: review.id, confirmed: false })}\n`);
   assert.equal((await review.completed).disposition, "handled");

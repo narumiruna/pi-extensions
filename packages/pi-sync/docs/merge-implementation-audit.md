@@ -24,6 +24,8 @@ Include order remains significant for policy review in this phase. The inventory
 
 ## Authorization and lifecycle
 
+This table and the following lifecycle notes record the original automatic-transfer implementation. See [current automatic-transfer settings](../skills/configure-pi-sync/references/configuration.md#automatic-sync-controls) and [current write coordination](../README.md#-backend-and-recovery-model) for mode limits and multi-Pi behavior.
+
 | Setting/mode | Startup | Shutdown |
 | --- | --- | --- |
 | New opt-in absent/false | Existing `sync.automatic` observation policy only | Existing selected-content push when automatic + sessions are enabled; reload skips it |

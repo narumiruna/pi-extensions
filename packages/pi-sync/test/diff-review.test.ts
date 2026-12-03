@@ -3,11 +3,11 @@ import { setImmediate } from "node:timers/promises";
 import { stripVTControlCharacters } from "node:util";
 import { type ExtensionCommandContext, initTheme, type KeybindingsManager } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
-import type { DiffReviewPreview } from "@narumitw/pi-sync-daemon";
 import { createTuiHarness } from "@narumitw/pi-tui-kit/testing";
 import { test } from "vitest";
 import { createMockContext } from "../../../test/support.js";
-import type { ActiveDiffReview, OpenDiffReviewResult } from "../src/daemon/diff-review.js";
+import type { DiffReviewPreview } from "../src/engine/diff-review-types.js";
+import type { ActiveDiffReview, OpenDiffReviewResult } from "../src/sync/local-diff-review.js";
 import { showSyncDiffReview } from "../src/ui/diff-review.js";
 import { installEngineFixtureHost } from "./engine-host.js";
 
@@ -36,7 +36,6 @@ function fixture(
   let releases = 0;
   const review: ActiveDiffReview = {
     kind: "review",
-    id: "comparison-id",
     lines: ["Sync setup: home", "2 changed files"],
     files,
     read(id, signal) {

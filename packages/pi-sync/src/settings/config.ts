@@ -1,4 +1,4 @@
-export type * from "@narumitw/pi-sync-daemon/engine/settings/config";
+export type * from "../engine/settings/config.js";
 export {
   configFromSettings,
   createSettingsConfigView,
@@ -15,4 +15,4 @@ export {
   syncSessionsWarnings,
   syncSetupReviewIdentity,
   syncSetupStorageReview,
-} from "@narumitw/pi-sync-daemon/engine/settings/config";
+} from "../engine/settings/config.js";

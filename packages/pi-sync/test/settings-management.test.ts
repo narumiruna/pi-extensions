@@ -30,8 +30,8 @@ import { showSetupSwitcher } from "../src/ui/setup/setup-switcher.js";
 import { showSetupWizard } from "../src/ui/setup/setup-wizard.js";
 import { showStorageConnections } from "../src/ui/storage-connections-ui.js";
 import { configureSyncStatus, setSyncStatus } from "../src/ui/sync-status.js";
-import { runRegisteredCommand } from "./daemon-test-helpers.js";
 import { v3S3Settings, withTempHome } from "./helpers.js";
+import { runRegisteredCommand } from "./registered-fixture.js";
 import { createMockContext } from "./setup-test-context.js";
 
 initTheme("dark", false);
@@ -627,15 +627,18 @@ test("cross-process settings mutations serialize under one read-modify-write loc
         [
           "--input-type=module",
           "--eval",
-          `import { configureEngineHost } from "@narumitw/pi-sync-daemon/engine/host";
-           import { updateLocalConfig } from "@narumitw/pi-sync-daemon/engine/settings/settings-store";
+          `import { configureEngineHost } from "./src/engine/host.js";
+           import { updateLocalConfig } from "./src/engine/settings/settings-store.js";
            const [root, field] = process.argv.slice(1);
-           configureEngineHost({ root: () => root });
+           configureEngineHost({ root: () => root, mutate: (_target, action) => action(), review: async () => false });
            await updateLocalConfig((settings) => ({ ...settings, [field]: true }));`,
           agentDir,
           field,
         ],
-        { env: { ...process.env, PI_CODING_AGENT_DIR: agentDir } },
+        {
+          cwd: path.resolve("node_modules/.cache/pi-extensions-test/packages/pi-sync"),
+          env: { ...process.env, PI_CODING_AGENT_DIR: agentDir },
+        },
       );
     await Promise.all([mutate("processOne"), mutate("processTwo")]);
     const saved = JSON.parse(readFileSync(localConfigPath(), "utf8"));

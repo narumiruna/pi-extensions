@@ -1,5 +1,5 @@
 import { getAgentDir, withFileMutationQueue } from "@earendil-works/pi-coding-agent";
-import { configureEngineHost } from "@narumitw/pi-sync-daemon/engine/host";
+import { configureEngineHost } from "../src/engine/host.js";
 
-// These disposable child fixtures deliberately host the extracted engine themselves.
+// Use a disposable root in subprocess engine tests.
 configureEngineHost({ root: getAgentDir, mutate: withFileMutationQueue, review: async () => false });

@@ -1,6 +1,6 @@
-export type * from "@narumitw/pi-sync-daemon/engine/sync/file-merge-planner";
+export type * from "../engine/sync/file-merge-planner.js";
 export {
   collidingPaths,
   mergePathIdentity,
   planFileMerge,
-} from "@narumitw/pi-sync-daemon/engine/sync/file-merge-planner";
+} from "../engine/sync/file-merge-planner.js";

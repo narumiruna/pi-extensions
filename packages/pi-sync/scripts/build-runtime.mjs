@@ -3,12 +3,19 @@
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createRuntimeBuilder } from "../../../scripts/runtime-builder.mjs";
-import { daemonName, embeddedAlias, embeddedDirectory, stageDaemon, validateDaemon } from "./embedded-daemon.mjs";
 
 const forbiddenEagerInputs = [
   "src/commands/command-handler.ts",
   "src/commands/command-execution.ts",
-  "src/daemon/client-debug.ts",
+  "src/engine/backends/backend-factory.ts",
+  "src/engine/debug-check.ts",
+  "src/engine/debug-log.ts",
+  "src/engine/snapshot/snapshot.ts",
+  "src/engine/snapshot/snapshot-codec.ts",
+  "src/engine/snapshot/snapshot-transaction.ts",
+  "src/engine/state/sync-state-store.ts",
+  "src/engine/sync/agent-plan.ts",
+  "src/engine/sync/sync-operations.ts",
   "src/state/sync-state-store.ts",
   "src/sync/debug-tool-execution.ts",
   "src/sync/setup-switch.ts",
@@ -33,27 +40,8 @@ export const { buildRuntime, validateEagerGraph, validateGeneratedFiles, publish
     "// @ts-nocheck -- generated JavaScript uses a .ts extension for Pi's Jiti loader.",
   ].join("\n"),
   forbiddenEagerInputs,
-  forbiddenEagerExternals: [
-    "@narumitw/pi-tui-kit",
-    "fast-xml-parser",
-    `${embeddedAlias}/engine/backends`,
-    `${embeddedAlias}/engine/debug-check`,
-    `${embeddedAlias}/engine/debug-log`,
-    `${embeddedAlias}/engine/state/sync-state-store`,
-    `${embeddedAlias}/engine/sync/agent-runner`,
-    `${embeddedAlias}/engine/sync/agent-plan`,
-    `${embeddedAlias}/engine/sync/agent-store`,
-    `${embeddedAlias}/engine/sync/continuous-sync`,
-    `${embeddedAlias}/engine/sync/sync-operations`,
-    `${embeddedAlias}/engine/snapshot/snapshot`,
-    `${embeddedAlias}/engine/snapshot/snapshot-codec`,
-    `${embeddedAlias}/engine/snapshot/snapshot-transaction`,
-  ],
+  forbiddenEagerExternals: ["@narumitw/pi-tui-kit", "fast-xml-parser"],
   includeDynamicExternals: true,
-  alias: { [daemonName]: embeddedAlias },
-  additionalRuntimeDirectory: embeddedDirectory,
-  stageFiles: stageDaemon,
-  validateFiles: validateDaemon,
   validateGraph({ allInputs }) {
     for (const input of forbiddenEagerInputs) {
       if (!allInputs.has(`/${input}`))

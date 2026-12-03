@@ -110,17 +110,25 @@ test("the pre-c846a729 workspace-order workaround fails the same cold fixture", 
   });
 });
 
-test("selected builds include transitive prerequisites and skip unrelated builds", async () => {
+test("selected builds include development and transitive prerequisites but skip unrelated builds", async () => {
   await fixture(async (root) => {
     await workspace(root, "unrelated");
+    await workspace(root, "fixture-build-tool");
+    await workspace(root, "pi-agentfs", {
+      dependencies: { "@narumitw/bridge": "^1.0.0" },
+      devDependencies: { "@narumitw/fixture-build-tool": "^1.0.0" },
+      prerequisites: ["pi-tui-kit", "fixture-build-tool"],
+    });
     assert.equal(runBuilds({ root, workspaceNames: ["@narumitw/pi-agentfs"] }), 0);
-    assert.equal(await readFile(join(root, "order.log"), "utf8"), "pi-tui-kit\npi-agentfs\n");
+    const order = (await readFile(join(root, "order.log"), "utf8")).trim().split("\n");
+    assert.equal(order.pop(), "pi-agentfs");
+    assert.deepEqual(order.sort(), ["fixture-build-tool", "pi-tui-kit"]);
   });
 });
 
-test("a cold Pi Sync build selects its daemon devDependency and Kit runtime dependency first", async () => {
+test("a cold Pi Sync build selects its Kit runtime dependency first", async () => {
   await fixture(async (root) => {
-    for (const name of ["pi-sync-daemon", "pi-tui-kit", "pi-sync"]) {
+    for (const name of ["pi-tui-kit", "pi-sync"]) {
       const { version, dependencies, devDependencies } = JSON.parse(
         await readFile(resolve("packages", name, "package.json"), "utf8"),
       );
@@ -128,13 +136,11 @@ test("a cold Pi Sync build selects its daemon devDependency and Kit runtime depe
         version,
         dependencies,
         devDependencies,
-        prerequisites: name === "pi-sync" ? ["pi-sync-daemon", "pi-tui-kit"] : [],
+        prerequisites: name === "pi-sync" ? ["pi-tui-kit"] : [],
       });
     }
     assert.equal(runBuilds({ root, workspaceNames: ["@narumitw/pi-sync"] }), 0);
-    const order = (await readFile(join(root, "order.log"), "utf8")).trim().split("\n");
-    assert.equal(order.pop(), "pi-sync");
-    assert.deepEqual(order.sort(), ["pi-sync-daemon", "pi-tui-kit"]);
+    assert.equal(await readFile(join(root, "order.log"), "utf8"), "pi-tui-kit\npi-sync\n");
   });
 });
 

@@ -8,14 +8,12 @@ import {
   initTheme,
   SettingsManager,
 } from "@earendil-works/pi-coding-agent";
-import { findDaemon, stopDaemon } from "@narumitw/pi-sync-daemon";
 import { createTuiHarness } from "@narumitw/pi-tui-kit/testing";
 import { beforeEach, describe, test } from "vitest";
 import { bindMockToolLoadout, createMockContext } from "../../../test/support.js";
 import { WebDavSyncBackend } from "../src/backends/webdav/webdav-backend.js";
 import { loadConfig } from "../src/settings/config.js";
 import { readStateForConfig, writeStateForConfig } from "../src/state/sync-state-store.js";
-import { readClientDebug } from "./client-debug-records.js";
 import { snapshot, v3WebDavSettings } from "./helpers.js";
 import { MockWebDavServer } from "./mock-webdav-server.js";
 
@@ -108,19 +106,14 @@ describe.each(cases)("package-directory Jiti $name", (scenario) => {
           await commandTask?.catch(() => {});
         }
       } finally {
+        for (const host of hosts) host.dispose();
+        loaded?.runtime.invalidate("flat menu package-directory smoke complete");
+        if (previous === undefined) delete process.env.PI_CODING_AGENT_DIR;
+        else process.env.PI_CODING_AGENT_DIR = previous;
         try {
-          await stopDaemon(agentDir);
-          assert.equal(await findDaemon(agentDir), undefined);
+          if (serverStarted) await server.close();
         } finally {
-          for (const host of hosts) host.dispose();
-          loaded?.runtime.invalidate("flat menu package-directory smoke complete");
-          if (previous === undefined) delete process.env.PI_CODING_AGENT_DIR;
-          else process.env.PI_CODING_AGENT_DIR = previous;
-          try {
-            if (serverStarted) await server.close();
-          } finally {
-            await rm(root, { recursive: true, force: true });
-          }
+          await rm(root, { recursive: true, force: true });
         }
       }
     });
@@ -214,7 +207,6 @@ describe.each(cases)("package-directory Jiti $name", (scenario) => {
     const lateLocalText = "edit made during the first review\n";
     let firstApproval = false;
     let refreshedReview = false;
-    let allowHandover = false;
     let selected = false;
     let requestedDifferences = false;
     const forceLabel = direction && `Force ${direction}…`;
@@ -227,7 +219,7 @@ describe.each(cases)("package-directory Jiti $name", (scenario) => {
       mode,
       confirm: async (title: string) => {
         confirmations.push(title);
-        return allowHandover && title === "Adopt pi-sync-daemon as the synchronization owner?";
+        return false;
       },
       select: async (title: string, options: string[]) => {
         menus.push(title);
@@ -291,7 +283,7 @@ describe.each(cases)("package-directory Jiti $name", (scenario) => {
           if (action === "force") tui.press("tui.select.down");
           tui.press("tui.select.confirm");
         } else if (direction && frame.includes(`Preparing Force ${direction} preview…`)) {
-          // Leave the loading interaction running while the daemon requests the preview.
+          // Leave the loading interaction running while storage supplies the preview.
         } else if (frame.split("\n").includes("Pi Sync Settings")) {
           tui.send("\u001b[200~Show sync status\u001b[201~");
           frames.push(tui.render().join("\n"));
@@ -320,15 +312,9 @@ describe.each(cases)("package-directory Jiti $name", (scenario) => {
         hosts.delete(tui);
       }
     }) as ExtensionCommandContext["ui"]["custom"];
-    // Cold Jiti loading, daemon startup, and initial owner adoption belong to fixture setup.
+    // Cold Jiti loading and local initialization belong to fixture setup.
     for (const handler of extension.handlers.get("session_start") ?? [])
       await handler({ type: "session_start", reason: "startup" }, activeContext);
-    if (direction || action === "review-push") {
-      allowHandover = true;
-      await command.handler("daemon handover", activeContext);
-      allowHandover = false;
-      assert.deepEqual(confirmations.splice(0), ["Adopt pi-sync-daemon as the synchronization owner?"]);
-    }
     const operationContext = activeContext;
     const before = new Map(server.resources);
     const requestStart = server.requests.length;
@@ -341,32 +327,7 @@ describe.each(cases)("package-directory Jiti $name", (scenario) => {
       releaseRead.resolve();
       assert.equal(selected, action !== "review-push", frames.join("\n\n"));
       assert.deepEqual(confirmations, []);
-      if (direction) {
-        if (!conflict) assert.deepEqual(menus.slice(menuCountAtActivation), []);
-        const outcome = action === "apply" ? "completed" : action === "cancel" ? "cancelled" : "failed";
-        const jobs = (await readClientDebug(agentDir))
-          .filter((entry) => entry.event === "job")
-          .filter((entry) => entry.operation === `${direction}.foreground`);
-        const id = jobs[0]?.operationId;
-        assert.ok(id);
-        if (conflict) {
-          const expected = ["started", "blocked"];
-          if (action !== "decline-force") expected.push("started", action === "force" ? "completed" : "cancelled");
-          assert.deepEqual(
-            jobs.map((entry) => entry.outcome),
-            expected,
-          );
-        } else {
-          assert.deepEqual(
-            jobs.map((entry) => [entry.operationId, entry.outcome]),
-            [
-              [id, "started"],
-              [id, outcome],
-            ],
-          );
-        }
-        assert.doesNotMatch(JSON.stringify(jobs), /AGENTS\.md|\/latest\.json|backup|fixture version/iu);
-      }
+      if (direction && !conflict) assert.deepEqual(menus.slice(menuCountAtActivation), []);
       const notices = context.notifications.slice(noticeStart);
       const requests = server.requests.slice(requestStart);
       if (action !== "block") assert.ok(!notices.some(({ level }) => level === "error"), JSON.stringify(notices));

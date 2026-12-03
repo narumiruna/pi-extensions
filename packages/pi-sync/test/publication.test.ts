@@ -9,9 +9,9 @@ import { createMockContext, createMockPi } from "../../../test/support.js";
 import { localConfigPath } from "../src/settings/config-file.js";
 import { withLock } from "../src/state/lock.js";
 import sync from "../src/sync.js";
-import { runRegisteredCommand } from "./daemon-test-helpers.js";
 import { withEngineFixtureHost } from "./engine-host.js";
 import { v3S3Settings as requiredConfig, snapshot, withTempHome } from "./helpers.js";
+import { runRegisteredCommand } from "./registered-fixture.js";
 import { S3ProbeHarness } from "./s3-probe-harness.js";
 
 test("snapshot staging failure leaves the prior latest pointer active", async () => {
@@ -131,9 +131,9 @@ async function withPublicationHarness(
       const mock = createMockPi();
       sync(mock.pi, {
         loadSyncOperations: async () => {
-          const operations = await import("@narumitw/pi-sync-daemon/engine/sync/sync-operations");
+          const operations = await import("../src/engine/sync/sync-operations.js");
           return {
-            ...operations,
+            ...(await import("../src/sync/sync-operations.js")),
             push: (
               ctx: Parameters<typeof operations.push>[0],
               options: Parameters<typeof operations.push>[1],

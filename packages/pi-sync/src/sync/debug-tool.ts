@@ -1,12 +1,15 @@
 import { StringEnum } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { PI_SYNC_BINDING_UNAVAILABLE, type PiDaemonClient } from "../daemon/pi-client.js";
 
 const TOOL_NAME = "pi_sync_debug";
-type DebugOwner = { client: PiDaemonClient; signal: AbortSignal };
+type DebugOwner = { owner: { root: string }; controller: AbortController };
 
-export function registerPiSyncDebug(pi: ExtensionAPI, getOwner: (ctx: ExtensionContext) => DebugOwner | undefined) {
+export function registerPiSyncDebug<Owner extends DebugOwner>(
+  pi: ExtensionAPI,
+  getOwner: (ctx: ExtensionContext) => Owner | undefined,
+  run: <T>(owner: Owner, ctx: ExtensionContext, action: (ctx: ExtensionContext) => Promise<T>) => Promise<T>,
+) {
   pi.registerTool({
     name: TOOL_NAME,
     label: "Pi Sync debug",
@@ -19,16 +22,11 @@ export function registerPiSyncDebug(pi: ExtensionAPI, getOwner: (ctx: ExtensionC
     async execute(_id, { action }, toolSignal, _update, ctx) {
       const owner = ctx.hasUI && (ctx.mode === "tui" || ctx.mode === "rpc") ? getOwner(ctx) : undefined;
       if (!owner) throw new Error("Pi Sync debug requires an interactive session started with Debug mode on.");
-      const { client } = owner;
-      const signal = toolSignal ? AbortSignal.any([owner.signal, toolSignal]) : owner.signal;
+      const sessionSignal = owner.controller.signal;
+      const signal = toolSignal ? AbortSignal.any([sessionSignal, toolSignal]) : sessionSignal;
       const validate = () => {
         signal.throwIfAborted();
-        if (getOwner(ctx)?.client !== client) throw new Error("Pi Sync session was replaced.");
-        try {
-          client.validateDebugTool();
-        } catch {
-          throw new Error(PI_SYNC_BINDING_UNAVAILABLE);
-        }
+        if (getOwner(ctx) !== owner) throw new Error("Pi Sync session was replaced.");
       };
       validate();
       const { executeDebugTool } = await import("./debug-tool-execution.js").catch(() => {
@@ -36,7 +34,7 @@ export function registerPiSyncDebug(pi: ExtensionAPI, getOwner: (ctx: ExtensionC
         throw new Error("Pi Sync debug could not load.");
       });
       validate();
-      return executeDebugTool(action, ctx, client, signal, validate);
+      return run(owner, ctx, (owned) => executeDebugTool(action, owned, owner.owner.root, signal, validate));
     },
   });
 

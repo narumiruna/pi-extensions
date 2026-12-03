@@ -1,4 +1,4 @@
-export type * from "@narumitw/pi-sync-daemon/engine/settings/settings-validation";
+export type * from "../engine/settings/settings-validation.js";
 export {
   DEFAULT_ON_SWITCH,
   effectiveSyncSetupRemoteIdentity,
@@ -14,4 +14,4 @@ export {
   validateConfigName,
   validateSettingsDocument,
   validateUniqueRemoteSyncSetups,
-} from "@narumitw/pi-sync-daemon/engine/settings/settings-validation";
+} from "../engine/settings/settings-validation.js";

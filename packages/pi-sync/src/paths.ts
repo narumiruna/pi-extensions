@@ -1,4 +1,4 @@
-export type * from "@narumitw/pi-sync-daemon/engine/paths";
+export type * from "./engine/paths.js";
 export {
   assertWithinRoot,
   encodeKey,
@@ -9,4 +9,4 @@ export {
   safeJoin,
   safeName,
   toPosix,
-} from "@narumitw/pi-sync-daemon/engine/paths";
+} from "./engine/paths.js";

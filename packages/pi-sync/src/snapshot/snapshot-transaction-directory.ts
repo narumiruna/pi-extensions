@@ -1,5 +1,5 @@
-export type * from "@narumitw/pi-sync-daemon/engine/snapshot/snapshot-transaction-directory";
+export type * from "../engine/snapshot/snapshot-transaction-directory.js";
 export {
   pendingTransactionEntries,
   transactionRoot,
-} from "@narumitw/pi-sync-daemon/engine/snapshot/snapshot-transaction-directory";
+} from "../engine/snapshot/snapshot-transaction-directory.js";

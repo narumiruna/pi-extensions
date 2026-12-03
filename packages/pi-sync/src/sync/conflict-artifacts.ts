@@ -1,8 +1,8 @@
-export type * from "@narumitw/pi-sync-daemon/engine/sync/conflict-artifacts";
+export type * from "../engine/sync/conflict-artifacts.js";
 export {
   conflictArtifactFingerprint,
   conflictDirectory,
   conflictGroups,
   readConflictArtifact,
   saveConflictArtifact,
-} from "@narumitw/pi-sync-daemon/engine/sync/conflict-artifacts";
+} from "../engine/sync/conflict-artifacts.js";

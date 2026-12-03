@@ -2,6 +2,10 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { test, vi } from "vitest";
+import { createMockContext } from "../../../test/support.js";
+import { expectedRemoteHead } from "../src/backends/sync-backend.js";
+import type { CommandOptions } from "../src/commands/command-types.js";
 import {
   diff,
   doctor,
@@ -13,11 +17,7 @@ import {
   rollback,
   status,
   syncBoth,
-} from "@narumitw/pi-sync-daemon/engine/sync/sync-operations";
-import { test, vi } from "vitest";
-import { createMockContext } from "../../../test/support.js";
-import { expectedRemoteHead } from "../src/backends/sync-backend.js";
-import type { CommandOptions } from "../src/commands/command-types.js";
+} from "../src/engine/sync/sync-operations.js";
 import { loadConfig } from "../src/settings/config.js";
 import { localConfigPath } from "../src/settings/config-file.js";
 import type { SyncConfig } from "../src/settings/settings-types.js";

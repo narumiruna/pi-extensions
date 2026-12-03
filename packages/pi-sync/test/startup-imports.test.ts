@@ -4,8 +4,8 @@ import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { test } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
 import sync, { type SyncDependencies } from "../src/sync-extension.js";
-import { runRegisteredCommand } from "./daemon-test-helpers.js";
 import { withTempHome } from "./helpers.js";
+import { runRegisteredCommand } from "./registered-fixture.js";
 import { deferred } from "./startup-check-helpers.js";
 
 async function waitFor(predicate: () => boolean): Promise<void> {
@@ -54,7 +54,7 @@ test("Sync setup switching loads only for the use route and caches the module", 
       },
       loadSyncOperations: async () => {
         operationLoads += 1;
-        return import("@narumitw/pi-sync-daemon/engine/sync/sync-operations");
+        return import("../src/sync/sync-operations.js");
       },
     });
     const context = createMockContext({ hasUI: true, mode: "rpc" });
@@ -110,11 +110,13 @@ test("Sync operation loading rechecks cancellation before invoking a route", asy
     const pending = command.handler("diff", first.ctx);
     await waitFor(() => releaseLoad !== undefined);
     const replacement = createMockContext({ hasUI: true, mode: "rpc" });
-    await emit(mock, "session_start", { reason: "new" }, replacement.ctx);
+    const replaced = emit(mock, "session_start", { reason: "new" }, replacement.ctx);
     assert.ok(releaseLoad);
     releaseLoad();
     await pending;
+    await replaced;
     assert.equal(diffCalls, 0);
+    await emit(mock, "session_shutdown", { reason: "reload" }, replacement.ctx);
   });
 });
 
@@ -175,16 +177,19 @@ for (const boundary of ["session_start", "session_shutdown"] as const) {
         const pending = command.handler("help", context.ctx);
         try {
           await entered.promise;
-          await emit(
+          const nextContext = boundary === "session_start" ? createMockContext({ mode: "rpc" }).ctx : context.ctx;
+          const changed = emit(
             mock,
             boundary,
             { reason: boundary === "session_start" ? "new" : "reload" },
-            boundary === "session_start" ? createMockContext({ mode: "rpc" }).ctx : context.ctx,
+            nextContext,
           );
           release.resolve();
+          await changed;
           await pending;
           assert.equal(calls, 0);
           assert.deepEqual(context.notifications, []);
+          if (boundary === "session_start") await emit(mock, "session_shutdown", { reason: "reload" }, nextContext);
         } finally {
           release.resolve();
           await pending;
@@ -216,7 +221,7 @@ test("command loader failures are observable and do not prevent retry", async ()
     const command = mock.commands.get("sync");
     assert.ok(command);
     await command.handler("help", context.ctx);
-    assert.match(context.notifications.at(-1)?.message ?? "", /command unavailable: temporary command loader failure/u);
+    assert.match(context.notifications.at(-1)?.message ?? "", /temporary command loader failure/u);
     await command.handler("help", context.ctx);
     assert.equal(loads, 2);
     assert.equal(calls, 1);

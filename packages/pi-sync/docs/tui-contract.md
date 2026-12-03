@@ -6,7 +6,7 @@ This reference records the setting and transfer contracts used by the TUI. It do
 
 The `/sync` TUI manager uses Kit's public `ChoiceScreen` without search. It shows up to six choices and scrolls when more are available or the terminal is short. Ordinary rows contain only labels; the selected action's short description appears below the list. Selection survives a cancelled operation. Navigation, confirmation, cancellation, focus and constrained-height framing remain Kit-owned. Normal bracketed paste delivered by Pi does not navigate or activate actions. RPC keeps an unfiltered list with the established **Sync now** label and a **Done** exit; TUI displays **Sync…** for that same action.
 
-The homepage shows setup/storage, cached remote observations, last applied state and relevant automatic-transfer permissions. It does not render scheduler owners, leases, request accounting or candidate limits. Recorded background phases and successful background-transfer timestamps are explicitly historical; neither replaces a fresh remote check. Missing records show **not yet observed**, and unreadable or invalid records show **Unknown**. Last applied does not invent a timestamp or direction.
+The homepage shows the setup, destination, cached observation, last applied state, and relevant automatic-transfer permissions. Cached observations do not replace a fresh remote check. Last applied does not invent a timestamp or direction.
 
 **View differences** and `/sync diff` share the same read-only comparison. TUI lists changed paths as **Local only**, **Remote only**, or **Different**. Select a file to load its unified diff (`− Local`, `+ Remote`). The review floats on terminals with at least 24 columns and five rows when opened; smaller terminals use the inline view. Escape returns to the selected file and filter; Ctrl+C closes the review. Binary, over-limit, and session files show a notice instead of text. If the retained comparison expires or the setup changes, reopen **View differences** to refresh. The comparison uses neither the last sync as a baseline nor transfer permission. RPC retains the summary and does not request file bodies. **History** offers repair only when the active WebDAV snapshot is missing from History. It discloses the temporary conditional-write probe and history update before asking for consent and revalidates the reviewed setup and remote head before changing history.
 
@@ -16,14 +16,14 @@ Verification follows `docs/extension-conventions.md`, `docs/extension-settings.m
 
 ## Settings
 
-All settings are private to this device. There are no project overrides. Defaults and validation are defined in `src/settings/settings-validation.ts` and `src/settings/config.ts`; mutation is owned by `settings-management.ts` and `settings-store.ts`.
+All settings are private to this device. There are no project overrides. Defaults, validation, and persistence are owned by `src/engine/settings/`.
 
 | Row | Persisted fields and default | Scope | Save and effective time |
 | --- | --- | --- | --- |
 | Included paths | `sync.include`, explicit array | Current setup | Draft, then exact Save/Discard review; subsequent operations |
 | Compare included paths | `sync.include` | Current setup | Review remote policy and fresh head before save; does not transfer files without explicit Continue |
 | Machine-local fields | `sync.localFields`, absent | Current setup | Input and compatibility review; subsequent snapshots exclude whole settings.json root fields; directional migration required |
-| Automatic sync | `sync.automatic`, explicit boolean; setup proposes Off | Current setup | Immediate save; next session start checks once; subsequent shutdown pushes all selected content only if sessions included; reload skips shutdown push |
+| Automatic sync | `sync.automatic`, explicit boolean; setup proposes Off | Current setup | Immediate save; check once on the next TUI/RPC start; eligible TUI/RPC shutdown pushes all selected content only if sessions are included; reload skips shutdown push |
 | Startup transfer | `sync.automaticTransfer`, false | Current setup | Immediate save; enabling schedules next session start; independent of Automatic sync |
 | On setup switch | `onSwitch`, `ask-before-pull` | All setups | Immediate save; subsequent switches |
 | Storage location | `storage.bucket`, `branch`, `path` as applicable | Current setup | Reviewed save; changes future destination without moving remote history |
@@ -34,7 +34,7 @@ All settings are private to this device. There are no project overrides. Default
 | Max file size / Max directory size | `sync.maxFileSizeMiB`, `sync.maxDirectorySizeMiB`, both absent | Current setup | Independent inputs; review before upgrading the settings document to version 9; subsequent transfers only. See [transfer size limits](../skills/configure-pi-sync/references/configuration.md#transfer-size-limits). |
 | Skip secret scan | `skipSecretScan`, false | All setups | Immediate save; subsequent manual/automatic pushes |
 | Show sync status | `showStatus`, true | All setups | Immediate save and immediate status visibility change; notifications/widgets remain |
-| Debug mode | `debug`, false | All setups | Immediate save; Pi logging, timing display, and `pi_sync_debug` use the next TUI/RPC session start or `/reload`; daemon log uses the next owner or job boundary |
+| Debug mode | `debug`, false | All setups | Immediate save; logging, timing display, and `pi_sync_debug` use the next TUI/RPC session start or `/reload` |
 
 Opening foreground Settings cancels and drains startup work. Simple changes report saving, then one setting-specific confirmation or an error in Pi's notifications. Back does not undo successful saves; cancelling a draft or compatibility review leaves that change unsaved. In a transfer-size input or its version-upgrade review, Ctrl+C discards the draft and closes the `/sync` flow; ordinary cancellation returns to Settings. A failed save retains the previous document and effective/displayed value. Completed transfers are never undone by changing a preference.
 
@@ -42,9 +42,9 @@ Writers queue the complete read-modify-write operation, hold the cross-process l
 
 ### Debug mode verification
 
-The row retains its **On**/**Off** values, existing save queue, and failure rollback. Changing it does not change the current Pi session's captured preference. Timing reports still use custom transcript entries in TUI and notifications in RPC, with no protocol or model-context changes. Print and JSON modes add no client log writes. The daemon's separate file-logging preference comes from the root at its own boundaries, not from the client timing flag. See the [Debug mode reference](../skills/configure-pi-sync/references/configuration.md#debug-mode).
+The row retains its **On**/**Off** values, existing save queue, and failure rollback. Changing it does not change the current Pi session's captured preference. Timing reports still use custom transcript entries in TUI and notifications in RPC, with no protocol or model-context changes. Print and JSON modes do not write the log. See the [Debug mode reference](../skills/configure-pi-sync/references/configuration.md#debug-mode).
 
-Check the setting's save and rollback with non-default bindings and verify next-session activation in both directions. Exercise TUI and RPC timing delivery, cancellation and session replacement, and print/JSON framing. Separately verify concurrent client/daemon appends, unsafe file and write failure isolation, local-only snapshot and watcher policy, detached owner logging, and disablement without owner replacement. Use a package-directory RPC smoke and inspect both package archives; the earlier timing-only checks do not establish shared-file behavior.
+Check the setting's save and rollback with non-default bindings and verify next-session activation in both directions. Exercise TUI and RPC timing delivery, cancellation and session replacement, and print/JSON framing. Check unsafe log and write failure isolation, exclusion from snapshots, and activation after reload. Use a package-directory RPC smoke and check that the built package includes its docs and skill.
 
 ## Presentation decisions
 
@@ -73,11 +73,11 @@ Startup transfer summaries report the preference and prerequisites, not a claim 
 | Explicit `--yes` | Existing documented review bypass only | Mandatory migration, configured transfer size limits, and other safety checks remain |
 | Automatic startup / shutdown | No new modal; existing opt-in, capability, idle, all-or-nothing conflict and secret policies | `automatic-transfer.test.ts`, `startup-check.test.ts`, `backend-orchestration.test.ts` |
 
-TUI Pull and Push show directional counts and safety notes in the confirmation. Exact path rows are available in the read-only **View details** document. Older daemons can send the complete file list as the directional summary; the TUI moves only recognized path groups with verified counts out of that summary, without changing the exact details or the approval requirement. The configured Up and Down actions always select an option; selection-page bindings and the mouse wheel scroll the summary independently. Approval still requires displaying every row of the compact summary; a resize restarts the review. On a terminal too short to show the summary, resize to continue or cancel. RPC and History rollback retain full file lists in their existing confirmation protocols. All changed counts come from effective snapshot differences rather than raw merge decisions. Protected paths, preserved remote files, merged bytes, and withheld paths must be accounted for before rendering. Cancellation performs no transfer; pre-commit preparation may retain recovery evidence. After the commit boundary, existing completion/recovery rules apply instead of promising undo.
+TUI Pull and Push show directional counts and safety notes in the confirmation. Exact path rows are available in the read-only **View details** document. The configured Up and Down actions always select an option; selection-page bindings and the mouse wheel scroll the summary independently. Approval still requires displaying every row of the compact summary; a resize restarts the review. On a terminal too short to show the summary, resize to continue or cancel. RPC and History rollback retain full file lists in their existing confirmation protocols. All changed counts come from effective snapshot differences rather than raw merge decisions. Protected paths, preserved remote files, merged bytes, and withheld paths must be accounted for before rendering. Cancellation performs no transfer; pre-commit preparation may retain recovery evidence. After the commit boundary, existing completion/recovery rules apply instead of promising undo.
 
 ## Resource reload after a transfer
 
-If the user accepts the reload prompt after a pull or rollback, `/sync` waits for the daemon job and closes its dialogs before asking Pi to reload. Declining leaves the completed transfer in place without reloading. Reload still waits for session shutdown and daemon cleanup.
+If the user accepts the reload prompt after a pull or rollback, `/sync` finishes the operation and closes its dialogs before asking Pi to reload. Declining leaves the completed transfer in place without reloading. Reload waits for session shutdown and cleanup.
 
 RPC and the TUI harness verify this ordering. The native Fedora/tmux flow from [issue #1935](https://github.com/narumiruna/pi-extensions/issues/1935) was not run. To verify it, repeat the issue's loopback WebDAV steps with a temporary agent directory. After accepting reload, check that the progress display closes and the next editor input or `/sync` command works.
 
@@ -87,27 +87,25 @@ Manager opening and refresh remain observational and do not contact remote stora
 
 ## Quiet footer presentation
 
-Sync publishes optional semantic metadata alongside its unchanged raw `sync` status. A compatible footer hides normal standby, including another local monitoring owner, without stopping monitoring or changing election. Pi Statusline owns glyph selection, reason formatting, and visual suppression through the [extension-neutral v1 contract](https://github.com/narumiruna/pi-extensions/blob/main/packages/pi-statusline/docs/extension-status-protocol.md). Native footers, RPC observers, and older or absent consumers retain the original readable raw value.
+Sync publishes optional semantic metadata alongside its unchanged raw `sync` status. A compatible footer shows short markers for active work. Pi Statusline owns glyph selection, reason formatting, and visual suppression through the [extension-neutral v1 contract](https://github.com/narumiruna/pi-extensions/blob/main/packages/pi-statusline/docs/extension-status-protocol.md). Native footers, RPC observers, and older or absent consumers retain the original readable raw value.
 
 The producer inventory is:
 
 | Source | Existing raw status / branch | Semantic activity |
 | --- | --- | --- |
-| `continuous-sync.ts` | Waiting for changes; another local owner | `idle` |
-| `continuous-sync.ts` | Checking; syncing | `checking`; `working` |
-| `continuous-sync.ts` | Scheduled retry; blocked; private-state/settings repair | `retry`; `blocked`, with a safe short reason |
 | `startup-check.ts` | `sync ...` | `checking` |
 | `sync-queries.ts`; `remote-selection-ui.ts` | Setup and selected-content inspection | `checking` |
 | `sync-mutations.ts` | Push; pull | `pushing`; `pulling` |
-| `agent-sync.ts` | Model resolution | `resolving` |
 | `sync-attention.ts` | Local change; remote change; review | `local-change`; `remote-change`; `review` |
 | Status helper, command cleanup, automatic sync, and lifecycle cleanup | Clear; unannotated raw status; Show sync status Off | Withdraw optional metadata; raw behavior stays compatible |
 
-Failure classification stays in Sync. `transient`, `contention`, `stale`, `authentication`, `storage`, `unsafe`, `model`, `budget`, and `unknown` produce `temp`, `busy`, `stale`, `auth`, `storage`, `review`, `model`, `limit`, and `unknown`. Repair uses `repair`. A candidate's exhausted attempt count remains a model block; only the rolling request window uses `limit`. No short label grants permission, resets accounting, or replaces the existing recovery guidance.
+Status display does not grant permission or replace recovery guidance.
 
 The metadata request path is read-only. Publication and snapshot responses use public `sessionManager` identity, not the UI object. Old cleanup must not release a replacement publisher, including a reload with the same session manager. New subscribers request a snapshot after subscribing; late snapshots cannot replace later live activity or withdrawal. Missing or invalid metadata falls back to raw text rather than hiding an unknown state.
 
 ## Quiet footer verification
+
+The following evidence describes the original integration, before Autonomous sync, Continuous sync, and the daemon were retired.
 
 The 2026-11-08 display integration was audited against `docs/extension-conventions.md`, `docs/extension-settings.md`, and `docs/readme-conventions.md`. Producer changes add semantic annotations to existing raw statuses; authorization, scheduler election, request accounting, provider calls, resolver prompts, settings writers, widgets, and notifications remain unchanged. Independent complete-diff and follow-up reviews covered correctness, security, lifecycle, compatibility, regressions, and scope.
 

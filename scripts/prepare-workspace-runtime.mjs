@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { chmod, lstat, mkdtemp, readdir, realpath, rename, rm } from "node:fs/promises";
+import { lstat, mkdtemp, readdir, realpath, rename, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { build } from "esbuild";
 
@@ -27,11 +27,10 @@ async function outputExists(directory) {
   }
 }
 
-async function validateRuntime(packageRoot, staging, metadata, requiredEntries) {
+async function validateRuntime(packageRoot, staging, metadata) {
   const files = new Set((await listFiles(staging)).map((file) => resolve(staging, file)));
   const runtime = new Set([...files].filter((file) => file.endsWith(".js")));
-  for (const entry of requiredEntries)
-    if (!runtime.has(join(staging, entry))) throw new Error(`Workspace runtime is missing ${entry}`);
+  if (!runtime.has(join(staging, "index.js"))) throw new Error("Workspace runtime is missing index.js");
   for (const file of runtime) {
     if (!files.has(`${file}.map`)) throw new Error(`Workspace runtime is missing a source map: ${file}`);
   }
@@ -50,10 +49,7 @@ async function validateRuntime(packageRoot, staging, metadata, requiredEntries) 
 }
 
 // Git installs need runtime JavaScript only; the package build still owns declarations and prepack.
-export async function prepareWorkspaceRuntime(
-  packageRoot,
-  { renamePath = rename, requiredEntries = ["index.js"], executables = [] } = {},
-) {
+export async function prepareWorkspaceRuntime(packageRoot, { renamePath = rename } = {}) {
   packageRoot = await realpath(packageRoot);
   const output = join(packageRoot, "dist");
   await outputExists(output);
@@ -77,11 +73,7 @@ export async function prepareWorkspaceRuntime(
       metafile: true,
       logLevel: "silent",
     });
-    await validateRuntime(packageRoot, staging, result.metafile, requiredEntries);
-    for (const executable of executables) {
-      if (!requiredEntries.includes(executable)) throw new Error("Executable must be a required runtime entry.");
-      await chmod(join(staging, executable), 0o755);
-    }
+    await validateRuntime(packageRoot, staging, result.metafile);
     // Same-filesystem rename publication; simultaneous writers and crash recovery are not supported.
     const backup = join(packageRoot, `.workspace-runtime-backup-${randomUUID()}`);
     const previous = await outputExists(output);

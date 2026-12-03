@@ -1,4 +1,4 @@
-import { createEngineLoaders, type SyncLoaders } from "@narumitw/pi-sync-daemon/engine/sync/sync-loaders";
+import { createEngineLoaders, type SyncLoaders } from "../src/engine/sync/sync-loaders.js";
 
 export interface EngineTestDependencies {
   loadSyncInspection: SyncLoaders["inspection"];
@@ -6,7 +6,7 @@ export interface EngineTestDependencies {
   loadSnapshot: SyncLoaders["snapshot"];
   loadSyncState: SyncLoaders["syncState"];
 }
-/** Inject domain fixtures into the authoritative engine, not its IPC adapter. */
+/** Inject fixtures into engine operations without starting an extension session. */
 export function createEngineTestLoaders(dependencies: Partial<EngineTestDependencies> = {}): SyncLoaders {
   const defaults = createEngineLoaders();
   return {

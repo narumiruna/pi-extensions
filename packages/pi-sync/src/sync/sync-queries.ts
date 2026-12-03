@@ -1,2 +1,2 @@
-export type * from "@narumitw/pi-sync-daemon/engine/sync/sync-queries";
-export { diff, doctor, history, status } from "@narumitw/pi-sync-daemon/engine/sync/sync-queries";
+export type * from "../engine/sync/sync-queries.js";
+export { diff, doctor, history, status } from "../engine/sync/sync-queries.js";

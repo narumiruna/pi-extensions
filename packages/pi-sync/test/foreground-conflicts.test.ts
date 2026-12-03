@@ -2,14 +2,14 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { gunzipSync } from "node:zlib";
+import { test, vi } from "vitest";
+import { createMockContext } from "../../../test/support.js";
 import {
   DirectionalDestinationConflict,
   DirectionalReviewChangedError,
   needsDirectionalForce,
-} from "@narumitw/pi-sync-daemon/engine/sync/directional-conflict";
-import { pull, push } from "@narumitw/pi-sync-daemon/engine/sync/sync-operations";
-import { test, vi } from "vitest";
-import { createMockContext } from "../../../test/support.js";
+} from "../src/engine/sync/directional-conflict.js";
+import { pull, push } from "../src/engine/sync/sync-operations.js";
 import { readStateForConfig, statePathForConfig } from "../src/state/sync-state-store.js";
 import { snapshot, withTempHome } from "./helpers.js";
 import { createMergeFixture, mergeOptions } from "./merged-sync-fixture.js";

@@ -1,8 +1,8 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { configureEngineHost, engineHost } from "@narumitw/pi-sync-daemon/engine/host";
 import { expect, test, vi } from "vitest";
 import { createMockContext } from "../../../test/support.js";
+import { configureEngineHost, engineHost } from "../src/engine/host.js";
 import { type LocalConfigDocument, withConfigPublicationReadyHookForTest } from "../src/settings/config-file.js";
 import { updateLocalConfig } from "../src/settings/settings-store.js";
 import { describeManagerState } from "../src/ui/manager-state.js";

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { configureEngineHost, engineHost } from "@narumitw/pi-sync-daemon/engine/host";
 import { test } from "vitest";
+import { configureEngineHost, engineHost } from "../src/engine/host.js";
 import { createSnapshot } from "../src/snapshot/snapshot.js";
 import { applySnapshot } from "../src/snapshot/snapshot-apply.js";
 import { snapshot, withTempHome } from "./helpers.js";

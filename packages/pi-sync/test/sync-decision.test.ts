@@ -4,14 +4,14 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import path from "node:path";
 import { gzipSync } from "node:zlib";
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { inspectSync } from "@narumitw/pi-sync-daemon/engine/sync/sync-inspection";
-import { pull, push, status, syncBoth } from "@narumitw/pi-sync-daemon/engine/sync/sync-operations";
 import { createTuiHarness } from "@narumitw/pi-tui-kit/testing";
 import { test } from "vitest";
 import { createMockContext } from "../../../test/support.js";
 import { expectedRemoteHead } from "../src/backends/sync-backend.js";
 import { handleCommand } from "../src/commands/command-handler.js";
 import type { CommandOptions } from "../src/commands/command-types.js";
+import { inspectSync } from "../src/engine/sync/sync-inspection.js";
+import { pull, push, status, syncBoth } from "../src/engine/sync/sync-operations.js";
 import { loadConfig } from "../src/settings/config.js";
 import { localConfigPath } from "../src/settings/config-file.js";
 import type { Snapshot } from "../src/snapshot/snapshot-types.js";
@@ -371,7 +371,7 @@ test("direct pull retains its actionable notification instead of opening recover
         "pull",
         ctx as ExtensionCommandContext,
         new AbortController().signal,
-        createSyncLoaders({ loadSyncOperations: () => import("@narumitw/pi-sync-daemon/engine/sync/sync-operations") }),
+        createSyncLoaders({ loadSyncOperations: () => import("../src/sync/sync-operations.js") }),
         createSyncAttentionController(),
       );
     } finally {

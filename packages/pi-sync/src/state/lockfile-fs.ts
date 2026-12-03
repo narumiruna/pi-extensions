@@ -1,2 +1,2 @@
-export type * from "@narumitw/pi-sync-daemon/engine/state/lockfile-fs";
-export { LOCKFILE_FS_ADAPTER } from "@narumitw/pi-sync-daemon/engine/state/lockfile-fs";
+export type * from "../engine/state/lockfile-fs.js";
+export { LOCKFILE_FS_ADAPTER } from "../engine/state/lockfile-fs.js";

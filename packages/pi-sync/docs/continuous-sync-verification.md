@@ -60,7 +60,7 @@ Final verification:
 
 ## Startup timing report verification
 
-This evidence predates the shared log. Session-start capture still governs the client timing display; daemon file logging uses the root setting at the next applicable owner, job, or cycle boundary. See the [Debug mode verification](tui-contract.md#debug-mode-verification) for the separate shared-log checks, including quiet repeated unchanged polls.
+This evidence predates the shared log. Session-start capture still governs the client timing display; daemon file logging uses the root setting at the next applicable owner, job, or cycle boundary. The [legacy daemon guide](daemon-migration.md) describes the later shared-log design.
 
 Startup timing reports use native custom session entries in TUI and retain RPC notifications. Entry renderers and live append events were checked at the declared Pi peer floor. Tests verify transcript retention across renderer replacement and ordinary notifications, unchanged model context, control sanitization, and zero/narrow/resized rendering.
 

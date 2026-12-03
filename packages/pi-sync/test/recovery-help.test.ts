@@ -31,14 +31,26 @@ for (const failure of ["coexisting", "symlink", "non-directory"] as const) {
         const context = createMockContext({ mode });
         await mock.events.get("session_start")?.[0]?.({}, context.ctx);
         await mock.commands.get("sync")?.handler("push --yes", context.ctx);
-        assert.match(context.notifications.at(-1)?.message ?? "", /Use \/sync help/u);
+        assert.match(
+          context.notifications.at(-1)?.message ?? "",
+          /could not verify recovery.*Preserve journals and backups/iu,
+        );
         await mock.commands.get("sync")?.handler("help", context.ctx);
         assert.match(context.notifications.at(-1)?.message ?? "", /Usage: \/sync/u);
         await mock.commands.get("sync")?.handler("help extra", context.ctx);
         assert.equal(context.notifications.at(-1)?.level, "error");
-        await assert.rejects(async () => {
-          await mock.commands.get("sync")?.handler("unlock --stale", context.ctx);
-        });
+        const beforeUnlock = context.notifications.length;
+        await mock.commands.get("sync")?.handler("unlock --stale", context.ctx);
+        const unlockNotice = context.notifications.at(beforeUnlock);
+        assert.equal(unlockNotice?.level, "error");
+        assert.match(
+          unlockNotice?.message ?? "",
+          failure === "coexisting"
+            ? /Both legacy .*\.pisync and canonical .*pi-sync state directories exist/u
+            : failure === "symlink"
+              ? /canonical pi-sync state directory symbolic link/u
+              : /canonical pi-sync state path is not a directory/u,
+        );
         await mock.events.get("session_shutdown")?.[0]?.({ reason: "exit" }, context.ctx);
         assert.equal(loads, 0);
         assert.deepEqual(await fs.readdir(agentDir), before);

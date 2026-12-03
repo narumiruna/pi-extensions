@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
-import type { SyncLoaders } from "@narumitw/pi-sync-daemon/engine/sync/sync-loaders";
 import { test } from "vitest";
 import { createMockContext } from "../../../test/support.js";
+import type { SyncLoaders } from "../src/engine/sync/sync-loaders.js";
 import { loadConfig } from "../src/settings/config.js";
 import { localConfigPath } from "../src/settings/config-file.js";
 import { updateLocalConfig } from "../src/settings/settings-store.js";
@@ -48,7 +48,7 @@ test("excluding the entire sessions tree disables the legacy shutdown push befor
       });
       return current;
     });
-    const { pushSessionsOnShutdown } = await import("@narumitw/pi-sync-daemon/engine/sync/session-push");
+    const { pushSessionsOnShutdown } = await import("../src/engine/sync/session-push.js");
     let loaded = 0;
     const loaders = new Proxy(
       {},

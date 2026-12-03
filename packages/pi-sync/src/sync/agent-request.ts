@@ -1,2 +1,2 @@
-export type * from "@narumitw/pi-sync-daemon/engine/sync/agent-request";
-export { AgentResolutionRequired } from "@narumitw/pi-sync-daemon/engine/sync/agent-request";
+export type * from "../engine/sync/agent-request.js";
+export { AgentResolutionRequired } from "../engine/sync/agent-request.js";

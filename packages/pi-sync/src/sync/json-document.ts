@@ -1,7 +1,7 @@
-export type * from "@narumitw/pi-sync-daemon/engine/sync/json-document";
+export type * from "../engine/sync/json-document.js";
 export {
   jsonEqual,
   parseJsonObjectDocument,
   parseSettingsDocument,
   renderSettingsMembers,
-} from "@narumitw/pi-sync-daemon/engine/sync/json-document";
+} from "../engine/sync/json-document.js";

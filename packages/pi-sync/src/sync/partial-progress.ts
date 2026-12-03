@@ -1,2 +1,2 @@
-export type * from "@narumitw/pi-sync-daemon/engine/sync/partial-progress";
-export { acceptedMergeFiles, progressState } from "@narumitw/pi-sync-daemon/engine/sync/partial-progress";
+export type * from "../engine/sync/partial-progress.js";
+export { acceptedMergeFiles, progressState } from "../engine/sync/partial-progress.js";

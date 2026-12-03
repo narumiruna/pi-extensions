@@ -1,8 +1,8 @@
-export type * from "@narumitw/pi-sync-daemon/engine/backends/webdav/webdav-config";
+export type * from "../../engine/backends/webdav/webdav-config.js";
 export {
   normalizeWebDavIdentityUrl,
   normalizeWebDavPath,
   normalizeWebDavUrl,
   validateWebDavCredentials,
   validateWebDavNamespace,
-} from "@narumitw/pi-sync-daemon/engine/backends/webdav/webdav-config";
+} from "../../engine/backends/webdav/webdav-config.js";

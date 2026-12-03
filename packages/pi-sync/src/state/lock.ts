@@ -1,4 +1,4 @@
-export type * from "@narumitw/pi-sync-daemon/engine/state/lock";
+export type * from "../engine/state/lock.js";
 export {
   inspectLock,
   isLockGuardHeld,
@@ -7,4 +7,4 @@ export {
   readLock,
   unlock,
   withLock,
-} from "@narumitw/pi-sync-daemon/engine/state/lock";
+} from "../engine/state/lock.js";

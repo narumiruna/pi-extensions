@@ -1,4 +1,4 @@
-export type * from "@narumitw/pi-sync-daemon/engine/settings/settings-store";
+export type * from "../engine/settings/settings-store.js";
 export {
   configuredSyncSetupNames,
   loadOnSwitch,
@@ -7,4 +7,4 @@ export {
   readLocalConfigObject,
   requireSettings,
   updateLocalConfig,
-} from "@narumitw/pi-sync-daemon/engine/settings/settings-store";
+} from "../engine/settings/settings-store.js";

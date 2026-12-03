@@ -3,10 +3,9 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, test } from "vitest";
 import { decodeSnapshot } from "../src/snapshot/snapshot-codec.js";
-import { createRpcFixture, type RpcFixture } from "./daemon-rpc-fixture.js";
-import type { SyncRpc } from "./daemon-rpc-helpers.js";
-import { adoptFixtureRoot } from "./daemon-test-helpers.js";
 import { v3WebDavSettings } from "./helpers.js";
+import type { SyncRpc } from "./pi-rpc-client.js";
+import { createRpcFixture, type RpcFixture } from "./pi-rpc-fixture.js";
 
 let fixture: RpcFixture;
 let client: SyncRpc;
@@ -43,9 +42,8 @@ beforeEach(async (context) => {
       fs.writeFile(path.join(fixture.agent, "private", "shared.md"), "shared fixture\n"),
       fs.writeFile(path.join(fixture.agent, "private", "local.md"), "local fixture\n"),
     ]);
-    await fixture.startDaemon();
-    await adoptFixtureRoot(fixture.agent);
-    client = await fixture.connect();
+
+    client = fixture.connect();
     await client.start();
   });
 });

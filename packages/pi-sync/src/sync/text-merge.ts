@@ -1,4 +1,4 @@
-export type * from "@narumitw/pi-sync-daemon/engine/sync/text-merge";
+export type * from "../engine/sync/text-merge.js";
 export {
   edits,
   isMergeTextPath,
@@ -7,4 +7,4 @@ export {
   TEXT_LIMIT,
   TEXT_MERGE_WORK_LIMIT,
   text,
-} from "@narumitw/pi-sync-daemon/engine/sync/text-merge";
+} from "../engine/sync/text-merge.js";

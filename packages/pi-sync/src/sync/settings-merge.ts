@@ -1,6 +1,6 @@
-export type * from "@narumitw/pi-sync-daemon/engine/sync/settings-merge";
+export type * from "../engine/sync/settings-merge.js";
 export {
   COUPLED_FIELDS,
   mergeAcceptedSettingsPackages,
   mergeSettingsJson,
-} from "@narumitw/pi-sync-daemon/engine/sync/settings-merge";
+} from "../engine/sync/settings-merge.js";

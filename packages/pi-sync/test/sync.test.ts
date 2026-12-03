@@ -3,7 +3,6 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
-import { syncBoth } from "@narumitw/pi-sync-daemon/engine/sync/sync-operations";
 import { createTuiHarness } from "@narumitw/pi-tui-kit/testing";
 import { test } from "vitest";
 import {
@@ -19,6 +18,7 @@ import {
   usage,
   validateCommandOptions,
 } from "../src/commands/command.js";
+import { syncBoth } from "../src/engine/sync/sync-operations.js";
 import { loadConfig, syncConfigReviewFingerprint } from "../src/settings/config.js";
 import { localConfigPath } from "../src/settings/config-file.js";
 import { readLocalConfigObject, updateLocalConfig } from "../src/settings/settings-store.js";
@@ -48,7 +48,7 @@ test("sync command catalog and usage document setup-addressing routes", () => {
     usage(),
     /`profiles`|`targets`|--target|\/sync (status|doctor|config)|^Commands:.*\b(?:doctor|config)\b/mu,
   );
-  assert.match(usage(), /\/sync daemon status/u);
+  assert.doesNotMatch(usage(), /\/sync daemon (?:status|recover|handover)/u);
   assert.match(usage(), /\/sync → Settings/u);
   const readme = readFileSync(`${process.cwd()}/packages/pi-sync/README.md`, "utf8");
   for (const command of SYNC_COMMANDS) {
@@ -82,11 +82,8 @@ test("argument completion retains prior tokens and completes known setup names",
   assert.ok(completeSyncArguments("")?.some((item) => item.value === "diff"));
   assert.ok(completeSyncArguments("diff --s")?.some((item) => item.value === "diff --setup"));
   assert.ok(completeSyncArguments("diff --setup w")?.some((item) => item.value === "diff --setup work"));
-  assert.deepEqual(
-    completeSyncArguments("daemon st")?.map(({ value }) => value),
-    ["daemon status"],
-  );
-  for (const retired of ["status", "doctor", "config"]) {
+  assert.equal(completeSyncArguments("daemon st"), null);
+  for (const retired of ["status", "doctor", "config", "daemon"]) {
     assert.ok(!completeSyncArguments("")?.some((item) => item.value === retired));
     for (const suffix of ["", " ", " --s", " --setup ", " --setup w"]) {
       assert.equal(completeSyncArguments(`${retired}${suffix}`), null);
@@ -150,16 +147,22 @@ test("migrate-state TUI cancellation leaves legacy state unchanged", async () =>
     writeFileSync(path.join(legacy, "default.state.json"), "state");
     const mock = createMockPi();
     sync(mock.pi);
+    let confirmations = 0;
     const { ctx, notifications } = createMockContext({
       mode: "tui",
-      confirm: async () => false,
+      confirm: async (title: string) => {
+        assert.match(title, /migrate pi-sync state directory/iu);
+        confirmations++;
+        return false;
+      },
     });
 
     await mock.commands.get("sync")?.handler("migrate-state", ctx);
 
     assert.equal(readFileSync(path.join(legacy, "default.state.json"), "utf8"), "state");
     assert.equal(existsSync(path.join(agentDir, "pi-sync")), false);
-    assert.ok(notifications.some((notification) => /migration cancelled/u.test(notification.message)));
+    assert.equal(confirmations, 1);
+    assert.ok(!notifications.some((notification) => /Migrated pi-sync state/u.test(notification.message)));
   });
 });
 
@@ -174,13 +177,15 @@ test.each(["tui", "rpc"] as const)(
     await command.handler(" status --setup work", ctx);
     await command.handler("doctor --yes", ctx);
     await command.handler("config --setup work", ctx);
+    await command.handler("daemon status", ctx);
     assert.deepEqual(
       notifications.map(({ level }) => level),
-      ["warning", "warning", "warning"],
+      ["warning", "warning", "warning", "warning"],
     );
     assert.match(notifications[0]?.message ?? "", /\/sync status was retired.*\/sync diff.*Debug mode/u);
     assert.match(notifications[1]?.message ?? "", /\/sync doctor was retired.*\/sync → Settings.*History/u);
     assert.match(notifications[2]?.message ?? "", /\/sync config was retired.*\/sync → Settings/u);
+    assert.match(notifications[3]?.message ?? "", /\/sync daemon was retired.*compatible CLI/u);
   },
 );
 
@@ -575,7 +580,7 @@ test("startup selection mismatch stays passive until the user opens the manager"
         return undefined;
       },
     });
-    const { pushSessionsOnShutdown } = await import("@narumitw/pi-sync-daemon/engine/sync/session-push");
+    const { pushSessionsOnShutdown } = await import("../src/engine/sync/session-push.js");
     await assert.rejects(
       pushSessionsOnShutdown(
         shutdown.ctx,

@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { inspectSync } from "@narumitw/pi-sync-daemon/engine/sync/sync-inspection";
 import { test } from "vitest";
 import type { RemoteHead, SyncBackend } from "../src/backends/sync-backend.js";
+import { inspectSync } from "../src/engine/sync/sync-inspection.js";
 import { loadConfig } from "../src/settings/config.js";
 import { localConfigPath } from "../src/settings/config-file.js";
 import { statePathForConfig, writeStateForConfig } from "../src/state/sync-state-store.js";

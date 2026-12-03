@@ -1,4 +1,4 @@
-export type * from "@narumitw/pi-sync-daemon/engine/snapshot/snapshot";
+export type * from "../engine/snapshot/snapshot.js";
 export {
   canonicalSnapshotPathForConfig,
   collectFiles,
@@ -17,4 +17,4 @@ export {
   snapshotIncludesSessions,
   snapshotTarget,
   snapshotWithoutSessions,
-} from "@narumitw/pi-sync-daemon/engine/snapshot/snapshot";
+} from "../engine/snapshot/snapshot.js";

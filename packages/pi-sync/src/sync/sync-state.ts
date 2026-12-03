@@ -1,4 +1,4 @@
-export type * from "@narumitw/pi-sync-daemon/engine/sync/sync-state";
+export type * from "../engine/sync/sync-state.js";
 export {
   canPullRemoteSessionsOnFirstSync,
   canPullRemoteSettingsOnFirstSync,
@@ -15,4 +15,4 @@ export {
   snapshotHashesMatchState,
   snapshotsMatch,
   syncPolicyChanged,
-} from "@narumitw/pi-sync-daemon/engine/sync/sync-state";
+} from "../engine/sync/sync-state.js";

@@ -1,8 +1,8 @@
-export type * from "@narumitw/pi-sync-daemon/engine/backends/git/git-config";
+export type * from "../../engine/backends/git/git-config.js";
 export {
   normalizeGitBranch,
   normalizeGitDirectory,
   normalizeGitRemote,
   normalizeGitRemoteIdentity,
   validateGitNamespace,
-} from "@narumitw/pi-sync-daemon/engine/backends/git/git-config";
+} from "../../engine/backends/git/git-config.js";

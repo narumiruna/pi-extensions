@@ -1,4 +1,4 @@
-export type * from "@narumitw/pi-sync-daemon/engine/sync/local-fields";
+export type * from "../engine/sync/local-fields.js";
 export {
   normalizeLocalFields,
   overlayLocalFields,
@@ -6,4 +6,4 @@ export {
   sameLocalFields,
   validatePortableSnapshot,
   validateSnapshotFieldPolicy,
-} from "@narumitw/pi-sync-daemon/engine/sync/local-fields";
+} from "../engine/sync/local-fields.js";

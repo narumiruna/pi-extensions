@@ -1,6 +1,6 @@
-export type * from "@narumitw/pi-sync-daemon/engine/snapshot/snapshot-root-transition";
+export type * from "../engine/snapshot/snapshot-root-transition.js";
 export {
   prepareSessionRootTransition,
   resolveTransitionSessionRoot,
   validateSessionRootTransition,
-} from "@narumitw/pi-sync-daemon/engine/snapshot/snapshot-root-transition";
+} from "../engine/snapshot/snapshot-root-transition.js";

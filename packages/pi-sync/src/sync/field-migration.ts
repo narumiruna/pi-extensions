@@ -1,2 +1,2 @@
-export type * from "@narumitw/pi-sync-daemon/engine/sync/field-migration";
-export { confirmFieldMigration } from "@narumitw/pi-sync-daemon/engine/sync/field-migration";
+export type * from "../engine/sync/field-migration.js";
+export { confirmFieldMigration } from "../engine/sync/field-migration.js";

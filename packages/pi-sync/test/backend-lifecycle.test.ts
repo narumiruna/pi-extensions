@@ -3,12 +3,11 @@ import { once } from "node:events";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import path from "node:path";
-import { pushSessionsOnShutdown } from "@narumitw/pi-sync-daemon/engine/sync/session-push";
 import { test } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
+import { pushSessionsOnShutdown } from "../src/engine/sync/session-push.js";
 import { localConfigPath } from "../src/settings/config-file.js";
 import sync from "../src/sync.js";
-import { adoptFixtureRoot } from "./daemon-test-helpers.js";
 import { v3S3Settings, v3WebDavSettings, withTempHome } from "./helpers.js";
 import { S3ProbeHarness } from "./s3-probe-harness.js";
 import { deferred, observeCheckCompletion } from "./startup-check-helpers.js";
@@ -92,7 +91,6 @@ test("WebDAV lifecycle ignores deprecated S3 auto-sync environment overrides", (
     const mock = createMockPi();
     const context = createMockContext({ mode: "rpc" });
     try {
-      await adoptFixtureRoot(agentDir);
       sync(mock.pi);
       const completion = observeCheckCompletion(context.ctx);
       await mock.events.get("session_start")?.[0]?.({}, context.ctx);

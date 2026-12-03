@@ -1,1 +1,1 @@
-export type * from "@narumitw/pi-sync-daemon/engine/settings/settings-types";
+export type * from "../engine/settings/settings-types.js";

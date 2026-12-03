@@ -4,7 +4,6 @@ import type { AgentEvidence } from "../src/sync/agent-candidate.js";
 import { AGENT_TIMEOUT_MS } from "../src/sync/agent-policy.js";
 import { runAgentResolver } from "../src/sync/agent-runner.js";
 import { agentContext, selectRemote } from "./agent-test-helpers.js";
-import { engineSdk } from "./engine-sdk.js";
 import { deferred } from "./startup-check-helpers.js";
 
 const evidence: AgentEvidence = {
@@ -16,7 +15,7 @@ const evidence: AgentEvidence = {
 for (const boundary of ["validation", "reservation", "reserved-validation", "postresponse"] as const)
   for (const cancellation of ["deadline", "caller"] as const)
     test(`${cancellation} drains ${boundary} before resolver disposal and prevents late acceptance`, async () => {
-      const { AgentSession } = await engineSdk();
+      const { AgentSession } = await import("@earendil-works/pi-coding-agent");
       vi.useFakeTimers();
       const dispose = vi.spyOn(AgentSession.prototype, "dispose");
       const entered = deferred();

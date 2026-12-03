@@ -1,5 +1,7 @@
 # Pi 1.6 upgrade verification
 
+This record describes the tested revisions. Its Sync Daemon evidence predates [daemon retirement](../../packages/pi-sync/docs/daemon-retirement.md).
+
 ## Dependency review
 
 A normal resolution from the previous lock rejected Pi 1.6.0 under npm's

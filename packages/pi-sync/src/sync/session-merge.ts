@@ -1,2 +1,2 @@
-export type * from "@narumitw/pi-sync-daemon/engine/sync/session-merge";
-export { mergeSession, validateSession } from "@narumitw/pi-sync-daemon/engine/sync/session-merge";
+export type * from "../engine/sync/session-merge.js";
+export { mergeSession, validateSession } from "../engine/sync/session-merge.js";

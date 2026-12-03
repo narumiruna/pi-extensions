@@ -1,9 +1,21 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { copyFile, cp, mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  copyFile,
+  cp,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { beforeEach, describe, test } from "vitest";
 
@@ -154,7 +166,8 @@ for (const failure of ["backup", "publication", "first-publication", "restoratio
       if (failure === "restoration") {
         assert.deepEqual(await inventory(backup), { "previous.js": "previous" });
         assert.equal(existsSync(join(root, "dist")), false);
-        assert.deepEqual((await readdir(root)).sort(), [backup.slice(root.length + 1), "package.json", "src"].sort());
+        assert.equal(dirname(backup), await realpath(root));
+        assert.deepEqual((await readdir(root)).sort(), [basename(backup), "package.json", "src"].sort());
       } else if (failure === "first-publication") {
         assert.deepEqual((await readdir(root)).sort(), ["package.json", "src"]);
       } else await assertPrevious(root);
@@ -175,28 +188,23 @@ for (const kind of ["file", "symlink", "dangling symlink"] as const) {
   });
 }
 
-type SmokeOperation = { surface: "files" } | { surface: "sync"; daemonPID: number };
+type SmokeSurface = "files" | "sync";
 
 describe.for(["files", "sync"] as const)("clean production Git preparation: %s", (surface) => {
   let smoke: ReturnType<typeof runSmoke>;
-  let operation: SmokeOperation;
 
   beforeEach(async ({ onTestFinished }) => {
     const checkout = await mkdtemp(join(tmpdir(), "prepare-git-production-"));
     let ownedSmoke: ReturnType<typeof runSmoke> | undefined;
-    let ownedDaemon: ReturnType<typeof startProductionDaemon> | undefined;
     onTestFinished(async () => {
       try {
         await ownedSmoke?.dispose();
       } finally {
-        try {
-          await ownedDaemon?.dispose();
-        } finally {
-          await rm(checkout, { recursive: true, force: true });
-        }
+        await rm(checkout, { recursive: true, force: true });
       }
     });
-    for (const packageId of ["pi-tui-kit", "pi-files", "pi-sync-daemon", "pi-sync"]) {
+    const testedPackage = `pi-${surface}`;
+    for (const packageId of ["pi-tui-kit", testedPackage]) {
       const target = join(checkout, "packages", packageId);
       await mkdir(target, { recursive: true });
       await copyFile(resolve("packages", packageId, "package.json"), join(target, "package.json"));
@@ -207,7 +215,6 @@ describe.for(["files", "sync"] as const)("clean production Git preparation: %s",
       "scripts/prepare.mjs",
       "scripts/prepare-kit-runtime.mjs",
       "scripts/prepare-workspace-runtime.mjs",
-      "scripts/prepare-daemon-runtime.mjs",
       "packages/pi-inspect/scripts/build.mjs",
     ]) {
       await mkdir(dirname(join(checkout, file)), { recursive: true });
@@ -221,41 +228,33 @@ describe.for(["files", "sync"] as const)("clean production Git preparation: %s",
     await writeFile(join(checkout, "packages/pi-inspect/src/web/app.css"), "body { color: red; }");
     const rootManifest = JSON.parse(await readFile(resolve("package.json"), "utf8"));
     const kitManifest = JSON.parse(await readFile(resolve("packages/pi-tui-kit/package.json"), "utf8"));
-    const filesManifest = JSON.parse(await readFile(resolve("packages/pi-files/package.json"), "utf8"));
-    const daemonManifest = JSON.parse(await readFile(resolve("packages/pi-sync-daemon/package.json"), "utf8"));
-    const syncManifest = JSON.parse(await readFile(resolve("packages/pi-sync/package.json"), "utf8"));
-    const source = await inventory(resolve("packages/pi-files/src"));
-    assert.deepEqual(await inventory(join(checkout, "packages/pi-files/src")), source);
-    for (const file of ["index.ts", "files.ts", "file-context.ts", "scope/edit-scope.ts", "scope/picker.ts"]) {
-      assert.ok(Object.hasOwn(source, file), `production fixture must include ${file}`);
+    const testedManifest = JSON.parse(await readFile(resolve("packages", testedPackage, "package.json"), "utf8"));
+    const testedRoot = join(checkout, "packages", testedPackage);
+    if (surface === "files") {
+      const source = await inventory(resolve("packages/pi-files/src"));
+      assert.deepEqual(await inventory(join(testedRoot, "src")), source);
+      for (const file of ["index.ts", "files.ts", "file-context.ts", "scope/edit-scope.ts", "scope/picker.ts"]) {
+        assert.ok(Object.hasOwn(source, file), `production fixture must include ${file}`);
+      }
     }
-    assert.equal(existsSync(join(checkout, "packages/pi-files/dist")), false);
+    assert.equal(existsSync(join(testedRoot, "dist")), false);
     const dependencies = new Set([
       ...Object.keys(rootManifest.dependencies),
       ...Object.keys(kitManifest.dependencies),
       ...Object.keys(kitManifest.peerDependencies),
-      ...Object.keys(filesManifest.dependencies).filter((name) => name !== "@narumitw/pi-tui-kit"),
-      ...Object.keys(filesManifest.peerDependencies),
-      ...Object.keys(daemonManifest.dependencies),
-      ...Object.keys(syncManifest.peerDependencies),
+      ...Object.keys(testedManifest.dependencies).filter((name) => name !== "@narumitw/pi-tui-kit"),
+      ...Object.keys(testedManifest.peerDependencies),
     ]);
     for (const name of dependencies) {
       const target = join(checkout, "node_modules", name);
       await mkdir(dirname(target), { recursive: true });
-      await symlink(resolve("node_modules", name), target, "dir");
+      const nested = resolve("packages", testedPackage, "node_modules", name);
+      await symlink(existsSync(nested) ? nested : resolve("node_modules", name), target, "dir");
     }
     const kit = join(checkout, "packages/pi-tui-kit");
     const kitLink = join(checkout, "node_modules/@narumitw/pi-tui-kit");
     await mkdir(dirname(kitLink), { recursive: true });
     await symlink(kit, kitLink, "dir");
-    const daemon = join(checkout, "packages/pi-sync-daemon");
-    await symlink(daemon, join(checkout, "node_modules", daemonManifest.name), "dir");
-    for (const name of Object.keys(daemonManifest.dependencies)) {
-      const nested = resolve("packages/pi-sync-daemon/node_modules", name);
-      const target = join(daemon, "node_modules", name);
-      await mkdir(dirname(target), { recursive: true });
-      await symlink(existsSync(nested) ? nested : resolve("node_modules", name), target, "dir");
-    }
     assert.equal(existsSync(join(kit, "dist")), false);
     assert.equal(existsSync(join(kit, "scripts")), false, "the production fixture has no TypeScript build script");
     const result = spawnSync(process.execPath, ["scripts/prepare.mjs"], {
@@ -266,9 +265,7 @@ describe.for(["files", "sync"] as const)("clean production Git preparation: %s",
     assert.equal(result.status, 0, result.stderr);
     const generated = await inventory(join(kit, "dist"));
     assert.ok(generated["index.js"]);
-    assert.ok(existsSync(join(daemon, "dist/index.js")));
-    assert.ok(existsSync(join(daemon, "dist/cli.js")));
-    assert.equal(existsSync(join(daemon, "dist/index.d.ts")), false);
+    assert.equal(existsSync(join(testedRoot, "dist")), false);
     assert.equal(
       Object.keys(generated).some((file) => file.endsWith(".ts")),
       false,
@@ -277,19 +274,14 @@ describe.for(["files", "sync"] as const)("clean production Git preparation: %s",
     await writeFile(join(checkout, "smoke.mjs"), productionSmoke);
     ownedSmoke = smoke = runSmoke(checkout);
     await smoke.ready;
-    if (surface === "sync") {
-      // Own the foreground service directly, including when the smoke child times out.
-      ownedDaemon = startProductionDaemon(checkout);
-      await ownedDaemon.ready;
-      operation = { surface, daemonPID: ownedDaemon.pid };
-    } else {
-      operation = { surface };
-    }
   });
 
   test("loads and exercises root-listed source through native Jiti", async () => {
-    const evidence = await smoke.run(operation);
-    assert.match(evidence, surface === "files" ? /PASS Files and Kit lazy menus/u : /PASS Sync source and daemon/u);
+    const evidence = await smoke.run(surface);
+    assert.match(
+      evidence,
+      surface === "files" ? /PASS Files and Kit lazy menus/u : /PASS Sync source and lazy commands/u,
+    );
   });
 });
 
@@ -347,10 +339,10 @@ function runSmoke(checkout: string) {
   void completion.catch(() => {});
   return {
     ready,
-    run: async (operation: SmokeOperation) => {
+    run: async (surface: SmokeSurface) => {
       await ready;
       deadline = setTimeout(() => child.kill("SIGKILL"), 4000);
-      child.send({ type: "run", ...operation });
+      child.send({ type: "run", surface });
       return completion;
     },
     dispose: async () => {
@@ -358,63 +350,6 @@ function runSmoke(checkout: string) {
       if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
       await joinChild;
       await completion.catch(() => {});
-    },
-  };
-}
-
-function startProductionDaemon(checkout: string) {
-  const child = spawn(
-    process.execPath,
-    ["packages/pi-sync-daemon/dist/cli.js", "serve", "--root", join(checkout, "agent")],
-    {
-      cwd: checkout,
-      stdio: ["ignore", "ignore", "pipe", "ipc"],
-    },
-  );
-  let started = false;
-  let failure = "";
-  let resolveReady!: () => void;
-  let rejectReady!: (error: Error) => void;
-  const ready = new Promise<void>((resolve, reject) => {
-    resolveReady = resolve;
-    rejectReady = reject;
-  });
-  child.stderr?.on("data", (value) => {
-    failure = (failure + String(value)).slice(-4096);
-  });
-  child.once("error", rejectReady);
-  child.on("message", (message) => {
-    if ((message as { type?: string })?.type === "ready") {
-      started = true;
-      resolveReady();
-    }
-  });
-  const closed = new Promise<void>((done) =>
-    child.once("close", (code) => {
-      if (!started) rejectReady(new Error(`Production daemon startup failed (${code}): ${failure}`));
-      done();
-    }),
-  );
-  return {
-    get pid() {
-      const pid = child.pid;
-      assert.ok(pid);
-      return pid;
-    },
-    ready,
-    async dispose() {
-      if (child.exitCode !== null || child.signalCode !== null) {
-        await closed;
-        return;
-      }
-      child.kill("SIGTERM");
-      // Readiness was observed before any bounded graceful-shutdown deadline starts.
-      const deadline = started ? setTimeout(() => child.kill("SIGKILL"), 1000) : undefined;
-      try {
-        await closed;
-      } finally {
-        clearTimeout(deadline);
-      }
     },
   };
 }
@@ -450,8 +385,8 @@ if (run.surface === "files") {
   console.log("PASS Files and Kit lazy menus");
 } else {
   assert.equal(run.surface, "sync");
-  await smokeSync(run.daemonPID);
-  console.log("PASS Sync source and daemon");
+  await smokeSync();
+  console.log("PASS Sync source and lazy commands");
 }
 
 async function smokeFiles() {
@@ -528,35 +463,40 @@ async function smokeFiles() {
   }
 }
 
-async function smokeSync(daemonPID) {
-  const syncEntry = manifest.pi.extensions.find(file => file === "./packages/pi-sync/src/index.ts");
-  assert.ok(syncEntry);
-  const syncLoader = new sdk.DefaultResourceLoader({ cwd: process.cwd(), agentDir: process.env.PI_CODING_AGENT_DIR, settingsManager: sdk.SettingsManager.inMemory({}), additionalExtensionPaths: [join(process.cwd(), syncEntry)] });
-  await syncLoader.reload(); const syncLoaded = syncLoader.getExtensions(); assert.deepEqual(syncLoaded.errors, []);
-  let activeToolNames = [];
-  syncLoaded.runtime.getActiveTools = () => [...activeToolNames];
-  syncLoaded.runtime.setActiveTools = (names) => { activeToolNames = [...names]; };
-  const syncExtension = syncLoaded.extensions[0]; assert.ok(syncExtension);
-  const syncNotices = [];
+async function smokeSync() {
+  const entry = "./packages/pi-sync/src/index.ts";
+  assert.ok(manifest.pi.extensions.includes(entry));
+  const loader = new sdk.DefaultResourceLoader({
+    cwd: process.cwd(), agentDir: process.env.PI_CODING_AGENT_DIR,
+    settingsManager: sdk.SettingsManager.inMemory({}),
+    additionalExtensionPaths: [join(process.cwd(), entry)],
+  });
+  await loader.reload();
+  const loaded = loader.getExtensions();
+  const notices = [];
   const syncCtx = {
     ...ctx, mode: "rpc", sessionManager: { getSessionId: () => "production-sync" },
-    ui: { notify: (message) => syncNotices.push(message), setWidget() {}, setStatus() {} },
+    ui: { notify: (message, level) => notices.push({ message, level }), setWidget() {}, setStatus() {} },
+  };
+  const extension = loaded.extensions[0];
+  const emit = async (type, reason) => {
+    for (const handler of extension?.handlers.get(type) ?? []) await handler({ type, reason }, syncCtx);
   };
   try {
-    for(const handler of syncExtension.handlers.get("session_start")??[]) await handler({type:"session_start",reason:"startup"},syncCtx);
-    await syncExtension.commands.get("sync").handler("help",syncCtx);
-    assert.ok(syncNotices.some(message=>message.includes("daemon [")));
-    const api=await import("@narumitw/pi-sync-daemon");
-    assert.equal((await api.findDaemon(process.env.PI_CODING_AGENT_DIR)).identity.pid, daemonPID);
-    const owner=await api.ensureDaemon(process.env.PI_CODING_AGENT_DIR);
-    try {
-      assert.equal(owner.identity.pid, daemonPID);
-      assert.equal((await api.findDaemon(process.env.PI_CODING_AGENT_DIR)).identity.instance,owner.identity.instance);
-    }
-    finally { await api.stopDaemon(process.env.PI_CODING_AGENT_DIR); }
+    assert.deepEqual(loaded.errors, []);
+    assert.equal(loaded.extensions.length, 1);
+    assert.equal(extension.path, join(process.cwd(), entry));
+    loaded.runtime.getActiveTools = () => [];
+    await emit("session_start", "startup");
+    await extension.commands.get("sync").handler("help", syncCtx);
+    assert.ok(notices.some(({ message, level }) => level === "info" && message.includes("/sync")), JSON.stringify(notices));
+    assert.ok(notices.every(({ level }) => level !== "error"), JSON.stringify(notices));
   } finally {
-    for(const handler of syncExtension.handlers.get("session_shutdown")??[]) await handler({type:"session_shutdown",reason:"reload"},syncCtx);
-    syncLoaded.runtime.invalidate("production sync Git smoke complete");
+    try {
+      await emit("session_shutdown", "reload");
+    } finally {
+      loaded.runtime.invalidate("production Sync Git smoke complete");
+    }
   }
 }
 `;

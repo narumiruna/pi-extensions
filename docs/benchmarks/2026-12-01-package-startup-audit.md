@@ -1,6 +1,6 @@
 # Package startup audit
 
-For the retained changes and final measurements, see the [implementation follow-up](2026-12-02-package-startup-follow-up.md).
+For the retained changes and final measurements, see the [implementation follow-up](2026-12-02-package-startup-follow-up.md). The daemon measurements and recommendations are historical and do not apply to [in-process Pi Sync](../../packages/pi-sync/docs/daemon-retirement.md).
 
 The largest measured difference is the entrypoint: loading all 36 extension packages reached the first RPC response in **0.56 s warm / 3.88 s cold**, versus **2.19 s / 6.07 s** for all 36 repository source entrypoints. The no-extension control was **0.19 s / 0.18 s**. Use the package entrypoint when diagnosing installed-user performance. Source timing is still relevant to Git installs and repository development. Do not extrapolate these workloads to users who load only a few extensions.
 

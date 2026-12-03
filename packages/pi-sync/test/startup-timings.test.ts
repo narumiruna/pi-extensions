@@ -3,16 +3,15 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { setImmediate } from "node:timers/promises";
-import { inspectSync } from "@narumitw/pi-sync-daemon/engine/sync/sync-inspection";
 import { test, vi } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
+import { inspectSync } from "../src/engine/sync/sync-inspection.js";
 import { loadConfig, loadConfigForCheck, syncCheckConfigFingerprint } from "../src/settings/config.js";
 import { legacyLocalConfigPath, localConfigPath } from "../src/settings/config-file.js";
 import { localConfigTemplate, updateLocalConfig } from "../src/settings/settings-store.js";
 import { validateSettingsDocument } from "../src/settings/settings-validation.js";
 import { createStartupTimings } from "../src/sync/startup-timings.js";
 import { STARTUP_TIMING_ENTRY, type StartupTimingEntry } from "../src/ui/startup-timings-entry.js";
-import { adoptFixtureRoot } from "./daemon-test-helpers.js";
 import { v3S3Settings, withTempHome } from "./helpers.js";
 import { contextUi, deferred, inspectionFixture, observeCheckCompletion } from "./startup-check-helpers.js";
 
@@ -43,7 +42,7 @@ async function configured(
     Object.assign(settings.syncSetups.home.sync, { automaticTransfer: transfer });
     await fs.writeFile(legacy ? legacyLocalConfigPath() : localConfigPath(), JSON.stringify(settings), { mode: 0o600 });
     await fs.writeFile(path.join(root, "settings.json"), "{}\n");
-    await adoptFixtureRoot(root);
+
     await run();
   });
 }
@@ -152,7 +151,6 @@ for (const debug of [undefined, false, true]) {
               assertCompletedTimingReport(output[0]?.message, "local initialization", [
                 "transaction recovery",
                 "settings read",
-                "config resolution",
               ]);
               assertCompletedTimingReport(output[1]?.message, "background startup", [
                 "inspection import",
@@ -163,72 +161,12 @@ for (const debug of [undefined, false, true]) {
             await mock.events.get("session_shutdown")?.[0]?.({ reason: "reload" }, context.ctx);
           }
         },
-        // The daemon cannot bootstrap a legacy document: it must queue initialization to migrate it.
+        // Exercise the timing report while the loader migrates a legacy filename.
         { legacy: true },
       );
     });
   }
 }
-
-for (const mode of ["tui", "rpc"] as const) {
-  test(`accepted startup bootstrap reports only settings read and total in ${mode}`, async () => {
-    await withTempHome(async (root) => {
-      await fs.mkdir(root, { recursive: true });
-      await fs.writeFile(localConfigPath(), JSON.stringify({ ...v3S3Settings(), debug: true }), { mode: 0o600 });
-      const { PiDaemonClient } = await import("../src/daemon/pi-client.js");
-      const { default: sync } = await import("../src/sync-extension.js");
-      const bootstrap = vi.spyOn(PiDaemonClient.prototype, "tryStartupBootstrap").mockResolvedValue(true);
-      const mock = createMockPi();
-      const context = createMockContext({ mode });
-      try {
-        sync(mock.pi);
-        await mock.events.get("session_start")?.[0]?.({}, context.ctx);
-        assert.equal(bootstrap.mock.calls.length, 1);
-        const output = reports(context, mock);
-        assert.equal(output.length, 1);
-        assert.equal(mock.entries.length, mode === "tui" ? 1 : 0);
-        assertCompletedTimingReport(output[0]?.message, "local initialization", ["settings read"]);
-      } finally {
-        bootstrap.mockRestore();
-        await mock.events.get("session_shutdown")?.[0]?.({ reason: "reload" }, context.ctx);
-      }
-    });
-  });
-}
-
-test("startup reports uncertain readiness after retiring the current client", async () => {
-  await withTempHome(async (root) => {
-    await fs.mkdir(root, { recursive: true });
-    await fs.writeFile(localConfigPath(), JSON.stringify(v3S3Settings()), { mode: 0o600 });
-    const { PiDaemonClient } = await import("../src/daemon/pi-client.js");
-    const { default: sync } = await import("../src/sync-extension.js");
-    const bootstrap = vi.spyOn(PiDaemonClient.prototype, "tryStartupBootstrap").mockImplementation(async function (
-      this: InstanceType<typeof PiDaemonClient>,
-    ) {
-      await this.dispose();
-      throw new Error("Startup readiness is uncertain; reconcile the daemon before reconnecting.");
-    });
-    const mock = createMockPi();
-    const context = createMockContext({ mode: "tui" });
-    const loadCommandHandler = vi.fn(async () => {
-      throw new Error("Unexpected command load after retirement");
-    });
-    try {
-      sync(mock.pi, { loadCommandHandler });
-      await mock.events.get("session_start")?.[0]?.({}, context.ctx);
-      assert.equal(bootstrap.mock.calls.length, 1);
-      assert.ok(context.notifications.some(({ message }) => message.includes("Startup readiness is uncertain")));
-      const command = mock.commands.get("sync");
-      assert.ok(command);
-      await command.handler("daemon status", context.ctx);
-      assert.match(context.notifications.at(-1)?.message ?? "", /session binding is unavailable.*\/reload/u);
-      assert.equal(loadCommandHandler.mock.calls.length, 0);
-    } finally {
-      bootstrap.mockRestore();
-      await mock.events.get("session_shutdown")?.[0]?.({ reason: "reload" }, context.ctx);
-    }
-  });
-});
 
 test("inspection measures backend, snapshot, state, and remote head separately without writing files", async () => {
   await configured(true, async () => {

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { watchContinuous } from "@narumitw/pi-sync-daemon/engine/sync/continuous-watch";
 import { test, vi } from "vitest";
+import { watchContinuous } from "../src/engine/sync/continuous-watch.js";
 import { loadConfig } from "../src/settings/config.js";
 import { localConfigPath } from "../src/settings/config-file.js";
 import { v3S3Settings, withTempHome } from "./helpers.js";

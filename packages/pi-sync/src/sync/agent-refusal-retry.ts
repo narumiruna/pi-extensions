@@ -1,2 +1,2 @@
-export type * from "@narumitw/pi-sync-daemon/engine/sync/agent-refusal-retry";
-export { confirmAgentRefusalRetry } from "@narumitw/pi-sync-daemon/engine/sync/agent-refusal-retry";
+export type * from "../engine/sync/agent-refusal-retry.js";
+export { confirmAgentRefusalRetry } from "../engine/sync/agent-refusal-retry.js";
