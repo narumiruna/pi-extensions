@@ -29,6 +29,8 @@ import {
   isStaleExtensionContextError,
   queryProviderUsage,
   resolveUsageAuth as resolveRuntimeUsageAuth,
+  sameOriginAliasProviderId,
+  usageAdapters,
 } from "./query.js";
 import { createUsageSettingsRuntime, type UsageSettingsRuntime, type UsageSettingsState } from "./settings.js";
 import type {
@@ -92,6 +94,20 @@ type QueryOutcome = {
 
 function isUnsupportedUsageAuthError(error: unknown): boolean {
   return error instanceof UnsupportedOpenAIUsageAuthError || error instanceof UnsupportedAnthropicUsageAuthError;
+}
+
+// A custom provider id that reuses a built-in adapter's official origin is a same-origin
+// alias: the adapter supplies query semantics while the selected provider keeps its own
+// registration, credentials, and display name. Only the selected provider's own id may
+// resolve through the alias; every other unknown id stays unsupported.
+function resolveProviderAdapter(
+  ctx: ExtensionContext,
+  providerId: string | undefined,
+): { adapter: UsageProviderAdapter | undefined; providerId?: string } {
+  const adapter = adapterForProvider(providerId);
+  if (adapter || !providerId || providerId !== ctx.model?.provider) return { adapter };
+  const aliasAdapter = usageAdapters().find((candidate) => sameOriginAliasProviderId(ctx, candidate) === providerId);
+  return aliasAdapter ? { adapter: aliasAdapter, providerId } : { adapter };
 }
 
 class UsageTargetSelectionChangedError extends Error {
@@ -159,6 +175,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       const auth = await resolveRuntimeUsageAuth(ctx, adapter, salt, reader, candidates, undefined, {
         openaiUseCodexUsage: policy?.providerId === "openai" ? policy.enabled : undefined,
         signal,
+        ...(options?.providerId ? { providerId: options.providerId } : {}),
         ...(policy || options?.checkCurrent ? { checkCurrent } : {}),
       });
       if (policy || options?.checkCurrent) checkCurrent();
@@ -345,6 +362,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     authRetry = 0,
     deadlineAt = Date.now() + DEFAULT_TIMEOUT_MS,
     apiRequest?: ApiQueryRequest,
+    providerId?: string,
   ): Promise<QueryOutcome> => {
     const expectedPolicy = usagePolicy(adapter.id);
     const expectedSessionGeneration = sessionGeneration;
@@ -352,7 +370,8 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     const expectedModelIdentity = modelIdentity(ctx.model);
     const expectedModel = JSON.stringify(ctx.model);
     const expectedTargetId = adapter.targets ? settingsRuntime.get().settings.selectedTargets[adapter.id] : undefined;
-    const providerName = providerDisplayName(ctx, adapter.id);
+    const identityProviderId = providerId ?? adapter.id;
+    const providerName = providerDisplayName(ctx, identityProviderId);
     const queryId = ++querySequence;
     providerQueries.set(adapter.id, queryId);
     // Ownership starts before auth or discovery, not when transport finally starts. An old
@@ -395,6 +414,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         resolveUsageAuth(ctx, adapter, undefined, credentialReader, credentialCandidates, undefined, {
           signal,
           checkCurrent: checkOwnership,
+          providerId: identityProviderId,
         }),
         signal,
         Math.max(1, deadlineAt - Date.now()),
@@ -493,6 +513,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         resolveUsageAuth(ctx, adapter, undefined, credentialReader, credentialCandidates, undefined, {
           signal,
           checkCurrent: checkOwnership,
+          providerId: identityProviderId,
         }),
         signal,
         Math.max(1, deadlineAt - Date.now()),
@@ -676,7 +697,17 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         if (latestQueries.get(failureKey) === queryId) {
           latestQueries.delete(failureKey);
         }
-        return queryAdapterState(ctx, adapter, displayState, true, signal, authRetry + 1, deadlineAt);
+        return queryAdapterState(
+          ctx,
+          adapter,
+          displayState,
+          true,
+          signal,
+          authRetry + 1,
+          deadlineAt,
+          undefined,
+          identityProviderId,
+        );
       }
       const message = errorMessage(error);
       const now = Date.now();
@@ -757,12 +788,13 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         "waiting for usage settings publication",
       );
       checkCurrent();
-      const adapter = adapterForProvider(providerId);
+      const resolved = resolveProviderAdapter(ctx, providerId);
+      const { adapter } = resolved;
       if (!adapter) return { status: "unavailable", providerId, reason: "unsupported" };
       // API work must not take ownership from a status or menu read. Waiting observes its
       // completion, not its result, and cancellation belongs only to this API waiter.
       while (true) {
-        const presentations = presentationQueries.get(providerId);
+        const presentations = presentationQueries.get(adapter.id);
         if (!presentations?.size) break;
         await awaitWithDeadline(
           Promise.allSettled([...presentations]),
@@ -772,19 +804,28 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         );
         checkCurrent();
       }
-      const outcome = await queryAdapterState(ctx, adapter, "configured", true, signal, 0, deadlineAt, {
-        checkCurrent,
-      });
+      const outcome = await queryAdapterState(
+        ctx,
+        adapter,
+        "configured",
+        true,
+        signal,
+        0,
+        deadlineAt,
+        { checkCurrent },
+        resolved.providerId,
+      );
       checkCurrent();
       const state = outcome.state;
       if (state.status !== "ready") {
         return { status: "unavailable", providerId, reason: state.status };
       }
-      const entry = outcome.cacheFingerprint ? cache.getEntry(providerId, outcome.cacheFingerprint) : undefined;
+      // Cache state is keyed by adapter id; an alias refresh shares its adapter's entries.
+      const entry = outcome.cacheFingerprint ? cache.getEntry(adapter.id, outcome.cacheFingerprint) : undefined;
       if (
         !entry ||
         entry.report !== state.report ||
-        latestQueries.get(`${providerId}:${outcome.cacheFingerprint}`) !== outcome.queryId
+        latestQueries.get(`${adapter.id}:${outcome.cacheFingerprint}`) !== outcome.queryId
       ) {
         throw staleUsageQuery();
       }
@@ -794,7 +835,12 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         providerId,
         source: "refresh",
         expiresAt: entry.expiresAt,
-        report: copyUsageReportForApi(state.report),
+        // The response labels the report with the requested id; internal cache and state
+        // keys stay on the adapter id.
+        report:
+          state.report.providerId === providerId
+            ? copyUsageReportForApi(state.report)
+            : copyUsageReportForApi({ ...state.report, providerId }),
       };
     },
   });
@@ -840,7 +886,8 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     force: boolean,
     signal: AbortSignal,
   ): Promise<QueryOutcome> => {
-    const adapter = adapterForProvider(model?.provider);
+    const resolved = resolveProviderAdapter(ctx, model?.provider);
+    const adapter = resolved.adapter;
     if (!adapter) {
       const providerId = model?.provider ?? "none";
       transitionCurrentIdentity(`unsupported:${providerId}`, providerId);
@@ -856,11 +903,12 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         },
       };
     }
-    return queryAdapterState(ctx, adapter, "current", force, signal);
+    return queryAdapterState(ctx, adapter, "current", force, signal, 0, undefined, undefined, resolved.providerId);
   };
 
   const refreshCurrentStatus = async (ctx: ExtensionContext, model: PiModel | undefined, force: boolean) => {
-    const adapter = adapterForProvider(model?.provider);
+    const resolved = resolveProviderAdapter(ctx, model?.provider);
+    const { adapter } = resolved;
     if (!adapter || !model) {
       const providerId = model?.provider ?? "none";
       transitionCurrentIdentity(`unsupported:${providerId}`, providerId);
@@ -1000,11 +1048,18 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     const selectionStillCurrent =
       !adapter?.targets || settingsRuntime.get().settings.selectedTargets[adapter.id] === outcome.rememberedTargetId;
     if (!selectionStillCurrent) return false;
+    // Revalidation must resolve the same identity key the original query resolved with;
+    // current-state outcomes re-derive the selected provider's alias id.
+    const revalidationProviderId =
+      outcome.state.displayState === "current" && adapter ? sameOriginAliasProviderId(ctx, adapter) : undefined;
     if (outcome.authState) {
       if (!adapter) return false;
       try {
         const auth = await awaitWithDeadline(
-          resolveUsageAuth(ctx, adapter, undefined, credentialReader, credentialCandidates, undefined, { signal }),
+          resolveUsageAuth(ctx, adapter, undefined, credentialReader, credentialCandidates, undefined, {
+            signal,
+            providerId: revalidationProviderId,
+          }),
           signal,
           DEFAULT_TIMEOUT_MS,
           `revalidating ${adapter.displayName} runtime auth`,
@@ -1043,7 +1098,10 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     if (!adapter) return false;
     try {
       const auth = await awaitWithDeadline(
-        resolveUsageAuth(ctx, adapter, undefined, credentialReader, credentialCandidates, undefined, { signal }),
+        resolveUsageAuth(ctx, adapter, undefined, credentialReader, credentialCandidates, undefined, {
+          signal,
+          providerId: revalidationProviderId,
+        }),
         signal,
         DEFAULT_TIMEOUT_MS,
         `revalidating ${adapter.displayName} runtime auth`,

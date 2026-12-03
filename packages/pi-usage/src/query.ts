@@ -463,6 +463,25 @@ export function adapterForProvider(providerId: string | undefined): UsageProvide
   return usageAdapters().find((adapter) => adapter.id === providerId);
 }
 
+/**
+ * Resolve the identity provider id for a usage query about the selected model.
+ * A custom provider id whose selected model and registration reuse an adapter's official
+ * origin is a same-origin alias: the adapter keeps supplying query semantics while every
+ * registry, credential, and display lookup addresses the selected provider's own id.
+ * Returns the selected provider id when all alias conditions hold, else adapter.id.
+ */
+export function sameOriginAliasProviderId(ctx: ExtensionContext, adapter: UsageProviderAdapter): string {
+  const selectedModel = ctx.model;
+  const providerId = selectedModel?.provider;
+  if (!selectedModel || !providerId || providerId === adapter.id) return adapter.id;
+  if (!hasOfficialOrigin(selectedModel, adapter.id)) return adapter.id;
+  // SAFETY: Pi exposes the required auth methods at runtime, and checks below narrow them before use.
+  const registry = ctx.modelRegistry as unknown as UsageAuthRegistry;
+  const provider = registry.getProvider?.(providerId);
+  if (!provider?.baseUrl || !hasOfficialUrlOrigin(provider.baseUrl, adapter.id)) return adapter.id;
+  return providerId;
+}
+
 export function isStaleExtensionContextError(error: unknown): boolean {
   return (
     error instanceof Error && error.message.includes("This extension ctx is stale after session replacement or reload")
@@ -477,11 +496,15 @@ export async function resolveUsageAuth(
   candidateReader?: OAuthCredentialCandidateReader,
   /** @deprecated This historical companion argument is ignored; use options instead. */
   _openaiCompanionUsage?: boolean,
-  options: UsageAuthLifecycle & { openaiUseCodexUsage?: boolean } = {},
+  options: UsageAuthLifecycle & { openaiUseCodexUsage?: boolean; providerId?: string } = {},
 ): Promise<ResolvedUsageAuth | undefined> {
   const guard = createUsageAuthGuard(options);
   guard.check();
-  const selectedModel = ctx.model?.provider === adapter.id ? ctx.model : undefined;
+  // The identity key pid is explicit: callers pass providerId only for the selected
+  // provider's own queries, so configured-adapter entries keep resolving the adapter
+  // id's own account. All semantics below stay keyed by adapter.id.
+  const pid = options.providerId ?? adapter.id;
+  const selectedModel = ctx.model?.provider === pid ? ctx.model : undefined;
   // Pi's virtual catalog entries use this API marker and an empty URL. The predicate
   // is characterized against real registration; Pi does not export its own helper.
   const virtualModel =
@@ -508,8 +531,7 @@ export async function resolveUsageAuth(
     );
   }
 
-  let model =
-    virtualModel ?? candidateModels(ctx, adapter.id).find((candidate) => hasOfficialOrigin(candidate, adapter.id));
+  let model = virtualModel ?? candidateModels(ctx, pid).find((candidate) => hasOfficialOrigin(candidate, adapter.id));
   if (!model) return undefined;
   // Pending activation can replace runtime keys or headers even without an OAuth credential offer.
   if (candidateReader?.waitUntilReady && !(await guard.wait(() => candidateReader.waitUntilReady?.(ctx, adapter.id)))) {
@@ -518,7 +540,7 @@ export async function resolveUsageAuth(
   checkVirtualSelection();
   // SAFETY: Pi exposes the required auth methods at runtime, and checks below narrow them before use.
   const registry = ctx.modelRegistry as unknown as UsageAuthRegistry;
-  const provider = registry.getProvider?.(adapter.id);
+  const provider = registry.getProvider?.(pid);
   const providerBaseUrl = provider?.baseUrl;
   if (virtualModel) {
     if (!providerBaseUrl || !hasOfficialUrlOrigin(providerBaseUrl, adapter.id)) {
@@ -552,7 +574,7 @@ export async function resolveUsageAuth(
   let modelAuth: RequestAuth | undefined;
   // Virtual model auth can contain unrelated model-specific Authorization overrides.
   // Only provider auth is meaningful for this provider-scoped quota request.
-  const currentModel = !virtualModel && ctx.model?.provider === adapter.id ? ctx.model : undefined;
+  const currentModel = !virtualModel && ctx.model?.provider === pid ? ctx.model : undefined;
   const resolveCurrentModelAuth = async (): Promise<RequestAuth | undefined> => {
     if (!currentModel || typeof registry.getApiKeyAndHeaders !== "function") return undefined;
     const result = await readRuntimeAuth(() => registry.getApiKeyAndHeaders?.(currentModel));
@@ -572,13 +594,13 @@ export async function resolveUsageAuth(
   if (typeof registry.getProviderAuth !== "function") {
     throw new Error("pi-usage requires Pi 0.81.0 or newer to validate resolved provider auth.");
   }
-  if (!moonshotProviderAuthIsAllowed(ctx, adapter.id)) return undefined;
-  const providerResult = await readRuntimeAuth(() => registry.getProviderAuth?.(adapter.id));
+  if (!moonshotProviderAuthIsAllowed(ctx, pid)) return undefined;
+  const providerResult = await readRuntimeAuth(() => registry.getProviderAuth?.(pid));
   checkVirtualSelection();
-  if (virtualModel && (registry.getProvider?.(adapter.id) !== provider || provider?.baseUrl !== providerBaseUrl)) {
+  if (virtualModel && (registry.getProvider?.(pid) !== provider || provider?.baseUrl !== providerBaseUrl)) {
     throw abortError();
   }
-  if (!moonshotProviderAuthIsAllowed(ctx, adapter.id)) return undefined;
+  if (!moonshotProviderAuthIsAllowed(ctx, pid)) return undefined;
   if (providerResult?.auth.baseUrl && !hasOfficialUrlOrigin(providerResult.auth.baseUrl, adapter.id)) {
     throw new Error(
       `${adapter.displayName} usage cannot send a proxy-resolved credential to the official usage endpoint.`,
@@ -657,7 +679,12 @@ export async function resolveUsageAuth(
     if (options.openaiUseCodexUsage !== true) return native;
     native.openaiUseCodexUsage = true;
     const { resolveOpenAICompanionAuth } = await guard.wait(() => import("./openai-companion-auth.js"));
-    return resolveOpenAICompanionAuth(ctx, native, salt, credentialReader, candidateReader, options);
+    // The companion resolves the openai-codex adapter's own account; it must not inherit
+    // the native query's same-origin alias identity key.
+    return resolveOpenAICompanionAuth(ctx, native, salt, credentialReader, candidateReader, {
+      signal: options.signal,
+      checkCurrent: options.checkCurrent,
+    });
   }
   if (adapter.id === "github-copilot") {
     const offered = await guard.wait(() =>

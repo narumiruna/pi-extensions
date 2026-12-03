@@ -43,3 +43,20 @@ A router can select another provider or a target with different credentials; the
 Virtual-model support is verified with synthetic credentials in deterministic Pi runtime tests for TUI, RPC, statusline, and read-only API queries.
 Live macOS arm64 coverage with a private virtual router remains unverified.
 After installing the fix, an account owner can compare `/usage` and the statusline with a physical-model session using the same configured provider account.
+
+## Same-origin alias providers
+
+A custom provider id whose selected model and provider registration reuse `zai` or `zai-coding-cn`'s official origin (`https://api.z.ai` or `https://open.bigmodel.cn`) reports quota through the matching adapter: `/usage`, the statusline, and the read-only usage API query the adapter's fixed official endpoints while resolving the alias provider's own registration, credentials, and display name.
+This covers a second GLM Coding Plan account registered under a different provider id on the same host, so each account's `/usage` entry reports that account's own plan.
+
+All alias conditions must hold, and the query fails closed otherwise: the selected model's base URL origin must be official for the adapter, the provider registration's base URL origin must be official, and any resolved provider auth base URL origin must be official.
+A proxy or non-official origin anywhere keeps the custom id unsupported or fails authentication before any request is sent.
+The alias never widens credential destinations: the selected account's credential is sent only to the same official origin it was registered for.
+
+Queries resolve the selected provider's own account at all times.
+The `/usage` menu's configured-adapter entries continue to resolve each adapter id's own account, so listing `zai-coding-cn` never mixes in the alias account.
+Reports and cached state stay keyed by the adapter id, and the credential is part of the cache fingerprint, so switching accounts invalidates the previous report and re-queries.
+The statusline label keeps the adapter's form (`zai`), while `/usage` titles use the alias provider's display name.
+Usage API responses label the report with the requested alias id; internal cache and state keys stay on the adapter id.
+
+Alias support is verified with synthetic credentials in deterministic runtime tests, including anti-pattern pins that registry and credential lookups are keyed by the alias provider id and never silently resolve a different account's credentials.

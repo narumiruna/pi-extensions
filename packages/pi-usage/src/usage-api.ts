@@ -1,5 +1,5 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { usageAdapters } from "./query.js";
+import { sameOriginAliasProviderId, usageAdapters } from "./query.js";
 import type { UsageReport } from "./types.js";
 import type {
   UsageApi,
@@ -261,7 +261,13 @@ export function registerUsageApi(pi: Pick<ExtensionAPI, "events">, callbacks: Us
           checkCurrent();
           if (!wasReady) return finish(failure("not-ready", providerId));
           if (providerId === undefined) return finish(failure("no-model"));
-          const supported = supportedProviders.has(providerId);
+          // A same-origin alias of the selected provider exposes its adapter's capabilities
+          // and refresh under the alias id; every other unknown id stays unsupported.
+          const aliasAdapterId =
+            providerId === ctx.model?.provider
+              ? usageAdapters().find((candidate) => sameOriginAliasProviderId(ctx, candidate) === providerId)?.id
+              : undefined;
+          const supported = supportedProviders.has(providerId) || aliasAdapterId !== undefined;
           // Only registered providers can expose usage data. Unknown IDs must not create
           // unbounded session state or a notification burst on the next invalidation.
           if (supported) state.exposed.add(providerId);
@@ -270,7 +276,7 @@ export function registerUsageApi(pi: Pick<ExtensionAPI, "events">, callbacks: Us
               status: "ready",
               providerId,
               supported,
-              measurements: supported ? [...(measurements[providerId] ?? [])] : [],
+              measurements: supported ? [...(measurements[aliasAdapterId ?? providerId] ?? [])] : [],
               supportsRefresh: supported,
             });
           }
