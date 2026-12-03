@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { test } from "vitest";
-import { DISCUSSION_QUESTIONS, F2, PLAN, withDiscussion } from "./discussion-support.js";
+import { DISCUSSION_KEY_INPUT, DISCUSSION_QUESTIONS, PLAN, withDiscussion } from "./discussion-support.js";
 import { renderMockWidget } from "./widget-support.js";
 
 for (const resumeBeforeLoad of [false, true]) {
@@ -15,9 +15,9 @@ for (const resumeBeforeLoad of [false, true]) {
         await f.execute("plan_mode_complete", "complete", { plan: PLAN });
         const settling = f.emit("agent_settled");
         await started.promise;
-        await f.dispatch(F2);
+        await f.dispatch(DISCUSSION_KEY_INPUT);
         assert.equal(f.state().interactionMode, "discussion");
-        if (resumeBeforeLoad) await f.dispatch(F2);
+        if (resumeBeforeLoad) await f.dispatch(DISCUSSION_KEY_INPUT);
         ui.resolve({
           showReadyPlanMenu: async () => {
             menus += 1;
@@ -38,18 +38,18 @@ for (const resumeBeforeLoad of [false, true]) {
   });
 }
 
-test("non-question custom screens hide and disable the editor-only F2 action", async () => {
+test("non-question custom screens hide and disable the editor-only Alt+S action", async () => {
   await withDiscussion(async (f) => {
     await f.command("start");
     const widget = () => renderMockWidget(f.context.widgets.get("plan-mode-plan")).join("\n");
-    assert.match(widget(), /F2/);
+    assert.match(widget(), /Alt\+S/);
     await f.emit("ui_prompt_start", { reason: "ui_prompt", kind: "custom" });
-    assert.doesNotMatch(widget(), /F2/);
-    await f.dispatch(F2);
+    assert.doesNotMatch(widget(), /Alt\+S/);
+    await f.dispatch(DISCUSSION_KEY_INPUT);
     assert.equal(f.state().interactionMode, "questions");
     await f.emit("ui_prompt_end", { reason: "ui_prompt" });
-    assert.match(widget(), /F2/);
-    await f.dispatch(F2);
+    assert.match(widget(), /Alt\+S/);
+    await f.dispatch(DISCUSSION_KEY_INPUT);
     assert.equal(f.state().interactionMode, "discussion");
   });
 });

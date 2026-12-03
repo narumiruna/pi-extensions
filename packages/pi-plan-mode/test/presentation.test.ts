@@ -246,12 +246,12 @@ test.each(["print", "json"] as const)("keeps existing no-op status adapters with
     ctx,
     { enabled: true, awaitingAction: false, interactionMode: "discussion" },
     () => "read only",
-    "F2",
+    "Alt+S",
   );
   clearPlanModeUi(ctx);
   assert.equal(setWidget.mock.calls.length, 2);
   assert.ok(Array.isArray(setWidget.mock.calls[0]?.[1]));
-  assert.doesNotMatch(JSON.stringify(setWidget.mock.calls[0]), /F2/);
+  assert.doesNotMatch(JSON.stringify(setWidget.mock.calls[0]), /Alt\+S/);
   assert.deepEqual(setWidget.mock.calls[1], ["plan-mode-plan", undefined]);
   assert.deepEqual(setStatus.mock.calls, [
     ["plan-mode", "plan discussion"],
@@ -263,7 +263,7 @@ test.each([undefined, "questions", "discussion"] as const)(
   "shows only available interaction hints for %s mode",
   (interactionMode) => {
     for (const mode of ["tui", "rpc"] as const) {
-      for (const shortcut of [undefined, "F2"]) {
+      for (const shortcut of [undefined, "Alt+S"]) {
         const setWidget = vi.fn();
         const ctx = { mode, hasUI: true, ui: { setWidget, setStatus: vi.fn() } } as unknown as ExtensionContext;
         updatePlanModeUi(ctx, { enabled: true, awaitingAction: false, interactionMode }, () => "read only", shortcut);
@@ -273,7 +273,7 @@ test.each([undefined, "questions", "discussion"] as const)(
             ? content({}, { fg: (_role: string, text: string) => text }).render(100)
             : content;
         const action = interactionMode === "discussion" ? "enable questionnaires" : "switch to free discussion";
-        assert.equal(body.at(-1), mode === "tui" && shortcut ? `F2: ${action}.` : `Use /plan to ${action}.`);
+        assert.equal(body.at(-1), mode === "tui" && shortcut ? `Alt+S: ${action}.` : `Use /plan to ${action}.`);
       }
     }
   },
@@ -285,7 +285,7 @@ test("status text describes discussion, readiness, and restrictions without an i
     const text = planModeStatusText(state, () => "Read tools only");
     assert.match(text, /Free discussion is active; questionnaires are paused and plain-text questions are allowed/);
     assert.match(text, /File edits remain blocked\. Read tools only/);
-    assert.equal(text.includes("F2"), false);
+    assert.equal(text.includes("Alt+S"), false);
     assert.equal(text.includes("Use /plan"), false);
     assert.equal(text.includes("A proposed plan is ready"), latestPlan !== undefined);
   }

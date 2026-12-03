@@ -16,7 +16,14 @@ import {
 import { answerPlanModeQuestions, type PlanModeQuestion, planModeQuestionCancelled } from "./question-tool.js";
 import type { PlanInteractionRestoration, PlanModeState } from "./state.js";
 
-const F2_INPUTS = ["\u001bOQ", "\u001b[12~", "\u001b[[B", "\u001b[1;1Q", "\u001b[12;1~", "\u001b[-22;1u"];
+const INTERACTION_SHORTCUT = "alt+s";
+const INTERACTION_SHORTCUT_LABEL = "Alt+S";
+const ALT_S_INPUTS = [
+  "\u001bs",
+  "\u001b[115;3u",
+  "\u001b[27;3;115~",
+  ...Array.from({ length: 10 }, (_, digit) => `\u001b[${48 + digit}::115;3u`),
+];
 const PASTE_START = "\u001b[200~";
 const PASTE_END = "\u001b[201~";
 
@@ -41,7 +48,6 @@ interface QuestionInteraction {
 
 type Contract = ReturnType<typeof createInteractionContractMessage>;
 
-/** Fixed F2 has no modifier aliases; probe every legacy and enhanced matcher branch. */
 export function interactionShortcutAvailable(bindings: Record<string, unknown>, otherShortcut?: string) {
   const reserved = [
     ...Object.values(bindings).flatMap((value) => (Array.isArray(value) ? value : [value])),
@@ -49,7 +55,8 @@ export function interactionShortcutAvailable(bindings: Record<string, unknown>, 
   ];
   return !reserved.some(
     (key) =>
-      typeof key === "string" && F2_INPUTS.some((input) => matchesKey(input, "f2") && matchesKey(input, key as KeyId)),
+      typeof key === "string" &&
+      ALT_S_INPUTS.some((input) => matchesKey(input, INTERACTION_SHORTCUT) && matchesKey(input, key as KeyId)),
   );
 }
 
@@ -197,7 +204,7 @@ export function createInteractionCoordinator(pi: ExtensionAPI, dependencies: Int
       ctx.mode === "tui" &&
       shortcutRegistered &&
       (!promptOpen || [...questions].some((question) => question.isCurrent()))
-        ? "F2"
+        ? INTERACTION_SHORTCUT_LABEL
         : undefined,
     promptChanged(open: boolean, ctx: ExtensionContext) {
       if (!dependencies.captureCurrent(ctx)()) return;
@@ -217,7 +224,7 @@ export function createInteractionCoordinator(pi: ExtensionAPI, dependencies: Int
             shortcutRegistered = false;
           }
           if (shortcutRegistered) {
-            pi.registerShortcut("f2", {
+            pi.registerShortcut(INTERACTION_SHORTCUT, {
               description: "Toggle Plan questionnaires and free discussion",
               handler: (shortcutCtx) => {
                 if (mainShortcutAllowed && !promptOpen) toggle(shortcutCtx);
@@ -228,13 +235,11 @@ export function createInteractionCoordinator(pi: ExtensionAPI, dependencies: Int
       }
       if (ctx.mode === "tui" && shortcutRegistered) {
         const permitsInput = createInteractionInputGuard();
-        // Pi dispatches registered shortcuts before Editor input. Observe paste state first
-        // and consume repeat/release events so holding F2 cannot toggle twice.
         removeSessionInput = ctx.ui.onTerminalInput((data) => {
           mainShortcutAllowed = permitsInput(data);
           const ownsInput =
             dependencies.getState().enabled && (!promptOpen || [...questions].some((question) => question.isCurrent()));
-          if (ownsInput && matchesKey(data, "f2") && (isKeyRelease(data) || isKeyRepeat(data)))
+          if (ownsInput && matchesKey(data, INTERACTION_SHORTCUT) && (isKeyRelease(data) || isKeyRepeat(data)))
             return { consume: true };
           return undefined;
         });
@@ -271,7 +276,7 @@ export function createInteractionCoordinator(pi: ExtensionAPI, dependencies: Int
         if (ctx.mode === "tui" && shortcutRegistered) {
           const permitsInput = createInteractionInputGuard();
           const listener: TerminalInputHandler = (data) => {
-            if (!permitsInput(data) || !matchesKey(data, "f2") || !isCurrent()) return undefined;
+            if (!permitsInput(data) || !matchesKey(data, INTERACTION_SHORTCUT) || !isCurrent()) return undefined;
             toggle(ctx);
             return { consume: true };
           };

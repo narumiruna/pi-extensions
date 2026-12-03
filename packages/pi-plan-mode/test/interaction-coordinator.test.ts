@@ -52,29 +52,36 @@ function fixture(initial: PlanModeState = { enabled: true, awaitingAction: false
 }
 
 for (const kitty of [false, true]) {
-  test(`fixed F2 respects actual native key matches (Kitty=${kitty})`, () => {
+  test(`fixed Alt+S respects actual native key matches (Kitty=${kitty})`, () => {
     const previous = isKittyProtocolActive();
     setKittyProtocolActive(kitty);
     try {
       for (const [keys, available] of [
         [[], true],
-        ["f2", false],
-        ["F2", false],
-        [["f3", "f2"], false],
-        ["shift+f2", true],
-        ["ctrl+alt+f2", true],
-        ["alt+ctrl+f2", true],
-        ["enter", true],
-        ["return", true],
+        ["alt+s", false],
+        ["ALT+S", false],
+        [["f2", "Alt+S"], false],
+        ["alt+0", false],
+        ["alt+9", false],
+        ["shift+alt+s", true],
+        ["alt+shift+s", true],
+        ["ctrl+alt+s", true],
+        ["alt+ctrl+s", true],
+        ["alt+p", true],
+        ["alt+enter", true],
+        ["alt+return", true],
         ["esc", true],
+        ["s", true],
+        ["ctrl+s", true],
+        ["f2", true],
         ["nonsense", true],
-        ["ctrl+ctrl+f2", true],
+        ["alt+alt+s", true],
         [null, true],
         [7, true],
       ] as const) {
         assert.equal(interactionShortcutAvailable({ "tui.select.cancel": keys }), available, String(keys));
       }
-      assert.equal(interactionShortcutAvailable({}, "f2"), false, "the existing Plan toggle takes priority");
+      assert.equal(interactionShortcutAvailable({}, "alt+s"), false, "the existing Plan toggle takes priority");
       assert.equal(interactionShortcutAvailable({}, "ctrl+alt+p"), true);
     } finally {
       setKittyProtocolActive(previous);
