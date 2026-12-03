@@ -1,5 +1,5 @@
 ---
-"@narumitw/pi-sync": major
+"@narumitw/pi-sync": minor
 ---
 
 **Breaking:** Pi Sync runs in Pi's process. The package no longer includes a daemon, IPC API, or daemon CLI. `/sync daemon` only shows retirement guidance.
