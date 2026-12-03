@@ -302,6 +302,11 @@ fallback = ""
         assert.doesNotMatch(paged, /generated-row-119/u);
         tui.mouse({ type: "wheel", x: 1, y: 1, wheelDelta: -1 });
         assert.notEqual(tui.render().join("\n"), paged);
+        tui.send("\x13");
+        await vi.waitFor(() => assert.match(tui.render().join("\n"), /Review draft before saving/u));
+        tui.press("tui.select.confirm");
+        await tui.waitForOpen();
+        assert.match(tui.render().join("\n"), /Save draft to a profile[\s\S]*→ New profile…/u);
         tui.press("ctrl+c");
         await chat;
         assert.match(chatFrame, /─ pi-starship /u);

@@ -24,6 +24,7 @@ import {
   deleteHistory,
   deleteProfile,
   duplicateProfile,
+  findListedProfileForSave,
   listHistory,
   listProfiles,
   normalizeProfileName,
@@ -51,6 +52,7 @@ test("missing reads create no directories, locks, or active configuration", () =
   const { root, settingsPath } = fixture();
   assert.deepEqual(listProfiles(settingsPath), []);
   assert.deepEqual(listHistory(settingsPath), []);
+  assert.equal(findListedProfileForSave(settingsPath, "Missing", []), undefined);
   assert.throws(() => readProfile(settingsPath, "Missing"), /missing/iu);
   assert.deepEqual(readdirSync(root), []);
 });
@@ -156,6 +158,20 @@ test("case-insensitive and Unicode collisions never overwrite existing destinati
   assert.equal(readProfile(settingsPath, other.name).rawDocument, "# other\n");
 });
 
+test("typed destinations use store collision rules and the listed snapshot", () => {
+  const { settingsPath, profiles } = fixture();
+  const original = createProfile(settingsPath, "Straße", "# first\n");
+  const listed = listProfiles(settingsPath);
+  assert.equal(findListedProfileForSave(settingsPath, "STRASSE", listed), listed[0]);
+  assert.equal(findListedProfileForSave(settingsPath, "fresh", listed), undefined);
+  assert.throws(() => findListedProfileForSave(settingsPath, "STRASSE", []), /changed/u);
+  const collision = { ...original, name: "STRASSE", path: join(profiles, "STRASSE.toml") };
+  assert.throws(() => findListedProfileForSave(settingsPath, "strasse", [...listed, collision]), /ambiguous/u);
+  deleteProfile(settingsPath, original.name, original);
+  assert.throws(() => findListedProfileForSave(settingsPath, "strasse", listed), /changed/u);
+  assert.deepEqual(readdirSync(profiles), []);
+});
+
 test("enumeration skips nonregular documents, unsafe names, and non-TOML files", () => {
   const { root, settingsPath, profiles } = fixture();
   createProfile(settingsPath, "Good", "[invalid");
@@ -173,6 +189,9 @@ test("enumeration skips nonregular documents, unsafe names, and non-TOML files",
   );
   assert.throws(() => readProfile(settingsPath, "Link"), /Not a regular/u);
   assert.throws(() => createProfile(settingsPath, "Link", "# replace"), /already exists/u);
+  for (const name of ["Directory", "LINK", "Dangling"]) {
+    assert.throws(() => findListedProfileForSave(settingsPath, name, listProfiles(settingsPath)), /unavailable/u);
+  }
   assert.equal(readFileSync(outside, "utf8"), "# do not follow");
 });
 

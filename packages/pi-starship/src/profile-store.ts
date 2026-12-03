@@ -218,7 +218,7 @@ export function assertProfileUnchanged(settingsPath: string, expected: ProfileDo
   assertExpected(readProfile(settingsPath, expected.name), expected);
 }
 
-export function listProfiles(settingsPath: string): ProfileDocument[] {
+export function listProfiles(settingsPath: string, onReadError?: (error: unknown) => void): ProfileDocument[] {
   const directory = profileDirectory(settingsPath);
   if (!checkedDirectory(directory)) return [];
   const profiles: ProfileDocument[] = [];
@@ -230,9 +230,14 @@ export function listProfiles(settingsPath: string): ProfileDocument[] {
     } catch {
       continue;
     }
-    const stat = statIfPresent(join(directory, filename));
-    if (!stat?.isFile() || stat.isSymbolicLink()) continue;
-    profiles.push(readProfile(settingsPath, name));
+    try {
+      const stat = statIfPresent(join(directory, filename));
+      if (!stat?.isFile() || stat.isSymbolicLink()) continue;
+      profiles.push(readProfile(settingsPath, name));
+    } catch (error) {
+      if (!onReadError) throw error;
+      onReadError(error);
+    }
   }
   return profiles;
 }
@@ -284,11 +289,32 @@ function collisionKey(name: string): string {
   return name.normalize("NFC").toUpperCase().toLowerCase().toUpperCase().toLowerCase().normalize("NFC");
 }
 
-function assertAvailable(directory: string, filename: string): void {
+function matchingFilenames(directory: string, filename: string): string[] {
   const key = collisionKey(filename);
-  if (readdirSync(directory).some((entry) => collisionKey(entry) === key)) {
+  return readdirSync(directory).filter((entry) => collisionKey(entry) === key);
+}
+
+function assertAvailable(directory: string, filename: string): void {
+  if (matchingFilenames(directory, filename).length > 0) {
     throw new Error(`Document name already exists: ${filename}`);
   }
+}
+
+export function findListedProfileForSave(
+  settingsPath: string,
+  name: string,
+  listed: readonly ProfileDocument[],
+): ProfileDocument | undefined {
+  const filename = `${normalizeProfileName(name)}.toml`;
+  const key = collisionKey(filename);
+  const directory = profileDirectory(settingsPath);
+  const matching = checkedDirectory(directory) ? matchingFilenames(directory, filename) : [];
+  const [profile, ...otherProfiles] = listed.filter((item) => collisionKey(`${item.name}.toml`) === key);
+  if (!profile && matching.length === 0) return undefined;
+  if (profile && otherProfiles.length === 0 && matching.length === 1 && matching[0] === `${profile.name}.toml`) {
+    return profile;
+  }
+  throw new Error("The profile name is ambiguous, unavailable, or changed. Open the save picker again.");
 }
 
 function assertExpected<T extends Document>(current: T, expected: T): void {

@@ -4,7 +4,7 @@ import { defineMenu, runMenu } from "@narumitw/pi-tui-kit";
 import { sanitizeTerminalDocument } from "@narumitw/pi-tui-kit/terminal-document";
 import { captureCommitExpectation, commitActiveDocument, commitOwnerCurrent } from "./command-commit.js";
 import type { WorkflowOwner } from "./command-configuration.js";
-import { saveAsProfile } from "./command-profiles.js";
+import { displayProfileName, saveAsProfile } from "./command-profiles.js";
 import type { StarshipCommandOptions } from "./commands.js";
 import { assertProfileUnchanged } from "./profile-store.js";
 import { createSettingsAgent, starshipPackageRoot } from "./settings-agent.js";
@@ -95,6 +95,7 @@ export async function showSettingsAgentChat(
         options,
         { ...owner, isCurrent: () => owner.isCurrent() && draft.revision === revision },
         candidate.rawDocument ?? "",
+        "choose",
       );
       if (!owner.isCurrent() || saved === "close") return "close";
       draft.assertRevision(revision);
@@ -103,7 +104,7 @@ export async function showSettingsAgentChat(
       const confirmed = await ctx.ui.confirm(
         "Apply saved profile?",
         [
-          `Profile saved: ${sanitizeTerminalDocument(saved.name)}. Apply it to the current footer without reload?`,
+          `Profile saved: ${displayProfileName(saved.name)}. Apply it to the current footer without reload?`,
           "This replaces the complete active settings document. Declining keeps the profile and leaves active settings unchanged.",
           "Applying can run enabled module commands and network requests; review their configuration before accepting.",
           "The previous file is retained in History. Detected concurrent edits block replacement.",
@@ -124,7 +125,7 @@ export async function showSettingsAgentChat(
       } catch (error) {
         if (!base.signal.aborted && base.isCurrent())
           ctx.ui.notify(
-            `Profile was saved as ${sanitizeTerminalDocument(saved.name)}. Settings were not applied: ${sanitizeTerminalDocument(error instanceof Error ? error.message : String(error))}`,
+            `Profile was saved as ${displayProfileName(saved.name)}. Settings were not applied: ${sanitizeTerminalDocument(error instanceof Error ? error.message : String(error))}`,
             "error",
           );
       }
