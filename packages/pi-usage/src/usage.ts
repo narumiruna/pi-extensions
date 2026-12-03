@@ -1572,7 +1572,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
                     stableCurrent = { model: stableCurrent?.model, outcome: current };
                   }
                   usageApi?.observe(ctx);
-                  if (ctx.model?.provider === providerId) {
+                  if (resolveProviderAdapter(ctx, ctx.model?.provider)?.adapter?.id === providerId) {
                     statusController?.abort();
                     clearStatusTimers();
                     safeSetStatus(ctx, undefined);

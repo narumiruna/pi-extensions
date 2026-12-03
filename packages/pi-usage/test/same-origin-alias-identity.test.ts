@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { type ExtensionContext, initTheme } from "@earendil-works/pi-coding-agent";
+import { getKeybindings } from "@earendil-works/pi-tui";
+import { createTuiHarness } from "@narumitw/pi-tui-kit/testing";
 import { test, vi } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
 import { OPENAI_CHATGPT_ADAPTER } from "../src/providers/openai-chatgpt.js";
@@ -7,6 +9,8 @@ import { resolveUsageAuth, SUPPORTED_ADAPTERS } from "../src/query.js";
 import { DEFAULT_USAGE_SETTINGS, type UsageSettingsRuntime, type UsageSettingsState } from "../src/settings.js";
 import type { PiModel } from "../src/types.js";
 import usageExtension from "../src/usage.js";
+
+initTheme("dark", false);
 
 async function shutdownMockPi(mock: ReturnType<typeof createMockPi>, ctx: ExtensionContext) {
   for (const handler of mock.events.get("session_shutdown") ?? []) await handler({}, ctx);
@@ -84,7 +88,7 @@ const builtinGrant = {
   clientId: "synthetic-builtin-client",
 };
 
-function openaiAliasContext() {
+function openaiAliasContext(options: { mode?: "rpc" | "tui" } = {}) {
   const model = openaiAliasModel;
   const registry = {
     find: vi.fn((provider: string, id: string) => (provider === model.provider && id === model.id ? model : undefined)),
@@ -113,7 +117,7 @@ function openaiAliasContext() {
     }),
     getProviderDisplayName: (provider: string) => (provider === openaiAliasId ? "Team OpenAI" : provider),
   };
-  const context = createMockContext({ mode: "rpc", model, modelRegistry: registry });
+  const context = createMockContext({ mode: options.mode ?? "rpc", model, modelRegistry: registry });
   Object.defineProperty(context.ctx, "model", { get: () => model });
   return { ...context, registry, model };
 }
@@ -440,5 +444,152 @@ test("the all-provider /usage view keeps the alias and built-in rows distinct", 
   } finally {
     await shutdownMockPi(h.mock, h.ctx);
     h.fetch.mockRestore();
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Review round 2: a committed OpenAI policy change must clean up the selected
+// alias's visible status exactly like the built-in id — cancelling the applying
+// refresh must not leave the previous policy's companion report visible.
+// ---------------------------------------------------------------------------
+
+const companionCodexAccess = () =>
+  `e30.${Buffer.from(JSON.stringify({ "https://api.openai.com/auth": { chatgpt_account_id: "alias-companion-account" } })).toString("base64url")}.sig`;
+const companionApps = {
+  items: [
+    {
+      id: "synthetic-alias-client",
+      allowed_usage_percent: 100,
+      windows: [{ used_percent: 10, limit_window_seconds: 604_800, reset_at: 2_000_000_000 }],
+    },
+  ],
+};
+const companionPlan = {
+  rate_limit: { primary_window: { used_percent: 20, limit_window_seconds: 18_000, reset_at: 1_999_999_000 } },
+};
+
+test("a committed OpenAI policy change clears a selected alias's status, and a cancelled applying refresh cannot restore the old report", async () => {
+  const h = openaiAliasContext({ mode: "tui" });
+  const codexAccess = companionCodexAccess();
+  const codexGrant = {
+    type: "oauth",
+    access: codexAccess,
+    refresh: "synthetic-codex-refresh",
+    accountId: "alias-companion-account",
+    expires: Date.now() + 3_600_000,
+  };
+  h.registry.getProvider.mockImplementation((provider: string) => {
+    if (provider === openaiAliasId || provider === "openai") return { baseUrl: h.model.baseUrl };
+    if (provider === "openai-codex") return { baseUrl: "https://chatgpt.com/backend-api/codex" };
+    return undefined;
+  });
+  h.registry.getProviderAuth.mockImplementation(async (provider: string) => {
+    if (provider === openaiAliasId) return { source: "OAuth", auth: { apiKey: aliasGrant.access } };
+    if (provider === "openai-codex") return { source: "OAuth", auth: { apiKey: codexAccess } };
+    return undefined;
+  });
+  h.registry.getApiKeyAndHeaders.mockImplementation(async (candidate: PiModel) => ({
+    ok: true as const,
+    apiKey:
+      candidate.provider === openaiAliasId
+        ? aliasGrant.access
+        : candidate.provider === "openai-codex"
+          ? codexAccess
+          : builtinGrant.access,
+  }));
+  h.registry.getAll = () => [
+    h.model,
+    { ...h.model, provider: "openai", id: "gpt-6.1-sol-built-in" },
+    {
+      ...h.model,
+      provider: "openai-codex",
+      id: "gpt-6.1-sol-codex",
+      baseUrl: "https://chatgpt.com/backend-api/codex",
+    },
+  ];
+  const { runtime } = memorySettingsRuntime();
+  await runtime.update({ openaiUseCodexUsage: true });
+  const fetch = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(
+      async (input) =>
+        new Response(
+          JSON.stringify(
+            String(input) === "https://chatgpt.com/backend-api/wham/usage/chatpass/apps"
+              ? companionApps
+              : companionPlan,
+          ),
+        ),
+    );
+  const setStatus = vi.spyOn(h.ctx.ui, "setStatus");
+  const mock = createMockPi();
+  usageExtension(mock.pi, {
+    settingsRuntime: runtime,
+    credentialReader: (id) => (id === openaiAliasId ? aliasGrant : id === "openai-codex" ? codexGrant : undefined),
+  });
+  let stage = 0;
+  let clearedAtCommit = false;
+  let cancelledApplying = false;
+  const titles: string[] = [];
+  Object.assign(h.ctx.ui, {
+    custom: async (factory: unknown) => {
+      const harness = createTuiHarness({ width: 120, rows: 40, keybindings: getKeybindings() });
+      let kitScreen = false;
+      const running = harness.custom(async (...args) => {
+        const component = await (factory as Parameters<typeof harness.custom>[0])(...args);
+        kitScreen = "__piTuiKitScreen" in component && component.__piTuiKitScreen === true;
+        return component;
+      });
+      try {
+        await harness.waitForOpen();
+        const text = harness.render().join("\n");
+        if (kitScreen) {
+          titles.push(text);
+          if (stage === 0) {
+            stage = 1;
+            harness.send("\u001b[B"); // Settings is the second menu item.
+            harness.send("\r");
+          } else harness.send("\u0003"); // Close the menu after the cancelled refresh.
+        } else if (text.includes("pi-usage Settings")) {
+          for (let row = 0; row < 3; row++) harness.send("\u001b[B"); // openaiUseCodexUsage row.
+          harness.send("\r"); // Toggle On → Off; the save commits durably.
+          await vi.waitFor(() => assert.equal(runtime.get().settings.openaiUseCodexUsage, false));
+          clearedAtCommit = h.statuses.get("usage") === undefined;
+          harness.send("\u0003"); // Close settings; the menu revalidates under the new policy.
+        } else if (text.includes("Applying usage settings")) {
+          cancelledApplying = true;
+          harness.send("\u0003"); // Cancel the applying refresh.
+        }
+        return await running;
+      } finally {
+        harness.dispose();
+      }
+    },
+  });
+  const command = mock.commands.get("usage");
+  assert.ok(command);
+  try {
+    for (const handler of mock.events.get("session_start") ?? []) await handler({}, h.ctx);
+    await vi.waitFor(() => assert.match(h.statuses.get("usage") ?? "", /^chatgpt plan 80%/));
+    await command.handler("", h.ctx);
+    assert.equal(clearedAtCommit, true);
+    assert.ok(
+      cancelledApplying,
+      `settings flow stalled: ${JSON.stringify({ stage, titles, notifications: h.notifications })}`,
+    );
+    // The committed-policy cleanup cleared the alias's status: the previous policy's
+    // companion report must never republish after the clear.
+    const calls = setStatus.mock.calls;
+    const lastPlan = calls.findIndex(([, text]) => text?.includes("80%"));
+    assert.ok(lastPlan >= 0);
+    const clearedAt = calls.findIndex((call, index) => index > lastPlan && call[1] === undefined);
+    assert.ok(clearedAt > lastPlan, "the committed policy change did not clear the alias status");
+    assert.ok(!calls.slice(clearedAt + 1).some(([, text]) => text?.includes("80%")));
+    // The alias's own refresh loop restarts with the session's next turn.
+    for (const handler of mock.events.get("turn_start") ?? []) await handler({}, h.ctx);
+    await vi.waitFor(() => assert.equal(h.statuses.get("usage"), "chatgpt usage: web only"));
+  } finally {
+    for (const handler of mock.events.get("session_shutdown") ?? []) await handler({}, h.ctx);
+    fetch.mockRestore();
   }
 });
