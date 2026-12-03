@@ -204,14 +204,11 @@ export class ResponseCollector {
     let recoveredHttpErrors = 0;
     let httpErrors = 0;
     for (const [generationIndex, generation] of active.generations.entries()) {
-      const hasLaterSuccess = [...successfulGenerationIndexes].some((index) => index > generationIndex);
-      for (const [responseIndex, response] of generation.responses.entries()) {
+      const recovered = [...successfulGenerationIndexes].some((index) => index >= generationIndex);
+      for (const response of generation.responses) {
         if (response.status < 400) continue;
         httpErrors += 1;
-        const laterSuccessInGeneration = generation.responses
-          .slice(responseIndex + 1)
-          .some(({ status }) => status >= 200 && status < 400);
-        if (laterSuccessInGeneration || hasLaterSuccess) recoveredHttpErrors += 1;
+        if (recovered) recoveredHttpErrors += 1;
       }
     }
     for (const error of active.providerErrors) {
