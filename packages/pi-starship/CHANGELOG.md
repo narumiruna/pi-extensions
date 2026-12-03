@@ -1,5 +1,11 @@
 # @narumitw/pi-starship
 
+## 0.69.0
+
+### Minor Changes
+
+- 73812e0: List existing profiles when saving a reviewed configuration-chat draft. Create a profile with an unused name or confirm replacement of an existing profile before choosing whether to apply it.
+
 ## 0.68.1
 
 ### Patch Changes

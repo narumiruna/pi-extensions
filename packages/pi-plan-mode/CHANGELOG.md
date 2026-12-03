@@ -1,5 +1,11 @@
 # @narumitw/pi-plan-mode
 
+## 0.64.0
+
+### Minor Changes
+
+- 5b966d7: Replace F2 with Alt+S to switch between questionnaires and free discussion in the terminal UI. The `/plan` menu still works when Alt+S is unavailable. F4 still controls the Plan pane.
+
 ## 0.63.4
 
 ### Patch Changes
