@@ -533,8 +533,9 @@ export async function resolveUsageAuth(
 
   let model = virtualModel ?? candidateModels(ctx, pid).find((candidate) => hasOfficialOrigin(candidate, adapter.id));
   if (!model) return undefined;
-  // Pending activation can replace runtime keys or headers even without an OAuth credential offer.
-  if (candidateReader?.waitUntilReady && !(await guard.wait(() => candidateReader.waitUntilReady?.(ctx, adapter.id)))) {
+  // Readiness and discovery address the identity key pid: a same-origin alias resolves its
+  // own OAuth account, while adapter.id below keeps supplying query semantics.
+  if (candidateReader?.waitUntilReady && !(await guard.wait(() => candidateReader.waitUntilReady?.(ctx, pid)))) {
     throw new Error(`${adapter.displayName} OAuth credential readiness failed closed.`);
   }
   checkVirtualSelection();
@@ -654,9 +655,7 @@ export async function resolveUsageAuth(
   if (adapter.id === "anthropic") {
     if (!providerResult) return undefined;
     const offered = await guard.wait(() =>
-      candidateReader
-        ? candidateReader(ctx, adapter.id)
-        : fallbackOAuthCredentialCandidates(adapter.id, credentialReader),
+      candidateReader ? candidateReader(ctx, pid) : fallbackOAuthCredentialCandidates(pid, credentialReader),
     );
     if (!offered.ok) throw new Error("Anthropic OAuth credential discovery failed closed.");
     return finalize(
@@ -668,9 +667,7 @@ export async function resolveUsageAuth(
     if (!providerResult) return undefined;
     if (providerResult.source !== "OAuth") throw new UnsupportedOpenAIUsageAuthError();
     const offered = await guard.wait(() =>
-      candidateReader
-        ? candidateReader(ctx, adapter.id)
-        : fallbackOAuthCredentialCandidates(adapter.id, credentialReader),
+      candidateReader ? candidateReader(ctx, pid) : fallbackOAuthCredentialCandidates(pid, credentialReader),
     );
     if (!offered.ok) throw new Error("OpenAI OAuth credential discovery failed closed.");
     const native = finalize(
@@ -688,9 +685,7 @@ export async function resolveUsageAuth(
   }
   if (adapter.id === "github-copilot") {
     const offered = await guard.wait(() =>
-      candidateReader
-        ? candidateReader(ctx, adapter.id)
-        : fallbackOAuthCredentialCandidates(adapter.id, credentialReader),
+      candidateReader ? candidateReader(ctx, pid) : fallbackOAuthCredentialCandidates(pid, credentialReader),
     );
     if (!offered.ok) {
       throw new Error("GitHub Copilot OAuth credential discovery failed closed.");
@@ -699,9 +694,7 @@ export async function resolveUsageAuth(
   }
   if (adapter.id === "xai") {
     const offered = await guard.wait(() =>
-      candidateReader
-        ? candidateReader(ctx, adapter.id)
-        : fallbackOAuthCredentialCandidates(adapter.id, credentialReader),
+      candidateReader ? candidateReader(ctx, pid) : fallbackOAuthCredentialCandidates(pid, credentialReader),
     );
     if (!offered.ok) throw new Error("xAI OAuth credential discovery failed closed.");
     return finalize(resolveXaiUsageAuth(auth, model, salt, offered.candidates));

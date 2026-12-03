@@ -81,6 +81,12 @@ type ApiQueryRequest = { checkCurrent: () => void };
 function staleUsageQuery(): Error {
   return Object.assign(new Error("Usage query ownership changed."), { name: "UsageStaleContextError" });
 }
+// Menu presentation compares account identities: a same-origin alias outcome carries the
+// selected provider's own id, while providerId keeps naming the adapter for behaviour and
+// internal query/cache keys.
+function usageStateIdentity(state: ProviderUsageState): string {
+  return state.identityProviderId ?? state.providerId;
+}
 
 type QueryOutcome = {
   state: ProviderUsageState;
@@ -400,6 +406,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       return {
         state: {
           providerId: adapter.id,
+          identityProviderId,
           providerName,
           displayState,
           status: "unsupported",
@@ -438,6 +445,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       return {
         state: {
           providerId: adapter.id,
+          identityProviderId,
           providerName,
           displayState,
           status:
@@ -488,6 +496,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       return {
         state: {
           providerId: adapter.id,
+          identityProviderId,
           providerName,
           displayState,
           status: "auth-unavailable",
@@ -547,6 +556,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         return {
           state: {
             providerId: adapter.id,
+            identityProviderId,
             providerName,
             displayState,
             status: "query-failed",
@@ -577,6 +587,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         return {
           state: {
             providerId: adapter.id,
+            identityProviderId,
             providerName,
             displayState,
             status: "selection-required",
@@ -601,6 +612,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         return {
           state: {
             providerId: adapter.id,
+            identityProviderId,
             providerName,
             displayState,
             status: "ready",
@@ -615,6 +627,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         return {
           state: {
             providerId: adapter.id,
+            identityProviderId,
             providerName,
             displayState,
             status: "query-failed",
@@ -660,6 +673,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       return {
         state: {
           providerId: adapter.id,
+          identityProviderId,
           providerName,
           displayState,
           status: "ready",
@@ -723,6 +737,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       return {
         state: {
           providerId: adapter.id,
+          identityProviderId,
           providerName,
           displayState,
           status: "query-failed",
@@ -845,7 +860,12 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     },
   });
 
-  const loadTargetChoices = async (ctx: ExtensionContext, adapter: UsageProviderAdapter, signal: AbortSignal) => {
+  const loadTargetChoices = async (
+    ctx: ExtensionContext,
+    adapter: UsageProviderAdapter,
+    signal: AbortSignal,
+    identityProviderId?: string,
+  ) => {
     if (!adapter.targets) throw new Error("Provider does not support usage targets.");
     const expectedSessionGeneration = sessionGeneration;
     const expectedSessionId = ctx.sessionManager.getSessionId();
@@ -858,7 +878,10 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       modelIdentity(ctx.model) !== expectedModel ||
       settingsRuntime.get().settings.selectedTargets[adapter.id] !== expectedTargetId;
     const auth = await awaitWithDeadline(
-      resolveUsageAuth(ctx, adapter, undefined, credentialReader, credentialCandidates, undefined, { signal }),
+      resolveUsageAuth(ctx, adapter, undefined, credentialReader, credentialCandidates, undefined, {
+        signal,
+        providerId: identityProviderId ?? adapter.id,
+      }),
       signal,
       Math.max(1, deadlineAt - Date.now()),
       `resolving ${providerDisplayName(ctx, adapter.id)} runtime auth`,
@@ -867,7 +890,10 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     const guard = async () => {
       if (signal.aborted || changed()) throw abortError();
       const revalidated = await awaitWithDeadline(
-        resolveUsageAuth(ctx, adapter, undefined, credentialReader, credentialCandidates, undefined, { signal }),
+        resolveUsageAuth(ctx, adapter, undefined, credentialReader, credentialCandidates, undefined, {
+          signal,
+          providerId: identityProviderId ?? adapter.id,
+        }),
         signal,
         Math.max(1, deadlineAt - Date.now()),
         `revalidating ${providerDisplayName(ctx, adapter.id)} runtime auth`,
@@ -894,6 +920,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       return {
         state: {
           providerId,
+          identityProviderId: providerId,
           providerName: providerDisplayName(ctx, providerId),
           displayState: "current",
           status: "unsupported",
@@ -1224,7 +1251,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
           state.status === "selection-required" && stateFingerprint
             ? { choices: state.choices, fingerprint: stateFingerprint }
             : await runMenuOperation(ctx, `Loading ${adapter.targets.pluralLabel}…`, controller.signal, (signal) =>
-                loadTargetChoices(ctx, adapter, signal),
+                loadTargetChoices(ctx, adapter, signal, state.identityProviderId),
               );
         if (!snapshot || controller.signal.aborted || statusGeneration !== menuGeneration) {
           return false;
@@ -1249,7 +1276,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
           ctx,
           `Revalidating ${adapter.targets.singularLabel}…`,
           controller.signal,
-          (signal) => loadTargetChoices(ctx, adapter, signal),
+          (signal) => loadTargetChoices(ctx, adapter, signal, state.identityProviderId),
         );
         if (
           !revalidated ||
@@ -1275,7 +1302,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
             settingsRuntime.updateSelectedTarget(adapter.id, targetId, signal, async () => {
               let published: Awaited<ReturnType<typeof loadTargetChoices>>;
               try {
-                published = await loadTargetChoices(ctx, adapter, signal);
+                published = await loadTargetChoices(ctx, adapter, signal, state.identityProviderId);
               } catch (error) {
                 if (
                   signal.aborted ||
@@ -1472,7 +1499,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
               }
               const adapter = adapterForProvider(targetState.providerId);
               if (!adapter) return { kind: "rejected" };
-              if (targetState.providerId === ctx.model?.provider) {
+              if (targetState.displayState === "current") {
                 const refreshed = await queryStableCurrent(
                   ctx,
                   true,
@@ -1498,7 +1525,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
               stableCurrent = revalidated;
               current = revalidated.outcome;
               visibleStates = [
-                outcome.state.providerId === current.state.providerId
+                usageStateIdentity(outcome.state) === usageStateIdentity(current.state)
                   ? current.state
                   : { ...outcome.state, displayState: "configured" },
               ];
@@ -1533,6 +1560,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
                       ? state
                       : {
                           providerId: state.providerId,
+                          identityProviderId: state.identityProviderId,
                           providerName: state.providerName,
                           displayState: state.displayState,
                           status: "unsupported",
@@ -1776,7 +1804,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
             stableCurrent = revalidated;
             current = revalidated.outcome;
             visibleStates = [
-              outcome.state.providerId === current.state.providerId
+              usageStateIdentity(outcome.state) === usageStateIdentity(current.state)
                 ? current.state
                 : { ...outcome.state, displayState: "configured" },
             ];
@@ -1812,6 +1840,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
               const adapter = adapters[index] as UsageProviderAdapter;
               return {
                 providerId: adapter.id,
+                identityProviderId: adapter.id,
                 providerName: providerDisplayName(ctx, adapter.id),
                 displayState: "configured",
                 status: "query-failed",
@@ -1850,12 +1879,12 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
               const index = adapters.findIndex((adapter) => adapter.id === outcome.state.providerId);
               if (index >= 0) queriedStates[index] = outcome.state;
             }
-            const latestCurrent = gated.find((outcome) => outcome.state.providerId === currentProviderId);
+            const latestCurrent = gated.find((outcome) => usageStateIdentity(outcome.state) === currentProviderId);
             stableCurrent = latestCurrent ? { outcome: latestCurrent, model: revalidated.model } : revalidated;
             current = stableCurrent.outcome;
             visibleStates = [
               current.state,
-              ...queriedStates.filter((state) => state.providerId !== current.state.providerId),
+              ...queriedStates.filter((state) => usageStateIdentity(state) !== usageStateIdentity(current.state)),
             ];
             return { kind: "stay" };
           },
