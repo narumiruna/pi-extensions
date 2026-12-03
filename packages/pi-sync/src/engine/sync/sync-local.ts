@@ -42,6 +42,7 @@ export async function maybeReload(
     (await ctx.ui.confirm(
       "Reload Pi resources now?",
       "This reloads extensions, skills, prompts, themes, and context files.",
+      { signal },
     ))
   ) {
     if (signal?.aborted) return;

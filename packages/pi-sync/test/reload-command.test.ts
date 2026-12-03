@@ -103,3 +103,66 @@ test("History rollback closes the loader and manager before reloading", () =>
       }
     }
   }));
+
+for (const type of ["session_before_switch", "session_before_fork", "session_shutdown"] as const) {
+  test(`${type} cancels a pending reload confirmation and drains the Pull`, () =>
+    withTempHome(async (root) => {
+      const storage = await new MockWebDavServer().start();
+      const entered = Promise.withResolvers<AbortSignal | undefined>();
+      const reply = Promise.withResolvers<boolean>();
+      const mock = createMockPi();
+      let reloads = 0;
+      const { ctx } = createMockContext({
+        mode: "rpc",
+        confirm: async (title: string, _message: string, options?: { signal?: AbortSignal }) => {
+          if (title !== "Reload Pi resources now?") return true;
+          const signal = options?.signal;
+          signal?.addEventListener("abort", () => reply.resolve(true), { once: true });
+          entered.resolve(signal);
+          return reply.promise;
+        },
+        reload: async () => {
+          reloads++;
+        },
+      });
+      let running: Promise<unknown> | undefined;
+      let transition: Promise<unknown> | undefined;
+      try {
+        await fs.mkdir(root, { recursive: true });
+        const file = path.join(root, "AGENTS.md");
+        await fs.writeFile(file, "Remote copy.\n");
+        const settings = v3WebDavSettings({ include: ["AGENTS.md"] });
+        settings.storageConnections.dav.url = storage.url;
+        await fs.writeFile(path.join(root, "pi-sync.json"), JSON.stringify(settings), { mode: 0o600 });
+        const { default: sync } = await import("../src/sync-extension.js");
+        sync(mock.pi);
+        await mock.events.get("session_start")?.[0]?.({ type: "session_start", reason: "startup" }, ctx);
+        const command = mock.commands.get("sync");
+        assert.ok(command);
+        await command.handler("push --yes", ctx);
+        await fs.writeFile(file, "Local change.\n");
+        running = Promise.resolve(command.handler("pull --force --yes", ctx));
+        const signal = await Promise.race([
+          entered.promise,
+          running.then(() => assert.fail("Reload confirmation did not open.")),
+        ]);
+        assert.equal(await fs.readFile(file, "utf8"), "Remote copy.\n");
+        assert.ok(signal);
+        assert.equal(signal.aborted, false);
+        const handler = mock.events.get(type)?.[0];
+        assert.ok(handler);
+        transition = Promise.resolve(handler({ type, reason: type === "session_shutdown" ? "quit" : "new" }, ctx));
+        await Promise.all([transition, running]);
+        assert.equal(signal.aborted, true);
+        assert.equal(reloads, 0);
+      } finally {
+        reply.resolve(false);
+        await Promise.allSettled([running, transition]);
+        try {
+          await mock.events.get("session_shutdown")?.[0]?.({ type: "session_shutdown", reason: "reload" }, ctx);
+        } finally {
+          await storage.close();
+        }
+      }
+    }));
+}
