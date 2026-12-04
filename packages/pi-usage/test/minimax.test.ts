@@ -454,21 +454,41 @@ test("MiniMax runtime auth accepts only its matching official region", async () 
       const auth = await resolveUsageAuth(ctx, adapter);
       assert.deepEqual(auth?.headers, { Authorization: `Bearer ${providerId}-key` });
 
-      for (const [modelBaseUrl, authBaseUrl, pattern] of [
-        ["https://proxy.example.test/anthropic", undefined, /custom.*official/iu],
-        [model.baseUrl, "https://proxy.example.test/v1", /proxy-resolved.*official/iu],
-      ] as const) {
-        const rejectedModel = { ...model, baseUrl: modelBaseUrl };
+      const proxyBaseUrl = "https://proxy.example.test/anthropic";
+      const crossRegionOrigins =
+        providerId === "minimax" ? ["https://api.minimaxi.com", "https://api.minimax.cn"] : ["https://api.minimax.io"];
+      const untrustedModelUrls = [
+        proxyBaseUrl,
+        "https://api.minimax.cn.example.test/anthropic",
+        "http://api.minimax.cn/anthropic",
+        "https://api.minimax.cn:8443/anthropic",
+        ...crossRegionOrigins,
+      ];
+      const rejectedCases = [
+        ...untrustedModelUrls.map((modelBaseUrl) => [{ modelBaseUrl }, /custom.*official/iu] as const),
+        [{ providerBaseUrl: proxyBaseUrl }, /overridden.*official/iu],
+        [{ providerAuthBaseUrl: proxyBaseUrl }, /proxy-resolved.*official/iu],
+        [{ modelAuthBaseUrl: proxyBaseUrl }, /model-resolved.*official/iu],
+      ] as const;
+      for (const [overrides, pattern] of rejectedCases) {
+        const baseUrls = {
+          modelBaseUrl: model.baseUrl,
+          providerBaseUrl: model.baseUrl,
+          providerAuthBaseUrl: model.baseUrl,
+          modelAuthBaseUrl: model.baseUrl,
+          ...overrides,
+        };
+        const rejectedModel = { ...model, baseUrl: baseUrls.modelBaseUrl };
         const { ctx: rejectedContext } = createMockContext({
           model: rejectedModel,
           modelRegistry: {
-            getApiKeyAndHeaders: async () => ({ ok: true, apiKey: "must-not-send" }),
-            getProviderAuth: async () => ({
-              auth: {
-                apiKey: "must-not-send",
-                ...(authBaseUrl ? { baseUrl: authBaseUrl } : {}),
-              },
+            getProvider: () => ({ baseUrl: baseUrls.providerBaseUrl }),
+            getApiKeyAndHeaders: async () => ({
+              ok: true,
+              apiKey: "must-not-send",
+              baseUrl: baseUrls.modelAuthBaseUrl,
             }),
+            getProviderAuth: async () => ({ auth: { apiKey: "must-not-send", baseUrl: baseUrls.providerAuthBaseUrl } }),
             getAvailable: () => [rejectedModel],
             getAll: () => [rejectedModel],
           },
@@ -481,6 +501,50 @@ test("MiniMax runtime auth accepts only its matching official region", async () 
     fetchMock.mockRestore();
   }
 });
+
+test.each(["https://api.minimaxi.com", "https://api.minimax.cn"])(
+  "MiniMax China queries the fixed Token Plan endpoint with a model on %s",
+  async (origin) => {
+    const baseUrl = `${origin}/anthropic`;
+    const apiKey = "sk-cp-synthetic";
+    const model = { ...MODELS["minimax-cn"], baseUrl };
+    const adapter = miniMaxAdapter("minimax-cn");
+    const { ctx } = createMockContext({
+      model,
+      modelRegistry: {
+        getProvider: () => ({ baseUrl }),
+        getApiKeyAndHeaders: async () => ({ ok: true, apiKey, baseUrl }),
+        getProviderAuth: async () => ({ auth: { apiKey, baseUrl } }),
+        getAvailable: () => [model],
+        getAll: () => [model],
+      },
+    });
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async () => new Response(JSON.stringify(quotaPayload())));
+    try {
+      const auth = await resolveUsageAuth(ctx, adapter);
+      assert.ok(auth);
+      assert.equal(auth.effectiveBaseUrl, baseUrl);
+      const report = await queryProviderUsage(
+        adapter,
+        auth,
+        new AbortController().signal,
+        1_000,
+        async () => undefined,
+      );
+      assert.equal(report.source, "minimax-token-plan");
+      assert.equal(report.buckets[0]?.remaining, 228);
+      assert.equal(fetchMock.mock.calls.length, 1);
+      const [url, init] = fetchMock.mock.calls[0] ?? [];
+      assert.equal(String(url), "https://api.minimaxi.com/v1/token_plan/remains");
+      assert.equal(init?.redirect, "error");
+      assert.equal(new Headers(init?.headers).get("Authorization"), `Bearer ${apiKey}`);
+    } finally {
+      fetchMock.mockRestore();
+    }
+  },
+);
 
 test("MiniMax reads current model auth after provider validation when the key rotates", async () => {
   for (const providerId of ["minimax", "minimax-cn"] as const) {
