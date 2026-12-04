@@ -3,14 +3,13 @@
 # dependencies = ["markdown-it-py==4.3.0"]
 # ///
 
-"""Check that each npm workspace has a README with the required sections."""
+"""Check the required sections and their order in each npm workspace README."""
 
 import pathlib
 import sys
 
 import markdown_it
 
-# Keep these labels in sync with docs/readme-conventions.md.
 REQUIRED_HEADINGS = (
     "✨ Features",
     "📦 Install",
@@ -33,18 +32,27 @@ def readme_errors(
         return [f"Cannot read README.md: {error}"]
 
     tokens = parser.parse(markdown)
-    headings = {
+    headings = tuple(
         tokens[index + 1].content
         for index, token in enumerate(tokens)
         if token.type == "heading_open"
         and token.markup == "##"
         and token.level == 0
-    }
-    return [
+        and tokens[index + 1].content in REQUIRED_HEADINGS
+    )
+    errors = [
         f"Missing required heading: ## {heading}"
         for heading in REQUIRED_HEADINGS
         if heading not in headings
     ]
+    errors.extend(
+        f"Repeated required heading: ## {heading}"
+        for heading in REQUIRED_HEADINGS
+        if headings.count(heading) > 1
+    )
+    if not errors and headings != REQUIRED_HEADINGS:
+        errors.append("Required headings must be in this order: " + " → ".join(REQUIRED_HEADINGS))
+    return errors
 
 
 def main() -> int:

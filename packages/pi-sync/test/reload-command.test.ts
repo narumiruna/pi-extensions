@@ -6,6 +6,7 @@ import { type KeyId, matchesKey } from "@earendil-works/pi-tui";
 import { createTuiHarness } from "@narumitw/pi-tui-kit/testing";
 import { test, vi } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
+import { maybeReload } from "../src/engine/sync/sync-local.js";
 import { v3WebDavSettings, withTempHome } from "./helpers.js";
 import { MockWebDavServer } from "./mock-webdav-server.js";
 
@@ -103,6 +104,29 @@ test("History rollback closes the loader and manager before reloading", () =>
       }
     }
   }));
+
+test.each(["approve", "decline", "reject", "replace"] as const)("reload confirmation handles %s", async (outcome) => {
+  const error = new Error("confirmation unavailable");
+  const stale = new Error("session replaced");
+  const controller = new AbortController();
+  const reload = vi.fn(async () => {});
+  const confirm = vi.fn(async () => {
+    if (outcome === "reject") throw error;
+    return outcome !== "decline";
+  });
+  const { ctx } = createMockContext({ mode: "rpc", confirm, reload });
+  let validated = false;
+  const running = maybeReload(ctx, controller.signal, () => {
+    if (validated && outcome === "replace") throw stale;
+    validated = true;
+  });
+
+  if (outcome === "reject") await assert.rejects(running, (cause) => cause === error);
+  else if (outcome === "replace") await assert.rejects(running, (cause) => cause === stale);
+  else await running;
+  assert.equal(confirm.mock.calls.length, 1);
+  assert.equal(reload.mock.calls.length, outcome === "approve" ? 1 : 0);
+});
 
 for (const type of ["session_before_switch", "session_before_fork", "session_shutdown"] as const) {
   test(`${type} cancels a pending reload confirmation and drains the Pull`, () =>

@@ -4193,33 +4193,51 @@ test("fail-closed runtime keys are attempted even when a provider overlay is rej
   assert.equal(keys.get("openai-codex"), FAIL_CLOSED_API_KEY);
 });
 
-test("background startup reports activation failures without exposing credentials", async () => {
-  const store = new AccountStore(new InMemoryAccountStorageBackend());
-  await store.write({
-    version: 1,
-    providers: {
-      anthropic: { active: "work", accounts: { work: credential("secret") } },
-    },
-  });
-  const failing = fakeProvider("anthropic");
-  failing.oauth.toAuth = async (current) => {
-    throw new Error(`bad ${current.access} and ${current.refresh}`);
-  };
-  const mock = createMockPi();
-  accountsExtension(mock.pi, { store, providers: [failing] });
-  const { keys, registry } = runtimeHarness(mock);
-  const { ctx, notifications } = createMockContext({
-    model: { provider: "anthropic", id: "claude" },
-    modelRegistry: registry,
-  });
-
-  await mock.events.get("session_start")?.[0]?.({}, ctx);
-  await waitForTest(() => notifications.some((notification) => notification.message.includes("failed closed")));
-  assert.equal(keys.get("anthropic"), FAIL_CLOSED_API_KEY);
-  const message = notifications.map((notification) => notification.message).join("\n");
-  assert.doesNotMatch(message, /access-secret|refresh-secret/);
-  await mock.events.get("session_shutdown")?.[0]?.({}, ctx);
-});
+test.each([
+  { source: "saved", selected: "anthropic", notification: /account "work" failed closed/u },
+  { source: "saved", selected: "openai-codex", notification: /account "work" failed closed/u },
+  { source: "PI_ACCOUNT", selected: "anthropic", notification: /account selected by PI_ACCOUNT failed closed/u },
+  { source: "PI_ACCOUNT", selected: "openai-codex", notification: undefined },
+] as const)(
+  "$source activation reports errors for the correct providers when $selected is selected",
+  async ({ source, selected, notification }) => {
+    if (source === "PI_ACCOUNT") process.env.PI_ACCOUNT = "work";
+    const store = new AccountStore(new InMemoryAccountStorageBackend());
+    await store.write({
+      version: 1,
+      providers: {
+        anthropic: { active: "work", accounts: { work: credential("secret") } },
+        "openai-codex": { active: "work", accounts: { work: credential("codex") } },
+      },
+    });
+    const failing = fakeProvider("anthropic");
+    failing.oauth.toAuth = async (current) => {
+      throw new Error(`bad ${current.access} and ${current.refresh}`);
+    };
+    const mock = createMockPi();
+    accountsExtension(mock.pi, { store, providers: [failing, fakeProvider("openai-codex")] });
+    const { keys, registry } = runtimeHarness(mock);
+    const { ctx, notifications } = createMockContext({
+      mode: "rpc",
+      model: { provider: selected, id: selected === "anthropic" ? "claude" : "codex" },
+      modelRegistry: registry,
+    });
+    try {
+      await mock.events.get("session_start")?.[0]?.({}, ctx);
+      if (selected === "openai-codex") assert.equal(keys.get(selected), "access-codex");
+      await waitForTest(() => keys.get("anthropic") === FAIL_CLOSED_API_KEY);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      const errors = notifications.filter(({ level }) => level === "error").map(({ message }) => message);
+      if (notification) {
+        assert.equal(errors.length, 1);
+        assert.match(errors[0] ?? "", notification);
+      } else assert.deepEqual(errors, []);
+      assert.doesNotMatch(errors.join("\n"), /access-secret|refresh-secret/u);
+    } finally {
+      await mock.events.get("session_shutdown")?.[0]?.({}, ctx);
+    }
+  },
+);
 
 test("refresh and auth derivation failures fail closed, redact secrets, and abort only the affected provider", async () => {
   const store = new AccountStore(new InMemoryAccountStorageBackend());

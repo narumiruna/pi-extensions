@@ -5,28 +5,14 @@ It keeps package documentation predictable without forcing irrelevant sections o
 
 ## Required foundation
 
-Every active package README must present these elements in this order:
-
-1. An emoji title with the package name and a concise purpose.
-2. The package's npm and license badges, plus the Pi extension badge for extension packages.
-3. A short summary that states what the package does.
-4. `## ✨ Features`.
-5. `## 📦 Install`.
-6. `## 🚀 Quick start`.
-7. Applicable interface and operational sections.
-8. `## 🗂️ Package layout`.
-9. `## 🔎 Keywords`.
-10. `## 📄 License`.
-
-Reusable libraries omit the Pi extension badge and may make Quick start an import example rather than a Pi command.
+Start with an emoji title, npm and license badges, and a short summary. Add the Pi extension badge only for extensions.
+The [README check](../scripts/check_readmes.py) owns the required headings and their order.
+Put applicable interface and operational sections between Quick start and Package layout.
 
 ## Standard section labels
 
 Use these exact labels when the subject applies:
 
-- `## ✨ Features` for a concise capability overview.
-- `## 📦 Install` for persistent installation, temporary execution, and local-checkout instructions that apply to the package.
-- `## 🚀 Quick start` for the shortest successful first use.
 - `## 🧭 How it works` (**optional**) for a short, simple explanation of the package or extension workflow, optionally with an easy-to-understand Mermaid diagram.
 - `## 💬 Commands` (**optional**) for user-facing slash commands.
 - `## 🛠️ Tools` (**optional**) for tools registered for the model.
@@ -34,9 +20,6 @@ Use these exact labels when the subject applies:
 - `## ⚙️ Settings` (**optional**) for configuration entry points, minimal examples, essential defaults or safety behavior, and links to detailed guidance.
 - `## 🔒 Security and privacy` (**optional**) for permissions, credentials, external data, or other material trust boundaries.
 - `## 🚧 Limitations` (**optional**) for known unsupported behavior and important constraints.
-- `## 🗂️ Package layout` for the package's maintained source and publication structure.
-- `## 🔎 Keywords` for a short searchable summary.
-- `## 📄 License` for the license name and a link to the package license.
 
 Use one standard heading instead of variants such as `Usage`, `Command`, `Configuration`, `Pi tools`, `Known limits`, `📁 Package layout`, or `🏷️ Keywords`.
 Keep a more specific heading when it describes a separate package concept rather than the standard subject.
@@ -124,19 +107,8 @@ Do not repeat the same fields in a menu inventory, a defaults dump, and a refere
 
 For every README change:
 
-1. Review the documented interfaces against the package implementation and tests.
-2. Run `uv run scripts/check_readmes.py` from the repository root.
-   It checks that every directory with a `packages/*/package.json` has a
-   `README.md` with the six required top-level `##` headings.
-   Headings inside fenced code blocks do not count.
-3. Review the title, badges, summary, section order, and applicable sections
-   against this guide; the linter does not check them.
-4. Confirm standard labels and emojis are used where applicable.
-5. Review section scope and duplication: keep one detailed explanation per topic and justify repeated examples or warnings by their local purpose.
-6. Confirm Commands remains a syntax-and-outcome reference, and that moved interface, compatibility, and safety details remain accessible through working links.
-7. Confirm installation and enablement warnings remain in the README, and linked skills or guidance are available to installed-package users.
-8. Run `npm run check`.
-9. Run `npm test`.
+Run `uv run scripts/check_readmes.py` from the repository root; pre-commit and CI run the same check.
+Review interfaces against code and tests, and make sure install warnings and linked guidance remain visible to installed-package users.
 
 Run a package dry-run pack when package metadata or published contents change.
 Run the package build and local Pi loading smoke when extension runtime loading changes.

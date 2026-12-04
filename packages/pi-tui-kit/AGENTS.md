@@ -2,8 +2,7 @@
 
 ## Runtime boundary
 
-- Keep production JavaScript on public `pi-tui` primitives and make coding-agent imports type-only.
-- Do not import the `pi-coding-agent` runtime root because repository resolution can evaluate a second agent runtime.
+- Use public `pi-tui` primitives at runtime and type-only `pi-coding-agent` imports to avoid loading a second agent runtime.
 - Lazy-load command menus until consumers require the published Kit boundary.
 
 ## API admission

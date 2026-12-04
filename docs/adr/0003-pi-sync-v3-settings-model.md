@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted. Version 3 is the only active non-empty settings schema.
+Accepted for the version 3 migration. The [current settings reference](../../packages/pi-sync/skills/configure-pi-sync/references/configuration.md) describes supported formats.
 
 ## Context
 

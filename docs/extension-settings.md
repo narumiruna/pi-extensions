@@ -9,22 +9,7 @@ Pi core's
 [settings documentation](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/settings.md)
 and
 [SDK settings contract](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/sdk.md#settings-management)
-provide the behavioral reference for extension settings:
-
-- An absent file means no explicit overrides. Defaults stay in code, and a read does not create the
-  settings file or its parent directory.
-- In-memory getters and setters are synchronous from the caller's perspective. Persistence may be
-  queued, but writes stay ordered; callers await an explicit durability boundary before shutdown,
-  reload, or tests that inspect disk state.
-- Storage errors remain data until the application layer reports them. A storage helper must not
-  print directly or corrupt JSON, RPC, or TUI output.
-- A write starts from the latest valid document and changes only owned fields, preserving unrelated
-  settings. A malformed existing file blocks the write instead of being replaced with defaults.
-
-Adopt those semantics, not Pi core's private storage implementation. Extension-owned fields belong in
-an extension-owned file rather than Pi's `settings.json`. For extension files, this repository also
-requires temporary-file-plus-rename publication below, even if Pi core currently uses a different
-internal write mechanism.
+provide the behavioral reference. Keep extension-owned fields out of Pi's `settings.json`, keep in-memory getters and setters synchronous, and follow the persistence rules below rather than copying Pi's private storage implementation.
 
 ## File names and locations
 
@@ -91,77 +76,7 @@ Extensions with multiple directly editable settings should provide a screen matc
   forcing them into a value cycle.
 - Use the callback-provided theme and keybindings, and request a render after state changes.
 
-A primary extension command invoked without arguments should open a small main menu containing
-Settings, Status, and Help. If the extension has a justified direct settings route, it should open the
-same settings screen rather than a second implementation.
-
-Minimal structure:
-
-```ts
-import { stripVTControlCharacters } from "node:util";
-import {
-  type ExtensionCommandContext,
-  getSettingsListTheme,
-} from "@earendil-works/pi-coding-agent";
-import { type SettingItem, SettingsList, Text } from "@earendil-works/pi-tui";
-import { HorizontalRule, renderBoundedFrame } from "@narumitw/pi-tui-kit";
-
-async function showSettings(ctx: ExtensionCommandContext) {
-  if (ctx.mode !== "tui") {
-    if (ctx.hasUI) ctx.ui.notify(`Edit settings manually: ${settingsFilePath()}`, "info");
-    return;
-  }
-
-  const items: SettingItem[] = [
-    {
-      id: "enabled",
-      label: "Enabled",
-      description: "Enable this extension for new sessions",
-      currentValue: settings.enabled ? "true" : "false",
-      values: ["true", "false"],
-    },
-  ];
-
-  await ctx.ui.custom((tui, theme, _keybindings, done) => {
-    const rule = new HorizontalRule({ ruleStyle: (text) => theme.fg("border", text) });
-
-    const list = new SettingsList(
-      items,
-      Math.min(items.length + 2, 15),
-      getSettingsListTheme(),
-      (id, value) => void queueSettingsChange(id, value),
-      () => done(undefined),
-      { enableSearch: true },
-    );
-    return {
-      render(width: number) {
-        const content = list.render(width);
-        const focusedRow = content.findIndex((line) => stripVTControlCharacters(line).startsWith("→"));
-        const terminalRows = Number.isFinite(tui.terminal.rows) ? Math.floor(tui.terminal.rows) : 24;
-        return renderBoundedFrame({
-          width,
-          maxRows: Math.max(1, terminalRows - 3),
-          rule: rule.render(width)[0] ?? "",
-          title: new Text(theme.fg("accent", theme.bold("Extension Settings")), 0, 0).render(width),
-          content,
-          priorityRows: focusedRow < 0 ? [] : [focusedRow],
-          focusedRow,
-        });
-      },
-      invalidate: () => list.invalidate(),
-      handleInput(data: string) {
-        list.handleInput?.(data);
-        tui.requestRender();
-      },
-    };
-  });
-}
-```
-
-The sample omits extension-specific validation, serialized persistence, rollback, and runtime
-application; production implementations must provide them.
-The sample also omits mouse routing. Production wrappers must map the visible frame rows back to the native list rows after clipping, rather than use a fixed header offset.
-Add wrapper-owned rows such as a save indicator without mutating the rows returned by `SettingsList`.
+Use the same screen for menu and direct settings routes. See the [image generation settings screen](../packages/pi-codex-imagegen/src/settings-screen.ts) for a working `SettingsList` with bounded framing, ordered saves, and mouse routing. Map visible frame rows to native list rows after clipping rather than using a fixed header offset, and keep the list's returned rows read-only.
 
 ## Scope and precedence
 
@@ -195,9 +110,8 @@ defaults -> user settings -> trusted project overrides -> explicit runtime overr
   create the settings file, its parent directory, a lock, or a temporary file merely to materialize
   defaults. Create the file only after an explicit user save or setup action.
 - Require a JSON object at the top level and validate values at runtime.
-- Warn when invalid settings are ignored; do not silently overwrite an invalid file.
-- Preserve unknown fields during UI saves and migrations so older versions do not erase
-  forward-compatible data.
+- Warn when invalid settings are ignored; a malformed existing document blocks a save rather than being overwritten with defaults.
+- Start saves and migrations from the latest valid document and preserve unknown fields.
 - Write atomically through a temporary file in the destination directory followed by rename. Do not
   use a hard link as the publication step: Android SELinux denies hard-link creation to Termux's
   `untrusted_app` domain even when ordinary directory writes and renames are allowed.
