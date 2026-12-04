@@ -101,7 +101,9 @@ function location({ file, line, column }) {
 function run(args) {
   const [mode, path] = args;
   if (mode === "--help" && args.length === 1) {
-    console.log("Usage: node scripts/check-source-comments.mjs [--list [packages/<package>/src[/path]] | --prune]");
+    console.log(
+      "Usage: node scripts/check-source-comments.mjs [--list [packages/<package>/src[/path]] | --prune | --base <commit>]",
+    );
     return 0;
   }
   if (mode === "--list" && args.length <= 2) {
@@ -112,15 +114,17 @@ function run(args) {
     return 0;
   }
   const prune = mode === "--prune" && args.length === 1;
-  if (args.length !== 0 && !prune) {
+  const compareBase = mode === "--base" && args.length === 2 && path.length > 0;
+  if (args.length !== 0 && !prune && !compareBase) {
     throw new Error("Invalid arguments. See node scripts/check-source-comments.mjs --help.");
   }
 
+  const base = compareBase ? git("rev-parse", "--verify", "--end-of-options", `${path}^{commit}`).trim() : "HEAD";
   const { comments, commentOnlyLines } = inventory();
   const baseline = readFileSync(baselinePath, "utf8").replaceAll("\r\n", "\n");
   const allowed = baselineKeys(baseline);
-  if (git("ls-tree", "--name-only", "HEAD", "--", baselinePath)) {
-    const baseKeys = baselineKeys(git("show", `HEAD:${baselinePath}`));
+  if (git("ls-tree", "--name-only", base, "--", baselinePath)) {
+    const baseKeys = baselineKeys(git("show", `${base}:${baselinePath}`));
     const added = excess(allowed, baseKeys, (key) => key);
     if (added.length > 0) {
       throw new Error(`The comment baseline cannot grow. Remove these entries:\n${added.join("\n")}`);

@@ -495,7 +495,7 @@ test.skipIf(process.platform === "win32")("required CI check rejects failures an
     ["success", "success", "skipped", "true", '["pi-base"]', 1],
     ["success", "success", "skipped", "true", "", 1],
   ] as const) {
-    const result = spawnSync("bash", ["-e", "-o", "pipefail", "-c", script], {
+    const result = spawnSync("bash", ["-o", "pipefail", "-c", script], {
       env: {
         ...process.env,
         CHECK_RESULT: check,

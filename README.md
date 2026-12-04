@@ -205,7 +205,8 @@ Hook installation is explicit; `npm install` does not install Git hooks.
 See [`prek.toml`](./prek.toml) for the hook order and file filters. Use `/delete-comment`
 in a trusted Pi checkout to review a cleanup batch and shrink the
 [source comment baseline](./docs/source-comments.md).
-Run the README linter on its own with `uv run scripts/check_readmes.py`.
+CI runs the README linter and the source comment ratchet. For a local README check, run `uv run scripts/check_readmes.py`.
+See the [extension guide](./docs/extension-conventions.md) and [settings guide](./docs/extension-settings.md) when changing extension behavior.
 Run `prek run --all-files` to run all hooks manually, or select one by ID, such as
 `prek run zizmor --all-files`; typechecks still use the Git index.
 Root `npm run typecheck` uses `tsc-rs` for workspace checks; no compiler flag is needed.

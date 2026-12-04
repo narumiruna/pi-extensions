@@ -75,8 +75,86 @@ test("extension boundary validator rejects unsupported and incomplete dist entry
   }
 });
 
+for (const forwarder of [
+  'export { default } from "./extension.js";\nconsole.log("eager side effect");',
+  'export type { default } from "./extension.js";',
+  'export { type default } from "./extension.js";',
+  'export { default } from "./extension.js";\nexport const extra = 1;',
+]) {
+  test(`extension forwarder rejects ${JSON.stringify(forwarder)}`, async () => {
+    const fixture = await createFixture({ entrypoint: "./src/index.ts", forwarder });
+    try {
+      const result = runBoundaryCheck(fixture);
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /must contain only re-exports, including a runtime default export/u);
+    } finally {
+      await rm(fixture, { force: true, recursive: true });
+    }
+  });
+}
+
+test("a forwarder may re-export other package APIs with the factory", async () => {
+  const fixture = await createFixture({
+    entrypoint: "./src/index.ts",
+    forwarder: 'export type { Options } from "./extension.js";\nexport { default, api } from "./extension.js";',
+  });
+  try {
+    const result = runBoundaryCheck(fixture);
+    assert.equal(result.status, 0, result.stderr);
+  } finally {
+    await rm(fixture, { force: true, recursive: true });
+  }
+});
+
+test("extension source can use relative imports within its own package", async () => {
+  const fixture = await createFixture({
+    entrypoint: "./src/index.ts",
+    source: [
+      'import "../package.json";',
+      'import "./local.js";',
+      'export type Result = import("./local.js").Result;',
+      "export default function fixture() {}",
+    ].join("\n"),
+  });
+  try {
+    const result = runBoundaryCheck(fixture);
+    assert.equal(result.status, 0, result.stderr);
+  } finally {
+    await rm(fixture, { force: true, recursive: true });
+  }
+});
+
+test("the boundary check rejects relative imports out of the package", async () => {
+  const specifiers = [
+    "../../pi-other/src/index.js",
+    "../../pi-library/src/value.js",
+    "../../../scripts/helper.mjs",
+    "../../pi-library/src/types.js",
+  ];
+  const fixture = await createFixture({
+    entrypoint: "./src/index.ts",
+    source: [
+      `import ${JSON.stringify(specifiers[0])};`,
+      `export { value } from ${JSON.stringify(specifiers[1])};`,
+      `export default () => import(${JSON.stringify(specifiers[2])});`,
+      `export type Result = import(${JSON.stringify(specifiers[3])}).Result;`,
+    ].join("\n"),
+  });
+  try {
+    const result = runBoundaryCheck(fixture);
+    assert.notEqual(result.status, 0);
+    for (const specifier of specifiers) {
+      assert.ok(result.stderr.includes(`must not import outside its package: ${specifier}`), result.stderr);
+    }
+  } finally {
+    await rm(fixture, { force: true, recursive: true });
+  }
+});
+
 interface FixtureOptions {
   entrypoint: string;
+  forwarder?: string;
+  source?: string;
   files?: readonly string[];
   rootExtensions?: readonly string[];
   scripts?: Readonly<Record<string, string>>;
@@ -119,8 +197,16 @@ async function createFixture(options: FixtureOptions) {
     })}\n`,
     "utf8",
   );
-  await writeFile(join(packageDirectory, "src", "index.ts"), 'export { default } from "./extension.js";\n', "utf8");
-  await writeFile(join(packageDirectory, "src", "extension.ts"), "export default function fixture() {}\n", "utf8");
+  await writeFile(
+    join(packageDirectory, "src", "index.ts"),
+    options.forwarder ?? 'export { default } from "./extension.js";\n',
+    "utf8",
+  );
+  await writeFile(
+    join(packageDirectory, "src", "extension.ts"),
+    options.source ?? "export default function fixture() {}\n",
+    "utf8",
+  );
   return root;
 }
 

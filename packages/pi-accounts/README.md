@@ -222,7 +222,7 @@ The canonical file is:
 
 When `PI_CODING_AGENT_DIR` is set, the file is stored at `$PI_CODING_AGENT_DIR/pi-accounts.json` instead.
 Its versioned structure keeps shared credential maps and startup defaults under separate provider IDs; see [Settings](#-settings) for editing and session precedence.
-Credential values are private and must not be committed.
+Keep the canonical, legacy, temporary, and recovery credential files out of Git, sync selections, and exports.
 When neither canonical nor legacy storage exists, reads return an empty store without creating a directory or file.
 The first account change creates the private canonical file.
 

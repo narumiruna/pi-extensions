@@ -9,6 +9,8 @@ import {
   isIdentifier,
   isImportDeclaration,
   isImportEqualsDeclaration,
+  isImportTypeNode,
+  isLiteralTypeNode,
   isNoSubstitutionTemplateLiteral,
   isStringLiteral,
   SyntaxKind,
@@ -145,16 +147,10 @@ function checkPiEntrypoint(extensionPackage) {
   } else {
     const specifier = defaultExportForwarderSpecifier(entrypoint);
     if (!specifier) {
-      failures.push(`${relative(entrypoint)} must forward its default export from a source module.`);
+      failures.push(`${relative(entrypoint)} must contain only re-exports, including a runtime default export.`);
     } else {
       const target = path.resolve(path.dirname(entrypoint), specifier);
-      const relativeTarget = path.relative(sourceDirectory, target);
-      if (
-        !specifier.startsWith("./") ||
-        relativeTarget === ".." ||
-        relativeTarget.startsWith(`..${path.sep}`) ||
-        path.isAbsolute(relativeTarget)
-      ) {
+      if (!specifier.startsWith("./") || outsideDirectory(sourceDirectory, target)) {
         failures.push(`${relative(entrypoint)} default export must stay inside its src directory.`);
       }
     }
@@ -207,9 +203,13 @@ function checkSourceImports(extensionPackage) {
 
   for (const sourcePath of listSourceFiles(sourceDirectory)) {
     for (const specifier of moduleSpecifiers(sourcePath)) {
-      if (!isForbiddenExtensionReference(extensionPackage.name, specifier)) continue;
-
-      failures.push(`${relative(sourcePath)} must not import ${specifier}.`);
+      const relativeImport = /^\.{1,2}(?:\/|$)/u.test(specifier);
+      const target = relativeImport ? path.resolve(path.dirname(sourcePath), specifier) : undefined;
+      if (target && outsideDirectory(extensionPackage.directory, target)) {
+        failures.push(`${relative(sourcePath)} must not import outside its package: ${specifier}.`);
+      } else if (isForbiddenExtensionReference(extensionPackage.name, specifier)) {
+        failures.push(`${relative(sourcePath)} must not import ${specifier}.`);
+      }
     }
   }
 }
@@ -236,19 +236,15 @@ function defaultExportForwarderSpecifier(sourcePath) {
   const sourceFile = project?.program.getSourceFile(sourcePath);
   if (!sourceFile) throw new Error(`TypeScript could not parse ${relative(sourcePath)}.`);
 
+  let defaultSpecifier;
   for (const statement of sourceFile.statements) {
-    if (
-      !isExportDeclaration(statement) ||
-      statement.exportClause?.kind !== SyntaxKind.NamedExports ||
-      !statement.moduleSpecifier
-    ) {
-      continue;
-    }
-    if (statement.exportClause.elements.some((element) => element.name.text === "default")) {
-      return stringLiteralText(statement.moduleSpecifier);
+    if (!isExportDeclaration(statement) || !statement.moduleSpecifier) return undefined;
+    if (statement.isTypeOnly || statement.exportClause?.kind !== SyntaxKind.NamedExports) continue;
+    if (statement.exportClause.elements.some((binding) => !binding.isTypeOnly && binding.name.text === "default")) {
+      defaultSpecifier = stringLiteralText(statement.moduleSpecifier);
     }
   }
-  return undefined;
+  return defaultSpecifier;
 }
 
 function moduleSpecifiers(sourcePath) {
@@ -265,6 +261,9 @@ function moduleSpecifiers(sourcePath) {
       const reference = node.moduleReference;
       const specifier = isExternalModuleReference(reference) ? stringLiteralText(reference.expression) : undefined;
       if (specifier) specifiers.push(specifier);
+    } else if (isImportTypeNode(node) && isLiteralTypeNode(node.argument)) {
+      const specifier = stringLiteralText(node.argument.literal);
+      if (specifier) specifiers.push(specifier);
     } else if (isCallExpression(node)) {
       const firstArgument = node.arguments[0];
       const specifier = firstArgument && stringLiteralText(firstArgument);
@@ -276,6 +275,11 @@ function moduleSpecifiers(sourcePath) {
 
   visit(sourceFile);
   return specifiers;
+}
+
+function outsideDirectory(directory, target) {
+  const relativeTarget = path.relative(directory, target);
+  return relativeTarget === ".." || relativeTarget.startsWith(`..${path.sep}`) || path.isAbsolute(relativeTarget);
 }
 
 function isModuleLoaderCall(node) {

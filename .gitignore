@@ -107,8 +107,9 @@ jspm_packages/
 # Snowpack dependency directory (https://snowpack.dev/)
 web_modules/
 
-# TypeScript cache
+# Compiler caches
 *.tsbuildinfo
+__pycache__/
 
 # Optional npm cache directory
 .npm

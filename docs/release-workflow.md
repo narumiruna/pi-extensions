@@ -1,23 +1,6 @@
 # Release workflow
 
-Main pushes and manual release runs on main run `.github/workflows/publish.yml`; manual runs on other branches skip release work. Release runs start with Changesets mode selection and do not call CI or rerun checks and tests. Pull requests and manual CI runs use `.github/workflows/ci.yml`. Require successful PR checks before merging; direct pushes and manual release runs do not have a CI gate in the release workflow.
-
-```mermaid
-flowchart TD
-    Push[Push to main or manual release run on main] --> Select[Select Changesets mode]
-    Select -->|version| Plan{Package versions would change?}
-    Plan -->|Yes| Version[Create or update Version PR]
-    Plan -->|No| Skip
-    Select -->|publish| Pack[Build and pack unpublished packages]
-    Select -->|none| Skip[No release work]
-    Pack --> First[publish-prerequisites]
-    First -->|Success| Gate[verify-registry]
-    Gate -->|Verified exact artifacts| Publish[publish remaining packages]
-    Gate -->|Temporary failure| Retry[Re-run failed jobs on the same run]
-    Retry --> Gate
-```
-
-Changesets selects `version` when there are non-empty pending changesets, including changesets for packages excluded from versioning. Before the Version PR action, `.github/scripts/check-version-plan.mjs` runs `changeset status --output` and permits the action only if the plan changes a package version. Private-only changesets with `privatePackages.version: false`, ignored-only changesets, and other no-op plans skip PR creation and updates. Plan failures fail the job instead of permitting a PR. Skipped changesets remain pending; the guard does not switch to publishing.
+Require successful PR checks before merging. Direct pushes and manual release runs have no CI gate in the [publish workflow](publish-workflow.md), which owns the job graph and Version PR guard.
 
 Merging a Version PR consumes its versioned changesets and updates manifests, changelogs, and the lockfile. The next main push selects `publish` if no pending changesets remain and unpublished package versions exist. Empty-only changesets or no unpublished versions select `none`.
 
@@ -25,7 +8,7 @@ Merging a Version PR consumes its versioned changesets and updates manifests, ch
 
 Workflow permissions default to none. Mode selection, packing, and `verify-registry` have only repository read access. The gate has no npm or release credentials. Versioning has repository and pull-request write access and uses `PAT_TOKEN` so the generated PR triggers CI. Version commits are signed through the GitHub API. Only `publish-prerequisites` and `publish` have `id-token: write` for npm Trusted Publishing and provenance, with repository write access for tags and GitHub releases. Neither publishing job uses the PAT.
 
-Keep npm trusted-publisher bindings pointed at this repository's `publish.yml`. All release jobs disable persisted checkout credentials and dependency caches. Checks and tests run in PR CI, not in this workflow. The pack job builds packages in dependency order in its fresh runner, including local build prerequisites that are not runtime dependencies. All three jobs after `pack` install dependencies without rebuilding packages and use the same packed artifact ID at the original commit. See the [publish job graph](publish-workflow.md#jobs).
+Keep npm trusted-publisher bindings pointed at this repository's `publish.yml`. All release jobs disable persisted checkout credentials and dependency caches. See the [pack job](publish-workflow.md#jobs) for build and artifact rules.
 
 ## Failures and recovery
 

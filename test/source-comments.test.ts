@@ -128,3 +128,22 @@ test("allows line shifts, rejects rewrites and duplicate or moved comments, and 
     dispose();
   }
 });
+
+test("compares a committed baseline to the supplied base revision in CI", () => {
+  const [{ run, write, commit }, dispose] = fixture();
+  try {
+    write(baseline, "");
+    write(example, "const value = 1;\n");
+    const base = commit();
+    assert.equal(run("--base", base).status, 0);
+
+    write(baseline, key(example, "// new"));
+    write(example, "// new\nconst value = 1;\n");
+    commit();
+    assert.equal(run().status, 0);
+    assert.match(run("--base", base).stderr, /baseline cannot grow/u);
+    assert.equal(run("--base", "unknown-base").status, 1);
+  } finally {
+    dispose();
+  }
+});

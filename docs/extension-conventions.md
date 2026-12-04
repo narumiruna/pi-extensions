@@ -207,9 +207,9 @@ Use the same frame for direct command routes and their main-menu actions.
   A package that declares `dist/index.ts` must publish `dist`, run its build before packing, and document that an unbuilt local checkout must be built before loading the package directory.
   Reusable libraries must not declare `pi.extensions` and must publish built JavaScript plus declarations.
   **Verification:** `Validator` via `npm run check:boundaries`, `Review` of the bundle boundary, and clean-build package and Pi load smokes.
-- **MUST:** Keep extension packages free of extension-to-extension dependencies. Extensions may
-  depend on publishable helper libraries under `packages/`.
-  **Verification:** `Validator` via `npm run check:boundaries`.
+- **MUST:** Keep extension packages independently resolvable. Depend on reusable libraries by
+  package name, not by importing files from another workspace.
+  **Verification:** `Validator` via `npm run check:boundaries` checks package references and literal relative imports, including TypeScript `import("...")` types.
 - **MUST:** Keep each extension independently installable, with its own runtime dependencies and
   package metadata. **Verification:** `Review` of package metadata and a `Smoke` npm pack dry run for
   dependency or publishing changes.
@@ -364,30 +364,7 @@ restore the latest remaining activity rather than letting one completion clear i
 
 ### Documentation and verification
 
-[`docs/readme-conventions.md`](readme-conventions.md) owns the shared structure, labels, applicability rules, and verification checklist for active package READMEs.
-
-Package READMEs **SHOULD** remain practical and scannable: capabilities, installation, usage,
-commands/tools/settings, operational behavior, package layout, keywords, and license. Keep complex
-configuration details in package-owned documentation or a bundled package-owned skill when that is
-more practical, while the README retains the entry point, minimal example, essential behavior, and
-access instructions. Apply these shared presentation conventions:
-
-- Write user-facing prose in English and retain the package's emoji title plus npm, Pi extension, and
-  license badges.
-- When applicable, use the established section labels and emojis: `✨ Features`, `📦 Install`,
-  `🚀 Quick start`, `⚙️ Settings`, `💬 Commands`, `🗂️ Package layout`, `🔎 Keywords`, and
-  `📄 License`. Additional sections may use a concise, semantically relevant emoji.
-- Keep `## 🗂️ Package layout`, `## 🔎 Keywords`, and `## 📄 License` in active package READMEs.
-  During a readability pass, reorganize or condense technical reference material instead of silently
-  removing supported capabilities, compatibility guidance, or these standard sections.
-- For another package in this monorepo, prefer stable absolute links to its GitHub package directory
-  and npm page so links work from both GitHub and npm. Describe borrowed syntax as "inspired" unless
-  compatibility is actually guaranteed.
-
-Document the applicable persistent npm install, temporary npm execution, and local checkout commands.
-Keep security, privacy, and other information users need before installation or enablement in the
-README. Put additional precedence, persistence, failure, or lifecycle details in the README or its
-linked package-owned guidance when users need them to use the extension safely.
+Follow the [package README guide](readme-conventions.md) for installation, usage, settings, and safety documentation.
 
 - **MUST:** Add or update deterministic tests for changed behavior when practical; when a behavior
   requires a real Pi runtime or external service, record and run the smallest representative smoke
@@ -423,24 +400,6 @@ Each package MAY keep topic-focused architecture and workflow documentation unde
 
 Keep short explanations in the README when they fit naturally; move detailed explanations and
 larger diagrams into package-owned documentation rather than duplicating them.
-
-## New extension checklist
-
-- [ ] Place the package under `packages/`, include its source entrypoint in the root Pi manifest,
-      and keep it independently installable.
-- [ ] Add the thin `src/index.ts` forwarder and declare one supported `pi.extensions` entrypoint: direct `src/index.ts` or build-backed `dist/index.ts`.
-- [ ] Separate factory registration from session-owned startup and idempotent shutdown cleanup.
-- [ ] Choose the primary command and no-argument behavior from the extension's product role; use a
-      menu-first manager unless a concrete reason supports another shape, and add direct routes only
-      for concrete payload, automation, compatibility, or frequent-action needs.
-- [ ] Document accepted command routes and modes, complete known values, reject unknown or trailing
-      input, preserve safety checks, and test each claimed execution mode.
-- [ ] Follow `docs/extension-settings.md` for every user or project setting.
-- [ ] Bound tool output, cancellation, state persistence, and file mutation where applicable.
-- [ ] Keep the model-visible request prefix stable, or document and test each intentional prefix transition when the extension changes prompts, context, or active tools.
-- [ ] Document installation, behavior, settings, security, limitations, and source responsibilities.
-- [ ] Add deterministic tests, run `npm run check`, and run `npm test`.
-- [ ] Inspect `npm pack --workspace <name> --dry-run --json` and load the declared entrypoint with Pi.
 
 ## Touched-area checklist
 

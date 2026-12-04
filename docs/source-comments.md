@@ -23,8 +23,7 @@ the source changes.
 The checked-in baseline records the path and a hash of each comment, including
 duplicate occurrences. A line-number shift is fine; moving to another file,
 rewriting text, or adding another copy is not. Pruning never adds entries.
-The hook also compares the baseline against `HEAD`. The commit that introduces
-the baseline has no prior baseline to shrink.
+The hook compares the baseline against `HEAD`. CI uses `--base <commit>` to compare against the PR base, so committing extra baseline entries cannot bypass it.
 
 Use `/delete-comment [source path]` in a trusted Pi checkout. Delete redundant
 and stale comments, track confirmed workarounds in issues, and move durable

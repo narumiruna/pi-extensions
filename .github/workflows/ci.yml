@@ -47,6 +47,21 @@ jobs:
         name: Install dependencies
         run: npm ci
 
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+
+      - name: Check package READMEs
+        run: |
+          uv run scripts/check_readmes.py
+          uv run scripts/test_check_readmes.py
+
+      - name: Check source comment baseline
+        env:
+          COMMENT_BASE: ${{ github.event.pull_request.base.sha || inputs.test-base || github.sha }}
+        run: node scripts/check-source-comments.mjs --base "$COMMENT_BASE"
+
       - name: Run checks
         run: npm run check
 
@@ -133,7 +148,7 @@ jobs:
         shell: bash
         run: |
           printf 'check=%s test-root=%s test-package=%s\n' "$CHECK_RESULT" "$ROOT_RESULT" "$PACKAGE_RESULT"
-          [[ $CHECK_RESULT == success ]]
-          [[ ( $TEST_ROOT == true && $ROOT_RESULT == success ) || ( $TEST_ROOT == false && $ROOT_RESULT == skipped ) ]]
-          [[ -n $PACKAGES ]]
+          [[ $CHECK_RESULT == success ]] || exit 1
+          [[ ( $TEST_ROOT == true && $ROOT_RESULT == success ) || ( $TEST_ROOT == false && $ROOT_RESULT == skipped ) ]] || exit 1
+          [[ -n $PACKAGES ]] || exit 1
           [[ ( $PACKAGES != '[]' && $PACKAGE_RESULT == success ) || ( $PACKAGES == '[]' && $PACKAGE_RESULT == skipped ) ]]

@@ -249,7 +249,7 @@ A v1 participant operating beside a pre-v1 extension remains standalone-compatib
 
 ## Required Pi behavior
 
-The deterministic characterization in [`test/workflow-mutex-runtime.test.ts`](../../test/workflow-mutex-runtime.test.ts) covers the repository's exact installed Pi version, `@earendil-works/pi-coding-agent@0.84.2`.
+[`test/workflow-mutex-runtime.test.ts`](../../test/workflow-mutex-runtime.test.ts) exercises the Pi version resolved from the repository lockfile; it does not establish compatibility with other versions.
 The root `package.json` and `package-lock.json` pin that version, and the test imports only public package-root APIs.
 V1 coexistence is supported only on this characterized version.
 Earlier releases, later releases, forks, and separately loaded Pi runtimes are uncharacterized and cannot receive the v1 coexistence guarantee until the same evidence passes for them.
