@@ -547,17 +547,20 @@ describe("createFullscreenHandoff native terminal ownership", () => {
       parent.setLayoutRoot(new VStack([{ component: scroll, basis: 0, grow: 1, minSize: 1 }, input]));
       parent.setFocus(input);
       parent.renderNow();
+      f.terminal.input("\u0001");
+      f.terminal.input("\u001b[C");
       const child = await f.handoff.enter(f.create);
       const childInput = vi.fn();
       child?.addInputListener(childInput);
       await f.handoff.restore();
       f.terminal.input("z");
-      expect(input.getValue()).toBe("zdraft");
+      expect(input.getValue()).toBe("dzraft");
       parent.renderNow();
       const before = scroll.scrollTop;
       expect(before).toBeGreaterThan(0);
       f.terminal.input(remapped ? "\u0015" : "\u001b[5~");
       expect(scroll.scrollTop).toBeLessThan(before);
+      expect(input.getValue()).toBe("dzraft");
       expect(childInput).not.toHaveBeenCalled();
     },
   );

@@ -1,5 +1,5 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { Input, matchesKey, type TuiMouseEvent } from "@earendil-works/pi-tui";
+import { Input, matchesKey, type TuiMouseEvent, truncateToWidth } from "@earendil-works/pi-tui";
 import { runCustomInteraction } from "@narumitw/pi-tui-kit";
 import { displayError, displayPath } from "./display.js";
 import { resolveScopeTarget, type ScopeTarget } from "./paths.js";
@@ -56,23 +56,31 @@ export class ScopeInput {
   }
 
   render(width: number): string[] {
-    return this.withDisplayValue(() => this.input.render(width));
+    return this.withDisplayValue(
+      () => this.input.render(width),
+      (safe) => [truncateToWidth(`> ${safe}`, width, "")],
+    );
   }
 
   handleMouse(event: TuiMouseEvent) {
-    return this.withDisplayValue(() => this.input.handleMouse(event));
+    return this.withDisplayValue(
+      () => this.input.handleMouse(event),
+      () => undefined,
+    );
   }
 
-  private withDisplayValue<T>(operation: () => T): T {
+  private withDisplayValue<T>(operation: () => T, fallback: (safe: string) => T): T {
     const raw = this.input.getValue();
     // Native rendering and hit-testing must measure the same masked graphemes.
     // Equal UTF-16 length preserves cursor offsets; only the display value changes.
     const safe = raw.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (character) => "�".repeat(character.length));
-    this.input.setValue(safe);
+    if (safe === raw) return operation();
+    const slot = Object.getOwnPropertyDescriptor(this.input, "value");
+    if (!slot?.writable || slot.value !== raw || !Reflect.set(this.input, "value", safe)) return fallback(safe);
     try {
       return operation();
     } finally {
-      this.input.setValue(raw);
+      Reflect.set(this.input, "value", raw);
     }
   }
 }

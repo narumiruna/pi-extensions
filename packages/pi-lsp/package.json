@@ -37,15 +37,14 @@
     "prepack": "npm run build"
   },
   "dependencies": {
-    "cross-spawn": "^7.1.0"
+    "cross-spawn": "^8.0.0"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*",
     "typebox": "*"
   },
   "devDependencies": {
-    "@earendil-works/pi-coding-agent": "1.7.0",
-    "@types/cross-spawn": "6.0.6",
+    "@earendil-works/pi-coding-agent": "1.8.0",
     "@types/node": "26.6.11",
     "esbuild": "0.28.2",
     "typebox": "1.4.7",

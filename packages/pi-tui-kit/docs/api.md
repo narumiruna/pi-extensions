@@ -904,6 +904,7 @@ The Kit owns this adapter because Pi's public `SettingsList` does not expose res
 Input screens submit through the existing action `value`.
 Validation, normalization, persistence, and product copy remain extension-owned.
 Set `initialValue` for editable TUI content with the cursor at its end; `placeholder` remains non-editable guidance shown only for an empty draft.
+Undo follows the host's Pi input behavior. On hosts that record prefill as an undo step, undoing past the initial draft clears the field.
 Rejection keeps the TUI draft and later edits available for correction.
 Pi's RPC input protocol has no prefill field, so RPC deliberately ignores `initialValue`, preserves the original placeholder, and reopens a fresh signal-aware input dialog after rejection.
 Print and JSON retain `runMenu()`'s existing explicit `unsupported` result.

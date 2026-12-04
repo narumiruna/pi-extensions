@@ -35,8 +35,8 @@
     "@earendil-works/pi-tui": "*"
   },
   "devDependencies": {
-    "@earendil-works/pi-coding-agent": "1.7.0",
-    "@earendil-works/pi-tui": "1.7.0",
+    "@earendil-works/pi-coding-agent": "1.8.0",
+    "@earendil-works/pi-tui": "1.8.0",
     "@types/node": "26.6.11",
     "typescript": "7.0.2"
   },
@@ -49,6 +49,6 @@
     "@narumitw/pi-tui-kit": "^0.75.0",
     "diff": "9.0.0",
     "jsonc-parser": "3.3.1",
-    "sharp": "0.35.5"
+    "sharp": "0.35.6"
   }
 }

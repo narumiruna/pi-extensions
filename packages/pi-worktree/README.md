@@ -131,9 +131,9 @@ Switching uses Pi's public `SessionManager` and `ctx.switchSession()` APIs in th
 3. Pi tears down the old cwd-bound runtime and creates the target runtime.
 4. The extension reports success only through the fresh replacement-session context.
 
-If the current session is completely empty, the extension creates a valid empty Pi session for the target.
-For an ephemeral session created with `--no-session`, the extension copies the active conversation branch into a persisted target session.
-This preserves context across the workspace switch.
+The extension saves the target session in Pi's default session storage for the selected worktree, even if the directory does not exist yet.
+If Pi has not saved the source session yet, or if it was started with `--no-session`, the extension copies its active entries into the target session.
+If there are no entries, it creates a valid empty session.
 
 If switching fails after Add, the extension retains the successfully created Git worktree.
 If Pi prepared a target session before the failure, it retains that session too.
