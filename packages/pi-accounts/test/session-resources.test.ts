@@ -211,7 +211,7 @@ for (const id of ["anthropic", "openrouter"] as const) {
       if (fail) throw new Error("fixture cleanup failure");
     });
     try {
-      await f.start();
+      await f.emit("session_start");
       assert.equal(await f.registry.getApiKeyForProvider(id), FAIL_CLOSED_API_KEY);
       assert.match(f.statuses.get(ACCOUNTS_STATUS_KEY) ?? "", /auth error/u);
       assert.deepEqual(calls, [f.ctx.sessionManager.getSessionId()]);
@@ -295,7 +295,7 @@ for (const outcome of ["success", "failure", "shutdown"] as const) {
       if (outcome === "shutdown") await f.emit("session_shutdown");
       await f.emit("turn_start");
       assert.equal(calls, outcome === "shutdown" ? 0 : 1);
-      assert.equal(f.aborts(), outcome === "failure" ? 1 : 0);
+      assert.equal(f.aborts(), outcome === "success" ? 0 : 1);
       assert.equal(
         await f.registry.getApiKeyForProvider("anthropic"),
         outcome === "failure" ? FAIL_CLOSED_API_KEY : outcome === "shutdown" ? undefined : "sk-work-fixture",
@@ -490,6 +490,7 @@ test("a stale cleanup failure cannot change authentication after session replace
     assert.equal(await f.registry.getApiKeyForProvider("anthropic"), "sk-work-fixture");
     assert.equal(next.statuses.get(ACCOUNTS_STATUS_KEY), "account:work");
     assert.equal(f.statuses.get(ACCOUNTS_STATUS_KEY), undefined);
+    assert.equal(f.aborts(), 1, "a prompt resumed after shutdown must not reactivate its session");
   } finally {
     release.resolve();
     await stale;

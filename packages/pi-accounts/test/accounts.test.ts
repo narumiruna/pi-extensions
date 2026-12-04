@@ -863,10 +863,11 @@ test("PI_ACCOUNT fails a missing current provider closed before a print-mode tur
         aborts += 1;
       },
     });
-    await startSessionAndWaitForCurrentProvider(mock, ctx);
+    await mock.events.get("session_start")?.[0]?.({}, ctx);
+    assert.equal(keys.get("anthropic"), FAIL_CLOSED_API_KEY);
+    await mock.events.get("before_agent_start")?.[0]?.({}, ctx);
     await mock.events.get("turn_start")?.[0]?.({}, ctx);
     assert.equal(aborts, 1);
-    assert.equal(keys.get("anthropic"), FAIL_CLOSED_API_KEY);
     assert.equal((await store.readProviderAsync("anthropic")).active, "personal");
     assert.equal(
       notifications.some(({ message }) => message.includes("OpenAI Codex")),
@@ -2169,6 +2170,162 @@ test("first use reuses the pending background provider activation", async () => 
   assert.equal(conversions, 1);
   assert.equal(keys.get("anthropic"), "access-anthropic");
   await mock.events.get("session_shutdown")?.[0]?.({}, ctx);
+});
+
+test.each(["print", "json", "rpc"] as const)(
+  "%s startup waits for the selected provider, not the other providers",
+  async (mode) => {
+    const store = new AccountStore(new InMemoryAccountStorageBackend());
+    await store.write({
+      version: 1,
+      providers: {
+        anthropic: { active: "work", accounts: { work: credential("unrelated") } },
+        "openai-codex": { active: "second", accounts: { first: credential("first"), second: credential("second") } },
+      },
+    });
+    const selectedStarted = Promise.withResolvers<void>();
+    const releaseSelected = Promise.withResolvers<void>();
+    const unrelatedStarted = Promise.withResolvers<void>();
+    const releaseUnrelated = Promise.withResolvers<void>();
+    const unrelated = fakeProvider("anthropic");
+    unrelated.oauth.toAuth = async (current) => {
+      unrelatedStarted.resolve();
+      await releaseUnrelated.promise;
+      return { apiKey: current.access };
+    };
+    let conversions = 0;
+    const selected = fakeProvider("openai-codex");
+    selected.oauth.toAuth = async (current) => {
+      conversions++;
+      selectedStarted.resolve();
+      await releaseSelected.promise;
+      return { apiKey: current.access };
+    };
+    const mock = createMockPi();
+    accountsExtension(mock.pi, { store, providers: [unrelated, selected] });
+    const { keys, registry } = runtimeHarness(mock);
+    const sessionManager = createTestSessionManager();
+    const { ctx } = createMockContext({
+      mode,
+      model: { provider: selected.id, id: "codex" },
+      modelRegistry: registry,
+      sessionManager,
+    });
+    const start = mock.events.get("session_start")?.[0]?.({}, ctx);
+    try {
+      assert.ok(start);
+      await selectedStarted.promise;
+      let ready: Promise<unknown> | undefined;
+      mock.eventBus.emit(OAUTH_CREDENTIAL_READINESS_CHANNEL, {
+        session: sessionManager,
+        provider: selected.id,
+        waitUntil(pending: Promise<unknown>) {
+          ready = pending;
+        },
+      });
+      assert.ok(ready);
+      assert.equal(keys.has(selected.id), false);
+      releaseSelected.resolve();
+      await start;
+      assert.equal(keys.get(selected.id), "access-second");
+      await ready;
+      assert.equal(conversions, 1);
+      await unrelatedStarted.promise;
+      assert.equal(keys.has(unrelated.id), false);
+    } finally {
+      releaseSelected.resolve();
+      releaseUnrelated.resolve();
+      await mock.events.get("session_shutdown")?.[0]?.({}, ctx);
+      await start;
+    }
+  },
+);
+
+test.each([
+  { mode: "tui", provider: "anthropic" },
+  { mode: "print", provider: "google" },
+  { mode: "print", provider: "openai" },
+  { mode: "print", provider: undefined },
+] as const)(
+  "$mode startup with selected provider $provider does not wait for account work",
+  async ({ mode, provider }) => {
+    const store = new AccountStore(new InMemoryAccountStorageBackend());
+    const readStarted = Promise.withResolvers<void>();
+    const releaseRead = Promise.withResolvers<void>();
+    const read = store.readAsync.bind(store);
+    store.readAsync = async (signal) => {
+      readStarted.resolve();
+      await releaseRead.promise;
+      return read(signal);
+    };
+    const mock = createMockPi();
+    accountsExtension(mock.pi, { store, providers: [fakeProvider("anthropic")] });
+    const { registry } = runtimeHarness(mock);
+    const { ctx } = createMockContext({
+      mode,
+      model: provider ? { provider, id: "model" } : undefined,
+      modelRegistry: registry,
+    });
+    const start = mock.events.get("session_start")?.[0]?.({}, ctx);
+    try {
+      await readStarted.promise;
+      assert.equal(start, undefined);
+    } finally {
+      releaseRead.resolve();
+      await mock.events.get("session_shutdown")?.[0]?.({}, ctx);
+      await start;
+    }
+  },
+);
+
+test.each(["shutdown", "replacement"] as const)("%s releases the selected-provider startup wait", async (end) => {
+  const store = new AccountStore(new InMemoryAccountStorageBackend());
+  await store.write({
+    version: 1,
+    providers: { anthropic: { active: "work", accounts: { work: credential("old") } } },
+  });
+  const conversionStarted = Promise.withResolvers<void>();
+  const releaseConversion = Promise.withResolvers<void>();
+  const conversionFinished = Promise.withResolvers<void>();
+  let conversions = 0;
+  const provider = fakeProvider("anthropic");
+  provider.oauth.toAuth = async (current) => {
+    if (++conversions === 1) {
+      conversionStarted.resolve();
+      await releaseConversion.promise;
+      conversionFinished.resolve();
+    }
+    return { apiKey: current.access };
+  };
+  const mock = createMockPi();
+  accountsExtension(mock.pi, { store, providers: [provider] });
+  const { keys, registry } = runtimeHarness(mock);
+  const { ctx, notifications } = createMockContext({
+    mode: "print",
+    model: { provider: provider.id, id: "claude" },
+    modelRegistry: registry,
+  });
+  const start = mock.events.get("session_start")?.[0]?.({}, ctx);
+  try {
+    assert.ok(start);
+    await conversionStarted.promise;
+    if (end === "replacement") {
+      await store.updateProvider(provider.id, (state) => ({ ...state, accounts: { work: credential("new") } }));
+      await mock.events.get("session_start")?.[0]?.({}, ctx);
+    } else {
+      await mock.events.get("session_shutdown")?.[0]?.({}, ctx);
+    }
+    await start;
+    releaseConversion.resolve();
+    await conversionFinished.promise;
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(keys.get(provider.id), end === "replacement" ? "access-new" : undefined);
+    assert.deepEqual(notifications, []);
+  } finally {
+    releaseConversion.resolve();
+    await mock.events.get("session_shutdown")?.[0]?.({}, ctx);
+    await start;
+  }
 });
 
 test("settled provider startup does not override later recovery while another provider is pending", async () => {
