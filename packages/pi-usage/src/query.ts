@@ -1155,8 +1155,12 @@ function hasOfficialUrlOrigin(value: string, providerId: string): boolean {
     if (providerId === "vercel-ai-gateway") return url.origin === "https://ai-gateway.vercel.sh";
     if (providerId === "opencode-go") return url.origin === "https://opencode.ai";
     if (providerId === "kimi-coding") return url.origin === "https://api.kimi.com";
-    if (providerId === "minimax") return url.origin === "https://api.minimax.io";
-    if (providerId === "minimax-cn") return url.origin === "https://api.minimaxi.com";
+    if (providerId === "minimax" || providerId === "minimax-cn") {
+      return (
+        url.origin === MINIMAX_API_ROOTS[providerId] ||
+        (providerId === "minimax-cn" && url.origin === "https://api.minimax.cn")
+      );
+    }
     if (providerId === "mistral") return url.origin === "https://api.mistral.ai";
     if (providerId === "moonshotai") return url.origin === "https://api.moonshot.ai";
     if (providerId === "moonshotai-cn") return url.origin === "https://api.moonshot.cn";
