@@ -80,9 +80,9 @@ Disabling the opt-in cancels pending work but does not undo completed transfers 
 
 Before each recursive apply/recovery deletion, removal intent is published durably for the target and affected descendants; only absence gains recognition, never unknown content. Directory and symlink restoration are staged beside the target, checked against the backup, synced, revalidated, and renamed into place. Copy failure/cancellation leaves the live postimage unchanged; a rename interruption after deletion remains recoverable from the retained backup and intent.
 
-A complete group is checked before recovery mutates any path. Each destructive boundary checks ownership and bytes again; backup hashing precedes the live-target observation, and both file and non-file restoration recheck immediately before removal. Current-session paths and unowned session roots are refused.
+A complete group is checked before recovery mutates any path. Each destructive boundary checks ownership and bytes again; backup hashing precedes the live-target observation, and both file and non-file restoration recheck immediately before removal.
 
-Startup recovery reads the journal first and resolves an explicit context root or configured fallback only when its entries target session storage. An unused custom pinned root remains syntactically validated but cannot authorize a path or block guarded agent-root-only restoration. Session targets still require owned roots and current-session protection. It does not parse unrelated or interrupted Pi settings to restore agent-root-only targets.
+For agent-root-only targets, recovery does not parse unrelated Pi settings. A valid but unused pinned session root cannot authorize those paths or block their recovery.
 
 Legacy version-1 journals lack proven postimages and are retired only if every target still equals its backed-up preimage. Version-2 journals retain their original guarded image rules; known postimages can be restored through staging and upgraded removal evidence, but old missing intermediate states without durable intent still require manual review.
 

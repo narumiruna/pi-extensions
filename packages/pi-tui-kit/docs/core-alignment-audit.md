@@ -52,10 +52,9 @@ The audit inspected the installed native `handleViewportInput()` and `handleTerm
 2. Native transcript search always has an earlier listener. Search-next, search-previous, and search-close are intercepted when the native search overlay has focus; the replacement component then does not own input.
 3. A focused non-search overlay receives viewport input instead of the transcript. Kit does not transfer overlay ownership. Existing overlay tests retain that behavior.
 4. A focused component declaring `capturesViewportInput` receives page, half-page, line, previous/next prompt, and top/bottom actions. Without capture or ordinary overlay focus, the transcript owns those actions. Tests remap every branch and verify the focused list receives the input; non-capturing custom components retain transcript scrolling.
-5. The public debug callback reserves its native debug key when present. Other extension-installed input listeners are not exposed by a public ownership API; Kit cannot infer them.
-6. Remaining input reaches the focused component. Pi filters key-release events unless that component opts in.
+5. Remaining input reaches the focused component. Pi filters key-release events unless that component opts in.
 
-Hint filtering uses public `getKeybindings()`, `tui.mode`, terminal-protocol capability, and Kit's matcher-overlap logic. Alias, modifier-order, legacy collision, and disambiguated-protocol tests remain in place. It does not deep-import renderer internals or change the host's configured actions. It omits transcript-owned keys for non-capturing replacement screens. Capturing list screens keep viewport keys available, but native search activation and debug remain reserved. Another extension's arbitrary input listeners remain outside this contract.
+Kit filters hints without changing native dispatch. Pi does not expose ownership information for arbitrary extension input listeners, so Kit cannot account for them.
 
 `native-key-overlap.test.ts` adds native regressions for malformed host bindings, literal `+`, Kitty physical/logical shifted symbols, modifyOtherKeys, and printable base-layout alternatives. Invalid modifier syntax is rejected without repairing it into another key. Protocol probes use Pi's public matcher in both directions; they do not invent functional-key layout alternatives. Native authoritative Latin/symbol identities and the first usable fallback remain tested.
 

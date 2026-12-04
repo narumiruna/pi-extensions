@@ -298,35 +298,43 @@ for (const mode of ["regular", "fullscreen"] as const) {
   });
 }
 
-test("native debug ownership filters its Copy key and retains the first usable fallback", async (t) => {
-  const fixture = createRendererHost("regular", rendererTheme(), {
-    kitty: true,
-    bindings: { "app.message.copy": ["shift+ctrl+d", "ctrl+x"] } as KeybindingsConfig,
-  });
-  t.onTestFinished(() => fixture.stop());
-  let debug = 0;
-  let copies = 0;
-  fixture.host.onDebug = () => {
-    debug++;
-  };
-  const running = runDocumentReview(fixture.ctx, {
-    title: "Review",
-    content: "body",
-    copy: {
-      label: "Copy",
-      onCopy: () => {
-        copies++;
+for (const debugEnabled of [true, false]) {
+  test(`native debug callback ${debugEnabled ? "reserves" : "does not reserve"} the conflicting Copy key`, async (t) => {
+    const fixture = createRendererHost("regular", rendererTheme(), {
+      kitty: true,
+      bindings: { "app.message.copy": ["shift+ctrl+d", "ctrl+x"] } as KeybindingsConfig,
+    });
+    t.onTestFinished(() => fixture.stop());
+    let debug = 0;
+    let copies = 0;
+    if (debugEnabled) {
+      fixture.host.onDebug = () => {
+        debug++;
+      };
+    }
+    const running = runDocumentReview(fixture.ctx, {
+      title: "Review",
+      content: "body",
+      copy: {
+        label: "Copy",
+        onCopy: () => {
+          copies++;
+        },
       },
-    },
+    });
+    await fixture.waitForOpen();
+    const frame = plainTuiText(fixture.frame(240).join("\n"));
+    assert.match(frame, /ctrl\+x Copy/u);
+    const debugChord = /(?:shift\+ctrl|ctrl\+shift)\+d/u;
+    assert.equal(debugChord.test(frame), !debugEnabled);
+    fixture.send("\u001b[100;6u");
+    await (fixture.component as MenuScreenComponent).waitForPending();
+    assert.equal(debug, debugEnabled ? 1 : 0);
+    assert.equal(copies, debugEnabled ? 0 : 1);
+    fixture.send("\u0018");
+    await (fixture.component as MenuScreenComponent).waitForPending();
+    assert.equal(copies, debugEnabled ? 1 : 2);
+    fixture.send("\u0003");
+    await running;
   });
-  await fixture.waitForOpen();
-  assert.match(plainTuiText(fixture.frame().join("\n")), /ctrl\+x Copy/u);
-  fixture.send("\u001b[100;6u");
-  assert.equal(debug, 1);
-  assert.equal(copies, 0);
-  fixture.send("\u0018");
-  await (fixture.component as MenuScreenComponent).waitForPending();
-  assert.equal(copies, 1);
-  fixture.send("\u0003");
-  await running;
-});
+}
