@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import { initTheme } from "@earendil-works/pi-coding-agent";
-import { CURSOR_MARKER, type Focusable, visibleWidth } from "@earendil-works/pi-tui";
+import {
+  CURSOR_MARKER,
+  type Focusable,
+  getKeybindings,
+  Input,
+  KeybindingsManager,
+  setKeybindings,
+  TUI_KEYBINDINGS,
+  visibleWidth,
+} from "@earendil-works/pi-tui";
 import { test } from "vitest";
 import { createCustomSelectorHarness, createMockContext } from "../../../test/support.js";
 import { plainTuiText as stripVTControlCharacters } from "../../../test/tui-text.js";
@@ -133,25 +142,41 @@ test("input prefill starts at cursor end and rejection preserves subsequent edit
   assert.deepEqual(submissions, ["123", "1234"]);
 });
 
-test("input prefill stays outside undo history while later edits remain undoable", async () => {
-  const submissions: string[] = [];
-  const harness = inputComponentHarness({
-    screen: { ...inputScreen, initialValue: "12" },
-    onInputSubmit: async ({ value }) => {
-      submissions.push(value);
-      return false;
-    },
-  });
+test.each([
+  { mode: "legacy default", undo: "\u001f" },
+  { mode: "Kitty remap", binding: "alt+ctrl+z", undo: "\u001b[122;7u" },
+  { mode: "modifyOtherKeys remap", binding: "ctrl+alt+z", undo: "\u001b[27;7;122~" },
+] as const)("input preserves native prefill and edit undo ($mode)", async ({ binding, undo }) => {
+  const previousKeys = getKeybindings();
+  setKeybindings(new KeybindingsManager(TUI_KEYBINDINGS, { "tui.editor.undo": binding }));
+  try {
+    const native = new Input();
+    native.setValue("12");
+    native.handleInput(undo);
 
-  harness.component.handleInput("\u001f");
-  harness.component.handleInput("\r");
-  await harness.component.waitForPending();
-  harness.component.handleInput("3");
-  harness.component.handleInput("\u001f");
-  harness.component.handleInput("\r");
-  await harness.component.waitForPending();
+    const submissions: string[] = [];
+    const harness = inputComponentHarness({
+      screen: { ...inputScreen, initialValue: "12" },
+      onInputSubmit: async ({ value }) => {
+        submissions.push(value);
+        return false;
+      },
+    });
+    const sendAndSubmit = async (...inputs: string[]) => {
+      for (const input of inputs) harness.component.handleInput(input);
+      harness.component.handleInput("\r");
+      await harness.component.waitForPending();
+    };
 
-  assert.deepEqual(submissions, ["12", "12"]);
+    await sendAndSubmit("\u001b[D", "3");
+    await sendAndSubmit(undo);
+    await sendAndSubmit("4");
+    await sendAndSubmit(undo, undo, undo);
+
+    assert.deepEqual(submissions, ["132", "12", "142", native.getValue()]);
+  } finally {
+    setKeybindings(previousKeys);
+  }
 });
 
 test("input prefill preserves single-line paste rules and disarms embedded paste markers", async () => {

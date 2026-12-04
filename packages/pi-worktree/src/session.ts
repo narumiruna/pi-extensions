@@ -1,5 +1,5 @@
-import { existsSync, writeFileSync } from "node:fs";
-import { resolve as normalizeTargetPath } from "node:path";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { dirname, resolve as normalizeTargetPath } from "node:path";
 import type { ExtensionCommandContext, SessionEntry } from "@earendil-works/pi-coding-agent";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { stripTerminalControls } from "./git.js";
@@ -79,6 +79,7 @@ function writeTargetSession(
   const header = target.getHeader();
   if (!targetFile || !header) throw new Error("Pi could not prepare a target session.");
   const document = [header, ...entries].map((entry) => JSON.stringify(entry)).join("\n");
+  mkdirSync(dirname(targetFile), { recursive: true });
   writeFileSync(targetFile, `${document}\n`, {
     encoding: "utf8",
     flag: "wx",

@@ -2,7 +2,7 @@ import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import crossSpawn from "cross-spawn";
+import { spawn as crossSpawn } from "cross-spawn";
 import { commandPathValue, mergeEnvironment, resolveCommandPath } from "./command.js";
 import { directoryUri } from "./files.js";
 import { positionAt } from "./text-edits.js";
@@ -78,7 +78,7 @@ export class LspClient {
 
     // Node cannot spawn batch files directly. cross-spawn invokes ComSpec and
     // safely quotes the command and argv; native executables keep native spawn.
-    const spawnServer = process.platform === "win32" && /\.(?:bat|cmd)$/i.test(commandPath) ? crossSpawn.spawn : spawn;
+    const spawnServer = process.platform === "win32" && /\.(?:bat|cmd)$/i.test(commandPath) ? crossSpawn : spawn;
     const child = spawnServer(commandPath, this.#command.args, {
       cwd: this.#cwd,
       env: mergeEnvironment(this.#adapter.env),

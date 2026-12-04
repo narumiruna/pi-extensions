@@ -133,7 +133,9 @@ The dedicated selector keeps in-place validation, a live count, exact path previ
 
 Ctrl+C remains hard cancel outside paste. Input retains native editing, undo-before-submit, Backspace, cursor, and submission behavior. Whole or fragmented bracketed paste cannot toggle, apply, add, change views, or cancel. A paste retains its original input owner across panel changes; pending validation discards pasted input. Pointer actions are blocked during paste.
 
-File clicks retain the originally pressed raw file ID if scrolling or canonical detail changes layout. Query, panel, and resize changes cancel unfinished gestures. Display masking preserves input and mouse geometry without changing the submitted raw path. Paths and drafts are untrusted terminal input and are escaped at display boundaries.
+File clicks retain the originally pressed raw file ID if scrolling or canonical detail changes layout. Query, panel, and resize changes cancel unfinished gestures. Paths and drafts are untrusted terminal input and are escaped at display boundaries.
+
+The scope fields and Settings shortcut field use the same masked text for rendering and mouse placement. This does not change the raw draft or its undo history. Pi has no public API for a display-only value, so these fields temporarily mask the native `Input` value for rendering and mouse placement without calling `setValue()`. If Pi's value storage is incompatible, a draft that needs masking uses a clipped, safe preview without click-to-position; keyboard editing still uses the raw draft.
 
 Scanning, lookup, and validation disable new work. Cancellation, disposal, session replacement, and shutdown abort owned tasks and drain in-progress operations. Final apply rechecks idle state, revision, ownership, canonical targets, and usable loadout. Cancelling a flow never releases an applied restriction. Filesystem calls already in progress must settle before cleanup completes; no detached I/O is implied.
 

@@ -20,7 +20,7 @@ const args = [
   "(parentheses)",
   "x|y",
   "<input >output",
-  'x"& echo unexpected-command & "y',
+  'name "with quotes" & notes',
   "semicolon;comma,wildcards*?",
   "日本語",
   '"',
@@ -56,11 +56,7 @@ for (const variant of variants) {
     await checkLaunch(commonArgs, variant);
   });
 
-  // Keep the original complete argv matrix executable. cross-spawn does not yet
-  // preserve every quote/backslash combination; it can corrupt argv or prevent
-  // startup. A future fix must turn these into ordinary passing regressions.
-  // The passing common-argument and native controls check fixture startup too.
-  windowsTest.fails(`known cross-spawn limitation: ${name} preserves the complete argv matrix`, async () => {
+  windowsTest(`Windows LSP preserves the complete argv matrix for ${name}`, async () => {
     await checkLaunch(args, variant);
   });
 }

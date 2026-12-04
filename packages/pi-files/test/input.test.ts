@@ -89,6 +89,42 @@ test("ScopeInput preserves native editing, newline, submission, and paste semant
   expect(actual).not.toHaveLength(0);
 });
 
+test.each([
+  { name: "coalesced typing", keys: ["on", "e", "\x1bOQ"], expected: "" },
+  {
+    name: "masked undo and cursor restore",
+    keys: ["\x1b[200~a\u202eb\x1b[201~", "\x1b[D", "X", "Y", "\x1bOQ", "!"],
+    expected: "a\u202e!b",
+  },
+  {
+    name: "masked paste undo",
+    keys: ["\x1b[200~a\u202eb\x1b[201~", "\x1bOQ"],
+    expected: "",
+  },
+  {
+    name: "consecutive kills",
+    keys: ["\x1b[200~a\u202eb cd\x1b[201~", "\x17", "\x17", "\x19"],
+    expected: "a\u202eb cd",
+  },
+  {
+    name: "yank pop",
+    keys: ["\x1b[200~a\u202eb\x1b[201~", "\x15", "xyz", "\x15", "\x19", "\x1by"],
+    expected: "a\u202eb",
+  },
+])("rendering preserves native $name", ({ keys, expected }) => {
+  setKeybindings(new KeybindingsManager(TUI_KEYBINDINGS, { "tui.editor.undo": "f2" }));
+  const editor = new ScopeInput();
+  const native = new Input();
+  for (const key of keys) {
+    editor.handleInput(key, () => false);
+    native.handleInput(key);
+    editor.render(6);
+    editor.render(40);
+    expect(editor.input.getValue()).toBe(native.getValue());
+  }
+  expect(editor.input.getValue()).toBe(expected);
+});
+
 test("paste fragments cannot become screen actions, including a split terminator", () => {
   const editor = new ScopeInput();
   const actions: string[] = [];
@@ -137,8 +173,8 @@ test.each([
       const draft = editor.input.getValue();
       const masked = draft.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (character) => "�".repeat(character.length));
       native.handleInput(`\x1b[200~${masked}\x1b[201~`);
-      editor.render(width);
-      native.render(width);
+      editor.input.focused = native.focused = true;
+      expect(editor.render(width)).toEqual(native.render(width));
       const event: TuiMouseEvent = {
         type: "press",
         button: "left",
@@ -154,6 +190,7 @@ test.each([
       };
       expect(editor.handleMouse(event)).toEqual(native.handleMouse(event));
       expect(editor.input.getValue()).toBe(draft);
+      expect(editor.render(width)).toEqual(native.render(width));
       editor.handleInput("!", () => false);
       native.handleInput("!");
       const position = native.getValue().indexOf("!");
@@ -170,6 +207,20 @@ test("mouse failure restores the raw masked-input draft", () => {
   });
   expect(() => editor.handleMouse({} as TuiMouseEvent)).toThrow("mouse failure");
   expect(editor.input.getValue()).toBe("a\u202eb");
+});
+
+test("unsupported native value storage shows a bounded masked preview without moving the cursor", () => {
+  const editor = new ScopeInput();
+  const raw = "a\u202eb";
+  vi.spyOn(editor.input, "getValue").mockReturnValue(raw);
+  const render = vi.spyOn(editor.input, "render");
+  const mouse = vi.spyOn(editor.input, "handleMouse");
+  expect(editor.render(10)).toEqual(["> a�b"]);
+  expect(editor.render(3).every((line) => visibleWidth(line) <= 3)).toBe(true);
+  expect(editor.handleMouse({} as TuiMouseEvent)).toBeUndefined();
+  expect(render).not.toHaveBeenCalled();
+  expect(mouse).not.toHaveBeenCalled();
+  expect(editor.input.getValue()).toBe(raw);
 });
 
 test("new-path mouse placement matches masked text without changing the submitted raw draft", async () => {

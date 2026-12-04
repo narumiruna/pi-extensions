@@ -159,7 +159,7 @@ try {
   } else if (tool === 'git' && args.length === 1 && args[0] === 'tag') {
     log({ result: 'list-tags' });
     console.log(tags.filter((_, index) => fs.existsSync(path.join(root, 'tag-' + index))).join('\\n'));
-  } else if (tool === 'git' && args.length === 5 && args.slice(0, 4).join(' ') === 'ls-remote --tags origin -l' && tags.includes(args[4])) {
+  } else if (tool === 'git' && args.length === 4 && args.slice(0, 3).join(' ') === 'ls-remote --tags origin' && tags.some(tag => args[3] === 'refs/tags/' + tag)) {
     log({ result: 'remote-tag-absent' });
   } else if (tool === 'git' && args.length === 4 && args[0] === 'tag' && tags.includes(args[1]) && args[2] === '-m' && args[3] === args[1]) {
     fs.writeFileSync(path.join(root, 'tag-' + tags.indexOf(args[1])), 'acknowledged, not a real git tag');
@@ -287,7 +287,11 @@ try {
         assert.equal(signal, shutdownSignal ?? null, output);
         if (interruptedStage)
           await assert.rejects(readFile(path.join(interruptedStage, "publish-plan.json")), { code: "ENOENT" });
-        assert.ok(!(await calls()).some((call) => call.result === "DENIED"), output);
+        assert.deepEqual(
+          (await calls()).filter((call) => call.result === "DENIED"),
+          [],
+          output,
+        );
         return { code, output };
       } finally {
         clearTimeout(deadline);

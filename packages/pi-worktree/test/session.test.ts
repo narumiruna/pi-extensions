@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { test } from "vitest";
 import { createMockContext } from "../../../test/support.js";
-import { switchToWorktree } from "../src/session.js";
+import { createTargetSession, switchToWorktree } from "../src/session.js";
 
 function assistant(text: string) {
   return {
@@ -135,6 +135,33 @@ test("switchToWorktree creates a readable empty v3 session when no entries exist
     assert.equal(opened.getHeader()?.version, 3);
     assert.equal(opened.getCwd(), targetCwd);
     assert.deepEqual(opened.getEntries(), []);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test.each(["fresh", "existing"])("session directory (%s): copies unflushed setup entries", (directory) => {
+  const root = mkdtempSync(join(tmpdir(), "pi-worktree-unflushed-session-"));
+  const targetCwd = join(root, "target");
+  try {
+    const source = SessionManager.create(join(root, "source"), join(root, "sessions-source"));
+    const sourceFile = source.getSessionFile();
+    assert.ok(sourceFile);
+    const leaf = source.appendThinkingLevelChange("high");
+    assert.equal(existsSync(sourceFile), false);
+
+    if (directory === "existing") {
+      mkdirSync(SessionManager.create(targetCwd).getSessionDir(), { recursive: true });
+    }
+    const { ctx } = createMockContext({ sessionManager: source });
+    const targetFile = createTargetSession(ctx, targetCwd);
+    assert.ok(existsSync(targetFile));
+    const target = SessionManager.open(targetFile);
+    assert.equal(target.getCwd(), targetCwd);
+    assert.equal(target.getLeafId(), leaf);
+    assert.deepEqual(target.getEntries(), source.getEntries());
+    assert.equal(target.getHeader()?.parentSession, undefined);
+    assert.equal(existsSync(sourceFile), false);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

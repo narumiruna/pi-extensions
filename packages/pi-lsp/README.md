@@ -158,6 +158,7 @@ A server process inherits Pi's environment and receives any `servers[].env` over
 
 - Diagnostics are not injected continuously; the agent must call `lsp_diagnostics`.
 - Language servers start and stop for each tool call, so pi-lsp does not keep an editor-like incremental session.
+- On Windows, prefer a native executable over a `.cmd` or `.bat` launcher when possible. Batch launchers cannot accept line breaks in arguments.
 - The tools provide diagnostics and source code actions, not symbol navigation, references, or semantic rename.
 - A clean LSP result does not replace the repository's formatter, linter, type checker, build, or tests.
 - This project has not demonstrated through benchmarks that LSP improves agent task success, latency, or tool use.
