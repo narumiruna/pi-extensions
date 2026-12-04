@@ -272,12 +272,12 @@ describe.for(["files", "sync"] as const)("clean production Git preparation: %s",
     );
     assert.ok(existsSync(join(checkout, "packages/pi-inspect/browser-dist/app.js")));
     await writeFile(join(checkout, "smoke.mjs"), productionSmoke);
-    ownedSmoke = smoke = runSmoke(checkout);
+    ownedSmoke = smoke = runSmoke(checkout, surface);
     await smoke.ready;
   });
 
   test("loads and exercises root-listed source through native Jiti", async () => {
-    const evidence = await smoke.run(surface);
+    const evidence = await smoke.run();
     assert.match(
       evidence,
       surface === "files" ? /PASS Files and Kit lazy menus/u : /PASS Sync source and lazy commands/u,
@@ -285,7 +285,7 @@ describe.for(["files", "sync"] as const)("clean production Git preparation: %s",
   });
 });
 
-function runSmoke(checkout: string) {
+function runSmoke(checkout: string, surface: SmokeSurface) {
   let markReady!: () => void;
   let rejectReady!: (error: Error) => void;
   const ready = new Promise<void>((resolveReady, reject) => {
@@ -293,11 +293,12 @@ function runSmoke(checkout: string) {
     rejectReady = reject;
   });
   let isReady = false;
+  let timedOut = false;
   let deadline: ReturnType<typeof setTimeout> | undefined;
   let child!: ReturnType<typeof spawn>;
   let joinChild!: Promise<void>;
   const completion = new Promise<string>((resolveSmoke, reject) => {
-    child = spawn(process.execPath, ["smoke.mjs"], {
+    child = spawn(process.execPath, ["smoke.mjs", surface], {
       cwd: checkout,
       env: {
         ...process.env,
@@ -327,9 +328,10 @@ function runSmoke(checkout: string) {
     });
     child.once("close", (code, signal) => {
       clearTimeout(deadline);
-      if (code === 0 && deadline) resolveSmoke(output);
+      if (code === 0 && deadline && !timedOut) resolveSmoke(output);
       else {
-        const error = new Error(`Production Git Jiti smoke failed (${signal ?? code}): ${output}`);
+        const phase = timedOut ? "command deadline exceeded" : isReady ? "command failed" : "startup failed";
+        const error = new Error(`Production Git Jiti smoke ${phase} (${surface}, ${signal ?? code}): ${output}`);
         rejectReady(error);
         reject(error);
       }
@@ -339,10 +341,13 @@ function runSmoke(checkout: string) {
   void completion.catch(() => {});
   return {
     ready,
-    run: async (surface: SmokeSurface) => {
+    run: async () => {
       await ready;
-      deadline = setTimeout(() => child.kill("SIGKILL"), 4000);
-      child.send({ type: "run", surface });
+      deadline = setTimeout(() => {
+        timedOut = true;
+        child.kill("SIGKILL");
+      }, 4000);
+      child.send({ type: "run" });
       return completion;
     },
     dispose: async () => {
@@ -364,53 +369,60 @@ const require = createRequire(import.meta.url);
 await mkdir(process.env.PI_CODING_AGENT_DIR);
 const sdk = await import("@earendil-works/pi-coding-agent");
 sdk.initTheme("dark", false);
-// SDK cold startup belongs to setup; operations start only when the test releases us.
-const run = await new Promise((resolve) => {
-  process.once("message", resolve);
-  process.send?.({ type: "ready" });
-});
-assert.equal(run.type, "run");
-process.disconnect?.();
 for (const tool of ["typescript", "tsc-rs", "@biomejs/biome", "vitest"]) {
   assert.throws(() => require.resolve(tool), { code: "MODULE_NOT_FOUND" }, tool);
 }
 assert.ok(require.resolve("esbuild"));
+const surface = process.argv[2];
+assert.ok(surface === "files" || surface === "sync");
+const entry = "./packages/pi-" + surface + "/src/index.ts";
 const manifest = JSON.parse(await readFile("package.json", "utf8"));
+assert.ok(manifest.pi.extensions.includes(entry));
+if (surface === "files") {
+  const entries = manifest.pi.extensions.filter((file) => /\/pi-(?:files|file-context|edit-scope)\//u.test(file));
+  assert.deepEqual(entries, [entry]);
+}
+const loader = new sdk.DefaultResourceLoader({
+  cwd: process.cwd(), agentDir: process.env.PI_CODING_AGENT_DIR,
+  settingsManager: sdk.SettingsManager.inMemory({}),
+  additionalExtensionPaths: [join(process.cwd(), entry)],
+});
+await loader.reload();
+const loaded = loader.getExtensions();
 const ctx = {
   cwd: process.cwd(), hasUI: true,
   isIdle: () => true, hasPendingMessages: () => false, isProjectTrusted: () => false,
 };
-if (run.surface === "files") {
-  await smokeFiles();
-  console.log("PASS Files and Kit lazy menus");
-} else {
-  assert.equal(run.surface, "sync");
-  await smokeSync();
-  console.log("PASS Sync source and lazy commands");
-}
-
-async function smokeFiles() {
-  const entries = manifest.pi.extensions.filter((file) => /\/pi-(?:files|file-context|edit-scope)\//u.test(file));
-  assert.deepEqual(entries, ["./packages/pi-files/src/index.ts"]);
-  const [entry] = entries;
-  assert.ok(entry);
-  const loader = new sdk.DefaultResourceLoader({
-    cwd: process.cwd(), agentDir: process.env.PI_CODING_AGENT_DIR,
-    settingsManager: sdk.SettingsManager.inMemory({}),
-    additionalExtensionPaths: [join(process.cwd(), entry)],
-  });
-  await loader.reload();
-  const loaded = loader.getExtensions();
+try {
   assert.deepEqual(loaded.errors, []);
   assert.equal(loaded.extensions.length, 1);
   const extension = loaded.extensions[0];
+  assert.equal(extension.path, join(process.cwd(), entry));
+  // Cold Jiti loading belongs to setup; the command, lazy imports, and shutdown remain under the deadline.
+  const run = await new Promise((resolve) => {
+    process.once("message", resolve);
+    process.send?.({ type: "ready" });
+  });
+  assert.equal(run.type, "run");
+  process.disconnect?.();
+  if (surface === "files") {
+    await smokeFiles(extension);
+    console.log("PASS Files and Kit lazy menus");
+  } else {
+    await smokeSync(extension);
+    console.log("PASS Sync source and lazy commands");
+  }
+} finally {
+  loaded.runtime.invalidate("production Git smoke complete");
+}
+
+async function smokeFiles(extension) {
   assert.deepEqual([...extension.commands.keys()], ["files"]);
   for (const legacy of ["file-context", "edit-scope", "scope"]) assert.equal(extension.commands.has(legacy), false);
   for (const type of ["tool_call", "context_with_system", "session_start", "session_shutdown"]) {
     assert.ok(extension.handlers.has(type), type);
   }
   assert.equal(extension.tools.size, 0);
-  assert.equal(extension.path, join(process.cwd(), entry));
   const { createTuiHarness } = await import("@narumitw/pi-tui-kit/testing");
   const { runQuestionnaire } = await import("@narumitw/pi-tui-kit");
   const harness = createTuiHarness();
@@ -459,44 +471,26 @@ async function smokeFiles() {
   } finally {
     harness.dispose();
     await emit("session_shutdown");
-    loaded.runtime.invalidate("production Git smoke complete");
   }
 }
 
-async function smokeSync() {
-  const entry = "./packages/pi-sync/src/index.ts";
-  assert.ok(manifest.pi.extensions.includes(entry));
-  const loader = new sdk.DefaultResourceLoader({
-    cwd: process.cwd(), agentDir: process.env.PI_CODING_AGENT_DIR,
-    settingsManager: sdk.SettingsManager.inMemory({}),
-    additionalExtensionPaths: [join(process.cwd(), entry)],
-  });
-  await loader.reload();
-  const loaded = loader.getExtensions();
+async function smokeSync(extension) {
   const notices = [];
   const syncCtx = {
     ...ctx, mode: "rpc", sessionManager: { getSessionId: () => "production-sync" },
     ui: { notify: (message, level) => notices.push({ message, level }), setWidget() {}, setStatus() {} },
   };
-  const extension = loaded.extensions[0];
   const emit = async (type, reason) => {
-    for (const handler of extension?.handlers.get(type) ?? []) await handler({ type, reason }, syncCtx);
+    for (const handler of extension.handlers.get(type) ?? []) await handler({ type, reason }, syncCtx);
   };
   try {
-    assert.deepEqual(loaded.errors, []);
-    assert.equal(loaded.extensions.length, 1);
-    assert.equal(extension.path, join(process.cwd(), entry));
     loaded.runtime.getActiveTools = () => [];
     await emit("session_start", "startup");
     await extension.commands.get("sync").handler("help", syncCtx);
     assert.ok(notices.some(({ message, level }) => level === "info" && message.includes("/sync")), JSON.stringify(notices));
     assert.ok(notices.every(({ level }) => level !== "error"), JSON.stringify(notices));
   } finally {
-    try {
-      await emit("session_shutdown", "reload");
-    } finally {
-      loaded.runtime.invalidate("production Sync Git smoke complete");
-    }
+    await emit("session_shutdown", "reload");
   }
 }
 `;
