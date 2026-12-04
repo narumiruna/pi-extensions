@@ -25,7 +25,7 @@ The package tests cover atomic settings saves and failures, the real native ESM 
 
 The source entry loads Kit's `terminal-text` export for sanitization. It does not load the full Kit library, settings UI, or native render worker on startup. `test/startup-loading.test.ts` checks this dependency boundary and verifies that the focused export is the same function as the one exported by the Kit root.
 
-The [startup audit](https://github.com/narumiruna/pi-extensions/blob/main/docs/benchmarks/2026-12-01-package-startup-audit.md) measured both this import change and a generated runtime prototype. The package retains its source entry. Before adopting a generated entry, measure its added gain separately and verify settings, restored previews, and SVG and Mermaid rendering from the packed artifact.
+The package retains its source entry. Before adopting a generated entry, measure its added gain separately and verify settings, restored previews, and SVG and Mermaid rendering from the packed artifact.
 
 ## Initial implementation checks
 
