@@ -1,5 +1,11 @@
 # @narumitw/pi-usage
 
+## 0.70.6
+
+### Patch Changes
+
+- a866a08: Allow `/usage` for `minimax-cn` models configured with the official `https://api.minimax.cn` origin. Keep the existing China usage endpoint and support for `https://api.minimaxi.com`.
+
 ## 0.70.5
 
 ### Patch Changes
