@@ -1,5 +1,11 @@
 # @narumitw/pi-worktree
 
+## 0.51.17
+
+### Patch Changes
+
+- 7f103ae: Fix workspace switching on Pi 1.8.0 when the target worktree's session directory does not exist yet.
+
 ## 0.51.16
 
 ### Patch Changes

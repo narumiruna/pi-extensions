@@ -1,5 +1,11 @@
 # @narumitw/pi-inline
 
+## 0.9.1
+
+### Patch Changes
+
+- 7f103ae: Update Sharp to 0.35.6 in Inline and minimatch to 11.0.10 in Sync. Update cross-spawn to 8.0.0 in LSP to better preserve quoted arguments passed through Windows batch launchers.
+
 ## 0.9.0
 
 ### Minor Changes

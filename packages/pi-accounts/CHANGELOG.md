@@ -1,5 +1,11 @@
 # @narumitw/pi-accounts
 
+## 0.54.9
+
+### Patch Changes
+
+- b515c89: Wait for the selected model's managed credential before the first prompt in print, JSON, RPC, and headless SDK sessions. Keep TUI startup and unrelated provider activation nonblocking.
+
 ## 0.54.8
 
 ### Patch Changes
