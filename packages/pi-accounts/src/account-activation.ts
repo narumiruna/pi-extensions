@@ -11,7 +11,7 @@ import type { EnsureActiveProviderAuthResult } from "./runtime-auth.js";
 
 // A replacement sync belongs to the session, not the requesting consumer. Stop waiting on
 // cancellation without aborting that shared work, and release the listener on settlement.
-async function waitForActivation<T>(task: Promise<T>, signal: AbortSignal): Promise<T | undefined> {
+export async function waitForActivation<T>(task: Promise<T>, signal: AbortSignal): Promise<T | undefined> {
   if (signal.aborted) return undefined;
   let onAbort!: () => void;
   const aborted = new Promise<undefined>((resolve) => {

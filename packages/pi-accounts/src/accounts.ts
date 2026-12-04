@@ -1,5 +1,5 @@
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { createAccountActivation, prepareAccountRequest } from "./account-activation.js";
+import { createAccountActivation, prepareAccountRequest, waitForActivation } from "./account-activation.js";
 import {
   AccountStore,
   consumeMigrationNotice,
@@ -90,7 +90,6 @@ export type SessionSelectionOwner = {
   abortProviders: Set<AccountProviderId>;
   syncTasks: Map<AccountProviderId, Promise<EnsureActiveProviderAuthResult>>;
   pendingSyncTasks: Map<AccountProviderId, Promise<EnsureActiveProviderAuthResult>>;
-  startupTask: Promise<void>;
   startupTasks: Map<AccountProviderId, Promise<EnsureActiveProviderAuthResult>>;
   startupCompletedProviders: Set<AccountProviderId>;
 };
@@ -121,6 +120,7 @@ export default function accountsExtension(pi: ExtensionAPI, dependencies: Accoun
   validateProviderSet(providers, dependencies.providers === undefined);
   const adapters = new Map(providers.map((provider) => [provider.id, provider]));
   const sessionOwners = new WeakMap<ExtensionContext["sessionManager"], SessionSelectionOwner>();
+  const stoppedSessions = new WeakSet<ExtensionContext["sessionManager"]>();
   registerOAuthCredentialSource(pi, [
     {
       offerCredential(data) {
@@ -223,7 +223,6 @@ export default function accountsExtension(pi: ExtensionAPI, dependencies: Accoun
       abortProviders: new Set(),
       syncTasks: new Map(),
       pendingSyncTasks: new Map(),
-      startupTask: Promise.resolve(),
       startupTasks: new Map(),
       startupCompletedProviders: new Set(),
     };
@@ -233,12 +232,14 @@ export default function accountsExtension(pi: ExtensionAPI, dependencies: Accoun
     return owner;
   };
 
-  const ensureSessionOwner = async (ctx: ExtensionContext): Promise<SessionSelectionOwner> => {
-    let owner = sessionOwners.get(ctx.sessionManager);
-    if (!owner || owner.sessionId !== ctx.sessionManager.getSessionId()) {
+  const ensureSessionOwner = async (ctx: ExtensionContext): Promise<SessionSelectionOwner | undefined> => {
+    const manager = ctx.sessionManager;
+    if (stoppedSessions.has(manager)) return;
+    let owner = sessionOwners.get(manager);
+    if (!owner || owner.sessionId !== manager.getSessionId()) {
       owner = startSessionOwner(ctx);
     }
-    await owner.ready;
+    await waitForActivation(owner.ready, owner.signal);
     return owner;
   };
 
@@ -403,21 +404,35 @@ export default function accountsExtension(pi: ExtensionAPI, dependencies: Accoun
     return task;
   };
 
-  const syncAll = async (ctx: ExtensionContext, owner: SessionSelectionOwner): Promise<void> => {
-    for (const provider of providers) {
+  const syncStartup = async (
+    ctx: ExtensionContext,
+    owner: SessionSelectionOwner,
+    startupProviders: readonly AccountProviderAdapter[],
+  ): Promise<void> => {
+    try {
+      await owner.ready;
+      for (const provider of startupProviders) {
+        if (!isOwnerCurrent(owner)) return;
+        const result = await startupProvider(provider.id, ctx, owner);
+        if (!isOwnerCurrent(owner)) return;
+        if (result.status === "error" && (!hasEnvironmentSelection(owner) || ctx.model?.provider === provider.id)) {
+          ctx.ui.notify(
+            hasEnvironmentSelection(owner)
+              ? `${provider.displayName} account selected by PI_ACCOUNT failed closed. Check that the account exists and its authentication is valid.`
+              : `${provider.displayName} account "${result.accountName}" failed closed: ${result.message}`,
+            "error",
+          );
+        }
+      }
+      if (isOwnerCurrent(owner)) updateStatus(ctx, owner.results, ctx.model, hasEnvironmentSelection(owner));
+    } catch (error) {
       if (!isOwnerCurrent(owner)) return;
-      const result = await startupProvider(provider.id, ctx, owner);
-      if (!isOwnerCurrent(owner)) return;
-      if (result.status === "error" && (!hasEnvironmentSelection(owner) || ctx.model?.provider === provider.id)) {
-        ctx.ui.notify(
-          hasEnvironmentSelection(owner)
-            ? `${provider.displayName} account selected by PI_ACCOUNT failed closed. Check that the account exists and its authentication is valid.`
-            : `${provider.displayName} account "${result.accountName}" failed closed: ${result.message}`,
-          "error",
-        );
+      try {
+        ctx.ui.notify(`Account startup activation failed: ${redactTokenText(errorMessage(error))}`, "error");
+      } catch {
+        // Detached startup must stay handled if the UI disappears during replacement or reload.
       }
     }
-    if (isOwnerCurrent(owner)) updateStatus(ctx, owner.results, ctx.model, hasEnvironmentSelection(owner));
   };
 
   const waitForCurrentProvider = async (providerId: AccountProviderId, owner: SessionSelectionOwner): Promise<void> => {
@@ -447,23 +462,6 @@ export default function accountsExtension(pi: ExtensionAPI, dependencies: Accoun
       if (rejected) throw failure;
       return;
     }
-  };
-
-  const startBackgroundSync = (ctx: ExtensionContext, owner: SessionSelectionOwner): void => {
-    owner.startupTask = (async () => {
-      try {
-        await owner.ready;
-        if (!isOwnerCurrent(owner)) return;
-        await syncAll(ctx, owner);
-      } catch (error) {
-        if (!isOwnerCurrent(owner)) return;
-        try {
-          ctx.ui.notify(`Account startup activation failed: ${redactTokenText(errorMessage(error))}`, "error");
-        } catch {
-          // Detached startup must stay handled if the UI disappears during replacement or reload.
-        }
-      }
-    })();
   };
 
   registerOAuthCredentialReadiness(pi, [
@@ -522,17 +520,35 @@ export default function accountsExtension(pi: ExtensionAPI, dependencies: Accoun
   );
 
   pi.on("session_start", (_event, ctx) => {
+    stoppedSessions.delete(ctx.sessionManager);
     const owner = startSessionOwner(ctx);
     if (migrationNotice) {
       ctx.ui.notify(migrationNotice, "warning");
       migrationNotice = undefined;
     }
-    startBackgroundSync(ctx, owner);
+    const providerId =
+      ctx.mode === "print" || ctx.mode === "json" || ctx.mode === "rpc" ? toProviderId(ctx.model?.provider) : undefined;
+    const selected = providerId ? adapters.get(providerId) : undefined;
+    if (!selected) {
+      void syncStartup(ctx, owner, providers);
+      return;
+    }
+
+    const ready = waitForActivation(syncStartup(ctx, owner, [selected]), owner.signal);
+    void ready.then(() => {
+      if (!isOwnerCurrent(owner)) return;
+      return syncStartup(
+        ctx,
+        owner,
+        providers.filter((provider) => provider !== selected),
+      );
+    });
+    return ready;
   });
 
   pi.on("model_select", async (event, ctx) => {
     const owner = await ensureSessionOwner(ctx);
-    if (!isOwnerCurrent(owner)) return;
+    if (!owner || !isOwnerCurrent(owner)) return;
     const providerId = toProviderId(event.model.provider);
     if (providerId) {
       const result = await syncProvider(providerId, ctx, owner, undefined, event.model);
@@ -557,8 +573,11 @@ export default function accountsExtension(pi: ExtensionAPI, dependencies: Accoun
 
   pi.on("before_agent_start", async (_event, ctx) => {
     const owner = await ensureSessionOwner(ctx);
+    if (!owner || !isOwnerCurrent(owner)) {
+      ctx.abort();
+      return;
+    }
     owner.abortProviders.clear();
-    if (!isOwnerCurrent(owner)) return;
     const providerId = toProviderId(ctx.model?.provider);
     if (!providerId) return;
     owner.preparingRun = true;
@@ -587,17 +606,21 @@ export default function accountsExtension(pi: ExtensionAPI, dependencies: Accoun
   });
 
   pi.on("turn_start", (_event, ctx) => {
-    const owner = sessionOwners.get(ctx.sessionManager);
-    return owner ? prepareAccountRequest(ctx, owner, isOwnerCurrent, syncProvider) : undefined;
+    const manager = ctx.sessionManager;
+    const owner = sessionOwners.get(manager);
+    if (owner) return prepareAccountRequest(ctx, owner, isOwnerCurrent, syncProvider);
+    if (stoppedSessions.has(manager)) ctx.abort();
   });
 
   pi.on("session_shutdown", async (_event, ctx) => {
-    const owner = sessionOwners.get(ctx.sessionManager);
+    const manager = ctx.sessionManager;
+    const owner = sessionOwners.get(manager);
+    stoppedSessions.add(manager);
     if (!owner) {
       setStatus(ctx, undefined);
       return;
     }
-    sessionOwners.delete(ctx.sessionManager);
+    sessionOwners.delete(manager);
     owner.controller.abort(new DOMException("Accounts session shut down", "AbortError"));
     owner.results.clear();
     owner.selectionRevisions.clear();
@@ -615,7 +638,7 @@ export default function accountsExtension(pi: ExtensionAPI, dependencies: Accoun
         await coordinator.clear(ctx, true);
       }),
     );
-    setStatus(ctx, undefined);
+    if (stoppedSessions.has(manager)) setStatus(ctx, undefined);
   });
 }
 
@@ -624,13 +647,14 @@ function createAccountCommand(
   adapters: Map<AccountProviderId, AccountProviderAdapter>,
   syncProvider: SyncProvider,
   persistSelection: PersistSelection,
-  ensureSessionOwner: (ctx: ExtensionContext) => Promise<SessionSelectionOwner>,
+  ensureSessionOwner: (ctx: ExtensionContext) => Promise<SessionSelectionOwner | undefined>,
   getMenuOwner: (owner: SessionSelectionOwner) => { signal: AbortSignal; isCurrent(): boolean },
 ) {
   return {
     description: "Open the interactive OAuth and API key account manager",
     handler: async (_args: string, ctx: ExtensionCommandContext) => {
       const owner = await ensureSessionOwner(ctx);
+      if (!owner) return;
       const menuOwner = getMenuOwner(owner);
       if (!menuOwner.isCurrent()) return;
       const { showAccountsMenu } = await import("./account-menu.js");

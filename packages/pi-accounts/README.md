@@ -21,7 +21,7 @@ Each Pi session keeps its own selection for every provider, and choosing `defaul
 - Restores session selections after resume or reload while allowing concurrent sessions to use different accounts.
 - Applies provider-specific credentials, endpoints, headers, and model availability through Pi's built-in providers.
 - Refreshes rotating credentials and verifies the effective authentication before reporting success.
-- Starts sessions without waiting for routine account selection or provider activation, while gating each provider's first use on verified authentication.
+- Keeps interactive terminal (TUI) startup nonblocking and prepares the selected provider before the first non-TUI prompt.
 - Offers only the verified active OAuth credential to compatible in-process consumers.
 - Writes credentials atomically to a private local file and fails closed for only the affected provider when activation fails.
 - Imports legacy `pi-codex-accounts.json` data while retaining the source file for rollback.
@@ -66,8 +66,10 @@ Use **Switch … account** to change only the current session.
 For a process-local, non-interactive choice, run `PI_ACCOUNT=work pi` or `PI_ACCOUNT=personal pi --print "..."` after saving those accounts.
 The name applies to **every supported provider used by that process**; a provider without that name fails closed rather than falling back to another account.
 
-Routine account selection and provider activation continue in the background after Pi starts.
-The first prompt, model switch, or `/accounts` operation that needs a provider waits for its current selection and authentication to finish; activation failures still fail that provider closed before a request is sent.
+In print, JSON, and RPC modes, startup waits for account activation for the selected model's provider if this extension manages it. Other providers continue in the background. TUI startup does not wait for account activation.
+This also applies to SDK child sessions that load `pi-accounts` and bind extensions in one of those modes. If activation fails, the extension blocks requests for that provider rather than using another account.
+
+Pi resolves the `enabledModels` scope before this startup step. It can still warn that a model has no match when the provider's only credentials are managed by `pi-accounts`.
 
 Account or key changes clear Pi's session continuation state before the selected provider's next model request.
 Cleanup waits until that provider is idle or its next turn starts; unchanged authentication keeps continuation state.
