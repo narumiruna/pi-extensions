@@ -109,7 +109,12 @@ test("a forwarder may re-export other package APIs with the factory", async () =
 test("extension source can use relative imports within its own package", async () => {
   const fixture = await createFixture({
     entrypoint: "./src/index.ts",
-    source: `import "../package.json";\nimport "./local.js";\nexport default function fixture() {}`,
+    source: [
+      'import "../package.json";',
+      'import "./local.js";',
+      'export type Result = import("./local.js").Result;',
+      "export default function fixture() {}",
+    ].join("\n"),
   });
   try {
     const result = runBoundaryCheck(fixture);
@@ -120,13 +125,19 @@ test("extension source can use relative imports within its own package", async (
 });
 
 test("the boundary check rejects relative imports out of the package", async () => {
-  const specifiers = ["../../pi-other/src/index.js", "../../pi-library/src/value.js", "../../../scripts/helper.mjs"];
+  const specifiers = [
+    "../../pi-other/src/index.js",
+    "../../pi-library/src/value.js",
+    "../../../scripts/helper.mjs",
+    "../../pi-library/src/types.js",
+  ];
   const fixture = await createFixture({
     entrypoint: "./src/index.ts",
     source: [
       `import ${JSON.stringify(specifiers[0])};`,
       `export { value } from ${JSON.stringify(specifiers[1])};`,
       `export default () => import(${JSON.stringify(specifiers[2])});`,
+      `export type Result = import(${JSON.stringify(specifiers[3])}).Result;`,
     ].join("\n"),
   });
   try {

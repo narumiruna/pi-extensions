@@ -9,6 +9,8 @@ import {
   isIdentifier,
   isImportDeclaration,
   isImportEqualsDeclaration,
+  isImportTypeNode,
+  isLiteralTypeNode,
   isNoSubstitutionTemplateLiteral,
   isStringLiteral,
   SyntaxKind,
@@ -258,6 +260,9 @@ function moduleSpecifiers(sourcePath) {
     } else if (isImportEqualsDeclaration(node)) {
       const reference = node.moduleReference;
       const specifier = isExternalModuleReference(reference) ? stringLiteralText(reference.expression) : undefined;
+      if (specifier) specifiers.push(specifier);
+    } else if (isImportTypeNode(node) && isLiteralTypeNode(node.argument)) {
+      const specifier = stringLiteralText(node.argument.literal);
       if (specifier) specifiers.push(specifier);
     } else if (isCallExpression(node)) {
       const firstArgument = node.arguments[0];

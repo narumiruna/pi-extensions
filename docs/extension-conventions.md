@@ -209,7 +209,7 @@ Use the same frame for direct command routes and their main-menu actions.
   **Verification:** `Validator` via `npm run check:boundaries`, `Review` of the bundle boundary, and clean-build package and Pi load smokes.
 - **MUST:** Keep extension packages independently resolvable. Depend on reusable libraries by
   package name, not by importing files from another workspace.
-  **Verification:** `Validator` via `npm run check:boundaries` checks package references and literal relative imports.
+  **Verification:** `Validator` via `npm run check:boundaries` checks package references and literal relative imports, including TypeScript `import("...")` types.
 - **MUST:** Keep each extension independently installable, with its own runtime dependencies and
   package metadata. **Verification:** `Review` of package metadata and a `Smoke` npm pack dry run for
   dependency or publishing changes.
