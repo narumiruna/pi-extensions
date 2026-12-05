@@ -34,6 +34,11 @@ const invalid = () =>
   new Error(
     "Cannot verify Pi session presence; keep the private records and retry after closing or reloading the other Pi sessions.",
   );
+function assertNoPeer(otherProcess: boolean) {
+  if (otherProcess)
+    throw new Error("Another Pi process uses this agent directory. Close it before writing local sync files.");
+}
+
 const recordName = /^presence-[\da-f-]{36}\.json$/u;
 const markerName = "session-write.json";
 
@@ -203,6 +208,13 @@ export function sessionPresenceReader(root: string) {
   let location: ReturnType<typeof initialize> | undefined;
   const locate = () => (location ??= initialize());
   return {
+    async requireExclusiveWriter() {
+      const { paths, assertLocation } = await locate();
+      assertLocation();
+      const { otherProcess } = await readPresence(paths);
+      assertLocation();
+      assertNoPeer(otherProcess);
+    },
     async files() {
       const { paths, assertLocation } = await locate();
       assertLocation();
@@ -225,10 +237,7 @@ export function sessionPresenceReader(root: string) {
           async () => {
             assertLocation();
             const { files, pending, otherProcess } = await readPresence(paths);
-            if (otherProcess)
-              throw new Error(
-                "Another Pi process uses this agent directory. Close it before writing local sync files.",
-              );
+            assertNoPeer(otherProcess);
             if (
               targets.some(
                 (target) =>

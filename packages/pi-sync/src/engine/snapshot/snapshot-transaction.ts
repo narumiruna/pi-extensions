@@ -210,6 +210,11 @@ export async function applySnapshotTransaction(
           await withSessionWriteProtection(
             writes.map(({ target }) => target),
             async () => {
+              if (writes.length) {
+                options.validateMutation?.();
+                options.signal?.throwIfAborted();
+                options.onApplyStart?.();
+              }
               await retireRemovalIntent(
                 transaction.directory,
                 transaction.journal,
@@ -878,10 +883,12 @@ async function removeOwnedTarget(
       if (current.scoped) {
         if (current.value !== verified.value) throw new Error("Transaction removal image changed.");
         await assertUnexcludedTargets(journal.root, [entry.target], options);
+        if (apply) options.onApplyStart?.();
         await removeScopedImage(entry.target, current.scoped, options);
       } else {
         options.validateMutation?.();
         options.signal?.throwIfAborted();
+        if (apply) options.onApplyStart?.();
         await fs.rm(entry.target, { recursive: true, force: true });
       }
       await syncDirectory(path.dirname(entry.target));
