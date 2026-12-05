@@ -3,6 +3,7 @@ import { constants } from "node:fs";
 import { chmod, mkdir, open, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
+import { isBoundedProviderId } from "./provider-id.js";
 import { isFireworksAccountId } from "./providers/fireworks.js";
 import {
   DEFAULT_STATUSLINE_DISPLAY,
@@ -256,7 +257,7 @@ async function saveUsageTargetSelection(
   operations: UsageSettingsFileOperations,
   signal?: AbortSignal,
 ): Promise<{ saved: UsageSettingsState; previous: UsageSettingsState }> {
-  if (!isProviderId(providerId) || !isBoundedTargetId(targetId)) {
+  if (!isBoundedProviderId(providerId) || !isBoundedTargetId(targetId)) {
     throw new Error("Refusing to save an invalid usage target selection");
   }
   const previous = await loadUsageSettings(path, signal);
@@ -379,12 +380,8 @@ function normalizeSelectedTargets(value: unknown): Record<string, string> | unde
   if (!isRecord(value)) return undefined;
   const targets: Record<string, string> = {};
   for (const [providerId, targetId] of Object.entries(value)) {
-    if (!isProviderId(providerId) || !isBoundedTargetId(targetId)) return undefined;
+    if (!isBoundedProviderId(providerId) || !isBoundedTargetId(targetId)) return undefined;
     targets[providerId] = targetId;
   }
   return targets;
-}
-
-function isProviderId(value: string): boolean {
-  return /^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$/u.test(value);
 }

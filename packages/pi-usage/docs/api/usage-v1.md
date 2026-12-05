@@ -62,7 +62,7 @@ type UsageUnavailableV1 = {
 
 `session` is the exact `ctx.sessionManager` object, not `ctx.ui`. `sessionId` is the value of `ctx.sessionManager.getSessionId()` at dispatch. Both must match the service's active session. The ID is also required because a session manager can switch sessions without changing object identity.
 
-`providerId` is a Pi provider ID, such as `openai-codex`, not a display name or model ID. If omitted, the service captures the current model's provider when it accepts the request. An explicit ID selects that provider's current configured runtime auth, not a different named account. Each request addresses one provider and its existing selected billing target; there is no all-provider or target-selection operation.
+`providerId` is a Pi provider ID, such as `openai-codex` or `team:fireworks`, not a display name or model ID. Use 1 to 128 ASCII characters. The first character must be a letter or digit. The remaining characters can also include `.`, `_`, `~`, `:`, and `-`. If omitted, the service captures the current model's provider when it accepts the request. An explicit ID selects that provider's current configured runtime auth, not a different named account. Each request addresses one provider and its existing selected billing target; there is no all-provider or target-selection operation. The API accepts a [same-origin alias](../providers/README.md#same-origin-alias-providers) only if the current model belongs to that alias provider ID. An exact built-in provider ID always selects its own adapter.
 
 The service must validate incoming `unknown` payloads before using them. It must ignore malformed payloads and requests for another session. A matching, valid request received before initialization completes returns `not-ready`.
 
@@ -221,7 +221,7 @@ type UsageCapabilitiesResultV1 =
 
 This request uses the same provider selection and response-offer rules as query. It must not issue network requests, resolve secrets, discover targets, or change state. It reports the implementation's potential capabilities for that provider, not current account entitlement or data availability.
 
-An unknown provider returns `status: "ready"`, `supported: false`, `measurements: []`, and `supportsRefresh: false`. A supported provider can still return `auth-unavailable`, `selection-required`, or another unavailable result from a later query. Measurements list possible normalized fields; a specific account or response can omit them. Provider support does not imply numerical reporting for every auth mode or that an optional source is enabled.
+An unknown provider returns `status: "ready"`, `supported: false`, `measurements: []`, and `supportsRefresh: false`. A supported provider can still return `auth-unavailable`, `selection-required`, or another unavailable result from a later query. Measurements list possible normalized fields; a specific account or response can omit them. Provider support does not imply numerical reporting for every auth mode or that an optional source is enabled. The selected same-origin alias reports the underlying adapter's capabilities and measurements under its own provider ID.
 
 `no-model`, `not-ready`, cancellation, timeout, and stale context use the shared unavailable envelope. An absent service remains the client's distinct `no-service` outcome.
 
@@ -239,7 +239,7 @@ This is an invalidation hint, not a report or an instruction to refresh. `update
 
 The service must publish the cache update or invalidation before emitting the notification. It must notify for affected previously exposed providers when it observes invalidation, including session shutdown, and must not publish a late update from an obsolete request. An invalidation caused by session replacement carries the old session scope so its consumers can clear old data. `changedAt` records local observation time; it is not an ordering token or an account identifier.
 
-Events carry no quota payload, credential fingerprint, or account label. Consumers filter by session object, session ID, and provider, discard obsolete displayed results, and can issue a cache-only query. They must not refresh automatically on every notification: that would create a refresh-notification loop. A cache read must not emit `changed` merely because it was read.
+Events carry no quota payload, credential fingerprint, or account label. Consumers filter by session object, session ID, and provider, discard obsolete displayed results, and can issue a cache-only query. Alias cache events use the alias provider ID. A cache update for a built-in account does not generate an alias update. When an accepted request finds that a previously exposed alias is no longer eligible, the service invalidates that alias. Consumers must not refresh automatically on every notification: that would create a refresh-notification loop. A cache read must not emit `changed` merely because it was read.
 
 Notifications have no replay or delivery guarantee. Subscribe before the initial query to reduce missed-update races. If a notification arrives during a query, mark that query obsolete and query the cache again after it settles. Consumers must also expire their local view at `expiresAt` and clear it on their own session or model changes. Pi does not expose every account change immediately; notifications occur only when the service observes a change.
 

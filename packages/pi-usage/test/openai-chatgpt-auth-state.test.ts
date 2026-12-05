@@ -110,7 +110,9 @@ function scenario(failure: Failure, recover = true, route?: "another" | "all") {
   };
   const context = createMockContext({
     mode: "rpc",
-    model: route ? { ...model, provider: "unsupported" } : model,
+    // A custom id stays unsupported here: a non-official base URL must not resolve as a
+    // same-origin alias of openai.
+    model: route ? { ...model, provider: "unsupported", baseUrl: proxy } : model,
     select: async (value: string) => {
       title = value;
       return choices.shift() ?? "Close";

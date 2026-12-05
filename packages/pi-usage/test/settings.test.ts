@@ -3,6 +3,7 @@ import { chmod, mkdtemp, readdir, readFile, rename, rm, stat, symlink, writeFile
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, test } from "vitest";
+import { isBoundedProviderId } from "../src/provider-id.js";
 import {
   createUsageSettingsRuntime,
   DEFAULT_USAGE_SETTINGS,
@@ -66,6 +67,27 @@ test("normalizes owned settings and ignores the retired xAI field", () => {
   assert.equal(normalizeUsageSettings({ selectedTargets: { provider: "" } }), undefined);
   assert.equal(normalizeUsageSettings({ selectedTargets: { provider: "x".repeat(257) } }), undefined);
   assert.equal(normalizeUsageSettings([]), undefined);
+});
+
+test("provider IDs allow colons within the existing character and length bounds", () => {
+  assert.equal(isBoundedProviderId("team:fireworks"), true);
+  assert.equal(isBoundedProviderId(`A0._~:-${"x".repeat(121)}`), true);
+  for (const invalid of [
+    "",
+    ":team",
+    "team/fireworks",
+    "team: fireworks",
+    "team:fireworks\n",
+    "__proto__",
+    `team:${"x".repeat(124)}`,
+    undefined,
+    null,
+    123,
+    Symbol("team:fireworks"),
+    { toString: () => "team:fireworks" },
+  ]) {
+    assert.equal(isBoundedProviderId(invalid), false);
+  }
 });
 
 test("missing loads are side-effect free and valid loads preserve unknown fields", async () => {
@@ -155,6 +177,21 @@ test("target saves preserve unknown fields and legacy Fireworks data for other p
     selectedTargets: { other: "new" },
     future: "kept",
   });
+});
+
+test("a colon-named alias target persists independently of the built-in target", async () => {
+  const path = await tempSettingsPath();
+  await writeFile(path, '{"selectedTargets":{"fireworks":"acme"}}\n');
+  const runtime = createUsageSettingsRuntime(path);
+  const selectedTargets = { fireworks: "acme", "team:fireworks": "team-one" };
+
+  const saved = await runtime.updateSelectedTarget("team:fireworks", "team-one");
+  assert.deepEqual(saved.settings.selectedTargets, selectedTargets);
+  assert.deepEqual(JSON.parse(await readFile(path, "utf8")), { selectedTargets });
+
+  const reloaded = await createUsageSettingsRuntime(path).reload();
+  assert.equal(reloaded.kind, "loaded");
+  assert.deepEqual(reloaded.settings.selectedTargets, selectedTargets);
 });
 
 test("failed post-publication target checks restore the exact prior settings state", async () => {

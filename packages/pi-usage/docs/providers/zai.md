@@ -43,3 +43,10 @@ A router can select another provider or a target with different credentials; the
 Virtual-model support is verified with synthetic credentials in deterministic Pi runtime tests for TUI, RPC, statusline, and read-only API queries.
 Live macOS arm64 coverage with a private virtual router remains unverified.
 After installing the fix, an account owner can compare `/usage` and the statusline with a physical-model session using the same configured provider account.
+
+## Same-origin aliases
+
+See [the second-account example](./README.md#example-a-second-account) for the setup steps. For Z.AI, configure the alias with the API key and model base URL for that account's region:
+
+- Global: `https://api.z.ai/api/coding/paas/v4`
+- China: `https://open.bigmodel.cn/api/coding/paas/v4`

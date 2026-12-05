@@ -29,6 +29,7 @@ import {
   isStaleExtensionContextError,
   queryProviderUsage,
   resolveUsageAuth as resolveRuntimeUsageAuth,
+  resolveUsageAdapter,
 } from "./query.js";
 import { createUsageSettingsRuntime, type UsageSettingsRuntime, type UsageSettingsState } from "./settings.js";
 import type {
@@ -79,6 +80,9 @@ type ApiQueryRequest = { checkCurrent: () => void };
 function staleUsageQuery(): Error {
   return Object.assign(new Error("Usage query ownership changed."), { name: "UsageStaleContextError" });
 }
+function usageStateIdentity(state: ProviderUsageState): string {
+  return state.identityProviderId ?? state.providerId;
+}
 
 type QueryOutcome = {
   state: ProviderUsageState;
@@ -92,6 +96,10 @@ type QueryOutcome = {
 
 function isUnsupportedUsageAuthError(error: unknown): boolean {
   return error instanceof UnsupportedOpenAIUsageAuthError || error instanceof UnsupportedAnthropicUsageAuthError;
+}
+
+function accountKey(providerId: string, fingerprint = ""): string {
+  return `${JSON.stringify(providerId)}:${fingerprint}`;
 }
 
 class UsageTargetSelectionChangedError extends Error {
@@ -159,6 +167,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       const auth = await resolveRuntimeUsageAuth(ctx, adapter, salt, reader, candidates, undefined, {
         openaiUseCodexUsage: policy?.providerId === "openai" ? policy.enabled : undefined,
         signal,
+        ...(options?.providerId ? { providerId: options.providerId } : {}),
         ...(policy || options?.checkCurrent ? { checkCurrent } : {}),
       });
       if (policy || options?.checkCurrent) checkCurrent();
@@ -178,7 +187,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
   const latestQueries = new Map<string, number>();
   const providerQueries = new Map<string, number>();
   const presentationQueries = new Map<string, Set<Promise<QueryOutcome>>>();
-  const providerIdentities = new Map<string, string>();
+  const providerIdentities = new Map<string, { adapterId: string; identity: string }>();
   const activeControllers = new Set<AbortController>();
   const policyQueryControllers = new Map<AbortController, "openai" | "anthropic">();
   const cancelPolicyQueries = (providerId?: "openai" | "anthropic") => {
@@ -187,7 +196,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     }
   };
   let querySequence = 0;
-  let activeCurrentIdentity: string | undefined;
+  let activeCurrentIdentity: { providerId: string; identity: string } | undefined;
   let activeContext: ExtensionContext | undefined;
   let sessionActive = false;
   let statusGeneration = 0;
@@ -244,7 +253,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
   const publishStatus = (ctx: ExtensionContext, outcome: QueryOutcome, model: PiModel, shouldSchedule: boolean) => {
     if (!usagePolicyIsCurrent(outcome.usagePolicy)) return;
     clearStatusCountdownTimer();
-    if (adapterForProvider(model.provider)?.publishesStatusline === false) {
+    if (adapterForProvider(outcome.state.providerId)?.publishesStatusline === false) {
       clearStatusRefreshTimer();
       safeSetStatus(ctx, undefined);
       return;
@@ -275,7 +284,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     // Fast belongs to the provider placeholder even when a template moves it after the windows.
     const status = formatUsageStatuslineWithCountdown(
       outcome.state.report,
-      model,
+      model.provider === outcome.state.providerId ? model : { ...model, provider: outcome.state.providerId },
       now,
       showCodexResetCountdown,
       settings.codexStatusPercentage,
@@ -309,31 +318,45 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
   };
 
   const invalidateProviderState = (providerId: string) => {
+    const prefix = accountKey(providerId);
     for (const key of failureBackoff.keys()) {
-      if (key.startsWith(`${providerId}:`)) failureBackoff.delete(key);
+      if (key.startsWith(prefix)) failureBackoff.delete(key);
     }
     for (const key of latestQueries.keys()) {
-      if (key.startsWith(`${providerId}:`)) latestQueries.delete(key);
+      if (key.startsWith(prefix)) latestQueries.delete(key);
     }
     cache.clearProvider(providerId);
   };
 
-  const observeProviderIdentity = (providerId: string, identity: string) => {
-    const previous = providerIdentities.get(providerId);
-    providerIdentities.set(providerId, identity);
-    if (previous !== undefined && previous !== identity) invalidateProviderState(providerId);
+  const invalidateAdapterState = (adapterId: string) => {
+    const accounts = new Set([adapterId]);
+    for (const [providerId, observed] of providerIdentities) {
+      if (observed.adapterId === adapterId) accounts.add(providerId);
+    }
+    for (const account of accounts) invalidateProviderState(account);
   };
 
-  const transitionCurrentIdentity = (nextIdentity: string, providerId: string) => {
-    if (!activeCurrentIdentity || activeCurrentIdentity === nextIdentity) {
-      activeCurrentIdentity = nextIdentity;
-      return;
+  const observeProviderIdentity = (providerId: string, adapterId: string, identity: string) => {
+    const previous = providerIdentities.get(providerId);
+    const evicted =
+      !previous && providerIdentities.size >= MAX_ACCOUNT_STATES ? providerIdentities.keys().next().value : undefined;
+    setBoundedMap(providerIdentities, providerId, { adapterId, identity }, MAX_ACCOUNT_STATES);
+    if (evicted !== undefined) invalidateProviderState(evicted);
+    if (previous && (previous.adapterId !== adapterId || previous.identity !== identity)) {
+      invalidateProviderState(providerId);
     }
-    const previousProviderId = activeCurrentIdentity.split(":", 1)[0] ?? "";
-    for (const id of new Set([previousProviderId, providerId])) {
-      if (id) invalidateProviderState(id);
-    }
-    activeCurrentIdentity = nextIdentity;
+  };
+
+  const transitionCurrentIdentity = (providerId: string, identity: string) => {
+    const previous = activeCurrentIdentity;
+    activeCurrentIdentity = { providerId, identity };
+    if (!previous || (previous.providerId === providerId && previous.identity === identity)) return;
+    for (const id of new Set([previous.providerId, providerId])) invalidateProviderState(id);
+  };
+
+  const selectedTarget = (providerId: string): string | undefined => {
+    const targets = settingsRuntime.get().settings.selectedTargets;
+    return Object.hasOwn(targets, providerId) ? targets[providerId] : undefined;
   };
 
   const queryAdapterStateInternal = async (
@@ -345,29 +368,30 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     authRetry = 0,
     deadlineAt = Date.now() + DEFAULT_TIMEOUT_MS,
     apiRequest?: ApiQueryRequest,
+    identityProviderId = adapter.id,
   ): Promise<QueryOutcome> => {
     const expectedPolicy = usagePolicy(adapter.id);
     const expectedSessionGeneration = sessionGeneration;
     const expectedSessionId = ctx.sessionManager.getSessionId();
     const expectedModelIdentity = modelIdentity(ctx.model);
     const expectedModel = JSON.stringify(ctx.model);
-    const expectedTargetId = adapter.targets ? settingsRuntime.get().settings.selectedTargets[adapter.id] : undefined;
-    const providerName = providerDisplayName(ctx, adapter.id);
+    const expectedTargetId = adapter.targets ? selectedTarget(identityProviderId) : undefined;
+    const providerName = providerDisplayName(ctx, identityProviderId);
+    const alias = identityProviderId !== adapter.id;
     const queryId = ++querySequence;
-    providerQueries.set(adapter.id, queryId);
+    setBoundedMap(providerQueries, identityProviderId, queryId, MAX_ACCOUNT_STATES);
     // Ownership starts before auth or discovery, not when transport finally starts. An old
     // preflight must never clear a successor's identity, report, or failure backoff.
     const checkOwnership = () => {
       apiRequest?.checkCurrent();
       if (signal.aborted) throw abortError();
       if (
-        providerQueries.get(adapter.id) !== queryId ||
+        providerQueries.get(identityProviderId) !== queryId ||
         expectedSessionGeneration !== sessionGeneration ||
         ctx.sessionManager.getSessionId() !== expectedSessionId ||
         !usagePolicyIsCurrent(expectedPolicy) ||
-        (displayState === "current" && JSON.stringify(ctx.model) !== expectedModel) ||
-        (adapter.targets !== undefined &&
-          settingsRuntime.get().settings.selectedTargets[adapter.id] !== expectedTargetId)
+        ((displayState === "current" || alias) && JSON.stringify(ctx.model) !== expectedModel) ||
+        (adapter.targets !== undefined && selectedTarget(identityProviderId) !== expectedTargetId)
       ) {
         if (apiRequest) throw staleUsageQuery();
         throw abortError();
@@ -375,12 +399,13 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     };
     checkOwnership();
     if (expectedPolicy?.providerId === "anthropic" && !expectedPolicy.enabled) {
-      observeProviderIdentity(adapter.id, "disabled");
-      invalidateProviderState(adapter.id);
+      observeProviderIdentity(identityProviderId, adapter.id, "disabled");
+      invalidateProviderState(identityProviderId);
       checkOwnership();
       return {
         state: {
           providerId: adapter.id,
+          identityProviderId,
           providerName,
           displayState,
           status: "unsupported",
@@ -395,6 +420,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         resolveUsageAuth(ctx, adapter, undefined, credentialReader, credentialCandidates, undefined, {
           signal,
           checkCurrent: checkOwnership,
+          providerId: identityProviderId,
         }),
         signal,
         Math.max(1, deadlineAt - Date.now()),
@@ -404,20 +430,21 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       checkOwnership();
       if (signal.aborted || !usagePolicyIsCurrent(expectedPolicy)) throw abortError();
       if (isStaleExtensionContextError(error) || isAbortError(error)) throw error;
-      observeProviderIdentity(adapter.id, "auth-error");
-      if (expectedPolicy) invalidateProviderState(adapter.id);
+      observeProviderIdentity(identityProviderId, adapter.id, "auth-error");
+      if (expectedPolicy) invalidateProviderState(identityProviderId);
       const authState = isUnsupportedUsageAuthError(error)
         ? "unsupported"
         : expectedPolicy && !isTimeoutError(error)
           ? "failed"
           : undefined;
       if (displayState === "current") {
-        transitionCurrentIdentity(`${adapter.id}:auth-error`, adapter.id);
+        transitionCurrentIdentity(identityProviderId, "auth-error");
       }
       checkOwnership();
       return {
         state: {
           providerId: adapter.id,
+          identityProviderId,
           providerName,
           displayState,
           status:
@@ -429,6 +456,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     }
     const requiresRequestBoundaryGuard =
       apiRequest !== undefined ||
+      alias ||
       adapter.targets !== undefined ||
       [
         "anthropic",
@@ -451,23 +479,23 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       expectedSessionGeneration !== sessionGeneration ||
       ctx.sessionManager.getSessionId() !== expectedSessionId ||
       modelIdentity(ctx.model) !== expectedModelIdentity ||
-      (adapter.targets !== undefined &&
-        settingsRuntime.get().settings.selectedTargets[adapter.id] !== expectedTargetId);
+      (adapter.targets !== undefined && selectedTarget(identityProviderId) !== expectedTargetId);
     checkOwnership();
     if (requiresRequestBoundaryGuard && requestContextChanged()) {
       if (apiRequest) throw staleUsageQuery();
       throw abortError();
     }
     if (!auth) {
-      observeProviderIdentity(adapter.id, "auth-unavailable");
-      if (expectedPolicy) invalidateProviderState(adapter.id);
+      observeProviderIdentity(identityProviderId, adapter.id, "auth-unavailable");
+      if (expectedPolicy) invalidateProviderState(identityProviderId);
       if (displayState === "current") {
-        transitionCurrentIdentity(`${adapter.id}:unavailable`, adapter.id);
+        transitionCurrentIdentity(identityProviderId, "unavailable");
       }
       checkOwnership();
       return {
         state: {
           providerId: adapter.id,
+          identityProviderId,
           providerName,
           displayState,
           status: "auth-unavailable",
@@ -477,10 +505,11 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       };
     }
     observeProviderIdentity(
+      identityProviderId,
       adapter.id,
       JSON.stringify({ auth: auth.fingerprint, target: expectedTargetId, policy: expectedPolicy }),
     );
-    if (adapter.id === "openai" && !auth.openaiCompanion) invalidateProviderState(adapter.id);
+    if (adapter.id === "openai" && !auth.openaiCompanion) invalidateProviderState(identityProviderId);
     let retryableAuthChanged = false;
     const guard = async () => {
       checkOwnership();
@@ -493,6 +522,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         resolveUsageAuth(ctx, adapter, undefined, credentialReader, credentialCandidates, undefined, {
           signal,
           checkCurrent: checkOwnership,
+          providerId: identityProviderId,
         }),
         signal,
         Math.max(1, deadlineAt - Date.now()),
@@ -505,7 +535,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       }
       if (revalidated?.fingerprint !== auth.fingerprint) {
         if (apiRequest) {
-          invalidateProviderState(adapter.id);
+          invalidateProviderState(identityProviderId);
           throw staleUsageQuery();
         }
         if (["deepseek", "minimax", "minimax-cn"].includes(adapter.id)) {
@@ -518,7 +548,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     let queryFingerprint = adapter.targets
       ? `${auth.fingerprint}:target:${expectedTargetId ?? "unresolved"}`
       : auth.fingerprint;
-    let failureKey = `${adapter.id}:${queryFingerprint}`;
+    let failureKey = accountKey(identityProviderId, queryFingerprint);
     setBoundedMap(latestQueries, failureKey, queryId, MAX_ACCOUNT_STATES);
     try {
       const previousDiscoveryFailure = failureBackoff.get(failureKey);
@@ -526,6 +556,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         return {
           state: {
             providerId: adapter.id,
+            identityProviderId,
             providerName,
             displayState,
             status: "query-failed",
@@ -550,12 +581,13 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       }
       if (target.kind === "selection-required") {
         if (displayState === "current") {
-          transitionCurrentIdentity(`${adapter.id}:${queryFingerprint}`, adapter.id);
+          transitionCurrentIdentity(identityProviderId, queryFingerprint);
         }
         checkOwnership();
         return {
           state: {
             providerId: adapter.id,
+            identityProviderId,
             providerName,
             displayState,
             status: "selection-required",
@@ -568,22 +600,23 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         };
       }
       queryFingerprint = adapter.targets ? `${auth.fingerprint}:target:${target.targetId ?? "none"}` : auth.fingerprint;
-      failureKey = `${adapter.id}:${queryFingerprint}`;
+      failureKey = accountKey(identityProviderId, queryFingerprint);
       if (displayState === "current") {
-        transitionCurrentIdentity(`${adapter.id}:${queryFingerprint}`, adapter.id);
+        transitionCurrentIdentity(identityProviderId, queryFingerprint);
       }
       checkOwnership();
       setBoundedMap(latestQueries, failureKey, queryId, MAX_ACCOUNT_STATES);
-      const cached = !force ? cache.get(adapter.id, queryFingerprint) : undefined;
+      const cached = !force ? cache.get(identityProviderId, queryFingerprint) : undefined;
       checkOwnership();
       if (cached) {
         return {
           state: {
             providerId: adapter.id,
+            identityProviderId,
             providerName,
             displayState,
             status: "ready",
-            report: cached,
+            report: { ...cached, providerName },
           },
           fingerprint: auth.fingerprint,
           rememberedTargetId: expectedTargetId,
@@ -594,6 +627,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         return {
           state: {
             providerId: adapter.id,
+            identityProviderId,
             providerName,
             displayState,
             status: "query-failed",
@@ -603,7 +637,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
           rememberedTargetId: expectedTargetId,
         };
       }
-      if (apiRequest) await guard();
+      if (apiRequest || alias) await guard();
       checkOwnership();
       failureBackoff.delete(failureKey);
       // Command Code can retain partial data after an optional transport timeout. Keep time
@@ -633,12 +667,13 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       if (apiRequest && latestQueries.get(failureKey) !== queryId) throw staleUsageQuery();
       if (publicationIsCurrent && latestQueries.get(failureKey) === queryId) {
         failureBackoff.delete(failureKey);
-        cache.set(adapter.id, queryFingerprint, effectiveReport);
+        cache.set(identityProviderId, queryFingerprint, effectiveReport);
       }
       checkOwnership();
       return {
         state: {
           providerId: adapter.id,
+          identityProviderId,
           providerName,
           displayState,
           status: "ready",
@@ -676,7 +711,17 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         if (latestQueries.get(failureKey) === queryId) {
           latestQueries.delete(failureKey);
         }
-        return queryAdapterState(ctx, adapter, displayState, true, signal, authRetry + 1, deadlineAt);
+        return queryAdapterState(
+          ctx,
+          adapter,
+          displayState,
+          true,
+          signal,
+          authRetry + 1,
+          deadlineAt,
+          undefined,
+          identityProviderId,
+        );
       }
       const message = errorMessage(error);
       const now = Date.now();
@@ -684,14 +729,15 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         if (failure.until <= now) failureBackoff.delete(key);
       }
       if (!requestContextChanged() && latestQueries.get(failureKey) === queryId) {
-        if (adapter.invalidateCacheOnFailure) cache.delete(adapter.id, queryFingerprint);
+        if (adapter.invalidateCacheOnFailure) cache.delete(identityProviderId, queryFingerprint);
         setBoundedMap(failureBackoff, failureKey, { until: now + FAILURE_BACKOFF_MS, message }, MAX_ACCOUNT_STATES);
-        usageApi?.changed(adapter.id, "query-failed");
+        usageApi?.changed(identityProviderId, "query-failed");
       }
       checkOwnership();
       return {
         state: {
           providerId: adapter.id,
+          identityProviderId,
           providerName,
           displayState,
           status: "query-failed",
@@ -727,7 +773,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
   };
 
   const queryAdapterState = (...args: Parameters<typeof queryAdapterStateInternal>): Promise<QueryOutcome> => {
-    const providerId = args[1].id;
+    const providerId = args[8] ?? args[1].id;
     const apiRequest = args[7];
     if (apiRequest) return executeAdapterState(...args);
     const queries = presentationQueries.get(providerId) ?? new Set<Promise<QueryOutcome>>();
@@ -757,7 +803,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         "waiting for usage settings publication",
       );
       checkCurrent();
-      const adapter = adapterForProvider(providerId);
+      const adapter = resolveUsageAdapter(ctx, providerId);
       if (!adapter) return { status: "unavailable", providerId, reason: "unsupported" };
       // API work must not take ownership from a status or menu read. Waiting observes its
       // completion, not its result, and cancellation belongs only to this API waiter.
@@ -772,9 +818,17 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         );
         checkCurrent();
       }
-      const outcome = await queryAdapterState(ctx, adapter, "configured", true, signal, 0, deadlineAt, {
-        checkCurrent,
-      });
+      const outcome = await queryAdapterState(
+        ctx,
+        adapter,
+        "configured",
+        true,
+        signal,
+        0,
+        deadlineAt,
+        { checkCurrent },
+        providerId,
+      );
       checkCurrent();
       const state = outcome.state;
       if (state.status !== "ready") {
@@ -784,7 +838,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       if (
         !entry ||
         entry.report !== state.report ||
-        latestQueries.get(`${providerId}:${outcome.cacheFingerprint}`) !== outcome.queryId
+        latestQueries.get(accountKey(providerId, outcome.cacheFingerprint)) !== outcome.queryId
       ) {
         throw staleUsageQuery();
       }
@@ -794,37 +848,52 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         providerId,
         source: "refresh",
         expiresAt: entry.expiresAt,
-        report: copyUsageReportForApi(state.report),
+        report:
+          state.report.providerId === providerId
+            ? copyUsageReportForApi(state.report)
+            : copyUsageReportForApi({ ...state.report, providerId }),
       };
     },
   });
 
-  const loadTargetChoices = async (ctx: ExtensionContext, adapter: UsageProviderAdapter, signal: AbortSignal) => {
+  const loadTargetChoices = async (
+    ctx: ExtensionContext,
+    adapter: UsageProviderAdapter,
+    signal: AbortSignal,
+    identityProviderId: string,
+  ) => {
     if (!adapter.targets) throw new Error("Provider does not support usage targets.");
     const expectedSessionGeneration = sessionGeneration;
     const expectedSessionId = ctx.sessionManager.getSessionId();
     const expectedModel = modelIdentity(ctx.model);
-    const expectedTargetId = settingsRuntime.get().settings.selectedTargets[adapter.id];
+    const expectedTargetId = selectedTarget(identityProviderId);
+    const providerName = providerDisplayName(ctx, identityProviderId);
     const deadlineAt = Date.now() + DEFAULT_TIMEOUT_MS;
     const changed = () =>
       expectedSessionGeneration !== sessionGeneration ||
       ctx.sessionManager.getSessionId() !== expectedSessionId ||
       modelIdentity(ctx.model) !== expectedModel ||
-      settingsRuntime.get().settings.selectedTargets[adapter.id] !== expectedTargetId;
+      selectedTarget(identityProviderId) !== expectedTargetId;
     const auth = await awaitWithDeadline(
-      resolveUsageAuth(ctx, adapter, undefined, credentialReader, credentialCandidates, undefined, { signal }),
+      resolveUsageAuth(ctx, adapter, undefined, credentialReader, credentialCandidates, undefined, {
+        signal,
+        providerId: identityProviderId,
+      }),
       signal,
       Math.max(1, deadlineAt - Date.now()),
-      `resolving ${providerDisplayName(ctx, adapter.id)} runtime auth`,
+      `resolving ${providerName} runtime auth`,
     );
     if (!auth || signal.aborted || changed()) throw abortError();
     const guard = async () => {
       if (signal.aborted || changed()) throw abortError();
       const revalidated = await awaitWithDeadline(
-        resolveUsageAuth(ctx, adapter, undefined, credentialReader, credentialCandidates, undefined, { signal }),
+        resolveUsageAuth(ctx, adapter, undefined, credentialReader, credentialCandidates, undefined, {
+          signal,
+          providerId: identityProviderId,
+        }),
         signal,
         Math.max(1, deadlineAt - Date.now()),
-        `revalidating ${providerDisplayName(ctx, adapter.id)} runtime auth`,
+        `revalidating ${providerName} runtime auth`,
       );
       if (signal.aborted || changed() || revalidated?.fingerprint !== auth.fingerprint) {
         throw abortError();
@@ -840,13 +909,14 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     force: boolean,
     signal: AbortSignal,
   ): Promise<QueryOutcome> => {
-    const adapter = adapterForProvider(model?.provider);
+    const adapter = resolveUsageAdapter(ctx, model?.provider);
     if (!adapter) {
       const providerId = model?.provider ?? "none";
-      transitionCurrentIdentity(`unsupported:${providerId}`, providerId);
+      transitionCurrentIdentity(providerId, "unsupported");
       return {
         state: {
           providerId,
+          identityProviderId: providerId,
           providerName: providerDisplayName(ctx, providerId),
           displayState: "current",
           status: "unsupported",
@@ -856,14 +926,14 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         },
       };
     }
-    return queryAdapterState(ctx, adapter, "current", force, signal);
+    return queryAdapterState(ctx, adapter, "current", force, signal, 0, undefined, undefined, model?.provider);
   };
 
   const refreshCurrentStatus = async (ctx: ExtensionContext, model: PiModel | undefined, force: boolean) => {
-    const adapter = adapterForProvider(model?.provider);
+    const adapter = resolveUsageAdapter(ctx, model?.provider);
     if (!adapter || !model) {
       const providerId = model?.provider ?? "none";
-      transitionCurrentIdentity(`unsupported:${providerId}`, providerId);
+      transitionCurrentIdentity(providerId, "unsupported");
       clearStatus(ctx);
       return;
     }
@@ -871,7 +941,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       adapter.publishesStatusline === false ||
       (adapter.id === "anthropic" && !settingsRuntime.get().settings.anthropicExtraUsage)
     ) {
-      if (adapter.id === "anthropic") invalidateProviderState(adapter.id);
+      if (adapter.id === "anthropic") invalidateProviderState(model.provider);
       clearStatus(ctx);
       return;
     }
@@ -989,35 +1059,28 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     outcome: QueryOutcome,
     signal: AbortSignal,
   ): Promise<boolean> => {
-    if (
-      !usagePolicyIsCurrent(outcome.usagePolicy) ||
-      generation !== statusGeneration ||
-      modelIdentity(ctx.model) !== modelIdentity(model)
-    ) {
-      return false;
-    }
     const adapter = adapterForProvider(outcome.state.providerId);
-    const selectionStillCurrent =
-      !adapter?.targets || settingsRuntime.get().settings.selectedTargets[adapter.id] === outcome.rememberedTargetId;
-    if (!selectionStillCurrent) return false;
+    const identityProviderId = usageStateIdentity(outcome.state);
+    const stillCurrent = () =>
+      !signal.aborted &&
+      usagePolicyIsCurrent(outcome.usagePolicy) &&
+      generation === statusGeneration &&
+      modelIdentity(ctx.model) === modelIdentity(model) &&
+      (!adapter?.targets || selectedTarget(identityProviderId) === outcome.rememberedTargetId);
+    if (!stillCurrent()) return false;
     if (outcome.authState) {
       if (!adapter) return false;
       try {
         const auth = await awaitWithDeadline(
-          resolveUsageAuth(ctx, adapter, undefined, credentialReader, credentialCandidates, undefined, { signal }),
+          resolveUsageAuth(ctx, adapter, undefined, credentialReader, credentialCandidates, undefined, {
+            signal,
+            providerId: identityProviderId,
+          }),
           signal,
           DEFAULT_TIMEOUT_MS,
           `revalidating ${adapter.displayName} runtime auth`,
         );
-        return (
-          usagePolicyIsCurrent(outcome.usagePolicy) &&
-          generation === statusGeneration &&
-          modelIdentity(ctx.model) === modelIdentity(model) &&
-          (!adapter.targets ||
-            settingsRuntime.get().settings.selectedTargets[adapter.id] === outcome.rememberedTargetId) &&
-          outcome.authState === "unavailable" &&
-          auth === undefined
-        );
+        return stillCurrent() && outcome.authState === "unavailable" && auth === undefined;
       } catch (error) {
         if (isAbortError(error) || isStaleExtensionContextError(error)) throw error;
         // Stable failures are still useful. A recovered credential or changed reason must
@@ -1029,33 +1092,22 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
             !isUnsupportedUsageAuthError(error) &&
             !isTimeoutError(error) &&
             errorMessage(error) === outcome.state.message);
-        return (
-          unchangedFailure &&
-          usagePolicyIsCurrent(outcome.usagePolicy) &&
-          generation === statusGeneration &&
-          modelIdentity(ctx.model) === modelIdentity(model) &&
-          (!adapter.targets ||
-            settingsRuntime.get().settings.selectedTargets[adapter.id] === outcome.rememberedTargetId)
-        );
+        return unchangedFailure && stillCurrent();
       }
     }
     if (!outcome.fingerprint) return true;
     if (!adapter) return false;
     try {
       const auth = await awaitWithDeadline(
-        resolveUsageAuth(ctx, adapter, undefined, credentialReader, credentialCandidates, undefined, { signal }),
+        resolveUsageAuth(ctx, adapter, undefined, credentialReader, credentialCandidates, undefined, {
+          signal,
+          providerId: identityProviderId,
+        }),
         signal,
         DEFAULT_TIMEOUT_MS,
         `revalidating ${adapter.displayName} runtime auth`,
       );
-      return (
-        usagePolicyIsCurrent(outcome.usagePolicy) &&
-        generation === statusGeneration &&
-        modelIdentity(ctx.model) === modelIdentity(model) &&
-        (!adapter.targets ||
-          settingsRuntime.get().settings.selectedTargets[adapter.id] === outcome.rememberedTargetId) &&
-        auth?.fingerprint === outcome.fingerprint
-      );
+      return stillCurrent() && auth?.fingerprint === outcome.fingerprint;
     } catch (error) {
       if (isAbortError(error) || isStaleExtensionContextError(error)) throw error;
       return false;
@@ -1068,14 +1120,17 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     displayState: UsageDisplayState,
     force: boolean,
     signal: AbortSignal,
+    providerId?: string,
   ): Promise<QueryOutcome> => {
-    if (!usagePolicy(adapter.id)) return queryAdapterState(ctx, adapter, displayState, force, signal);
+    const query = () =>
+      queryAdapterState(ctx, adapter, displayState, force, signal, 0, undefined, undefined, providerId);
+    if (!usagePolicy(adapter.id)) return query();
     // Configured/all-provider views must confirm gated auth failures too, independently
     // of the selected provider's subsequent revalidation.
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const model = ctx.model;
       const generation = statusGeneration;
-      const outcome = await queryAdapterState(ctx, adapter, displayState, force, signal);
+      const outcome = await query();
       if (signal.aborted) throw abortError();
       if (await outcomeStillCurrent(ctx, model, generation, outcome, signal)) return outcome;
       force = false;
@@ -1161,19 +1216,21 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       const promptForTarget = async (state: ProviderUsageState, stateFingerprint?: string): Promise<boolean> => {
         const adapter = adapterForProvider(state.providerId);
         if (!adapter?.targets) return false;
-        const expectedRememberedTargetId = settingsRuntime.get().settings.selectedTargets[adapter.id];
+        const identityProviderId = usageStateIdentity(state);
+        const providerName = state.providerName;
+        const expectedRememberedTargetId = selectedTarget(identityProviderId);
         const snapshot =
           state.status === "selection-required" && stateFingerprint
             ? { choices: state.choices, fingerprint: stateFingerprint }
             : await runMenuOperation(ctx, `Loading ${adapter.targets.pluralLabel}…`, controller.signal, (signal) =>
-                loadTargetChoices(ctx, adapter, signal),
+                loadTargetChoices(ctx, adapter, signal, identityProviderId),
               );
         if (!snapshot || controller.signal.aborted || statusGeneration !== menuGeneration) {
           return false;
         }
         const selectOptions = createUsageTargetSelectOptions(snapshot.choices);
         const selected = await ctx.ui.select(
-          `Select ${adapter.targets.singularLabel} for ${providerDisplayName(ctx, adapter.id)}`,
+          `Select ${adapter.targets.singularLabel} for ${providerName}`,
           [...selectOptions.options],
           { signal: controller.signal },
         );
@@ -1181,7 +1238,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
           selected === undefined ||
           controller.signal.aborted ||
           statusGeneration !== menuGeneration ||
-          settingsRuntime.get().settings.selectedTargets[adapter.id] !== expectedRememberedTargetId
+          selectedTarget(identityProviderId) !== expectedRememberedTargetId
         ) {
           return false;
         }
@@ -1191,13 +1248,13 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
           ctx,
           `Revalidating ${adapter.targets.singularLabel}…`,
           controller.signal,
-          (signal) => loadTargetChoices(ctx, adapter, signal),
+          (signal) => loadTargetChoices(ctx, adapter, signal, identityProviderId),
         );
         if (
           !revalidated ||
           controller.signal.aborted ||
           statusGeneration !== menuGeneration ||
-          settingsRuntime.get().settings.selectedTargets[adapter.id] !== expectedRememberedTargetId
+          selectedTarget(identityProviderId) !== expectedRememberedTargetId
         ) {
           return false;
         }
@@ -1205,19 +1262,16 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
           revalidated.fingerprint !== snapshot.fingerprint ||
           !revalidated.choices.some((choice) => choice.id === targetId)
         ) {
-          ctx.ui.notify(
-            `${providerDisplayName(ctx, adapter.id)} ${adapter.targets.pluralLabel} changed; choose again.`,
-            "warning",
-          );
+          ctx.ui.notify(`${providerName} ${adapter.targets.pluralLabel} changed; choose again.`, "warning");
           return false;
         }
         let saved: Readonly<UsageSettingsState> | undefined;
         try {
           saved = await runMenuOperation(ctx, `Saving ${adapter.targets.singularLabel}…`, controller.signal, (signal) =>
-            settingsRuntime.updateSelectedTarget(adapter.id, targetId, signal, async () => {
+            settingsRuntime.updateSelectedTarget(identityProviderId, targetId, signal, async () => {
               let published: Awaited<ReturnType<typeof loadTargetChoices>>;
               try {
-                published = await loadTargetChoices(ctx, adapter, signal);
+                published = await loadTargetChoices(ctx, adapter, signal, identityProviderId);
               } catch (error) {
                 if (
                   signal.aborted ||
@@ -1239,10 +1293,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
           );
         } catch (error) {
           if (error instanceof UsageTargetSelectionChangedError) {
-            ctx.ui.notify(
-              `${providerDisplayName(ctx, adapter.id)} ${adapter.targets.pluralLabel} changed; choose again.`,
-              "warning",
-            );
+            ctx.ui.notify(`${providerName} ${adapter.targets.pluralLabel} changed; choose again.`, "warning");
             return false;
           }
           throw error;
@@ -1250,7 +1301,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         if (!saved || controller.signal.aborted || statusGeneration !== menuGeneration) {
           return false;
         }
-        invalidateProviderState(adapter.id);
+        invalidateProviderState(identityProviderId);
         usageApi?.observe(ctx);
         return true;
       };
@@ -1317,7 +1368,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
                       },
                     ]
                   : []),
-                ...(current.state.status === "ready" && current.state.providerId === "openai-codex"
+                ...(current.state.status === "ready" && usageStateIdentity(current.state) === "openai-codex"
                   ? [
                       {
                         id: "open-resets",
@@ -1414,7 +1465,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
               }
               const adapter = adapterForProvider(targetState.providerId);
               if (!adapter) return { kind: "rejected" };
-              if (targetState.providerId === ctx.model?.provider) {
+              if (targetState.displayState === "current") {
                 const refreshed = await queryStableCurrent(
                   ctx,
                   true,
@@ -1440,7 +1491,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
               stableCurrent = revalidated;
               current = revalidated.outcome;
               visibleStates = [
-                outcome.state.providerId === current.state.providerId
+                usageStateIdentity(outcome.state) === usageStateIdentity(current.state)
                   ? current.state
                   : { ...outcome.state, displayState: "configured" },
               ];
@@ -1467,7 +1518,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
                   const providerId = id === "openaiUseCodexUsage" ? "openai" : "anthropic";
                   usageGenerations[providerId] += 1;
                   cancelPolicyQueries(providerId);
-                  invalidateProviderState(providerId);
+                  invalidateAdapterState(providerId);
                   // Clear menu-owned reports at the durability boundary too. Cancelling the
                   // following refresh must not reveal a report from the previous policy.
                   const clearReport = (state: ProviderUsageState): ProviderUsageState =>
@@ -1475,6 +1526,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
                       ? state
                       : {
                           providerId: state.providerId,
+                          identityProviderId: state.identityProviderId,
                           providerName: state.providerName,
                           displayState: state.displayState,
                           status: "unsupported",
@@ -1486,7 +1538,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
                     stableCurrent = { model: stableCurrent?.model, outcome: current };
                   }
                   usageApi?.observe(ctx);
-                  if (ctx.model?.provider === providerId) {
+                  if (resolveUsageAdapter(ctx, ctx.model?.provider)?.id === providerId) {
                     statusController?.abort();
                     clearStatusTimers();
                     safeSetStatus(ctx, undefined);
@@ -1628,7 +1680,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
                     throw new Error("The active Codex model or account changed; the reset was not used.");
                   }
                   const outcome = await consumeCodexResetCredit(auth, option, attemptId, signal, DEFAULT_TIMEOUT_MS);
-                  invalidateProviderState("openai-codex");
+                  invalidateAdapterState("openai-codex");
                   const model = ctx.model;
                   if (modelIdentity(model) !== expectedModel) return { outcome };
                   const refreshed = await queryCurrentState(ctx, model, true, signal);
@@ -1718,7 +1770,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
             stableCurrent = revalidated;
             current = revalidated.outcome;
             visibleStates = [
-              outcome.state.providerId === current.state.providerId
+              usageStateIdentity(outcome.state) === usageStateIdentity(current.state)
                 ? current.state
                 : { ...outcome.state, displayState: "configured" },
             ];
@@ -1754,6 +1806,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
               const adapter = adapters[index] as UsageProviderAdapter;
               return {
                 providerId: adapter.id,
+                identityProviderId: adapter.id,
                 providerName: providerDisplayName(ctx, adapter.id),
                 displayState: "configured",
                 status: "query-failed",
@@ -1765,39 +1818,91 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
             // Revalidate gated reports together after unrelated provider work. Keep the
             // current gated provider in the same final batch and check all local policies
             // after it settles, rather than holding one report across another serial query.
-            const gatedAdapters = adapters.filter((adapter) => usagePolicy(adapter.id));
-            const currentAdapter = adapterForProvider(currentProviderId);
-            if (currentAdapter && usagePolicy(currentAdapter.id) && !gatedAdapters.includes(currentAdapter))
-              gatedAdapters.push(currentAdapter);
+            const gatedAccounts = adapters
+              .filter((adapter) => usagePolicy(adapter.id))
+              .map((adapter) => ({
+                adapter,
+                providerId: adapter.id,
+              }));
+            const currentAdapter = resolveUsageAdapter(ctx, currentProviderId);
+            if (
+              currentProviderId &&
+              currentAdapter &&
+              usagePolicy(currentAdapter.id) &&
+              !gatedAccounts.some(({ providerId }) => providerId === currentProviderId)
+            ) {
+              gatedAccounts.push({ adapter: currentAdapter, providerId: currentProviderId });
+            }
             const gated =
-              gatedAdapters.length === 0
+              gatedAccounts.length === 0
                 ? []
                 : await runMenuOperation(ctx, "Revalidating subscription usage…", controller.signal, async (signal) => {
-                    const outcomes = await Promise.all(
-                      gatedAdapters.map((adapter) =>
-                        queryStableAdapterState(
-                          ctx,
-                          adapter,
-                          adapter.id === currentProviderId ? "current" : "configured",
-                          false,
-                          signal,
-                        ),
-                      ),
+                    const entries = await Promise.all(
+                      gatedAccounts.map(async ({ adapter, providerId }) => {
+                        const read = () =>
+                          queryStableAdapterState(
+                            ctx,
+                            adapter,
+                            providerId === currentProviderId ? "current" : "configured",
+                            false,
+                            signal,
+                            providerId,
+                          );
+                        return { read, outcome: await read() };
+                      }),
                     );
-                    if (outcomes.some((outcome) => !usagePolicyIsCurrent(outcome.usagePolicy))) throw abortError();
-                    return outcomes;
+                    return Promise.all(
+                      entries.map(async ({ read, outcome }) => {
+                        if (
+                          currentAdapter &&
+                          currentProviderId !== currentAdapter.id &&
+                          outcome.state.providerId === currentAdapter.id &&
+                          !(await outcomeStillCurrent(ctx, revalidated.model, menuGeneration, outcome, signal))
+                        ) {
+                          return read();
+                        }
+                        return outcome;
+                      }),
+                    );
                   });
-            if (!gated) return { kind: "stay" };
-            for (const outcome of gated) {
+            if (!gated || controller.signal.aborted || statusGeneration !== menuGeneration) return { kind: "stay" };
+            const confirmed = await Promise.all(
+              gated.map(async (outcome): Promise<QueryOutcome> => {
+                if (await outcomeStillCurrent(ctx, revalidated.model, menuGeneration, outcome, controller.signal)) {
+                  return outcome;
+                }
+                const { providerId, identityProviderId, providerName, displayState } = outcome.state;
+                return {
+                  usagePolicy: outcome.usagePolicy,
+                  state: {
+                    providerId,
+                    identityProviderId,
+                    providerName,
+                    displayState,
+                    status: "query-failed",
+                    message: "The account changed while checking usage. Refresh to try again.",
+                  },
+                };
+              }),
+            );
+            if (
+              controller.signal.aborted ||
+              statusGeneration !== menuGeneration ||
+              confirmed.some((outcome) => !usagePolicyIsCurrent(outcome.usagePolicy))
+            ) {
+              return { kind: "stay" };
+            }
+            for (const outcome of confirmed) {
+              if (usageStateIdentity(outcome.state) !== outcome.state.providerId) continue;
               const index = adapters.findIndex((adapter) => adapter.id === outcome.state.providerId);
               if (index >= 0) queriedStates[index] = outcome.state;
             }
-            const latestCurrent = gated.find((outcome) => outcome.state.providerId === currentProviderId);
+            const latestCurrent = confirmed.find((outcome) => usageStateIdentity(outcome.state) === currentProviderId);
             stableCurrent = latestCurrent ? { outcome: latestCurrent, model: revalidated.model } : revalidated;
             current = stableCurrent.outcome;
             visibleStates = [
               current.state,
-              ...queriedStates.filter((state) => state.providerId !== current.state.providerId),
+              ...queriedStates.filter((state) => usageStateIdentity(state) !== usageStateIdentity(current.state)),
             ];
             return { kind: "stay" };
           },

@@ -1,5 +1,6 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { usageAdapters } from "./query.js";
+import { isBoundedProviderId } from "./provider-id.js";
+import { resolveUsageAdapter } from "./query.js";
 import type { UsageReport } from "./types.js";
 import type {
   UsageApi,
@@ -19,7 +20,6 @@ import type {
 export type { UsageApi, UsageApiCallbacks, UsageQueryResultV1 } from "./usage-api-types.js";
 
 const DEADLINE_MS = 15_000;
-const supportedProviders = new Set(usageAdapters().map((adapter) => adapter.id));
 // Potential normalized fields, not entitlement or the current auth mode. Native OpenAI can
 // optionally use companion app/plan quota windows, but does not expose Codex credit balance.
 const measurements: Readonly<Record<string, readonly UsageMeasurementV1[]>> = {
@@ -80,10 +80,6 @@ type Request = {
   respond(value: Promise<ApiResult>): boolean;
 };
 
-function validProvider(value: unknown): value is string {
-  return typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$/u.test(value);
-}
-
 function parseRequest(value: unknown, query: boolean): Request | undefined {
   try {
     if (!value || typeof value !== "object" || Array.isArray(value)) return;
@@ -93,7 +89,7 @@ function parseRequest(value: unknown, query: boolean): Request | undefined {
     const refresh = query ? input.refresh : undefined;
     if (
       typeof sessionId !== "string" ||
-      (providerId !== undefined && !validProvider(providerId)) ||
+      (providerId !== undefined && !isBoundedProviderId(providerId)) ||
       !(signal instanceof AbortSignal) ||
       typeof respond !== "function" ||
       (refresh !== undefined && typeof refresh !== "boolean")
@@ -261,20 +257,25 @@ export function registerUsageApi(pi: Pick<ExtensionAPI, "events">, callbacks: Us
           checkCurrent();
           if (!wasReady) return finish(failure("not-ready", providerId));
           if (providerId === undefined) return finish(failure("no-model"));
-          const supported = supportedProviders.has(providerId);
+          const adapter = resolveUsageAdapter(ctx, providerId);
           // Only registered providers can expose usage data. Unknown IDs must not create
           // unbounded session state or a notification burst on the next invalidation.
-          if (supported) state.exposed.add(providerId);
+          if (adapter) state.exposed.add(providerId);
+          else if (state.exposed.delete(providerId)) {
+            state.refreshes.get(providerId)?.cancel("stale-context");
+            emit(state, providerId, "invalidated");
+            checkCurrent();
+          }
           if (!query) {
             return finish({
               status: "ready",
               providerId,
-              supported,
-              measurements: supported ? [...(measurements[providerId] ?? [])] : [],
-              supportsRefresh: supported,
+              supported: adapter !== undefined,
+              measurements: adapter ? [...(measurements[adapter.id] ?? [])] : [],
+              supportsRefresh: adapter !== undefined,
             });
           }
-          if (!supported) return finish(failure("unsupported", providerId));
+          if (!adapter) return finish(failure("unsupported", providerId));
           // Pi has no public network-free proof of effective auth overrides/custom headers.
           // Do not resolve auth, credential sources, or targets, even for an existing cache entry.
           if (!request.refresh) return finish(failure("cache-miss", providerId));
@@ -356,7 +357,7 @@ export function registerUsageApi(pi: Pick<ExtensionAPI, "events">, callbacks: Us
       const state = active;
       if (
         !state?.ready ||
-        !validProvider(providerId) ||
+        !isBoundedProviderId(providerId) ||
         !["updated", "invalidated", "query-failed"].includes(reason) ||
         !matches(state, state.ctx)
       )
@@ -418,7 +419,7 @@ function copyReport(report: UsageReportV1, resetMultiplier: number): UsageReport
       return metric;
     }),
   };
-  if (!validProvider(result.providerId)) throw new Error("Invalid usage report provider.");
+  if (!isBoundedProviderId(result.providerId)) throw new Error("Invalid usage report provider.");
   if (report.accountLabel !== undefined) result.accountLabel = text(report.accountLabel);
   if (report.notes !== undefined) result.notes = strings(report.notes);
   return result;

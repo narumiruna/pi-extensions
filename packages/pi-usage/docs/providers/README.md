@@ -25,6 +25,31 @@ A subscription allowance, current balance, and rated spend are not interchangeab
 | [xAI](./xai.md) | OAuth subscription allowance and credits; explicit menu queries only |
 | [Z.AI](./zai.md) | Coding Plan quota windows, MCP allowance, plan name, and renewal date |
 
+## Same-origin alias providers
+
+A same-origin alias is a custom Pi provider ID that uses a supported usage adapter's official HTTPS origin. Use an alias to add another account without replacing the built-in account.
+
+- Requests that use the alias credential go only to the official HTTPS origin (scheme, host, and port) shared by the selected model and provider registration. Any base URL returned by authentication must match that origin. These requests do not follow redirects.
+  - GitHub Copilot and xAI support only their built-in IDs. For MiniMax China, `api.minimax.cn` is available with the built-in ID, not with an alias.
+  - [Native OpenAI aliases](./openai.md) on `api.openai.com` can show local plan status. Optional companion requests go to `chatgpt.com` with the built-in Codex credential, not the alias credential.
+- Select a model from the alias to see that account in `/usage`, the statusline where supported, and the read-only usage API. The configured-provider and all-provider views show the built-in account separately. An exact built-in provider ID always selects its own adapter.
+  - Refreshes, cached reports, and saved billing targets belong to the provider ID. Refreshing a built-in account does not replace its alias's report, even when both IDs use the same credential. Credential changes invalidate the affected report.
+  - The target picker lists targets for the account and saves the choice under that provider ID in `selectedTargets`.
+  - For OpenAI companion usage and Claude extra usage, the all-provider view can retry a changed account during the final batch. It checks those accounts again before it shows the results and omits figures for accounts that changed after their last read.
+- The statusline uses the adapter label and the selected model's quota group. `/usage` titles use the alias display name.
+  - In internal usage state, `ProviderUsageState.identityProviderId` identifies the account. Reports use the adapter ID for endpoint selection and formatting.
+  - API responses use the requested provider ID. Cache change events use the provider ID of the affected account.
+
+Tests use synthetic credentials to verify that alias lookups use the alias provider ID, not another account's ID.
+
+### Example: a second account
+
+This example uses the fictional provider `example-cloud` and the placeholder URL `https://api.example.com/v1`. It is not a working configuration. For setup, use a supported provider and its official model base URL.
+
+1. Keep the first account on the built-in `example-cloud` provider ID.
+2. Register `example-cloud-team` as a custom provider in Pi. Use a `baseUrl` on the same official HTTPS origin and configure the second account's credential for this alias.
+3. Select a model from `example-cloud-team` with `/model`, then run `/usage`. The current report shows the second account. The built-in provider entry still shows the first account.
+
 ## Shared references
 
 See the package README for [current and configured accounts](../../README.md#-current-and-configured-accounts), [settings](../../README.md#-settings), and [security and privacy](../../README.md#-security-and-privacy).

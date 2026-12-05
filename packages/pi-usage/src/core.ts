@@ -296,7 +296,7 @@ function skipTerminalEscape(value: string, start: number, codePoint: number): nu
 }
 
 function cacheKey(providerId: string, fingerprint: string): string {
-  return `${providerId}:${fingerprint}`;
+  return JSON.stringify([providerId, fingerprint]);
 }
 
 function escapeRegExp(value: string): string {
