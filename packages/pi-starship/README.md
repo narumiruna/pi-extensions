@@ -5,6 +5,9 @@
 Build a customizable Pi footer with Starship-style TOML, native Pi modules, conditional formats, palettes, and responsive multiline layout.
 The extension parses and renders the footer itself, so it does not need the `starship` executable or a shell prompt.
 
+Open `/starship` → **Presets** and highlight **Lualine Bubbles** to preview the
+footer without applying it.
+
 > **Different package:** The unscoped npm package `pi-starship` delegates to the Starship binary.
 > This package is `@narumitw/pi-starship` and renders Pi-specific modules natively.
 
