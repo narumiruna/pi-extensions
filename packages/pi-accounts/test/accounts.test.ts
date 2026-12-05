@@ -2,15 +2,16 @@
 // fixtures and cross-covers menus, OAuth, replacement, switching, persistence, and lifecycle safety.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { InMemoryCredentialStore, type ModelAuth } from "@earendil-works/pi-ai";
+import { type AuthPrompt, InMemoryCredentialStore, type ModelAuth } from "@earendil-works/pi-ai";
 import {
   type CustomEntry,
+  type ExtensionUIContext,
   initTheme,
   ModelRegistry,
   ModelRuntime,
   SessionManager,
 } from "@earendil-works/pi-coding-agent";
-import { beforeAll, test } from "vitest";
+import { beforeAll, test, vi } from "vitest";
 import {
   createMockContext as createBaseMockContext,
   createCustomSelectorHarness,
@@ -334,35 +335,47 @@ test("built-in provider adapters preserve each provider's complete OAuth auth sh
   );
 });
 
-test("OAuth interaction preserves provider prompts, cancellation, and notifications", async () => {
-  const dialogSignals: Array<AbortSignal | undefined> = [];
-  const { ctx, notifications } = createMockContext({
-    hasUI: true,
-    input: async (_title: string, _placeholder: string, options?: { signal?: AbortSignal }) => {
-      dialogSignals.push(options?.signal);
-      return undefined;
-    },
-    select: async (_title: string, _options: string[], options?: { signal?: AbortSignal }) => {
-      dialogSignals.push(options?.signal);
-      return "Device login";
-    },
-  });
+test("OAuth interaction marks select and input as auth without changing prompt behavior", async () => {
+  const select = vi
+    .fn<ExtensionUIContext["select"]>()
+    .mockResolvedValue(undefined)
+    .mockResolvedValueOnce("Device login");
+  const input = vi
+    .fn<ExtensionUIContext["input"]>()
+    .mockResolvedValue(undefined)
+    .mockResolvedValueOnce("  callback-value  ");
+  const { ctx, notifications } = createMockContext({ mode: "rpc", select, input });
   const owner = new AbortController();
   const interaction = createOAuthInteraction(ctx, "Example", owner.signal);
+  const methodPrompt: AuthPrompt = {
+    type: "select",
+    message: "Method",
+    options: [
+      { id: "browser", label: "Browser" },
+      { id: "device", label: "Device login" },
+    ],
+  };
   assert.equal(interaction.signal, owner.signal);
+  assert.equal(await interaction.prompt(methodPrompt), "device");
   assert.equal(
-    await interaction.prompt({
-      type: "select",
-      message: "Method",
-      options: [
-        { id: "browser", label: "Browser" },
-        { id: "device", label: "Device login" },
-      ],
-    }),
-    "device",
+    await interaction.prompt({ type: "manual_code", message: "Code", placeholder: "Paste callback" }),
+    "  callback-value  ",
   );
+  await assert.rejects(interaction.prompt(methodPrompt), /Login cancelled/);
   await assert.rejects(interaction.prompt({ type: "manual_code", message: "Code" }), /Login cancelled/);
-  assert.deepEqual(dialogSignals, [owner.signal, owner.signal]);
+
+  const options = { signal: owner.signal, blockedKind: "auth" };
+  const selectArgs = ["Method", ["Browser", "Device login"], options];
+  assert.deepEqual(
+    { select: select.mock.calls, input: input.mock.calls },
+    {
+      select: [selectArgs, selectArgs],
+      input: [
+        ["Code", "Paste callback", options],
+        ["Code", "", options],
+      ],
+    },
+  );
   interaction.notify({
     type: "device_code",
     userCode: "ABCD",
@@ -371,8 +384,9 @@ test("OAuth interaction preserves provider prompts, cancellation, and notificati
   assert.match(notifications.at(-1)?.message ?? "", /ABCD/);
 });
 
-test("TUI OAuth login uses Pi's native dialog across provider-owned steps", async () => {
+test("TUI OAuth login uses Pi's native dialog with auth status across provider-owned steps", async () => {
   let harness: ReturnType<typeof createCustomSelectorHarness> | undefined;
+  let customOptions: unknown;
   let continueToPrompt!: () => void;
   const authShown = new Promise<void>((resolve) => {
     continueToPrompt = resolve;
@@ -407,7 +421,8 @@ test("TUI OAuth login uses Pi's native dialog across provider-owned steps", asyn
   const { ctx } = createMockContext({
     mode: "tui",
     hasUI: true,
-    custom: async (factory: unknown) => {
+    custom: async (factory: unknown, options?: unknown) => {
+      customOptions = options;
       harness = createCustomSelectorHarness(factory, 100);
       return harness.resultPromise;
     },
@@ -440,6 +455,7 @@ test("TUI OAuth login uses Pi's native dialog across provider-owned steps", asyn
   assert.equal((await login).access, "access-native-dialog");
   assert.equal(selectedMethod, "device");
   assert.equal(manualCode, "callback-value");
+  assert.deepEqual(customOptions, { blocked: { kind: "auth", message: "Log in to GitHub Copilot" } });
 });
 
 test("TUI OAuth login aborts provider work on Escape and component disposal", async () => {
