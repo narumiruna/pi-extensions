@@ -1,5 +1,11 @@
 # @narumitw/pi-analytics
 
+## 0.50.7
+
+### Patch Changes
+
+- 74b5aa8: Determine recovered HTTP provider errors from generation completion rather than relying on a subsequent HTTP 200 response alone, so failed streams after `429 -> 200` do not count as recovered and successful retries from adapters that only report failed HTTP responses do.
+
 ## 0.50.6
 
 ### Patch Changes

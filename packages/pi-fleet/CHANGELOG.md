@@ -1,5 +1,11 @@
 # @narumitw/pi-fleet
 
+## 0.3.17
+
+### Patch Changes
+
+- 184aba7: Keep the parent's selected Pi profile when Fleet starts a child in a terminal split, even if the terminal does not inherit the profile override.
+
 ## 0.3.16
 
 ### Patch Changes
