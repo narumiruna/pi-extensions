@@ -39,10 +39,16 @@ test("embedded launch environments stay in a private self-deleting launcher", as
   try {
     const output = join(directory, "child-environment.txt");
     const invite = "pifleet:v1:secret-placeholder";
+    const profile = join(directory, "legacy profile");
     const launcher = await createPiLauncher(
       {
         command: process.execPath,
-        args: ["-e", 'require("node:fs").writeFileSync(process.argv[1], process.env.PI_FLEET_INVITE ?? "")', output],
+        args: [
+          "-e",
+          'require("node:fs").writeFileSync(process.argv[1], JSON.stringify([process.env.PI_FLEET_INVITE, process.env.PI_CODING_AGENT_DIR]))',
+          output,
+        ],
+        environment: { PI_CODING_AGENT_DIR: profile },
       },
       directory,
       { PI_FLEET_INVITE: invite },
@@ -54,7 +60,7 @@ test("embedded launch environments stay in a private self-deleting launcher", as
     assert.equal((await stat(launcher.path)).mode & 0o777, 0o700);
     await execFileAsync(launcher.command);
     await assert.rejects(access(launcher.path));
-    assert.equal(await readFile(output, "utf8"), invite);
+    assert.deepEqual(JSON.parse(await readFile(output, "utf8")), [invite, profile]);
     await launcher.cleanup();
 
     await assert.rejects(

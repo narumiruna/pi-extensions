@@ -21,13 +21,11 @@ export async function createPiLauncher(
   for (const value of command) {
     if (value.includes("\0")) throw new Error("Pi Fleet launcher argument contains a NUL byte");
   }
-  const environment = validateEmbeddedEnvironment(embeddedEnvironment);
-  const setup = environment.length
-    ? [
-        `rm -f ${quoteShell(launcherPath)} || exit 1`,
-        ...environment.map(([key, value]) => `export ${key}=${quoteShell(value)}`),
-      ]
-    : [];
+  const environment = validateEmbeddedEnvironment({ ...embeddedEnvironment, ...invocation.environment });
+  const setup = environment.map(([key, value]) => `export ${key}=${quoteShell(value)}`);
+  if (embeddedEnvironment && Object.keys(embeddedEnvironment).length > 0) {
+    setup.unshift(`rm -f ${quoteShell(launcherPath)} || exit 1`);
+  }
   const source = ["#!/bin/sh", ...setup, `exec ${command.map(quoteShell).join(" ")}`, ""].join("\n");
   const handle = await open(launcherPath, "wx", 0o700);
   try {

@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
+import { homedir } from "node:os";
 import * as path from "node:path";
-import { getPackageDir } from "@earendil-works/pi-coding-agent";
+import { CONFIG_DIR_NAME, getAgentDir, getPackageDir } from "@earendil-works/pi-coding-agent";
 
 const CORE_PACKAGE_NAME = "@earendil-works/pi-coding-agent";
 const MAX_DISPLAY_PATH_BYTES = 500;
@@ -8,12 +9,14 @@ const MAX_DISPLAY_PATH_BYTES = 500;
 export interface PiInvocation {
   command: string;
   args: string[];
+  environment?: { PI_CODING_AGENT_DIR: string };
 }
 
 export interface PiInvocationRuntime {
   execPath: string;
   packageDir: string;
   runtimeKind: "node" | "bun" | "unsupported";
+  agentDir?: string;
 }
 
 export class PiInvocationError extends Error {
@@ -28,14 +31,30 @@ export function resolvePiInvocation(args: string[], runtime: PiInvocationRuntime
   const manifest = readManifest(packageDirectory);
   const declaredBin = resolveDeclaredBin(packageDirectory, manifest);
   const standalone = resolveStandaloneExecutable(packageDirectory, runtime);
-  if (standalone) return { command: standalone, args: [...args] };
-  if (runtime.runtimeKind !== "node" && runtime.runtimeKind !== "bun") {
+  if (!standalone && runtime.runtimeKind !== "node" && runtime.runtimeKind !== "bun") {
     throw resolutionError(packageDirectory, "the host does not provide Node or Bun");
   }
-  return {
-    command: runtime.execPath,
-    args: [resolveExistingFile(packageDirectory, declaredBin, "the declared bin.pi target is unavailable"), ...args],
-  };
+  const invocationArgs = standalone
+    ? []
+    : [resolveExistingFile(packageDirectory, declaredBin, "the declared bin.pi target is unavailable")];
+  const agentDir = runtime.agentDir ? path.resolve(runtime.agentDir) : undefined;
+  const invocation: PiInvocation = { command: standalone ?? runtime.execPath, args: invocationArgs };
+  if (agentDir && agentDir !== path.resolve(homedir(), CONFIG_DIR_NAME, "agent")) {
+    if (supportsAgentDirFlag(manifest.version)) {
+      invocation.args.push("--agent-dir", agentDir);
+    } else {
+      invocation.environment = { PI_CODING_AGENT_DIR: agentDir };
+    }
+  }
+  invocation.args.push(...args);
+  return invocation;
+}
+
+function supportsAgentDirFlag(version: unknown): boolean {
+  const match = typeof version === "string" ? /^(\d+)\.(\d+)\./u.exec(version) : null;
+  if (!match) return false;
+  const major = Number(match[1]);
+  return major > 1 || (major === 1 && Number(match[2]) >= 7);
 }
 
 function currentRuntime(): PiInvocationRuntime {
@@ -48,6 +67,7 @@ function currentRuntime(): PiInvocationRuntime {
   return {
     execPath: process.execPath,
     packageDir,
+    agentDir: getAgentDir(),
     runtimeKind: process.versions.bun
       ? "bun"
       : process.release.name === "node" && !process.versions.electron

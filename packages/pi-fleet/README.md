@@ -62,6 +62,10 @@ After any configured launch confirmation, Pi Fleet:
 4. Waits for the child to authenticate and report readiness.
 5. Sends the optional first task through a launch-specific one-time kickoff.
 
+If the parent uses a non-default Pi profile, the child reads settings and credentials from the same directory.
+Fleet passes that directory with `--agent-dir` on Pi 1.7.0 and later, or sets `PI_CODING_AGENT_DIR` for the child on older Pi versions.
+Fleet does not copy credentials or forward other parent flags. A default-profile launch does not set a profile override.
+
 If the terminal creates a split but the child does not become ready, Pi Fleet reports a partial launch.
 It leaves the visible split open instead of closing a potentially useful pane.
 
