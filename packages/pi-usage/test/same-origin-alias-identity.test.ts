@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import type { OAuthCredential } from "@earendil-works/pi-ai";
 import { type ExtensionContext, initTheme } from "@earendil-works/pi-coding-agent";
 import { getKeybindings } from "@earendil-works/pi-tui";
 import { createTuiHarness } from "@narumitw/pi-tui-kit/testing";
@@ -72,6 +73,12 @@ const openaiAliasModel: PiModel = {
   name: "GPT-6.1 Sol",
   provider: openaiAliasId,
   baseUrl: "https://api.openai.com/v1",
+  api: "openai-completions",
+  reasoning: false,
+  input: ["text"],
+  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  contextWindow: 200_000,
+  maxTokens: 128_000,
 };
 const aliasGrant = {
   type: "oauth",
@@ -80,7 +87,7 @@ const aliasGrant = {
   expires: Date.now() + 3_600_000,
   clientId: "synthetic-alias-client",
   scopes: ["chatgpt.tokens.use.direct"],
-};
+} satisfies OAuthCredential;
 const builtinGrant = {
   ...aliasGrant,
   access: "synthetic-builtin-access",
@@ -119,16 +126,20 @@ function openaiAliasContext(options: { mode?: "rpc" | "tui" } = {}) {
   };
   const context = createMockContext({ mode: options.mode ?? "rpc", model, modelRegistry: registry });
   Object.defineProperty(context.ctx, "model", { get: () => model });
-  return { ...context, registry, model };
+  const ctx = context.ctx as ExtensionContext;
+  return { ...context, ctx, registry, model };
 }
 
 test("an alias's OAuth credential discovery reads the selected provider id, never the built-in adapter id", async () => {
   const h = openaiAliasContext();
-  const candidateReader = vi.fn((_ctx: ExtensionContext, providerId: string) => ({
-    ok: true as const,
-    candidates: providerId === openaiAliasId ? [aliasGrant] : [builtinGrant],
-  }));
-  candidateReader.waitUntilReady = vi.fn(async () => true);
+  const waitUntilReady = vi.fn(async (_ctx: ExtensionContext, _providerId: string) => true);
+  const candidateReader = Object.assign(
+    vi.fn((_ctx: ExtensionContext, providerId: string) => ({
+      ok: true as const,
+      candidates: providerId === openaiAliasId ? [aliasGrant] : [builtinGrant],
+    })),
+    { waitUntilReady },
+  );
   const adapter = SUPPORTED_ADAPTERS.find((candidate) => candidate.id === "openai");
   assert.ok(adapter);
   const auth = await resolveUsageAuth(
@@ -149,7 +160,7 @@ test("an alias's OAuth credential discovery reads the selected provider id, neve
     [openaiAliasId],
   );
   assert.deepEqual(
-    (candidateReader.waitUntilReady as ReturnType<typeof vi.fn>).mock.calls.map((call: unknown[]) => call[1]),
+    waitUntilReady.mock.calls.map((call) => call[1]),
     [openaiAliasId],
   );
   assert.ok(!h.registry.getProviderAuth.mock.calls.some((call) => call[0] === "openai"));
@@ -184,6 +195,12 @@ const fireworksAliasModel: PiModel = {
   name: "Kimi K2.6",
   provider: fireworksAliasId,
   baseUrl: "https://api.fireworks.ai/inference",
+  api: "openai-completions",
+  reasoning: false,
+  input: ["text"],
+  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  contextWindow: 200_000,
+  maxTokens: 128_000,
 };
 const fireworksAliasKey = "synthetic-team-fireworks-key";
 const fireworksBuiltinKey = "synthetic-builtin-fireworks-key";

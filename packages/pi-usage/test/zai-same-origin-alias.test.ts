@@ -350,14 +350,14 @@ test("the read-only usage API refreshes the selected provider's alias id", async
   const { requests } = mockQuota();
   try {
     for (const handler of mock.events.get("session_start") ?? []) await handler({}, h.ctx);
-    const result = await queryUsage({ events: mock.pi.events }, h.ctx, { providerId: aliasId, refresh: true });
+    const result = await queryUsage({ events: mock.eventBus }, h.ctx, { providerId: aliasId, refresh: true });
     assert.equal(result.status, "ready");
     assert.ok(result.status === "ready" && result.providerId === aliasId);
     assert.ok(result.status === "ready" && result.report.providerId === aliasId);
     assert.ok(result.status === "ready" && result.report.providerName === "Team Z.AI");
     assert.ok(requests.length >= 2);
     assert.ok(requests.every((request) => request.authorization === aliasKey));
-    const unsupported = await queryUsage({ events: mock.pi.events }, h.ctx, {
+    const unsupported = await queryUsage({ events: mock.eventBus }, h.ctx, {
       providerId: "unrelated-custom-provider",
       refresh: true,
     });
