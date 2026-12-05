@@ -67,7 +67,6 @@
     "benchmark:extension-startup": "node ./scripts/benchmark-extension-startup.mjs",
     "benchmark:tui-kit-runtime": "node ./scripts/benchmark-tui-kit-runtime.mjs",
     "showcase:tui-kit": "node ./packages/pi-tui-kit/scripts/showcase.mjs",
-    "smoke:caffeinate-dbus": "node ./packages/pi-caffeinate/test/docker/run-docker.mjs",
     "smoke:chat-network": "node ./scripts/run-pi-chat-network-smoke.mjs",
     "smoke:pi-fleet:ghostty": "cd packages/pi-fleet && tsc -p tsconfig.process-smoke.json && node ../../node_modules/.cache/pi-fleet-process/scripts/ghostty-smoke.js",
     "package:doctor": "node ./scripts/run-package-workflow.mjs doctor",
