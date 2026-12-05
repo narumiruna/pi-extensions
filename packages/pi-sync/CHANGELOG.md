@@ -1,5 +1,11 @@
 # @narumitw/pi-sync
 
+## 0.71.2
+
+### Patch Changes
+
+- 44e6724: Stop Pull before creating a backup when another Pi uses the same agent directory. Report a refusal before local writes without warning that files may have been applied.
+
 ## 0.71.1
 
 ### Patch Changes
