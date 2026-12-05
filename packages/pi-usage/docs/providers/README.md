@@ -27,7 +27,7 @@ A subscription allowance, current balance, and rated spend are not interchangeab
 
 ## Same-origin alias providers
 
-A same-origin alias is a custom Pi provider ID that uses a supported usage adapter's official HTTPS origin. For example, you can [register a second GLM Coding Plan account](./zai.md#example-a-second-glm-coding-plan-account) without replacing the built-in account.
+A same-origin alias is a custom Pi provider ID that uses a supported usage adapter's official HTTPS origin. Use an alias to add another account without replacing the built-in account.
 
 - Requests that use the alias credential go only to the official HTTPS origin (scheme, host, and port) shared by the selected model and provider registration. Any base URL returned by authentication must match that origin. These requests do not follow redirects.
   - GitHub Copilot and xAI support only their built-in IDs. For MiniMax China, `api.minimax.cn` is available with the built-in ID, not with an alias.
@@ -41,6 +41,14 @@ A same-origin alias is a custom Pi provider ID that uses a supported usage adapt
   - API responses use the requested provider ID. Cache change events use the provider ID of the affected account.
 
 Tests use synthetic credentials to verify that alias lookups use the alias provider ID, not another account's ID.
+
+### Example: a second account
+
+This example uses the fictional provider `example-cloud` and the placeholder URL `https://api.example.com/v1`. It is not a working configuration. For setup, use a supported provider and its official model base URL.
+
+1. Keep the first account on the built-in `example-cloud` provider ID.
+2. Register `example-cloud-team` as a custom provider in Pi. Use a `baseUrl` on the same official HTTPS origin and configure the second account's credential for this alias.
+3. Select a model from `example-cloud-team` with `/model`, then run `/usage`. The current report shows the second account. The built-in provider entry still shows the first account.
 
 ## Shared references
 

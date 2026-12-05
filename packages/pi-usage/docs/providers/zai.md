@@ -44,12 +44,9 @@ Virtual-model support is verified with synthetic credentials in deterministic Pi
 Live macOS arm64 coverage with a private virtual router remains unverified.
 After installing the fix, an account owner can compare `/usage` and the statusline with a physical-model session using the same configured provider account.
 
-## Example: a second GLM Coding Plan account
+## Same-origin aliases
 
-To keep two accounts separate, leave the first account on `zai` or `zai-coding-cn` and register the second account as a [same-origin alias](./README.md#same-origin-alias-providers).
+See [the second-account example](./README.md#example-a-second-account) for the setup steps. For Z.AI, configure the alias with the API key and model base URL for that account's region:
 
-1. Register a custom provider ID such as `team-zai` in Pi. Use the `baseUrl` for the second account's region:
-   - Global: `https://api.z.ai/api/coding/paas/v4`
-   - China: `https://open.bigmodel.cn/api/coding/paas/v4`
-2. Configure the second account's API key for the alias.
-3. Select a model from the alias with `/model` and run `/usage`. The report shows the second account's quota. The built-in provider entry still shows the first account.
+- Global: `https://api.z.ai/api/coding/paas/v4`
+- China: `https://open.bigmodel.cn/api/coding/paas/v4`
