@@ -183,11 +183,14 @@ export async function loginWithOAuthUI(
   if (ctx.mode !== "tui") {
     return oauth.login(createOAuthInteraction(ctx, adapter.displayName, signal), options);
   }
-  const result = await ctx.ui.custom<NativeOAuthLoginResult>((tui, _theme, _keybindings, done) => {
-    const flow = new NativeOAuthLoginFlow(tui, adapter, oauth, options, signal, done);
-    flow.start();
-    return flow;
-  });
+  const result = await ctx.ui.custom<NativeOAuthLoginResult>(
+    (tui, _theme, _keybindings, done) => {
+      const flow = new NativeOAuthLoginFlow(tui, adapter, oauth, options, signal, done);
+      flow.start();
+      return flow;
+    },
+    { blocked: { kind: "auth", message: `Log in to ${adapter.displayName}` } },
+  );
   if (result.ok) return result.credential;
   throw result.error;
 }
@@ -408,13 +411,13 @@ async function promptForOAuth(
     const selected = await ctx.ui.select(
       prompt.message,
       prompt.options.map((option) => option.label),
-      { signal },
+      { signal, blockedKind: "auth" },
     );
     const id = prompt.options.find((option) => option.label === selected)?.id;
     if (id === undefined) throw new Error("Login cancelled");
     return id;
   }
-  const value = await ctx.ui.input(prompt.message, prompt.placeholder ?? "", { signal });
+  const value = await ctx.ui.input(prompt.message, prompt.placeholder ?? "", { signal, blockedKind: "auth" });
   if (value === undefined) throw new Error("Login cancelled");
   return value;
 }

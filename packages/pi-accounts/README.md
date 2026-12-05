@@ -95,6 +95,7 @@ Background activation of other providers does not interrupt the active run.
 Run `/accounts` to log in with OAuth, add an API key account, switch provider accounts for the current Pi session, set defaults for new sessions, or remove saved accounts in TUI or RPC mode.
 Arguments are ignored for compatibility; print and JSON modes provide no account-manager output.
 Login uses Pi's native OAuth flow, including device codes and cancellation, with equivalent RPC dialogs.
+With Pi 1.6.1 or later, terminals that support program status can show the OAuth dialog as an authentication wait.
 
 Choose **Add API key account**, select a provider, name the account, and enter its key.
 Blank keys and keys containing whitespace or terminal controls are rejected; `!command` expressions are not resolved by named profiles.
