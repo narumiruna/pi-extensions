@@ -688,6 +688,71 @@ describe("usage lifecycle and invalidation hints", () => {
     expect(h.notifications.at(-1)?.reason).toBe("invalidated");
   });
 
+  it.each([CAPABILITIES, QUERY])(
+    "invalidates only an alias that loses its registered origin on %s",
+    async (channel) => {
+      const alias = "codex-alias";
+      const aliasBackend = deferred<UsageQueryResultV1>();
+      const unrelatedBackend = deferred<UsageQueryResultV1>();
+      const h = harness(async (_ctx, providerId) =>
+        providerId === alias ? aliasBackend.promise : unrelatedBackend.promise,
+      );
+      h.model.provider = alias;
+      const registered = { baseUrl: h.model.baseUrl };
+      const getProvider = vi.fn((providerId: string) => (providerId === alias ? registered : undefined));
+      Object.defineProperty(h.ctx, "modelRegistry", { value: { getProvider } });
+      h.start();
+
+      const aliasRefresh = h.request(QUERY, { refresh: true });
+      const unrelatedRefresh = h.request(QUERY, { providerId: "deepseek", refresh: true });
+      const aliasSignal = h.callbacks.refresh.mock.calls[0]?.[2];
+      const unrelatedSignal = h.callbacks.refresh.mock.calls[1]?.[2];
+      expect(await h.request(CAPABILITIES).result).toMatchObject({ providerId: alias, supported: true });
+      expect(aliasSignal?.aborted).toBe(false);
+      expect(h.notifications).toEqual([]);
+
+      let reentrant: Promise<UsageQueryResultV1 | UsageCapabilitiesResultV1> | undefined;
+      aliasSignal?.addEventListener("abort", () => {
+        reentrant = h.request(CAPABILITIES).result;
+      });
+      const abortedAtNotification: Array<boolean | undefined> = [];
+      h.eventBus.on("usage:changed:v1", () => abortedAtNotification.push(aliasSignal?.aborted));
+
+      registered.baseUrl = "https://proxy.example";
+      const priorLookups = getProvider.mock.calls.length;
+      h.request(channel, { refresh: true, respond: () => false });
+      expect(getProvider).toHaveBeenCalledTimes(priorLookups);
+      expect(aliasSignal?.aborted).toBe(false);
+      expect(h.notifications).toEqual([]);
+
+      const unsupported = {
+        status: "ready",
+        providerId: alias,
+        supported: false,
+        measurements: [],
+        supportsRefresh: false,
+      };
+      expect(await h.request(channel, { refresh: true }).result).toEqual(
+        channel === CAPABILITIES ? unsupported : { status: "unavailable", providerId: alias, reason: "unsupported" },
+      );
+      expect(h.notifications).toMatchObject([{ providerId: alias, reason: "invalidated" }]);
+      expect(abortedAtNotification).toEqual([true]);
+      expect(await reentrant).toEqual(unsupported);
+      expect(await aliasRefresh.result).toMatchObject({ providerId: alias, reason: "stale-context" });
+      expect(unrelatedSignal?.aborted).toBe(false);
+      expect(h.callbacks.refresh).toHaveBeenCalledTimes(2);
+
+      aliasBackend.resolve(ready(alias));
+      unrelatedBackend.resolve(ready("deepseek"));
+      expect(await unrelatedRefresh.result).toEqual(ready("deepseek"));
+      h.api.stop(h.ctx);
+      expect(h.notifications).toMatchObject([
+        { providerId: alias, reason: "invalidated" },
+        { providerId: "deepseek", reason: "invalidated" },
+      ]);
+    },
+  );
+
   it("publishes observed invalidation before reentrant requests and does not repeat exposure hints", async () => {
     const h = harness();
     h.start();

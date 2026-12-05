@@ -190,7 +190,7 @@ test("an alias's fallback OAuth credential discovery reads the selected provider
 // Finding 2: alias target selection must revalidate with the selected identity.
 // ---------------------------------------------------------------------------
 
-const fireworksAliasId = "team-fireworks";
+const fireworksAliasId = "team:fireworks";
 const fireworksAliasModel: PiModel = {
   id: "accounts/fireworks/models/kimi-k2p6",
   name: "Kimi K2.6",

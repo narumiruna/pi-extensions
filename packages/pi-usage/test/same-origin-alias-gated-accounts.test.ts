@@ -207,8 +207,12 @@ function anthropicAliasContext(credentials: Record<string, ReturnType<typeof oau
   return { ...context, ctx: context.ctx as ExtensionContext, registry };
 }
 
-test.each(["alias", "built-in"] as const)(
-  "the all-provider view does not publish old Anthropic usage when the %s account rotates during final revalidation",
+test.each([
+  "alias during the final batch",
+  "built-in during the final batch",
+  "built-in after the final batch",
+] as const)(
+  "the all-provider view does not publish old Anthropic usage when the account changes: %s",
   async (rotatedAccount) => {
     vi.stubEnv("ANTHROPIC_CUSTOM_HEADERS", "");
     const credentials = { anthropic: builtinGrantBefore, [claudeAliasId]: aliasGrantBefore };
@@ -219,10 +223,13 @@ test.each(["alias", "built-in"] as const)(
       custom: async (factory: Parameters<ExtensionContext["ui"]["custom"]>[0]) => {
         const harness = createTuiHarness({ width: 120, rows: 40 });
         let menuScreen = false;
+        let finalBatchScreen = false;
         const running = harness.custom(async (...args) => {
           const component = await factory(...args);
           menuScreen = "__piTuiKitScreen" in component && component.__piTuiKitScreen === true;
-          finalBatch = !menuScreen && component.render(120).join("\n").includes("Revalidating subscription usage");
+          finalBatchScreen =
+            !menuScreen && component.render(120).join("\n").includes("Revalidating subscription usage");
+          finalBatch = finalBatchScreen;
           return component;
         });
         try {
@@ -236,7 +243,12 @@ test.each(["alias", "built-in"] as const)(
               harness.press("ctrl+c");
             }
           }
-          return await running;
+          const result = await running;
+          if (finalBatchScreen && rotatedAccount === "built-in after the final batch") {
+            credentials.anthropic = builtinGrantAfter;
+            rotated = true;
+          }
+          return result;
         } finally {
           harness.dispose();
         }
@@ -244,13 +256,13 @@ test.each(["alias", "built-in"] as const)(
     });
     let rotated = false;
     let builtinReadsInFinalBatch = 0;
-    const triggerId = rotatedAccount === "alias" ? "anthropic" : claudeAliasId;
+    const triggerId = rotatedAccount === "alias during the final batch" ? "anthropic" : claudeAliasId;
     const getProviderAuth = h.registry.getProviderAuth.getMockImplementation();
     assert.ok(getProviderAuth);
     h.registry.getProviderAuth.mockImplementation(async (provider) => {
       const auth = await getProviderAuth(provider);
-      if (finalBatch && provider === triggerId && !rotated) {
-        if (rotatedAccount === "alias") {
+      if (finalBatch && provider === triggerId && !rotated && rotatedAccount !== "built-in after the final batch") {
+        if (rotatedAccount === "alias during the final batch") {
           credentials[claudeAliasId] = aliasGrantAfter;
         } else {
           // Wait for both the built-in cache lookup and its own auth confirmation
@@ -296,15 +308,17 @@ test.each(["alias", "built-in"] as const)(
       assert.ok(queried.has(builtinGrantBefore.access));
       const allView = frames[1];
       assert.ok(allView, `all-provider view did not render: ${JSON.stringify(frames)}`);
-      if (rotatedAccount === "alias") {
+      if (rotatedAccount === "alias during the final batch") {
         assert.match(allView, /Claude Extra Usage · Configured[\s\S]*?Used this month:\s+\$80\.00/);
         assert.match(allView, /Claude Extra Usage · Current[\s\S]*?Used this month:\s+\$20\.00/);
         assert.doesNotMatch(allView, /\$10\.00/);
       } else {
         assert.match(allView, /Claude Extra Usage · Current[\s\S]*?Used this month:\s+\$10\.00/);
         assert.doesNotMatch(allView, /\$80\.00/);
-        if (allView.includes("Claude Extra Usage · Configured")) {
+        if (rotatedAccount === "built-in during the final batch") {
           assert.match(allView, /Claude Extra Usage · Configured[\s\S]*?Used this month:\s+\$60\.00/);
+        } else {
+          assert.match(allView, /anthropic · Configured\s+Query failed: The account changed while checking usage/);
         }
       }
     } finally {

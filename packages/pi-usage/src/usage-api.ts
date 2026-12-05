@@ -1,4 +1,5 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { isBoundedProviderId } from "./provider-id.js";
 import { resolveUsageAdapter } from "./query.js";
 import type { UsageReport } from "./types.js";
 import type {
@@ -79,10 +80,6 @@ type Request = {
   respond(value: Promise<ApiResult>): boolean;
 };
 
-function validProvider(value: unknown): value is string {
-  return typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$/u.test(value);
-}
-
 function parseRequest(value: unknown, query: boolean): Request | undefined {
   try {
     if (!value || typeof value !== "object" || Array.isArray(value)) return;
@@ -92,7 +89,7 @@ function parseRequest(value: unknown, query: boolean): Request | undefined {
     const refresh = query ? input.refresh : undefined;
     if (
       typeof sessionId !== "string" ||
-      (providerId !== undefined && !validProvider(providerId)) ||
+      (providerId !== undefined && !isBoundedProviderId(providerId)) ||
       !(signal instanceof AbortSignal) ||
       typeof respond !== "function" ||
       (refresh !== undefined && typeof refresh !== "boolean")
@@ -264,6 +261,11 @@ export function registerUsageApi(pi: Pick<ExtensionAPI, "events">, callbacks: Us
           // Only registered providers can expose usage data. Unknown IDs must not create
           // unbounded session state or a notification burst on the next invalidation.
           if (adapter) state.exposed.add(providerId);
+          else if (state.exposed.delete(providerId)) {
+            state.refreshes.get(providerId)?.cancel("stale-context");
+            emit(state, providerId, "invalidated");
+            checkCurrent();
+          }
           if (!query) {
             return finish({
               status: "ready",
@@ -355,7 +357,7 @@ export function registerUsageApi(pi: Pick<ExtensionAPI, "events">, callbacks: Us
       const state = active;
       if (
         !state?.ready ||
-        !validProvider(providerId) ||
+        !isBoundedProviderId(providerId) ||
         !["updated", "invalidated", "query-failed"].includes(reason) ||
         !matches(state, state.ctx)
       )
@@ -417,7 +419,7 @@ function copyReport(report: UsageReportV1, resetMultiplier: number): UsageReport
       return metric;
     }),
   };
-  if (!validProvider(result.providerId)) throw new Error("Invalid usage report provider.");
+  if (!isBoundedProviderId(result.providerId)) throw new Error("Invalid usage report provider.");
   if (report.accountLabel !== undefined) result.accountLabel = text(report.accountLabel);
   if (report.notes !== undefined) result.notes = strings(report.notes);
   return result;

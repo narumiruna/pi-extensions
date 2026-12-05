@@ -9,7 +9,7 @@ import type { UsageCapabilitiesRequestV1, UsageCapabilitiesResultV1 } from "../s
 import { queryUsage, type UsageChangedV1 } from "./fixtures/usage-client.js";
 
 const adapterId = "zai-coding-cn";
-const aliasId = "team-zai-coding-cn";
+const aliasId = "team:zai-coding-cn";
 const origin = "https://open.bigmodel.cn";
 const baseUrl = `${origin}/api/coding/paas/v4`;
 const builtinKey = "synthetic-builtin-account-key";

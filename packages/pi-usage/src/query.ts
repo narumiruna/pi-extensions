@@ -6,6 +6,7 @@ import { resolveAnthropicUsageAuth } from "./anthropic-auth.js";
 import { createUsageAuthGuard, type UsageAuthLifecycle } from "./auth-resolution-guard.js";
 import { abortError, errorMessage, fingerprintResolvedAuth, redactUsageError } from "./core.js";
 import { fallbackOAuthCredentialCandidates, type OAuthCredentialCandidateReader } from "./oauth-credential-source.js";
+import { isBoundedProviderId } from "./provider-id.js";
 import { type AnthropicUsagePayload, normalizeAnthropicUsagePayload } from "./providers/anthropic.js";
 import { normalizeBasetenBillingUsagePayload } from "./providers/baseten.js";
 import { normalizeCodexBackendPayload } from "./providers/codex.js";
@@ -489,7 +490,7 @@ export function resolveUsageAdapter(
   providerId: string | undefined,
 ): UsageProviderAdapter | undefined {
   const adapter = adapterForProvider(providerId);
-  if (adapter || !providerId) return adapter;
+  if (adapter || !isBoundedProviderId(providerId)) return adapter;
   const model = ctx.model;
   if (model?.provider !== providerId) return undefined;
   const origin = aliasModelOrigin(model);
@@ -531,7 +532,7 @@ export async function resolveUsageAuth(
   // SAFETY: Pi exposes the required auth methods at runtime, and checks below narrow them before use.
   const registry = ctx.modelRegistry as unknown as UsageAuthRegistry;
   const isAlias = pid !== adapter.id;
-  const aliasModel = isAlias && pid && !adapterForProvider(pid) ? selectedModel : undefined;
+  const aliasModel = isAlias && isBoundedProviderId(pid) && !adapterForProvider(pid) ? selectedModel : undefined;
   const aliasOrigin = aliasModel ? aliasModelOrigin(aliasModel) : undefined;
   const aliasBaseUrl = aliasOrigin ? registry.getProvider?.(pid)?.baseUrl : undefined;
   if (isAlias) {
@@ -662,7 +663,8 @@ export async function resolveUsageAuth(
     // back to provider OAuth when the selected model removes or replaces its authorization.
     return adapter.id === "openai" || adapter.id === "anthropic" || authorizationFrom(result) ? result : undefined;
   };
-  const resolveSelectedAuthLast = ["anthropic", "deepseek", "minimax", "minimax-cn", "openai"].includes(adapter.id);
+  const resolveSelectedAuthLast =
+    isAlias || ["anthropic", "deepseek", "minimax", "minimax-cn", "openai"].includes(adapter.id);
   if (!virtualModel && !resolveSelectedAuthLast) modelAuth = await guard.wait(resolveCurrentModelAuth);
   if (typeof registry.getProviderAuth !== "function") {
     throw new Error("pi-usage requires Pi 0.81.0 or newer to validate resolved provider auth.");

@@ -29,13 +29,13 @@ A subscription allowance, current balance, and rated spend are not interchangeab
 
 A same-origin alias is a custom Pi provider ID that uses a supported usage adapter's official HTTPS origin. For example, you can [register a second GLM Coding Plan account](./zai.md#example-a-second-glm-coding-plan-account) without replacing the built-in account.
 
-- The selected model, provider registration, and usage endpoints must share the same official origin (scheme, host, and port). Any base URL returned by authentication must match that origin. Alias requests do not follow redirects.
+- Requests that use the alias credential go only to the official HTTPS origin (scheme, host, and port) shared by the selected model and provider registration. Any base URL returned by authentication must match that origin. These requests do not follow redirects.
   - GitHub Copilot and xAI support only their built-in IDs. For MiniMax China, `api.minimax.cn` is available with the built-in ID, not with an alias.
-  - [Native OpenAI aliases](./openai.md) can show local plan status. Companion requests use the separate built-in Codex credential.
+  - [Native OpenAI aliases](./openai.md) on `api.openai.com` can show local plan status. Optional companion requests go to `chatgpt.com` with the built-in Codex credential, not the alias credential.
 - Select a model from the alias to see that account in `/usage`, the statusline where supported, and the read-only usage API. The configured-provider and all-provider views show the built-in account separately. An exact built-in provider ID always selects its own adapter.
   - Refreshes, cached reports, and saved billing targets belong to the provider ID. Refreshing a built-in account does not replace its alias's report, even when both IDs use the same credential. Credential changes invalidate the affected report.
   - The target picker lists targets for the account and saves the choice under that provider ID in `selectedTargets`.
-  - For OpenAI companion usage and Claude extra usage, the all-provider view checks both account identities after the final batch. If an identity changes, it retries that account and omits the old figures if the identity changes again.
+  - For OpenAI companion usage and Claude extra usage, the all-provider view can retry a changed account during the final batch. It checks those accounts again before it shows the results and omits figures for accounts that changed after their last read.
 - The statusline uses the adapter label and the selected model's quota group. `/usage` titles use the alias display name.
   - In internal usage state, `ProviderUsageState.identityProviderId` identifies the account. Reports use the adapter ID for endpoint selection and formatting.
   - API responses use the requested provider ID. Cache change events use the provider ID of the affected account.

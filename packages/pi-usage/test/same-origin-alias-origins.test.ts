@@ -186,6 +186,35 @@ test.each(["readiness", "model auth", "provider auth", "credential discovery"])(
   },
 );
 
+test("an OpenRouter alias sends the current credential after provider auth rotates", async () => {
+  const baseUrl = "https://openrouter.ai/api/v1";
+  const h = harness(baseUrl, baseUrl);
+  const openrouter = adapter("openrouter");
+  const rotated = "synthetic-rotated-access";
+  let activeKey = access;
+  h.registry.getApiKeyAndHeaders.mockImplementation(async () => ({ ok: true, apiKey: activeKey }));
+  h.registry.getProviderAuth.mockImplementation(async () => {
+    await Promise.resolve();
+    activeKey = rotated;
+    return { auth: { apiKey: activeKey }, source: "OAuth" };
+  });
+  const resolve = () =>
+    resolveUsageAuth(h.ctx, openrouter, undefined, undefined, undefined, undefined, { providerId: aliasId });
+  const auth = await resolve();
+  assert.ok(auth);
+  const authorization = `Bearer ${rotated}`;
+  assert.equal(auth.apiKey, rotated);
+  assert.equal(auth.auth?.apiKey, rotated);
+  assert.deepEqual(auth.headers, { Authorization: authorization });
+  assert.equal(auth.fingerprint, (await resolve())?.fingerprint);
+
+  const fetchMock = vi.mocked(fetch);
+  fetchMock.mockResolvedValueOnce(Response.json({ data: { usage: 0 } }));
+  await openrouter.query(auth, new AbortController().signal, 1_000);
+  assert.equal(fetchMock.mock.calls.length, 1);
+  assert.equal(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get("Authorization"), authorization);
+});
+
 test("alias transport checks its destination, refuses redirects, and rechecks registration", async () => {
   const h = harness("https://openrouter.ai/api/v1", "https://openrouter.ai/api/v1");
   const auth = await resolveUsageAuth(h.ctx, adapter("openrouter"), undefined, undefined, undefined, undefined, {

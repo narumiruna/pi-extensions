@@ -1851,47 +1851,53 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
                         return { read, outcome: await read() };
                       }),
                     );
-                    if (currentAdapter && currentProviderId !== currentAdapter.id) {
-                      const pair = entries.filter(({ outcome }) => outcome.state.providerId === currentAdapter.id);
-                      const isCurrent = (outcome: QueryOutcome) =>
-                        outcomeStillCurrent(ctx, revalidated.model, menuGeneration, outcome, signal);
-                      const current = await Promise.all(pair.map(({ outcome }) => isCurrent(outcome)));
-                      if (current.includes(false)) {
-                        await Promise.all(
-                          pair.map(async (entry, index) => {
-                            if (!current[index]) entry.outcome = await entry.read();
-                          }),
-                        );
-                        await Promise.all(
-                          pair.map(async (entry) => {
-                            if (await isCurrent(entry.outcome)) return;
-                            const { providerId, identityProviderId, providerName, displayState } = entry.outcome.state;
-                            entry.outcome = {
-                              usagePolicy: entry.outcome.usagePolicy,
-                              state: {
-                                providerId,
-                                identityProviderId,
-                                providerName,
-                                displayState,
-                                status: "query-failed",
-                                message: "The account changed while checking usage. Refresh to try again.",
-                              },
-                            };
-                          }),
-                        );
-                      }
-                    }
-                    const outcomes = entries.map(({ outcome }) => outcome);
-                    if (outcomes.some((outcome) => !usagePolicyIsCurrent(outcome.usagePolicy))) throw abortError();
-                    return outcomes;
+                    return Promise.all(
+                      entries.map(async ({ read, outcome }) => {
+                        if (
+                          currentAdapter &&
+                          currentProviderId !== currentAdapter.id &&
+                          outcome.state.providerId === currentAdapter.id &&
+                          !(await outcomeStillCurrent(ctx, revalidated.model, menuGeneration, outcome, signal))
+                        ) {
+                          return read();
+                        }
+                        return outcome;
+                      }),
+                    );
                   });
-            if (!gated) return { kind: "stay" };
-            for (const outcome of gated) {
+            if (!gated || controller.signal.aborted || statusGeneration !== menuGeneration) return { kind: "stay" };
+            const confirmed = await Promise.all(
+              gated.map(async (outcome): Promise<QueryOutcome> => {
+                if (await outcomeStillCurrent(ctx, revalidated.model, menuGeneration, outcome, controller.signal)) {
+                  return outcome;
+                }
+                const { providerId, identityProviderId, providerName, displayState } = outcome.state;
+                return {
+                  usagePolicy: outcome.usagePolicy,
+                  state: {
+                    providerId,
+                    identityProviderId,
+                    providerName,
+                    displayState,
+                    status: "query-failed",
+                    message: "The account changed while checking usage. Refresh to try again.",
+                  },
+                };
+              }),
+            );
+            if (
+              controller.signal.aborted ||
+              statusGeneration !== menuGeneration ||
+              confirmed.some((outcome) => !usagePolicyIsCurrent(outcome.usagePolicy))
+            ) {
+              return { kind: "stay" };
+            }
+            for (const outcome of confirmed) {
               if (usageStateIdentity(outcome.state) !== outcome.state.providerId) continue;
               const index = adapters.findIndex((adapter) => adapter.id === outcome.state.providerId);
               if (index >= 0) queriedStates[index] = outcome.state;
             }
-            const latestCurrent = gated.find((outcome) => usageStateIdentity(outcome.state) === currentProviderId);
+            const latestCurrent = confirmed.find((outcome) => usageStateIdentity(outcome.state) === currentProviderId);
             stableCurrent = latestCurrent ? { outcome: latestCurrent, model: revalidated.model } : revalidated;
             current = stableCurrent.outcome;
             visibleStates = [
