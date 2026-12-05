@@ -122,7 +122,7 @@ Credential candidates are collected synchronously in memory after any compatible
 The protocols carry no account name or extension identity.
 Only the selected provider's exact runtime match is used, and secrets are sent only to its validated official origin.
 Credentials for custom provider origins are not forwarded to a different origin for usage reporting.
-A [same-origin alias](./docs/providers/zai.md#same-origin-alias-providers) can use its own credential when its selected model, registration, and usage endpoint share an official HTTPS origin.
+A [same-origin alias](./docs/providers/README.md#same-origin-alias-providers) can use its own credential when its selected model, registration, and usage endpoint share an official HTTPS origin.
 
 Native OpenAI tokens are never forwarded to ChatGPT backend endpoints; optional companion requests use only the independently validated Codex login.
 See the [provider guides](./docs/providers/README.md) for provider-specific credential and destination boundaries.
