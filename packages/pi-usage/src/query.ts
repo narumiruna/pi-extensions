@@ -462,20 +462,11 @@ export function usageAdapters(): readonly UsageProviderAdapter[] {
 export function adapterForProvider(providerId: string | undefined): UsageProviderAdapter | undefined {
   return usageAdapters().find((adapter) => adapter.id === providerId);
 }
-
-/**
- * Resolve the identity provider id for a usage query about the selected model.
- * A custom provider id whose selected model and registration reuse an adapter's official
- * origin is a same-origin alias: the adapter keeps supplying query semantics while every
- * registry, credential, and display lookup addresses the selected provider's own id.
- * Returns the selected provider id when all alias conditions hold, else adapter.id.
- */
 export function sameOriginAliasProviderId(ctx: ExtensionContext, adapter: UsageProviderAdapter): string {
   const selectedModel = ctx.model;
   const providerId = selectedModel?.provider;
   if (!selectedModel || !providerId || providerId === adapter.id) return adapter.id;
   if (!hasOfficialOrigin(selectedModel, adapter.id)) return adapter.id;
-  // SAFETY: Pi exposes the required auth methods at runtime, and checks below narrow them before use.
   const registry = ctx.modelRegistry as unknown as UsageAuthRegistry;
   const provider = registry.getProvider?.(providerId);
   if (!provider?.baseUrl || !hasOfficialUrlOrigin(provider.baseUrl, adapter.id)) return adapter.id;
@@ -500,9 +491,6 @@ export async function resolveUsageAuth(
 ): Promise<ResolvedUsageAuth | undefined> {
   const guard = createUsageAuthGuard(options);
   guard.check();
-  // The identity key pid is explicit: callers pass providerId only for the selected
-  // provider's own queries, so configured-adapter entries keep resolving the adapter
-  // id's own account. All semantics below stay keyed by adapter.id.
   const pid = options.providerId ?? adapter.id;
   const selectedModel = ctx.model?.provider === pid ? ctx.model : undefined;
   // Pi's virtual catalog entries use this API marker and an empty URL. The predicate
@@ -533,8 +521,7 @@ export async function resolveUsageAuth(
 
   let model = virtualModel ?? candidateModels(ctx, pid).find((candidate) => hasOfficialOrigin(candidate, adapter.id));
   if (!model) return undefined;
-  // Readiness and discovery address the identity key pid: a same-origin alias resolves its
-  // own OAuth account, while adapter.id below keeps supplying query semantics.
+  // Pending activation can replace runtime keys or headers even without an OAuth credential offer.
   if (candidateReader?.waitUntilReady && !(await guard.wait(() => candidateReader.waitUntilReady?.(ctx, pid)))) {
     throw new Error(`${adapter.displayName} OAuth credential readiness failed closed.`);
   }
@@ -676,8 +663,6 @@ export async function resolveUsageAuth(
     if (options.openaiUseCodexUsage !== true) return native;
     native.openaiUseCodexUsage = true;
     const { resolveOpenAICompanionAuth } = await guard.wait(() => import("./openai-companion-auth.js"));
-    // The companion resolves the openai-codex adapter's own account; it must not inherit
-    // the native query's same-origin alias identity key.
     return resolveOpenAICompanionAuth(ctx, native, salt, credentialReader, candidateReader, {
       signal: options.signal,
       checkCurrent: options.checkCurrent,

@@ -39,6 +39,7 @@ The extension cannot verify that the two logins identify the same account or wor
 In RPC mode, set `"openaiUseCodexUsage": true` in the user settings file and run `/reload`; the field accepts only a boolean and defaults to `false` when absent.
 See [shared settings](../../README.md#-settings) for the file path, scope, validation, and save behavior.
 When enabled, native queries and scheduled refreshes use the validated Codex companion login; there is no reverse fallback to native OpenAI credentials.
+When the native provider is a [same-origin alias](./zai.md#same-origin-alias-providers), the companion still resolves the `openai-codex` adapter's own account; the alias identity key applies only to the native query.
 
 Settings-screen changes apply without `/reload`. Disabling cancels pending companion requests and clears old native quota reports and status immediately after a successful save; late responses cannot restore them.
 A request already sent to ChatGPT cannot be recalled. Manual file edits apply at the next session start or `/reload`.

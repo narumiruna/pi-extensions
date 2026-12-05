@@ -110,7 +110,6 @@ export interface UsageProviderAdapter {
 export type ProviderUsageState =
   | {
       providerId: string;
-      /** Account identity the query resolved: a same-origin alias's provider id, else adapter.id. */
       identityProviderId?: string;
       providerName: string;
       displayState: UsageDisplayState;
@@ -119,7 +118,6 @@ export type ProviderUsageState =
     }
   | {
       providerId: string;
-      /** Account identity the query resolved: a same-origin alias's provider id, else adapter.id. */
       identityProviderId?: string;
       providerName: string;
       displayState: UsageDisplayState;
@@ -130,7 +128,6 @@ export type ProviderUsageState =
     }
   | {
       providerId: string;
-      /** Account identity the query resolved: a same-origin alias's provider id, else adapter.id. */
       identityProviderId?: string;
       providerName: string;
       displayState: UsageDisplayState;

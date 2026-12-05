@@ -261,8 +261,6 @@ export function registerUsageApi(pi: Pick<ExtensionAPI, "events">, callbacks: Us
           checkCurrent();
           if (!wasReady) return finish(failure("not-ready", providerId));
           if (providerId === undefined) return finish(failure("no-model"));
-          // A same-origin alias of the selected provider exposes its adapter's capabilities
-          // and refresh under the alias id; every other unknown id stays unsupported.
           const aliasAdapterId =
             providerId === ctx.model?.provider
               ? usageAdapters().find((candidate) => sameOriginAliasProviderId(ctx, candidate) === providerId)?.id

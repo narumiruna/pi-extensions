@@ -56,6 +56,7 @@ The alias never widens credential destinations: the selected account's credentia
 Queries resolve the selected provider's own account at all times.
 The `/usage` menu's configured-adapter entries continue to resolve each adapter id's own account, so listing `zai-coding-cn` never mixes in the alias account.
 While an alias is selected, the configured-provider and all-provider `/usage` views keep the built-in adapter's own account row distinct from the alias row, so both accounts stay viewable side by side.
+Each outcome's exported `ProviderUsageState.identityProviderId` carries that account identity: the alias provider id while an alias is selected, otherwise the adapter id.
 Reports and cached state stay keyed by the adapter id, and the credential is part of the cache fingerprint, so switching accounts invalidates the previous report and re-queries.
 Target-enabled adapters resolve target discovery, picker revalidation, and the post-selection refresh with the selected account's own credential, so the picker always lists the selected account's targets.
 The statusline label keeps the adapter's form (`zai`), while `/usage` titles use the alias provider's display name.

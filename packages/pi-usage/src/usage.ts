@@ -81,9 +81,6 @@ type ApiQueryRequest = { checkCurrent: () => void };
 function staleUsageQuery(): Error {
   return Object.assign(new Error("Usage query ownership changed."), { name: "UsageStaleContextError" });
 }
-// Menu presentation compares account identities: a same-origin alias outcome carries the
-// selected provider's own id, while providerId keeps naming the adapter for behaviour and
-// internal query/cache keys.
 function usageStateIdentity(state: ProviderUsageState): string {
   return state.identityProviderId ?? state.providerId;
 }
@@ -102,10 +99,6 @@ function isUnsupportedUsageAuthError(error: unknown): boolean {
   return error instanceof UnsupportedOpenAIUsageAuthError || error instanceof UnsupportedAnthropicUsageAuthError;
 }
 
-// A custom provider id that reuses a built-in adapter's official origin is a same-origin
-// alias: the adapter supplies query semantics while the selected provider keeps its own
-// registration, credentials, and display name. Only the selected provider's own id may
-// resolve through the alias; every other unknown id stays unsupported.
 function resolveProviderAdapter(
   ctx: ExtensionContext,
   providerId: string | undefined,
@@ -835,7 +828,6 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       if (state.status !== "ready") {
         return { status: "unavailable", providerId, reason: state.status };
       }
-      // Cache state is keyed by adapter id; an alias refresh shares its adapter's entries.
       const entry = outcome.cacheFingerprint ? cache.getEntry(adapter.id, outcome.cacheFingerprint) : undefined;
       if (
         !entry ||
@@ -850,8 +842,6 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         providerId,
         source: "refresh",
         expiresAt: entry.expiresAt,
-        // The response labels the report with the requested id; internal cache and state
-        // keys stay on the adapter id.
         report:
           state.report.providerId === providerId
             ? copyUsageReportForApi(state.report)
@@ -1075,8 +1065,6 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     const selectionStillCurrent =
       !adapter?.targets || settingsRuntime.get().settings.selectedTargets[adapter.id] === outcome.rememberedTargetId;
     if (!selectionStillCurrent) return false;
-    // Revalidation must resolve the same identity key the original query resolved with;
-    // current-state outcomes re-derive the selected provider's alias id.
     const revalidationProviderId =
       outcome.state.displayState === "current" && adapter ? sameOriginAliasProviderId(ctx, adapter) : undefined;
     if (outcome.authState) {
