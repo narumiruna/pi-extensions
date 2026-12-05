@@ -62,6 +62,9 @@ such as `#L12`. This does not open or read the file. Click the label or badge
 to open the link, or hover over it to preview supported files. Click **📋**
 below a fenced code block to copy the source without fences or display wrapping.
 
+For example, hover over a source link with a line range to preview just those
+lines without leaving the transcript.
+
 ## 💬 Commands
 
 Run `/inline` with no arguments in the terminal UI to open the settings menu.
