@@ -5,6 +5,11 @@
 Add a quiet, right-aligned timestamp after each user and assistant message in Pi's interactive transcript.
 Optionally show response timing and output throughput, assistant provenance and usage, or tool duration and outcome.
 
+![Pi transcript with right-aligned timestamps and the time to first content and total response time](https://github.com/user-attachments/assets/42e899b6-efa4-4cd3-b731-be4a0ef4e93f)
+
+This example uses detailed timing to show how long Pi waited for the first
+content and how long the response took to finish.
+
 ## ✨ Features
 
 - Shows each message's recorded creation time on a dim, right-aligned row.
