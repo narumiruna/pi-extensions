@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import {
   type Api,
   type AssistantMessage,
@@ -6,6 +9,7 @@ import {
   getCurrentTools,
   getInitialSystemMessage,
   getSystemMessageText,
+  InMemoryCredentialStore,
   type Model,
   normalizeContext,
   resolveTranscript,
@@ -14,8 +18,16 @@ import {
   type TranscriptContext,
   toToolDeclaration,
 } from "@earendil-works/pi-ai";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { test } from "vitest";
+import {
+  createAgentSession,
+  DefaultResourceLoader,
+  type ExtensionAPI,
+  type ExtensionContext,
+  ModelRuntime,
+  SessionManager,
+  SettingsManager,
+} from "@earendil-works/pi-coding-agent";
+import { test, vi } from "vitest";
 import {
   CHROME_DEVTOOLS_LOAD_TOOL_NAME,
   chromeDevtoolsToolExposureMode,
@@ -41,6 +53,9 @@ const extensions = [
     exposureMode: chromeDevtoolsToolExposureMode,
     loader: CHROME_DEVTOOLS_LOAD_TOOL_NAME,
     capability: "chrome_devtools_list_pages",
+    package: "pi-chrome-devtools",
+    otherCapability: "chrome_devtools_screenshot",
+    query: "list open tabs",
     configure(pi: ExtensionAPI, model: ExtensionContext["model"]) {
       configureChromeDevtoolsToolExposure(pi, ["chrome_devtools_list_pages"], model, "lazy");
     },
@@ -51,6 +66,9 @@ const extensions = [
     exposureMode: firecrawlToolExposureMode,
     loader: FIRECRAWL_LOAD_TOOL_NAME,
     capability: "firecrawl_search",
+    package: "pi-firecrawl",
+    otherCapability: "firecrawl_scrape",
+    query: "web search results",
     configure(pi: ExtensionAPI, model: ExtensionContext["model"]) {
       configureFirecrawlToolExposure(pi, ["firecrawl_search"], [], undefined, model, "lazy");
     },
@@ -182,6 +200,205 @@ for (const extension of extensions) {
       ...(supported ? [] : [extension.capability]),
     ]);
   });
+}
+
+type AnthropicBlock = {
+  type: string;
+  text?: string;
+  cache_control?: unknown;
+  tool?: { type: string; definition: { name: string; input_schema: unknown } };
+};
+
+type AnthropicMessage = { role: string; content: string | AnthropicBlock[] };
+
+type AnthropicRequest = {
+  model: string;
+  system: unknown;
+  tools: Array<{ name: string; defer_loading?: boolean }>;
+  messages: AnthropicMessage[];
+};
+
+function anthropicResponse(model: string, load?: { name: string; query: string }) {
+  const usage = { input_tokens: 1, output_tokens: 1 };
+  const events = [
+    {
+      type: "message_start",
+      message: { id: "msg_fixture", type: "message", role: "assistant", model, content: [], usage },
+    },
+    {
+      type: "content_block_start",
+      index: 0,
+      content_block: load
+        ? { type: "tool_use", id: "toolu_fixture", name: load.name, input: {} }
+        : { type: "text", text: "Done." },
+    },
+    ...(load
+      ? [
+          {
+            type: "content_block_delta",
+            index: 0,
+            delta: { type: "input_json_delta", partial_json: JSON.stringify({ query: load.query, limit: 1 }) },
+          },
+        ]
+      : []),
+    { type: "content_block_stop", index: 0 },
+    { type: "message_delta", delta: { stop_reason: load ? "tool_use" : "end_turn" }, usage },
+    { type: "message_stop" },
+  ];
+  return new Response(events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""), {
+    headers: { "content-type": "text/event-stream" },
+  });
+}
+
+function assertMessagePrefix(current: AnthropicRequest, previous: AnthropicRequest) {
+  const withoutMovingBreakpoint = (messages: AnthropicMessage[]) =>
+    messages.map(({ content, ...message }) => ({
+      ...message,
+      content:
+        typeof content === "string"
+          ? [{ type: "text", text: content }]
+          : content.map(({ cache_control: _breakpoint, ...block }) => block),
+    }));
+  assert.deepEqual(
+    withoutMovingBreakpoint(current.messages.slice(0, previous.messages.length)),
+    withoutMovingBreakpoint(previous.messages),
+  );
+}
+
+for (const extension of extensions) {
+  for (const { modelId, native } of [
+    { modelId: "claude-opus-5.5", native: true },
+    { modelId: "claude-sonnet-5", native: false },
+  ]) {
+    test(`${extension.name} Copilot ${modelId} uses ${native ? "native tool additions" : "eager exposure"}`, async () => {
+      const directory = await mkdtemp(join(tmpdir(), "pi-copilot-native-loading-"));
+      let session: Awaited<ReturnType<typeof createAgentSession>>["session"] | undefined;
+      try {
+        vi.stubEnv("PI_CODING_AGENT_DIR", directory);
+        const configured = [extension.capability, extension.otherCapability];
+        await writeFile(
+          join(directory, `${extension.package}.json`),
+          JSON.stringify({ toolMode: "lazy", tools: configured, browser: { autoLaunch: false }, updatedAt: 1 }),
+        );
+        const credentials = new InMemoryCredentialStore();
+        await credentials.modify("github-copilot", async () => ({ type: "api_key", key: "fixture" }));
+        const modelRuntime = await ModelRuntime.create({
+          credentials,
+          modelsPath: null,
+          modelsStorePath: join(directory, "models-cache.json"),
+          refreshOnCreate: false,
+        });
+        const model = modelRuntime.getModel("github-copilot", modelId);
+        assert.ok(model);
+        assert.equal(model.api, "anthropic-messages");
+        assert.equal(extension.supports(model), native);
+
+        const requests: AnthropicRequest[] = [];
+        vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+          const request = new Request(input, init);
+          assert.match(new URL(request.url).pathname, /\/messages$/);
+          assert.equal(request.method, "POST");
+          assert.ok(requests.length < (native ? 3 : 1), "Unexpected request");
+          const payload = (await request.json()) as AnthropicRequest;
+          assert.equal(payload.model, modelId);
+          requests.push(payload);
+          return anthropicResponse(
+            modelId,
+            native && requests.length === 1 ? { name: extension.loader, query: extension.query } : undefined,
+          );
+        });
+        const settingsManager = SettingsManager.inMemory({
+          cacheWarming: "off",
+          retry: { enabled: false, provider: { maxRetries: 0 } },
+          compaction: { enabled: false },
+        });
+        const resourceLoader = new DefaultResourceLoader({
+          cwd: directory,
+          agentDir: directory,
+          settingsManager,
+          noExtensions: true,
+          noSkills: true,
+          noContextFiles: true,
+          noPromptTemplates: true,
+          noThemes: true,
+          additionalExtensionPaths: [resolve("packages", extension.package)],
+        });
+        await resourceLoader.reload();
+        assert.deepEqual(resourceLoader.getExtensions().errors, []);
+        ({ session } = await createAgentSession({
+          cwd: directory,
+          agentDir: directory,
+          modelRuntime,
+          model,
+          thinkingLevel: "off",
+          settingsManager,
+          resourceLoader,
+          sessionManager: SessionManager.inMemory(directory),
+        }));
+        const errors: unknown[] = [];
+        await session.bindExtensions({ mode: "print", onError: (error) => errors.push(error) });
+        await session.prompt("Prepare the requested capability.");
+        assert.equal(session.getLastAssistantText(), "Done.");
+        assert.deepEqual(errors, []);
+        const [before, loaded] = requests;
+        assert.ok(before);
+        assert.ok(before.system);
+        const toolPrefix = extension.loader.slice(0, -"load".length);
+        const extensionNames = before.tools.map(({ name }) => name).filter((name) => name.startsWith(toolPrefix));
+        assert.deepEqual(extensionNames.sort(), [extension.loader, ...(native ? [] : configured)].sort());
+        if (!native) {
+          assert.equal(requests.length, 1);
+          assert.ok(before.messages.every(({ role }) => role !== "system"));
+          assert.ok(before.tools.every(({ defer_loading }) => defer_loading !== true));
+          return;
+        }
+
+        assert.equal(requests.length, 2);
+        assert.ok(loaded);
+        assert.ok(before.tools.some(({ defer_loading }) => defer_loading === true));
+        assert.deepEqual(loaded.system, before.system);
+        assert.deepEqual(loaded.tools, before.tools);
+        assertMessagePrefix(loaded, before);
+        const toolResultIndex = loaded.messages.findIndex(
+          ({ content }) => Array.isArray(content) && content.some(({ type }) => type === "tool_result"),
+        );
+        const updates = loaded.messages.filter(({ role, content }) => role === "system" && content.length > 0);
+        assert.equal(updates.length, 1);
+        const update = updates[0];
+        assert.ok(update && Array.isArray(update.content));
+        assert.equal(update.content.length, 1);
+        const [addition] = update.content;
+        assert.equal(addition?.type, "tool_addition");
+        assert.equal(addition.tool?.type, "tool_definition");
+        assert.equal(addition.tool?.definition.name, extension.capability);
+        assert.ok(addition.tool?.definition.input_schema);
+        assert.ok(toolResultIndex >= 0 && toolResultIndex < loaded.messages.indexOf(update));
+        const result = session.messages.find(
+          (message) => message.role === "toolResult" && message.toolName === extension.loader,
+        );
+        assert.ok(result?.role === "toolResult" && !result.isError);
+
+        await session.prompt("Continue with an ordinary turn.");
+        assert.equal(requests.length, 3);
+        const next = requests[2];
+        assert.ok(next);
+        assert.deepEqual(next.system, before.system);
+        assert.deepEqual(next.tools, before.tools);
+        assertMessagePrefix(next, loaded);
+        assert.equal(session.getLastAssistantText(), "Done.");
+        assert.deepEqual(errors, []);
+      } finally {
+        try {
+          await session?.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
+        } finally {
+          session?.dispose();
+          vi.unstubAllGlobals();
+          vi.unstubAllEnvs();
+          await rm(directory, { recursive: true, force: true });
+        }
+      }
+    });
+  }
 }
 
 function syntheticTool(name: string): Tool {
