@@ -1,5 +1,11 @@
 # @narumitw/pi-accounts
 
+## 0.54.10
+
+### Patch Changes
+
+- d83111c: Report OAuth dialogs as authentication waits in terminals that support Pi program status.
+
 ## 0.54.9
 
 ### Patch Changes
