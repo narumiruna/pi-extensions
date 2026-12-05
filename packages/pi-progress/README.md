@@ -7,6 +7,9 @@
 Pi Progress shows users a focused, branch-aware progress list above Pi's editor.
 It restores valid progress after reloads, branch navigation, and compaction without rewriting ordinary conversation history.
 
+In this CSV export example, implementation is complete, testing is in progress,
+and documentation is still pending.
+
 > [!WARNING]
 > Remove `@narumitw/pi-todo` before installing this package.
 > Loading both packages exposes two independent tools and widgets with competing progress guidance.
