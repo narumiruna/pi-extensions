@@ -39,6 +39,7 @@ Select `codemode` explicitly when the child needs scripted tool calls, parallel 
 Select the tools that scripts need separately. For MCP, use `mcpServers` with exact configured server names, and select `codemode` to call non-direct MCP tools. Omit `mcpServers` unless the task needs it; only select trusted servers authorized for the task. The child does not inherit the main session’s permission checks.
 
 Treat codemode classifier and image model calls as provider requests that can disclose data and incur costs.
+For a job that needs one of these models, read [Native model calls](references/codemode-models.md) and include the relevant example and output requirements in the child task.
 
 Treat `bash` and `powershell` as unrestricted command execution that can also modify the workspace.
 
