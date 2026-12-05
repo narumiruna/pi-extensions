@@ -86,8 +86,9 @@ const MOONSHOT_BALANCE_URLS = Object.freeze({
   "moonshotai-cn": "https://api.moonshot.cn/v1/users/me/balance",
 });
 const SHARED_MOONSHOT_ENV_VAR = "MOONSHOT_API_KEY";
-const MISTRAL_SUBSCRIPTION_URL = "https://api.mistral.ai/v1/billing/subscription";
-const MISTRAL_BUDGET_URL = "https://api.mistral.ai/v1/billing/budget";
+const MISTRAL_API_ORIGIN = "https://api.mistral.ai";
+const MISTRAL_SUBSCRIPTION_URL = `${MISTRAL_API_ORIGIN}/v1/billing/subscription`;
+const MISTRAL_BUDGET_URL = `${MISTRAL_API_ORIGIN}/v1/billing/budget`;
 const MISTRAL_BUDGET_REVALIDATION_RESERVE_MS = 1_000;
 const XAI_USER_URL = "https://cli-chat-proxy.grok.com/v1/user?include=subscription";
 const XAI_BILLING_URL = "https://cli-chat-proxy.grok.com/v1/billing?format=credits";
@@ -98,6 +99,26 @@ const XAI_CLIENT_HEADERS = Object.freeze({
 });
 const MAX_SUCCESS_BODY_BYTES = 64 * 1024;
 const MAX_ERROR_BODY_BYTES = 4 * 1024;
+
+const SAME_ORIGIN_ALIAS_DESTINATIONS: ReadonlyMap<string, string> = new Map([
+  ["anthropic", new URL(ANTHROPIC_USAGE_URL).origin],
+  ["baseten", new URL(BASETEN_BILLING_USAGE_URL).origin],
+  ["openai-codex", new URL(CODEX_USAGE_URL).origin],
+  ["command-code", COMMAND_CODE_API_ORIGIN],
+  ["deepseek", new URL(DEEPSEEK_BALANCE_URL).origin],
+  ["fireworks", "https://api.fireworks.ai"],
+  ["kimi-coding", new URL(KIMI_CODING_USAGE_URL).origin],
+  ["minimax", MINIMAX_API_ROOTS.minimax],
+  ["minimax-cn", MINIMAX_API_ROOTS["minimax-cn"]],
+  ["mistral", MISTRAL_API_ORIGIN],
+  ["moonshotai", new URL(MOONSHOT_BALANCE_URLS.moonshotai).origin],
+  ["moonshotai-cn", new URL(MOONSHOT_BALANCE_URLS["moonshotai-cn"]).origin],
+  ["opencode-go", new URL(OPENCODE_GO_USAGE_URL).origin],
+  ["openrouter", new URL(OPENROUTER_KEY_URL).origin],
+  ["vercel-ai-gateway", new URL(VERCEL_AI_GATEWAY_CREDITS_URL).origin],
+  ["zai", "https://api.z.ai"],
+  ["zai-coding-cn", "https://open.bigmodel.cn"],
+]);
 
 export const AUTH_FINGERPRINT_SALT = randomBytes(32);
 
@@ -462,15 +483,21 @@ export function usageAdapters(): readonly UsageProviderAdapter[] {
 export function adapterForProvider(providerId: string | undefined): UsageProviderAdapter | undefined {
   return usageAdapters().find((adapter) => adapter.id === providerId);
 }
-export function sameOriginAliasProviderId(ctx: ExtensionContext, adapter: UsageProviderAdapter): string {
-  const selectedModel = ctx.model;
-  const providerId = selectedModel?.provider;
-  if (!selectedModel || !providerId || providerId === adapter.id) return adapter.id;
-  if (!hasOfficialOrigin(selectedModel, adapter.id)) return adapter.id;
+
+export function resolveUsageAdapter(
+  ctx: ExtensionContext,
+  providerId: string | undefined,
+): UsageProviderAdapter | undefined {
+  const adapter = adapterForProvider(providerId);
+  if (adapter || !providerId) return adapter;
+  const model = ctx.model;
+  if (model?.provider !== providerId) return undefined;
+  const origin = aliasModelOrigin(model);
+  if (!origin) return undefined;
+  const alias = usageAdapters().find((candidate) => allowsAliasOrigin(candidate.id, origin));
+  if (!alias) return undefined;
   const registry = ctx.modelRegistry as unknown as UsageAuthRegistry;
-  const provider = registry.getProvider?.(providerId);
-  if (!provider?.baseUrl || !hasOfficialUrlOrigin(provider.baseUrl, adapter.id)) return adapter.id;
-  return providerId;
+  return httpsOrigin(registry.getProvider?.(providerId)?.baseUrl) === origin ? alias : undefined;
 }
 
 export function isStaleExtensionContextError(error: unknown): boolean {
@@ -489,10 +516,49 @@ export async function resolveUsageAuth(
   _openaiCompanionUsage?: boolean,
   options: UsageAuthLifecycle & { openaiUseCodexUsage?: boolean; providerId?: string } = {},
 ): Promise<ResolvedUsageAuth | undefined> {
-  const guard = createUsageAuthGuard(options);
+  let checkAliasSelection: (() => void) | undefined;
+  const guard = createUsageAuthGuard({
+    signal: options.signal,
+    checkCurrent: () => {
+      options.checkCurrent?.();
+      checkAliasSelection?.();
+    },
+  });
   guard.check();
   const pid = options.providerId ?? adapter.id;
-  const selectedModel = ctx.model?.provider === pid ? ctx.model : undefined;
+  const currentSelection = ctx.model;
+  const selectedModel = currentSelection?.provider === pid ? currentSelection : undefined;
+  // SAFETY: Pi exposes the required auth methods at runtime, and checks below narrow them before use.
+  const registry = ctx.modelRegistry as unknown as UsageAuthRegistry;
+  const isAlias = pid !== adapter.id;
+  const aliasModel = isAlias && pid && !adapterForProvider(pid) ? selectedModel : undefined;
+  const aliasOrigin = aliasModel ? aliasModelOrigin(aliasModel) : undefined;
+  const aliasBaseUrl = aliasOrigin ? registry.getProvider?.(pid)?.baseUrl : undefined;
+  if (isAlias) {
+    if (
+      !aliasModel ||
+      !aliasOrigin ||
+      !allowsAliasOrigin(adapter.id, aliasOrigin) ||
+      httpsOrigin(aliasBaseUrl) !== aliasOrigin
+    ) {
+      throw new Error(
+        `${adapter.displayName} usage requires a verified official credential destination origin for the selected alias.`,
+      );
+    }
+    const { id, api, baseUrl } = aliasModel;
+    checkAliasSelection = () => {
+      if (
+        ctx.model !== aliasModel ||
+        aliasModel.provider !== pid ||
+        aliasModel.id !== id ||
+        aliasModel.api !== api ||
+        aliasModel.baseUrl !== baseUrl ||
+        registry.getProvider?.(pid)?.baseUrl !== aliasBaseUrl
+      ) {
+        throw abortError();
+      }
+    };
+  }
   // Pi's virtual catalog entries use this API marker and an empty URL. The predicate
   // is characterized against real registration; Pi does not export its own helper.
   const virtualModel =
@@ -519,17 +585,17 @@ export async function resolveUsageAuth(
     );
   }
 
-  let model = virtualModel ?? candidateModels(ctx, pid).find((candidate) => hasOfficialOrigin(candidate, adapter.id));
+  let model = isAlias
+    ? selectedModel
+    : (virtualModel ?? candidateModels(ctx, pid).find((candidate) => hasOfficialOrigin(candidate, adapter.id)));
   if (!model) return undefined;
   // Pending activation can replace runtime keys or headers even without an OAuth credential offer.
   if (candidateReader?.waitUntilReady && !(await guard.wait(() => candidateReader.waitUntilReady?.(ctx, pid)))) {
     throw new Error(`${adapter.displayName} OAuth credential readiness failed closed.`);
   }
   checkVirtualSelection();
-  // SAFETY: Pi exposes the required auth methods at runtime, and checks below narrow them before use.
-  const registry = ctx.modelRegistry as unknown as UsageAuthRegistry;
-  const provider = registry.getProvider?.(pid);
-  const providerBaseUrl = provider?.baseUrl;
+  const provider = isAlias ? undefined : registry.getProvider?.(pid);
+  const providerBaseUrl = isAlias ? aliasBaseUrl : provider?.baseUrl;
   if (virtualModel) {
     if (!providerBaseUrl || !hasOfficialUrlOrigin(providerBaseUrl, adapter.id)) {
       throw new Error(`${adapter.displayName} virtual-model usage requires a verified official provider origin.`);
@@ -560,9 +626,27 @@ export async function resolveUsageAuth(
     }
   };
   let modelAuth: RequestAuth | undefined;
+  const invalidResolvedOrigin = (baseUrl: string | undefined) =>
+    aliasOrigin
+      ? baseUrl !== undefined && httpsOrigin(baseUrl) !== aliasOrigin
+      : Boolean(baseUrl && !hasOfficialUrlOrigin(baseUrl, adapter.id));
+  const checkModelAuthOrigin = (auth: RequestAuth | undefined) => {
+    if (invalidResolvedOrigin(auth?.baseUrl)) {
+      throw new Error(
+        `${adapter.displayName} usage cannot send model-resolved proxy credentials to the official usage endpoint.`,
+      );
+    }
+  };
+  const checkProviderAuthOrigin = (auth: RequestAuth | undefined) => {
+    if (invalidResolvedOrigin(auth?.baseUrl)) {
+      throw new Error(
+        `${adapter.displayName} usage cannot send a proxy-resolved credential to the official usage endpoint.`,
+      );
+    }
+  };
   // Virtual model auth can contain unrelated model-specific Authorization overrides.
   // Only provider auth is meaningful for this provider-scoped quota request.
-  const currentModel = !virtualModel && ctx.model?.provider === pid ? ctx.model : undefined;
+  const currentModel = isAlias ? selectedModel : !virtualModel && ctx.model?.provider === pid ? ctx.model : undefined;
   const resolveCurrentModelAuth = async (): Promise<RequestAuth | undefined> => {
     if (!currentModel || typeof registry.getApiKeyAndHeaders !== "function") return undefined;
     const result = await readRuntimeAuth(() => registry.getApiKeyAndHeaders?.(currentModel));
@@ -573,6 +657,7 @@ export async function resolveUsageAuth(
           ? "Anthropic model authentication could not be resolved."
           : redactUsageError(result.error),
       );
+    if (isAlias) checkModelAuthOrigin(result);
     // Native plan status must inspect explicit empty/null Authorization overrides, not fall
     // back to provider OAuth when the selected model removes or replaces its authorization.
     return adapter.id === "openai" || adapter.id === "anthropic" || authorizationFrom(result) ? result : undefined;
@@ -589,20 +674,12 @@ export async function resolveUsageAuth(
     throw abortError();
   }
   if (!moonshotProviderAuthIsAllowed(ctx, pid)) return undefined;
-  if (providerResult?.auth.baseUrl && !hasOfficialUrlOrigin(providerResult.auth.baseUrl, adapter.id)) {
-    throw new Error(
-      `${adapter.displayName} usage cannot send a proxy-resolved credential to the official usage endpoint.`,
-    );
-  }
+  checkProviderAuthOrigin(providerResult?.auth);
   if (virtualModel && providerResult?.auth.baseUrl) model = { ...model, baseUrl: providerResult.auth.baseUrl };
   // Providers with credential-change retries read selected-model auth last so a rotation during
   // provider-origin validation cannot leave the earlier credential queued for the usage request.
   if (resolveSelectedAuthLast) modelAuth = await guard.wait(resolveCurrentModelAuth);
-  if (modelAuth?.baseUrl && !hasOfficialUrlOrigin(modelAuth.baseUrl, adapter.id)) {
-    throw new Error(
-      `${adapter.displayName} usage cannot send model-resolved proxy credentials to the official usage endpoint.`,
-    );
-  }
+  checkModelAuthOrigin(modelAuth);
   const auth = modelAuth ?? providerResult?.auth;
   if (!auth) return undefined;
   const finalize = (resolved: ResolvedUsageAuth): ResolvedUsageAuth => {
@@ -611,7 +688,10 @@ export async function resolveUsageAuth(
     const source = providerResult?.source;
     const effectiveBaseUrl = virtualModel
       ? model.baseUrl
-      : (modelAuth?.baseUrl ?? providerResult?.auth.baseUrl ?? provider?.baseUrl ?? model.baseUrl);
+      : (modelAuth?.baseUrl ??
+        providerResult?.auth.baseUrl ??
+        (isAlias ? aliasBaseUrl : provider?.baseUrl) ??
+        model.baseUrl);
     const redactionInputs = [
       preservedAuth.apiKey,
       ...Object.values(preservedAuth.headers ?? {}),
@@ -619,8 +699,16 @@ export async function resolveUsageAuth(
       modelAuth?.apiKey,
       ...Object.values(modelAuth?.headers ?? {}),
     ].filter((value): value is string => typeof value === "string" && value.length > 0);
-    return {
+    const finalized = {
       ...resolved,
+      ...(aliasOrigin
+        ? {
+            sameOriginAlias: {
+              destinationOrigin: SAME_ORIGIN_ALIAS_DESTINATIONS.get(adapter.id),
+              checkCurrent: guard.check,
+            },
+          }
+        : {}),
       auth: preservedAuth,
       ...(env ? { env: { ...env } } : {}),
       ...(source ? { source } : {}),
@@ -638,6 +726,12 @@ export async function resolveUsageAuth(
         salt,
       ),
     };
+    if (aliasOrigin) {
+      checkProviderAuthOrigin(providerResult?.auth);
+      checkModelAuthOrigin(modelAuth);
+      guard.check();
+    }
+    return finalized;
   };
   if (adapter.id === "anthropic") {
     if (!providerResult) return undefined;
@@ -663,10 +757,12 @@ export async function resolveUsageAuth(
     if (options.openaiUseCodexUsage !== true) return native;
     native.openaiUseCodexUsage = true;
     const { resolveOpenAICompanionAuth } = await guard.wait(() => import("./openai-companion-auth.js"));
-    return resolveOpenAICompanionAuth(ctx, native, salt, credentialReader, candidateReader, {
+    const resolved = await resolveOpenAICompanionAuth(ctx, native, salt, credentialReader, candidateReader, {
       signal: options.signal,
-      checkCurrent: options.checkCurrent,
+      checkCurrent: aliasOrigin ? guard.check : options.checkCurrent,
     });
+    if (aliasOrigin) guard.check();
+    return resolved;
   }
   if (adapter.id === "github-copilot") {
     const offered = await guard.wait(() =>
@@ -736,6 +832,7 @@ export async function queryProviderUsage(
         : undefined;
   let resolvedLegacyFireworksTarget = false;
   try {
+    auth.sameOriginAlias?.checkCurrent();
     if (adapter.id === "fireworks" && typeof targetOrSettings !== "string" && adapter.targets && guard) {
       const target = await resolveUsageTarget(
         adapter,
@@ -751,7 +848,7 @@ export async function queryProviderUsage(
       targetId = target.targetId;
       resolvedLegacyFireworksTarget = true;
     }
-    return await adapter.query(
+    const report = await adapter.query(
       auth,
       signal,
       resolvedLegacyFireworksTarget
@@ -760,6 +857,8 @@ export async function queryProviderUsage(
       guard,
       targetId,
     );
+    auth.sameOriginAlias?.checkCurrent();
+    return report;
   } catch (error) {
     if (
       isStaleExtensionContextError(error) ||
@@ -860,11 +959,19 @@ export async function fetchProviderJson(
     if (request.body && !hasHeader(headers, "Content-Type")) {
       headers["Content-Type"] = "application/json";
     }
+    const redirect = auth.sameOriginAlias ? "error" : request.redirect;
+    if (auth.sameOriginAlias) {
+      const { destinationOrigin, checkCurrent } = auth.sameOriginAlias;
+      if (!destinationOrigin || httpsOrigin(url) !== destinationOrigin) {
+        throw new Error("Usage request origin does not match the verified alias credential destination.");
+      }
+      checkCurrent();
+    }
     const response = await fetch(url, {
       method: request.method ?? "GET",
       headers,
       ...(request.body ? { body: JSON.stringify(request.body) } : {}),
-      ...(request.redirect ? { redirect: request.redirect } : {}),
+      ...(redirect ? { redirect } : {}),
       signal: controller.signal,
     });
     if (response.redirected) throw new Error(`${description} refused a redirected response.`);
@@ -1140,6 +1247,27 @@ function isPublicGitHubDomain(value: string): boolean {
   }
 }
 
+function aliasModelOrigin(model: PiModel): string | undefined {
+  return model.api === "pi-virtual" ? undefined : httpsOrigin(model.baseUrl);
+}
+
+function allowsAliasOrigin(adapterId: string, origin: string): boolean {
+  return (
+    (adapterId === "openai" || SAME_ORIGIN_ALIAS_DESTINATIONS.get(adapterId) === origin) &&
+    hasOfficialUrlOrigin(origin, adapterId)
+  );
+}
+
+function httpsOrigin(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.username && !url.password ? url.origin : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function hasOfficialOrigin(model: PiModel, providerId: string): boolean {
   return hasOfficialUrlOrigin(model.baseUrl, providerId);
 }
@@ -1166,7 +1294,7 @@ function hasOfficialUrlOrigin(value: string, providerId: string): boolean {
         (providerId === "minimax-cn" && url.origin === "https://api.minimax.cn")
       );
     }
-    if (providerId === "mistral") return url.origin === "https://api.mistral.ai";
+    if (providerId === "mistral") return url.origin === MISTRAL_API_ORIGIN;
     if (providerId === "moonshotai") return url.origin === "https://api.moonshot.ai";
     if (providerId === "moonshotai-cn") return url.origin === "https://api.moonshot.cn";
     if (providerId === "xai") return url.origin === "https://api.x.ai";

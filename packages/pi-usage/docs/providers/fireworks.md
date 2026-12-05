@@ -20,7 +20,7 @@ The contract was verified on 2026-07-31 against Fireworks' [Usage & Cost Breakdo
 ## Account selection and migration
 
 Manage the account through `/usage`; see [provider target selection](../operations.md#choose-a-provider-target).
-Selections are stored as `selectedTargets.fireworks` in the user settings file.
+The built-in provider stores its selection as `selectedTargets.fireworks` in the user settings file. A [same-origin alias](./zai.md#same-origin-alias-providers) stores its selection separately under its own provider ID.
 The former `fireworksAccountId` field remains read-compatible: it supplies the selection in memory only when the generic value is absent.
 A successful explicit Fireworks account selection writes the generic field and removes the legacy field atomically; ordinary reads do not rewrite the file.
 

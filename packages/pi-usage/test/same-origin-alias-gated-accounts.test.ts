@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { createTuiHarness } from "@narumitw/pi-tui-kit/testing";
 import { afterEach, test, vi } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
 import { DEFAULT_USAGE_SETTINGS, type UsageSettingsRuntime, type UsageSettingsState } from "../src/settings.js";
@@ -81,8 +82,8 @@ function codexAccessToken(accountId: string): string {
 
 const codexToken = codexAccessToken("account-123");
 
-function codexContext(provider: string) {
-  const model = { id: "gpt-5.3-codex", name: "GPT-5.3 Codex", provider, baseUrl: "https://chatgpt.com/backend-api" };
+function codexContext(provider: string, variant = { id: "gpt-5.3-codex", name: "GPT-5.3 Codex" }) {
+  const model = { ...variant, provider, baseUrl: "https://chatgpt.com/backend-api" };
   const known = (candidate: string) => candidate === "openai-codex" || candidate === model.provider;
   const registry = {
     find: vi.fn((candidate: string, id: string) =>
@@ -138,19 +139,48 @@ test("a Codex alias never offers reset redemption, while the built-in openai-cod
   }
 });
 
+test("a Codex Spark alias reports its model-specific limit on the status line", async () => {
+  const spark = { id: "gpt-5.3-codex-spark", name: "GPT-5.3 Codex Spark" };
+  const h = codexContext("team-codex", spark);
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+    Response.json({
+      rate_limit: { primary_window: { used_percent: 80, limit_window_seconds: 18_000 } },
+      additional_rate_limits: [
+        {
+          limit_name: spark.name,
+          metered_feature: spark.id,
+          rate_limit: { primary_window: { used_percent: 10, limit_window_seconds: 18_000 } },
+        },
+      ],
+    }),
+  );
+  const mock = createMockPi();
+  usageExtension(mock.pi, {
+    credentialReader: () => undefined,
+    settingsRuntime: memorySettingsRuntime({ codexStatusPercentage: "used", codexStatusResetCountdown: false }),
+  });
+  try {
+    for (const handler of mock.events.get("session_start") ?? []) await handler({}, h.ctx);
+    await vi.waitFor(() => assert.equal(h.statuses.get("usage"), "codex spark 5h:10%"));
+  } finally {
+    await shutdownMockPi(mock, h.ctx);
+    fetch.mockRestore();
+  }
+});
+
 // ---------------------------------------------------------------------------
-// In the all-provider view, the final gated batch must revalidate the selected alias
-// account too, after its adapter's built-in account, so a credential rotation during
-// that batch never leaves the earlier account's report on screen.
+// In the all-provider view, a credential change during the final gated batch
+// must not leave the old account's usage on screen.
 // ---------------------------------------------------------------------------
 
 const anthropicOrigin = "https://api.anthropic.com";
 const claudeAliasId = "team-claude";
-const builtinAnthropicGrant = oauthGrant("sk-ant-oat-", "synthetic-builtin");
+const builtinGrantBefore = oauthGrant("sk-ant-oat-", "builtin-before");
+const builtinGrantAfter = oauthGrant("sk-ant-oat-", "builtin-after");
 const aliasGrantBefore = oauthGrant("sk-ant-oat-", "alias-before");
 const aliasGrantAfter = oauthGrant("sk-ant-oat-", "alias-after");
 
-function anthropicAliasContext(aliasCredential: { access: string }) {
+function anthropicAliasContext(credentials: Record<string, ReturnType<typeof oauthGrant>>) {
   const model = { id: "claude-sonnet-4-6", name: "Claude", provider: claudeAliasId, baseUrl: anthropicOrigin };
   const registry = {
     find: vi.fn((provider: string, id: string) => (provider === model.provider && id === model.id ? model : undefined)),
@@ -160,74 +190,126 @@ function anthropicAliasContext(aliasCredential: { access: string }) {
       provider === claudeAliasId || provider === "anthropic" ? { baseUrl: anthropicOrigin } : undefined,
     ),
     getProviderAuth: vi.fn(async (provider: string) => {
-      if (provider === claudeAliasId) return { source: "OAuth", auth: { apiKey: aliasCredential.access } };
-      if (provider === "anthropic") return { source: "OAuth", auth: { apiKey: builtinAnthropicGrant.access } };
-      return undefined;
+      const grant = credentials[provider];
+      return grant && { source: "OAuth", auth: { apiKey: grant.access } };
     }),
     getApiKeyAndHeaders: vi.fn(async (candidate: { provider: string }) => ({
       ok: true as const,
-      apiKey: candidate.provider === claudeAliasId ? aliasCredential.access : builtinAnthropicGrant.access,
+      apiKey: credentials[candidate.provider]?.access,
     })),
     getProviderAuthStatus: (provider: string) => ({
       configured: provider === claudeAliasId || provider === "anthropic",
     }),
     getProviderDisplayName: (provider: string) => (provider === claudeAliasId ? "Team Claude" : provider),
   };
-  const recorder = menuRecorder(["View all configured providers…", "Close"]);
-  const context = createMockContext({ mode: "rpc", model, modelRegistry: registry, select: recorder.select });
+  const context = createMockContext({ mode: "tui", model, modelRegistry: registry });
   Object.defineProperty(context.ctx, "model", { get: () => model });
-  return { ...context, ctx: context.ctx as ExtensionContext, model, registry, recorder };
+  return { ...context, ctx: context.ctx as ExtensionContext, registry };
 }
 
-test("the all-provider view revalidates a selected gated alias in the final batch, after its adapter's built-in account", async () => {
-  vi.stubEnv("ANTHROPIC_CUSTOM_HEADERS", "");
-  const aliasCredential = { access: aliasGrantBefore.access };
-  const h = anthropicAliasContext(aliasCredential);
-  const usedByAccess = new Map<string, number>([
-    [builtinAnthropicGrant.access, 8000],
-    [aliasGrantBefore.access, 1000],
-    [aliasGrantAfter.access, 2000],
-  ]);
-  const order: string[] = [];
-  let builtinFetches = 0;
-  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
-    const authorization = new Headers(init?.headers).get("Authorization") ?? "";
-    const access = /^Bearer\s+(.+)$/u.exec(authorization)?.[1] ?? authorization;
-    order.push(access);
-    const used = usedByAccess.get(access);
-    if (used === undefined) throw new Error(`unexpected credential ${access}`);
-    if (access === builtinAnthropicGrant.access && ++builtinFetches === 2)
-      aliasCredential.access = aliasGrantAfter.access;
-    return new Response(
-      JSON.stringify({
+test.each(["alias", "built-in"] as const)(
+  "the all-provider view does not publish old Anthropic usage when the %s account rotates during final revalidation",
+  async (rotatedAccount) => {
+    vi.stubEnv("ANTHROPIC_CUSTOM_HEADERS", "");
+    const credentials = { anthropic: builtinGrantBefore, [claudeAliasId]: aliasGrantBefore };
+    const h = anthropicAliasContext(credentials);
+    const frames: string[] = [];
+    let finalBatch = false;
+    Object.assign(h.ctx.ui, {
+      custom: async (factory: Parameters<ExtensionContext["ui"]["custom"]>[0]) => {
+        const harness = createTuiHarness({ width: 120, rows: 40 });
+        let menuScreen = false;
+        const running = harness.custom(async (...args) => {
+          const component = await factory(...args);
+          menuScreen = "__piTuiKitScreen" in component && component.__piTuiKitScreen === true;
+          finalBatch = !menuScreen && component.render(120).join("\n").includes("Revalidating subscription usage");
+          return component;
+        });
+        try {
+          await harness.waitForOpen();
+          if (menuScreen) {
+            frames.push(harness.render().join("\n"));
+            if (frames.length === 1) {
+              for (let row = 0; row < 3; row++) harness.press("tui.select.down");
+              harness.press("tui.select.confirm");
+            } else {
+              harness.press("ctrl+c");
+            }
+          }
+          return await running;
+        } finally {
+          harness.dispose();
+        }
+      },
+    });
+    let rotated = false;
+    let builtinReadsInFinalBatch = 0;
+    const triggerId = rotatedAccount === "alias" ? "anthropic" : claudeAliasId;
+    const getProviderAuth = h.registry.getProviderAuth.getMockImplementation();
+    assert.ok(getProviderAuth);
+    h.registry.getProviderAuth.mockImplementation(async (provider) => {
+      const auth = await getProviderAuth(provider);
+      if (finalBatch && provider === triggerId && !rotated) {
+        if (rotatedAccount === "alias") {
+          credentials[claudeAliasId] = aliasGrantAfter;
+        } else {
+          // Wait for both the built-in cache lookup and its own auth confirmation
+          // to read the old grant while alias auth is in flight.
+          await vi.waitFor(() => assert.ok(builtinReadsInFinalBatch >= 2));
+          credentials.anthropic = builtinGrantAfter;
+        }
+        rotated = true;
+      }
+      return auth;
+    });
+    const usedByAccess = new Map([
+      [builtinGrantBefore.access, 8000],
+      [builtinGrantAfter.access, 6000],
+      [aliasGrantBefore.access, 1000],
+      [aliasGrantAfter.access, 2000],
+    ]);
+    const queried = new Set<string>();
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
+      const access = new Headers(init?.headers).get("Authorization")?.replace(/^Bearer\s+/u, "") ?? "";
+      queried.add(access);
+      const used = usedByAccess.get(access);
+      assert.notEqual(used, undefined, `unexpected credential ${access}`);
+      return Response.json({
         extra_usage: { is_enabled: true, currency: "USD", decimal_places: 2, used_credits: used, monthly_limit: 10000 },
-      }),
-    );
-  });
-  const mock = createMockPi();
-  usageExtension(mock.pi, {
-    settingsRuntime: memorySettingsRuntime({ anthropicExtraUsage: true }),
-    credentialReader: (id) =>
-      structuredClone(
-        id === claudeAliasId ? { ...aliasGrantBefore, access: aliasCredential.access } : builtinAnthropicGrant,
-      ),
-  });
-  const command = mock.commands.get("usage");
-  assert.ok(command);
-  try {
-    for (const handler of mock.events.get("session_start") ?? []) await handler({}, h.ctx);
-    await command.handler("", h.ctx);
-    const allView = h.recorder.screens[1]?.title;
-    assert.ok(allView, `all-provider view did not render: ${JSON.stringify(h.recorder.screens)}`);
-    assert.match(allView, /Claude Extra Usage · Configured[\s\S]*?Used this month:\s+\$80\.00/);
-    assert.match(allView, /Claude Extra Usage · Current[\s\S]*?Used this month:\s+\$20\.00/);
-    assert.doesNotMatch(allView, /\$10\.00/);
-    const firstBuiltin = order.indexOf(builtinAnthropicGrant.access);
-    const secondBuiltin = order.indexOf(builtinAnthropicGrant.access, firstBuiltin + 1);
-    assert.ok(firstBuiltin >= 0 && secondBuiltin > firstBuiltin, `built-in account order: ${JSON.stringify(order)}`);
-    assert.equal(order[secondBuiltin + 1], aliasGrantAfter.access);
-  } finally {
-    await shutdownMockPi(mock, h.ctx);
-    fetch.mockRestore();
-  }
-});
+      });
+    });
+    const mock = createMockPi();
+    usageExtension(mock.pi, {
+      settingsRuntime: memorySettingsRuntime({ anthropicExtraUsage: true }),
+      credentialReader: (id) => {
+        if (finalBatch && id === "anthropic") builtinReadsInFinalBatch++;
+        return id === "anthropic" || id === claudeAliasId ? credentials[id] : undefined;
+      },
+    });
+    const command = mock.commands.get("usage");
+    assert.ok(command);
+    try {
+      for (const handler of mock.events.get("session_start") ?? []) await handler({}, h.ctx);
+      await vi.waitFor(() => assert.equal(h.statuses.get("usage"), "anthropic $90.00 left"));
+      await command.handler("", h.ctx);
+      assert.ok(rotated, "the credential did not rotate during final revalidation");
+      assert.ok(queried.has(builtinGrantBefore.access));
+      const allView = frames[1];
+      assert.ok(allView, `all-provider view did not render: ${JSON.stringify(frames)}`);
+      if (rotatedAccount === "alias") {
+        assert.match(allView, /Claude Extra Usage · Configured[\s\S]*?Used this month:\s+\$80\.00/);
+        assert.match(allView, /Claude Extra Usage · Current[\s\S]*?Used this month:\s+\$20\.00/);
+        assert.doesNotMatch(allView, /\$10\.00/);
+      } else {
+        assert.match(allView, /Claude Extra Usage · Current[\s\S]*?Used this month:\s+\$10\.00/);
+        assert.doesNotMatch(allView, /\$80\.00/);
+        if (allView.includes("Claude Extra Usage · Configured")) {
+          assert.match(allView, /Claude Extra Usage · Configured[\s\S]*?Used this month:\s+\$60\.00/);
+        }
+      }
+    } finally {
+      await shutdownMockPi(mock, h.ctx);
+      fetch.mockRestore();
+    }
+  },
+);

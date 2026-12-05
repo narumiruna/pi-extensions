@@ -5,7 +5,8 @@ import { createMockContext, createMockPi } from "../../../test/support.js";
 import { queryProviderUsage, resolveUsageAuth, SUPPORTED_ADAPTERS } from "../src/query.js";
 import type { PiModel } from "../src/types.js";
 import usageExtension from "../src/usage.js";
-import { queryUsage } from "./fixtures/usage-client.js";
+import type { UsageCapabilitiesRequestV1, UsageCapabilitiesResultV1 } from "../src/usage-api-types.js";
+import { queryUsage, type UsageChangedV1 } from "./fixtures/usage-client.js";
 
 const adapterId = "zai-coding-cn";
 const aliasId = "team-zai-coding-cn";
@@ -111,8 +112,14 @@ function mockQuota() {
   const requests: Array<{ url: string; authorization: string | null }> = [];
   const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = String(input);
-    requests.push({ url, authorization: new Headers(init?.headers).get("Authorization") });
-    return Response.json(url.endsWith("/subscription/list") ? { code: 200, success: true, data: [] } : quota);
+    const authorization = new Headers(init?.headers).get("Authorization");
+    requests.push({ url, authorization });
+    const limits = quota.data.limits.map((limit) =>
+      authorization === builtinKey && limit.unit === 3 ? { ...limit, percentage: 50 } : limit,
+    );
+    return Response.json(
+      url.endsWith("/subscription/list") ? { code: 200, success: true, data: [] } : { ...quota, data: { limits } },
+    );
   });
   return { requests, fetch };
 }
@@ -331,10 +338,8 @@ test("alias auth resolution keys every registry lookup by the selected provider 
     h.registry.getProviderAuth.mock.calls.map((call) => call[0]),
     [aliasId],
   );
-  assert.deepEqual(
-    h.registry.getProvider.mock.calls.map((call) => call[0]),
-    [aliasId],
-  );
+  assert.ok(h.registry.getProvider.mock.calls.length >= 1);
+  assert.ok(h.registry.getProvider.mock.calls.every(([provider]) => provider === aliasId));
   for (const call of h.registry.getApiKeyAndHeaders.mock.calls) {
     assert.equal(call[0]?.provider, aliasId);
   }
@@ -368,7 +373,7 @@ test("the read-only usage API refreshes the selected provider's alias id", async
   }
 });
 
-test("a cache entry shared by an alias and its built-in adapter keeps each row's own display name", async () => {
+test("an alias and its built-in provider keep their own display names even with the same credential", async () => {
   const h = harness({ auth: { auth: { apiKey: builtinKey }, source: "synthetic builtin" } });
   const mock = createMockPi();
   usageExtension(mock.pi, { credentialReader: () => undefined });
@@ -398,24 +403,116 @@ test("a cache entry shared by an alias and its built-in adapter keeps each row's
   }
 });
 
-test("cache changes for the aliased adapter notify the exposed alias id as well", async () => {
+test("concurrent Z.AI alias and built-in refreshes both return their own account's usage", async () => {
   const h = harness();
   const mock = createMockPi();
   usageExtension(mock.pi, { credentialReader: () => undefined });
   const { fetch } = mockQuota();
-  const changes: Array<{ providerId: string; reason: string }> = [];
-  const off = mock.eventBus.on("usage:changed:v1", (event) => {
-    changes.push(event as { providerId: string; reason: string });
-  });
   try {
     for (const handler of mock.events.get("session_start") ?? []) await handler({}, h.ctx);
-    const result = await queryUsage({ events: mock.eventBus }, h.ctx, { providerId: aliasId, refresh: true });
-    assert.equal(result.status, "ready");
-    const updated = changes.filter((change) => change.reason === "updated").map((change) => change.providerId);
-    assert.ok(updated.includes(adapterId), `adapter not notified: ${JSON.stringify(changes)}`);
-    assert.ok(updated.includes(aliasId), `alias not notified: ${JSON.stringify(changes)}`);
+    await vi.waitFor(() => assert.match(h.statuses.get("usage") ?? "", /87%/));
+    const [alias, builtin] = await Promise.all([
+      queryUsage({ events: mock.eventBus }, h.ctx, { providerId: aliasId, refresh: true }),
+      queryUsage({ events: mock.eventBus }, h.ctx, { providerId: adapterId, refresh: true }),
+    ]);
+    assert.ok(alias.status === "ready", JSON.stringify(alias));
+    assert.ok(builtin.status === "ready", JSON.stringify(builtin));
+    assert.equal(alias.report.buckets.find((bucket) => bucket.id === "five-hour")?.remaining, 87);
+    assert.equal(builtin.report.buckets.find((bucket) => bucket.id === "five-hour")?.remaining, 50);
   } finally {
+    await shutdownMockPi(mock, h.ctx);
+    fetch.mockRestore();
+  }
+});
+
+test("refreshing the built-in Z.AI account does not evict alias usage before the next turn", async () => {
+  const h = harness();
+  const mock = createMockPi();
+  usageExtension(mock.pi, { credentialReader: () => undefined });
+  const { requests, fetch } = mockQuota();
+  try {
+    for (const handler of mock.events.get("session_start") ?? []) await handler({}, h.ctx);
+    await vi.waitFor(() => assert.match(h.statuses.get("usage") ?? "", /87%/));
+    const beforeBuiltin = requests.length;
+    const builtin = await queryUsage({ events: mock.eventBus }, h.ctx, { providerId: adapterId, refresh: true });
+    assert.ok(builtin.status === "ready", JSON.stringify(builtin));
+    assert.ok(requests.slice(beforeBuiltin).some((request) => request.authorization === builtinKey));
+    const setStatus = vi.spyOn(h.ctx.ui, "setStatus");
+    for (const handler of mock.events.get("turn_start") ?? []) await handler({}, h.ctx);
+    await vi.waitFor(() =>
+      assert.ok(setStatus.mock.calls.some(([key, text]) => key === "usage" && /87%/.test(text ?? ""))),
+    );
+    assert.ok(!requests.slice(beforeBuiltin).some((request) => request.authorization === aliasKey));
+  } finally {
+    await shutdownMockPi(mock, h.ctx);
+    fetch.mockRestore();
+  }
+});
+
+test("Z.AI cache updates notify only the refreshed provider ID; session invalidation notifies both", async () => {
+  const h = harness();
+  const mock = createMockPi();
+  usageExtension(mock.pi, { credentialReader: () => undefined });
+  const { fetch } = mockQuota();
+  const changes: UsageChangedV1[] = [];
+  const off = mock.eventBus.on("usage:changed:v1", (event) => changes.push(event as UsageChangedV1));
+  try {
+    for (const handler of mock.events.get("session_start") ?? []) await handler({}, h.ctx);
+    await vi.waitFor(() => assert.match(h.statuses.get("usage") ?? "", /87%/));
+    for (const providerId of [aliasId, adapterId]) {
+      changes.length = 0;
+      const result = await queryUsage({ events: mock.eventBus }, h.ctx, { providerId, refresh: true });
+      assert.equal(result.status, "ready");
+      assert.deepEqual(
+        changes.filter((change) => change.reason === "updated").map((change) => change.providerId),
+        [providerId],
+      );
+    }
+    changes.length = 0;
+  } finally {
+    await shutdownMockPi(mock, h.ctx);
     off();
+    fetch.mockRestore();
+  }
+  assert.deepEqual(
+    new Set(changes.filter((change) => change.reason === "invalidated").map((change) => change.providerId)),
+    new Set([aliasId, adapterId]),
+  );
+});
+
+test("capabilities prefer an exact built-in ID over another adapter's official origin", async () => {
+  const deepseekBaseUrl = "https://api.deepseek.com/v1";
+  const h = harness({ model: aliasModel({ provider: adapterId, baseUrl: deepseekBaseUrl }) });
+  h.registry.getProvider.mockImplementation((provider) =>
+    provider === adapterId ? { baseUrl: deepseekBaseUrl } : undefined,
+  );
+  const mock = createMockPi();
+  usageExtension(mock.pi, { credentialReader: () => undefined });
+  const { fetch } = mockQuota();
+  try {
+    for (const handler of mock.events.get("session_start") ?? []) await handler({}, h.ctx);
+    let offered: Promise<UsageCapabilitiesResultV1> | undefined;
+    const request: UsageCapabilitiesRequestV1 = {
+      session: h.ctx.sessionManager,
+      sessionId: h.ctx.sessionManager.getSessionId(),
+      providerId: adapterId,
+      signal: new AbortController().signal,
+      respond(result) {
+        offered = Promise.resolve(result);
+        return true;
+      },
+    };
+    mock.eventBus.emit("usage:capabilities:v1", request);
+    assert.ok(offered, "capabilities request was not accepted");
+    assert.deepEqual(await offered, {
+      status: "ready",
+      providerId: adapterId,
+      supported: true,
+      measurements: ["quota", "reset-time"],
+      supportsRefresh: true,
+    });
+    assert.equal(fetch.mock.calls.length, 0);
+  } finally {
     await shutdownMockPi(mock, h.ctx);
     fetch.mockRestore();
   }

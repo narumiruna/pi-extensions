@@ -1,5 +1,5 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { sameOriginAliasProviderId, usageAdapters } from "./query.js";
+import { resolveUsageAdapter } from "./query.js";
 import type { UsageReport } from "./types.js";
 import type {
   UsageApi,
@@ -19,7 +19,6 @@ import type {
 export type { UsageApi, UsageApiCallbacks, UsageQueryResultV1 } from "./usage-api-types.js";
 
 const DEADLINE_MS = 15_000;
-const supportedProviders = new Set(usageAdapters().map((adapter) => adapter.id));
 // Potential normalized fields, not entitlement or the current auth mode. Native OpenAI can
 // optionally use companion app/plan quota windows, but does not expose Codex credit balance.
 const measurements: Readonly<Record<string, readonly UsageMeasurementV1[]>> = {
@@ -68,7 +67,6 @@ type SessionState = {
   model: string;
   policy: string;
   exposed: Set<string>;
-  aliasAdapters: Map<string, string>;
   tasks: Set<Task>;
   refreshes: Map<string, Task>;
 };
@@ -154,7 +152,6 @@ export function registerUsageApi(pi: Pick<ExtensionAPI, "events">, callbacks: Us
     state.generation = ++generation;
     const exposed = [...state.exposed];
     state.exposed.clear();
-    state.aliasAdapters.clear();
     for (const task of [...state.tasks]) task.cancel("stale-context");
     for (const providerId of exposed) emit(state, providerId, "invalidated");
   }
@@ -263,27 +260,20 @@ export function registerUsageApi(pi: Pick<ExtensionAPI, "events">, callbacks: Us
           checkCurrent();
           if (!wasReady) return finish(failure("not-ready", providerId));
           if (providerId === undefined) return finish(failure("no-model"));
-          const aliasAdapterId =
-            providerId === ctx.model?.provider
-              ? usageAdapters().find((candidate) => sameOriginAliasProviderId(ctx, candidate) === providerId)?.id
-              : undefined;
-          const supported = supportedProviders.has(providerId) || aliasAdapterId !== undefined;
+          const adapter = resolveUsageAdapter(ctx, providerId);
           // Only registered providers can expose usage data. Unknown IDs must not create
           // unbounded session state or a notification burst on the next invalidation.
-          if (supported) state.exposed.add(providerId);
-          if (supported && aliasAdapterId !== undefined && aliasAdapterId !== providerId) {
-            state.aliasAdapters.set(providerId, aliasAdapterId);
-          }
+          if (adapter) state.exposed.add(providerId);
           if (!query) {
             return finish({
               status: "ready",
               providerId,
-              supported,
-              measurements: supported ? [...(measurements[aliasAdapterId ?? providerId] ?? [])] : [],
-              supportsRefresh: supported,
+              supported: adapter !== undefined,
+              measurements: adapter ? [...(measurements[adapter.id] ?? [])] : [],
+              supportsRefresh: adapter !== undefined,
             });
           }
-          if (!supported) return finish(failure("unsupported", providerId));
+          if (!adapter) return finish(failure("unsupported", providerId));
           // Pi has no public network-free proof of effective auth overrides/custom headers.
           // Do not resolve auth, credential sources, or targets, even for an existing cache entry.
           if (!request.refresh) return finish(failure("cache-miss", providerId));
@@ -341,7 +331,6 @@ export function registerUsageApi(pi: Pick<ExtensionAPI, "events">, callbacks: Us
         model: modelSnapshot(ctx),
         policy: callbacks.policyIdentity(),
         exposed: new Set(),
-        aliasAdapters: new Map(),
         tasks: new Set(),
         refreshes: new Map(),
       };
@@ -374,9 +363,6 @@ export function registerUsageApi(pi: Pick<ExtensionAPI, "events">, callbacks: Us
       // Cache publication/eviction is not refresh supersession. The runtime owns cache state;
       // cancelling here would abort a query on its own publication or native invalidation.
       emit(state, providerId, reason);
-      for (const [aliasId, adapterId] of state.aliasAdapters) {
-        if (adapterId === providerId) emit(state, aliasId, reason);
-      }
     },
   };
 }

@@ -10,6 +10,7 @@ import { resolveUsageAuth, SUPPORTED_ADAPTERS } from "../src/query.js";
 import { DEFAULT_USAGE_SETTINGS, type UsageSettingsRuntime, type UsageSettingsState } from "../src/settings.js";
 import type { PiModel } from "../src/types.js";
 import usageExtension from "../src/usage.js";
+import type { UsageChangedV1 } from "./fixtures/usage-client.js";
 
 initTheme("dark", false);
 
@@ -295,12 +296,14 @@ function fireworksAliasHarness(options: { selectedTargets?: Record<string, strin
   };
 }
 
-test("a target-enabled alias's selection-required picker resolves the selected account, so selection persists", async () => {
-  const h = fireworksAliasHarness();
+test("selecting a Fireworks alias account preserves the built-in provider's disjoint selection", async () => {
+  const h = fireworksAliasHarness({ selectedTargets: { fireworks: "acme" } });
   try {
     h.menuSelections.push("Select account…", "Close");
     await h.command.handler("", h.ctx);
-    assert.equal(h.settings.state().settings.selectedTargets.fireworks, "team-two");
+    const expectedTargets = { fireworks: "acme", [fireworksAliasId]: "team-two" };
+    assert.deepEqual(h.settings.state().settings.selectedTargets, expectedTargets);
+    assert.deepEqual(h.settings.state().document?.selectedTargets, expectedTargets);
     for (const request of h.requests.filter((request) => request.url.includes("/v1/accounts?"))) {
       assert.equal(request.authorization, `Bearer ${fireworksAliasKey}`);
     }
@@ -308,7 +311,7 @@ test("a target-enabled alias's selection-required picker resolves the selected a
     assert.ok(billing);
     assert.equal(billing.authorization, `Bearer ${fireworksAliasKey}`);
     assert.ok(!h.requests.some((request) => request.authorization === `Bearer ${fireworksBuiltinKey}`));
-    assert.ok(h.targetPickerTitles.some((title) => title.startsWith("Select account for Fireworks")));
+    assert.deepEqual(h.targetPickerTitles, ["Select account for Team Fireworks"]);
   } finally {
     await shutdownMockPi(h.mock, h.ctx);
     h.fetch.mockRestore();
@@ -316,7 +319,7 @@ test("a target-enabled alias's selection-required picker resolves the selected a
 });
 
 test("a target-enabled alias's ready-state Change account picker lists the selected account's choices", async () => {
-  const h = fireworksAliasHarness({ selectedTargets: { fireworks: "team-one" } });
+  const h = fireworksAliasHarness({ selectedTargets: { [fireworksAliasId]: "team-one" } });
   try {
     h.menuSelections.push("Change account…", "Close");
     await h.command.handler("", h.ctx);
@@ -326,7 +329,8 @@ test("a target-enabled alias's ready-state Change account picker lists the selec
     for (const request of h.requests.filter((request) => request.url.includes("/v1/accounts?"))) {
       assert.equal(request.authorization, `Bearer ${fireworksAliasKey}`);
     }
-    assert.equal(h.settings.state().settings.selectedTargets.fireworks, "team-two");
+    assert.deepEqual(h.targetPickerTitles, ["Select account for Team Fireworks"]);
+    assert.deepEqual(h.settings.state().settings.selectedTargets, { [fireworksAliasId]: "team-two" });
     const billing = h.requests.find((request) => request.url.includes("/v1/accounts/team-two/billing/summary"));
     assert.ok(billing);
     assert.equal(billing.authorization, `Bearer ${fireworksAliasKey}`);
@@ -544,6 +548,11 @@ test("a committed OpenAI policy change clears a selected alias's status, and a c
     settingsRuntime: runtime,
     credentialReader: (id) => (id === openaiAliasId ? aliasGrant : id === "openai-codex" ? codexGrant : undefined),
   });
+  const invalidated = new Set<string>();
+  const off = mock.eventBus.on("usage:changed:v1", (event) => {
+    const change = event as UsageChangedV1;
+    if (change.reason === "invalidated") invalidated.add(change.providerId);
+  });
   let stage = 0;
   let clearedAtCommit = false;
   let cancelledApplying = false;
@@ -590,6 +599,7 @@ test("a committed OpenAI policy change clears a selected alias's status, and a c
     await vi.waitFor(() => assert.match(h.statuses.get("usage") ?? "", /^chatgpt plan 80%/));
     await command.handler("", h.ctx);
     assert.equal(clearedAtCommit, true);
+    assert.ok(invalidated.has(openaiAliasId), "the policy change did not invalidate the alias's usage");
     assert.ok(
       cancelledApplying,
       `settings flow stalled: ${JSON.stringify({ stage, titles, notifications: h.notifications })}`,
@@ -606,7 +616,8 @@ test("a committed OpenAI policy change clears a selected alias's status, and a c
     for (const handler of mock.events.get("turn_start") ?? []) await handler({}, h.ctx);
     await vi.waitFor(() => assert.equal(h.statuses.get("usage"), "chatgpt usage: web only"));
   } finally {
-    for (const handler of mock.events.get("session_shutdown") ?? []) await handler({}, h.ctx);
+    off();
+    await shutdownMockPi(mock, h.ctx);
     fetch.mockRestore();
   }
 });

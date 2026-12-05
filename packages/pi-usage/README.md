@@ -121,8 +121,8 @@ See the [provider guides](./docs/providers/README.md) for each provider's values
 Credential candidates are collected synchronously in memory after any compatible readiness promises settle, and are not cached, persisted, logged, formatted, or appended to the Pi session.
 The protocols carry no account name or extension identity.
 Only the selected provider's exact runtime match is used, and secrets are sent only to its validated official origin.
-Credentials resolved for custom provider base URLs are never forwarded to the providers' official usage endpoints.
-The one exception is a same-origin alias provider: a custom provider id whose selected model and registration resolve to an adapter's official origin queries that adapter's endpoints, and its own credential still only reaches the official origin it was registered for.
+Credentials for custom provider origins are not forwarded to a different origin for usage reporting.
+A [same-origin alias](./docs/providers/zai.md#same-origin-alias-providers) can use its own credential when its selected model, registration, and usage endpoint share an official HTTPS origin.
 
 Native OpenAI tokens are never forwarded to ChatGPT backend endpoints; optional companion requests use only the independently validated Codex login.
 See the [provider guides](./docs/providers/README.md) for provider-specific credential and destination boundaries.

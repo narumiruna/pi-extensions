@@ -49,19 +49,17 @@ After installing the fix, an account owner can compare `/usage` and the statusli
 A custom provider id whose selected model and provider registration reuse `zai` or `zai-coding-cn`'s official origin (`https://api.z.ai` or `https://open.bigmodel.cn`) reports quota through the matching adapter: `/usage`, the statusline, and the read-only usage API query the adapter's fixed official endpoints while resolving the alias provider's own registration, credentials, and display name.
 This covers a second GLM Coding Plan account registered under a different provider id on the same host, so each account's `/usage` entry reports that account's own plan.
 
-All alias conditions must hold, and the query fails closed otherwise: the selected model's base URL origin must be official for the adapter, the provider registration's base URL origin must be official, and any resolved provider auth base URL origin must be official.
-A proxy or non-official origin anywhere keeps the custom id unsupported or fails authentication before any request is sent.
-The alias never widens credential destinations: the selected account's credential is sent only to the same official origin it was registered for.
+Alias credentials can go only to the official HTTPS origin shared by the selected model, the provider registration, and the usage endpoints. An origin is the scheme, host, and port. Any base URL returned by auth must also match that origin. Alias requests do not follow redirects.
+Adapters with a different model and usage origin do not support aliases on that model origin. For example, MiniMax China on `api.minimax.cn`, GitHub Copilot, and xAI remain available through their built-in IDs. Native OpenAI aliases can show local plan status; companion requests use the separate built-in Codex credential.
 
 Queries resolve the selected provider's own account at all times.
 The `/usage` menu's configured-adapter entries continue to resolve each adapter id's own account, so listing `zai-coding-cn` never mixes in the alias account.
 While an alias is selected, the configured-provider and all-provider `/usage` views keep the built-in adapter's own account row distinct from the alias row, so both accounts stay viewable side by side.
 Each outcome's exported `ProviderUsageState.identityProviderId` carries that account identity: the alias provider id while an alias is selected, otherwise the adapter id.
-Reports and cached state stay keyed by the adapter id, and the credential is part of the cache fingerprint, so switching accounts invalidates the previous report and re-queries.
-An account registered under both the built-in id and an alias shares one cache entry, and each row keeps its own display name.
-Target-enabled adapters resolve target discovery, picker revalidation, and the post-selection refresh with the selected account's own credential, so the picker always lists the selected account's targets.
-In the all-provider view, a selected alias of a policy-gated adapter (OpenAI companion usage or Claude extra usage) is revalidated in the final batch with the other gated accounts, after its adapter's built-in account, so a credential change during that batch cannot leave the earlier account's report on screen.
-The statusline label keeps the adapter's form (`zai`), while `/usage` titles use the alias provider's display name.
-Usage API responses label the report with the requested alias id; internal cache and state keys stay on the adapter id.
+Refreshes, cache entries, and saved billing targets belong to the provider ID. Refreshing the built-in account does not replace the alias report, even when both registrations use the same credential. Credential changes invalidate the affected account's report.
+The target picker lists targets for the selected account and writes its choice to `selectedTargets` under that account's provider ID.
+For OpenAI companion usage and Claude extra usage, the all-provider view checks both account identities after the final batch. It retries a changed account and does not show its previous figures if the account changes again.
+The statusline uses the adapter's label (`zai`) and the selected model's quota group. `/usage` titles show the alias display name.
+Usage API responses and cache change events use the requested provider ID. Internal reports use the adapter ID for endpoints and formatting.
 
 Alias support is verified with synthetic credentials in deterministic runtime tests, including anti-pattern pins that registry and credential lookups are keyed by the alias provider id and never silently resolve a different account's credentials.
