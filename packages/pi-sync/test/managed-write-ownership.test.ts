@@ -24,14 +24,17 @@ beforeEach(async (context) => {
   await peer.start();
 });
 
-test("Pull refuses a managed file write until the other Pi exits", async () => {
+test("a peer blocks Pull before a backup or transaction is created", async () => {
+  const state = path.join(fixture.agent, "pi-sync");
+  const recordStart = writer.records.length;
   await writer.command("/sync pull --force --yes", () => false);
-  assert.ok(
-    writer.records.some(
-      ({ method, message }) =>
-        method === "notify" && /Another Pi process uses this agent directory/u.test(String(message)),
-    ),
-  );
+  const refusal = writer.records
+    .slice(recordStart)
+    .find(({ method, notifyType }) => method === "notify" && notifyType === "error");
+  assert.match(String(refusal?.message), /Another Pi process uses this agent directory/u);
+  assert.doesNotMatch(String(refusal?.message), /outcome is not verified|Local backup:/u);
+  await assert.rejects(fs.access(path.join(state, "backups")), { code: "ENOENT" });
+  await assert.rejects(fs.access(path.join(state, "transactions")), { code: "ENOENT" });
   assert.equal(await fs.readFile(target, "utf8"), "new local edit\n");
   await peer.close();
   await writer.command("/sync pull --force --yes", () => false);

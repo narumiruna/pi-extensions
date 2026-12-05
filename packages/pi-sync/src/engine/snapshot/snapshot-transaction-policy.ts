@@ -45,6 +45,7 @@ export interface TransactionJournalPolicy {
 export type TransactionOptions = SyncSelectionConfig &
   Pick<SnapshotOptions, "signal" | "validateMutation" | "validateApplyReview"> & {
     sessionDir?: string;
+    onApplyStart?: () => void;
     protectedTargets?: readonly string[];
     expectedPreimages?: ReadonlyMap<string, string>;
     resolveConfiguredSessionDir?: boolean;

@@ -58,7 +58,7 @@ export async function applySnapshot(
     | "validateMutation"
     | "validateApplyReview"
     | "expectedFileHashes"
-  > & { reviewedLocal?: Pick<Snapshot, "files"> } = {},
+  > & { reviewedLocal?: Pick<Snapshot, "files">; onApplyStart?: () => void } = {},
 ) {
   requireLegacyTransferPolicy(snapshot);
   assertSnapshotExcludesDebugLog(snapshot);

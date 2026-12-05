@@ -43,6 +43,7 @@ export function installLocalHost() {
     },
     allowConfigMigration: () => inspectLegacyOwner(getEngineRoot()).allowed,
     validateWrite: () => assertLegacyOwnerAllowsWrite(getEngineRoot()),
+    requireExclusiveLocalWriter: () => requireOwner().presence.requireExclusiveWriter(),
     mutate: async (target, action) => {
       const owner = requireOwner();
       return withFileMutationQueue(target, async () => {

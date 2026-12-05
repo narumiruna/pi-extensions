@@ -6,7 +6,7 @@ import path from "node:path";
 import { test } from "vitest";
 import { expectedRemoteHead, type RemoteHead, type SyncBackend } from "../src/engine/backends/sync-backend.js";
 import type { CommandOptions } from "../src/engine/commands/command-types.js";
-import { configureEngineHost, type EngineContext } from "../src/engine/host.js";
+import { configureEngineHost, type EngineContext, engineHost } from "../src/engine/host.js";
 import { loadConfig, loadSettingsConfig } from "../src/engine/settings/config.js";
 import { updateSyncSetup } from "../src/engine/settings/settings-management.js";
 import { snapshotOptionsForContext } from "../src/engine/snapshot/session-paths.js";
@@ -16,7 +16,7 @@ import { readStateForConfig } from "../src/engine/state/sync-state-store.js";
 import { ContinuousError } from "../src/engine/sync/continuous-errors.js";
 import { applyMergedSnapshot, preflightMergedTargets } from "../src/engine/sync/merge-apply.js";
 import { inspectSync } from "../src/engine/sync/sync-inspection.js";
-import { push, rollback, syncBoth } from "../src/engine/sync/sync-mutations.js";
+import { pull, push, rollback, syncBoth } from "../src/engine/sync/sync-mutations.js";
 
 const options: CommandOptions = {
   args: [],
@@ -173,6 +173,44 @@ test("an empty explicit include still inspects, publishes and merges a scoped se
       ["cache/keep.txt", "custom.txt", "notes.txt"],
     );
   }));
+
+for (const admitted of [false, true]) {
+  test(`Pull reports ${admitted ? "an unknown outcome after write admission" : "no apply when a peer appears late"}`, () =>
+    fixture(async (root, ctx, remote) => {
+      const target = path.join(root, "notes.txt");
+      await fs.writeFile(target, "remote version");
+      const config = await loadConfig();
+      await syncBoth(ctx, options, remote.factory);
+      const baseline = await readStateForConfig(config);
+      await fs.writeFile(target, "local version");
+      let preflightChecked = false;
+      let first = true;
+      configureEngineHost({
+        ...engineHost(),
+        async requireExclusiveLocalWriter() {
+          preflightChecked = true;
+        },
+        async protectSessionWrite(targets, action) {
+          if (!first || !targets.includes(target)) return action();
+          first = false;
+          assert.equal(preflightChecked, true);
+          if (!admitted) throw new Error("Another Pi process uses this agent directory.");
+          await action();
+          assert.equal(await fs.readFile(target, "utf8"), "remote version");
+          throw new Error("Test: write guard cleanup failed.");
+        },
+      });
+      await assert.rejects(
+        pull(ctx, { ...options, force: true }, remote.factory),
+        admitted
+          ? /outcome is not verified.*Test: write guard cleanup failed/u
+          : /Pull stopped before applying local files\. Another Pi process/u,
+      );
+      assert.equal(first, false);
+      assert.equal(await fs.readFile(target, "utf8"), "local version");
+      assert.deepEqual(await readStateForConfig(config), baseline);
+    }));
+}
 
 for (const branch of ["remote only", "matching local subset"]) {
   for (const change of ["none", "local", "remote", "remote after review check", "settings", "session storage"]) {

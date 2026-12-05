@@ -7,7 +7,11 @@ import {
   SyncBackendConflictError,
 } from "../backends/sync-backend.js";
 import type { CommandOptions } from "../commands/command-types.js";
-import type { EngineContext as ExtensionCommandContext, EngineContext as ExtensionContext } from "../host.js";
+import {
+  type EngineContext as ExtensionCommandContext,
+  type EngineContext as ExtensionContext,
+  engineHost,
+} from "../host.js";
 import { loadConfig, loadConfigForCheck, syncCheckConfigFingerprint } from "../settings/config.js";
 import type { AnySyncConfig } from "../settings/settings-types.js";
 import {
@@ -650,6 +654,8 @@ export async function pull(
   if (!sameRemoteHead(backend, head, await backend.readHead(options.signal)))
     throw new Error("Remote changed during pull review.");
   validateMutation();
+  await engineHost().requireExclusiveLocalWriter?.();
+  validateMutation();
   const restorePoint = action ? await backupDirectionalSnapshot(local, options.signal) : undefined;
   const backup =
     restorePoint?.backupPath ?? (await backupLocal(config.snapshotIdentity, snapshotOptions, options.signal));
@@ -692,12 +698,7 @@ export async function pull(
       head,
       protectedPaths: reviewedProtectedPaths,
       signal: options.signal,
-      onCommit: action
-        ? () => {
-            options.onCommit?.();
-            mayHaveApplied = true;
-          }
-        : options.onCommit,
+      onCommit: options.onCommit,
       validateMutation,
       validateSettings: action
         ? async () => {
@@ -709,14 +710,14 @@ export async function pull(
       effectiveRoot: Boolean(action),
     });
     applyGuards.validateMutation();
-    if (!action) {
-      options.onCommit?.();
-      mayHaveApplied = true;
-    }
+    if (!action) options.onCommit?.();
     const lastFileHashes = await applySnapshot(physical, protectedPaths, {
       ...snapshotOptions,
       sessionDir: applySessionDir,
       ...applyGuards,
+      onApplyStart: () => {
+        mayHaveApplied = true;
+      },
       ...(action || config.scope === "agent-directory" || sizeLimited ? { reviewedLocal: local } : {}),
       expectedFileHashes: config.localFields?.length
         ? { "settings.json": fileHashMap(local)["settings.json"] ?? null }
@@ -746,7 +747,8 @@ export async function pull(
   } catch (error) {
     if (options.signal?.aborted && !mayHaveApplied) throw error;
     const outcome = installed ? "applied" : mayHaveApplied ? "unknown" : "not-applied";
-    const restore = error instanceof LocalBackupVerificationError ? "" : localRestoreGuidance(backup);
+    const restore =
+      outcome === "not-applied" || error instanceof LocalBackupVerificationError ? "" : localRestoreGuidance(backup);
     const failure = new PullOutcomeError(outcome, [restore, errorMessage(error)].filter(Boolean).join(" "), error);
     if (error instanceof AggregateError) throw new AggregateError(error.errors, failure.message, { cause: failure });
     throw failure;
