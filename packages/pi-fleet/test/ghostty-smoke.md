@@ -26,6 +26,16 @@ npm run smoke:pi-fleet:ghostty
 6. The child uses `session_bus` to send one correlated reply that does not trigger a parent model turn.
 7. The script closes only the terminal id returned by Ghostty and removes its launcher, socket, and manifest.
 
+## Alternate profile smoke without a model turn
+
+Use a dedicated Ghostty instance with a temporary home. Do not use your normal Pi settings or credentials.
+
+1. Create a default profile and a second profile with a path that contains spaces. In both profiles, add the built Fleet extension to `settings.json`. Give the profiles distinct values for `hideThinkingBlock` and distinct fake API keys for the same provider in `auth.json`.
+2. From the focused Ghostty pane, start Pi with the alternate profile selected by `--agent-dir`. Use `PI_CODING_AGENT_DIR` instead on Pi versions older than 1.7.0.
+3. Run `/fleet` and create a Ghostty split in a different working directory. Leave the first task blank. Expect Fleet to report the child as ready.
+4. In the child, use a temporary diagnostic extension to check `getAgentDir()`, `pi.getSettings().hideThinkingBlock`, and the result of `ctx.modelRegistry.getApiKeyForProvider()` for the fake provider. Compare the key locally without printing it. Expect all three results to match the alternate profile.
+5. Repeat the split with a default-profile parent. Expect the child to read the default profile and reach readiness. Close both sessions and remove the temporary profiles.
+
 ## Deterministic coverage
 
 - `ghostty.test.ts` covers version gating, all split directions, positional arguments, cancellation, Automation denial, missing focus, and stale ownership.

@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { chmod, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { homedir } from "node:os";
+import { join, relative } from "node:path";
+import { CONFIG_DIR_NAME } from "@earendil-works/pi-coding-agent";
 import { test } from "vitest";
+import { createPiLauncher } from "../src/launcher.js";
 import { PiInvocationError, resolvePiInvocation } from "../src/pi-invocation.js";
 
 async function fixture(run: (root: string) => Promise<void>): Promise<void> {
@@ -13,12 +17,12 @@ async function fixture(run: (root: string) => Promise<void>): Promise<void> {
   }
 }
 
-async function createCorePackage(root: string): Promise<string> {
+async function createCorePackage(root: string, version = "1.8.0"): Promise<string> {
   const packageDirectory = join(root, "core package");
   await mkdir(join(packageDirectory, "dist"), { recursive: true });
   await writeFile(
     join(packageDirectory, "package.json"),
-    JSON.stringify({ name: "@earendil-works/pi-coding-agent", bin: { pi: "dist/cli.js" } }),
+    JSON.stringify({ name: "@earendil-works/pi-coding-agent", version, bin: { pi: "dist/cli.js" } }),
   );
   await writeFile(join(packageDirectory, "dist/cli.js"), "console.log('pi');\n");
   return packageDirectory;
@@ -47,6 +51,58 @@ test("Pi invocation resolves Node and Bun package entrypoints without PATH looku
       }),
       { command: "/runtime path/bun", args: [join(realPackageDirectory, "dist/cli.js")] },
     );
+  });
+});
+
+test("Pi invocation leaves an explicitly selected default profile unchanged", async () => {
+  await fixture(async (root) => {
+    const packageDir = await createCorePackage(root);
+    const runtime = {
+      execPath: process.execPath,
+      packageDir,
+      runtimeKind: "node" as const,
+      agentDir: join(homedir(), CONFIG_DIR_NAME, "agent"),
+    };
+    const args = ["--name", "child"];
+    assert.deepEqual(resolvePiInvocation(args, runtime), {
+      command: process.execPath,
+      args: [join(await realpath(packageDir), "dist/cli.js"), ...args],
+    });
+  });
+});
+
+test.each([
+  { version: "1.7.0", hasAgentDirFlag: true },
+  { version: "1.6.0", hasAgentDirFlag: false },
+])("Pi $version selects the parent profile from a different child cwd", async ({ version, hasAgentDirFlag }) => {
+  await fixture(async (root) => {
+    const packageDir = await createCorePackage(root, version);
+    const profile = join(root, "work's profile");
+    const childCwd = join(root, "child cwd");
+    await mkdir(childCwd);
+    await writeFile(
+      join(packageDir, "dist/cli.js"),
+      `const args = process.argv.slice(2);
+const selected = ${hasAgentDirFlag} && args[0] === "--agent-dir" ? args.splice(0, 2)[1] : process.env.PI_CODING_AGENT_DIR;
+console.log(JSON.stringify({ args, selected, cwd: process.cwd() }));\n`,
+    );
+    const runtime = {
+      execPath: process.execPath,
+      packageDir,
+      runtimeKind: "node" as const,
+      agentDir: relative(process.cwd(), profile),
+    };
+    const args = ["--name", "child"];
+    const invocation = resolvePiInvocation(args, runtime);
+    assert.deepEqual(invocation.args.slice(1), hasAgentDirFlag ? ["--agent-dir", profile, ...args] : args);
+    const launcher = await createPiLauncher(invocation, root);
+    const stdout = execFileSync(launcher.command, {
+      cwd: childCwd,
+      env: { PI_CODING_AGENT_DIR: join(root, "stale profile") },
+      encoding: "utf8",
+    });
+    assert.deepEqual(JSON.parse(stdout), { args, selected: profile, cwd: await realpath(childCwd) });
+    await launcher.cleanup();
   });
 });
 
