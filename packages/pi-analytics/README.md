@@ -73,7 +73,7 @@ A **response cycle** starts when Pi begins agent work and normally ends at `agen
 Retries, overflow-compaction recovery, tool follow-ups, and queued continuations before settlement remain in that cycle.
 
 An **LLM call** is one logical provider generation confirmed by an assistant-message lifecycle.
-A provider can make several HTTP attempts within it, so `429 → 429 → 200` counts as one LLM call, three observed HTTP responses, two provider errors, and one recovered generation.
+A provider can make several HTTP attempts within one LLM call. If Pi reports `429 → 429 → 200` and the generation succeeds, Analytics counts one LLM call, three observed HTTP responses, and two recovered provider errors.
 Pi cache-warming requests emit provider hooks without an assistant lifecycle; they are excluded from ordinary LLM-call and reliability counts rather than being reported as interrupted generations.
 
 ### Requested and reported models
@@ -101,9 +101,11 @@ Pi does not expose enough information to distinguish a call blocked by another e
 
 ### Provider reliability
 
-Pi exposes HTTP responses and final assistant failures, but not every provider-SDK transport retry.
+Pi exposes HTTP responses and final assistant failures, but some adapters omit responses.
 The dashboard therefore calls these values **observed provider errors**.
-It reports HTTP 429 and 5xx counts, conservative error categories, recovered errors, and terminal failures.
+It counts an HTTP error as recovered if its generation succeeds or a later generation in the same response cycle succeeds.
+An HTTP 200 alone does not prove recovery, and a successful generation can show recovery even if Pi does not report a 200.
+The dashboard also shows HTTP 429 and 5xx counts, conservative error categories, and terminal failures.
 Raw error messages are classified in memory and discarded.
 
 ## 💬 Commands
