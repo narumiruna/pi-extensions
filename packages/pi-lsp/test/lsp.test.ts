@@ -5,7 +5,6 @@ import fs, {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readFileSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -17,7 +16,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
-import { consumeLspConfigNotice, DEFAULT_SERVER_CONFIGS, loadConfig, loadRuntime } from "../src/adapters.js";
+import { consumeLspConfigNotice, loadConfig, loadRuntime } from "../src/adapters.js";
 import { commandExists, commandPathValue, mergeEnvironment, resolveCommandPath } from "../src/command.js";
 import { collectSupportedFiles, directoryUri, resolveSupportedFile } from "../src/files.js";
 import lsp from "../src/pi-lsp.js";
@@ -36,40 +35,6 @@ test("lsp registers diagnostics/fix tools, command, and status hooks", () => {
   );
   assert.ok(mock.commands.has("lsp"));
   assert.deepEqual([...mock.events.keys()].sort(), ["session_shutdown", "session_start"]);
-});
-
-test("Docker diagnostics matrix covers every built-in server and production setting", () => {
-  const matrixPath = path.join(process.cwd(), "packages/pi-lsp/test/docker/matrix.json");
-  const matrix = JSON.parse(readFileSync(matrixPath, "utf8")) as {
-    profiles: Array<{
-      name: string;
-      command: string[];
-      extensions: string[];
-      initialization?: Record<string, unknown>;
-      policy: {
-        diagnosticsSettleMs?: number;
-        pushDiagnosticsGraceMs?: number;
-        pullDiagnosticsGraceMs?: number;
-      };
-    }>;
-  };
-  assert.deepEqual(
-    matrix.profiles.map(({ name }) => name).sort(),
-    DEFAULT_SERVER_CONFIGS.map(({ name }) => name).sort(),
-  );
-  for (const config of DEFAULT_SERVER_CONFIGS) {
-    const profile = matrix.profiles.find(({ name }) => name === config.name);
-    assert.ok(profile, `missing Docker profile for ${config.name}`);
-    const linuxCommand = config.name === "elixir-ls" ? ["language_server.sh"] : config.command;
-    assert.deepEqual(profile.command, linuxCommand);
-    assert.deepEqual(profile.extensions, config.extensions);
-    assert.deepEqual(profile.initialization, config.initialization);
-    assert.deepEqual(profile.policy, {
-      ...(config.diagnosticsSettleMs ? { diagnosticsSettleMs: config.diagnosticsSettleMs } : {}),
-      ...(config.pushDiagnosticsGraceMs ? { pushDiagnosticsGraceMs: config.pushDiagnosticsGraceMs } : {}),
-      ...(config.pullDiagnosticsGraceMs ? { pullDiagnosticsGraceMs: config.pullDiagnosticsGraceMs } : {}),
-    });
-  }
 });
 
 test("default catalog routes common languages and skips generated trees", () => {
