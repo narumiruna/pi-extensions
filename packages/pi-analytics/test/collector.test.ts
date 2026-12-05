@@ -112,6 +112,35 @@ test("collector records recovered HTTP and generation failures conservatively", 
   assert.doesNotMatch(JSON.stringify(run), /secret\.example|token/);
 });
 
+test("collector does not count an HTTP error as recovered if the stream fails after HTTP 200", () => {
+  const failedStream = new ResponseCollector();
+  failedStream.begin({ id: "run-failed-stream", now: 0, triggerSource: "interactive", model });
+  failedStream.beginAttempt();
+  failedStream.beginGeneration({ id: "gen-1", now: 1, model });
+  failedStream.recordProviderResponse({ status: 429, now: 2 });
+  failedStream.recordProviderResponse({ status: 200, now: 3 });
+  failedStream.finishGeneration({ now: 4, stopReason: "error", errorMessage: "stream failed" });
+  const failedRun = failedStream.settle(5);
+  assert.ok(failedRun);
+  assert.equal(failedRun.outcome, "error");
+  assert.equal(failedRun.providerErrorCount, 2);
+  assert.equal(failedRun.recoveredErrorCount, 0);
+});
+
+test("collector counts an HTTP error as recovered if the generation succeeds without an observed HTTP 200", () => {
+  const errorOnlySuccess = new ResponseCollector();
+  errorOnlySuccess.begin({ id: "run-error-only-success", now: 0, triggerSource: "interactive", model });
+  errorOnlySuccess.beginAttempt();
+  errorOnlySuccess.beginGeneration({ id: "gen-1", now: 1, model });
+  errorOnlySuccess.recordProviderResponse({ status: 429, now: 2 });
+  errorOnlySuccess.finishGeneration({ now: 3, stopReason: "stop" });
+  const recoveredRun = errorOnlySuccess.settle(4);
+  assert.ok(recoveredRun);
+  assert.equal(recoveredRun.outcome, "recovered_success");
+  assert.equal(recoveredRun.providerErrorCount, 1);
+  assert.equal(recoveredRun.recoveredErrorCount, 1);
+});
+
 test("skill activation is deduplicated and explicit user use takes precedence", () => {
   const collector = new ResponseCollector();
   collector.begin({ id: "run-4", now: 0, triggerSource: "interactive", model });
