@@ -1,5 +1,5 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { usageAdapters } from "./query.js";
+import { sameOriginAliasProviderId, usageAdapters } from "./query.js";
 import type { UsageReport } from "./types.js";
 import type {
   UsageApi,
@@ -68,6 +68,7 @@ type SessionState = {
   model: string;
   policy: string;
   exposed: Set<string>;
+  aliasAdapters: Map<string, string>;
   tasks: Set<Task>;
   refreshes: Map<string, Task>;
 };
@@ -153,6 +154,7 @@ export function registerUsageApi(pi: Pick<ExtensionAPI, "events">, callbacks: Us
     state.generation = ++generation;
     const exposed = [...state.exposed];
     state.exposed.clear();
+    state.aliasAdapters.clear();
     for (const task of [...state.tasks]) task.cancel("stale-context");
     for (const providerId of exposed) emit(state, providerId, "invalidated");
   }
@@ -261,16 +263,23 @@ export function registerUsageApi(pi: Pick<ExtensionAPI, "events">, callbacks: Us
           checkCurrent();
           if (!wasReady) return finish(failure("not-ready", providerId));
           if (providerId === undefined) return finish(failure("no-model"));
-          const supported = supportedProviders.has(providerId);
+          const aliasAdapterId =
+            providerId === ctx.model?.provider
+              ? usageAdapters().find((candidate) => sameOriginAliasProviderId(ctx, candidate) === providerId)?.id
+              : undefined;
+          const supported = supportedProviders.has(providerId) || aliasAdapterId !== undefined;
           // Only registered providers can expose usage data. Unknown IDs must not create
           // unbounded session state or a notification burst on the next invalidation.
           if (supported) state.exposed.add(providerId);
+          if (supported && aliasAdapterId !== undefined && aliasAdapterId !== providerId) {
+            state.aliasAdapters.set(providerId, aliasAdapterId);
+          }
           if (!query) {
             return finish({
               status: "ready",
               providerId,
               supported,
-              measurements: supported ? [...(measurements[providerId] ?? [])] : [],
+              measurements: supported ? [...(measurements[aliasAdapterId ?? providerId] ?? [])] : [],
               supportsRefresh: supported,
             });
           }
@@ -332,6 +341,7 @@ export function registerUsageApi(pi: Pick<ExtensionAPI, "events">, callbacks: Us
         model: modelSnapshot(ctx),
         policy: callbacks.policyIdentity(),
         exposed: new Set(),
+        aliasAdapters: new Map(),
         tasks: new Set(),
         refreshes: new Map(),
       };
@@ -364,6 +374,9 @@ export function registerUsageApi(pi: Pick<ExtensionAPI, "events">, callbacks: Us
       // Cache publication/eviction is not refresh supersession. The runtime owns cache state;
       // cancelling here would abort a query on its own publication or native invalidation.
       emit(state, providerId, reason);
+      for (const [aliasId, adapterId] of state.aliasAdapters) {
+        if (adapterId === providerId) emit(state, aliasId, reason);
+      }
     },
   };
 }

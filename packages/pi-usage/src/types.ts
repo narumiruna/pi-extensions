@@ -110,6 +110,7 @@ export interface UsageProviderAdapter {
 export type ProviderUsageState =
   | {
       providerId: string;
+      identityProviderId?: string;
       providerName: string;
       displayState: UsageDisplayState;
       status: "ready";
@@ -117,6 +118,7 @@ export type ProviderUsageState =
     }
   | {
       providerId: string;
+      identityProviderId?: string;
       providerName: string;
       displayState: UsageDisplayState;
       status: "selection-required";
@@ -126,6 +128,7 @@ export type ProviderUsageState =
     }
   | {
       providerId: string;
+      identityProviderId?: string;
       providerName: string;
       displayState: UsageDisplayState;
       status: "unsupported" | "auth-unavailable" | "query-failed";

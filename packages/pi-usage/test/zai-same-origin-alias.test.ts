@@ -1,0 +1,422 @@
+import assert from "node:assert/strict";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { test, vi } from "vitest";
+import { createMockContext, createMockPi } from "../../../test/support.js";
+import { queryProviderUsage, resolveUsageAuth, SUPPORTED_ADAPTERS } from "../src/query.js";
+import type { PiModel } from "../src/types.js";
+import usageExtension from "../src/usage.js";
+import { queryUsage } from "./fixtures/usage-client.js";
+
+const adapterId = "zai-coding-cn";
+const aliasId = "team-zai-coding-cn";
+const origin = "https://open.bigmodel.cn";
+const baseUrl = `${origin}/api/coding/paas/v4`;
+const builtinKey = "synthetic-builtin-account-key";
+const aliasKey = "synthetic-selected-account-key";
+const quota = {
+  code: 200,
+  success: true,
+  data: {
+    limits: [
+      { type: "TOKENS_LIMIT", unit: 3, number: 5, percentage: 13 },
+      { type: "TOKENS_LIMIT", unit: 6, percentage: 24 },
+    ],
+  },
+};
+
+type ProviderAuth = {
+  auth: { apiKey?: string; headers?: Record<string, string | null>; baseUrl?: string };
+  source?: string;
+  env?: Record<string, string>;
+};
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+function aliasModel(overrides: Partial<PiModel> = {}): PiModel {
+  return {
+    id: "glm-5.4",
+    name: "GLM 5.4",
+    provider: aliasId,
+    api: "openai-completions",
+    baseUrl,
+    reasoning: false,
+    input: ["text"],
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    contextWindow: 200_000,
+    maxTokens: 128_000,
+    ...overrides,
+  };
+}
+
+function harness(options: { model?: PiModel; providerBaseUrl?: string; auth?: ProviderAuth | undefined } = {}) {
+  const model = options.model ?? aliasModel();
+  const state: {
+    selected: PiModel | undefined;
+    provider: { baseUrl?: string } | undefined;
+    auth: ProviderAuth | undefined;
+  } = {
+    selected: model,
+    provider: { baseUrl: options.providerBaseUrl ?? baseUrl },
+    auth: options.auth !== undefined ? options.auth : { auth: { apiKey: aliasKey }, source: "synthetic provider" },
+  };
+  const registry = {
+    find: vi.fn((provider: string, id: string) =>
+      provider === model.provider && id === model.id ? state.selected : undefined,
+    ),
+    getProvider: vi.fn((provider: string) =>
+      provider === aliasId ? state.provider : provider === adapterId ? { baseUrl } : undefined,
+    ),
+    getProviderAuth: vi.fn(async (provider: string): Promise<ProviderAuth | undefined> => {
+      if (provider === aliasId) return state.auth;
+      if (provider === adapterId) return { auth: { apiKey: builtinKey }, source: "synthetic builtin" };
+      return undefined;
+    }),
+    getApiKeyAndHeaders: vi.fn(async (candidate: PiModel) => {
+      const key = candidate.provider === aliasId ? (state.auth?.auth.apiKey ?? aliasKey) : builtinKey;
+      return { ok: true as const, apiKey: key, headers: { Authorization: `Bearer ${key}` } };
+    }),
+    getAvailable: (): PiModel[] => [],
+    getAll: (): PiModel[] => [model, aliasModel({ provider: adapterId, id: "glm-5.4-built-in" })],
+    getProviderAuthStatus: (provider: string) => ({
+      configured: provider === aliasId || provider === adapterId,
+      source: "synthetic",
+      label: "synthetic",
+    }),
+    getProviderDisplayName: (provider: string) => (provider === aliasId ? "Team Z.AI" : provider),
+  };
+  const panels: string[] = [];
+  const context = createMockContext({
+    mode: "rpc",
+    model,
+    modelRegistry: registry,
+    select: async (title: string) => {
+      panels.push(title);
+      return "Close";
+    },
+  });
+  Object.defineProperty(context.ctx, "model", { get: () => state.selected });
+  const ctx = context.ctx as ExtensionContext;
+  const adapter = SUPPORTED_ADAPTERS.find((candidate) => candidate.id === adapterId);
+  assert.ok(adapter);
+  return { ...context, ctx, state, model, registry, adapter, panels };
+}
+
+function mockQuota() {
+  const requests: Array<{ url: string; authorization: string | null }> = [];
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = String(input);
+    requests.push({ url, authorization: new Headers(init?.headers).get("Authorization") });
+    return Response.json(url.endsWith("/subscription/list") ? { code: 200, success: true, data: [] } : quota);
+  });
+  return { requests, fetch };
+}
+
+async function shutdownMockPi(mock: ReturnType<typeof createMockPi>, ctx: ExtensionContext) {
+  for (const handler of mock.events.get("session_shutdown") ?? []) await handler({}, ctx);
+}
+
+test("a same-origin alias resolves the selected account and reports the adapter's official endpoints", async () => {
+  const h = harness();
+  const { requests } = mockQuota();
+  const auth = await resolveUsageAuth(h.ctx, h.adapter, undefined, undefined, undefined, undefined, {
+    providerId: aliasId,
+  });
+  assert.ok(auth);
+  assert.equal(auth.apiKey, aliasKey);
+  assert.deepEqual(auth.headers, { Authorization: `Bearer ${aliasKey}` });
+  assert.equal(auth.effectiveBaseUrl, baseUrl);
+  assert.ok(auth.secrets.includes(aliasKey));
+  assert.ok(!auth.secrets.includes(builtinKey));
+  const report = await queryProviderUsage(h.adapter, auth, new AbortController().signal, 1_000, async () => {});
+  assert.equal(report.providerId, adapterId);
+  assert.equal(report.buckets.find((bucket) => bucket.id === "five-hour")?.remaining, 87);
+  assert.deepEqual(requests, [
+    { url: `${origin}/api/monitor/usage/quota/limit`, authorization: aliasKey },
+    { url: `${origin}/api/biz/subscription/list`, authorization: aliasKey },
+  ]);
+});
+
+test("the alias /usage menu reports the selected provider's account under the selected display name", async () => {
+  const h = harness();
+  const mock = createMockPi();
+  usageExtension(mock.pi, { credentialReader: () => undefined });
+  const { requests } = mockQuota();
+  try {
+    const command = mock.commands.get("usage");
+    assert.ok(command);
+    await command.handler("", h.ctx);
+    assert.ok(requests.length >= 2);
+    assert.ok(requests.every((request) => request.authorization === aliasKey));
+    const panel = h.panels.join("\n");
+    assert.match(panel, /Team Z\.AI/);
+    assert.match(panel, /87% left/);
+    assert.doesNotMatch(panel, new RegExp(builtinKey));
+  } finally {
+    await shutdownMockPi(mock, h.ctx);
+  }
+});
+
+test.each(["https://proxy.example.test/v1", "http://open.bigmodel.cn/api/coding/paas/v4", "not a url", ""])(
+  "an alias model with non-official base URL %s stays fail-closed",
+  async (modelBaseUrl) => {
+    const h = harness({ model: aliasModel({ baseUrl: modelBaseUrl }) });
+    const { fetch } = mockQuota();
+    await assert.rejects(
+      () => resolveUsageAuth(h.ctx, h.adapter, undefined, undefined, undefined, undefined, { providerId: aliasId }),
+      /official|origin/iu,
+    );
+    assert.equal(fetch.mock.calls.length, 0);
+    assert.equal(h.registry.getProviderAuth.mock.calls.length, 0);
+    assert.equal(h.registry.getApiKeyAndHeaders.mock.calls.length, 0);
+  },
+);
+
+test.each(["https://proxy.example.test/v1", ""])(
+  "the extension treats a proxy-registered alias id %s as unsupported without querying",
+  async (providerBaseUrl) => {
+    const h = harness({ providerBaseUrl });
+    const { fetch } = mockQuota();
+    const mock = createMockPi();
+    usageExtension(mock.pi, { credentialReader: () => undefined });
+    try {
+      const command = mock.commands.get("usage");
+      assert.ok(command);
+      await command.handler("", h.ctx);
+      assert.equal(fetch.mock.calls.length, 0);
+      assert.equal(h.registry.getProviderAuth.mock.calls.length, 0);
+      const panel = h.panels.join("\n");
+      assert.match(panel, /not supported/iu);
+      assert.doesNotMatch(panel, /87% left/);
+    } finally {
+      await shutdownMockPi(mock, h.ctx);
+    }
+  },
+);
+
+test("an alias whose provider registration is a proxy origin stays fail-closed", async () => {
+  const h = harness({ providerBaseUrl: "https://proxy.example.test/v1" });
+  const { fetch } = mockQuota();
+  await assert.rejects(
+    () => resolveUsageAuth(h.ctx, h.adapter, undefined, undefined, undefined, undefined, { providerId: aliasId }),
+    /official|origin/iu,
+  );
+  assert.equal(fetch.mock.calls.length, 0);
+  assert.equal(h.registry.getProviderAuth.mock.calls.length, 0);
+});
+
+test("an alias whose resolved provider auth is proxy-resolved stays fail-closed", async () => {
+  const h = harness();
+  assert.ok(h.state.auth);
+  h.state.auth.auth.baseUrl = "https://proxy.example.test/v1";
+  const { fetch } = mockQuota();
+  await assert.rejects(
+    () => resolveUsageAuth(h.ctx, h.adapter, undefined, undefined, undefined, undefined, { providerId: aliasId }),
+    /proxy-resolved.*official/iu,
+  );
+  assert.equal(fetch.mock.calls.length, 0);
+});
+
+test("a configured adapter entry keeps resolving the adapter id's own account", async () => {
+  const h = harness();
+  const { requests, fetch } = mockQuota();
+  const auth = await resolveUsageAuth(h.ctx, h.adapter);
+  assert.ok(auth);
+  assert.equal(auth.apiKey, builtinKey);
+  assert.ok(auth.secrets.includes(builtinKey));
+  assert.ok(!auth.secrets.includes(aliasKey));
+  assert.deepEqual(
+    h.registry.getProviderAuth.mock.calls.map((call) => call[0]),
+    [adapterId],
+  );
+  assert.deepEqual(
+    h.registry.getProvider.mock.calls.map((call) => call[0]),
+    [adapterId],
+  );
+  assert.equal(fetch.mock.calls.length, 0);
+  assert.equal(requests.length, 0);
+});
+
+test("alias fingerprints track the selected account's credential", async () => {
+  const h = harness();
+  const before = await resolveUsageAuth(h.ctx, h.adapter, undefined, undefined, undefined, undefined, {
+    providerId: aliasId,
+  });
+  h.state.auth = { auth: { apiKey: "synthetic-rotated-key" } };
+  const after = await resolveUsageAuth(h.ctx, h.adapter, undefined, undefined, undefined, undefined, {
+    providerId: aliasId,
+  });
+  assert.ok(before?.fingerprint);
+  assert.notEqual(before.fingerprint, after?.fingerprint);
+  assert.equal(after?.apiKey, "synthetic-rotated-key");
+});
+
+test("rotating the selected account's credential invalidates the cached alias report and re-queries", async (t) => {
+  const h = harness();
+  const mock = createMockPi();
+  usageExtension(mock.pi, { credentialReader: () => undefined });
+  const requests: Array<{ url: string; authorization: string | null }> = [];
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = String(input);
+    requests.push({ url, authorization: new Headers(init?.headers).get("Authorization") });
+    return Response.json(url.endsWith("/subscription/list") ? { code: 200, success: true, data: [] } : quota);
+  });
+  t.onTestFinished(() => fetch.mockRestore());
+  try {
+    for (const handler of mock.events.get("session_start") ?? []) await handler({}, h.ctx);
+    await vi.waitFor(() => assert.match(h.statuses.get("usage") ?? "", /87%/));
+    const initialRequests = requests.length;
+    assert.ok(initialRequests >= 2);
+    h.state.auth = { auth: { apiKey: "synthetic-rotated-key" } };
+    for (const handler of mock.events.get("turn_start") ?? []) await handler({}, h.ctx);
+    await vi.waitFor(() => assert.ok(requests.length > initialRequests));
+    const latest = requests.at(-1);
+    assert.ok(latest);
+    assert.equal(latest.authorization, "synthetic-rotated-key");
+    assert.match(h.statuses.get("usage") ?? "", /87%/);
+  } finally {
+    await shutdownMockPi(mock, h.ctx);
+  }
+});
+
+test.each(["selection replaced", "provider registration replaced"])(
+  "alias quota stops when %s happens during provider auth",
+  async (change) => {
+    const h = harness();
+    const started = deferred<void>();
+    const release = deferred<ProviderAuth | undefined>();
+    const originalAuth = h.state.auth;
+    const originalProvider = h.state.provider;
+    const originalSelected = h.state.selected;
+    h.registry.getProviderAuth.mockImplementation(async (provider: string) => {
+      assert.equal(provider, aliasId);
+      started.resolve();
+      return release.promise;
+    });
+    let current = true;
+    const pending = resolveUsageAuth(h.ctx, h.adapter, undefined, undefined, undefined, undefined, {
+      providerId: aliasId,
+      checkCurrent: () => {
+        const diverged =
+          !current ||
+          h.state.selected !== originalSelected ||
+          (change === "provider registration replaced" && h.state.provider !== originalProvider);
+        if (diverged) throw Object.assign(new Error("Stale selection"), { name: "AbortError" });
+      },
+    });
+    const rejected = assert.rejects(pending, (error: unknown) => error instanceof Error && error.name === "AbortError");
+    await started.promise;
+    if (change === "selection replaced") h.state.selected = { ...h.model };
+    if (change === "provider registration replaced") h.state.provider = { baseUrl: "https://proxy.example.test/v1" };
+    current = false;
+    release.resolve(originalAuth);
+    await rejected;
+  },
+);
+
+test("alias auth resolution keys every registry lookup by the selected provider id, never the adapter id", async () => {
+  const h = harness();
+  const { fetch } = mockQuota();
+  const auth = await resolveUsageAuth(h.ctx, h.adapter, undefined, undefined, undefined, undefined, {
+    providerId: aliasId,
+  });
+  assert.ok(auth);
+  assert.equal(auth.apiKey, aliasKey);
+  assert.deepEqual(
+    h.registry.getProviderAuth.mock.calls.map((call) => call[0]),
+    [aliasId],
+  );
+  assert.deepEqual(
+    h.registry.getProvider.mock.calls.map((call) => call[0]),
+    [aliasId],
+  );
+  for (const call of h.registry.getApiKeyAndHeaders.mock.calls) {
+    assert.equal(call[0]?.provider, aliasId);
+  }
+  assert.ok(h.registry.getProviderAuth.mock.calls.length >= 1);
+  assert.ok(!h.registry.getProviderAuth.mock.calls.some((call) => call[0] === adapterId));
+  assert.equal(fetch.mock.calls.length, 0);
+});
+
+test("the read-only usage API refreshes the selected provider's alias id", async () => {
+  const h = harness();
+  const mock = createMockPi();
+  usageExtension(mock.pi, { credentialReader: () => undefined });
+  const { requests } = mockQuota();
+  try {
+    for (const handler of mock.events.get("session_start") ?? []) await handler({}, h.ctx);
+    const result = await queryUsage({ events: mock.eventBus }, h.ctx, { providerId: aliasId, refresh: true });
+    assert.equal(result.status, "ready");
+    assert.ok(result.status === "ready" && result.providerId === aliasId);
+    assert.ok(result.status === "ready" && result.report.providerId === aliasId);
+    assert.ok(result.status === "ready" && result.report.providerName === "Team Z.AI");
+    assert.ok(requests.length >= 2);
+    assert.ok(requests.every((request) => request.authorization === aliasKey));
+    const unsupported = await queryUsage({ events: mock.eventBus }, h.ctx, {
+      providerId: "unrelated-custom-provider",
+      refresh: true,
+    });
+    assert.equal(unsupported.status, "unavailable");
+    assert.ok(unsupported.status === "unavailable" && unsupported.reason === "unsupported");
+  } finally {
+    await shutdownMockPi(mock, h.ctx);
+  }
+});
+
+test("a cache entry shared by an alias and its built-in adapter keeps each row's own display name", async () => {
+  const h = harness({ auth: { auth: { apiKey: builtinKey }, source: "synthetic builtin" } });
+  const mock = createMockPi();
+  usageExtension(mock.pi, { credentialReader: () => undefined });
+  const { fetch } = mockQuota();
+  const screens: string[] = [];
+  const choices = ["View all configured providers…", "Close"];
+  Object.assign(h.ctx.ui, {
+    select: async (title: string, options: string[]) => {
+      screens.push(title);
+      const choice = choices.shift() ?? "Close";
+      return options.includes(choice) ? choice : undefined;
+    },
+  });
+  try {
+    for (const handler of mock.events.get("session_start") ?? []) await handler({}, h.ctx);
+    const command = mock.commands.get("usage");
+    assert.ok(command);
+    await command.handler("", h.ctx);
+    const allView = screens[1];
+    assert.ok(allView, `all-provider view did not render: ${JSON.stringify(screens)}`);
+    assert.match(allView, /Team Z\.AI Usage · Current/);
+    assert.match(allView, /zai-coding-cn Usage · Configured/);
+    assert.doesNotMatch(allView, /zai-coding-cn Usage · Current|Team Z\.AI Usage · Configured/);
+  } finally {
+    await shutdownMockPi(mock, h.ctx);
+    fetch.mockRestore();
+  }
+});
+
+test("cache changes for the aliased adapter notify the exposed alias id as well", async () => {
+  const h = harness();
+  const mock = createMockPi();
+  usageExtension(mock.pi, { credentialReader: () => undefined });
+  const { fetch } = mockQuota();
+  const changes: Array<{ providerId: string; reason: string }> = [];
+  const off = mock.eventBus.on("usage:changed:v1", (event) => {
+    changes.push(event as { providerId: string; reason: string });
+  });
+  try {
+    for (const handler of mock.events.get("session_start") ?? []) await handler({}, h.ctx);
+    const result = await queryUsage({ events: mock.eventBus }, h.ctx, { providerId: aliasId, refresh: true });
+    assert.equal(result.status, "ready");
+    const updated = changes.filter((change) => change.reason === "updated").map((change) => change.providerId);
+    assert.ok(updated.includes(adapterId), `adapter not notified: ${JSON.stringify(changes)}`);
+    assert.ok(updated.includes(aliasId), `alias not notified: ${JSON.stringify(changes)}`);
+  } finally {
+    off();
+    await shutdownMockPi(mock, h.ctx);
+    fetch.mockRestore();
+  }
+});
