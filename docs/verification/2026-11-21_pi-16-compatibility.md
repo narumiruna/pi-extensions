@@ -50,7 +50,8 @@ installed copies of those dependencies must agree on the model catalog.
   loaded Sync and OTel by package directory. RPC exercised lazy `/sync help`
   and a deferred bare `yaml` import through Jiti without invoking a provider.
 - **Docker:** the Caffeinate D-Bus smoke and the LSP `rust-analyzer` profile
-  passed with their independent locks. They do not verify a native desktop
+  passed with their independent locks. The repository no longer includes the
+  LSP Docker smoke test. These results do not verify a native desktop
   compositor, other language-server profiles, macOS, or Windows.
 
 Hosted Codex acceptance and cache hits are not established by these tests.
