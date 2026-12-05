@@ -58,7 +58,9 @@ The `/usage` menu's configured-adapter entries continue to resolve each adapter 
 While an alias is selected, the configured-provider and all-provider `/usage` views keep the built-in adapter's own account row distinct from the alias row, so both accounts stay viewable side by side.
 Each outcome's exported `ProviderUsageState.identityProviderId` carries that account identity: the alias provider id while an alias is selected, otherwise the adapter id.
 Reports and cached state stay keyed by the adapter id, and the credential is part of the cache fingerprint, so switching accounts invalidates the previous report and re-queries.
+An account registered under both the built-in id and an alias shares one cache entry, and each row keeps its own display name.
 Target-enabled adapters resolve target discovery, picker revalidation, and the post-selection refresh with the selected account's own credential, so the picker always lists the selected account's targets.
+In the all-provider view, a selected alias of a policy-gated adapter (OpenAI companion usage or Claude extra usage) is revalidated in the final batch with the other gated accounts, after its adapter's built-in account, so a credential change during that batch cannot leave the earlier account's report on screen.
 The statusline label keeps the adapter's form (`zai`), while `/usage` titles use the alias provider's display name.
 Usage API responses label the report with the requested alias id; internal cache and state keys stay on the adapter id.
 

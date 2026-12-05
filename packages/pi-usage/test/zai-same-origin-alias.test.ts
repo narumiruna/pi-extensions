@@ -367,3 +367,56 @@ test("the read-only usage API refreshes the selected provider's alias id", async
     await shutdownMockPi(mock, h.ctx);
   }
 });
+
+test("a cache entry shared by an alias and its built-in adapter keeps each row's own display name", async () => {
+  const h = harness({ auth: { auth: { apiKey: builtinKey }, source: "synthetic builtin" } });
+  const mock = createMockPi();
+  usageExtension(mock.pi, { credentialReader: () => undefined });
+  const { fetch } = mockQuota();
+  const screens: string[] = [];
+  const choices = ["View all configured providers…", "Close"];
+  Object.assign(h.ctx.ui, {
+    select: async (title: string, options: string[]) => {
+      screens.push(title);
+      const choice = choices.shift() ?? "Close";
+      return options.includes(choice) ? choice : undefined;
+    },
+  });
+  try {
+    for (const handler of mock.events.get("session_start") ?? []) await handler({}, h.ctx);
+    const command = mock.commands.get("usage");
+    assert.ok(command);
+    await command.handler("", h.ctx);
+    const allView = screens[1];
+    assert.ok(allView, `all-provider view did not render: ${JSON.stringify(screens)}`);
+    assert.match(allView, /Team Z\.AI Usage · Current/);
+    assert.match(allView, /zai-coding-cn Usage · Configured/);
+    assert.doesNotMatch(allView, /zai-coding-cn Usage · Current|Team Z\.AI Usage · Configured/);
+  } finally {
+    await shutdownMockPi(mock, h.ctx);
+    fetch.mockRestore();
+  }
+});
+
+test("cache changes for the aliased adapter notify the exposed alias id as well", async () => {
+  const h = harness();
+  const mock = createMockPi();
+  usageExtension(mock.pi, { credentialReader: () => undefined });
+  const { fetch } = mockQuota();
+  const changes: Array<{ providerId: string; reason: string }> = [];
+  const off = mock.eventBus.on("usage:changed:v1", (event) => {
+    changes.push(event as { providerId: string; reason: string });
+  });
+  try {
+    for (const handler of mock.events.get("session_start") ?? []) await handler({}, h.ctx);
+    const result = await queryUsage({ events: mock.eventBus }, h.ctx, { providerId: aliasId, refresh: true });
+    assert.equal(result.status, "ready");
+    const updated = changes.filter((change) => change.reason === "updated").map((change) => change.providerId);
+    assert.ok(updated.includes(adapterId), `adapter not notified: ${JSON.stringify(changes)}`);
+    assert.ok(updated.includes(aliasId), `alias not notified: ${JSON.stringify(changes)}`);
+  } finally {
+    off();
+    await shutdownMockPi(mock, h.ctx);
+    fetch.mockRestore();
+  }
+});

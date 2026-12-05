@@ -82,6 +82,7 @@ Opaque credit and account IDs are never shown or persisted by the extension.
 
 For the current OpenAI Codex OAuth account, **Redeem usage limit reset…** checks fresh earned-reset details, lets you choose a reset, and previews its exact effect before confirmation.
 **No, go back** is the safe default, and cancellation before confirmation sends no mutation.
+Redemption requires the built-in `openai-codex` account, so a [same-origin alias](./zai.md#same-origin-alias-providers) of it never offers the action even when its report lists reset credits.
 
 **After confirmation, the reset cannot be cancelled from its progress view**; session replacement or shutdown still aborts owned work.
 A transport failure offers **Try again** with the same redemption request ID so the backend can handle an uncertain retry idempotently.

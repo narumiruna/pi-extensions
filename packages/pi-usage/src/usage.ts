@@ -609,7 +609,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
             providerName,
             displayState,
             status: "ready",
-            report: cached,
+            report: { ...cached, providerName },
           },
           fingerprint: auth.fingerprint,
           rememberedTargetId: expectedTargetId,
@@ -1141,14 +1141,19 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     displayState: UsageDisplayState,
     force: boolean,
     signal: AbortSignal,
+    providerId?: string,
   ): Promise<QueryOutcome> => {
-    if (!usagePolicy(adapter.id)) return queryAdapterState(ctx, adapter, displayState, force, signal);
+    const query = () =>
+      providerId === undefined
+        ? queryAdapterState(ctx, adapter, displayState, force, signal)
+        : queryAdapterState(ctx, adapter, displayState, force, signal, 0, undefined, undefined, providerId);
+    if (!usagePolicy(adapter.id)) return query();
     // Configured/all-provider views must confirm gated auth failures too, independently
     // of the selected provider's subsequent revalidation.
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const model = ctx.model;
       const generation = statusGeneration;
-      const outcome = await queryAdapterState(ctx, adapter, displayState, force, signal);
+      const outcome = await query();
       if (signal.aborted) throw abortError();
       if (await outcomeStillCurrent(ctx, model, generation, outcome, signal)) return outcome;
       force = false;
@@ -1390,7 +1395,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
                       },
                     ]
                   : []),
-                ...(current.state.status === "ready" && current.state.providerId === "openai-codex"
+                ...(current.state.status === "ready" && usageStateIdentity(current.state) === "openai-codex"
                   ? [
                       {
                         id: "open-resets",
@@ -1842,28 +1847,39 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
             // after it settles, rather than holding one report across another serial query.
             const gatedAdapters = adapters.filter((adapter) => usagePolicy(adapter.id));
             const currentAdapter = adapterForProvider(currentProviderId);
-            if (currentAdapter && usagePolicy(currentAdapter.id) && !gatedAdapters.includes(currentAdapter))
-              gatedAdapters.push(currentAdapter);
+            const currentAliasAdapter = currentAdapter
+              ? undefined
+              : usageAdapters().find((adapter) => sameOriginAliasProviderId(ctx, adapter) === currentProviderId);
+            const currentGatedAdapter = currentAdapter ?? currentAliasAdapter;
+            if (
+              currentGatedAdapter &&
+              usagePolicy(currentGatedAdapter.id) &&
+              !gatedAdapters.includes(currentGatedAdapter)
+            )
+              gatedAdapters.push(currentGatedAdapter);
             const gated =
               gatedAdapters.length === 0
                 ? []
                 : await runMenuOperation(ctx, "Revalidating subscription usage…", controller.signal, async (signal) => {
-                    const outcomes = await Promise.all(
-                      gatedAdapters.map((adapter) =>
-                        queryStableAdapterState(
-                          ctx,
-                          adapter,
-                          adapter.id === currentProviderId ? "current" : "configured",
-                          false,
-                          signal,
-                        ),
-                      ),
-                    );
+                    const outcomes = (
+                      await Promise.all(
+                        gatedAdapters.map(async (adapter) => {
+                          const query = (displayState: UsageDisplayState, providerId?: string) =>
+                            queryStableAdapterState(ctx, adapter, displayState, false, signal, providerId);
+                          if (adapter !== currentAliasAdapter) {
+                            return [await query(adapter.id === currentProviderId ? "current" : "configured")];
+                          }
+                          const builtIn = adapters.includes(adapter) ? [await query("configured")] : [];
+                          return [...builtIn, await query("current", currentProviderId)];
+                        }),
+                      )
+                    ).flat();
                     if (outcomes.some((outcome) => !usagePolicyIsCurrent(outcome.usagePolicy))) throw abortError();
                     return outcomes;
                   });
             if (!gated) return { kind: "stay" };
             for (const outcome of gated) {
+              if (usageStateIdentity(outcome.state) !== outcome.state.providerId) continue;
               const index = adapters.findIndex((adapter) => adapter.id === outcome.state.providerId);
               if (index >= 0) queriedStates[index] = outcome.state;
             }

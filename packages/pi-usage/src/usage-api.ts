@@ -68,6 +68,7 @@ type SessionState = {
   model: string;
   policy: string;
   exposed: Set<string>;
+  aliasAdapters: Map<string, string>;
   tasks: Set<Task>;
   refreshes: Map<string, Task>;
 };
@@ -153,6 +154,7 @@ export function registerUsageApi(pi: Pick<ExtensionAPI, "events">, callbacks: Us
     state.generation = ++generation;
     const exposed = [...state.exposed];
     state.exposed.clear();
+    state.aliasAdapters.clear();
     for (const task of [...state.tasks]) task.cancel("stale-context");
     for (const providerId of exposed) emit(state, providerId, "invalidated");
   }
@@ -269,6 +271,9 @@ export function registerUsageApi(pi: Pick<ExtensionAPI, "events">, callbacks: Us
           // Only registered providers can expose usage data. Unknown IDs must not create
           // unbounded session state or a notification burst on the next invalidation.
           if (supported) state.exposed.add(providerId);
+          if (supported && aliasAdapterId !== undefined && aliasAdapterId !== providerId) {
+            state.aliasAdapters.set(providerId, aliasAdapterId);
+          }
           if (!query) {
             return finish({
               status: "ready",
@@ -336,6 +341,7 @@ export function registerUsageApi(pi: Pick<ExtensionAPI, "events">, callbacks: Us
         model: modelSnapshot(ctx),
         policy: callbacks.policyIdentity(),
         exposed: new Set(),
+        aliasAdapters: new Map(),
         tasks: new Set(),
         refreshes: new Map(),
       };
@@ -368,6 +374,9 @@ export function registerUsageApi(pi: Pick<ExtensionAPI, "events">, callbacks: Us
       // Cache publication/eviction is not refresh supersession. The runtime owns cache state;
       // cancelling here would abort a query on its own publication or native invalidation.
       emit(state, providerId, reason);
+      for (const [aliasId, adapterId] of state.aliasAdapters) {
+        if (adapterId === providerId) emit(state, aliasId, reason);
+      }
     },
   };
 }
