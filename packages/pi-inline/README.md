@@ -5,6 +5,8 @@
 Style badges and preview local file citations in Pi's terminal transcript without changing stored messages.
 `pi-inline` is inspired by [pi-emphasis](https://github.com/johnlindquist/pi-emphasis).
 
+![Pi transcript showing a Default badge, a Bash copy button, and a hover preview of src/cache.ts lines 3–8](https://github.com/user-attachments/assets/641ddf21-a63d-4f75-8215-74e39a182682)
+
 ## ✨ Features
 
 - Display decorative badges, linked badges, and local Markdown links in user and assistant messages.
@@ -61,9 +63,6 @@ badge to copy its Markdown destination, including percent escapes and fragments
 such as `#L12`. This does not open or read the file. Click the label or badge
 to open the link, or hover over it to preview supported files. Click **📋**
 below a fenced code block to copy the source without fences or display wrapping.
-
-For example, hover over a source link with a line range to preview just those
-lines without leaving the transcript.
 
 ## 💬 Commands
 
