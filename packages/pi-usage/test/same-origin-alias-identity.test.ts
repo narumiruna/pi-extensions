@@ -437,6 +437,46 @@ test.each(["before the save commits", "during the post-save refresh"] as const)(
   },
 );
 
+test("a Fireworks alias save clears the old status even after turn_start takes status ownership", async () => {
+  const h = fireworksAliasHarness({ selectedTargets: { [fireworksAliasId]: "team-one" } });
+  const oldChip = "fireworks USD 2";
+  const setStatus = vi.spyOn((h.ctx as ExtensionContext).ui, "setStatus");
+  const savePaused = Promise.withResolvers<void>();
+  const finishSave = Promise.withResolvers<void>();
+  const updateSelectedTarget = h.settings.runtime.updateSelectedTarget;
+  h.settings.runtime.updateSelectedTarget = (providerId, targetId, signal, checkPublishedSelection) =>
+    updateSelectedTarget(providerId, targetId, signal, async () => {
+      await checkPublishedSelection?.();
+      savePaused.resolve();
+      await finishSave.promise;
+    });
+
+  try {
+    for (const handler of h.mock.events.get("session_start") ?? []) await handler({}, h.ctx);
+    h.menuSelections.push("Change account…", "Close");
+    const switching = Promise.resolve(h.command.handler("", h.ctx));
+    try {
+      await Promise.race([savePaused.promise, switching.then(() => assert.fail("the save did not pause"))]);
+      assert.equal(h.statuses.get("usage"), oldChip);
+      setStatus.mockClear();
+
+      // The same model refreshes under a newer generation while team-one is still saved.
+      for (const handler of h.mock.events.get("turn_start") ?? []) await handler({}, h.ctx);
+      await vi.waitFor(() => assert.deepEqual(setStatus.mock.lastCall, ["usage", oldChip]));
+      assert.equal(h.settings.state().settings.selectedTargets[fireworksAliasId], "team-one");
+    } finally {
+      finishSave.resolve();
+      await switching;
+    }
+
+    assert.equal(h.settings.state().settings.selectedTargets[fireworksAliasId], "team-two");
+    assert.notEqual(h.statuses.get("usage"), oldChip, "the committed save left the team-one chip visible");
+  } finally {
+    await shutdownMockPi(h.mock, h.ctx);
+    h.fetch.mockRestore();
+  }
+});
+
 test("changing a Fireworks alias account does not invalidate an in-flight built-in Fireworks API refresh", async () => {
   const h = fireworksAliasHarness({ selectedTargets: { fireworks: "acme", [fireworksAliasId]: "team-one" } });
   const releaseBilling = Promise.withResolvers<void>();

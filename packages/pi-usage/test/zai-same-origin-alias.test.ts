@@ -363,6 +363,50 @@ test("removing the Z.AI alias during its first status auth clears checking witho
   }
 });
 
+test("removing the Z.AI alias after final status auth revalidation prevents stale status publication", async () => {
+  const h = harness();
+  const mock = createMockPi();
+  usageExtension(mock.pi, { credentialReader: () => undefined });
+  const { requests, fetch } = mockQuota();
+  try {
+    for (const handler of mock.events.get("session_start") ?? []) await handler({}, h.ctx);
+    await vi.waitFor(() => assert.match(h.statuses.get("usage") ?? "", /87%/));
+    const requestCount = requests.length;
+    const setStatus = vi.spyOn(h.ctx.ui, "setStatus");
+    const getProviderAuth = h.registry.getProviderAuth.getMockImplementation();
+    assert.ok(getProviderAuth);
+    h.registry.getProviderAuth
+      .mockImplementationOnce(getProviderAuth) // Cached report lookup.
+      .mockImplementationOnce(async (provider) => {
+        assert.equal(provider, aliasId);
+        const auth = await getProviderAuth(provider);
+        assert.ok(auth);
+        return {
+          ...auth,
+          get source() {
+            // Let this auth resolution finish its synchronous checks before unregistering.
+            queueMicrotask(() => {
+              h.state.provider = undefined;
+            });
+            return auth.source;
+          },
+        };
+      });
+
+    for (const handler of mock.events.get("turn_start") ?? []) await handler({}, h.ctx);
+    await vi.waitFor(() => {
+      assert.equal(h.state.provider, undefined);
+      assert.notEqual(h.statuses.get("usage"), "checking");
+    });
+    assert.equal(h.statuses.get("usage"), undefined);
+    assert.ok(!setStatus.mock.calls.some(([key, value]) => key === "usage" && /87%/.test(value ?? "")));
+    assert.equal(requests.length, requestCount);
+  } finally {
+    await shutdownMockPi(mock, h.ctx);
+    fetch.mockRestore();
+  }
+});
+
 test.each(["selection replaced", "provider registration replaced"])(
   "alias quota stops when %s happens during provider auth",
   async (change) => {
@@ -517,13 +561,15 @@ test("an alias and its built-in provider keep their own display names even with 
   }
 });
 
-test("all-provider usage keeps a failed current Z.AI alias row if registration disappears after revalidation", async () => {
+test("the /usage menu retries if the current Z.AI alias disappears after the checking task closes", async () => {
   const h = harness({ mode: "tui" });
   const mock = createMockPi();
   usageExtension(mock.pi, { credentialReader: () => undefined });
   const { requests, fetch } = mockQuota();
+  const setStatus = vi.spyOn(h.ctx.ui, "setStatus");
   const tui = createTuiHarness({ width: 120, rows: 40 });
   const menuFrames: string[] = [];
+  let checkingTasks = 0;
   let requestCountAtRemoval: number | undefined;
   const custom: typeof tui.custom = async (factory, options) => {
     const running = tui.custom(factory, options);
@@ -531,18 +577,14 @@ test("all-provider usage keeps a failed current Z.AI alias row if registration d
     const frame = tui.render().join("\n");
     if (frame.includes("Provider usage")) {
       menuFrames.push(frame);
-      if (menuFrames.length === 1) {
-        for (let row = 0; row < 3; row++) tui.press("tui.select.down");
-        tui.press("tui.select.confirm");
-      } else {
-        tui.press("ctrl+c");
-      }
+      tui.press("ctrl+c");
     }
     const result = await running;
-    if (frame.includes("Revalidating current usage…")) {
-      // Let revalidation succeed, then unregister before the menu can publish its result.
-      assert.partialDeepStrictEqual(result, { kind: "completed", value: { stable: true } });
-      assert.ok(h.state.provider);
+    if (frame.includes("Checking current usage…") && ++checkingTasks === 1) {
+      assert.partialDeepStrictEqual(result, {
+        kind: "completed",
+        value: { stable: true, outcome: { state: { status: "ready" } } },
+      });
       requestCountAtRemoval = requests.length;
       h.state.provider = undefined;
     }
@@ -553,7 +595,62 @@ test("all-provider usage keeps a failed current Z.AI alias row if registration d
     const command = mock.commands.get("usage");
     assert.ok(command);
     await command.handler("", h.ctx);
-    assert.notEqual(requestCountAtRemoval, undefined, "the alias registration was not removed");
+    assert.equal(checkingTasks, 2, "the menu did not retry the current usage check");
+    assert.equal(requests.length, requestCountAtRemoval);
+    assert.equal(menuFrames.length, 1);
+    const panel = menuFrames.join("\n");
+    assert.match(panel, /Team Z\.AI · Current\s+Unsupported: Usage reporting is not supported for Team Z\.AI/);
+    assert.doesNotMatch(panel, /% left/);
+    assert.equal(h.statuses.get("usage"), undefined);
+    assert.ok(!setStatus.mock.calls.some(([key, value]) => key === "usage" && /87%/.test(value ?? "")));
+  } finally {
+    tui.dispose();
+    await shutdownMockPi(mock, h.ctx);
+    fetch.mockRestore();
+  }
+});
+
+test("all-provider usage retries to unsupported if the current Z.AI alias disappears after revalidation", async () => {
+  const h = harness({ mode: "tui" });
+  const mock = createMockPi();
+  usageExtension(mock.pi, { credentialReader: () => undefined });
+  const { requests, fetch } = mockQuota();
+  const tui = createTuiHarness({ width: 120, rows: 40 });
+  const menuFrames: string[] = [];
+  let revalidationTasks = 0;
+  let requestCountAtRemoval: number | undefined;
+  const custom: typeof tui.custom = async (factory, options) => {
+    const running = tui.custom(factory, options);
+    await tui.waitForOpen();
+    const frame = tui.render().join("\n");
+    if (frame.includes("Provider usage")) {
+      menuFrames.push(frame);
+      if (menuFrames.length === 1) {
+        assert.match(h.statuses.get("usage") ?? "", /87%/);
+        for (let row = 0; row < 3; row++) tui.press("tui.select.down");
+        tui.press("tui.select.confirm");
+      } else {
+        tui.press("ctrl+c");
+      }
+    }
+    const result = await running;
+    if (frame.includes("Revalidating current usage…") && ++revalidationTasks === 1) {
+      // Let revalidation succeed, then unregister before the menu can publish its result.
+      assert.partialDeepStrictEqual(result, {
+        kind: "completed",
+        value: { stable: true, outcome: { state: { status: "ready" } } },
+      });
+      requestCountAtRemoval = requests.length;
+      h.state.provider = undefined;
+    }
+    return result;
+  };
+  Object.assign(h.ctx.ui, { custom });
+  try {
+    const command = mock.commands.get("usage");
+    assert.ok(command);
+    await command.handler("", h.ctx);
+    assert.equal(revalidationTasks, 2, "the menu did not retry current usage revalidation");
     assert.ok(!requests.slice(requestCountAtRemoval).some(({ authorization }) => authorization === aliasKey));
     assert.equal(menuFrames.length, 2);
     const [initial, allView] = menuFrames;
@@ -561,10 +658,11 @@ test("all-provider usage keeps a failed current Z.AI alias row if registration d
     assert.match(initial, /Team Z\.AI Usage · Current[\s\S]*87% left/);
     const [currentRow, builtinRow] = allView.split("zai-coding-cn Usage · Configured");
     assert.ok(currentRow && builtinRow, allView);
-    assert.match(currentRow, /Team Z\.AI · Current\s+Query failed:/);
+    assert.match(currentRow, /Team Z\.AI · Current\s+Unsupported: Usage reporting is not supported for Team Z\.AI/);
     assert.doesNotMatch(currentRow, /% left/);
     assert.doesNotMatch(allView, /Team Z\.AI Usage|87% left/);
     assert.match(builtinRow, /50% left[\s\S]*76% left/);
+    assert.equal(h.statuses.get("usage"), undefined);
   } finally {
     tui.dispose();
     await shutdownMockPi(mock, h.ctx);

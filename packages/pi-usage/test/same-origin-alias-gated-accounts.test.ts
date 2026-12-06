@@ -347,9 +347,16 @@ test.for([
   { name: "cancellation keeps the previous view", action: "cancel" },
   { name: "API refresh discards old alias figures", action: "refresh" },
   { name: "alias removed while confirmation awaits its auth", action: "remove-during-confirmation" },
-  { name: "alias model and registration replaced while confirmation awaits its auth", action: "replace" },
+  {
+    name: "alias model and registration replaced while confirmation awaits its auth",
+    action: "replace-during-confirmation",
+  },
+  {
+    name: "same-ID alias model and same-origin registration replaced while the final batch awaits auth",
+    action: "replace-during-final-batch",
+  },
   { name: "alias removed after current revalidation, before the final batch", action: "remove-before-final-batch" },
-] as const)("subscription account confirmation: $name", async ({ action }, t) => {
+] as const)("subscription account publication: $name", async ({ action }, t) => {
   vi.stubEnv("ANTHROPIC_CUSTOM_HEADERS", "");
   const credentials = { anthropic: builtinGrantBefore, [claudeAliasId]: aliasGrantBefore };
   const h = anthropicAliasContext(credentials);
@@ -360,35 +367,51 @@ test.for([
   const releaseAuth = Promise.withResolvers<void>();
   const getProviderAuth = h.registry.getProviderAuth.getMockImplementation();
   assert.ok(getProviderAuth);
-  const holdAliasAuth = action === "remove-during-confirmation" || action === "replace";
-  const heldProvider = holdAliasAuth ? claudeAliasId : action === "remove-before-final-batch" ? undefined : "anthropic";
-  let confirming = false;
+  const replaceDuringFinalBatch = action === "replace-during-final-batch";
+  const changeRegistrationDuringConfirmation =
+    action === "remove-during-confirmation" || action === "replace-during-confirmation";
+  const heldLoader = replaceDuringFinalBatch ? "Revalidating subscription usage…" : "Confirming subscription accounts…";
+  const precedingLoader = replaceDuringFinalBatch ? "Revalidating current usage…" : "Revalidating subscription usage…";
+  const heldProvider =
+    action === "remove-before-final-batch"
+      ? undefined
+      : action === "cancel" || action === "refresh"
+        ? "anthropic"
+        : claudeAliasId;
+  let holdAuth = false;
   let stalledAuth: ReturnType<typeof getProviderAuth> | undefined;
   h.registry.getProviderAuth.mockImplementation((provider) => {
     const auth = getProviderAuth(provider);
-    if (!confirming || provider !== heldProvider || stalledAuth) return auth;
+    if (!holdAuth || provider !== heldProvider || stalledAuth) return auth;
     stalledAuth = releaseAuth.promise.then(() => auth);
     authStarted.resolve();
     return stalledAuth;
   });
 
   const menuFrames: string[] = [];
-  let previousWasFinalBatch = false;
-  let confirmationFrame = "";
-  let confirmationResult: unknown;
+  let statusOnAllView: string | undefined;
+  let holdAuthInNextLoader = false;
+  let heldLoaderOpened = false;
+  let removedBeforeFinalBatch = false;
+  let authTaskResult: unknown;
   let refreshResult: UsageClientResult | undefined;
   const custom: typeof tui.custom = async (factory, options) => {
-    // The confirmation can start reading auth before the loader opens.
-    confirming = previousWasFinalBatch;
+    // The task can start reading auth before its loader opens.
+    holdAuth = holdAuthInNextLoader;
     const running = tui.custom(factory, options);
     await tui.waitForOpen();
     const frame = tui.render().join("\n");
-    previousWasFinalBatch = frame.includes("Revalidating subscription usage…");
-    if (action === "remove-before-final-batch" && frame.includes("Revalidating current usage…")) {
+    holdAuthInNextLoader = frame.includes(precedingLoader);
+    if (
+      action === "remove-before-final-batch" &&
+      !removedBeforeFinalBatch &&
+      frame.includes("Revalidating current usage…")
+    ) {
       // Let the task finish, then remove the registration before its caller can start the final batch.
       const result = await running;
       assert.partialDeepStrictEqual(result, { kind: "completed" });
-      assert.ok(h.unregisterAlias());
+      removedBeforeFinalBatch = h.unregisterAlias();
+      assert.ok(removedBeforeFinalBatch);
       return result;
     }
     if (frame.includes("Provider usage")) {
@@ -397,39 +420,39 @@ test.for([
         for (let row = 0; row < 3; row++) tui.press("tui.select.down");
         tui.press("tui.select.confirm");
       } else {
+        statusOnAllView = h.statuses.get("usage");
         tui.press("ctrl+c");
       }
-    } else if (frame.includes("Confirming subscription accounts…")) {
-      confirmationFrame = frame;
+    } else if (heldProvider && frame.includes(heldLoader)) {
+      heldLoaderOpened = true;
+      const ready =
+        action === "refresh" ? Promise.all([authStarted.promise, aliasGrantRead.promise]) : authStarted.promise;
+      const authPending = await Promise.race([ready.then(() => true), running.then(() => false)]);
+      assert.ok(authPending, `${heldProvider} auth did not start during ${heldLoader}`);
+      if (changeRegistrationDuringConfirmation) assert.equal(h.statuses.get("usage"), "anthropic $90.00 left");
       if (action === "cancel") {
-        await Promise.race([authStarted.promise, running]);
         tui.press("ctrl+c");
-      } else if (action === "refresh" || holdAliasAuth) {
-        const ready =
-          action === "refresh" ? Promise.all([authStarted.promise, aliasGrantRead.promise]) : authStarted.promise;
-        const authPending = await Promise.race([ready.then(() => true), running.then(() => false)]);
-        if (authPending) {
-          try {
-            if (action === "remove-during-confirmation") {
-              assert.ok(h.unregisterAlias());
-            } else if (action === "replace") {
-              h.replaceAliasBaseUrl(`${anthropicOrigin}/replacement`);
-            } else {
-              // Let the alias finish confirmation from its old grant. The fake auth has
-              // only promise continuations left, while the built-in check is still held.
-              await nextTurn();
-              credentials[claudeAliasId] = aliasGrantAfter;
-              refreshResult = await queryUsage({ events: mock.eventBus }, h.ctx, {
-                providerId: claudeAliasId,
-                refresh: true,
-              });
-            }
-          } finally {
-            releaseAuth.resolve();
+      } else {
+        try {
+          if (action === "remove-during-confirmation") {
+            assert.ok(h.unregisterAlias());
+          } else if (action === "replace-during-confirmation" || replaceDuringFinalBatch) {
+            h.replaceAliasBaseUrl(`${anthropicOrigin}/replacement`);
+          } else {
+            // Let the alias finish confirmation from its old grant. The fake auth has
+            // only promise continuations left, while the built-in check is still held.
+            await nextTurn();
+            credentials[claudeAliasId] = aliasGrantAfter;
+            refreshResult = await queryUsage({ events: mock.eventBus }, h.ctx, {
+              providerId: claudeAliasId,
+              refresh: true,
+            });
           }
+        } finally {
+          releaseAuth.resolve();
         }
       }
-      confirmationResult = await running;
+      authTaskResult = await running;
     }
     return running;
   };
@@ -464,7 +487,7 @@ test.for([
     settingsRuntime: memorySettingsRuntime({ anthropicExtraUsage: true }),
     credentialReader: (id) => {
       const grant = id === "anthropic" || id === claudeAliasId ? credentials[id] : undefined;
-      if (confirming && id === claudeAliasId && grant === aliasGrantBefore) aliasGrantRead.resolve();
+      if (holdAuth && id === claudeAliasId && grant === aliasGrantBefore) aliasGrantRead.resolve();
       return grant;
     },
   });
@@ -474,10 +497,7 @@ test.for([
   running = Promise.resolve(command.handler("", h.ctx));
   await running;
 
-  if (heldProvider) {
-    assert.match(confirmationFrame, /Confirming subscription accounts…/u);
-    assert.ok(stalledAuth, `${heldProvider} auth did not start during confirmation`);
-  }
+  if (heldProvider) assert.ok(heldLoaderOpened, `${heldLoader} did not render`);
   if (action === "remove-before-final-batch" || action === "remove-during-confirmation") {
     assert.equal(h.registry.getProvider(claudeAliasId), undefined, "the alias registration was not removed");
   }
@@ -489,7 +509,7 @@ test.for([
   assert.doesNotMatch(initial, / · Configured/u);
   if (action === "cancel") {
     // The task and the reopened menu must finish while the built-in auth read is still blocked.
-    assert.deepEqual(confirmationResult, { kind: "cancelled" });
+    assert.deepEqual(authTaskResult, { kind: "cancelled" });
     assert.match(allView, oldAliasUsage);
     assert.doesNotMatch(allView, / · Configured/u);
     return;
@@ -500,7 +520,14 @@ test.for([
     assert.equal(refreshResult.source, "refresh");
     assert.equal(refreshResult.report.metrics.find((metric) => metric.id === "extra-usage-used")?.value, "20.00");
   }
-  assert.match(allView, /Team Claude · Current\s+Query failed: The account changed while checking usage/u);
+  if (action === "remove-before-final-batch") {
+    assert.match(allView, /Team Claude · Current\s+Unsupported: Usage reporting is not supported for Team Claude\./u);
+  } else {
+    assert.match(allView, /Team Claude · Current\s+Query failed: The account changed while checking usage/u);
+  }
   assert.doesNotMatch(allView, /\$(?:10|90)\.00/u);
   assert.match(allView, /^ *Claude Extra Usage · Configured\s+Semantics:[^\n]+\s+Used this month: +\$80\.00/mu);
+  if (changeRegistrationDuringConfirmation) {
+    assert.equal(statusOnAllView, undefined, "the published view still had stale alias usage on the status line");
+  }
 });

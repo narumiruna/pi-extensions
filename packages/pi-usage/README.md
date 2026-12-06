@@ -111,7 +111,7 @@ After the active runtime credential changes, the next command, turn, or schedule
 The `usage` status item shows only the selected provider when that provider supports statusline usage.
 It refreshes every five minutes and clears when the model changes to an unsupported or menu-only provider.
 Eligible countdowns repaint locally every minute without additional provider requests.
-Queries for another provider or all providers never publish their results to the statusline.
+Queries for another provider or all providers never publish their results to the statusline. The all-provider view can clear an alias status if its registration changed.
 
 See the [provider guides](./docs/providers/README.md) for each provider's values and availability, and [display templates](./docs/statusline-display.md) for shared quota formatting and countdown rules.
 `@narumitw/pi-statusline` supplies the default `📊` icon; `pi-usage` publishes text-only values.

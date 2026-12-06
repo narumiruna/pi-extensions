@@ -222,6 +222,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
   let statusRefreshTimer: ReturnType<typeof setTimeout> | undefined;
   let statusCountdownTimer: ReturnType<typeof setTimeout> | undefined;
   let statusController: AbortController | undefined;
+  let publishedAliasIsCurrent: (() => boolean) | undefined;
   let fastRuntime: ReturnType<typeof registerCodexFastMode>;
 
   const clearStatusRefreshTimer = () => {
@@ -239,9 +240,11 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     clearStatusCountdownTimer();
   };
 
-  const safeSetStatus = (ctx: ExtensionContext, value: string | undefined): boolean => {
+  const safeSetStatus = (ctx: ExtensionContext, value: string | undefined, aliasIsCurrent?: () => boolean): boolean => {
     try {
+      const generation = statusGeneration;
       ctx.ui.setStatus(STATUS_KEY, value);
+      if (generation === statusGeneration) publishedAliasIsCurrent = value === undefined ? undefined : aliasIsCurrent;
       return true;
     } catch (error) {
       if (isStaleExtensionContextError(error)) return false;
@@ -249,12 +252,20 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     }
   };
 
+  const clearStatusValue = (ctx: ExtensionContext) => {
+    clearStatusTimers();
+    safeSetStatus(ctx, undefined);
+  };
+
   const clearStatus = (ctx: ExtensionContext) => {
     statusGeneration += 1;
     statusController?.abort();
     statusController = undefined;
-    clearStatusTimers();
-    safeSetStatus(ctx, undefined);
+    clearStatusValue(ctx);
+  };
+
+  const clearStaleAliasStatus = (ctx: ExtensionContext) => {
+    if (publishedAliasIsCurrent?.() === false) clearStatusValue(ctx);
   };
 
   const scheduleStatusRefresh = (ctx: ExtensionContext, model: PiModel) => {
@@ -309,8 +320,11 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       settings.statuslineDisplay,
       (prefix) => fastRuntime.decorateStatus(model, prefix),
     );
-    const value = status.value;
-    if (!safeSetStatus(ctx, value)) return;
+    if (!reportStillCurrent(outcome)) {
+      clearStatusValue(ctx);
+      return;
+    }
+    if (!safeSetStatus(ctx, status.value, outcome.aliasRegistrationIsCurrent)) return;
     if (shouldSchedule && sessionActive) scheduleStatusRefresh(ctx, model);
     if (
       sessionActive &&
@@ -380,6 +394,12 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     return Object.hasOwn(targets, providerId) ? targets[providerId] : undefined;
   };
 
+  const reportStillCurrent = (outcome: QueryOutcome): boolean =>
+    outcome.state.status !== "ready" ||
+    (outcome.aliasRegistrationIsCurrent?.() !== false &&
+      (!adapterForProvider(outcome.state.providerId)?.targets ||
+        selectedTarget(usageStateIdentity(outcome.state)) === outcome.rememberedTargetId));
+
   const queryAdapterStateInternal = async (
     ctx: ExtensionContext,
     adapter: UsageProviderAdapter,
@@ -399,6 +419,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     const expectedTargetId = adapter.targets ? selectedTarget(identityProviderId) : undefined;
     const providerName = providerDisplayName(ctx, identityProviderId);
     const alias = identityProviderId !== adapter.id;
+    const aliasRegistration = alias ? snapshotAliasRegistration(ctx, identityProviderId) : undefined;
     const queryId = ++querySequence;
     setBoundedMap(providerQueries, identityProviderId, queryId, MAX_ACCOUNT_STATES);
     // Ownership starts before auth or discovery, not when transport finally starts. An old
@@ -411,11 +432,20 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         expectedSessionGeneration !== sessionGeneration ||
         ctx.sessionManager.getSessionId() !== expectedSessionId ||
         !usagePolicyIsCurrent(expectedPolicy) ||
-        ((displayState === "current" || alias) && JSON.stringify(ctx.model) !== expectedModel) ||
         (adapter.targets !== undefined && selectedTarget(identityProviderId) !== expectedTargetId)
       ) {
         if (apiRequest) throw staleUsageQuery();
         throw abortError();
+      }
+      if (displayState === "current" || alias) {
+        const model = ctx.model;
+        if (aliasRegistration?.isCurrent() === false && modelIdentity(model) === expectedModelIdentity) {
+          throw new UsageAliasRegistrationChangedError("Usage alias registration changed.");
+        }
+        if (JSON.stringify(model) !== expectedModel) {
+          if (apiRequest) throw staleUsageQuery();
+          throw abortError();
+        }
       }
     };
     checkOwnership();
@@ -989,10 +1019,12 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       if (!safeSetStatus(ctx, "checking")) return;
       const outcome = await queryCurrentState(ctx, model, force, controller.signal);
       if (!ownsStatus()) return;
-      if (!(await outcomeStillCurrent(ctx, model, generation, outcome, controller.signal))) {
-        if (sessionActive && generation === statusGeneration) {
-          queueMicrotask(() => startStatusRefresh(ctx, ctx.model, false));
-        }
+      const stable = await outcomeStillCurrent(ctx, model, generation, outcome, controller.signal);
+      if (!ownsStatus()) return;
+      if (!stable) {
+        queueMicrotask(() => {
+          if (sessionActive && generation === statusGeneration) startStatusRefresh(ctx, ctx.model, false);
+        });
         return;
       }
       publishStatus(ctx, outcome, model, true);
@@ -1156,10 +1188,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     return {
       accountId,
       outcome,
-      canPublish: () =>
-        authCurrent &&
-        providerIdentities.get(accountId) === observed &&
-        outcome.aliasRegistrationIsCurrent?.() !== false,
+      canPublish: () => authCurrent && providerIdentities.get(accountId) === observed && reportStillCurrent(outcome),
     };
   };
 
@@ -1203,8 +1232,9 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
           stable: await outcomeStillCurrent(ctx, model, generation, outcome, signal),
         };
       });
-      if (!result) return undefined;
-      if (result.stable) return { outcome: result.outcome, model };
+      if (!result || controller.signal.aborted || generation !== statusGeneration) return undefined;
+      if (result.stable && reportStillCurrent(result.outcome)) return { outcome: result.outcome, model };
+      clearStaleAliasStatus(ctx);
       force = false;
     }
     ctx.ui.notify("The active model or account kept changing; reopen /usage to retry.", "warning");
@@ -1367,9 +1397,10 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
               "Billing target changed. Refresh usage to load the current report.",
             );
             const model = ctx.model;
-            if (statusGeneration === menuGeneration && model?.provider === identityProviderId) {
-              clearStatusTimers();
-              if (safeSetStatus(ctx, undefined) && sessionActive) scheduleStatusRefresh(ctx, model);
+            if (model?.provider === identityProviderId) {
+              if (statusGeneration === menuGeneration) clearStatusValue(ctx);
+              else clearStatus(ctx);
+              if (sessionActive) scheduleStatusRefresh(ctx, model);
             }
           }
           usageApi?.observe(ctx);
@@ -1981,9 +2012,8 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
             const previous = revalidated.outcome;
             const currentOutcome =
               latestCurrent ??
-              (previous.usagePolicy || previous.aliasRegistrationIsCurrent?.() === false
-                ? changedAccountOutcome(previous)
-                : previous);
+              (previous.usagePolicy || !reportStillCurrent(previous) ? changedAccountOutcome(previous) : previous);
+            clearStaleAliasStatus(ctx);
             stableCurrent = { outcome: currentOutcome, model: revalidated.model };
             current = stableCurrent.outcome;
             visibleStates = [
@@ -2025,6 +2055,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
   });
   pi.on("session_start", async (_event, ctx) => {
     activeContext = ctx;
+    publishedAliasIsCurrent = undefined;
     // Clear old cache state before the API invalidates the old session scope.
     failureBackoff.clear();
     latestQueries.clear();
