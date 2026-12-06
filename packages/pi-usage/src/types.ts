@@ -52,7 +52,11 @@ export interface ResolvedUsageAuth {
   openaiClientId?: string;
   openaiCompanion?: { headers: Record<string, string> };
   openaiUseCodexUsage?: boolean;
-  sameOriginAlias?: { destinationOrigin: string | undefined; checkCurrent: () => void };
+  sameOriginAlias?: {
+    destinationOrigin: string | undefined;
+    checkCurrent: () => void;
+    registrationIsCurrent: () => boolean;
+  };
   apiKey?: string;
   headers: Record<string, string>;
   fingerprint: string;

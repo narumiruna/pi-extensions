@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { createTuiHarness } from "@narumitw/pi-tui-kit/testing";
 import { test, vi } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
 import { queryProviderUsage, resolveUsageAuth, SUPPORTED_ADAPTERS } from "../src/query.js";
@@ -57,7 +58,9 @@ function aliasModel(overrides: Partial<PiModel> = {}): PiModel {
   };
 }
 
-function harness(options: { model?: PiModel; providerBaseUrl?: string; auth?: ProviderAuth | undefined } = {}) {
+function harness(
+  options: { model?: PiModel; providerBaseUrl?: string; auth?: ProviderAuth | undefined; mode?: "rpc" | "tui" } = {},
+) {
   const model = options.model ?? aliasModel();
   const builtinModel = aliasModel({ provider: adapterId, id: "glm-5.4-built-in" });
   const state: {
@@ -96,7 +99,7 @@ function harness(options: { model?: PiModel; providerBaseUrl?: string; auth?: Pr
   };
   const panels: string[] = [];
   const context = createMockContext({
-    mode: "rpc",
+    mode: options.mode ?? "rpc",
     model,
     modelRegistry: registry,
     select: async (title: string) => {
@@ -336,6 +339,30 @@ test.for([
   }
 });
 
+test("removing the Z.AI alias during its first status auth clears checking without a lifecycle event", async () => {
+  const h = harness();
+  const mock = createMockPi();
+  usageExtension(mock.pi, { credentialReader: () => undefined });
+  const releaseAuth = deferred<ProviderAuth | undefined>();
+  h.registry.getProviderAuth.mockImplementationOnce(() => releaseAuth.promise);
+  const { requests, fetch } = mockQuota();
+  try {
+    for (const handler of mock.events.get("session_start") ?? []) await handler({}, h.ctx);
+    await vi.waitFor(() => assert.deepEqual(h.registry.getProviderAuth.mock.calls, [[aliasId]]));
+    assert.equal(h.statuses.get("usage"), "checking");
+
+    h.state.provider = undefined;
+    releaseAuth.resolve(h.state.auth);
+
+    await vi.waitFor(() => assert.equal(h.statuses.get("usage"), undefined));
+    assert.deepEqual(requests, []);
+  } finally {
+    releaseAuth.resolve(h.state.auth);
+    await shutdownMockPi(mock, h.ctx);
+    fetch.mockRestore();
+  }
+});
+
 test.each(["selection replaced", "provider registration replaced"])(
   "alias quota stops when %s happens during provider auth",
   async (change) => {
@@ -485,6 +512,61 @@ test("an alias and its built-in provider keep their own display names even with 
     assert.match(allView, /zai-coding-cn Usage · Configured/);
     assert.doesNotMatch(allView, /zai-coding-cn Usage · Current|Team Z\.AI Usage · Configured/);
   } finally {
+    await shutdownMockPi(mock, h.ctx);
+    fetch.mockRestore();
+  }
+});
+
+test("all-provider usage keeps a failed current Z.AI alias row if registration disappears after revalidation", async () => {
+  const h = harness({ mode: "tui" });
+  const mock = createMockPi();
+  usageExtension(mock.pi, { credentialReader: () => undefined });
+  const { requests, fetch } = mockQuota();
+  const tui = createTuiHarness({ width: 120, rows: 40 });
+  const menuFrames: string[] = [];
+  let requestCountAtRemoval: number | undefined;
+  const custom: typeof tui.custom = async (factory, options) => {
+    const running = tui.custom(factory, options);
+    await tui.waitForOpen();
+    const frame = tui.render().join("\n");
+    if (frame.includes("Provider usage")) {
+      menuFrames.push(frame);
+      if (menuFrames.length === 1) {
+        for (let row = 0; row < 3; row++) tui.press("tui.select.down");
+        tui.press("tui.select.confirm");
+      } else {
+        tui.press("ctrl+c");
+      }
+    }
+    const result = await running;
+    if (frame.includes("Revalidating current usage…")) {
+      // Let revalidation succeed, then unregister before the menu can publish its result.
+      assert.partialDeepStrictEqual(result, { kind: "completed", value: { stable: true } });
+      assert.ok(h.state.provider);
+      requestCountAtRemoval = requests.length;
+      h.state.provider = undefined;
+    }
+    return result;
+  };
+  Object.assign(h.ctx.ui, { custom });
+  try {
+    const command = mock.commands.get("usage");
+    assert.ok(command);
+    await command.handler("", h.ctx);
+    assert.notEqual(requestCountAtRemoval, undefined, "the alias registration was not removed");
+    assert.ok(!requests.slice(requestCountAtRemoval).some(({ authorization }) => authorization === aliasKey));
+    assert.equal(menuFrames.length, 2);
+    const [initial, allView] = menuFrames;
+    assert.ok(initial && allView);
+    assert.match(initial, /Team Z\.AI Usage · Current[\s\S]*87% left/);
+    const [currentRow, builtinRow] = allView.split("zai-coding-cn Usage · Configured");
+    assert.ok(currentRow && builtinRow, allView);
+    assert.match(currentRow, /Team Z\.AI · Current\s+Query failed:/);
+    assert.doesNotMatch(currentRow, /% left/);
+    assert.doesNotMatch(allView, /Team Z\.AI Usage|87% left/);
+    assert.match(builtinRow, /50% left[\s\S]*76% left/);
+  } finally {
+    tui.dispose();
     await shutdownMockPi(mock, h.ctx);
     fetch.mockRestore();
   }

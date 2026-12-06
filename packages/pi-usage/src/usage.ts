@@ -30,9 +30,10 @@ import {
   queryProviderUsage,
   resolveUsageAuth as resolveRuntimeUsageAuth,
   resolveUsageAdapter,
+  snapshotAliasRegistration,
   UsageAliasRegistrationChangedError,
 } from "./query.js";
-import { createUsageSettingsRuntime, type UsageSettingsRuntime, type UsageSettingsState } from "./settings.js";
+import { createUsageSettingsRuntime, type UsageSettingsRuntime } from "./settings.js";
 import type {
   PiModel,
   ProviderUsageState,
@@ -90,6 +91,7 @@ type QueryOutcome = {
   cacheFingerprint?: string;
   queryId?: number;
   fingerprint?: string;
+  aliasRegistrationIsCurrent?: () => boolean;
   authState?: "unavailable" | "unsupported" | "failed";
   rememberedTargetId?: string;
   usagePolicy?: { providerId: "openai" | "anthropic"; generation: number; enabled: boolean };
@@ -641,6 +643,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
             report: { ...cached, providerName },
           },
           fingerprint: auth.fingerprint,
+          aliasRegistrationIsCurrent: auth.sameOriginAlias?.registrationIsCurrent,
           rememberedTargetId: expectedTargetId,
         };
       }
@@ -704,6 +707,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         cacheFingerprint: queryFingerprint,
         queryId,
         fingerprint: auth.fingerprint,
+        aliasRegistrationIsCurrent: auth.sameOriginAlias?.registrationIsCurrent,
         rememberedTargetId: expectedTargetId,
       };
     } catch (error) {
@@ -971,6 +975,8 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       clearStatus(ctx);
       return;
     }
+    const aliasRegistration =
+      model.provider === adapter.id ? undefined : snapshotAliasRegistration(ctx, model.provider);
     statusGeneration += 1;
     const generation = statusGeneration;
     clearStatusCountdownTimer();
@@ -978,10 +984,11 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     const controller = new AbortController();
     statusController = controller;
     activeControllers.add(controller);
+    const ownsStatus = () => sessionActive && generation === statusGeneration && !controller.signal.aborted;
     try {
       if (!safeSetStatus(ctx, "checking")) return;
       const outcome = await queryCurrentState(ctx, model, force, controller.signal);
-      if (!sessionActive || generation !== statusGeneration || controller.signal.aborted) return;
+      if (!ownsStatus()) return;
       if (!(await outcomeStillCurrent(ctx, model, generation, outcome, controller.signal))) {
         if (sessionActive && generation === statusGeneration) {
           queueMicrotask(() => startStatusRefresh(ctx, ctx.model, false));
@@ -989,6 +996,17 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         return;
       }
       publishStatus(ctx, outcome, model, true);
+    } catch (error) {
+      if (
+        isAbortError(error) &&
+        ownsStatus() &&
+        aliasRegistration &&
+        (error instanceof UsageAliasRegistrationChangedError || !aliasRegistration.isCurrent())
+      ) {
+        clearStatus(ctx);
+        return;
+      }
+      throw error;
     } finally {
       controller.abort();
       activeControllers.delete(controller);
@@ -1134,14 +1152,14 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
   ) => {
     const accountId = usageStateIdentity(outcome.state);
     const observed = providerIdentities.get(accountId);
-    const aliasBaseUrl = () =>
-      accountId === outcome.state.providerId ? undefined : ctx.modelRegistry.getProvider?.(accountId)?.baseUrl;
-    const baseUrl = aliasBaseUrl();
     const authCurrent = await outcomeStillCurrent(ctx, model, generation, outcome, signal);
     return {
       accountId,
       outcome,
-      canPublish: () => authCurrent && providerIdentities.get(accountId) === observed && aliasBaseUrl() === baseUrl,
+      canPublish: () =>
+        authCurrent &&
+        providerIdentities.get(accountId) === observed &&
+        outcome.aliasRegistrationIsCurrent?.() !== false,
     };
   };
 
@@ -1235,6 +1253,28 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       let redemptionId: string | undefined;
       let resetOutcome: CodexResetOutcome | undefined;
       let resetFailure: string | undefined;
+      const clearVisibleReports = (
+        matches: (state: ProviderUsageState) => boolean,
+        message: string,
+        policy?: QueryOutcome["usagePolicy"],
+      ) => {
+        const clearReport = (state: ProviderUsageState): ProviderUsageState =>
+          matches(state)
+            ? {
+                providerId: state.providerId,
+                identityProviderId: state.identityProviderId,
+                providerName: state.providerName,
+                displayState: state.displayState,
+                status: "unsupported",
+                message,
+              }
+            : state;
+        visibleStates = visibleStates.map(clearReport);
+        if (matches(current.state)) {
+          current = { state: clearReport(current.state), usagePolicy: policy };
+          stableCurrent = { model: stableCurrent?.model, outcome: current };
+        }
+      };
       const actionableTargetState = (): ProviderUsageState | undefined => {
         if (visibleStates.length !== 1) return undefined;
         const state = visibleStates[0];
@@ -1296,32 +1336,53 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
           ctx.ui.notify(`${providerName} ${adapter.targets.pluralLabel} changed; choose again.`, "warning");
           return false;
         }
-        let saved: Readonly<UsageSettingsState> | undefined;
-        try {
-          saved = await runMenuOperation(ctx, `Saving ${adapter.targets.singularLabel}…`, controller.signal, (signal) =>
-            settingsRuntime.updateSelectedTarget(identityProviderId, targetId, signal, async () => {
-              let published: Awaited<ReturnType<typeof loadTargetChoices>>;
-              try {
-                published = await loadTargetChoices(ctx, adapter, signal, identityProviderId);
-              } catch (error) {
-                if (
-                  signal.aborted ||
-                  controller.signal.aborted ||
-                  statusGeneration !== menuGeneration ||
-                  isStaleExtensionContextError(error)
-                ) {
-                  throw error;
-                }
-                throw new UsageTargetSelectionChangedError();
-              }
+        const saveTarget = async (signal: AbortSignal) => {
+          const updated = await settingsRuntime.updateSelectedTarget(identityProviderId, targetId, signal, async () => {
+            let published: Awaited<ReturnType<typeof loadTargetChoices>>;
+            try {
+              published = await loadTargetChoices(ctx, adapter, signal, identityProviderId);
+            } catch (error) {
               if (
-                published.fingerprint !== snapshot.fingerprint ||
-                !published.choices.some((choice) => choice.id === targetId)
+                signal.aborted ||
+                controller.signal.aborted ||
+                statusGeneration !== menuGeneration ||
+                isStaleExtensionContextError(error)
               ) {
-                throw new UsageTargetSelectionChangedError();
+                throw error;
               }
-            }),
+              throw new UsageTargetSelectionChangedError();
+            }
+            if (
+              published.fingerprint !== snapshot.fingerprint ||
+              !published.choices.some((choice) => choice.id === targetId)
+            ) {
+              throw new UsageTargetSelectionChangedError();
+            }
+          });
+          if (menuSessionGeneration !== sessionGeneration) return updated;
+          invalidateProviderState(identityProviderId, false);
+          if (targetId !== expectedRememberedTargetId) {
+            clearVisibleReports(
+              (entry) => usageStateIdentity(entry) === identityProviderId,
+              "Billing target changed. Refresh usage to load the current report.",
+            );
+            const model = ctx.model;
+            if (statusGeneration === menuGeneration && model?.provider === identityProviderId) {
+              clearStatusTimers();
+              if (safeSetStatus(ctx, undefined) && sessionActive) scheduleStatusRefresh(ctx, model);
+            }
+          }
+          usageApi?.observe(ctx);
+          return updated;
+        };
+        try {
+          const saved = await runMenuOperation(
+            ctx,
+            `Saving ${adapter.targets.singularLabel}…`,
+            controller.signal,
+            saveTarget,
           );
+          return saved !== undefined && !controller.signal.aborted && statusGeneration === menuGeneration;
         } catch (error) {
           if (error instanceof UsageTargetSelectionChangedError) {
             ctx.ui.notify(`${providerName} ${adapter.targets.pluralLabel} changed; choose again.`, "warning");
@@ -1329,12 +1390,6 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
           }
           throw error;
         }
-        if (!saved || controller.signal.aborted || statusGeneration !== menuGeneration) {
-          return false;
-        }
-        invalidateProviderState(identityProviderId, false);
-        usageApi?.observe(ctx);
-        return true;
       };
       const { defineMenu, runMenu } = await import("@narumitw/pi-tui-kit");
       if (controller.signal.aborted || statusGeneration !== menuGeneration) return;
@@ -1552,22 +1607,11 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
                   invalidateAdapterState(providerId);
                   // Clear menu-owned reports at the durability boundary too. Cancelling the
                   // following refresh must not reveal a report from the previous policy.
-                  const clearReport = (state: ProviderUsageState): ProviderUsageState =>
-                    state.providerId !== providerId
-                      ? state
-                      : {
-                          providerId: state.providerId,
-                          identityProviderId: state.identityProviderId,
-                          providerName: state.providerName,
-                          displayState: state.displayState,
-                          status: "unsupported",
-                          message: "Usage settings changed. Refresh usage to load the current report.",
-                        };
-                  visibleStates = visibleStates.map(clearReport);
-                  if (current.state.providerId === providerId) {
-                    current = { state: clearReport(current.state), usagePolicy: usagePolicy(providerId) };
-                    stableCurrent = { model: stableCurrent?.model, outcome: current };
-                  }
+                  clearVisibleReports(
+                    (state) => state.providerId === providerId,
+                    "Usage settings changed. Refresh usage to load the current report.",
+                    usagePolicy(providerId),
+                  );
                   usageApi?.observe(ctx);
                   if (resolveUsageAdapter(ctx, ctx.model?.provider)?.id === providerId) {
                     statusController?.abort();
@@ -1934,9 +1978,12 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
               ]),
             );
             const latestCurrent = currentProviderId === undefined ? undefined : publishable.get(currentProviderId);
+            const previous = revalidated.outcome;
             const currentOutcome =
               latestCurrent ??
-              (revalidated.outcome.usagePolicy ? changedAccountOutcome(revalidated.outcome) : revalidated.outcome);
+              (previous.usagePolicy || previous.aliasRegistrationIsCurrent?.() === false
+                ? changedAccountOutcome(previous)
+                : previous);
             stableCurrent = { outcome: currentOutcome, model: revalidated.model };
             current = stableCurrent.outcome;
             visibleStates = [

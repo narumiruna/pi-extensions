@@ -501,6 +501,12 @@ export function resolveUsageAdapter(
   return httpsOrigin(registry.getProvider?.(providerId)?.baseUrl) === origin ? alias : undefined;
 }
 
+export function snapshotAliasRegistration(ctx: ExtensionContext, providerId: string) {
+  const readBaseUrl = () => ctx.modelRegistry.getProvider?.(providerId)?.baseUrl;
+  const baseUrl = readBaseUrl();
+  return { baseUrl, isCurrent: () => readBaseUrl() === baseUrl };
+}
+
 export class UsageAliasRegistrationChangedError extends Error {
   override readonly name = "AbortError";
 }
@@ -538,11 +544,13 @@ export async function resolveUsageAuth(
   const isAlias = pid !== adapter.id;
   const aliasModel = isAlias && isBoundedProviderId(pid) && !adapterForProvider(pid) ? selectedModel : undefined;
   const aliasOrigin = aliasModel ? aliasModelOrigin(aliasModel) : undefined;
-  const aliasBaseUrl = aliasOrigin ? registry.getProvider?.(pid)?.baseUrl : undefined;
+  const aliasRegistration = aliasOrigin ? snapshotAliasRegistration(ctx, pid) : undefined;
+  const aliasBaseUrl = aliasRegistration?.baseUrl;
   if (isAlias) {
     if (
       !aliasModel ||
       !aliasOrigin ||
+      !aliasRegistration ||
       !allowsAliasOrigin(adapter.id, aliasOrigin) ||
       httpsOrigin(aliasBaseUrl) !== aliasOrigin
     ) {
@@ -552,17 +560,18 @@ export async function resolveUsageAuth(
     }
     const { id, api, baseUrl } = aliasModel;
     checkAliasSelection = () => {
+      const currentModel = ctx.model;
+      if (currentModel?.provider === pid && currentModel.id === id && !aliasRegistration.isCurrent()) {
+        throw new UsageAliasRegistrationChangedError("Usage alias registration changed.");
+      }
       if (
-        ctx.model !== aliasModel ||
+        currentModel !== aliasModel ||
         aliasModel.provider !== pid ||
         aliasModel.id !== id ||
         aliasModel.api !== api ||
         aliasModel.baseUrl !== baseUrl
       ) {
         throw abortError();
-      }
-      if (registry.getProvider?.(pid)?.baseUrl !== aliasBaseUrl) {
-        throw new UsageAliasRegistrationChangedError("Usage alias registration changed.");
       }
     };
   }
@@ -709,11 +718,12 @@ export async function resolveUsageAuth(
     ].filter((value): value is string => typeof value === "string" && value.length > 0);
     const finalized = {
       ...resolved,
-      ...(aliasOrigin
+      ...(aliasRegistration
         ? {
             sameOriginAlias: {
               destinationOrigin: SAME_ORIGIN_ALIAS_DESTINATIONS.get(adapter.id),
               checkCurrent: guard.check,
+              registrationIsCurrent: aliasRegistration.isCurrent,
             },
           }
         : {}),

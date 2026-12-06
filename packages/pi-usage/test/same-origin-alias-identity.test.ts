@@ -207,7 +207,7 @@ const fireworksAliasModel: PiModel = {
 const fireworksAliasKey = "synthetic-team-fireworks-key";
 const fireworksBuiltinKey = "synthetic-builtin-fireworks-key";
 
-function fireworksAliasHarness(options: { selectedTargets?: Record<string, string> } = {}) {
+function fireworksAliasHarness(options: { selectedTargets?: Record<string, string>; mode?: "rpc" | "tui" } = {}) {
   const model = fireworksAliasModel;
   const registry = {
     find: vi.fn((provider: string, id: string) => (provider === model.provider && id === model.id ? model : undefined)),
@@ -264,7 +264,7 @@ function fireworksAliasHarness(options: { selectedTargets?: Record<string, strin
   const menuSelections: string[] = [];
   const context = createMockContext({
     hasUI: true,
-    mode: "rpc",
+    mode: options.mode ?? "rpc",
     model,
     select: async (title: string, options: string[]) => {
       if (title.startsWith("Select account for ")) {
@@ -343,6 +343,99 @@ test("a target-enabled alias's ready-state Change account picker lists the selec
     h.fetch.mockRestore();
   }
 });
+
+test.each(["before the save commits", "during the post-save refresh"] as const)(
+  "Fireworks alias usage follows the saved selection when Ctrl+C is pressed %s",
+  async (phase) => {
+    const h = fireworksAliasHarness({ mode: "tui", selectedTargets: { [fireworksAliasId]: "team-one" } });
+    const beforeSave = phase === "before the save commits";
+    const expectedTarget = beforeSave ? "team-one" : "team-two";
+    const operationStarted = Promise.withResolvers<AbortSignal>();
+    const stopAtCancellation = (signal: AbortSignal | null | undefined): Promise<never> => {
+      assert.ok(signal);
+      signal.throwIfAborted();
+      operationStarted.resolve(signal);
+      return new Promise((_, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      });
+    };
+    if (beforeSave) {
+      const updateSelectedTarget = h.settings.runtime.updateSelectedTarget;
+      h.settings.runtime.updateSelectedTarget = (providerId, targetId, signal, checkPublishedSelection) =>
+        updateSelectedTarget(providerId, targetId, signal, async () => {
+          await checkPublishedSelection?.();
+          await stopAtCancellation(signal);
+        });
+    } else {
+      const fetch = h.fetch.getMockImplementation();
+      assert.ok(fetch);
+      h.fetch.mockImplementation(async (input, init) => {
+        const response = await fetch(input, init);
+        if (String(input).includes("/v1/accounts/team-two/billing/summary")) {
+          await stopAtCancellation(init?.signal);
+        }
+        return response;
+      });
+    }
+    const frames: Array<{ text: string; status: string | undefined }> = [];
+    let targetAtCancellation: string | undefined;
+    let interruptedSignal: AbortSignal | undefined;
+    Object.assign((h.ctx as ExtensionContext).ui, {
+      custom: async (factory: Parameters<ExtensionContext["ui"]["custom"]>[0]) => {
+        const tui = createTuiHarness({ width: 120, rows: 40, keybindings: getKeybindings() });
+        const running = tui.custom(factory);
+        try {
+          await tui.waitForOpen();
+          const text = tui.render().join("\n");
+          if (text.includes("Provider usage")) {
+            frames.push({ text, status: h.statuses.get("usage") });
+            if (frames.length === 1) {
+              tui.press("tui.select.down"); // Settings
+              tui.press("tui.select.down"); // Change account
+              tui.press("tui.select.confirm");
+            } else {
+              tui.press("ctrl+c");
+            }
+          } else {
+            // Let other loaders finish normally. Cancel only once the gated operation starts.
+            const signal = await Promise.race([operationStarted.promise, running]);
+            if (signal instanceof AbortSignal && !signal.aborted && tui.isOpen) {
+              interruptedSignal = signal;
+              targetAtCancellation = h.settings.state().settings.selectedTargets[fireworksAliasId];
+              tui.press("ctrl+c");
+            }
+          }
+          return await running;
+        } finally {
+          tui.dispose();
+        }
+      },
+    });
+    try {
+      for (const handler of h.mock.events.get("session_start") ?? []) await handler({}, h.ctx);
+      await h.command.handler("", h.ctx);
+      assert.deepEqual(h.targetPickerTitles, ["Select account for Team Fireworks"]);
+      assert.equal(interruptedSignal?.aborted, true, `Ctrl+C did not cancel the operation ${phase}`);
+      assert.equal(targetAtCancellation, expectedTarget);
+      assert.deepEqual(h.settings.state().settings.selectedTargets, { [fireworksAliasId]: expectedTarget });
+      assert.equal(frames.length, 2, "the usage menu did not reopen after cancellation");
+      const [initial, reopened] = frames;
+      assert.ok(initial && reopened);
+      assert.match(initial.text, /Account: team-one[\s\S]*USD 2\b/u);
+      assert.equal(initial.status, "fireworks USD 2");
+      if (beforeSave) {
+        assert.match(reopened.text, /Account: team-one[\s\S]*USD 2\b/u);
+        assert.equal(reopened.status, "fireworks USD 2");
+      } else {
+        assert.doesNotMatch(reopened.text, /team-one|USD 2\b/u);
+        assert.doesNotMatch(reopened.status ?? "", /USD 2\b/u);
+      }
+    } finally {
+      await shutdownMockPi(h.mock, h.ctx);
+      h.fetch.mockRestore();
+    }
+  },
+);
 
 test("changing a Fireworks alias account does not invalidate an in-flight built-in Fireworks API refresh", async () => {
   const h = fireworksAliasHarness({ selectedTargets: { fireworks: "acme", [fireworksAliasId]: "team-one" } });

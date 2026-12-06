@@ -183,7 +183,8 @@ const aliasGrantBefore = oauthGrant("sk-ant-oat-", "alias-before");
 const aliasGrantAfter = oauthGrant("sk-ant-oat-", "alias-after");
 
 function anthropicAliasContext(credentials: Record<string, ReturnType<typeof oauthGrant>>) {
-  const model = { id: "claude-sonnet-4-6", name: "Claude", provider: claudeAliasId, baseUrl: anthropicOrigin };
+  let model = { id: "claude-sonnet-4-6", name: "Claude", provider: claudeAliasId, baseUrl: anthropicOrigin };
+  const builtinModel = { ...model, provider: "anthropic", id: "claude-sonnet-4-6-built-in" };
   const providers = new Map([
     [claudeAliasId, { baseUrl: anthropicOrigin }],
     ["anthropic", { baseUrl: anthropicOrigin }],
@@ -191,7 +192,7 @@ function anthropicAliasContext(credentials: Record<string, ReturnType<typeof oau
   const registry = {
     find: vi.fn((provider: string, id: string) => (provider === model.provider && id === model.id ? model : undefined)),
     getAvailable: () => [model],
-    getAll: () => [model, { ...model, provider: "anthropic", id: "claude-sonnet-4-6-built-in" }],
+    getAll: () => [model, builtinModel],
     getProvider: vi.fn((provider: string) => providers.get(provider)),
     getProviderAuth: vi.fn(async (provider: string) => {
       const grant = credentials[provider];
@@ -208,12 +209,16 @@ function anthropicAliasContext(credentials: Record<string, ReturnType<typeof oau
   };
   const context = createMockContext({ mode: "tui", model, modelRegistry: registry });
   Object.defineProperty(context.ctx, "model", { get: () => model });
-  // Remove the provider registration without changing the selected model or stored grant.
   return {
     ...context,
     ctx: context.ctx as ExtensionContext,
     registry,
+    // Remove the provider registration without changing the selected model or stored grant.
     unregisterAlias: () => providers.delete(claudeAliasId),
+    replaceAliasBaseUrl: (baseUrl: string) => {
+      model = { ...model, baseUrl };
+      providers.set(claudeAliasId, { baseUrl });
+    },
   };
 }
 
@@ -342,6 +347,7 @@ test.for([
   { name: "cancellation keeps the previous view", action: "cancel" },
   { name: "API refresh discards old alias figures", action: "refresh" },
   { name: "alias removed while confirmation awaits its auth", action: "remove-during-confirmation" },
+  { name: "alias model and registration replaced while confirmation awaits its auth", action: "replace" },
   { name: "alias removed after current revalidation, before the final batch", action: "remove-before-final-batch" },
 ] as const)("subscription account confirmation: $name", async ({ action }, t) => {
   vi.stubEnv("ANTHROPIC_CUSTOM_HEADERS", "");
@@ -354,12 +360,8 @@ test.for([
   const releaseAuth = Promise.withResolvers<void>();
   const getProviderAuth = h.registry.getProviderAuth.getMockImplementation();
   assert.ok(getProviderAuth);
-  const heldProvider =
-    action === "remove-during-confirmation"
-      ? claudeAliasId
-      : action === "remove-before-final-batch"
-        ? undefined
-        : "anthropic";
+  const holdAliasAuth = action === "remove-during-confirmation" || action === "replace";
+  const heldProvider = holdAliasAuth ? claudeAliasId : action === "remove-before-final-batch" ? undefined : "anthropic";
   let confirming = false;
   let stalledAuth: ReturnType<typeof getProviderAuth> | undefined;
   h.registry.getProviderAuth.mockImplementation((provider) => {
@@ -402,7 +404,7 @@ test.for([
       if (action === "cancel") {
         await Promise.race([authStarted.promise, running]);
         tui.press("ctrl+c");
-      } else if (action === "refresh" || action === "remove-during-confirmation") {
+      } else if (action === "refresh" || holdAliasAuth) {
         const ready =
           action === "refresh" ? Promise.all([authStarted.promise, aliasGrantRead.promise]) : authStarted.promise;
         const authPending = await Promise.race([ready.then(() => true), running.then(() => false)]);
@@ -410,6 +412,8 @@ test.for([
           try {
             if (action === "remove-during-confirmation") {
               assert.ok(h.unregisterAlias());
+            } else if (action === "replace") {
+              h.replaceAliasBaseUrl(`${anthropicOrigin}/replacement`);
             } else {
               // Let the alias finish confirmation from its old grant. The fake auth has
               // only promise continuations left, while the built-in check is still held.
