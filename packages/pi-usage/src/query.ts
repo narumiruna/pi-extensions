@@ -101,24 +101,25 @@ const XAI_CLIENT_HEADERS = Object.freeze({
 const MAX_SUCCESS_BODY_BYTES = 64 * 1024;
 const MAX_ERROR_BODY_BYTES = 4 * 1024;
 
-const SAME_ORIGIN_ALIAS_DESTINATIONS: ReadonlyMap<string, string> = new Map([
-  ["anthropic", new URL(ANTHROPIC_USAGE_URL).origin],
-  ["baseten", new URL(BASETEN_BILLING_USAGE_URL).origin],
-  ["openai-codex", new URL(CODEX_USAGE_URL).origin],
-  ["command-code", COMMAND_CODE_API_ORIGIN],
-  ["deepseek", new URL(DEEPSEEK_BALANCE_URL).origin],
-  ["fireworks", "https://api.fireworks.ai"],
-  ["kimi-coding", new URL(KIMI_CODING_USAGE_URL).origin],
-  ["minimax", MINIMAX_API_ROOTS.minimax],
-  ["minimax-cn", MINIMAX_API_ROOTS["minimax-cn"]],
-  ["mistral", MISTRAL_API_ORIGIN],
-  ["moonshotai", new URL(MOONSHOT_BALANCE_URLS.moonshotai).origin],
-  ["moonshotai-cn", new URL(MOONSHOT_BALANCE_URLS["moonshotai-cn"]).origin],
-  ["opencode-go", new URL(OPENCODE_GO_USAGE_URL).origin],
-  ["openrouter", new URL(OPENROUTER_KEY_URL).origin],
-  ["vercel-ai-gateway", new URL(VERCEL_AI_GATEWAY_CREDITS_URL).origin],
-  ["zai", "https://api.z.ai"],
-  ["zai-coding-cn", "https://open.bigmodel.cn"],
+const SAME_ORIGIN_ALIAS_POLICIES: ReadonlyMap<string, { origin: string; localOnly?: true }> = new Map([
+  ["anthropic", { origin: new URL(ANTHROPIC_USAGE_URL).origin }],
+  ["baseten", { origin: new URL(BASETEN_BILLING_USAGE_URL).origin }],
+  ["openai", { origin: "https://api.openai.com", localOnly: true }],
+  ["openai-codex", { origin: new URL(CODEX_USAGE_URL).origin }],
+  ["command-code", { origin: COMMAND_CODE_API_ORIGIN }],
+  ["deepseek", { origin: new URL(DEEPSEEK_BALANCE_URL).origin }],
+  ["fireworks", { origin: "https://api.fireworks.ai" }],
+  ["kimi-coding", { origin: new URL(KIMI_CODING_USAGE_URL).origin }],
+  ["minimax", { origin: MINIMAX_API_ROOTS.minimax }],
+  ["minimax-cn", { origin: MINIMAX_API_ROOTS["minimax-cn"] }],
+  ["mistral", { origin: MISTRAL_API_ORIGIN }],
+  ["moonshotai", { origin: new URL(MOONSHOT_BALANCE_URLS.moonshotai).origin }],
+  ["moonshotai-cn", { origin: new URL(MOONSHOT_BALANCE_URLS["moonshotai-cn"]).origin }],
+  ["opencode-go", { origin: new URL(OPENCODE_GO_USAGE_URL).origin }],
+  ["openrouter", { origin: new URL(OPENROUTER_KEY_URL).origin }],
+  ["vercel-ai-gateway", { origin: new URL(VERCEL_AI_GATEWAY_CREDITS_URL).origin }],
+  ["zai", { origin: "https://api.z.ai" }],
+  ["zai-coding-cn", { origin: "https://open.bigmodel.cn" }],
 ]);
 
 export const AUTH_FINGERPRINT_SALT = randomBytes(32);
@@ -700,6 +701,7 @@ export async function resolveUsageAuth(
   const auth = modelAuth ?? providerResult?.auth;
   if (!auth) return undefined;
   const finalize = (resolved: ResolvedUsageAuth): ResolvedUsageAuth => {
+    const aliasPolicy = aliasRegistration && SAME_ORIGIN_ALIAS_POLICIES.get(adapter.id);
     const preservedAuth = { ...(providerResult?.auth ?? auth) };
     const env = providerResult?.env ?? modelAuth?.env;
     const source = providerResult?.source;
@@ -721,7 +723,7 @@ export async function resolveUsageAuth(
       ...(aliasRegistration
         ? {
             sameOriginAlias: {
-              destinationOrigin: SAME_ORIGIN_ALIAS_DESTINATIONS.get(adapter.id),
+              destinationOrigin: aliasPolicy?.localOnly ? undefined : aliasPolicy?.origin,
               checkCurrent: guard.check,
               registrationIsCurrent: aliasRegistration.isCurrent,
             },
@@ -1270,10 +1272,7 @@ function aliasModelOrigin(model: PiModel): string | undefined {
 }
 
 function allowsAliasOrigin(adapterId: string, origin: string): boolean {
-  return (
-    (adapterId === "openai" || SAME_ORIGIN_ALIAS_DESTINATIONS.get(adapterId) === origin) &&
-    hasOfficialUrlOrigin(origin, adapterId)
-  );
+  return SAME_ORIGIN_ALIAS_POLICIES.get(adapterId)?.origin === origin && hasOfficialUrlOrigin(origin, adapterId);
 }
 
 function httpsOrigin(value: string | undefined): string | undefined {

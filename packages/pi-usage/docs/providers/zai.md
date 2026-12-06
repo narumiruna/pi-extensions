@@ -5,7 +5,9 @@
 - Provider ID: `zai` and `zai-coding-cn`
 - Semantics: GLM Coding Plan quota windows—the rolling 5-hour and weekly plan-usage windows plus the monthly MCP allowance
 - Source: the undocumented `GET {origin}/api/monitor/usage/quota/limit` endpoint also used by Z.AI's official coding plugin, plus the undocumented `GET {origin}/api/biz/subscription/list` plan endpoint
-- Allowed origins: `https://api.z.ai` for `zai`, and `https://open.bigmodel.cn` for `zai-coding-cn`
+- Allowed origins and [alias model base URLs](./README.md#same-origin-alias-providers):
+  - Global (`zai`): `https://api.z.ai` with model base URL `https://api.z.ai/api/coding/paas/v4`
+  - China (`zai-coding-cn`): `https://open.bigmodel.cn` with model base URL `https://open.bigmodel.cn/api/coding/paas/v4`
 - Displayed data: explicit used and remaining values, reset times, provider-reported per-tool MCP details, and the plan name with its renewal date
 - Percentage-only windows remain percent-based
 - Statusline: publishes remaining plan percentages such as `zai 87% ↻ 2h30m · 76% ↻ 6d`, with static fallback `zai 5h:87% · wk:76%`; monthly MCP details remain available through `/usage`
@@ -43,10 +45,3 @@ A router can select another provider or a target with different credentials; the
 Virtual-model support is verified with synthetic credentials in deterministic Pi runtime tests for TUI, RPC, statusline, and read-only API queries.
 Live macOS arm64 coverage with a private virtual router remains unverified.
 After installing the fix, an account owner can compare `/usage` and the statusline with a physical-model session using the same configured provider account.
-
-## Same-origin aliases
-
-See [the second-account example](./README.md#example-a-second-account) for the setup steps. For Z.AI, configure the alias with the API key and model base URL for that account's region:
-
-- Global: `https://api.z.ai/api/coding/paas/v4`
-- China: `https://open.bigmodel.cn/api/coding/paas/v4`

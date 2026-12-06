@@ -564,12 +564,12 @@ test("a Fireworks alias with a saved account and no credentials settles as auth 
 // Finding 3: menu result selection must distinguish accounts by identity.
 // ---------------------------------------------------------------------------
 
-const zaiAliasId = "team-zai-coding-cn";
+const zaiAliasId = "example-provider-team";
 const zaiOrigin = "https://open.bigmodel.cn";
 const zaiBuiltinId = "zai-coding-cn";
 const zaiAliasModel: PiModel = {
-  id: "glm-5.4",
-  name: "GLM 5.4",
+  id: "example-model",
+  name: "Example model",
   provider: zaiAliasId,
   baseUrl: `${zaiOrigin}/api/coding/paas/v4`,
   api: "openai-completions",
@@ -587,7 +587,7 @@ function zaiTwoAccountHarness() {
   const registry = {
     find: vi.fn((provider: string, id: string) => (provider === model.provider && id === model.id ? model : undefined)),
     getAvailable: (): PiModel[] => [model],
-    getAll: (): PiModel[] => [model, { ...model, provider: zaiBuiltinId, id: "glm-5.4-built-in" }],
+    getAll: (): PiModel[] => [model, { ...model, provider: zaiBuiltinId, id: "example-model-built-in" }],
     getProvider: vi.fn((provider: string) =>
       provider === zaiAliasId
         ? { baseUrl: model.baseUrl }
@@ -609,7 +609,7 @@ function zaiTwoAccountHarness() {
       source: "synthetic",
       label: "synthetic",
     }),
-    getProviderDisplayName: (provider: string) => (provider === zaiAliasId ? "Team Z.AI" : provider),
+    getProviderDisplayName: (provider: string) => (provider === zaiAliasId ? "Secondary Account" : provider),
   };
   const requests: Array<{ url: string; authorization: string | null }> = [];
   const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {

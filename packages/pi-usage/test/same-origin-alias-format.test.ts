@@ -50,17 +50,17 @@ for (const [providerId, providerName, aliasName, title] of [
 }
 
 test("an alias with a name-based title still shows its display name once", () => {
-  const report = sampleReport("zai-coding-cn", "Team Z.AI");
+  const report = sampleReport("zai-coding-cn", "Secondary Account");
   const state: ProviderUsageState = {
     providerId: report.providerId,
-    identityProviderId: "team-zai",
+    identityProviderId: "example-provider-team",
     providerName: report.providerName,
     displayState: "current",
     status: "ready",
     report,
   };
   const formatted = formatProviderStates([state]);
-  assert.equal(formatted.split("\n", 1)[0], "Team Z.AI Usage · Current");
+  assert.equal(formatted.split("\n", 1)[0], "Secondary Account Usage · Current");
   assert.equal(formatted, formatUsageReport(report, "current"));
 });
 

@@ -2,7 +2,7 @@
 
 [Provider guides](./README.md) · [Package README](../../README.md)
 
-- Provider ID: `github-copilot`
+- Provider ID: `github-copilot` (built-in only; no alias support)
 - Semantics: the allowance reported for the active Copilot plan
 - Allowance labels: AI credits for usage-based billing, premium requests for legacy annual billing, or chat requests for Copilot Free
 - Source: GitHub's undocumented `GET /copilot_internal/user` endpoint

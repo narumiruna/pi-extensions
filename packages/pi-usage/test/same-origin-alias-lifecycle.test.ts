@@ -10,7 +10,7 @@ import type { UsageCapabilitiesRequestV1, UsageCapabilitiesResultV1 } from "../s
 import { queryUsage, type UsageChangedV1 } from "./fixtures/usage-client.js";
 
 const adapterId = "zai-coding-cn";
-const aliasId = "team:zai-coding-cn";
+const aliasId = "team:example-provider";
 const origin = "https://open.bigmodel.cn";
 const baseUrl = `${origin}/api/coding/paas/v4`;
 const builtinKey = "synthetic-builtin-account-key";
@@ -44,8 +44,8 @@ function deferred<T>() {
 
 function aliasModel(overrides: Partial<PiModel> = {}): PiModel {
   return {
-    id: "glm-5.4",
-    name: "GLM 5.4",
+    id: "example-model",
+    name: "Example model",
     provider: aliasId,
     api: "openai-completions",
     baseUrl,
@@ -62,7 +62,7 @@ function harness(
   options: { model?: PiModel; providerBaseUrl?: string; auth?: ProviderAuth | undefined; mode?: "rpc" | "tui" } = {},
 ) {
   const model = options.model ?? aliasModel();
-  const builtinModel = aliasModel({ provider: adapterId, id: "glm-5.4-built-in" });
+  const builtinModel = aliasModel({ provider: adapterId, id: "example-model-built-in" });
   const state: {
     selected: PiModel | undefined;
     provider: { baseUrl?: string } | undefined;
@@ -95,7 +95,7 @@ function harness(
       source: "synthetic",
       label: "synthetic",
     }),
-    getProviderDisplayName: (provider: string) => (provider === aliasId ? "Team Z.AI" : provider),
+    getProviderDisplayName: (provider: string) => (provider === aliasId ? "Account B" : "Account A"),
   };
   const panels: string[] = [];
   const context = createMockContext({
@@ -173,7 +173,7 @@ test("the alias /usage menu reports the selected provider's account under the se
     assert.ok(requests.length >= 2);
     assert.ok(requests.every((request) => request.authorization === aliasKey));
     const panel = h.panels.join("\n");
-    assert.match(panel, /Team Z\.AI/);
+    assert.match(panel, /Account B/);
     assert.match(panel, /87% left/);
     assert.doesNotMatch(panel, new RegExp(builtinKey));
   } finally {
@@ -305,10 +305,10 @@ test("rotating the selected account's credential invalidates the cached alias re
 
 test.for([
   {
-    name: "rotating a Z.AI alias credential during a status request refreshes without a lifecycle event",
+    name: "rotating an alias credential during a status request refreshes without a lifecycle event",
     rotateTwice: false,
   },
-  { name: "a second Z.AI alias credential rotation ends the status refresh without looping", rotateTwice: true },
+  { name: "a second alias credential rotation ends the status refresh without looping", rotateTwice: true },
 ])("$name", async ({ rotateTwice }) => {
   const h = harness();
   const mock = createMockPi();
@@ -339,7 +339,7 @@ test.for([
   }
 });
 
-test("removing the Z.AI alias during its first status auth clears checking without a lifecycle event", async () => {
+test("removing the alias during its first status auth clears checking without a lifecycle event", async () => {
   const h = harness();
   const mock = createMockPi();
   usageExtension(mock.pi, { credentialReader: () => undefined });
@@ -363,7 +363,7 @@ test("removing the Z.AI alias during its first status auth clears checking witho
   }
 });
 
-test("removing the Z.AI alias after final status auth revalidation prevents stale status publication", async () => {
+test("removing the alias after final status auth revalidation prevents stale status publication", async () => {
   const h = harness();
   const mock = createMockPi();
   usageExtension(mock.pi, { credentialReader: () => undefined });
@@ -475,7 +475,7 @@ test("the read-only usage API refreshes the selected provider's alias id", async
     assert.equal(result.status, "ready");
     assert.ok(result.status === "ready" && result.providerId === aliasId);
     assert.ok(result.status === "ready" && result.report.providerId === aliasId);
-    assert.ok(result.status === "ready" && result.report.providerName === "Team Z.AI");
+    assert.ok(result.status === "ready" && result.report.providerName === "Account B");
     assert.ok(requests.length >= 2);
     assert.ok(requests.every((request) => request.authorization === aliasKey));
     const unsupported = await queryUsage({ events: mock.eventBus }, h.ctx, {
@@ -552,16 +552,16 @@ test("an alias and its built-in provider keep their own display names even with 
     await command.handler("", h.ctx);
     const allView = screens[1];
     assert.ok(allView, `all-provider view did not render: ${JSON.stringify(screens)}`);
-    assert.match(allView, /Team Z\.AI Usage · Current/);
-    assert.match(allView, /zai-coding-cn Usage · Configured/);
-    assert.doesNotMatch(allView, /zai-coding-cn Usage · Current|Team Z\.AI Usage · Configured/);
+    assert.match(allView, /Account B Usage · Current/);
+    assert.match(allView, /Account A Usage · Configured/);
+    assert.doesNotMatch(allView, /Account A Usage · Current|Account B Usage · Configured/);
   } finally {
     await shutdownMockPi(mock, h.ctx);
     fetch.mockRestore();
   }
 });
 
-test("the /usage menu retries if the current Z.AI alias disappears after the checking task closes", async () => {
+test("the /usage menu retries if the current alias disappears after the checking task closes", async () => {
   const h = harness({ mode: "tui" });
   const mock = createMockPi();
   usageExtension(mock.pi, { credentialReader: () => undefined });
@@ -599,7 +599,7 @@ test("the /usage menu retries if the current Z.AI alias disappears after the che
     assert.equal(requests.length, requestCountAtRemoval);
     assert.equal(menuFrames.length, 1);
     const panel = menuFrames.join("\n");
-    assert.match(panel, /Team Z\.AI · Current\s+Unsupported: Usage reporting is not supported for Team Z\.AI/);
+    assert.match(panel, /Account B · Current\s+Unsupported: Usage reporting is not supported for Account B/);
     assert.doesNotMatch(panel, /% left/);
     assert.equal(h.statuses.get("usage"), undefined);
     assert.ok(!setStatus.mock.calls.some(([key, value]) => key === "usage" && /87%/.test(value ?? "")));
@@ -610,7 +610,7 @@ test("the /usage menu retries if the current Z.AI alias disappears after the che
   }
 });
 
-test("the first /usage frame drops Z.AI alias quota if registration disappears after the ready chip", async () => {
+test("the first /usage frame drops alias quota if registration disappears after the ready chip", async () => {
   const h = harness();
   const mock = createMockPi();
   usageExtension(mock.pi, { credentialReader: () => undefined });
@@ -631,7 +631,7 @@ test("the first /usage frame drops Z.AI alias quota if registration disappears a
     const [firstFrame] = h.panels;
     assert.ok(firstFrame, "the menu did not render");
     assert.doesNotMatch(firstFrame, /% left/);
-    assert.match(firstFrame, /Team Z\.AI · Current/);
+    assert.match(firstFrame, /Account B · Current/);
     assert.match(firstFrame, /The account changed while checking usage/);
     assert.equal(h.statuses.get("usage"), undefined);
   } finally {
@@ -641,7 +641,7 @@ test("the first /usage frame drops Z.AI alias quota if registration disappears a
   }
 });
 
-test("all-provider usage retries to unsupported if the current Z.AI alias disappears after revalidation", async () => {
+test("all-provider usage retries to unsupported if the current alias disappears after revalidation", async () => {
   const h = harness({ mode: "tui" });
   const mock = createMockPi();
   usageExtension(mock.pi, { credentialReader: () => undefined });
@@ -686,12 +686,12 @@ test("all-provider usage retries to unsupported if the current Z.AI alias disapp
     assert.equal(menuFrames.length, 2);
     const [initial, allView] = menuFrames;
     assert.ok(initial && allView);
-    assert.match(initial, /Team Z\.AI Usage · Current[\s\S]*87% left/);
-    const [currentRow, builtinRow] = allView.split("zai-coding-cn Usage · Configured");
+    assert.match(initial, /Account B Usage · Current[\s\S]*87% left/);
+    const [currentRow, builtinRow] = allView.split("Account A Usage · Configured");
     assert.ok(currentRow && builtinRow, allView);
-    assert.match(currentRow, /Team Z\.AI · Current\s+Unsupported: Usage reporting is not supported for Team Z\.AI/);
+    assert.match(currentRow, /Account B · Current\s+Unsupported: Usage reporting is not supported for Account B/);
     assert.doesNotMatch(currentRow, /% left/);
-    assert.doesNotMatch(allView, /Team Z\.AI Usage|87% left/);
+    assert.doesNotMatch(allView, /Account B Usage|87% left/);
     assert.match(builtinRow, /50% left[\s\S]*76% left/);
     assert.equal(h.statuses.get("usage"), undefined);
   } finally {
@@ -701,7 +701,7 @@ test("all-provider usage retries to unsupported if the current Z.AI alias disapp
   }
 });
 
-test("concurrent Z.AI alias and built-in refreshes both return their own account's usage", async () => {
+test("concurrent alias and built-in refreshes both return their own account's usage", async () => {
   const h = harness();
   const mock = createMockPi();
   usageExtension(mock.pi, { credentialReader: () => undefined });
@@ -723,7 +723,7 @@ test("concurrent Z.AI alias and built-in refreshes both return their own account
   }
 });
 
-test("publishing alias status after a model switch does not invalidate an in-flight built-in Z.AI refresh", async () => {
+test("publishing alias status after a model switch does not invalidate an in-flight built-in refresh", async () => {
   const h = harness();
   h.state.selected = h.builtinModel;
   const mock = createMockPi();
@@ -776,7 +776,7 @@ test("publishing alias status after a model switch does not invalidate an in-fli
   }
 });
 
-test("refreshing the built-in Z.AI account does not evict alias usage before the next turn", async () => {
+test("refreshing the built-in account does not evict alias usage before the next turn", async () => {
   const h = harness();
   const mock = createMockPi();
   usageExtension(mock.pi, { credentialReader: () => undefined });
@@ -800,7 +800,7 @@ test("refreshing the built-in Z.AI account does not evict alias usage before the
   }
 });
 
-test("Z.AI cache updates notify only the refreshed provider ID; session invalidation notifies both", async () => {
+test("cache updates notify only the refreshed provider ID; session invalidation notifies both", async () => {
   const h = harness();
   const mock = createMockPi();
   usageExtension(mock.pi, { credentialReader: () => undefined });
