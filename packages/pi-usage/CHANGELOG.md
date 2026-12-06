@@ -1,5 +1,11 @@
 # @narumitw/pi-usage
 
+## 0.71.0
+
+### Minor Changes
+
+- 45ac2a6: Report usage for selected custom provider IDs when the model, registration, and usage endpoints share an official HTTPS origin. Each alias uses its own credentials, display name, saved billing target, and refresh state without changing the built-in account.
+
 ## 0.70.6
 
 ### Patch Changes
