@@ -23,22 +23,19 @@ function context(id = "session-1") {
     baseUrl: "https://chatgpt.com",
     headers: { "X-Test": "initial" },
   };
+  const readRegistry = vi.fn(() => {
+    throw new Error("Built-in usage lookups must not read the model registry here.");
+  });
   const ctx = {
     sessionManager: { getSessionId: () => sessionId },
     model,
     ui: {},
-    modelRegistry: new Proxy(
-      {},
-      {
-        get: () => {
-          throw new Error("Auth must not be resolved here.");
-        },
-      },
-    ),
+    modelRegistry: new Proxy({}, { get: readRegistry }),
   } as unknown as ExtensionContext;
   return {
     ctx,
     model,
+    readRegistry,
     setSessionId: (value: string) => {
       sessionId = value;
     },
@@ -322,33 +319,42 @@ describe("usage potential capabilities and conservative cache reads", () => {
     expect(Object.keys(expected)).toHaveLength(20);
   });
 
-  it.each(Object.entries(expected))(
-    "reports potential fields and misses cache without auth/network: %s",
-    async (providerId, fields) => {
-      const fetch = vi.spyOn(globalThis, "fetch");
-      const h = harness();
-      h.start();
-      expect(await h.request(CAPABILITIES, { providerId }).result).toEqual({
-        status: "ready",
-        providerId,
-        supported: true,
-        measurements: fields,
-        supportsRefresh: true,
-      });
-      expect(await h.request(QUERY, { providerId }).result).toEqual({
-        status: "unavailable",
-        providerId,
-        reason: "cache-miss",
-      });
-      expect(h.callbacks.refresh).not.toHaveBeenCalled();
-      expect(fetch).not.toHaveBeenCalled();
-      expect(h.entries).toEqual([]);
-      expect(h.tools).toEqual([]);
-      expect(h.sentMessages).toEqual([]);
-      expect(h.notifications).toEqual([]);
-      expect(vi.getTimerCount()).toBe(0);
-    },
-  );
+  it.each(
+    Object.keys(expected).flatMap(
+      (id) =>
+        [
+          [id, "explicit"],
+          [id, "current"],
+        ] as const,
+    ),
+  )("reports potential fields and misses cache without auth/network: %s (%s)", async (providerId, selection) => {
+    const fetch = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Network must not run here."));
+    const h = harness();
+    if (selection === "current") h.model.provider = providerId;
+    else h.ctx.model = undefined;
+    h.start();
+    const request = selection === "explicit" ? { providerId } : {};
+    expect(await h.request(CAPABILITIES, request).result).toEqual({
+      status: "ready",
+      providerId,
+      supported: true,
+      measurements: expected[providerId],
+      supportsRefresh: true,
+    });
+    expect(await h.request(QUERY, request).result).toMatchObject({
+      status: "unavailable",
+      providerId,
+      reason: "cache-miss",
+    });
+    expect(h.readRegistry).not.toHaveBeenCalled();
+    expect(h.callbacks.refresh).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(h.entries).toEqual([]);
+    expect(h.tools).toEqual([]);
+    expect(h.sentMessages).toEqual([]);
+    expect(h.notifications).toEqual([]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
 
   it("returns unknown capabilities and unsupported query, not a refresh", async () => {
     const h = harness();

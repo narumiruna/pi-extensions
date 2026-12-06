@@ -42,39 +42,48 @@ for (const mode of ["tui", "rpc", "json", "print"] as const) {
   });
 }
 
-test("all cache-only auth classes avoid auth resolution, commands, credential-source dispatch, and fetch", async () => {
-  const runtime = await usageApiRuntime();
+test("cache-only reads skip auth and target discovery with a fresh report and saved billing target", async () => {
+  const runtime = await usageApiRuntime({
+    model: {
+      id: "accounts/fireworks/models/example",
+      name: "Example",
+      provider: "fireworks",
+      baseUrl: "https://api.fireworks.ai/inference",
+    },
+  });
   try {
-    let sources = 0;
-    runtime.pi.events.on("oauth:credential-source:v1", () => {
-      sources++;
-    });
-    runtime.pi.events.on("oauth:credential-readiness:v1", () => {
-      sources++;
-    });
-    runtime.onAuth(async () => {
-      throw new Error("auth must not run");
-    });
-    for (const providerId of [
-      "openrouter",
-      "openai",
-      "openai-codex",
-      "github-copilot",
-      "xai",
-      "fireworks",
-      "deepseek",
-      "minimax",
-      "moonshotai",
-    ]) {
-      assert.deepEqual(await runtime.query({ providerId }), {
-        status: "unavailable",
-        providerId,
-        reason: "cache-miss",
-      });
+    Object.assign(runtime.currentModel, runtime.providerModel, { headers: { "X-Model": "synthetic-override" } });
+    await runtime.settings.update({ selectedTargets: { fireworks: "alpha" } });
+    runtime.onFetch(async (input) =>
+      new URL(input).pathname === "/v1/accounts"
+        ? Response.json({ accounts: [{ name: "accounts/alpha" }, { name: "accounts/beta" }] })
+        : Response.json({ lineItems: [] }),
+    );
+    assert.equal((await runtime.query({ providerId: undefined, refresh: true })).status, "ready");
+    assert.deepEqual(
+      runtime.fetches.map(({ input }) => new URL(input).pathname),
+      ["/v1/accounts", "/v1/accounts/alpha/billing/summary"],
+    );
+    assert.ok(runtime.authCalls() > 0);
+    assert.ok(runtime.modelAuth.mock.calls.length > 0);
+
+    const providerAuthCalls = runtime.authCalls();
+    const credentialReads = runtime.readCredential.mock.calls.length;
+    runtime.modelAuth.mockClear();
+    const sourceEvent = vi.fn();
+    runtime.pi.events.on("oauth:credential-source:v1", sourceEvent);
+    runtime.pi.events.on("oauth:credential-readiness:v1", sourceEvent);
+    for (const providerId of [undefined, "fireworks"]) {
+      const result = await runtime.query({ providerId, refresh: false });
+      assert.equal(result.status, "unavailable");
+      assert.equal(result.reason, "cache-miss");
+      assert.equal(result.providerId, "fireworks");
     }
-    assert.equal(runtime.authCalls(), 0);
-    assert.equal(runtime.fetches.length, 0);
-    assert.equal(sources, 0);
+    assert.equal(runtime.authCalls(), providerAuthCalls);
+    assert.equal(runtime.modelAuth.mock.calls.length, 0);
+    assert.equal(runtime.readCredential.mock.calls.length, credentialReads);
+    assert.equal(sourceEvent.mock.calls.length, 0);
+    assert.equal(runtime.fetches.length, 2);
   } finally {
     await runtime.close();
   }

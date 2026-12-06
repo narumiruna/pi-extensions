@@ -86,7 +86,7 @@ OpenAI API-key auth clears the statusline item.
 
 The native boundary is verified against Pi's [`openai-chatgpt.ts`](https://github.com/earendil-works/pi/blob/d86654abb8862e201933517d6f1fce9f88dd117f/packages/ai/src/auth/oauth/openai-chatgpt.ts) at `d86654abb8862e201933517d6f1fce9f88dd117f` and OpenAI's [models and inference](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference), [token reference](https://developers.openai.com/siwc/token-sharing-open-source/token-reference), and [UI/UX guidelines](https://developers.openai.com/siwc/ui-ux-guidelines).
 These contracts establish the public inference and authentication boundary, not a numerical usage API.
-Deterministic verification uses synthetic credentials with Pi's real auth resolver. Browser login and broader live coverage remain unverified.
+Browser login and broader live coverage remain unverified.
 
 Companion contract fixtures derive from [Specode's pinned implementation](https://github.com/specode/pi-subscription-usage/blob/1015f9f419dfef9ac27c9845ec2318394928fa38/src/providers/openai.ts) and [OpenAI's shared-plan/app-limit explanation](https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites), not a public native quota API.
 The endpoints remain experimental after explicit opt-in. The user-reported plan weekly comparison does not establish app numerical agreement or broader live availability.

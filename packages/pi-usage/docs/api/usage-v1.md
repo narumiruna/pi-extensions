@@ -24,7 +24,7 @@ These channels use Pi's public `pi.events.on()` and `pi.events.emit()` APIs. The
 
 ## Shared types
 
-The terms **must**, **should**, and **may** state requirements, recommendations, and permitted behavior. The definitions below specify the protocol, not package exports. A consumer can declare these structural types locally. A future shared client library must be a reusable library, not a dependency on an extension entrypoint.
+The terms **must**, **should**, and **may** state requirements, recommendations, and permitted behavior. The definitions below specify the protocol, not package exports. A consumer can declare these structural types locally.
 
 ```typescript
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -170,7 +170,7 @@ The outer `source` states how the request was satisfied. `report.source` identif
 
 ### Cache reads
 
-**Current compatibility:** cache-only queries return `cache-miss` for all supported providers, even after a successful refresh. Pi does not expose a network-free proof of the full effective runtime auth identity. Use `refresh: true` to obtain a report; see the [auth identity audit](./auth-identity.md) for the branch matrix and capability measurements.
+**Current compatibility:** cache-only queries return `cache-miss` for all supported providers, even after a successful refresh. Pi does not expose a network-free proof of the full effective runtime auth identity. Use `refresh: true` to obtain a report. See the [auth identity audit](./auth-identity.md) for why local auth information is insufficient.
 
 With `refresh` absent or `false`, the service must not issue network requests, including authentication refresh or target discovery. It may use local runtime-auth information to validate an existing cache entry. If it cannot establish the current identity without network work, or if the matching entry is absent or expired, it returns `cache-miss`, without starting a refresh.
 
@@ -245,7 +245,7 @@ Notifications have no replay or delivery guarantee. Subscribe before the initial
 
 ## Bounded consumer example
 
-Place this transport function in the consuming extension. It returns `unknown` deliberately: validate the result against the types above before using it. Keep unknown fields compatible, reject invalid required fields and non-finite measurements, and sanitize strings only at the terminal display boundary. The independently tested client fixture covers these validation rules; no client helper is exported by this package.
+Place this transport function in the consuming extension. It returns `unknown` deliberately: validate the result against the types above before using it. Keep unknown fields compatible, reject invalid required fields and non-finite measurements, and sanitize strings only at the terminal display boundary. This package does not export a client helper.
 
 Call from `session_start` or later. The caller must abort on disposal, session or model change, and request supersession, then revalidate its own generation after awaiting. The function also checks the captured session ID and model snapshot. Use cache-only queries, not automatic refreshes, when processing `changed` hints.
 
@@ -317,35 +317,8 @@ Read-only API traffic must not modify model-visible prompts, messages, tool defi
 
 The event bus is not a security boundary: installed extensions share process privileges. Services must still validate payloads, redact errors, and return detached plain report data. Consumers must validate result shapes and sanitize untrusted strings before terminal display without changing the raw report.
 
-## Compatibility and implementation verification
+## Compatibility
 
 The `v1` suffix versions the protocol independently of the npm package. Compatible additions may add optional fields; consumers must ignore unknown fields. Removing fields, changing their meaning, adding required request fields, or expanding closed discriminator unions requires a new channel version. New provider IDs and report bucket or metric IDs do not require a new version.
 
-The implementation verifies these cases with deterministic tests:
-
-- No service, initialization order, unknown provider, no model, malformed payload, duplicate offers, and unexpected promise rejection.
-- Cache hit, expired or missing cache, locally unverifiable auth, and no network calls during cache or capability reads.
-- Successful refresh, auth failure, target selection, failure backoff, and no stale fallback after failure.
-- Caller cancellation, deadlines, consumer disposal, shared-request cancellation, and cleanup after reload or shutdown.
-- Session replacement with the same manager object, model change, auth change, target change, and policy change during each asynchronous phase.
-- Notification publication order, old-session invalidation, query-notification races, missed events, expiry, and prevention of refresh loops.
-- Detached report data, error redaction, non-interactive operation, and unchanged model-visible context and tools.
-
-Named verification coverage lives under `packages/pi-usage/test/`:
-
-| Test file | Evidence |
-| --- | --- |
-| `usage-api.test.ts` | Payload validation, capabilities, synchronous offers, scoped lifecycle, deadlines, notifications, and report projection |
-| `core.test.ts` | Exact cache expiry, bounded storage, metadata, post-mutation notifications, and synchronous reentry |
-| `usage-api-runtime.test.ts` | Guarded refresh, backoff, no-network cache reads, opt-in preservation, target selection rejection, settings ordering, and all four modes |
-| `usage-api-lifecycle.test.ts` | Cancellation and session/model/auth/target/policy replacement across asynchronous phases |
-| `usage-api-ownership.test.ts` | Obsolete auth/discovery/transport cannot erase successor reports or backoff; serialized API reads preserve presentation failures and backoff; internal guard errors preserve stale-context; unsupported exposure stays bounded |
-| `usage-api-presentation.test.ts` | API waits preserve status polling and menus, remain provider-scoped, retain the original deadline, and release correctly across cancellation, recursive auth retry, and session replacement |
-| `usage-client.test.ts` | Independent structural consumer, malformed responses, absent service, notification races, local expiry, and disposal |
-| `usage-api-example.test.ts` | The bounded example above is compiled and executed, including deadline cleanup |
-| `usage-api-prefix.test.ts` | Consecutive real Pi requests preserve the normalized model-visible prefix and ordered tool definitions |
-| `build-runtime.test.ts` | Generated-runtime loading through Pi's Jiti loader, first-use companion boundaries through API refresh, millisecond reset projection, and cleanup |
-
-Repository verification also includes `npm run check`, `npm test`, package content inspection, and a non-interactive package-directory load. A load smoke alone does not establish request correctness.
-
-Live provider accounting delay, entitlement, and agreement with an account's web console are not established by deterministic tests. An account owner must prepare an authenticated local setup and approve provider traffic before an optional live comparison; credentials must not be supplied in chat. No package publication or release action is part of this API verification.
+Live provider accounting delay, entitlement, and agreement with an account's web console are not established by deterministic tests. An account owner must prepare an authenticated local setup and approve provider traffic before an optional live comparison; credentials must not be supplied in chat.

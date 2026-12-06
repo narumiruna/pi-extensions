@@ -37,10 +37,7 @@ A same-origin alias is a custom Pi provider ID that uses a supported usage adapt
   - The target picker lists targets for the account and saves the choice under that provider ID in `selectedTargets`. After a target change is saved, the menu and statusline clear figures for the old target. This also applies if a concurrent status refresh displayed the old target or if you cancel the post-save refresh.
   - The all-provider view omits figures for a current alias if its registration changes after the report was checked. For optional subscription usage sources that require account confirmation, the view also confirms the selected alias and built-in accounts before showing the results. A failed confirmation or an account change detected by another refresh omits only the affected figures. Pi does not expose a credential revision, so a silent credential change after the last auth read cannot be detected until the next read. If you cancel the last check, the view does not update.
 - The statusline uses the adapter label and the selected model's quota group. `/usage` titles use the alias display name.
-  - In internal usage state, `ProviderUsageState.identityProviderId` identifies the account. Reports use the adapter ID for endpoint selection and formatting.
   - API responses use the requested provider ID. Cache change events use the provider ID of the affected account.
-
-Tests use synthetic credentials to verify that alias lookups use the alias provider ID, not another account's ID.
 
 ### Example: a second account
 
