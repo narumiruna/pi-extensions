@@ -501,6 +501,10 @@ export function resolveUsageAdapter(
   return httpsOrigin(registry.getProvider?.(providerId)?.baseUrl) === origin ? alias : undefined;
 }
 
+export class UsageAliasRegistrationChangedError extends Error {
+  override readonly name = "AbortError";
+}
+
 export function isStaleExtensionContextError(error: unknown): boolean {
   return (
     error instanceof Error && error.message.includes("This extension ctx is stale after session replacement or reload")
@@ -553,10 +557,12 @@ export async function resolveUsageAuth(
         aliasModel.provider !== pid ||
         aliasModel.id !== id ||
         aliasModel.api !== api ||
-        aliasModel.baseUrl !== baseUrl ||
-        registry.getProvider?.(pid)?.baseUrl !== aliasBaseUrl
+        aliasModel.baseUrl !== baseUrl
       ) {
         throw abortError();
+      }
+      if (registry.getProvider?.(pid)?.baseUrl !== aliasBaseUrl) {
+        throw new UsageAliasRegistrationChangedError("Usage alias registration changed.");
       }
     };
   }

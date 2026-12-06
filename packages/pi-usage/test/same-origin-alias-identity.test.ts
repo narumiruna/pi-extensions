@@ -11,7 +11,7 @@ import { resolveUsageAuth, SUPPORTED_ADAPTERS } from "../src/query.js";
 import { DEFAULT_USAGE_SETTINGS, type UsageSettingsRuntime, type UsageSettingsState } from "../src/settings.js";
 import type { PiModel } from "../src/types.js";
 import usageExtension from "../src/usage.js";
-import type { UsageChangedV1 } from "./fixtures/usage-client.js";
+import { queryUsage, type UsageChangedV1 } from "./fixtures/usage-client.js";
 
 initTheme("dark", false);
 
@@ -339,6 +339,59 @@ test("a target-enabled alias's ready-state Change account picker lists the selec
     assert.ok(billing);
     assert.equal(billing.authorization, `Bearer ${fireworksAliasKey}`);
   } finally {
+    await shutdownMockPi(h.mock, h.ctx);
+    h.fetch.mockRestore();
+  }
+});
+
+test("changing a Fireworks alias account does not invalidate an in-flight built-in Fireworks API refresh", async () => {
+  const h = fireworksAliasHarness({ selectedTargets: { fireworks: "acme", [fireworksAliasId]: "team-one" } });
+  const releaseBilling = Promise.withResolvers<void>();
+  const fetch = h.fetch.getMockImplementation();
+  assert.ok(fetch);
+  const isBuiltinBilling = ({ url, authorization }: (typeof h.requests)[number]) =>
+    url.includes("/v1/accounts/acme/billing/summary") && authorization === `Bearer ${fireworksBuiltinKey}`;
+  h.fetch.mockImplementation(async (input, init) => {
+    const response = await fetch(input, init);
+    if (isBuiltinBilling({ url: String(input), authorization: new Headers(init?.headers).get("authorization") })) {
+      await releaseBilling.promise;
+    }
+    return response;
+  });
+  const invalidated = new Set<string>();
+  const off = h.mock.eventBus.on("usage:changed:v1", (event) => {
+    const change = event as UsageChangedV1;
+    if (change.reason === "invalidated") invalidated.add(change.providerId);
+  });
+  try {
+    for (const handler of h.mock.events.get("session_start") ?? []) await handler({}, h.ctx);
+    const client = { events: h.mock.eventBus };
+    // Expose the alias's old account to an API consumer before the menu invalidates it.
+    const alias = await queryUsage(client, h.ctx, { providerId: fireworksAliasId, refresh: true });
+    assert.ok(alias.status === "ready", `alias refresh did not succeed: ${JSON.stringify(alias)}`);
+    assert.equal(alias.report.accountLabel, "team-one");
+
+    const refresh = queryUsage(client, h.ctx, { providerId: "fireworks", refresh: true });
+    await vi.waitFor(() => assert.ok(h.requests.some(isBuiltinBilling), "built-in billing fetch did not start"));
+
+    h.menuSelections.push("Change account…", "Close");
+    await h.command.handler("", h.ctx);
+    assert.deepEqual(h.settings.state().settings.selectedTargets, {
+      fireworks: "acme",
+      [fireworksAliasId]: "team-two",
+    });
+
+    releaseBilling.resolve();
+    const result = await refresh;
+    assert.ok(result.status === "ready", `built-in refresh did not succeed: ${JSON.stringify(result)}`);
+    assert.equal(result.providerId, "fireworks");
+    assert.equal(result.source, "refresh");
+    assert.equal(result.report.accountLabel, "acme");
+    assert.equal(result.report.metrics.find((metric) => metric.id === "usd-total")?.value, "9");
+    assert.deepEqual([...invalidated], [fireworksAliasId]);
+  } finally {
+    releaseBilling.resolve();
+    off();
     await shutdownMockPi(h.mock, h.ctx);
     h.fetch.mockRestore();
   }

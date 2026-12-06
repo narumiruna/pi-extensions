@@ -30,6 +30,7 @@ import {
   queryProviderUsage,
   resolveUsageAuth as resolveRuntimeUsageAuth,
   resolveUsageAdapter,
+  UsageAliasRegistrationChangedError,
 } from "./query.js";
 import { createUsageSettingsRuntime, type UsageSettingsRuntime, type UsageSettingsState } from "./settings.js";
 import type {
@@ -93,6 +94,21 @@ type QueryOutcome = {
   rememberedTargetId?: string;
   usagePolicy?: { providerId: "openai" | "anthropic"; generation: number; enabled: boolean };
 };
+
+function changedAccountOutcome(outcome: QueryOutcome): QueryOutcome {
+  const { providerId, identityProviderId, providerName, displayState } = outcome.state;
+  return {
+    usagePolicy: outcome.usagePolicy,
+    state: {
+      providerId,
+      identityProviderId,
+      providerName,
+      displayState,
+      status: "query-failed",
+      message: "The account changed while checking usage. Refresh to try again.",
+    },
+  };
+}
 
 function isUnsupportedUsageAuthError(error: unknown): boolean {
   return error instanceof UnsupportedOpenAIUsageAuthError || error instanceof UnsupportedAnthropicUsageAuthError;
@@ -793,15 +809,15 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
   };
 
   usageApi = registerUsageApi(pi, {
-    invalidateAlias: (providerId) => {
+    invalidateProvider: (providerId) => {
       providerIdentities.delete(providerId);
       invalidateProviderState(providerId, false);
     },
+    selectedTarget,
     policyIdentity: () =>
       JSON.stringify({
         openai: usagePolicy("openai"),
         anthropic: usagePolicy("anthropic"),
-        targets: settingsRuntime.get().settings.selectedTargets,
       }),
     refresh: async (ctx, providerId, signal, deadlineAt, checkCurrent): Promise<UsageQueryResultV1> => {
       // A read must not race a queued user settings publication. Cancelling this waiter must
@@ -1092,6 +1108,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         );
         return stillCurrent() && outcome.authState === "unavailable" && auth === undefined;
       } catch (error) {
+        if (error instanceof UsageAliasRegistrationChangedError && stillCurrent()) return false;
         if (isAbortError(error) || isStaleExtensionContextError(error)) throw error;
         // Stable failures are still useful. A recovered credential or changed reason must
         // retry, but confirming the same native failure must not create a refresh loop.
@@ -1119,6 +1136,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       );
       return stillCurrent() && auth?.fingerprint === outcome.fingerprint;
     } catch (error) {
+      if (error instanceof UsageAliasRegistrationChangedError && stillCurrent()) return false;
       if (isAbortError(error) || isStaleExtensionContextError(error)) throw error;
       return false;
     }
@@ -1311,7 +1329,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         if (!saved || controller.signal.aborted || statusGeneration !== menuGeneration) {
           return false;
         }
-        invalidateProviderState(identityProviderId);
+        invalidateProviderState(identityProviderId, false);
         usageApi?.observe(ctx);
         return true;
       };
@@ -1849,15 +1867,27 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
                 : await runMenuOperation(ctx, "Revalidating subscription usage…", controller.signal, async (signal) => {
                     const entries = await Promise.all(
                       gatedAccounts.map(async ({ adapter, providerId }) => {
-                        const read = () =>
-                          queryStableAdapterState(
-                            ctx,
-                            adapter,
-                            providerId === currentProviderId ? "current" : "configured",
-                            false,
-                            signal,
-                            providerId,
-                          );
+                        const read = async () => {
+                          try {
+                            return await queryStableAdapterState(
+                              ctx,
+                              adapter,
+                              providerId === currentProviderId ? "current" : "configured",
+                              false,
+                              signal,
+                              providerId,
+                            );
+                          } catch (error) {
+                            if (
+                              error instanceof UsageAliasRegistrationChangedError &&
+                              !signal.aborted &&
+                              statusGeneration === menuGeneration
+                            ) {
+                              return changedAccountOutcome(revalidated.outcome);
+                            }
+                            throw error;
+                          }
+                        };
                         return { read, outcome: await read() };
                       }),
                     );
@@ -1884,6 +1914,11 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
                       gated.map(async (outcome) => {
                         const accountId = usageStateIdentity(outcome.state);
                         const observed = providerIdentities.get(accountId);
+                        const aliasBaseUrl =
+                          accountId === outcome.state.providerId
+                            ? undefined
+                            : () => ctx.modelRegistry.getProvider?.(accountId)?.baseUrl;
+                        const baseUrl = aliasBaseUrl?.();
                         const current = await outcomeStillCurrent(
                           ctx,
                           revalidated.model,
@@ -1891,7 +1926,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
                           outcome,
                           signal,
                         );
-                        return { accountId, observed, current, outcome };
+                        return { accountId, observed, current, outcome, aliasBaseUrl, baseUrl };
                       }),
                     ),
                   );
@@ -1903,21 +1938,11 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
             ) {
               return { kind: "stay" };
             }
-            const publishable = confirmed.map(({ accountId, observed, current, outcome }): QueryOutcome => {
-              if (current && providerIdentities.get(accountId) === observed) return outcome;
-              const { providerId, identityProviderId, providerName, displayState } = outcome.state;
-              return {
-                usagePolicy: outcome.usagePolicy,
-                state: {
-                  providerId,
-                  identityProviderId,
-                  providerName,
-                  displayState,
-                  status: "query-failed",
-                  message: "The account changed while checking usage. Refresh to try again.",
-                },
-              };
-            });
+            const publishable = confirmed.map(({ accountId, observed, current, outcome, aliasBaseUrl, baseUrl }) =>
+              current && providerIdentities.get(accountId) === observed && aliasBaseUrl?.() === baseUrl
+                ? outcome
+                : changedAccountOutcome(outcome),
+            );
             for (const outcome of publishable) {
               if (usageStateIdentity(outcome.state) !== outcome.state.providerId) continue;
               const index = adapters.findIndex((adapter) => adapter.id === outcome.state.providerId);
@@ -1926,7 +1951,10 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
             const latestCurrent = publishable.find(
               (outcome) => usageStateIdentity(outcome.state) === currentProviderId,
             );
-            stableCurrent = latestCurrent ? { outcome: latestCurrent, model: revalidated.model } : revalidated;
+            const currentOutcome =
+              latestCurrent ??
+              (revalidated.outcome.usagePolicy ? changedAccountOutcome(revalidated.outcome) : revalidated.outcome);
+            stableCurrent = { outcome: currentOutcome, model: revalidated.model };
             current = stableCurrent.outcome;
             visibleStates = [
               current.state,

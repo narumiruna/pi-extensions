@@ -184,13 +184,15 @@ const aliasGrantAfter = oauthGrant("sk-ant-oat-", "alias-after");
 
 function anthropicAliasContext(credentials: Record<string, ReturnType<typeof oauthGrant>>) {
   const model = { id: "claude-sonnet-4-6", name: "Claude", provider: claudeAliasId, baseUrl: anthropicOrigin };
+  const providers = new Map([
+    [claudeAliasId, { baseUrl: anthropicOrigin }],
+    ["anthropic", { baseUrl: anthropicOrigin }],
+  ]);
   const registry = {
     find: vi.fn((provider: string, id: string) => (provider === model.provider && id === model.id ? model : undefined)),
     getAvailable: () => [model],
     getAll: () => [model, { ...model, provider: "anthropic", id: "claude-sonnet-4-6-built-in" }],
-    getProvider: vi.fn((provider: string) =>
-      provider === claudeAliasId || provider === "anthropic" ? { baseUrl: anthropicOrigin } : undefined,
-    ),
+    getProvider: vi.fn((provider: string) => providers.get(provider)),
     getProviderAuth: vi.fn(async (provider: string) => {
       const grant = credentials[provider];
       return grant && { source: "OAuth", auth: { apiKey: grant.access } };
@@ -206,7 +208,13 @@ function anthropicAliasContext(credentials: Record<string, ReturnType<typeof oau
   };
   const context = createMockContext({ mode: "tui", model, modelRegistry: registry });
   Object.defineProperty(context.ctx, "model", { get: () => model });
-  return { ...context, ctx: context.ctx as ExtensionContext, registry };
+  // Remove the provider registration without changing the selected model or stored grant.
+  return {
+    ...context,
+    ctx: context.ctx as ExtensionContext,
+    registry,
+    unregisterAlias: () => providers.delete(claudeAliasId),
+  };
 }
 
 test.each([
@@ -331,9 +339,11 @@ test.each([
 );
 
 test.for([
-  { name: "cancellation keeps the previous view", cancel: true },
-  { name: "API refresh discards old alias figures", cancel: false },
-])("subscription account confirmation: $name", async ({ cancel }, t) => {
+  { name: "cancellation keeps the previous view", action: "cancel" },
+  { name: "API refresh discards old alias figures", action: "refresh" },
+  { name: "alias removed while confirmation awaits its auth", action: "remove-during-confirmation" },
+  { name: "alias removed after current revalidation, before the final batch", action: "remove-before-final-batch" },
+] as const)("subscription account confirmation: $name", async ({ action }, t) => {
   vi.stubEnv("ANTHROPIC_CUSTOM_HEADERS", "");
   const credentials = { anthropic: builtinGrantBefore, [claudeAliasId]: aliasGrantBefore };
   const h = anthropicAliasContext(credentials);
@@ -344,11 +354,17 @@ test.for([
   const releaseAuth = Promise.withResolvers<void>();
   const getProviderAuth = h.registry.getProviderAuth.getMockImplementation();
   assert.ok(getProviderAuth);
+  const heldProvider =
+    action === "remove-during-confirmation"
+      ? claudeAliasId
+      : action === "remove-before-final-batch"
+        ? undefined
+        : "anthropic";
   let confirming = false;
   let stalledAuth: ReturnType<typeof getProviderAuth> | undefined;
   h.registry.getProviderAuth.mockImplementation((provider) => {
     const auth = getProviderAuth(provider);
-    if (!confirming || provider !== "anthropic" || stalledAuth) return auth;
+    if (!confirming || provider !== heldProvider || stalledAuth) return auth;
     stalledAuth = releaseAuth.promise.then(() => auth);
     authStarted.resolve();
     return stalledAuth;
@@ -366,6 +382,13 @@ test.for([
     await tui.waitForOpen();
     const frame = tui.render().join("\n");
     previousWasFinalBatch = frame.includes("Revalidating subscription usage…");
+    if (action === "remove-before-final-batch" && frame.includes("Revalidating current usage…")) {
+      // Let the task finish, then remove the registration before its caller can start the final batch.
+      const result = await running;
+      assert.partialDeepStrictEqual(result, { kind: "completed" });
+      assert.ok(h.unregisterAlias());
+      return result;
+    }
     if (frame.includes("Provider usage")) {
       menuFrames.push(frame);
       if (menuFrames.length === 1) {
@@ -376,24 +399,27 @@ test.for([
       }
     } else if (frame.includes("Confirming subscription accounts…")) {
       confirmationFrame = frame;
-      if (cancel) {
+      if (action === "cancel") {
         await Promise.race([authStarted.promise, running]);
         tui.press("ctrl+c");
-      } else {
-        const authPending = await Promise.race([
-          Promise.all([authStarted.promise, aliasGrantRead.promise]).then(() => true),
-          running.then(() => false),
-        ]);
+      } else if (action === "refresh" || action === "remove-during-confirmation") {
+        const ready =
+          action === "refresh" ? Promise.all([authStarted.promise, aliasGrantRead.promise]) : authStarted.promise;
+        const authPending = await Promise.race([ready.then(() => true), running.then(() => false)]);
         if (authPending) {
           try {
-            // Let the alias finish confirmation from its old grant. The fake auth has
-            // only promise continuations left, while the built-in check is still held.
-            await nextTurn();
-            credentials[claudeAliasId] = aliasGrantAfter;
-            refreshResult = await queryUsage({ events: mock.eventBus }, h.ctx, {
-              providerId: claudeAliasId,
-              refresh: true,
-            });
+            if (action === "remove-during-confirmation") {
+              assert.ok(h.unregisterAlias());
+            } else {
+              // Let the alias finish confirmation from its old grant. The fake auth has
+              // only promise continuations left, while the built-in check is still held.
+              await nextTurn();
+              credentials[claudeAliasId] = aliasGrantAfter;
+              refreshResult = await queryUsage({ events: mock.eventBus }, h.ctx, {
+                providerId: claudeAliasId,
+                refresh: true,
+              });
+            }
           } finally {
             releaseAuth.resolve();
           }
@@ -444,26 +470,33 @@ test.for([
   running = Promise.resolve(command.handler("", h.ctx));
   await running;
 
-  assert.match(confirmationFrame, /Confirming subscription accounts…/u);
-  assert.ok(stalledAuth, "the built-in auth read did not start during confirmation");
+  if (heldProvider) {
+    assert.match(confirmationFrame, /Confirming subscription accounts…/u);
+    assert.ok(stalledAuth, `${heldProvider} auth did not start during confirmation`);
+  }
+  if (action === "remove-before-final-batch" || action === "remove-during-confirmation") {
+    assert.equal(h.registry.getProvider(claudeAliasId), undefined, "the alias registration was not removed");
+  }
   assert.equal(menuFrames.length, 2);
   const [initial, allView] = menuFrames;
   assert.ok(initial && allView);
   const oldAliasUsage = /Claude Extra Usage · Current[\s\S]*?Used this month:\s+\$10\.00/u;
   assert.match(initial, oldAliasUsage);
   assert.doesNotMatch(initial, / · Configured/u);
-  if (cancel) {
+  if (action === "cancel") {
     // The task and the reopened menu must finish while the built-in auth read is still blocked.
     assert.deepEqual(confirmationResult, { kind: "cancelled" });
     assert.match(allView, oldAliasUsage);
     assert.doesNotMatch(allView, / · Configured/u);
-  } else {
+    return;
+  }
+  if (action === "refresh") {
     assert.ok(refreshResult?.status === "ready", `alias refresh did not succeed: ${JSON.stringify(refreshResult)}`);
     assert.equal(refreshResult.providerId, claudeAliasId);
     assert.equal(refreshResult.source, "refresh");
     assert.equal(refreshResult.report.metrics.find((metric) => metric.id === "extra-usage-used")?.value, "20.00");
-    assert.match(allView, /Team Claude · Current\s+Query failed: The account changed while checking usage/u);
-    assert.doesNotMatch(allView, /\$(?:10|90)\.00/u);
-    assert.match(allView, /Claude Extra Usage · Configured[\s\S]*?Used this month:\s+\$80\.00/u);
   }
+  assert.match(allView, /Team Claude · Current\s+Query failed: The account changed while checking usage/u);
+  assert.doesNotMatch(allView, /\$(?:10|90)\.00/u);
+  assert.match(allView, /^ *Claude Extra Usage · Configured\s+Semantics:[^\n]+\s+Used this month: +\$80\.00/mu);
 });
