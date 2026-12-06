@@ -63,14 +63,14 @@ export class UsageCache {
     }
   }
 
-  clearProvider(providerId: string): void {
+  clearProvider(providerId: string, notify = true): void {
     let removed = false;
     for (const [key, entry] of this.entries) {
       if (entry.providerId !== providerId) continue;
       this.entries.delete(key);
       removed = true;
     }
-    if (removed) this.notifyChanges(new Set([providerId]));
+    if (removed && notify) this.notifyChanges(new Set([providerId]));
   }
 
   clear(): void {
@@ -296,7 +296,7 @@ function skipTerminalEscape(value: string, start: number, codePoint: number): nu
 }
 
 function cacheKey(providerId: string, fingerprint: string): string {
-  return `${providerId}:${fingerprint}`;
+  return JSON.stringify([providerId, fingerprint]);
 }
 
 function escapeRegExp(value: string): string {

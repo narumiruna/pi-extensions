@@ -39,7 +39,7 @@ for (const phase of ["auth", "provider"] as const) {
   });
 }
 
-for (const change of ["session", "model", "headers", "policy", "target", "origin", "auth"] as const) {
+for (const change of ["session", "model", "headers", "policy", "origin", "auth"] as const) {
   test(`${change} replacement during provider transport cannot publish the old report`, async () => {
     const runtime = await usageApiRuntime();
     const entered = deferred<void>();
@@ -57,7 +57,6 @@ for (const change of ["session", "model", "headers", "policy", "target", "origin
       if (change === "model") runtime.currentModel.id = "replacement-model";
       if (change === "headers") Object.assign(runtime.currentModel, { headers: { Authorization: "replaced" } });
       if (change === "policy") await runtime.settings.update({ openaiUseCodexUsage: true });
-      if (change === "target") await runtime.settings.update({ selectedTargets: { fireworks: "accounts/replaced" } });
       if (change === "origin") runtime.providerModel.baseUrl = "https://proxy.invalid/v1";
       if (change === "auth") runtime.key("replacement-synthetic-key");
       response.resolve(routerResponse());

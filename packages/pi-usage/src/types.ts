@@ -52,6 +52,11 @@ export interface ResolvedUsageAuth {
   openaiClientId?: string;
   openaiCompanion?: { headers: Record<string, string> };
   openaiUseCodexUsage?: boolean;
+  sameOriginAlias?: {
+    destinationOrigin: string | undefined;
+    checkCurrent: () => void;
+    registrationIsCurrent: () => boolean;
+  };
   apiKey?: string;
   headers: Record<string, string>;
   fingerprint: string;
@@ -110,6 +115,7 @@ export interface UsageProviderAdapter {
 export type ProviderUsageState =
   | {
       providerId: string;
+      identityProviderId?: string;
       providerName: string;
       displayState: UsageDisplayState;
       status: "ready";
@@ -117,6 +123,7 @@ export type ProviderUsageState =
     }
   | {
       providerId: string;
+      identityProviderId?: string;
       providerName: string;
       displayState: UsageDisplayState;
       status: "selection-required";
@@ -126,6 +133,7 @@ export type ProviderUsageState =
     }
   | {
       providerId: string;
+      identityProviderId?: string;
       providerName: string;
       displayState: UsageDisplayState;
       status: "unsupported" | "auth-unavailable" | "query-failed";

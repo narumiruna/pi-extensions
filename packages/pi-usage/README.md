@@ -111,7 +111,7 @@ After the active runtime credential changes, the next command, turn, or schedule
 The `usage` status item shows only the selected provider when that provider supports statusline usage.
 It refreshes every five minutes and clears when the model changes to an unsupported or menu-only provider.
 Eligible countdowns repaint locally every minute without additional provider requests.
-Queries for another provider or all providers never publish their results to the statusline.
+Queries for another provider or all providers never publish their results to the statusline. The all-provider view can clear an alias status if its registration or last observed account changed.
 
 See the [provider guides](./docs/providers/README.md) for each provider's values and availability, and [display templates](./docs/statusline-display.md) for shared quota formatting and countdown rules.
 `@narumitw/pi-statusline` supplies the default `📊` icon; `pi-usage` publishes text-only values.
@@ -121,7 +121,8 @@ See the [provider guides](./docs/providers/README.md) for each provider's values
 Credential candidates are collected synchronously in memory after any compatible readiness promises settle, and are not cached, persisted, logged, formatted, or appended to the Pi session.
 The protocols carry no account name or extension identity.
 Only the selected provider's exact runtime match is used, and secrets are sent only to its validated official origin.
-Credentials resolved for custom provider base URLs are never forwarded to the providers' official usage endpoints.
+Credentials for custom provider origins are not forwarded to a different origin for usage reporting.
+A [same-origin alias](./docs/providers/README.md#same-origin-alias-providers) can use its own credential when its selected model, registration, and usage endpoint share an official HTTPS origin.
 
 Native OpenAI tokens are never forwarded to ChatGPT backend endpoints; optional companion requests use only the independently validated Codex login.
 See the [provider guides](./docs/providers/README.md) for provider-specific credential and destination boundaries.

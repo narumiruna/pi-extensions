@@ -10,30 +10,33 @@ import type { ProviderUsageState, UsageBucket, UsageDisplayState, UsageModel, Us
 
 const BAR_SEGMENTS = 20;
 const VALUE_COLUMN = 29;
+const FIXED_REPORT_TITLES = new Map([
+  ["anthropic", "Claude Extra Usage"],
+  ["baseten", "Baseten Model APIs Spend"],
+  ["deepseek", "DeepSeek API Balance"],
+  ["fireworks", "Fireworks API Spend"],
+  ["vercel-ai-gateway", "Vercel AI Gateway Credits"],
+]);
 
 export function formatUsageReport(report: UsageReport, displayState: UsageDisplayState): string {
+  return formatReport(report, displayState);
+}
+
+function formatReport(report: UsageReport, displayState: UsageDisplayState, aliasName?: string): string {
   const stateLabel = displayState === "current" ? "Current" : "Configured";
+  const fixedTitle = FIXED_REPORT_TITLES.get(report.providerId);
   const title =
-    report.providerId === "anthropic"
-      ? "Claude Extra Usage"
-      : report.providerId === "baseten"
-        ? "Baseten Model APIs Spend"
-        : report.providerId === "deepseek"
-          ? "DeepSeek API Balance"
-          : report.providerId === "fireworks"
-            ? "Fireworks API Spend"
-            : report.providerId === "vercel-ai-gateway"
-              ? "Vercel AI Gateway Credits"
-              : report.providerId === "moonshotai" || report.providerId === "moonshotai-cn"
-                ? `${report.providerName} Balance`
-                : report.providerId === "minimax" || report.providerId === "minimax-cn"
-                  ? report.source === "minimax-account-balance"
-                    ? `${report.providerName} API Balance`
-                    : `${report.providerName} Token Plan`
-                  : report.source === "openai-chatgpt-auth"
-                    ? `${report.providerName} ChatGPT Plan Status`
-                    : `${report.providerName} Usage`;
-  const lines = [`${title} · ${stateLabel}`];
+    fixedTitle ??
+    (report.providerId === "moonshotai" || report.providerId === "moonshotai-cn"
+      ? `${report.providerName} Balance`
+      : report.providerId === "minimax" || report.providerId === "minimax-cn"
+        ? report.source === "minimax-account-balance"
+          ? `${report.providerName} API Balance`
+          : `${report.providerName} Token Plan`
+        : report.source === "openai-chatgpt-auth"
+          ? `${report.providerName} ChatGPT Plan Status`
+          : `${report.providerName} Usage`);
+  const lines = [`${fixedTitle && aliasName ? `${aliasName} — ` : ""}${title} · ${stateLabel}`];
   if (report.accountLabel) lines.push(`Account: ${report.accountLabel}`);
   lines.push(`Semantics: ${report.semantics.label}`, "");
 
@@ -172,7 +175,13 @@ function formatStatusline(
 export function formatProviderStates(states: readonly ProviderUsageState[]): string {
   return states
     .map((state) => {
-      if (state.status === "ready") return formatUsageReport(state.report, state.displayState);
+      if (state.status === "ready") {
+        const aliasName =
+          state.identityProviderId !== undefined && state.identityProviderId !== state.providerId
+            ? state.providerName
+            : undefined;
+        return formatReport(state.report, state.displayState, aliasName);
+      }
       const label = state.displayState === "current" ? "Current" : "Configured";
       if (state.status === "selection-required") {
         return `${state.providerName} · ${label}\nSelection required: choose this provider's ${state.singularLabel} by viewing it individually.`;

@@ -92,6 +92,8 @@ export type UsageChangedV1 = UsageScopeV1 & {
 };
 
 export type UsageApiCallbacks = {
+  invalidateProvider(providerId: string): void;
+  selectedTarget(providerId: string): string | undefined;
   refresh(
     ctx: ExtensionContext,
     providerId: string,

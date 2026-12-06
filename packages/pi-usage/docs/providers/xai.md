@@ -2,7 +2,7 @@
 
 [Provider guides](./README.md) · [Package README](../../README.md)
 
-- Provider ID: `xai`
+- Provider ID: `xai` (built-in only; no alias support)
 - Semantics: consumer subscription allowance and credits, not xAI API-team billing
 - Identity route: `GET https://cli-chat-proxy.grok.com/v1/user?include=subscription`
 - Billing route: `GET https://cli-chat-proxy.grok.com/v1/billing?format=credits`
