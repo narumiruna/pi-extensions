@@ -14,6 +14,8 @@ const origin = "https://open.bigmodel.cn";
 const baseUrl = `${origin}/api/coding/paas/v4`;
 const builtinKey = "synthetic-builtin-account-key";
 const aliasKey = "synthetic-selected-account-key";
+const rotatedAliasKey = "synthetic-rotated-key";
+const quotaUrl = `${origin}/api/monitor/usage/quota/limit`;
 const quota = {
   code: 200,
   success: true,
@@ -57,6 +59,7 @@ function aliasModel(overrides: Partial<PiModel> = {}): PiModel {
 
 function harness(options: { model?: PiModel; providerBaseUrl?: string; auth?: ProviderAuth | undefined } = {}) {
   const model = options.model ?? aliasModel();
+  const builtinModel = aliasModel({ provider: adapterId, id: "glm-5.4-built-in" });
   const state: {
     selected: PiModel | undefined;
     provider: { baseUrl?: string } | undefined;
@@ -83,7 +86,7 @@ function harness(options: { model?: PiModel; providerBaseUrl?: string; auth?: Pr
       return { ok: true as const, apiKey: key, headers: { Authorization: `Bearer ${key}` } };
     }),
     getAvailable: (): PiModel[] => [],
-    getAll: (): PiModel[] => [model, aliasModel({ provider: adapterId, id: "glm-5.4-built-in" })],
+    getAll: (): PiModel[] => [model, builtinModel],
     getProviderAuthStatus: (provider: string) => ({
       configured: provider === aliasId || provider === adapterId,
       source: "synthetic",
@@ -105,17 +108,23 @@ function harness(options: { model?: PiModel; providerBaseUrl?: string; auth?: Pr
   const ctx = context.ctx as ExtensionContext;
   const adapter = SUPPORTED_ADAPTERS.find((candidate) => candidate.id === adapterId);
   assert.ok(adapter);
-  return { ...context, ctx, state, model, registry, adapter, panels };
+  return { ...context, ctx, state, model, builtinModel, registry, adapter, panels };
 }
 
-function mockQuota() {
-  const requests: Array<{ url: string; authorization: string | null }> = [];
+type QuotaRequest = { url: string; authorization: string | null };
+
+function mockQuota(waitForResponse?: (request: QuotaRequest) => Promise<void> | undefined) {
+  const requests: QuotaRequest[] = [];
   const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = String(input);
     const authorization = new Headers(init?.headers).get("Authorization");
-    requests.push({ url, authorization });
+    const request = { url, authorization };
+    requests.push(request);
+    const pendingResponse = waitForResponse?.(request);
+    if (pendingResponse) await pendingResponse;
+    const percentage = authorization === builtinKey ? 50 : authorization === rotatedAliasKey ? 33 : undefined;
     const limits = quota.data.limits.map((limit) =>
-      authorization === builtinKey && limit.unit === 3 ? { ...limit, percentage: 50 } : limit,
+      limit.unit === 3 && percentage !== undefined ? { ...limit, percentage } : limit,
     );
     return Response.json(
       url.endsWith("/subscription/list") ? { code: 200, success: true, data: [] } : { ...quota, data: { limits } },
@@ -144,7 +153,7 @@ test("a same-origin alias resolves the selected account and reports the adapter'
   assert.equal(report.providerId, adapterId);
   assert.equal(report.buckets.find((bucket) => bucket.id === "five-hour")?.remaining, 87);
   assert.deepEqual(requests, [
-    { url: `${origin}/api/monitor/usage/quota/limit`, authorization: aliasKey },
+    { url: quotaUrl, authorization: aliasKey },
     { url: `${origin}/api/biz/subscription/list`, authorization: aliasKey },
   ]);
 });
@@ -291,6 +300,42 @@ test("rotating the selected account's credential invalidates the cached alias re
   }
 });
 
+test.for([
+  {
+    name: "rotating a Z.AI alias credential during a status request refreshes without a lifecycle event",
+    rotateTwice: false,
+  },
+  { name: "a second Z.AI alias credential rotation ends the status refresh without looping", rotateTwice: true },
+])("$name", async ({ rotateTwice }) => {
+  const h = harness();
+  const mock = createMockPi();
+  usageExtension(mock.pi, { credentialReader: () => undefined });
+  const releaseFirstQuota = deferred<void>();
+  const { requests, fetch } = mockQuota(({ url, authorization }) => {
+    if (url !== quotaUrl) return;
+    if (authorization === aliasKey) return releaseFirstQuota.promise;
+    if (rotateTwice && authorization === rotatedAliasKey) h.state.auth = { auth: { apiKey: "synthetic-third-key" } };
+  });
+  try {
+    for (const handler of mock.events.get("session_start") ?? []) await handler({}, h.ctx);
+    await vi.waitFor(() => assert.deepEqual(requests[0], { url: quotaUrl, authorization: aliasKey }));
+    assert.ok(h.state.auth);
+    h.state.auth.auth.apiKey = rotatedAliasKey;
+    releaseFirstQuota.resolve();
+
+    const expectedStatus = rotateTwice ? /usage err:.*credential changed/ : /67%/;
+    await vi.waitFor(() => assert.match(h.statuses.get("usage") ?? "", expectedStatus));
+    assert.deepEqual(
+      requests.filter(({ url }) => url === quotaUrl).map(({ authorization }) => authorization),
+      [aliasKey, rotatedAliasKey],
+    );
+  } finally {
+    releaseFirstQuota.resolve();
+    await shutdownMockPi(mock, h.ctx);
+    fetch.mockRestore();
+  }
+});
+
 test.each(["selection replaced", "provider registration replaced"])(
   "alias quota stops when %s happens during provider auth",
   async (change) => {
@@ -373,6 +418,48 @@ test("the read-only usage API refreshes the selected provider's alias id", async
   }
 });
 
+test("removing the alias registration during publication rejects the report and clears the cache", async () => {
+  const h = harness();
+  const mock = createMockPi();
+  usageExtension(mock.pi, { credentialReader: () => undefined });
+  const { requests, fetch } = mockQuota();
+  const changes: UsageChangedV1["reason"][] = [];
+  let unsubscribe: (() => void) | undefined;
+  try {
+    for (const handler of mock.events.get("session_start") ?? []) await handler({}, h.ctx);
+    const client = { events: mock.eventBus };
+    const refresh = () => queryUsage(client, h.ctx, { providerId: aliasId, refresh: true });
+    assert.equal((await refresh()).status, "ready");
+
+    const registration = h.state.provider;
+    unsubscribe = mock.eventBus.on("usage:changed:v1", (value) => {
+      const event = value as UsageChangedV1;
+      if (event.providerId !== aliasId) return;
+      changes.push(event.reason);
+      if (event.reason === "updated") h.state.provider = undefined;
+    });
+    const result = await refresh();
+    assert.deepEqual(result, { status: "unavailable", providerId: aliasId, reason: "stale-context" });
+    assert.deepEqual(changes, ["updated", "invalidated"]);
+    unsubscribe();
+    unsubscribe = undefined;
+
+    h.state.provider = registration;
+    const beforeMenu = requests.length;
+    const command = mock.commands.get("usage");
+    assert.ok(command);
+    await command.handler("", h.ctx);
+    assert.match(h.panels.join("\n"), /87% left/);
+    assert.ok(
+      requests.slice(beforeMenu).some(({ url, authorization }) => url === quotaUrl && authorization === aliasKey),
+    );
+  } finally {
+    unsubscribe?.();
+    await shutdownMockPi(mock, h.ctx);
+    fetch.mockRestore();
+  }
+});
+
 test("an alias and its built-in provider keep their own display names even with the same credential", async () => {
   const h = harness({ auth: { auth: { apiKey: builtinKey }, source: "synthetic builtin" } });
   const mock = createMockPi();
@@ -420,6 +507,59 @@ test("concurrent Z.AI alias and built-in refreshes both return their own account
     assert.equal(alias.report.buckets.find((bucket) => bucket.id === "five-hour")?.remaining, 87);
     assert.equal(builtin.report.buckets.find((bucket) => bucket.id === "five-hour")?.remaining, 50);
   } finally {
+    await shutdownMockPi(mock, h.ctx);
+    fetch.mockRestore();
+  }
+});
+
+test("publishing alias status after a model switch does not invalidate an in-flight built-in Z.AI refresh", async () => {
+  const h = harness();
+  h.state.selected = h.builtinModel;
+  const mock = createMockPi();
+  usageExtension(mock.pi, { credentialReader: () => undefined });
+  const releaseAliasAuth = deferred<void>();
+  const releaseBuiltinQuota = deferred<void>();
+  const getProviderAuth = h.registry.getProviderAuth.getMockImplementation();
+  assert.ok(getProviderAuth);
+  h.registry.getProviderAuth.mockImplementation(async (provider) => {
+    if (provider === aliasId) await releaseAliasAuth.promise;
+    return getProviderAuth(provider);
+  });
+  let holdBuiltinQuota = false;
+  const { requests, fetch } = mockQuota(({ url, authorization }) =>
+    holdBuiltinQuota && url === quotaUrl && authorization === builtinKey ? releaseBuiltinQuota.promise : undefined,
+  );
+  try {
+    for (const handler of mock.events.get("session_start") ?? []) await handler({}, h.ctx);
+    await vi.waitFor(() => assert.match(h.statuses.get("usage") ?? "", /50%/));
+
+    h.state.selected = h.model;
+    for (const handler of mock.events.get("model_select") ?? []) await handler({ model: h.model }, h.ctx);
+    await vi.waitFor(() => assert.ok(h.registry.getProviderAuth.mock.calls.some(([provider]) => provider === aliasId)));
+
+    // Start the API refresh under the alias selection, then hold it until alias status publishes.
+    holdBuiltinQuota = true;
+    const beforeBuiltinRefresh = requests.length;
+    const pendingBuiltin = queryUsage({ events: mock.eventBus }, h.ctx, {
+      providerId: adapterId,
+      refresh: true,
+      timeoutMs: 2_000,
+    });
+    await vi.waitFor(() =>
+      assert.deepEqual(requests[beforeBuiltinRefresh], { url: quotaUrl, authorization: builtinKey }),
+    );
+    releaseAliasAuth.resolve();
+    await vi.waitFor(() => assert.match(h.statuses.get("usage") ?? "", /87%/));
+
+    releaseBuiltinQuota.resolve();
+    const builtin = await pendingBuiltin;
+    assert.ok(builtin.status === "ready", JSON.stringify(builtin));
+    assert.equal(builtin.providerId, adapterId);
+    assert.equal(builtin.report.buckets.find((bucket) => bucket.id === "five-hour")?.remaining, 50);
+    assert.match(h.statuses.get("usage") ?? "", /87%/);
+  } finally {
+    releaseAliasAuth.resolve();
+    releaseBuiltinQuota.resolve();
     await shutdownMockPi(mock, h.ctx);
     fetch.mockRestore();
   }

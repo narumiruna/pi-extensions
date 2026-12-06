@@ -196,7 +196,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     }
   };
   let querySequence = 0;
-  let activeCurrentIdentity: { providerId: string; identity: string } | undefined;
+  let activeCurrentIdentity: { providerId: string; identity: string; queryId: number | undefined } | undefined;
   let activeContext: ExtensionContext | undefined;
   let sessionActive = false;
   let statusGeneration = 0;
@@ -317,7 +317,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     }
   };
 
-  const invalidateProviderState = (providerId: string) => {
+  const invalidateProviderState = (providerId: string, notify = true) => {
     const prefix = accountKey(providerId);
     for (const key of failureBackoff.keys()) {
       if (key.startsWith(prefix)) failureBackoff.delete(key);
@@ -325,7 +325,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     for (const key of latestQueries.keys()) {
       if (key.startsWith(prefix)) latestQueries.delete(key);
     }
-    cache.clearProvider(providerId);
+    cache.clearProvider(providerId, notify);
   };
 
   const invalidateAdapterState = (adapterId: string) => {
@@ -340,18 +340,21 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     const previous = providerIdentities.get(providerId);
     const evicted =
       !previous && providerIdentities.size >= MAX_ACCOUNT_STATES ? providerIdentities.keys().next().value : undefined;
-    setBoundedMap(providerIdentities, providerId, { adapterId, identity }, MAX_ACCOUNT_STATES);
+    const unchanged = previous?.adapterId === adapterId && previous.identity === identity;
+    setBoundedMap(providerIdentities, providerId, unchanged ? previous : { adapterId, identity }, MAX_ACCOUNT_STATES);
     if (evicted !== undefined) invalidateProviderState(evicted);
-    if (previous && (previous.adapterId !== adapterId || previous.identity !== identity)) {
-      invalidateProviderState(providerId);
-    }
+    if (previous && !unchanged) invalidateProviderState(providerId);
   };
 
   const transitionCurrentIdentity = (providerId: string, identity: string) => {
     const previous = activeCurrentIdentity;
-    activeCurrentIdentity = { providerId, identity };
-    if (!previous || (previous.providerId === providerId && previous.identity === identity)) return;
-    for (const id of new Set([previous.providerId, providerId])) invalidateProviderState(id);
+    activeCurrentIdentity = { providerId, identity, queryId: providerQueries.get(providerId) };
+    if (!previous) return;
+    if (previous.providerId === providerId) {
+      if (previous.identity !== identity) invalidateProviderState(providerId);
+    } else if (providerQueries.get(previous.providerId) === previous.queryId) {
+      invalidateProviderState(previous.providerId);
+    }
   };
 
   const selectedTarget = (providerId: string): string | undefined => {
@@ -452,6 +455,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
           message: errorMessage(error),
         },
         ...(authState ? { authState } : {}),
+        rememberedTargetId: expectedTargetId,
       };
     }
     const requiresRequestBoundaryGuard =
@@ -502,6 +506,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
           message: `No runtime credential is configured for ${providerName}.`,
         },
         authState: "unavailable",
+        rememberedTargetId: expectedTargetId,
       };
     }
     observeProviderIdentity(
@@ -535,10 +540,11 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       }
       if (revalidated?.fingerprint !== auth.fingerprint) {
         if (apiRequest) {
+          providerIdentities.delete(identityProviderId);
           invalidateProviderState(identityProviderId);
           throw staleUsageQuery();
         }
-        if (["deepseek", "minimax", "minimax-cn"].includes(adapter.id)) {
+        if (alias || ["deepseek", "minimax", "minimax-cn"].includes(adapter.id)) {
           retryableAuthChanged = true;
           throw new Error(`${providerName} runtime credential changed during the usage query.`);
         }
@@ -743,7 +749,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
           status: "query-failed",
           message,
         },
-        fingerprint: auth.fingerprint,
+        fingerprint: alias && retryableAuthChanged ? undefined : auth.fingerprint,
         rememberedTargetId: expectedTargetId,
       };
     }
@@ -787,6 +793,10 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
   };
 
   usageApi = registerUsageApi(pi, {
+    invalidateAlias: (providerId) => {
+      providerIdentities.delete(providerId);
+      invalidateProviderState(providerId, false);
+    },
     policyIdentity: () =>
       JSON.stringify({
         openai: usagePolicy("openai"),
@@ -1871,22 +1881,17 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
                 ? []
                 : await runMenuOperation(ctx, "Confirming subscription accounts…", controller.signal, (signal) =>
                     Promise.all(
-                      gated.map(async (outcome): Promise<QueryOutcome> => {
-                        if (await outcomeStillCurrent(ctx, revalidated.model, menuGeneration, outcome, signal)) {
-                          return outcome;
-                        }
-                        const { providerId, identityProviderId, providerName, displayState } = outcome.state;
-                        return {
-                          usagePolicy: outcome.usagePolicy,
-                          state: {
-                            providerId,
-                            identityProviderId,
-                            providerName,
-                            displayState,
-                            status: "query-failed",
-                            message: "The account changed while checking usage. Refresh to try again.",
-                          },
-                        };
+                      gated.map(async (outcome) => {
+                        const accountId = usageStateIdentity(outcome.state);
+                        const observed = providerIdentities.get(accountId);
+                        const current = await outcomeStillCurrent(
+                          ctx,
+                          revalidated.model,
+                          menuGeneration,
+                          outcome,
+                          signal,
+                        );
+                        return { accountId, observed, current, outcome };
                       }),
                     ),
                   );
@@ -1894,16 +1899,33 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
               !confirmed ||
               controller.signal.aborted ||
               statusGeneration !== menuGeneration ||
-              confirmed.some((outcome) => !usagePolicyIsCurrent(outcome.usagePolicy))
+              confirmed.some(({ outcome }) => !usagePolicyIsCurrent(outcome.usagePolicy))
             ) {
               return { kind: "stay" };
             }
-            for (const outcome of confirmed) {
+            const publishable = confirmed.map(({ accountId, observed, current, outcome }): QueryOutcome => {
+              if (current && providerIdentities.get(accountId) === observed) return outcome;
+              const { providerId, identityProviderId, providerName, displayState } = outcome.state;
+              return {
+                usagePolicy: outcome.usagePolicy,
+                state: {
+                  providerId,
+                  identityProviderId,
+                  providerName,
+                  displayState,
+                  status: "query-failed",
+                  message: "The account changed while checking usage. Refresh to try again.",
+                },
+              };
+            });
+            for (const outcome of publishable) {
               if (usageStateIdentity(outcome.state) !== outcome.state.providerId) continue;
               const index = adapters.findIndex((adapter) => adapter.id === outcome.state.providerId);
               if (index >= 0) queriedStates[index] = outcome.state;
             }
-            const latestCurrent = confirmed.find((outcome) => usageStateIdentity(outcome.state) === currentProviderId);
+            const latestCurrent = publishable.find(
+              (outcome) => usageStateIdentity(outcome.state) === currentProviderId,
+            );
             stableCurrent = latestCurrent ? { outcome: latestCurrent, model: revalidated.model } : revalidated;
             current = stableCurrent.outcome;
             visibleStates = [

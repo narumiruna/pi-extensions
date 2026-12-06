@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { setImmediate } from "node:timers/promises";
 import type { OAuthCredential } from "@earendil-works/pi-ai";
 import { type ExtensionContext, initTheme } from "@earendil-works/pi-coding-agent";
 import { getKeybindings } from "@earendil-works/pi-tui";
@@ -224,10 +225,12 @@ function fireworksAliasHarness(options: { selectedTargets?: Record<string, strin
       if (provider === "fireworks") return { auth: { apiKey: fireworksBuiltinKey } };
       return undefined;
     }),
-    getApiKeyAndHeaders: vi.fn(async (candidate: PiModel) => ({
-      ok: true as const,
-      apiKey: candidate.provider === fireworksAliasId ? fireworksAliasKey : fireworksBuiltinKey,
-    })),
+    getApiKeyAndHeaders: vi.fn(
+      async (candidate: PiModel): Promise<{ ok: true; apiKey: string } | undefined> => ({
+        ok: true,
+        apiKey: candidate.provider === fireworksAliasId ? fireworksAliasKey : fireworksBuiltinKey,
+      }),
+    ),
     getProviderAuthStatus: (provider: string) => ({
       configured: provider === fireworksAliasId || provider === "fireworks",
       source: "synthetic",
@@ -287,6 +290,7 @@ function fireworksAliasHarness(options: { selectedTargets?: Record<string, strin
     fetch,
     settings,
     screens,
+    registry,
     targetPickerTitles,
     targetPickerOptions,
     menuSelections,
@@ -334,6 +338,36 @@ test("a target-enabled alias's ready-state Change account picker lists the selec
     const billing = h.requests.find((request) => request.url.includes("/v1/accounts/team-two/billing/summary"));
     assert.ok(billing);
     assert.equal(billing.authorization, `Bearer ${fireworksAliasKey}`);
+  } finally {
+    await shutdownMockPi(h.mock, h.ctx);
+    h.fetch.mockRestore();
+  }
+});
+
+test("a Fireworks alias with a saved account and no credentials settles as auth unavailable", async () => {
+  const selectedTargets = { [fireworksAliasId]: "team-one" };
+  const h = fireworksAliasHarness({ selectedTargets });
+  const setStatus = vi.spyOn((h.ctx as ExtensionContext).ui, "setStatus");
+  let authReads = 0;
+  h.registry.getProviderAuth.mockImplementation(async () => {
+    // Stop a broken refresh loop so it cannot starve the test's event loop.
+    if (++authReads > 8) throw new DOMException("Stopped repeated auth reads", "AbortError");
+    return undefined;
+  });
+  h.registry.getApiKeyAndHeaders.mockResolvedValue(undefined);
+  try {
+    for (const handler of h.mock.events.get("session_start") ?? []) await handler({}, h.ctx);
+    await setImmediate();
+    assert.equal(h.statuses.get("usage"), "auth unavailable");
+    assert.equal(setStatus.mock.calls.filter(([key, text]) => key === "usage" && text === "checking").length, 1);
+
+    await h.command.handler("", h.ctx);
+    const screen = lastMainMenuScreen(h.screens);
+    assert.match(screen, /Team Fireworks · Current/);
+    assert.match(screen, /Authentication unavailable/);
+    assert.equal(h.statuses.get("usage"), "auth unavailable");
+    assert.deepEqual(h.settings.state().settings.selectedTargets, selectedTargets);
+    assert.deepEqual(h.requests, []);
   } finally {
     await shutdownMockPi(h.mock, h.ctx);
     h.fetch.mockRestore();

@@ -95,7 +95,7 @@ function harness(refresh: UsageApiCallbacks["refresh"] = async (_ctx, providerId
   const mock = createMockPi();
   const current = context();
   let policy = "policy-1";
-  const callbacks = { refresh: vi.fn(refresh), policyIdentity: vi.fn(() => policy) };
+  const callbacks = { refresh: vi.fn(refresh), policyIdentity: vi.fn(() => policy), invalidateAlias: vi.fn() };
   const api = registerUsageApi(mock.pi, callbacks);
   const notifications: UsageChangedV1[] = [];
   mock.eventBus.on("usage:changed:v1", (event) => {
@@ -752,6 +752,35 @@ describe("usage lifecycle and invalidation hints", () => {
       ]);
     },
   );
+
+  it("invalidates only the alias if its registered origin changes before refresh delivery", async () => {
+    const alias = "codex-alias";
+    const aliasBackend = deferred<UsageQueryResultV1>();
+    const unrelatedBackend = deferred<UsageQueryResultV1>();
+    const h = harness(async (_ctx, providerId) =>
+      providerId === alias ? aliasBackend.promise : unrelatedBackend.promise,
+    );
+    h.model.provider = alias;
+    const registered = { baseUrl: h.model.baseUrl };
+    Object.defineProperty(h.ctx, "modelRegistry", {
+      value: { getProvider: (providerId: string) => (providerId === alias ? registered : undefined) },
+    });
+    h.start();
+    const aliasRefresh = h.request(QUERY, { refresh: true });
+    const unrelatedRefresh = h.request(QUERY, { providerId: "deepseek", refresh: true });
+    expect(h.callbacks.refresh.mock.calls.map((call) => call[1])).toEqual([alias, "deepseek"]);
+    expect(h.notifications).toEqual([]);
+
+    // No new request or lifecycle event observes the registration change.
+    registered.baseUrl = "https://proxy.example";
+    aliasBackend.resolve(ready(alias));
+    expect(await aliasRefresh.result).toEqual({ status: "unavailable", providerId: alias, reason: "stale-context" });
+    expect(h.callbacks.refresh.mock.calls[0]?.[2].aborted).toBe(true);
+    expect(h.callbacks.refresh.mock.calls[1]?.[2].aborted).toBe(false);
+    unrelatedBackend.resolve(ready("deepseek"));
+    expect(await unrelatedRefresh.result).toEqual(ready("deepseek"));
+    expect(h.notifications).toMatchObject([{ providerId: alias, reason: "invalidated" }]);
+  });
 
   it("publishes observed invalidation before reentrant requests and does not repeat exposure hints", async () => {
     const h = harness();

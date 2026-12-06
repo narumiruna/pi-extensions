@@ -92,6 +92,7 @@ export type UsageChangedV1 = UsageScopeV1 & {
 };
 
 export type UsageApiCallbacks = {
+  invalidateAlias(providerId: string): void;
   refresh(
     ctx: ExtensionContext,
     providerId: string,

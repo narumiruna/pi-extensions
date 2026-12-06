@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import { setImmediate as nextTurn } from "node:timers/promises";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { createTuiHarness } from "@narumitw/pi-tui-kit/testing";
 import { afterEach, test, vi } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
 import { DEFAULT_USAGE_SETTINGS, type UsageSettingsRuntime, type UsageSettingsState } from "../src/settings.js";
 import usageExtension from "../src/usage.js";
+import { queryUsage, type UsageClientResult } from "./fixtures/usage-client.js";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -328,21 +330,25 @@ test.each([
   },
 );
 
-test("cancelling subscription account confirmation leaves the previous usage view", async (t) => {
+test.for([
+  { name: "cancellation keeps the previous view", cancel: true },
+  { name: "API refresh discards old alias figures", cancel: false },
+])("subscription account confirmation: $name", async ({ cancel }, t) => {
   vi.stubEnv("ANTHROPIC_CUSTOM_HEADERS", "");
   const credentials = { anthropic: builtinGrantBefore, [claudeAliasId]: aliasGrantBefore };
   const h = anthropicAliasContext(credentials);
+  const mock = createMockPi();
   const tui = createTuiHarness({ width: 120, rows: 40 });
   const authStarted = Promise.withResolvers<void>();
+  const aliasGrantRead = Promise.withResolvers<void>();
   const releaseAuth = Promise.withResolvers<void>();
   const getProviderAuth = h.registry.getProviderAuth.getMockImplementation();
   assert.ok(getProviderAuth);
-  let stallBuiltinAuth = false;
+  let confirming = false;
   let stalledAuth: ReturnType<typeof getProviderAuth> | undefined;
   h.registry.getProviderAuth.mockImplementation((provider) => {
     const auth = getProviderAuth(provider);
-    if (!stallBuiltinAuth || provider !== "anthropic") return auth;
-    stallBuiltinAuth = false;
+    if (!confirming || provider !== "anthropic" || stalledAuth) return auth;
     stalledAuth = releaseAuth.promise.then(() => auth);
     authStarted.resolve();
     return stalledAuth;
@@ -352,9 +358,10 @@ test("cancelling subscription account confirmation leaves the previous usage vie
   let previousWasFinalBatch = false;
   let confirmationFrame = "";
   let confirmationResult: unknown;
+  let refreshResult: UsageClientResult | undefined;
   const custom: typeof tui.custom = async (factory, options) => {
     // The confirmation can start reading auth before the loader opens.
-    stallBuiltinAuth = previousWasFinalBatch;
+    confirming = previousWasFinalBatch;
     const running = tui.custom(factory, options);
     await tui.waitForOpen();
     const frame = tui.render().join("\n");
@@ -369,27 +376,48 @@ test("cancelling subscription account confirmation leaves the previous usage vie
       }
     } else if (frame.includes("Confirming subscription accounts…")) {
       confirmationFrame = frame;
-      await Promise.race([authStarted.promise, running]);
-      tui.press("ctrl+c");
+      if (cancel) {
+        await Promise.race([authStarted.promise, running]);
+        tui.press("ctrl+c");
+      } else {
+        const authPending = await Promise.race([
+          Promise.all([authStarted.promise, aliasGrantRead.promise]).then(() => true),
+          running.then(() => false),
+        ]);
+        if (authPending) {
+          try {
+            // Let the alias finish confirmation from its old grant. The fake auth has
+            // only promise continuations left, while the built-in check is still held.
+            await nextTurn();
+            credentials[claudeAliasId] = aliasGrantAfter;
+            refreshResult = await queryUsage({ events: mock.eventBus }, h.ctx, {
+              providerId: claudeAliasId,
+              refresh: true,
+            });
+          } finally {
+            releaseAuth.resolve();
+          }
+        }
+      }
       confirmationResult = await running;
     }
     return running;
   };
   Object.assign(h.ctx.ui, { custom });
 
+  const usedByAuthorization = new Map([
+    [`Bearer ${builtinGrantBefore.access}`, 8000],
+    [`Bearer ${aliasGrantBefore.access}`, 1000],
+    [`Bearer ${aliasGrantAfter.access}`, 2000],
+  ]);
   const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
-    const isBuiltin = new Headers(init?.headers).get("Authorization") === `Bearer ${builtinGrantBefore.access}`;
+    const authorization = new Headers(init?.headers).get("Authorization");
+    const used = usedByAuthorization.get(authorization ?? "");
+    assert.notEqual(used, undefined, "unexpected credential");
     return Response.json({
-      extra_usage: {
-        is_enabled: true,
-        currency: "USD",
-        decimal_places: 2,
-        used_credits: isBuiltin ? 8000 : 1000,
-        monthly_limit: 10000,
-      },
+      extra_usage: { is_enabled: true, currency: "USD", decimal_places: 2, used_credits: used, monthly_limit: 10000 },
     });
   });
-  const mock = createMockPi();
   let running: Promise<unknown> | undefined;
   t.onTestFinished(async () => {
     try {
@@ -404,7 +432,11 @@ test("cancelling subscription account confirmation leaves the previous usage vie
   });
   usageExtension(mock.pi, {
     settingsRuntime: memorySettingsRuntime({ anthropicExtraUsage: true }),
-    credentialReader: (id) => (id === "anthropic" || id === claudeAliasId ? credentials[id] : undefined),
+    credentialReader: (id) => {
+      const grant = id === "anthropic" || id === claudeAliasId ? credentials[id] : undefined;
+      if (confirming && id === claudeAliasId && grant === aliasGrantBefore) aliasGrantRead.resolve();
+      return grant;
+    },
   });
   const command = mock.commands.get("usage");
   assert.ok(command);
@@ -412,13 +444,26 @@ test("cancelling subscription account confirmation leaves the previous usage vie
   running = Promise.resolve(command.handler("", h.ctx));
   await running;
 
-  // The task and the reopened menu must finish while the built-in auth read is still blocked.
   assert.match(confirmationFrame, /Confirming subscription accounts…/u);
   assert.ok(stalledAuth, "the built-in auth read did not start during confirmation");
-  assert.deepEqual(confirmationResult, { kind: "cancelled" });
   assert.equal(menuFrames.length, 2);
-  for (const frame of menuFrames) {
-    assert.match(frame, /Claude Extra Usage · Current[\s\S]*?Used this month:\s+\$10\.00/u);
-    assert.doesNotMatch(frame, / · Configured/u);
+  const [initial, allView] = menuFrames;
+  assert.ok(initial && allView);
+  const oldAliasUsage = /Claude Extra Usage · Current[\s\S]*?Used this month:\s+\$10\.00/u;
+  assert.match(initial, oldAliasUsage);
+  assert.doesNotMatch(initial, / · Configured/u);
+  if (cancel) {
+    // The task and the reopened menu must finish while the built-in auth read is still blocked.
+    assert.deepEqual(confirmationResult, { kind: "cancelled" });
+    assert.match(allView, oldAliasUsage);
+    assert.doesNotMatch(allView, / · Configured/u);
+  } else {
+    assert.ok(refreshResult?.status === "ready", `alias refresh did not succeed: ${JSON.stringify(refreshResult)}`);
+    assert.equal(refreshResult.providerId, claudeAliasId);
+    assert.equal(refreshResult.source, "refresh");
+    assert.equal(refreshResult.report.metrics.find((metric) => metric.id === "extra-usage-used")?.value, "20.00");
+    assert.match(allView, /Team Claude · Current\s+Query failed: The account changed while checking usage/u);
+    assert.doesNotMatch(allView, /\$(?:10|90)\.00/u);
+    assert.match(allView, /Claude Extra Usage · Configured[\s\S]*?Used this month:\s+\$80\.00/u);
   }
 });

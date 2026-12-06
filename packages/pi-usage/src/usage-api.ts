@@ -153,6 +153,13 @@ export function registerUsageApi(pi: Pick<ExtensionAPI, "events">, callbacks: Us
     for (const providerId of exposed) emit(state, providerId, "invalidated");
   }
 
+  function invalidateAlias(state: SessionState, providerId: string): void {
+    if (!state.exposed.delete(providerId)) return;
+    callbacks.invalidateAlias(providerId);
+    state.refreshes.get(providerId)?.cancel("stale-context");
+    emit(state, providerId, "invalidated");
+  }
+
   function observe(ctx: ExtensionContext): void {
     const state = active;
     if (!state || ctx.sessionManager !== state.session) return;
@@ -227,6 +234,7 @@ export function registerUsageApi(pi: Pick<ExtensionAPI, "events">, callbacks: Us
         },
       };
       const onAbort = () => task.cancel("cancelled");
+      let aliasRegistrationChanged: (() => boolean) | undefined;
       const checkCurrent = () => {
         if (settled) throw ownershipError(endedReason ?? "stale-context");
         if (request.signal.aborted) task.cancel("cancelled");
@@ -240,8 +248,12 @@ export function registerUsageApi(pi: Pick<ExtensionAPI, "events">, callbacks: Us
             modelSnapshot(ctx) !== capturedModel ||
             state.model !== capturedModel ||
             state.policy !== capturedPolicy
-          )
+          ) {
             task.cancel("stale-context");
+          } else if (providerId !== undefined && aliasRegistrationChanged?.()) {
+            invalidateAlias(state, providerId);
+            task.cancel("stale-context");
+          }
         }
         if (settled) throw ownershipError(endedReason ?? "stale-context");
       };
@@ -261,9 +273,8 @@ export function registerUsageApi(pi: Pick<ExtensionAPI, "events">, callbacks: Us
           // Only registered providers can expose usage data. Unknown IDs must not create
           // unbounded session state or a notification burst on the next invalidation.
           if (adapter) state.exposed.add(providerId);
-          else if (state.exposed.delete(providerId)) {
-            state.refreshes.get(providerId)?.cancel("stale-context");
-            emit(state, providerId, "invalidated");
+          else if (state.exposed.has(providerId)) {
+            invalidateAlias(state, providerId);
             checkCurrent();
           }
           if (!query) {
@@ -279,8 +290,14 @@ export function registerUsageApi(pi: Pick<ExtensionAPI, "events">, callbacks: Us
           // Pi has no public network-free proof of effective auth overrides/custom headers.
           // Do not resolve auth, credential sources, or targets, even for an existing cache entry.
           if (!request.refresh) return finish(failure("cache-miss", providerId));
+          if (adapter.id !== providerId) {
+            const registeredBaseUrl = () => ctx.modelRegistry.getProvider?.(providerId)?.baseUrl;
+            const capturedBaseUrl = registeredBaseUrl();
+            aliasRegistrationChanged = () => registeredBaseUrl() !== capturedBaseUrl;
+          }
           state.refreshes.get(providerId)?.cancel("stale-context");
           state.refreshes.set(providerId, task);
+          checkCurrent();
           const result = await callbacks.refresh(ctx, providerId, controller.signal, deadlineAt, checkCurrent);
           checkCurrent();
           const response = copyRefreshResult(result, providerId);
