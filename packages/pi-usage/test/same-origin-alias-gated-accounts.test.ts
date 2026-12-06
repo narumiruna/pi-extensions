@@ -327,3 +327,98 @@ test.each([
     }
   },
 );
+
+test("cancelling subscription account confirmation leaves the previous usage view", async (t) => {
+  vi.stubEnv("ANTHROPIC_CUSTOM_HEADERS", "");
+  const credentials = { anthropic: builtinGrantBefore, [claudeAliasId]: aliasGrantBefore };
+  const h = anthropicAliasContext(credentials);
+  const tui = createTuiHarness({ width: 120, rows: 40 });
+  const authStarted = Promise.withResolvers<void>();
+  const releaseAuth = Promise.withResolvers<void>();
+  const getProviderAuth = h.registry.getProviderAuth.getMockImplementation();
+  assert.ok(getProviderAuth);
+  let stallBuiltinAuth = false;
+  let stalledAuth: ReturnType<typeof getProviderAuth> | undefined;
+  h.registry.getProviderAuth.mockImplementation((provider) => {
+    const auth = getProviderAuth(provider);
+    if (!stallBuiltinAuth || provider !== "anthropic") return auth;
+    stallBuiltinAuth = false;
+    stalledAuth = releaseAuth.promise.then(() => auth);
+    authStarted.resolve();
+    return stalledAuth;
+  });
+
+  const menuFrames: string[] = [];
+  let previousWasFinalBatch = false;
+  let confirmationFrame = "";
+  let confirmationResult: unknown;
+  const custom: typeof tui.custom = async (factory, options) => {
+    // The confirmation can start reading auth before the loader opens.
+    stallBuiltinAuth = previousWasFinalBatch;
+    const running = tui.custom(factory, options);
+    await tui.waitForOpen();
+    const frame = tui.render().join("\n");
+    previousWasFinalBatch = frame.includes("Revalidating subscription usage…");
+    if (frame.includes("Provider usage")) {
+      menuFrames.push(frame);
+      if (menuFrames.length === 1) {
+        for (let row = 0; row < 3; row++) tui.press("tui.select.down");
+        tui.press("tui.select.confirm");
+      } else {
+        tui.press("ctrl+c");
+      }
+    } else if (frame.includes("Confirming subscription accounts…")) {
+      confirmationFrame = frame;
+      await Promise.race([authStarted.promise, running]);
+      tui.press("ctrl+c");
+      confirmationResult = await running;
+    }
+    return running;
+  };
+  Object.assign(h.ctx.ui, { custom });
+
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
+    const isBuiltin = new Headers(init?.headers).get("Authorization") === `Bearer ${builtinGrantBefore.access}`;
+    return Response.json({
+      extra_usage: {
+        is_enabled: true,
+        currency: "USD",
+        decimal_places: 2,
+        used_credits: isBuiltin ? 8000 : 1000,
+        monthly_limit: 10000,
+      },
+    });
+  });
+  const mock = createMockPi();
+  let running: Promise<unknown> | undefined;
+  t.onTestFinished(async () => {
+    try {
+      await shutdownMockPi(mock, h.ctx);
+    } finally {
+      tui.dispose();
+      releaseAuth.resolve();
+      await stalledAuth;
+      await running?.catch(() => undefined);
+      fetch.mockRestore();
+    }
+  });
+  usageExtension(mock.pi, {
+    settingsRuntime: memorySettingsRuntime({ anthropicExtraUsage: true }),
+    credentialReader: (id) => (id === "anthropic" || id === claudeAliasId ? credentials[id] : undefined),
+  });
+  const command = mock.commands.get("usage");
+  assert.ok(command);
+  for (const handler of mock.events.get("session_start") ?? []) await handler({}, h.ctx);
+  running = Promise.resolve(command.handler("", h.ctx));
+  await running;
+
+  // The task and the reopened menu must finish while the built-in auth read is still blocked.
+  assert.match(confirmationFrame, /Confirming subscription accounts…/u);
+  assert.ok(stalledAuth, "the built-in auth read did not start during confirmation");
+  assert.deepEqual(confirmationResult, { kind: "cancelled" });
+  assert.equal(menuFrames.length, 2);
+  for (const frame of menuFrames) {
+    assert.match(frame, /Claude Extra Usage · Current[\s\S]*?Used this month:\s+\$10\.00/u);
+    assert.doesNotMatch(frame, / · Configured/u);
+  }
+});

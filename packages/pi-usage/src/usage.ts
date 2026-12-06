@@ -1866,26 +1866,32 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
                     );
                   });
             if (!gated || controller.signal.aborted || statusGeneration !== menuGeneration) return { kind: "stay" };
-            const confirmed = await Promise.all(
-              gated.map(async (outcome): Promise<QueryOutcome> => {
-                if (await outcomeStillCurrent(ctx, revalidated.model, menuGeneration, outcome, controller.signal)) {
-                  return outcome;
-                }
-                const { providerId, identityProviderId, providerName, displayState } = outcome.state;
-                return {
-                  usagePolicy: outcome.usagePolicy,
-                  state: {
-                    providerId,
-                    identityProviderId,
-                    providerName,
-                    displayState,
-                    status: "query-failed",
-                    message: "The account changed while checking usage. Refresh to try again.",
-                  },
-                };
-              }),
-            );
+            const confirmed =
+              gated.length === 0
+                ? []
+                : await runMenuOperation(ctx, "Confirming subscription accounts…", controller.signal, (signal) =>
+                    Promise.all(
+                      gated.map(async (outcome): Promise<QueryOutcome> => {
+                        if (await outcomeStillCurrent(ctx, revalidated.model, menuGeneration, outcome, signal)) {
+                          return outcome;
+                        }
+                        const { providerId, identityProviderId, providerName, displayState } = outcome.state;
+                        return {
+                          usagePolicy: outcome.usagePolicy,
+                          state: {
+                            providerId,
+                            identityProviderId,
+                            providerName,
+                            displayState,
+                            status: "query-failed",
+                            message: "The account changed while checking usage. Refresh to try again.",
+                          },
+                        };
+                      }),
+                    ),
+                  );
             if (
+              !confirmed ||
               controller.signal.aborted ||
               statusGeneration !== menuGeneration ||
               confirmed.some((outcome) => !usagePolicyIsCurrent(outcome.usagePolicy))

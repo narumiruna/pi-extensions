@@ -35,7 +35,7 @@ A same-origin alias is a custom Pi provider ID that uses a supported usage adapt
 - Select a model from the alias to see that account in `/usage`, the statusline where supported, and the read-only usage API. The configured-provider and all-provider views show the built-in account separately. An exact built-in provider ID always selects its own adapter.
   - Refreshes, cached reports, and saved billing targets belong to the provider ID. Refreshing a built-in account does not replace its alias's report, even when both IDs use the same credential. Credential changes invalidate the affected report.
   - The target picker lists targets for the account and saves the choice under that provider ID in `selectedTargets`.
-  - For OpenAI companion usage and Claude extra usage, the all-provider view can retry a changed account during the final batch. It checks those accounts again before it shows the results and omits figures for accounts that changed after their last read.
+  - For OpenAI companion usage and Claude extra usage, the all-provider view can retry a changed account during the final batch. It checks those accounts again before it shows the results and omits figures for accounts that changed after their last read. If you cancel this last check, the view does not update.
 - The statusline uses the adapter label and the selected model's quota group. `/usage` titles use the alias display name.
   - In internal usage state, `ProviderUsageState.identityProviderId` identifies the account. Reports use the adapter ID for endpoint selection and formatting.
   - API responses use the requested provider ID. Cache change events use the provider ID of the affected account.
