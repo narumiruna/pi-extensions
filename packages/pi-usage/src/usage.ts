@@ -1094,35 +1094,8 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       modelIdentity(ctx.model) === modelIdentity(model) &&
       (!adapter?.targets || selectedTarget(identityProviderId) === outcome.rememberedTargetId);
     if (!stillCurrent()) return false;
-    if (outcome.authState) {
-      if (!adapter) return false;
-      try {
-        const auth = await awaitWithDeadline(
-          resolveUsageAuth(ctx, adapter, undefined, credentialReader, credentialCandidates, undefined, {
-            signal,
-            providerId: identityProviderId,
-          }),
-          signal,
-          DEFAULT_TIMEOUT_MS,
-          `revalidating ${adapter.displayName} runtime auth`,
-        );
-        return stillCurrent() && outcome.authState === "unavailable" && auth === undefined;
-      } catch (error) {
-        if (error instanceof UsageAliasRegistrationChangedError && stillCurrent()) return false;
-        if (isAbortError(error) || isStaleExtensionContextError(error)) throw error;
-        // Stable failures are still useful. A recovered credential or changed reason must
-        // retry, but confirming the same native failure must not create a refresh loop.
-        const unchangedFailure =
-          (outcome.authState === "unsupported" && isUnsupportedUsageAuthError(error)) ||
-          (outcome.authState === "failed" &&
-            outcome.state.status === "auth-unavailable" &&
-            !isUnsupportedUsageAuthError(error) &&
-            !isTimeoutError(error) &&
-            errorMessage(error) === outcome.state.message);
-        return unchangedFailure && stillCurrent();
-      }
-    }
-    if (!outcome.fingerprint) return true;
+    const { authState, fingerprint, state } = outcome;
+    if (!authState && !fingerprint) return true;
     if (!adapter) return false;
     try {
       const auth = await awaitWithDeadline(
@@ -1134,12 +1107,42 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         DEFAULT_TIMEOUT_MS,
         `revalidating ${adapter.displayName} runtime auth`,
       );
-      return stillCurrent() && auth?.fingerprint === outcome.fingerprint;
+      if (!stillCurrent()) return false;
+      return authState ? authState === "unavailable" && auth === undefined : auth?.fingerprint === fingerprint;
     } catch (error) {
       if (error instanceof UsageAliasRegistrationChangedError && stillCurrent()) return false;
       if (isAbortError(error) || isStaleExtensionContextError(error)) throw error;
-      return false;
+      // Stable failures are still useful. A recovered credential or changed reason must
+      // retry, but confirming the same native failure must not create a refresh loop.
+      const unchangedFailure =
+        (authState === "unsupported" && isUnsupportedUsageAuthError(error)) ||
+        (authState === "failed" &&
+          state.status === "auth-unavailable" &&
+          !isUnsupportedUsageAuthError(error) &&
+          !isTimeoutError(error) &&
+          errorMessage(error) === state.message);
+      return unchangedFailure && stillCurrent();
     }
+  };
+
+  const confirmForPublication = async (
+    ctx: ExtensionContext,
+    model: PiModel | undefined,
+    generation: number,
+    outcome: QueryOutcome,
+    signal: AbortSignal,
+  ) => {
+    const accountId = usageStateIdentity(outcome.state);
+    const observed = providerIdentities.get(accountId);
+    const aliasBaseUrl = () =>
+      accountId === outcome.state.providerId ? undefined : ctx.modelRegistry.getProvider?.(accountId)?.baseUrl;
+    const baseUrl = aliasBaseUrl();
+    const authCurrent = await outcomeStillCurrent(ctx, model, generation, outcome, signal);
+    return {
+      accountId,
+      outcome,
+      canPublish: () => authCurrent && providerIdentities.get(accountId) === observed && aliasBaseUrl() === baseUrl,
+    };
   };
 
   const queryStableAdapterState = async (
@@ -1911,23 +1914,9 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
                 ? []
                 : await runMenuOperation(ctx, "Confirming subscription accounts…", controller.signal, (signal) =>
                     Promise.all(
-                      gated.map(async (outcome) => {
-                        const accountId = usageStateIdentity(outcome.state);
-                        const observed = providerIdentities.get(accountId);
-                        const aliasBaseUrl =
-                          accountId === outcome.state.providerId
-                            ? undefined
-                            : () => ctx.modelRegistry.getProvider?.(accountId)?.baseUrl;
-                        const baseUrl = aliasBaseUrl?.();
-                        const current = await outcomeStillCurrent(
-                          ctx,
-                          revalidated.model,
-                          menuGeneration,
-                          outcome,
-                          signal,
-                        );
-                        return { accountId, observed, current, outcome, aliasBaseUrl, baseUrl };
-                      }),
+                      gated.map((outcome) =>
+                        confirmForPublication(ctx, revalidated.model, menuGeneration, outcome, signal),
+                      ),
                     ),
                   );
             if (
@@ -1938,19 +1927,13 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
             ) {
               return { kind: "stay" };
             }
-            const publishable = confirmed.map(({ accountId, observed, current, outcome, aliasBaseUrl, baseUrl }) =>
-              current && providerIdentities.get(accountId) === observed && aliasBaseUrl?.() === baseUrl
-                ? outcome
-                : changedAccountOutcome(outcome),
+            const publishable = new Map(
+              confirmed.map(({ accountId, outcome, canPublish }) => [
+                accountId,
+                canPublish() ? outcome : changedAccountOutcome(outcome),
+              ]),
             );
-            for (const outcome of publishable) {
-              if (usageStateIdentity(outcome.state) !== outcome.state.providerId) continue;
-              const index = adapters.findIndex((adapter) => adapter.id === outcome.state.providerId);
-              if (index >= 0) queriedStates[index] = outcome.state;
-            }
-            const latestCurrent = publishable.find(
-              (outcome) => usageStateIdentity(outcome.state) === currentProviderId,
-            );
+            const latestCurrent = currentProviderId === undefined ? undefined : publishable.get(currentProviderId);
             const currentOutcome =
               latestCurrent ??
               (revalidated.outcome.usagePolicy ? changedAccountOutcome(revalidated.outcome) : revalidated.outcome);
@@ -1958,7 +1941,9 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
             current = stableCurrent.outcome;
             visibleStates = [
               current.state,
-              ...queriedStates.filter((state) => usageStateIdentity(state) !== usageStateIdentity(current.state)),
+              ...queriedStates
+                .filter((state) => usageStateIdentity(state) !== usageStateIdentity(current.state))
+                .map((state) => publishable.get(usageStateIdentity(state))?.state ?? state),
             ];
             return { kind: "stay" };
           },
