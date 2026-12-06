@@ -610,6 +610,37 @@ test("the /usage menu retries if the current Z.AI alias disappears after the che
   }
 });
 
+test("the first /usage frame drops Z.AI alias quota if registration disappears after the ready chip", async () => {
+  const h = harness();
+  const mock = createMockPi();
+  usageExtension(mock.pi, { credentialReader: () => undefined });
+  const { fetch } = mockQuota();
+  const originalSetStatus = h.ctx.ui.setStatus.bind(h.ctx.ui);
+  const setStatus = vi.spyOn(h.ctx.ui, "setStatus").mockImplementation((key, value) => {
+    originalSetStatus(key, value);
+    // The ready chip proves the menu accepted the refresh before the first frame.
+    if (key !== "usage" || !value?.includes("87%") || !h.state.provider) return;
+    assert.equal(h.panels.length, 0, "the menu already rendered before alias removal");
+    h.state.provider = undefined;
+  });
+  try {
+    const command = mock.commands.get("usage");
+    assert.ok(command);
+    await command.handler("", h.ctx);
+    assert.equal(h.state.provider, undefined, "the ready chip did not trigger alias removal");
+    const [firstFrame] = h.panels;
+    assert.ok(firstFrame, "the menu did not render");
+    assert.doesNotMatch(firstFrame, /% left/);
+    assert.match(firstFrame, /Team Z\.AI · Current/);
+    assert.match(firstFrame, /The account changed while checking usage/);
+    assert.equal(h.statuses.get("usage"), undefined);
+  } finally {
+    setStatus.mockRestore();
+    await shutdownMockPi(mock, h.ctx);
+    fetch.mockRestore();
+  }
+});
+
 test("all-provider usage retries to unsupported if the current Z.AI alias disappears after revalidation", async () => {
   const h = harness({ mode: "tui" });
   const mock = createMockPi();

@@ -86,12 +86,14 @@ function usageStateIdentity(state: ProviderUsageState): string {
   return state.identityProviderId ?? state.providerId;
 }
 
+type ProviderIdentity = { adapterId: string; identity: string };
+
 type QueryOutcome = {
   state: ProviderUsageState;
   cacheFingerprint?: string;
   queryId?: number;
   fingerprint?: string;
-  aliasRegistrationIsCurrent?: () => boolean;
+  aliasObservation?: { registrationIsCurrent: () => boolean; identity: ProviderIdentity | undefined };
   authState?: "unavailable" | "unsupported" | "failed";
   rememberedTargetId?: string;
   usagePolicy?: { providerId: "openai" | "anthropic"; generation: number; enabled: boolean };
@@ -205,7 +207,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
   const latestQueries = new Map<string, number>();
   const providerQueries = new Map<string, number>();
   const presentationQueries = new Map<string, Set<Promise<QueryOutcome>>>();
-  const providerIdentities = new Map<string, { adapterId: string; identity: string }>();
+  const providerIdentities = new Map<string, ProviderIdentity>();
   const activeControllers = new Set<AbortController>();
   const policyQueryControllers = new Map<AbortController, "openai" | "anthropic">();
   const cancelPolicyQueries = (providerId?: "openai" | "anthropic") => {
@@ -222,7 +224,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
   let statusRefreshTimer: ReturnType<typeof setTimeout> | undefined;
   let statusCountdownTimer: ReturnType<typeof setTimeout> | undefined;
   let statusController: AbortController | undefined;
-  let publishedAliasIsCurrent: (() => boolean) | undefined;
+  let publishedAlias: QueryOutcome | undefined;
   let fastRuntime: ReturnType<typeof registerCodexFastMode>;
 
   const clearStatusRefreshTimer = () => {
@@ -240,11 +242,13 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     clearStatusCountdownTimer();
   };
 
-  const safeSetStatus = (ctx: ExtensionContext, value: string | undefined, aliasIsCurrent?: () => boolean): boolean => {
+  const safeSetStatus = (ctx: ExtensionContext, value: string | undefined, outcome?: QueryOutcome): boolean => {
     try {
       const generation = statusGeneration;
       ctx.ui.setStatus(STATUS_KEY, value);
-      if (generation === statusGeneration) publishedAliasIsCurrent = value === undefined ? undefined : aliasIsCurrent;
+      if (generation === statusGeneration) {
+        publishedAlias = value !== undefined && outcome?.aliasObservation ? outcome : undefined;
+      }
       return true;
     } catch (error) {
       if (isStaleExtensionContextError(error)) return false;
@@ -264,8 +268,10 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     clearStatusValue(ctx);
   };
 
-  const clearStaleAliasStatus = (ctx: ExtensionContext) => {
-    if (publishedAliasIsCurrent?.() === false) clearStatusValue(ctx);
+  const clearStaleAliasStatus = (ctx: ExtensionContext, rejectedIdentity?: ProviderIdentity) => {
+    if (!publishedAlias) return;
+    const rejected = rejectedIdentity !== undefined && rejectedIdentity === publishedAlias.aliasObservation?.identity;
+    if (rejected || !reportStillCurrent(publishedAlias)) clearStatusValue(ctx);
   };
 
   const scheduleStatusRefresh = (ctx: ExtensionContext, model: PiModel) => {
@@ -324,7 +330,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       clearStatusValue(ctx);
       return;
     }
-    if (!safeSetStatus(ctx, status.value, outcome.aliasRegistrationIsCurrent)) return;
+    if (!safeSetStatus(ctx, status.value, outcome)) return;
     if (shouldSchedule && sessionActive) scheduleStatusRefresh(ctx, model);
     if (
       sessionActive &&
@@ -394,11 +400,20 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     return Object.hasOwn(targets, providerId) ? targets[providerId] : undefined;
   };
 
-  const reportStillCurrent = (outcome: QueryOutcome): boolean =>
-    outcome.state.status !== "ready" ||
-    (outcome.aliasRegistrationIsCurrent?.() !== false &&
-      (!adapterForProvider(outcome.state.providerId)?.targets ||
-        selectedTarget(usageStateIdentity(outcome.state)) === outcome.rememberedTargetId));
+  const reportStillCurrent = (outcome: QueryOutcome): boolean => {
+    if (outcome.state.status !== "ready") return true;
+    const accountId = usageStateIdentity(outcome.state);
+    const observation = outcome.aliasObservation;
+    if (
+      observation &&
+      (!observation.identity ||
+        providerIdentities.get(accountId) !== observation.identity ||
+        !observation.registrationIsCurrent())
+    )
+      return false;
+    const targets = adapterForProvider(outcome.state.providerId)?.targets;
+    return !targets || selectedTarget(accountId) === outcome.rememberedTargetId;
+  };
 
   const queryAdapterStateInternal = async (
     ctx: ExtensionContext,
@@ -563,6 +578,10 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       JSON.stringify({ auth: auth.fingerprint, target: expectedTargetId, policy: expectedPolicy }),
     );
     if (adapter.id === "openai" && !auth.openaiCompanion) invalidateProviderState(identityProviderId);
+    const aliasObservation = auth.sameOriginAlias && {
+      registrationIsCurrent: auth.sameOriginAlias.registrationIsCurrent,
+      identity: providerIdentities.get(identityProviderId),
+    };
     let retryableAuthChanged = false;
     const guard = async () => {
       checkOwnership();
@@ -673,7 +692,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
             report: { ...cached, providerName },
           },
           fingerprint: auth.fingerprint,
-          aliasRegistrationIsCurrent: auth.sameOriginAlias?.registrationIsCurrent,
+          aliasObservation,
           rememberedTargetId: expectedTargetId,
         };
       }
@@ -737,7 +756,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         cacheFingerprint: queryFingerprint,
         queryId,
         fingerprint: auth.fingerprint,
-        aliasRegistrationIsCurrent: auth.sameOriginAlias?.registrationIsCurrent,
+        aliasObservation,
         rememberedTargetId: expectedTargetId,
       };
     } catch (error) {
@@ -1308,6 +1327,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       const actionableTargetState = (): ProviderUsageState | undefined => {
         if (visibleStates.length !== 1) return undefined;
         const state = visibleStates[0];
+        if (state === current.state && !reportStillCurrent(current)) return undefined;
         return state &&
           (state.status === "ready" || state.status === "selection-required") &&
           adapterForProvider(state.providerId)?.targets
@@ -1443,6 +1463,9 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         start: "main",
         screens: {
           main: () => {
+            const currentState = reportStillCurrent(current) ? current.state : changedAccountOutcome(current).state;
+            const displayStates = visibleStates.map((state) => (state === current.state ? currentState : state));
+            if (currentState !== current.state && statusGeneration === menuGeneration) clearStaleAliasStatus(ctx);
             const fastAvailability = fastRuntime.availability(ctx.model);
             const targetState = actionableTargetState();
             const targetAdapter = adapterForProvider(targetState?.providerId);
@@ -1457,7 +1480,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
             return {
               kind: "actions",
               title: "Provider usage",
-              lines: [...formatProviderStates(visibleStates).split("\n"), ...fastLines],
+              lines: [...formatProviderStates(displayStates).split("\n"), ...fastLines],
               items: [
                 { id: "refresh", label: REFRESH_CURRENT, action: "refresh" },
                 { id: "settings", label: SETTINGS, action: "settings" },
@@ -2002,18 +2025,20 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
             ) {
               return { kind: "stay" };
             }
+            let rejectedAliasIdentity: ProviderIdentity | undefined;
             const publishable = new Map(
-              confirmed.map(({ accountId, outcome, canPublish }) => [
-                accountId,
-                canPublish() ? outcome : changedAccountOutcome(outcome),
-              ]),
+              confirmed.map(({ accountId, outcome, canPublish }) => {
+                if (canPublish()) return [accountId, outcome] as const;
+                if (outcome.aliasObservation) rejectedAliasIdentity = outcome.aliasObservation.identity;
+                return [accountId, changedAccountOutcome(outcome)] as const;
+              }),
             );
             const latestCurrent = currentProviderId === undefined ? undefined : publishable.get(currentProviderId);
             const previous = revalidated.outcome;
             const currentOutcome =
               latestCurrent ??
               (previous.usagePolicy || !reportStillCurrent(previous) ? changedAccountOutcome(previous) : previous);
-            clearStaleAliasStatus(ctx);
+            clearStaleAliasStatus(ctx, rejectedAliasIdentity);
             stableCurrent = { outcome: currentOutcome, model: revalidated.model };
             current = stableCurrent.outcome;
             visibleStates = [
@@ -2055,7 +2080,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
   });
   pi.on("session_start", async (_event, ctx) => {
     activeContext = ctx;
-    publishedAliasIsCurrent = undefined;
+    publishedAlias = undefined;
     // Clear old cache state before the API invalidates the old session scope.
     failureBackoff.clear();
     latestQueries.clear();

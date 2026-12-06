@@ -527,7 +527,7 @@ test.for([
   }
   assert.doesNotMatch(allView, /\$(?:10|90)\.00/u);
   assert.match(allView, /^ *Claude Extra Usage · Configured\s+Semantics:[^\n]+\s+Used this month: +\$80\.00/mu);
-  if (changeRegistrationDuringConfirmation) {
+  if (action === "refresh" || changeRegistrationDuringConfirmation) {
     assert.equal(statusOnAllView, undefined, "the published view still had stale alias usage on the status line");
   }
 });
