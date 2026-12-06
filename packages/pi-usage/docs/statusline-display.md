@@ -102,4 +102,4 @@ See the [provider guides](./providers/README.md) for provider-specific status ex
 
 ## Verification scope
 
-Verification covers deterministic formatting, settings validation, and offline Pi loading. Live-provider output and interactive visual behavior remain unverified. A maintainer with an already configured provider can apply the examples above, run `/reload`, and confirm unchanged quota values and the intended spacing in the target terminal.
+Live-provider output and interactive visual behavior remain unverified. A maintainer with an already configured provider can apply the examples above, run `/reload`, and confirm unchanged quota values and the intended spacing in the target terminal.

@@ -50,6 +50,8 @@ export async function usageApiRuntime(
   let sessionId = "api-session";
   let apiKey = "synthetic-api-key";
   let authCalls = 0;
+  const modelAuth = vi.fn(async () => ({ ok: true, apiKey }));
+  const readCredential = vi.fn(() => options.credential);
   let authHook: (() => Promise<void>) | undefined;
   let fetchHook: ((input: string, init: RequestInit) => Promise<Response>) | undefined;
   const fetches: Array<{ input: string; init: RequestInit }> = [];
@@ -70,13 +72,13 @@ export async function usageApiRuntime(
         await authHook?.();
         return { source: options.source ?? "API key", auth: { apiKey } };
       },
-      getApiKeyAndHeaders: async () => ({ ok: true, apiKey }),
+      getApiKeyAndHeaders: modelAuth,
     },
   });
   const ctx = context.ctx as ExtensionContext;
   const changes: UsageChangedV1[] = [];
   pi.events.on("usage:changed:v1", (event) => changes.push(event as UsageChangedV1));
-  extension(pi, { settingsRuntime: settings, credentialReader: () => options.credential });
+  extension(pi, { settingsRuntime: settings, credentialReader: readCredential });
   const emit = async (name: string, event: unknown = {}) => {
     for (const handler of mock.events.get(name) ?? []) await handler(event, ctx);
   };
@@ -94,6 +96,8 @@ export async function usageApiRuntime(
     settings,
     emit,
     authCalls: () => authCalls,
+    modelAuth,
+    readCredential,
     key: (value: string) => {
       apiKey = value;
     },
