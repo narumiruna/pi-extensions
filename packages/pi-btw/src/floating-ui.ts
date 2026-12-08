@@ -1,7 +1,38 @@
 import type { ExtensionCommandContext, KeybindingsManager, Theme } from "@earendil-works/pi-coding-agent";
-import type { TUI } from "@earendil-works/pi-tui";
+import {
+  type Component,
+  Container,
+  isKeyRepeat,
+  type OverlayHandle,
+  type TUI,
+  type TuiMainScreen,
+} from "@earendil-works/pi-tui";
 import { BtwFloatingFrame, type FloatingPage } from "./floating-frame.js";
-import type { BtwKeybindingOverrides } from "./keybindings.js";
+import { type BtwKeybindingOverrides, BtwPasteGuard, getBtwShortcuts } from "./keybindings.js";
+
+function focusedComponent(tui: TUI): Component | null | undefined {
+  return (tui as TUI & Partial<Pick<TuiMainScreen, "getFocusedComponent">>).getFocusedComponent?.();
+}
+
+function isMounted(tui: Pick<TUI, "children">, target: Component): boolean {
+  return tui.children.some((child) => child === target || (child instanceof Container && isMounted(child, target)));
+}
+
+function nativeEditor(tui: TUI): Component | undefined {
+  const component = focusedComponent(tui);
+  if (
+    component &&
+    isMounted(tui, component) &&
+    "getText" in component &&
+    typeof component.getText === "function" &&
+    "setText" in component &&
+    typeof component.setText === "function" &&
+    "onSubmit" in component &&
+    typeof component.onSubmit === "function" &&
+    typeof component.handleInput === "function"
+  )
+    return component;
+}
 
 type PageFactory<T> = (
   tui: TUI,
@@ -15,16 +46,19 @@ export type RunBtwFloating = (
   ctx: ExtensionCommandContext,
   run: (ctx: ExtensionCommandContext) => Promise<unknown>,
   overrides?: BtwKeybindingOverrides,
+  onReady?: () => void,
 ) => Promise<void>;
 
-export const runBtwFloating: RunBtwFloating = async (ctx, run, overrides) => {
+export const runBtwFloating: RunBtwFloating = async (ctx, run, overrides, onReady) => {
   if (ctx.mode !== "tui" || ctx.signal?.aborted) return;
   const controller = new AbortController();
   const signal = controller.signal;
   const ended = Promise.withResolvers<Outcome>();
   const abortError = new DOMException("Pi BTW window closed", "AbortError");
   let frame: BtwFloatingFrame | undefined;
-  let start: (() => void) | undefined;
+  let mount: ((handle: OverlayHandle) => void) | undefined;
+  let workspaceTask: Promise<void> | undefined;
+  let removeFocusListener: (() => void) | undefined;
   let cancelPage: (() => void) | undefined;
   let closeHost: ((outcome: Outcome) => void) | undefined;
   let finished = false;
@@ -32,6 +66,7 @@ export const runBtwFloating: RunBtwFloating = async (ctx, run, overrides) => {
   function finish(outcome: Outcome, disposed = false): void {
     if (finished) return;
     finished = true;
+    removeFocusListener?.();
     controller.abort(abortError);
     cancelPage?.();
     try {
@@ -51,8 +86,37 @@ export const runBtwFloating: RunBtwFloating = async (ctx, run, overrides) => {
           return { render: () => [], invalidate() {} };
         }
         closeHost = done;
-        frame = new BtwFloatingFrame(parent, theme, keys, onAbort, overrides);
-        const window = frame;
+        const main = nativeEditor(parent);
+        let handle: OverlayHandle | undefined;
+        let ready = false;
+        const window = new BtwFloatingFrame(
+          parent,
+          theme,
+          keys,
+          onAbort,
+          overrides,
+          main && {
+            isMainFocused: () => canTransfer() && focusedComponent(parent) === main,
+            canActivate: () =>
+              canTransfer() && (focusedComponent(parent) === main || focusedComponent(parent) === window),
+            blurred: () => queueMicrotask(reconcileMainFocus),
+          },
+        );
+        frame = window;
+
+        function canTransfer(): boolean {
+          return !finished && handle !== undefined && main !== undefined && isMounted(parent, main);
+        }
+
+        function reconcileMainFocus(): void {
+          if (!canTransfer() || !main || focusedComponent(parent) !== main) return;
+          handle?.unfocus({ target: main });
+        }
+
+        function focusBtw(): void {
+          if (canTransfer() && focusedComponent(parent) === main) handle?.focus();
+        }
+
         const showPage = <T>(factory: PageFactory<T>): Promise<T> => {
           if (signal.aborted) return Promise.reject(abortError);
           if (cancelPage) return Promise.reject(new Error("pi-btw attempted to open overlapping floating pages."));
@@ -82,6 +146,10 @@ export const runBtwFloating: RunBtwFloating = async (ctx, run, overrides) => {
                 }
                 page = component;
                 window.setPage(page);
+                if (!ready && window.switchKey && canTransfer()) {
+                  ready = true;
+                  onReady?.();
+                }
               })
               .catch((error: unknown) => settle(() => result.reject(error)));
           } catch (error) {
@@ -105,8 +173,37 @@ export const runBtwFloating: RunBtwFloating = async (ctx, run, overrides) => {
           ui: { value: ui },
           signal: { value: signal },
         }) as ExtensionCommandContext;
-        start = () => {
-          void Promise.resolve()
+        mount = (nativeHandle) => {
+          if (finished) return;
+          if (window.switchKey) {
+            if (
+              typeof nativeHandle.focus === "function" &&
+              typeof nativeHandle.unfocus === "function" &&
+              main &&
+              isMounted(parent, main)
+            ) {
+              handle = nativeHandle;
+              focusBtw();
+              const paste = new BtwPasteGuard();
+              removeFocusListener = parent.addInputListener((data) => {
+                const pasted = paste.consume(data);
+                if (!canTransfer()) return;
+                const focused = focusedComponent(parent);
+                if (focused === main) reconcileMainFocus();
+                if (pasted || (focused !== main && focused !== window)) return;
+                if (!getBtwShortcuts(window.tui).matches(data, "switchPane")) return;
+                if (!isKeyRepeat(data)) {
+                  if (focused === main) focusBtw();
+                  else handle?.unfocus({ target: main });
+                }
+                return { consume: true };
+              });
+            } else {
+              window.disableTransfer();
+              if (main && focusedComponent(parent) === main) parent.setFocus(window);
+            }
+          } else window.disableTransfer();
+          workspaceTask = Promise.resolve()
             .then(() => (signal.aborted ? undefined : run(workspaceCtx)))
             .then(
               () => finish({ kind: "closed" }),
@@ -118,7 +215,7 @@ export const runBtwFloating: RunBtwFloating = async (ctx, run, overrides) => {
       {
         overlay: true,
         overlayOptions: () => frame?.overlayOptions ?? {},
-        onHandle: () => start?.(),
+        onHandle: (handle) => mount?.(handle),
       },
     );
     const outcome = await Promise.race([interaction, ended.promise]);
@@ -126,5 +223,6 @@ export const runBtwFloating: RunBtwFloating = async (ctx, run, overrides) => {
   } finally {
     ctx.signal?.removeEventListener("abort", onAbort);
     finish({ kind: "closed" }, true);
+    await workspaceTask;
   }
 };

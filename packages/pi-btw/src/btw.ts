@@ -193,9 +193,9 @@ export interface BtwExtensionDependencies {
   runFloating?: RunBtwFloating;
 }
 
-const runFloatingOnFirstUse: RunBtwFloating = async (ctx, run, keybindings) => {
+const runFloatingOnFirstUse: RunBtwFloating = async (ctx, run, keybindings, onReady) => {
   const { runBtwFloating } = await import("./floating-ui.js");
-  if (!ctx.signal?.aborted) await runBtwFloating(ctx, run, keybindings);
+  if (!ctx.signal?.aborted) await runBtwFloating(ctx, run, keybindings, onReady);
 };
 
 const runFullscreenOnFirstUse: RunBtwFullscreen = async (ctx, run, options) => {
@@ -258,13 +258,10 @@ export default function btw(pi: ExtensionAPI, dependencies: BtwExtensionDependen
           .catch((error: unknown) => {
             if (lifetime.signal.aborted) return;
             if (!released) throw error;
-            // Pi no longer awaits this task after the split releases its command.
             notifySafely(commandCtx, `Pi BTW: ${formatError(error)}`, "error");
           })
           .finally(() => activeCommands.delete(lifetime)),
       );
-      // Pi's idle input loop awaits command completion. Keep the full UI task
-      // session-owned, but release that wait only after a split is mounted.
       return Promise.race([task, ready.promise]);
     },
   });
@@ -365,7 +362,7 @@ export default function btw(pi: ExtensionAPI, dependencies: BtwExtensionDependen
     try {
       const layout = effectiveBtwLayout(settings);
       if (layout === "floating") {
-        await runFloating(ctx, openThread, settings.keybindings);
+        await runFloating(ctx, openThread, settings.keybindings, releaseMainInput);
       } else {
         await runFullscreen(ctx, openThread, {
           signal: lifetime.signal,

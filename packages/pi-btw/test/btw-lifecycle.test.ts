@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { setImmediate as nextTurn } from "node:timers/promises";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { type ExtensionCommandContext, SessionManager } from "@earendil-works/pi-coding-agent";
 import { beforeEach, test, vi } from "vitest";
@@ -175,6 +176,67 @@ for (const layout of ["left-pane", "right-pane"] as const) {
   }
 }
 
+for (const question of ["", "question"]) {
+  for (const switchable of [true, false]) {
+    test(`floating ${question ? "direct" : "manager"} waits for ${switchable ? "readiness" : "modal close"}`, async () => {
+      const entered = deferred<(() => void) | undefined>();
+      const closeThread = deferred();
+      const cleaningUp = deferred();
+      const finishCleanup = deferred();
+      let workspaces = 0;
+      const app = harness({
+        loadSettings: async () => ({ layout: "floating" }),
+        runFloating: async (ctx, run, _overrides, onReady) => {
+          if (++workspaces > 1) return;
+          const thread = run(ctx);
+          entered.resolve(onReady);
+          await thread;
+          cleaningUp.resolve();
+          await finishCleanup.promise;
+        },
+        runThread: async () => {
+          await closeThread.promise;
+          return { kind: "closed" };
+        },
+      });
+      await app.emit("session_start");
+      // Like Pi's idle input loop, the next command waits for /btw to return.
+      let nextCommandRan = false;
+      const nextCommand = app.command(question).then(() => {
+        nextCommandRan = true;
+      });
+      const ready = await entered.promise;
+      await nextTurn();
+      const ranBeforeReady = nextCommandRan;
+      if (switchable) ready?.();
+      await nextTurn();
+      const ranWhileOpen = nextCommandRan;
+      await app.command("duplicate while open");
+      closeThread.resolve();
+      await cleaningUp.promise;
+      await nextTurn();
+      const ranDuringCleanup = nextCommandRan;
+      await app.command("duplicate during cleanup");
+      const workspacesBeforeRetry = workspaces;
+      finishCleanup.resolve();
+      await nextCommand;
+      await nextTurn();
+      await app.command("retry after cleanup");
+      await app.emit("session_shutdown", "quit");
+      assert.equal(ranBeforeReady, false);
+      assert.equal(ranWhileOpen, switchable);
+      assert.equal(ranDuringCleanup, switchable);
+      assert.equal(workspacesBeforeRetry, 1);
+      assert.equal(workspaces, 2);
+      assert.equal(app.notifications.length, 2);
+      for (const notification of app.notifications) {
+        assert.equal(notification.level, "warning");
+        assert.match(notification.message, /already open/u);
+      }
+    });
+  }
+}
+
 for (const stage of ["manager", "settings", "model", "workspace", "cleanup"] as const) {
   test(`overlapping commands cannot enter another flow during ${stage}`, async () => {
     const entered = deferred();
@@ -302,45 +364,53 @@ test("fullscreen-only commands stay modal and do not expose split readiness", as
   assert.equal(options?.onSplitReady, undefined);
 });
 
-test("post-release errors are observed and sanitized, and release the command guard", async () => {
-  const entered = deferred();
-  const fail = deferred();
-  let calls = 0;
-  let settled = false;
-  const app = harness({
-    loadSettings: async () => ({ layout: "right-pane" }),
-    runThread: async () => ({ kind: "closed" }),
-    runFullscreen: async (ctx, run, options) => {
-      if (++calls > 1) return run(ctx);
-      options?.onSplitReady?.();
+for (const layout of ["right-pane", "floating"] as const) {
+  test(`${layout} post-release errors are observed and sanitized, and release the command guard`, async () => {
+    const entered = deferred();
+    const fail = deferred();
+    let calls = 0;
+    let settled = false;
+    const failOnce = async (onReady?: () => void) => {
+      if (++calls > 1) return;
+      onReady?.();
       entered.resolve();
       await fail.promise;
       throw new Error("late\u001b[31m failure\nunsafe");
-    },
+    };
+    const app = harness({
+      loadSettings: async () => ({ layout }),
+      runThread: async () => ({ kind: "closed" }),
+      runFullscreen: async (ctx, run, options) => {
+        await failOnce(options?.onSplitReady);
+        return run(ctx);
+      },
+      runFloating: async (ctx, run, _overrides, onReady) => {
+        await failOnce(onReady);
+        await run(ctx);
+      },
+    });
+    const command = app.command().then(
+      () => {
+        settled = true;
+        return undefined;
+      },
+      (error: unknown) => error,
+    );
+    await entered.promise;
+    await nextTurn();
+    const released = settled;
+    fail.resolve();
+    const error = await command;
+    await nextTurn();
+    await app.command("retry");
+    await app.emit("session_shutdown", "quit");
+    assert.equal(released, true);
+    assert.equal(error, undefined);
+    assert.equal(calls, 2);
+    // Removing control bytes leaves printable escape-sequence text inert.
+    assert.deepEqual(app.notifications, [{ level: "error", message: "Pi BTW: late[31m failure unsafe" }]);
   });
-  const command = app.command().then(
-    () => {
-      settled = true;
-      return undefined;
-    },
-    (error: unknown) => error,
-  );
-  await entered.promise;
-  await new Promise<void>((resolve) => setImmediate(resolve));
-  const released = settled;
-  fail.resolve();
-  const error = await command;
-  await new Promise<void>((resolve) => setImmediate(resolve));
-  await app.command("retry");
-  await app.emit("session_shutdown", "quit");
-  assert.equal(released, true);
-  assert.equal(error, undefined);
-  assert.equal(calls, 2);
-  assert.equal(app.notifications.length, 1);
-  assert.equal(app.notifications[0]?.level, "error");
-  // Removing control bytes leaves printable escape-sequence text inert.
-  assert.equal(app.notifications[0]?.message, "Pi BTW: late[31m failure unsafe");
-});
+}
 
 test("notification failures cannot reject released work or retain its command guard", async () => {
   const entered = deferred();
@@ -472,6 +542,43 @@ for (const reason of ["reload", "quit"]) {
     assert.deepEqual(app.notifications, []);
   });
 }
+
+test("session shutdown aborts and drains released floating cleanup without notifying a cancelled session", async () => {
+  const cleaningUp = deferred<AbortSignal | undefined>();
+  const finishCleanup = deferred();
+  const app = harness({
+    loadSettings: async () => ({ layout: "floating" }),
+    runFloating: async (ctx, run, _overrides, onReady) => {
+      onReady?.();
+      await run(ctx);
+      cleaningUp.resolve(ctx.signal);
+      await finishCleanup.promise;
+      throw new Error("stale floating cleanup failure");
+    },
+    runThread: async () => ({ kind: "closed" }),
+  });
+  await app.emit("session_start");
+  let released = false;
+  const command = app.command().then(() => {
+    released = true;
+  });
+  const signal = await cleaningUp.promise;
+  await nextTurn();
+  const releasedBeforeShutdown = released;
+  let drained = false;
+  const shutdown = app.emit("session_shutdown", "reload").then(() => {
+    drained = true;
+  });
+  await nextTurn();
+  const drainedBeforeCleanup = drained;
+  const abortedDuringCleanup = signal?.aborted;
+  finishCleanup.resolve();
+  await Promise.all([command, shutdown]);
+  assert.equal(releasedBeforeShutdown, true);
+  assert.equal(abortedDuringCleanup, true);
+  assert.equal(drainedBeforeCleanup, false);
+  assert.deepEqual(app.notifications, []);
+});
 
 test("overlap warnings use the session lifetime instead of an aborted agent-run signal", async () => {
   const entered = deferred();

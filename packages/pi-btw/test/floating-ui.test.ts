@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
+import { setImmediate } from "node:timers/promises";
 import { stripVTControlCharacters } from "node:util";
-import { type ExtensionCommandContext, initTheme } from "@earendil-works/pi-coding-agent";
+import { type Api, createAssistantMessageEventStream, type Model } from "@earendil-works/pi-ai";
+import { type ExtensionCommandContext, initTheme, SessionManager } from "@earendil-works/pi-coding-agent";
 import {
   CURSOR_MARKER,
+  Editor,
   getKeybindings,
   KeybindingsManager,
   type OverlayHandle,
@@ -14,11 +17,12 @@ import {
   visibleWidth,
 } from "@earendil-works/pi-tui";
 import { FullscreenTerminal } from "@narumitw/pi-tui-kit/testing";
-import { test } from "vitest";
+import { test, vi } from "vitest";
+import { runBtwThread } from "../src/btw.js";
 import { BtwFloatingFrame } from "../src/floating-frame.js";
 import { runBtwFloating } from "../src/floating-ui.js";
 import { BtwAnsweringView, BtwTranscriptPager, type TranscriptPagerAction } from "../src/transcript-pager.js";
-import { appearanceTheme, response } from "./native-appearance-support.js";
+import { appearanceTheme, editorTheme, response } from "./native-appearance-support.js";
 
 const theme = appearanceTheme("dark");
 
@@ -26,12 +30,15 @@ const ESC = "\u001b";
 const CTRL_C = "\u0003";
 const F4 = `${ESC}OS`;
 const F5 = `${ESC}[15~`;
+const F6 = `${ESC}[17~`;
+const F7 = `${ESC}[18~`;
+const F8 = `${ESC}[19~`;
 const F10 = `${ESC}[21~`;
 const F11 = `${ESC}[23~`;
 
 type Custom = ExtensionCommandContext["ui"]["custom"];
 
-function harness(mode: TUI["mode"], keybindings = new KeybindingsManager(TUI_KEYBINDINGS)) {
+function harness(mode: TUI["mode"], keybindings = new KeybindingsManager(TUI_KEYBINDINGS), withEditor = false) {
   initTheme("dark");
   const oldKeys = getKeybindings();
   setKeybindings(keybindings);
@@ -39,7 +46,13 @@ function harness(mode: TUI["mode"], keybindings = new KeybindingsManager(TUI_KEY
   terminal.rows = 30;
   terminal.columns = 100;
   const parent = mode === "fullscreen" ? new TuiAltScreen(terminal) : new TuiMainScreen(terminal);
-  const main = { render: () => ["Main conversation"], invalidate() {}, handleInput() {} };
+  parent.addChild({ render: () => ["Main conversation"], invalidate() {} });
+  const native = withEditor ? new Editor(parent, editorTheme(theme)) : undefined;
+  if (native) {
+    native.setText("main draft");
+    native.onSubmit = () => {};
+  }
+  const main = native ?? { render: () => [], invalidate() {}, handleInput() {} };
   parent.addChild(main);
   parent.setFocus(main);
   parent.start();
@@ -68,15 +81,20 @@ function harness(mode: TUI["mode"], keybindings = new KeybindingsManager(TUI_KEY
     return result.promise as never;
   };
   let editor = "main draft";
+  const statusWrites: string[] = [];
   const ctx = {
     mode: "tui",
     hasUI: true,
     signal: controller.signal,
     ui: {
       custom,
-      getEditorText: () => editor,
+      getEditorText: () => native?.getText() ?? editor,
       setEditorText: (value: string) => {
+        native?.setText(value);
         editor = value;
+      },
+      setStatus: (key: string) => {
+        statusWrites.push(key);
       },
     },
   } as unknown as ExtensionCommandContext;
@@ -85,6 +103,11 @@ function harness(mode: TUI["mode"], keybindings = new KeybindingsManager(TUI_KEY
     controller,
     parent,
     terminal,
+    main,
+    statusWrites,
+    mouse(button: number, col: number, row: number, suffix = "M") {
+      terminal.input(`${ESC}[<${button};${col + 1};${row + 1}${suffix}`);
+    },
     get host() {
       assert.ok(host);
       return host;
@@ -114,7 +137,97 @@ function harness(mode: TUI["mode"], keybindings = new KeybindingsManager(TUI_KEY
   };
 }
 
+function runSwitchable(h: ReturnType<typeof harness>, overrides?: Parameters<typeof runBtwFloating>[2]) {
+  const ready = Promise.withResolvers<void>();
+  const pagerReady = Promise.withResolvers<BtwTranscriptPager>();
+  const running = runBtwFloating(
+    h.ctx,
+    async (ctx) => {
+      await ctx.ui.custom((tui, theme, keys, done) => {
+        const turns = Array.from({ length: 24 }, (_, index) => ({
+          kind: "answered" as const,
+          question: `Q${index}`,
+          answer: `A${index}`,
+          response: response(`A${index}`),
+        }));
+        const pager = new BtwTranscriptPager(tui, theme, turns, done, { keybindings: keys, initialQuestion: "aside" });
+        pagerReady.resolve(pager);
+        return pager;
+      });
+    },
+    overrides,
+    ready.resolve,
+  );
+  return { running, ready: ready.promise, pager: pagerReady.promise };
+}
+
 for (const mode of ["regular", "fullscreen"] as const) {
+  test(`floating BTW switches to the real ${mode} editor and back without changing the thread`, async () => {
+    const h = harness(mode, undefined, true);
+    const { running, ready, pager } = runSwitchable(h);
+    try {
+      await ready;
+      const page = await pager;
+      const initial = h.bounds();
+      const title = () => stripVTControlCharacters(h.host.render(h.bounds().width)[0] ?? "");
+      assert.match(title(), /BTW focus · F6 switch/);
+      h.terminal.input(`${ESC}[6~`);
+      const scrollTop = page.getPrimaryScrollView().scrollTop;
+      assert.ok(scrollTop > 0);
+      h.terminal.input(F10);
+      h.terminal.input(`${ESC}[C`);
+      const normal = h.bounds();
+      assert.deepEqual(normal, { ...initial, col: initial.col + 1 });
+      h.terminal.input(F6);
+      assert.equal(h.parent.getFocusedComponent(), h.main);
+      assert.equal(page.focused, false);
+      assert.deepEqual(h.bounds(), normal);
+      assert.match(title(), /Main focus · F6 switch/);
+      assert.match(h.host.render(normal.width).map(stripVTControlCharacters).join("\n"), /aside/);
+      h.terminal.input("X");
+      assert.equal(h.ctx.ui.getEditorText(), "main draftX");
+      assert.equal(h.closes, 0);
+      await setImmediate();
+      assert.deepEqual(h.statusWrites, []);
+      h.terminal.input(F6);
+      assert.equal(page.focused, true);
+      assert.deepEqual(h.bounds(), normal);
+      assert.match(h.host.render(normal.width).map(stripVTControlCharacters).join("\n"), /aside/);
+      assert.equal(page.getPrimaryScrollView().scrollTop, scrollTop);
+      h.terminal.input(F5);
+      const maximized = h.bounds();
+      assert.equal(maximized.height, 30);
+      h.terminal.input(F6);
+      assert.equal(h.parent.getFocusedComponent(), h.main);
+      assert.deepEqual(h.bounds(), maximized);
+      h.terminal.input(F6);
+      assert.deepEqual(h.bounds(), maximized);
+      h.terminal.input(F4);
+      const minimized = h.bounds();
+      assert.equal(minimized.row, 29);
+      assert.equal(minimized.height, 1);
+      assert.equal(h.parent.getFocusedComponent(), h.host);
+      h.terminal.input(F6);
+      assert.equal(h.parent.getFocusedComponent(), h.main);
+      assert.deepEqual(h.bounds(), minimized);
+      h.terminal.input(F6);
+      assert.equal(h.parent.getFocusedComponent(), h.host);
+      assert.deepEqual(h.bounds(), minimized);
+      assert.equal(page.focused, false);
+      h.terminal.input(F4);
+      assert.deepEqual(h.bounds(), maximized);
+      assert.equal(page.focused, true);
+      h.terminal.input(CTRL_C);
+      await running;
+      assert.equal(h.parent.getFocusedComponent(), h.main);
+      h.terminal.input(F6);
+      assert.equal(h.parent.getFocusedComponent(), h.main);
+    } finally {
+      h.dispose();
+      await running;
+    }
+  });
+
   test(`floating BTW in ${mode} Pi keeps its rectangle, edit keys, and draft across pages`, async () => {
     const keys = new KeybindingsManager(TUI_KEYBINDINGS, {
       "tui.input.submit": "ctrl+s",
@@ -200,6 +313,190 @@ for (const mode of ["regular", "fullscreen"] as const) {
     }
   });
 }
+
+test("fullscreen clicks place the main cursor without changing BTW bounds", async () => {
+  const h = harness("fullscreen", undefined, true);
+  const tui = h.parent;
+  assert.ok(tui instanceof TuiAltScreen);
+  tui.setCopyOnSelect(false);
+  const { running, ready, pager } = runSwitchable(h);
+  const click = (col: number, row: number) => {
+    h.mouse(0, col, row);
+    h.mouse(0, col, row, "m");
+  };
+  try {
+    await ready;
+    const page = await pager;
+    const normal = h.bounds();
+    const screen = tui.getScreenLines().map(stripVTControlCharacters);
+    const mainRow = screen.findIndex((line) => line.includes("main draft"));
+    const mainCol = screen[mainRow]?.indexOf("main draft");
+    assert.ok(mainRow >= 0 && mainCol !== undefined && mainCol >= 0);
+    const transcriptRow = screen.findIndex((line) => line.includes("Main conversation"));
+    assert.ok(transcriptRow >= 0);
+    click(1, transcriptRow);
+    h.mouse(64, 1, transcriptRow);
+    h.mouse(0, 0, transcriptRow);
+    h.mouse(32, 5, transcriptRow);
+    h.mouse(0, 5, transcriptRow, "m");
+    assert.equal(tui.getFocusedComponent(), h.host);
+    click(mainCol + 4, mainRow);
+    h.terminal.input(`${ESC}[200~x${ESC}[201~`);
+    h.terminal.input("q");
+    assert.equal(tui.getFocusedComponent(), h.main);
+    assert.equal(h.ctx.ui.getEditorText(), "mainxq draft");
+    assert.equal(page.focused, false);
+    assert.deepEqual(h.bounds(), normal);
+    assert.ok(tui.getScreenLines().some((line) => stripVTControlCharacters(line).includes("aside")));
+    const dialog = tui.showOverlay({ render: () => ["Dialog"], invalidate() {} }, { row: 12, col: 0, width: 8 });
+    const titleCol = normal.col + 3;
+    click(titleCol, normal.row);
+    h.terminal.input(F6);
+    assert.equal(dialog.isFocused(), true);
+    dialog.hide();
+    h.mouse(65, titleCol, normal.row);
+    assert.equal(tui.getFocusedComponent(), h.main);
+    click(titleCol, normal.row);
+    h.terminal.input("y");
+    assert.equal(tui.getFocusedComponent(), h.host);
+    assert.deepEqual(h.statusWrites, []);
+    assert.deepEqual(h.bounds(), normal);
+    assert.match(h.host.render(normal.width).map(stripVTControlCharacters).join("\n"), /asidey/);
+
+    const clickButton = (icon: string) => {
+      const { col, row, width } = h.bounds();
+      const title = stripVTControlCharacters(h.host.render(width)[0] ?? "");
+      const index = title.lastIndexOf(icon);
+      assert.ok(index >= 0);
+      click(col + visibleWidth(title.slice(0, index)), row);
+    };
+    h.terminal.input(F6);
+    clickButton("−");
+    const minimized = h.bounds();
+    assert.equal(minimized.height, 1);
+    assert.equal(tui.getFocusedComponent(), h.main);
+    click(minimized.col + 3, minimized.row);
+    assert.equal(tui.getFocusedComponent(), h.host);
+    assert.deepEqual(h.bounds(), minimized);
+    h.terminal.input(F6);
+    clickButton("+");
+    assert.equal(tui.getFocusedComponent(), h.main);
+    assert.deepEqual(h.bounds(), normal);
+  } finally {
+    h.dispose();
+    await running;
+  }
+});
+
+test("an in-flight side answer finishes while the main editor has focus", async () => {
+  const h = harness("regular", undefined, true);
+  const answer = createAssistantMessageEventStream();
+  const started = Promise.withResolvers<AbortSignal | undefined>();
+  const streamSimple: ExtensionCommandContext["modelRegistry"]["streamSimple"] = (_model, _context, options) => {
+    started.resolve(options?.signal);
+    return answer;
+  };
+  Object.assign(h.ctx, { sessionManager: SessionManager.inMemory(), modelRegistry: { streamSimple } });
+  const ready = Promise.withResolvers<void>();
+  const model = { provider: "fixture", id: "side", reasoning: false } as Model<Api>;
+  const running = runBtwFloating(
+    h.ctx,
+    (ctx) =>
+      runBtwThread({
+        initialQuestion: "Side question",
+        selected: { model },
+        thinkingLevel: "off",
+        ctx,
+      }),
+    undefined,
+    ready.resolve,
+  );
+  try {
+    const signal = await started.promise;
+    await ready.promise;
+    h.terminal.input(F6);
+    h.terminal.input("x");
+    assert.equal(h.ctx.ui.getEditorText(), "main draftx");
+    assert.equal(signal?.aborted, false);
+    answer.end(response("Completed side answer"));
+    await setImmediate();
+    assert.equal(h.parent.getFocusedComponent(), h.main);
+    h.terminal.input(F6);
+    await vi.waitFor(() => assert.match(h.host.render(h.bounds().width).join("\n"), /Completed side answer/));
+    assert.equal(h.closes, 0);
+  } finally {
+    h.dispose();
+    answer.end(response("Cleanup"));
+    await running;
+  }
+});
+
+test("BTW does not intercept paste, repeat, key release, or a replacement editor", async () => {
+  const h = harness("regular", undefined, true);
+  const { running, ready } = runSwitchable(h);
+  try {
+    await ready;
+    const pressed = `${ESC}[17;1:1~`;
+    const repeated = `${ESC}[17;1:2~`;
+    const released = `${ESC}[17;1:3~`;
+    h.terminal.input(repeated);
+    h.terminal.input(released);
+    assert.equal(h.parent.getFocusedComponent(), h.host);
+    h.terminal.input(pressed);
+    h.terminal.input(repeated);
+    h.terminal.input(released);
+    assert.equal(h.parent.getFocusedComponent(), h.main);
+    for (const chunk of [`${ESC}[200~`, F6, `${ESC}[201~`]) h.terminal.input(chunk);
+    assert.equal(h.parent.getFocusedComponent(), h.main);
+    h.terminal.input(F6);
+    const replacement = new Editor(h.parent, editorTheme(theme));
+    replacement.onSubmit = () => {};
+    h.parent.removeChild(h.main);
+    h.parent.addChild(replacement);
+    h.terminal.input(F6);
+    assert.equal(h.parent.getFocusedComponent(), h.host);
+    h.parent.setFocus(replacement);
+    h.terminal.input(F6);
+    assert.equal(h.parent.getFocusedComponent(), replacement);
+  } finally {
+    h.dispose();
+    await running;
+  }
+});
+
+test("floating switch pane honors an override, skips native conflicts, and keeps the modal fallback", async () => {
+  const scenarios = [
+    { reserved: [], expected: F8, override: "f8", hint: "F8" },
+    { reserved: ["f6"], expected: F7, override: "f6", hint: "F7" },
+    { reserved: ["f6", "f7", "f8"], expected: undefined, override: "f6", hint: undefined },
+  ] as const;
+  for (const { reserved, expected, override, hint } of scenarios) {
+    const keys = new KeybindingsManager({ ...TUI_KEYBINDINGS, "app.test": { defaultKeys: [...reserved] } });
+    const h = harness("regular", keys, true);
+    const { running, pager, ready } = runSwitchable(h, { switchPane: override });
+    let didRelease = false;
+    void ready.then(() => {
+      didRelease = true;
+    });
+    try {
+      await pager;
+      await setImmediate();
+      const title = stripVTControlCharacters(h.host.render(h.bounds().width)[0] ?? "");
+      if (hint) assert.ok(title.includes(`${hint} switch`));
+      else assert.doesNotMatch(title, /switch/);
+      assert.equal(didRelease, expected !== undefined);
+      h.terminal.input(F6);
+      assert.equal(h.parent.getFocusedComponent(), h.host);
+      if (expected) {
+        h.terminal.input(expected);
+        assert.equal(h.parent.getFocusedComponent(), h.main);
+      }
+    } finally {
+      h.dispose();
+      await running;
+    }
+  }
+});
 
 test("the native fullscreen TUI drags the title and resize grip, and the overlay fits a tiny terminal", async () => {
   const h = harness("fullscreen");
@@ -370,6 +667,45 @@ test.for([
     }
   },
 );
+
+test("floating shutdown removes the focus listener and drains the workspace task", async () => {
+  const h = harness("regular", undefined, true);
+  const ready = Promise.withResolvers<void>();
+  const cleaningUp = Promise.withResolvers<void>();
+  const finishCleanup = Promise.withResolvers<void>();
+  let settled = false;
+  const running = runBtwFloating(
+    h.ctx,
+    async (ctx) => {
+      try {
+        await ctx.ui.custom(() => ({ render: () => ["Side"], invalidate() {} }));
+      } finally {
+        cleaningUp.resolve();
+        await finishCleanup.promise;
+      }
+    },
+    undefined,
+    ready.resolve,
+  ).then(() => {
+    settled = true;
+  });
+  try {
+    await ready.promise;
+    h.terminal.input(F6);
+    assert.equal(h.parent.getFocusedComponent(), h.main);
+    h.controller.abort();
+    await cleaningUp.promise;
+    await setImmediate();
+    assert.equal(settled, false);
+    assert.equal(h.parent.hasOverlay(), false);
+    h.terminal.input(F6);
+    assert.equal(h.parent.getFocusedComponent(), h.main);
+  } finally {
+    finishCleanup.resolve();
+    h.dispose();
+    await running;
+  }
+});
 
 for (const stop of ["shutdown", "disposed"] as const) {
   test(`floating ${stop} closes once and disposes an asynchronously created page`, async () => {

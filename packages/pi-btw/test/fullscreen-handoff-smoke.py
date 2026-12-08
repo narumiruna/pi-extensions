@@ -1,8 +1,9 @@
 """Run with uv run python packages/pi-btw/test/fullscreen-handoff-smoke.py.
 
 Use the existing built package, a local provider, and an isolated Unix PTY.
-Optional --main-submission and --opened-while-streaming add split-pane routes;
-the default six-case handoff matrix always runs unchanged.
+The default six-case handoff matrix always runs unchanged.
+Add --main-submission or --opened-while-streaming for more split-pane routes.
+Add --floating-switch for idle and gated main runs with floating BTW in both modes.
 Keep all runtime fixtures and transcripts outside the repository, also on failure.
 """
 
@@ -20,11 +21,22 @@ import subprocess
 import tempfile
 import termios
 import time
+import unicodedata
 
 ROOT = Path(__file__).resolve().parents[3]
 ARTIFACTS = Path(tempfile.mkdtemp(prefix="btw-fullscreen-handoff-"))
 ANSI = re.compile(r"\x1b\][^\x07]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]")
+ALT_ROW = re.compile(rb"\x1b\[(\d+);1H\x1b\[2K(.*?)(?=\x1b\[(?:\d+;\d+H|\?25[hl]|\?2026l)|\Z)",
+                     re.DOTALL)
+FRAME_END = b"\x1b[?2026l"
+HEIGHT, WIDTH = 40, 140
+F6 = b"\x1b[17~"
 QUESTION = "BTW_PTY_ONLY_QUESTION"
+
+
+def click(x, y):
+    # Real SGR primary-button press and release, with 1-based terminal coordinates.
+    return f"\x1b[<0;{x};{y}M\x1b[<0;{x};{y}m".encode()
 
 
 def fixture():
@@ -173,6 +185,8 @@ def smoke(mode, layout, extension, scenario="default", opening="direct"):
     work = ARTIFACTS / f"{mode}-{layout}{suffix}"
     work.mkdir()
     streaming = scenario == "opened-while-streaming"
+    floating = layout == "floating"
+    mouse = floating and mode == "fullscreen"
     main = f"MAIN_PTY_ONLY_{work.name}" if scenario != "default" else None
     seed = f"GATED_PTY_ONLY_{work.name}" if streaming else None
     steer = f"STEER_PTY_ONLY_{work.name}" if streaming else None
@@ -202,8 +216,42 @@ def smoke(mode, layout, extension, scenario="default", opening="direct"):
 
     def text():
         # Do not send the next input while a native frame is only partly read.
-        end = output.rfind(b"\x1b[?2026l")
+        end = output.rfind(FRAME_END)
         return ANSI.sub("", output[mark:end].decode(errors="replace")) if end >= mark else ""
+
+    def painted_rows():
+        # Pi fullscreen paints changed rows with absolute positions and clears each row first.
+        # Replay completed paints since the last screen clear, including unchanged title rows.
+        screen = [""] * HEIGHT
+        end = output.rfind(FRAME_END)
+        start = max(0, output.rfind(b"\x1b[2J", 0, end))
+        for match in ALT_ROW.finditer(output, start, end):
+            y = int(match[1])
+            if 1 <= y <= HEIGHT:
+                screen[y - 1] = ANSI.sub("", match[2].decode(errors="replace")).rstrip()
+        return screen
+
+    def main_editor_row():
+        screen = painted_rows()
+        border = "─" * WIDTH
+        # The editor's top rule displays the working indicator during a main run.
+        for row in range(HEIGHT - 2, 0, -1):
+            top = screen[row - 1]
+            working = top.startswith("── ") and " Working " in top and top.endswith("──")
+            if screen[row + 1] == border and (top == border or working):
+                return row + 1  # Convert to a 1-based mouse coordinate.
+        raise AssertionError(f"{work.name}: could not locate the painted native editor: {screen[-10:]}")
+
+    def title_position(focus):
+        for y, line in enumerate(painted_rows(), 1):
+            col = line.find(focus)
+            if col >= 0 and "F6 switch" in line:
+                # The fixture uses ASCII text plus single-cell frame glyphs. Also count
+                # wide glyphs and combining marks if there is transcript text to the left.
+                prefix_cells = sum(2 if unicodedata.east_asian_width(c) in "WF" else 1
+                                   for c in line[:col] if not unicodedata.combining(c))
+                return prefix_cells + 1, y
+        return None
 
     def until(predicate, label):
         while not predicate():
@@ -239,7 +287,7 @@ def smoke(mode, layout, extension, scenario="default", opening="direct"):
         return int(path.read_text() or "0") if path.exists() else 0
 
     try:
-        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 140, 0, 0))
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", HEIGHT, WIDTH, 0, 0))
         child = subprocess.Popen(command, cwd=work, env=env, stdin=slave, stdout=slave,
                                  stderr=slave, start_new_session=True)
         os.close(slave)
@@ -247,6 +295,7 @@ def smoke(mode, layout, extension, scenario="default", opening="direct"):
         # Interaction timing starts after the child readiness handshake only.
         until(lambda: (work / "ready").exists(), "session readiness")
         deadline = time.monotonic() + 40
+        parent_starts = starts()
         if streaming:
             send(f"{seed}\r".encode())
             until(lambda: (work / "main-active").exists(), "gated main provider readiness")
@@ -260,11 +309,44 @@ def smoke(mode, layout, extension, scenario="default", opening="direct"):
         else:
             send(f"/btw {QUESTION}\r".encode())
         until(lambda: "btw-pty-row-099" in text(), "last answer row")
-        assert starts() >= 2, "No dedicated terminal start"
+        if floating:
+            assert starts() == parent_starts, "Floating BTW started another terminal"
+            until(lambda: "BTW focus" in text() and "F6 switch" in text(), "focused floating title")
+            side_draft = "SIDE_PTY_ONLY_DRAFT"
+            send(side_draft.encode())
+            until(lambda: side_draft in text(), "initial BTW draft")
+            discard = "MAIN_PTY_DISCARD_WITH_CTRL_C"
+            switch = F6
+            if mouse:
+                btw_title = title_position("BTW focus")
+                assert btw_title is not None, "BTW title was not visible before switching"
+                editor_y = main_editor_row()
+                assert not painted_rows()[editor_y - 1], "BTW draft was routed to Main"
+                switch = click(5, editor_y)
+            send(switch + discard.encode())
+            until(lambda: "Main focus" in text() and discard in text(), "Main focus and draft")
+            if mouse:
+                assert title_position("Main focus") == btw_title, "BTW moved when Main received focus"
+                screen = painted_rows()
+                assert any(side_draft in line for line in screen), "BTW collapsed when Main received focus"
+                assert not any("BTW · F6 switch" in line for line in screen), "BTW printed a Main footer hint"
+                editor_y = main_editor_row()
+                assert discard in painted_rows()[editor_y - 1], "Main editor did not receive typing"
+                send(click(1, editor_y) + b"PREFIX_")
+                until(lambda: f"PREFIX_{discard}" in painted_rows()[editor_y - 1],
+                      "native mouse caret placement before Main draft")
+            send(b"\x03")
+            until(lambda: output.rfind(FRAME_END) >= mark and
+                  (not mouse or not painted_rows()[main_editor_row() - 1]), "native Main Ctrl+C clear")
+            # The provider checks the exact next prompt: the discarded text must not reach it.
+            assert starts() == parent_starts and not (work / "shutdown").exists(), "Main Ctrl+C left Pi"
+        else:
+            assert starts() >= 2, "No dedicated terminal start"
         if main:
-            dedicated_starts = starts()
-            send(b"\x1b[17~")  # F6, the first available default pane switch.
-            until(lambda: "Main focus" in text(), "Main pane focus")
+            open_starts = starts()
+            if not floating:
+                send(F6)  # The first available default pane switch.
+                until(lambda: "Main focus" in text(), "Main pane focus")
             if streaming:
                 assert not completed("seed"), "Gated main completed before BTW opened"
                 send(f"{steer}\r".encode())
@@ -277,29 +359,45 @@ def smoke(mode, layout, extension, scenario="default", opening="direct"):
             send(f"{main}\r".encode())
             until(lambda: completed("main") and settled("LOCAL_COMPLETED_MAIN"),
                   "new main provider completion and agent_settled while BTW remains open")
-            assert starts() == dedicated_starts, "BTW closed before main completion"
-            send(b"\x1b[17~")
-            until(lambda: "BTW focus" in text(), "side focus after main settlement")
-        send(b"\x1b[5~")
-        until(lambda: bool(rows()), "native PageUp redraw")
-        assert 99 not in rows() and max(rows()) < 99, "PageUp did not move away from end"
-        page_rows = rows()
-        # Wheel coordinates must be inside the BTW pane in both split layouts.
-        x = 110 if layout == "right-pane" else 10
-        send(f"\x1b[<64;{x};5M".encode())
-        until(lambda: bool(rows()), "native wheel redraw")
-        assert 99 not in rows() and min(rows()) < min(page_rows), "Wheel did not scroll earlier"
-        send(b"\x06")  # Configured native search binding.
-        until(lambda: "Shift+Enter" in text(), "nested search overlay")
-        send(b"\x1b")
-        until(lambda: bool(rows()), "search cancellation redraw")
-        assert "Shift+Enter" not in text(), "Search did not close"
-        # Reopen search: hard cancellation must close the ROOT under nested focus.
-        send(b"\x06")
-        until(lambda: "Shift+Enter" in text(), "reopened nested search")
-        before = starts()
-        send(b"\x03")
-        until(lambda: starts() > before, "parent terminal start handshake")
+            assert starts() == open_starts, "Terminal restarted before main completion"
+            if floating:
+                switch = F6
+                if mouse:
+                    until(lambda: title_position("Main focus") == btw_title, "BTW title at its original position")
+                    switch = click(*btw_title)
+                suffix = "_RETAINED"
+                send(switch + suffix.encode())
+                until(lambda: "BTW focus" in text() and side_draft + suffix in text(),
+                      "side focus and retained draft after main settlement")
+            else:
+                send(F6)
+                until(lambda: "BTW focus" in text(), "side focus after main settlement")
+        if floating:
+            send(b"\x03")
+            until(lambda: output.rfind(FRAME_END) >= mark and
+                  (not mouse or title_position("BTW focus") is None), "floating close redraw")
+            assert starts() == parent_starts, "Closing floating BTW restarted the terminal"
+        else:
+            send(b"\x1b[5~")
+            until(lambda: bool(rows()), "native PageUp redraw")
+            assert 99 not in rows() and max(rows()) < 99, "PageUp did not move away from end"
+            page_rows = rows()
+            # Wheel coordinates must be inside the BTW pane in both split layouts.
+            x = 110 if layout == "right-pane" else 10
+            send(f"\x1b[<64;{x};5M".encode())
+            until(lambda: bool(rows()), "native wheel redraw")
+            assert 99 not in rows() and min(rows()) < min(page_rows), "Wheel did not scroll earlier"
+            send(b"\x06")  # Configured native search binding.
+            until(lambda: "Shift+Enter" in text(), "nested search overlay")
+            send(b"\x1b")
+            until(lambda: bool(rows()), "search cancellation redraw")
+            assert "Shift+Enter" not in text(), "Search did not close"
+            # Reopen search: hard cancellation must close the ROOT under nested focus.
+            send(b"\x06")
+            until(lambda: "Shift+Enter" in text(), "reopened nested search")
+            before = starts()
+            send(b"\x03")
+            until(lambda: starts() > before, "parent terminal start handshake")
         # This write is separate from Ctrl+C and occurs only after restoration.
         send(b"RESTORED_PRINTABLE")
         until(lambda: "RESTORED_PRINTABLE" in text(), "first separate parent printable")
@@ -322,10 +420,16 @@ def smoke(mode, layout, extension, scenario="default", opening="direct"):
         assert final["baseline"] == 0 and final["mainMessages"] == len(expected_branch), final
         assert final["branch"] == expected_branch, final
         assert settings.read_bytes() == original_settings, "BTW settings changed"
+        if floating:
+            proofs = ["answer", "mouse-round-trip" if mouse else "F6-round-trip", "retained-side-draft",
+                      "native-main-Ctrl+C", "floating-close-without-terminal-restart"]
+            if mouse:
+                proofs.extend(["native-main-mouse-caret", "retained-floating-position-and-content"])
+        else:
+            proofs = ["answer", "PageUp", "wheel", "search-close", "nested-root-Ctrl+C", "parent-start"]
         result = {"parent": mode, "layout": layout, "status": "passed", "provider_requests": len(kinds),
-                  "proofs": ["answer", "PageUp", "wheel", "search-close", "nested-root-Ctrl+C",
-                             "parent-start", "separate-printable", "parent-command", "shutdown",
-                             "isolated-main-messages" if main else "zero-main-messages", "unchanged-settings"]}
+                  "proofs": proofs + ["separate-printable", "parent-command", "shutdown",
+                                      "isolated-main-messages" if main else "zero-main-messages", "unchanged-settings"]}
         if main:
             result.update(scenario=scenario, opening=opening)
             result["proofs"].extend(["main-focus", "main-provider-completion", "agent_settled-before-close"])
@@ -364,6 +468,8 @@ if __name__ == "__main__":
                         help="Also submit an idle Main prompt in each split, through direct and manager openings")
     parser.add_argument("--opened-while-streaming", action="store_true",
                         help="Also open each split during a gated main run, steer, settle, and submit again")
+    parser.add_argument("--floating-switch", action="store_true",
+                        help="Also switch floating focus, submit and steer Main, and retain the BTW draft")
     args = parser.parse_args()
     signal.signal(signal.SIGTERM, terminate)
     try:
@@ -377,7 +483,11 @@ if __name__ == "__main__":
                     for layout in ["left-pane", "right-pane"]:
                         for opening in ["direct", "manager"]:
                             smoke(mode, layout, extension, scenario, opening)
-        print("Limits: no physical IME, clipboard, platform, parent viewport, or draft-preservation proof; "
-              "regular split parents have no native main viewport semantics.")
+            if args.floating_switch:
+                for scenario in ["main-submission", "opened-while-streaming"]:
+                    smoke(mode, "floating", extension, scenario)
+        print("Limits: no physical IME, clipboard, platform, or parent viewport proof. "
+              "The handoff matrix does not check parent drafts. "
+              "Regular split parents have no native main viewport semantics.")
     finally:
         print(f"artifacts={ARTIFACTS}", flush=True)

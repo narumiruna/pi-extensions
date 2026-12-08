@@ -180,13 +180,14 @@ export function resolveBtwShortcuts(
   overrides: BtwKeybindingOverrides = {},
   keybindings: KeybindingsManager,
   copyOnSelect = true,
+  switchPaneBlockers: readonly string[] = [],
 ): BtwShortcuts {
   let mode = isKittyProtocolActive();
-  let snapshot = resolveShortcutSnapshot(overrides, keybindings, copyOnSelect);
+  let snapshot = resolveShortcutSnapshot(overrides, keybindings, copyOnSelect, switchPaneBlockers);
   const current = () => {
     if (mode !== isKittyProtocolActive()) {
       mode = isKittyProtocolActive();
-      snapshot = resolveShortcutSnapshot(overrides, keybindings, copyOnSelect);
+      snapshot = resolveShortcutSnapshot(overrides, keybindings, copyOnSelect, switchPaneBlockers);
     }
     return snapshot;
   };
@@ -207,7 +208,8 @@ export function resolveBtwShortcuts(
 function resolveShortcutSnapshot(
   overrides: BtwKeybindingOverrides = {},
   keybindings: KeybindingsManager,
-  copyOnSelect = true,
+  copyOnSelect: boolean,
+  switchPaneBlockers: readonly string[],
 ): BtwShortcuts {
   const reserved = reservedKeys(keybindings, copyOnSelect);
   const keys: BtwShortcuts["keys"] = {
@@ -232,6 +234,7 @@ function resolveShortcutSnapshot(
     if (!inputs.length) return undefined;
     if (action === "exit" && key === "ctrl+c") return key;
     if (reserved.some((other) => typeof other === "string" && btwKeysOverlap(key, other))) return undefined;
+    if (action === "switchPane" && switchPaneBlockers.some((other) => btwKeysOverlap(key, other))) return undefined;
     return key;
   };
   const candidates: BtwKeybindingOverrides = {};
