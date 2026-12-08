@@ -395,7 +395,7 @@ export async function showPlanModeSettings(
         const interactionShortcut = normalizeInteractionShortcut(raw);
         if (raw && !interactionShortcut) {
           actionCtx.ui.notify("Enter a valid Pi function key or a key with Ctrl, Alt, or Super.", "warning");
-          return { kind: "stay" };
+          return { kind: "rejected" };
         }
         const message = interactionShortcut
           ? `Interaction shortcut saved: ${formatInteractionShortcut(interactionShortcut)}.`

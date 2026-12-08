@@ -147,6 +147,8 @@ test("built package entrypoints resolve their documented exports", async (t) => 
   assert.deepEqual(Object.keys(keyOverlap), ["configuredKeysOverlap"]);
   assert.equal(keyOverlap.configuredKeysOverlap("CTRL+SHIFT+S", "Shift+Ctrl+S"), true);
   assert.equal(keyOverlap.configuredKeysOverlap("Ctrl+S", "Ctrl+Shift+S"), false);
+  assert.equal(keyOverlap.configuredKeysOverlap("Ctrl+Shift+S", "Ctrl+]"), true);
+  assert.equal(keyOverlap.configuredKeysOverlap("Ctrl+Shift+S", "Ctrl+]", { probeShiftedLetterSymbols: false }), false);
   assert.equal(keyOverlap.configuredKeysOverlap("bad key", "bad key"), false);
   const liveChoice = await import(liveChoiceSpecifier);
   const multiSelect = await import(multiSelectSpecifier);

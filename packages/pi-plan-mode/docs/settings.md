@@ -215,7 +215,7 @@ Submit a blank value in Settings or remove `interactionShortcut` from JSON to re
 Save the change, then run `/reload` or restart Pi. Settings shows the saved value separately from the startup binding. RPC can save the value but does not run the shortcut.
 
 Plan mode does not register this shortcut if it conflicts with a native Pi binding, the loaded Plan mode shortcut, Ctrl+C, or the Plan pane keys (F4 and F10–F12).
-Terminal interception or a shortcut from another extension can still make a registered key unavailable. If the key does not work, use [the active `/plan` menu](command-workflows.md#questionnaires-and-free-discussion) when idle.
+At startup, Plan mode does not assume a keyboard layout maps Shift plus an ASCII letter to punctuation. A custom layout, terminal interception, or a shortcut from another extension can still cause a conflict. If the key does not work, use [the active `/plan` menu](command-workflows.md#questionnaires-and-free-discussion) when idle.
 
 ### Safe shell subcommands
 

@@ -54,7 +54,9 @@ export function interactionShortcutAvailable(
     PLAN_PANE_TOGGLE_KEY,
     ...PLAN_PANE_ADJUST_KEYS.map(([key]) => key),
   ];
-  return !reserved.some((key) => typeof key === "string" && configuredKeysOverlap(shortcut, key));
+  return !reserved.some(
+    (key) => typeof key === "string" && configuredKeysOverlap(shortcut, key, { probeShiftedLetterSymbols: false }),
+  );
 }
 
 /** Track paste markers across raw input fragments without modifying any editor input. */

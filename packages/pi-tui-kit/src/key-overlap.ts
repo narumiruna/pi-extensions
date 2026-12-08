@@ -1,12 +1,24 @@
 import { isKittyProtocolActive, type KeyId, matchesKey } from "@earendil-works/pi-tui";
 import { canonicalizeConfiguredKey } from "./key-matching.js";
 
-export function configuredKeysOverlap(firstKey: string, secondKey: string, disambiguatedKeyProtocol = false): boolean {
+export interface KeyOverlapOptions {
+  disambiguatedKeyProtocol?: boolean;
+  probeShiftedLetterSymbols?: boolean;
+}
+
+export function configuredKeysOverlap(
+  firstKey: string,
+  secondKey: string,
+  { disambiguatedKeyProtocol = false, probeShiftedLetterSymbols = true }: KeyOverlapOptions = {},
+): boolean {
   const first = canonicalizeConfiguredKey(firstKey)?.toLowerCase();
   const second = canonicalizeConfiguredKey(secondKey)?.toLowerCase();
   if (!first || !second) return false;
   if (first === second) return true;
-  const candidates = [...protocolInputs(first, second), ...protocolInputs(second, first)];
+  const candidates = [
+    ...protocolInputs(first, second, probeShiftedLetterSymbols),
+    ...protocolInputs(second, first, probeShiftedLetterSymbols),
+  ];
   if (candidates.some((input) => matchesKey(input, first as KeyId) && matchesKey(input, second as KeyId))) return true;
   return !disambiguatedKeyProtocol && inputsForKey(first).some((input) => matchesKey(input, second as KeyId));
 }
@@ -21,14 +33,14 @@ function keyIdentity(key: string) {
   return { codepoint: KEY_CODEPOINTS[base] ?? (base.length === 1 ? base.charCodeAt(0) : undefined), modifier };
 }
 
-function protocolInputs(key: string, other: string) {
+function protocolInputs(key: string, other: string, probeShiftedLetterSymbols: boolean) {
   const { codepoint, modifier } = keyIdentity(key);
   const alternate = keyIdentity(other).codepoint;
   if (codepoint === undefined || alternate === undefined) return [];
   const printablePair = codepoint >= 33 && codepoint <= 126 && alternate >= 33 && alternate <= 126;
   const asciiLetter = (value: number) => (value >= 65 && value <= 90) || (value >= 97 && value <= 122);
   return [
-    ...(printablePair && (!asciiLetter(codepoint) || asciiLetter(alternate))
+    ...(printablePair && (probeShiftedLetterSymbols || !asciiLetter(codepoint) || asciiLetter(alternate))
       ? [`\u001b[${codepoint}:${alternate};${modifier + 1}u`]
       : []),
     ...(printablePair ? [`\u001b[${codepoint}::${alternate};${modifier + 1}u`] : []),

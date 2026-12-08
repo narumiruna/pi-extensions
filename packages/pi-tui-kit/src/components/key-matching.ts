@@ -1,8 +1,11 @@
 import { isKittyProtocolActive, type TUI } from "@earendil-works/pi-tui";
 
 import { canonicalizeConfiguredKey } from "../key-matching.js";
+import { configuredKeysOverlap } from "../key-overlap.js";
 
-export { configuredKeysOverlap as keysOverlap } from "../key-overlap.js";
+export function keysOverlap(first: string, second: string, disambiguatedKeyProtocol: boolean) {
+  return configuredKeysOverlap(first, second, { disambiguatedKeyProtocol });
+}
 
 /** Internal protocol probes use lowercase lookup keys, not public KeyId spelling. */
 export function canonicalKeyId(value: string): string | undefined {

@@ -98,7 +98,7 @@ test.each(["f4", "f10", "f11", "f12", "ctrl+c"] as const)("interaction cannot re
 });
 
 test("the default remains separate from legacy Ctrl+S and yields to native aliases", () => {
-  assert.equal(interactionShortcutAvailable({ native: "Ctrl+S" }), true);
+  assert.equal(interactionShortcutAvailable({ native: ["Ctrl+S", "ctrl+]", "ctrl+-"] }), true);
   assert.equal(interactionShortcutAvailable({ native: ["f2", "CTRL+Shift+S"] }), false);
   assert.equal(interactionShortcutAvailable({}, undefined, "ctrl+shift+s"), false);
 });

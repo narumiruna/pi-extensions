@@ -496,13 +496,20 @@ test("interaction shortcut edits are independent and show the previous startup v
     const pending = tui.render().join("\n");
     assert.match(pending, /Configured: F2/u);
     assert.match(pending, /Loaded at startup: Ctrl\+Shift\+S/u);
-    tui.type("s");
+    tui.type("ctrl+shift+ss");
     tui.press("tui.input.submit");
     await tui.waitForPending();
     await tui.waitForOpen();
     assert.match(notifications.at(-1)?.message ?? "", /Enter a valid Pi function key/u);
     assert.equal(saved.length, 1);
     tui.send("\u007f");
+    tui.press("tui.input.submit");
+    await tui.waitForPending();
+    await tui.waitForOpen();
+    assert.equal(saved.at(-1)?.interactionShortcut, "shift+ctrl+s");
+    assert.equal(JSON.parse(await readFile(settingsPath, "utf8")).interactionShortcut, "shift+ctrl+s");
+
+    await open();
     tui.press("tui.input.submit");
     await tui.waitForPending();
     await tui.waitForOpen();

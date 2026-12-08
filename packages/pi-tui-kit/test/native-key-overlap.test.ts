@@ -96,11 +96,16 @@ test("native functional alternate acceptance does not define terminal collisions
   }
 });
 
-test("an ordinary shifted letter does not overlap unrelated punctuation bindings", () => {
-  for (const other of ["ctrl+]", "ctrl+-"]) {
+test("Kitty shifted punctuation alternates can overlap a physical letter binding", () => {
+  for (const [input, other] of [
+    ["\x1b[115:93;6u", "ctrl+]"],
+    ["\x1b[115:45;6u", "ctrl+-"],
+  ] as const) {
+    assert.equal(matchesKey(input, "shift+ctrl+s"), true);
+    assert.equal(matchesKey(input, other), true);
     for (const enhanced of [false, true]) {
-      assert.equal(keysOverlap("shift+ctrl+s", other, enhanced), false);
-      assert.equal(keysOverlap(other, "shift+ctrl+s", enhanced), false);
+      assert.equal(keysOverlap("shift+ctrl+s", other, enhanced), true);
+      assert.equal(keysOverlap(other, "shift+ctrl+s", enhanced), true);
     }
   }
 });
