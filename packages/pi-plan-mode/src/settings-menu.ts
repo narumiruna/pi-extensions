@@ -8,12 +8,14 @@ import {
   snapshotAvailableImplementationModels,
 } from "./implementation-models.js";
 import { retentionLabel } from "./implementation-retention.js";
+import { formatInteractionShortcut, normalizeInteractionShortcut } from "./interaction-shortcut.js";
 import { planExportDestination } from "./plan-export.js";
 import { PLAN_MODE_QUESTION_TOOL_NAME } from "./question-tool.js";
 import {
   configuredImplementationModel,
   configuredImplementationPlanRetention,
   configuredImplementationThinkingLevel,
+  configuredInteractionShortcut,
   configuredPlanExportPath,
   configuredPlanModeToggleShortcut,
   configuredPlanPane,
@@ -50,12 +52,13 @@ export interface PlanModeSettingsMenuOptions {
   settingsPath?: string;
   legacySettingsPath?: string;
   startupToggleShortcut?: PlanModeSettings["toggleShortcut"];
+  startupInteractionShortcut?: PlanModeSettings["interactionShortcut"];
   readSettings?: (settingsPath?: string) => Promise<PlanModeSettingsLoadResult>;
   updateSettings?: (patch: PlanModeSettingsPatch, options?: UpdatePlanModeSettingsOptions) => Promise<PlanModeSettings>;
   onSaved(settings: PlanModeSettings): void;
 }
 
-type Screen = "settings" | "tools" | "implementation-model" | "export" | "shortcut";
+type Screen = "settings" | "tools" | "implementation-model" | "export" | "shortcut" | "interaction-shortcut";
 type Action =
   | "set-thinking"
   | "open-tools"
@@ -69,7 +72,14 @@ type Action =
   | "set-export"
   | "open-shortcut"
   | "set-shortcut"
+  | "open-interaction-shortcut"
+  | "set-interaction-shortcut"
   | "set-pane";
+
+function interactionShortcutValue(settings: PlanModeSettings): string {
+  const label = formatInteractionShortcut(configuredInteractionShortcut(settings));
+  return settings.interactionShortcut ? label : `Default (${label})`;
+}
 
 export async function showPlanModeSettings(
   ctx: ExtensionContext,
@@ -78,6 +88,13 @@ export async function showPlanModeSettings(
   const settingsPath = options.settingsPath ?? planModeSettingsPath();
   const readSettings = options.readSettings ?? readPlanModeSettings;
   const updateSettings = options.updateSettings ?? updatePlanModeSettings;
+  const loadedInteractionShortcut = options.startupInteractionShortcut;
+  const startupInteractionLabel =
+    ctx.mode === "rpc"
+      ? "Not available in RPC"
+      : loadedInteractionShortcut
+        ? formatInteractionShortcut(loadedInteractionShortcut)
+        : "Unavailable";
   const activeToolNames = new Set(options.activeToolNames ?? options.tools.map((tool) => tool.name));
   const tools = options.tools.filter(
     (tool) => tool.name !== PLAN_MODE_QUESTION_TOOL_NAME && tool.name !== PLAN_MODE_COMPLETE_TOOL_NAME,
@@ -170,6 +187,13 @@ export async function showPlanModeSettings(
                   currentValue: configuredPlanModeToggleShortcut(state.settings) ?? "none",
                   action: "open-shortcut",
                 },
+                {
+                  id: "interactionShortcut",
+                  label: "Interaction shortcut",
+                  description: "Switch questionnaires and free discussion in TUI. Changes require /reload or restart.",
+                  currentValue: interactionShortcutValue(state.settings),
+                  action: "open-interaction-shortcut",
+                },
                 ...(ctx.mode === "tui"
                   ? [
                       {
@@ -248,6 +272,19 @@ export async function showPlanModeSettings(
         ],
         placeholder: configuredPlanModeToggleShortcut(state.settings) ?? "",
         action: "set-shortcut",
+        hint: "back",
+      }),
+      "interaction-shortcut": ({ state }) => ({
+        kind: "input",
+        title: "Interaction shortcut",
+        lines: [
+          `Configured: ${interactionShortcutValue(state.settings)}`,
+          `Loaded at startup: ${startupInteractionLabel}`,
+          "Enter a single Pi key identifier. Submit an empty value to restore the default.",
+          "Run /reload or restart Pi to apply. If the key does not work, use /plan when idle.",
+        ],
+        placeholder: state.settings.interactionShortcut ?? "",
+        action: "set-interaction-shortcut",
         hint: "back",
       }),
     },
@@ -349,6 +386,25 @@ export async function showPlanModeSettings(
           toggleShortcut
             ? `Plan mode shortcut saved: ${safeTerminalText(toggleShortcut)}. Run /reload or restart Pi to apply; the current binding is unchanged.`
             : "Plan mode shortcut removal saved. Run /reload or restart Pi to apply; the current binding is unchanged.",
+        );
+        return result.kind === "stay" ? { kind: "to", screen: "settings" } : result;
+      },
+      "open-interaction-shortcut": async () => ({ kind: "to", screen: "interaction-shortcut" }),
+      "set-interaction-shortcut": async ({ ctx: actionCtx, value, signal }) => {
+        const raw = value?.trim();
+        const interactionShortcut = normalizeInteractionShortcut(raw);
+        if (raw && !interactionShortcut) {
+          actionCtx.ui.notify("Enter a valid Pi function key or a key with Ctrl, Alt, or Super.", "warning");
+          return { kind: "rejected" };
+        }
+        const message = interactionShortcut
+          ? `Interaction shortcut saved: ${formatInteractionShortcut(interactionShortcut)}.`
+          : "Interaction shortcut reset to default.";
+        const result = await savePatch(
+          actionCtx,
+          { interactionShortcut: interactionShortcut ?? null },
+          signal,
+          `${message} Run /reload or restart Pi to apply.`,
         );
         return result.kind === "stay" ? { kind: "to", screen: "settings" } : result;
       },

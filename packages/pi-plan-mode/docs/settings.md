@@ -8,16 +8,17 @@
 - [Fresh implementation runtime](#fresh-implementation-runtime)
 - [Export destination](#export-destination)
 - [Toggle shortcut](#toggle-shortcut)
+- [Interaction shortcut](#interaction-shortcut)
 - [Safe shell subcommands](#safe-shell-subcommands)
 - [Thinking level and persistence](#thinking-level)
 
 ## ⚙️ Settings
 
-Run `/plan settings` or open **Settings** from an inactive `/plan` menu to edit **Plan thinking**, **Plan policy tools**, **Plan reinjection**, **Fresh model**, **Fresh thinking**, **Export destination**, and **Plan mode shortcut**. In the terminal UI, this screen also includes **Plan pane**.
+Run `/plan settings` or open **Settings** from an inactive `/plan` menu to edit **Plan thinking**, **Plan policy tools**, **Plan reinjection**, **Fresh model**, **Fresh thinking**, **Export destination**, **Plan mode shortcut**, and **Interaction shortcut**. In the terminal UI, this screen also includes **Plan pane**.
 You can also edit `$PI_CODING_AGENT_DIR/pi-plan-mode.json` (normally `~/.pi/agent/pi-plan-mode.json`) manually.
 `safeSubcommands` is JSON-only.
 The optional file is read at session start, watched for changes, and created only by an explicit Settings save or manual edit.
-The shortcut is disabled when `toggleShortcut` is omitted.
+The entry/exit shortcut is disabled when `toggleShortcut` is omitted. The interaction shortcut defaults to Ctrl+Shift+S.
 ```json
 {
   "thinkingLevel": "inherit",
@@ -36,6 +37,7 @@ The shortcut is disabled when `toggleShortcut` is omitted.
     "npm": ["run inspect-custom"]
   },
   "toggleShortcut": "<your_key>",
+  "interactionShortcut": "ctrl+shift+s",
   "planPane": "right"
 }
 ```
@@ -204,6 +206,16 @@ Other settings retain their existing watched reload behavior, and `/plan` comman
 
 Avoid conflicts with Pi or other extension shortcuts; the startup value is a registration preference, not a guarantee that Pi accepts it or the terminal sends that key combination.
 Tree navigation and compaction do not apply pending shortcut changes.
+
+### Interaction shortcut
+
+`interactionShortcut` switches between questionnaires and free discussion in TUI. The default is Ctrl+Shift+S.
+Enter a single Pi key identifier: an unmodified function key or a key with Ctrl, Alt, or Super.
+Submit a blank value in Settings or remove `interactionShortcut` from JSON to restore the default.
+Save the change, then run `/reload` or restart Pi. Settings shows the saved value separately from the startup binding. RPC can save the value but does not run the shortcut.
+
+Plan mode does not register this shortcut if it conflicts with a native Pi binding, the loaded Plan mode shortcut, Ctrl+C, or the Plan pane keys (F4 and F10–F12).
+At startup, Plan mode does not assume a keyboard layout maps Shift plus an ASCII letter to punctuation. A custom layout, terminal interception, or a shortcut from another extension can still cause a conflict. If the key does not work, use [the active `/plan` menu](command-workflows.md#questionnaires-and-free-discussion) when idle.
 
 ### Safe shell subcommands
 

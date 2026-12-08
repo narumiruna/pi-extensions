@@ -179,6 +179,8 @@ const invalid = canonicalizeConfiguredKey("ctrl+ctrl+x"); // undefined
 
 The `key-syntax` entrypoint exports the same function as the Kit root without loading any runtime dependencies. Use it in startup code that only needs syntax validation.
 
+Use `configuredKeysOverlap(first, second, options?)` from `@narumitw/pi-tui-kit/key-overlap` to test whether Pi matches both key identifiers against a shared input. It canonicalizes both keys and returns `false` if either is invalid. By default it checks legacy aliases and enhanced key identities, including shifted punctuation alternates for ASCII letters. Set `disambiguatedKeyProtocol: true` to omit legacy alias probes. Set `probeShiftedLetterSymbols: false` during startup checks that must not assume a layout maps Shift plus an ASCII letter to punctuation. The function does not predict which inputs a terminal sends or which component receives them. The entrypoint uses Pi TUI without loading the Kit menu graph.
+
 This is configured-key syntax, not raw terminal-event decoding. Use Pi's `matchesKey()` or the injected keybinding manager for dispatch. Canonical equality does not establish input equivalence, conflict freedom, availability, or reachability. Native legacy aliases, logical/physical shifted symbols, keyboard layouts, terminal modes, and earlier listeners can give different names the same input.
 
 Protocol-overlap and global availability helpers remain deferred: arbitrary byte strings accepted by the native matcher are not the same contract as keys a terminal can produce. Each caller retains its blockers, action priority, fallback selection, paste exclusions, and host integration policy. Kit's internal hint filtering is not a public dispatch contract.

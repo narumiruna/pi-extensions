@@ -1246,7 +1246,6 @@
 "packages/pi-plan-mode/src/interaction-coordinator.ts"	50b1acfe93dda3bc165efdfd28a615a2ab8ce5480027df216100f0a28dc79eb7
 "packages/pi-plan-mode/src/interaction-coordinator.ts"	59ea63e2fc6c10cfb3d171c880409b878d70f43fd9406c011c0ee5d467cc3656
 "packages/pi-plan-mode/src/interaction-coordinator.ts"	5e368acaa7bcad499801ef9da2c8de8a46ef10be5dd5c0a2988b1e5a325522d0
-"packages/pi-plan-mode/src/interaction-coordinator.ts"	6c23e5d627839123855b2049fbc0f44f461791ee697643d8c26429b9336f71bd
 "packages/pi-plan-mode/src/interaction-coordinator.ts"	80b36e6e5b5dfd94da318c92ce63f860e4a2caa80551c0f8a4e13f42777c9910
 "packages/pi-plan-mode/src/interaction-coordinator.ts"	9049a751c6554d32851b39c5792866f0d11bde88d5789c6cc5245d9d7b5e8f5c
 "packages/pi-plan-mode/src/interaction-coordinator.ts"	a33608e20c821b3168597e68cd6fef5da34082360401055f64cd7d931c0363ed
@@ -1821,14 +1820,7 @@
 "packages/pi-tui-kit/src/components/index.ts"	ea053a6fcf92c0eb109f472d6af9a8dc458a4ba8dd2789a09324b51a268bde0d
 "packages/pi-tui-kit/src/components/index.ts"	eb5572469acae6d6348264b6c78ddbf51c743dd728c9273a3d7862679a5bac22
 "packages/pi-tui-kit/src/components/input.ts"	5fb9192056bcfb78818c207819a4f22afcff76ebacf539bad3adb2e8df9e25d6
-"packages/pi-tui-kit/src/components/key-matching.ts"	2054dd378209eee934985920d79e9edca0557398f89a60bcdf84d1ec76afa075
-"packages/pi-tui-kit/src/components/key-matching.ts"	271d4cf0728d5b774a31aaca29528544208838bec41814cbacccc88eacdbfc15
-"packages/pi-tui-kit/src/components/key-matching.ts"	461740336d9b938ee263fbc2c46577c65d6fa1ae485ed337403239b6b696e16b
-"packages/pi-tui-kit/src/components/key-matching.ts"	51fabafee1b0ac7928c25f7e007ae24230f5dbe029c4b916f3114ec4def029aa
 "packages/pi-tui-kit/src/components/key-matching.ts"	51fca5a4042fd834588b5967165687c4f4c762b1322df25fda4d892ede59a6ba
-"packages/pi-tui-kit/src/components/key-matching.ts"	5d6f84a6fe029a04dbc9e207154b73a9eda15db36b8ddd7ee8817d9d6209ded2
-"packages/pi-tui-kit/src/components/key-matching.ts"	aafff4bae422977e13aae0d2f82162611f23a08671e180a0f00849e38ee2b9da
-"packages/pi-tui-kit/src/components/key-matching.ts"	cb58ccb32bf9b4a27e158877fe85191974868f3212b7a3e3fd0c6ae696ebd8f9
 "packages/pi-tui-kit/src/components/mermaid.ts"	abda78a48255a8c98d31e9d2b3cbb0cc58ac9e86364b1c3d121fe320f4142bcb
 "packages/pi-tui-kit/src/components/mermaid.ts"	c1b248c6295289a7dfc8b46a44e08b37cfc1d07d500f86ed74b5c59f4cf154b6
 "packages/pi-tui-kit/src/components/pi-selectors.ts"	188bb6e4e218026ca5dfe718082d19d4c31de6ba0e2fd3f30eb3920bd4c34172

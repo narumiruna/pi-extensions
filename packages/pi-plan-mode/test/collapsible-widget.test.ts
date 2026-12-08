@@ -19,7 +19,7 @@ test("retains Plan mode disclosure across interaction and ready-plan updates, wi
       let component = createMockWidget(f.context.widgets.get(KEY));
       const expanded = component.render(120);
       assert.equal(expanded[0], divider("Planning"));
-      assert.equal(expanded.length, 4);
+      assert.equal(expanded.length, 5);
       assert.deepEqual(widgetClick(component, 0, 1, expanded.length), { handled: true, render: true });
       assert.deepEqual(component.render(120), [divider("Planning", true)]);
       component.dispose?.();
@@ -48,7 +48,7 @@ test("retains Plan mode disclosure across interaction and ready-plan updates, wi
       component = createMockWidget(f.context.widgets.get(KEY));
       const restored = component.render(120);
       assert.equal(restored[0], divider("Ready · Free discussion"));
-      assert.equal(restored.length, 4);
+      assert.equal(restored.length, 5);
       assert.ok(restored.includes("File edits remain blocked."));
       assert.ok(restored.includes("Use /plan to implement, save, revise, or exit Plan mode."));
       assert.ok(!restored.includes("Proposed plan ready"));

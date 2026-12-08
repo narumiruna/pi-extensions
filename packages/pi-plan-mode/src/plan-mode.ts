@@ -94,6 +94,7 @@ import { preflightSavedPlanImplementation, savedPlanBlocksNewWorkflow } from "./
 import {
   awaitPlanModeSettingsWrites,
   configuredImplementationPlanRetention,
+  configuredInteractionShortcut,
   configuredPlanModeToggleShortcut,
   configuredPlanPane,
   configuredPlanPaneWidthRatio,
@@ -641,7 +642,7 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
     await applyPlanModeSettings(generation, ctx, true);
     if (generation !== menuGeneration || menuController.signal.aborted) return;
     initializePlanModeShortcut();
-    interaction.startSession(ctx, startupToggleShortcut);
+    interaction.startSession(ctx, configuredInteractionShortcut(settings), startupToggleShortcut);
     planPane.setPlanModeShortcut(startupToggleShortcut);
     paneShortcut.startSession(ctx, startupToggleShortcut);
     startPlanModeSettingsWatch(generation);
@@ -1737,6 +1738,7 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
       settingsPath: dependencies.settingsPath,
       updateSettings: dependencies.updateSettings ?? updatePlanModeSettings,
       startupToggleShortcut,
+      startupInteractionShortcut: interaction.registeredShortcut(),
       onSaved: (saved) => {
         if (!isCurrent()) return;
         settingsReadRevision += 1;
@@ -2428,7 +2430,7 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
   }
 
   function updateUi(ctx: ExtensionContext) {
-    updatePlanModeUi(ctx, state, formatToolSummary, interaction.shortcutLabel(ctx), widgetState, managedDraft(ctx));
+    updatePlanModeUi(ctx, state, formatToolSummary, interaction.shortcutKey(ctx), widgetState, managedDraft(ctx));
     updatePlanPane(ctx);
   }
 

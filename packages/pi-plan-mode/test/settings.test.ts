@@ -8,6 +8,7 @@ import {
   configuredImplementationModel,
   configuredImplementationPlanRetention,
   configuredImplementationThinkingLevel,
+  configuredInteractionShortcut,
   configuredPlanExportPath,
   configuredPlanModeToggleShortcut,
   configuredPlanPane,
@@ -38,6 +39,24 @@ test("Plan-mode settings validate inherit and fixed thinking levels", async () =
     });
   } finally {
     await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("interaction shortcut uses a default and rejects typing keys or invalid identifiers", () => {
+  assert.equal(configuredInteractionShortcut({ thinkingLevel: "inherit" }), "shift+ctrl+s");
+  for (const [input, interactionShortcut] of [
+    [" Ctrl+Shift+S ", "shift+ctrl+s"],
+    ["ALT+S", "alt+s"],
+    ["F2", "f2"],
+    ["ctrl++", "ctrl++"],
+  ]) {
+    assert.deepEqual(normalizePlanModeSettings({ interactionShortcut: input }), {
+      thinkingLevel: "inherit",
+      interactionShortcut,
+    });
+  }
+  for (const interactionShortcut of [null, 0, "", "s", "space", "shift+s", "ctrl+x ctrl+y", "ctrl+ctrl+s"]) {
+    assert.equal(normalizePlanModeSettings({ interactionShortcut }), undefined);
   }
 });
 
