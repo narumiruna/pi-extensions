@@ -81,7 +81,7 @@ function harness(mode: TUI["mode"], keybindings = new KeybindingsManager(TUI_KEY
     return result.promise as never;
   };
   let editor = "main draft";
-  const statuses = new Map<string, string>();
+  const statusWrites: string[] = [];
   const ctx = {
     mode: "tui",
     hasUI: true,
@@ -93,9 +93,8 @@ function harness(mode: TUI["mode"], keybindings = new KeybindingsManager(TUI_KEY
         native?.setText(value);
         editor = value;
       },
-      setStatus: (key: string, value: string | undefined) => {
-        if (value === undefined) statuses.delete(key);
-        else statuses.set(key, value);
+      setStatus: (key: string) => {
+        statusWrites.push(key);
       },
     },
   } as unknown as ExtensionCommandContext;
@@ -105,7 +104,7 @@ function harness(mode: TUI["mode"], keybindings = new KeybindingsManager(TUI_KEY
     parent,
     terminal,
     main,
-    statuses,
+    statusWrites,
     mouse(button: number, col: number, row: number, suffix = "M") {
       terminal.input(`${ESC}[<${button};${col + 1};${row + 1}${suffix}`);
     },
@@ -119,12 +118,9 @@ function harness(mode: TUI["mode"], keybindings = new KeybindingsManager(TUI_KEY
     get opens() {
       return opened;
     },
-    paintedBounds() {
-      parent.renderNow();
-      return overlay?.getBounds();
-    },
     bounds() {
-      const bounds = this.paintedBounds();
+      parent.renderNow();
+      const bounds = overlay?.getBounds();
       assert.ok(bounds);
       return bounds;
     },
@@ -172,44 +168,54 @@ for (const mode of ["regular", "fullscreen"] as const) {
     try {
       await ready;
       const page = await pager;
-      const normal = h.bounds();
+      const initial = h.bounds();
       const title = () => stripVTControlCharacters(h.host.render(h.bounds().width)[0] ?? "");
       assert.match(title(), /BTW focus · F6 switch/);
       h.terminal.input(`${ESC}[6~`);
       const scrollTop = page.getPrimaryScrollView().scrollTop;
       assert.ok(scrollTop > 0);
       h.terminal.input(F10);
+      h.terminal.input(`${ESC}[C`);
+      const normal = h.bounds();
+      assert.deepEqual(normal, { ...initial, col: initial.col + 1 });
       h.terminal.input(F6);
       assert.equal(h.parent.getFocusedComponent(), h.main);
       assert.equal(page.focused, false);
-      assert.deepEqual(h.bounds(), { row: 0, col: 18, width: 64, height: 1 });
+      assert.deepEqual(h.bounds(), normal);
       assert.match(title(), /Main focus · F6 switch/);
+      assert.match(h.host.render(normal.width).map(stripVTControlCharacters).join("\n"), /aside/);
       h.terminal.input("X");
       assert.equal(h.ctx.ui.getEditorText(), "main draftX");
       assert.equal(h.closes, 0);
-      h.terminal.rows = 2;
-      assert.equal(h.paintedBounds(), undefined);
-      assert.ok([...h.statuses.values()].some((status) => status.includes("F6 switch")));
+      await setImmediate();
+      assert.deepEqual(h.statusWrites, []);
       h.terminal.input(F6);
       assert.equal(page.focused, true);
-      assert.equal(h.statuses.size, 0);
-      h.terminal.rows = 30;
       assert.deepEqual(h.bounds(), normal);
       assert.match(h.host.render(normal.width).map(stripVTControlCharacters).join("\n"), /aside/);
       assert.equal(page.getPrimaryScrollView().scrollTop, scrollTop);
       h.terminal.input(F5);
-      assert.equal(h.bounds().height, 30);
+      const maximized = h.bounds();
+      assert.equal(maximized.height, 30);
       h.terminal.input(F6);
-      assert.equal(h.bounds().height, 1);
+      assert.equal(h.parent.getFocusedComponent(), h.main);
+      assert.deepEqual(h.bounds(), maximized);
       h.terminal.input(F6);
-      assert.equal(h.bounds().height, 30);
+      assert.deepEqual(h.bounds(), maximized);
       h.terminal.input(F4);
-      assert.equal(h.bounds().row, 29);
+      const minimized = h.bounds();
+      assert.equal(minimized.row, 29);
+      assert.equal(minimized.height, 1);
       assert.equal(h.parent.getFocusedComponent(), h.host);
       h.terminal.input(F6);
       assert.equal(h.parent.getFocusedComponent(), h.main);
+      assert.deepEqual(h.bounds(), minimized);
       h.terminal.input(F6);
-      assert.equal(h.bounds().height, 30);
+      assert.equal(h.parent.getFocusedComponent(), h.host);
+      assert.deepEqual(h.bounds(), minimized);
+      assert.equal(page.focused, false);
+      h.terminal.input(F4);
+      assert.deepEqual(h.bounds(), maximized);
       assert.equal(page.focused, true);
       h.terminal.input(CTRL_C);
       await running;
@@ -308,7 +314,7 @@ for (const mode of ["regular", "fullscreen"] as const) {
   });
 }
 
-test("fullscreen clicks place the main cursor and return to BTW through its compact title", async () => {
+test("fullscreen clicks place the main cursor without changing BTW bounds", async () => {
   const h = harness("fullscreen", undefined, true);
   const tui = h.parent;
   assert.ok(tui instanceof TuiAltScreen);
@@ -340,20 +346,42 @@ test("fullscreen clicks place the main cursor and return to BTW through its comp
     assert.equal(tui.getFocusedComponent(), h.main);
     assert.equal(h.ctx.ui.getEditorText(), "mainxq draft");
     assert.equal(page.focused, false);
-    const compact = h.bounds();
+    assert.deepEqual(h.bounds(), normal);
+    assert.ok(tui.getScreenLines().some((line) => stripVTControlCharacters(line).includes("aside")));
     const dialog = tui.showOverlay({ render: () => ["Dialog"], invalidate() {} }, { row: 12, col: 0, width: 8 });
-    const titleCol = compact.col + 2;
-    click(titleCol, compact.row);
+    const titleCol = normal.col + 3;
+    click(titleCol, normal.row);
     h.terminal.input(F6);
     assert.equal(dialog.isFocused(), true);
     dialog.hide();
-    h.mouse(65, titleCol, compact.row);
+    h.mouse(65, titleCol, normal.row);
     assert.equal(tui.getFocusedComponent(), h.main);
-    click(titleCol, compact.row);
+    click(titleCol, normal.row);
     h.terminal.input("y");
     assert.equal(tui.getFocusedComponent(), h.host);
+    assert.deepEqual(h.statusWrites, []);
     assert.deepEqual(h.bounds(), normal);
     assert.match(h.host.render(normal.width).map(stripVTControlCharacters).join("\n"), /asidey/);
+
+    const clickButton = (icon: string) => {
+      const { col, row, width } = h.bounds();
+      const title = stripVTControlCharacters(h.host.render(width)[0] ?? "");
+      const index = title.lastIndexOf(icon);
+      assert.ok(index >= 0);
+      click(col + visibleWidth(title.slice(0, index)), row);
+    };
+    h.terminal.input(F6);
+    clickButton("−");
+    const minimized = h.bounds();
+    assert.equal(minimized.height, 1);
+    assert.equal(tui.getFocusedComponent(), h.main);
+    click(minimized.col + 3, minimized.row);
+    assert.equal(tui.getFocusedComponent(), h.host);
+    assert.deepEqual(h.bounds(), minimized);
+    h.terminal.input(F6);
+    clickButton("+");
+    assert.equal(tui.getFocusedComponent(), h.main);
+    assert.deepEqual(h.bounds(), normal);
   } finally {
     h.dispose();
     await running;
@@ -640,7 +668,7 @@ test.for([
   },
 );
 
-test("floating shutdown clears Main focus controls and drains the workspace task", async () => {
+test("floating shutdown removes the focus listener and drains the workspace task", async () => {
   const h = harness("regular", undefined, true);
   const ready = Promise.withResolvers<void>();
   const cleaningUp = Promise.withResolvers<void>();
@@ -664,13 +692,12 @@ test("floating shutdown clears Main focus controls and drains the workspace task
   try {
     await ready.promise;
     h.terminal.input(F6);
-    assert.equal(h.statuses.size, 1);
+    assert.equal(h.parent.getFocusedComponent(), h.main);
     h.controller.abort();
     await cleaningUp.promise;
     await setImmediate();
     assert.equal(settled, false);
     assert.equal(h.parent.hasOverlay(), false);
-    assert.equal(h.statuses.size, 0);
     h.terminal.input(F6);
     assert.equal(h.parent.getFocusedComponent(), h.main);
   } finally {

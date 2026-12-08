@@ -13,7 +13,6 @@ import {
   type TUI,
   type TuiMouseEvent,
   type TuiMouseEventResult,
-  truncateToWidth,
   visibleWidth,
 } from "@earendil-works/pi-tui";
 import { FloatingFrame } from "@narumitw/pi-tui-kit/floating-frame";
@@ -31,7 +30,7 @@ import { formatKeyLabel } from "./text.js";
 
 export type FloatingPage = Component & { dispose?(): void; getPrimaryScrollView?(): ScrollView };
 
-type FocusTransfer = { activate(): boolean; canActivate(): boolean; blurred(): void };
+type FocusTransfer = { isMainFocused(): boolean; canActivate(): boolean; blurred(): void };
 const MIN_WIDTH = 32;
 const MIN_HEIGHT = 9;
 const PAGE_RESERVED_APP_ROWS = 3;
@@ -59,8 +58,6 @@ export class BtwFloatingFrame implements Component, Focusable {
   private page: FloatingPage | undefined;
   private readonly frame: FloatingFrame;
   private adjusting = false;
-  private mainActive = false;
-  private compactPress = false;
   private readonly pasteGuard = new BtwPasteGuard();
   private readonly shortcutBlockers: string[];
   private readonly directionBlockers: string[];
@@ -70,7 +67,7 @@ export class BtwFloatingFrame implements Component, Focusable {
 
   constructor(
     private readonly parent: TUI,
-    private readonly theme: Theme,
+    theme: Theme,
     private readonly keybindings: KeybindingsManager,
     private readonly hardCancel: () => void,
     overrides?: BtwKeybindingOverrides,
@@ -104,25 +101,7 @@ export class BtwFloatingFrame implements Component, Focusable {
       },
     });
     this.frame = frame;
-    const window = this;
-    this.overlayOptions = {
-      get nonCapturing() {
-        return window.switchKey !== undefined;
-      },
-      get col() {
-        return window.mainActive ? Math.floor((parent.terminal.columns - window.compactWidth) / 2) : frame.bounds.col;
-      },
-      get row() {
-        return window.mainActive ? 0 : frame.bounds.row;
-      },
-      get width() {
-        return window.mainActive ? window.compactWidth : frame.bounds.width;
-      },
-      get maxHeight() {
-        return window.mainActive ? 1 : frame.bounds.height;
-      },
-      visible: (columns, rows) => !window.mainActive || (rows > 2 && columns > 0),
-    };
+    this.overlayOptions = frame.overlayOptions;
     const terminal = new Proxy(parent.terminal, {
       get(target, property) {
         if (property === "columns") return frame.viewport.columns;
@@ -150,6 +129,7 @@ export class BtwFloatingFrame implements Component, Focusable {
     setBtwKeybindings(this.tui, keybindings);
     setBtwShortcuts(this.tui, resolveBtwShortcuts(overrides, keybindings, true, this.shortcutBlockers));
     setBtwHostInputBlockers(this.tui, hostBlockers);
+    this.overlayOptions.nonCapturing = this.switchKey !== undefined;
   }
 
   get focused(): boolean {
@@ -168,23 +148,7 @@ export class BtwFloatingFrame implements Component, Focusable {
 
   disableTransfer(): void {
     this.transfer = undefined;
-  }
-
-  showMainFocus(): boolean {
-    if (this.mainActive) return false;
-    this.mainActive = true;
-    this.parent.requestRender();
-    return true;
-  }
-
-  prepareBtwFocus(): void {
-    this.mainActive = false;
-    this.compactPress = false;
-    if (this.frame.mode === "minimized") this.frame.toggleMinimized();
-  }
-
-  private get compactWidth(): number {
-    return Math.min(64, this.parent.terminal.columns);
+    this.overlayOptions.nonCapturing = false;
   }
 
   setPage(page: FloatingPage | undefined): void {
@@ -199,14 +163,14 @@ export class BtwFloatingFrame implements Component, Focusable {
   }
 
   render(width: number): string[] {
-    if (!this.mainActive) return this.frame.render(width);
-    return [this.theme.fg("muted", truncateToWidth(this.renderTitle(width), width, "", true))];
+    return this.frame.render(width);
   }
 
   private renderTitle(columns: number): string {
     const { move, directions, minimize, maximize } = this.windowKeys;
     const mode = this.frame.mode;
-    const hints = this.mainActive
+    const mainFocused = this.transfer?.isMainFocused();
+    const hints = mainFocused
       ? []
       : mode === "minimized"
         ? [keyHint(minimize, "restore"), "Ctrl+C close"]
@@ -216,7 +180,7 @@ export class BtwFloatingFrame implements Component, Focusable {
             keyHint(minimize, "minimize"),
             keyHint(maximize, mode === "maximized" ? "restore size" : "maximize"),
           ];
-    const focus = this.mainActive ? "Main focus" : this.focused ? "BTW focus" : undefined;
+    const focus = mainFocused ? "Main focus" : this.focused ? "BTW focus" : undefined;
     const shortcut = this.switchKey;
     let title = " BTW";
     for (const hint of [...(shortcut ? [focus, keyHint(shortcut as KeyId, "switch")] : []), ...hints]) {
@@ -280,22 +244,14 @@ export class BtwFloatingFrame implements Component, Focusable {
   }
 
   handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
-    if (this.mainActive) {
-      if (event.type === "press") {
-        this.compactPress = event.button === "left" && this.transfer?.canActivate() === true;
-        return this.compactPress ? { capture: true } : undefined;
-      }
-      if (event.type === "drag") this.compactPress = false;
-      if (event.type === "click" && this.compactPress) {
-        this.compactPress = false;
-        return this.transfer?.activate() ? { handled: true } : undefined;
-      }
-      return;
-    }
     const mode = this.frame.mode;
     const result = this.frame.handleMouse(event);
     if (this.adjusting && mode !== this.frame.mode) this.setAdjusting(false);
     if (result?.focus && this.transfer && !this.transfer.canActivate()) return { ...result, focus: false };
+    if (!result && !this.focused && event.y === 0 && event.button === "left" && this.transfer?.isMainFocused()) {
+      if (event.type === "press") return { capture: true };
+      if (event.type === "click") return { focus: true };
+    }
     return result;
   }
 

@@ -318,12 +318,18 @@ def smoke(mode, layout, extension, scenario="default", opening="direct"):
             discard = "MAIN_PTY_DISCARD_WITH_CTRL_C"
             switch = F6
             if mouse:
+                btw_title = title_position("BTW focus")
+                assert btw_title is not None, "BTW title was not visible before switching"
                 editor_y = main_editor_row()
                 assert not painted_rows()[editor_y - 1], "BTW draft was routed to Main"
                 switch = click(5, editor_y)
             send(switch + discard.encode())
             until(lambda: "Main focus" in text() and discard in text(), "Main focus and draft")
             if mouse:
+                assert title_position("Main focus") == btw_title, "BTW moved when Main received focus"
+                screen = painted_rows()
+                assert any(side_draft in line for line in screen), "BTW collapsed when Main received focus"
+                assert not any("BTW · F6 switch" in line for line in screen), "BTW printed a Main footer hint"
                 editor_y = main_editor_row()
                 assert discard in painted_rows()[editor_y - 1], "Main editor did not receive typing"
                 send(click(1, editor_y) + b"PREFIX_")
@@ -357,9 +363,8 @@ def smoke(mode, layout, extension, scenario="default", opening="direct"):
             if floating:
                 switch = F6
                 if mouse:
-                    # Main focus can move the title to a compact bar. Click the current paint.
-                    until(lambda: title_position("Main focus") is not None, "painted Main focus title")
-                    switch = click(*title_position("Main focus"))
+                    until(lambda: title_position("Main focus") == btw_title, "BTW title at its original position")
+                    switch = click(*btw_title)
                 suffix = "_RETAINED"
                 send(switch + suffix.encode())
                 until(lambda: "BTW focus" in text() and side_draft + suffix in text(),
@@ -419,7 +424,7 @@ def smoke(mode, layout, extension, scenario="default", opening="direct"):
             proofs = ["answer", "mouse-round-trip" if mouse else "F6-round-trip", "retained-side-draft",
                       "native-main-Ctrl+C", "floating-close-without-terminal-restart"]
             if mouse:
-                proofs.append("native-main-mouse-caret")
+                proofs.extend(["native-main-mouse-caret", "retained-floating-position-and-content"])
         else:
             proofs = ["answer", "PageUp", "wheel", "search-close", "nested-root-Ctrl+C", "parent-start"]
         result = {"parent": mode, "layout": layout, "status": "passed", "provider_requests": len(kinds),

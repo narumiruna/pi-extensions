@@ -121,7 +121,7 @@ Pi-btw does not inherit Pi core's setting of the same name because Pi's public e
 
 Choose `/btw` → **Settings** → **Side-thread layout**. The change applies the next time a new or resumed side thread opens.
 Accepted `layout` values are `fullscreen` (default), `left-pane`, `right-pane`, and `floating`.
-**Floating** opens a movable window over the main conversation. Use the pane-switch key in either Pi mode, or click the main editor or BTW title in Pi fullscreen mode. The window stays open as a compact bar while you work in Main. See the [floating window controls](./docs/workflows.md#floating-window).
+**Floating** opens a movable window over the main conversation. Use the pane-switch key in either Pi mode, or click the main editor or BTW title in Pi fullscreen mode. Switching focus keeps the window at the same size and position. Use the window controls to minimize it. See the [floating window controls](./docs/workflows.md#floating-window).
 The split pane names identify the side thread's position; the other pane reuses Pi's native main-thread rendering at pane width and stays current while BTW is open.
 A single muted divider separates the panes; click either pane or use the pane-switch shortcut to move keyboard focus.
 The footer below the editor shows **BTW focus** or **Main focus** and the available switch key.

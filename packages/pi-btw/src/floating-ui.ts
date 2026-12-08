@@ -10,8 +10,6 @@ import {
 import { BtwFloatingFrame, type FloatingPage } from "./floating-frame.js";
 import { type BtwKeybindingOverrides, BtwPasteGuard, getBtwShortcuts } from "./keybindings.js";
 
-const FOCUS_STATUS = "pi-btw-focus";
-
 function focusedComponent(tui: TUI): Component | null | undefined {
   return (tui as TUI & Partial<Pick<TuiMainScreen, "getFocusedComponent">>).getFocusedComponent?.();
 }
@@ -61,16 +59,9 @@ export const runBtwFloating: RunBtwFloating = async (ctx, run, overrides, onRead
   let mount: ((handle: OverlayHandle) => void) | undefined;
   let workspaceTask: Promise<void> | undefined;
   let removeFocusListener: (() => void) | undefined;
-  let hasFocusStatus = false;
   let cancelPage: (() => void) | undefined;
   let closeHost: ((outcome: Outcome) => void) | undefined;
   let finished = false;
-
-  function clearFocusStatus(): void {
-    if (!hasFocusStatus) return;
-    hasFocusStatus = false;
-    ctx.ui.setStatus?.(FOCUS_STATUS, undefined);
-  }
 
   function finish(outcome: Outcome, disposed = false): void {
     if (finished) return;
@@ -80,7 +71,6 @@ export const runBtwFloating: RunBtwFloating = async (ctx, run, overrides, onRead
     cancelPage?.();
     try {
       if (!disposed) closeHost?.(outcome);
-      clearFocusStatus();
     } finally {
       ended.resolve(outcome);
     }
@@ -106,7 +96,7 @@ export const runBtwFloating: RunBtwFloating = async (ctx, run, overrides, onRead
           onAbort,
           overrides,
           main && {
-            activate: focusBtw,
+            isMainFocused: () => canTransfer() && focusedComponent(parent) === main,
             canActivate: () =>
               canTransfer() && (focusedComponent(parent) === main || focusedComponent(parent) === window),
             blurred: () => queueMicrotask(reconcileMainFocus),
@@ -121,19 +111,10 @@ export const runBtwFloating: RunBtwFloating = async (ctx, run, overrides, onRead
         function reconcileMainFocus(): void {
           if (!canTransfer() || !main || focusedComponent(parent) !== main) return;
           handle?.unfocus({ target: main });
-          if (window.showMainFocus() && window.switchKey) {
-            ctx.ui.setStatus?.(FOCUS_STATUS, `BTW · ${getBtwShortcuts(window.tui).label("switchPane")} switch`);
-            hasFocusStatus = true;
-          }
         }
 
-        function focusBtw(): boolean {
-          if (!canTransfer() || !handle || focusedComponent(parent) !== main) return false;
-          window.prepareBtwFocus();
-          handle.focus();
-          if (!handle.isFocused()) return false;
-          clearFocusStatus();
-          return true;
+        function focusBtw(): void {
+          if (canTransfer() && focusedComponent(parent) === main) handle?.focus();
         }
 
         const showPage = <T>(factory: PageFactory<T>): Promise<T> => {
@@ -198,7 +179,6 @@ export const runBtwFloating: RunBtwFloating = async (ctx, run, overrides, onRead
             if (
               typeof nativeHandle.focus === "function" &&
               typeof nativeHandle.unfocus === "function" &&
-              typeof nativeHandle.isFocused === "function" &&
               main &&
               isMounted(parent, main)
             ) {
@@ -214,10 +194,7 @@ export const runBtwFloating: RunBtwFloating = async (ctx, run, overrides, onRead
                 if (!getBtwShortcuts(window.tui).matches(data, "switchPane")) return;
                 if (!isKeyRepeat(data)) {
                   if (focused === main) focusBtw();
-                  else {
-                    handle?.unfocus({ target: main });
-                    reconcileMainFocus();
-                  }
+                  else handle?.unfocus({ target: main });
                 }
                 return { consume: true };
               });

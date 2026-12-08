@@ -104,20 +104,20 @@ Click it or use Pi's effective `tui.altScreen.bottom` binding (`Ctrl+End` by def
 
 Select **Floating** under **Side-thread layout**. Pi draws BTW over the main conversation without changing terminal modes. BTW has focus when it opens.
 
-- Press the `switchPane` shortcut to switch between **BTW focus** and **Main focus** in either Pi mode. The default is the first available F6, F7, or F8. If there is no usable key or Pi cannot switch to the main editor safely, the floating window stays modal.
-- In Pi fullscreen mode, click the exposed main editor to focus it and place the cursor. Click the BTW title to return. Scrolling, selecting text, and clicking the transcript do not switch focus. If the floating window covers the main editor, press the switch key or use the size controls to expose it. Pi regular mode leaves mouse input to the terminal; use the shortcut there.
-- With **Main focus**, you can edit, submit, or steer the main conversation as usual. The BTW window becomes a compact title bar at the top so it does not cover the editor. The bar can be hidden on very short terminals; use the same shortcut to return. The previous window size, draft, and scroll position return with **BTW focus**. Switching focus does not interrupt an answer.
+- Press the `switchPane` shortcut to switch between **BTW focus** and **Main focus** in either Pi mode. The default is the first available F6, F7, or F8. The switch hint appears in the floating title, not in the main footer. If there is no usable key or Pi cannot switch to the main editor safely, the floating window stays modal.
+- In Pi fullscreen mode, click the exposed main editor to focus it and place the cursor. Click the BTW title to return. Scrolling, selecting text, and clicking the transcript do not switch focus. Pi regular mode leaves mouse input to the terminal; use the shortcut there.
+- With **Main focus**, you can edit, submit, or steer the main conversation as usual. The BTW window stays above the main conversation at the same size and position. If it covers the main editor, move, resize, or minimize it to expose the editor. Switching focus does not change the BTW draft or scroll position, or interrupt an answer.
 - **Ctrl+C** closes the floating window when BTW has focus. In the main editor, it keeps Pi's native action.
 
-In Pi fullscreen mode, click the controls at the top right of the expanded window:
+In Pi fullscreen mode, click the controls on the right side of the title bar:
 
 | Button | Action |
 | --- | --- |
-| `−` / `+` | Minimize to a one-line bar at the bottom, or restore the previous size. Minimizing does not switch focus. If you switch to Main and back while minimized, BTW restores the editor. |
+| `−` / `+` | Minimize to a one-line bar at the bottom, or restore the previous size. This does not switch focus. The window stays minimized until you restore it. |
 | `□` / `❐` | Fill the terminal, or restore the previous window size and position. |
 | `×` | Close the BTW window, just like **Ctrl+C**. |
 
-The title shows keyboard shortcuts for minimizing and maximizing (usually **F4** and **F5**). Use them in either Pi mode; regular mode does not send mouse clicks to the window. The keys can change if they conflict with other bindings, and a narrow window may hide some hints or buttons.
+When BTW has focus, the title shows the keyboard shortcuts for minimizing and maximizing (usually **F4** and **F5**). Use them in either Pi mode. The keys can change if they conflict with other bindings, and a narrow window may hide some hints or buttons.
 
 To move or resize the normal-sized window, drag the title text or any edge in fullscreen mode. With the keyboard, press the move/resize key shown in the title (usually **F10**), then use the arrow keys to move or **Shift+arrow** to resize. Press **Escape** or the same function key to finish adjusting. The window stays within the terminal and remembers its size and position across BTW screens. Reopening starts centered.
 
