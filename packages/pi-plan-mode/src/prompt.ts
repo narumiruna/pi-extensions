@@ -1,3 +1,9 @@
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+
+const templatePath = createRequire(import.meta.url).resolve("#plan-template");
+const PLAN_TEMPLATE = readFileSync(templatePath, "utf8").replace(/\r\n/g, "\n").trimEnd();
+
 const PLAN_CONTEXT_MARKER = "[CODEX-LIKE PLAN MODE ACTIVE]";
 
 export function buildPlanModePrompt() {
@@ -47,13 +53,11 @@ Never end with prose that merely announces you are about to present, write, or f
 
 ## Completion rule
 
-Only call plan_mode_complete when the plan leaves no implementation decisions unresolved. Pass the complete plan as Markdown with:
+Only call plan_mode_complete when the plan leaves no implementation decisions unresolved. Use the following Markdown template for the managed draft or read-only plan unless the user requests a different structure. Replace placeholders and remove instructional comments. Omit optional sections that do not apply, and remove the "(optional)" label from any you keep.
 
-- A clear title
-- A brief summary
-- Important changes to behavior, public APIs, interfaces, or types
-- Test cases and verification scenarios
-- Explicit assumptions and defaults chosen where needed
+<plan_template>
+${PLAN_TEMPLATE}
+</plan_template>
 
 Keep the plan concise, human and agent digestible, and free of open decisions. Prefer grouped behavior-level changes over file-by-file or symbol-by-symbol inventories. Do not ask "should I proceed?"; plan_mode_complete opens the Plan-mode ready flow.
 

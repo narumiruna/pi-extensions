@@ -78,6 +78,7 @@ test.each(modes)("real Pi in %s snapshots the draft and preserves the provider p
               : message.content.filter((block) => block.type === "text").map((block) => block.text),
           )
           .join("\n");
+        assert.match(text, /<plan_template>\n# \{\{ Plan title \}\}/u);
         const authorization = /exact absolute path \(as a JSON string\): ("[^\n]+")\./u.exec(text);
         assert.ok(authorization, JSON.stringify(context.messages));
         path = JSON.parse(authorization[1]);

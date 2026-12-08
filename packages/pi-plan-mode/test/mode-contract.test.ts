@@ -35,20 +35,28 @@ test("reconciliation leaves an effective retained contract byte-for-byte unchang
   assert.deepEqual(latestModeContract(messages), { index: 1, mode: "plan" });
 });
 
-test("the exact pre-native-MCP v1 contract preserves the retained request prefix", () => {
-  const legacy = {
-    ...createModeContractMessage("plan", 10),
-    content: readFileSync(new URL("./fixtures/legacy-plan-contract.txt", import.meta.url), "utf8"),
-  };
-  const messages = [createModeContractMessage("normal", 1), user("Earlier context"), legacy, user("Continue planning")];
-  assert.deepEqual(latestModeContract(messages), { index: 2, mode: "plan" });
-  assert.equal(reconcileModeContract(messages, "plan"), messages);
-  const next = [...messages, user("Another turn")];
-  assert.equal(reconcileModeContract(next, "plan"), next);
-  assert.deepEqual(next.slice(0, messages.length), messages);
-  assert.notEqual(legacy.content, modeContractContent("plan"));
-  assert.equal(modeContractFromMessage({ ...legacy, content: `${legacy.content}\nChanged instructions` }), undefined);
-});
+test.each(["legacy-plan-contract.txt", "pre-template-plan-contract.txt"])(
+  "the exact historical contract %s preserves the retained request prefix",
+  (fixture) => {
+    const legacy = {
+      ...createModeContractMessage("plan", 10),
+      content: readFileSync(new URL(`./fixtures/${fixture}`, import.meta.url), "utf8").replace(/\r\n/g, "\n"),
+    };
+    const messages = [
+      createModeContractMessage("normal", 1),
+      user("Earlier context"),
+      legacy,
+      user("Continue planning"),
+    ];
+    assert.deepEqual(latestModeContract(messages), { index: 2, mode: "plan" });
+    assert.equal(reconcileModeContract(messages, "plan"), messages);
+    const next = [...messages, user("Another turn")];
+    assert.equal(reconcileModeContract(next, "plan"), next);
+    assert.deepEqual(next.slice(0, messages.length), messages);
+    assert.notEqual(legacy.content, modeContractContent("plan"));
+    assert.equal(modeContractFromMessage({ ...legacy, content: `${legacy.content}\nChanged instructions` }), undefined);
+  },
+);
 
 test("reconciliation appends one deterministic fallback after all retained messages", () => {
   const messages = [
