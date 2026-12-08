@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 const repositoryRoot = fileURLToPath(new URL("../../../", import.meta.url));
 const cli = resolve(repositoryRoot, "node_modules/@earendil-works/pi-coding-agent/dist/cli.js");
 const root = await mkdtemp(join(tmpdir(), "pi-btw-package-smoke-"));
+const agentDir = join(root, "agent");
 const records = [];
 let stderr = "";
 let partial = "";
@@ -44,6 +45,20 @@ function request(id, type, values = {}) {
 }
 
 try {
+  await mkdir(agentDir);
+  await writeFile(
+    join(agentDir, "models.json"),
+    JSON.stringify({
+      providers: {
+        "btw-smoke": {
+          baseUrl: "http://127.0.0.1:1/v1",
+          api: "openai-completions",
+          apiKey: "fixture",
+          models: [{ id: "fixture" }],
+        },
+      },
+    }),
+  );
   // The wrapper reports readiness before importing Pi. Start its deadline only then.
   child = spawn(
     process.execPath,
@@ -55,6 +70,10 @@ try {
       cli,
       "--mode",
       "rpc",
+      "--provider",
+      "btw-smoke",
+      "--model",
+      "fixture",
       "--no-session",
       "--offline",
       "--no-approve",
@@ -74,7 +93,7 @@ try {
         HOME: root,
         XDG_CONFIG_HOME: join(root, "config"),
         XDG_CACHE_HOME: join(root, "cache"),
-        PI_CODING_AGENT_DIR: join(root, "agent"),
+        PI_CODING_AGENT_DIR: agentDir,
         PI_OFFLINE: "1",
       },
       stdio: ["pipe", "pipe", "pipe", "ipc"],
@@ -161,7 +180,7 @@ try {
   assert.equal(partial, "");
   assert.equal(stderr, "");
   console.log(
-    "PASS: package-directory registration, RPC mode guards, unchanged transcript, orderly EOF shutdown; no provider or TUI.",
+    "PASS: package-directory registration, RPC mode guards, unchanged transcript, orderly EOF shutdown; no provider calls or TUI.",
   );
 } finally {
   process.removeListener("SIGINT", cancel);

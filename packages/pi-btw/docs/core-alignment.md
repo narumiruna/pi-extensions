@@ -315,7 +315,7 @@ npm --workspace @narumitw/pi-btw run build --if-present
 node packages/pi-btw/test/package-directory-smoke.mjs
 ```
 
-The standalone smoke invokes the installed repository CLI with `-e ./packages/pi-btw` in RPC mode, isolated agent/home directories, offline mode, and no discovered resources or tools.
+The standalone smoke invokes the installed repository CLI with `-e ./packages/pi-btw` in RPC mode, isolated agent/home directories, offline mode, and no discovered resources or tools. A fixture model satisfies startup checks without using real credentials or making a provider request.
 An IPC readiness handshake precedes the 15-second operation deadline; the calling command must also bound process startup.
 It checks generated-entry provenance, command registration, observable TUI-only rejection of both routes, an unchanged empty transcript, and orderly EOF shutdown.
 It does not open a TUI or call a provider.
