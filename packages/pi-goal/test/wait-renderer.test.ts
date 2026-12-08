@@ -14,7 +14,7 @@ import {
   type TUI,
   visibleWidth,
 } from "@earendil-works/pi-tui";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { createMockPi } from "../../../test/support.js";
 import { GoalRuntime } from "../src/runtime.js";
 import { registerGoalTools } from "../src/tools.js";
@@ -306,6 +306,7 @@ test.each(["print", "json", "rpc"])(
       },
     });
     const goal = requireLastGoal(fixture.mock);
+    vi.useFakeTimers();
     try {
       const result = await requireGoalTool(fixture.mock, "goal_wait").execute(
         "wait-test",
@@ -315,8 +316,16 @@ test.each(["print", "json", "rpc"])(
         fixture.ctx,
       );
       assert.equal(result.terminate, true);
-      assert.deepEqual(result.content, [{ type: "text", text: `Goal waiting: ${WAIT_REASON}` }]);
-      assert.deepEqual(result.details, { goal: "finish", goal_id: goal.id, reason: WAIT_REASON });
+      assert.deepEqual(result.content, [
+        { type: "text", text: `Goal waiting: ${WAIT_REASON}\nUsing the configured default wait deadline: 300000 ms.` },
+      ]);
+      assert.deepEqual(result.details, {
+        goal: "finish",
+        goal_id: goal.id,
+        reason: WAIT_REASON,
+        resume_after_ms: 300_000,
+        resume_at: Date.now() + 300_000,
+      });
       const message = {
         role: "toolResult" as const,
         toolCallId: "wait-test",
@@ -335,7 +344,11 @@ test.each(["print", "json", "rpc"])(
       assert.equal(JSON.stringify(result), wireBefore);
       assert.equal(JSON.stringify(convertToLlm([message])), modelBefore);
     } finally {
-      await fixture.mock.events.get("session_shutdown")?.[0]?.({}, fixture.ctx);
+      try {
+        await fixture.mock.events.get("session_shutdown")?.[0]?.({}, fixture.ctx);
+      } finally {
+        vi.useRealTimers();
+      }
     }
   },
 );

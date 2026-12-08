@@ -95,6 +95,15 @@ Their visibility alone does not activate Goal mode because each tool requires th
 The extension does not add mode-only `promptSnippet` or `promptGuidelines` metadata and does not mutate the active tool set during Goal lifecycle transitions.
 A restrictive external allowlist can still hide Goal tools; Goal start and restore require `goal_complete` and `goal_blocked` without widening that allowlist, while `goal_wait` remains optional for ordinary Goal work.
 
+## External wait deadlines
+
+A new `goal_wait` uses the explicit delay if supplied. Otherwise it uses the [configured default](./settings.md#default-wait-deadline): five minutes for an omitted setting, or no timer for **Off**.
+Only the tool resolves this default. Provider-error waits remain deadline-free, and quota recovery uses its own policy.
+
+The tool persists the absolute deadline, if any. Settings changes and reload do not recompute it or add one to a saved wait without a deadline.
+A due deadline goes through the settled continuation dispatcher. It cannot start a turn while Pi is busy, while there are pending messages, or when a safety limit stops the Goal.
+External input or a successful `/goal resume` cancels the timer if it arrives first.
+
 ## Retry, compaction, and stopped states
 
 Pi owns recovery classification and execution. Goal delegates provider eligibility to the public `isRetryableAssistantError()` helper and overflow eligibility to `isContextOverflow()`.

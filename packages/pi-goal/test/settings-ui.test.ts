@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
+import { readFileSync, writeFileSync } from "node:fs";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { KeybindingsManager, TUI_KEYBINDINGS, visibleWidth } from "@earendil-works/pi-tui";
 import { createTuiHarness } from "@narumitw/pi-tui-kit/testing";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 import { createCustomSelectorHarness, createMockContext, createMockPi } from "../../../test/support.js";
 import { GoalCommandController } from "../src/commands.js";
 import { createGoal, GoalRuntime } from "../src/runtime.js";
-import { DEFAULT_GOAL_SETTINGS, type GoalSettings } from "../src/settings.js";
+import { DEFAULT_GOAL_SETTINGS, type GoalSettings, readGoalSettings } from "../src/settings.js";
 import { applyGoalSettings, parseGoalLimit, showGoalSettings } from "../src/settings-ui.js";
+import { requireGoalTool, requireLastGoal, settingsPath, startGoalForTest } from "./support/goal-fixture.js";
 
 initTheme("dark", false);
 
@@ -176,7 +178,7 @@ test("replacement confirmation sanitizes terminal controls without changing goal
   assert.equal(state.activeGoal?.text, "current\u001b]8;;bad\u0007 objective");
 });
 
-test("standard settings keep all four controls on one level", async () => {
+test("standard settings show all controls on one level", async () => {
   const state = runtime();
   let title = "";
   let options: string[] = [];
@@ -191,7 +193,143 @@ test("standard settings keep all four controls on one level", async () => {
   });
   await showGoalSettings(state, context.ctx, { settingsPath: "/tmp/pi-goal.json" });
   assert.match(title, /Pi Goal Settings/);
-  assert.deepEqual(options, ["Automatic-work limit", "No-progress guard", "Retry usage limits", "Managed run RPC"]);
+  assert.deepEqual(options, [
+    "Automatic-work limit",
+    "No-progress guard",
+    "Retry usage limits",
+    "Managed run RPC",
+    "Default wait deadline",
+  ]);
+});
+
+test("Default wait deadline shows the effective value and can be changed with the keyboard", async () => {
+  const state = runtime();
+  const path = settingsPath("wait-deadline-keyboard.json");
+  const tui = createTuiHarness({ width: 80, rows: 30 });
+  const context = createMockContext({
+    mode: "tui",
+    hasUI: true,
+    custom: tui.custom,
+    input: async (title: string, placeholder: string) => {
+      assert.match(title, /milliseconds.*10000 to 2147483647/i);
+      assert.equal(placeholder, "300000");
+      return " 600000 ";
+    },
+  });
+
+  try {
+    const running = showGoalSettings(state, context.ctx, { settingsPath: path });
+    await tui.waitForOpen();
+    tui.type("Default wait deadline");
+    assert.match(tui.render().join(" "), /Default wait deadline\s+5 minutes \(300000 ms\)/i);
+    tui.press("tui.select.confirm");
+    await tui.waitForPending();
+    await tui.waitForOpen();
+    assert.match(tui.render().join(" "), /Current: 5 minutes.*can incur model charges/i);
+    tui.press("tui.select.confirm");
+    await tui.waitForPending();
+    await tui.waitForOpen();
+    assert.equal(state.settings.defaultWaitDelayMs, 600_000);
+    assert.match(tui.render().join(" "), /Default wait deadline\s+600000 ms/i);
+    assert.deepEqual(readGoalSettings(path), {
+      kind: "loaded",
+      settings: state.settings,
+      legacyExperimentalGoals: false,
+    });
+    tui.press("ctrl+c");
+    await running;
+  } finally {
+    tui.dispose();
+  }
+});
+
+test.each([
+  { action: "Off", expected: null, label: "Off" },
+  { action: "Reset to 5 minutes", expected: 300_000, label: "5 minutes" },
+])("Default wait deadline supports $action", async ({ action, expected, label }) => {
+  const state = runtime();
+  state.settings.defaultWaitDelayMs = 600_000;
+  const path = settingsPath(`wait-deadline-${label}.json`);
+  const selections = ["Default wait deadline", action, undefined];
+  const context = createMockContext({ mode: "tui", hasUI: true, select: async () => selections.shift() });
+  await showGoalSettings(state, context.ctx, { settingsPath: path });
+
+  assert.equal(state.settings.defaultWaitDelayMs, expected);
+  assert.ok(context.notifications.at(-1)?.message.includes(`Default wait deadline: ${label}`));
+  assert.deepEqual(readGoalSettings(path), {
+    kind: "loaded",
+    settings: state.settings,
+    legacyExperimentalGoals: false,
+  });
+});
+
+test.each([undefined, "9999", "2147483648", "10000.5", "600000"])(
+  "Default wait deadline preserves the file and value after cancellation, invalid input, or failed save (%s)",
+  async (value) => {
+    const state = runtime();
+    const path = settingsPath("wait-deadline-no-change.json");
+    const original = '{"defaultWaitDelayMs":450000,"future":"keep"}\n';
+    writeFileSync(path, original);
+    state.settings.defaultWaitDelayMs = 450_000;
+    const selections = ["Default wait deadline", "Set delay…", undefined, undefined];
+    const context = createMockContext({
+      mode: "tui",
+      hasUI: true,
+      select: async () => selections.shift(),
+      input: async () => value,
+    });
+    let attempts = 0;
+    await showGoalSettings(state, context.ctx, {
+      settingsPath: path,
+      save() {
+        attempts++;
+        throw new Error("disk full");
+      },
+    });
+
+    assert.equal(state.settings.defaultWaitDelayMs, 450_000);
+    assert.equal(readFileSync(path, "utf8"), original);
+    assert.equal(attempts, value === "600000" ? 1 : 0);
+    if (value === "600000") assert.match(context.notifications.at(-1)?.message ?? "", /previous value remains/i);
+    else if (value !== undefined)
+      assert.match(context.notifications.at(-1)?.message ?? "", /no settings were changed/i);
+  },
+);
+
+test("/goal Settings applies the new default to the next wait without moving the existing deadline", async (t) => {
+  vi.useFakeTimers();
+  t.onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const path = settingsPath("wait-deadline-next-wait.json");
+  const selections = ["Settings…", "Default wait deadline", "Set delay…", undefined, "Close"];
+  const { ctx, mock } = await startGoalForTest(
+    { mode: "tui", hasUI: true, select: async () => selections.shift(), input: async () => "600000" },
+    "finish",
+    path,
+  );
+  const tool = requireGoalTool(mock, "goal_wait");
+  const goal = requireLastGoal(mock);
+  const wait = (callId: string) =>
+    tool.execute(callId, { goal_id: goal.id, reason: "Waiting for review" }, undefined, undefined, ctx);
+
+  await wait("original");
+  const original = structuredClone(requireLastGoal(mock).waiting);
+  assert.equal(original?.resumeAt, Date.now() + 300_000);
+  await vi.advanceTimersByTimeAsync(1_000);
+  await mock.commands.get("goal")?.handler("", ctx);
+  assert.deepEqual(requireLastGoal(mock).waiting, original);
+  const loaded = readGoalSettings(path);
+  assert.equal(loaded.kind === "loaded" && loaded.settings.defaultWaitDelayMs, 600_000);
+  await vi.advanceTimersByTimeAsync(298_999);
+  assert.equal(mock.sentUserMessages.length, 1);
+  await vi.advanceTimersByTimeAsync(1);
+  assert.equal(mock.sentUserMessages.length, 2);
+
+  const result = await wait("next");
+  assert.equal(result.details?.resume_after_ms, 600_000);
+  assert.equal(result.details?.resume_at, Date.now() + 600_000);
+  await mock.events.get("session_shutdown")?.[0]?.({}, ctx);
 });
 
 test("automatic-work settings can open directly from the safety recovery flow", async () => {

@@ -63,7 +63,8 @@ A missing file uses the defaults without creating it:
     "noProgressTurns": 3
   },
   "rpc": { "enabled": false },
-  "retryUsageLimits": false
+  "retryUsageLimits": false,
+  "defaultWaitDelayMs": 300000
 }
 ```
 
@@ -77,6 +78,11 @@ Opt in to keep the Goal waiting and attempt recovery after a usable reset hint o
 Recovery can make paid requests and wait indefinitely for billing, credit, or entitlement action; it does not redeem credits or change authentication or settings.
 Only work-free, directly quota-rejected scheduled recovery requests are exempt from automatic-work and no-progress counters; all reported tokens still count.
 See [usage-limit recovery](./docs/settings.md#usage-limit-recovery) before enabling it.
+
+**Default wait deadline** is five minutes for new `goal_wait` calls without an explicit delay.
+Set the delay in **Settings…** or in `pi-goal.json`; choose **Off** or set `"defaultWaitDelayMs": null` to wait without a timer when the delay is omitted.
+A deadline can start a paid model turn even if the external work is not finished.
+See [default wait deadline](./docs/settings.md#default-wait-deadline) for accepted values.
 
 Menu saves apply immediately, run in order, preserve unknown fields, and publish atomically.
 Manual edits apply at session start or `/reload`.
@@ -151,7 +157,7 @@ See [Managing goals](./docs/managing-goals.md) for safety-epoch resets, failed-d
 - `goal_complete` records completion only for the exact active goal id and requires an evidence-based summary.
   The notification shows a short preview; the tool result renders the full summary as Markdown in the TUI.
 - `goal_blocked` records a true repeated impasse with the exact goal id, reason, evidence, and repeated-turn count.
-- `goal_wait` pauses automatic continuation after the agent arranges an external wake source, with an optional bounded resume deadline and expandable TUI details.
+- `goal_wait` pauses automatic continuation after the agent arranges an external wake source, with a configurable safety deadline and expandable TUI details.
 
 ## 🔁 Session and reload behavior
 
@@ -271,22 +277,22 @@ Use `goal_wait` only after arranging a monitor or other wake source that will in
 ```text
 goal_wait({
   goal_id: "<current-goal-id>",
-  reason: "Waiting for the review monitor",
-  resume_after_ms: 300000
+  reason: "Waiting for the review monitor"
 })
 ```
 
 `goal_id` must match the current active Goal, `reason` must contain 1–1,000 characters, and the optional `resume_after_ms` must be a whole number from 1 through 2,147,483,647.
 The deadline is a safety wake-up rather than a polling interval.
-Requests below 10,000 milliseconds are accepted for compatibility but clamped to an effective 10,000-millisecond deadline.
-The tool result reports both the requested and effective values.
+An explicit `resume_after_ms` overrides the setting, even when it is **Off**. Requests below 10,000 milliseconds are clamped to 10,000 milliseconds.
+An invalid explicit value is rejected; it does not fall back to the default.
+If the parameter is omitted, the configured delay applies. Without a setting, the delay is 300,000 milliseconds (five minutes). If the setting is **Off**, the wait has no deadline.
+The tool result reports the effective delay and absolute deadline when there is one, and the requested delay if it was clamped.
 Prefer deadlines measured in minutes instead of repeated short wakes.
-Omitting `resume_after_ms` intentionally permits an indefinite quiet wait.
 
 In the TUI, the tool block shows a reason preview of at most two rows, any absolute safety deadline, and how to resume.
 Use Pi's configured tool-expansion action to read the complete reason, Goal ID, and requested/effective delays when clamping occurs.
 The call header does not repeat raw arguments; rejected calls retain their rejection message.
-Print, JSON, and RPC tool results keep their original content and structured details.
+TUI formatting does not change the tool content or structured details sent in print, JSON, and RPC modes.
 
 An accepted call keeps the canonical Goal status active, checkpoints active elapsed time, and cancels pending continuation work.
 It persists the reason and optional absolute deadline and terminates the normal single-tool run.
@@ -309,7 +315,7 @@ The agent can complete or block the Goal, continue working, or call `goal_wait` 
 `/goal pause`, clear, edit, replace, completion, blocking, terminal limits, tool loss, session replacement, and shutdown cancel the in-memory deadline owner.
 
 A future deadline is restored from its absolute timestamp after reload.
-Reload never restarts, extends, or newly clamps an already-persisted absolute deadline, including a short deadline written by an older version.
+Changing the setting or reloading does not recalculate an existing wait. An absolute deadline remains unchanged, and a wait without a deadline does not gain one.
 An already-due deadline waits for Pi's settled, idle, no-pending-message boundary and then requests exactly one continuation through the normal dispatcher.
 If that delivery throws, pi-goal restores the wait, retries once after one second, and leaves the Goal visibly waiting after a second failure instead of retry-looping.
 A deadline never sends a prompt directly from a stale timer.

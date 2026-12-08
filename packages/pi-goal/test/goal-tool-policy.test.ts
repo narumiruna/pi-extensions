@@ -83,6 +83,7 @@ test("goal registers command, status tools, and lifecycle hooks", () => {
   assert.equal(waitParameters?.properties?.reason?.maxLength, 1_000);
   assert.equal(waitParameters?.properties?.resume_after_ms?.minimum, 1);
   assert.equal(waitParameters?.properties?.resume_after_ms?.maximum, 2_147_483_647);
+  assert.equal(Object.hasOwn(waitParameters?.properties?.resume_after_ms ?? {}, "default"), false);
   assert.match(String(waitDefinition?.description), /external wake event.*call goal_wait alone/is);
   assert.match(String(waitDefinition?.description), /visibility alone does not activate Goal mode/i);
   assert.match(String(waitDefinition?.description), /below 10000ms.*clamped/is);

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
+import { MAX_GOAL_WAIT_DELAY_MS, MIN_GOAL_WAIT_DELAY_MS } from "./wait.js";
 
 export const GOAL_SETTINGS_FILE = "pi-goal.json";
 
@@ -9,6 +10,7 @@ export type ContinuationLimit = number | null;
 
 export interface GoalSettings {
   retryUsageLimits: boolean;
+  defaultWaitDelayMs: number | null;
   rpc: {
     enabled: boolean;
   };
@@ -20,6 +22,7 @@ export interface GoalSettings {
 
 export const DEFAULT_GOAL_SETTINGS: GoalSettings = {
   retryUsageLimits: false,
+  defaultWaitDelayMs: 300_000,
   rpc: { enabled: false },
   continuationLimits: { automaticTurns: 25, noProgressTurns: 3 },
 };
@@ -45,6 +48,11 @@ export function normalizeGoalSettings(value: unknown): GoalSettings | undefined 
     ? Reflect.get(value, "retryUsageLimits")
     : DEFAULT_GOAL_SETTINGS.retryUsageLimits;
   if (typeof retryUsageLimits !== "boolean") return undefined;
+
+  const defaultWaitDelayMs = Object.hasOwn(value, "defaultWaitDelayMs")
+    ? Reflect.get(value, "defaultWaitDelayMs")
+    : DEFAULT_GOAL_SETTINGS.defaultWaitDelayMs;
+  if (!isDefaultWaitDelay(defaultWaitDelayMs)) return undefined;
 
   const rpcValue = Object.hasOwn(value, "rpc") ? Reflect.get(value, "rpc") : undefined;
   if (rpcValue !== undefined && (typeof rpcValue !== "object" || rpcValue === null || Array.isArray(rpcValue))) {
@@ -83,9 +91,20 @@ export function normalizeGoalSettings(value: unknown): GoalSettings | undefined 
 
   return {
     retryUsageLimits,
+    defaultWaitDelayMs,
     rpc: { enabled: rpcEnabled },
     continuationLimits: { automaticTurns, noProgressTurns },
   };
+}
+
+export function isDefaultWaitDelay(value: unknown): value is number | null {
+  return (
+    value === null ||
+    (typeof value === "number" &&
+      Number.isInteger(value) &&
+      MIN_GOAL_WAIT_DELAY_MS <= value &&
+      value <= MAX_GOAL_WAIT_DELAY_MS)
+  );
 }
 
 function normalizeContinuationLimit(value: unknown, fallback: ContinuationLimit): ContinuationLimit | undefined {
@@ -122,6 +141,7 @@ export function saveGoalSettings(
     {
       ...raw,
       retryUsageLimits: normalized.retryUsageLimits,
+      defaultWaitDelayMs: normalized.defaultWaitDelayMs,
       rpc: { ...rpc, enabled: normalized.rpc.enabled },
       continuationLimits: {
         ...continuationLimits,

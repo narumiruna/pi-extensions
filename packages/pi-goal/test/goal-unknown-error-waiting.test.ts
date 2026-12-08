@@ -18,6 +18,7 @@ import {
   restoreStoredGoalForTest,
   STALE_GOAL_TOOL_REASON,
   startGoalForTest,
+  WAIT_DEADLINE_OFF_SETTINGS_PATH,
 } from "./support/goal-fixture.js";
 
 type Fixture = Awaited<ReturnType<typeof startGoalForTest>>;
@@ -574,14 +575,24 @@ test.each(["goal_wait", "goal_blocked"] as const)("explicit %s supersedes pendin
 // An error from that continued run must not replace the accepted wait contract.
 test.each(
   [UNKNOWN_ERROR, "HTTP 503: temporary failure"].flatMap((errorMessage) =>
-    [undefined, 60_000].map((deadline) => [errorMessage, deadline] as const),
+    (
+      [
+        { name: "Off", deadline: undefined },
+        { name: "default", deadline: 300_000 },
+        { name: "explicit", deadline: 60_000 },
+      ] as const
+    ).map((wait) => [errorMessage, wait.name, wait.deadline] as const),
   ),
-)("an accepted explicit wait survives a later error: %s, deadline=%s", async (errorMessage, deadline) => {
-  const fixture = await start();
+)("an accepted goal_wait survives a later error: %s, deadline=%s", async (errorMessage, wait, deadline) => {
+  const fixture = await start({}, "finish", wait === "Off" ? WAIT_DEADLINE_OFF_SETTINGS_PATH : DEFAULT_SETTINGS_PATH);
   const goalId = requireLastGoal(fixture.mock).id;
   await requireGoalTool(fixture.mock, "goal_wait").execute(
     "wait-before-provider-error",
-    { goal_id: goalId, reason: "Wait for the arranged external review", resume_after_ms: deadline },
+    {
+      goal_id: goalId,
+      reason: "Wait for the arranged external review",
+      ...(wait === "explicit" ? { resume_after_ms: deadline } : {}),
+    },
     undefined,
     undefined,
     fixture.ctx,
