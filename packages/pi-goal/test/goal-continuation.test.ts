@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { test } from "vitest";
-import { createMockPi } from "../../../test/support.js";
+import { createMockContext, createMockPi } from "../../../test/support.js";
+import { createGoal, GoalRuntime } from "../src/runtime.js";
 import {
   lastGoalStatus,
   registerGoal,
@@ -108,6 +110,28 @@ test("newer work supersedes an accepted continuation delivery that lost the star
   await raced.mock.events.get("agent_settled")?.[0]?.({}, raced.ctx);
   assert.equal(raced.mock.sentUserMessages.length, 3);
   assert.notEqual(raced.mock.sentUserMessages.at(-1)?.text, staleContinuation);
+});
+
+test("an accepted continuation superseded at the same iteration cannot claim its replacement", () => {
+  const mock = createMockPi({ activeTools: ["goal_complete", "goal_blocked"] });
+  const runtime = new GoalRuntime(mock.pi);
+  const ctx = createMockContext().ctx as ExtensionContext;
+  assert.ok(runtime.acquireWorkflow(ctx.sessionManager));
+  const goal = createGoal("finish", undefined, 0);
+  runtime.activeGoal = goal;
+
+  assert.ok(runtime.requestContinuation(goal));
+  assert.ok(runtime.dispatchContinuationIfSettled(ctx));
+  const previous = mock.sentUserMessages.at(-1)?.text ?? "";
+  runtime.cancelContinuationWork();
+
+  assert.ok(runtime.requestContinuation(goal));
+  assert.ok(runtime.dispatchContinuationIfSettled(ctx));
+  const next = mock.sentUserMessages.at(-1)?.text ?? "";
+  assert.notEqual(previous, next);
+  assert.equal(runtime.acceptOwnedInputBoundary(previous), false);
+  assert.equal(runtime.consumeCancelledContinuationPrompt(previous), true);
+  assert.equal(runtime.acceptOwnedInputBoundary(next), true);
 });
 
 test("a stale continuation that crossed input cannot stop a replacement goal", async () => {
