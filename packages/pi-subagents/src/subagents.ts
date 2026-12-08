@@ -11,7 +11,7 @@ import { registerSubagentTools, type SubagentToolsDependencies } from "./tools.j
 import { createSubagentWidgetController, type SubagentCyclePhase } from "./widget.js";
 
 export interface SubagentsDependencies extends SubagentToolsDependencies {
-  settingsStore?: Pick<SubagentSettingsStore, "userPath" | "load" | "save" | "flush">;
+  settingsStore?: Pick<SubagentSettingsStore, "userPath" | "settings" | "load" | "save" | "flush">;
 }
 
 export default function subagents(pi: ExtensionAPI, dependencies: SubagentsDependencies = {}): void {
@@ -222,15 +222,18 @@ export default function subagents(pi: ExtensionAPI, dependencies: SubagentsDepen
     cyclePhase = "idle";
     if (ready) widget.settled(ctx, event.aborted);
   });
-  pi.on("session_tree", (_event, ctx) => {
+  pi.on("session_tree", async (_event, ctx) => {
     if (!ownsSession(ctx)) return;
     cyclePhase = "maintenance";
     if (!ready) return;
-    sessionGeneration++;
+    const generation = ++sessionGeneration;
     ready = false;
     menuOpen = false;
     owner.abort();
     owner = new AbortController();
+    await store.flush();
+    if (generation !== sessionGeneration || !ownsSession(ctx)) return;
+    settings = store.settings;
     widget.start(ctx, settings, cyclePhase);
     ready = true;
   });

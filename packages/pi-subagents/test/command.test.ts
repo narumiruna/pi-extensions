@@ -586,6 +586,51 @@ test("existing keyboard view controls restore disclosure without changing settin
   }
 });
 
+test("tree navigation keeps a job limit that commits after the settings dialog closes", async () => {
+  const tui = createTuiHarness();
+  const { mock, context, store, children } = await setup({ mode: "tui", custom: tui.custom });
+  await fs.writeFile(store.userPath, '{"maxActiveJobs":2}');
+  await emit(mock, "session_start", context.ctx);
+  await spawnJob(mock, context);
+
+  const entered = deferred();
+  const release = deferred();
+  const rename = fs.rename.bind(fs);
+  vi.spyOn(fs, "rename").mockImplementation(async (from, to) => {
+    if (to === store.userPath) {
+      entered.resolve();
+      await release.promise;
+    }
+    await rename(from, to);
+  });
+
+  const command = invoke(mock, context, "settings");
+  let navigating: Promise<void> | undefined;
+  try {
+    await tui.waitForOpen();
+    await choose(tui, "Max active jobs");
+    tui.press("tui.select.up");
+    tui.press("tui.select.confirm");
+    await entered.promise;
+    tui.press("ctrl+c");
+    navigating = emit(mock, "session_tree", context.ctx);
+    release.resolve();
+    await Promise.all([command, navigating]);
+
+    assert.deepEqual(JSON.parse(await fs.readFile(store.userPath, "utf8")), { maxActiveJobs: 1 });
+    assert.equal(children[0]?.signal.aborted, false);
+    await assert.rejects(() => spawnJob(mock, context), /limit reached \(1\)/u);
+
+    await fs.writeFile(store.userPath, '{"maxActiveJobs":2}');
+    await emit(mock, "session_tree", context.ctx);
+    await assert.rejects(() => spawnJob(mock, context), /limit reached \(1\)/u);
+  } finally {
+    release.resolve();
+    tui.dispose();
+    await Promise.allSettled([command, navigating]);
+  }
+});
+
 test("tree navigation closes the old menu and resets presentation without cancelling jobs", async () => {
   const tui = createTuiHarness();
   const { mock, context, children } = await setup({ mode: "tui", custom: tui.custom });

@@ -128,7 +128,7 @@ If maintenance ends and an extension starts a custom run without an observed idl
 An active job's manager detail screen can compact or remove only that job's widget row. Removal does not cancel the job or suppress completion messages.
 Removal remains in effect across active-job snapshots until **Restore job rows**, or until the job ID leaves the active snapshot. Reset restores the current active rows and their item details, not the overall view, pin, or trigger.
 If all items are removed, the widget and separator disappear. The summary counts include removed and otherwise omitted rows; the manager still lists the jobs.
-Widget presentation choices reset on `session_start` (including reload and session replacement), `session_tree` navigation, and shutdown. Tree navigation resets presentation without cancelling active jobs.
+Widget presentation choices reset on `session_start` (including reload and session replacement), `session_tree` navigation, and shutdown. Tree navigation waits for a settings save in progress and applies any committed preferences before it resets the presentation. It does not cancel active jobs or reload manual file edits.
 Jobs, saved preferences, tool definitions, model context, and completion delivery are not changed by widget controls.
 
 ## 🛠️ Tools
