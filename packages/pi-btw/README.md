@@ -58,7 +58,7 @@ Only one BTW flow can be open per session; close it before running `/btw` again.
 Menus, the context picker, and conversation UI load on first use instead of during Pi startup.
 Side questions and selected conversation context are sent to that model's provider.
 Bringing context back fills the main editor without submitting; replacing an existing draft requires confirmation.
-Ctrl+C cancels the response and discards the current draft and queued questions, but completed exchanges remain resumable in memory.
+With BTW focused, Ctrl+C cancels the response and discards the current draft and queued questions. Completed exchanges remain resumable in memory.
 While composing, use **Import main updates** (`F9` by default) to preview and confirm new main context; no content is imported automatically.
 Imports can increase context size and provider cost; see [import scope and branch limits](./docs/workflows.md#import-main-updates).
 Read the [workflow guide](./docs/workflows.md) for context selection, importing, copying, search, steering, and draft recovery; `/new`, `/resume`, `/fork`, `/reload`, and restart discard retained threads.

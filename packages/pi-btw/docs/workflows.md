@@ -86,7 +86,7 @@ With **Copy selection automatically** off, the selection stays highlighted and P
 Manual copying requires Pi's fullscreen selection APIs; if unavailable, pi-btw restores the main TUI and asks you to update Pi or re-enable automatic copying.
 The view reports `No selection to copy`, `Copied!`, or a sanitized clipboard error for the request; actual clipboard access still depends on the operating system and terminal.
 Right-click clipboard paste is not installed because Pi has no public clipboard-read callback for this workspace.
-Ctrl+C always cancels the side flow, even if `app.message.copy` is also mapped to Ctrl+C.
+With BTW focused, Ctrl+C cancels the side flow even if `app.message.copy` also uses Ctrl+C.
 
 Use Pi's effective transcript-search binding (`Ctrl+Shift+F` by default) to search the displayed transcript, excluding the footer.
 Search remains available while answering, covering previous turns and the current question; the current answer appears only after the response completes.
@@ -138,7 +138,7 @@ A failed response remains visible without discarding later queued questions.
 The bounded preview above the editor shows queued questions in order and an omitted-item count when needed.
 Steering does not append to the main conversation or editor.
 
-The configured exit shortcut, or the permanent Ctrl+C hard-cancel key, cancels the active response and discards the current draft and steering queue.
+With BTW focused, press Ctrl+C or the configured exit shortcut to cancel the active response and discard the current draft and steering queue. With Main focus in a floating workspace, Ctrl+C keeps Pi's native action and leaves BTW open.
 Completed questions, answers, and visible errors remain resumable until the extension instance ends.
 
 ## Bring context to the main editor
