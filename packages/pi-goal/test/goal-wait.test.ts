@@ -502,6 +502,35 @@ test("goal_wait uses a five-minute deadline by default and wakes exactly once", 
   assert.equal(waiting.mock.sentUserMessages.length, 2);
 });
 
+test("a wait published synchronously during deadline wake keeps its own timer and status", async () => {
+  const mock = createMockPi({ activeTools: ["goal_complete", "goal_blocked"] });
+  const state = new GoalRuntime(mock.pi);
+  const context = createMockContext();
+  const ctx = context.ctx as ExtensionContext;
+  assert.ok(state.acquireWorkflow(ctx.sessionManager));
+  const goal = createGoal("finish", undefined, 0);
+  state.activeGoal = goal;
+
+  const firstDeadline = Date.now() + MIN_GOAL_WAIT_DELAY_MS;
+  const nextWait = { reason: "A listener requested a new wait", resumeAt: firstDeadline + MIN_GOAL_WAIT_DELAY_MS };
+  assert.ok(state.enterGoalWait(ctx, goal.id, { reason: "Original wait", resumeAt: firstDeadline }));
+  state.setGoalStateSink(() => {
+    state.setGoalStateSink(undefined);
+    state.enterGoalWait(ctx, goal.id, nextWait);
+  });
+
+  await vi.advanceTimersByTimeAsync(MIN_GOAL_WAIT_DELAY_MS);
+  assert.deepEqual(requireLastGoal(mock).waiting, nextWait);
+  assert.equal(context.statuses.get("goal"), "waiting");
+  assert.equal(mock.sentUserMessages.length, 0);
+  assert.equal(vi.getTimerCount(), 1);
+
+  await vi.advanceTimersByTimeAsync(MIN_GOAL_WAIT_DELAY_MS);
+  assert.equal(requireLastGoal(mock).waiting, undefined);
+  assert.equal(mock.sentUserMessages.length, 1);
+  assert.equal(vi.getTimerCount(), 0);
+});
+
 test("a failed deadline delivery restores waiting and retries exactly once", async () => {
   const waiting = await startGoalForTest();
   const goal = requireLastGoal(waiting.mock);
