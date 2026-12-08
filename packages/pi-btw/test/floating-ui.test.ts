@@ -441,9 +441,9 @@ test("floating switch pane honors an override, skips native conflicts, and keeps
     { reserved: [], expected: F8, override: "f8", hint: "F8" },
     { reserved: ["f6"], expected: F7, override: "f6", hint: "F7" },
     { reserved: ["f6", "f7", "f8"], expected: undefined, override: "f6", hint: undefined },
-  ];
+  ] as const;
   for (const { reserved, expected, override, hint } of scenarios) {
-    const keys = new KeybindingsManager({ ...TUI_KEYBINDINGS, "app.test": { defaultKeys: reserved } });
+    const keys = new KeybindingsManager({ ...TUI_KEYBINDINGS, "app.test": { defaultKeys: [...reserved] } });
     const h = harness("regular", keys, true);
     const { running, pager, ready } = runSwitchable(h, { switchPane: override });
     let didRelease = false;
