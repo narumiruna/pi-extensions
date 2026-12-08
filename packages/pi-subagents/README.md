@@ -16,7 +16,7 @@ Pi Subagents runs Pi jobs in separate child processes and supports authenticated
 - Gives every child `subagent_wait` for an answer to a child-originated request.
 - Lets the main agent question a queued or running job through Pi RPC steering without retaining the child after completion.
 - Publishes one asynchronous terminal completion and shows active-job progress above the editor.
-- Provides a job manager with confirmed cancellation, immediate display settings, and session-local widget controls.
+- Provides a job manager with confirmed cancellation, a configurable active job limit, and session-local widget controls.
 - Exposes privacy-filtered metadata without task text, output, prompts, selected tools, or broker credentials.
 - Cancels session-owned work and closes the broker during replacement, reload, or shutdown.
 
@@ -78,7 +78,7 @@ See [Conversation presentation](./docs/conversation-display.md) for tool summari
 
 ## 💬 Commands
 
-`/subagents` opens a manager for current-session job metadata, confirmed cancellation of active jobs, display settings, status, and help.
+`/subagents` opens a manager for current-session job metadata, confirmed cancellation of active jobs, settings, status, and help.
 `/subagents settings` opens the same settings screen directly.
 These are the only accepted routes; unknown arguments and trailing input are rejected.
 
@@ -128,7 +128,7 @@ If maintenance ends and an extension starts a custom run without an observed idl
 An active job's manager detail screen can compact or remove only that job's widget row. Removal does not cancel the job or suppress completion messages.
 Removal remains in effect across active-job snapshots until **Restore job rows**, or until the job ID leaves the active snapshot. Reset restores the current active rows and their item details, not the overall view, pin, or trigger.
 If all items are removed, the widget and separator disappear. The summary counts include removed and otherwise omitted rows; the manager still lists the jobs.
-Widget presentation choices reset on `session_start` (including reload and session replacement), `session_tree` navigation, and shutdown. Tree navigation resets presentation without cancelling active jobs.
+Widget presentation choices reset on `session_start` (including reload and session replacement), `session_tree` navigation, and shutdown. Tree navigation waits for a settings save in progress and applies any committed preferences before it resets the presentation. It does not cancel active jobs or reload manual file edits.
 Jobs, saved preferences, tool definitions, model context, and completion delivery are not changed by widget controls.
 
 ## 🛠️ Tools
@@ -173,8 +173,13 @@ See [`docs/tools.md`](./docs/tools.md) for the concise schema reference, [`docs/
 
 ## ⚙️ Settings
 
-Use `/subagents settings` or the manager's **Settings** action to change display preferences and the current session's status view. **Preview · sample jobs** shows what the status looks like without starting any jobs. Below the divider, **Saved preferences** apply across sessions and **This session** controls the current view only. Highlight a **Status view** choice to preview it, then confirm to apply it or back out to keep the current view. On short terminals, the focused setting takes priority over the preview and group headings.
-The four saved preferences accept JSON booleans:
+Use `/subagents settings` or the manager's **Settings** action to change the active job limit and display preferences. **Saved preferences** apply across sessions. **This session** controls the current view only.
+
+Choose **Max active jobs** to set the combined limit for queued and running jobs. At or above the limit, `subagent_spawn` rejects new jobs instead of adding them to a queue. Lowering the limit does not stop existing jobs. New jobs can start once the active count is below the limit.
+
+**Preview · sample jobs** shows the status without starting any jobs. Highlight a **Status view** choice to preview it, then confirm to apply it or back out to keep the current view. On short terminals, the focused setting takes priority over the preview and group headings.
+
+Saved preferences:
 
 | Field | Default | Effect |
 | --- | --- | --- |
@@ -182,6 +187,7 @@ The four saved preferences accept JSON booleans:
 | `showJobId` | `false` | Show job IDs in widget rows. |
 | `showTools` | `false` | Show selected tool names in widget rows. |
 | `showTiming` | `true` | Show running elapsed time and configured timeouts. |
+| `maxActiveJobs` | `8` | Limit active jobs per session. Accepts a JSON integer from 1 to 32. |
 
 Successful UI saves apply immediately. Hiding the widget does not stop jobs, change model tools, or suppress completion messages.
 Showing it again uses the current status view and the other saved preferences.

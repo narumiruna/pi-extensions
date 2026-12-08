@@ -406,7 +406,7 @@ test("remapped widget menu controls actual presentation and disabled settings be
   const settings = text(f.tui.render());
   assert.match(settings, /Subagents Settings *\nPreview · sample jobs/u);
   assert.match(settings, /Check documentation links[^\n]*\n─{160}\n\nSaved preferences\n→ Show widget/u);
-  assert.match(settings, /Show timing[^\n]*\nThis session\n {2}Status view/u);
+  assert.match(settings, /Show timing[^\n]*\n {2}Max active jobs\s+8\nThis session\n {2}Status view/u);
   assert.doesNotMatch(settings, /▾|▸/u);
   const groupHeading = f.tui.render().findIndex((line) => stripVTControlCharacters(line) === "This session");
   assert.ok(groupHeading >= 0);

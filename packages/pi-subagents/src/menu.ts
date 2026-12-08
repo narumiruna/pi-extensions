@@ -108,7 +108,7 @@ export async function showSubagentsMenu(ctx: ExtensionCommandContext, options: S
           "The model uses subagent_spawn to start jobs, subagent_inspect to check them, and subagent_wait to wait for results.",
           "subagent_send sends a message; subagent_cancel cancels a job.",
           "Jobs are session-only. The runtime retains up to 32 terminal jobs for up to 24 hours.",
-          "Settings controls the status above the editor and shows a preview with sample jobs.",
+          "Settings controls the active job limit and the status above the editor.",
           "Saved preferences apply immediately. View controls affect only this session. Use /reload after manual settings edits.",
           "In RPC mode, Settings reports the user settings file path.",
         ],

@@ -15,7 +15,7 @@ import {
 import { createTuiHarness } from "@narumitw/pi-tui-kit/testing";
 import { afterEach, beforeEach, test, vi } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
-import { SubagentSettingsStore } from "../src/settings.js";
+import { DEFAULT_SUBAGENT_SETTINGS, SubagentSettingsStore } from "../src/settings.js";
 import type subagents from "../src/subagents.js";
 import type { ChildRequest, ChildResult } from "../src/types.js";
 import { SUBAGENT_WIDGET_KEY } from "../src/widget.js";
@@ -49,7 +49,7 @@ test("registers only the documented routes and completes known arguments", async
   assert.ok(command);
   for (const prefix of ["", "s", "settings"]) {
     assert.deepEqual(command.getArgumentCompletions?.(prefix), [
-      { value: "settings", label: "settings", description: "Configure the subagent widget" },
+      { value: "settings", label: "settings", description: "Configure subagent limits and display" },
     ]);
   }
   for (const prefix of ["jobs", "settings ", "settings x", "Settings"]) {
@@ -96,7 +96,7 @@ test("sanitizes settings paths and lifecycle errors at the notification boundary
   assert.match(pathMessage, /user settings\.json/u);
   assert.equal(store.userPath, rawPath, "sanitization must not change the file payload");
   vi.spyOn(store, "load").mockResolvedValue({
-    settings: { showWidget: true, showJobId: true, showTools: true, showTiming: true },
+    settings: { ...DEFAULT_SUBAGENT_SETTINGS, showJobId: true, showTools: true },
     diagnostics: ["bad\u001b[31m file\u001b[0m\u061c\u200e\u200f\tinput"],
   });
   await emit(mock, "session_start", context.ctx);
@@ -187,6 +187,81 @@ test("Settings previews display changes with sample jobs even when no jobs are a
     await command;
     tui.dispose();
   }
+});
+
+test("applying, lowering, and failing to save a job limit affects only new admissions", async () => {
+  const tui = createTuiHarness({ width: 90 });
+  const { mock, context, store, children } = await setup({ mode: "tui", custom: tui.custom });
+  await fs.writeFile(store.userPath, '{"maxActiveJobs":2}');
+  await emit(mock, "session_start", context.ctx);
+  const jobs = [await spawnJob(mock, context), await spawnJob(mock, context)];
+  const frame = () => tui.render().map(stripVTControlCharacters).join("\n");
+  const command = invoke(mock, context, "settings");
+
+  const selectLimit = async (count: number) => {
+    await choose(tui, "Max active jobs");
+    tui.press("tui.select.pageUp");
+    for (let index = 1; index < count; index++) tui.press("tui.select.down");
+    tui.press("tui.select.confirm");
+    await tui.waitForPending();
+  };
+
+  try {
+    await tui.waitForOpen();
+    assert.match(frame(), /Max active jobs\s+2/u);
+    vi.spyOn(fs, "rename").mockRejectedValueOnce(new Error("settings write denied"));
+    await selectLimit(3);
+    assert.match(frame(), /Max active jobs\s+2/u);
+    assert.match(context.notifications.at(-1)?.message ?? "", /settings write denied/u);
+    await assert.rejects(() => spawnJob(mock, context), /limit reached \(2\)/u);
+
+    await selectLimit(3);
+    assert.match(frame(), /Max active jobs\s+3/u);
+    jobs.push(await spawnJob(mock, context));
+    await selectLimit(1);
+    assert.match(frame(), /Max active jobs\s+1/u);
+    assert.equal(children.length, 3);
+    assert.ok(children.every(({ signal }) => !signal.aborted));
+    assert.match(widgetText(context), /3 running · 0 queued/u);
+    assert.deepEqual(JSON.parse(await fs.readFile(store.userPath, "utf8")), { maxActiveJobs: 1 });
+
+    await assert.rejects(() => spawnJob(mock, context), /limit reached \(1\)/u);
+    const cancel = mock.tools.find(({ name }) => name === "subagent_cancel");
+    assert.ok(cancel && typeof cancel.execute === "function");
+    for (const jobId of jobs.slice(1)) await cancel.execute("cancel", { jobId }, undefined, undefined, context.ctx);
+    await assert.rejects(() => spawnJob(mock, context), /limit reached \(1\)/u);
+    await cancel.execute("cancel", { jobId: jobs[0] }, undefined, undefined, context.ctx);
+    await spawnJob(mock, context);
+  } finally {
+    tui.press("ctrl+c");
+    await command;
+  }
+});
+
+test("rejects spawns while new session settings load, then uses the saved limit", async () => {
+  const { mock, context, store, children } = await setup();
+  await spawnJob(mock, context);
+  await fs.writeFile(store.userPath, '{"maxActiveJobs":1}');
+  const entered = deferred();
+  const release = deferred();
+  const load = store.load.bind(store);
+  vi.spyOn(store, "load").mockImplementationOnce(async () => {
+    entered.resolve();
+    await release.promise;
+    return load();
+  });
+  const starting = emit(mock, "session_start", context.ctx, { reason: "reload" });
+  try {
+    await entered.promise;
+    assert.equal(children[0]?.signal.aborted, true);
+    await assert.rejects(() => spawnJob(mock, context), /settings are not loaded/u);
+    assert.equal(children.length, 1);
+  } finally {
+    release.resolve();
+    await starting;
+  }
+  await spawnJob(mock, context);
+  await assert.rejects(() => spawnJob(mock, context), /limit reached \(1\)/u);
 });
 
 test("reloads manual user preferences and leaves model-visible tools unchanged", async () => {
@@ -511,6 +586,51 @@ test("existing keyboard view controls restore disclosure without changing settin
   }
 });
 
+test("tree navigation keeps a job limit that commits after the settings dialog closes", async () => {
+  const tui = createTuiHarness();
+  const { mock, context, store, children } = await setup({ mode: "tui", custom: tui.custom });
+  await fs.writeFile(store.userPath, '{"maxActiveJobs":2}');
+  await emit(mock, "session_start", context.ctx);
+  await spawnJob(mock, context);
+
+  const entered = deferred();
+  const release = deferred();
+  const rename = fs.rename.bind(fs);
+  vi.spyOn(fs, "rename").mockImplementation(async (from, to) => {
+    if (to === store.userPath) {
+      entered.resolve();
+      await release.promise;
+    }
+    await rename(from, to);
+  });
+
+  const command = invoke(mock, context, "settings");
+  let navigating: Promise<void> | undefined;
+  try {
+    await tui.waitForOpen();
+    await choose(tui, "Max active jobs");
+    tui.press("tui.select.up");
+    tui.press("tui.select.confirm");
+    await entered.promise;
+    tui.press("ctrl+c");
+    navigating = emit(mock, "session_tree", context.ctx);
+    release.resolve();
+    await Promise.all([command, navigating]);
+
+    assert.deepEqual(JSON.parse(await fs.readFile(store.userPath, "utf8")), { maxActiveJobs: 1 });
+    assert.equal(children[0]?.signal.aborted, false);
+    await assert.rejects(() => spawnJob(mock, context), /limit reached \(1\)/u);
+
+    await fs.writeFile(store.userPath, '{"maxActiveJobs":2}');
+    await emit(mock, "session_tree", context.ctx);
+    await assert.rejects(() => spawnJob(mock, context), /limit reached \(1\)/u);
+  } finally {
+    release.resolve();
+    tui.dispose();
+    await Promise.allSettled([command, navigating]);
+  }
+});
+
 test("tree navigation closes the old menu and resets presentation without cancelling jobs", async () => {
   const tui = createTuiHarness();
   const { mock, context, children } = await setup({ mode: "tui", custom: tui.custom });
@@ -601,7 +721,13 @@ async function invoke(mock: Mock, context: Context, route: string) {
 
 async function spawnJob(mock: Mock, context: Context) {
   const tool = mock.tools.find((candidate) => candidate.name === "subagent_spawn") as {
-    execute: (id: string, params: unknown, signal: unknown, update: unknown, ctx: unknown) => Promise<unknown>;
+    execute: (
+      id: string,
+      params: unknown,
+      signal: unknown,
+      update: unknown,
+      ctx: unknown,
+    ) => Promise<{ details: { jobId: string } }>;
   };
   // Spawn auth belongs to the existing tool contract, not the menu.
   const ctx = context.ctx as unknown as ExtensionContext;
@@ -609,7 +735,8 @@ async function spawnJob(mock: Mock, context: Context) {
   ctx.modelRegistry.getRegisteredProviderIds = () => [];
   ctx.modelRegistry.find = (provider, id) =>
     ctx.model?.provider === provider && ctx.model.id === id ? ctx.model : undefined;
-  await tool.execute("spawn", { task: "Run test task", tools: ["read"] }, undefined, undefined, ctx);
+  const result = await tool.execute("spawn", { task: "Run test task", tools: ["read"] }, undefined, undefined, ctx);
+  return result.details.jobId;
 }
 
 const widgetComponents = new WeakMap<object, Component>();

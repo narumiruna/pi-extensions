@@ -11,6 +11,7 @@ import {
   type EditorStatusTrigger,
   type EditorStatusView,
 } from "@narumitw/pi-tui-kit/editor-status-view";
+import { MAX_ACTIVE_JOB_LIMIT } from "./job-limits.js";
 import type { ActiveJobDisplay, SubagentRuntime } from "./runtime.js";
 import { DEFAULT_SUBAGENT_SETTINGS, type SubagentSettings } from "./settings.js";
 import {
@@ -52,7 +53,7 @@ export interface SubagentWidgetController {
 
 function createCollection(): EditorStatusCollection<ActiveJobDisplay> {
   return createEditorStatusCollection({
-    maxItems: 8, // Runtime accepts at most eight active jobs.
+    maxItems: MAX_ACTIVE_JOB_LIMIT,
     // 50 KiB task + 64 tool names (128 UTF-16 units each) + 16 KiB model selection, plus metadata.
     maxContentSize: 128 * 1024,
     measure: (job) =>

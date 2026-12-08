@@ -329,7 +329,7 @@ test.each([
 );
 
 test("keeps state readable when all optional fields and the task preview are absent", () => {
-  const settings = { showWidget: true, showJobId: false, showTools: false, showTiming: false };
+  const settings = { ...DEFAULT_SUBAGENT_SETTINGS, showTiming: false };
   for (const state of ["queued", "running"] as const) {
     const lines = renderSubagentWidget([{ ...displayJob, task: "\u0007\n", state }], theme, 80, settings);
     const label = `${state === "running" ? "▶" : "○"} ${state}`;

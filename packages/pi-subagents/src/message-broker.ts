@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import net, { type AddressInfo, type Server, type Socket } from "node:net";
+import { MAX_ACTIVE_JOB_LIMIT } from "./job-limits.js";
 import type { BrokerCredentials } from "./types.js";
 
 export const BROKER_HOST = "127.0.0.1" as const;
@@ -10,7 +11,7 @@ export const MAX_ERROR_BYTES = 8 * 1024;
 export const MAX_OUTSTANDING_REQUESTS = 4;
 export const MAX_IDENTIFIER_LENGTH = 128;
 
-const MAX_CONNECTIONS = 32;
+const MAX_CONNECTIONS = MAX_ACTIVE_JOB_LIMIT * (MAX_OUTSTANDING_REQUESTS + 1);
 const REQUEST_FRAME_TIMEOUT_MS = 2_000;
 const MAX_TIMEOUT_MS = 2_147_483_647;
 const MAX_RETAINED_CONSUMED_REQUESTS = 4;

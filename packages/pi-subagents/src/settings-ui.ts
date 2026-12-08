@@ -16,6 +16,7 @@ import {
   sanitizeTerminalText,
 } from "@narumitw/pi-tui-kit";
 import type { EditorStatusMode, EditorStatusTrigger } from "@narumitw/pi-tui-kit/editor-status-view";
+import { MAX_ACTIVE_JOB_LIMIT } from "./job-limits.js";
 import type { SubagentSettings } from "./settings.js";
 import type { SubagentWidgetControls } from "./widget.js";
 import { renderSubagentWidgetPreview } from "./widget-preview.js";
@@ -25,13 +26,17 @@ interface SubagentSettingsUIOptions {
   isCurrent(): boolean;
   get(): SubagentSettings;
   widget?: SubagentWidgetControls;
-  save(key: keyof SubagentSettings, value: boolean, signal: AbortSignal): Promise<SubagentSettings>;
+  save(
+    key: keyof SubagentSettings,
+    value: SubagentSettings[keyof SubagentSettings],
+    signal: AbortSignal,
+  ): Promise<SubagentSettings>;
   apply(settings: SubagentSettings): void;
 }
 
 type CloseReason = "back" | "close" | "stale";
 
-const SETTINGS: { key: keyof SubagentSettings; label: string; description: string }[] = [
+const DISPLAY_SETTINGS = [
   {
     key: "showWidget",
     label: "Show widget",
@@ -40,7 +45,13 @@ const SETTINGS: { key: keyof SubagentSettings; label: string; description: strin
   { key: "showJobId", label: "Show job ID", description: "Show job IDs in the widget." },
   { key: "showTools", label: "Show tools", description: "Show active tools in the widget." },
   { key: "showTiming", label: "Show timing", description: "Show job timing in the widget." },
-];
+] as const;
+
+const SAVED_SETTING_KEYS = [...DISPLAY_SETTINGS.map(({ key }) => key), "maxActiveJobs"] as const;
+const ACTIVE_JOB_LIMIT_CHOICES = Array.from({ length: MAX_ACTIVE_JOB_LIMIT }, (_, index) => {
+  const value = String(index + 1);
+  return { value, label: value };
+});
 
 const STATUS_VIEWS = [
   { value: "expanded", label: "Job rows", description: "Show a row for each active job." },
@@ -62,7 +73,7 @@ const AUTO_SUMMARY = [
   },
 ] as const satisfies readonly Choice<EditorStatusTrigger>[];
 
-type Choice<T extends string = string> = { value: T; label: string; description: string };
+type Choice<T extends string = string> = { value: T; label: string; description?: string };
 
 export async function showSubagentSettings(
   ctx: ExtensionCommandContext,
@@ -104,11 +115,11 @@ export async function showSubagentSettings(
       const widget = options.widget;
       let chooser: { list: SelectList; choices: readonly Choice[] } | undefined;
       const choose =
-        (choices: readonly Choice[]): NonNullable<SettingItem["submenu"]> =>
+        (choices: readonly Choice[], maxVisible = choices.length): NonNullable<SettingItem["submenu"]> =>
         (value, done) => {
           const list = new SelectList(
             choices.map((choice) => ({ ...choice, value: choice.label })),
-            choices.length,
+            maxVisible,
             {
               selectedPrefix: (text) => theme.fg("accent", text),
               selectedText: (text) => theme.fg("accent", text),
@@ -131,14 +142,24 @@ export async function showSubagentSettings(
           return list;
         };
       const initial = options.get();
-      const flags = SETTINGS.map(({ key, label, description }) => ({
+      const flags = DISPLAY_SETTINGS.map(({ key, label, description }) => ({
         id: key,
         label,
         description,
         currentValue: String(initial[key]),
         values: ["true", "false"],
       }));
-      const items: SettingItem[] = [...flags];
+      const savedItems: SettingItem[] = [
+        ...flags,
+        {
+          id: "maxActiveJobs",
+          label: "Max active jobs",
+          description: "Limit queued and running jobs. Lowering the limit does not cancel existing jobs.",
+          currentValue: String(initial.maxActiveJobs),
+          submenu: choose(ACTIVE_JOB_LIMIT_CHOICES, 5),
+        },
+      ];
+      const items = [...savedItems];
       if (widget) {
         items.push(
           {
@@ -178,8 +199,8 @@ export async function showSubagentSettings(
         listTheme,
         (id, value) => {
           if (!current()) return;
-          const setting = SETTINGS.find(({ key }) => key === id);
-          if (!setting) {
+          const key = SAVED_SETTING_KEYS.find((key) => key === id);
+          if (!key) {
             if (!widget) return;
             try {
               if (id === "statusView") {
@@ -195,7 +216,6 @@ export async function showSubagentSettings(
             }
             return;
           }
-          const { key } = setting;
           const revision = (revisions.get(id) ?? 0) + 1;
           revisions.set(id, revision);
           pending.set(id, revision);
@@ -208,7 +228,11 @@ export async function showSubagentSettings(
               const before = { ...options.get() };
               let effective = before;
               try {
-                const settings = await options.save(key, value === "true", signal);
+                const settings = await options.save(
+                  key,
+                  key === "maxActiveJobs" ? Number(value) : value === "true",
+                  signal,
+                );
                 // A successful rename is durable, even when closing aborted the save signal.
                 if (!options.isCurrent()) {
                   complete("stale");
@@ -233,7 +257,7 @@ export async function showSubagentSettings(
               if (pending.get(id) === revision) pending.delete(id);
               // Saving rereads the full document, including unrelated manual edits. Keep newer
               // optimistic choices, but refresh every row with no outstanding user change.
-              for (const { key: settingKey } of SETTINGS) {
+              for (const settingKey of SAVED_SETTING_KEYS) {
                 if (!pending.has(settingKey)) list.updateValue(settingKey, String(effective[settingKey]));
               }
               tui.requestRender();
@@ -268,7 +292,7 @@ export async function showSubagentSettings(
             nativeIndex: index,
           }));
           const preview: string[] = [];
-          if (view) {
+          if (view && chooser?.choices !== ACTIVE_JOB_LIMIT_CHOICES) {
             const draft = { ...initial };
             for (const { id, currentValue } of flags) draft[id] = currentValue === "true";
             const highlighted = chooser?.choices === STATUS_VIEWS ? chooser.list.getSelectedItem()?.value : undefined;
@@ -304,18 +328,20 @@ export async function showSubagentSettings(
             const heading = (label: string) => ({ line: theme.fg("muted", theme.bold(label)) });
             groupRows = [
               heading("Saved preferences"),
-              ...nativeRows.slice(0, flags.length),
+              ...nativeRows.slice(0, savedItems.length),
               heading("This session"),
-              ...nativeRows.slice(flags.length, items.length),
+              ...nativeRows.slice(savedItems.length, items.length),
             ];
           }
           let rows = groupRows
             ? [...groupRows, ...nativeRows.slice(items.length).filter(({ line }) => line.trim() !== "")]
             : nativeRows;
+          const showsPreview = (layout: ReturnType<typeof renderBoundedFrameLayout>) =>
+            preview.length === 0 || (layout.contentRows[0]?.frameIndex ?? 0) > title.length + preview.length;
           let frame = renderFrame(rows, true);
-          if (groupRows && frame.contentRows.length < rows.length) {
+          if (groupRows && (frame.contentRows.length < rows.length || !showsPreview(frame))) {
             const previewFrame = renderFrame(groupRows, true);
-            if (previewFrame.contentRows.length === groupRows.length) {
+            if (previewFrame.contentRows.length === groupRows.length && showsPreview(previewFrame)) {
               rows = groupRows;
               frame = previewFrame;
             } else {

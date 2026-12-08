@@ -1680,7 +1680,6 @@
 "packages/pi-subagents/src/widget-renderer.ts"	77640ba8a3f18275cecca1665e3c2035c86de5d31357ec91d5f207ad89cdc521
 "packages/pi-subagents/src/widget-renderer.ts"	abe8a783cd53eb63a43976f269b4b2089b54590586aa2eeecd626ae5d5aaea29
 "packages/pi-subagents/src/widget.ts"	01f0f29a87db92e1d7bada906263037caff372d074aeb3fbf774afd0b009574e
-"packages/pi-subagents/src/widget.ts"	07e4e0a9fb244c9b8eb231fe924a481a737e3bbefbaef8afe3577bafd73e9763
 "packages/pi-subagents/src/widget.ts"	080db22fd57bb98c7b5d02f6b7209cb47a8188c5492cb73589eaafc5a1dd0329
 "packages/pi-subagents/src/widget.ts"	1b008d03ae70f9d4a52001761753a01aaa93adad8ce62e960b69a5d0cc246bd2
 "packages/pi-subagents/src/widget.ts"	25dab9c65a5cc3b78e62c085665241255817611e52c6925e9445bab155de5efe

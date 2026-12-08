@@ -19,6 +19,8 @@ import { showSubagentSettings } from "../src/settings-ui.js";
 
 initTheme("dark");
 
+type SettingValue = SubagentSettings[keyof SubagentSettings];
+
 function deferred<T>() {
   let resolve!: (value: T) => void;
   let reject!: (error: unknown) => void;
@@ -43,7 +45,10 @@ function fixture(overrides: Parameters<typeof createTuiHarness>[0] = {}) {
     signal: controller.signal,
     isCurrent: () => true,
     get: () => ({ ...settings }),
-    save: async (key: keyof SubagentSettings, value: boolean, _signal: AbortSignal) => ({ ...settings, [key]: value }),
+    save: async (key: keyof SubagentSettings, value: SettingValue, _signal: AbortSignal) => ({
+      ...settings,
+      [key]: value,
+    }),
     apply: (next: SubagentSettings) => {
       settings = { ...next };
     },
@@ -55,7 +60,7 @@ const plain = (lines: readonly string[]) => lines.map(stripVTControlCharacters);
 
 test("all four boolean rows save in one native list without moving the selection", async () => {
   const current = fixture();
-  const saves: [keyof SubagentSettings, boolean][] = [];
+  const saves: [keyof SubagentSettings, SettingValue][] = [];
   const save = current.options.save;
   current.options.save = async (key, value, signal) => {
     saves.push([key, value]);
@@ -81,7 +86,13 @@ test("all four boolean rows save in one native list without moving the selection
     ["showTools", true],
     ["showTiming", false],
   ]);
-  assert.deepEqual(current.options.get(), { showWidget: false, showJobId: true, showTools: true, showTiming: false });
+  assert.deepEqual(current.options.get(), {
+    ...DEFAULT_SUBAGENT_SETTINGS,
+    showWidget: false,
+    showJobId: true,
+    showTools: true,
+    showTiming: false,
+  });
   for (const [label, value] of [
     ["Show widget", true],
     ["Show job ID", false],
@@ -93,6 +104,43 @@ test("all four boolean rows save in one native list without moving the selection
     selected.map((line) => line.replace(/\s+(?:true|false)$/u, "").trim()),
     ["→ Show widget", "→ Show job ID", "→ Show tools", "→ Show timing"],
   );
+});
+
+test("sets the numeric limit from a short terminal and cancels without saving", async () => {
+  const current = fixture({ rows: 8 });
+  const save = vi.fn(current.options.save);
+  current.options.save = save;
+  const command = showSubagentSettings(current.ctx, current.options);
+  const frame = () => plain(current.tui.render()).join("\n");
+  try {
+    await current.tui.waitForOpen();
+    for (let index = 0; index < 4; index++) current.tui.press("tui.select.down");
+    assert.match(frame(), /→ Max active jobs\s+8/u);
+    current.tui.press("tui.select.confirm");
+    assert.match(frame(), /→ 8$/mu);
+    current.tui.press("tui.select.pageUp");
+    current.tui.press("tui.select.pageUp");
+    assert.match(frame(), /→ 1$/mu);
+    current.tui.press("tui.select.cancel");
+    assert.match(frame(), /→ Max active jobs\s+8/u);
+    assert.equal(save.mock.calls.length, 0);
+
+    current.tui.press("tui.select.confirm");
+    for (let index = 0; index < 8; index++) current.tui.press("tui.select.pageDown");
+    assert.match(frame(), /→ 32$/mu);
+    assert.ok(current.tui.render().length <= 5);
+    current.tui.press("tui.select.confirm");
+    await current.tui.waitForPending();
+    assert.deepEqual(
+      save.mock.calls.map(([key, value]) => [key, value]),
+      [["maxActiveJobs", 32]],
+    );
+    assert.match(frame(), /→ Max active jobs\s+32/u);
+    assert.equal(current.options.get().maxActiveJobs, 32);
+  } finally {
+    current.tui.press("ctrl+c");
+    await command;
+  }
 });
 
 test("frame, focused rows, callback theme, invalidation and clipped mouse coordinates stay bounded", async () => {
@@ -179,7 +227,7 @@ test.each([false, true])("outer list captures viewport input and pages (remapped
     await current.tui.waitForOpen();
     assert.equal(component?.capturesViewportInput, true);
     current.tui.send(remapped ? "\u0016" : "\u001b[6~");
-    assert.match(plain(current.tui.render()).join("\n"), /→ Show timing/u);
+    assert.match(plain(current.tui.render()).join("\n"), /→ Max active jobs/u);
     current.tui.send(remapped ? "\u0002" : "\u001b[5~");
     assert.match(plain(current.tui.render()).join("\n"), /→ Show widget/u);
     current.tui.press("ctrl+c");
@@ -197,7 +245,7 @@ test("rapid saves serialize and keep the newest displayed choice", async () => {
   const current = fixture();
   const started = deferred<void>();
   const release = deferred<void>();
-  const saves: boolean[] = [];
+  const saves: SettingValue[] = [];
   const save = current.options.save;
   current.options.save = async (key, value, signal) => {
     saves.push(value);
@@ -269,11 +317,11 @@ test.each(["save", "apply"] as const)(
 
 test("full save results refresh unrelated rows before the next toggle", async () => {
   const current = fixture();
-  const saves: [keyof SubagentSettings, boolean][] = [];
+  const saves: [keyof SubagentSettings, SettingValue][] = [];
   current.options.save = async (key, value) => {
     saves.push([key, value]);
     return saves.length === 1
-      ? { ...current.options.get(), [key]: value, showTools: true }
+      ? { ...current.options.get(), [key]: value, showTools: true, maxActiveJobs: 12 }
       : { ...current.options.get(), [key]: value };
   };
   const command = showSubagentSettings(current.ctx, current.options);
@@ -288,6 +336,7 @@ test("full save results refresh unrelated rows before the next toggle", async ()
   current.tui.press("ctrl+c");
   await command;
   assert.match(refreshed, /Show tools\s+true/u);
+  assert.match(refreshed, /Max active jobs\s+12/u);
   assert.deepEqual(saves, [
     ["showJobId", true],
     ["showTools", false],
@@ -301,7 +350,7 @@ test("full save results retain other queued optimistic changes", async () => {
   const firstRelease = deferred<void>();
   const secondStarted = deferred<void>();
   const secondRelease = deferred<void>();
-  const saves: [keyof SubagentSettings, boolean][] = [];
+  const saves: [keyof SubagentSettings, SettingValue][] = [];
   current.options.save = async (key, value) => {
     saves.push([key, value]);
     if (saves.length === 1) {
@@ -340,7 +389,7 @@ test("full save results retain other queued optimistic changes", async () => {
 test("application and rollback failures remain observable without poisoning later saves", async () => {
   const current = fixture();
   const apply = current.options.apply;
-  const saves: boolean[] = [];
+  const saves: SettingValue[] = [];
   let failures = 2;
   current.options.apply = (settings) => {
     if (failures-- > 0) throw new Error(failures === 1 ? "application failed" : "rollback failed");
@@ -377,7 +426,7 @@ test.each(["back", "close", "dispose", "owner"] as const)(
     const completion = deferred<SubagentSettings>();
     const apply = vi.fn(current.options.apply);
     current.options.apply = apply;
-    const save = vi.fn(async (_key: keyof SubagentSettings, _value: boolean, signal: AbortSignal) => {
+    const save = vi.fn(async (_key: keyof SubagentSettings, _value: SettingValue, signal: AbortSignal) => {
       started.resolve(signal);
       return completion.promise;
     });
