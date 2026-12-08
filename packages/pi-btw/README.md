@@ -121,8 +121,8 @@ Pi-btw does not inherit Pi core's setting of the same name because Pi's public e
 
 Choose `/btw` → **Settings** → **Side-thread layout**. The change applies the next time a new or resumed side thread opens.
 Accepted `layout` values are `fullscreen` (default), `left-pane`, `right-pane`, and `floating`.
-**Floating** keeps the main conversation visible behind a movable, resizable window; see the [window controls](./docs/workflows.md#floating-window).
-The pane names identify the side thread's position; the other pane reuses Pi's native main-thread rendering at pane width and stays current while BTW is open.
+**Floating** opens a movable window over the main conversation. Use the pane-switch key in either Pi mode, or click the main editor or BTW title in Pi fullscreen mode. The window stays open as a compact bar while you work in Main. See the [floating window controls](./docs/workflows.md#floating-window).
+The split pane names identify the side thread's position; the other pane reuses Pi's native main-thread rendering at pane width and stays current while BTW is open.
 A single muted divider separates the panes; click either pane or use the pane-switch shortcut to move keyboard focus.
 The footer below the editor shows **BTW focus** or **Main focus** and the available switch key.
 Main-focus submissions use Pi's normal submission and steering behavior without closing BTW, including when the workspace opens while the main agent is idle.
@@ -147,7 +147,7 @@ The literal `/btw settings` remains a side question, not a settings subcommand.
 | `exit` | `ctrl+c` | Cancel and leave the side-thread workspace, including its nested dialogs. |
 | `cycleThinkingLevel` | Inherit Pi's `app.thinking.cycle` | Cycle supported levels while composing or generating. |
 | `bringToMain` | `ctrl+r` | Open the bring-to-main chooser after a completed answer. |
-| `switchPane` | First available `f6`, `f7`, or `f8` | Switch keyboard focus between panes in a split workspace. |
+| `switchPane` | First available `f6`, `f7`, or `f8` | Switch focus between BTW and the main editor in floating or split layouts. |
 | `importMainUpdates` | First available `f9`, `f10`, or `f11` | Preview and confirm main updates while the side composer is idle. |
 
 For example, merge these overrides into `pi-btw.json`:
@@ -171,9 +171,9 @@ New overrides cannot take ordinary typing keys or conflict with BTW actions, Pi 
 Pi's explicitly configured printable thinking shortcuts remain inherited for compatibility.
 If a saved override becomes conflicting, BTW warns and uses an available default; if none is usable, that shortcut is unavailable and its activation hint is omitted.
 The pane-switch action uses only the first available fallback and does not displace an existing BTW override or inherited Pi thinking shortcut.
-It has no effect in fullscreen-only or collapsed layouts, and background pane switching is blocked while an overlay owns focus.
+It has no effect in the fullscreen-only layout or in a split that has collapsed to one pane. An unrelated dialog or overlay keeps its focus.
 An explicitly unbound Pi thinking action stays unbound. Remove an override field to restore its default; neither saving nor resetting modifies Pi's global keybindings.
-**Ctrl+C always remains available as hard cancel**, even after configuring another exit key. Shortcut handling does not interpret bracketed-paste payloads as commands.
+**Ctrl+C cancels BTW when it has focus**, even after configuring another exit key. With Main focus in a floating workspace, Ctrl+C keeps Pi's native action. Shortcut handling does not interpret bracketed-paste payloads as commands.
 
 ### Persistence
 

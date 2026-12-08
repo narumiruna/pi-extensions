@@ -53,7 +53,7 @@ sequenceDiagram
 
 `btw-lifecycle.test.ts` verifies the separate completion boundaries, startup overlap, error visibility, stale readiness, and shutdown draining.
 `fullscreen-ui.test.ts` verifies readiness ordering, one-time publication, failed mounting/focus, and late factories.
-The local-provider `fullscreen-handoff-smoke.py` routes verify main-provider completion before BTW closes and use `agent_settled` for the final-idle barrier.
+The local-provider `fullscreen-handoff-smoke.py` routes verify main-provider completion before BTW closes and use `agent_settled` for the final-idle barrier. After building Pi TUI Kit and BTW, run `uv run python packages/pi-btw/test/fullscreen-handoff-smoke.py --floating-switch` from the repository root to also check floating keyboard switches in regular mode, fullscreen mouse switches, and native main submission and steering.
 These checks retain the private-layout and shared-terminal limits below; readiness is not a physical-terminal visual acceptance signal.
 
 ## Evidence boundary

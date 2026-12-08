@@ -76,7 +76,7 @@ The mouse wheel scrolls the pane under the pointer without moving keyboard focus
 A branch selected through **Start from main thread tree…** supplies side-model context but does not replace the active main thread shown in the other pane.
 The main agent may keep running, and the main pane redraws its progress while either pane is active.
 With **Main focus**, submissions start or steer main work without closing BTW, whether BTW opened while the main agent was idle or responding.
-The initial manager, fullscreen-only workspace, and floating window are modal; only a split releases the command wait after its first view mounts and receives focus.
+The initial manager and fullscreen-only workspace are modal: Pi waits for them to close. A split or switchable floating workspace releases that wait after its first view is ready.
 Another `/btw` invocation warns instead of opening an overlapping manager or workspace, including during startup and cleanup.
 Submit each question with Pi's effective editor submission binding, Enter by default; successful prior questions and answers remain available to the side model.
 
@@ -102,11 +102,18 @@ Click it or use Pi's effective `tui.altScreen.bottom` binding (`Ctrl+End` by def
 
 ## Floating window
 
-Select **Floating** under **Side-thread layout**. Pi draws BTW over the main conversation without changing terminal modes. In Pi's fullscreen mode, click the controls in the top-right corner:
+Select **Floating** under **Side-thread layout**. Pi draws BTW over the main conversation without changing terminal modes. BTW has focus when it opens.
+
+- Press the `switchPane` shortcut to switch between **BTW focus** and **Main focus** in either Pi mode. The default is the first available F6, F7, or F8. If there is no usable key or Pi cannot switch to the main editor safely, the floating window stays modal.
+- In Pi fullscreen mode, click the exposed main editor to focus it and place the cursor. Click the BTW title to return. Scrolling, selecting text, and clicking the transcript do not switch focus. If the floating window covers the main editor, press the switch key or use the size controls to expose it. Pi regular mode leaves mouse input to the terminal; use the shortcut there.
+- With **Main focus**, you can edit, submit, or steer the main conversation as usual. The BTW window becomes a compact title bar at the top so it does not cover the editor. The bar can be hidden on very short terminals; use the same shortcut to return. The previous window size, draft, and scroll position return with **BTW focus**. Switching focus does not interrupt an answer.
+- **Ctrl+C** closes the floating window when BTW has focus. In the main editor, it keeps Pi's native action.
+
+In Pi fullscreen mode, click the controls at the top right of the expanded window:
 
 | Button | Action |
 | --- | --- |
-| `−` / `+` | Minimize to a one-line bar at the bottom, or restore the previous size. BTW keeps keyboard focus and preserves your draft. |
+| `−` / `+` | Minimize to a one-line bar at the bottom, or restore the previous size. Minimizing does not switch focus. If you switch to Main and back while minimized, BTW restores the editor. |
 | `□` / `❐` | Fill the terminal, or restore the previous window size and position. |
 | `×` | Close the BTW window, just like **Ctrl+C**. |
 
