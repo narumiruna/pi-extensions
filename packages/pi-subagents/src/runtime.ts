@@ -1,4 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { DEFAULT_ACTIVE_JOB_LIMIT } from "./job-limits.js";
 import { type BrokerSendAcknowledgement, type MessageBroker, sanitizeTerminalText } from "./message-broker.js";
 import { COMPLETION_MESSAGE_TYPE } from "./message-renderers.js";
 import { modelVisibleJson, requireBoundedModelText } from "./model-output.js";
@@ -13,7 +14,6 @@ import {
   TERMINAL_JOB_STATES,
 } from "./types.js";
 
-const MAX_ACTIVE_JOBS = 8;
 const MAX_RETAINED_TERMINAL_JOBS = 32;
 const TERMINAL_RETENTION_MS = 24 * 60 * 60 * 1_000;
 interface StopRequest {
@@ -48,6 +48,7 @@ type ChildRunner = (request: ChildRequest) => Promise<ChildResult>;
 export interface RuntimeDependencies {
   runChild?: ChildRunner;
   now?: () => number;
+  getActiveJobLimit?: () => number;
 }
 
 /** Resolved IDs that differ from the effective parent pair captured at spawn. */
@@ -88,6 +89,7 @@ export class SubagentRuntime {
   private readonly jobs = new Map<string, InternalJob>();
   private readonly runChild?: ChildRunner;
   private readonly now: () => number;
+  private readonly getActiveJobLimit: () => number;
   private counter = 0;
   private generation = 0;
   private sessionActive = false;
@@ -101,6 +103,7 @@ export class SubagentRuntime {
   ) {
     this.runChild = dependencies.runChild;
     this.now = dependencies.now ?? Date.now;
+    this.getActiveJobLimit = dependencies.getActiveJobLimit ?? (() => DEFAULT_ACTIVE_JOB_LIMIT);
   }
 
   beginSession(): void {
@@ -146,10 +149,11 @@ export class SubagentRuntime {
     this.broker.assertReady();
     const runChild = this.runChild ?? defaultRunChild;
     if (!runChild) throw new Error("Subagent child launcher is unavailable.");
+    const limit = this.getActiveJobLimit();
     this.prune();
     const active = [...this.jobs.values()].filter((job) => !isTerminal(job.state)).length;
-    if (active >= MAX_ACTIVE_JOBS) {
-      throw new Error(`Active subagent job limit reached (${MAX_ACTIVE_JOBS}).`);
+    if (active >= limit) {
+      throw new Error(`Active subagent job limit reached (${limit}).`);
     }
     const { provider, model } = input;
     const jobId = `job_${this.now().toString(36)}_${(++this.counter).toString(36)}`;

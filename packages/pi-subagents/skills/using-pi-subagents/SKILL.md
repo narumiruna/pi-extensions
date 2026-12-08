@@ -133,7 +133,9 @@ Use external workspace isolation when writers cannot safely share one working tr
 
 Never assume concurrent writes serialize or merge automatically.
 
-All jobs share a maximum of eight active child processes.
+Queued and running jobs share a per-session limit. The default is 8. The user can save a limit from 1 to 32 in `/subagents settings`; a saved change applies immediately and persists across sessions.
+
+At or above the limit, a spawn fails instead of joining a wait queue. Lowering the limit does not cancel existing jobs. Start more jobs only after the active count goes below the limit.
 
 Keep fan-in synthesis in the main agent because the runtime does not provide aggregators, panels, chains, or workflows.
 

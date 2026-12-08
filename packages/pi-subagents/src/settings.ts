@@ -1,12 +1,14 @@
 import fs from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { getAgentDir, withFileMutationQueue } from "@earendil-works/pi-coding-agent";
+import { DEFAULT_ACTIVE_JOB_LIMIT, MAX_ACTIVE_JOB_LIMIT } from "./job-limits.js";
 
 export interface SubagentSettings {
   showWidget: boolean;
   showJobId: boolean;
   showTools: boolean;
   showTiming: boolean;
+  maxActiveJobs: number;
 }
 
 export const DEFAULT_SUBAGENT_SETTINGS: Readonly<SubagentSettings> = Object.freeze({
@@ -14,6 +16,7 @@ export const DEFAULT_SUBAGENT_SETTINGS: Readonly<SubagentSettings> = Object.free
   showJobId: false,
   showTools: false,
   showTiming: true,
+  maxActiveJobs: DEFAULT_ACTIVE_JOB_LIMIT,
 });
 
 const SETTINGS_KEYS = Object.keys(DEFAULT_SUBAGENT_SETTINGS) as (keyof SubagentSettings)[];
@@ -50,10 +53,17 @@ export class SubagentSettingsStore {
     }));
   }
 
-  save(key: keyof SubagentSettings, value: boolean, signal: AbortSignal): Promise<SubagentSettings> {
+  save(
+    key: keyof SubagentSettings,
+    value: SubagentSettings[keyof SubagentSettings],
+    signal: AbortSignal,
+  ): Promise<SubagentSettings> {
     return this.enqueue(async () => {
       signal.throwIfAborted();
-      if (!SETTINGS_KEYS.includes(key) || typeof value !== "boolean") {
+      if (
+        !SETTINGS_KEYS.includes(key) ||
+        (key === "maxActiveJobs" ? !isActiveJobLimit(value) : typeof value !== "boolean")
+      ) {
         throw new Error("Invalid subagent settings update");
       }
       const loaded = await readDocument(this.userPath);
@@ -128,13 +138,24 @@ function normalizeSettings(document: Record<string, unknown>, diagnostics: strin
   const settings = { ...DEFAULT_SUBAGENT_SETTINGS };
   for (const key of SETTINGS_KEYS) {
     if (!Object.hasOwn(document, key)) continue;
-    if (typeof document[key] === "boolean") {
-      settings[key] = document[key];
+    const value = document[key];
+    if (key === "maxActiveJobs") {
+      if (isActiveJobLimit(value)) settings.maxActiveJobs = value;
+      else
+        diagnostics.push(
+          `Ignored invalid subagent setting ${key}: expected an integer from 1 to ${MAX_ACTIVE_JOB_LIMIT}`,
+        );
+    } else if (typeof value === "boolean") {
+      settings[key] = value;
     } else {
       diagnostics.push(`Ignored invalid subagent setting ${key}: expected a boolean`);
     }
   }
   return settings;
+}
+
+function isActiveJobLimit(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= MAX_ACTIVE_JOB_LIMIT;
 }
 
 function readDiagnostic(path: string, error: unknown): string {

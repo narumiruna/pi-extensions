@@ -16,8 +16,6 @@ export interface SubagentsDependencies extends SubagentToolsDependencies {
 
 export default function subagents(pi: ExtensionAPI, dependencies: SubagentsDependencies = {}): void {
   registerMessageRenderers(pi);
-  const tools = registerSubagentTools(pi, dependencies);
-  const widget = createSubagentWidgetController(tools.runtime);
   const store = dependencies.settingsStore ?? new SubagentSettingsStore(subagentSettingsPath());
   let activeContext: ExtensionContext | undefined;
   let sessionGeneration = 0;
@@ -26,6 +24,14 @@ export default function subagents(pi: ExtensionAPI, dependencies: SubagentsDepen
   let menuOpen = false;
   let cyclePhase: SubagentCyclePhase = "idle";
   let settings: SubagentSettings = { ...DEFAULT_SUBAGENT_SETTINGS };
+  const tools = registerSubagentTools(pi, {
+    ...dependencies,
+    getActiveJobLimit: () => {
+      if (!ready) throw new Error("Subagent runtime is unavailable because settings are not loaded.");
+      return settings.maxActiveJobs;
+    },
+  });
+  const widget = createSubagentWidgetController(tools.runtime);
   const menuTasks = new Set<Promise<void>>();
   const ownsSession = (ctx: ExtensionContext) =>
     activeContext !== undefined && ctx.sessionManager === activeContext.sessionManager;
@@ -70,10 +76,10 @@ export default function subagents(pi: ExtensionAPI, dependencies: SubagentsDepen
   };
 
   pi.registerCommand("subagents", {
-    description: "Manage subagent jobs and widget settings",
+    description: "Manage subagent jobs and settings",
     getArgumentCompletions: (prefix) =>
       "settings".startsWith(prefix)
-        ? [{ value: "settings", label: "settings", description: "Configure the subagent widget" }]
+        ? [{ value: "settings", label: "settings", description: "Configure subagent limits and display" }]
         : null,
     handler: async (args, ctx) => {
       if (!ctx.hasUI || (ctx.mode !== "tui" && ctx.mode !== "rpc")) {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { Socket } from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -353,6 +353,65 @@ setInterval(() => {}, 1000);
   await assert.rejects(pending, (error: Error) => error.name === "AbortError");
   processController.abort();
   assert.equal((await work).state, "cancelled");
+});
+
+test("runChild launches 32 concurrent local children and reaps them on cancellation", async () => {
+  const pidDirectory = path.join(directory, "launched");
+  mkdirSync(pidDirectory);
+  installFakePi(`
+async function handle(command) {
+  if (command.type !== "prompt") return;
+  fs.writeFileSync("launched/" + process.pid, "");
+  respond(command);
+}
+// Stay alive without a terminal RPC event, but exit eventually if teardown fails.
+setTimeout(() => process.exit(1), 30_000);
+`);
+
+  const childCount = 32;
+  const controllers = Array.from({ length: childCount }, () => new AbortController());
+  const ready = new Set<AbortController>();
+  const allReady = Promise.withResolvers<void>();
+  // Leave time to cancel and join the children even if startup stalls.
+  const startupDeadline = setTimeout(
+    () => allReady.reject(new Error(`Only ${ready.size} of ${childCount} children accepted their prompts.`)),
+    3_500,
+  );
+  const work = Promise.all(
+    controllers.map((controller) =>
+      runChild(
+        childRequest({
+          signal: controller.signal,
+          onControl: () => {
+            ready.add(controller);
+            if (ready.size === childCount) allReady.resolve();
+          },
+        }),
+      ),
+    ),
+  );
+
+  let pids: number[];
+  try {
+    await allReady.promise;
+    pids = readdirSync(pidDirectory).map(Number);
+    assert.equal(pids.length, childCount);
+    for (const pid of pids) {
+      assert.doesNotThrow(() => process.kill(pid, 0), `Child ${pid} exited before cancellation`);
+    }
+  } finally {
+    clearTimeout(startupDeadline);
+    for (const controller of controllers) controller.abort();
+    await work;
+  }
+
+  assert.deepEqual(
+    (await work).map((result) => result.state),
+    controllers.map(() => "cancelled"),
+  );
+  for (const pid of pids) {
+    assert.throws(() => process.kill(pid, 0), { code: "ESRCH" }, `Child ${pid} is still running after cancellation`);
+  }
 });
 
 test("runChild bounds child result text below the complete tool-output budget", async () => {

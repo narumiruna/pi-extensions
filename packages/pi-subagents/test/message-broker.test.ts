@@ -3,12 +3,14 @@ import { once } from "node:events";
 import net, { type Socket } from "node:net";
 import { afterEach, test } from "vitest";
 import { createBrokerClient } from "../src/child-communication-bridge.js";
+import { MAX_ACTIVE_JOB_LIMIT } from "../src/job-limits.js";
 import {
   type BrokerInboundMessage,
   type BrokerRequestOrigin,
   MAX_FRAME_BYTES,
   MAX_MESSAGE_BYTES,
   MAX_MESSAGE_LINES,
+  MAX_OUTSTANDING_REQUESTS,
   MessageBroker,
 } from "../src/message-broker.js";
 import type { BrokerCredentials } from "../src/types.js";
@@ -252,6 +254,76 @@ test("revocation and repeated shutdown settle pending waits once", async () => {
   assert.throws(() => broker.replyFromMain(sent.requestId, "stale"), /unauthorized|expired/i);
   await broker.shutdown();
   await broker.shutdown();
+});
+
+test("supports short authenticated traffic while every supported job holds four waits", async () => {
+  const { broker, credentials, observeNextFrame } = await setup(() => undefined);
+  const jobs = await Promise.all(
+    Array.from({ length: MAX_ACTIVE_JOB_LIMIT }, async (_, index) => {
+      const jobId = `job_${index + 1}`;
+      const client = createBrokerClient(index === 0 ? credentials : broker.issueCredentials({ jobId, generation: 1 }));
+      // Replay this response later to exercise short traffic without adding an outstanding request.
+      const mainRequest = broker.createMainRequest(jobId, "Prepare for a replay");
+      const shortRequest = { requestId: mainRequest.requestId, message: `Short response from ${jobId}` };
+      await client.send(shortRequest, undefined);
+      const requests = [];
+      for (let slot = 0; slot < MAX_OUTSTANDING_REQUESTS; slot++) {
+        const label = `${jobId} request ${slot + 1}`;
+        const { requestId } = await client.send({ recipient: "main", message: label }, undefined);
+        requests.push({ requestId, slot, reply: `Reply to ${label}` });
+      }
+      return { client, shortRequest, requests };
+    }),
+  );
+  const holds = jobs.flatMap(({ client, requests }) =>
+    requests.map((request) => {
+      const controller = new AbortController();
+      const frame = observeNextFrame();
+      const result = client.wait(request.requestId, undefined, controller.signal);
+      return { ...request, controller, frame, result };
+    }),
+  );
+  // Wait for real frames, but report early disconnects rather than timing out while waiting for them.
+  const sockets = await Promise.race([
+    Promise.all(holds.map(({ frame }) => frame)),
+    ...holds.map(({ result }) => result.then(() => assert.fail("Wait resolved before a reply"))),
+  ]);
+  await Promise.all(
+    jobs.map(async ({ client, shortRequest }) => {
+      assert.deepEqual(await client.send(shortRequest, undefined), {
+        requestId: shortRequest.requestId,
+        accepted: false,
+        duplicate: true,
+      });
+    }),
+  );
+  assert.ok(sockets.every((socket) => !socket.writableEnded && !socket.destroyed));
+  const socketClosures = sockets.map((socket) => new Promise<void>((resolve) => socket.once("close", () => resolve())));
+
+  const [cancelled, ...remaining] = holds;
+  assert.ok(cancelled);
+  cancelled.controller.abort();
+  await assert.rejects(cancelled.result, { name: "AbortError" });
+  await Promise.race(socketClosures);
+  assert.equal(sockets.filter((socket) => socket.destroyed).length, 1);
+
+  const shutdownWaits = remaining.filter(({ slot }) => slot === MAX_OUTSTANDING_REQUESTS - 1);
+  const answered = remaining.filter(({ slot }) => slot < MAX_OUTSTANDING_REQUESTS - 1);
+  await Promise.all(
+    answered.map(async ({ requestId, reply, result }) => {
+      assert.equal(broker.replyFromMain(requestId, reply).accepted, true);
+      assert.equal(await result, reply);
+    }),
+  );
+  assert.equal(sockets.filter((socket) => !socket.writableEnded && !socket.destroyed).length, shutdownWaits.length);
+
+  await broker.shutdown();
+  await Promise.all(
+    shutdownWaits.map(({ result }) =>
+      assert.rejects(result, /session shut down|closed without a response|ECONNRESET/i),
+    ),
+  );
+  await Promise.all(socketClosures);
 });
 
 test("rejects incomplete, malformed, unauthenticated, and oversized frames", async () => {

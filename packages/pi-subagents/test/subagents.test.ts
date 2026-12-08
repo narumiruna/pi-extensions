@@ -1589,6 +1589,25 @@ test("jobs share the eight-job capacity", async () => {
   await Promise.all(jobIds.map((jobId) => cancelJob(mock, context, jobId)));
 });
 
+test("admits only 32 jobs from a parallel batch when the saved limit is 32", async () => {
+  const { mock, context, settingsStore } = await setup({ runChild: waitForCancellation });
+  await settingsStore.save("maxActiveJobs", 32, new AbortController().signal);
+  await emit(mock, "session_start", { reason: "reload" }, context.ctx);
+
+  const results = await Promise.allSettled(
+    Array.from({ length: 33 }, (_, index) => spawnJob(mock, context, `Parallel job ${index}`)),
+  );
+  const jobIds = results.flatMap((result) =>
+    result.status === "fulfilled" ? [String(result.value.details.jobId)] : [],
+  );
+  const errors = results.flatMap((result) => (result.status === "rejected" ? [String(result.reason)] : []));
+  assert.equal(new Set(jobIds).size, 32);
+  assert.deepEqual(errors, ["Error: Active subagent job limit reached (32)."]);
+  const inspected = await tool(mock, "subagent_inspect").execute("inspect", {}, undefined, undefined, context.ctx);
+  assert.ok(Array.isArray(inspected.details.jobs));
+  assert.equal(inspected.details.jobs.length, 32);
+});
+
 test("broker startup failure leaves inspect available and prevents child launch", async () => {
   let launched = false;
   const { mock, context } = await setup({
@@ -1747,13 +1766,12 @@ async function setup(
   });
   const settingsDirectory = mkdtempSync(path.join(os.tmpdir(), "pi-subagents-test-settings-"));
   settingsDirectories.push(settingsDirectory);
-  subagents(mock.pi, {
-    settingsStore: new SubagentSettingsStore(path.join(settingsDirectory, "pi-subagents.json")),
-    ...dependencies,
-  });
+  const settingsStore =
+    dependencies.settingsStore ?? new SubagentSettingsStore(path.join(settingsDirectory, "pi-subagents.json"));
+  subagents(mock.pi, { ...dependencies, settingsStore });
   await emit(mock, "session_start", { reason: "startup" }, context.ctx);
   activeSessions.push({ mock, context });
-  return { mock, context };
+  return { mock, context, settingsStore };
 }
 
 async function emit(mock: Mock, event: string, payload: unknown, context: unknown): Promise<void> {

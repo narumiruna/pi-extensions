@@ -16,6 +16,8 @@
 
 Starts one job and returns its `jobId` without waiting for child startup. The child always receives `subagent_send` and `subagent_wait`. See [Startup and first spawn](./design-principles.md#startup-and-first-spawn) for when the parent loads the launcher.
 
+Queued and running jobs share a per-session limit of 8 by default. Change it to an integer from 1 to 32 with **Max active jobs** in `/subagents settings`. Saving applies the limit immediately and keeps it for future sessions. At or above the limit, `subagent_spawn` rejects new jobs. Lowering the limit does not cancel existing jobs.
+
 Select `codemode` explicitly with the other required tools, for example `tools: ["read", "grep", "codemode"]`.
 Pi's built-in codemode extension runs scripts against the child's callable tools, including `subagent_send` and `subagent_wait`; automatic resource discovery stays disabled.
 Codemode also exposes Pi's classifier and image model API using child-visible credentials; these calls can send data to providers and incur costs.

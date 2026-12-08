@@ -551,11 +551,11 @@ test("raw IDs isolate item views, preserve removal across snapshots, and invalid
   assert.ok(f.controls.item(rawId));
 });
 
-test("accepts eight maximum-size UTF-8 runtime jobs and rejects invalid snapshots atomically", () => {
+test("accepts 32 maximum-size UTF-8 runtime jobs and rejects invalid snapshots atomically", () => {
   const task = "界".repeat(Math.floor((50 * 1024) / 3));
   const tools = Array.from({ length: 64 }, (_, index) => `${index}${"界".repeat(126)}`);
   const model = "界".repeat(Math.floor((16 * 1024 - 1024) / 3));
-  const jobs = Array.from({ length: 8 }, (_, index) => ({
+  const jobs = Array.from({ length: 32 }, (_, index) => ({
     ...job,
     jobId: `job_${index}`,
     task,
@@ -564,8 +564,14 @@ test("accepts eight maximum-size UTF-8 runtime jobs and rejects invalid snapshot
     model,
   }));
   const f = fixture(jobs);
-  assert.equal(f.render().length, 9);
+  assert.equal(f.render().length, 10);
+  assert.match(f.render()[0] ?? "", /32 running · 0 queued · 23 not shown/u);
+  const first = f.controls.item("job_0");
+  assert.ok(first?.remove());
   const original = f.render();
+  assert.match(original[0] ?? "", /32 running · 0 queued · 23 not shown \(1 removed\)/u);
+  f.controller.update(f.ctx, { ...DEFAULT_SUBAGENT_SETTINGS, maxActiveJobs: 1 });
+  assert.deepEqual(f.render(), original);
   for (const invalid of [
     [...jobs, { ...job, jobId: "overflow" }],
     [{ ...job, task: "界".repeat(128 * 1024) }],

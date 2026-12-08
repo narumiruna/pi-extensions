@@ -59,6 +59,7 @@ test("defaults and missing loads do not create files or directories", async () =
     showJobId: false,
     showTools: false,
     showTiming: true,
+    maxActiveJobs: 8,
   });
   assert.deepEqual(store.settings, DEFAULT_SUBAGENT_SETTINGS);
   assert.deepEqual(await store.load(), { settings: DEFAULT_SUBAGENT_SETTINGS, diagnostics: [] });
@@ -109,6 +110,29 @@ test.each(keys)("ignores invalid %s values individually and reports diagnostics"
     assert.match(loaded.diagnostics[0] ?? "", new RegExp(`${key}.*boolean`, "u"));
     assert.deepEqual(await diskDocument(), { [key]: value, [otherKey]: otherValue });
   }
+});
+
+test("loads both active job limit bounds and saves the numeric preference without changing other fields", async () => {
+  await writeDocument({ maxActiveJobs: 1, showTools: true, future: { keep: true } });
+  assert.deepEqual(await store.load(), {
+    settings: { ...DEFAULT_SUBAGENT_SETTINGS, maxActiveJobs: 1, showTools: true },
+    diagnostics: [],
+  });
+  const saved = await store.save("maxActiveJobs", 32, signal());
+  assert.deepEqual(saved, { ...DEFAULT_SUBAGENT_SETTINGS, maxActiveJobs: 32, showTools: true });
+  assert.deepEqual(await diskDocument(), { maxActiveJobs: 32, showTools: true, future: { keep: true } });
+  assert.deepEqual(await new SubagentSettingsStore(path).load(), { settings: saved, diagnostics: [] });
+});
+
+test.each([0, 33, 1.5, "16", true, null])("invalid active job limit %j is not saved or applied", async (value) => {
+  const before = { maxActiveJobs: value, showTools: true };
+  await writeDocument(before);
+  const loaded = await store.load();
+  assert.deepEqual(loaded.settings, { ...DEFAULT_SUBAGENT_SETTINGS, showTools: true });
+  assert.match(loaded.diagnostics.join(" "), /maxActiveJobs.*integer from 1 to 32/u);
+  await assert.rejects(store.save("maxActiveJobs", value as number, signal()), /Invalid/u);
+  assert.deepEqual(store.settings, loaded.settings);
+  assert.deepEqual(await diskDocument(), before);
 });
 
 test("reports all invalid fields, not only the first one", async () => {
