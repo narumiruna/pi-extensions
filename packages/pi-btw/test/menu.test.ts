@@ -21,20 +21,25 @@ async function withMenu(
     ctx: ExtensionCommandContext;
     notifications: ReturnType<typeof createMockContext>["notifications"];
   }) => Promise<void>,
+  bindings?: ConstructorParameters<typeof KeybindingsManager>[1],
 ): Promise<void> {
   const directory = await mkdtemp(join(tmpdir(), "pi-btw-menu-test-"));
-  const tui = createTuiHarness({
-    width: 80,
-    rows: 24,
-    keybindings: new KeybindingsManager({
+  const keybindings = new KeybindingsManager(
+    {
       ...TUI_KEYBINDINGS,
       "app.thinking.cycle": { defaultKeys: "shift+tab" },
-    }) as never,
-  });
+      "app.message.copy": { defaultKeys: "ctrl+x" },
+      "app.session.new": { defaultKeys: [] },
+    },
+    bindings,
+  );
+  const tui = createTuiHarness({ width: 80, rows: 24, keybindings: keybindings as never });
+  const custom: ExtensionCommandContext["ui"]["custom"] = (factory, options) =>
+    tui.custom((host, theme, _keys, done) => factory(host, theme, keybindings as never, done), options);
   const mock = createMockContext({
     mode: "tui",
     hasUI: true,
-    custom: tui.custom,
+    custom,
     editorText: "draft",
   });
   try {
@@ -266,28 +271,38 @@ test.each([
   ["exit", "Exit shortcut", "ctrl+q", "Ctrl+Q"],
   ["cycleThinkingLevel", "Cycle thinking level shortcut", "f6", "F6"],
   ["bringToMain", "Bring to main shortcut", "f7", "F7"],
+  ["switchPane", "Switch pane shortcut", "f6", "F6"],
+  ["moveResizeWindow", "Move/resize window shortcut", "f10", "F10"],
+  ["minimizeWindow", "Minimize/restore window shortcut", "f4", "F4"],
   ["importMainUpdates", "Import main updates shortcut", "f12", "F12"],
 ])("BTW Settings edits and resets %s without changing the main draft", async (action, label, key, display) => {
   await withMenu(async ({ settingsPath, tui, ctx }) => {
+    const isOptIn = ["switchPane", "moveResizeWindow", "minimizeWindow"].includes(action);
+    const initial = isOptIn ? { layout: "floating", future: true, keybindings: { bringToMain: "f8" } } : {};
+    if (isOptIn) await writeFile(settingsPath, JSON.stringify(initial));
     const running = showBtwCommandMenu(ctx, {
       settingsPath,
       currentThinkingLevel: "low",
       availableThinkingLevels: ["off", "low"],
     });
-    await openSettings(tui);
-    tui.type(label);
-    tui.press("tui.select.confirm");
-    await vi.waitFor(() => assert.match(tui.render().join("\n"), /Edit key combination/));
-    tui.press("tui.select.confirm");
-    await vi.waitFor(() => assert.match(tui.render().join("\n"), /Type a key name/));
-    tui.type(key);
+    await openShortcut(tui, label);
+    if (isOptIn) {
+      const rendered = tui.render().join("\n");
+      assert.match(rendered, /Unbound/);
+      assert.match(rendered, /Clear shortcut/);
+    }
+    await enterShortcut(tui, key);
     tui.press("tui.input.submit");
     await vi.waitFor(() => assert.ok(tui.render().join("\n").includes(`Custom (${display})`)));
     assert.equal(JSON.parse(await readFile(settingsPath, "utf8")).keybindings[action], key);
     tui.press("tui.select.down");
     tui.press("tui.select.confirm");
     await vi.waitFor(() => assert.match(tui.render().join("\n"), /Pi BTW Settings/));
-    assert.deepEqual(JSON.parse(await readFile(settingsPath, "utf8")), {});
+    assert.deepEqual(JSON.parse(await readFile(settingsPath, "utf8")), initial);
+    if (isOptIn) {
+      tui.type(label);
+      assert.match(tui.render().join("\n"), /shortcut\s+Unbound/);
+    }
     tui.press("ctrl+c");
     assert.equal(await running, "closed");
     assert.equal(ctx.ui.getEditorText(), "draft");
@@ -384,6 +399,74 @@ test("Settings distinguishes a conflicting saved shortcut from its effective fal
     });
   });
 });
+
+test("Floating Settings shows saved Pi shortcut conflicts as unavailable and rejects a conflicting edit", async () => {
+  await withMenu(
+    async ({ settingsPath, tui, ctx, notifications }) => {
+      const initial = { layout: "floating", keybindings: { moveResizeWindow: "f6", minimizeWindow: "f4" } };
+      const contents = JSON.stringify(initial);
+      await writeFile(settingsPath, contents);
+      const running = showBtwCommandMenu(ctx, { settingsPath, currentThinkingLevel: "low" });
+      await openShortcut(tui, "Move/resize window shortcut");
+      const rendered = tui.render().join("\n");
+      assert.match(rendered, /Unavailable \(saved F6\)/);
+      assert.doesNotMatch(rendered, /Fallback/);
+      await enterShortcut(tui, "f10");
+      tui.press("tui.input.submit");
+      await vi.waitFor(() => {
+        assert.ok(
+          notifications.some(({ level, message }) => level === "error" && /conflicts.*Pi keybinding/.test(message)),
+        );
+      });
+      assert.equal(await readFile(settingsPath, "utf8"), contents);
+      tui.press("ctrl+c");
+      assert.equal(await running, "closed");
+    },
+    { "app.session.new": ["f6", "f10"] },
+  );
+});
+
+test.each(["floating", "right-pane"] as const)(
+  "%s Settings checks shortcuts with that layout's copy policy",
+  async (layout) => {
+    await withMenu(
+      async ({ settingsPath, tui, ctx, notifications }) => {
+        const initial = { layout, fullscreenCopyOnSelect: false };
+        await writeFile(settingsPath, JSON.stringify(initial));
+        const running = showBtwCommandMenu(ctx, { settingsPath, currentThinkingLevel: "low" });
+        await openShortcut(tui, "Exit shortcut");
+        await enterShortcut(tui, "f12");
+        tui.press("tui.input.submit");
+        if (layout === "floating") {
+          await vi.waitFor(() => assert.match(tui.render().join("\n"), /Custom \(F12\)/));
+          assert.deepEqual(JSON.parse(await readFile(settingsPath, "utf8")), {
+            ...initial,
+            keybindings: { exit: "f12" },
+          });
+        } else {
+          await vi.waitFor(() => assert.ok(notifications.some(({ level }) => level === "error")));
+          assert.deepEqual(JSON.parse(await readFile(settingsPath, "utf8")), initial);
+        }
+        tui.press("ctrl+c");
+        assert.equal(await running, "closed");
+      },
+      { "app.message.copy": "f12" },
+    );
+  },
+);
+
+async function openShortcut(tui: ReturnType<typeof createTuiHarness>, label: string): Promise<void> {
+  await openSettings(tui);
+  tui.type(label);
+  tui.press("tui.select.confirm");
+  await vi.waitFor(() => assert.match(tui.render().join("\n"), /Edit key combination/));
+}
+
+async function enterShortcut(tui: ReturnType<typeof createTuiHarness>, key: string): Promise<void> {
+  tui.press("tui.select.confirm");
+  await vi.waitFor(() => assert.match(tui.render().join("\n"), /Type a key name/));
+  tui.type(key);
+}
 
 async function openSettings(tui: ReturnType<typeof createTuiHarness>): Promise<void> {
   await tui.waitForOpen();

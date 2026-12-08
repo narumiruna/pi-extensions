@@ -32,6 +32,8 @@ test.each([
   { cycleThinkingLevel: "ctrl+f1" },
   { bringToMain: "\u001b" },
   { switchPane: "meta+x" },
+  { moveResizeWindow: [] },
+  { minimizeWindow: "meta+x" },
   { importMainUpdates: "meta+x" },
 ])("invalid keybindings protect the file from writes: %j", async (keybindings) => {
   assert.equal(normalizeBtwSettings({ keybindings }), undefined);
@@ -78,11 +80,14 @@ test("keybinding writes normalize reads, preserve nested unknowns and reset only
   });
 });
 
-test.each(["switchPane", "importMainUpdates"] as const)(
+test.each(["switchPane", "moveResizeWindow", "minimizeWindow", "importMainUpdates"] as const)(
   "%s overrides use the existing atomic store and preserve nested unknown fields",
   async (action) => {
     await withSettings(async (path) => {
-      const original = JSON.stringify({ future: true, keybindings: { [action]: "f9", future: { keep: true } } });
+      const original = JSON.stringify({
+        future: true,
+        keybindings: { [action]: "f9", exit: "ctrl+q", future: { keep: true } },
+      });
       await writeFile(path, original);
       await assert.rejects(
         updateBtwSettings(
@@ -98,11 +103,14 @@ test.each(["switchPane", "importMainUpdates"] as const)(
       );
       assert.equal(await readFile(path, "utf8"), original);
       await updateBtwSettings({ keybindings: { [action]: "F10" } }, { settingsPath: path });
-      assert.deepEqual(await readBtwSettings(path), { kind: "loaded", settings: { keybindings: { [action]: "f10" } } });
+      assert.deepEqual(await readBtwSettings(path), {
+        kind: "loaded",
+        settings: { keybindings: { [action]: "f10", exit: "ctrl+q" } },
+      });
       await updateBtwSettings({ keybindings: { [action]: undefined } }, { settingsPath: path });
       assert.deepEqual(JSON.parse(await readFile(path, "utf8")), {
         future: true,
-        keybindings: { future: { keep: true } },
+        keybindings: { exit: "ctrl+q", future: { keep: true } },
       });
       assert.deepEqual(await readdir(join(path, "..")), ["pi-btw.json"]);
     });

@@ -10,6 +10,10 @@ import type { MenuContext, RunMenuResult } from "@narumitw/pi-tui-kit";
 import {
   BTW_SHORTCUT_ACTIONS,
   type BtwShortcutAction,
+  type BtwShortcuts,
+  getBtwFloatingShortcutBlockers,
+  isBtwFloatingWindowShortcut,
+  isBtwOptInShortcut,
   normalizeBtwKey,
   resolveBtwShortcuts,
   validateBtwShortcutEdit,
@@ -124,37 +128,50 @@ export async function showBtwCommandMenu(
   let startSelected = false;
   let treeSelected = false;
   let resumedThreadId: string | undefined;
-  let keybindings: KeybindingsManager | undefined;
+  let shortcutHost: { tui: TUI; keybindings: KeybindingsManager } | undefined;
   let shortcut: BtwShortcutAction = "exit";
   const shortcutLabels: Record<BtwShortcutAction, string> = {
     exit: "Exit shortcut",
     cycleThinkingLevel: "Cycle thinking level shortcut",
     bringToMain: "Bring to main shortcut",
     switchPane: "Switch pane shortcut",
+    moveResizeWindow: "Move/resize window shortcut",
+    minimizeWindow: "Minimize/restore window shortcut",
     importMainUpdates: "Import main updates shortcut",
   };
-  const shortcutValue = (settings: BtwSettings, action: BtwShortcutAction): string => {
-    if (!keybindings) return "Default";
-    const effective = resolveBtwShortcuts(settings.keybindings, keybindings, effectiveFullscreenCopyOnSelect(settings));
+  const shortcutPolicy = (settings: BtwSettings) => {
+    if (!shortcutHost) return undefined;
+    const { tui, keybindings } = shortcutHost;
+    const floating = effectiveBtwLayout(settings) === "floating";
+    return [
+      keybindings,
+      floating || effectiveFullscreenCopyOnSelect(settings),
+      floating ? getBtwFloatingShortcutBlockers(tui, keybindings) : undefined,
+    ] as const;
+  };
+  const settingsShortcuts = (settings: BtwSettings) => {
+    const policy = shortcutPolicy(settings);
+    return policy && resolveBtwShortcuts(settings.keybindings, ...policy);
+  };
+  const shortcutValue = (settings: BtwSettings, action: BtwShortcutAction, effective?: BtwShortcuts): string => {
     const configured = settings.keybindings?.[action];
+    if (configured === undefined && isBtwOptInShortcut(action)) return "Unbound";
+    if (!effective) return "Default";
     if (configured !== undefined && !effective.keys[action].includes(configured)) {
-      return `Fallback (${effective.label(action)}; saved ${formatKeyLabel(configured)})`;
+      const saved = formatKeyLabel(configured);
+      if (!effective.keys[action].length) return `Unavailable (saved ${saved})`;
+      return `Fallback (${effective.label(action)}; saved ${saved})`;
     }
     const source = configured === undefined ? (action === "cycleThinkingLevel" ? "Inherit Pi" : "Default") : "Custom";
     return `${source} (${effective.label(action)})`;
   };
   const saveShortcut = async (state: BtwMenuState, value: string | undefined, signal: AbortSignal) => {
-    if (!keybindings || state.kind !== "valid" || signal.aborted) return { kind: "rejected" } as const;
+    if (!shortcutHost || state.kind !== "valid" || signal.aborted) return { kind: "rejected" } as const;
     const action = shortcut;
-    const manager = keybindings;
-    const validate = (settings: BtwSettings) =>
-      validateBtwShortcutEdit(
-        action,
-        value,
-        settings.keybindings ?? {},
-        manager,
-        effectiveFullscreenCopyOnSelect(settings),
-      );
+    const validate = (settings: BtwSettings) => {
+      const policy = shortcutPolicy(settings);
+      return policy && validateBtwShortcutEdit(action, value, settings.keybindings ?? {}, ...policy);
+    };
     const error = validate(state.settings);
     if (error) {
       notifySafely(ctx, error, "error");
@@ -390,59 +407,67 @@ export async function showBtwCommandMenu(
         viewportSize: 10,
         hint: "back",
       }),
-      settings: ({ state }) => ({
-        kind: "settings",
-        title: "Pi BTW Settings",
-        lines: [`User settings · ${displaySettingsPath}`],
-        items: [
-          {
-            id: "model",
-            label: "Model",
-            description: "Choose the model for future pi-btw side threads without changing the main session.",
-            currentValue: displayModelValue(state.settings),
-            action: "open-model",
-          },
-          {
-            id: "thinkingLevel",
-            label: "Thinking level",
-            description: `Set the starting level for future pi-btw side threads. Currently ${currentMainThinkingLevel(state.settings)}.`,
-            currentValue: displayThinkingLevel(state.settings),
-            values: [SAME_AS_MAIN_THREAD, ...thinkingLevels(state.settings)],
-            action: "set-thinking",
-          },
-          {
-            id: "rememberThinkingLevelChanges",
-            label: "Remember thinking level changes",
-            description: "Save shortcut changes for fixed thinking levels to pi-btw.json.",
-            currentValue: effectiveRememberThinkingLevelChanges(state.settings) ? "On" : "Off",
-            values: ["On", "Off"],
-            action: "set-remember",
-          },
-          {
-            id: "fullscreenCopyOnSelect",
-            label: "Copy selection automatically",
-            description: "Copy mouse selections immediately instead of with the configured copy key.",
-            currentValue: effectiveFullscreenCopyOnSelect(state.settings) ? "On" : "Off",
-            values: ["On", "Off"],
-            action: "set-fullscreen-copy",
-          },
-          {
-            id: "layout",
-            label: "Side-thread layout",
-            description: "Use the full workspace, a pane beside the main thread, or a movable floating window.",
-            currentValue: BTW_LAYOUT_LABELS[effectiveBtwLayout(state.settings)],
-            values: BTW_LAYOUT_VALUES,
-            action: "set-layout",
-          },
-          ...BTW_SHORTCUT_ACTIONS.map((action) => ({
-            id: action,
-            label: shortcutLabels[action],
-            description: "Edit a BTW-only key combination or restore its default. Ctrl+C always hard-cancels.",
-            currentValue: shortcutValue(state.settings, action),
-            action: "edit-shortcut" as const,
-          })),
-        ],
-      }),
+      settings: ({ state }) => {
+        const shortcuts = settingsShortcuts(state.settings);
+        const floating = effectiveBtwLayout(state.settings) === "floating";
+        return {
+          kind: "settings",
+          title: "Pi BTW Settings",
+          lines: [`User settings · ${displaySettingsPath}`],
+          items: [
+            {
+              id: "model",
+              label: "Model",
+              description: "Choose the model for future pi-btw side threads without changing the main session.",
+              currentValue: displayModelValue(state.settings),
+              action: "open-model",
+            },
+            {
+              id: "thinkingLevel",
+              label: "Thinking level",
+              description: `Set the starting level for future pi-btw side threads. Currently ${currentMainThinkingLevel(state.settings)}.`,
+              currentValue: displayThinkingLevel(state.settings),
+              values: [SAME_AS_MAIN_THREAD, ...thinkingLevels(state.settings)],
+              action: "set-thinking",
+            },
+            {
+              id: "rememberThinkingLevelChanges",
+              label: "Remember thinking level changes",
+              description: "Save shortcut changes for fixed thinking levels to pi-btw.json.",
+              currentValue: effectiveRememberThinkingLevelChanges(state.settings) ? "On" : "Off",
+              values: ["On", "Off"],
+              action: "set-remember",
+            },
+            {
+              id: "fullscreenCopyOnSelect",
+              label: "Copy selection automatically",
+              description: "Copy mouse selections immediately instead of with the configured copy key.",
+              currentValue: effectiveFullscreenCopyOnSelect(state.settings) ? "On" : "Off",
+              values: ["On", "Off"],
+              action: "set-fullscreen-copy",
+            },
+            {
+              id: "layout",
+              label: "Side-thread layout",
+              description: "Use the full workspace, a pane beside the main thread, or a movable floating window.",
+              currentValue: BTW_LAYOUT_LABELS[effectiveBtwLayout(state.settings)],
+              values: BTW_LAYOUT_VALUES,
+              action: "set-layout",
+            },
+            ...BTW_SHORTCUT_ACTIONS.filter((action) => floating || !isBtwFloatingWindowShortcut(action)).map(
+              (action) => ({
+                id: action,
+                label: shortcutLabels[action],
+                description: isBtwOptInShortcut(action)
+                  ? "Set or clear a BTW-only key combination. Ctrl+C always hard-cancels."
+                  : "Edit a BTW-only key combination or restore its default. Ctrl+C always hard-cancels.",
+                currentValue: shortcutValue(state.settings, action, shortcuts),
+                action: "edit-shortcut" as const,
+              }),
+            ),
+          ],
+        };
+      },
       model: ({ state }) => ({
         kind: "choice",
         title: "Pi BTW Model",
@@ -463,10 +488,17 @@ export async function showBtwCommandMenu(
       shortcut: ({ state }) => ({
         kind: "actions",
         title: shortcutLabels[shortcut],
-        lines: [shortcutValue(state.settings, shortcut), "Ctrl+C always hard-cancels BTW."],
+        lines: [
+          shortcutValue(state.settings, shortcut, settingsShortcuts(state.settings)),
+          "Ctrl+C always hard-cancels BTW.",
+        ],
         items: [
           { id: "edit", label: "Edit key combination…", to: "shortcut-input" },
-          { id: "reset", label: "Restore default", action: "reset-shortcut" },
+          {
+            id: "reset",
+            label: isBtwOptInShortcut(shortcut) ? "Clear shortcut" : "Restore default",
+            action: "reset-shortcut",
+          },
         ],
         hint: "back",
       }),
@@ -596,8 +628,8 @@ export async function showBtwCommandMenu(
   const result = await runBtwMenuPreservingEditor(
     ctx,
     (menuContext) => runMenu(menuContext, menu, { getState: loadState, signal: ctx.signal }),
-    (manager) => {
-      keybindings = manager;
+    (keybindings, tui) => {
+      shortcutHost = { tui, keybindings };
     },
   );
   if (result.kind !== "closed" || result.reason !== "close") return "closed";
@@ -642,7 +674,7 @@ export async function showBtwCustomPreservingEditor<T>(
 export async function runBtwMenuPreservingEditor(
   ctx: ExtensionCommandContext,
   run: (menuContext: MenuContext) => Promise<RunMenuResult>,
-  onKeybindings?: (keybindings: KeybindingsManager) => void,
+  onHost?: (keybindings: KeybindingsManager, tui: TUI) => void,
 ): Promise<RunMenuResult> {
   if (ctx.signal?.aborted) return { kind: "stale" };
   let liveEditorText = ctx.ui.getEditorText();
@@ -654,7 +686,7 @@ export async function runBtwMenuPreservingEditor(
           ctx.signal?.aborted
             ? Promise.resolve(undefined as Value)
             : target.custom<Value>((tui, theme, keybindings, done) => {
-                onKeybindings?.(keybindings);
+                onHost?.(keybindings, tui);
                 return factory(tui, theme, keybindings, (value) => {
                   try {
                     if (ctx.signal?.aborted) {

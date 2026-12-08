@@ -17,7 +17,7 @@ Only context you explicitly bring back is loaded into the main editor.
 - Keeps side questions and answers out of the main conversation by default.
 - Brings back the latest answer, a question suffix, an exact range, or the complete thread only when requested.
 - Uses Pi's current model and thinking level or saved pi-btw choices.
-- Offers BTW-only exit, thinking-cycle, bring-to-main, and pane-switch keybindings.
+- Offers BTW-only shortcuts, including opt-in keyboard controls for focus, move/resize, and minimize/restore.
 
 ## 📦 Install
 
@@ -121,10 +121,13 @@ Pi-btw does not inherit Pi core's setting of the same name because Pi's public e
 
 Choose `/btw` → **Settings** → **Side-thread layout**. The change applies the next time a new or resumed side thread opens.
 Accepted `layout` values are `fullscreen` (default), `left-pane`, `right-pane`, and `floating`.
-**Floating** opens a movable window over the main conversation. Use the pane-switch key in either Pi mode, or click the main editor or BTW title in Pi fullscreen mode. Switching focus keeps the window at the same size and position. Use the window controls to minimize it. See the [floating window controls](./docs/workflows.md#floating-window).
+**Floating** opens a movable window above the main conversation. In Pi fullscreen mode, click the exposed main editor or the `BTW` title to switch focus without a keyboard shortcut. In Pi regular mode, close the window to return to the main editor unless you configure a usable pane-switch key. A configured key works in either Pi mode if Pi can transfer focus safely.
+The window stays above the main view at the same size and position when focus changes. Its only title text is `BTW`: the title is bold and the border uses the theme's accent color when focused; otherwise the title is regular and the border is neutral.
+The window icons remain clickable in Pi fullscreen mode. Keyboard maximize/restore is separate and still prefers F5. See the [floating window controls](./docs/workflows.md#floating-window).
+
 The split pane names identify the side thread's position; the other pane reuses Pi's native main-thread rendering at pane width and stays current while BTW is open.
-A single muted divider separates the panes; click either pane or use the pane-switch shortcut to move keyboard focus.
-The footer below the editor shows **BTW focus** or **Main focus** and the available switch key.
+A single muted divider separates the panes; click either pane or use a configured pane-switch shortcut to move keyboard focus.
+The footer below the editor shows **BTW focus** or **Main focus** and shows the switch-key hint only when a configured key is usable.
 Main-focus submissions use Pi's normal submission and steering behavior without closing BTW, including when the workspace opens while the main agent is idle.
 The footer also shows the selected side model and thinking level when space permits; narrow or short views omit optional fields and hints before the active input row.
 Drag the divider with the primary mouse button to resize both panes.
@@ -137,8 +140,9 @@ Pane layouts collapse to the side thread alone below 80 terminal columns and ret
 
 ### Keybindings
 
-Open `/btw` → **Settings**, select a shortcut row, then choose **Edit key combination…** or **Restore default**.
-Type a key name such as `ctrl+q` or `f6`; this is not a key-recording prompt.
+Open `/btw` → **Settings**, select a shortcut row, and choose **Edit key combination…**. Type a key name such as `ctrl+q` or `f6`; this is not a key-recording prompt.
+The **Move/resize window shortcut** and **Minimize/restore window shortcut** rows appear only when **Side-thread layout** is set to **Floating**.
+The three opt-in actions show **Unbound** when not configured. Choose **Clear shortcut** on one of those rows to remove only its override. Other shortcut rows use **Restore default**.
 Changes save immediately and apply when opening or resuming BTW, without `/reload`. Escape cancels an unfinished edit, not earlier saves.
 The literal `/btw settings` remains a side question, not a settings subcommand.
 
@@ -147,32 +151,35 @@ The literal `/btw settings` remains a side question, not a settings subcommand.
 | `exit` | `ctrl+c` | Cancel and leave the side-thread workspace, including its nested dialogs. |
 | `cycleThinkingLevel` | Inherit Pi's `app.thinking.cycle` | Cycle supported levels while composing or generating. |
 | `bringToMain` | `ctrl+r` | Open the bring-to-main chooser after a completed answer. |
-| `switchPane` | First available `f6`, `f7`, or `f8` | Switch focus between BTW and the main editor in floating or split layouts. |
+| `switchPane` | Unbound | Switch focus between BTW and the main editor in floating or split layouts. |
+| `moveResizeWindow` | Unbound | Enter or exit keyboard adjustment mode in a normal-sized floating window. |
+| `minimizeWindow` | Unbound | Minimize the floating window or restore it. |
 | `importMainUpdates` | First available `f9`, `f10`, or `f11` | Preview and confirm main updates while the side composer is idle. |
 
-For example, merge these overrides into `pi-btw.json`:
+For example, to use F6 to switch, F12 to move or resize, and F4 to minimize or restore, merge these overrides into `pi-btw.json` if the keys are free:
 
 ```json
 {
   "keybindings": {
-    "exit": "ctrl+q",
-    "cycleThinkingLevel": "f6",
-    "bringToMain": "f7"
+    "switchPane": "f6",
+    "moveResizeWindow": "f12",
+    "minimizeWindow": "f4"
   }
 }
 ```
+
+You can also explicitly set the former choices, `f6`, `f10`, and `f4`, for these actions, respectively, if they do not conflict with Pi or BTW bindings. For example, `importMainUpdates` can still fall back to `f10` when `f9` is unavailable and `f10` is free.
 
 Each override accepts one Pi key name with optional `ctrl`, `shift`, `alt`, and `super` modifiers; modifier order and letter case do not matter.
 Letters, digits, Pi special keys and symbols are recognized, except the literal `+`, which Pi's matcher cannot parse as a base key.
 Function keys `f1`–`f12` and Escape accept no modifiers; Clear accepts only no modifier, Shift, or Ctrl.
 Actual availability depends on the terminal; `super` and some modified combinations require extended keyboard reporting.
 
-New overrides cannot take ordinary typing keys or conflict with BTW actions, Pi editing, selection, search, scrolling, or enabled manual-copy bindings.
+Settings rejects ordinary typing keys and keys that conflict with another BTW action or a reserved Pi binding in the selected layout. Reserved bindings include editing, selection, search, scrolling, and enabled manual copy; the floating layout also reserves Pi application bindings.
 Pi's explicitly configured printable thinking shortcuts remain inherited for compatibility.
-If a saved override becomes conflicting, BTW warns and uses an available default; if none is usable, that shortcut is unavailable and its activation hint is omitted.
-The pane-switch action uses only the first available fallback and does not displace an existing BTW override or inherited Pi thinking shortcut.
-It has no effect in the fullscreen-only layout or in a split that has collapsed to one pane. An unrelated dialog or overlay keeps its focus.
-An explicitly unbound Pi thinking action stays unbound. Remove an override field to restore its default; neither saving nor resetting modifies Pi's global keybindings.
+If a saved key for an opt-in action later conflicts, Settings marks it **Unavailable**. BTW does not replace it with another key. Other actions can still use their available defaults. An unavailable shortcut has no activation hint.
+The pane-switch action has no effect in the fullscreen-only layout or in a split that has collapsed to one pane. An unrelated dialog or overlay keeps its focus.
+An explicitly unbound Pi thinking action stays unbound. When editing `pi-btw.json` directly, remove an override field to restore its default. Neither saving nor resetting modifies Pi's global keybindings.
 **Ctrl+C cancels BTW when it has focus**, even after configuring another exit key. With Main focus in a floating workspace, Ctrl+C keeps Pi's native action. Shortcut handling does not interpret bracketed-paste payloads as commands.
 
 ### Persistence

@@ -4,6 +4,7 @@ Use the existing built package, a local provider, and an isolated Unix PTY.
 The default six-case handoff matrix always runs unchanged.
 Add --main-submission or --opened-while-streaming for more split-pane routes.
 Add --floating-switch for idle and gated main runs with floating BTW in both modes.
+The fixture binds F6 for split and regular floating routes, not for fullscreen mouse routes.
 Keep all runtime fixtures and transcripts outside the repository, also on failure.
 """
 
@@ -29,9 +30,11 @@ ANSI = re.compile(r"\x1b\][^\x07]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]")
 ALT_ROW = re.compile(rb"\x1b\[(\d+);1H\x1b\[2K(.*?)(?=\x1b\[(?:\d+;\d+H|\?25[hl]|\?2026l)|\Z)",
                      re.DOTALL)
 FRAME_END = b"\x1b[?2026l"
+FLOATING_TITLE = re.compile(r"╭╴ ?(BTW) ╶─+[^╮\r\n]*╮")
 HEIGHT, WIDTH = 40, 140
 F6 = b"\x1b[17~"
 QUESTION = "BTW_PTY_ONLY_QUESTION"
+SIDE_DRAFT = "SIDE_PTY_ONLY_DRAFT"
 
 
 def click(x, y):
@@ -196,7 +199,10 @@ def smoke(mode, layout, extension, scenario="default", opening="direct"):
     agent = work / "agent"
     agent.mkdir()
     settings = agent / "pi-btw.json"
-    settings.write_text(json.dumps({"layout": layout, "fullscreenCopyOnSelect": False}))
+    btw_settings = {"layout": layout, "fullscreenCopyOnSelect": False}
+    if layout != "fullscreen" and not mouse:
+        btw_settings["keybindings"] = {"switchPane": "f6"}
+    settings.write_text(json.dumps(btw_settings))
     original_settings = settings.read_bytes()
     (agent / "settings.json").write_text(json.dumps({"tuiMode": mode, "quietStartup": True}))
     # Use a documented non-default binding, independent of WSL/macOS defaults.
@@ -242,16 +248,43 @@ def smoke(mode, layout, extension, scenario="default", opening="direct"):
                 return row + 1  # Convert to a 1-based mouse coordinate.
         raise AssertionError(f"{work.name}: could not locate the painted native editor: {screen[-10:]}")
 
-    def title_position(focus):
-        for y, line in enumerate(painted_rows(), 1):
-            col = line.find(focus)
-            if col >= 0 and "F6 switch" in line:
-                # The fixture uses ASCII text plus single-cell frame glyphs. Also count
-                # wide glyphs and combining marks if there is transcript text to the left.
-                prefix_cells = sum(2 if unicodedata.east_asian_width(c) in "WF" else 1
-                                   for c in line[:col] if not unicodedata.combining(c))
-                return prefix_cells + 1, y
+    def cells(text):
+        return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1
+                   for c in text if not unicodedata.combining(c))
+
+    def floating_geometry():
+        # The fixed title identifies the frame, not occurrences of BTW in the transcript.
+        screen = painted_rows()
+        for top, line in enumerate(screen):
+            title = FLOATING_TITLE.search(line)
+            if not title:
+                continue
+            left = cells(line[:title.start()])
+            width = cells(title[0])
+            rule = f"╰{'─' * (width - 2)}╯"
+            for bottom, row in enumerate(screen[top + 1:], top + 1):
+                col = row.find(rule)
+                if col >= 0 and cells(row[:col]) == left:
+                    click_point = (cells(line[:title.start(1)]) + 1, top + 1)
+                    return click_point, width, bottom - top + 1
         return None
+
+    def floating_draft(draft):
+        screen = painted_rows() if mouse else text().splitlines()
+        return any(re.search(rf"│ *{re.escape(draft)} *│", line) for line in screen)
+
+    def floating_main_draft(draft):
+        if mouse:
+            return painted_rows()[main_editor_row() - 1].strip() == draft
+        return any(line.strip() == draft for line in text().splitlines())
+
+    def split_draft(draft, *, side):
+        on_left = side == (layout == "left-pane")
+        for line in painted_rows():
+            left, divider, right = line.partition("│")
+            if divider and (left if on_left else right).strip() == draft:
+                return True
+        return False
 
     def until(predicate, label):
         while not predicate():
@@ -268,6 +301,14 @@ def smoke(mode, layout, extension, scenario="default", opening="direct"):
         nonlocal mark
         mark = len(output)
         os.write(master, data)
+
+    def submit_main(prompt, switch):
+        if floating:
+            send(f"{prompt}\r".encode())
+        else:
+            send(switch + prompt.encode())
+            until(lambda: split_draft(prompt, side=False), "draft in split Main editor")
+            send(b"\r")
 
     def rows():
         return [int(n) for n in re.findall(r"btw-pty-row-(\d{3})", text())]
@@ -304,36 +345,32 @@ def smoke(mode, layout, extension, scenario="default", opening="direct"):
             send(b"/btw\r")
             until(lambda: "Start side thread" in text(), "BTW manager")
             send(b"\r")  # Select the first manager action, not a direct question route.
-            until(lambda: "BTW focus" in text(), "empty side-thread composer")
+            until(lambda: "Enter send" in text(), "empty side-thread composer")
             send(f"{QUESTION}\r".encode())
         else:
             send(f"/btw {QUESTION}\r".encode())
         until(lambda: "btw-pty-row-099" in text(), "last answer row")
         if floating:
             assert starts() == parent_starts, "Floating BTW started another terminal"
-            until(lambda: "BTW focus" in text() and "F6 switch" in text(), "focused floating title")
-            side_draft = "SIDE_PTY_ONLY_DRAFT"
-            send(side_draft.encode())
-            until(lambda: side_draft in text(), "initial BTW draft")
+            until(lambda: floating_geometry() if mouse else FLOATING_TITLE.search(text()), "floating BTW title")
+            send(SIDE_DRAFT.encode())
+            until(lambda: floating_draft(SIDE_DRAFT), "initial draft in floating BTW editor")
             discard = "MAIN_PTY_DISCARD_WITH_CTRL_C"
             switch = F6
             if mouse:
-                btw_title = title_position("BTW focus")
-                assert btw_title is not None, "BTW title was not visible before switching"
+                btw_geometry = floating_geometry()
+                assert btw_geometry is not None, "BTW frame was not visible before switching"
                 editor_y = main_editor_row()
                 assert not painted_rows()[editor_y - 1], "BTW draft was routed to Main"
                 switch = click(5, editor_y)
             send(switch + discard.encode())
-            until(lambda: "Main focus" in text() and discard in text(), "Main focus and draft")
+            until(lambda: floating_main_draft(discard), "draft in native Main editor")
             if mouse:
-                assert title_position("Main focus") == btw_title, "BTW moved when Main received focus"
-                screen = painted_rows()
-                assert any(side_draft in line for line in screen), "BTW collapsed when Main received focus"
-                assert not any("BTW · F6 switch" in line for line in screen), "BTW printed a Main footer hint"
-                editor_y = main_editor_row()
-                assert discard in painted_rows()[editor_y - 1], "Main editor did not receive typing"
-                send(click(1, editor_y) + b"PREFIX_")
-                until(lambda: f"PREFIX_{discard}" in painted_rows()[editor_y - 1],
+                assert floating_geometry() == btw_geometry, "BTW bounds changed when Main received focus"
+                assert floating_draft(SIDE_DRAFT), "BTW lost its draft when Main received focus"
+                assert not any("F6 switch" in line for line in painted_rows()), "Unbound F6 shown in mouse route"
+                send(click(1, main_editor_row()) + b"PREFIX_")
+                until(lambda: floating_main_draft(f"PREFIX_{discard}"),
                       "native mouse caret placement before Main draft")
             send(b"\x03")
             until(lambda: output.rfind(FRAME_END) >= mark and
@@ -344,38 +381,41 @@ def smoke(mode, layout, extension, scenario="default", opening="direct"):
             assert starts() >= 2, "No dedicated terminal start"
         if main:
             open_starts = starts()
-            if not floating:
-                send(F6)  # The first available default pane switch.
-                until(lambda: "Main focus" in text(), "Main pane focus")
+            switch = b"" if floating else F6
             if streaming:
                 assert not completed("seed"), "Gated main completed before BTW opened"
-                send(f"{steer}\r".encode())
+                submit_main(steer, switch)
+                switch = b""
                 until(lambda: any(item["text"] == steer and item.get("streamingBehavior") == "steer"
                                   for item in record()["inputs"]), "native main steering acceptance")
                 assert not completed("seed"), "Steering was not submitted during the main run"
                 (work / "release-main").write_text("release")
                 until(lambda: completed("seed") and completed("steer") and
                       settled("LOCAL_COMPLETED_STEER"), "gated main and steering agent_settled")
-            send(f"{main}\r".encode())
+            submit_main(main, switch)
             until(lambda: completed("main") and settled("LOCAL_COMPLETED_MAIN"),
                   "new main provider completion and agent_settled while BTW remains open")
             assert starts() == open_starts, "Terminal restarted before main completion"
             if floating:
                 switch = F6
                 if mouse:
-                    until(lambda: title_position("Main focus") == btw_title, "BTW title at its original position")
-                    switch = click(*btw_title)
+                    until(lambda: floating_geometry() == btw_geometry, "BTW frame at its original bounds")
+                    switch = click(*btw_geometry[0])
                 suffix = "_RETAINED"
                 send(switch + suffix.encode())
-                until(lambda: "BTW focus" in text() and side_draft + suffix in text(),
-                      "side focus and retained draft after main settlement")
+                until(lambda: floating_draft(SIDE_DRAFT + suffix), "retained draft edited in floating BTW")
+                if mouse:
+                    assert floating_geometry() == btw_geometry, "BTW bounds changed when focus returned"
             else:
-                send(F6)
-                until(lambda: "BTW focus" in text(), "side focus after main settlement")
+                send(F6 + SIDE_DRAFT.encode())
+                until(lambda: split_draft(SIDE_DRAFT, side=True), "draft in split BTW editor after main settlement")
+                send(b"\x15")
+                until(lambda: not split_draft(SIDE_DRAFT, side=True), "split BTW draft cleared")
         if floating:
             send(b"\x03")
             until(lambda: output.rfind(FRAME_END) >= mark and
-                  (not mouse or title_position("BTW focus") is None), "floating close redraw")
+                  (not mouse or not any(FLOATING_TITLE.search(line) for line in painted_rows())),
+                  "floating close redraw")
             assert starts() == parent_starts, "Closing floating BTW restarted the terminal"
         else:
             send(b"\x1b[5~")

@@ -117,9 +117,7 @@
 "packages/pi-btw/src/keybindings.ts"	8856614d234d3541b028f347abc168e6186a0d8a6188b07f695c5c060f0de6d9
 "packages/pi-btw/src/keybindings.ts"	a606923c15060d5fff925e1863b185da776b40d8b3e09c49c117a1c15ff445cf
 "packages/pi-btw/src/keybindings.ts"	ac7f371f69e34b4879d6c42bf87367dea6255cf487365ea2b93926b7b5e0ab9d
-"packages/pi-btw/src/keybindings.ts"	ad5aee9c01220b57c968e32951a073d536c70f4f55a4cbc1cd816e5815b77afd
 "packages/pi-btw/src/keybindings.ts"	b22948a823277a3b284cad5315b40f7bcc82f1a8599135ddb78153eb3832b48d
-"packages/pi-btw/src/keybindings.ts"	b8fc4351386b81284adbd3ec4834be1dbb763c30ece4e180d4aa1ce7e2c40ff1
 "packages/pi-btw/src/keybindings.ts"	ccb6e4f1f3bc5357371826dcb896d1fe1d276a952d33dd18dddc19322dcbdcdb
 "packages/pi-btw/src/keybindings.ts"	cfc784dcd520dcdd2c69f0e61730507aa24fa55bd43ccea1229203d5fc32556d
 "packages/pi-btw/src/keybindings.ts"	d1bf8909e9abd428a9e0899a9c9cd0802ce120c1ebfb4a69757b3efb9fc99db5
