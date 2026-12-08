@@ -42,7 +42,7 @@ const QUESTION = {
     },
   ],
 };
-const DISCUSSION_KEY_INPUT = "\u001b[115;3u";
+const DISCUSSION_KEY_INPUT = "\u001b[115;6u";
 const NESTED = "discussion_fixture_nested";
 const SIBLING = "discussion_fixture_sibling";
 const NEXT_TEXT = "We can discuss the trade-offs in plain text. Which constraint matters most?";
@@ -247,7 +247,7 @@ async function createRuntime(options: { queued?: boolean }) {
     await live.prompt("/plan start");
     assert.equal(faux.state.callCount, 0);
     assert.equal(harness.openCount, 0);
-    assert.equal(listeners.size, 2, "only the Alt+S and F4 session input guards are installed while idle");
+    assert.equal(listeners.size, 2, "only the Ctrl+Shift+S and F4 session input guards are installed while idle");
 
     return {
       session: live,
@@ -307,14 +307,14 @@ async function switchQuestionToDiscussion(f: Fixture, scenario: Scenario, queued
       }),
     ]);
     assert.match(f.tui.render().join("\n"), /How broad should the change be/);
-    assert.equal(f.listeners.size, 3, "the questionnaire adds its scoped Alt+S listener");
+    assert.equal(f.listeners.size, 3, "the questionnaire adds its scoped Ctrl+Shift+S listener");
     if (queued) {
       assert.equal(await f.session.followUp("queued user follow-up"), "queued");
       assert.equal(f.session.pendingMessageCount, 1);
     }
     let consumed = false;
     // Pi delivers raw terminal listeners before registered editor shortcuts.
-    // Do not send Alt+S directly to the questionnaire component.
+    // Do not send Ctrl+Shift+S directly to the questionnaire component.
     for (const listener of [...f.listeners]) {
       if (listener(DISCUSSION_KEY_INPUT)?.consume) {
         consumed = true;
@@ -469,7 +469,7 @@ test("real Pi restores a durably committed interaction when fire-and-forget publ
 });
 
 for (const scenario of ["standalone", "parallel", "nested"] as const) {
-  test(`real Pi ${scenario} question stops on Alt+S and the next user turn stays plain text`, async () => {
+  test(`real Pi ${scenario} question stops on Ctrl+Shift+S and the next user turn stays plain text`, async () => {
     await withRuntime(async (f) => {
       await switchQuestionToDiscussion(f, scenario);
       assert.equal(f.ui.getEditorText(), "existing main draft");

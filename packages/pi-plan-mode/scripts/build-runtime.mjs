@@ -21,9 +21,11 @@ export const { buildRuntime, validateEagerGraph, validateGeneratedFiles, publish
     "src/settings-menu.ts",
   ],
   forbiddenEagerExternals: ["@narumitw/pi-tui-kit"],
-  // Passive rendering uses lightweight subpaths; interactive Kit APIs stay lazy.
+  // Passive rendering and key matching use lightweight subpaths; interactive Kit APIs stay lazy.
   allowedEagerExternals: [
     "@narumitw/pi-tui-kit/editor-status-widget",
+    "@narumitw/pi-tui-kit/key-overlap",
+    "@narumitw/pi-tui-kit/key-syntax",
     "@narumitw/pi-tui-kit/terminal-document",
     "@narumitw/pi-tui-kit/terminal-text",
   ],

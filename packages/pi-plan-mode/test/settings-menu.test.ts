@@ -182,7 +182,7 @@ test("Plan pane settings cycle and keep the previous placement on save failure",
     );
     try {
       await tui.waitForOpen();
-      for (let index = 0; index < 7; index += 1) tui.press("tui.select.down");
+      for (let index = 0; index < 8; index += 1) tui.press("tui.select.down");
       tui.press("tui.select.confirm");
       await tui.waitForPending();
       await tui.waitForOpen();
@@ -464,6 +464,77 @@ test("Plan mode shortcut saves and resets with explicit reload guidance", async 
   });
 });
 
+test("interaction shortcut edits are independent and show the previous startup value until reload", async () => {
+  await withSettingsMenu(async ({ settingsPath, tui, ctx, saved, notifications }) => {
+    await writeFile(settingsPath, '{"toggleShortcut":"ctrl+alt+p","retained":true}');
+    const running = showPlanModeSettings(
+      ctx,
+      menuOptions(settingsPath, saved, {
+        startupInteractionShortcut: "shift+ctrl+s",
+      }),
+    );
+    const open = async () => {
+      tui.press("tui.select.confirm");
+      await tui.waitForPending();
+      await tui.waitForOpen();
+    };
+    await tui.waitForOpen();
+    for (let index = 0; index < 7; index += 1) tui.press("tui.select.down");
+    await open();
+    assert.match(tui.render().join("\n"), /Configured: Default \(Ctrl\+Shift\+S\)/u);
+    tui.type("f2");
+    tui.press("tui.input.submit");
+    await tui.waitForPending();
+    await tui.waitForOpen();
+    assert.deepEqual(JSON.parse(await readFile(settingsPath, "utf8")), {
+      toggleShortcut: "ctrl+alt+p",
+      retained: true,
+      interactionShortcut: "f2",
+    });
+    assert.match(notifications.at(-1)?.message ?? "", /saved.*\/reload/iu);
+    await open();
+    const pending = tui.render().join("\n");
+    assert.match(pending, /Configured: F2/u);
+    assert.match(pending, /Loaded at startup: Ctrl\+Shift\+S/u);
+    tui.type("s");
+    tui.press("tui.input.submit");
+    await tui.waitForPending();
+    await tui.waitForOpen();
+    assert.match(notifications.at(-1)?.message ?? "", /Enter a valid Pi function key/u);
+    assert.equal(saved.length, 1);
+    tui.send("\u007f");
+    tui.press("tui.input.submit");
+    await tui.waitForPending();
+    await tui.waitForOpen();
+    assert.deepEqual(JSON.parse(await readFile(settingsPath, "utf8")), {
+      toggleShortcut: "ctrl+alt+p",
+      retained: true,
+    });
+    tui.press("ctrl+c");
+    await running;
+  });
+});
+
+test("RPC saves the TUI interaction shortcut without reporting it as active", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "pi-plan-interaction-shortcut-rpc-"));
+  const settingsPath = join(directory, "pi-plan-mode.json");
+  try {
+    const rpc = createRpcHarness([
+      { kind: "select", response: "Interaction shortcut (Default (Ctrl+Shift+S))" },
+      { kind: "input", response: " CTRL+SHIFT+P " },
+      { kind: "select", response: undefined },
+    ]);
+    const context = createMockContext({ cwd: directory, mode: "rpc", hasUI: true, ...rpc.ui });
+    const saved: PlanModeSettings[] = [];
+    await showPlanModeSettings(context.ctx, menuOptions(settingsPath, saved));
+    rpc.assertConsumed();
+    assert.equal(saved.at(-1)?.interactionShortcut, "shift+ctrl+p");
+    assert.match(rpc.dialogs[1]?.title ?? "", /Not available in RPC/u);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("shortcut input preserves paste, editing, failure, and remapped cancellation", async () => {
   await withSettingsMenu(
     async ({ settingsPath, tui, ctx, notifications, saved }) => {
@@ -648,6 +719,7 @@ test("RPC Settings changes retention and export destination with the same flat n
           "Fresh thinking (same as plan)",
           "Export destination (PLAN.md)",
           "Plan mode shortcut (none)",
+          "Interaction shortcut (Default (Ctrl+Shift+S))",
           "Back",
         ],
         response: "Plan reinjection (Off — conversation history only)",
@@ -662,6 +734,7 @@ test("RPC Settings changes retention and export destination with the same flat n
           "Fresh thinking (same as plan)",
           "Export destination (PLAN.md)",
           "Plan mode shortcut (none)",
+          "Interaction shortcut (Default (Ctrl+Shift+S))",
           "Back",
         ],
         response: "Export destination (PLAN.md)",
@@ -681,6 +754,7 @@ test("RPC Settings changes retention and export destination with the same flat n
           "Fresh thinking (same as plan)",
           "Export destination (rpc/PLAN.md)",
           "Plan mode shortcut (none)",
+          "Interaction shortcut (Default (Ctrl+Shift+S))",
           "Back",
         ],
         response: undefined,
@@ -709,6 +783,7 @@ test("Plan settings adapt to RPC cancellation and disposal aborts an in-flight s
         "Fresh thinking (same as plan)",
         "Export destination (PLAN.md)",
         "Plan mode shortcut (none)",
+        "Interaction shortcut (Default (Ctrl+Shift+S))",
         "Back",
       ],
       response: undefined,

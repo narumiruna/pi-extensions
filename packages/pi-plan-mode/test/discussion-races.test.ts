@@ -38,17 +38,17 @@ for (const resumeBeforeLoad of [false, true]) {
   });
 }
 
-test("non-question custom screens hide and disable the editor-only Alt+S action", async () => {
+test("non-question custom screens hide and disable the editor-only Ctrl+Shift+S action", async () => {
   await withDiscussion(async (f) => {
     await f.command("start");
     const widget = () => renderMockWidget(f.context.widgets.get("plan-mode-plan")).join("\n");
-    assert.match(widget(), /Alt\+S/);
+    assert.match(widget(), /Ctrl\+Shift\+S/);
     await f.emit("ui_prompt_start", { reason: "ui_prompt", kind: "custom" });
-    assert.doesNotMatch(widget(), /Alt\+S/);
+    assert.doesNotMatch(widget(), /Ctrl\+Shift\+S/);
     await f.dispatch(DISCUSSION_KEY_INPUT);
     assert.equal(f.state().interactionMode, "questions");
     await f.emit("ui_prompt_end", { reason: "ui_prompt" });
-    assert.match(widget(), /Alt\+S/);
+    assert.match(widget(), /Ctrl\+Shift\+S/);
     await f.dispatch(DISCUSSION_KEY_INPUT);
     assert.equal(f.state().interactionMode, "discussion");
   });

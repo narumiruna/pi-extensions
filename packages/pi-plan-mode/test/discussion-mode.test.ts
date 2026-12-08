@@ -6,11 +6,11 @@ import { DISCUSSION_KEY_INPUT, PLAN, DISCUSSION_QUESTIONS as questions, withDisc
 import { createMockContext } from "./support.js";
 import { renderMockWidget } from "./widget-support.js";
 
-test("idle Alt+S switches only interaction mode, preserves the main draft and tool envelope, and sends no turn", async () => {
+test("idle Ctrl+Shift+S switches only interaction mode, preserves the main draft and tool envelope, and sends no turn", async () => {
   await withDiscussion(async (f) => {
     await f.command("start");
     const tools = f.mock.rawPi.getActiveTools();
-    assert.ok(f.mock.shortcuts.has("alt+s"));
+    assert.ok(f.mock.shortcuts.has("shift+ctrl+s"));
     const before = f.mock.sentUserMessages.length;
     await f.dispatch(DISCUSSION_KEY_INPUT);
     assert.equal(f.state().enabled, true);
@@ -28,7 +28,7 @@ test("idle Alt+S switches only interaction mode, preserves the main draft and to
   });
 });
 
-test("Alt+S does not change inactive Plan mode or interrupt unrelated running work", async () => {
+test("Ctrl+Shift+S does not change inactive Plan mode or interrupt unrelated running work", async () => {
   await withDiscussion(async (f) => {
     const initialEntries = f.mock.entries.length;
     await f.dispatch(DISCUSSION_KEY_INPUT);
@@ -69,7 +69,7 @@ for (const mode of ["tui", "rpc", "print", "json"] as const) {
 }
 
 for (const page of ["options", "review", "custom answer", "note"] as const) {
-  test(`Alt+S in questionnaire ${page} discards every unsubmitted answer and releases input ownership`, async () => {
+  test(`Ctrl+Shift+S in questionnaire ${page} discards every unsubmitted answer and releases input ownership`, async () => {
     await withDiscussion(async (f) => {
       await f.command("start");
       f.setIdle(false);
@@ -92,7 +92,7 @@ for (const page of ["options", "review", "custom answer", "note"] as const) {
         await f.dispatch("unsubmitted note");
         assert.match(f.tui.render().join("\n"), /unsubmitted note/u);
       }
-      assert.equal(await f.dispatch(DISCUSSION_KEY_INPUT), true, "questionnaire listener must consume Alt+S");
+      assert.equal(await f.dispatch(DISCUSSION_KEY_INPUT), true, "questionnaire listener must consume Ctrl+Shift+S");
       const result = await running;
       assert.equal(result.details.reason, "discussion_requested");
       assert.equal(result.details.cancelled, true);
@@ -325,11 +325,11 @@ test("rollback failure closes the questionnaire, aborts, and blocks new question
   });
 });
 
-test("native Alt+S conflict suppresses registration and hints but /plan can toggle discussion", async () => {
+test("native Ctrl+Shift+S conflict suppresses registration and hints but /plan can toggle discussion", async () => {
   await withDiscussion(
     async (f) => {
       await f.command("start");
-      assert.equal(f.mock.shortcuts.has("alt+s"), false);
+      assert.equal(f.mock.shortcuts.has("shift+ctrl+s"), false);
       assert.equal(f.listeners.size, 1, "only the F4 guard remains");
       assert.equal(await f.dispatch(DISCUSSION_KEY_INPUT), false);
       assert.equal(f.state().interactionMode, "questions");
@@ -340,7 +340,7 @@ test("native Alt+S conflict suppresses registration and hints but /plan can togg
       assert.equal(f.state().interactionMode, "questions");
       const menu = f.command("");
       await f.tui.waitForOpen();
-      assert.doesNotMatch(f.tui.render().join("\n"), /Alt\+S/u);
+      assert.doesNotMatch(f.tui.render().join("\n"), /Ctrl\+Shift\+S/u);
       f.tui.press("tui.select.down");
       assert.match(f.tui.render().join("\n"), /Switch to free discussion/u);
       f.tui.press("tui.select.confirm");
@@ -348,11 +348,39 @@ test("native Alt+S conflict suppresses registration and hints but /plan can togg
       assert.equal(f.state().interactionMode, "discussion");
       assert.equal((await f.execute("plan_mode_question", "paused", { questions })).details.reason, "questions_paused");
     },
-    { nativeBindings: true, bindings: { "tui.select.cancel": ["escape", "alt+s"] } },
+    { nativeBindings: true, bindings: { "tui.select.cancel": ["escape", "shift+ctrl+s"] } },
   );
 });
 
-test("Alt+S repeat/release events and fragmented bracketed paste cannot switch an active custom-answer editor", async () => {
+test("an override replaces the default even inside the owned questionnaire", async () => {
+  await withDiscussion(
+    async (f) => {
+      await f.command("start");
+      const running = f.execute("plan_mode_question", "override", { questions });
+      await f.tui.waitForOpen();
+      assert.equal(await f.dispatch(DISCUSSION_KEY_INPUT), false);
+      assert.equal(f.state().interactionMode, "questions");
+      assert.equal(await f.dispatch("\u001b[115;3u"), true);
+      assert.equal((await running).details.reason, "discussion_requested");
+      assert.equal(f.state().interactionMode, "discussion");
+    },
+    { interactionShortcut: "alt+s" },
+  );
+});
+
+test("xterm Ctrl+Shift+S switches an open questionnaire but legacy Ctrl+S does not", async () => {
+  await withDiscussion(async (f) => {
+    await f.command("start");
+    const running = f.execute("plan_mode_question", "modified-key", { questions });
+    await f.tui.waitForOpen();
+    assert.equal(await f.dispatch("\u0013"), false);
+    assert.equal(f.state().interactionMode, "questions");
+    assert.equal(await f.dispatch("\u001b[27;6;115~"), true);
+    assert.equal((await running).details.reason, "discussion_requested");
+  });
+});
+
+test("Ctrl+Shift+S repeat/release events and fragmented bracketed paste cannot switch an active custom-answer editor", async () => {
   await withDiscussion(
     async (f) => {
       setKittyProtocolActive(true);
@@ -363,7 +391,7 @@ test("Alt+S repeat/release events and fragmented bracketed paste cannot switch a
       await f.dispatch("\u001b[B");
       await f.dispatch("\u001b[B");
       await f.dispatch("\r");
-      for (const event of ["\u001b[115;3:2u", "\u001b[115;3:3u"]) {
+      for (const event of ["\u001b[115;6:2u", "\u001b[115;6:3u"]) {
         assert.equal(await f.dispatch(event), true, "the raw listener consumes repeat/release events");
         assert.equal(f.state().interactionMode, "questions");
       }
@@ -427,7 +455,7 @@ for (const reason of ["reload", "resume", "fork"] as const) {
   });
 }
 
-test("Alt+S interrupts a public custom editor without stealing its editing, paste, or cancel keys", async () => {
+test("Ctrl+Shift+S interrupts a public custom editor without stealing its editing, paste, or cancel keys", async () => {
   await withDiscussion(
     async (f) => {
       const ctx = f.context.ctx as ExtensionContext;
@@ -466,7 +494,7 @@ test("Alt+S interrupts a public custom editor without stealing its editing, past
       assert.equal(
         received.includes(DISCUSSION_KEY_INPUT),
         false,
-        "the scoped listener consumes Alt+S before the custom editor",
+        "the scoped listener consumes Ctrl+Shift+S before the custom editor",
       );
       assert.equal(f.context.editorText, "main draft stays here");
     },
@@ -569,17 +597,18 @@ test("saving a discussion plan clears its interaction mode and the next workflow
 });
 
 for (const kitty of [false, true]) {
-  test(`idle input follows Pi's Alt+S matcher (Kitty=${kitty})`, async () => {
+  test(`idle input follows Pi's Ctrl+Shift+S matcher (Kitty=${kitty})`, async () => {
     await withDiscussion(async (f) => {
       setKittyProtocolActive(kitty);
       await f.command("start");
       for (const [input, fires] of [
-        ["\u001bs", !kitty],
+        ["\u001bs", false],
+        ["\u001b[115;3u", false],
         [DISCUSSION_KEY_INPUT, true],
-        ["\u001b[115;3:1u", true],
-        ["\u001b[115;67u", true],
-        ["\u001b[1099::115;3u", true],
-        ["\u001b[27;3;115~", true],
+        ["\u001b[115;6:1u", true],
+        ["\u001b[115;70u", true],
+        ["\u001b[1099::115;6u", true],
+        ["\u001b[27;6;115~", true],
         ["\u001b[115;4u", false],
         ["\u001bS", false],
         ["\u0013", false],
@@ -599,11 +628,11 @@ for (const kitty of [false, true]) {
   });
 }
 
-test("idle input listener ignores Alt+S repeat/release and paste fragments before shortcut dispatch", async () => {
+test("idle input listener ignores Ctrl+Shift+S repeat/release and paste fragments before shortcut dispatch", async () => {
   await withDiscussion(async (f) => {
     setKittyProtocolActive(true);
     await f.command("start");
-    for (const event of ["\u001b[115;3:2u", "\u001b[115;3:3u"]) assert.equal(await f.dispatch(event), true);
+    for (const event of ["\u001b[115;6:2u", "\u001b[115;6:3u"]) assert.equal(await f.dispatch(event), true);
     for (const fragment of ["\u001b[20", "0~", DISCUSSION_KEY_INPUT, "\u001b[20", "1~"]) await f.dispatch(fragment);
     assert.equal(f.state().interactionMode, "questions");
     await f.dispatch(DISCUSSION_KEY_INPUT);
@@ -613,7 +642,7 @@ test("idle input listener ignores Alt+S repeat/release and paste fragments befor
 });
 
 for (const boundary of ["session_tree", "session_start", "session_shutdown"] as const) {
-  test(`${boundary} disposes an open questionnaire and stale Alt+S cannot change its successor`, async () => {
+  test(`${boundary} disposes an open questionnaire and stale Ctrl+Shift+S cannot change its successor`, async () => {
     await withDiscussion(async (f) => {
       await f.command("start");
       const running = f.execute("plan_mode_question", "obsolete", { questions });

@@ -1,5 +1,6 @@
 import type { ExtensionAPI, ExtensionContext, TerminalInputHandler } from "@earendil-works/pi-coding-agent";
 import { getKeybindings, isKeyRelease, isKeyRepeat, type KeyId, matchesKey } from "@earendil-works/pi-tui";
+import { configuredKeysOverlap } from "@narumitw/pi-tui-kit/key-overlap";
 import {
   type ContextBoundary,
   createContextBoundary,
@@ -13,17 +14,10 @@ import {
   latestInteractionContract,
   type PlanInteractionMode,
 } from "./interaction-contract.js";
+import { DEFAULT_INTERACTION_SHORTCUT, PLAN_PANE_ADJUST_KEYS, PLAN_PANE_TOGGLE_KEY } from "./interaction-shortcut.js";
 import { answerPlanModeQuestions, type PlanModeQuestion, planModeQuestionCancelled } from "./question-tool.js";
 import type { PlanInteractionRestoration, PlanModeState } from "./state.js";
 
-const INTERACTION_SHORTCUT = "alt+s";
-const INTERACTION_SHORTCUT_LABEL = "Alt+S";
-const ALT_S_INPUTS = [
-  "\u001bs",
-  "\u001b[115;3u",
-  "\u001b[27;3;115~",
-  ...Array.from({ length: 10 }, (_, digit) => `\u001b[${48 + digit}::115;3u`),
-];
 const PASTE_START = "\u001b[200~";
 const PASTE_END = "\u001b[201~";
 
@@ -48,16 +42,19 @@ interface QuestionInteraction {
 
 type Contract = ReturnType<typeof createInteractionContractMessage>;
 
-export function interactionShortcutAvailable(bindings: Record<string, unknown>, otherShortcut?: string) {
+export function interactionShortcutAvailable(
+  bindings: Record<string, unknown>,
+  shortcut: KeyId = DEFAULT_INTERACTION_SHORTCUT,
+  otherShortcut?: KeyId,
+) {
   const reserved = [
     ...Object.values(bindings).flatMap((value) => (Array.isArray(value) ? value : [value])),
     otherShortcut,
+    "ctrl+c",
+    PLAN_PANE_TOGGLE_KEY,
+    ...PLAN_PANE_ADJUST_KEYS.map(([key]) => key),
   ];
-  return !reserved.some(
-    (key) =>
-      typeof key === "string" &&
-      ALT_S_INPUTS.some((input) => matchesKey(input, INTERACTION_SHORTCUT) && matchesKey(input, key as KeyId)),
-  );
+  return !reserved.some((key) => typeof key === "string" && configuredKeysOverlap(shortcut, key));
 }
 
 /** Track paste markers across raw input fragments without modifying any editor input. */
@@ -100,7 +97,7 @@ export function createInteractionCoordinator(pi: ExtensionAPI, dependencies: Int
   const questions = new Set<QuestionInteraction>();
   const pendingAborts = new Map<string, QuestionInteraction>();
   let shortcutInitialized = false;
-  let shortcutRegistered = false;
+  let registeredShortcut: KeyId | undefined;
   let removeSessionInput = () => {};
   let mainShortcutAllowed = true;
   let promptOpen = false;
@@ -200,46 +197,45 @@ export function createInteractionCoordinator(pi: ExtensionAPI, dependencies: Int
     toggle,
     reset,
     questionsPaused: () => failed || mode() === "discussion",
-    shortcutLabel: (ctx: ExtensionContext) =>
-      ctx.mode === "tui" &&
-      shortcutRegistered &&
-      (!promptOpen || [...questions].some((question) => question.isCurrent()))
-        ? INTERACTION_SHORTCUT_LABEL
+    registeredShortcut: () => registeredShortcut,
+    shortcutKey: (ctx: ExtensionContext) =>
+      ctx.mode === "tui" && (!promptOpen || [...questions].some((question) => question.isCurrent()))
+        ? registeredShortcut
         : undefined,
     promptChanged(open: boolean, ctx: ExtensionContext) {
       if (!dependencies.captureCurrent(ctx)()) return;
       promptOpen = open;
       dependencies.updateUi(ctx);
     },
-    startSession(ctx: ExtensionContext, otherShortcut?: string) {
+    startSession(ctx: ExtensionContext, shortcut: KeyId, otherShortcut?: KeyId) {
       removeSessionInput();
       removeSessionInput = () => {};
       if (!shortcutInitialized) {
         shortcutInitialized = true;
         if (ctx.mode === "tui") {
           try {
-            // No custom component owns this startup callback, so use Pi's public host registry.
-            shortcutRegistered = interactionShortcutAvailable(getKeybindings().getResolvedBindings(), otherShortcut);
+            if (interactionShortcutAvailable(getKeybindings().getResolvedBindings(), shortcut, otherShortcut)) {
+              pi.registerShortcut(shortcut, {
+                description: "Toggle Plan questionnaires and free discussion",
+                handler: (shortcutCtx) => {
+                  if (mainShortcutAllowed && !promptOpen) toggle(shortcutCtx);
+                },
+              });
+              registeredShortcut = shortcut;
+            }
           } catch {
-            shortcutRegistered = false;
-          }
-          if (shortcutRegistered) {
-            pi.registerShortcut(INTERACTION_SHORTCUT, {
-              description: "Toggle Plan questionnaires and free discussion",
-              handler: (shortcutCtx) => {
-                if (mainShortcutAllowed && !promptOpen) toggle(shortcutCtx);
-              },
-            });
+            registeredShortcut = undefined;
           }
         }
       }
-      if (ctx.mode === "tui" && shortcutRegistered) {
+      const loadedShortcut = registeredShortcut;
+      if (ctx.mode === "tui" && loadedShortcut) {
         const permitsInput = createInteractionInputGuard();
         removeSessionInput = ctx.ui.onTerminalInput((data) => {
           mainShortcutAllowed = permitsInput(data);
           const ownsInput =
             dependencies.getState().enabled && (!promptOpen || [...questions].some((question) => question.isCurrent()));
-          if (ownsInput && matchesKey(data, INTERACTION_SHORTCUT) && (isKeyRelease(data) || isKeyRepeat(data)))
+          if (ownsInput && matchesKey(data, loadedShortcut) && (isKeyRelease(data) || isKeyRepeat(data)))
             return { consume: true };
           return undefined;
         });
@@ -273,10 +269,11 @@ export function createInteractionCoordinator(pi: ExtensionAPI, dependencies: Int
       };
       questions.add(question);
       try {
-        if (ctx.mode === "tui" && shortcutRegistered) {
+        const loadedShortcut = registeredShortcut;
+        if (ctx.mode === "tui" && loadedShortcut) {
           const permitsInput = createInteractionInputGuard();
           const listener: TerminalInputHandler = (data) => {
-            if (!permitsInput(data) || !matchesKey(data, INTERACTION_SHORTCUT) || !isCurrent()) return undefined;
+            if (!permitsInput(data) || !matchesKey(data, loadedShortcut) || !isCurrent()) return undefined;
             toggle(ctx);
             return { consume: true };
           };

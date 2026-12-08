@@ -8,6 +8,7 @@ import {
   isKittyProtocolActive,
   type KeybindingsConfig,
   KeybindingsManager,
+  type KeyId,
   matchesKey,
   setKeybindings,
   setKittyProtocolActive,
@@ -38,7 +39,7 @@ export const DISCUSSION_QUESTIONS = [
     ],
   },
 ];
-export const DISCUSSION_KEY_INPUT = "\u001b[115;3u";
+export const DISCUSSION_KEY_INPUT = "\u001b[115;6u";
 export const PLAN = "# Discussion plan\n\n1. Implement the agreed change.\n2. Run focused checks.";
 
 interface ToolResult {
@@ -63,6 +64,7 @@ async function discussionFixture(
   options: {
     bindings?: KeybindingsConfig;
     nativeBindings?: boolean;
+    interactionShortcut?: KeyId;
     mode?: "tui" | "rpc" | "print" | "json";
     branch?: unknown[];
     loadInteractiveUi?(): Promise<typeof import("../src/interactive-ui.js")>;
@@ -87,7 +89,10 @@ async function discussionFixture(
   const tui = createTuiHarness({ width: 80, rows: 30, keybindings: keys });
   const mock = createMockPi({ activeTools: ["read", "bash", "edit", "write"] });
   planMode(mock.pi, {
-    readSettings: async () => ({ kind: "missing" as const }),
+    readSettings: async () =>
+      options.interactionShortcut
+        ? { kind: "loaded", settings: { thinkingLevel: "inherit", interactionShortcut: options.interactionShortcut } }
+        : { kind: "missing" },
     ...(options.loadInteractiveUi ? { loadInteractiveUi: options.loadInteractiveUi } : {}),
   });
   const listeners = new Set<TerminalInputHandler>();

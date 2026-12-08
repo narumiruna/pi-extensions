@@ -169,15 +169,15 @@ Trusted commands can still mutate data or execute code with Pi's permissions; se
 ## 🧭 Planning and implementation
 
 Each new Plan workflow starts with questionnaires enabled.
-In TUI, Alt+S switches between questionnaires and free discussion only when the main editor is idle or the current workflow's questionnaire is open; it does not toggle Plan mode itself.
-Use the active `/plan` menu if Alt+S conflicts with another Pi keybinding or your terminal does not send it to Pi.
+In TUI, Ctrl+Shift+S switches between questionnaires and free discussion by default. It works while the main editor is idle or the current workflow's questionnaire is open; it does not toggle Plan mode itself.
+Use the active `/plan` menu when idle if your terminal cannot send this key or another binding takes priority. To change the key, open `/plan settings` → **Interaction shortcut**, then run `/reload` or restart Pi.
 Other running work does not accept the toggle.
 Switching from a questionnaire discards all unfinished answers and notes, leaves the main prompt draft unchanged, and stops the questionnaire run without sending a message.
 Enabling questionnaires again does not call the model or reopen old questions.
 
 Free discussion keeps the same tool permissions and allows plain-text questions without questionnaire dialogs.
 Completed plans are still displayed, stored, and marked `plan ready`, but no automatic action menu opens; use `/plan` manually to implement, save, export, revise, exit, or enable questionnaires.
-The editor widget shows the interaction mode and the available Alt+S or `/plan` entry point, including when a plan is ready.
+The editor widget shows the interaction mode, the `/plan` fallback, and the registered shortcut, including when a plan is ready.
 In fullscreen TUI mode, click the **Plan mode** divider or any body row, including its blank right side, to collapse or expand it. Collapse changes only the display, not the workflow or tool permissions. The choice survives status updates and branch navigation, but resets on session replacement or reload. Open `/plan` without arguments to expand it from the keyboard.
 The interaction mode restores with the active workflow on reload or resume; a new workflow starts with questionnaires enabled.
 See [interaction switching](./docs/command-workflows.md#questionnaires-and-free-discussion) for RPC behavior and recovery.
@@ -405,7 +405,7 @@ The optional file is read at session start and watched for changes; only an expl
 By default, Plan mode inherits thinking, allows active safe built-ins, uses the planning model and thinking level for fresh implementation, exports to `PLAN.md`, and relies on ordinary conversation history after implementation starts.
 The existing Plan-mode toggle shortcut (`toggleShortcut`) is disabled unless configured; enabling, changing, or removing it takes effect after `/reload` or restarting Pi.
 Until then, that shortcut binding stays unchanged.
-This setting does not configure the Alt+S shortcut for switching between questionnaires and free discussion.
+The separate [`interactionShortcut`](./docs/settings.md#interaction-shortcut) setting switches between questionnaires and free discussion. Its default is Ctrl+Shift+S.
 In the terminal UI, choose **Plan pane** to use a fullscreen split on the right (default) or left, a read-only **floating** preview in regular or fullscreen TUI, or no pane. Changes apply immediately.
 Workflow defaults apply to later workflows; an active implementation keeps its captured reinjection policy.
 The export destination affects the next export immediately.

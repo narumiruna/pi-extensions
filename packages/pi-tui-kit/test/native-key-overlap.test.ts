@@ -80,9 +80,6 @@ test("canonical grammar preserves native aliases, modifier permutations, and lit
   }
 });
 
-// A public overlap API is deferred: arbitrary matcher-accepted alternate fields
-// are not an oracle for terminal-generated input. Preserve the narrower private
-// component probes rather than reserve every Ctrl action behind Ctrl+Up.
 test("native functional alternate acceptance does not define terminal collisions", () => {
   for (const [other, codepoint] of [
     ["ctrl+x", 120],
@@ -95,6 +92,15 @@ test("native functional alternate acceptance does not define terminal collisions
     for (const enhanced of [false, true]) {
       assert.equal(keysOverlap("ctrl+up", other, enhanced), false);
       assert.equal(keysOverlap(other, "ctrl+up", enhanced), false);
+    }
+  }
+});
+
+test("an ordinary shifted letter does not overlap unrelated punctuation bindings", () => {
+  for (const other of ["ctrl+]", "ctrl+-"]) {
+    for (const enhanced of [false, true]) {
+      assert.equal(keysOverlap("shift+ctrl+s", other, enhanced), false);
+      assert.equal(keysOverlap(other, "shift+ctrl+s", enhanced), false);
     }
   }
 });

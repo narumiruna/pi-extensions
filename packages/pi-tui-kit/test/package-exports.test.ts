@@ -91,6 +91,30 @@ test("key syntax entry has no eager runtime dependencies", async () => {
   );
 });
 
+test("key overlap entry uses only Pi TUI and key syntax", async () => {
+  const result = await build({
+    entryPoints: [path.join(packageRoot, "dist/key-overlap.js")],
+    bundle: true,
+    format: "esm",
+    platform: "node",
+    packages: "external",
+    write: false,
+    metafile: true,
+  });
+  assert.deepEqual(
+    Object.keys(result.metafile.inputs)
+      .map((input) => path.basename(input))
+      .sort(),
+    ["key-matching.js", "key-overlap.js"],
+  );
+  assert.deepEqual(
+    Object.values(result.metafile.outputs)
+      .flatMap((output) => output.imports)
+      .map((entry) => entry.path),
+    ["@earendil-works/pi-tui"],
+  );
+});
+
 test("built package entrypoints resolve their documented exports", async (t) => {
   const productionSpecifier = "@narumitw/pi-tui-kit";
   const confirmationSpecifier = "@narumitw/pi-tui-kit/confirmation";
@@ -118,6 +142,12 @@ test("built package entrypoints resolve their documented exports", async (t) => 
   const interactionHints = await import(interactionHintsSpecifier);
   const keySyntaxSpecifier = "@narumitw/pi-tui-kit/key-syntax";
   const keySyntax = await import(keySyntaxSpecifier);
+  const keyOverlapSpecifier = "@narumitw/pi-tui-kit/key-overlap";
+  const keyOverlap = await import(keyOverlapSpecifier);
+  assert.deepEqual(Object.keys(keyOverlap), ["configuredKeysOverlap"]);
+  assert.equal(keyOverlap.configuredKeysOverlap("CTRL+SHIFT+S", "Shift+Ctrl+S"), true);
+  assert.equal(keyOverlap.configuredKeysOverlap("Ctrl+S", "Ctrl+Shift+S"), false);
+  assert.equal(keyOverlap.configuredKeysOverlap("bad key", "bad key"), false);
   const liveChoice = await import(liveChoiceSpecifier);
   const multiSelect = await import(multiSelectSpecifier);
   const questionnaire = await import(questionnaireSpecifier);

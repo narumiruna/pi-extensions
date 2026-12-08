@@ -1,6 +1,7 @@
 import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
-import { stripTerminalSequences } from "@earendil-works/pi-tui";
+import { type KeyId, stripTerminalSequences } from "@earendil-works/pi-tui";
 import { EditorStatusWidget, type EditorStatusWidgetState } from "@narumitw/pi-tui-kit/editor-status-widget";
+import { formatInteractionShortcut } from "./interaction-shortcut.js";
 import type { PlanModeState } from "./state.js";
 
 const STATUS_KEY = "plan-mode";
@@ -17,24 +18,29 @@ export function updatePlanModeUi(
   ctx: ExtensionContext,
   state: PlanModeState,
   toolSummary: () => string,
-  interactionShortcut?: string,
+  interactionShortcut?: KeyId,
   widgetState?: EditorStatusWidgetState,
   managedDraft = false,
+  platform: NodeJS.Platform = process.platform,
 ) {
   ctx.ui.setStatus(STATUS_KEY, formatStatus(state));
   const discussion = state.interactionMode === "discussion";
-  const interactionHint = formatInteractionHint(state, ctx.mode === "tui" ? interactionShortcut : undefined);
+  const interactionAction = discussion ? "enable questionnaires" : "switch to free discussion";
+  const interactionHints = [`Use /plan to ${interactionAction}${ctx.mode === "tui" ? " when idle" : ""}.`];
+  if (ctx.mode === "tui" && interactionShortcut) {
+    interactionHints.push(`${formatInteractionShortcut(interactionShortcut, platform)}: ${interactionAction}.`);
+  }
   let presentation: PlanModeWidgetPresentation | undefined;
   if (state.enabled && state.latestPlan) {
     const actions = "Use /plan to implement, save, revise, or exit Plan mode.";
     presentation = {
       summary: discussion ? "Ready · Free discussion" : "Ready",
-      body: ["File edits remain blocked.", actions, interactionHint],
+      body: ["File edits remain blocked.", actions, ...interactionHints],
       fallback: [
         "Proposed plan ready",
         ...(discussion ? ["Plan mode: free discussion"] : []),
         actions,
-        interactionHint,
+        ...interactionHints,
       ],
     };
   } else if (state.enabled) {
@@ -43,12 +49,12 @@ export function updatePlanModeUi(
     const discussionHint = "Plain-text questions are allowed; questionnaires are paused.";
     presentation = {
       summary: discussion ? "Free discussion" : "Planning",
-      body: [edits, tools, ...(discussion ? [discussionHint] : []), interactionHint],
+      body: [edits, tools, ...(discussion ? [discussionHint] : []), ...interactionHints],
       fallback: [
         discussion ? "Plan mode: free discussion" : "Plan mode: planning",
         tools,
         discussion ? discussionHint : "Finish with plan_mode_complete when decision-ready.",
-        interactionHint,
+        ...interactionHints,
       ],
     };
   } else if (state.savedPlan) {
@@ -173,11 +179,6 @@ function publishPlanModeWidget(
   ctx.ui.setWidget(PLAN_WIDGET_KEY, (_tui, theme) =>
     createPlanModeWidget(snapshot, theme, widgetState, presentation.summary),
   );
-}
-
-function formatInteractionHint(state: PlanModeState, interactionShortcut?: string) {
-  const action = state.interactionMode === "discussion" ? "enable questionnaires" : "switch to free discussion";
-  return interactionShortcut ? `${interactionShortcut}: ${action}.` : `Use /plan to ${action}.`;
 }
 
 function formatStatus(state: PlanModeState) {

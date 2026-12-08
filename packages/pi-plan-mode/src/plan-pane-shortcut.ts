@@ -1,8 +1,8 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { getKeybindings, type KeyId, matchesKey } from "@earendil-works/pi-tui";
 import { createInteractionInputGuard } from "./interaction-coordinator.js";
+import { PLAN_PANE_TOGGLE_KEY as KEY, PLAN_PANE_ADJUST_KEYS } from "./interaction-shortcut.js";
 
-const KEY = "f4";
 const INPUTS = ["\u001bOS", "\u001b[14~", "\u001b[[D", "\u001b[S", "\u001b[1;1S", "\u001b[14;1~", "\u001b[-24;1u"];
 
 export function paneShortcutAvailable(bindings: Record<string, unknown>, planModeShortcut?: string): boolean {
@@ -38,13 +38,7 @@ export function floatingAdjustmentKey(
   ) {
     return;
   }
-  return (
-    [
-      ["f10", "21"],
-      ["f11", "23"],
-      ["f12", "24"],
-    ] as const
-  ).find(
+  return PLAN_PANE_ADJUST_KEYS.find(
     ([, code]) => !reserved.some((key) => typeof key === "string" && matchesKey(`\x1b[${code}~`, key as KeyId)),
   )?.[0];
 }

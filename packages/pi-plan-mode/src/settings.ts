@@ -5,6 +5,7 @@ import { basename, dirname, join } from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import type { KeyId } from "@earendil-works/pi-tui";
 import { type ImplementationModelOverride, isPendingImplementationModelIdentifier } from "./implementation-models.js";
+import { DEFAULT_INTERACTION_SHORTCUT, normalizeInteractionShortcut } from "./interaction-shortcut.js";
 import type { SafeSubcommands } from "./tool-policy.js";
 
 export const PLAN_MODE_SETTINGS_FILE = "pi-plan-mode.json";
@@ -94,6 +95,7 @@ export interface PlanModeSettings {
   defaultPlanExportPath?: string;
   safeSubcommands?: SafeSubcommands;
   toggleShortcut?: KeyId;
+  interactionShortcut?: KeyId;
   planPane?: PlanPanePlacement;
   planPaneWidthRatio?: number;
 }
@@ -105,6 +107,7 @@ export interface PlanModeSettingsPatch {
   defaultImplementationThinkingLevel?: PlanModeFixedThinkingLevel | null;
   defaultPlanExportPath?: string | null;
   toggleShortcut?: KeyId | null;
+  interactionShortcut?: KeyId | null;
   planPane?: PlanPanePlacement;
   planPaneWidthRatio?: number;
 }
@@ -177,6 +180,11 @@ export function normalizePlanModeSettings(value: unknown): PlanModeSettings | un
     const toggleShortcut = normalizeKeyId(Reflect.get(value, "toggleShortcut"));
     if (!toggleShortcut) return undefined;
     settings.toggleShortcut = toggleShortcut;
+  }
+  if (Object.hasOwn(value, "interactionShortcut")) {
+    const shortcut = normalizeInteractionShortcut(value.interactionShortcut);
+    if (!shortcut) return undefined;
+    settings.interactionShortcut = shortcut;
   }
   if (Object.hasOwn(value, "planPane")) {
     const placement = normalizePlanPanePlacement(Reflect.get(value, "planPane"));
@@ -342,6 +350,12 @@ export function updatePlanModeSettings(
     if (patch.toggleShortcut === null) delete updated.toggleShortcut;
     else if (patch.toggleShortcut !== undefined) {
       updated.toggleShortcut = patch.toggleShortcut;
+    }
+    if (patch.interactionShortcut === null) delete updated.interactionShortcut;
+    else if (patch.interactionShortcut !== undefined) {
+      const shortcut = normalizeInteractionShortcut(patch.interactionShortcut);
+      if (!shortcut) throw invalidSettingsError(settingsPath, "invalid interaction shortcut");
+      updated.interactionShortcut = shortcut;
     }
     if (patch.planPane !== undefined) updated.planPane = patch.planPane;
     if (patch.planPaneWidthRatio !== undefined) updated.planPaneWidthRatio = patch.planPaneWidthRatio;
@@ -520,6 +534,10 @@ export function configuredImplementationThinkingLevel(
 
 export function configuredPlanExportPath(settings: PlanModeSettings) {
   return settings.defaultPlanExportPath ?? DEFAULT_PLAN_EXPORT_PATH;
+}
+
+export function configuredInteractionShortcut(settings: PlanModeSettings): KeyId {
+  return settings.interactionShortcut ?? DEFAULT_INTERACTION_SHORTCUT;
 }
 
 export function configuredPlanModeToggleShortcut(settings: PlanModeSettings): KeyId | undefined {

@@ -66,6 +66,10 @@
       "types": "./dist/interaction-hints.d.ts",
       "import": "./dist/interaction-hints.js"
     },
+    "./key-overlap": {
+      "types": "./dist/key-overlap.d.ts",
+      "import": "./dist/key-overlap.js"
+    },
     "./key-syntax": {
       "types": "./dist/key-matching.d.ts",
       "import": "./dist/key-matching.js"

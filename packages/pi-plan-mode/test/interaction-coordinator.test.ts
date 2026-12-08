@@ -52,7 +52,7 @@ function fixture(initial: PlanModeState = { enabled: true, awaitingAction: false
 }
 
 for (const kitty of [false, true]) {
-  test(`fixed Alt+S respects actual native key matches (Kitty=${kitty})`, () => {
+  test(`configured Alt+S respects actual native key matches (Kitty=${kitty})`, () => {
     const previous = isKittyProtocolActive();
     setKittyProtocolActive(kitty);
     try {
@@ -79,15 +79,29 @@ for (const kitty of [false, true]) {
         [null, true],
         [7, true],
       ] as const) {
-        assert.equal(interactionShortcutAvailable({ "tui.select.cancel": keys }), available, String(keys));
+        assert.equal(interactionShortcutAvailable({ "tui.select.cancel": keys }, "alt+s"), available, String(keys));
       }
-      assert.equal(interactionShortcutAvailable({}, "alt+s"), false, "the existing Plan toggle takes priority");
-      assert.equal(interactionShortcutAvailable({}, "ctrl+alt+p"), true);
+      assert.equal(
+        interactionShortcutAvailable({}, "alt+s", "alt+s"),
+        false,
+        "the existing Plan toggle takes priority",
+      );
+      assert.equal(interactionShortcutAvailable({}, "alt+s", "ctrl+alt+p"), true);
     } finally {
       setKittyProtocolActive(previous);
     }
   });
 }
+
+test.each(["f4", "f10", "f11", "f12", "ctrl+c"] as const)("interaction cannot register over %s", (key) => {
+  assert.equal(interactionShortcutAvailable({}, key), false);
+});
+
+test("the default remains separate from legacy Ctrl+S and yields to native aliases", () => {
+  assert.equal(interactionShortcutAvailable({ native: "Ctrl+S" }), true);
+  assert.equal(interactionShortcutAvailable({ native: ["f2", "CTRL+Shift+S"] }), false);
+  assert.equal(interactionShortcutAvailable({}, undefined, "ctrl+shift+s"), false);
+});
 
 test("raw input guard ignores releases, repeats, complete and fragmented pastes", () => {
   const guard = createInteractionInputGuard();

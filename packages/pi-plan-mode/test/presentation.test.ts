@@ -68,7 +68,7 @@ const widgetStates: Array<{
     state: { enabled: true, awaitingAction: false },
     status: "plan active",
     summary: "Planning",
-    namedBody: ["File edits remain blocked.", "Read tools only", "Use /plan to switch to free discussion."],
+    namedBody: ["File edits remain blocked.", "Read tools only", "Use /plan to switch to free discussion when idle."],
     body: [
       "Plan mode: planning",
       "Read tools only",
@@ -83,7 +83,7 @@ const widgetStates: Array<{
     namedBody: [
       "File edits remain blocked.",
       "Use /plan to implement, save, revise, or exit Plan mode.",
-      "Use /plan to switch to free discussion.",
+      "Use /plan to switch to free discussion when idle.",
     ],
     body: [
       "Proposed plan ready",
@@ -99,7 +99,7 @@ const widgetStates: Array<{
       "File edits remain blocked.",
       "Read tools only",
       "Plain-text questions are allowed; questionnaires are paused.",
-      "Use /plan to enable questionnaires.",
+      "Use /plan to enable questionnaires when idle.",
     ],
     body: [
       "Plan mode: free discussion",
@@ -115,7 +115,7 @@ const widgetStates: Array<{
     namedBody: [
       "File edits remain blocked.",
       "Use /plan to implement, save, revise, or exit Plan mode.",
-      "Use /plan to enable questionnaires.",
+      "Use /plan to enable questionnaires when idle.",
     ],
     body: [
       "Proposed plan ready",
@@ -232,7 +232,7 @@ test.each(["Plan mode: planning", "Proposed plan ready", "Plan saved for later"]
       divider(120, "Planning"),
       "File edits remain blocked.",
       tools,
-      "Use /plan to switch to free discussion.",
+      "Use /plan to switch to free discussion when idle.",
     ]);
     component.dispose?.();
   },
@@ -246,12 +246,12 @@ test.each(["print", "json"] as const)("keeps existing no-op status adapters with
     ctx,
     { enabled: true, awaitingAction: false, interactionMode: "discussion" },
     () => "read only",
-    "Alt+S",
+    "shift+ctrl+s",
   );
   clearPlanModeUi(ctx);
   assert.equal(setWidget.mock.calls.length, 2);
   assert.ok(Array.isArray(setWidget.mock.calls[0]?.[1]));
-  assert.doesNotMatch(JSON.stringify(setWidget.mock.calls[0]), /Alt\+S/);
+  assert.doesNotMatch(JSON.stringify(setWidget.mock.calls[0]), /Ctrl\+Shift\+S/);
   assert.deepEqual(setWidget.mock.calls[1], ["plan-mode-plan", undefined]);
   assert.deepEqual(setStatus.mock.calls, [
     ["plan-mode", "plan discussion"],
@@ -260,20 +260,35 @@ test.each(["print", "json"] as const)("keeps existing no-op status adapters with
 });
 
 test.each([undefined, "questions", "discussion"] as const)(
-  "shows only available interaction hints for %s mode",
+  "shows the menu fallback and any registered key in %s mode",
   (interactionMode) => {
-    for (const mode of ["tui", "rpc"] as const) {
-      for (const shortcut of [undefined, "Alt+S"]) {
+    for (const latestPlan of [undefined, "Ready plan"]) {
+      for (const mode of ["tui", "rpc"] as const) {
         const setWidget = vi.fn();
         const ctx = { mode, hasUI: true, ui: { setWidget, setStatus: vi.fn() } } as unknown as ExtensionContext;
-        updatePlanModeUi(ctx, { enabled: true, awaitingAction: false, interactionMode }, () => "read only", shortcut);
-        const content = setWidget.mock.calls[0]?.[1];
-        const body =
-          typeof content === "function"
-            ? content({}, { fg: (_role: string, text: string) => text }).render(100)
-            : content;
         const action = interactionMode === "discussion" ? "enable questionnaires" : "switch to free discussion";
-        assert.equal(body.at(-1), mode === "tui" && shortcut ? `Alt+S: ${action}.` : `Use /plan to ${action}.`);
+        for (const [shortcut, platform, label] of [
+          [undefined, "darwin", undefined],
+          ["shift+ctrl+s", "darwin", "Ctrl+Shift+S"],
+          ["alt+s", "darwin", "Option+S (requires Meta)"],
+          ["alt+s", "linux", "Alt+S"],
+        ] as const) {
+          setWidget.mockClear();
+          updatePlanModeUi(
+            ctx,
+            { enabled: true, awaitingAction: false, interactionMode, latestPlan },
+            () => "read only",
+            shortcut,
+            undefined,
+            false,
+            platform,
+          );
+          const content = setWidget.mock.calls[0]?.[1];
+          const body = typeof content === "function" ? createMockWidget(content).render(100) : content;
+          const fallback = `Use /plan to ${action}${mode === "tui" ? " when idle" : ""}.`;
+          if (mode === "tui" && label) assert.deepEqual(body.slice(-2), [fallback, `${label}: ${action}.`]);
+          else assert.equal(body.at(-1), fallback);
+        }
       }
     }
   },
