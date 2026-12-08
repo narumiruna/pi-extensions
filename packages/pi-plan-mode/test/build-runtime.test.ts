@@ -195,6 +195,13 @@ test("generated runtime is loadable by Pi's Jiti resource loader", async () => {
     );
     await command.handler("start", runner.createCommandContext());
     assert.doesNotMatch(host.render().map(stripTerminalSequences).join("\n"), /│|No completed plan yet/u);
+    const template = (await readFile(join(packageRoot, "templates/plan.md"), "utf8")).replace(/\r\n/g, "\n").trimEnd();
+    const messages = await runner.emitContext([]);
+    const contract = messages.find(
+      (message) => message.role === "custom" && message.customType === "plan-mode-transition",
+    );
+    assert.ok(contract?.role === "custom" && typeof contract.content === "string");
+    assert.ok(contract.content.includes(`<plan_template>\n${template}\n</plan_template>`));
     const complete = runner.getToolDefinition("plan_mode_complete");
     assert.ok(complete);
     const signal = new AbortController().signal;

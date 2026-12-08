@@ -16,10 +16,14 @@
     "src",
     "dist",
     "docs",
+    "templates",
     "README.md",
     "CHANGELOG.md",
     "LICENSE"
   ],
+  "imports": {
+    "#plan-template": "./templates/plan.md"
+  },
   "pi": {
     "extensions": [
       "./dist/index.ts"

@@ -210,6 +210,7 @@ A tool registered or first made available later waits for the next Plan workflow
 If an extension overrides a built-in tool with the same name, Pi exposes the effective tool for that name and the selector shows that source.
 
 A complete Plan mode answer should appear only after the agent has resolved discoverable facts and high-impact user decisions.
+New workflows use the [default Markdown template](./templates/plan.md) for both managed drafts and read-only plans. It includes a title, goal, changes, and verification, with optional sections for non-goals, rollback or recovery, and assumptions. To use a different structure, specify it in your planning prompt. Plan mode does not require specific headings to complete or export a plan.
 In an eligible workflow, the agent maintains the Markdown draft with Pi's native `write`, `edit`, and `read`, then calls `plan_mode_complete({})` alone. The tool validates the file and stores its full contents as a session snapshot. `/plan show`, save, export, and implementation use that snapshot, not the live draft. See [managed Markdown drafts](./docs/command-workflows.md#managed-markdown-drafts) for eligibility, storage, and limits.
 Read-only workflows still call `plan_mode_complete({ plan })` with the complete Markdown. Neither workflow accepts empty or whitespace-only plans or plans longer than 50,000 JavaScript characters.
 When the Plan pane shows the completed plan, the live tool result shows a short confirmation instead of repeating the Markdown. If the pane is hidden or unavailable, the full result appears in the conversation. `/plan show`, exports, and non-interactive tool results still include the full plan.
@@ -325,7 +326,7 @@ Plan and Normal requests share one append-only conversation.
 The extension appends one hidden, model-visible, versioned Plan contract before the first Plan prompt and one Normal contract before the first post-Plan Normal or implementation prompt.
 Ordinary linear turns do not rewrite or duplicate these contracts.
 A separate versioned interaction contract is appended when a workflow starts or the user switches between questionnaires and discussion; existing Plan contracts and conversation history are not rewritten.
-The Plan contract explains native-tool opt-in and per-call nested enforcement; this wording changes future Plan transitions without rewriting existing transition messages.
+The Plan contract includes the default Markdown template and explains native-tool opt-in and per-call nested enforcement. Updates to that contract do not rewrite existing transition messages.
 **Implement here** retains the Plan dialogue, structured questions, tool calls, completion evidence, and `Implement the plan.` kickoff in order.
 **Start fresh and implement** is the isolation path and transfers only the approved plan plus the Normal contract to a linked session.
 
@@ -452,6 +453,7 @@ packages/pi-plan-mode/
 ├── dist/                              # Generated Jiti runtime
 ├── scripts/build-runtime.mjs          # Runtime builder
 ├── docs/                              # Published reference documentation
+├── templates/                         # Default Markdown plan format
 └── test/                              # Behavior and lifecycle coverage
 ```
 
