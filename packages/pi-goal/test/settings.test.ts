@@ -13,6 +13,7 @@ test("normalizeGoalSettings applies defaults and ignores retired tool visibility
   assert.equal(DEFAULT_GOAL_SETTINGS.continuationLimits.automaticTurns, 25);
   assert.deepEqual(DEFAULT_GOAL_SETTINGS.rpc, { enabled: false });
   assert.equal(DEFAULT_GOAL_SETTINGS.retryUsageLimits, false);
+  assert.equal(normalizeGoalSettings({})?.defaultWaitDelayMs, 300_000);
   assert.deepEqual(normalizeGoalSettings({}), DEFAULT_GOAL_SETTINGS);
   assert.deepEqual(normalizeGoalSettings({ futureOption: true }), DEFAULT_GOAL_SETTINGS);
   assert.deepEqual(normalizeGoalSettings({ toolVisibility: "always" }), DEFAULT_GOAL_SETTINGS);
@@ -84,6 +85,71 @@ test("retryUsageLimits accepts only booleans and defaults off for older document
   }
 });
 
+test("default wait deadline accepts only a whole number in range or null", () => {
+  for (const defaultWaitDelayMs of [10_000, 600_000, 2_147_483_647, null]) {
+    assert.equal(normalizeGoalSettings({ defaultWaitDelayMs })?.defaultWaitDelayMs, defaultWaitDelayMs);
+  }
+  for (const defaultWaitDelayMs of [
+    undefined,
+    0,
+    9_999,
+    10_000.5,
+    2_147_483_648,
+    NaN,
+    Infinity,
+    "600000",
+    false,
+    [],
+    {},
+  ]) {
+    assert.equal(normalizeGoalSettings({ defaultWaitDelayMs }), undefined);
+  }
+});
+
+test("default wait deadline round-trips without losing unknown settings", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "pi-goal-settings-deadline-"));
+  t.onTestFinished(() => rm(directory, { recursive: true, force: true }));
+  const settingsPath = join(directory, "pi-goal.json");
+  const original = '{"future":"preserve"}\n';
+  writeFileSync(settingsPath, original);
+  assert.deepEqual(readGoalSettings(settingsPath), {
+    kind: "loaded",
+    settings: DEFAULT_GOAL_SETTINGS,
+    legacyExperimentalGoals: false,
+  });
+  assert.equal(readFileSync(settingsPath, "utf8"), original);
+
+  for (const defaultWaitDelayMs of [600_000, null]) {
+    const settings = { ...DEFAULT_GOAL_SETTINGS, defaultWaitDelayMs };
+    saveGoalSettings(settings, settingsPath);
+    assert.deepEqual(readGoalSettings(settingsPath), { kind: "loaded", settings, legacyExperimentalGoals: false });
+    assert.deepEqual(JSON.parse(readFileSync(settingsPath, "utf8")), { ...settings, future: "preserve" });
+  }
+
+  const saved = readFileSync(settingsPath, "utf8");
+  assert.throws(
+    () => saveGoalSettings({ ...DEFAULT_GOAL_SETTINGS, defaultWaitDelayMs: 9_999 }, settingsPath),
+    /invalid pi-goal settings/i,
+  );
+  assert.throws(
+    () =>
+      saveGoalSettings(DEFAULT_GOAL_SETTINGS, settingsPath, {
+        renameSync() {
+          throw new Error("rename failed");
+        },
+      }),
+    /rename failed/i,
+  );
+  assert.equal(readFileSync(settingsPath, "utf8"), saved);
+  assert.deepEqual(readdirSync(directory), ["pi-goal.json"]);
+
+  const invalid = '{"defaultWaitDelayMs":"600000","future":"preserve"}\n';
+  writeFileSync(settingsPath, invalid);
+  assert.equal(readGoalSettings(settingsPath).kind, "invalid");
+  assert.throws(() => saveGoalSettings(DEFAULT_GOAL_SETTINGS, settingsPath), /invalid settings/i);
+  assert.equal(readFileSync(settingsPath, "utf8"), invalid);
+});
+
 test("saveGoalSettings creates a complete document only on explicit save", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "pi-goal-settings-create-"));
   t.onTestFinished(() => rm(directory, { recursive: true, force: true }));
@@ -122,6 +188,7 @@ test("saveGoalSettings atomically preserves unknown top-level and nested fields"
     {
       rpc: { enabled: false },
       retryUsageLimits: true,
+      defaultWaitDelayMs: 600_000,
       continuationLimits: { automaticTurns: 40, noProgressTurns: null },
     },
     settingsPath,
@@ -133,6 +200,7 @@ test("saveGoalSettings atomically preserves unknown top-level and nested fields"
     experimental: { goals: true, futureQueue: "keep" },
     rpc: { enabled: false, futureRpc: "keep" },
     retryUsageLimits: true,
+    defaultWaitDelayMs: 600_000,
     continuationLimits: { automaticTurns: 40, noProgressTurns: null, futureLimit: 9 },
   });
   assert.deepEqual(readdirSync(directory), ["pi-goal.json"]);
@@ -224,11 +292,7 @@ test("readGoalSettings distinguishes missing, loaded, legacy, malformed, and unr
   await writeFile(settingsPath, '{"toolVisibility":"after-first-goal","experimental":{"goals":true}}\n', "utf8");
   assert.deepEqual(readGoalSettings(settingsPath), {
     kind: "loaded",
-    settings: {
-      rpc: { enabled: false },
-      retryUsageLimits: false,
-      continuationLimits: { automaticTurns: 25, noProgressTurns: 3 },
-    },
+    settings: DEFAULT_GOAL_SETTINGS,
     legacyExperimentalGoals: true,
   });
 

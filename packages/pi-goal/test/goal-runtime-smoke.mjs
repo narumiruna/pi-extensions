@@ -711,6 +711,12 @@ async function pauseScenario() {
   }
 }
 
+async function startGoalAndWaitForSettlement(harness, command) {
+  await harness.session.prompt(command);
+  await waitFor(() => harness.lifecycleEvents.includes("agent_settled"), `kickoff settlement for ${command}`);
+  await harness.session.waitForIdle();
+}
+
 async function staleBlockedToolAbortScenario() {
   const observedSignals = [];
   const harness = await createHarness([
@@ -730,8 +736,7 @@ async function staleBlockedToolAbortScenario() {
     },
   ]);
   try {
-    await harness.session.prompt("/goal stale blocked-tool runtime smoke");
-    await harness.session.agent.waitForIdle();
+    await startGoalAndWaitForSettlement(harness, "/goal stale blocked-tool runtime smoke");
     assert.equal(persistedGoalStatus(harness.session), "blocked");
 
     // Bypass the normal input boundary to model provider-owned stale work that
@@ -749,8 +754,7 @@ async function staleBlockedToolAbortScenario() {
 async function budgetBoundaryScenario() {
   const harness = await createHarness([fauxAssistantMessage(fauxToolCall("budget_probe", {}))]);
   try {
-    await harness.session.prompt("/goal --tokens 1 budget boundary runtime smoke");
-    await harness.session.agent.waitForIdle();
+    await startGoalAndWaitForSettlement(harness, "/goal --tokens 1 budget boundary runtime smoke");
     assert.equal(harness.faux.state.callCount, 1, "budget stop must not queue another model call");
     assert.equal(
       harness.session.messages.some(
@@ -772,8 +776,7 @@ async function budgetBoundaryScenario() {
 async function budgetViolationScenario() {
   const harness = await createHarness([fauxAssistantMessage(fauxToolCall("budget_probe", {}))]);
   try {
-    await harness.session.prompt("/goal --tokens 1 stop budget tools at runtime");
-    await harness.session.agent.waitForIdle();
+    await startGoalAndWaitForSettlement(harness, "/goal --tokens 1 stop budget tools at runtime");
     assert.equal(harness.faux.state.callCount, 1, "budget guard must not queue cleanup work");
     assert.equal(harness.lifecycleEvents.filter((event) => event === "budget_probe_execute").length, 1);
     assert.equal(persistedGoalStatus(harness.session), "budget_limited");
@@ -785,8 +788,7 @@ async function budgetViolationScenario() {
 async function budgetAgentEndFallbackScenario() {
   const harness = await createHarness([fauxAssistantMessage("No-tool budget response.")]);
   try {
-    await harness.session.prompt("/goal --tokens 1 no-tool budget runtime smoke");
-    await harness.session.agent.waitForIdle();
+    await startGoalAndWaitForSettlement(harness, "/goal --tokens 1 no-tool budget runtime smoke");
     assert.equal(harness.faux.state.callCount, 1);
     assert.equal(persistedGoalStatus(harness.session), "budget_limited");
   } finally {

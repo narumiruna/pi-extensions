@@ -263,7 +263,7 @@ export function registerGoalTools(pi: ExtensionAPI, runtime: GoalRuntime) {
     label: "Goal Wait",
     renderCall: renderGoalWaitCall,
     renderResult: renderGoalWaitResult,
-    description: `Keep an active /goal quiet only when the latest effective Goal contract explicitly says Goal mode is active, supplies the matching current goal_id, and progress depends on an arranged external wake event or one safety deadline. Tool visibility alone does not activate Goal mode. Call goal_wait alone. Requests below ${MIN_GOAL_WAIT_DELAY_MS}ms are clamped to ${MIN_GOAL_WAIT_DELAY_MS}ms. Never call for ordinary unfinished work.`,
+    description: `Keep an active /goal quiet only when the latest effective Goal contract explicitly says Goal mode is active, supplies the matching current goal_id, and progress depends on an arranged external wake event or one safety deadline. Tool visibility alone does not activate Goal mode. Call goal_wait alone. Omit resume_after_ms to use the configured default (five minutes unless changed; no deadline if Off). Requests below ${MIN_GOAL_WAIT_DELAY_MS}ms are clamped to ${MIN_GOAL_WAIT_DELAY_MS}ms. Never call for ordinary unfinished work.`,
     parameters: Type.Object({
       goal_id: Type.String({
         minLength: 1,
@@ -279,7 +279,7 @@ export function registerGoalTools(pi: ExtensionAPI, runtime: GoalRuntime) {
         Type.Integer({
           minimum: 1,
           maximum: MAX_GOAL_WAIT_DELAY_MS,
-          description: `Optional safety deadline in milliseconds that requests one continuation if no wake message arrives. Values below ${MIN_GOAL_WAIT_DELAY_MS} are accepted but clamped to ${MIN_GOAL_WAIT_DELAY_MS}.`,
+          description: `Optional safety deadline in milliseconds that requests one continuation if no wake message arrives. If omitted, use the configured default. Values below ${MIN_GOAL_WAIT_DELAY_MS} are accepted but clamped to ${MIN_GOAL_WAIT_DELAY_MS}.`,
         }),
       ),
     }),
@@ -288,13 +288,18 @@ export function registerGoalTools(pi: ExtensionAPI, runtime: GoalRuntime) {
       const goal = activeGoal?.text ?? "unknown goal";
       const requestedGoalId = typeof params.goal_id === "string" ? params.goal_id.trim() : "";
       const reason = typeof params.reason === "string" ? params.reason.trim() : "";
-      const resumeAfterMs = typeof params.resume_after_ms === "number" ? params.resume_after_ms : undefined;
+      const resumeAfterMs = params.resume_after_ms;
       const reject = (rejectionReason: string) => {
         const rejection = `goal_wait rejected: ${rejectionReason}.`;
         notifyTerminal(ctx.ui, rejection, "warning");
         return {
           content: toolContent(rejection),
-          details: waitDetails(goal, requestedGoalId, reason, resumeAfterMs),
+          details: waitDetails(
+            goal,
+            requestedGoalId,
+            reason,
+            typeof resumeAfterMs === "number" ? resumeAfterMs : undefined,
+          ),
         };
       };
 
@@ -318,25 +323,32 @@ export function registerGoalTools(pi: ExtensionAPI, runtime: GoalRuntime) {
         return reject(`resume_after_ms must be a whole number from 1 to ${MAX_GOAL_WAIT_DELAY_MS}`);
       }
 
-      const { requestedMs, effectiveMs } = resolveGoalWaitDelay(resumeAfterMs);
-      const waiting = createGoalWait(reason, resumeAfterMs);
+      const delayMs = resumeAfterMs ?? runtime.settings.defaultWaitDelayMs ?? undefined;
+      const { effectiveMs } = resolveGoalWaitDelay(delayMs);
+      const waiting = createGoalWait(reason, delayMs);
       const waitingGoal = runtime.enterGoalWait(ctx, activeGoal.id, waiting);
       if (!waitingGoal) return reject("active goal changed before waiting transition");
-      const clamped = requestedMs !== undefined && effectiveMs !== requestedMs;
+
+      let text = `Goal waiting: ${reason}`;
+      const clamped = resumeAfterMs !== undefined && effectiveMs !== resumeAfterMs;
+      if (clamped) {
+        text += `\nRequested resume_after_ms ${resumeAfterMs} was clamped to ${effectiveMs}.`;
+      } else if (resumeAfterMs === undefined) {
+        text +=
+          effectiveMs === undefined
+            ? "\nDefault wait deadline is Off; no timer was scheduled."
+            : `\nUsing the configured default wait deadline: ${effectiveMs} ms.`;
+      }
       notifyTerminal(ctx.ui, `Goal waiting: ${truncateNotification(reason)}`, "info");
       return {
-        content: toolContent(
-          clamped
-            ? `Goal waiting: ${reason}\nRequested resume_after_ms ${requestedMs} was clamped to ${effectiveMs}.`
-            : `Goal waiting: ${reason}`,
-        ),
+        content: toolContent(text),
         details: waitDetails(
           goal,
           requestedGoalId,
           reason,
           effectiveMs,
           waiting.resumeAt,
-          clamped ? requestedMs : undefined,
+          clamped ? resumeAfterMs : undefined,
         ),
         terminate: true,
       };

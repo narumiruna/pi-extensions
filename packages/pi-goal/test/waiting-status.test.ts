@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
 import { afterEach, beforeEach, test, vi } from "vitest";
 import { createGoal, formatStatus } from "../src/runtime.js";
 import {
@@ -6,8 +7,10 @@ import {
   requireGoalTool,
   requireLastGoal,
   restoreStoredGoalForTest,
+  settingsPath,
   startGoalForTest,
   UNLIMITED_SETTINGS_PATH,
+  WAIT_DEADLINE_OFF_SETTINGS_PATH,
 } from "./support/goal-fixture.js";
 
 const reasons = [
@@ -17,9 +20,23 @@ const reasons = [
   },
   { language: "Chinese", reason: `${"等待外部審查服務回報完整結果並確認所有必要條件。".repeat(30)}完整診斷結尾。` },
 ];
+const unlimitedWithoutDeadline = settingsPath("unlimited-no-deadline.json");
+writeFileSync(unlimitedWithoutDeadline, '{"continuationLimits":{"automaticTurns":null},"defaultWaitDelayMs":null}\n');
 const limits = [
-  { label: "finite", settings: DEFAULT_SETTINGS_PATH, limit: 25, automatic: "automatic 0/25" },
-  { label: "unlimited", settings: UNLIMITED_SETTINGS_PATH, limit: null, automatic: "automatic Unlimited" },
+  {
+    label: "finite",
+    settings: DEFAULT_SETTINGS_PATH,
+    offSettings: WAIT_DEADLINE_OFF_SETTINGS_PATH,
+    limit: 25,
+    automatic: "automatic 0/25",
+  },
+  {
+    label: "unlimited",
+    settings: UNLIMITED_SETTINGS_PATH,
+    offSettings: unlimitedWithoutDeadline,
+    limit: null,
+    automatic: "automatic Unlimited",
+  },
 ];
 const fixtures: Pick<Awaited<ReturnType<typeof startGoalForTest>>, "mock" | "ctx">[] = [];
 
@@ -53,11 +70,12 @@ test("formatStatus ignores every waiting detail without mutating the Goal", () =
 });
 
 for (const { language, reason } of reasons) {
-  for (const { label, settings, automatic } of limits) {
+  for (const { label, settings, offSettings, automatic } of limits) {
     test.each([undefined, 60_000])(
       `long ${language} waiting stays compact with ${label} work and delay %s through restore and resume`,
       async (delay) => {
-        const original = await startGoalForTest({}, "finish", settings);
+        const activeSettings = delay === undefined ? offSettings : settings;
+        const original = await startGoalForTest({}, "finish", activeSettings);
         fixtures.push(original);
         const goal = requireLastGoal(original.mock);
         const result = await requireGoalTool(original.mock, "goal_wait").execute(
@@ -86,7 +104,7 @@ for (const { language, reason } of reasons) {
         await original.mock.events.get("session_shutdown")?.[0]?.({}, original.ctx);
         assert.equal(original.statuses.get("goal"), undefined);
         assert.deepEqual(requireLastGoal(original.mock).waiting, expectedWait);
-        const restored = restoreStoredGoalForTest(stored, [], {}, settings);
+        const restored = restoreStoredGoalForTest(stored, [], {}, activeSettings);
         fixtures.push(restored);
         assert.equal(restored.statuses.get("goal"), "waiting");
         assert.deepEqual(requireLastGoal(restored.mock).waiting, expectedWait);

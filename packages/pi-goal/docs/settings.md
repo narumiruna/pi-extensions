@@ -16,6 +16,7 @@ When `~/.pi/agent/pi-goal.json` is absent, pi-goal uses these built-in defaults 
     "enabled": false
   },
   "retryUsageLimits": false,
+  "defaultWaitDelayMs": 300000,
   "continuationLimits": {
     "automaticTurns": 25,
     "noProgressTurns": 3
@@ -24,8 +25,7 @@ When `~/.pi/agent/pi-goal.json` is absent, pi-goal uses these built-in defaults 
 ```
 
 Use `/goal` → **Settings…** in the TUI to create or update the file, or edit it directly.
-The Settings screen shows all four controls on one level.
-The two safety limits open separate choice screens:
+The Settings screen shows all controls on one level:
 
 - **Automatic-work limit** shows the exact response limit or **Unlimited**.
   Choose **Set response limit…** to edit the current finite value (or the built-in default of 25 when switching from Unlimited), or choose **Unlimited…**.
@@ -36,6 +36,7 @@ The two safety limits open separate choice screens:
   It enables scheduled recovery after recognized provider quota errors; read the [recovery policy](#usage-limit-recovery) before enabling it.
 - **Managed run RPC** controls whether trusted installed extensions may start and cancel managed Goal runs.
   It defaults to **Off** and controls cooperation, not extension permissions.
+- **Default wait deadline** shows the delay or **Off**. See [default wait deadline](#default-wait-deadline).
 
 Custom number inputs accept only positive safe integers.
 Choose **Unlimited** or **Off** explicitly instead of entering zero, a negative number, a decimal, or text.
@@ -76,6 +77,21 @@ Reload, replacement, and shutdown clear that in-memory ownership.
   Consecutive empty or identical tool-free outputs increment the repeat count.
   Different non-empty output starts a new run at one, and any attempted tool call resets it.
   Set this field to `null` to disable only this heuristic.
+
+## Default wait deadline
+
+For new `goal_wait` calls, pi-goal selects a delay in this order:
+
+1. An explicit `resume_after_ms` takes precedence. It must be a whole number from 1 through 2,147,483,647 milliseconds. Pi-goal clamps values below 10,000 to 10,000 and rejects invalid values.
+2. If the parameter is omitted, pi-goal uses `defaultWaitDelayMs`. The setting accepts a whole number from 10,000 through 2,147,483,647 milliseconds, or `null` for no timer.
+3. If the setting is also omitted, the delay is 300,000 milliseconds (five minutes). Reading settings does not create or rewrite the file.
+
+Use `/goal` → **Settings…** → **Default wait deadline**. Choose **Set delay…**, **Reset to 5 minutes**, or **Off**. A successful save applies to the next wait, not the current one.
+Or edit `<getAgentDir()>/pi-goal.json` and run `/reload`. For example, `{"defaultWaitDelayMs":600000}` sets a ten-minute delay. Set `"defaultWaitDelayMs": null` for **Off**.
+
+**Off** does not disable explicit delays. Neither changing the setting nor reloading changes an existing wait's deadline or adds one to a wait without a deadline.
+A deadline can wake the Goal once before external work finishes and incur model charges. Arrange a wake message rather than using deadlines to poll.
+Use `/goal pause` to cancel the current wait without starting a model turn.
 
 ## Usage-limit recovery
 

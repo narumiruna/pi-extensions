@@ -10,6 +10,7 @@ import { createGoal } from "../../src/runtime.js";
 export const STALE_GOAL_TOOL_REASON = "Blocked stale /goal tool call after the goal stopped or was interrupted.";
 export const GOAL_SETTINGS_DIRECTORY = mkdtempSync(join(tmpdir(), "pi-goal-test-settings-"));
 export const DEFAULT_SETTINGS_PATH = join(GOAL_SETTINGS_DIRECTORY, "default.json");
+export const WAIT_DEADLINE_OFF_SETTINGS_PATH = join(GOAL_SETTINGS_DIRECTORY, "wait-deadline-off.json");
 export const INVALID_SETTINGS_PATH = join(GOAL_SETTINGS_DIRECTORY, "invalid.json");
 export const MISSING_SETTINGS_PATH = join(GOAL_SETTINGS_DIRECTORY, "missing.json");
 export const LOW_LIMITS_SETTINGS_PATH = join(GOAL_SETTINGS_DIRECTORY, "low-limits.json");
@@ -17,6 +18,7 @@ export const ONE_TURN_LIMIT_SETTINGS_PATH = join(GOAL_SETTINGS_DIRECTORY, "one-t
 export const UNLIMITED_SETTINGS_PATH = join(GOAL_SETTINGS_DIRECTORY, "unlimited.json");
 
 writeFileSync(DEFAULT_SETTINGS_PATH, "{}\n");
+writeFileSync(WAIT_DEADLINE_OFF_SETTINGS_PATH, '{"defaultWaitDelayMs":null}\n');
 writeFileSync(INVALID_SETTINGS_PATH, '{"toolVisibility":"sometimes","rpc":{"enabled":"yes"}}\n');
 writeFileSync(LOW_LIMITS_SETTINGS_PATH, '{"continuationLimits":{"automaticTurns":3,"noProgressTurns":3}}\n');
 writeFileSync(ONE_TURN_LIMIT_SETTINGS_PATH, '{"continuationLimits":{"automaticTurns":1,"noProgressTurns":null}}\n');
@@ -101,7 +103,8 @@ export function assertHardenedGoalPrompt(prompt: string) {
   assert.match(prompt, /hard, slow, uncertain.*recoverable/is);
   assert.match(prompt, /arrange a non-goal wake message.*goal_wait.*exact current goal_id/is);
   assert.match(prompt, /prefer longer goal_wait deadlines.*minutes.*busy polling/is);
-  assert.match(prompt, /below 10000ms.*clamped.*omitting resume_after_ms.*quiet/is);
+  assert.match(prompt, /below 10000ms.*clamped.*omitting resume_after_ms.*configured default.*five minutes/is);
+  assert.match(prompt, /default is Off.*waits for external input or explicit resume/i);
   assert.match(prompt, /goal_wait alone.*parallel sibling tools/is);
   assert.match(prompt, /goal_blocked.*recoverable external wait/is);
 }

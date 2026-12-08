@@ -2,7 +2,14 @@ import { join } from "node:path";
 import { type ExtensionCommandContext, getAgentDir } from "@earendil-works/pi-coding-agent";
 import { notifyTerminal, safeTerminalText } from "./errors.js";
 import type { GoalRuntime } from "./runtime.js";
-import { DEFAULT_GOAL_SETTINGS, GOAL_SETTINGS_FILE, type GoalSettings, saveGoalSettings } from "./settings.js";
+import {
+  DEFAULT_GOAL_SETTINGS,
+  GOAL_SETTINGS_FILE,
+  type GoalSettings,
+  isDefaultWaitDelay,
+  saveGoalSettings,
+} from "./settings.js";
+import { MAX_GOAL_WAIT_DELAY_MS, MIN_GOAL_WAIT_DELAY_MS } from "./wait.js";
 
 interface GoalSettingsUiOptions {
   settingsPath?: string;
@@ -12,6 +19,7 @@ interface GoalSettingsUiOptions {
 
 interface GoalSettingsApplyOptions {
   save?: (settings: GoalSettings) => void;
+  applyToActiveGoal?: boolean;
 }
 
 type LimitField = "automaticTurns" | "noProgressTurns";
@@ -32,12 +40,14 @@ export async function showGoalSettings(
   if (!isMenuCurrent()) return;
   const invalid = runtime.settingsLoadIssue?.kind === "invalid";
   const previewGoalIds = new Map<LimitField, string | null>();
-  type Screen = "settings" | "automatic" | "no-progress" | "invalid";
+  type Screen = "settings" | "automatic" | "no-progress" | "wait-deadline" | "invalid";
   type Action =
     | "open-automatic"
     | "open-no-progress"
+    | "open-wait-deadline"
     | "choose-automatic"
     | "choose-no-progress"
+    | "choose-wait-deadline"
     | "set-retry-usage-limits"
     | "set-rpc";
   const menu = defineMenu<undefined, Screen, Action, ExtensionCommandContext>({
@@ -80,10 +90,37 @@ export async function showGoalSettings(
             values: ["Off", "On"],
             action: "set-rpc",
           },
+          {
+            id: "defaultWaitDelayMs",
+            label: "Default wait deadline",
+            description:
+              "Wake the Goal once if a new goal_wait omits the delay and no wake message arrives. This can incur model charges.",
+            currentValue: formatWaitDeadline(runtime.settings.defaultWaitDelayMs),
+            action: "open-wait-deadline",
+          },
         ],
       }),
       automatic: () => limitChoiceScreen(runtime, "automaticTurns", "choose-automatic"),
       "no-progress": () => limitChoiceScreen(runtime, "noProgressTurns", "choose-no-progress"),
+      "wait-deadline": () => ({
+        kind: "actions",
+        title: "Default wait deadline",
+        lines: [
+          `Current: ${formatWaitDeadline(runtime.settings.defaultWaitDelayMs)}`,
+          "Changes apply to future waits without an explicit delay. A wake can incur model charges.",
+        ],
+        items: [
+          { id: "custom", label: "Set delay…", action: "choose-wait-deadline" },
+          { id: "default", label: "Reset to 5 minutes", action: "choose-wait-deadline" },
+          {
+            id: "off",
+            label: "Off",
+            description: "Wait without a timer unless the tool specifies a delay.",
+            action: "choose-wait-deadline",
+          },
+        ],
+        hint: "back",
+      }),
       invalid: () => ({
         kind: "detail",
         title: "Pi Goal Settings · Read only",
@@ -93,6 +130,7 @@ export async function showGoalSettings(
           `No-progress guard: ${formatNoProgressProtection(runtime.settings.continuationLimits.noProgressTurns)}`,
           `Retry usage limits: ${runtime.settings.retryUsageLimits ? "On" : "Off"}`,
           `Managed run RPC: ${runtime.settings.rpc.enabled ? "On" : "Off"}`,
+          `Default wait deadline: ${formatWaitDeadline(runtime.settings.defaultWaitDelayMs)}`,
         ],
         hint: "back",
       }),
@@ -128,6 +166,41 @@ export async function showGoalSettings(
           previewGoalIds.get("noProgressTurns") ?? null,
           isMenuCurrent,
         ),
+      "open-wait-deadline": async () => ({ kind: "to", screen: "wait-deadline" }),
+      "choose-wait-deadline": async ({ itemId }) => {
+        if (!isMenuCurrent()) return { kind: "rejected" };
+        const previous = runtime.settings.defaultWaitDelayMs;
+        let delay: GoalSettings["defaultWaitDelayMs"];
+        if (itemId === "off") delay = null;
+        else if (itemId === "default") delay = DEFAULT_GOAL_SETTINGS.defaultWaitDelayMs;
+        else if (itemId === "custom") {
+          const range = `whole number from ${MIN_GOAL_WAIT_DELAY_MS} to ${MAX_GOAL_WAIT_DELAY_MS}`;
+          const raw = await ctx.ui.input(
+            `Default wait delay in milliseconds (${range})`,
+            String(previous ?? DEFAULT_GOAL_SETTINGS.defaultWaitDelayMs),
+          );
+          if (!isMenuCurrent()) return { kind: "rejected" };
+          if (raw === undefined) return { kind: "back" };
+          const parsed = parseGoalLimit(raw);
+          if (!isDefaultWaitDelay(parsed)) {
+            notifyTerminal(ctx.ui, `Enter a ${range}. No settings were changed.`, "warning");
+            return { kind: "rejected" };
+          }
+          delay = parsed;
+        } else return { kind: "rejected" };
+        if (delay === previous) return { kind: "back" };
+        try {
+          applyGoalSettings(runtime, { ...runtime.settings, defaultWaitDelayMs: delay }, ctx, {
+            save: (settings) => (options.save ?? saveGoalSettings)(settings, settingsPath),
+            applyToActiveGoal: false,
+          });
+          notifyTerminal(ctx.ui, `Default wait deadline: ${formatWaitDeadline(delay)}.`, "info");
+          return { kind: "back" };
+        } catch (error) {
+          notifySettingsFailure(ctx, settingsPath, error);
+          return { kind: "rejected" };
+        }
+      },
       "set-retry-usage-limits": async ({ value }) => {
         const enabled = value === "On";
         if (enabled === runtime.settings.retryUsageLimits) return { kind: "stay" };
@@ -318,6 +391,7 @@ function applyGoalSettingsTransaction(
     runtime.settings = structuredClone(next);
     options.save?.(next);
     fileSaved = options.save !== undefined;
+    if (options.applyToActiveGoal === false) return;
     applyingRuntime = true;
     const activeGoalId = runtime.activeGoal?.id;
     const abortOwnedRun = activeGoalId !== undefined && runtime.agentRunGoalId === activeGoalId;
@@ -439,6 +513,12 @@ function withLimit(settings: GoalSettings, field: LimitField, value: number | nu
     ...structuredClone(settings),
     continuationLimits: { ...settings.continuationLimits, [field]: value },
   };
+}
+
+function formatWaitDeadline(delayMs: number | null) {
+  if (delayMs === null) return "Off";
+  if (delayMs === DEFAULT_GOAL_SETTINGS.defaultWaitDelayMs) return `5 minutes (${delayMs} ms)`;
+  return `${delayMs} ms`;
 }
 
 function formatAutomaticSettingValue(value: number | null) {
