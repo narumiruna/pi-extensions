@@ -78,6 +78,7 @@ export interface FleetControllerDependencies {
   createTmux(): FleetTerminalPort;
   createGhostty(): FleetTerminalPort;
   createZellij(): FleetTerminalPort;
+  createHerdr(): FleetTerminalPort;
   resolveInvocation(args: string[]): PiInvocation;
   createLauncher(
     invocation: PiInvocation,
@@ -96,7 +97,7 @@ export interface FleetControllerDependencies {
 
 export type FleetLaunchDependencies = Pick<
   FleetControllerDependencies,
-  "createTmux" | "createGhostty" | "createZellij" | "resolveInvocation" | "createLauncher"
+  "createTmux" | "createGhostty" | "createZellij" | "createHerdr" | "resolveInvocation" | "createLauncher"
 >;
 
 type FleetSessionDependencies = Omit<FleetControllerDependencies, keyof FleetLaunchDependencies>;
@@ -428,7 +429,9 @@ export class FleetController {
         ? launch.createTmux()
         : terminal === "ghostty"
           ? launch.createGhostty()
-          : launch.createZellij();
+          : terminal === "herdr"
+            ? launch.createHerdr()
+            : launch.createZellij();
     const terminalVersion = await terminalAdapter.assertAvailable(operationSignal);
     if (!this.isCurrent(owner, ownerGeneration)) throw staleError();
     if (launchSettings.confirmSessionLaunch) {

@@ -77,7 +77,7 @@ test("registers separate spawn and bus tools with focused schemas", () => {
     "task",
     "terminal",
   ]);
-  assert.deepEqual(spawn.parameters.properties?.terminal?.enum, ["tmux", "ghostty", "zellij"]);
+  assert.deepEqual(spawn.parameters.properties?.terminal?.enum, ["tmux", "ghostty", "zellij", "herdr"]);
   assert.deepEqual(Object.keys(bus.parameters.properties ?? {}).sort(), [
     "action",
     "message",

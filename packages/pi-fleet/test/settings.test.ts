@@ -50,6 +50,10 @@ test("normalization accepts partial settings and rejects invalid owned values", 
     settings: { defaultTerminal: "zellij", confirmSessionLaunch: true },
     sources: { defaultTerminal: "user", confirmSessionLaunch: "built-in" },
   });
+  assert.deepEqual(normalizeFleetSettingsDocument({ defaultTerminal: "herdr" }), {
+    settings: { defaultTerminal: "herdr", confirmSessionLaunch: true },
+    sources: { defaultTerminal: "user", confirmSessionLaunch: "built-in" },
+  });
   assert.deepEqual(normalizeFleetSettingsDocument({ defaultTerminal: "auto" }), {
     settings: { defaultTerminal: "auto", confirmSessionLaunch: true },
     sources: { defaultTerminal: "user", confirmSessionLaunch: "built-in" },

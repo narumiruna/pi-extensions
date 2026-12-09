@@ -4,11 +4,11 @@
 
 Launch another Pi process in a terminal split without replacing the current session.
 You can also connect trusted local Pi sessions for bounded notifications and one-turn requests.
-Pi Fleet detects tmux, Zellij, or Ghostty automatically, and you can pin a backend when needed.
+Pi Fleet detects tmux, Zellij, Herdr, or Ghostty automatically, and you can pin a backend when needed.
 
 ## ✨ Features
 
-- Opens a distinct Pi process in tmux, Ghostty, or Zellij while preserving the parent session.
+- Opens a distinct Pi process in tmux, Ghostty, Zellij, or Herdr while preserving the parent session.
 - Inherits the cwd, model, thinking level, and optional first task after launch review.
 - Waits for the child to authenticate before reporting that the new session is ready.
 - Connects explicitly joined same-user sessions through owner-only local sockets and ephemeral invites.
@@ -77,7 +77,7 @@ Creates a separate Pi process in a terminal split.
 
 | Parameter | Required | Description |
 | --- | --- | --- |
-| `terminal` | No | Strict `tmux`, `ghostty`, or `zellij` override; omission uses `defaultTerminal`, initially `auto`. |
+| `terminal` | No | Strict `tmux`, `ghostty`, `zellij`, or `herdr` override; omission uses `defaultTerminal`, initially `auto`. |
 | `direction` | No | `right`, `down`, `left`, or `up`; defaults to `right`. |
 | `task` | No | First task sent only after authenticated readiness. |
 | `name` | No | Child session display name. |
@@ -122,7 +122,8 @@ It selects the first complete signature in this fixed order:
 
 1. tmux when `TMUX` is non-empty and `TMUX_PANE` is `%` followed by a numeric pane id.
 2. Zellij when `ZELLIJ` is non-empty and `ZELLIJ_PANE_ID` is numeric.
-3. Ghostty when `TERM_PROGRAM` is exactly `ghostty`.
+3. Herdr when `HERDR_ENV` is `1` and `HERDR_PANE_ID` is a `w<id>:p<id>` pane id.
+4. Ghostty when `TERM_PROGRAM` is exactly `ghostty`.
 
 When nested terminals leave multiple signatures, this fixed order may select an outer multiplexer instead of the visible inner pane.
 Pi Fleet does not inspect the process tree.
@@ -172,6 +173,21 @@ Pi Fleet uses `zellij action new-pane` with a private self-deleting launcher pat
 Right and down use Zellij's native split directions.
 Left and up create the corresponding native pane and then use pane-targeted `move-pane` placement.
 A placement failure is a partial launch because the child pane may already be running and remains visible.
+
+### Herdr
+
+Automatic selection uses Herdr after tmux and Zellij and before Ghostty when its complete pane signature is present.
+Choose Herdr under **Settings**, or pass `terminal: "herdr"` to pin or strictly override the configured preference.
+
+Herdr requires:
+
+- Herdr 0.9.5 or newer.
+- Pi running inside the target Herdr pane with `HERDR_ENV=1` and `HERDR_PANE_ID` available.
+
+Pi Fleet uses `herdr pane split --current` with the cwd, one `--env` entry per launch variable, and `--no-focus`, then validates the `w<id>:p<id>` pane id from the JSON result.
+Right and down use Herdr's native split directions.
+Left and up create the corresponding native split and then swap it with the neighbouring pane, and a placement failure is a partial launch for the same reason as Zellij.
+The private self-deleting launcher path is submitted with `herdr pane run`, which acknowledges admission rather than execution, so Pi Fleet still reports readiness only after the child authenticates on the local socket.
 
 ## ⚙️ Settings
 

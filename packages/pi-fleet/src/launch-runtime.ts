@@ -1,6 +1,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { FleetLaunchDependencies } from "./fleet-controller.js";
 import { GhosttyAdapter, GhosttyLaunchError } from "./ghostty.js";
+import { HerdrAdapter, HerdrLaunchError } from "./herdr.js";
 import { createPiLauncher } from "./launcher.js";
 import { resolvePiInvocation } from "./pi-invocation.js";
 import type { FleetTerminal, FleetTerminalPort } from "./terminal.js";
@@ -14,6 +15,7 @@ export function defaultLaunchDependencies(pi: ExtensionAPI): FleetLaunchDependen
     createTmux: () => createDefaultTerminalPort(pi, "tmux"),
     createGhostty: () => createDefaultTerminalPort(pi, "ghostty"),
     createZellij: () => createDefaultTerminalPort(pi, "zellij"),
+    createHerdr: () => createDefaultTerminalPort(pi, "herdr"),
     resolveInvocation: (args) => resolvePiInvocation(args),
     createLauncher: createPiLauncher,
   };
@@ -42,13 +44,20 @@ export function createDefaultTerminalPort(pi: ExtensionAPI, terminal: FleetTermi
       return new GhosttyAdapter(options);
     case "zellij":
       return new ZellijAdapter(options);
+    case "herdr":
+      return new HerdrAdapter(options);
   }
 }
 
 export function isTerminalLaunchError(
   error: unknown,
-): error is GhosttyLaunchError | TmuxLaunchError | ZellijLaunchError {
-  return error instanceof GhosttyLaunchError || error instanceof TmuxLaunchError || error instanceof ZellijLaunchError;
+): error is GhosttyLaunchError | HerdrLaunchError | TmuxLaunchError | ZellijLaunchError {
+  return (
+    error instanceof GhosttyLaunchError ||
+    error instanceof HerdrLaunchError ||
+    error instanceof TmuxLaunchError ||
+    error instanceof ZellijLaunchError
+  );
 }
 
 export function createTerminalLaunchError(
@@ -56,7 +65,7 @@ export function createTerminalLaunchError(
   message: string,
   splitCreated: boolean,
   terminalId?: string,
-): GhosttyLaunchError | TmuxLaunchError | ZellijLaunchError {
+): GhosttyLaunchError | HerdrLaunchError | TmuxLaunchError | ZellijLaunchError {
   switch (terminal) {
     case "tmux":
       return new TmuxLaunchError(message, splitCreated, terminalId);
@@ -64,5 +73,7 @@ export function createTerminalLaunchError(
       return new GhosttyLaunchError(message, splitCreated, terminalId);
     case "zellij":
       return new ZellijLaunchError(message, splitCreated, terminalId);
+    case "herdr":
+      return new HerdrLaunchError(message, splitCreated, terminalId);
   }
 }
