@@ -1,5 +1,12 @@
 # @narumitw/pi-inline
 
+## 0.9.2
+
+### Patch Changes
+
+- Updated dependencies [cd4e332]
+  - @narumitw/pi-tui-kit@0.76.0
+
 ## 0.9.1
 
 ### Patch Changes

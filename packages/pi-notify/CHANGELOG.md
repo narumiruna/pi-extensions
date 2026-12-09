@@ -1,5 +1,12 @@
 # @narumitw/pi-notify
 
+## 0.4.10
+
+### Patch Changes
+
+- Updated dependencies [cd4e332]
+  - @narumitw/pi-tui-kit@0.76.0
+
 ## 0.4.9
 
 ### Patch Changes

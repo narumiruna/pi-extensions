@@ -1,5 +1,12 @@
 # @narumitw/pi-chat
 
+## 0.1.20
+
+### Patch Changes
+
+- Updated dependencies [cd4e332]
+  - @narumitw/pi-tui-kit@0.76.0
+
 ## 0.1.19
 
 ### Patch Changes

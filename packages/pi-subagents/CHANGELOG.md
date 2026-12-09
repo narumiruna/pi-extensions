@@ -1,5 +1,16 @@
 # @narumitw/pi-subagents
 
+## 4.2.0
+
+### Minor Changes
+
+- 4abf9ed: Set **Max active jobs** in `/subagents settings` to an integer from 1 to 32. The default is 8. The setting applies immediately, persists across sessions, and counts queued and running jobs. Lowering the limit does not cancel existing jobs.
+
+### Patch Changes
+
+- Updated dependencies [cd4e332]
+  - @narumitw/pi-tui-kit@0.76.0
+
 ## 4.1.5
 
 ### Patch Changes

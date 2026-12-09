@@ -1,6 +1,6 @@
 {
   "name": "@narumitw/pi-analytics",
-  "version": "0.50.7",
+  "version": "0.50.8",
   "description": "Local-first usage analytics for Pi models, skills, tools, and reliability.",
   "type": "module",
   "license": "MIT",
@@ -33,7 +33,7 @@
     "prepack": "npm run build"
   },
   "dependencies": {
-    "@narumitw/pi-tui-kit": "^0.75.0"
+    "@narumitw/pi-tui-kit": "^0.76.0"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*"

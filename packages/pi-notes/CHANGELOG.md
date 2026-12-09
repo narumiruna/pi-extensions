@@ -1,5 +1,12 @@
 # @narumitw/pi-notes
 
+## 0.2.12
+
+### Patch Changes
+
+- Updated dependencies [cd4e332]
+  - @narumitw/pi-tui-kit@0.76.0
+
 ## 0.2.11
 
 ### Patch Changes

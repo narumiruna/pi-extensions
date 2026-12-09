@@ -1,5 +1,12 @@
 # @narumitw/pi-context-management
 
+## 0.1.9
+
+### Patch Changes
+
+- Updated dependencies [cd4e332]
+  - @narumitw/pi-tui-kit@0.76.0
+
 ## 0.1.8
 
 ### Patch Changes

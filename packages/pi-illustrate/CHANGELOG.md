@@ -1,5 +1,12 @@
 # @narumitw/pi-illustrate
 
+## 0.2.8
+
+### Patch Changes
+
+- Updated dependencies [cd4e332]
+  - @narumitw/pi-tui-kit@0.76.0
+
 ## 0.2.7
 
 ### Patch Changes
