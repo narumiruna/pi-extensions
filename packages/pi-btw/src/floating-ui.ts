@@ -146,7 +146,7 @@ export const runBtwFloating: RunBtwFloating = async (ctx, run, overrides, onRead
                 }
                 page = component;
                 window.setPage(page);
-                if (!ready && window.switchKey && canTransfer()) {
+                if (!ready && canTransfer()) {
                   ready = true;
                   onReady?.();
                 }
@@ -175,34 +175,33 @@ export const runBtwFloating: RunBtwFloating = async (ctx, run, overrides, onRead
         }) as ExtensionCommandContext;
         mount = (nativeHandle) => {
           if (finished) return;
-          if (window.switchKey) {
-            if (
-              typeof nativeHandle.focus === "function" &&
-              typeof nativeHandle.unfocus === "function" &&
-              main &&
-              isMounted(parent, main)
-            ) {
-              handle = nativeHandle;
-              focusBtw();
-              const paste = new BtwPasteGuard();
-              removeFocusListener = parent.addInputListener((data) => {
-                const pasted = paste.consume(data);
-                if (!canTransfer()) return;
-                const focused = focusedComponent(parent);
-                if (focused === main) reconcileMainFocus();
-                if (pasted || (focused !== main && focused !== window)) return;
-                if (!getBtwShortcuts(window.tui).matches(data, "switchPane")) return;
-                if (!isKeyRepeat(data)) {
-                  if (focused === main) focusBtw();
-                  else handle?.unfocus({ target: main });
-                }
-                return { consume: true };
-              });
-            } else {
-              window.disableTransfer();
-              if (main && focusedComponent(parent) === main) parent.setFocus(window);
-            }
-          } else window.disableTransfer();
+          if (
+            window.canTransferFocus &&
+            typeof nativeHandle.focus === "function" &&
+            typeof nativeHandle.unfocus === "function" &&
+            main &&
+            isMounted(parent, main)
+          ) {
+            handle = nativeHandle;
+            focusBtw();
+            const paste = new BtwPasteGuard();
+            removeFocusListener = parent.addInputListener((data) => {
+              const pasted = paste.consume(data);
+              if (!canTransfer()) return;
+              const focused = focusedComponent(parent);
+              if (focused === main) reconcileMainFocus();
+              if (pasted || (focused !== main && focused !== window)) return;
+              if (!getBtwShortcuts(window.tui).matches(data, "switchPane")) return;
+              if (!isKeyRepeat(data)) {
+                if (focused === main) focusBtw();
+                else handle?.unfocus({ target: main });
+              }
+              return { consume: true };
+            });
+          } else {
+            window.disableTransfer();
+            if (main && focusedComponent(parent) === main) parent.setFocus(window);
+          }
           workspaceTask = Promise.resolve()
             .then(() => (signal.aborted ? undefined : run(workspaceCtx)))
             .then(

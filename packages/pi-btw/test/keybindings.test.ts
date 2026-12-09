@@ -11,6 +11,7 @@ import { afterEach, test, vi } from "vitest";
 import {
   BtwPasteGuard,
   btwKeysOverlap,
+  getBtwFloatingShortcutBlockers,
   normalizeBtwKey,
   resolveBtwShortcuts,
   validateBtwShortcutEdit,
@@ -41,7 +42,7 @@ test("manual import accepts a reachable override without displacing existing def
   assert.equal(validateBtwShortcutEdit("importMainUpdates", "f12", {}, keys, true), undefined);
   const shortcuts = resolveBtwShortcuts({ importMainUpdates: "f12" }, keys);
   assert.equal(shortcuts.matches("\u001b[24~", "importMainUpdates"), true);
-  assert.deepEqual(shortcuts.keys.switchPane, ["f6"]);
+  assert.deepEqual(shortcuts.keys.switchPane, []);
   assert.deepEqual(shortcuts.keys.bringToMain, ["ctrl+r"]);
 });
 
@@ -56,6 +57,7 @@ function manager(bindings: Readonly<Record<string, string | readonly string[]>> 
       ...TUI_KEYBINDINGS,
       "app.thinking.cycle": { defaultKeys: "shift+tab" },
       "app.message.copy": { defaultKeys: "ctrl+x" },
+      "app.session.new": { defaultKeys: [] },
     },
     bindings as never,
   );
@@ -137,7 +139,9 @@ test("defaults, explicit overrides, first usable inherited fallback and release 
     exit: ["ctrl+c"],
     cycleThinkingLevel: ["shift+tab"],
     bringToMain: ["ctrl+r"],
-    switchPane: ["f6"],
+    switchPane: [],
+    moveResizeWindow: [],
+    minimizeWindow: [],
     importMainUpdates: ["f9"],
   });
   assert.deepEqual(defaults.warnings, []);
@@ -276,16 +280,91 @@ test.each([
   if (exit.length === 1) assert.ok(resolved.warnings.length);
 });
 
+const optInShortcuts = [
+  ["switchPane", "f6", "\u001b[17~"],
+  ["moveResizeWindow", "f10", "\u001b[21~"],
+  ["minimizeWindow", "f4", "\u001bOS"],
+] as const;
+
+test("floating opt-in shortcuts have no default; import can still select F10", () => {
+  const keys = manager({ "tui.altScreen.search": "f9" });
+  const blockers = getBtwFloatingShortcutBlockers({ mode: "fullscreen" }, keys);
+  const shortcuts = resolveBtwShortcuts({}, keys, true, blockers);
+  for (const [action, , input] of optInShortcuts) {
+    assert.deepEqual(shortcuts.keys[action], []);
+    assert.equal(shortcuts.label(action), "Unbound");
+    assert.equal(shortcuts.matches(input, action), false);
+  }
+  assert.deepEqual(shortcuts.warnings, []);
+  assert.deepEqual(shortcuts.keys.importMainUpdates, ["f10"]);
+  assert.equal(shortcuts.matches("\u001b[21~", "importMainUpdates"), true);
+});
+
 test.each([
-  [{ "tui.altScreen.search": "f6" }, {}, ["f7"]],
-  [{ "tui.altScreen.search": ["f6", "f7", "f8"] }, {}, []],
-  [{ "app.thinking.cycle": ["f6", "f7"] }, {}, ["f8"]],
-  [{}, { exit: "f6" }, ["f7"]],
-  [{}, { cycleThinkingLevel: "f6", bringToMain: "f7" }, ["f8"]],
-] as const)("pane transfer selects only the first usable fallback %j %j", (bindings, overrides, expected) => {
-  const shortcuts = resolveBtwShortcuts(overrides, manager(bindings));
-  assert.deepEqual(shortcuts.keys.switchPane, expected);
-  assert.equal(shortcuts.matches("\u001b[17~", "switchPane"), expected.includes("f6" as never));
+  { freed: "f9", thinking: ["f10", "f11"], pane: {}, input: "\u001b[20~" },
+  { freed: "f10", thinking: ["f11"], pane: { switchPane: "f9" }, input: "\u001b[21~" },
+])("import can use $freed after conflicting window overrides are rejected", ({ freed, thinking, pane, input }) => {
+  const keys = manager({ "app.thinking.cycle": thinking });
+  const blockers = getBtwFloatingShortcutBlockers({ mode: "fullscreen" }, keys);
+  const shortcuts = resolveBtwShortcuts(
+    { ...pane, moveResizeWindow: freed, minimizeWindow: freed },
+    keys,
+    true,
+    blockers,
+  );
+  assert.deepEqual(shortcuts.keys.moveResizeWindow, []);
+  assert.deepEqual(shortcuts.keys.minimizeWindow, []);
+  assert.deepEqual(shortcuts.keys.switchPane, pane.switchPane ? [pane.switchPane] : []);
+  assert.deepEqual(shortcuts.keys.cycleThinkingLevel, thinking);
+  assert.deepEqual(shortcuts.keys.importMainUpdates, [freed]);
+  assert.ok(shortcuts.matches(input, "importMainUpdates"));
+});
+
+test.each(optInShortcuts)("floating %s is bound only by a nonconflicting override", (action, key, input) => {
+  const host = { mode: "fullscreen" } as const;
+  const unreserved = manager();
+  const unreservedBlockers = getBtwFloatingShortcutBlockers(host, unreserved);
+  const custom = resolveBtwShortcuts({ [action]: key }, unreserved, true, unreservedBlockers);
+  assert.deepEqual(custom.keys[action], [key]);
+  assert.equal(custom.matches(input, action), true);
+  assert.equal(custom.label(action), key.toUpperCase());
+  assert.deepEqual(custom.keys.importMainUpdates, ["f9"]);
+  assert.equal(validateBtwShortcutEdit(action, key, {}, unreserved, true, unreservedBlockers), undefined);
+
+  const reserved = manager({ "app.session.new": key });
+  const blockers = getBtwFloatingShortcutBlockers(host, reserved);
+  const rejected = resolveBtwShortcuts({ [action]: key }, reserved, true, blockers);
+  assert.deepEqual(rejected.keys[action], []);
+  assert.equal(rejected.label(action), "Unavailable");
+  assert.equal(rejected.matches(input, action), false);
+  assert.ok(rejected.warnings.some((warning) => warning.startsWith(`${action}:`) && !warning.includes("default")));
+  assert.ok(validateBtwShortcutEdit(action, key, {}, reserved, true, blockers));
+  assert.equal(validateBtwShortcutEdit(action, undefined, { [action]: key }, reserved, true, blockers), undefined);
+});
+
+test("floating shortcuts reject BTW conflicts without displacing existing bindings on edit", () => {
+  const keys = manager();
+  const blockers = getBtwFloatingShortcutBlockers({ mode: "regular" }, keys);
+  const rejected = resolveBtwShortcuts({ moveResizeWindow: "f4", minimizeWindow: "f4" }, keys, true, blockers);
+  assert.deepEqual(rejected.keys.moveResizeWindow, []);
+  assert.deepEqual(rejected.keys.minimizeWindow, []);
+  assert.ok(validateBtwShortcutEdit("minimizeWindow", "f4", { moveResizeWindow: "f4" }, keys, true, blockers));
+  assert.ok(validateBtwShortcutEdit("switchPane", "f4", { minimizeWindow: "f4" }, keys, true, blockers));
+});
+
+test("window-only overrides do not affect shortcuts outside Floating", () => {
+  const keys = manager();
+  const overrides = { moveResizeWindow: "f9", minimizeWindow: "ctrl+r", switchPane: "f6" };
+  const nonfloating = resolveBtwShortcuts(overrides, keys);
+  assert.deepEqual(nonfloating.keys.moveResizeWindow, []);
+  assert.deepEqual(nonfloating.keys.minimizeWindow, []);
+  assert.deepEqual(nonfloating.keys.switchPane, ["f6"]);
+  assert.deepEqual(nonfloating.keys.importMainUpdates, ["f9"]);
+  assert.deepEqual(nonfloating.keys.bringToMain, ["ctrl+r"]);
+  assert.deepEqual(nonfloating.warnings, []);
+  const floating = resolveBtwShortcuts(overrides, keys, true, []);
+  assert.deepEqual(floating.keys.importMainUpdates, ["f10"]);
+  assert.deepEqual(floating.keys.moveResizeWindow, ["f9"]);
 });
 
 test("pane shortcut validation preserves existing overrides and rejects input collisions", () => {

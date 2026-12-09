@@ -18,9 +18,15 @@ Pi's official [TUI guidance](https://github.com/earendil-works/pi/blob/main/pack
 
 A split workspace releases Pi's command wait after its first non-overlay root mounts, receives focus, and requests rendering.
 This lets Pi's idle loop consume main-pane submissions without closing BTW; the streaming path keeps Pi's normal steering behavior.
-The initial manager, fullscreen-only workspace, and floating window remain modal.
+The initial manager and fullscreen-only BTW layout remain modal: Pi waits for them to close.
 
 The floating layout stays on Pi’s existing renderer through `ctx.ui.custom({ overlay: true })`; it does not participate in the terminal handoff. One owned overlay hosts the composer, answering view, and review pages. The [Kit floating frame](https://github.com/narumiruna/pi-extensions/blob/main/packages/pi-tui-kit/docs/api.md#floating-frame) owns the rectangle, title buttons, and drag regions, and reports the inner viewport. BTW’s page adapter adds the existing three reserved editor rows for legacy page layouts; that offset is not part of the Kit API. A page or size change keeps the same overlay; minimizing hides the active page without disposing it. The close button follows the hard-cancel path. Closure or Pi-driven disposal cancels the active page and prevents late factories from mounting.
+
+A floating window releases Pi's command wait after the first page is ready if Pi can transfer focus using a mounted main editor and a usable overlay handle. In Pi fullscreen mode, mouse focus transfer works without a `switchPane` binding: click the exposed main editor or the `BTW` title. In Pi regular mode, mouse input stays with the terminal, so the floating window remains modal without a usable switch key. In either mode, if Pi cannot transfer focus safely, the window remains modal. Unrelated overlays keep their focus.
+
+The floating title text is only `BTW`. The frame's keyboard focus, not the inner editor's focus or the presence of a shortcut, selects the style: bold title and Pi theme `accent` border when focused; regular title and neutral `border` otherwise. Focus transfer preserves the body, bounds, and overlay order above the main view. The title icons remain clickable in Pi fullscreen mode, independent of keyboard bindings.
+
+`switchPane`, `moveResizeWindow`, and `minimizeWindow` are unbound by default. [BTW Settings](../README.md#keybindings) shows the move/resize and minimize/restore rows only when the saved layout is **Floating**. Settings uses the selected layout's runtime key reservations to reject conflicts before saving. **Clear shortcut** removes only the selected opt-in override. A conflicting saved opt-in key is unavailable instead of falling back. Split panes still show a switch hint for a usable configured key. The `importMainUpdates` default remains the first usable F9, F10, or F11, and floating keyboard maximize/restore prefers F5, then F3 or F2 if available.
 
 Command completion does not end resource ownership.
 `BtwSessionLifetime` still tracks the complete UI task and drains retained thread work and settings writes during shutdown.
@@ -53,7 +59,7 @@ sequenceDiagram
 
 `btw-lifecycle.test.ts` verifies the separate completion boundaries, startup overlap, error visibility, stale readiness, and shutdown draining.
 `fullscreen-ui.test.ts` verifies readiness ordering, one-time publication, failed mounting/focus, and late factories.
-The local-provider `fullscreen-handoff-smoke.py` routes verify main-provider completion before BTW closes and use `agent_settled` for the final-idle barrier. After building Pi TUI Kit and BTW, run `uv run python packages/pi-btw/test/fullscreen-handoff-smoke.py --floating-switch` from the repository root to also check floating keyboard switches in regular mode, fullscreen mouse switches, and native main submission and steering.
+The local-provider `fullscreen-handoff-smoke.py` routes verify main-provider completion before BTW closes and use `agent_settled` for the final-idle barrier. After building Pi TUI Kit and BTW, run `uv run python packages/pi-btw/test/fullscreen-handoff-smoke.py --floating-switch` from the repository root to also check floating keyboard switches in regular mode, fullscreen mouse switches, and native main submission and steering. The keyboard routes set `switchPane` explicitly; the floating mouse routes leave it unbound. The smoke finds the floating frame by `BTW` and checks focus by which editor receives input.
 These checks retain the private-layout and shared-terminal limits below; readiness is not a physical-terminal visual acceptance signal.
 
 ## Evidence boundary
@@ -80,7 +86,7 @@ It does not replace the input, lifecycle, settings, queue, or bring-to-main evid
 
 ## Finding dispositions
 
-The final disposition records local corrections separately from retained behavior and external dependencies.
+This historical table records the original alignment findings and their disposition at that checkpoint. For current focus and shortcut behavior, see [Command and workspace lifetimes](#command-and-workspace-lifetimes) and [Keybindings](../README.md#keybindings).
 
 | Finding | Disposition | Evidence and remaining boundary |
 | --- | --- | --- |
@@ -90,7 +96,7 @@ The final disposition records local corrections separately from retained behavio
 | F3 · prompt navigation metadata | Restored at the native boundary only. | Native prompt-jump tests cover answered, error, pending, resized, and wrapped exchanges. Payload controls are escaped before native message rendering; forged transformer OSC markers are stripped. Only trusted message-component navigation prefixes reach native layout metadata; painted text, search, clipboard, and regular rendering do not expose them. |
 | F4 · scrollbar and manual follow | Native auto scrollbars enabled; intentional manual-follow policy retained. | Native scrollbar tests verify thumb/timer cleanup and explicit return to latest content. Manual scroll position survives incoming output, resize, and temporary fits without silently restarting follow mode. No extra pagination row was added. |
 | F5 · transcript and input dock | Cursor-first allocation and public Editor border status implemented. | The native/regular matrix covers widths 0, 1, 20, 40, 79, 80, 120 and heights 0, 1, 2, 3, 5, 10, 24, with expanded paste, multiline text, CJK, emoji, and theme invalidation. Editor measurement uses at least three columns to avoid native CJK recursion, then clips output/cursor to the actual width. Optional headers, queue preview, and hints yield before the active input row; answering status uses public `renderTopBorder()` and thinking-aware styling with text. |
-| F6 · keyboard pane focus | Locally implemented through the existing shortcut store. | `switchPane` selects the first usable F6/F7/F8 fallback without displacing existing overrides or inherited thinking keys. `workspace-layout.test.ts` covers both placements, narrow collapse, overlays, paste, and key releases; `keybindings.test.ts` covers fallbacks and preserved overrides. Native `fullscreen-ui.test.ts` cases retain main-pane focus and the active viewport. Focus is textual in the existing header. |
+| F6 · keyboard pane focus | Locally implemented through the existing shortcut store. | At this checkpoint, `switchPane` selected the first usable F6/F7/F8 fallback without displacing existing overrides or inherited thinking keys. `workspace-layout.test.ts` covered both placements, narrow collapse, overlays, paste, and key releases; `keybindings.test.ts` covered fallbacks and preserved overrides. Native `fullscreen-ui.test.ts` cases retained main-pane focus and the active viewport. The header showed focus text. |
 | F7 · renderer parity | Public behavior aligned; effective-options inheritance remains limited. | `fullscreen-renderer.ts` uses native automatic wheel behavior, search-navigation hover styling, and sanitized clipboard error detail. `fullscreen-renderer.test.ts` checks wheel acceleration, search hover, and safe clipboard errors, alongside existing native copy tests. Private host wheel overrides and right-click clipboard paste cannot be inherited safely; no duplicate setting or guessed paste source was added. |
 | F8 · Kit selector presentation | Proven presentation gaps corrected; native selector semantics retained. | `selector-presentation.test.ts` covers separate selected/current/default markers, wrapped selected descriptions, disabled reasons, empty-filter recovery, callback border roles, constrained focused-row retention, resize, and theme invalidation. `selector-host-boundary.test.ts` checks advertised keys through native host dispatch rather than component-only calls. |
 | F9 · private layout and terminal ownership | Contained, not removed; public-core dependency remains open. | Parent layout and authoritative viewport are validated before split handoff; runtime primary-field mutability is checked before changes. Lifecycle ownership uses an explicit signal, not the active-run `ctx.signal`. New `fullscreen-ui.test.ts` cases cover missing/incompatible layouts, stale signals, cleanup failures, signal-ignoring work, captured stale UI writes, and quit without restart. `btw-lifecycle.test.ts` covers idle/new/reload/quit, actual pending menus/tree, delayed tasks, and durability; native fullscreen tests cover input drain. The private-access inventory and proposed replacement contract follow below. |
@@ -99,8 +105,8 @@ The final disposition records local corrections separately from retained behavio
 
 ## Rendered-frame evidence
 
-The frame table summarizes assertions over rendered lines and native layout allocations.
-The excerpts below also capture actual `TuiAltScreen.getScreenLines()` output from the base commit `3276ad35` and the changed source, with the same installed Pi runtime and simulated terminal.
+This historical frame table summarizes assertions over rendered lines and native layout allocations from the original alignment change.
+The excerpts below capture actual `TuiAltScreen.getScreenLines()` output from the base commit `3276ad35` and the original alignment change, with the same installed Pi runtime and simulated terminal.
 ANSI controls and trailing padding are removed for this document; these are not physical-terminal screenshots or visual acceptance.
 
 | Area | Before | Verified frame contract |
@@ -168,8 +174,8 @@ Enter queue next • Ctrl+C cancel
 
 ## Appearance-only follow-up
 
-The current conversation order is transcript, pending questions, native-style editor, then at most two footer rows.
-Identity, truthful side-model metadata, thinking level, textual pane focus, and reachable hints replace the former top header and pre-editor hint row.
+The dedicated workspace order is transcript, pending questions, native-style editor, then at most two footer rows.
+Identity, side-model metadata, thinking level, textual split-pane focus, and reachable hints replace the former top header and pre-editor hint row. A split switch-key hint requires a usable configured key. The floating frame uses the border and title style, not text, to indicate focus.
 `BtwComposer` remains the logical input adapter over public `Editor`; public native message components remain unchanged.
 The [appearance reference](./native-appearance.md#public-reuse-boundary) records exact public exports and the local working-border fallback.
 No private renderer setting, main-session usage statistic, fake session, new dependency, tool, or streaming capability was added for appearance.
@@ -296,7 +302,7 @@ No new Kit API or raised BTW dependency floor was required for that upstream API
 
 ## Idle main-submission verification
 
-The idle-submission fix merged as `bab4b678` for issue #1752. Its four manager/direct and left/right readiness regressions failed against the original implementation and passed with the fix; all 751 BTW tests passed at that checkpoint. The Unix local-provider PTY matrix passed all 22 cases, and its original six-case matrix also passed. Native Windows ConPTY passed six right-pane cases at 140-by-40 with default F6, covering regular/fullscreen parents and idle manager, idle direct, and gated-streaming openings. Each main request completed and reached `agent_settled` before BTW closed; restored input and shutdown passed.
+This historical verification predates opt-in pane switching. The idle-submission fix merged as `bab4b678` for issue #1752. Its four manager/direct and left/right readiness regressions failed against the original implementation and passed with the fix; all 751 BTW tests passed at that checkpoint. The Unix local-provider PTY matrix passed all 22 cases, and its original six-case matrix also passed. Native Windows ConPTY passed six right-pane cases at 140-by-40 with default F6, covering regular/fullscreen parents and idle manager, idle direct, and gated-streaming openings. Each main request completed and reached `agent_settled` before BTW closed; restored input and shutdown passed.
 
 That implementation also passed package-directory RPC loading, generated-entry/lazy-boundary tests, pack inspection, and the asynchronous ownership/settings/terminal semantic audit. Its unfiltered root suite had one reproduced unchanged Starship failure; that historical failure was disclosed, not waived. At repository baseline `01525ffe`, sequential `npm run check` and full `npm test` passed: 947 files, 21,379 tests, 34 skips, and no unhandled errors. The completed idle-submission plan is removed; these results retain its evidence without claiming physical-terminal, IME, clipboard, or visual acceptance. The manual terminal handoff below still applies, and publication requires separate approval.
 
@@ -309,14 +315,14 @@ npm --workspace @narumitw/pi-btw run build --if-present
 node packages/pi-btw/test/package-directory-smoke.mjs
 ```
 
-The standalone smoke invokes the installed repository CLI with `-e ./packages/pi-btw` in RPC mode, isolated agent/home directories, offline mode, and no discovered resources or tools.
+The standalone smoke invokes the installed repository CLI with `-e ./packages/pi-btw` in RPC mode, isolated agent/home directories, offline mode, and no discovered resources or tools. A fixture model satisfies startup checks without using real credentials or making a provider request.
 An IPC readiness handshake precedes the 15-second operation deadline; the calling command must also bound process startup.
 It checks generated-entry provenance, command registration, observable TUI-only rejection of both routes, an unchanged empty transcript, and orderly EOF shutdown.
 It does not open a TUI or call a provider.
 `core-alignment-smoke.test.ts` separately loads the package directory through Pi's Jiti loader and opens/closes the lazy Kit menu with an in-memory harness, preserving the main draft.
 This adds a representative lazy boundary to the existing generated-import and registration tests without claiming a real terminal smoke.
 
-Focused preparation verified the new Jiti menu smoke (1 test), 26 representative existing F11 tests, and the standalone package-directory RPC smoke.
+For the original alignment change, focused preparation verified the new Jiti menu smoke (1 test), 26 representative existing F11 tests, and the standalone package-directory RPC smoke.
 The pager suite passed 22 native regressions. Kit passed 49 files and 907 tests, including 73 added regressions, plus build, typecheck, package-export/Jiti checks, and pack inspection.
 Kit's [detailed selector and host-input audit](https://github.com/narumiruna/pi-extensions/blob/main/packages/pi-tui-kit/docs/core-alignment-audit.md) records already-correct selection policies, RPC behavior, and exact evidence.
 The fenced-code-aware required-heading audit passed for all 36 package READMEs; BTW relative documentation links and the two new smoke files' Biome checks passed.
@@ -324,10 +330,10 @@ These focused results do not replace the final root gates.
 
 Final serialized root verification passed: `npm run format`, `npm run check`, and `npm test` (673 files and 11,318 tests passed; one file and two tests skipped by existing platform/environment gates). The first full integration run exposed stale synchronous-factory and shutdown-registration fixtures; those were corrected. Independent review also found a Proxy signal-invariant defect and incomplete enhanced-key overlap handling; both were fixed and received regressions before the passing gates. The real registered command now exercises the real fullscreen context proxy, and native keyboard-transfer tests verify both pane placements and viewport ownership.
 
-The BTW minor Changeset adds the concrete pane-switch action and the workspace fixes; the independent Kit patch Changeset corrects presentation and input hints without a new public API. BTW retains its published Kit floor. No package, tag, visibility change, release dispatch, or upstream issue was published.
+The original alignment change's BTW minor changeset added pane switching and workspace fixes; the independent Kit patch changeset corrected presentation and input hints without a new public API. That change retained BTW's published Kit floor. No package, tag, visibility change, release dispatch, or upstream issue was published during that work.
 Consumer tests must not race a Kit build or a root check.
 Neither deterministic frames nor a passing package-directory load replaces manual visual acceptance.
 
-The terminal operator must still inspect regular/fullscreen parents, all three layouts, non-default bindings, mouse selection/copy/links, Chinese IME cursor placement, narrow/short resize, and light/dark/system themes.
+The terminal operator must still inspect regular/fullscreen parents, all layouts, unbound and custom shortcuts, mouse selection/copy/links, Chinese IME cursor placement, narrow/short resize, and light/dark/system themes.
 Legacy and enhanced keyboard terminals, operating-system clipboard behavior, browser launch, and subjective readability remain manual acceptance paths.
 A safety failure blocks the affected release. Publication, external issue creation, and future core adoption each require separate authorization.

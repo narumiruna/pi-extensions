@@ -14,10 +14,20 @@ export const BTW_SHORTCUT_ACTIONS = [
   "cycleThinkingLevel",
   "bringToMain",
   "switchPane",
+  "moveResizeWindow",
+  "minimizeWindow",
   "importMainUpdates",
 ] as const;
 export type BtwShortcutAction = (typeof BTW_SHORTCUT_ACTIONS)[number];
 export type BtwKeybindingOverrides = Partial<Record<BtwShortcutAction, string>>;
+
+export function isBtwFloatingWindowShortcut(action: BtwShortcutAction): boolean {
+  return action === "moveResizeWindow" || action === "minimizeWindow";
+}
+
+export function isBtwOptInShortcut(action: BtwShortcutAction): boolean {
+  return action === "switchPane" || isBtwFloatingWindowShortcut(action);
+}
 
 const MODIFIERS = ["shift", "alt", "ctrl", "super"] as const;
 const SYMBOLS = "`-=[]\\;',./!@#$%^&*()_|~{}:<>?";
@@ -176,18 +186,31 @@ function isTextKey(key: string): boolean {
   return (base.length === 1 || base === "space") && !parts.some((part) => ["ctrl", "alt", "super"].includes(part));
 }
 
+export function getBtwFloatingShortcutBlockers(
+  tui: Pick<TUI, "mode" | "onDebug">,
+  keybindings: KeybindingsManager,
+): string[] {
+  return [
+    ...new Set([
+      ...(tui.mode === "fullscreen" ? keybindings.getKeys("tui.altScreen.search") : []),
+      ...(tui.onDebug ? ["shift+ctrl+d"] : []),
+      ...Object.values(keybindings.getResolvedBindings()).flatMap((keys) => keys ?? []),
+    ]),
+  ];
+}
+
 export function resolveBtwShortcuts(
   overrides: BtwKeybindingOverrides = {},
   keybindings: KeybindingsManager,
   copyOnSelect = true,
-  switchPaneBlockers: readonly string[] = [],
+  floatingBlockers?: readonly string[],
 ): BtwShortcuts {
   let mode = isKittyProtocolActive();
-  let snapshot = resolveShortcutSnapshot(overrides, keybindings, copyOnSelect, switchPaneBlockers);
+  let snapshot = resolveShortcutSnapshot(overrides, keybindings, copyOnSelect, floatingBlockers);
   const current = () => {
     if (mode !== isKittyProtocolActive()) {
       mode = isKittyProtocolActive();
-      snapshot = resolveShortcutSnapshot(overrides, keybindings, copyOnSelect, switchPaneBlockers);
+      snapshot = resolveShortcutSnapshot(overrides, keybindings, copyOnSelect, floatingBlockers);
     }
     return snapshot;
   };
@@ -209,14 +232,20 @@ function resolveShortcutSnapshot(
   overrides: BtwKeybindingOverrides = {},
   keybindings: KeybindingsManager,
   copyOnSelect: boolean,
-  switchPaneBlockers: readonly string[],
+  floatingBlockers: readonly string[] | undefined,
 ): BtwShortcuts {
   const reserved = reservedKeys(keybindings, copyOnSelect);
+  const actions =
+    floatingBlockers === undefined
+      ? BTW_SHORTCUT_ACTIONS.filter((action) => !isBtwFloatingWindowShortcut(action))
+      : BTW_SHORTCUT_ACTIONS;
   const keys: BtwShortcuts["keys"] = {
     exit: ["ctrl+c"],
     cycleThinkingLevel: [],
     bringToMain: [],
     switchPane: [],
+    moveResizeWindow: [],
+    minimizeWindow: [],
     importMainUpdates: [],
   };
   const warnings: string[] = [];
@@ -224,7 +253,9 @@ function resolveShortcutSnapshot(
     exit: ["ctrl+c"],
     cycleThinkingLevel: keybindings.getKeys("app.thinking.cycle"),
     bringToMain: ["ctrl+r"],
-    switchPane: ["f6", "f7", "f8"],
+    switchPane: [],
+    moveResizeWindow: [],
+    minimizeWindow: [],
     importMainUpdates: ["f9", "f10", "f11"],
   };
   const usable = (action: BtwShortcutAction, candidate: string, inherited = false): string | undefined => {
@@ -234,92 +265,63 @@ function resolveShortcutSnapshot(
     if (!inputs.length) return undefined;
     if (action === "exit" && key === "ctrl+c") return key;
     if (reserved.some((other) => typeof other === "string" && btwKeysOverlap(key, other))) return undefined;
-    if (action === "switchPane" && switchPaneBlockers.some((other) => btwKeysOverlap(key, other))) return undefined;
+    if (isBtwOptInShortcut(action) && floatingBlockers?.some((other) => btwKeysOverlap(key, other))) return undefined;
     return key;
   };
   const candidates: BtwKeybindingOverrides = {};
   const availableDefaults = { ...defaults };
-  for (const action of BTW_SHORTCUT_ACTIONS) {
+  for (const action of actions) {
     availableDefaults[action] = defaults[action]
       .map((key) => usable(action, key, action === "cycleThinkingLevel"))
       .filter((key): key is string => key !== undefined);
     const override = overrides[action];
     if (override !== undefined) candidates[action] = usable(action, override);
   }
-  // Pane transfer is additive: never displace an existing override or inherited
-  // thinking action merely because it uses one of the pane action's fallbacks.
-  availableDefaults.switchPane = availableDefaults.switchPane
-    .filter(
-      (key) =>
-        BTW_SHORTCUT_ACTIONS.some(
-          (action) =>
-            action !== "switchPane" &&
-            (candidates[action] ? [candidates[action]] : availableDefaults[action]).some((other) =>
-              btwKeysOverlap(key, other),
-            ),
-        ) === false,
-    )
-    .slice(0, 1);
-  availableDefaults.importMainUpdates = availableDefaults.importMainUpdates
-    .filter(
-      (key) =>
-        !BTW_SHORTCUT_ACTIONS.some(
-          (action) =>
-            action !== "importMainUpdates" &&
-            (candidates[action] ? [candidates[action]] : availableDefaults[action]).some((other) =>
-              btwKeysOverlap(key, other),
-            ),
-        ),
-    )
-    .slice(0, 1);
+  const proposedKeys = (action: BtwShortcutAction): readonly string[] => {
+    const candidate = candidates[action];
+    if (candidate !== undefined) return [candidate];
+    return action === "importMainUpdates" ? [] : availableDefaults[action];
+  };
   // Compare the complete proposal, not only actions visited earlier. Reject conflicts
   // together, then repeat because a rejected override restores its default bindings.
   for (;;) {
-    const rejected = BTW_SHORTCUT_ACTIONS.filter((action) => {
+    const rejected = actions.filter((action) => {
       const candidate = candidates[action];
       return (
         candidate !== undefined &&
-        BTW_SHORTCUT_ACTIONS.some(
-          (other) =>
-            other !== action &&
-            (candidates[other] ? [candidates[other]] : availableDefaults[other]).some((key) =>
-              btwKeysOverlap(candidate, key),
-            ),
-        )
+        actions.some((other) => other !== action && proposedKeys(other).some((key) => btwKeysOverlap(candidate, key)))
       );
     });
     if (!rejected.length) break;
     for (const action of rejected) delete candidates[action];
   }
-  for (const action of BTW_SHORTCUT_ACTIONS) {
+  for (const action of actions) {
     const override = overrides[action];
     const selected = candidates[action];
-    if (override !== undefined && !selected)
-      warnings.push(
-        `${action}: configured shortcut is invalid or conflicts with a reserved action; using an available default.`,
-      );
+    if (override !== undefined && !selected) {
+      const outcome = isBtwOptInShortcut(action) ? "no key is bound" : "using an available default";
+      warnings.push(`${action}: configured shortcut is invalid or conflicts with a reserved action; ${outcome}.`);
+    }
     const effective = selected
       ? [selected]
       : availableDefaults[action].filter(
-          (key) =>
-            !BTW_SHORTCUT_ACTIONS.some(
-              (other) => other !== action && keys[other].some((used) => btwKeysOverlap(key, used)),
-            ),
+          (key) => !actions.some((other) => other !== action && keys[other].some((used) => btwKeysOverlap(key, used))),
         );
-    keys[action] =
-      action === "exit"
-        ? [...new Set([...effective, "ctrl+c"])]
-        : action === "switchPane" || action === "importMainUpdates"
-          ? effective.slice(0, 1)
-          : effective;
-    if (!keys[action].length && (override !== undefined || defaults[action].length > 0))
+    if (action === "exit") keys[action] = [...new Set([...effective, "ctrl+c"])];
+    else if (action === "importMainUpdates") keys[action] = effective.slice(0, 1);
+    else keys[action] = effective;
+    if (!keys[action].length && !isBtwOptInShortcut(action) && (override !== undefined || defaults[action].length > 0))
       warnings.push(`${action}: no usable shortcut; change Pi BTW Settings or Pi keybindings.`);
   }
   return {
     keys,
     warnings,
     matches: (data, action) => !isKeyRelease(data) && keys[action].some((key) => matchesKey(data, key as KeyId)),
-    label: (action) => (keys[action].length ? formatKeyLabel(keys[action][0] ?? "") : "Unavailable"),
+    label: (action) => {
+      const [key] = keys[action];
+      if (key) return formatKeyLabel(key);
+      return isBtwOptInShortcut(action) && overrides[action] === undefined ? "Unbound" : "Unavailable";
+    },
   };
 }
 
@@ -329,22 +331,24 @@ export function validateBtwShortcutEdit(
   overrides: BtwKeybindingOverrides,
   keybindings: KeybindingsManager,
   copyOnSelect: boolean,
+  floatingBlockers?: readonly string[],
 ): string | undefined {
   // Reset must remain available even when several existing overrides conflict.
   if (value === undefined) return undefined;
-  if (!normalizeBtwKey(value)) return "Invalid key combination. Use a Pi key name such as ctrl+q or f6.";
-  const next = { ...overrides, [action]: value };
-  const resolved = resolveBtwShortcuts(next, keybindings, copyOnSelect);
-  const previous = resolveBtwShortcuts(overrides, keybindings, copyOnSelect);
+  const key = normalizeBtwKey(value);
+  if (!key) return "Invalid key combination. Use a Pi key name such as ctrl+q or f6.";
+  const next = { ...overrides, [action]: key };
+  const resolved = resolveBtwShortcuts(next, keybindings, copyOnSelect, floatingBlockers);
+  const previous = resolveBtwShortcuts(overrides, keybindings, copyOnSelect, floatingBlockers);
   // Reject edits that disable another binding as well as the edited binding.
   for (const item of BTW_SHORTCUT_ACTIONS) {
     if (
-      (item === action && !resolved.keys[item].includes(normalizeBtwKey(value) ?? "")) ||
+      (item === action && !resolved.keys[item].includes(key)) ||
       (item !== action &&
-        !((item === "switchPane" || item === "importMainUpdates") && overrides[item] === undefined) &&
-        previous.keys[item].some((key) => !resolved.keys[item].includes(key)))
+        !(item === "importMainUpdates" && overrides[item] === undefined) &&
+        previous.keys[item].some((other) => !resolved.keys[item].includes(other)))
     ) {
-      return `${item} conflicts with another BTW shortcut, editing, selection, search, scrolling, or copying. Choose a different key.`;
+      return `${item} conflicts with a Pi keybinding or another BTW shortcut. Choose a different key.`;
     }
   }
   return undefined;

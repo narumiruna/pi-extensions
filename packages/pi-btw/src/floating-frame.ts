@@ -13,20 +13,19 @@ import {
   type TUI,
   type TuiMouseEvent,
   type TuiMouseEventResult,
-  visibleWidth,
 } from "@earendil-works/pi-tui";
 import { FloatingFrame } from "@narumitw/pi-tui-kit/floating-frame";
 import {
   type BtwKeybindingOverrides,
   BtwPasteGuard,
   btwKeyHasReachableInput,
+  getBtwFloatingShortcutBlockers,
   getBtwShortcuts,
   resolveBtwShortcuts,
   setBtwHostInputBlockers,
   setBtwKeybindings,
   setBtwShortcuts,
 } from "./keybindings.js";
-import { formatKeyLabel } from "./text.js";
 
 export type FloatingPage = Component & { dispose?(): void; getPrimaryScrollView?(): ScrollView };
 
@@ -34,11 +33,10 @@ type FocusTransfer = { isMainFocused(): boolean; canActivate(): boolean; blurred
 const MIN_WIDTH = 32;
 const MIN_HEIGHT = 9;
 const PAGE_RESERVED_APP_ROWS = 3;
-const MOVE_KEYS = ["f9", "f10", "f11", "f12"] as const;
-const SIZE_KEYS = ["f4", "f5", "f3", "f2"] as const;
+const MAXIMIZE_KEYS = ["f5", "f3", "f2"] as const;
 const DIRECTION_SETS = [
-  { keys: ["left", "right", "up", "down"], label: "Arrows" },
-  { keys: ["a", "d", "w", "s"], label: "WASD" },
+  ["left", "right", "up", "down"],
+  ["a", "d", "w", "s"],
 ] as const;
 const DELTAS = [
   [-1, 0],
@@ -61,9 +59,7 @@ export class BtwFloatingFrame implements Component, Focusable {
   private readonly pasteGuard = new BtwPasteGuard();
   private readonly shortcutBlockers: string[];
   private readonly directionBlockers: string[];
-  private chosenKeys:
-    | { kitty: boolean; move?: KeyId; directions?: (typeof DIRECTION_SETS)[number]; minimize?: KeyId; maximize?: KeyId }
-    | undefined;
+  private chosenKeys: { kitty: boolean; directions?: (typeof DIRECTION_SETS)[number]; maximize?: KeyId } | undefined;
 
   constructor(
     private readonly parent: TUI,
@@ -82,13 +78,17 @@ export class BtwFloatingFrame implements Component, Focusable {
       },
       minSize: { columns: MIN_WIDTH, rows: MIN_HEIGHT },
       requestRender: () => parent.requestRender(),
-      styleBorder: (line) => theme.fg("border", line),
-      styleTitle: (line) => theme.fg("muted", line),
-      title: (columns) => this.renderTitle(columns),
+      styleBorder: (line) => theme.fg(this.focused ? "accent" : "border", line),
+      styleTitle: (line) => theme.fg("muted", this.focused ? theme.bold(line) : line),
+      title: () => " BTW",
       focusOnDrag: true,
       controls: {
         close: hardCancel,
-        enabled: (action) => parent.mode === "fullscreen" || this.windowKeys[action] !== undefined,
+        enabled: (action) =>
+          parent.mode === "fullscreen" ||
+          (action === "minimize"
+            ? getBtwShortcuts(this.tui).keys.minimizeWindow.length > 0
+            : this.windowKeys.maximize !== undefined),
         styleButton: (text) => theme.fg("text", text),
       },
       body: {
@@ -117,10 +117,7 @@ export class BtwFloatingFrame implements Component, Focusable {
       ...(parent.mode === "fullscreen" ? keybindings.getKeys("tui.altScreen.search") : []),
       ...(parent.onDebug ? ["shift+ctrl+d"] : []),
     ];
-    this.shortcutBlockers = [
-      ...hostBlockers,
-      ...Object.values(keybindings.getResolvedBindings()).flatMap((keys) => keys ?? []),
-    ];
+    this.shortcutBlockers = getBtwFloatingShortcutBlockers(parent, keybindings);
     this.directionBlockers = [
       ...hostBlockers,
       ...keybindings.getKeys("tui.select.confirm"),
@@ -129,21 +126,27 @@ export class BtwFloatingFrame implements Component, Focusable {
     setBtwKeybindings(this.tui, keybindings);
     setBtwShortcuts(this.tui, resolveBtwShortcuts(overrides, keybindings, true, this.shortcutBlockers));
     setBtwHostInputBlockers(this.tui, hostBlockers);
-    this.overlayOptions.nonCapturing = this.switchKey !== undefined;
+    this.overlayOptions.nonCapturing = this.canTransferFocus;
   }
 
   get focused(): boolean {
     return this.frame.focused;
   }
   set focused(value: boolean) {
-    const blurred = !value && this.frame.focused;
-    if (blurred) this.adjusting = false;
+    const changed = value !== this.frame.focused;
+    if (changed && !value) this.adjusting = false;
     this.frame.focused = value;
-    if (blurred) this.transfer?.blurred();
+    if (changed) {
+      if (!value) this.transfer?.blurred();
+      this.parent.requestRender();
+    }
   }
 
-  get switchKey(): string | undefined {
-    return this.transfer && getBtwShortcuts(this.tui).keys.switchPane[0];
+  get canTransferFocus(): boolean {
+    return (
+      this.transfer !== undefined &&
+      (this.parent.mode === "fullscreen" || !!getBtwShortcuts(this.tui).keys.switchPane.length)
+    );
   }
 
   disableTransfer(): void {
@@ -166,47 +169,23 @@ export class BtwFloatingFrame implements Component, Focusable {
     return this.frame.render(width);
   }
 
-  private renderTitle(columns: number): string {
-    const { move, directions, minimize, maximize } = this.windowKeys;
-    const mode = this.frame.mode;
-    const mainFocused = this.transfer?.isMainFocused();
-    const hints = mainFocused
-      ? []
-      : mode === "minimized"
-        ? [keyHint(minimize, "restore"), "Ctrl+C close"]
-        : [
-            mode === "normal" &&
-              (this.adjusting && directions ? `${directions.label} move · Shift resize` : keyHint(move, "move/resize")),
-            keyHint(minimize, "minimize"),
-            keyHint(maximize, mode === "maximized" ? "restore size" : "maximize"),
-          ];
-    const focus = mainFocused ? "Main focus" : this.focused ? "BTW focus" : undefined;
-    const shortcut = this.switchKey;
-    let title = " BTW";
-    for (const hint of [...(shortcut ? [focus, keyHint(shortcut as KeyId, "switch")] : []), ...hints]) {
-      if (!hint) continue;
-      const next = `${title} · ${hint}`;
-      if (visibleWidth(next) <= columns) title = next;
-    }
-    return title;
-  }
-
   handleInput(data: string): void {
     const mode = this.frame.mode;
     if (this.pasteGuard.consume(data)) {
       if (mode !== "minimized" && !this.adjusting) this.page?.handleInput?.(data);
       return;
     }
+    const shortcuts = getBtwShortcuts(this.tui);
     if (
       matchesKey(data, "ctrl+c") ||
-      (!this.adjusting && getBtwShortcuts(this.tui).matches(data, "exit")) ||
+      (!this.adjusting && shortcuts.matches(data, "exit")) ||
       (mode === "minimized" && this.keybindings.matches(data, "tui.select.cancel"))
     ) {
       this.hardCancel();
       return;
     }
-    const { move, directions, minimize, maximize } = this.windowKeys;
-    if (minimize && matchesKey(data, minimize)) {
+    const { directions, maximize } = this.windowKeys;
+    if (shortcuts.matches(data, "minimizeWindow")) {
       if (!isKeyRepeat(data)) {
         if (this.adjusting) this.setAdjusting(false);
         this.frame.toggleMinimized();
@@ -218,8 +197,8 @@ export class BtwFloatingFrame implements Component, Focusable {
         if (this.adjusting) this.setAdjusting(false);
         this.frame.toggleMaximized();
       }
-    } else if (mode === "normal" && move && matchesKey(data, move)) {
-      this.setAdjusting(!this.adjusting);
+    } else if (mode === "normal" && directions && shortcuts.matches(data, "moveResizeWindow")) {
+      if (!isKeyRepeat(data)) this.setAdjusting(!this.adjusting);
     } else if (this.adjusting && directions) {
       if (
         matchesKey(data, "escape") ||
@@ -229,7 +208,7 @@ export class BtwFloatingFrame implements Component, Focusable {
         this.setAdjusting(false);
         return;
       }
-      for (const [index, direction] of directions.keys.entries()) {
+      for (const [index, direction] of directions.entries()) {
         const resize = matchesKey(data, `shift+${direction}`);
         const delta = DELTAS[index];
         if (delta && (resize || matchesKey(data, direction))) {
@@ -268,7 +247,7 @@ export class BtwFloatingFrame implements Component, Focusable {
   private get windowKeys() {
     const kitty = isKittyProtocolActive();
     if (this.chosenKeys?.kitty !== kitty) {
-      const directions = DIRECTION_SETS.find(({ keys }) =>
+      const directions = DIRECTION_SETS.find((keys) =>
         keys.every(
           (key) =>
             btwKeyHasReachableInput(key, this.directionBlockers) &&
@@ -276,9 +255,8 @@ export class BtwFloatingFrame implements Component, Focusable {
         ),
       );
       const blockers = [...this.shortcutBlockers, ...Object.values(getBtwShortcuts(this.tui).keys).flat()];
-      const move = directions && MOVE_KEYS.find((key) => btwKeyHasReachableInput(key, blockers));
-      const [minimize, maximize] = SIZE_KEYS.filter((key) => btwKeyHasReachableInput(key, blockers));
-      this.chosenKeys = { kitty, move, directions, minimize, maximize };
+      const maximize = MAXIMIZE_KEYS.find((key) => btwKeyHasReachableInput(key, blockers));
+      this.chosenKeys = { kitty, directions, maximize };
     }
     return this.chosenKeys;
   }
@@ -288,10 +266,6 @@ export class BtwFloatingFrame implements Component, Focusable {
     this.focused = this.frame.focused;
     this.parent.requestRender();
   }
-}
-
-function keyHint(key: KeyId | undefined, action: string): string | undefined {
-  return key && `${formatKeyLabel(key)} ${action}`;
 }
 
 function boundProperty<T extends object>(target: T, property: string | symbol): unknown {
