@@ -177,7 +177,7 @@ Actual availability depends on the terminal; `super` and some modified combinati
 
 Settings rejects ordinary typing keys and keys that conflict with another BTW action or a reserved Pi binding in the selected layout. Reserved bindings include editing, selection, search, scrolling, and enabled manual copy; the floating layout also reserves Pi application bindings.
 Pi's explicitly configured printable thinking shortcuts remain inherited for compatibility.
-If a saved key for an opt-in action later conflicts, Settings marks it **Unavailable**. BTW does not replace it with another key. Other actions can still use their available defaults. An unavailable shortcut has no activation hint.
+If a saved key for an opt-in action later conflicts, Settings marks it **Unavailable**. BTW does not replace it with another key. A rejected override does not reserve its key for other actions. For example, if conflicting window overrides leave `f9` free, `importMainUpdates` can use it. An unavailable shortcut has no activation hint.
 The pane-switch action has no effect in the fullscreen-only layout or in a split that has collapsed to one pane. An unrelated dialog or overlay keeps its focus.
 An explicitly unbound Pi thinking action stays unbound. When editing `pi-btw.json` directly, remove an override field to restore its default. Neither saving nor resetting modifies Pi's global keybindings.
 **Ctrl+C cancels BTW when it has focus**, even after configuring another exit key. With Main focus in a floating workspace, Ctrl+C keeps Pi's native action. Shortcut handling does not interpret bracketed-paste payloads as commands.

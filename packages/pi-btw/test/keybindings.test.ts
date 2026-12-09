@@ -300,6 +300,26 @@ test("floating opt-in shortcuts have no default; import can still select F10", (
   assert.equal(shortcuts.matches("\u001b[21~", "importMainUpdates"), true);
 });
 
+test.each([
+  { freed: "f9", thinking: ["f10", "f11"], pane: {}, input: "\u001b[20~" },
+  { freed: "f10", thinking: ["f11"], pane: { switchPane: "f9" }, input: "\u001b[21~" },
+])("import can use $freed after conflicting window overrides are rejected", ({ freed, thinking, pane, input }) => {
+  const keys = manager({ "app.thinking.cycle": thinking });
+  const blockers = getBtwFloatingShortcutBlockers({ mode: "fullscreen" }, keys);
+  const shortcuts = resolveBtwShortcuts(
+    { ...pane, moveResizeWindow: freed, minimizeWindow: freed },
+    keys,
+    true,
+    blockers,
+  );
+  assert.deepEqual(shortcuts.keys.moveResizeWindow, []);
+  assert.deepEqual(shortcuts.keys.minimizeWindow, []);
+  assert.deepEqual(shortcuts.keys.switchPane, pane.switchPane ? [pane.switchPane] : []);
+  assert.deepEqual(shortcuts.keys.cycleThinkingLevel, thinking);
+  assert.deepEqual(shortcuts.keys.importMainUpdates, [freed]);
+  assert.ok(shortcuts.matches(input, "importMainUpdates"));
+});
+
 test.each(optInShortcuts)("floating %s is bound only by a nonconflicting override", (action, key, input) => {
   const host = { mode: "fullscreen" } as const;
   const unreserved = manager();

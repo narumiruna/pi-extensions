@@ -277,18 +277,11 @@ function resolveShortcutSnapshot(
     const override = overrides[action];
     if (override !== undefined) candidates[action] = usable(action, override);
   }
-  availableDefaults.importMainUpdates = availableDefaults.importMainUpdates
-    .filter(
-      (key) =>
-        !actions.some(
-          (action) =>
-            action !== "importMainUpdates" &&
-            (candidates[action] ? [candidates[action]] : availableDefaults[action]).some((other) =>
-              btwKeysOverlap(key, other),
-            ),
-        ),
-    )
-    .slice(0, 1);
+  const proposedKeys = (action: BtwShortcutAction): readonly string[] => {
+    const candidate = candidates[action];
+    if (candidate !== undefined) return [candidate];
+    return action === "importMainUpdates" ? [] : availableDefaults[action];
+  };
   // Compare the complete proposal, not only actions visited earlier. Reject conflicts
   // together, then repeat because a rejected override restores its default bindings.
   for (;;) {
@@ -296,13 +289,7 @@ function resolveShortcutSnapshot(
       const candidate = candidates[action];
       return (
         candidate !== undefined &&
-        actions.some(
-          (other) =>
-            other !== action &&
-            (candidates[other] ? [candidates[other]] : availableDefaults[other]).some((key) =>
-              btwKeysOverlap(candidate, key),
-            ),
-        )
+        actions.some((other) => other !== action && proposedKeys(other).some((key) => btwKeysOverlap(candidate, key)))
       );
     });
     if (!rejected.length) break;
@@ -320,7 +307,9 @@ function resolveShortcutSnapshot(
       : availableDefaults[action].filter(
           (key) => !actions.some((other) => other !== action && keys[other].some((used) => btwKeysOverlap(key, used))),
         );
-    keys[action] = action === "exit" ? [...new Set([...effective, "ctrl+c"])] : effective;
+    if (action === "exit") keys[action] = [...new Set([...effective, "ctrl+c"])];
+    else if (action === "importMainUpdates") keys[action] = effective.slice(0, 1);
+    else keys[action] = effective;
     if (!keys[action].length && !isBtwOptInShortcut(action) && (override !== undefined || defaults[action].length > 0))
       warnings.push(`${action}: no usable shortcut; change Pi BTW Settings or Pi keybindings.`);
   }
