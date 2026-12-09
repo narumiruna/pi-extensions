@@ -1,5 +1,11 @@
 # @narumitw/pi-btw
 
+## 0.67.0
+
+### Minor Changes
+
+- 4a12719: Remember the floating window position when BTW closes normally. New and resumed windows reopen at the saved position with the default size, even after restarting Pi.
+
 ## 0.66.0
 
 ### Minor Changes
