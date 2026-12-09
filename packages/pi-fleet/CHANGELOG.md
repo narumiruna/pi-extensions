@@ -1,5 +1,12 @@
 # @narumitw/pi-fleet
 
+## 0.3.18
+
+### Patch Changes
+
+- Updated dependencies [cd4e332]
+  - @narumitw/pi-tui-kit@0.76.0
+
 ## 0.3.17
 
 ### Patch Changes

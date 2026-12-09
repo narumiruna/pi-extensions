@@ -1,6 +1,6 @@
 {
   "name": "@narumitw/pi-tui-kit",
-  "version": "0.75.1",
+  "version": "0.76.0",
   "description": "Declarative UI flows and navigation helpers built on Pi TUI.",
   "type": "module",
   "license": "MIT",

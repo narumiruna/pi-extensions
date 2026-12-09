@@ -1,5 +1,12 @@
 # @narumitw/pi-ticker
 
+## 0.1.14
+
+### Patch Changes
+
+- Updated dependencies [cd4e332]
+  - @narumitw/pi-tui-kit@0.76.0
+
 ## 0.1.13
 
 ### Patch Changes

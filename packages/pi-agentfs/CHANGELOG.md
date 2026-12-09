@@ -1,5 +1,12 @@
 # @narumitw/pi-agentfs
 
+## 0.2.14
+
+### Patch Changes
+
+- Updated dependencies [cd4e332]
+  - @narumitw/pi-tui-kit@0.76.0
+
 ## 0.2.13
 
 ### Patch Changes

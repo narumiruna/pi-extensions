@@ -1,5 +1,11 @@
 # @narumitw/pi-tui-kit
 
+## 0.76.0
+
+### Minor Changes
+
+- cd4e332: Use Ctrl+Shift+S by default to switch between Plan mode questionnaires and free discussion. Change the key under `/plan settings` → **Interaction shortcut**, or switch from the active `/plan` menu when the key is unavailable. Add the focused Pi TUI Kit `key-overlap` entry point for native shortcut conflict checks.
+
 ## 0.75.1
 
 ### Patch Changes

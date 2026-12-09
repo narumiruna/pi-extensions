@@ -1,5 +1,12 @@
 # @narumitw/pi-recall
 
+## 0.50.17
+
+### Patch Changes
+
+- Updated dependencies [cd4e332]
+  - @narumitw/pi-tui-kit@0.76.0
+
 ## 0.50.16
 
 ### Patch Changes

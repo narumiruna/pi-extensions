@@ -1,5 +1,17 @@
 # @narumitw/pi-plan-mode
 
+## 0.65.0
+
+### Minor Changes
+
+- 50bb256: Use a built-in Markdown template for new plans. It covers the goal, changes, and verification, with optional sections for non-goals, rollback or recovery, and assumptions. You can still ask for a different format in your planning prompt.
+- cd4e332: Use Ctrl+Shift+S by default to switch between Plan mode questionnaires and free discussion. Change the key under `/plan settings` → **Interaction shortcut**, or switch from the active `/plan` menu when the key is unavailable. Add the focused Pi TUI Kit `key-overlap` entry point for native shortcut conflict checks.
+
+### Patch Changes
+
+- Updated dependencies [cd4e332]
+  - @narumitw/pi-tui-kit@0.76.0
+
 ## 0.64.0
 
 ### Minor Changes

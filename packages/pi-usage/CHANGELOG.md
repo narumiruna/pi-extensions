@@ -1,5 +1,12 @@
 # @narumitw/pi-usage
 
+## 0.71.1
+
+### Patch Changes
+
+- Updated dependencies [cd4e332]
+  - @narumitw/pi-tui-kit@0.76.0
+
 ## 0.71.0
 
 ### Minor Changes
