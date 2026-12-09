@@ -46,7 +46,7 @@
   },
   "dependencies": {
     "@radix-ui/colors": "3.0.0",
-    "@radix-ui/react-collapsible": "1.2.1",
+    "@radix-ui/react-collapsible": "1.2.2",
     "@radix-ui/react-icons": "1.3.2",
     "@radix-ui/themes": "3.3.0",
     "esbuild": "0.28.2",
@@ -56,11 +56,11 @@
   "devDependencies": {
     "@earendil-works/pi-ai": "1.8.0",
     "@earendil-works/pi-coding-agent": "1.8.0",
-    "@playwright/test": "1.65.1",
+    "@playwright/test": "1.65.2",
     "@types/node": "26.6.11",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
-    "typebox": "1.4.7",
+    "typebox": "1.4.8",
     "typescript": "7.0.2",
     "vitest": "5.1.2"
   },
