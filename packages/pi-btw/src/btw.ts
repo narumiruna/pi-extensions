@@ -193,9 +193,10 @@ export interface BtwExtensionDependencies {
   runFloating?: RunBtwFloating;
 }
 
-const runFloatingOnFirstUse: RunBtwFloating = async (ctx, run, keybindings, onReady) => {
+const runFloatingOnFirstUse: RunBtwFloating = async (ctx, run, keybindings, onReady, initialPosition) => {
   const { runBtwFloating } = await import("./floating-ui.js");
-  if (!ctx.signal?.aborted) await runBtwFloating(ctx, run, keybindings, onReady);
+  if (ctx.signal?.aborted) return;
+  return runBtwFloating(ctx, run, keybindings, onReady, initialPosition);
 };
 
 const runFullscreenOnFirstUse: RunBtwFullscreen = async (ctx, run, options) => {
@@ -362,7 +363,19 @@ export default function btw(pi: ExtensionAPI, dependencies: BtwExtensionDependen
     try {
       const layout = effectiveBtwLayout(settings);
       if (layout === "floating") {
-        await runFloating(ctx, openThread, settings.keybindings, releaseMainInput);
+        const saved = settings.floatingWindowPosition;
+        const position = await runFloating(ctx, openThread, settings.keybindings, releaseMainInput, saved);
+        if (position && !lifetime.signal.aborted && (position.col !== saved?.col || position.row !== saved?.row)) {
+          try {
+            await updateBtwSettings({ floatingWindowPosition: position }, { signal: lifetime.signal });
+          } catch (error) {
+            notifySafely(
+              ctx,
+              `Pi BTW: could not remember the floating window position: ${formatError(error)}`,
+              "warning",
+            );
+          }
+        }
       } else {
         await runFullscreen(ctx, openThread, {
           signal: lifetime.signal,

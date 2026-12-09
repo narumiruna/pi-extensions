@@ -19,6 +19,11 @@ export const MIN_BTW_SIDE_PANE_RATIO = 0.2;
 export const MAX_BTW_SIDE_PANE_RATIO = 0.8;
 const MAX_SETTINGS_BYTES = 64 * 1024;
 
+export interface BtwFloatingPosition {
+  col: number;
+  row: number;
+}
+
 export interface BtwSettings {
   keybindings?: BtwKeybindingOverrides;
   model?: string;
@@ -27,6 +32,7 @@ export interface BtwSettings {
   fullscreenCopyOnSelect?: boolean;
   layout?: BtwLayout;
   sidePaneRatio?: number;
+  floatingWindowPosition?: BtwFloatingPosition;
 }
 
 export type BtwSettingsLoadResult =
@@ -42,6 +48,7 @@ export interface BtwSettingsPatch {
   fullscreenCopyOnSelect?: boolean;
   layout?: BtwLayout;
   sidePaneRatio?: number;
+  floatingWindowPosition?: BtwFloatingPosition;
 }
 
 export interface UpdateBtwSettingsOptions {
@@ -104,6 +111,13 @@ export function normalizeBtwSettings(value: unknown): BtwSettings | undefined {
     const sidePaneRatio = Reflect.get(value, "sidePaneRatio");
     if (!isBtwSidePaneRatio(sidePaneRatio)) return undefined;
     settings.sidePaneRatio = sidePaneRatio;
+  }
+  if (Object.hasOwn(value, "floatingWindowPosition")) {
+    const position = value.floatingWindowPosition;
+    if (!isSettingsDocument(position) || !isBtwCoordinate(position.col) || !isBtwCoordinate(position.row)) {
+      return undefined;
+    }
+    settings.floatingWindowPosition = { col: position.col, row: position.row };
   }
   return settings;
 }
@@ -308,6 +322,10 @@ function applyBtwSettingsPatch(current: SettingsDocument, patch: BtwSettingsPatc
     if (patch.sidePaneRatio === undefined) delete updated.sidePaneRatio;
     else updated.sidePaneRatio = patch.sidePaneRatio;
   }
+  if (Object.hasOwn(patch, "floatingWindowPosition")) {
+    if (patch.floatingWindowPosition === undefined) delete updated.floatingWindowPosition;
+    else updated.floatingWindowPosition = patch.floatingWindowPosition;
+  }
   return updated;
 }
 
@@ -330,6 +348,10 @@ function isBtwSidePaneRatio(value: unknown): value is number {
     value >= MIN_BTW_SIDE_PANE_RATIO &&
     value <= MAX_BTW_SIDE_PANE_RATIO
   );
+}
+
+function isBtwCoordinate(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
 
 function invalidSettingsError(settingsPath: string, reason: string): Error {

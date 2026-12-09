@@ -9,6 +9,7 @@ import {
 } from "@earendil-works/pi-tui";
 import { BtwFloatingFrame, type FloatingPage } from "./floating-frame.js";
 import { type BtwKeybindingOverrides, BtwPasteGuard, getBtwShortcuts } from "./keybindings.js";
+import type { BtwFloatingPosition } from "./settings.js";
 
 function focusedComponent(tui: TUI): Component | null | undefined {
   return (tui as TUI & Partial<Pick<TuiMainScreen, "getFocusedComponent">>).getFocusedComponent?.();
@@ -40,16 +41,17 @@ type PageFactory<T> = (
   keys: KeybindingsManager,
   done: (value: T) => void,
 ) => FloatingPage | Promise<FloatingPage>;
-type Outcome = { kind: "closed" } | { kind: "failed"; error: unknown };
+type Outcome = { kind: "closed"; position?: BtwFloatingPosition } | { kind: "failed"; error: unknown };
 
 export type RunBtwFloating = (
   ctx: ExtensionCommandContext,
   run: (ctx: ExtensionCommandContext) => Promise<unknown>,
   overrides?: BtwKeybindingOverrides,
   onReady?: () => void,
-) => Promise<void>;
+  initialPosition?: BtwFloatingPosition,
+) => Promise<BtwFloatingPosition | undefined>;
 
-export const runBtwFloating: RunBtwFloating = async (ctx, run, overrides, onReady) => {
+export const runBtwFloating: RunBtwFloating = async (ctx, run, overrides, onReady, initialPosition) => {
   if (ctx.mode !== "tui" || ctx.signal?.aborted) return;
   const controller = new AbortController();
   const signal = controller.signal;
@@ -76,7 +78,9 @@ export const runBtwFloating: RunBtwFloating = async (ctx, run, overrides, onRead
     }
   }
 
+  const closeWindow = () => finish({ kind: "closed", position: frame?.movedPosition });
   const onAbort = () => finish({ kind: "closed" });
+  let outcome: Outcome | undefined;
   ctx.signal?.addEventListener("abort", onAbort, { once: true });
   try {
     const interaction = ctx.ui.custom<Outcome>(
@@ -93,7 +97,7 @@ export const runBtwFloating: RunBtwFloating = async (ctx, run, overrides, onRead
           parent,
           theme,
           keys,
-          onAbort,
+          closeWindow,
           overrides,
           main && {
             isMainFocused: () => canTransfer() && focusedComponent(parent) === main,
@@ -101,6 +105,7 @@ export const runBtwFloating: RunBtwFloating = async (ctx, run, overrides, onRead
               canTransfer() && (focusedComponent(parent) === main || focusedComponent(parent) === window),
             blurred: () => queueMicrotask(reconcileMainFocus),
           },
+          initialPosition,
         );
         frame = window;
 
@@ -204,10 +209,7 @@ export const runBtwFloating: RunBtwFloating = async (ctx, run, overrides, onRead
           }
           workspaceTask = Promise.resolve()
             .then(() => (signal.aborted ? undefined : run(workspaceCtx)))
-            .then(
-              () => finish({ kind: "closed" }),
-              (error: unknown) => finish({ kind: "failed", error }),
-            );
+            .then(closeWindow, (error: unknown) => finish({ kind: "failed", error }));
         };
         return Object.assign(frame, { dispose: () => finish({ kind: "closed" }, true) });
       },
@@ -217,11 +219,12 @@ export const runBtwFloating: RunBtwFloating = async (ctx, run, overrides, onRead
         onHandle: (handle) => mount?.(handle),
       },
     );
-    const outcome = await Promise.race([interaction, ended.promise]);
+    outcome = await Promise.race([interaction, ended.promise]);
     if (outcome?.kind === "failed") throw outcome.error;
   } finally {
     ctx.signal?.removeEventListener("abort", onAbort);
     finish({ kind: "closed" }, true);
     await workspaceTask;
   }
+  return ctx.signal?.aborted ? undefined : outcome?.position;
 };

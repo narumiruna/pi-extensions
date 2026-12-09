@@ -123,7 +123,8 @@ Choose `/btw` → **Settings** → **Side-thread layout**. The change applies th
 Accepted `layout` values are `fullscreen` (default), `left-pane`, `right-pane`, and `floating`.
 **Floating** opens a movable window above the main conversation. In Pi fullscreen mode, click the exposed main editor to focus it, or click the floating window itself to return to BTW. No keyboard shortcut is required. Window controls and links keep their own actions. In Pi regular mode, close the window to return to the main editor unless you configure a usable pane-switch key. A configured key works in either Pi mode if Pi can transfer focus safely.
 The window stays above the main view at the same size and position when focus changes. Its only title text is `BTW`: the title is bold and the border uses the theme's accent color when focused; otherwise the title is regular and the border is neutral.
-The window icons remain clickable in Pi fullscreen mode. Keyboard maximize/restore is separate and still prefers F5. See the [floating window controls](./docs/workflows.md#floating-window).
+The window icons remain clickable in Pi fullscreen mode. Keyboard maximize/restore is separate and still prefers F5.
+When you move the window and close BTW normally, the next floating window uses the saved position and the default size. See the [floating window controls](./docs/workflows.md#floating-window) for save and reset details.
 
 The split pane names identify the side thread's position; the other pane reuses Pi's native main-thread rendering at pane width and stays current while BTW is open.
 A single muted divider separates the panes; click either pane or use a configured pane-switch shortcut to move keyboard focus.
@@ -185,7 +186,7 @@ An explicitly unbound Pi thinking action stays unbound. When editing `pi-btw.jso
 ### Persistence
 
 Reading a missing settings file has no side effects.
-Pi-btw creates it only after a Settings change, a remembered shortcut change, or a divider drag.
+Pi-btw creates it only after a Settings change, a remembered shortcut change, a divider drag, or a normal close after moving the floating window.
 Within one Pi process, saves run in order and publish atomically through a same-directory temporary file and rename.
 Saves preserve other recognized settings and unknown fields.
 Malformed or invalid files block saves and remain unchanged.

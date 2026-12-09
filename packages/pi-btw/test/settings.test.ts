@@ -83,6 +83,52 @@ test("btw settings validate optional booleans, workspace layouts, and side-pane 
   }
 });
 
+test("btw settings validate optional floating window coordinates", () => {
+  assert.deepEqual(normalizeBtwSettings({}), {});
+  assert.deepEqual(normalizeBtwSettings({ floatingWindowPosition: { col: 0, row: 4 } }), {
+    floatingWindowPosition: { col: 0, row: 4 },
+  });
+  for (const floatingWindowPosition of [
+    null,
+    [0, 4],
+    { col: 4 },
+    { col: 0, row: -1 },
+    { col: -1, row: 0 },
+    { col: 1.5, row: 4 },
+    { col: 0, row: "4" },
+    { col: Number.MAX_SAFE_INTEGER + 1, row: 4 },
+  ]) {
+    assert.equal(normalizeBtwSettings({ floatingWindowPosition }), undefined);
+  }
+});
+
+test("btw settings set, preserve, and clear the floating position", async () => {
+  await withTempSettings(async (settingsPath) => {
+    await updateBtwSettings({ layout: "floating" }, { settingsPath });
+    await writeFile(settingsPath, '{"layout":"floating","future":{"kept":true}}\n');
+    await updateBtwSettings({ floatingWindowPosition: { col: 12, row: 4 } }, { settingsPath });
+    await updateBtwSettings({ sidePaneRatio: 0.4 }, { settingsPath });
+    const before = await readFile(settingsPath, "utf8");
+    assert.deepEqual(JSON.parse(before), {
+      layout: "floating",
+      future: { kept: true },
+      floatingWindowPosition: { col: 12, row: 4 },
+      sidePaneRatio: 0.4,
+    });
+    await assert.rejects(
+      updateBtwSettings({ floatingWindowPosition: { col: -1, row: 0 } }, { settingsPath }),
+      /invalid settings shape/,
+    );
+    assert.equal(await readFile(settingsPath, "utf8"), before);
+    await updateBtwSettings({ floatingWindowPosition: undefined }, { settingsPath });
+    assert.deepEqual(JSON.parse(await readFile(settingsPath, "utf8")), {
+      layout: "floating",
+      future: { kept: true },
+      sidePaneRatio: 0.4,
+    });
+  });
+});
+
 test("btw settings preserve omitted thinking levels for backward compatibility", async () => {
   await withTempSettings(async (settingsPath) => {
     await updateBtwSettings({ rememberThinkingLevelChanges: false }, { settingsPath });

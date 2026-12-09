@@ -129,11 +129,19 @@ To move or resize with the keyboard:
 
 1. With the normal-sized BTW window focused, press your configured move/resize key to enter adjustment mode.
 2. Press the arrow keys to move. Hold **Shift** with an arrow key to resize from the right or bottom edge. If the arrows conflict with other bindings, use **WASD** to move and **Shift+WASD** to resize, if those keys are available.
-3. Press **Escape** or the same move/resize key to finish and keep the new size and position. The window stays within the terminal and keeps its bounds across BTW screens. Closing and reopening starts centered.
+3. Press **Escape** or the same move/resize key to finish and keep the new size and position. The window stays within the terminal and keeps its bounds across BTW screens.
 
 With BTW focused, press your configured minimize key to collapse the window to a one-line bar. Press it again to restore the previous size and position. Keyboard maximize is independent: press **F5** to maximize and again to restore the normal window. If F5 conflicts, BTW uses the first usable key from **F3** and **F2**. If none is usable, use the mouse control in Pi fullscreen mode.
 
 Use Pi's paging keys to scroll the side transcript, or the mouse wheel over the window in fullscreen mode. Use a dedicated fullscreen or split layout for BTW transcript search and BTW's mouse selection and copy controls.
+
+### Saved position
+
+BTW saves a changed position when you close the floating window, for example with **×** or **Ctrl+C** while BTW has focus, or when the side-thread flow closes normally. Quitting or reloading Pi with BTW still open leaves the last saved position unchanged.
+
+New and resumed floating windows open at the saved position, even after restarting Pi. They open at the default size, neither minimized nor maximized. If the window does not fit at that position, BTW moves it into view without overwriting the saved position. If a save fails, BTW warns and keeps the previous setting.
+
+To start centered again, close BTW and remove `floatingWindowPosition` from `pi-btw.json`. The `col` and `row` fields store the top-left corner, counted from zero.
 
 ## Thinking and queued questions
 
