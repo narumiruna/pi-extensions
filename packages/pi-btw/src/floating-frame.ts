@@ -26,6 +26,7 @@ import {
   setBtwKeybindings,
   setBtwShortcuts,
 } from "./keybindings.js";
+import type { BtwFloatingPosition } from "./settings.js";
 
 export type FloatingPage = Component & { dispose?(): void; getPrimaryScrollView?(): ScrollView };
 
@@ -55,6 +56,7 @@ export class BtwFloatingFrame implements Component, Focusable {
   readonly overlayOptions: OverlayOptions;
   private page: FloatingPage | undefined;
   private readonly frame: FloatingFrame;
+  private moved: BtwFloatingPosition | undefined;
   private adjusting = false;
   private readonly pasteGuard = new BtwPasteGuard();
   private readonly shortcutBlockers: string[];
@@ -68,13 +70,18 @@ export class BtwFloatingFrame implements Component, Focusable {
     private readonly hardCancel: () => void,
     overrides?: BtwKeybindingOverrides,
     private transfer?: FocusTransfer,
+    initialPosition?: BtwFloatingPosition,
   ) {
     const frame = new FloatingFrame({
       getTerminalSize: () => parent.terminal,
       initialBounds: ({ columns, rows }) => {
         const width = Math.min(columns, Math.max(MIN_WIDTH, Math.floor(columns * 0.7)));
         const height = Math.min(rows, Math.max(MIN_HEIGHT, Math.floor(rows * 0.7)));
-        return { width, height, col: Math.floor((columns - width) / 2), row: Math.floor((rows - height) / 2) };
+        const { col, row } = initialPosition ?? {
+          col: Math.floor((columns - width) / 2),
+          row: Math.floor((rows - height) / 2),
+        };
+        return { width, height, col, row };
       },
       minSize: { columns: MIN_WIDTH, rows: MIN_HEIGHT },
       requestRender: () => parent.requestRender(),
@@ -140,6 +147,10 @@ export class BtwFloatingFrame implements Component, Focusable {
       if (!value) this.transfer?.blurred();
       this.parent.requestRender();
     }
+  }
+
+  get movedPosition(): BtwFloatingPosition | undefined {
+    return this.moved;
   }
 
   get canTransferFocus(): boolean {
@@ -212,8 +223,13 @@ export class BtwFloatingFrame implements Component, Focusable {
         const resize = matchesKey(data, `shift+${direction}`);
         const delta = DELTAS[index];
         if (delta && (resize || matchesKey(data, direction))) {
-          if (resize) this.frame.resize(delta[0], delta[1]);
-          else this.frame.move(delta[0], delta[1]);
+          if (resize) {
+            this.frame.resize(delta[0], delta[1]);
+          } else {
+            const before = this.frame.bounds;
+            this.frame.move(delta[0], delta[1]);
+            this.recordMove(before);
+          }
           return;
         }
       }
@@ -224,7 +240,10 @@ export class BtwFloatingFrame implements Component, Focusable {
 
   handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
     const mode = this.frame.mode;
+    const before =
+      mode === "normal" && (event.type === "drag" || event.type === "release") ? this.frame.bounds : undefined;
     const result = this.frame.handleMouse(event);
+    if (before) this.recordMove(before);
     if (this.adjusting && mode !== this.frame.mode) this.setAdjusting(false);
     if (result?.focus && this.transfer && !this.transfer.canActivate()) return { ...result, focus: false };
     if (
@@ -242,6 +261,12 @@ export class BtwFloatingFrame implements Component, Focusable {
       if (event.type === "click" && (event.y === 0 || (event.clickCount ?? 1) === 1)) return { focus: true };
     }
     return result;
+  }
+
+  private recordMove(before: BtwFloatingPosition): void {
+    if (this.frame.mode !== "normal") return;
+    const { col, row } = this.frame.bounds;
+    if (col !== before.col || row !== before.row) this.moved = { col, row };
   }
 
   private handleBodyMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {

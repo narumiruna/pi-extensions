@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { setImmediate as nextTurn } from "node:timers/promises";
+import { stripVTControlCharacters } from "node:util";
 import type { Api, Model } from "@earendil-works/pi-ai";
-import { type ExtensionCommandContext, SessionManager } from "@earendil-works/pi-coding-agent";
+import { type ExtensionCommandContext, initTheme, SessionManager } from "@earendil-works/pi-coding-agent";
+import { KeybindingsManager, type OverlayHandle, TUI_KEYBINDINGS, TuiAltScreen } from "@earendil-works/pi-tui";
+import { FullscreenTerminal } from "@narumitw/pi-tui-kit/testing";
 import { beforeEach, test, vi } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
 import type { BtwExtensionDependencies } from "../src/btw.js";
@@ -193,6 +196,7 @@ for (const question of ["", "question"]) {
           await thread;
           cleaningUp.resolve();
           await finishCleanup.promise;
+          return undefined;
         },
         runThread: async () => {
           await closeThread.promise;
@@ -236,6 +240,226 @@ for (const question of ["", "question"]) {
     });
   }
 }
+
+async function withFloatingSettings(contents: string, run: (path: string) => Promise<void>) {
+  const agentRoot = process.env.PI_CODING_AGENT_DIR;
+  assert.ok(agentRoot);
+  const directory = await mkdtemp(join(agentRoot, "floating-"));
+  process.env.PI_CODING_AGENT_DIR = directory;
+  try {
+    const path = join(directory, "pi-btw.json");
+    await writeFile(path, contents);
+    await run(path);
+  } finally {
+    process.env.PI_CODING_AGENT_DIR = agentRoot;
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+
+async function floatingHarness(dependencies: BtwExtensionDependencies = {}) {
+  const { appearanceTheme } = await import("./native-appearance-support.js");
+  initTheme("dark", false);
+  const theme = appearanceTheme("dark");
+  const keys = new KeybindingsManager(TUI_KEYBINDINGS);
+  const terminal = new FullscreenTerminal();
+  terminal.columns = 100;
+  terminal.rows = 30;
+  const parent = new TuiAltScreen(terminal);
+  // Without a main editor the real overlay is modal, so the command promise includes the save.
+  parent.addChild({ render: () => ["Main conversation"], invalidate() {} });
+  parent.start();
+  const app = harness({
+    loadSettings: undefined,
+    runThread: (options) =>
+      extension.runBtwThread({
+        ...options,
+        dependencies: { ask: async () => ({ kind: "error", message: "Offline test reply" }) },
+      }),
+    ...dependencies,
+  });
+  Object.defineProperty(app.ctx, "sessionManager", { value: SessionManager.inMemory() });
+  let overlay: OverlayHandle | undefined;
+  app.ctx.ui.custom = async (factory, options) => {
+    assert.equal(options?.overlay, true);
+    const result = deferred<unknown>();
+    let host: Awaited<ReturnType<typeof factory>> | undefined;
+    let closed = false;
+    host = await factory(parent, theme, keys as Parameters<typeof factory>[2], (value) => {
+      if (closed) return;
+      closed = true;
+      overlay?.hide();
+      overlay = undefined;
+      host?.dispose?.();
+      result.resolve(value);
+    });
+    if (closed) {
+      host.dispose?.();
+    } else {
+      const bounds = options.overlayOptions;
+      overlay = parent.showOverlay(host, typeof bounds === "function" ? bounds() : bounds);
+      options.onHandle?.(overlay);
+    }
+    return result.promise as never;
+  };
+  const text = () => {
+    parent.renderNow();
+    return stripVTControlCharacters(parent.getScreenLines().join("\n"));
+  };
+  const bounds = () => {
+    parent.renderNow();
+    const bounds = overlay?.getBounds();
+    assert.ok(bounds);
+    return bounds;
+  };
+  return {
+    ...app,
+    bounds,
+    text,
+    async open(question?: string) {
+      const closed = app.command(question);
+      await Promise.race([
+        vi.waitFor(() => assert.ok(overlay, "expected a floating overlay")),
+        closed.then(() => assert.fail("the command ended before opening the floating overlay")),
+      ]);
+      return { closed };
+    },
+    drag(colDelta: number, rowDelta: number) {
+      const { col, row } = bounds();
+      // Terminal mouse events use one-based coordinates. Grab the title, not the resize edge.
+      const x = col + 3;
+      const y = row + 1;
+      terminal.input(`\u001b[<0;${x};${y}M`);
+      terminal.input(`\u001b[<32;${x + colDelta};${y + rowDelta}M`);
+      terminal.input(`\u001b[<0;${x + colDelta};${y + rowDelta}m`);
+    },
+    close() {
+      terminal.input("\u0003");
+    },
+    async dispose() {
+      try {
+        await app.emit("session_shutdown", "quit");
+      } finally {
+        parent.stop();
+      }
+    },
+  };
+}
+
+test("/btw remembers the moved floating window for resume and a fresh extension", async () => {
+  const initial = '{ "layout": "floating", "future": true }\n';
+  await withFloatingSettings(initial, async (path) => {
+    const updates = vi.spyOn(settings, "updateBtwSettings");
+    const app = await floatingHarness({
+      showCommandMenu: async (_pi, _ctx, [thread]) => {
+        assert.ok(thread);
+        assert.equal(thread.title, "first question");
+        assert.equal(thread.questionCount, 1);
+        return { kind: "resume", threadId: thread.id };
+      },
+    });
+    const moved = { col: 20, row: 6, width: 70, height: 21 };
+    try {
+      await app.emit("session_start");
+      const first = await app.open("first question");
+      await vi.waitFor(() => assert.match(app.text(), /Offline test reply/u));
+      assert.deepEqual(app.bounds(), { col: 15, row: 4, width: 70, height: 21 });
+      app.drag(5, 2);
+      assert.deepEqual(app.bounds(), moved);
+      assert.equal(updates.mock.calls.length, 0, "moving without closing must not write");
+      assert.equal(await readFile(path, "utf8"), initial);
+      app.close();
+      await first.closed;
+      assert.equal(updates.mock.calls.length, 1);
+      const saved = await readFile(path, "utf8");
+      assert.deepEqual(JSON.parse(saved), {
+        layout: "floating",
+        future: true,
+        floatingWindowPosition: { col: moved.col, row: moved.row },
+      });
+
+      const resumed = await app.open("");
+      await vi.waitFor(() => assert.match(app.text(), /first question/u));
+      assert.deepEqual(app.bounds(), moved);
+      app.close();
+      await resumed.closed;
+      assert.equal(updates.mock.calls.length, 1, "closing an unmoved window must not write");
+      assert.equal(await readFile(path, "utf8"), saved);
+      assert.deepEqual(app.notifications, []);
+    } finally {
+      await app.dispose();
+    }
+
+    vi.resetModules();
+    extension = await import("../src/btw.js");
+    const freshUpdates = vi.spyOn(await import("../src/settings.js"), "updateBtwSettings");
+    const restarted = await floatingHarness();
+    try {
+      await restarted.emit("session_start");
+      const fresh = await restarted.open("new question");
+      assert.deepEqual(restarted.bounds(), moved);
+      restarted.drag(2, 1);
+      assert.deepEqual(restarted.bounds(), { ...moved, col: 22, row: 7 });
+      restarted.drag(-2, -1);
+      assert.deepEqual(restarted.bounds(), moved);
+      restarted.close();
+      await fresh.closed;
+      assert.equal(freshUpdates.mock.calls.length, 0, "moving back to the saved position must not write");
+      assert.deepEqual(restarted.notifications, []);
+    } finally {
+      await restarted.dispose();
+    }
+  });
+});
+
+test("floating position save keeps the command guard and warns without replacing the file on failure", async () => {
+  const initial = '{ "layout": "floating", "floatingWindowPosition": { "col": 12, "row": 4 } }\n';
+  await withFloatingSettings(initial, async (path) => {
+    const publish = deferred();
+    const update = settings.updateBtwSettings;
+    let writing = false;
+    vi.spyOn(settings, "updateBtwSettings").mockImplementationOnce((patch, options) =>
+      update(patch, {
+        ...options,
+        beforeRename: async () => {
+          writing = true;
+          await publish.promise;
+          throw new Error("save failed before rename");
+        },
+      }),
+    );
+    const app = await floatingHarness();
+    try {
+      await app.emit("session_start");
+      const first = await app.open();
+      app.drag(5, 2);
+      assert.deepEqual(app.bounds(), { col: 17, row: 6, width: 70, height: 21 });
+      app.close();
+      await vi.waitFor(() => assert.ok(writing, "the save must reach publication"));
+      const duplicate = app.command("duplicate while saving");
+      await nextTurn();
+      assert.equal(app.notifications.length, 1);
+      assert.equal(app.notifications[0]?.level, "warning");
+      assert.match(app.notifications[0]?.message ?? "", /already open/u);
+      publish.resolve();
+      await Promise.all([first.closed, duplicate]);
+      assert.equal(await readFile(path, "utf8"), initial);
+      assert.equal(app.notifications.length, 2);
+      assert.equal(app.notifications[1]?.level, "warning");
+      assert.match(
+        app.notifications[1]?.message ?? "",
+        /Pi BTW: could not remember the floating window position: save failed before rename/iu,
+      );
+
+      const retry = await app.open();
+      assert.deepEqual(app.bounds(), { col: 12, row: 4, width: 70, height: 21 });
+      app.close();
+      await retry.closed;
+    } finally {
+      publish.resolve();
+      await app.dispose();
+    }
+  });
+});
 
 for (const stage of ["manager", "settings", "model", "workspace", "cleanup"] as const) {
   test(`overlapping commands cannot enter another flow during ${stage}`, async () => {
@@ -387,6 +611,7 @@ for (const layout of ["right-pane", "floating"] as const) {
       runFloating: async (ctx, run, _overrides, onReady) => {
         await failOnce(onReady);
         await run(ctx);
+        return undefined;
       },
     });
     const command = app.command().then(

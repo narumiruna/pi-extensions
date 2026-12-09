@@ -732,8 +732,13 @@ test("the native fullscreen TUI drags the title and resize grip, and the overlay
     mouse(0, grip.x, grip.y);
     mouse(32, grip.x - 4, grip.y - 3);
     mouse(0, grip.x - 4, grip.y - 3, "m");
-    assert.deepEqual(h.bounds(), { ...moved, width: moved.width - 4, height: moved.height - 3 });
+    const resized = h.bounds();
+    assert.deepEqual(resized, { ...moved, width: moved.width - 4, height: moved.height - 3 });
+    mouse(0, resized.col, resized.row + 2);
+    mouse(32, resized.col + 15, resized.row + 2);
+    mouse(0, resized.col + 15, resized.row + 2, "m");
     const remembered = h.bounds();
+    assert.deepEqual(remembered, { ...resized, col: resized.col + 15, width: resized.width - 15 });
     h.terminal.columns = 2;
     h.terminal.rows = 1;
     assert.deepEqual(h.bounds(), { col: 0, row: 0, width: 2, height: 1 });
@@ -742,11 +747,96 @@ test("the native fullscreen TUI drags the title and resize grip, and the overlay
     h.terminal.columns = 100;
     h.terminal.rows = 30;
     assert.deepEqual(h.bounds(), remembered);
+    h.terminal.input(CTRL_C);
+    assert.deepEqual(await running, { col: remembered.col, row: remembered.row });
   } finally {
     h.dispose();
     await running;
   }
 });
+
+test.for([
+  { columns: 100, rows: 30, saved: { col: 20, row: 6 }, expected: { col: 20, row: 6, width: 70, height: 21 } },
+  { columns: 100, rows: 30, saved: { col: 35, row: 6 }, expected: { col: 30, row: 6, width: 70, height: 21 } },
+  { columns: 60, rows: 20, saved: { col: 35, row: 8 }, expected: { col: 18, row: 6, width: 42, height: 14 } },
+])("restores $saved at the default size in a $columns×$rows terminal without saving again", async (geometry) => {
+  const h = harness("regular");
+  h.terminal.columns = geometry.columns;
+  h.terminal.rows = geometry.rows;
+  const ready = Promise.withResolvers<void>();
+  const running = runBtwFloating(
+    h.ctx,
+    async (ctx) =>
+      ctx.ui.custom(() => {
+        queueMicrotask(() => ready.resolve());
+        return { render: () => ["Side"], invalidate() {} };
+      }),
+    undefined,
+    undefined,
+    geometry.saved,
+  );
+  try {
+    await ready.promise;
+    assert.deepEqual(h.bounds(), geometry.expected);
+    h.terminal.input(CTRL_C);
+    assert.equal(await running, undefined);
+  } finally {
+    h.dispose();
+    await running;
+  }
+});
+
+test.for(["normal completion", "close button", "host disposal", "shutdown", "failure"] as const)(
+  "floating keyboard move reports the position only on normal close: %s",
+  async (end) => {
+    const h = harness("fullscreen");
+    const ready = Promise.withResolvers<() => void>();
+    const failure = new Error("workspace failed");
+    const running = runBtwFloating(
+      h.ctx,
+      async (ctx) => {
+        await ctx.ui.custom<void>((_tui, _theme, _keys, done) => {
+          queueMicrotask(() => ready.resolve(done));
+          return { render: () => ["Side"], invalidate() {} };
+        });
+        if (end === "failure") throw failure;
+      },
+      { moveResizeWindow: "f10", minimizeWindow: "f4" },
+    );
+    try {
+      const finish = await ready.promise;
+      const centered = { col: 15, row: 4, width: 70, height: 21 };
+      assert.deepEqual(h.bounds(), centered);
+      h.terminal.input(F10);
+      h.terminal.input(`${ESC}[C`);
+      const moved = { ...centered, col: 16 };
+      assert.deepEqual(h.bounds(), moved);
+      h.terminal.input(F5);
+      assert.equal(h.bounds().height, 30);
+      h.terminal.input(F4);
+      assert.equal(h.bounds().height, 1);
+      if (end === "close button") {
+        const bounds = h.bounds();
+        const title = stripVTControlCharacters(h.host.render(bounds.width)[0] ?? "");
+        const close = title.indexOf("×");
+        assert.ok(close >= 0);
+        h.mouse(0, bounds.col + close, bounds.row);
+        h.mouse(0, bounds.col + close, bounds.row, "m");
+      } else if (end === "host disposal") h.disposeHost();
+      else if (end === "shutdown") h.controller.abort();
+      else finish();
+
+      if (end === "failure") await assert.rejects(running, failure);
+      else {
+        const shouldRemember = end === "normal completion" || end === "close button";
+        assert.deepEqual(await running, shouldRemember ? { col: moved.col, row: moved.row } : undefined);
+      }
+    } finally {
+      h.dispose();
+      await running.catch(() => undefined);
+    }
+  },
+);
 
 test("BTW's title buttons keep the draft, scroll position, and owned overlay across size changes", async () => {
   const h = harness("fullscreen");
