@@ -106,7 +106,8 @@ Select **Floating** under **Side-thread layout**. Pi draws BTW above the main co
 
 ### Switch focus
 
-- In Pi fullscreen mode, click the exposed main editor to focus it and place the cursor. Click the `BTW` title to return. No pane-switch key is required. Scrolling, selecting text, and clicking the transcript do not switch focus.
+- In Pi fullscreen mode, click the exposed main editor to focus it and place the cursor. Single-click the floating window to return to BTW. This works on the transcript, input area, blank space, and title. No pane-switch key is required.
+  - Window controls and links keep their own actions. Scrolling and dragging to select text do not switch focus.
 - If you configure a usable `switchPane` key, press it to switch focus in either Pi mode. Pi regular mode leaves mouse input to the terminal. Without a usable switch key in regular mode, close BTW to return to the main editor. In either mode, BTW stays modal if Pi cannot transfer focus safely.
 - The only title text is `BTW`, even when adjusting, minimized, or maximized. When the frame has keyboard focus, its title is bold and its border uses the theme's accent color. Otherwise the title is regular and the border is neutral. No shortcut or focus text appears in the title.
 - When the main editor has focus, you can edit, submit, or steer as usual. The BTW window stays above the main conversation at the same size and position. If it covers the editor, move, resize, or minimize it first. Switching focus preserves the BTW draft and scroll position and does not interrupt an answer.

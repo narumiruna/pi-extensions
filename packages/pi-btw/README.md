@@ -121,7 +121,7 @@ Pi-btw does not inherit Pi core's setting of the same name because Pi's public e
 
 Choose `/btw` → **Settings** → **Side-thread layout**. The change applies the next time a new or resumed side thread opens.
 Accepted `layout` values are `fullscreen` (default), `left-pane`, `right-pane`, and `floating`.
-**Floating** opens a movable window above the main conversation. In Pi fullscreen mode, click the exposed main editor or the `BTW` title to switch focus without a keyboard shortcut. In Pi regular mode, close the window to return to the main editor unless you configure a usable pane-switch key. A configured key works in either Pi mode if Pi can transfer focus safely.
+**Floating** opens a movable window above the main conversation. In Pi fullscreen mode, click the exposed main editor to focus it, or click the floating window itself to return to BTW. No keyboard shortcut is required. Window controls and links keep their own actions. In Pi regular mode, close the window to return to the main editor unless you configure a usable pane-switch key. A configured key works in either Pi mode if Pi can transfer focus safely.
 The window stays above the main view at the same size and position when focus changes. Its only title text is `BTW`: the title is bold and the border uses the theme's accent color when focused; otherwise the title is regular and the border is neutral.
 The window icons remain clickable in Pi fullscreen mode. Keyboard maximize/restore is separate and still prefers F5. See the [floating window controls](./docs/workflows.md#floating-window).
 

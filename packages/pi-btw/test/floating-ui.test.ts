@@ -50,7 +50,11 @@ function harness(
   const terminal = new FullscreenTerminal();
   terminal.rows = 30;
   terminal.columns = 100;
-  const parent = mode === "fullscreen" ? new TuiAltScreen(terminal) : new TuiMainScreen(terminal);
+  const openedUrls: string[] = [];
+  const parent =
+    mode === "fullscreen"
+      ? new TuiAltScreen(terminal, undefined, undefined, { openUrl: (url) => openedUrls.push(url) })
+      : new TuiMainScreen(terminal);
   parent.addChild({ render: () => ["Main conversation"], invalidate() {} });
   const native = withEditor ? new Editor(parent, editorTheme(theme)) : undefined;
   if (native) {
@@ -112,6 +116,7 @@ function harness(
     terminal,
     main,
     statusWrites,
+    openedUrls,
     mouse(button: number, col: number, row: number, suffix = "M") {
       terminal.input(`${ESC}[<${button};${col + 1};${row + 1}${suffix}`);
     },
@@ -389,6 +394,113 @@ test.for([true, false])(
   },
 );
 
+test.for(["transcript", "composer", "footer", "blank"] as const)(
+  "fullscreen clicking the floating %s returns keyboard focus without a switch key",
+  async (region) => {
+    const h = harness("fullscreen", undefined, true);
+    const tui = h.parent;
+    assert.ok(tui instanceof TuiAltScreen);
+    const { running, ready, pager } = runSwitchable(h);
+    try {
+      await ready;
+      const page = await pager;
+      const bounds = h.bounds();
+      h.terminal.input(`${ESC}[6~`);
+      const scrollTop = page.getPrimaryScrollView().scrollTop;
+      assert.ok(scrollTop > 0);
+      tui.renderNow();
+      const screen = tui.getScreenLines().map(stripVTControlCharacters);
+      const mainRow = screen.findIndex((line) => line.includes("main draft"));
+      assert.ok(mainRow >= 0);
+      h.mouse(0, 4, mainRow);
+      h.mouse(0, 4, mainRow, "m");
+      assert.equal(tui.getFocusedComponent(), h.main);
+
+      const text = region === "composer" ? /aside/ : region === "footer" ? /Enter send/ : /\bA\d+\b/;
+      const row = screen.findIndex(
+        (line, y) => y > bounds.row && y < bounds.row + bounds.height - 1 && text.test(line),
+      );
+      const line = screen[row];
+      const match = line?.match(text);
+      assert.ok(match?.index !== undefined && line !== undefined, `painted ${region} target`);
+      const col = region === "blank" ? bounds.col + bounds.width - 3 : visibleWidth(line.slice(0, match.index));
+      assert.ok(col > bounds.col && col < bounds.col + bounds.width - 1);
+      if (region === "blank") assert.equal(line[col], " ");
+
+      const mouseHandler = vi.spyOn(h.host, "handleMouse");
+      h.mouse(0, col, row);
+      assert.ok(tui.getFocusedComponent() === h.main, "the body press stays available for text selection");
+      h.mouse(0, col, row, "m");
+      assert.ok(mouseHandler.mock.calls.some(([event]) => event.type === "click" && event.button === "left"));
+      assert.ok(tui.getFocusedComponent() === h.host, `clicking the ${region} focuses BTW`);
+      h.terminal.input("!");
+      assert.match(h.host.render(bounds.width).map(stripVTControlCharacters).join("\n"), /aside!/);
+      assert.equal(h.ctx.ui.getEditorText(), "main draft");
+      assert.equal(page.getPrimaryScrollView().scrollTop, scrollTop);
+      assert.deepEqual(h.bounds(), bounds);
+    } finally {
+      h.dispose();
+      await running;
+    }
+  },
+);
+
+test("fullscreen floating body preserves native links and text selection", async () => {
+  const h = harness("fullscreen", undefined, true);
+  const tui = h.parent;
+  assert.ok(tui instanceof TuiAltScreen);
+  tui.setCopyOnSelect(false);
+  const ready = Promise.withResolvers<void>();
+  const url = "https://example.com/docs";
+  const running = runBtwFloating(
+    h.ctx,
+    (ctx) =>
+      ctx.ui.custom(() => ({
+        render: () => [`select these words ${ESC}]8;;${url}\u0007documentation${ESC}]8;;\u0007`],
+        invalidate() {},
+      })),
+    undefined,
+    ready.resolve,
+  );
+  const click = (col: number, row: number, button = 0) => {
+    h.mouse(button, col, row);
+    h.mouse(button, col, row, "m");
+  };
+  try {
+    await ready.promise;
+    const bounds = h.bounds();
+    const mainRow = tui.getScreenLines().findIndex((line) => stripVTControlCharacters(line).includes("main draft"));
+    assert.ok(mainRow >= 0);
+    click(4, mainRow);
+    assert.ok(tui.getFocusedComponent() === h.main);
+
+    const col = bounds.col + 1;
+    const row = bounds.row + 1;
+    click(col, row, 2);
+    assert.ok(tui.getFocusedComponent() === h.main, "secondary clicks leave focus alone");
+    h.mouse(0, col, row);
+    h.mouse(32, col + 8, row);
+    h.mouse(0, col + 8, row, "m");
+    assert.ok(tui.hasActiveSelection(), "dragging selects text in the floating frame");
+    assert.ok(tui.getFocusedComponent() === h.main, "dragging leaves focus alone");
+
+    const linkCol = col + "select these words ".length;
+    click(linkCol, row);
+    assert.deepEqual(h.openedUrls, [url]);
+    assert.ok(tui.getFocusedComponent() === h.main, "native hyperlink activation takes precedence");
+    click(linkCol, row);
+    assert.ok(tui.hasActiveSelection(), "a double click can select the link text");
+    assert.ok(tui.getFocusedComponent() === h.main);
+    click(linkCol, row);
+    assert.ok(tui.hasActiveSelection(), "a triple click can select the line");
+    assert.ok(tui.getFocusedComponent() === h.main);
+    assert.deepEqual(h.openedUrls, [url]);
+  } finally {
+    h.dispose();
+    await running;
+  }
+});
+
 test("fullscreen clicks place the main cursor without changing BTW bounds", async () => {
   const h = harness("fullscreen", undefined, true);
   const tui = h.parent;
@@ -426,11 +538,15 @@ test("fullscreen clicks place the main cursor without changing BTW bounds", asyn
     const dialog = tui.showOverlay({ render: () => ["Dialog"], invalidate() {} }, { row: 12, col: 0, width: 8 });
     const titleCol = normal.col + 3;
     click(titleCol, normal.row);
+    click(titleCol, normal.row + 3);
     h.terminal.input(F6);
     assert.equal(dialog.isFocused(), true);
     dialog.hide();
-    h.mouse(65, titleCol, normal.row);
-    assert.equal(tui.getFocusedComponent(), h.main);
+    const scroll = page.getPrimaryScrollView();
+    const scrollTop = scroll.scrollTop;
+    h.mouse(65, titleCol, normal.row + 3);
+    assert.ok(scroll.scrollTop > scrollTop, "the wheel still scrolls the floating transcript");
+    assert.ok(tui.getFocusedComponent() === h.main, "scrolling leaves focus alone");
     click(titleCol, normal.row);
     h.terminal.input("y");
     assert.equal(tui.getFocusedComponent(), h.host);

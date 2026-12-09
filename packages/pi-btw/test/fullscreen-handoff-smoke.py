@@ -30,7 +30,8 @@ ANSI = re.compile(r"\x1b\][^\x07]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]")
 ALT_ROW = re.compile(rb"\x1b\[(\d+);1H\x1b\[2K(.*?)(?=\x1b\[(?:\d+;\d+H|\?25[hl]|\?2026l)|\Z)",
                      re.DOTALL)
 FRAME_END = b"\x1b[?2026l"
-FLOATING_TITLE = re.compile(r"╭╴ ?(BTW) ╶─+[^╮\r\n]*╮")
+FLOATING_TITLE = re.compile(r"╭╴ ?BTW ╶─+[^╮\r\n]*╮")
+FLOATING_ANSWER_ROW = re.compile(r"btw-pty-row-\d{3}")
 HEIGHT, WIDTH = 40, 140
 F6 = b"\x1b[17~"
 QUESTION = "BTW_PTY_ONLY_QUESTION"
@@ -265,9 +266,18 @@ def smoke(mode, layout, extension, scenario="default", opening="direct"):
             for bottom, row in enumerate(screen[top + 1:], top + 1):
                 col = row.find(rule)
                 if col >= 0 and cells(row[:col]) == left:
-                    click_point = (cells(line[:title.start(1)]) + 1, top + 1)
-                    return click_point, width, bottom - top + 1
+                    return left, top, width, bottom - top + 1
         return None
+
+    def floating_transcript_point(bounds):
+        left, top, width, height = bounds
+        screen = painted_rows()
+        for row in range(top + 1, top + height - 1):
+            for match in FLOATING_ANSWER_ROW.finditer(screen[row]):
+                col = cells(screen[row][:match.start()])
+                if left < col < left + width - 1:
+                    return col + 1, row + 1
+        raise AssertionError(f"{work.name}: no answer text painted inside the floating frame")
 
     def floating_draft(draft):
         screen = painted_rows() if mouse else text().splitlines()
@@ -400,7 +410,7 @@ def smoke(mode, layout, extension, scenario="default", opening="direct"):
                 switch = F6
                 if mouse:
                     until(lambda: floating_geometry() == btw_geometry, "BTW frame at its original bounds")
-                    switch = click(*btw_geometry[0])
+                    switch = click(*floating_transcript_point(btw_geometry))
                 suffix = "_RETAINED"
                 send(switch + suffix.encode())
                 until(lambda: floating_draft(SIDE_DRAFT + suffix), "retained draft edited in floating BTW")
@@ -464,7 +474,8 @@ def smoke(mode, layout, extension, scenario="default", opening="direct"):
             proofs = ["answer", "mouse-round-trip" if mouse else "F6-round-trip", "retained-side-draft",
                       "native-main-Ctrl+C", "floating-close-without-terminal-restart"]
             if mouse:
-                proofs.extend(["native-main-mouse-caret", "retained-floating-position-and-content"])
+                proofs.extend(["native-main-mouse-caret", "floating-transcript-click",
+                               "retained-floating-position-and-content"])
         else:
             proofs = ["answer", "PageUp", "wheel", "search-close", "nested-root-Ctrl+C", "parent-start"]
         result = {"parent": mode, "layout": layout, "status": "passed", "provider_requests": len(kinds),
