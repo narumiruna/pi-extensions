@@ -32,6 +32,13 @@ test("missing settings stay side-effect free until the first explicit save", asy
   assert.deepEqual(JSON.parse(readFileSync(settingsPath, "utf8")), {
     confirmSessionLaunch: false,
   });
+  await runtime.update({ launchTimeoutMs: 60_000 });
+  assert.deepEqual(JSON.parse(readFileSync(settingsPath, "utf8")), {
+    confirmSessionLaunch: false,
+    launchTimeoutMs: 60_000,
+  });
+  assert.equal(runtime.get().settings.launchTimeoutMs, 60_000);
+  assert.equal(runtime.get().sources.launchTimeoutMs, "user");
 });
 
 test("normalization accepts partial settings and rejects invalid owned values", () => {
@@ -42,21 +49,21 @@ test("normalization accepts partial settings and rejects invalid owned values", 
       future: { retained: true },
     }),
     {
-      settings: { defaultTerminal: "ghostty", confirmSessionLaunch: false },
-      sources: { defaultTerminal: "user", confirmSessionLaunch: "user" },
+      settings: { defaultTerminal: "ghostty", confirmSessionLaunch: false, launchTimeoutMs: 15_000 },
+      sources: { defaultTerminal: "user", confirmSessionLaunch: "user", launchTimeoutMs: "built-in" },
     },
   );
   assert.deepEqual(normalizeFleetSettingsDocument({ defaultTerminal: "zellij" }), {
-    settings: { defaultTerminal: "zellij", confirmSessionLaunch: true },
-    sources: { defaultTerminal: "user", confirmSessionLaunch: "built-in" },
+    settings: { defaultTerminal: "zellij", confirmSessionLaunch: true, launchTimeoutMs: 15_000 },
+    sources: { defaultTerminal: "user", confirmSessionLaunch: "built-in", launchTimeoutMs: "built-in" },
   });
   assert.deepEqual(normalizeFleetSettingsDocument({ defaultTerminal: "auto" }), {
-    settings: { defaultTerminal: "auto", confirmSessionLaunch: true },
-    sources: { defaultTerminal: "user", confirmSessionLaunch: "built-in" },
+    settings: { defaultTerminal: "auto", confirmSessionLaunch: true, launchTimeoutMs: 15_000 },
+    sources: { defaultTerminal: "user", confirmSessionLaunch: "built-in", launchTimeoutMs: "built-in" },
   });
   assert.deepEqual(normalizeFleetSettingsDocument({}), {
     settings: DEFAULT_FLEET_SETTINGS,
-    sources: { defaultTerminal: "built-in", confirmSessionLaunch: "built-in" },
+    sources: { defaultTerminal: "built-in", confirmSessionLaunch: "built-in", launchTimeoutMs: "built-in" },
   });
   for (const value of [
     null,
@@ -64,6 +71,9 @@ test("normalization accepts partial settings and rejects invalid owned values", 
     { defaultTerminal: "unknown" },
     { defaultTerminal: true },
     { confirmSessionLaunch: "yes" },
+    { launchTimeoutMs: 999 },
+    { launchTimeoutMs: 600_001 },
+    { launchTimeoutMs: "60000" },
   ]) {
     assert.equal(normalizeFleetSettingsDocument(value), undefined);
   }
@@ -89,6 +99,7 @@ test("updates preserve unknown fields and publish private JSON atomically", asyn
   assert.deepEqual(runtime.get().settings, {
     defaultTerminal: "ghostty",
     confirmSessionLaunch: false,
+    launchTimeoutMs: 15_000,
   });
   if (process.platform !== "win32") {
     assert.equal(statSync(settingsPath).mode & 0o777, 0o600);
@@ -168,6 +179,7 @@ test("concurrent updates serialize in call order and reload waits for pending pu
   assert.deepEqual(runtime.get().settings, {
     defaultTerminal: "ghostty",
     confirmSessionLaunch: false,
+    launchTimeoutMs: 15_000,
   });
 });
 

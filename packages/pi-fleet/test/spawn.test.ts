@@ -652,6 +652,20 @@ test("pre-split failure rolls back an automatic group while readiness timeout ke
   await timeout.sessionShutdown({ reason: "quit" }, secondContext.ctx);
 });
 
+test("the child readiness deadline comes from settings, not only the built-in default", async () => {
+  const runtime = harness({ ready: false });
+  const controller = new FleetController(
+    runtime.mock.pi,
+    runtime.deps,
+    memorySettingsRuntime({ launchTimeoutMs: 750 }),
+  );
+  const context = createMockContext({ mode: "tui", hasUI: true, confirm: async () => true });
+  await controller.sessionStart({ reason: "startup" }, context.ctx);
+  await assert.rejects(controller.spawn(context.ctx, {}), /readiness timed out after 750ms/u);
+  assert.equal(runtime.launcherCleaned, true);
+  await controller.sessionShutdown({ reason: "quit" }, context.ctx);
+});
+
 test.each(["cancel", "replace", "reject"] as const)(
   "first-use launch import: %s cannot create a backend or group",
   async (outcome) => {
@@ -714,6 +728,7 @@ function memorySettingsRuntime(
     sources: {
       defaultTerminal: Object.hasOwn(overrides, "defaultTerminal") ? "user" : "built-in",
       confirmSessionLaunch: Object.hasOwn(overrides, "confirmSessionLaunch") ? "user" : "built-in",
+      launchTimeoutMs: Object.hasOwn(overrides, "launchTimeoutMs") ? "user" : "built-in",
     },
     canSave: issue === undefined,
     ...(issue ? { issue: { kind: "invalid", message: issue } } : {}),

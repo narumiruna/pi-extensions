@@ -7,14 +7,20 @@ import type { FleetTerminalPreference } from "./terminal.js";
 
 export const FLEET_SETTINGS_FILE = "pi-fleet.json";
 export const MAX_FLEET_SETTINGS_BYTES = 64 * 1024;
+export const DEFAULT_LAUNCH_TIMEOUT_MS = 15_000;
+export const MIN_LAUNCH_TIMEOUT_MS = 1_000;
+export const MAX_LAUNCH_TIMEOUT_MS = 600_000;
+
 export const DEFAULT_FLEET_SETTINGS: Readonly<FleetSettings> = Object.freeze({
   defaultTerminal: "auto",
   confirmSessionLaunch: true,
+  launchTimeoutMs: DEFAULT_LAUNCH_TIMEOUT_MS,
 });
 
 export interface FleetSettings {
   defaultTerminal: FleetTerminalPreference;
   confirmSessionLaunch: boolean;
+  launchTimeoutMs: number;
 }
 
 export type FleetSettingsField = keyof FleetSettings;
@@ -71,7 +77,11 @@ export interface FleetSettingsRuntimeOptions {
   operations?: Partial<FleetSettingsOperations>;
 }
 
-const SETTING_FIELDS = ["defaultTerminal", "confirmSessionLaunch"] as const satisfies readonly FleetSettingsField[];
+const SETTING_FIELDS = [
+  "defaultTerminal",
+  "confirmSessionLaunch",
+  "launchTimeoutMs",
+] as const satisfies readonly FleetSettingsField[];
 const SETTING_FIELD_SET = new Set<string>(SETTING_FIELDS);
 
 export function fleetSettingsFilePath(): string {
@@ -94,6 +104,19 @@ export function normalizeFleetSettingsDocument(value: unknown): NormalizedFleetS
     }
     settings.defaultTerminal = value.defaultTerminal;
     sources.defaultTerminal = "user";
+  }
+  if (Object.hasOwn(value, "launchTimeoutMs")) {
+    const timeout = value.launchTimeoutMs;
+    if (
+      typeof timeout !== "number" ||
+      !Number.isInteger(timeout) ||
+      timeout < MIN_LAUNCH_TIMEOUT_MS ||
+      timeout > MAX_LAUNCH_TIMEOUT_MS
+    ) {
+      return undefined;
+    }
+    settings.launchTimeoutMs = timeout;
+    sources.launchTimeoutMs = "user";
   }
   if (Object.hasOwn(value, "confirmSessionLaunch")) {
     if (typeof value.confirmSessionLaunch !== "boolean") return undefined;
@@ -324,7 +347,7 @@ function invalidLoad(path: string, reason: string): FleetSettingsLoadResult {
 }
 
 function builtInSources(): Record<FleetSettingsField, FleetSettingsSource> {
-  return { defaultTerminal: "built-in", confirmSessionLaunch: "built-in" };
+  return { defaultTerminal: "built-in", confirmSessionLaunch: "built-in", launchTimeoutMs: "built-in" };
 }
 
 function freezeState(state: FleetSettingsState): Readonly<FleetSettingsState> {

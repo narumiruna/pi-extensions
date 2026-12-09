@@ -181,7 +181,8 @@ Pi Fleet stores user settings in `<getAgentDir()>/pi-fleet.json`, normally `~/.p
 ```json
 {
   "defaultTerminal": "auto",
-  "confirmSessionLaunch": true
+  "confirmSessionLaunch": true,
+  "launchTimeoutMs": 15000
 }
 ```
 
@@ -189,6 +190,7 @@ Pi Fleet stores user settings in `<getAgentDir()>/pi-fleet.json`, normally `~/.p
 | --- | --- | --- | --- |
 | `defaultTerminal` | `auto`, `tmux`, `ghostty`, `zellij` | `auto` | Resolves the current backend automatically or pins one for menu launches and omitted tool values. |
 | `confirmSessionLaunch` | `true`, `false` | `true` | Shows or skips the final launch preview for menu and tool launches. |
+| `launchTimeoutMs` | integer, 1000 to 600000 | `15000` | How long the parent waits for a launched child to authenticate on the local socket. Raise it when Pi startup in a new pane is slower than 15 seconds, which a large extension set on a loaded machine can cause. |
 
 An explicit `session_spawn.terminal` value strictly overrides `defaultTerminal` for that launch and never accepts `auto`.
 Pi Fleet reads standard terminal context variables only for automatic selection and does not treat them as settings overrides.
