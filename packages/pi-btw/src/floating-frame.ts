@@ -227,9 +227,19 @@ export class BtwFloatingFrame implements Component, Focusable {
     const result = this.frame.handleMouse(event);
     if (this.adjusting && mode !== this.frame.mode) this.setAdjusting(false);
     if (result?.focus && this.transfer && !this.transfer.canActivate()) return { ...result, focus: false };
-    if (!result && !this.focused && event.y === 0 && event.button === "left" && this.transfer?.isMainFocused()) {
-      if (event.type === "press") return { capture: true };
-      if (event.type === "click") return { focus: true };
+    if (
+      !result &&
+      this.parent.mode === "fullscreen" &&
+      !this.focused &&
+      event.button === "left" &&
+      event.x >= 0 &&
+      event.x < event.width &&
+      event.y >= 0 &&
+      event.y < event.height &&
+      this.transfer?.isMainFocused()
+    ) {
+      if (event.type === "press" && event.y === 0) return { capture: true };
+      if (event.type === "click" && (event.y === 0 || (event.clickCount ?? 1) === 1)) return { focus: true };
     }
     return result;
   }
