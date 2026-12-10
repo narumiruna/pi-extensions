@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
-import { test } from "vitest";
+import { chmodSync, writeFileSync } from "node:fs";
+import { test, vi } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
-import type { FleetControllerDependencies } from "../src/fleet-controller.js";
+import { FleetController, type FleetControllerDependencies } from "../src/fleet-controller.js";
 import { createPiFleetExtension } from "../src/pi-fleet.js";
 import { createGroup, formatInvite } from "../src/protocol.js";
 import { DEFAULT_FLEET_SETTINGS, type FleetSettingsRuntime, type FleetSettingsState } from "../src/settings.js";
+import { fleetDebugFixture } from "./debug-fixture.js";
 
 function dependencies(): FleetControllerDependencies {
   return {
@@ -167,12 +169,135 @@ test("direct invite joins in TUI and RPC but rejects unknown, trailing, JSON, an
   }
 });
 
+test.for(["json", "print"] as const)("saved Debug mode stays unavailable in %s mode", async (mode, context) => {
+  const { settings, records } = fleetDebugFixture(context);
+  await settings.update({ debug: true });
+  const mock = createMockPi();
+  createPiFleetExtension({ controllerDependencies: dependencies(), settingsRuntime: settings })(mock.pi);
+  const { ctx } = createMockContext({ mode, hasUI: false });
+  await emit(mock, "session_start", { reason: "startup" }, ctx);
+  await emit(mock, "session_shutdown", { reason: "quit" }, ctx);
+  assert.deepEqual(records(), []);
+  assert.ok(!mock.tools.some(({ name }) => name === "pi_fleet_debug"));
+});
+
+test.skipIf(process.getuid === undefined)(
+  "reports local membership without probing any Fleet peer or writing the log",
+  async (context) => {
+    const fixture = fleetDebugFixture(context);
+    await fixture.settings.update({ debug: true });
+    const deps = dependencies();
+    deps.environment = { TMUX: "canary", TMUX_PANE: "%2" };
+    deps.createRex = () => ({
+      assertAvailable: async () => "1.0.1",
+      spawnSplit: async () => assert.fail("diagnostic must not split"),
+    });
+    const makeTransport = deps.createTransport;
+    const list = vi.fn(async () => []);
+    deps.createTransport = (options) => ({
+      ...makeTransport(options),
+      listPeers: list,
+      send: async () => assert.fail("diagnostic must not send"),
+    });
+    deps.createLauncher = async () => assert.fail("diagnostic must not create a launcher");
+    const mock = createMockPi();
+    const { ctx } = createMockContext({
+      mode: "tui",
+      hasUI: true,
+      confirm: async () => assert.fail("diagnostic must not prompt"),
+    });
+    const controller = new FleetController(mock.pi, deps, fixture.settings);
+    await controller.sessionStart({ reason: "startup" }, ctx);
+    const before = fixture.records();
+    assert.deepEqual(await controller.diagnose(ctx), {
+      defaultTerminal: "auto",
+      launchTimeoutMs: 15000,
+      confirmSessionLaunch: true,
+      settingsInvalid: false,
+      joined: false,
+      acceptsRequests: false,
+      terminal: { source: "auto", backend: "tmux", status: "available", version: "3.4" },
+    });
+    assert.deepEqual(fixture.records(), before);
+    await controller.startNewGroup(ctx, false);
+    controller.setAcceptsRequests(ctx, true);
+    const checked = await controller.diagnose(ctx, "rex");
+    assert.equal(checked.joined, true);
+    assert.equal(checked.acceptsRequests, true);
+    assert.deepEqual(checked.terminal, { source: "override", backend: "rex", status: "available", version: "1.0.1" });
+    assert.equal(list.mock.calls.length, 1);
+    assert.deepEqual(
+      fixture
+        .records()
+        .slice(before.length)
+        .map(({ event }) => event),
+      ["group_connect", "peer_list"],
+    );
+    await controller.leave(ctx);
+    assert.equal((await controller.diagnose(ctx)).joined, false);
+
+    writeFileSync(fixture.settingsPath, '{"debug":"not a boolean"}');
+    await assert.rejects(fixture.settings.update({ debug: false }));
+    assert.equal((await controller.diagnose(ctx)).settingsInvalid, true);
+    await controller.sessionShutdown({ reason: "reload" }, ctx);
+    const records = fixture.records();
+    await controller.sessionStart({ reason: "reload" }, ctx);
+    await assert.rejects(controller.diagnose(ctx), /Debug mode on/u);
+    await controller.sessionShutdown({ reason: "quit" }, ctx);
+    assert.deepEqual(fixture.records(), records);
+  },
+);
+
+test.skipIf(process.getuid === undefined)(
+  "logging failure does not disable live diagnostics; cancellation and reload discard results",
+  async (context) => {
+    const fixture = fleetDebugFixture(context);
+    await fixture.settings.update({ debug: true, defaultTerminal: "tmux" });
+    writeFileSync(fixture.logPath, "canary log");
+    chmodSync(fixture.logPath, 0o644);
+    const deps = dependencies();
+    const { promise: started, resolve: start } = Promise.withResolvers<AbortSignal>();
+    const { promise: version, resolve: finish } = Promise.withResolvers<string>();
+    const makeTmux = deps.createTmux;
+    deps.createTmux = () => ({
+      ...makeTmux(),
+      assertAvailable: (signal) => {
+        assert.ok(signal);
+        start(signal);
+        return version;
+      },
+    });
+    const { ctx, notifications } = createMockContext({ mode: "rpc", hasUI: true });
+    const controller = new FleetController(createMockPi().pi, deps, fixture.settings);
+    await controller.sessionStart({ reason: "startup" }, ctx);
+    const tool = new AbortController();
+    const cancelled = controller.diagnose(ctx, undefined, tool.signal);
+    const replaced = controller.diagnose(ctx);
+    await started;
+    tool.abort(new Error("tool cancelled"));
+    await controller.sessionShutdown({ reason: "reload" }, ctx);
+    await fixture.settings.update({ debug: false });
+    await controller.sessionStart({ reason: "reload" }, ctx);
+    finish("3.4");
+    await assert.rejects(cancelled, /tool cancelled/u);
+    await assert.rejects(replaced, /abort/iu);
+    assert.equal(notifications.filter(({ message }) => message.includes("could not write")).length, 1);
+    assert.equal((await started).aborted, true);
+    await controller.sessionShutdown({ reason: "quit" }, ctx);
+  },
+);
+
 function memorySettingsRuntime(): FleetSettingsRuntime & {
   calls: { reload: number; flush: number };
 } {
   const state: FleetSettingsState = {
     settings: { ...DEFAULT_FLEET_SETTINGS },
-    sources: { defaultTerminal: "built-in", confirmSessionLaunch: "built-in", launchTimeoutMs: "built-in" },
+    sources: {
+      defaultTerminal: "built-in",
+      confirmSessionLaunch: "built-in",
+      launchTimeoutMs: "built-in",
+      debug: "built-in",
+    },
     canSave: true,
   };
   const calls = { reload: 0, flush: 0 };

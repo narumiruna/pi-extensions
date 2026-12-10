@@ -1,4 +1,4 @@
-import type { TerminalSplitDirection } from "./terminal.js";
+import { type TerminalSplitDirection, terminalCheckError } from "./terminal.js";
 
 export type GhosttySplitDirection = TerminalSplitDirection;
 
@@ -93,24 +93,28 @@ export class GhosttyAdapter {
 
   async assertAvailable(signal?: AbortSignal): Promise<string> {
     throwIfAborted(signal, "Ghostty availability check aborted");
-    if (this.platform !== "darwin") {
-      throw new GhosttyLaunchError("Ghostty split automation currently requires macOS");
-    }
-    if (this.termProgram !== "ghostty") {
-      throw new GhosttyLaunchError("Pi Fleet must run in the current Ghostty terminal to create a split");
-    }
+    assertGhosttyContext(this.platform, this.termProgram);
     const result = await this.options.execute("osascript", ["-e", VERSION_SCRIPT], {
       ...(signal ? { signal } : {}),
       timeoutMs: this.timeoutMs,
     });
-    if (result.truncated) throw new GhosttyLaunchError("Ghostty version output exceeded the output limit");
+    if (result.truncated)
+      throw terminalCheckError(
+        new GhosttyLaunchError("Ghostty version output exceeded the output limit"),
+        "output_limit",
+      );
     throwIfAborted(signal, "Ghostty availability check aborted");
-    if (result.code !== 0 || result.killed) throw ghosttyCommandError(result, false);
+    if (result.code !== 0 || result.killed)
+      throw terminalCheckError(ghosttyCommandError(result, false), "command_failed");
     const version = result.stdout.trim();
     const parsed = parseVersion(version);
-    if (!parsed) throw new GhosttyLaunchError("Ghostty returned an invalid version");
+    if (!parsed)
+      throw terminalCheckError(new GhosttyLaunchError("Ghostty returned an invalid version"), "invalid_version");
     if (parsed.major < 1 || (parsed.major === 1 && parsed.minor < 3)) {
-      throw new GhosttyLaunchError("Pi Fleet requires Ghostty 1.3 or newer for AppleScript splits");
+      throw terminalCheckError(
+        new GhosttyLaunchError("Pi Fleet requires Ghostty 1.3 or newer for AppleScript splits"),
+        "version_too_old",
+      );
     }
     return version;
   }
@@ -169,6 +173,21 @@ export class GhosttyAdapter {
       throw new GhosttyLaunchError("Pi Fleet session became stale after Ghostty created the split", true, terminalId);
     }
     return { terminalId, version };
+  }
+}
+
+export function assertGhosttyContext(platform: NodeJS.Platform, termProgram: string | undefined): void {
+  if (platform !== "darwin") {
+    throw terminalCheckError(
+      new GhosttyLaunchError("Ghostty split automation currently requires macOS"),
+      "unsupported_platform",
+    );
+  }
+  if (termProgram !== "ghostty") {
+    throw terminalCheckError(
+      new GhosttyLaunchError("Pi Fleet must run in the current Ghostty terminal to create a split"),
+      "invalid_terminal_context",
+    );
   }
 }
 

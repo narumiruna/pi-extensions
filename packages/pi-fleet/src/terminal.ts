@@ -3,6 +3,27 @@ export type FleetTerminal = (typeof FLEET_TERMINALS)[number];
 export type FleetTerminalPreference = "auto" | FleetTerminal;
 export type TerminalSplitDirection = "right" | "down" | "left" | "up";
 
+export const TERMINAL_CHECK_FAILURES = [
+  "not_detected",
+  "unsupported_platform",
+  "invalid_terminal_context",
+  "command_failed",
+  "output_limit",
+  "invalid_version",
+  "version_too_old",
+  "probe_failed",
+] as const;
+export type TerminalCheckFailure = (typeof TERMINAL_CHECK_FAILURES)[number];
+
+export function terminalCheckError(error: Error, reason: TerminalCheckFailure): Error {
+  return Object.assign(error, { terminalCheckFailure: reason });
+}
+
+export function terminalCheckFailure(error: unknown): TerminalCheckFailure {
+  const reason = error instanceof Error && "terminalCheckFailure" in error ? error.terminalCheckFailure : undefined;
+  return TERMINAL_CHECK_FAILURES.find((known) => known === reason) ?? "probe_failed";
+}
+
 const TMUX_PANE_ID = /^%\d{1,20}$/u;
 const ZELLIJ_PANE_ID = /^\d{1,20}$/u;
 const HERDR_PANE_ID = /^w[0-9A-Za-z]{1,20}:p[0-9A-Za-z]{1,20}$/u;
@@ -43,8 +64,11 @@ export function resolveTerminalPreference(
   }
   if (REX_BLOCK_ID.test(environment.REX_BLOCK ?? "")) return "rex";
   if (environment.TERM_PROGRAM === "ghostty") return "ghostty";
-  throw new Error(
-    "Pi Fleet could not detect a supported terminal for defaultTerminal auto; run inside tmux, Zellij, Herdr, Rex, or Ghostty, or pin defaultTerminal in Settings",
+  throw terminalCheckError(
+    new Error(
+      "Pi Fleet could not detect a supported terminal for defaultTerminal auto; run inside tmux, Zellij, Herdr, Rex, or Ghostty, or pin defaultTerminal in Settings",
+    ),
+    "not_detected",
   );
 }
 

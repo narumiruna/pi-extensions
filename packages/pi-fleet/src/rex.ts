@@ -1,5 +1,5 @@
 import { isAbsolute, join } from "node:path";
-import { type FleetTerminalPort, REX_BLOCK_ID, type TerminalSplitDirection } from "./terminal.js";
+import { type FleetTerminalPort, REX_BLOCK_ID, type TerminalSplitDirection, terminalCheckError } from "./terminal.js";
 
 interface RexCommandResult {
   stdout: string;
@@ -120,14 +120,24 @@ export class RexAdapter implements FleetTerminalPort {
     const platform = this.options.platform ?? process.platform;
     const uid = this.options.uid ?? process.getuid?.();
     if ((platform !== "darwin" && platform !== "linux") || uid === undefined) {
-      throw new RexLaunchError("Pi Fleet supports Rex on macOS and Linux only");
+      throw terminalCheckError(
+        new RexLaunchError("Pi Fleet supports Rex on macOS and Linux only"),
+        "unsupported_platform",
+      );
     }
     const { REX_BLOCK: blockId, REX_BIN_DIR: binDir, REX_SERVER: server } = this.options.environment ?? process.env;
     if (!blockId || !REX_BLOCK_ID.test(blockId)) {
-      throw new RexLaunchError("Pi Fleet must be running inside a Rex pane with a valid REX_BLOCK");
+      throw terminalCheckError(
+        new RexLaunchError("Pi Fleet must be running inside a Rex pane with a valid REX_BLOCK"),
+        "invalid_terminal_context",
+      );
     }
-    if (!isAbsolutePath(binDir)) throw rexBinaryError();
-    if (server && !isUnixEndpoint(server)) throw new RexLaunchError("Pi Fleet requires a local Rex Unix socket");
+    if (!isAbsolutePath(binDir)) throw terminalCheckError(rexBinaryError(), "invalid_terminal_context");
+    if (server && !isUnixEndpoint(server))
+      throw terminalCheckError(
+        new RexLaunchError("Pi Fleet requires a local Rex Unix socket"),
+        "invalid_terminal_context",
+      );
     const binary = join(binDir, "rex");
     validateVersion((await this.probe(binary, ["version", "--json"], "version", signal)).rex_version);
     const identity = await this.probe(
@@ -139,10 +149,16 @@ export class RexAdapter implements FleetTerminalPort {
     const version = validateVersion(identity.rex_version);
     const { endpoint, principal, session_id: sessionId, block_id: actualBlock } = identity;
     if (!isUnixEndpoint(endpoint) || !isRecord(principal) || principal.transport !== "unix" || principal.uid !== uid) {
-      throw new RexLaunchError("Pi Fleet requires a local Rex Unix socket for the current user");
+      throw terminalCheckError(
+        new RexLaunchError("Pi Fleet requires a local Rex Unix socket for the current user"),
+        "invalid_terminal_context",
+      );
     }
     if (actualBlock !== blockId || typeof sessionId !== "string" || !SESSION_ID.test(sessionId)) {
-      throw new RexLaunchError("Rex could not confirm the current Pi Fleet pane and session");
+      throw terminalCheckError(
+        new RexLaunchError("Rex could not confirm the current Pi Fleet pane and session"),
+        "invalid_terminal_context",
+      );
     }
     return { binary, endpoint, sessionId, blockId, version };
   }
@@ -159,13 +175,19 @@ export class RexAdapter implements FleetTerminalPort {
       result = await this.run(binary, args, signal);
     } catch {
       throwIfAborted(signal);
-      throw rexBinaryError();
+      throw terminalCheckError(rexBinaryError(), "command_failed");
     }
-    if (result.truncated) throw new RexLaunchError(`Rex ${label} output exceeded the output limit`);
+    if (result.truncated)
+      throw terminalCheckError(new RexLaunchError(`Rex ${label} output exceeded the output limit`), "output_limit");
     throwIfAborted(signal);
-    if (result.killed || result.code !== 0) throw new RexLaunchError(`Pi Fleet could not query the Rex ${label}`);
+    if (result.killed || result.code !== 0)
+      throw terminalCheckError(new RexLaunchError(`Pi Fleet could not query the Rex ${label}`), "command_failed");
     const value = readObject(result.stdout);
-    if (!value) throw new RexLaunchError(`Rex returned invalid ${label} JSON`);
+    if (!value)
+      throw terminalCheckError(
+        new RexLaunchError(`Rex returned invalid ${label} JSON`),
+        label === "version" ? "invalid_version" : "invalid_terminal_context",
+      );
     return value;
   }
 
@@ -211,7 +233,10 @@ function validateVersion(value: unknown): string {
   const version = typeof value === "string" && value.length <= 128 ? value : "";
   const match = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:\+[0-9A-Za-z.-]+)?$/u.exec(version);
   if (!match || Number(match[1]) < 1 || (match[1] === "1" && match[2] === "0" && match[3] === "0")) {
-    throw new RexLaunchError("Pi Fleet requires Rex stable 1.0.1 or newer");
+    throw terminalCheckError(
+      new RexLaunchError("Pi Fleet requires Rex stable 1.0.1 or newer"),
+      match ? "version_too_old" : "invalid_version",
+    );
   }
   return version;
 }

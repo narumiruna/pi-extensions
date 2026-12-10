@@ -1,4 +1,4 @@
-import type { TerminalSplitDirection } from "./terminal.js";
+import { type TerminalSplitDirection, terminalCheckError } from "./terminal.js";
 
 export interface ZellijCommandResult {
   stdout: string;
@@ -57,10 +57,16 @@ export class ZellijAdapter {
   async assertAvailable(signal?: AbortSignal): Promise<string> {
     throwIfAborted(signal, "Zellij availability check aborted");
     if (!this.zellijEnvironment) {
-      throw new ZellijLaunchError("Pi Fleet must be running inside Zellij to create a split");
+      throw terminalCheckError(
+        new ZellijLaunchError("Pi Fleet must be running inside Zellij to create a split"),
+        "invalid_terminal_context",
+      );
     }
     if (!this.zellijPaneId || !/^\d{1,20}$/u.test(this.zellijPaneId)) {
-      throw new ZellijLaunchError("Pi Fleet could not identify the current Zellij pane");
+      throw terminalCheckError(
+        new ZellijLaunchError("Pi Fleet could not identify the current Zellij pane"),
+        "invalid_terminal_context",
+      );
     }
     let result: ZellijCommandResult;
     try {
@@ -70,18 +76,29 @@ export class ZellijAdapter {
       });
     } catch {
       if (signal?.aborted) throwIfAborted(signal, "Zellij availability check aborted");
-      throw new ZellijLaunchError("Pi Fleet could not run Zellij to check its version");
+      throw terminalCheckError(
+        new ZellijLaunchError("Pi Fleet could not run Zellij to check its version"),
+        "command_failed",
+      );
     }
-    if (result.truncated) throw new ZellijLaunchError("Zellij version output exceeded the output limit");
+    if (result.truncated)
+      throw terminalCheckError(
+        new ZellijLaunchError("Zellij version output exceeded the output limit"),
+        "output_limit",
+      );
     throwIfAborted(signal, "Zellij availability check aborted");
     if (result.code !== 0 || result.killed) {
-      throw new ZellijLaunchError("Pi Fleet could not query the Zellij version");
+      throw terminalCheckError(new ZellijLaunchError("Pi Fleet could not query the Zellij version"), "command_failed");
     }
     const version = result.stdout.trim().replace(/^zellij\s+/u, "");
     const parsed = parseVersion(version);
-    if (!parsed) throw new ZellijLaunchError("Zellij returned an invalid version");
+    if (!parsed)
+      throw terminalCheckError(new ZellijLaunchError("Zellij returned an invalid version"), "invalid_version");
     if (compareVersion(parsed, MINIMUM_ZELLIJ_VERSION) < 0) {
-      throw new ZellijLaunchError("Pi Fleet requires Zellij 0.44 or newer for pane identity and placement");
+      throw terminalCheckError(
+        new ZellijLaunchError("Pi Fleet requires Zellij 0.44 or newer for pane identity and placement"),
+        "version_too_old",
+      );
     }
     return version;
   }

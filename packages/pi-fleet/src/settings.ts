@@ -15,12 +15,14 @@ export const DEFAULT_FLEET_SETTINGS: Readonly<FleetSettings> = Object.freeze({
   defaultTerminal: "auto",
   confirmSessionLaunch: true,
   launchTimeoutMs: DEFAULT_LAUNCH_TIMEOUT_MS,
+  debug: false,
 });
 
 export interface FleetSettings {
   defaultTerminal: FleetTerminalPreference;
   confirmSessionLaunch: boolean;
   launchTimeoutMs: number;
+  debug: boolean;
 }
 
 export type FleetSettingsField = keyof FleetSettings;
@@ -81,6 +83,7 @@ const SETTING_FIELDS = [
   "defaultTerminal",
   "confirmSessionLaunch",
   "launchTimeoutMs",
+  "debug",
 ] as const satisfies readonly FleetSettingsField[];
 const SETTING_FIELD_SET = new Set<string>(SETTING_FIELDS);
 
@@ -115,6 +118,11 @@ export function normalizeFleetSettingsDocument(value: unknown): NormalizedFleetS
     if (typeof value.confirmSessionLaunch !== "boolean") return undefined;
     settings.confirmSessionLaunch = value.confirmSessionLaunch;
     sources.confirmSessionLaunch = "user";
+  }
+  if (Object.hasOwn(value, "debug")) {
+    if (typeof value.debug !== "boolean") return undefined;
+    settings.debug = value.debug;
+    sources.debug = "user";
   }
   return { settings, sources };
 }
@@ -340,7 +348,12 @@ function invalidLoad(path: string, reason: string): FleetSettingsLoadResult {
 }
 
 function builtInSources(): Record<FleetSettingsField, FleetSettingsSource> {
-  return { defaultTerminal: "built-in", confirmSessionLaunch: "built-in", launchTimeoutMs: "built-in" };
+  return {
+    defaultTerminal: "built-in",
+    confirmSessionLaunch: "built-in",
+    launchTimeoutMs: "built-in",
+    debug: "built-in",
+  };
 }
 
 function freezeState(state: FleetSettingsState): Readonly<FleetSettingsState> {

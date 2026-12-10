@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test, vi } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
 import {
@@ -19,9 +20,11 @@ import {
   type FleetSettingsRuntime,
   type FleetSettingsState,
 } from "../src/settings.js";
+import { terminalCheckError } from "../src/terminal.js";
 import { TmuxLaunchError } from "../src/tmux.js";
 import type { FleetDeliveryAck, FleetSendAuthorization, FleetTransportOptions } from "../src/transport.js";
 import { ZellijLaunchError } from "../src/zellij.js";
+import { fleetDebugFixture } from "./debug-fixture.js";
 
 class SpawnTransport implements FleetTransportPort {
   peers: FleetPeerDescription[] = [];
@@ -802,6 +805,60 @@ test.each(["cancel", "replace", "reject"] as const)(
   },
 );
 
+test.skipIf(process.getuid === undefined).for([
+  { scenario: "ready", phase: "ready", outcome: "completed" },
+  { scenario: "cancelled", phase: "confirmation", outcome: "cancelled" },
+  { scenario: "preflight", phase: "preflight", outcome: "failed", reason: "command_failed" },
+  { scenario: "timeout", phase: "readiness", outcome: "partial", reason: "readiness_timeout" },
+  { scenario: "adapter partial", phase: "split", outcome: "partial" },
+])("records only safe spawn fields for $scenario", async ({ scenario, phase, outcome, reason }, context) => {
+  const fixture = fleetDebugFixture(context);
+  await fixture.settings.update({ debug: true, launchTimeoutMs: 1000 });
+  const { mock, deps, transports } = harness({
+    ready: scenario !== "timeout",
+    ...(scenario === "adapter partial" ? { launchError: new TmuxLaunchError("canary raw error", true, "%325") } : {}),
+  });
+  if (scenario === "preflight") {
+    const original = deps.createTmux;
+    deps.createTmux = () => ({
+      ...original(),
+      assertAvailable: async () => {
+        throw terminalCheckError(new Error("canary preflight error"), "command_failed");
+      },
+    });
+  }
+  const controller = new FleetController(mock.pi, deps, fixture.settings);
+  const { ctx } = createMockContext({ mode: "tui", hasUI: true, confirm: async () => scenario !== "cancelled" });
+  await controller.sessionStart({ reason: "startup" }, ctx);
+  try {
+    const spawn = controller.spawn(ctx, { task: "canary task", name: "canary child name", cwd: "/canary path" });
+    if (scenario === "ready") {
+      const child = await spawn;
+      await controller.send(ctx, { targetSessionId: child.sessionId, text: "canary message", mode: "notify" });
+      await controller.snapshot();
+      await controller.leave(ctx);
+      assert.equal(transports[0]?.messages.length, 2);
+    } else await assert.rejects(spawn);
+  } finally {
+    await controller.sessionShutdown({ reason: "quit" }, ctx);
+  }
+  const records = fixture.records();
+  const spawn = records.find(({ event }) => event === "spawn");
+  assert.ok(spawn);
+  assert.deepEqual(
+    { outcome: spawn.outcome, phase: spawn.phase, reason: spawn.reason, terminal: spawn.terminal },
+    { outcome, phase, reason, terminal: "tmux" },
+  );
+  if (scenario === "ready") {
+    assert.deepEqual(
+      records.map(({ event }) => event),
+      ["startup", "group_connect", "spawn", "delivery", "peer_list", "group_leave", "shutdown"],
+    );
+    assert.equal(records.find(({ event }) => event === "delivery")?.outcome, "accepted");
+  }
+  assert.doesNotMatch(readFileSync(fixture.logPath, "utf8"), /canary|pifleet:v1|child-session|%325|kickoff_/u);
+});
+
 function memorySettingsRuntime(
   overrides: Partial<FleetSettings> = {},
   issue?: string,
@@ -815,6 +872,7 @@ function memorySettingsRuntime(
       defaultTerminal: Object.hasOwn(overrides, "defaultTerminal") ? "user" : "built-in",
       confirmSessionLaunch: Object.hasOwn(overrides, "confirmSessionLaunch") ? "user" : "built-in",
       launchTimeoutMs: Object.hasOwn(overrides, "launchTimeoutMs") ? "user" : "built-in",
+      debug: Object.hasOwn(overrides, "debug") ? "user" : "built-in",
     },
     canSave: issue === undefined,
     ...(issue ? { issue: { kind: "invalid", message: issue } } : {}),

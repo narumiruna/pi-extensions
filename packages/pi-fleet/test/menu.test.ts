@@ -8,7 +8,12 @@ import { DEFAULT_FLEET_SETTINGS, type FleetSettingsPatch, type FleetSettingsStat
 
 const defaultSettings: FleetSettingsState = {
   settings: { ...DEFAULT_FLEET_SETTINGS },
-  sources: { defaultTerminal: "built-in", confirmSessionLaunch: "built-in", launchTimeoutMs: "built-in" },
+  sources: {
+    defaultTerminal: "built-in",
+    confirmSessionLaunch: "built-in",
+    launchTimeoutMs: "built-in",
+    debug: "built-in",
+  },
   canSave: true,
 };
 const disconnected: FleetMenuState = {
@@ -117,6 +122,7 @@ test("main menu exposes New Pi session first plus Settings, Status, and Help", (
     [
       ["defaultTerminal", "Automatic"],
       ["confirmSessionLaunch", "Ask"],
+      ["debug", "Off"],
     ],
   );
   assert.deepEqual(settings.items[0]?.values, ["Automatic", "tmux", "Ghostty", "Zellij", "Herdr", "Rex"]);
@@ -188,12 +194,26 @@ test("setting actions persist exact patches and reject failed saves", async () =
     }),
     { kind: "stay" },
   );
+  for (const value of ["On", "Off"]) {
+    assert.deepEqual(
+      await firstMenu.actions.setDebug({
+        ctx: context.ctx,
+        state: disconnected,
+        signal: new AbortController().signal,
+        itemId: "debug",
+        value,
+      }),
+      { kind: "stay" },
+    );
+  }
   assert.deepEqual(first.calls, [
     { kind: "settings", patch: { defaultTerminal: "auto" } },
     { kind: "settings", patch: { defaultTerminal: "ghostty" } },
     { kind: "settings", patch: { defaultTerminal: "zellij" } },
     { kind: "settings", patch: { defaultTerminal: "rex" } },
     { kind: "settings", patch: { confirmSessionLaunch: false } },
+    { kind: "settings", patch: { debug: true } },
+    { kind: "settings", patch: { debug: false } },
   ]);
   assert.equal(context.notifications.at(-1)?.level, "info");
 
@@ -441,7 +461,7 @@ test("TUI Settings changes apply immediately and failed saves restore the previo
   assert.match(failedContext.notifications.at(-1)?.message ?? "", /previous value remains/u);
 });
 
-test("RPC Settings changes apply immediately through the shared menu", async () => {
+test("RPC Settings persists terminal, confirmation, and Debug mode through the shared menu", async () => {
   let state = disconnected;
   const patches: FleetSettingsPatch[] = [];
   const menuSource = source({
@@ -459,17 +479,22 @@ test("RPC Settings changes apply immediately through the shared menu", async () 
     },
     {
       kind: "select",
-      options: ["Default terminal (Automatic)", "Confirm new sessions (Ask)", "Back"],
+      options: ["Default terminal (Automatic)", "Confirm new sessions (Ask)", "Debug mode (Off)", "Back"],
       response: "Default terminal (Automatic)",
     },
     {
       kind: "select",
-      options: ["Default terminal (tmux)", "Confirm new sessions (Ask)", "Back"],
+      options: ["Default terminal (tmux)", "Confirm new sessions (Ask)", "Debug mode (Off)", "Back"],
       response: "Confirm new sessions (Ask)",
     },
     {
       kind: "select",
-      options: ["Default terminal (tmux)", "Confirm new sessions (Skip)", "Back"],
+      options: ["Default terminal (tmux)", "Confirm new sessions (Skip)", "Debug mode (Off)", "Back"],
+      response: "Debug mode (Off)",
+    },
+    {
+      kind: "select",
+      options: ["Default terminal (tmux)", "Confirm new sessions (Skip)", "Debug mode (On)", "Back"],
       response: undefined,
     },
     {
@@ -483,7 +508,7 @@ test("RPC Settings changes apply immediately through the shared menu", async () 
     signal: new AbortController().signal,
     isCurrent: () => true,
   });
-  assert.deepEqual(patches, [{ defaultTerminal: "tmux" }, { confirmSessionLaunch: false }]);
+  assert.deepEqual(patches, [{ defaultTerminal: "tmux" }, { confirmSessionLaunch: false }, { debug: true }]);
   rpc.assertConsumed();
 });
 

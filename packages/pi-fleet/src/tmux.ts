@@ -1,4 +1,4 @@
-import type { TerminalSplitDirection } from "./terminal.js";
+import { type TerminalSplitDirection, terminalCheckError } from "./terminal.js";
 
 export interface TmuxCommandResult {
   stdout: string;
@@ -57,10 +57,16 @@ export class TmuxAdapter {
   async assertAvailable(signal?: AbortSignal): Promise<string> {
     throwIfAborted(signal, "tmux availability check aborted");
     if (!this.tmuxEnvironment) {
-      throw new TmuxLaunchError("Pi Fleet must be running inside tmux to create a split");
+      throw terminalCheckError(
+        new TmuxLaunchError("Pi Fleet must be running inside tmux to create a split"),
+        "invalid_terminal_context",
+      );
     }
     if (!this.tmuxPane || !/^%\d{1,20}$/u.test(this.tmuxPane)) {
-      throw new TmuxLaunchError("Pi Fleet could not identify the current tmux pane");
+      throw terminalCheckError(
+        new TmuxLaunchError("Pi Fleet could not identify the current tmux pane"),
+        "invalid_terminal_context",
+      );
     }
     let result: TmuxCommandResult;
     try {
@@ -70,21 +76,28 @@ export class TmuxAdapter {
       });
     } catch {
       if (signal?.aborted) throwIfAborted(signal, "tmux availability check aborted");
-      throw new TmuxLaunchError("Pi Fleet could not run tmux to check its version");
+      throw terminalCheckError(
+        new TmuxLaunchError("Pi Fleet could not run tmux to check its version"),
+        "command_failed",
+      );
     }
-    if (result.truncated) throw new TmuxLaunchError("tmux version output exceeded the output limit");
+    if (result.truncated)
+      throw terminalCheckError(new TmuxLaunchError("tmux version output exceeded the output limit"), "output_limit");
     throwIfAborted(signal, "tmux availability check aborted");
     if (result.code !== 0 || result.killed) {
-      throw new TmuxLaunchError("Pi Fleet could not query the tmux version");
+      throw terminalCheckError(new TmuxLaunchError("Pi Fleet could not query the tmux version"), "command_failed");
     }
     const version = result.stdout.trim().replace(/^tmux\s+/u, "");
     const parsed = parseVersion(version);
-    if (!parsed) throw new TmuxLaunchError("tmux returned an invalid version");
+    if (!parsed) throw terminalCheckError(new TmuxLaunchError("tmux returned an invalid version"), "invalid_version");
     if (
       parsed.major < MINIMUM_TMUX_VERSION.major ||
       (parsed.major === MINIMUM_TMUX_VERSION.major && parsed.minor < MINIMUM_TMUX_VERSION.minor)
     ) {
-      throw new TmuxLaunchError("Pi Fleet requires tmux 3.2 or newer for per-pane launch environments");
+      throw terminalCheckError(
+        new TmuxLaunchError("Pi Fleet requires tmux 3.2 or newer for per-pane launch environments"),
+        "version_too_old",
+      );
     }
     return version;
   }

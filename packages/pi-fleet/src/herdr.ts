@@ -1,5 +1,5 @@
 import { quoteShell } from "./launcher.js";
-import type { TerminalSplitDirection } from "./terminal.js";
+import { type TerminalSplitDirection, terminalCheckError } from "./terminal.js";
 
 export interface HerdrCommandResult {
   stdout: string;
@@ -58,10 +58,16 @@ export class HerdrAdapter {
   async assertAvailable(signal?: AbortSignal): Promise<string> {
     throwIfAborted(signal, "Herdr availability check aborted");
     if (this.herdrEnvironment !== "1") {
-      throw new HerdrLaunchError("Pi Fleet must be running inside Herdr to create a split");
+      throw terminalCheckError(
+        new HerdrLaunchError("Pi Fleet must be running inside Herdr to create a split"),
+        "invalid_terminal_context",
+      );
     }
     if (!this.herdrPaneId || !HERDR_PANE_ID.test(this.herdrPaneId)) {
-      throw new HerdrLaunchError("Pi Fleet could not identify the current Herdr pane");
+      throw terminalCheckError(
+        new HerdrLaunchError("Pi Fleet could not identify the current Herdr pane"),
+        "invalid_terminal_context",
+      );
     }
     let result: HerdrCommandResult;
     try {
@@ -71,18 +77,22 @@ export class HerdrAdapter {
       });
     } catch {
       if (signal?.aborted) throwIfAborted(signal, "Herdr availability check aborted");
-      throw new HerdrLaunchError("Pi Fleet could not run Herdr to check its version");
+      throw terminalCheckError(
+        new HerdrLaunchError("Pi Fleet could not run Herdr to check its version"),
+        "command_failed",
+      );
     }
-    if (result.truncated) throw new HerdrLaunchError("Herdr version output exceeded the output limit");
+    if (result.truncated)
+      throw terminalCheckError(new HerdrLaunchError("Herdr version output exceeded the output limit"), "output_limit");
     throwIfAborted(signal, "Herdr availability check aborted");
     if (result.code !== 0 || result.killed) {
-      throw new HerdrLaunchError("Pi Fleet could not query the Herdr version");
+      throw terminalCheckError(new HerdrLaunchError("Pi Fleet could not query the Herdr version"), "command_failed");
     }
     const version = result.stdout.trim().replace(/^herdr\s+/u, "");
     const parsed = parseVersion(version);
-    if (!parsed) throw new HerdrLaunchError("Herdr returned an invalid version");
+    if (!parsed) throw terminalCheckError(new HerdrLaunchError("Herdr returned an invalid version"), "invalid_version");
     if (compareVersion(parsed, MINIMUM_HERDR_VERSION) < 0) {
-      throw new HerdrLaunchError("Pi Fleet requires Herdr 0.9.5 or newer");
+      throw terminalCheckError(new HerdrLaunchError("Pi Fleet requires Herdr 0.9.5 or newer"), "version_too_old");
     }
     return version;
   }

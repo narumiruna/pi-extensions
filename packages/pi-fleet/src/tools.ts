@@ -1,9 +1,9 @@
 import { StringEnum } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import type { FleetSnapshot, SpawnSessionInput, SpawnSessionResult } from "./fleet-controller.js";
+import type { FleetDebugStatus, FleetSnapshot, SpawnSessionInput, SpawnSessionResult } from "./fleet-controller.js";
 import type { FleetMessage } from "./protocol.js";
-import { FLEET_TERMINALS, type FleetTerminal, terminalLabel } from "./terminal.js";
+import { FLEET_TERMINALS, type FleetTerminal, TERMINAL_CHECK_FAILURES, terminalLabel } from "./terminal.js";
 import { safeTerminalLine } from "./text.js";
 import type { FleetDeliveryAck } from "./transport.js";
 
@@ -158,6 +158,71 @@ export function registerFleetTools(pi: ExtensionAPI, controller: FleetToolContro
       const replyTo = required(params.replyTo, "replyTo");
       const result = await controller.send(ctx, { targetSessionId, text: message, mode: "reply", replyTo }, signal);
       return deliveryResult(result, targetSessionId);
+    },
+  });
+}
+
+export function registerFleetDebugTool(
+  pi: ExtensionAPI,
+  controller: {
+    diagnose(ctx: ExtensionContext, terminal?: FleetTerminal, signal?: AbortSignal): Promise<FleetDebugStatus>;
+  },
+): void {
+  pi.registerTool({
+    name: "pi_fleet_debug",
+    label: "Pi Fleet debug",
+    description:
+      "Check Pi Fleet’s current terminal selection, safe launch preflight, and local group membership. Does not read logs, contact Fleet peers, create a split, or send messages.",
+    exposure: "direct",
+    parameters: Type.Object(
+      {
+        terminal: Type.Optional(
+          Type.Unsafe<FleetTerminal>(
+            StringEnum(FLEET_TERMINALS, {
+              description: "Strict terminal backend override; omit to diagnose the configured selection.",
+            }),
+          ),
+        ),
+      },
+      { additionalProperties: false },
+    ),
+    outputSchema: Type.Object({
+      defaultTerminal: StringEnum(["auto", ...FLEET_TERMINALS]),
+      launchTimeoutMs: Type.Integer(),
+      confirmSessionLaunch: Type.Boolean(),
+      settingsInvalid: Type.Boolean(),
+      joined: Type.Boolean(),
+      acceptsRequests: Type.Boolean(),
+      terminal: Type.Object({
+        source: StringEnum(["auto", "configured", "override"]),
+        backend: Type.Optional(StringEnum(FLEET_TERMINALS)),
+        status: StringEnum(["available", "unavailable", "not_checked"]),
+        reason: Type.Optional(StringEnum([...TERMINAL_CHECK_FAILURES, "automation_not_checked"])),
+        version: Type.Optional(Type.String()),
+      }),
+    }),
+    async execute(_id, { terminal }, signal, _update, ctx) {
+      const status = await controller.diagnose(ctx, terminal, signal);
+      const check = status.terminal;
+      const backend = check.backend ? terminalLabel(check.backend) : "No terminal detected";
+      const terminalText =
+        check.status === "available"
+          ? `${backend} ${check.version}: preflight passed`
+          : `${backend}: ${check.status} (${check.reason})`;
+      const group = status.joined
+        ? `joined; incoming requests ${status.acceptsRequests ? "allowed" : "blocked"}`
+        : "not joined";
+      const configuration = `Configured terminal: ${status.defaultTerminal}. Launch confirmation: ${status.confirmSessionLaunch ? "required" : "skipped"}. Child readiness timeout: ${status.launchTimeoutMs} ms.`;
+      const text = [
+        `${terminalText} [${check.source}]. Local Pi Fleet group: ${group}.`,
+        configuration,
+        ...(status.settingsInvalid ? ["Saved Fleet settings are invalid."] : []),
+      ].join("\n");
+      return {
+        content: [{ type: "text", text }],
+        details: status,
+        structuredContent: status,
+      };
     },
   });
 }
