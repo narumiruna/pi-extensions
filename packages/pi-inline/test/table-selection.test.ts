@@ -3,12 +3,13 @@ import {
   getOsc8LinkAtColumn,
   Markdown,
   ScrollView,
+  setCapabilityOverrides,
   sliceByColumn,
   stripTerminalSequences,
   type Terminal,
   TuiAltScreen,
 } from "@earendil-works/pi-tui";
-import { beforeAll, expect, test, vi } from "vitest";
+import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { createTableSelection } from "../src/table-selection.js";
 
 const table = `| 品項 | 數量 | 單價 |
@@ -17,7 +18,11 @@ const table = `| 品項 | 數量 | 單價 |
 | 香蕉 | 2 | NT$20 |
 | 橘子 | 5 | NT$15 |`;
 
-beforeAll(() => initTheme("dark", false));
+beforeAll(() => {
+  initTheme("dark", false);
+  setCapabilityOverrides({ hyperlinks: true });
+});
+afterAll(() => setCapabilityOverrides({}));
 
 const theme = {
   fg: (_role: string, text: string) => `\x1b[36m${text}\x1b[39m`,
