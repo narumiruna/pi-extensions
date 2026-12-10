@@ -1,3 +1,4 @@
+import { quoteShell } from "./launcher.js";
 import type { TerminalSplitDirection } from "./terminal.js";
 
 export interface HerdrCommandResult {
@@ -25,7 +26,6 @@ export interface SpawnHerdrSplitOptions {
   direction: TerminalSplitDirection;
   cwd: string;
   launcherCommand: string;
-  environment: Readonly<Record<string, string>>;
   signal?: AbortSignal;
   isCurrent(): boolean;
 }
@@ -82,7 +82,7 @@ export class HerdrAdapter {
     const parsed = parseVersion(version);
     if (!parsed) throw new HerdrLaunchError("Herdr returned an invalid version");
     if (compareVersion(parsed, MINIMUM_HERDR_VERSION) < 0) {
-      throw new HerdrLaunchError("Pi Fleet requires Herdr 0.9.5 or newer for pane splits with launch environments");
+      throw new HerdrLaunchError("Pi Fleet requires Herdr 0.9.5 or newer");
     }
     return version;
   }
@@ -96,24 +96,11 @@ export class HerdrAdapter {
     }
     throwIfAborted(options.signal, "Herdr split creation aborted");
     const nativeDirection = options.direction === "down" || options.direction === "up" ? "down" : "right";
-    const environmentArgs = Object.entries(options.environment)
-      .sort(([left], [right]) => left.localeCompare(right))
-      .flatMap(([key, value]) => ["--env", `${key}=${value}`]);
     let result: HerdrCommandResult;
     try {
       result = await this.options.execute(
         "herdr",
-        [
-          "pane",
-          "split",
-          "--current",
-          "--direction",
-          nativeDirection,
-          "--cwd",
-          options.cwd,
-          ...environmentArgs,
-          "--no-focus",
-        ],
+        ["pane", "split", "--current", "--direction", nativeDirection, "--cwd", options.cwd, "--no-focus"],
         {
           ...(options.signal ? { signal: options.signal } : {}),
           timeoutMs: this.timeoutMs,
@@ -158,7 +145,7 @@ export class HerdrAdapter {
     }
     let launch: HerdrCommandResult;
     try {
-      launch = await this.options.execute("herdr", ["pane", "run", terminalId, options.launcherCommand], {
+      launch = await this.options.execute("herdr", ["pane", "run", terminalId, quoteShell(options.launcherCommand)], {
         ...(options.signal ? { signal: options.signal } : {}),
         timeoutMs: this.timeoutMs,
       });
@@ -245,23 +232,12 @@ function validateSpawnOptions(options: SpawnHerdrSplitOptions): void {
   ) {
     throw new HerdrLaunchError("Pi Fleet split direction is invalid");
   }
-  for (const [label, value, maxBytes] of [
-    ["working directory", options.cwd, 4_096],
-    ["launcher command", options.launcherCommand, 4_096],
-  ] as const) {
-    if (!value || value.includes("\0") || Buffer.byteLength(value) > maxBytes) {
-      throw new HerdrLaunchError(`Pi Fleet ${label} is invalid`);
-    }
+  if (!options.cwd || options.cwd.includes("\0") || Buffer.byteLength(options.cwd) > 4_096) {
+    throw new HerdrLaunchError("Pi Fleet working directory is invalid");
   }
-  let environmentBytes = 0;
-  for (const [key, value] of Object.entries(options.environment)) {
-    if (!/^[A-Z][A-Z0-9_]{0,63}$/u.test(key) || value.includes("\0")) {
-      throw new HerdrLaunchError("Pi Fleet launch environment is invalid");
-    }
-    environmentBytes += Buffer.byteLength(key) + Buffer.byteLength(value) + 1;
-  }
-  if (environmentBytes > 24 * 1024) {
-    throw new HerdrLaunchError("Pi Fleet launch environment is too large");
+  const command = options.launcherCommand;
+  if (!command || /\p{Cc}/u.test(command) || Buffer.byteLength(command) > 4_096) {
+    throw new HerdrLaunchError("Pi Fleet launcher command is invalid");
   }
 }
 

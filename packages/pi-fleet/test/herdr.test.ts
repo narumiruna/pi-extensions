@@ -36,7 +36,7 @@ test("Herdr adapter requires a current pane and Herdr 0.9.5 or newer", async () 
   assert.equal(await adapter(async () => result("herdr 0.9.5\n")).assertAvailable(), "0.9.5");
 });
 
-test("Herdr split passes the launch environment, keeps focus, and runs the private launcher", async () => {
+test("Herdr split keeps focus, passes no launch variables, and quotes the launcher path", async () => {
   for (const direction of ["right", "down", "left", "up"] as const) {
     const calls: Array<{ command: string; args: string[] }> = [];
     const herdr = adapter(async (command, args) => {
@@ -49,8 +49,7 @@ test("Herdr split passes the launch environment, keeps focus, and runs the priva
       await herdr.spawnSplit({
         direction,
         cwd: "/tmp/project ' quoted",
-        launcherCommand: "/tmp/launcher path",
-        environment: { PI_FLEET_SESSION: "s2", PI_FLEET_INVITE: "pifleet:v1:token" },
+        launcherCommand: "/tmp/launcher's path",
         isCurrent: () => true,
       }),
       { terminalId: "w7C:p9", version: "0.9.5" },
@@ -66,10 +65,6 @@ test("Herdr split passes the launch environment, keeps focus, and runs the priva
         direction === "down" || direction === "up" ? "down" : "right",
         "--cwd",
         "/tmp/project ' quoted",
-        "--env",
-        "PI_FLEET_INVITE=pifleet:v1:token",
-        "--env",
-        "PI_FLEET_SESSION=s2",
         "--no-focus",
       ],
     });
@@ -80,10 +75,10 @@ test("Herdr split passes the launch environment, keeps focus, and runs the priva
       });
       assert.deepEqual(calls[3], {
         command: "herdr",
-        args: ["pane", "run", "w7C:p9", "/tmp/launcher path"],
+        args: ["pane", "run", "w7C:p9", `'/tmp/launcher'"'"'s path'`],
       });
     } else {
-      assert.deepEqual(calls[2], { command: "herdr", args: ["pane", "run", "w7C:p9", "/tmp/launcher path"] });
+      assert.deepEqual(calls[2], { command: "herdr", args: ["pane", "run", "w7C:p9", `'/tmp/launcher'"'"'s path'`] });
       assert.equal(calls.length, 3);
     }
   }
@@ -100,7 +95,6 @@ test("Herdr adapter rejects invalid split input before running Herdr", async () 
       direction: "auto" as "right",
       cwd: "/tmp",
       launcherCommand: "/tmp/launcher",
-      environment: {},
       isCurrent: () => true,
     }),
     /split direction is invalid/u,
@@ -109,18 +103,16 @@ test("Herdr adapter rejects invalid split input before running Herdr", async () 
     herdr.spawnSplit({
       direction: "right",
       cwd: "/tmp",
-      launcherCommand: "/tmp/launcher",
-      environment: { "bad-key": "value" },
+      launcherCommand: "/tmp/launcher\npath",
       isCurrent: () => true,
     }),
-    /launch environment is invalid/u,
+    /launcher command is invalid/u,
   );
   await assert.rejects(
     herdr.spawnSplit({
       direction: "right",
       cwd: "",
       launcherCommand: "/tmp/launcher",
-      environment: {},
       isCurrent: () => true,
     }),
     /working directory is invalid/u,
@@ -141,7 +133,6 @@ test("Herdr adapter cancels and suppresses stale work before split creation", as
       direction: "right",
       cwd: "/tmp",
       launcherCommand: "/tmp/launcher",
-      environment: {},
       signal: controller.signal,
       isCurrent: () => true,
     }),
@@ -161,7 +152,6 @@ test("Herdr adapter cancels and suppresses stale work before split creation", as
       direction: "down",
       cwd: "/tmp",
       launcherCommand: "/tmp/launcher",
-      environment: {},
       isCurrent: () => current,
     }),
     (error: unknown) => error instanceof HerdrLaunchError && !error.splitCreated && /stale/u.test(error.message),
@@ -181,7 +171,6 @@ test("Herdr adapter reports split failures without claiming a pane it did not cr
       direction: "right",
       cwd: "/tmp",
       launcherCommand: "/tmp/launcher",
-      environment: {},
       isCurrent: () => true,
     }),
     (error: unknown) =>
@@ -198,7 +187,6 @@ test("Herdr adapter reports split failures without claiming a pane it did not cr
       direction: "right",
       cwd: "/tmp",
       launcherCommand: "/tmp/launcher",
-      environment: {},
       isCurrent: () => true,
     }),
     (error: unknown) =>
@@ -220,7 +208,6 @@ test("Herdr adapter reports post-split cancellation, identity, placement, run, a
       direction: "right",
       cwd: "/tmp",
       launcherCommand: "/tmp/launcher",
-      environment: {},
       signal: during.signal,
       isCurrent: () => true,
     }),
@@ -241,7 +228,6 @@ test("Herdr adapter reports post-split cancellation, identity, placement, run, a
       direction: "right",
       cwd: "/tmp",
       launcherCommand: "/tmp/launcher",
-      environment: {},
       isCurrent: () => true,
     }),
     (error: unknown) =>
@@ -263,7 +249,6 @@ test("Herdr adapter reports post-split cancellation, identity, placement, run, a
       direction: "left",
       cwd: "/tmp",
       launcherCommand: "/tmp/launcher",
-      environment: {},
       isCurrent: () => true,
     }),
     (error: unknown) =>
@@ -285,7 +270,6 @@ test("Herdr adapter reports post-split cancellation, identity, placement, run, a
       direction: "right",
       cwd: "/tmp",
       launcherCommand: "/tmp/launcher",
-      environment: {},
       isCurrent: () => true,
     }),
     (error: unknown) =>
@@ -309,7 +293,6 @@ test("Herdr adapter reports post-split cancellation, identity, placement, run, a
       direction: "left",
       cwd: "/tmp",
       launcherCommand: "/tmp/launcher",
-      environment: {},
       isCurrent: () => current,
     }),
     (error: unknown) =>

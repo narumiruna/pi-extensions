@@ -483,10 +483,11 @@ export class FleetController {
           : {}),
       };
       const launchEnvironment = launchEnvelopeEnvironment(envelope);
+      const embedLaunchEnvironment = terminal === "zellij" || terminal === "herdr";
       launcher = await launch.createLauncher(
         invocation,
         directory,
-        terminal === "zellij" ? launchEnvironment : undefined,
+        embedLaunchEnvironment ? launchEnvironment : undefined,
       );
       if (!this.isCurrent(owner, ownerGeneration)) throw staleError();
       throwIfAborted(operationSignal, "Pi Fleet launch aborted");
@@ -494,7 +495,7 @@ export class FleetController {
         direction,
         cwd,
         launcherCommand: launcher.command,
-        environment: terminal === "zellij" ? {} : launchEnvironment,
+        environment: embedLaunchEnvironment ? {} : launchEnvironment,
         signal: operationSignal,
         isCurrent: () => this.isCurrent(owner, ownerGeneration),
       });

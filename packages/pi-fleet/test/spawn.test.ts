@@ -347,6 +347,11 @@ test("spawn resolves the automatic default to one concrete current backend", asy
     assert.equal(runtime.zellijCreated, terminal === "zellij" ? 1 : 0);
     assert.equal(runtime.ghosttyCreated, terminal === "ghostty" ? 1 : 0);
     assert.equal(runtime.herdrCreated, terminal === "herdr" ? 1 : 0);
+    if (terminal === "herdr") {
+      assert.deepEqual(runtime.herdrSplitCalls[0]?.environment, {});
+      assert.match(runtime.launcherEnvironments[0]?.PI_FLEET_INVITE ?? "", /^pifleet:v1:/u);
+      assert.equal(runtime.launcherEnvironments[0]?.PI_FLEET_LAUNCH_ID, "launch_1234567890abcdef");
+    }
     assert.equal(
       confirmations.some((message) =>
         new RegExp(
