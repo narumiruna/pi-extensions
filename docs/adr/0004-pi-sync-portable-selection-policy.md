@@ -4,7 +4,7 @@
 
 Accepted.
 The policy is implemented by Pi Sync snapshots, orchestration, and review and recovery flows.
-The [Pi Sync ignore file proposal](0008-pi-sync-ignore-file.md) describes a possible successor for new and migrated setups.
+The [ignore-file proposal](0008-pi-sync-ignore-file.md) was tried and retired.
 
 ## Context
 
@@ -21,23 +21,12 @@ turn an incomplete denylist into policy.
 
 ### Portable policy
 
-Each new immutable `Snapshot` carries an additive credential-free field:
-
-```ts
-selection: {
-  version: 1;
-  include: string[];
-}
-```
-
-The include list uses the same normalization and safety rules as local `sync.include`.
-Exclude-enabled setups instead publish snapshot version 4 and `selection: { version: 2, include, exclude }`, behind explicit settings version 6.
-The outer snapshot boundary protects readers predating selection metadata as well as current older readers.
-Selection version 1 means no exclusions; existing non-exclude setups keep their wire format.
-Exclude rules are a canonical set, while include order remains significant.
-The package-owned [Excluded paths reference](../../packages/pi-sync/skills/configure-pi-sync/references/configuration.md#excluded-paths) defines matching, limits, scope, and recovery. It contains no
-setup name, storage location, credentials, automatic-sync preference, or switch behavior. Selection
-intent is separate from `files`, so selected-but-missing paths remain portable.
+An immutable snapshot carries [versioned selection intent](../../packages/pi-sync/src/engine/snapshot/snapshot-types.ts).
+Do not include setup names, storage coordinates, credentials, automatic-sync preference, or switch
+behavior. Selection intent is separate from `files`, so selected-but-missing paths remain portable.
+The outer snapshot version protects older readers from applying content with selection rules they
+do not understand. See the [excluded paths reference](../../packages/pi-sync/skills/configure-pi-sync/references/configuration.md#excluded-paths)
+for matching, scope, and recovery.
 
 S3 and WebDAV include the field in their integrity-checked gzip snapshot. Their latest pointer also
 carries a validated projection so Status stays lightweight. Git includes it in the strict publication

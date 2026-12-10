@@ -46,8 +46,7 @@ dependency for other packages.
 ## Optional agent tool
 
 - **SHOULD:** Name the tool `pi_<package_name>_debug`, replacing hyphens in `<package_name>` with
-  underscores. Start with a local `latest` action. For example, a codemode script can call Pi Sync
-  with `return await tools.pi_sync_debug({ action: "latest" });`.
+  underscores. Start with a local `latest` action.
 - **MUST:** Use Pi's tool API for direct calls and `codemode`; both paths must respect the same
   Debug mode setting and Pi tool allowlist. Register it inactive (`defaultActive: false`) with
   `exposure: "direct"` and activate it at the session boundary when enabled in a supported mode.
@@ -68,8 +67,6 @@ dependency for other packages.
 
 ## Reference: Pi Sync
 
-[Pi Sync](../packages/pi-sync/README.md#debug-mode) uses `debug: true` in `pi-sync.json`. In TUI and
-RPC, it reads the preference at session start and writes eligible records to `pi-sync.log`.
-`pi_sync_debug` offers `latest` for a bounded local summary and `recheck` for a read of the
-configured remote without a confirmation prompt.
-That remote read is specific to Pi Sync, not a requirement for other packages.
+See [Pi Sync Debug mode](../packages/pi-sync/README.md#debug-mode) and
+[its tool](../packages/pi-sync/README.md#-tools). Its `recheck` action reads the configured remote
+without confirmation; that behavior is specific to Pi Sync.

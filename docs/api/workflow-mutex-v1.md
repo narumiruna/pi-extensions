@@ -109,23 +109,8 @@ The listener MUST NOT emit another event, start or stop work, change tools, pers
 
 A listener failure is not reported to the requester by `pi.events`, so a conforming listener MUST not throw.
 
-A minimal listener has this shape:
-
-```ts
-pi.events.on("workflow:mutex:v1", (data) => {
-	if (!data || typeof data !== "object" || Array.isArray(data)) return;
-
-	const attempt = data as Partial<WorkflowMutexAttemptV1>;
-	if (attempt.session !== localState.session) return;
-	if (attempt.group !== "agent-workflow") return;
-	if (typeof attempt.busy !== "boolean") return;
-	if (!localState.heldGroups.has(attempt.group)) return;
-
-	attempt.busy = true;
-});
-```
-
-Production parsing SHOULD use guarded property reads so an unusual object cannot make the listener throw.
+A production listener SHOULD guard property reads so an unusual object cannot make it throw. See the
+[Goal implementation](../../packages/pi-goal/src/workflow-mutex.ts) for an example.
 
 ## Acquisition
 
@@ -273,8 +258,7 @@ If a supported Pi version stops satisfying any property, participants MUST fail 
 ## Product conformance
 
 `@narumitw/pi-plan-mode` and `@narumitw/pi-goal` each implement v1 in a package-local module without importing, identifying, or depending on the other extension.
-[`test/plan-goal-coexistence.test.ts`](../../test/plan-goal-coexistence.test.ts) covers both source load orders, both acquisition orders, restoration, tool-write rejection, release and reacquisition, standalone parity, and built generated entries on one public Pi event bus.
-Package-focused mutex suites cover each participant's activation, rollback, waiting, continuation, settings, managed-run, and lifecycle boundaries.
+See the [coexistence tests](../../test/plan-goal-coexistence.test.ts) and each participant's mutex tests.
 The coexistence claim applies only at or above both documented package floors on the characterized Pi runtime.
 No publication, tag, visibility change, or release workflow is implied by this conformance status.
 

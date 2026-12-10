@@ -59,13 +59,7 @@ id from it.
 
 ### Expected-head publication
 
-Every publication receives an explicit expected state:
-
-```ts
-type ExpectedRemoteHead =
-  | { kind: "missing" }
-  | { kind: "revision"; revision: string };
-```
+Every publication receives an explicit [expected head](../../packages/pi-sync/src/engine/backends/sync-backend.ts).
 
 A backend must reject a visible mismatch before the active-head commit. `--force` does not bypass
 this contract: orchestration re-reads remote state after the user's force review and publishes

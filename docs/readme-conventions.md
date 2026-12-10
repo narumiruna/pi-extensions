@@ -106,7 +106,7 @@ Do not repeat the same fields in a menu inventory, a defaults dump, and a refere
 
 For every README change:
 
-Run `uv run scripts/check_readmes.py` from the repository root; pre-commit and CI run the same check.
+Run `uv run scripts/check_readmes.py` from the repository root.
 Review interfaces against code and tests, and make sure install warnings and linked guidance remain visible to installed-package users.
 
 Run a package dry-run pack when package metadata or published contents change.

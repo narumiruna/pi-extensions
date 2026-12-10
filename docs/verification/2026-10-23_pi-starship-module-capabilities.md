@@ -36,13 +36,13 @@ Discovery and independent implementation ran concurrently: the full inventory wa
 - Settings normalization, effective TOML projection, and profile/document round trips cover the new nested arrays. Persistence remains unchanged: read-only startup, invalid-file protection, unknown raw-field preservation, ordered writes, failure recovery, and atomic publication.
 - Terminal controls are removed at display boundaries before path transformations, filtering, or truncation. Alias identities and raw cached payloads remain separate from sanitized output.
 - Model-visible prompts, tools, context hooks, and command routes are unchanged. No model-prefix transition is introduced.
-- Independent review fixes cover structured raw bookmark fields at every serialization site, latest-bookmark source selection with distinct ancestor tables, explicit timezone clock comparison, and status availability based on referenced variables. Environment tests cover both empty-present and absent prototype-like names; child environments accept only own string values.
+- Independent review fixes cover structured raw bookmark fields at every serialization site, latest-bookmark source selection with distinct ancestor tables, explicit timezone clock comparison, and status availability based on referenced variables. Environment tests cover both empty-present and absent prototype-like names; child environments accept only own string values. Environment detection does not add unrestricted environment output.
 - Native state aggregation is independent of device order: charging/discharging have priority and mixed full/empty remains unknown. Effective TOML keeps the semantic order of legacy substitution maps.
 - Existing defaults are preserved, not all custom-format semantics: version formats now follow formatter variable boundaries and escapes. The bundled configuration reference and Changeset describe the braced-variable/literal-dollar migration.
 
 ## External handoff and release limits
 
-Real Jujutsu CLI execution remains unverified because `jj` was not installed. Its query grammar and serialization methods were checked against upstream source/documentation and deterministic fixtures. A maintainer with the supported CLI can run the documented read-only query against a disposable repository and confirm unchanged repository state. Do not claim a live CLI result from these fixtures.
+Jujutsu results describe the recorded change, not a new snapshot of a dirty working copy. Real Jujutsu CLI execution remains unverified because `jj` was not installed. Its query grammar and serialization methods were checked against upstream source/documentation and deterministic fixtures. A maintainer with the supported CLI can run the documented read-only query against a disposable repository and confirm unchanged repository state. Do not claim a live CLI result from these fixtures.
 
 Battery reading is Linux sysfs only. Linux reader fixtures and native metadata checks do not verify physical charging transitions. A maintainer with Linux battery hardware must check charging, discharging, full, missing, and multiple-battery behavior without privileged probes before making a hardware-tested claim. Windows/macOS battery readers and non-Linux swap are not implemented; native path/permission behavior on those systems remains unverified. Directory permissions use the documented W_OK approximation, not upstream UID/group/DACL parity.
 
@@ -135,7 +135,7 @@ No packages were published, visibility changed, version tags created, or release
 
 ### Missing top-level fields: 84
 
-`Implement/adapt` means implement the setting with the existing Pi default and the explicit compatibility rules above. `Defer` entries are excluded by this plan. Nested rule fields, existing format variables, and existing fields with reduced semantics are not counted again.
+`Implement/adapt` means implement the setting with the existing Pi default and the package's [module catalog](../../packages/pi-starship/skills/configure-pi-starship/references/module-catalog.md). `Defer` entries are excluded by this plan. Nested rule fields, existing format variables, and existing fields with reduced semantics are not counted again.
 
 | Module | Implement/adapt | Defer and reason |
 | --- | --- | --- |
@@ -160,14 +160,3 @@ No packages were published, visibility changed, version tags created, or release
 | `terraform` | None | `commands` — fixed runner, credential/privacy policy, or excluded heuristic. |
 | `time` | `use_12hr`, `time_format`, `utc_time_offset`, `time_range` | None. |
 | `golang` | `not_capable_style` | None. |
-
-### Resolved grammar and safety contracts
-
-- Status templates use the existing formatter, at most 4,096 characters and 16 nested groups, with only `count`, or `ahead_count`/`behind_count` for divergence; clean tracking templates have no variables. Pi compact counts remain the default.
-- Regex uses the package-owned bounded RE2JS wrapper: at most 512 source-pattern characters, 4,096 input/replacement characters, 8,192 replacement-output characters, and 64 cached patterns. Unsupported backreferences and lookaround are rejected; directory rules run in order and Kubernetes uses full-match first-rule selection. Legacy aliases remain exact matches.
-- Time keeps local `HH:mm` by default. Supported strftime tokens, offset/IANA rules, invalid-value fallback, and local-clock range gating are documented in the bundled reference and deterministic fixtures.
-- Nested context rules require `context_pattern`, allow optional user pattern, symbol, style, and aliases, and have at most 64 entries. Substitutions accept legacy maps or at most 64 bounded `from`/`to`/`regex` rows. Invalid shapes fall back with diagnostics; unknown document fields remain preserved on disk.
-- Python command alternatives are at most 16 strings or argv arrays, at most 16 argv elements each and 1,024 characters per element, without control characters. The runner appends `--version` and never starts a shell.
-- Environment detectors use presence (including empty values), positive OR, and negative veto. Only named detector inputs enter the child environment; no unrestricted environment output is added.
-- Jujutsu uses bounded read-only `show` queries with working-copy snapshotting and operation integration disabled. Values describe the recorded change, not a newly captured dirty working copy.
-- Native battery support is Linux sysfs only; unavailable sources/platforms yield no module. Memory uses native system totals, with Linux swap only when requested. Physical battery transitions remain an external handoff.

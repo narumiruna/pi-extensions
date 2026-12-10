@@ -77,43 +77,9 @@ publishes a new child commit. It never resets or rewrites the branch.
 
 ### Version 3 settings and identity
 
-A storage connection owns the credential-free remote:
-
-```json
-{
-  "storageConnections": {
-    "github": {
-      "type": "git",
-      "remote": "git@github.com:owner/private-pi-sync.git"
-    }
-  }
-}
-```
-
-A sync setup owns the exact branch and publication root:
-
-```json
-{
-  "syncSetups": {
-    "home": {
-      "storage": {
-        "connection": "github",
-        "branch": "pi-sync/home",
-        "path": "pi-sync/home"
-      },
-      "sync": {
-        "include": ["settings.json", "AGENTS.md"],
-        "automatic": false
-      }
-    }
-  }
-}
-```
-
-`branch` is stored without `refs/heads/`; traversal, controls, option-like values, ambiguous names,
-and full refs are rejected. `path` is a normalized relative POSIX path with no empty, dot, dot-dot,
-`.git`, control, or backslash components. The local setup name does not implicitly rename either
-coordinate.
+A storage connection owns the credential-free remote. A setup owns the exact branch and
+publication root; a local setup name does not implicitly rename either coordinate. See the
+[current settings example](../../packages/pi-sync/skills/configure-pi-sync/references/configuration.md#complete-version-3-example).
 
 The backend identity hashes normalized secret-free remote identity, branch, and publication path.
 Equivalent supported SSH spellings share one remote identity. HTTPS userinfo/passwords are rejected;
@@ -150,21 +116,11 @@ deleted automatically; undeclared empty tree objects are outside the current lea
 
 Before creating a commit, the backend fetches the owned ref and compares it with the explicit
 expected missing/revision state. The fetched ref, not an earlier discovery response, is authoritative.
-The candidate uses the expected tip as first parent, or no parent for a missing branch. Publication
-uses an exact lease:
-
-```text
-git push --porcelain --no-verify --force-with-lease=<ref>:<expected-sha> <validated-remote> <candidate>:<ref>
-```
-
-A missing expectation uses an empty expected value. Plain force, wildcard/deletion refspecs, and
+Publication requires an exact ref lease. Plain force, wildcard or deletion refspecs, and
 lease-free pushes are forbidden. The remote ref update is the commit boundary: user cancellation is
 authoritative before it; push and reconciliation use an independent bounded completion signal.
-After failure or a lost response:
-
-- candidate SHA current: committed success;
-- another SHA current: typed conflict, possibly after the candidate was briefly active;
-- remote state unresolved: `SyncBackendPublicationOutcomeUnknownError`.
+Do not assume that a failed push response means the commit was not published. See
+[the Git backend](../../packages/pi-sync/src/engine/backends/git/git-backend.ts) for reconciliation.
 
 ### Authentication and process trust
 

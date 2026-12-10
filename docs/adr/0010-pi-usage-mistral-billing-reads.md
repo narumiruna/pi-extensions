@@ -10,8 +10,9 @@ The [Mistral Vibe billing client](https://github.com/mistralai/mistral-vibe/blob
 
 ## Decision
 
-- Fetch the subscription first and require it to succeed. Fetch the monthly budget only if the request has more than one second left; reserve that second for the final request-boundary check. A budget permission failure, missing route, or timeout must not discard valid subscription data. Cancellation and stale-context errors still propagate. Unlike the Vibe client, Pi Usage does not treat a subscription failure as a successful empty report.
-- Treat non-positive `initial_budget` as an unconfigured allowance. Prefer budget pay-as-you-go data when present, with the subscription's Vibe flag as the fallback. Normalize used and remaining percentages to three decimal places to avoid floating-point noise in the report. Round to whole percentages only in terminal display and keep reset times in parentheses alongside the allowance.
+- Require a subscription result. Unlike the Vibe client, Pi Usage does not report a failed subscription read as an empty success.
+- Keep the budget optional so limited permissions, an absent route, or a timeout do not discard valid plan details. Reserve time for final request validation; cancellation and stale-context errors still propagate.
+- Normalize percentages to avoid floating-point noise in the report; display rounding is a separate choice.
 
 ## Alternatives
 
