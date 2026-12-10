@@ -286,26 +286,6 @@ Terminal escape sequences, control characters, and bidirectional display control
 - Adaptive sizing uses terminal height rather than the exact remaining editor viewport.
 - The widget has no independent scrolling.
 
-## 🗂️ Package layout
-
-```text
-packages/pi-progress/
-├── src/
-│   ├── index.ts                       # Thin Pi entrypoint
-│   ├── progress-widget.ts             # Tool/command registration and session/widget lifecycle
-│   ├── progress-state.ts              # Validation, history decoding, and context reconciliation
-│   ├── progress-presentation.ts       # Stable publication, retention, and display collection
-│   ├── progress-renderer.ts           # Bounded sanitized widget rendering
-│   ├── progress-menu.ts               # Kit view/item controls and read-only Status/Help views
-│   ├── progress-settings-ui.ts        # Display settings screen and save lifecycle
-│   └── settings.ts                    # Validated settings reads and atomic queued saves
-├── dist/                              # Generated Jiti runtime
-├── scripts/build-runtime.mjs          # Deterministic runtime builder
-└── test/                              # Contract, lifecycle, renderer, settings, and loader coverage
-```
-
-The generated runtime bundles only package-owned source and does not import back into `src`.
-
 ## 🔎 Keywords
 
 Pi extension, coding agent, progress tracking, task progress, session widget, TypeScript Pi package.

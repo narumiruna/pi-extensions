@@ -130,17 +130,6 @@ The content tools accept no path, and the rename tool accepts no source path. A 
 - Template management edits existing files only; create, rename, delete, agent-assisted template work, and Pi's external-editor shortcut are not supported.
 - Cross-process locking, large notes, rich-text editing, attachments, synchronization, and collaborative editing are not supported.
 
-## 🗂️ Package layout
-
-```text
-packages/pi-notes/
-├── src/           # Extension, storage, child session, manager, and workspace
-│   └── index.ts   # Thin Pi entrypoint
-├── test/          # Storage, isolation, command, lifecycle, and TUI coverage
-├── README.md
-└── LICENSE
-```
-
 ## 🔎 Keywords
 
 pi, pi-extension, notes, markdown, embedded-agent, tui

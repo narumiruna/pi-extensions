@@ -263,21 +263,6 @@ It is excluded from active workspace checks, version bumps, and publishing.
 - Live OAuth login and model requests depend on provider service availability and account entitlement.
 - Sessions created before session-local selection support cannot recover a historical per-session choice; see [Settings](#-settings).
 
-## 🗂️ Package layout
-
-```text
-packages/pi-accounts/
-├── src/                               # Authoritative implementation and helpers
-│   ├── index.ts                       # Thin Pi entrypoint
-│   └── accounts.ts                    # Account activation and session lifecycle
-├── dist/                              # Generated Jiti runtime
-├── docs/api/                          # Published account and OAuth protocol specifications
-├── scripts/build-runtime.mjs          # Runtime builder
-└── test/                              # Behavior and lifecycle coverage
-```
-
-The generated runtime is built from `src/index.ts` and does not import back into `src`.
-
 ## 🔎 Keywords
 
 Pi extension, Pi coding agent, OAuth accounts, API key profiles, OpenAI, Meta, Muse, OpenAI Codex, ChatGPT Plus, ChatGPT Pro, Anthropic, Claude Pro, Claude Max, GitHub Copilot, GitHub Enterprise, Kimi For Coding, Kimi Code, OpenRouter, Radius, xAI, Grok, SuperGrok, X Premium, account switching.

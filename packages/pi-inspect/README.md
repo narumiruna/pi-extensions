@@ -103,17 +103,6 @@ Root checks build and typecheck this workspace; root tests include its determini
 
 [Historical verification](./docs/VERIFICATION.md) and [review evidence](./docs/REVIEW.md) retain earlier implementation audits; their old project-local paths describe that earlier revision.
 
-## 🗂️ Package layout
-
-- `src/index.ts`: thin Pi entrypoint forwarding to `src/extension.ts`.
-- `src/`: session ownership, bounded collection, projection, privacy and loopback server.
-- `src/web/`: React/Radix browser viewer and styles.
-- `dist/`: generated Jiti entrypoint and source map.
-- `browser-dist/`: generated browser HTML, JavaScript and CSS, built before packing.
-- `docs/`: bundled viewer reference and historical review/verification evidence.
-- [benchmarks/](https://github.com/narumiruna/pi-extensions/tree/main/packages/pi-inspect/benchmarks): repository-only startup measurements and reproduction commands; not published.
-- `scripts/`, `test/`: repository build/smoke helpers and deterministic/browser tests; not published.
-
 ## 🔎 Keywords
 
 Pi, session inspector, context composition, tool calls, codemode, read-only browser viewer, privacy.

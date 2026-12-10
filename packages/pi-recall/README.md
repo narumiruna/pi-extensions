@@ -180,20 +180,6 @@ The raw stored text is not modified merely for display.
 - The custom TUI picker is keyboard-operated; RPC uses sequential dialogs.
 - Scope, view, and search preferences are not persisted; every new `/recall` interaction starts at **Current cwd**, **All messages**, and an empty query.
 
-## 🗂️ Package layout
-
-```text
-packages/pi-recall/
-├── src/                               # Authoritative implementation and helpers
-│   ├── index.ts                       # Thin Pi entrypoint
-│   └── recall.ts                      # Saved-message command and lifecycle
-├── dist/                              # Generated Jiti runtime
-├── scripts/build-runtime.mjs          # Runtime builder
-└── test/                              # Behavior and lifecycle coverage
-```
-
-The generated runtime is built from `src/index.ts` and does not import back into `src`.
-
 ## 🔎 Keywords
 
 Pi extension, saved messages, message recall, cross-session context, quote manager, JSONL, terminal UI.

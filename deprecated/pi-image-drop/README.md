@@ -162,27 +162,6 @@ Then open the unchanged `http://127.0.0.1:45678/...` link locally. Image Drop do
 - Sent history exists only for the current live Pi session. It is not reconstructed from the transcript, persisted across sessions, or shared with another Pi process.
 - FIFO retention can remove the oldest sent images automatically at the configured count or memory limit; the browser displays the current usage and limit.
 
-## 🗂️ Package layout
-
-```text
-deprecated/pi-image-drop/src/index.ts            Pi package entrypoint
-deprecated/pi-image-drop/src/image-drop.ts       extension registration and command orchestration
-deprecated/pi-image-drop/src/runtime.ts          Pi lifecycle, lazy capabilities, and message orchestration
-deprecated/pi-image-drop/src/interactive-ui.ts   lazy menu and standalone-confirmation Pi TUI Kit boundary
-deprecated/pi-image-drop/src/menu.ts             limit input/review projections, menu-state helpers, and loader
-deprecated/pi-image-drop/src/format.ts           lightweight byte formatting shared by runtime and menus
-deprecated/pi-image-drop/src/batch.ts            in-memory draft and sent-history state machine
-deprecated/pi-image-drop/src/images.ts           bounded queue with codecs loaded on first image processing
-deprecated/pi-image-drop/src/server.ts           lazily loaded authenticated loopback HTTP/SSE server
-deprecated/pi-image-drop/src/settings.ts         extension settings
-deprecated/pi-image-drop/src/pi-settings.ts      effective Pi image settings adapter
-deprecated/pi-image-drop/src/web/ui/             authored React and TypeScript browser source
-deprecated/pi-image-drop/src/web/app.js           generated bundled React application
-deprecated/pi-image-drop/src/web/state.js         generated compatibility helper module
-deprecated/pi-image-drop/src/web/styles.css       generated Radix Themes, Colors, and local styles
-deprecated/pi-image-drop/src/web/index.html       minimal authenticated React shell
-```
-
 ## 🧪 Development
 
 From this archived package directory:

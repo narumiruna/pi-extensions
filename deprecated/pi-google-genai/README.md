@@ -172,23 +172,6 @@ Use google_url_context to summarize https://ai.google.dev/gemini-api/docs/intera
 
 The first version only needs one POST to the Interactions API, so native `fetch` is enough. Add `@google/genai` later when the extension needs SDK-heavy features such as file upload, live sessions, Vertex/Enterprise auth, batch/video operations, or file-search store management.
 
-## 🗂️ Package layout
-
-```txt
-deprecated/pi-google-genai/
-├── src/
-│   ├── index.ts         # Pi package entrypoint
-│   ├── google-genai.ts  # Extension registration and command orchestration
-│   └── *.ts             # Package-local config, client, response, and tool modules
-├── test/google-genai.test.ts
-├── README.md
-├── LICENSE
-├── tsconfig.json
-└── package.json
-```
-
-`index.ts` is the Pi entrypoint and forwards to `google-genai.ts`; the other source modules are internal.
-
 ## 🔎 Keywords
 
 `pi-package`, `pi-extension`, `google`, `gemini`, `genai`, `search`, `maps`

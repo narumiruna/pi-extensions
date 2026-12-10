@@ -299,21 +299,6 @@ Messages and tools created before `pi-stamp` observed them are not backfilled be
 - Thinking level is Pi's effective turn setting and does not claim that a provider honored or reported the same reasoning behavior.
 - Token and cost values come only from Pi's message fields.
 
-## 🗂️ Package layout
-
-```text
-packages/pi-stamp/
-├── src/                               # Authoritative implementation and helpers
-│   ├── index.ts                       # Thin Pi entrypoint
-│   └── stamp.ts                       # Transcript entries and rendering lifecycle
-├── docs/                              # Settings and compatibility reference
-├── dist/                              # Generated Jiti runtime
-├── scripts/build-runtime.mjs          # Runtime builder
-└── test/                              # Behavior and lifecycle coverage
-```
-
-The generated runtime is built from `src/index.ts` and does not import back into `src`.
-
 ## 🔎 Keywords
 
 Pi extension, Pi coding agent, message timestamps, assistant provenance, token usage, tool timing, transcript metadata, TUI metadata, TypeScript Pi package.

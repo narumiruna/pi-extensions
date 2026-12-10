@@ -7,7 +7,7 @@ It keeps package documentation predictable without forcing irrelevant sections o
 
 Start with an emoji title, npm and license badges, and a short summary. Add the Pi extension badge only for extensions.
 The [README check](../scripts/check_readmes.py) owns the required headings and their order.
-Put applicable interface and operational sections between Quick start and Package layout.
+Put applicable interface and operational sections between Quick start and Keywords.
 
 ## Standard section labels
 
@@ -21,7 +21,7 @@ Use these exact labels when the subject applies:
 - `## 🔒 Security and privacy` (**optional**) for permissions, credentials, external data, or other material trust boundaries.
 - `## 🚧 Limitations` (**optional**) for known unsupported behavior and important constraints.
 
-Use one standard heading instead of variants such as `Usage`, `Command`, `Configuration`, `Pi tools`, `Known limits`, `📁 Package layout`, or `🏷️ Keywords`.
+Use one standard heading instead of variants such as `Usage`, `Command`, `Configuration`, `Pi tools`, `Known limits`, or `🏷️ Keywords`.
 Keep a more specific heading when it describes a separate package concept rather than the standard subject.
 For example, `Model and thinking level` may remain separate after the general Quick start section.
 
@@ -34,7 +34,7 @@ A passive extension may omit Commands and Tools.
 A package with no user-owned settings may omit Settings.
 Split safety, privacy, recovery, and limitations into separate headings when users need that distinction.
 
-Package-specific sections belong between the common interface sections and Package layout.
+Put package-specific sections after the common interface sections and before Keywords.
 Order them from first-use information to deeper behavior, lifecycle, recovery, limitations, and development material.
 Preserve documentation of supported behavior, compatibility, and safety when shortening a README; move detail to linked package-owned guidance rather than silently deleting it.
 Keep essential warnings in the README near the action they affect.
@@ -73,7 +73,6 @@ Use these boundaries without adding sections that do not apply:
 | Security and privacy | Permissions, credentials, data access, storage, external destinations, and controls needed for informed use. | Internal security mechanisms that do not change a user's decision or required precautions. |
 | Limitations | Material unsupported behavior, compatibility constraints, and practical workarounds. | Every defensive check, hypothetical failure, or a second copy of security guidance. |
 | Package-specific sections | Distinct concepts and operational or recovery guidance users need beyond the common sections. | Moving an exhaustive menu tour or internal lifecycle specification under a new heading just to shorten Commands. |
-| Package layout | Main maintained directories, entrypoints, publication boundaries, and their responsibilities. | Exhaustive file trees, generated chunks, or a description of every helper and test file. |
 | Keywords | A short set of relevant discovery terms. | Feature prose, repeated synonyms, or unrelated search terms. |
 | License | License name and a link to the package license. | Reproducing the license text. |
 

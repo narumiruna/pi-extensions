@@ -147,24 +147,6 @@ Provider-specific unsupported behavior and verification limits are documented in
 Other extensions can use the [read-only usage API v1](./docs/api/usage-v1.md) through `pi.events` to query reports and capabilities or receive invalidation notifications, without importing this extension.
 Use `refresh: true` to obtain a report: cache-only queries currently return `cache-miss` because Pi cannot prove effective runtime auth identity without potentially doing network work. No client helper is exported.
 
-## 🗂️ Package layout
-
-```text
-packages/pi-usage/
-├── src/                               # Provider adapters, auth, settings, and presentation
-│   ├── index.ts                       # Thin Pi entrypoint
-│   └── usage.ts                       # Provider queries, cache, and menu
-├── dist/                              # Generated Jiti runtime
-├── scripts/build-runtime.mjs          # Runtime builder
-├── docs/
-│   ├── providers/                     # Published provider guides and index
-│   └── api/                           # Published extension API references
-└── test/                              # Behavior and lifecycle coverage
-```
-
-`src/index.ts` forwards the default factory from `usage.ts` and retains the package's named helper exports; other source modules are internal.
-The generated runtime is built from `src/index.ts` and does not import back into `src`.
-
 ## 🔎 Keywords
 
 Pi extension, provider usage, Claude extra usage, Anthropic OAuth, Codex usage, subscription limits, reset times, API balances, spending, Codex Fast mode.

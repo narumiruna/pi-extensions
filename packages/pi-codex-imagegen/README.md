@@ -124,12 +124,6 @@ The client uses runtime `fetch` without changing global network settings. Proxy 
 
 See the [architecture](./docs/architecture.md) and [workflow diagrams](./docs/workflows.md) for a visual overview, the [protocol contract](./docs/protocol.md) for implementation evidence, and the [verification guide](./docs/verification.md) for remaining account and physical-terminal checks.
 
-## 🗂️ Package layout
-
-- `src/index.ts` forwards the extension factory; descriptive source modules own requests, storage, and UI.
-- `docs/` contains the protocol contract, verification evidence, and release restrictions.
-- `test/` contains repository-only deterministic fixtures and Pi runtime tests; it is not published.
-
 ## 🔎 Keywords
 
 Pi extension, Codex, image generation, ChatGPT OAuth, terminal UI, image assets.

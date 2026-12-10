@@ -139,20 +139,6 @@ The extension displays ticker symbols and quote data locally without adding them
 - Each request times out after 10 seconds, and one symbol failure does not discard successful symbols.
 - Each Pi session owns its polling queue, and separate Pi processes do not share one.
 
-## 🗂️ Package layout
-
-```text
-packages/pi-ticker/
-├── src/                               # Authoritative implementation and helpers
-│   ├── index.ts                       # Thin Pi entrypoint
-│   └── ticker.ts                      # Quote polling and widget lifecycle
-├── dist/                              # Generated Jiti runtime
-├── scripts/build-runtime.mjs          # Runtime builder
-└── test/                              # Behavior and lifecycle coverage
-```
-
-The generated runtime is built from `src/index.ts` and does not import back into `src`.
-
 ## 🔎 Keywords
 
 Pi extension, market quotes, stock ticker, Yahoo Finance, editor widget, terminal UI, TypeScript.

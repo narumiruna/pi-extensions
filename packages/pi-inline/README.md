@@ -192,14 +192,6 @@ turning it off does not remove text from earlier requests or stored history.
   and available memory still set practical limits. If a preview is unavailable,
   you can still open the link.
 
-## 🗂️ Package layout
-
-- `src/index.ts` forwards the extension factory to Pi. The rest of `src/` owns
-  settings, transcript rendering, hover previews, and the wikilink index.
-- `dist/` contains the published Pi entrypoint, lazy settings UI, and native
-  thumbnail worker. `scripts/build-runtime.mjs` builds this runtime.
-- `test/` covers settings, rendering, session cleanup, and preview boundaries.
-
 ## 🔎 Keywords
 
 Pi extension, terminal Markdown, inline badges, wikilinks, file citations, hover previews.

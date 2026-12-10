@@ -285,6 +285,8 @@ If only the remote snapshot or last accepted sync is blocked, keep your setup an
 
 For selected-path setups, **Settings → Excluded paths** edits `sync.exclude` rules that win over `include`; saving opts into at least settings version 6 and snapshot version 4. For directory scope, **Settings → Agent directory scope** also edits `reinclude` and session opt-in. Excluded local files remain untouched, including on rollback. New publications omit matching remote paths, but old history is **not erased**. Removing rules can expose or replace content. See [Excluded paths](./skills/configure-pi-sync/references/configuration.md#excluded-paths) for syntax, review, and recovery.
 
+The [exclude policy safety audit](./docs/exclude-policy-audit.md) maps implementation boundaries to regression coverage.
+
 ### Transfer size limits
 
 In **/sync → Settings**, use **Max file size** and **Max directory size** for the current setup. Both default to **Off**. Enter `Off` or a positive whole number of MiB. Pi Sync checks the uncompressed bytes selected for each new local apply or remote publication. A directory limit counts all included files below that directory, not the entire sync root. A failure stops the transfer instead of skipping files, even for automatic transfers or with `--force` or `--yes`.
@@ -435,30 +437,6 @@ Pi exposes terminal components rather than a semantic or ARIA tree.
 Release checks cover textual state, keyboard operation, Escape and Back behavior, control escaping, and narrow rendering.
 Critical meaning appears in text such as `(current)`, `Review needed`, `No startup transfer`, `Warning`, `Invalid`, `Saved`, `Cancelled`, and `Applied`.
 Color is supplementary. The attention widget's mouse control changes only its presentation; `/sync` provides keyboard access to review actions.
-
-## 🗂️ Package layout
-
-```text
-packages/pi-sync/
-├── src/
-│   ├── index.ts                       # Thin Pi entrypoint
-│   ├── sync-extension.ts              # Registration and session lifecycle ownership
-│   ├── commands/                      # Parsing, dispatch, and attention
-│   ├── runtime/                       # Pi lifecycle and local write protection
-│   ├── engine/                        # Settings, transfer, backends, and recovery
-│   └── ui/                            # Manager, settings, reviews, and setup flows
-├── dist/                              # Published Jiti runtime
-├── scripts/build-runtime.mjs          # Runtime builder
-├── docs/                              # Operational audits and settings link compatibility
-├── skills/configure-pi-sync/           # Settings guidance and troubleshooting
-└── test/                              # Behavior and lifecycle tests
-```
-
-The [exclude policy safety audit](./docs/exclude-policy-audit.md) maps implementation boundaries to regression coverage.
-
-The generated runtime is built from `src/index.ts` and does not import back into `src`.
-Internal modules use direct imports from their owners; `src/sync.ts` and `src/types.ts` retain compatibility exports.
-The source and generated runtime use the same in-process engine. First-use UI and setup implementations remain lazy.
 
 ## 🔎 Keywords
 

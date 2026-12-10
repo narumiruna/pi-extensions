@@ -171,28 +171,6 @@ The browser page uses semantic headings, native disclosure/dialog controls, conc
 - Browser acknowledgment means Pi accepted or queued the message. Provider failures follow Pi's normal session/retry behavior.
 - Built-in TUI commands and dialogs are not reimplemented in the browser.
 
-## 🗂️ Package layout
-
-```text
-deprecated/pi-webui/src/index.ts         Pi package entrypoint
-deprecated/pi-webui/src/webui.ts         extension registration and command orchestration
-deprecated/pi-webui/src/runtime.ts       Pi lifecycle, commands, menu orchestration, event projection, and browser routing
-deprecated/pi-webui/src/menu.ts          responsive current-state menu and read-only detail presentation
-deprecated/pi-webui/src/settings.ts      global WebUI settings validation and atomic persistence
-deprecated/pi-webui/src/conversation.ts  bounded transcript snapshot and ordered event replay
-deprecated/pi-webui/src/drafts.ts        authoritative in-memory text and attachment-reference revisions
-deprecated/pi-webui/src/attachments.ts   revisioned staged-image state, processing queue, and byte ownership
-deprecated/pi-webui/src/sent-images.ts   opt-in bounded sanitized sent-image retention
-deprecated/pi-webui/src/server.ts        authenticated loopback HTTP/SSE server and raw attachment protocol
-deprecated/pi-webui/src/image-limits.ts  shared configurable defaults, ceilings, and provider constraints
-deprecated/pi-webui/src/images.ts        bounded provider-ready image processing
-deprecated/pi-webui/src/pi-settings.ts   effective Pi image settings reader
-deprecated/pi-webui/src/web/ui/          React source using Radix UI and the browser protocol client
-deprecated/pi-webui/src/web/app.js        generated, bundled browser application
-deprecated/pi-webui/src/web/app.css       generated Radix Themes, Colors, and local presentation styles
-deprecated/pi-webui/src/web/index.html    minimal authenticated browser shell
-```
-
 ## 🧪 Development
 
 From this archived package directory:

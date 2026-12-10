@@ -323,20 +323,6 @@ To stop logging, turn **Debug mode** off and reload or close every session that 
 - No tab, window, resize, focus-navigation, or general layout manager.
 - Multiple Pi sessions can still race while editing the same workspace.
 
-## 🗂️ Package layout
-
-```text
-packages/pi-fleet/
-├── src/                               # Authoritative implementation and helpers
-│   ├── index.ts                       # Thin Pi entrypoint
-│   └── pi-fleet.ts                    # Local session launch and messaging
-├── dist/                              # Generated Jiti runtime
-├── scripts/build-runtime.mjs          # Runtime builder
-└── test/                              # Behavior and lifecycle coverage
-```
-
-The generated runtime is built from `src/index.ts` and does not import back into `src`. Startup applies settings, joins the launch group for a child, and restores group membership on reload. A valid spawn loads the terminal adapters and launcher before preflight; other Fleet actions do not load them.
-
 ## 🔎 Keywords
 
 Pi extension, Pi Fleet, Pi sessions, tmux split, Ghostty split, Zellij pane, Rex pane, local agents, agent communication, Unix socket, TypeScript.

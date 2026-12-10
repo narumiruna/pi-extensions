@@ -341,27 +341,6 @@ The built-in mask protects configured export credentials but is not a general se
 Set `"captureContent": false` when prompts, provider-request snapshots, responses, tool content, and free-form provider error messages must stay local. Traces still record the error status and a generic message. Turn it on only for trusted receivers.
 Compaction summaries, tool partial results, opaque continuation signatures, authorization headers, cookies, and unapproved response headers are never exported in either mode.
 
-## 🗂️ Package layout
-
-```text
-packages/pi-otel/
-├── src/                               # Authoritative implementation and helpers
-│   ├── index.ts                       # Thin default and public entrypoint
-│   ├── otel.ts                        # Default settings and command adapter
-│   ├── pi-session.ts                  # Per-session Pi lifecycle controller
-│   ├── durable.ts                     # Public durable observer entrypoint
-│   ├── runtime-core.ts                # Process-runtime ownership
-│   ├── runtime.ts                     # Lazy OpenTelemetry exporters and span mapping
-│   └── tracing.ts                     # Schema-v2 observation recorder
-├── docs/durable.md                    # Durable API, compatibility and privacy contract
-├── dist/                              # Generated Node, declaration, and Jiti runtime
-├── scripts/build-runtime.mjs          # Runtime builder
-└── test/                              # Behavior and lifecycle coverage
-```
-
-The generated extension runtime is built from `src/index.ts`; the Node library also builds `src/durable.ts` as a separate public entry.
-Neither generated runtime imports back into `src`.
-
 ## 🔎 Keywords
 
 Pi extension, Pi coding agent, Langfuse, LLM observability, OpenTelemetry, tracing, generations, tool spans, token usage, AI agent monitoring.

@@ -190,21 +190,6 @@ Read the [configuration reference](./docs/configuration.md) for all settings, pa
 - **The footer appears to be replaced:** disable `pi-starship` or another extension that also calls Pi's `setFooter()`.
 - **A custom segment disappears on a narrow terminal:** check the responsive priority above or add an explicit `line_break`.
 
-## 🗂️ Package layout
-
-```text
-packages/pi-statusline/
-├── src/                               # Authoritative implementation and helpers
-│   ├── index.ts                       # Thin Pi entrypoint
-│   └── statusline.ts                  # Responsive footer lifecycle
-├── dist/                              # Generated Jiti runtime
-├── scripts/build-runtime.mjs          # Runtime builder
-├── docs/                              # Published reference documentation
-└── test/                              # Behavior and lifecycle coverage
-```
-
-The generated runtime is built from `src/index.ts` and does not import back into `src`.
-
 ## 🔎 Keywords
 
 Pi extension, Pi coding agent, statusline, Tokyo Night, powerline, responsive terminal footer, context usage, prompt cache, cache hit rate, model status.

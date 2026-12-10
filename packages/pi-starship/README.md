@@ -278,22 +278,6 @@ Configuration names, validation variables, defaults, and `$all` ordering are der
 Add the module to the built-in root format only when it should be visible by default, then document and test its user-facing values.
 Keep `extension_status` last in the catalog so arbitrary third-party statuses follow native module output.
 
-## 🗂️ Package layout
-
-```text
-packages/pi-starship/
-├── src/                               # Modules, formats, presets, and runtime collectors
-│   ├── index.ts                       # Thin Pi entrypoint
-│   └── pi-starship.ts                 # Footer lifecycle and cached refresh
-├── dist/                              # Generated Jiti runtime
-├── scripts/build-runtime.mjs          # Runtime builder
-├── docs/                              # Configuration chat runtime and terminal handoff
-├── skills/configure-pi-starship/      # Authoritative configuration skill and references
-└── test/                              # Behavior and lifecycle coverage
-```
-
-The generated runtime is built from `src/index.ts` and does not import back into `src`.
-
 ## 🔎 Keywords
 
 Pi Coding Agent, Starship statusline, Starship TOML, terminal footer, native statusline, configuration editing, agent skill, GitHub pull request, GitLab merge request, prompt cache, cache hit rate, Pi extension

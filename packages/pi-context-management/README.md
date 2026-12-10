@@ -128,20 +128,6 @@ The extension does not read provider credentials or request headers and makes no
 - Other extensions that also handle `session_before_compact` can conflict; disable their compaction route while this extension is enabled.
 - Malformed, unsupported, or unrelated persisted entries are ignored rather than migrated or rewritten.
 
-## 🗂️ Package layout
-
-```text
-packages/pi-context-management/
-├── src/                    # Authoritative extension, tools, state, settings, and UI
-│   └── index.ts            # Thin repository entrypoint
-├── dist/                   # Generated TypeScript runtime loaded by Pi
-├── scripts/                # Deterministic runtime builder
-├── docs/                   # Detailed operating guide
-└── test/                   # Lifecycle, persistence, loader, and real-runtime coverage
-```
-
-The published package loads `dist/index.ts`; `src/index.ts` remains the authoritative repository entrypoint.
-
 ## 🔎 Keywords
 
 Pi extension, context management, context window, summary-free compaction, memory, notes, history recall.

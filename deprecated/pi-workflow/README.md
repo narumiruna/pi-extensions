@@ -494,29 +494,6 @@ It receives no feature, compatibility, or security fixes.
 
 Use the focused Plan and Goal packages for maintained behavior.
 
-## 🗂️ Package layout
-
-```text
-deprecated/pi-workflow/
-├── dist/              # Generated split TypeScript runtime loaded through Pi's Jiti loader
-├── scripts/
-│   └── build-runtime.mjs # Deterministic bundler and eager-boundary validator
-├── src/
-│   ├── index.ts       # Thin authoritative source entrypoint
-│   ├── workflow.ts    # Composition, lifecycle, and retryable first-use loaders
-│   ├── workflow-contract.ts # Lightweight shared handoff identity
-│   ├── handoff.ts     # First-use fresh linked-session Plan-to-Goal transfer
-│   ├── menu.ts        # Standard /workflow TUI and RPC manager
-│   ├── settings.ts    # Unified validated and atomic settings store
-│   ├── plan/          # Plan runtime with retryably loaded cold actions
-│   └── goal/          # Package-owned Goal runtime
-├── test/
-├── README.md
-├── LICENSE
-├── package.json
-└── tsconfig.json
-```
-
 ## 🔎 Keywords
 
 Pi extension, Pi coding agent, workflow, Plan mode, Goal mode, autonomous coding agent, read-only planning, implementation handoff, verification.

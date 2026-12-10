@@ -28,7 +28,7 @@ Try it without installing permanently:
 pi -e npm:@narumitw/pi-cache-hit-monitor
 ```
 
-Try this package locally from the repository root:
+From the repository root, try this package without a build:
 
 ```bash
 pi -e ./packages/pi-cache-hit-monitor
@@ -93,22 +93,6 @@ No collected metric is sent to the model by this extension.
 - Cost values use reported usage costs with Pi's effective model tiers and cache-write retention pricing as component fallbacks; subscription billing can differ.
 - Cache writes are included in the hit-rate denominator but are not labeled as uncached input.
 - Pi exposes a mutable cache-warming decision hook but no final decision plus completion identity, so the widget reports only confirmed persisted usage and does not guess which extension decision caused it.
-
-## 🗂️ Package layout
-
-```text
-packages/pi-cache-hit-monitor/
-├── src/
-│   ├── index.ts                # Thin Pi entrypoint
-│   ├── cache-hit-monitor.ts    # Command, lifecycle, and widget rendering
-│   └── metrics.ts              # Cache calculations and report formatting
-├── test/                       # Metrics, modes, lifecycle, and rendering coverage
-├── package.json
-├── README.md
-└── LICENSE
-```
-
-The package publishes its TypeScript source entrypoint for Pi's Jiti runtime and needs no build step.
 
 ## 🔎 Keywords
 

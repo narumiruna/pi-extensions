@@ -118,20 +118,6 @@ It adds effective snippets from `ctx.getSystemPromptOptions()` for the current a
 Pi does not expose an inactive tool's configured snippet, implementation, runtime secrets, or label through these APIs.
 Therefore, **None in the current system prompt** does not prove that an inactive tool's full definition has no snippet.
 
-## 🗂️ Package layout
-
-```text
-packages/pi-tool/
-├── src/                               # Authoritative implementation and helpers
-│   ├── index.ts                       # Thin Pi entrypoint
-│   └── tool.ts                        # Tool catalog, settings, and lifecycle
-├── dist/                              # Generated Jiti runtime
-├── scripts/build-runtime.mjs          # Runtime builder
-└── test/                              # Behavior and lifecycle coverage
-```
-
-The generated runtime is built from `src/index.ts` and does not import back into `src`.
-
 ## 🔎 Keywords
 
 Pi extension, Pi coding agent, tool browser, active tools, tool status, tool catalog, tool schema, TypeScript Pi package.

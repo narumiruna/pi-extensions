@@ -174,20 +174,6 @@ The demo loads Kit only when the command runs and is not registered in the repos
 
 The launcher and demo source are repository-only files, not part of the published library.
 
-## 🗂️ Package layout
-
-```text
-packages/pi-tui-kit/
-├── src/                               # Authored TypeScript and public API
-│   ├── index.ts                       # Public library exports
-│   ├── components/                    # Internal TUI adapters
-│   └── testing/                       # Public test-only drivers
-├── dist/                              # Published ESM and TypeScript declarations
-├── scripts/                           # Library builder and repository-only showcase
-├── docs/                              # Published reference documentation
-└── test/                              # Behavior and lifecycle coverage
-```
-
 ## 🔎 Keywords
 
 Pi library, Pi extension development, terminal UI, declarative menus, lifecycle-safe interactions, TypeScript.

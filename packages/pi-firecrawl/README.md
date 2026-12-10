@@ -233,20 +233,6 @@ Call `firecrawl_crawl` to start a crawl with Markdown extraction:
 - Discover URLs before scraping a site.
 - Combine web search with coding-agent implementation work.
 
-## 🗂️ Package layout
-
-```text
-packages/pi-firecrawl/
-├── src/                               # Authoritative implementation and helpers
-│   ├── index.ts                       # Thin Pi entrypoint
-│   └── firecrawl.ts                   # Web tools and command orchestration
-├── dist/                              # Generated Jiti runtime
-├── scripts/build-runtime.mjs          # Runtime builder
-└── test/                              # Behavior and lifecycle coverage
-```
-
-The generated runtime is built from `src/index.ts` and does not import back into `src`.
-
 ## 🔎 Keywords
 
 Pi extension, Pi coding agent, Firecrawl, web scraping, web crawling, URL discovery, web search, markdown extraction, AI research agent, TypeScript Pi tools.

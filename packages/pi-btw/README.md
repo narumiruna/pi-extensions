@@ -208,21 +208,6 @@ The file is read for every `/btw` invocation, so edits apply without `/reload`.
 - Malformed, unsupported, or oversized Mermaid diagrams remain readable as fenced source; partial parses also show a warning.
 - Pi versions before 0.85 omit the clickable jump-to-latest control.
 
-## 🗂️ Package layout
-
-```text
-packages/pi-btw/
-├── src/                               # Authoritative implementation and helpers
-│   ├── index.ts                       # Thin Pi entrypoint
-│   └── btw.ts                         # Side-thread lifecycle and command
-├── dist/                              # Generated Jiti runtime
-├── docs/                              # Workflows, appearance evidence, and core-alignment handoff
-├── scripts/build-runtime.mjs          # Runtime builder
-└── test/                              # Behavior and lifecycle coverage
-```
-
-The generated runtime is built from `src/index.ts` and does not import back into `src`.
-
 ## 🔎 Keywords
 
 Pi extension, Pi coding agent, AI coding agent, side question command, agent chat workflow, TypeScript Pi package, npm Pi extension.

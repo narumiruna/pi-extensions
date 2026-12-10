@@ -27,7 +27,7 @@ Try it without installing permanently:
 pi -e npm:@narumitw/pi-dotenv --env-file .env
 ```
 
-Try this package locally from the repository root:
+From the repository root, try this package without a build:
 
 ```bash
 pi -e ./packages/pi-dotenv --env-file .env
@@ -137,21 +137,6 @@ Pi continues to inject its own session metadata into supported shell tools.
 - `pi auth`, `pi install`, `pi remove`, `pi uninstall`, `pi update`, `pi list`, `pi config`, `--version`, and `--export` finish or branch before normal extension loading and cannot use this flag.
 - The extension loads one file and does not expand values such as `${OTHER_VARIABLE}`.
 - Use a pre-launch dotenv tool when every Pi startup stage must observe the file.
-
-## 🗂️ Package layout
-
-```text
-packages/pi-dotenv/
-├── src/
-│   ├── index.ts        # Thin Pi entrypoint
-│   └── dotenv.ts       # CLI resolution and environment loading
-├── test/               # Argument, lifecycle, failure, and provider-refresh tests
-├── package.json
-├── README.md
-└── LICENSE
-```
-
-The package publishes its TypeScript source entrypoint for Pi's Jiti runtime and needs no build step.
 
 ## 🔎 Keywords
 

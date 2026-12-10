@@ -391,10 +391,6 @@ This does not coordinate concurrent writers: do not open the same persisted sess
 Meaningful state changes and writes from Pi or other extensions can still create a branch from an old resume position.
 Plan mode does not repair existing branches; use `/tree` to return to the conversation branch if resume shows incomplete history.
 
-## 🗂️ Package layout
-
-[Source](./src/) · [Build script](./scripts/build-runtime.mjs) · [Tests](./test/)
-
 ## 🔎 Keywords
 
 Pi extension, Pi coding agent, plan mode, Codex-like plan mode, AI coding workflow, read-only planning, implementation plan.

@@ -71,28 +71,6 @@ PI_SIDEBAR_WIDTH=36 PI_SIDEBAR_MIN_TERMINAL_WIDTH=120 pi -e npm:@narumitw/pi-sid
 
 This is an overlay-style sidebar, not a true split-pane layout. It does not reserve terminal columns or shrink Pi's main conversation view. A permanent split sidebar would require a Pi core layout extension point such as `ctx.ui.setSidebar()`.
 
-## 🗂️ Package layout
-
-```txt
-deprecated/pi-sidebar/
-├── src/
-│   └── sidebar.ts
-├── README.md
-├── LICENSE
-├── tsconfig.json
-└── package.json
-```
-
-The package exposes its Pi extension through `package.json`:
-
-```json
-{
-  "pi": {
-    "extensions": ["./src/sidebar.ts"]
-  }
-}
-```
-
 ## 🔎 Keywords
 
 Pi extension, Pi coding agent, sidebar, opencode-style UI, TUI overlay, terminal UI, TypeScript Pi package.
