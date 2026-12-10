@@ -78,7 +78,7 @@ export function createFleetDebugLog(root: string, warn: () => void): FleetDebugL
         issueCount: boundedInteger(fields.issueCount, 512),
         saturated: fields.saturated,
       };
-      const bytes = Buffer.from(`${JSON.stringify(record)}\n`);
+      const bytes = Buffer.from(`\n${JSON.stringify(record)}\n`);
       if (root && bytes.length <= MAX_RECORD_BYTES && appendPrivateRecord(resolve(root), bytes)) return;
     } catch {}
     unavailable = true;

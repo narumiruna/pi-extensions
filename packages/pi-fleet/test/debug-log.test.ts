@@ -9,11 +9,17 @@ import {
   statSync,
   symlinkSync,
   writeFileSync,
+  writeSync,
 } from "node:fs";
 import { join } from "node:path";
 import { test, vi } from "vitest";
 import { createFleetDebugLog } from "../src/debug-log.js";
 import { fleetDebugFixture } from "./debug-fixture.js";
+
+vi.mock("node:fs", async (importOriginal) => {
+  const fs = await importOriginal<typeof import("node:fs")>();
+  return { ...fs, writeSync: vi.fn(fs.writeSync) };
+});
 
 const posix = process.getuid !== undefined;
 
@@ -30,7 +36,7 @@ test.skipIf(!posix)("independent writers append bounded private JSON records", (
     readFileSync(logPath, "utf8")
       .trimEnd()
       .split("\n")
-      .every((line) => Buffer.byteLength(line) + 1 <= 1024),
+      .every((line) => Buffer.byteLength(line) + 2 <= 1024),
   );
   assert.deepEqual(
     records().map(({ time, ...record }) => {
@@ -52,6 +58,40 @@ test.skipIf(!posix)("independent writers append bounded private JSON records", (
       { version: 1, pid: process.pid, event: "shutdown", outcome: "completed", durationMs: 1 },
     ],
   );
+});
+
+test.skipIf(!posix)("a short append cannot corrupt a later writer's record", async (context) => {
+  const { root, logPath } = fleetDebugFixture(context);
+  const { writeSync: actualWrite } = await vi.importActual<typeof import("node:fs")>("node:fs");
+  const warn = vi.fn();
+  const first = createFleetDebugLog(root, warn);
+  first("startup", {}, 1);
+  vi.mocked(writeSync).mockImplementationOnce((fd, bytes) => {
+    assert.ok(Buffer.isBuffer(bytes));
+    return actualWrite(fd, bytes.subarray(0, Math.floor(bytes.length / 2)));
+  });
+  first("spawn", { outcome: "partial" }, 2);
+  const partial = readFileSync(logPath, "utf8");
+  first("shutdown", {}, 3);
+  assert.equal(warn.mock.calls.length, 1);
+  assert.equal(readFileSync(logPath, "utf8"), partial);
+
+  const nextWarn = vi.fn();
+  createFleetDebugLog(root, nextWarn)("peer_list", { peerCount: 1 }, 4);
+  assert.equal(nextWarn.mock.calls.length, 0);
+  const contents = readFileSync(logPath, "utf8");
+  assert.ok(contents.startsWith(partial));
+  const events = contents
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => {
+      try {
+        return JSON.parse(line).event;
+      } catch {
+        return "incomplete";
+      }
+    });
+  assert.deepEqual(events, ["startup", "incomplete", "peer_list"]);
 });
 
 test

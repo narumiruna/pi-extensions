@@ -271,7 +271,7 @@ Pi Fleet appends one JSON object per line to the private `<getAgentDir()>/pi-fle
 {"version":1,"time":"2026-01-01T10:00:00.000Z","pid":1234,"event":"spawn","outcome":"partial","durationMs":15000,"terminal":"tmux","phase":"readiness","reason":"readiness_timeout"}
 ```
 
-Records omit invites, messages, paths, command output, and raw errors. Print and JSON modes do not write the log. On a system without private file checks, or if the directory or log fails those checks, Pi Fleet warns once and continues without logging. It does not change the unsafe file's permissions.
+Skip blank lines and incomplete records. Each append starts with a line break so a partial write does not corrupt the next record. Records omit invites, messages, paths, command output, and raw errors. Print and JSON modes do not write the log. On a system without private file checks, or if the directory or log fails those checks, Pi Fleet warns once and continues without logging. It does not change the unsafe file's permissions.
 
 To stop logging, turn **Debug mode** off and reload or close every session that has it enabled. Pi Fleet does not rotate or delete the log. After all writers stop, you can remove or archive it.
 
