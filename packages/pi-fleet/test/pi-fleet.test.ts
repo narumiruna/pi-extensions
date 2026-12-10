@@ -167,7 +167,7 @@ function memorySettingsRuntime(): FleetSettingsRuntime & {
 } {
   const state: FleetSettingsState = {
     settings: { ...DEFAULT_FLEET_SETTINGS },
-    sources: { defaultTerminal: "built-in", confirmSessionLaunch: "built-in" },
+    sources: { defaultTerminal: "built-in", confirmSessionLaunch: "built-in", launchTimeoutMs: "built-in" },
     canSave: true,
   };
   const calls = { reload: 0, flush: 0 };

@@ -6,6 +6,7 @@ import path from "node:path";
 import { type TestContext, test } from "vitest";
 import {
   createFleetSettingsRuntime,
+  createInMemoryFleetSettingsRuntime,
   DEFAULT_FLEET_SETTINGS,
   loadFleetSettings,
   normalizeFleetSettingsDocument,
@@ -39,6 +40,15 @@ test("missing settings stay side-effect free until the first explicit save", asy
   });
   assert.equal(runtime.get().settings.launchTimeoutMs, 60_000);
   assert.equal(runtime.get().sources.launchTimeoutMs, "user");
+});
+
+test("in-memory updates mark the launch timeout as user-supplied", async () => {
+  const runtime = createInMemoryFleetSettingsRuntime();
+  assert.equal(runtime.get().sources.launchTimeoutMs, "built-in");
+
+  const updated = await runtime.update({ launchTimeoutMs: 60_000 });
+  assert.equal(updated.settings.launchTimeoutMs, 60_000);
+  assert.equal(updated.sources.launchTimeoutMs, "user");
 });
 
 test("normalization accepts partial settings and rejects invalid owned values", () => {

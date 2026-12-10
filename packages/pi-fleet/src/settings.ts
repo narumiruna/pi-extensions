@@ -171,13 +171,13 @@ export function createInMemoryFleetSettingsRuntime(): FleetSettingsRuntime {
     reload: async () => freezeState(state),
     update: async (patch) => {
       const canonical = normalizePatch(patch);
+      const sources = { ...state.sources };
+      for (const field of SETTING_FIELDS) {
+        if (Object.hasOwn(canonical, field)) sources[field] = "user";
+      }
       state = {
         settings: { ...state.settings, ...canonical },
-        sources: {
-          ...state.sources,
-          ...(canonical.defaultTerminal ? { defaultTerminal: "user" as const } : {}),
-          ...(canonical.confirmSessionLaunch !== undefined ? { confirmSessionLaunch: "user" as const } : {}),
-        },
+        sources,
         canSave: true,
       };
       return freezeState(state);

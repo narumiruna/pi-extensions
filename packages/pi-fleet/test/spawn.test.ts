@@ -10,6 +10,7 @@ import {
 } from "../src/fleet-controller.js";
 import type { FleetMessage, FleetPeerDescription } from "../src/protocol.js";
 import {
+  createInMemoryFleetSettingsRuntime,
   DEFAULT_FLEET_SETTINGS,
   type FleetSettings,
   type FleetSettingsPatch,
@@ -654,14 +655,12 @@ test("pre-split failure rolls back an automatic group while readiness timeout ke
 
 test("the child readiness deadline comes from settings, not only the built-in default", async () => {
   const runtime = harness({ ready: false });
-  const controller = new FleetController(
-    runtime.mock.pi,
-    runtime.deps,
-    memorySettingsRuntime({ launchTimeoutMs: 750 }),
-  );
+  const settings = createInMemoryFleetSettingsRuntime();
+  await settings.update({ launchTimeoutMs: 1_000 });
+  const controller = new FleetController(runtime.mock.pi, runtime.deps, settings);
   const context = createMockContext({ mode: "tui", hasUI: true, confirm: async () => true });
   await controller.sessionStart({ reason: "startup" }, context.ctx);
-  await assert.rejects(controller.spawn(context.ctx, {}), /readiness timed out after 750ms/u);
+  await assert.rejects(controller.spawn(context.ctx, {}), /readiness timed out after 1000ms/u);
   assert.equal(runtime.launcherCleaned, true);
   await controller.sessionShutdown({ reason: "quit" }, context.ctx);
 });
