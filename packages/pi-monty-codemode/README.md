@@ -6,7 +6,7 @@ Run a short Python snippet from Pi in an experimental Monty sandbox.
 
 ## ✨ Features
 
-- Provides one tool, `monty-codemode`, without enabling Pi's built-in `codemode`.
+- Runs Python calculations and data transformations through the `monty-codemode` tool.
 - Accepts optional JSON data and returns the final expression with separate stdout and stderr.
 - Starts a fresh Python session for each call and applies fixed resource limits.
 
