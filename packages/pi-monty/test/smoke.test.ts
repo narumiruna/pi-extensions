@@ -82,7 +82,7 @@ test("Monty Codemode runs through Pi without native codemode", async () => {
       noExtensions: true,
       noSkills: true,
       noContextFiles: true,
-      additionalExtensionPaths: [resolve("packages/pi-monty-codemode")],
+      additionalExtensionPaths: [resolve("packages/pi-monty")],
     });
     await resourceLoader.reload();
     const loaded = resourceLoader.getExtensions();

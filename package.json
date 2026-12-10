@@ -30,7 +30,7 @@
       "./packages/pi-inline/src/index.ts",
       "./packages/pi-inspect/src/index.ts",
       "./packages/pi-lsp/src/index.ts",
-      "./packages/pi-monty-codemode/src/index.ts",
+      "./packages/pi-monty/src/index.ts",
       "./packages/pi-notes/src/index.ts",
       "./packages/pi-notify/src/index.ts",
       "./packages/pi-otel/src/index.ts",

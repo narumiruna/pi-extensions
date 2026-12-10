@@ -1,4 +1,4 @@
-# 🧮 Pi Monty Codemode
+# 🧮 Pi Monty
 
 [![npm: not published](https://img.shields.io/badge/npm-not%20published-lightgrey)](../../README.md#-releases) [![Pi extension](https://img.shields.io/badge/Pi-extension-blue)](https://pi.dev) [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](./LICENSE)
 
@@ -18,7 +18,7 @@ From the repository root, install the workspace dependencies and start Pi with o
 
 ```sh
 npm ci
-pi -ne -e ./packages/pi-monty-codemode --tools monty-codemode
+pi -ne -e ./packages/pi-monty --tools monty-codemode
 ```
 
 Pi extensions run with the Pi process's user permissions. Load only trusted packages.

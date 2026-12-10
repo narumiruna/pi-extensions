@@ -1,5 +1,5 @@
 {
-  "name": "@narumitw/pi-monty-codemode",
+  "name": "@narumitw/pi-monty",
   "version": "0.1.0",
   "description": "Experimental Pi tool for running Python in a Monty sandbox.",
   "type": "module",
@@ -47,6 +47,6 @@
   "repository": {
     "type": "git",
     "url": "https://github.com/narumiruna/pi-extensions",
-    "directory": "packages/pi-monty-codemode"
+    "directory": "packages/pi-monty"
   }
 }
