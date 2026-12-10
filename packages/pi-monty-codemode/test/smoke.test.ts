@@ -32,7 +32,7 @@ test("Monty Codemode runs through Pi without native codemode", { timeout: 20_000
   let session: AgentSession | undefined;
 
   try {
-    const cases = [
+    const cases: Parameters<typeof fauxToolCall>[1][] = [
       { code: "saved = 1\nprint(len(data['prices']))\nsum(data['prices'])", input: { prices: [100, 250, 50] } },
       { code: "saved" },
       { code: "data" },
@@ -97,7 +97,6 @@ test("Monty Codemode runs through Pi without native codemode", { timeout: 20_000
       agentDir: root,
       modelRuntime: runtime,
       model,
-      modelRegistry: registry,
       resourceLoader,
       settingsManager,
       sessionManager: SessionManager.inMemory(root),
