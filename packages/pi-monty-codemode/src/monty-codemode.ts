@@ -73,7 +73,6 @@ function toMontyInput(value: unknown, depth = 0): unknown {
     throw new ToolError("runtime", "Input numbers must be finite and integers must be JavaScript safe integers.");
   }
   if (Array.isArray(value)) return value.map((item: unknown) => toMontyInput(item, depth + 1));
-  // A Map preserves literal JSON keys instead of interpreting Monty's object type markers.
   if (value !== null && typeof value === "object") {
     return new Map(Object.entries(value).map(([key, item]) => [key, toMontyInput(item, depth + 1)]));
   }
@@ -136,7 +135,7 @@ async function run({ code, input = {} }: Static<typeof parameters>, signal?: Abo
     } catch {
       throw new ToolError(
         "internal",
-        "Monty could not load. Run npm ci --ignore-scripts in .pi/extensions/monty-codemode.",
+        "Monty could not load. Run npm ci at the workspace root, or reinstall the package with optional dependencies enabled.",
       );
     }
 
