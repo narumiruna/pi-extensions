@@ -1,5 +1,5 @@
 import { createInterface } from "node:readline";
-import { consumeLaunchEnvelope } from "../src/launch-envelope.js";
+import { consumeLaunchEnvelope, FLEET_LAUNCH_ENV_KEYS } from "../src/launch-envelope.js";
 import { FLEET_PROTOCOL_VERSION, parseInvite } from "../src/protocol.js";
 import { FleetTransport } from "../src/transport.js";
 
@@ -31,7 +31,7 @@ process.stdout.write(
     type: "ready",
     cwd: process.cwd(),
     launchId: envelope.launchId,
-    environmentConsumed: process.env.PI_FLEET_INVITE === undefined,
+    environmentConsumed: FLEET_LAUNCH_ENV_KEYS.every((key) => process.env[key] === undefined),
   })}\n`,
 );
 const lines = createInterface({ input: process.stdin });

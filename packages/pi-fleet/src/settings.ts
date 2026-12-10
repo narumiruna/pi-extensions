@@ -3,7 +3,7 @@ import { constants } from "node:fs";
 import { lstat, mkdir, open, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
-import type { FleetTerminalPreference } from "./terminal.js";
+import { type FleetTerminalPreference, isFleetTerminal } from "./terminal.js";
 
 export const FLEET_SETTINGS_FILE = "pi-fleet.json";
 export const MAX_FLEET_SETTINGS_BYTES = 64 * 1024;
@@ -94,15 +94,7 @@ export function normalizeFleetSettingsDocument(value: unknown): NormalizedFleetS
   const sources = builtInSources();
 
   if (Object.hasOwn(value, "defaultTerminal")) {
-    if (
-      value.defaultTerminal !== "auto" &&
-      value.defaultTerminal !== "tmux" &&
-      value.defaultTerminal !== "ghostty" &&
-      value.defaultTerminal !== "zellij" &&
-      value.defaultTerminal !== "herdr"
-    ) {
-      return undefined;
-    }
+    if (value.defaultTerminal !== "auto" && !isFleetTerminal(value.defaultTerminal)) return undefined;
     settings.defaultTerminal = value.defaultTerminal;
     sources.defaultTerminal = "user";
   }

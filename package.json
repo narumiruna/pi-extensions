@@ -70,6 +70,7 @@
     "showcase:tui-kit": "node ./packages/pi-tui-kit/scripts/showcase.mjs",
     "smoke:chat-network": "node ./scripts/run-pi-chat-network-smoke.mjs",
     "smoke:pi-fleet:ghostty": "cd packages/pi-fleet && tsc -p tsconfig.process-smoke.json && node ../../node_modules/.cache/pi-fleet-process/scripts/ghostty-smoke.js",
+    "smoke:pi-fleet:rex": "cd packages/pi-fleet && tsc -p tsconfig.process-smoke.json && node ../../node_modules/.cache/pi-fleet-process/scripts/rex-smoke.js",
     "package:doctor": "node ./scripts/run-package-workflow.mjs doctor",
     "package:doctor-all": "node ./scripts/run-package-workflow.mjs doctor-all",
     "package:install": "node ./scripts/run-package-workflow.mjs install",

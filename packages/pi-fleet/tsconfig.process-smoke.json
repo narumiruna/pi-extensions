@@ -5,5 +5,10 @@
     "outDir": "../../node_modules/.cache/pi-fleet-process",
     "rootDir": "."
   },
-  "include": ["test/transport-peer-fixture.ts", "test/launch-child-fixture.ts", "scripts/ghostty-smoke.ts"]
+  "include": [
+    "test/transport-peer-fixture.ts",
+    "test/launch-child-fixture.ts",
+    "scripts/ghostty-smoke.ts",
+    "scripts/rex-smoke.ts"
+  ]
 }

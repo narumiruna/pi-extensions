@@ -14,7 +14,8 @@
     "tmux",
     "ghostty",
     "zellij",
-    "herdr"
+    "herdr",
+    "rex"
   ],
   "files": [
     "src",

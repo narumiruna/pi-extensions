@@ -3,11 +3,10 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { Type } from "typebox";
 import type { FleetSnapshot, SpawnSessionInput, SpawnSessionResult } from "./fleet-controller.js";
 import type { FleetMessage } from "./protocol.js";
-import { terminalLabel } from "./terminal.js";
+import { FLEET_TERMINALS, type FleetTerminal, terminalLabel } from "./terminal.js";
 import { safeTerminalLine } from "./text.js";
 import type { FleetDeliveryAck } from "./transport.js";
 
-const TERMINALS = ["tmux", "ghostty", "zellij", "herdr"] as const;
 const DIRECTIONS = ["right", "down", "left", "up"] as const;
 const BUS_ACTIONS = ["list", "send", "reply"] as const;
 const SEND_MODES = ["notify", "request"] as const;
@@ -32,8 +31,8 @@ export interface FleetToolController {
 const spawnSchema = Type.Object(
   {
     terminal: Type.Optional(
-      Type.Unsafe<(typeof TERMINALS)[number]>(
-        StringEnum(TERMINALS, {
+      Type.Unsafe<FleetTerminal>(
+        StringEnum(FLEET_TERMINALS, {
           description:
             "Explicit terminal split backend override; omission uses the configured Pi Fleet preference, which may resolve automatically",
         }),
