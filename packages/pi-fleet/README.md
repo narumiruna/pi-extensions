@@ -273,7 +273,7 @@ Pi Fleet appends one JSON object per line to the private `<getAgentDir()>/pi-fle
 
 Records omit invites, messages, paths, command output, and raw errors. Print and JSON modes do not write the log. On a system without private file checks, or if the directory or log fails those checks, Pi Fleet warns once and continues without logging. It does not change the unsafe file's permissions.
 
-To stop logging, turn **Debug mode** off and reload or close every session that has it enabled. Pi Fleet does not rotate or delete the log. After all writers stop, remove it or move it outside any sync directory. Pi Sync versions that protect `pi-fleet.log` keep it local even with re-inclusion rules. If using an older Pi Sync, upgrade or explicitly exclude the root log before enabling Debug mode.
+To stop logging, turn **Debug mode** off and reload or close every session that has it enabled. Pi Fleet does not rotate or delete the log. After all writers stop, you can remove or archive it.
 
 ## 🔒 Security and privacy
 

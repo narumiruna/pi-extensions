@@ -14,11 +14,8 @@ import {
 } from "../src/engine/sync/sync-policy.js";
 
 const directory = { scope: "agent-directory", include: [], reinclude: ["**"] } as const;
-const privateLogs = ["pi-sync.log", "pi-fleet.log"];
-
-function aliases(name: string): string[] {
-  return [name, name.toUpperCase(), `${name}/path`, `${name}.`, `${name}:stream`];
-}
+const error = /local-only pi-sync\.log\. Review the old snapshot/u;
+const aliases = ["pi-sync.log", "PI-SYNC.LOG", "pi-sync.log/path", "pi-sync.log.", "pi-sync.log:stream"];
 
 function oldSnapshot(path: string): Snapshot {
   const content = Buffer.from("foreign data");
@@ -34,22 +31,21 @@ function oldSnapshot(path: string): Snapshot {
   };
 }
 
-test.each(privateLogs)("directory policy keeps root %s local despite broad re-inclusion", (name) => {
+test("directory policy keeps the root log local despite broad re-inclusion", () => {
   const matches = configuredSnapshotPathMatcher(directory);
   const traverse = compileSyncPolicyTraversal(directory);
   assert.equal(matches("portable.md"), true);
-  for (const alias of aliases(name)) {
+  for (const alias of aliases) {
     assert.equal(matches(alias), false, alias);
     assert.equal(traverse(alias), false, alias);
     assert.equal(isDeniedPath(alias), true, alias);
     assert.throws(() => normalizeSyncInclude([alias]), /cannot be synced/u, alias);
   }
-  assert.equal(isDeniedPath(`notes/${name}`), false);
+  for (const _name of ["pi-sync.log", "PI-SYNC.LOG"]) assert.equal(isDeniedPath("notes/pi-sync.log"), false);
 });
 
-test.each(privateLogs)("old object and Git snapshots containing %s are rejected before applying", async (name) => {
-  const error = { message: `Snapshot contains the local-only ${name}. Review the old snapshot before retrying sync.` };
-  for (const alias of aliases(name)) {
+test("old object and Git snapshots containing the log are rejected without applying or rewriting", async () => {
+  for (const alias of aliases) {
     const snapshot = oldSnapshot(alias);
     await assert.rejects(decodeSnapshot(gzipSync(JSON.stringify(snapshot))), error);
     await assert.rejects(encodeSnapshot(snapshot), error);
@@ -70,6 +66,6 @@ test.each(privateLogs)("old object and Git snapshots containing %s are rejected 
       error,
     );
   }
-  const portable = oldSnapshot(`notes/${name}`);
+  const portable = oldSnapshot("notes/pi-sync.log");
   assert.deepEqual(await decodeSnapshot(await encodeSnapshot(portable)), portable);
 });
