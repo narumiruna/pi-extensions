@@ -37,7 +37,16 @@ type Screen =
   | "status"
   | "help"
   | "leave";
-type Action = "spawn" | "start" | "join" | "send" | "setTerminal" | "setConfirmation" | "setPolicy" | "leave";
+type Action =
+  | "spawn"
+  | "start"
+  | "join"
+  | "send"
+  | "setTerminal"
+  | "setConfirmation"
+  | "setDebug"
+  | "setPolicy"
+  | "leave";
 
 const DIRECTION_OPTIONS = ["Right", "Down", "Left", "Up"] as const;
 
@@ -127,6 +136,15 @@ export function createFleetMenu(source: FleetMenuSource) {
             currentValue: state.settings.confirmSessionLaunch ? "Ask" : "Skip",
             values: ["Ask", "Skip"],
             action: "setConfirmation",
+          },
+          {
+            id: "debug",
+            label: "Debug mode",
+            description:
+              "Write to pi-fleet.log and enable pi_fleet_debug. Changes apply on /reload or next session start.",
+            currentValue: state.settings.debug ? "On" : "Off",
+            values: ["Off", "On"],
+            action: "setDebug",
           },
         ],
       }),
@@ -275,6 +293,14 @@ export function createFleetMenu(source: FleetMenuSource) {
           signal,
           { confirmSessionLaunch: value !== "Skip" },
           `Confirm new sessions: ${value}.`,
+        ),
+      setDebug: ({ ctx, signal, value }) =>
+        saveSettingsPatch(
+          source,
+          ctx,
+          signal,
+          { debug: value === "On" },
+          `Debug mode: ${value} on next session start or /reload.`,
         ),
       setPolicy: async ({ ctx, signal, itemId }) => {
         const allow = itemId === "allow";

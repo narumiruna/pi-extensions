@@ -1,5 +1,5 @@
 import path from "node:path";
-import { DEBUG_LOG_FILENAME, isDebugLogPath, isDeniedPath, toPosix } from "../paths.js";
+import { isDeniedPath, localDebugLogName, toPosix } from "../paths.js";
 import { retiredIgnorePolicy } from "../settings/retired-ignore-policy.js";
 import type { DirectoryScope, Snapshot, SnapshotSelection } from "../snapshot/snapshot-types.js";
 import { compilePathRules, compileSyncExclude, normalizeSyncExclude, sameSyncExclude } from "./exclude-policy.js";
@@ -215,10 +215,9 @@ export function validateSnapshotSelection(snapshot: Pick<Snapshot, "version" | "
 }
 
 export function assertSnapshotPathExcludesDebugLog(filePath: unknown) {
-  if (typeof filePath === "string" && isDebugLogPath(filePath))
-    throw new Error(
-      `Snapshot contains the local-only ${DEBUG_LOG_FILENAME}. Review the old snapshot before retrying sync.`,
-    );
+  const filename = typeof filePath === "string" ? localDebugLogName(filePath) : undefined;
+  if (filename)
+    throw new Error(`Snapshot contains the local-only ${filename}. Review the old snapshot before retrying sync.`);
 }
 
 export function assertSnapshotExcludesDebugLog(snapshot: Pick<Snapshot, "files">) {

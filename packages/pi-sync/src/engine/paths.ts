@@ -2,9 +2,11 @@ import path from "node:path";
 
 export const DEBUG_LOG_FILENAME = "pi-sync.log";
 
-export function isDebugLogPath(relativePath: string) {
+export function localDebugLogName(relativePath: string): string | undefined {
   const root = relativePath.split(/[/\\:]/u, 1)[0].toLowerCase();
-  return root.startsWith(DEBUG_LOG_FILENAME) && /^[ .]*$/u.test(root.slice(DEBUG_LOG_FILENAME.length));
+  return [DEBUG_LOG_FILENAME, "pi-fleet.log"].find(
+    (filename) => root.startsWith(filename) && /^[ .]*$/u.test(root.slice(filename.length)),
+  );
 }
 
 export function isDeniedPath(relativePath: string) {
@@ -13,7 +15,7 @@ export function isDeniedPath(relativePath: string) {
   const segments = lower.split("/");
   const base = path.posix.basename(lower);
   return (
-    isDebugLogPath(normalized) ||
+    localDebugLogName(normalized) !== undefined ||
     segments.includes("node_modules") ||
     segments.includes(".git") ||
     segments.includes(".pisync") ||

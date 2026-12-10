@@ -1,13 +1,15 @@
 import { randomBytes } from "node:crypto";
 import { realpath, stat } from "node:fs/promises";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import type {
   ExtensionAPI,
   ExtensionContext,
   SessionShutdownEvent,
   SessionStartEvent,
 } from "@earendil-works/pi-coding-agent";
+import { createFleetDebugLog, type FleetDebugFields, type FleetDebugLog, recordedAckCode } from "./debug-log.js";
 import { consumeLaunchEnvelope, type FleetLaunchEnvelope, launchEnvelopeEnvironment } from "./launch-envelope.js";
+import type { TerminalDiagnosis } from "./launch-runtime.js";
 import type { PiLauncher } from "./launcher.js";
 import type { PiInvocation } from "./pi-invocation.js";
 import {
@@ -28,6 +30,7 @@ import { FLEET_MESSAGE_TYPE, type FleetMessageDetails } from "./renderer.js";
 import {
   createInMemoryFleetSettingsRuntime,
   DEFAULT_LAUNCH_TIMEOUT_MS,
+  type FleetSettings,
   type FleetSettingsRuntime,
 } from "./settings.js";
 import {
@@ -36,6 +39,7 @@ import {
   normalizeTerminal,
   resolveTerminalPreference,
   type TerminalSplitDirection,
+  terminalCheckFailure,
   terminalLabel,
 } from "./terminal.js";
 import { normalizeOptionalText, safeError, safeTerminalLine } from "./text.js";
@@ -117,6 +121,13 @@ export interface FleetSnapshot {
   discoverySaturated?: boolean;
 }
 
+export type FleetDebugStatus = Pick<FleetSettings, "defaultTerminal" | "launchTimeoutMs" | "confirmSessionLaunch"> & {
+  settingsInvalid: boolean;
+  joined: boolean;
+  acceptsRequests: boolean;
+  terminal: TerminalDiagnosis;
+};
+
 export interface SpawnSessionInput {
   terminal?: FleetTerminal;
   direction?: TerminalSplitDirection;
@@ -169,6 +180,7 @@ export class FleetController {
   private membershipMutation: Promise<void> = Promise.resolve();
   private readonly ownedTasks = new Set<Promise<unknown>>();
   private readonly deps: FleetSessionDependencies;
+  private debugLog: FleetDebugLog | undefined;
 
   constructor(
     private readonly pi: ExtensionAPI,
@@ -188,23 +200,39 @@ export class FleetController {
     this.activeContext = ctx;
     const owner = ctx.sessionManager;
     const ownerGeneration = this.generation;
+    this.debugLog = undefined;
+    const startup = performance.now();
+    const trace: FleetDebugFields = {};
     let envelope: FleetLaunchEnvelope | undefined;
     try {
       envelope = consumeLaunchEnvelope(this.deps.environment);
     } catch (error) {
       this.notify(ctx, `Pi Fleet ignored an invalid launch envelope: ${safeError(error)}`, "error");
+      trace.outcome = "failed";
+      trace.reason = "invalid_launch_envelope";
     }
     try {
       const settings = await this.settings.reload(this.controller.signal);
       if (!this.isCurrent(owner, ownerGeneration)) return;
       if (settings.issue) this.notify(ctx, settings.issue.message, "warning");
+      else if (settings.settings.debug && (ctx.mode === "tui" || ctx.mode === "rpc")) {
+        const path = this.settings.getPath();
+        this.debugLog = createFleetDebugLog(path ? dirname(path) : "", () => {
+          this.notify(
+            ctx,
+            "Pi Fleet could not write its private debug log. Check the agent directory and run /reload.",
+            "warning",
+          );
+        });
+      }
     } catch (error) {
       if (!this.isCurrent(owner, ownerGeneration)) return;
       this.notify(ctx, `Pi Fleet could not load settings: ${safeError(error)}`, "error");
     }
+    const log = this.debugLog;
     const handoff = event.reason === "reload" ? takeReloadHandoff(owner, this.deps.now()) : undefined;
-    if (!envelope && !handoff) return;
     try {
+      if (!envelope && !handoff) return;
       if (envelope?.childName) this.pi.setSessionName(envelope.childName);
       if (envelope?.model) {
         const model = ctx.modelRegistry.find(envelope.model.provider, envelope.model.id);
@@ -233,9 +261,13 @@ export class FleetController {
       );
     } catch (error) {
       if (this.isCurrent(owner, ownerGeneration)) {
+        trace.outcome = "failed";
+        trace.reason = "launch_group_failed";
         this.notify(ctx, `Pi Fleet could not join the launch group: ${safeError(error)}`, "error");
         await this.leaveGroupInternal();
       }
+    } finally {
+      if (log === this.debugLog) log?.("startup", trace, performance.now() - startup);
     }
   }
 
@@ -251,12 +283,56 @@ export class FleetController {
         expiresAt: this.deps.now() + RELOAD_HANDOFF_TTL_MS,
       });
     }
+    const log = this.debugLog;
+    const started = performance.now();
+    let outcome: FleetDebugFields["outcome"] = "completed";
     try {
       await this.cleanupActive(event.reason === "reload");
+    } catch (error) {
+      outcome = "failed";
+      throw error;
     } finally {
+      log?.("shutdown", { outcome }, performance.now() - started);
       this.clearStatus(ctx);
       await this.settings.flush();
     }
+  }
+
+  isDebugEnabled(ctx: ExtensionContext): boolean {
+    return !!this.debugLog && (ctx.mode === "tui" || ctx.mode === "rpc") && this.isCurrent(ctx);
+  }
+
+  async diagnose(ctx: ExtensionContext, terminal?: FleetTerminal, signal?: AbortSignal): Promise<FleetDebugStatus> {
+    if (!this.isDebugEnabled(ctx)) throw new Error("Pi Fleet debug requires a session started with Debug mode on.");
+    const generation = this.generation;
+    const operationSignal = combineSignals(signal, this.controller.signal);
+    const validate = () => {
+      operationSignal.throwIfAborted();
+      if (!this.isCurrent(ctx.sessionManager, generation)) throw staleError();
+    };
+    validate();
+    const { createTerminalPort, defaultLaunchDependencies, diagnoseTerminal } = await import("./launch-runtime.js");
+    validate();
+    const { settings, issue } = this.settings.get();
+    const launch = this.injectedDependencies ?? defaultLaunchDependencies(this.pi);
+    const diagnosis = await diagnoseTerminal(
+      (backend) => createTerminalPort(launch, backend),
+      settings.defaultTerminal,
+      terminal,
+      this.deps.environment,
+      process.platform,
+      operationSignal,
+    );
+    validate();
+    return {
+      defaultTerminal: settings.defaultTerminal,
+      launchTimeoutMs: settings.launchTimeoutMs,
+      confirmSessionLaunch: settings.confirmSessionLaunch,
+      settingsInvalid: !!issue,
+      joined: !!this.membership,
+      acceptsRequests: this.membership?.acceptsRequests ?? false,
+      terminal: diagnosis,
+    };
   }
 
   get sessionSignal(): AbortSignal {
@@ -313,7 +389,17 @@ export class FleetController {
     this.membership.transport.setAcceptsRequests(value);
   }
 
-  async snapshot(signal?: AbortSignal): Promise<FleetSnapshot> {
+  snapshot(signal?: AbortSignal): Promise<FleetSnapshot> {
+    return this.observe("peer_list", signal, async (trace) => {
+      const result = await this.snapshotOwned(signal);
+      trace.peerCount = result.peers.length;
+      trace.issueCount = result.discoveryIssues?.length ?? 0;
+      trace.saturated = result.discoverySaturated ?? false;
+      return result;
+    });
+  }
+
+  private async snapshotOwned(signal?: AbortSignal): Promise<FleetSnapshot> {
     if (!this.activeSessionManager || this.controller.signal.aborted) throw staleError();
     const membership = this.membership;
     if (!membership) return { connected: false, acceptsRequests: false, peers: [] };
@@ -349,7 +435,18 @@ export class FleetController {
     };
   }
 
-  async send(
+  send(...[ctx, options, signal]: Parameters<FleetController["sendOwned"]>): ReturnType<FleetController["sendOwned"]> {
+    return this.observe("delivery", signal, async (trace) => {
+      const result = await this.sendOwned(ctx, options, signal);
+      const { accepted, duplicate, code } = result.acknowledgement;
+      trace.outcome = duplicate ? "duplicate" : accepted ? "accepted" : "rejected";
+      const reason = recordedAckCode(code);
+      if (reason) trace.reason = reason;
+      return result;
+    });
+  }
+
+  private async sendOwned(
     ctx: ExtensionContext,
     options: {
       targetSessionId: string;
@@ -391,14 +488,16 @@ export class FleetController {
   }
 
   spawn(ctx: ExtensionContext, input: SpawnSessionInput, signal?: AbortSignal): Promise<SpawnSessionResult> {
-    return this.track(this.spawnOwned(ctx, input, signal));
+    return this.track(this.observe("spawn", signal, (trace) => this.spawnOwned(ctx, input, trace, signal)));
   }
 
   private async spawnOwned(
     ctx: ExtensionContext,
     input: SpawnSessionInput,
+    trace: FleetDebugFields,
     signal?: AbortSignal,
   ): Promise<SpawnSessionResult> {
+    trace.phase = "terminal_resolution";
     this.assertCurrentContext(ctx);
     if (ctx.mode !== "tui" && ctx.mode !== "rpc") {
       throw new Error("session_spawn is supported only in TUI or RPC mode");
@@ -413,8 +512,10 @@ export class FleetController {
       input.terminal !== undefined
         ? normalizeTerminal(input.terminal)
         : resolveTerminalPreference(launchSettings.defaultTerminal, this.deps.environment);
+    trace.terminal = terminal;
     const selectedTerminalLabel = terminalLabel(terminal);
     const direction = input.direction ?? "right";
+    trace.phase = "cwd_validation";
     const cwd = await this.resolveSpawnCwd(ctx, input.cwd);
     if (!this.isCurrent(owner, ownerGeneration)) throw staleError();
     const task = normalizeOptionalText(input.task, "task", MAX_MESSAGE_BYTES);
@@ -422,22 +523,16 @@ export class FleetController {
     const kickoffCapability = this.deps.randomId("kickoff");
     const name = normalizeOptionalText(input.name, "name", 200) ?? `Fleet ${launchId.slice(-6)}`;
     throwIfAborted(operationSignal, "Pi Fleet launch aborted");
-    const { createTerminalLaunchError, defaultLaunchDependencies, isTerminalLaunchError } = await import(
-      "./launch-runtime.js"
-    );
+    trace.phase = "preflight";
+    const { createTerminalLaunchError, createTerminalPort, defaultLaunchDependencies, isTerminalLaunchError } =
+      await import("./launch-runtime.js");
     if (!this.isCurrent(owner, ownerGeneration)) throw staleError();
     throwIfAborted(operationSignal, "Pi Fleet launch aborted");
     const launch = this.injectedDependencies ?? defaultLaunchDependencies(this.pi);
-    const terminalFactory = {
-      tmux: "createTmux",
-      ghostty: "createGhostty",
-      zellij: "createZellij",
-      herdr: "createHerdr",
-      rex: "createRex",
-    } as const;
-    const terminalAdapter = launch[terminalFactory[terminal]]();
+    const terminalAdapter = createTerminalPort(launch, terminal);
     const terminalVersion = await terminalAdapter.assertAvailable(operationSignal);
     if (!this.isCurrent(owner, ownerGeneration)) throw staleError();
+    trace.phase = "confirmation";
     if (launchSettings.confirmSessionLaunch) {
       const confirmed = await ctx.ui.confirm(
         "Create a new Pi session?",
@@ -462,10 +557,12 @@ export class FleetController {
     let launcher: PiLauncher | undefined;
     const statusToken = this.beginStatus(ctx, `fleet: launching ${selectedTerminalLabel} split`);
     try {
+      trace.phase = "membership";
       const membership = await this.claimSpawnMembership(ctx, operationSignal, rollbackOwner);
       claimedMembership = membership;
       if (!this.isCurrent(owner, ownerGeneration)) throw staleError();
       throwIfAborted(operationSignal, "Pi Fleet launch aborted");
+      trace.phase = "launcher";
       const directory = membership.transport.endpointManifest?.directory;
       if (!directory) throw new Error("Pi Fleet runtime directory is unavailable");
       const invocation = launch.resolveInvocation(["--name", name]);
@@ -495,6 +592,7 @@ export class FleetController {
       );
       if (!this.isCurrent(owner, ownerGeneration)) throw staleError();
       throwIfAborted(operationSignal, "Pi Fleet launch aborted");
+      trace.phase = "split";
       const split = await terminalAdapter.spawnSplit({
         direction,
         cwd,
@@ -507,6 +605,7 @@ export class FleetController {
       terminalId = split.terminalId;
       actualTerminalVersion = split.version;
       this.updateStatus(statusToken, "fleet: waiting for child session");
+      trace.phase = "readiness";
       const child = await this.waitForChild(
         launchId,
         operationSignal,
@@ -516,6 +615,7 @@ export class FleetController {
       );
       let kickoffAccepted = false;
       if (task) {
+        trace.phase = "kickoff";
         const self = membership.transport.peerDescription;
         const issuedAt = this.deps.now();
         const kickoff: FleetMessage = {
@@ -537,6 +637,8 @@ export class FleetController {
           throw staleError();
         }
         if (!acknowledgement.accepted) {
+          const reason = recordedAckCode(acknowledgement.code);
+          if (reason) trace.reason = reason;
           throw createTerminalLaunchError(
             terminal,
             `${selectedTerminalLabel} created the split, but the child rejected its first task: ${safeTerminalLine(acknowledgement.error ?? "unknown reason")}`,
@@ -546,6 +648,7 @@ export class FleetController {
         }
         kickoffAccepted = true;
       }
+      trace.phase = "ready";
       return {
         sessionId: child.sessionId,
         ...(child.name ? { name: child.name } : {}),
@@ -558,6 +661,8 @@ export class FleetController {
       };
     } catch (error) {
       const partial = splitCreated || (isTerminalLaunchError(error) && error.splitCreated);
+      if (partial) trace.outcome = "partial";
+      if (error instanceof ReadinessTimeout) trace.reason = "readiness_timeout";
       if (!partial && claimedMembership?.rollbackLaunch === rollbackOwner && this.membership === claimedMembership) {
         await this.leaveGroupInternal();
       }
@@ -610,7 +715,11 @@ export class FleetController {
     });
   }
 
-  private async startGroupOwned(
+  private startGroupOwned(...args: Parameters<FleetController["connectGroup"]>): Promise<Membership> {
+    return this.observe("group_connect", args[4], () => this.connectGroup(...args));
+  }
+
+  private async connectGroup(
     group: FleetGroup,
     invite: string,
     acceptsRequests: boolean,
@@ -735,7 +844,7 @@ export class FleetController {
       if (child) return child;
       await this.deps.sleep(DEFAULT_POLL_INTERVAL_MS, signal);
     }
-    throw new Error(`Pi Fleet child readiness timed out after ${timeoutMs}ms`);
+    throw new ReadinessTimeout(`Pi Fleet child readiness timed out after ${timeoutMs}ms`);
   }
 
   private async resolveSpawnCwd(ctx: ExtensionContext, value?: string): Promise<string> {
@@ -757,6 +866,7 @@ export class FleetController {
   private async cleanupActive(_reloading: boolean): Promise<void> {
     this.generation += 1;
     this.controller.abort();
+    this.debugLog = undefined;
     let cleanupError: unknown;
     try {
       await this.leaveGroupInternal();
@@ -774,12 +884,38 @@ export class FleetController {
     return this.mutateMembership(async () => {
       const membership = this.membership;
       this.membership = undefined;
-      try {
-        await membership?.transport.stop();
-      } finally {
-        membership?.group.secret.fill(0);
-      }
+      if (!membership) return;
+      await this.observe("group_leave", undefined, async () => {
+        try {
+          await membership.transport.stop();
+        } finally {
+          membership.group.secret.fill(0);
+        }
+      });
     });
+  }
+
+  private async observe<T>(
+    event: Parameters<FleetDebugLog>[0],
+    signal: AbortSignal | undefined,
+    operation: (trace: FleetDebugFields) => Promise<T>,
+  ): Promise<T> {
+    const trace: FleetDebugFields = {};
+    const log = this.debugLog;
+    if (!log) return operation(trace);
+    const started = performance.now();
+    try {
+      return await operation(trace);
+    } catch (error) {
+      trace.outcome ??=
+        signal?.aborted || (error instanceof Error && error.name === "AbortError") ? "cancelled" : "failed";
+      if (trace.outcome === "failed" && (trace.phase === "preflight" || trace.phase === "terminal_resolution")) {
+        trace.reason = terminalCheckFailure(error);
+      }
+      throw error;
+    } finally {
+      if (log === this.debugLog) log(event, trace, performance.now() - started);
+    }
   }
 
   private mutateMembership<T>(operation: () => Promise<T>): Promise<T> {
@@ -901,6 +1037,8 @@ function abortError(message: string): Error {
   error.name = "AbortError";
   return error;
 }
+
+class ReadinessTimeout extends Error {}
 
 function staleError(): Error {
   return new Error("Pi Fleet session is stale");

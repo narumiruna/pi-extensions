@@ -6,7 +6,7 @@ import { FLEET_MESSAGE_TYPE, renderFleetMessage } from "./renderer.js";
 import { createFleetSettingsRuntime, type FleetSettingsRuntime } from "./settings.js";
 import { terminalLabel } from "./terminal.js";
 import { safeError, safeTerminalLine } from "./text.js";
-import { registerFleetTools } from "./tools.js";
+import { registerFleetDebugTool, registerFleetTools } from "./tools.js";
 
 const USAGE = "Usage: /fleet or /fleet <pifleet:v1:invite>";
 
@@ -29,6 +29,7 @@ export function createPiFleetExtension(dependencies: PiFleetDependencies = {}): 
 
     pi.on("session_start", async (event, ctx) => {
       await controller.sessionStart(event, ctx);
+      if (controller.isDebugEnabled(ctx)) registerFleetDebugTool(pi, controller);
     });
     pi.on("session_shutdown", async (event, ctx) => {
       await controller.sessionShutdown(event, ctx);
