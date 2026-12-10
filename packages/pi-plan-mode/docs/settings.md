@@ -246,7 +246,7 @@ The JSON schema and settings file do not need migration.
 
 Segments that do not match still use the built-in fail-closed reviewed policy.
 That default policy includes Git `status`, `log`, `diff`, `show`, `branch`, `remote`, `ls-files`, and `grep`, with command-specific argument checks.
-It rejects output and input redirects, shell expansion and substitution, explicit pager or browser requests, explicit external diff, textconv, filter, or signature helpers, mutating flags, malformed command layouts, and any parsed chain containing an unsafe segment.
+It rejects output and input redirects, shell expansion and substitution (except the fixed `rg` file lists below), explicit pager or browser requests, explicit external diff, textconv, filter, or signature helpers, mutating flags, malformed command layouts, and any parsed chain containing an unsafe segment.
 Read-dominant Git validators accept ordinary inspection flags without requiring `--no-textconv` or `--no-ext-diff`; Git may therefore invoke a helper configured by the user or trusted repository even when the command does not request one explicitly.
 Use the negative flags when you want to suppress those configured helpers.
 Mixed read/write surfaces remain narrower: use `git remote show -n` to avoid invoking a transport helper, while mutating `branch` and `remote` forms remain blocked unless explicitly trusted through `safeSubcommands`.
@@ -255,6 +255,16 @@ Read-only does not mean private: Git inspection can expose repository history an
 A built-in-policy `git -C <path>` inspection is accepted only when the path keeps Git in Pi's current working directory.
 The default policy reduces accidental mutation and cross-repository executable configuration; configured `safeSubcommands` bypass command and argument protection only within matching segments.
 A non-object `safeSubcommands`, empty command or subcommand string, non-array value, or non-string entry invalidates the entire settings file and triggers the normal warning/default fallback on session start.
+
+#### Fixed file lists in `rg`
+
+When Plan mode permits native `bash`, it can rewrite a fixed file list such as `rg -n 'entry' src/{index,tools}.ts` to `rg -n 'entry' 'src/index.ts' 'src/tools.ts'`. You do not need `safeSubcommands` for this form.
+
+- Use `rg` with optional `-n`, then a non-empty, single-quoted pattern that does not start with `-`, then unquoted literal relative paths.
+- Put at most one comma-separated group in each file name, after a directory prefix. Use ASCII letters, digits, underscores, dots, and hyphens in path components. Components must not start with a hyphen or be `.` or `..`.
+- Use at most 32 alternatives per group and 128 expanded paths per Bash call. Ranges, nested groups, wildcards, and variables stay unsupported by the built-in policy.
+
+Plan mode keeps path order and checks the whole command, including pipelines and command lists, before running it. It does not rewrite commands already accepted by the policy, or apply this rewrite to PowerShell or to an extension that overrides `bash`.
 
 ### Thinking level
 

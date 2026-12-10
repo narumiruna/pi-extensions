@@ -151,7 +151,8 @@ It also accepts `hostname` without arguments and local Windows `tasklist` querie
 Reviewed Git inspections may place `--no-pager` or `--no-optional-locks` before the accepted subcommand. For example, `git --no-optional-locks status --short` skips optional work that requires a Git lock.
 They may also place one or more complete `-C <path>` pairs before the accepted subcommand only when every path is `.` or the exact current Pi working directory.
 Other targets are rejected so `git -C` cannot introduce executable configuration, hooks, filters, signing programs, or lazy-fetch remotes from another repository.
-It rejects output/input redirects, shell expansion, substitutions, subshells, background jobs, incomplete or directory-changing `-C` pairs, other Git global options, Git config overrides, mutating flags, dependency changes, editors, and unknown commands.
+For native `bash`, Plan mode can rewrite fixed file lists in `rg`, for example `rg -n 'entry' src/{index,tools}.ts`. It replaces the group with individual paths and checks the entire rewritten command before running it. See [fixed file lists in `rg`](./docs/settings.md#fixed-file-lists-in-rg) for the supported form.
+The built-in policy rejects other shell expansion, output/input redirects, substitutions, subshells, background jobs, incomplete or directory-changing `-C` pairs, other Git global options, Git config overrides, mutating flags, dependency changes, editors, and unknown commands.
 
 Limited `powershell` uses a separate fail-closed PowerShell policy, including when an extension overrides the canonical `powershell` tool name.
 It accepts canonical inspection cmdlets such as `Get-ChildItem`, `Get-Content`, `Get-Item`, `Get-Location`, `Resolve-Path`, `Select-String`, `Test-Path`, `Measure-Object`, `Sort-Object`, `Format-List`, `Format-Table`, `Out-String`, and `Write-Output`.

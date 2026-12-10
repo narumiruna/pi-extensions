@@ -155,8 +155,73 @@ export function findBlockedCommandSegment(
   platform: NodeJS.Platform = process.platform,
 ): string | undefined {
   const segments = splitShellSegments(command);
-  if (!segments || segments.length === 0) return command.trim() || "(empty command)";
-  return segments.find((segment) => !isSafeSegment(segment, safeSubcommands, workingDirectory, platform));
+  if (!segments) return command.trim() || "(empty command)";
+  for (const { start, end } of segments) {
+    const segment = command.slice(start, end).trim();
+    if (!isSafeSegment(segment, safeSubcommands, workingDirectory, platform)) return segment;
+  }
+  return undefined;
+}
+
+export function normalizeRgPathBraceExpansion(
+  command: string,
+  safeSubcommands: SafeSubcommands = {},
+  workingDirectory?: string,
+  platform: NodeJS.Platform = process.platform,
+): string | undefined {
+  const segments = splitShellSegments(command);
+  if (!segments) return undefined;
+
+  let remaining = 128;
+  let cursor = 0;
+  let rewritten = "";
+  for (const { start, end } of segments) {
+    const segment = command.slice(start, end);
+    if (isSafeSegment(segment.trim(), safeSubcommands, workingDirectory, platform)) continue;
+    const expanded = expandRgPathSegment(segment, remaining);
+    if (!expanded || !isSafeSegment(expanded.segment.trim(), {}, workingDirectory, platform)) return undefined;
+    remaining -= expanded.pathCount;
+    rewritten += command.slice(cursor, start) + expanded.segment;
+    cursor = end;
+  }
+
+  if (cursor === 0) return undefined;
+  const candidate = rewritten + command.slice(cursor);
+  return isSafeCommand(candidate, safeSubcommands, workingDirectory, platform) ? candidate : undefined;
+}
+
+function expandRgPathSegment(segment: string, limit: number) {
+  if (segment.includes("\0")) return undefined;
+  const prefix = /^[ \t]*rg[ \t]+(?:-n[ \t]+)?'([^']+)'(?=[ \t])/u.exec(segment);
+  if (!prefix || prefix[1].startsWith("-")) return undefined;
+
+  const parts = segment.slice(prefix[0].length).split(/([ \t]+)/u);
+  let pathCount = 0;
+  for (let index = 2; index < parts.length; index += 2) {
+    const word = parts[index];
+    if (!word || isLiteralRgPath(word)) continue;
+    const slash = word.lastIndexOf("/");
+    const directory = word.slice(0, slash);
+    if (slash < 1 || !isLiteralRgPath(directory)) return undefined;
+    const group = /^([A-Za-z0-9_.-]*)\{([A-Za-z0-9_.,-]+)\}([A-Za-z0-9_.-]*)$/u.exec(word.slice(slash + 1));
+    if (!group) return undefined;
+    const names = group[2].split(",");
+    if (names.length < 2 || names.length > 32 || pathCount + names.length > limit) return undefined;
+    if (names.some((name) => !isLiteralRgPathComponent(name) || name.includes(".."))) return undefined;
+    const basenames = names.map((name) => `${group[1]}${name}${group[3]}`);
+    if (!basenames.every(isLiteralRgPathComponent)) return undefined;
+    parts[index] = basenames.map((name) => `'${directory}/${name}'`).join(" ");
+    pathCount += names.length;
+  }
+  return pathCount > 0 ? { segment: prefix[0] + parts.join(""), pathCount } : undefined;
+}
+
+function isLiteralRgPath(path: string) {
+  return path.split("/").every(isLiteralRgPathComponent);
+}
+
+function isLiteralRgPathComponent(component: string) {
+  return component !== "." && component !== ".." && /^[A-Za-z0-9_.][A-Za-z0-9_.-]*$/u.test(component);
 }
 
 export function isSafeCommand(
@@ -303,11 +368,12 @@ function powerShellWords(segment: string): string[] | undefined {
   return words;
 }
 
-function splitShellSegments(command: string): string[] | undefined {
+function splitShellSegments(command: string): { start: number; end: number }[] | undefined {
   const trimmed = command.trim();
   if (!trimmed || /[\n\r`]/.test(trimmed)) return undefined;
 
-  const segments: string[] = [];
+  const offset = command.length - command.trimStart().length;
+  const segments: { start: number; end: number }[] = [];
   let quote: "'" | '"' | undefined;
   let escaped = false;
   let start = 0;
@@ -337,16 +403,13 @@ function splitShellSegments(command: string): string[] | undefined {
     const separatorLength =
       character === ";" || character === "|" ? (next === character ? 2 : 1) : character === "&" && next === "&" ? 2 : 0;
     if (separatorLength === 0) continue;
-    const segment = trimmed.slice(start, index).trim();
-    if (!segment) return undefined;
-    segments.push(segment);
+    if (!trimmed.slice(start, index).trim()) return undefined;
+    segments.push({ start: start === 0 ? 0 : start + offset, end: index + offset });
     index += separatorLength - 1;
     start = index + 1;
   }
-  if (quote || escaped) return undefined;
-  const finalSegment = trimmed.slice(start).trim();
-  if (!finalSegment) return undefined;
-  segments.push(finalSegment);
+  if (quote || escaped || !trimmed.slice(start).trim()) return undefined;
+  segments.push({ start: start === 0 ? 0 : start + offset, end: command.length });
   return segments;
 }
 

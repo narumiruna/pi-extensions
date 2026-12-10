@@ -121,6 +121,8 @@ import {
   classifyPlanModeTool,
   findBlockedCommandSegment,
   findBlockedPowerShellCommandSegment,
+  hasNativeToolSource,
+  normalizeRgPathBraceExpansion,
   readCommand,
 } from "./tool-policy.js";
 import {
@@ -902,8 +904,16 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
       };
     }
     if (event.toolName === "bash") {
-      const blocked = findBlockedCommandSegment(readCommand(event.input), settings.safeSubcommands, ctx.cwd);
+      const command = readCommand(event.input);
+      const blocked = findBlockedCommandSegment(command, settings.safeSubcommands, ctx.cwd);
       if (blocked !== undefined) {
+        const normalized = hasNativeToolSource(calledTool)
+          ? normalizeRgPathBraceExpansion(command, settings.safeSubcommands, ctx.cwd)
+          : undefined;
+        if (normalized !== undefined) {
+          event.input.command = normalized;
+          return;
+        }
         return {
           block: true,
           reason: `Plan mode blocks bash commands outside its reviewed inspection policy or containing explicitly unsafe arguments.\nBlocked command: ${blocked}`,
