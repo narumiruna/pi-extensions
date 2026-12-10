@@ -68,13 +68,14 @@ export function fixture() {
 // Exercise Pi's public factory and loadout hook instead of maintaining a copy of
 // its Codemode description formatter. No tool executor or session action is called.
 export function runtimeToolDeclarations(): Tool[] {
-  const registered: ToolDefinition[] = [];
-  const api = {
-    registerTool: (tool: ToolDefinition) => {
+  const registered: Pick<ToolDefinition, "name" | "prepareLoadout">[] = [];
+  const api: Pick<ExtensionAPI, "on" | "registerTool"> = {
+    on: () => () => undefined,
+    registerTool: (tool) => {
       registered.push(tool);
     },
-  } as ExtensionAPI;
-  createCodemodeExtension({ mode: "on", models: false, inlineBudget: 3000 })(api);
+  };
+  createCodemodeExtension({ mode: "on", models: false })(api as ExtensionAPI);
   const codemode = registered.find((tool) => tool.name === "codemode");
   const edit = createEditTool("/fixture");
   // The loadout is heterogeneous; this fixture reads declarations and never calls executors.

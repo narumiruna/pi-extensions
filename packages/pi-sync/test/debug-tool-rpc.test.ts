@@ -185,7 +185,8 @@ describe.each([
     assert.deepEqual(confirmations(client), []);
     const [initial, followup] = fixture.requests;
     assert.ok(initial && followup);
-    const expectedNames = mode === "on" ? ["read", "edit", "codemode", name] : ["codemode"];
+    const exposed = debug && allowed;
+    const expectedNames = mode === "on" ? ["read", "edit", "codemode", ...(exposed ? [name] : [])] : ["codemode"];
     assert.deepEqual(
       tools(initial).map((tool) => tool.function.name),
       expectedNames,
@@ -193,17 +194,26 @@ describe.each([
     assert.deepEqual(tools(followup), tools(initial));
     assert.deepEqual(messages(followup).slice(0, messages(initial).length), messages(initial));
 
-    const definition = tools(initial).find((tool) => tool.function.name === (mode === "only" ? "codemode" : name));
+    const systemPrompt = messages(initial)
+      .filter(({ role }) => role === "system")
+      .map(({ content }) => content)
+      .join("\n");
+    assert.equal(systemPrompt.includes(`### \`${name}\``), mode === "only" && exposed);
+    if (mode === "on" && exposed) {
+      const definition = tools(initial).find((tool) => tool.function.name === name);
+      assert.match(definition?.function.description ?? "", /sanitized Pi Sync check/u);
+    }
+
     const result = toolText(followup) ?? "";
     assert.match(result, /Script completed/u);
-    if (debug && allowed) {
-      assert.ok(definition?.function.description.includes(mode === "on" ? `tools.${name}` : `### \`${name}\``));
+    if (exposed) {
       assert.match(result, /"kind":"fresh"/u);
       assert.doesNotMatch(result, /127\.0\.0\.1|AGENTS\.md|Test-owned parent instructions/u);
       const methods = fixture.storage.requests.map(({ method }) => method);
       assert.ok(methods.length > 0 && methods.every((method) => method === "GET" || method === "PROPFIND"));
     } else {
-      assert.ok(!definition?.function.description.includes(name));
+      const modelDocs = [systemPrompt, ...tools(initial).map(({ function: tool }) => tool.description)].join("\n");
+      assert.doesNotMatch(modelDocs, /\bpi_sync_debug\b/u);
       assert.match(result, /not callable/u);
       assert.equal(fixture.storage.requests.length, 0);
     }

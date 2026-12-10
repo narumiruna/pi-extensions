@@ -225,13 +225,13 @@ describe("declaration documentation", () => {
     expect(doc?.returns).toBe('string | { type: "image" }');
     expect(doc?.raw).toBe(raw);
   });
-  it("extracts string, object, and union return information from Pi-generated descriptions", () => {
+  it("extracts structured returns without inventing text returns from Pi-generated descriptions", () => {
     const docs = toolDocuments(capture(runtimeToolDeclarations()).value);
     expect(docs.find((tool) => tool.name === "read")?.returns).toContain("string | {");
     expect(docs.find((tool) => tool.name === "bash")?.returns).toContain("exit_code");
-    expect(docs.find((tool) => tool.name === "edit")?.returns).toBe("a string");
     expect(docs.find((tool) => tool.name === "$custom-tool")?.returns).toBe("Array<string>");
-    for (const tool of docs) {
+    expect(docs.find((tool) => tool.name === "edit")).toMatchObject({ codemode: "", returns: undefined });
+    for (const tool of docs.filter(({ name }) => name !== "edit")) {
       expect(tool.codemode).toMatch(/\btools\.[\w$]+\(args\)`/);
       expect(tool.returns).not.toMatch(/`/);
     }
