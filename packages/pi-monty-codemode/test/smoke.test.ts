@@ -25,7 +25,7 @@ function resultText(event: ToolEnd): string {
   return content.text;
 }
 
-test("Monty Codemode runs through Pi without native codemode", { timeout: 20_000 }, async () => {
+test("Monty Codemode runs through Pi without native codemode", async () => {
   const root = await mkdtemp(join(tmpdir(), "pi-monty-smoke-"));
   const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
   process.env.PI_CODING_AGENT_DIR = root;
