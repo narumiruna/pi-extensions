@@ -3,7 +3,8 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "vitest";
-import { modeContractContent } from "../src/mode-contract.js";
+import { createImplementationRetentionCoordinator } from "../src/implementation-retention.js";
+import { createModeContractMessage, modeContractContent } from "../src/mode-contract.js";
 import planMode from "../src/plan-mode.js";
 import type { ImplementationPlanRetention } from "../src/settings.js";
 import { restorePlanModeState } from "../src/state.js";
@@ -84,6 +85,22 @@ test("active implementation state captures retention and legacy state restores a
     STATE_ENTRY_TYPE,
   );
   assert.equal(explicit.activeImplementation?.retention, "clear-after-first-run");
+});
+
+test.each(["plan", "normal"] as const)("legacy context is removed without rewriting the %s prefix", (mode) => {
+  const legacy = { role: "custom", customType: "plan-mode-context", content: "Legacy Plan context" };
+  const current = createModeContractMessage(mode, 1);
+  const user = { role: "user", content: "Keep this conversation" };
+  const input = [legacy, current, { ...legacy }, user];
+  const state = restorePlanModeState(
+    [stateEntry({ enabled: mode === "plan", awaitingAction: false })],
+    STATE_ENTRY_TYPE,
+  );
+  const { messages } = createImplementationRetentionCoordinator().transformContext(input, state);
+  assert.deepEqual(messages, [current, user]);
+  assert.equal(messages[0], current);
+  assert.equal(messages[1], user);
+  assert.equal(input.length, 4);
 });
 
 test("keep leaves the accepted plan active after context and settlement", async () => {
