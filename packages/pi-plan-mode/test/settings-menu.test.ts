@@ -155,6 +155,7 @@ test("Plan settings show the pane default without materializing a missing file",
     assert.match(frame, /Fresh thinking\s+same as plan/);
     assert.match(frame, /Export destination\s+PLAN\.md/);
     assert.match(frame, /Plan mode shortcut\s+none/);
+    assert.match(frame, /Remember interaction mode\s+off/);
     assert.match(frame, /Plan pane\s+right/);
     assert.ok(tui.render(34).every((line) => visibleWidth(line) <= 34));
     await assert.rejects(access(settingsPath));
@@ -182,7 +183,7 @@ test("Plan pane settings cycle and keep the previous placement on save failure",
     );
     try {
       await tui.waitForOpen();
-      for (let index = 0; index < 8; index += 1) tui.press("tui.select.down");
+      for (let index = 0; index < 9; index += 1) tui.press("tui.select.down");
       tui.press("tui.select.confirm");
       await tui.waitForPending();
       await tui.waitForOpen();
@@ -711,6 +712,34 @@ test("RPC Settings persists native callable selection and keeps hidden tools una
   }
 });
 
+test("RPC can turn remembering interaction mode on and off without clearing the saved choice", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "pi-plan-remember-interaction-rpc-"));
+  const settingsPath = join(directory, "pi-plan-mode.json");
+  try {
+    await writeFile(settingsPath, '{"lastInteractionMode":"discussion","retained":true}');
+    const rpc = createRpcHarness([
+      { kind: "select", response: "Remember interaction mode (off)" },
+      { kind: "select", response: "Remember interaction mode (on)" },
+      { kind: "select", response: undefined },
+    ]);
+    const context = createMockContext({ mode: "rpc", hasUI: true, ...rpc.ui });
+    const saved: PlanModeSettings[] = [];
+    await showPlanModeSettings(context.ctx, menuOptions(settingsPath, saved));
+    rpc.assertConsumed();
+    assert.deepEqual(
+      saved.map((settings) => settings.rememberInteractionMode),
+      [true, false],
+    );
+    assert.deepEqual(JSON.parse(await readFile(settingsPath, "utf8")), {
+      lastInteractionMode: "discussion",
+      retained: true,
+      rememberInteractionMode: false,
+    });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("RPC Settings changes retention and export destination with the same flat navigation", async () => {
   const directory = await mkdtemp(join(tmpdir(), "pi-plan-mode-settings-rpc-"));
   const settingsPath = join(directory, "pi-plan-mode.json");
@@ -727,6 +756,7 @@ test("RPC Settings changes retention and export destination with the same flat n
           "Export destination (PLAN.md)",
           "Plan mode shortcut (none)",
           "Interaction shortcut (Default (Ctrl+Shift+S))",
+          "Remember interaction mode (off)",
           "Back",
         ],
         response: "Plan reinjection (Off — conversation history only)",
@@ -742,6 +772,7 @@ test("RPC Settings changes retention and export destination with the same flat n
           "Export destination (PLAN.md)",
           "Plan mode shortcut (none)",
           "Interaction shortcut (Default (Ctrl+Shift+S))",
+          "Remember interaction mode (off)",
           "Back",
         ],
         response: "Export destination (PLAN.md)",
@@ -762,6 +793,7 @@ test("RPC Settings changes retention and export destination with the same flat n
           "Export destination (rpc/PLAN.md)",
           "Plan mode shortcut (none)",
           "Interaction shortcut (Default (Ctrl+Shift+S))",
+          "Remember interaction mode (off)",
           "Back",
         ],
         response: undefined,
@@ -791,6 +823,7 @@ test("Plan settings adapt to RPC cancellation and disposal aborts an in-flight s
         "Export destination (PLAN.md)",
         "Plan mode shortcut (none)",
         "Interaction shortcut (Default (Ctrl+Shift+S))",
+        "Remember interaction mode (off)",
         "Back",
       ],
       response: undefined,

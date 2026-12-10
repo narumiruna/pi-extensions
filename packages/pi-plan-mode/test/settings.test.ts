@@ -60,6 +60,21 @@ test("interaction shortcut uses a default and rejects typing keys or invalid ide
   }
 });
 
+test("remembered interaction settings require a boolean opt-in and a known mode", () => {
+  for (const rememberInteractionMode of [false, true]) {
+    for (const lastInteractionMode of ["questions", "discussion"]) {
+      const options = { rememberInteractionMode, lastInteractionMode };
+      assert.deepEqual(normalizePlanModeSettings(options), { thinkingLevel: "inherit", ...options });
+    }
+  }
+  for (const rememberInteractionMode of [null, 1, "true"]) {
+    assert.equal(normalizePlanModeSettings({ rememberInteractionMode }), undefined);
+  }
+  for (const lastInteractionMode of [null, false, "free discussion"]) {
+    assert.equal(normalizePlanModeSettings({ lastInteractionMode }), undefined);
+  }
+});
+
 test("Plan pane settings default to right and accept only supported placements", () => {
   assert.equal(configuredPlanPane({ thinkingLevel: "inherit" }), "right");
   for (const planPane of ["right", "left", "floating", "off"] as const) {

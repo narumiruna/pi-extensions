@@ -28,6 +28,7 @@ interface InteractionDependencies {
   captureCurrent(ctx: ExtensionContext): () => boolean;
   clearReadyIntent(): void;
   resetFinalization(): void;
+  onToggled?(mode: PlanInteractionMode, ctx: ExtensionContext): void;
   updateUi(ctx: ExtensionContext): void;
 }
 
@@ -189,6 +190,7 @@ export function createInteractionCoordinator(pi: ExtensionAPI, dependencies: Int
         question.controller.abort(new DOMException("Free discussion requested", "AbortError"));
       }
     }
+    dependencies.onToggled?.(nextMode, ctx);
     dependencies.updateUi(ctx);
     return true;
   }

@@ -5,6 +5,7 @@ import { basename, dirname, join } from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import type { KeyId } from "@earendil-works/pi-tui";
 import { type ImplementationModelOverride, isPendingImplementationModelIdentifier } from "./implementation-models.js";
+import type { PlanInteractionMode } from "./interaction-contract.js";
 import { DEFAULT_INTERACTION_SHORTCUT, normalizeInteractionShortcut } from "./interaction-shortcut.js";
 import type { SafeSubcommands } from "./tool-policy.js";
 
@@ -96,6 +97,8 @@ export interface PlanModeSettings {
   safeSubcommands?: SafeSubcommands;
   toggleShortcut?: KeyId;
   interactionShortcut?: KeyId;
+  rememberInteractionMode?: boolean;
+  lastInteractionMode?: PlanInteractionMode;
   planPane?: PlanPanePlacement;
   planPaneWidthRatio?: number;
 }
@@ -108,6 +111,8 @@ export interface PlanModeSettingsPatch {
   defaultPlanExportPath?: string | null;
   toggleShortcut?: KeyId | null;
   interactionShortcut?: KeyId | null;
+  rememberInteractionMode?: boolean;
+  lastInteractionMode?: PlanInteractionMode;
   planPane?: PlanPanePlacement;
   planPaneWidthRatio?: number;
 }
@@ -185,6 +190,14 @@ export function normalizePlanModeSettings(value: unknown): PlanModeSettings | un
     const shortcut = normalizeInteractionShortcut(value.interactionShortcut);
     if (!shortcut) return undefined;
     settings.interactionShortcut = shortcut;
+  }
+  if (Object.hasOwn(value, "rememberInteractionMode")) {
+    if (typeof value.rememberInteractionMode !== "boolean") return undefined;
+    settings.rememberInteractionMode = value.rememberInteractionMode;
+  }
+  if (Object.hasOwn(value, "lastInteractionMode")) {
+    if (value.lastInteractionMode !== "questions" && value.lastInteractionMode !== "discussion") return undefined;
+    settings.lastInteractionMode = value.lastInteractionMode;
   }
   if (Object.hasOwn(value, "planPane")) {
     const placement = normalizePlanPanePlacement(Reflect.get(value, "planPane"));
@@ -357,6 +370,8 @@ export function updatePlanModeSettings(
       if (!shortcut) throw invalidSettingsError(settingsPath, "invalid interaction shortcut");
       updated.interactionShortcut = shortcut;
     }
+    if (patch.rememberInteractionMode !== undefined) updated.rememberInteractionMode = patch.rememberInteractionMode;
+    if (patch.lastInteractionMode !== undefined) updated.lastInteractionMode = patch.lastInteractionMode;
     if (patch.planPane !== undefined) updated.planPane = patch.planPane;
     if (patch.planPaneWidthRatio !== undefined) updated.planPaneWidthRatio = patch.planPaneWidthRatio;
     const settings = normalizePlanModeSettings(updated);

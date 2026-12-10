@@ -54,7 +54,7 @@ import {
   createImplementationRetentionCoordinator,
   implementationRetentionPreview,
 } from "./implementation-retention.js";
-import { INTERACTION_CONTRACT_MESSAGE_TYPE } from "./interaction-contract.js";
+import { INTERACTION_CONTRACT_MESSAGE_TYPE, type PlanInteractionMode } from "./interaction-contract.js";
 import { createInteractionCoordinator } from "./interaction-coordinator.js";
 import {
   invalidPlanMessage,
@@ -225,6 +225,7 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
   const explicitPlanModeSettingsPath = dependencies.settingsPath;
   let state: PlanModeState = { enabled: false, awaitingAction: false };
   let settings: PlanModeSettings = { thinkingLevel: "inherit" };
+  let interactionModeSaves: { pending?: { mode: PlanInteractionMode } } = {};
   let paneWidthSaves: { pending?: { ratio: number } } = {};
   let startupToggleShortcut: ReturnType<typeof configuredPlanModeToggleShortcut>;
   let shortcutInitialized = false;
@@ -280,6 +281,7 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
           : undefined;
     },
     resetFinalization: () => finalizationRequest.reset(),
+    onToggled: (mode, ctx) => void saveLastInteractionMode(mode, ctx),
     updateUi,
   });
   const planExports = createPlanExportController({
@@ -635,6 +637,7 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
     pendingWorkflowToolPolicy = undefined;
     implementationRetention.reset();
     settings = { thinkingLevel: "inherit" };
+    interactionModeSaves = {};
     paneWidthSaves = {};
     const branch = ctx.sessionManager.getBranch();
     const restoredState = restorePlanModeState(branch, STATE_ENTRY_TYPE);
@@ -1179,6 +1182,9 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
     advanceWorkflowGeneration();
     try {
       modeContractsRelevant = true;
+      const interactionMode = settings.rememberInteractionMode
+        ? (interactionModeSaves.pending?.mode ?? settings.lastInteractionMode ?? "questions")
+        : "questions";
       state = {
         ...state,
         enabled: true,
@@ -1186,7 +1192,7 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
           !toolPolicySelectionIsExplicit(candidate) && ctx.sessionManager.getSessionId?.()
             ? { version: 1, workflowId: randomUUID(), sessionId: ctx.sessionManager.getSessionId(), status: "pending" }
             : undefined,
-        interactionMode: "questions",
+        interactionMode,
         awaitingAction: false,
         savedPlan: undefined,
         activeImplementation: undefined,
@@ -1197,7 +1203,7 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
       beginWorkflowToolPolicy();
       applyPlanThinkingLevel();
       persistState();
-      interaction.publish("questions");
+      interaction.publish(interactionMode);
       updateUi(ctx);
       return true;
     } catch (error: unknown) {
@@ -1749,6 +1755,7 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
       updateSettings: dependencies.updateSettings ?? updatePlanModeSettings,
       startupToggleShortcut,
       startupInteractionShortcut: interaction.registeredShortcut(),
+      activeInteractionMode: state.enabled ? interaction.mode() : undefined,
       onSaved: (saved) => {
         if (!isCurrent()) return;
         settingsReadRevision += 1;
@@ -2488,6 +2495,29 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
     if (saves.pending !== request) return;
     delete saves.pending;
     if (currentSessionContext) updatePlanPane(currentSessionContext);
+  }
+
+  async function saveLastInteractionMode(mode: PlanInteractionMode, ctx: ExtensionContext) {
+    if (!settings.rememberInteractionMode) return;
+    const saves = interactionModeSaves;
+    const request = { mode };
+    saves.pending = request;
+    try {
+      await (dependencies.updateSettings ?? updatePlanModeSettings)(
+        { lastInteractionMode: mode },
+        { settingsPath: explicitPlanModeSettingsPath },
+      );
+      if (interactionModeSaves !== saves || shutdownStarted) return;
+      settingsReadRevision += 1;
+      settings = { ...settings, lastInteractionMode: mode };
+      if (settingsWatch) schedulePlanModeSettingsReload(menuGeneration);
+    } catch (error) {
+      if (interactionModeSaves === saves && !shutdownStarted && saves.pending === request && ctx.hasUI) {
+        ctx.ui.notify(`Unable to remember Plan interaction mode: ${terminalErrorDetail(error)}.`, "warning");
+      }
+    } finally {
+      if (saves.pending === request) delete saves.pending;
+    }
   }
 
   function clearUi(ctx: ExtensionContext) {
