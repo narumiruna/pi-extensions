@@ -61,6 +61,10 @@ posixTest("fake tmux launches a real child endpoint, propagates cwd and launch i
       assertAvailable: async () => "0.44.3",
       spawnSplit: async (options) => ({ ...(await spawnChild(options)), version: "0.44.3" }),
     }),
+    createHerdr: () => ({
+      assertAvailable: async () => "0.9.5",
+      spawnSplit: async (options) => ({ ...(await spawnChild(options)), terminalId: "w1:p42", version: "0.9.5" }),
+    }),
     resolveInvocation: () => ({ command: "/bin/pi", args: [] }),
     createLauncher: async () => ({
       path: join(runtimeBase, "launcher.sh"),

@@ -95,7 +95,6 @@ export class HerdrAdapter {
       throw new HerdrLaunchError("Pi Fleet session became stale before Herdr split creation");
     }
     throwIfAborted(options.signal, "Herdr split creation aborted");
-    // Herdr splits only to the right and down; left and up are reached by swapping the new pane with its neighbour.
     const nativeDirection = options.direction === "down" || options.direction === "up" ? "down" : "right";
     const environmentArgs = Object.entries(options.environment)
       .sort(([left], [right]) => left.localeCompare(right))

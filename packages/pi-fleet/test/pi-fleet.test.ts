@@ -37,6 +37,10 @@ function dependencies(): FleetControllerDependencies {
       assertAvailable: async () => "0.44.3",
       spawnSplit: async () => ({ terminalId: "terminal_42", version: "0.44.3" }),
     }),
+    createHerdr: () => ({
+      assertAvailable: async () => "0.9.5",
+      spawnSplit: async () => ({ terminalId: "w1:p42", version: "0.9.5" }),
+    }),
     resolveInvocation: () => ({ command: "/bin/pi", args: [] }),
     createLauncher: async () => ({
       path: "/tmp/launch.sh",
