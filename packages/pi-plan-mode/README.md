@@ -121,7 +121,6 @@ See [command workflows](./docs/command-workflows.md) for tool selection, busy-st
 ## 🔒 Security and privacy
 
 While Plan mode is active, the policy blocks project file edits by native tools and instructs the agent not to implement the change. Eligible automatic-policy workflows allow native `write` and `edit` on one managed draft only.
-It should explore first and ask structured questions when a preference or tradeoff materially changes the plan, or ask in plain text during free discussion.
 Configure persistent defaults or a one-workflow tool override before activation; active and ready workflows lock those controls.
 
 Plan mode registers `plan_mode_question` and `plan_mode_complete` during extension load and never changes their active status itself.
@@ -201,7 +200,6 @@ Without a custom editor, existing editing and cancellation behavior is unchanged
 The TUI rejects either field above 4,000 characters instead of truncating it.
 On Pi 1.5 or later, the inline question prompt reports `question` waiting status to supported terminals until it closes. Older hosts keep the same question UI without this terminal status.
 RPC keeps the existing sequential `select` and `editor` dialogs because Pi RPC cannot render custom TUI components.
-If you cancel or no interactive UI is available, the agent should ask a concise plain-text question or proceed only with a clearly stated low-risk assumption instead of prematurely producing a final plan.
 
 Pi identifies tools by tool name.
 The pre-start selector stores accepted session policy names and shows each effective tool's source and availability from Pi metadata, including native built-in extension registrations.
@@ -210,14 +208,12 @@ The allowlist freezes at that boundary and restores without admitting new names 
 A tool registered or first made available later waits for the next Plan workflow; an admitted callable tool later declared to the model keeps its existing admission.
 If an extension overrides a built-in tool with the same name, Pi exposes the effective tool for that name and the selector shows that source.
 
-A complete Plan mode answer should appear only after the agent has resolved discoverable facts and high-impact user decisions.
 New workflows use the [default Markdown template](./templates/plan.md) for both managed drafts and read-only plans. It includes a title, goal, changes, and verification, with optional sections for non-goals, rollback or recovery, and assumptions. To use a different structure, specify it in your planning prompt. Plan mode does not require specific headings to complete or export a plan.
-In an eligible workflow, the agent maintains the Markdown draft with Pi's native `write`, `edit`, and `read`, then calls `plan_mode_complete({})` alone. The tool validates the file and stores its full contents as a session snapshot. `/plan show`, save, export, and implementation use that snapshot, not the live draft. See [managed Markdown drafts](./docs/command-workflows.md#managed-markdown-drafts) for eligibility, storage, and limits.
-Read-only workflows still call `plan_mode_complete({ plan })` with the complete Markdown. Neither workflow accepts empty or whitespace-only plans or plans longer than 50,000 JavaScript characters.
+Completion validates and stores the draft as a session snapshot. `/plan show`, save, export, and implementation use that snapshot, not the live draft. See [managed Markdown drafts](./docs/command-workflows.md#managed-markdown-drafts) for eligibility, storage, and limits.
+Neither workflow accepts empty or whitespace-only plans or plans longer than 50,000 JavaScript characters.
 When the Plan pane shows the completed plan, the live tool result shows a short confirmation instead of repeating the Markdown. If the pane is hidden or unavailable, the full result appears in the conversation. `/plan show`, exports, and non-interactive tool results still include the full plan.
 
-`plan_mode_complete` uses Pi's `terminate: true` hint.
-Managed-draft workflows reject nested or batched completion. In read-only workflows, termination is best effort for parallel batches, so the prompt still requires the call to be standalone and last.
+Managed-draft workflows reject nested or batched completion. In read-only workflows, termination is best effort for parallel batches.
 The extension deliberately does not infer completion from phrases such as “I will present the plan,” and ordinary research or clarification turns never trigger automatic retries.
 `/plan finalize` and its exact canonical finalization prompt are explicit recovery requests.
 With questionnaires enabled, if one of those requests ends normally without a valid structured question or completed plan, Plan mode waits for `agent_settled` and retries once with stronger tool guidance.
@@ -242,8 +238,6 @@ If the configured model is outside the current scope or no longer available, the
 The saved-plan menu keeps its direct fresh-session action without optional rows and applies the same persistent defaults and fallback.
 
 Starting from that settings page waits for the source session to become idle, re-resolves and authenticates an explicit model, creates a new session linked to the persisted source as its parent, and transfers the exact approved plan without copying planning messages, tool results, or compaction/branch summaries.
-The destination consumes the one-shot choices before its first provider request, applies an explicit model first, and then applies explicit thinking.
-Concurrent prompts that arrive while those choices are being applied are queued as follow-ups behind the kickoff prompt.
 If durable consumption blocks the kickoff, the handoff reports a partial start and restores a conversation-history prompt to the editor instead of reporting success.
 Changing only the model keeps the planning thinking level; changing only the thinking level keeps the planning model.
 If Pi clamps an unsupported thinking level, the extension reports the effective level.
@@ -258,8 +252,7 @@ Resume it later to inspect or hand off the ready/saved plan again; this delibera
 In-memory sessions create an unlinked fresh session because no parent file exists.
 Escape, Ctrl+C, menu disposal, source replacement/shutdown, model/auth failure, or cancellation by another extension before replacement leaves the source plan unchanged.
 Under **Off — conversation history only**, the destination receives the complete plan in its initial user prompt and does not persist active-plan state.
-When a one-shot runtime choice exists, only that temporary non-model state is persisted and it is removed before the first request.
-If that removal cannot be persisted, the request is not sent and can be retried after session persistence is available.
+If the destination cannot finish saving one-shot settings, it does not send the first request. Retry when the destination can save its session state.
 If that kickoff fails, the complete request remains in the destination editor and the source remains resumable.
 Under either guaranteed-plan policy, the destination persists active-plan state before kickoff.
 If guaranteed-plan persistence fails, the complete request is placed in the destination editor and the source remains resumable.
@@ -287,9 +280,7 @@ Start fresh and implement, or implementing a saved plan here, puts the complete 
 Later model calls then rely on Pi's normal conversation history and compaction behavior.
 **Through first implementation run** guarantees the exact plan throughout that run, including retries, compaction retries, and queued continuation, then clears active-plan state at `agent_settled`.
 **Until manually cleared** guarantees the exact plan across later turns, resume, and manual or automatic compaction until `/plan exit` or supersession.
-The guaranteed policies avoid duplicate copies of the exact plan. If compaction drops the original implementation handoff, the extension appends one hidden copy after the retained conversation and keeps it at that position on later requests.
-Reinjection can consume up to the existing 50,000-character plan limit in model context.
-Cleanup is bound to the matching implementation, so an older run settling cannot clear a newer handoff.
+The guaranteed policies avoid duplicate copies of the exact plan. Reinjection can consume up to the existing 50,000-character plan limit in model context.
 
 While a guaranteed plan is active, `/plan show` displays the accepted plan.
 Interactive `/plan` offers Show, Export plan…, Settings, Start a new plan, and Clear; `/plan exit` and `/plan off` are the direct clear routes.
@@ -300,7 +291,6 @@ The extension deliberately does not infer completion from assistant prose or age
 Under **Off — conversation history only**, implementation messages remain ordinary conversation history and there is no active plan for `/plan exit` to remove.
 Choosing Stay before implementation keeps the plan ready.
 Revision feedback starts another Plan-mode turn and clears the previous implementable plan until an updated completion arrives.
-With questionnaires enabled, for clarification-only follow-ups, the agent answers and resubmits the complete unchanged plan so it remains implementable.
 Free discussion can continue in plain text and uses the same revision flow when the user sends a follow-up.
 Before saving or implementation, exit/off discards the ready plan and removes its completion result from later non-Plan model context.
 
@@ -323,30 +313,9 @@ During a guaranteed-plan implementation, it removes both the original implementa
 
 ## 🧱 Cache-stable mode transitions
 
-Plan and Normal requests share one append-only conversation.
-The extension appends one hidden, model-visible, versioned Plan contract before the first Plan prompt and one Normal contract before the first post-Plan Normal or implementation prompt.
-Ordinary linear turns do not rewrite or duplicate these contracts.
-A separate versioned interaction contract is appended when a workflow starts or the user switches between questionnaires and discussion; existing Plan contracts and conversation history are not rewritten.
-The Plan contract includes the default Markdown template and explains native-tool opt-in and per-call nested enforcement. Updates to that contract do not rewrite existing transition messages.
-**Implement here** retains the Plan dialogue, structured questions, tool calls, completion evidence, and `Implement the plan.` kickoff in order.
-**Start fresh and implement** is the isolation path and transfers only the approved plan plus the Normal contract to a linked session.
-
-Plan Mode filters repeated legacy `plan-mode-context` artifacts but preserves current transition messages.
-If compaction removes a required contract, the extension appends it after the retained conversation and records its position on the active branch.
-Later requests keep the restored contract at that position while its preceding messages still match, even if Pi delivers an equivalent copy later.
-
-On Pi 0.87.0 and later, Plan Mode uses `context_with_system` so its own message changes do not fold existing system and tool updates into the leading instructions. Older Pi versions use `context`.
-Legacy recovery records that did not include system messages can establish a new request prefix when upgraded; their recovered positions remain stable afterward while the recorded prefix matches.
-Compaction and deliberate plan removal can change the request prefix.
-An inactive legacy state entry does not inject a Normal contract, so sessions that never entered Plan mode keep their ordinary context after resume or reload.
-Manual `/tree` navigation restores branch-owned Plan state and chooses the matching contract without navigating or adding a branch summary.
-Pi lists hidden transition messages in `/tree`; Plan mode rejects those internal targets, so select an adjacent conversation entry.
-
-Plan mode registers `plan_mode_question` and `plan_mode_complete` once and keeps their names and definitions stable across Normal, Plan, ready, implementation, and restored workflows.
-Visible helpers do not mean `/plan` is active, and their descriptions exclude ordinary planning, the `writing-plans` skill, roadmaps, checklists, and plan-file work.
-Only the latest active Plan contract authorizes the helpers; inactive or stale calls fail without accepting a plan or opening question UI.
-Plan mode does not widen a restrictive active-tool policy; start or restore fails when a required helper is unavailable.
+Plan and Normal requests share one append-only conversation and keep the same helper schemas. Compaction and deliberate plan removal can change the request prefix.
 Stable schemas preserve a cache-eligible prefix but cannot guarantee a hit because provider serialization, cache lifetime, minimum prefix size, implementation details, and session affinity remain external.
+Visible helpers do not mean `/plan` is active. In `/tree`, select an adjacent conversation entry instead of an internal transition marker.
 
 The default `thinkingLevel: "inherit"` avoids a Plan-specific reasoning-parameter change.
 A fixed Plan thinking level remains supported, but changing reasoning parameters can prevent provider-side state reuse even when prompts and tool schemas stay stable.
@@ -358,17 +327,7 @@ On the characterized Pi `0.84.2` runtime, it participates in the anonymous `work
 It holds the group while Planning is active, while a completed plan awaits review, and while revision is underway.
 Saved plans and ordinary implementation after Plan handoff do not hold the group.
 
-Every inactive start performs one final synchronous admission after asynchronous preflight and before changing Plan state, persistence, prompts, tools, thinking level, queues, or status.
-If another participant is active, TUI and RPC show an anonymous warning that another workflow is active.
-Print and JSON direct routes throw the same anonymous error before mutation.
-
-Launch-menu, selected-tool, shortcut, active-implementation **Start a new plan**, and restored activation use the same admission boundary.
-A rejected selected-tool launch does not save its draft choices.
-
-Restored active Plan state acquires before restoring restrictive tools, thinking, status, or model hooks.
-If restoration is busy, Plan mode stays non-running, leaves persisted history and active tools untouched, and requires a later reload or explicit new start after the other workflow ends.
-Planning-session cancellation during a fresh implementation preflight keeps the source Plan and its ownership.
-Successful session replacement relies on source-session shutdown to clean up and release; the destination's ordinary active implementation does not acquire the Plan mutex.
+If another participant owns the workflow group, Plan mode reports the conflict without changing Plan state or saving draft tool choices. If the conflict blocks restoration, reload or start a new Plan workflow after the other workflow ends.
 
 The coexistence guarantee is cooperative and applies only when every contender implements v1 on the characterized Pi runtime and shares its event bus and session-manager identity.
 A pre-v1, mixed-version, non-participating, forked, or otherwise uncharacterized counterpart remains unsupported for mutual exclusion.
@@ -432,33 +391,9 @@ This does not coordinate concurrent writers: do not open the same persisted sess
 Meaningful state changes and writes from Pi or other extensions can still create a branch from an old resume position.
 Plan mode does not repair existing branches; use `/tree` to return to the conversation branch if resume shows incomplete history.
 
-## 🧠 Codex-like behavior
-
-This extension maps Codex's `ModeKind::Plan` behavior onto Pi's extension API:
-
-- Plan mode is conversational collaboration, not TODO or progress tracking.
-- `/plan <prompt>` enters Plan mode before submitting the prompt.
-- With questionnaires enabled, the agent uses `plan_mode_question` for material preferences; free discussion permits plain-text questions.
-- The agent completes with a standalone `plan_mode_complete` call instead of prose detection.
-- `update_plan` is blocked until the explicit implementation boundary restores Normal mode.
-- The default `clear-on-start` policy uses conversation history; `clear-after-first-run` and `keep` add exact-plan guarantees.
-- Append-only Plan and Normal contracts keep helper schemas stable, but Pi's tool policy is risk reduction rather than Codex sandbox enforcement.
-
 ## 🗂️ Package layout
 
-```text
-packages/pi-plan-mode/
-├── src/                               # Policy, questions, settings, and handoff modules
-│   ├── index.ts                       # Thin Pi entrypoint
-│   └── plan-mode.ts                   # Planning policy and implementation handoff
-├── dist/                              # Generated Jiti runtime
-├── scripts/build-runtime.mjs          # Runtime builder
-├── docs/                              # Published reference documentation
-├── templates/                         # Default Markdown plan format
-└── test/                              # Behavior and lifecycle coverage
-```
-
-The generated runtime is built from `src/index.ts` and does not import back into `src`.
+[Source](./src/) · [Build script](./scripts/build-runtime.mjs) · [Tests](./test/)
 
 ## 🔎 Keywords
 

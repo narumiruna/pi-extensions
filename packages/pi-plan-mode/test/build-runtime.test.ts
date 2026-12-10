@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
@@ -74,6 +74,24 @@ test("generated interactive UI stays loadable with a lazy external questionnaire
     assert.equal(eager.eagerOutputs.has(floatingChunks[0][0]), false);
   } finally {
     await rm(root, { force: true, recursive: true });
+  }
+});
+
+test("generated runtime validation rejects an import into a sibling source tree", async () => {
+  const builder = await loadBuilder();
+  const root = await mkdtemp(join(packageRoot, ".pi-plan-mode-build-test-"));
+  try {
+    const output = join(root, "dist");
+    await builder.buildRuntime({ outputDirectory: output });
+    await mkdir(join(root, "src"));
+    await writeFile(join(root, "src", "index.ts"), "export {};\n");
+    await appendFile(join(output, "index.ts"), '\nimport "../src/index.ts";\n');
+    await assert.rejects(
+      builder.validateGeneratedFiles(output),
+      /Generated relative import has no exact runtime target: \.\.\/src\/index\.ts/u,
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
   }
 });
 
