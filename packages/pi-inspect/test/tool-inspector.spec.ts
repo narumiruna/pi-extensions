@@ -231,17 +231,22 @@ test("historical replay documents Pi-generated returns and composed/typeless par
   await open(page, id);
   const nav = page.getByRole("navigation", { name: "Declared tools" });
   const docs = page.getByRole("region", { name: "Selected tool documentation" });
-  for (const name of ["read", "bash", "edit"]) {
+  const returns = docs.getByRole("heading", { name: "Returns", exact: true });
+  for (const name of ["read", "bash"]) {
     await nav.getByRole("button", { name: new RegExp(`^${name} `) }).click();
-    await expect(docs.getByRole("heading", { name: "Returns", exact: true })).toBeVisible();
+    await expect(returns).toBeVisible();
     await expect(docs).toContainText(`tools.${name}(args)\``);
   }
+  await nav.getByRole("button", { name: /^\$custom-tool / }).click();
   await expect(
     docs
       .locator("section")
       .filter({ has: page.getByRole("heading", { name: "Returns", exact: true }) })
       .locator("pre"),
-  ).toHaveText("a string");
+  ).toHaveText("Array<string>");
+  await nav.getByRole("button", { name: /^edit / }).click();
+  await expect(docs).toContainText("Edit a single file");
+  await expect(returns).toHaveCount(0);
   await nav.getByRole("button", { name: /^schema_cases / }).click();
   await expect(docs.getByRole("row", { name: "path string Yes", exact: true })).toBeVisible();
   await expect(docs.getByRole("row", { name: "typeless unspecified No", exact: true })).toBeVisible();
