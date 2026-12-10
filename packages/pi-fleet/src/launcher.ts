@@ -66,7 +66,7 @@ function validateEmbeddedEnvironment(
   return entries;
 }
 
-function quoteShell(value: string): string {
+export function quoteShell(value: string): string {
   return `'${value.replaceAll("'", `'"'"'`)}'`;
 }
 

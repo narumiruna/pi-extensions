@@ -65,19 +65,28 @@ function harness(options: { ready?: boolean; launchError?: Error } = {}) {
   const tmuxSplitCalls: Parameters<FleetTerminalPort["spawnSplit"]>[0][] = [];
   const ghosttySplitCalls: Parameters<FleetTerminalPort["spawnSplit"]>[0][] = [];
   const zellijSplitCalls: Parameters<FleetTerminalPort["spawnSplit"]>[0][] = [];
+  const herdrSplitCalls: Parameters<FleetTerminalPort["spawnSplit"]>[0][] = [];
   let now = 1_800_000_000_000;
   let tmuxCreated = 0;
   let ghosttyCreated = 0;
   let zellijCreated = 0;
+  let herdrCreated = 0;
   let launcherCleaned = false;
   const launcherEnvironments: Array<Readonly<Record<string, string>> | undefined> = [];
   let cleanupStateAtFirstPoll: boolean | undefined;
   let pendingPeer: FleetPeerDescription | undefined;
   const spawnSplit = async (
-    terminal: "tmux" | "ghostty" | "zellij",
+    terminal: "tmux" | "ghostty" | "zellij" | "herdr",
     spawnOptions: Parameters<FleetTerminalPort["spawnSplit"]>[0],
   ) => {
-    const calls = terminal === "tmux" ? tmuxSplitCalls : terminal === "ghostty" ? ghosttySplitCalls : zellijSplitCalls;
+    const calls =
+      terminal === "tmux"
+        ? tmuxSplitCalls
+        : terminal === "ghostty"
+          ? ghosttySplitCalls
+          : terminal === "herdr"
+            ? herdrSplitCalls
+            : zellijSplitCalls;
     calls.push(spawnOptions);
     if (options.launchError) throw options.launchError;
     if (options.ready !== false) {
@@ -98,7 +107,8 @@ function harness(options: { ready?: boolean; launchError?: Error } = {}) {
     }
     return {
       terminalId: `${terminal}-child`,
-      version: terminal === "tmux" ? "3.4" : terminal === "ghostty" ? "1.3.1" : "0.44.3",
+      version:
+        terminal === "tmux" ? "3.4" : terminal === "ghostty" ? "1.3.1" : terminal === "herdr" ? "0.9.5" : "0.44.3",
     };
   };
   const deps: FleetControllerDependencies = {
@@ -106,7 +116,10 @@ function harness(options: { ready?: boolean; launchError?: Error } = {}) {
       const transport = new SpawnTransport(transportOptions);
       transport.beforeList = () => {
         if (
-          (tmuxSplitCalls.length > 0 || ghosttySplitCalls.length > 0 || zellijSplitCalls.length > 0) &&
+          (tmuxSplitCalls.length > 0 ||
+            ghosttySplitCalls.length > 0 ||
+            zellijSplitCalls.length > 0 ||
+            herdrSplitCalls.length > 0) &&
           cleanupStateAtFirstPoll === undefined
         ) {
           cleanupStateAtFirstPoll = launcherCleaned;
@@ -140,6 +153,13 @@ function harness(options: { ready?: boolean; launchError?: Error } = {}) {
         spawnSplit: (spawnOptions) => spawnSplit("zellij", spawnOptions),
       };
     },
+    createHerdr: () => {
+      herdrCreated += 1;
+      return {
+        assertAvailable: async () => "0.9.5",
+        spawnSplit: (spawnOptions) => spawnSplit("herdr", spawnOptions),
+      };
+    },
     resolveInvocation: (args) => ({ command: "/bin/pi", args }),
     createLauncher: async (_invocation, _directory, environment) => {
       launcherEnvironments.push(environment);
@@ -171,6 +191,7 @@ function harness(options: { ready?: boolean; launchError?: Error } = {}) {
     splitCalls: tmuxSplitCalls,
     ghosttySplitCalls,
     zellijSplitCalls,
+    herdrSplitCalls,
     launcherEnvironments,
     get tmuxCreated() {
       return tmuxCreated;
@@ -180,6 +201,9 @@ function harness(options: { ready?: boolean; launchError?: Error } = {}) {
     },
     get zellijCreated() {
       return zellijCreated;
+    },
+    get herdrCreated() {
+      return herdrCreated;
     },
     get launcherCleaned() {
       return launcherCleaned;
@@ -291,7 +315,7 @@ test("spawn rejects an invalid explicit terminal instead of treating it as omitt
   await controller.sessionStart({ reason: "startup" }, context.ctx);
   await assert.rejects(
     controller.spawn(context.ctx, { terminal: "" } as unknown as SpawnSessionInput),
-    /must be tmux, ghostty, or zellij/u,
+    /must be tmux, ghostty, zellij, or herdr/u,
   );
   assert.equal(runtime.tmuxCreated, 0);
   assert.equal(runtime.transports.length, 0);
@@ -302,6 +326,7 @@ test("spawn resolves the automatic default to one concrete current backend", asy
   for (const [environment, terminal] of [
     [{ TMUX: "/tmp/tmux-1000/default,1234,0", TMUX_PANE: "%7" }, "tmux"],
     [{ ZELLIJ: "0", ZELLIJ_PANE_ID: "7", TERM_PROGRAM: "ghostty" }, "zellij"],
+    [{ HERDR_ENV: "1", HERDR_PANE_ID: "w77:pE", TERM_PROGRAM: "ghostty" }, "herdr"],
     [{ TERM_PROGRAM: "ghostty" }, "ghostty"],
   ] as const) {
     const runtime = harness();
@@ -322,9 +347,18 @@ test("spawn resolves the automatic default to one concrete current backend", asy
     assert.equal(runtime.tmuxCreated, terminal === "tmux" ? 1 : 0);
     assert.equal(runtime.zellijCreated, terminal === "zellij" ? 1 : 0);
     assert.equal(runtime.ghosttyCreated, terminal === "ghostty" ? 1 : 0);
+    assert.equal(runtime.herdrCreated, terminal === "herdr" ? 1 : 0);
+    if (terminal === "herdr") {
+      assert.deepEqual(runtime.herdrSplitCalls[0]?.environment, {});
+      assert.match(runtime.launcherEnvironments[0]?.PI_FLEET_INVITE ?? "", /^pifleet:v1:/u);
+      assert.equal(runtime.launcherEnvironments[0]?.PI_FLEET_LAUNCH_ID, "launch_1234567890abcdef");
+    }
     assert.equal(
       confirmations.some((message) =>
-        new RegExp(`${terminal === "ghostty" ? "Ghostty" : terminal} split`, "iu").test(message),
+        new RegExp(
+          `${terminal === "ghostty" ? "Ghostty" : terminal === "herdr" ? "Herdr" : terminal} split`,
+          "iu",
+        ).test(message),
       ),
       true,
     );

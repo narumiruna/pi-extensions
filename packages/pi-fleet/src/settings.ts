@@ -98,7 +98,8 @@ export function normalizeFleetSettingsDocument(value: unknown): NormalizedFleetS
       value.defaultTerminal !== "auto" &&
       value.defaultTerminal !== "tmux" &&
       value.defaultTerminal !== "ghostty" &&
-      value.defaultTerminal !== "zellij"
+      value.defaultTerminal !== "zellij" &&
+      value.defaultTerminal !== "herdr"
     ) {
       return undefined;
     }

@@ -13,7 +13,8 @@
     "session",
     "tmux",
     "ghostty",
-    "zellij"
+    "zellij",
+    "herdr"
   ],
   "files": [
     "src",
