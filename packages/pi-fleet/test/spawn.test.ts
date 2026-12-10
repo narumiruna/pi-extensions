@@ -4,11 +4,13 @@ import { createMockContext, createMockPi } from "../../../test/support.js";
 import {
   FleetController,
   type FleetControllerDependencies,
+  type FleetTerminal,
   type FleetTerminalPort,
   type FleetTransportPort,
   type SpawnSessionInput,
 } from "../src/fleet-controller.js";
 import type { FleetMessage, FleetPeerDescription } from "../src/protocol.js";
+import { RexLaunchError } from "../src/rex.js";
 import {
   createInMemoryFleetSettingsRuntime,
   DEFAULT_FLEET_SETTINGS,
@@ -62,32 +64,26 @@ class SpawnTransport implements FleetTransportPort {
 function harness(options: { ready?: boolean; launchError?: Error } = {}) {
   const mock = createMockPi();
   const transports: SpawnTransport[] = [];
-  const tmuxSplitCalls: Parameters<FleetTerminalPort["spawnSplit"]>[0][] = [];
-  const ghosttySplitCalls: Parameters<FleetTerminalPort["spawnSplit"]>[0][] = [];
-  const zellijSplitCalls: Parameters<FleetTerminalPort["spawnSplit"]>[0][] = [];
-  const herdrSplitCalls: Parameters<FleetTerminalPort["spawnSplit"]>[0][] = [];
+  const splitCalls: Record<FleetTerminal, Parameters<FleetTerminalPort["spawnSplit"]>[0][]> = {
+    tmux: [],
+    ghostty: [],
+    zellij: [],
+    herdr: [],
+    rex: [],
+  };
+  const versions = { tmux: "3.4", ghostty: "1.3.1", zellij: "0.44.3", herdr: "0.9.5", rex: "1.0.1" };
   let now = 1_800_000_000_000;
   let tmuxCreated = 0;
   let ghosttyCreated = 0;
   let zellijCreated = 0;
   let herdrCreated = 0;
+  let rexCreated = 0;
   let launcherCleaned = false;
   const launcherEnvironments: Array<Readonly<Record<string, string>> | undefined> = [];
   let cleanupStateAtFirstPoll: boolean | undefined;
   let pendingPeer: FleetPeerDescription | undefined;
-  const spawnSplit = async (
-    terminal: "tmux" | "ghostty" | "zellij" | "herdr",
-    spawnOptions: Parameters<FleetTerminalPort["spawnSplit"]>[0],
-  ) => {
-    const calls =
-      terminal === "tmux"
-        ? tmuxSplitCalls
-        : terminal === "ghostty"
-          ? ghosttySplitCalls
-          : terminal === "herdr"
-            ? herdrSplitCalls
-            : zellijSplitCalls;
-    calls.push(spawnOptions);
+  const spawnSplit = async (terminal: FleetTerminal, spawnOptions: Parameters<FleetTerminalPort["spawnSplit"]>[0]) => {
+    splitCalls[terminal].push(spawnOptions);
     if (options.launchError) throw options.launchError;
     if (options.ready !== false) {
       const childEnvironment =
@@ -107,21 +103,14 @@ function harness(options: { ready?: boolean; launchError?: Error } = {}) {
     }
     return {
       terminalId: `${terminal}-child`,
-      version:
-        terminal === "tmux" ? "3.4" : terminal === "ghostty" ? "1.3.1" : terminal === "herdr" ? "0.9.5" : "0.44.3",
+      version: versions[terminal],
     };
   };
   const deps: FleetControllerDependencies = {
     createTransport: (transportOptions) => {
       const transport = new SpawnTransport(transportOptions);
       transport.beforeList = () => {
-        if (
-          (tmuxSplitCalls.length > 0 ||
-            ghosttySplitCalls.length > 0 ||
-            zellijSplitCalls.length > 0 ||
-            herdrSplitCalls.length > 0) &&
-          cleanupStateAtFirstPoll === undefined
-        ) {
+        if (Object.values(splitCalls).some((calls) => calls.length > 0) && cleanupStateAtFirstPoll === undefined) {
           cleanupStateAtFirstPoll = launcherCleaned;
         }
         if (pendingPeer) {
@@ -160,6 +149,13 @@ function harness(options: { ready?: boolean; launchError?: Error } = {}) {
         spawnSplit: (spawnOptions) => spawnSplit("herdr", spawnOptions),
       };
     },
+    createRex: () => {
+      rexCreated += 1;
+      return {
+        assertAvailable: async () => versions.rex,
+        spawnSplit: (spawnOptions) => spawnSplit("rex", spawnOptions),
+      };
+    },
     resolveInvocation: (args) => ({ command: "/bin/pi", args }),
     createLauncher: async (_invocation, _directory, environment) => {
       launcherEnvironments.push(environment);
@@ -188,10 +184,11 @@ function harness(options: { ready?: boolean; launchError?: Error } = {}) {
     mock,
     deps,
     transports,
-    splitCalls: tmuxSplitCalls,
-    ghosttySplitCalls,
-    zellijSplitCalls,
-    herdrSplitCalls,
+    splitCalls: splitCalls.tmux,
+    ghosttySplitCalls: splitCalls.ghostty,
+    zellijSplitCalls: splitCalls.zellij,
+    herdrSplitCalls: splitCalls.herdr,
+    rexSplitCalls: splitCalls.rex,
     launcherEnvironments,
     get tmuxCreated() {
       return tmuxCreated;
@@ -204,6 +201,9 @@ function harness(options: { ready?: boolean; launchError?: Error } = {}) {
     },
     get herdrCreated() {
       return herdrCreated;
+    },
+    get rexCreated() {
+      return rexCreated;
     },
     get launcherCleaned() {
       return launcherCleaned;
@@ -315,7 +315,7 @@ test("spawn rejects an invalid explicit terminal instead of treating it as omitt
   await controller.sessionStart({ reason: "startup" }, context.ctx);
   await assert.rejects(
     controller.spawn(context.ctx, { terminal: "" } as unknown as SpawnSessionInput),
-    /must be tmux, ghostty, zellij, or herdr/u,
+    /must be tmux, ghostty, zellij, herdr, or rex/u,
   );
   assert.equal(runtime.tmuxCreated, 0);
   assert.equal(runtime.transports.length, 0);
@@ -327,6 +327,7 @@ test("spawn resolves the automatic default to one concrete current backend", asy
     [{ TMUX: "/tmp/tmux-1000/default,1234,0", TMUX_PANE: "%7" }, "tmux"],
     [{ ZELLIJ: "0", ZELLIJ_PANE_ID: "7", TERM_PROGRAM: "ghostty" }, "zellij"],
     [{ HERDR_ENV: "1", HERDR_PANE_ID: "w77:pE", TERM_PROGRAM: "ghostty" }, "herdr"],
+    [{ REX_BLOCK: "block:01a26092-9619-7429-b992-b147bf7623a5", TERM_PROGRAM: "ghostty" }, "rex"],
     [{ TERM_PROGRAM: "ghostty" }, "ghostty"],
   ] as const) {
     const runtime = harness();
@@ -348,6 +349,7 @@ test("spawn resolves the automatic default to one concrete current backend", asy
     assert.equal(runtime.zellijCreated, terminal === "zellij" ? 1 : 0);
     assert.equal(runtime.ghosttyCreated, terminal === "ghostty" ? 1 : 0);
     assert.equal(runtime.herdrCreated, terminal === "herdr" ? 1 : 0);
+    assert.equal(runtime.rexCreated, terminal === "rex" ? 1 : 0);
     if (terminal === "herdr") {
       assert.deepEqual(runtime.herdrSplitCalls[0]?.environment, {});
       assert.match(runtime.launcherEnvironments[0]?.PI_FLEET_INVITE ?? "", /^pifleet:v1:/u);
@@ -431,6 +433,57 @@ test("spawn routes configured and explicit Zellij launches without changing the 
     assert.match(runtime.launcherEnvironments[0]?.PI_FLEET_INVITE ?? "", /^pifleet:v1:/u);
     assert.equal(runtime.tmuxCreated, 0);
     assert.equal(runtime.ghosttyCreated, 0);
+    await controller.sessionShutdown({ reason: "quit" }, context.ctx);
+  }
+});
+
+test("Rex pin and override use only the private launcher for the envelope", async () => {
+  for (const explicit of [true, false]) {
+    const runtime = harness();
+    const settings = memorySettingsRuntime({ defaultTerminal: explicit ? "tmux" : "rex" });
+    const controller = new FleetController(runtime.mock.pi, runtime.deps, settings);
+    const context = createMockContext({ mode: "tui", hasUI: true, confirm: async () => true });
+    await controller.sessionStart({ reason: "startup" }, context.ctx);
+    try {
+      const result = await controller.spawn(context.ctx, { ...(explicit ? { terminal: "rex" } : {}), task: "hello" });
+      assert.equal(runtime.tmuxCreated, 0);
+      assert.equal(runtime.rexSplitCalls.length, 1);
+      assert.deepEqual(runtime.rexSplitCalls[0]?.environment, {});
+      const envelope = runtime.launcherEnvironments[0];
+      assert.match(envelope?.PI_FLEET_INVITE ?? "", /^pifleet:v1:/u);
+      assert.equal(runtime.transports[0]?.authorizations[0]?.kickoffCapability, envelope?.PI_FLEET_KICKOFF_CAPABILITY);
+      assert.equal(result.terminal, "rex");
+      assert.equal(result.terminalId, "rex-child");
+      assert.equal(result.terminalVersion, "1.0.1");
+      assert.equal(result.ghosttyVersion, undefined);
+      assert.equal(result.kickoffAccepted, true);
+    } finally {
+      await controller.sessionShutdown({ reason: "quit" }, context.ctx);
+    }
+  }
+});
+
+test("auto does not fall back to Ghostty if Rex preflight fails", async () => {
+  const runtime = harness();
+  runtime.deps.environment = {
+    REX_BLOCK: "block:01a26092-9619-7429-b992-b147bf7623a5",
+    TERM_PROGRAM: "ghostty",
+  };
+  runtime.deps.createRex = () => ({
+    assertAvailable: async () => {
+      throw new RexLaunchError("Rex unavailable");
+    },
+    spawnSplit: async () => assert.fail("split must not start after failed preflight"),
+  });
+  const controller = new FleetController(runtime.mock.pi, runtime.deps);
+  const context = createMockContext({ mode: "tui", hasUI: true });
+  await controller.sessionStart({ reason: "startup" }, context.ctx);
+  try {
+    await assert.rejects(controller.spawn(context.ctx, {}), /Rex unavailable/u);
+    assert.equal(runtime.ghosttyCreated, 0);
+    assert.equal(runtime.transports.length, 0);
+    assert.equal(runtime.launcherEnvironments.length, 0);
+  } finally {
     await controller.sessionShutdown({ reason: "quit" }, context.ctx);
   }
 });

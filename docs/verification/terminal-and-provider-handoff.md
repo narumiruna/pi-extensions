@@ -15,6 +15,7 @@ A maintainer or tester needs the built local packages in the target terminal, th
 | Fullscreen Plan pane | Drag the divider on both sides in a terminal or multiplexer that reports mouse input. The divider must track the drag without moving keyboard focus. Check release, focus loss, and a terminal resize that hides and restores the pane. |
 | Starship individual statuses | With a disposable profile, inspect usage beside Provider/Model, sync on the last optional line, absent-status line collapse, and per-key colors at normal and narrow widths. |
 | Goal waiting display | Review recorded or synthetic `goal_wait` output in collapsed and expanded form with the normal theme and statusline. The footer must stay short, the tool block readable, and full details accessible through expansion and Goal status. |
+| Pi Fleet in Rex | Follow the [native macOS Rex smoke](../../packages/pi-fleet/test/rex-smoke.md#native-macos-app). Verify the four placements, unchanged app focus, child Pi startup, and one optional kickoff. The headless test does not verify the native app or launch an interactive Pi. |
 
 Physical appearance, font metrics, color readability, IME behavior, and non-Linux platform behavior remain unverified for these changes. These external reviews are not new coding-plan completion gates.
 

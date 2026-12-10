@@ -119,7 +119,7 @@ test("main menu exposes New Pi session first plus Settings, Status, and Help", (
       ["confirmSessionLaunch", "Ask"],
     ],
   );
-  assert.deepEqual(settings.items[0]?.values, ["Automatic", "tmux", "Ghostty", "Zellij", "Herdr"]);
+  assert.deepEqual(settings.items[0]?.values, ["Automatic", "tmux", "Ghostty", "Zellij", "Herdr", "Rex"]);
   assert.match((settings.lines ?? []).join("\n"), /\/tmp\/pi-fleet\.json/u);
 
   const invalidState: FleetMenuState = {
@@ -169,6 +169,16 @@ test("setting actions persist exact patches and reject failed saves", async () =
     { kind: "stay" },
   );
   assert.deepEqual(
+    await firstMenu.actions.setTerminal({
+      ctx: context.ctx,
+      state: disconnected,
+      signal: new AbortController().signal,
+      itemId: "defaultTerminal",
+      value: "Rex",
+    }),
+    { kind: "stay" },
+  );
+  assert.deepEqual(
     await firstMenu.actions.setConfirmation({
       ctx: context.ctx,
       state: disconnected,
@@ -182,6 +192,7 @@ test("setting actions persist exact patches and reject failed saves", async () =
     { kind: "settings", patch: { defaultTerminal: "auto" } },
     { kind: "settings", patch: { defaultTerminal: "ghostty" } },
     { kind: "settings", patch: { defaultTerminal: "zellij" } },
+    { kind: "settings", patch: { defaultTerminal: "rex" } },
     { kind: "settings", patch: { confirmSessionLaunch: false } },
   ]);
   assert.equal(context.notifications.at(-1)?.level, "info");

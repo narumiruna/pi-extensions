@@ -2,19 +2,27 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 import { HerdrLaunchError } from "../src/herdr.js";
 import { createTerminalLaunchError, isTerminalLaunchError } from "../src/launch-runtime.js";
+import { RexLaunchError } from "../src/rex.js";
 import { normalizeTerminal, resolveTerminalPreference, terminalPreferenceLabel } from "../src/terminal.js";
 import { ZellijLaunchError } from "../src/zellij.js";
+
+const REX_BLOCK = "block:01a26092-9619-7429-b992-b147bf7623a5";
 
 test("terminal helpers normalize, label, and classify terminal values", () => {
   assert.equal(normalizeTerminal("zellij"), "zellij");
   assert.equal(normalizeTerminal("herdr"), "herdr");
   assert.equal(terminalPreferenceLabel("herdr"), "Herdr");
+  assert.equal(normalizeTerminal("rex"), "rex");
+  assert.equal(terminalPreferenceLabel("rex"), "Rex");
   assert.equal(terminalPreferenceLabel("auto"), "Automatic");
   assert.equal(terminalPreferenceLabel("ghostty"), "Ghostty");
   assert.equal(isTerminalLaunchError(new ZellijLaunchError("partial", true, "terminal_7")), true);
   assert.ok(createTerminalLaunchError("zellij", "failed", true, "terminal_8") instanceof ZellijLaunchError);
   assert.equal(isTerminalLaunchError(new HerdrLaunchError("partial", true, "w7C:p9")), true);
   assert.ok(createTerminalLaunchError("herdr", "failed", true, "w7C:pa") instanceof HerdrLaunchError);
+  const rexError = createTerminalLaunchError("rex", "failed", true, REX_BLOCK);
+  assert.ok(rexError instanceof RexLaunchError);
+  assert.ok(isTerminalLaunchError(rexError));
 });
 
 test("automatic terminal resolution uses complete environment signatures in stable order", () => {
@@ -52,10 +60,13 @@ test("automatic terminal resolution uses complete environment signatures in stab
     resolveTerminalPreference("auto", {
       HERDR_ENV: "1",
       HERDR_PANE_ID: "w77:pE",
+      REX_BLOCK,
       TERM_PROGRAM: "ghostty",
     }),
     "herdr",
   );
+  assert.equal(resolveTerminalPreference("auto", { REX_BLOCK, TERM_PROGRAM: "ghostty" }), "rex");
+  assert.equal(resolveTerminalPreference("auto", { REX_BLOCK: "work", TERM_PROGRAM: "ghostty" }), "ghostty");
   assert.equal(
     resolveTerminalPreference("auto", {
       ZELLIJ: "0",
@@ -68,6 +79,7 @@ test("automatic terminal resolution uses complete environment signatures in stab
 
 test("terminal resolution keeps pinned preferences strict and rejects incomplete auto context", () => {
   assert.equal(resolveTerminalPreference("tmux", {}), "tmux");
+  assert.equal(resolveTerminalPreference("rex", { TMUX: "session", TMUX_PANE: "%7" }), "rex");
   assert.equal(resolveTerminalPreference("ghostty", { TMUX: "stale" }), "ghostty");
   for (const environment of [
     {},
@@ -79,6 +91,7 @@ test("terminal resolution keeps pinned preferences strict and rejects incomplete
     { HERDR_ENV: "1", HERDR_PANE_ID: "%7" },
     { HERDR_ENV: "0", HERDR_PANE_ID: "w77:pE" },
     { TERM_PROGRAM: "Ghostty" },
+    { REX_BLOCK: "block:01a26092" },
   ]) {
     assert.throws(() => resolveTerminalPreference("auto", environment), /could not detect a supported terminal/u);
   }

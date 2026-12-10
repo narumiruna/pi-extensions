@@ -16,6 +16,7 @@ const { packageRoot, loadBuilder } = registerRuntimeBuilderContract({
     "src/launcher.ts",
     "src/menu.ts",
     "src/pi-invocation.ts",
+    "src/rex.ts",
     "src/tmux.ts",
     "src/zellij.ts",
   ],
@@ -30,57 +31,81 @@ test("generated runtime is loadable by Pi's Jiti resource loader", async () => {
   });
 });
 
-test.skipIf(process.platform === "win32")(
-  "generated first spawn reaches fake tmux preflight through Jiti",
-  async () => {
-    const fixture = await mkdtemp(join(tmpdir(), "fleet-tmux-"));
-    try {
-      await writeFile(join(fixture, "tmux"), "#!/bin/sh\n[ \"$1\" = -V ] || exit 1\nprintf 'tmux 3.4\\n'\n", {
-        mode: 0o700,
-      });
-      vi.stubEnv("PATH", `${fixture}${delimiter}${process.env.PATH ?? ""}`);
-      vi.stubEnv("TMUX", "fixture");
-      vi.stubEnv("TMUX_PANE", "%7");
-      await withGeneratedRuntime(packageRoot, await loadBuilder(), async (extension) => {
-        const spawn = extension.tools.get("session_spawn")?.definition;
-        assert.ok(spawn);
-        const confirmations: string[] = [];
-        const { ctx } = createMockContext({
-          mode: "rpc",
-          cwd: fixture,
-          confirm: async (_title: string, message: string) => {
-            confirmations.push(message);
-            return false;
-          },
-        });
-        try {
-          for (const handler of extension.handlers.get("session_start") ?? []) {
-            await handler({ reason: "startup" }, ctx);
-          }
-          await assert.rejects(
-            spawn.execute(
-              "first-spawn",
-              { terminal: "tmux" },
-              undefined,
-              undefined,
-              ctx as unknown as ExtensionToolContext,
-            ),
-            {
-              name: "AbortError",
-              message: "Pi Fleet launch cancelled before creating a split",
-            },
+for (const terminal of ["tmux", "rex"] as const) {
+  test.skipIf(process.platform === "win32")(
+    `generated first spawn reaches fake ${terminal} preflight through Jiti`,
+    async () => {
+      const fixture = await mkdtemp(join(tmpdir(), `fleet-${terminal}-`));
+      try {
+        if (terminal === "tmux") {
+          await writeFile(join(fixture, "tmux"), "#!/bin/sh\n[ \"$1\" = -V ] || exit 1\nprintf 'tmux 3.4\\n'\n", {
+            mode: 0o700,
+          });
+          vi.stubEnv("PATH", `${fixture}${delimiter}${process.env.PATH ?? ""}`);
+          vi.stubEnv("TMUX", "fixture");
+          vi.stubEnv("TMUX_PANE", "%7");
+        } else {
+          const block = "block:01a26092-9619-7429-b992-b147bf7623a5";
+          const version = { rex_version: "1.0.1" };
+          const identity = {
+            ...version,
+            block_id: block,
+            session_id: "session:01a26092-9619-71a7-b75e-39b418013f8a",
+            endpoint: "unix:///fixture/rex.sock",
+            principal: { transport: "unix", uid: process.getuid?.() },
+          };
+          await writeFile(
+            join(fixture, "rex"),
+            [
+              "#!/bin/sh",
+              'case "$3" in',
+              `version) printf '%s\\n' '${JSON.stringify(version)}' ;;`,
+              `whoami) printf '%s\\n' '${JSON.stringify(identity)}' ;;`,
+              "*) exit 1 ;;",
+              "esac",
+              "",
+            ].join("\n"),
+            { mode: 0o700 },
           );
-          assert.equal(confirmations.length, 1);
-          assert.match(confirmations[0] ?? "", /tmux split: right/u);
-        } finally {
-          for (const handler of extension.handlers.get("session_shutdown") ?? []) {
-            await handler({ reason: "quit" }, ctx);
-          }
+          vi.stubEnv("REX_BLOCK", block);
+          vi.stubEnv("REX_BIN_DIR", fixture);
+          vi.stubEnv("REX_SERVER", undefined);
         }
-      });
-    } finally {
-      vi.unstubAllEnvs();
-      await rm(fixture, { recursive: true, force: true });
-    }
-  },
-);
+        await withGeneratedRuntime(packageRoot, await loadBuilder(), async (extension) => {
+          const spawn = extension.tools.get("session_spawn")?.definition;
+          assert.ok(spawn);
+          const confirmations: string[] = [];
+          const { ctx } = createMockContext({
+            mode: "rpc",
+            cwd: fixture,
+            confirm: async (_title: string, message: string) => {
+              confirmations.push(message);
+              return false;
+            },
+          });
+          try {
+            for (const handler of extension.handlers.get("session_start") ?? []) {
+              await handler({ reason: "startup" }, ctx);
+            }
+            await assert.rejects(
+              spawn.execute("first-spawn", { terminal }, undefined, undefined, ctx as unknown as ExtensionToolContext),
+              {
+                name: "AbortError",
+                message: "Pi Fleet launch cancelled before creating a split",
+              },
+            );
+            assert.equal(confirmations.length, 1);
+            assert.match(confirmations[0] ?? "", new RegExp(`${terminal} split: right`, "iu"));
+          } finally {
+            for (const handler of extension.handlers.get("session_shutdown") ?? []) {
+              await handler({ reason: "quit" }, ctx);
+            }
+          }
+        });
+      } finally {
+        vi.unstubAllEnvs();
+        await rm(fixture, { recursive: true, force: true });
+      }
+    },
+  );
+}

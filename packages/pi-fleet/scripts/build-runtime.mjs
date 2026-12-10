@@ -17,6 +17,7 @@ export const { buildRuntime, validateEagerGraph, validateGeneratedFiles, publish
     "src/launcher.ts",
     "src/menu.ts",
     "src/pi-invocation.ts",
+    "src/rex.ts",
     "src/tmux.ts",
     "src/zellij.ts",
   ],

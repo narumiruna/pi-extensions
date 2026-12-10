@@ -82,6 +82,7 @@ export interface FleetControllerDependencies {
   createGhostty(): FleetTerminalPort;
   createZellij(): FleetTerminalPort;
   createHerdr(): FleetTerminalPort;
+  createRex(): FleetTerminalPort;
   resolveInvocation(args: string[]): PiInvocation;
   createLauncher(
     invocation: PiInvocation,
@@ -100,7 +101,7 @@ export interface FleetControllerDependencies {
 
 export type FleetLaunchDependencies = Pick<
   FleetControllerDependencies,
-  "createTmux" | "createGhostty" | "createZellij" | "createHerdr" | "resolveInvocation" | "createLauncher"
+  "createTmux" | "createGhostty" | "createZellij" | "createHerdr" | "createRex" | "resolveInvocation" | "createLauncher"
 >;
 
 type FleetSessionDependencies = Omit<FleetControllerDependencies, keyof FleetLaunchDependencies>;
@@ -427,14 +428,14 @@ export class FleetController {
     if (!this.isCurrent(owner, ownerGeneration)) throw staleError();
     throwIfAborted(operationSignal, "Pi Fleet launch aborted");
     const launch = this.injectedDependencies ?? defaultLaunchDependencies(this.pi);
-    const terminalAdapter =
-      terminal === "tmux"
-        ? launch.createTmux()
-        : terminal === "ghostty"
-          ? launch.createGhostty()
-          : terminal === "herdr"
-            ? launch.createHerdr()
-            : launch.createZellij();
+    const terminalFactory = {
+      tmux: "createTmux",
+      ghostty: "createGhostty",
+      zellij: "createZellij",
+      herdr: "createHerdr",
+      rex: "createRex",
+    } as const;
+    const terminalAdapter = launch[terminalFactory[terminal]]();
     const terminalVersion = await terminalAdapter.assertAvailable(operationSignal);
     if (!this.isCurrent(owner, ownerGeneration)) throw staleError();
     if (launchSettings.confirmSessionLaunch) {
@@ -486,7 +487,7 @@ export class FleetController {
           : {}),
       };
       const launchEnvironment = launchEnvelopeEnvironment(envelope);
-      const embedLaunchEnvironment = terminal === "zellij" || terminal === "herdr";
+      const embedLaunchEnvironment = terminal === "zellij" || terminal === "herdr" || terminal === "rex";
       launcher = await launch.createLauncher(
         invocation,
         directory,

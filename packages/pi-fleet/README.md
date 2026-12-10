@@ -4,11 +4,11 @@
 
 Launch another Pi process in a terminal split without replacing the current session.
 You can also connect trusted local Pi sessions for bounded notifications and one-turn requests.
-Pi Fleet detects tmux, Zellij, Herdr, or Ghostty automatically, and you can pin a backend when needed.
+Pi Fleet detects tmux, Zellij, Herdr, Rex, or Ghostty automatically, and you can pin a backend when needed.
 
 ## ✨ Features
 
-- Opens a distinct Pi process in tmux, Ghostty, Zellij, or Herdr while preserving the parent session.
+- Opens a distinct Pi process in tmux, Ghostty, Zellij, Herdr, or Rex while preserving the parent session.
 - Inherits the cwd, model, thinking level, and optional first task after launch review.
 - Waits for the child to authenticate before reporting that the new session is ready.
 - Connects explicitly joined same-user sessions through owner-only local sockets and ephemeral invites.
@@ -77,7 +77,7 @@ Creates a separate Pi process in a terminal split.
 
 | Parameter | Required | Description |
 | --- | --- | --- |
-| `terminal` | No | Strict `tmux`, `ghostty`, `zellij`, or `herdr` override; omission uses `defaultTerminal`, initially `auto`. |
+| `terminal` | No | Strict `tmux`, `ghostty`, `zellij`, `herdr`, or `rex` override; omission uses `defaultTerminal`, initially `auto`. |
 | `direction` | No | `right`, `down`, `left`, or `up`; defaults to `right`. |
 | `task` | No | First task sent only after authenticated readiness. |
 | `name` | No | Child session display name. |
@@ -123,7 +123,8 @@ It selects the first complete signature in this fixed order:
 1. tmux when `TMUX` is non-empty and `TMUX_PANE` is `%` followed by a numeric pane id.
 2. Zellij when `ZELLIJ` is non-empty and `ZELLIJ_PANE_ID` is numeric.
 3. Herdr when `HERDR_ENV` is `1` and `HERDR_PANE_ID` is a `w<id>:p<id>` pane id.
-4. Ghostty when `TERM_PROGRAM` is exactly `ghostty`.
+4. Rex when `REX_BLOCK` is a full `block:<UUID>` pane ID.
+5. Ghostty when `TERM_PROGRAM` is exactly `ghostty`.
 
 When nested terminals leave multiple signatures, this fixed order may select an outer multiplexer instead of the visible inner pane.
 Pi Fleet does not inspect the process tree.
@@ -142,7 +143,7 @@ Pi Fleet targets the current pane, uses `split-window`, passes the cwd and launc
 
 ### Ghostty
 
-Automatic selection uses Ghostty when no tmux or Zellij signature matched and `TERM_PROGRAM=ghostty`.
+Automatic selection uses Ghostty when no multiplexer signature matches and `TERM_PROGRAM=ghostty`.
 Choose Ghostty under **Settings**, or pass `terminal: "ghostty"` to pin or strictly override the configured preference.
 
 Ghostty requires:
@@ -176,7 +177,7 @@ A placement failure is a partial launch because the child pane may already be ru
 
 ### Herdr
 
-Automatic selection uses Herdr after tmux and Zellij and before Ghostty when its complete pane signature is present.
+Automatic selection uses Herdr after tmux and Zellij and before Rex and Ghostty when its complete pane signature is present.
 Choose Herdr under **Settings**, or pass `terminal: "herdr"` to pin or strictly override the configured preference.
 
 Herdr requires:
@@ -190,6 +191,20 @@ Left and up create the corresponding native split and then swap it with the neig
 Pi Fleet submits the shell-quoted path to the private self-deleting launcher with `herdr pane run`.
 The launcher sets the launch variables for the child Pi process, not the pane shell.
 Herdr acknowledges command submission, not execution. Pi Fleet reports readiness only after the child authenticates on the local socket.
+
+### Rex
+
+Automatic selection uses Rex after Herdr and before Ghostty. Choose Rex under **Settings**, or pass `terminal: "rex"` to override the configured preference.
+
+Rex requires:
+
+- [Superlogical Rex](https://www.superlogical.com/rex/docs) stable 1.0.1 or newer on macOS or Linux.
+- Pi running in a Rex pane with `REX_BLOCK` and `REX_BIN_DIR` available. Pi Fleet runs `REX_BIN_DIR/rex` directly to avoid other programs named `rex` on `PATH`.
+- A Rex server on the same host, reachable on a Unix socket as the same user. Pi Fleet does not start a server or use a remote connection. `REX_SESSION` and `REX_SERVER` are not required.
+
+Pi Fleet splits the parent pane by ID, even if another pane has focus. All four directions use native Rex placement. The split preserves focus and runs the private launcher directly, without shell input. Rex leaves the block open after the child exits; inspect or close it manually.
+
+See the [Rex smoke test](https://github.com/narumiruna/pi-extensions/blob/main/packages/pi-fleet/test/rex-smoke.md) for headless and macOS checks.
 
 ## ⚙️ Settings
 
@@ -206,12 +221,12 @@ Pi Fleet stores user settings in `<getAgentDir()>/pi-fleet.json`, normally `~/.p
 
 | Setting | Values | Default | Behavior |
 | --- | --- | --- | --- |
-| `defaultTerminal` | `auto`, `tmux`, `ghostty`, `zellij` | `auto` | Resolves the current backend automatically or pins one for menu launches and omitted tool values. |
+| `defaultTerminal` | `auto`, `tmux`, `ghostty`, `zellij`, `herdr`, `rex` | `auto` | Resolves the current backend automatically or pins one for menu launches and omitted tool values. |
 | `confirmSessionLaunch` | `true`, `false` | `true` | Shows or skips the final launch preview for menu and tool launches. |
 | `launchTimeoutMs` | integer, 1000 to 600000 | `15000` | How long the parent waits for a launched child to authenticate on the local socket. Raise it when Pi startup in a new pane is slower than 15 seconds, which a large extension set on a loaded machine can cause. |
 
 An explicit `session_spawn.terminal` value strictly overrides `defaultTerminal` for that launch and never accepts `auto`.
-Pi Fleet reads standard terminal context variables only for automatic selection and does not treat them as settings overrides.
+Pi Fleet reads standard terminal context variables to select and check a backend. It does not treat them as settings overrides.
 Pi Fleet does not read project settings or extension-specific environment-variable overrides.
 A missing file uses the defaults without creating the file.
 Each Settings change saves immediately.
@@ -220,7 +235,7 @@ The Settings screen reports malformed or invalid files and does not overwrite th
 Separate Pi processes do not share a settings lock, so do not edit this file concurrently from multiple sessions.
 A Settings change applies immediately in the current process; other running Pi processes reload it on their next session start or `/reload`.
 
-Group secrets, request permission, peers, readiness state, and deduplication state stay in memory except for the short-lived private launch copy described below for Zellij and Herdr.
+Group secrets, request permission, peers, readiness state, and deduplication state stay in memory except for the short-lived private launch copy described below for Zellij, Herdr, and Rex.
 The `pifleet:v1` prefix versions the bearer-invite encoding separately from the version-2 socket protocol.
 Version-2 messages normally expire after two minutes and cannot declare a lifetime longer than five minutes.
 Accepted message ids remain deduplicated for ten minutes, longer than their valid delivery window.
@@ -253,9 +268,10 @@ Enabling them permits trusted invite holders to start paid model turns that may 
 - Pi Fleet does not retain invites as durable settings or group state, but a recipient can copy and reuse one until every holder discards it or moves to a new group.
 - Invites are not placed in tool output, status, notifications, custom renderers, or model context.
 - Tmux receives launch values through per-pane `-e` arguments and Pi Fleet never publishes them to the tmux global environment.
-- Zellij and Herdr receive a launcher path, not the launch values.
+- Zellij, Herdr, and Rex receive a launcher path, not the launch values.
   The values briefly exist in a private `0700` launcher that unlinks itself before starting Pi.
   The Herdr pane shell does not inherit the launch values, so later Pi processes in that pane do not rejoin the group automatically.
+  Rex does not receive secrets through `--env`, which it can save with the terminal.
 - Peer names, paths, messages, model ids, and errors are treated as untrusted terminal text and sanitized only at display boundaries.
 - A same-user process or another privileged Pi extension is outside the security boundary and may inspect process arguments, private runtime files, memory, or environment.
 - Pi Fleet separates groups but does not sandbox them from the operating-system user.
@@ -267,6 +283,7 @@ Enabling them permits trusted invite holders to start paid model turns that may 
 - Tmux spawning requires tmux 3.2 or newer and an active current pane.
 - Ghostty spawning works only on macOS and automatic selection may trigger its Automation permission check.
 - Zellij spawning requires Zellij 0.44 or newer in an active pane.
+- Rex spawning requires a local same-user Rex session on macOS or Linux.
 - No LAN, internet, cross-user, remote-host, or public-room transport.
 - No daemon, offline mailbox, separate Fleet history, delivery receipt, global ordering, or exactly-once guarantee.
 - No automatic trust or discovery of every Pi process.
@@ -297,7 +314,7 @@ The generated runtime is built from `src/index.ts` and does not import back into
 
 ## 🔎 Keywords
 
-Pi extension, Pi Fleet, Pi sessions, tmux split, Ghostty split, Zellij pane, local agents, agent communication, Unix socket, TypeScript.
+Pi extension, Pi Fleet, Pi sessions, tmux split, Ghostty split, Zellij pane, Rex pane, local agents, agent communication, Unix socket, TypeScript.
 
 ## 📄 License
 
