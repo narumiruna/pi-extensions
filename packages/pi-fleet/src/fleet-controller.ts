@@ -78,6 +78,7 @@ export interface FleetControllerDependencies {
   createTmux(): FleetTerminalPort;
   createGhostty(): FleetTerminalPort;
   createZellij(): FleetTerminalPort;
+  createHerdr(): FleetTerminalPort;
   resolveInvocation(args: string[]): PiInvocation;
   createLauncher(
     invocation: PiInvocation,
@@ -96,7 +97,7 @@ export interface FleetControllerDependencies {
 
 export type FleetLaunchDependencies = Pick<
   FleetControllerDependencies,
-  "createTmux" | "createGhostty" | "createZellij" | "resolveInvocation" | "createLauncher"
+  "createTmux" | "createGhostty" | "createZellij" | "createHerdr" | "resolveInvocation" | "createLauncher"
 >;
 
 type FleetSessionDependencies = Omit<FleetControllerDependencies, keyof FleetLaunchDependencies>;
@@ -428,7 +429,9 @@ export class FleetController {
         ? launch.createTmux()
         : terminal === "ghostty"
           ? launch.createGhostty()
-          : launch.createZellij();
+          : terminal === "herdr"
+            ? launch.createHerdr()
+            : launch.createZellij();
     const terminalVersion = await terminalAdapter.assertAvailable(operationSignal);
     if (!this.isCurrent(owner, ownerGeneration)) throw staleError();
     if (launchSettings.confirmSessionLaunch) {
@@ -480,10 +483,11 @@ export class FleetController {
           : {}),
       };
       const launchEnvironment = launchEnvelopeEnvironment(envelope);
+      const embedLaunchEnvironment = terminal === "zellij" || terminal === "herdr";
       launcher = await launch.createLauncher(
         invocation,
         directory,
-        terminal === "zellij" ? launchEnvironment : undefined,
+        embedLaunchEnvironment ? launchEnvironment : undefined,
       );
       if (!this.isCurrent(owner, ownerGeneration)) throw staleError();
       throwIfAborted(operationSignal, "Pi Fleet launch aborted");
@@ -491,7 +495,7 @@ export class FleetController {
         direction,
         cwd,
         launcherCommand: launcher.command,
-        environment: terminal === "zellij" ? {} : launchEnvironment,
+        environment: embedLaunchEnvironment ? {} : launchEnvironment,
         signal: operationSignal,
         isCurrent: () => this.isCurrent(owner, ownerGeneration),
       });

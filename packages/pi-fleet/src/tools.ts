@@ -7,7 +7,7 @@ import { terminalLabel } from "./terminal.js";
 import { safeTerminalLine } from "./text.js";
 import type { FleetDeliveryAck } from "./transport.js";
 
-const TERMINALS = ["tmux", "ghostty", "zellij"] as const;
+const TERMINALS = ["tmux", "ghostty", "zellij", "herdr"] as const;
 const DIRECTIONS = ["right", "down", "left", "up"] as const;
 const BUS_ACTIONS = ["list", "send", "reply"] as const;
 const SEND_MODES = ["notify", "request"] as const;

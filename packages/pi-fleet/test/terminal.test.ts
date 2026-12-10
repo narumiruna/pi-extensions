@@ -1,15 +1,20 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
+import { HerdrLaunchError } from "../src/herdr.js";
 import { createTerminalLaunchError, isTerminalLaunchError } from "../src/launch-runtime.js";
 import { normalizeTerminal, resolveTerminalPreference, terminalPreferenceLabel } from "../src/terminal.js";
 import { ZellijLaunchError } from "../src/zellij.js";
 
 test("terminal helpers normalize, label, and classify terminal values", () => {
   assert.equal(normalizeTerminal("zellij"), "zellij");
+  assert.equal(normalizeTerminal("herdr"), "herdr");
+  assert.equal(terminalPreferenceLabel("herdr"), "Herdr");
   assert.equal(terminalPreferenceLabel("auto"), "Automatic");
   assert.equal(terminalPreferenceLabel("ghostty"), "Ghostty");
   assert.equal(isTerminalLaunchError(new ZellijLaunchError("partial", true, "terminal_7")), true);
   assert.ok(createTerminalLaunchError("zellij", "failed", true, "terminal_8") instanceof ZellijLaunchError);
+  assert.equal(isTerminalLaunchError(new HerdrLaunchError("partial", true, "w7C:p9")), true);
+  assert.ok(createTerminalLaunchError("herdr", "failed", true, "w7C:pa") instanceof HerdrLaunchError);
 });
 
 test("automatic terminal resolution uses complete environment signatures in stable order", () => {
@@ -36,6 +41,24 @@ test("automatic terminal resolution uses complete environment signatures in stab
   assert.equal(
     resolveTerminalPreference("auto", {
       ZELLIJ: "0",
+      ZELLIJ_PANE_ID: "7",
+      HERDR_ENV: "1",
+      HERDR_PANE_ID: "w77:pE",
+      TERM_PROGRAM: "ghostty",
+    }),
+    "zellij",
+  );
+  assert.equal(
+    resolveTerminalPreference("auto", {
+      HERDR_ENV: "1",
+      HERDR_PANE_ID: "w77:pE",
+      TERM_PROGRAM: "ghostty",
+    }),
+    "herdr",
+  );
+  assert.equal(
+    resolveTerminalPreference("auto", {
+      ZELLIJ: "0",
       ZELLIJ_PANE_ID: "terminal_8",
       TERM_PROGRAM: "ghostty",
     }),
@@ -52,6 +75,9 @@ test("terminal resolution keeps pinned preferences strict and rejects incomplete
     { TMUX: "/tmp/tmux/default,1234,0", TMUX_PANE: "7" },
     { ZELLIJ: "0" },
     { ZELLIJ: "0", ZELLIJ_PANE_ID: "terminal_8" },
+    { HERDR_ENV: "1" },
+    { HERDR_ENV: "1", HERDR_PANE_ID: "%7" },
+    { HERDR_ENV: "0", HERDR_PANE_ID: "w77:pE" },
     { TERM_PROGRAM: "Ghostty" },
   ]) {
     assert.throws(() => resolveTerminalPreference("auto", environment), /could not detect a supported terminal/u);
