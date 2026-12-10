@@ -266,6 +266,21 @@ test("lets Pi open the link itself but not its adjacent copy button", async ({ o
   expect(nativeCopy).not.toHaveBeenCalled();
 });
 
+test("marks transcript tables alongside code and path buttons after session replacement", async ({
+  onTestFinished,
+}) => {
+  const session = await fragmentFixture(onTestFinished);
+  const source = "| [Note](./notes.md#L2) | Price |\n| --- | --- |\n| Apple | 30 |\n\n```sh\necho ok\n```";
+  const before = session.draw(source).join("\n");
+  for (const type of ["table", "code", "path"]) expect(before).toContain(`pi-inline-${type}-`);
+  await session.startWidget();
+  const after = session.draw(source).join("\n");
+  for (const type of ["table", "code", "path"]) expect(after).toContain(`pi-inline-${type}-`);
+  expect(after.match(/id=pi-inline-table-[a-f0-9]{64}/)?.[0]).not.toBe(
+    before.match(/id=pi-inline-table-[a-f0-9]{64}/)?.[0],
+  );
+});
+
 test("keeps copy icons inactive outside fullscreen or while streaming", async ({ onTestFinished }) => {
   const regular = await startInlineSession(extension, fixtureRoot);
   onTestFinished(regular.stop);

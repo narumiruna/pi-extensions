@@ -1,0 +1,320 @@
+import { getMarkdownTheme, initTheme, type Theme } from "@earendil-works/pi-coding-agent";
+import {
+  getOsc8LinkAtColumn,
+  Markdown,
+  ScrollView,
+  sliceByColumn,
+  stripTerminalSequences,
+  type Terminal,
+  TuiAltScreen,
+} from "@earendil-works/pi-tui";
+import { beforeAll, expect, test, vi } from "vitest";
+import { createTableSelection } from "../src/table-selection.js";
+
+const table = `| 品項 | 數量 | 單價 |
+| --- | ---: | ---: |
+| 蘋果 | 3 | NT$30 |
+| 香蕉 | 2 | NT$20 |
+| 橘子 | 5 | NT$15 |`;
+
+beforeAll(() => initTheme("dark", false));
+
+const theme = {
+  fg: (_role: string, text: string) => `\x1b[36m${text}\x1b[39m`,
+  bg: (_role: string, text: string) => `\x1b[44m${text}\x1b[49m`,
+} as unknown as Theme;
+
+function fixture(
+  onTestFinished: (cleanup: () => void) => void,
+  {
+    source = table,
+    copyOnSelect = true,
+    enabled = true,
+    width = 48,
+    rows = 20,
+    isStreaming = false,
+    user = false,
+  } = {},
+) {
+  let input: ((data: string) => void) | undefined;
+  let columns = width;
+  const noop = () => {};
+  const terminal: Terminal = {
+    rows,
+    get columns() {
+      return columns;
+    },
+    kittyProtocolActive: false,
+    start(onInput) {
+      input = onInput;
+    },
+    stop: noop,
+    drainInput: async () => {},
+    write: noop,
+    moveBy: noop,
+    hideCursor: noop,
+    showCursor: noop,
+    clearLine: noop,
+    clearFromCursor: noop,
+    clearScreen: noop,
+    setTitle: noop,
+    setProgress: noop,
+    setProgramStatus: noop,
+  };
+  const copySelection = vi.fn(async (_text: string): Promise<boolean> => true);
+  const openUrl = vi.fn();
+  const tui = new TuiAltScreen(terminal, false, undefined, { copyOnSelect, copySelection, openUrl });
+  const flash = vi.spyOn(tui, "flash");
+  const selection = enabled ? createTableSelection(tui, theme, undefined) : undefined;
+  if (enabled) expect(selection).toBeDefined();
+  const userStyle = user
+    ? {
+        color: (text: string) => theme.fg("userMessageText", text),
+        bgColor: (text: string) => theme.bg("userMessageBg", text),
+      }
+    : undefined;
+  const markdown = new Markdown(source, 1, 0, getMarkdownTheme(), userStyle, {
+    preserveBackslashEscapes: user,
+    preserveOrderedListMarkers: user,
+    transform: (text, availableWidth) =>
+      selection?.transform(text, { messageType: user ? "user" : "assistant", availableWidth, isStreaming }) ?? text,
+  });
+  const scrollView = new ScrollView(markdown, { primary: true });
+  tui.setLayoutRoot(scrollView);
+  tui.start();
+  onTestFinished(() => {
+    selection?.dispose();
+    tui.stop();
+  });
+  const render = () => tui.renderNow();
+  render();
+  function point(needle: string, occurrence = 0) {
+    for (const [y, line] of tui.getScreenLines().entries()) {
+      if (!stripTerminalSequences(line).includes(needle) || occurrence-- > 0) continue;
+      for (let x = 0; x < columns; x++) {
+        if (stripTerminalSequences(sliceByColumn(line, x, columns - x, true)).startsWith(needle)) return { x, y };
+      }
+    }
+    throw new Error(`Could not find ${needle}`);
+  }
+  function mouse(button: number, { x, y }: { x: number; y: number }, release = false) {
+    input?.(`\x1b[<${button};${x + 1};${y + 1}${release ? "m" : "M"}`);
+    render();
+  }
+  const drag = (from: ReturnType<typeof point>, to: ReturnType<typeof point>) => {
+    mouse(0, from);
+    mouse(32, to);
+    mouse(0, to, true);
+  };
+  function highlighted({ x, y }: ReturnType<typeof point>) {
+    return sliceByColumn(tui.getScreenLines()[y] ?? "", x, 2, true).includes("\x1b[7m");
+  }
+  return {
+    tui,
+    copySelection,
+    openUrl,
+    flash,
+    markdown,
+    point,
+    mouse,
+    drag,
+    render,
+    highlighted,
+    selection,
+    resize(width: number) {
+      columns = width;
+      render();
+    },
+    send(data: string) {
+      input?.(data);
+      render();
+    },
+  };
+}
+
+test("Pi without Inline selects through the neighboring columns", async ({ onTestFinished }) => {
+  const f = fixture(onTestFinished, { enabled: false });
+  const [first, last, neighbor] = [f.point("NT$30"), f.point("NT$20"), f.point("香蕉")];
+  f.drag(first, last);
+  await Promise.resolve();
+  expect(f.highlighted(neighbor)).toBe(true);
+  expect(f.copySelection).toHaveBeenCalledOnce();
+  expect(f.copySelection.mock.calls[0][0]).toContain("香蕉");
+  expect(f.flash).toHaveBeenCalledWith("Copied!", undefined);
+});
+
+test.for([false, true])(
+  "highlights only the two price cells and copies once (reverse: %s)",
+  async (reverse, { onTestFinished }) => {
+    const f = fixture(onTestFinished);
+    const points = [f.point("NT$30"), f.point("NT$20")] as const;
+    const [from, to] = reverse ? [points[1], points[0]] : points;
+    f.mouse(0, from);
+    f.mouse(32, to);
+    for (const text of ["NT$30", "NT$20"]) {
+      const { x, y } = f.point(text);
+      expect(f.highlighted({ x: x + 4, y }), JSON.stringify(f.tui.getScreenLines()[y])).toBe(true);
+    }
+    for (const text of ["蘋果", "香蕉", "NT$15", "單價"]) expect(f.highlighted(f.point(text))).toBe(false);
+    expect(f.copySelection).not.toHaveBeenCalled();
+    f.mouse(0, to, true);
+    await Promise.resolve();
+    expect(f.copySelection.mock.calls).toEqual([["NT$30\nNT$20"]]);
+    expect(f.flash.mock.calls).toEqual([["Copied!", undefined]]);
+  },
+);
+
+test("honors Pi's Copy on select setting and keeps the native manual copy path", async ({ onTestFinished }) => {
+  const f = fixture(onTestFinished, { copyOnSelect: false });
+  const from = f.point("NT$30");
+  const to = f.point("NT$20");
+  f.drag(from, to);
+  expect(f.highlighted(from)).toBe(true);
+  expect(f.tui.hasActiveSelection()).toBe(true);
+  expect(f.copySelection).not.toHaveBeenCalled();
+  expect(f.flash).not.toHaveBeenCalled();
+  expect(await f.tui.copyActiveSelectionToClipboard()).toBe(true);
+  expect(f.copySelection.mock.calls).toEqual([["NT$30\nNT$20"]]);
+  f.tui.setCopyOnSelect(true);
+  f.drag(from, to);
+  expect(f.copySelection.mock.calls).toEqual([["NT$30\nNT$20"], ["NT$30\nNT$20"]]);
+});
+
+test("lets Pi report clipboard failure instead of showing Copied!", async ({ onTestFinished }) => {
+  const f = fixture(onTestFinished);
+  f.copySelection.mockResolvedValue(false);
+  f.drag(f.point("NT$30"), f.point("NT$20"));
+  await Promise.resolve();
+  expect(f.copySelection.mock.calls).toEqual([["NT$30\nNT$20"]]);
+  expect(f.flash.mock.calls.map(([message]) => message)).toEqual(["Copy failed"]);
+});
+
+test("copies rows and columns in display order without borders or Markdown formatting", ({ onTestFinished }) => {
+  const f = fixture(onTestFinished, { source: table.replace(" 3 ", " **3** ") });
+  f.drag(f.point("NT$20"), f.point("3    │"));
+  expect(f.copySelection.mock.calls).toEqual([["3\tNT$30\n2\tNT$20"]]);
+});
+
+test("copies the complete value of each selected wrapped cell", ({ onTestFinished }) => {
+  const source = "| Item | Price |\n| --- | --- |\n| Apples | 123456789longword |\n| Pears | twenty one coins |";
+  const f = fixture(onTestFinished, { width: 17, source });
+  const [from, to] = [f.point("6789l"), f.point("twen")];
+  f.drag(from, to);
+  expect(f.highlighted(f.point("12345"))).toBe(true);
+  expect(f.highlighted(f.point("coins"))).toBe(true);
+  expect(f.copySelection.mock.calls).toEqual([["123456789longword\ntwenty one coins"]]);
+});
+
+test("marks only real Markdown grids, including when the same table occurs twice", ({ onTestFinished }) => {
+  const f = fixture(onTestFinished, {
+    rows: 35,
+    source: `${table}\n\n${table}\n\n\`\`\`text\n┌───┬───┐\n│ A │ B │\n├───┼───┤\n│ C │ D │\n└───┴───┘\n\`\`\``,
+  });
+  f.drag(f.point("NT$30", 1), f.point("NT$20", 1));
+  expect(f.copySelection.mock.calls).toEqual([["NT$30\nNT$20"]]);
+  f.drag(f.point("NT$15"), f.point("NT$30", 1));
+  expect(f.copySelection.mock.lastCall?.[0]).toContain("蘋果");
+  f.drag(f.point("B │"), f.point("D │"));
+  expect(f.copySelection.mock.lastCall?.[0]).toContain("┼");
+});
+
+test("preserves the native rendering and color of a user table", ({ onTestFinished }) => {
+  const source = table.replace("品項", "[品項](https://example.com)");
+  const f = fixture(onTestFinished, { source, user: true });
+  const baseline = fixture(onTestFinished, { source, user: true, enabled: false });
+  const tag = "\x1b\\]8;id=pi-inline-table-[a-f0-9]{64};\x07";
+  const marker = new RegExp(`(?:\x1b\\[36m${tag}\x1b\\[39m|${tag})`, "g");
+  expect(f.tui.getScreenLines().some((line) => line.includes("pi-inline-table-"))).toBe(true);
+  expect(f.tui.getScreenLines().map((line) => line.replace(marker, ""))).toEqual(baseline.tui.getScreenLines());
+  f.drag(f.point("NT$30"), f.point("NT$20"));
+  expect(f.copySelection.mock.calls).toEqual([["NT$30\nNT$20"]]);
+});
+
+test("selects a scrolled table whose header is offscreen", ({ onTestFinished }) => {
+  const f = fixture(onTestFinished, { source: `${table}\n\nAfter the table.`, rows: 6 });
+  f.tui.scrollBy(3);
+  f.render();
+  expect(f.tui.getScreenLines().some((line) => line.includes("pi-inline-table-"))).toBe(false);
+  f.drag(f.point("NT$30"), f.point("NT$20"));
+  expect(f.copySelection.mock.calls).toEqual([["NT$30\nNT$20"]]);
+});
+
+test("leaves viewport selection native while an overlay is open", ({ onTestFinished }) => {
+  const f = fixture(onTestFinished);
+  const overlay = f.tui.showOverlay({ render: () => ["overlay"], invalidate() {} }, { row: 12, col: 0, width: 8 });
+  f.render();
+  f.drag(f.point("NT$30"), f.point("NT$20"));
+  expect(f.copySelection.mock.lastCall?.[0]).toContain("香蕉");
+  overlay.hide();
+});
+
+test("does not decorate streaming tables or too-narrow Markdown fallbacks", ({ onTestFinished }) => {
+  const f = fixture(onTestFinished, { isStreaming: true });
+  expect(f.tui.getScreenLines().some((line) => line.includes("pi-inline-table-"))).toBe(false);
+  const narrow = fixture(onTestFinished, { width: 12 });
+  expect(narrow.tui.getScreenLines().some((line) => line.includes("pi-inline-table-"))).toBe(false);
+});
+
+test("keeps existing hyperlinks, ordinary drags and double-click selection", ({ onTestFinished }) => {
+  const f = fixture(onTestFinished, {
+    source: `First ordinary text\n\n${table.replace("品項", "[品項](https://example.com)")}`,
+  });
+  const link = f.point("品項");
+  expect(getOsc8LinkAtColumn(f.tui.getScreenLines()[link.y], link.x)).toBe("https://example.com");
+  f.mouse(0, link);
+  f.mouse(0, link, true);
+  expect(f.openUrl.mock.calls).toEqual([["https://example.com"]]);
+  const point = f.point("NT$30");
+  f.mouse(0, point);
+  f.mouse(0, point, true);
+  f.mouse(0, point);
+  f.mouse(0, point, true);
+  expect(f.copySelection.mock.lastCall?.[0]).toBe("NT");
+  f.drag(f.point("ordinary"), f.point("text"));
+  expect(f.copySelection.mock.lastCall?.[0]).toBe("ordinary t");
+});
+
+test("focus loss, resize and disposal do not copy or keep a stale rectangle", ({ onTestFinished }) => {
+  const f = fixture(onTestFinished);
+  const start = f.point("NT$30");
+  const end = f.point("NT$20");
+  f.mouse(0, start);
+  f.mouse(32, end);
+  f.send("\x1b[O");
+  f.mouse(0, end, true);
+  expect(f.copySelection).not.toHaveBeenCalled();
+  expect(f.tui.hasActiveSelection()).toBe(false);
+  f.mouse(0, start);
+  f.mouse(32, end);
+  f.resize(40);
+  f.mouse(0, end, true);
+  expect(f.copySelection).not.toHaveBeenCalled();
+  expect(f.tui.hasActiveSelection()).toBe(false);
+  f.drag(f.point("NT$30"), f.point("NT$20"));
+  expect(f.copySelection.mock.calls).toEqual([["NT$30\nNT$20"]]);
+  f.selection?.dispose();
+  expect(Object.hasOwn(f.tui, "getSelectionBounds")).toBe(false);
+  expect(f.tui.hasActiveSelection()).toBe(false);
+  f.drag(f.point("NT$30"), f.point("NT$20"));
+  expect(f.copySelection.mock.lastCall?.[0]).toContain("香蕉");
+});
+
+test("does not copy a table that was replaced during a drag", ({ onTestFinished }) => {
+  const f = fixture(onTestFinished);
+  f.mouse(0, f.point("NT$30"));
+  f.mouse(32, f.point("NT$20"));
+  f.markdown.setText(table.replace("NT$20", "NT$90"));
+  f.render();
+  const end = f.point("NT$90");
+  expect(f.highlighted(end)).toBe(false);
+  f.mouse(0, end, true);
+  expect(f.copySelection).not.toHaveBeenCalled();
+  expect(f.tui.hasActiveSelection()).toBe(false);
+});
+
+test("leaves a fullscreen host without the required capability untouched", ({ onTestFinished }) => {
+  const f = fixture(onTestFinished, { enabled: false });
+  Object.defineProperty(f.tui, "getSelectionSourceLine", { value: undefined, configurable: true });
+  expect(createTableSelection(f.tui, theme, undefined)).toBeUndefined();
+  expect(Object.hasOwn(f.tui, "getSelectionBounds")).toBe(false);
+});
