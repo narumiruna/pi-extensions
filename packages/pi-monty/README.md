@@ -18,7 +18,7 @@ From the repository root, install the workspace dependencies and start Pi with o
 
 ```sh
 npm ci
-pi -ne -e ./packages/pi-monty --tools monty-codemode
+npm exec -- pi -ne -e ./packages/pi-monty --tools monty-codemode
 ```
 
 Pi extensions run with the Pi process's user permissions. Load only trusted packages.
