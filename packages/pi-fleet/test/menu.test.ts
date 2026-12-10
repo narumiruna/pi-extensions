@@ -8,7 +8,7 @@ import { DEFAULT_FLEET_SETTINGS, type FleetSettingsPatch, type FleetSettingsStat
 
 const defaultSettings: FleetSettingsState = {
   settings: { ...DEFAULT_FLEET_SETTINGS },
-  sources: { defaultTerminal: "built-in", confirmSessionLaunch: "built-in" },
+  sources: { defaultTerminal: "built-in", confirmSessionLaunch: "built-in", launchTimeoutMs: "built-in" },
   canSave: true,
 };
 const disconnected: FleetMenuState = {

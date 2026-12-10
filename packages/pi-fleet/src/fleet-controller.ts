@@ -25,7 +25,11 @@ import {
 } from "./protocol.js";
 import { putReloadHandoff, takeReloadHandoff } from "./reload-handoff.js";
 import { FLEET_MESSAGE_TYPE, type FleetMessageDetails } from "./renderer.js";
-import { createInMemoryFleetSettingsRuntime, type FleetSettingsRuntime } from "./settings.js";
+import {
+  createInMemoryFleetSettingsRuntime,
+  DEFAULT_LAUNCH_TIMEOUT_MS,
+  type FleetSettingsRuntime,
+} from "./settings.js";
 import {
   type FleetTerminal,
   type FleetTerminalPort,
@@ -45,7 +49,6 @@ import {
 } from "./transport.js";
 
 const STATUS_KEY = "fleet";
-const DEFAULT_LAUNCH_TIMEOUT_MS = 15_000;
 const DEFAULT_POLL_INTERVAL_MS = 100;
 const RELOAD_HANDOFF_TTL_MS = 30_000;
 
@@ -503,7 +506,13 @@ export class FleetController {
       terminalId = split.terminalId;
       actualTerminalVersion = split.version;
       this.updateStatus(statusToken, "fleet: waiting for child session");
-      const child = await this.waitForChild(launchId, operationSignal, owner, ownerGeneration);
+      const child = await this.waitForChild(
+        launchId,
+        operationSignal,
+        owner,
+        ownerGeneration,
+        launchSettings.launchTimeoutMs,
+      );
       let kickoffAccepted = false;
       if (task) {
         const self = membership.transport.peerDescription;
@@ -708,10 +717,11 @@ export class FleetController {
     signal: AbortSignal,
     owner: object,
     ownerGeneration: number,
+    timeoutMs: number = this.deps.launchTimeoutMs,
   ): Promise<FleetPeerDescription> {
     const membership = this.membership;
     if (!membership) throw new Error("Pi Fleet group disconnected while waiting for the child");
-    const deadline = this.deps.now() + this.deps.launchTimeoutMs;
+    const deadline = this.deps.now() + timeoutMs;
     while (this.deps.now() <= deadline) {
       throwIfAborted(signal, "Pi Fleet child readiness wait aborted");
       if (!this.isCurrent(owner, ownerGeneration)) throw staleError();
@@ -724,7 +734,7 @@ export class FleetController {
       if (child) return child;
       await this.deps.sleep(DEFAULT_POLL_INTERVAL_MS, signal);
     }
-    throw new Error(`Pi Fleet child readiness timed out after ${this.deps.launchTimeoutMs}ms`);
+    throw new Error(`Pi Fleet child readiness timed out after ${timeoutMs}ms`);
   }
 
   private async resolveSpawnCwd(ctx: ExtensionContext, value?: string): Promise<string> {
