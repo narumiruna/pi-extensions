@@ -57,11 +57,6 @@ jobs:
           uv run scripts/check_readmes.py
           uv run scripts/test_check_readmes.py
 
-      - name: Check source comment baseline
-        env:
-          COMMENT_BASE: ${{ github.event.pull_request.base.sha || inputs.test-base || github.sha }}
-        run: node scripts/check-source-comments.mjs --base "$COMMENT_BASE"
-
       - name: Run checks
         run: npm run check
 

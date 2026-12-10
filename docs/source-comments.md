@@ -23,7 +23,9 @@ the source changes.
 The checked-in baseline records the path and a hash of each comment, including
 duplicate occurrences. A line-number shift is fine; moving to another file,
 rewriting text, or adding another copy is not. Pruning never adds entries.
-The hook compares the baseline against `HEAD`. CI uses `--base <commit>` to compare against the PR base, so committing extra baseline entries cannot bypass it.
+The local pre-commit hook compares the baseline against `HEAD`. CI does not
+enforce the baseline. To compare it against a different commit, run
+`node scripts/check-source-comments.mjs --base <commit>` manually.
 
 Use `/delete-comment [source path]` in a trusted Pi checkout. Delete redundant
 and stale comments, track confirmed workarounds in issues, and move durable
