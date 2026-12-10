@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { test, vi } from "vitest";
-import { createFleetDebugLog } from "../src/debug-log.js";
+import { createFleetDebugLog, FLEET_LOG_FILENAME } from "../src/debug-log.js";
 import { fleetDebugFixture } from "./debug-fixture.js";
 
 vi.mock("node:fs", async (importOriginal) => {
@@ -94,9 +94,24 @@ test.skipIf(!posix)("a short append cannot corrupt a later writer's record", asy
   assert.deepEqual(events, ["startup", "incomplete", "peer_list"]);
 });
 
+test.skipIf(!posix)("a parent directory alias does not block logging to a private profile", (context) => {
+  const { root } = fleetDebugFixture(context);
+  const profiles = join(root, "profiles");
+  const agent = join(profiles, "agent");
+  const alias = join(root, "alias");
+  mkdirSync(agent, { recursive: true, mode: 0o700 });
+  symlinkSync(profiles, alias);
+  const warn = vi.fn();
+  createFleetDebugLog(join(alias, "agent"), warn)("startup", {}, 1);
+  assert.equal(warn.mock.calls.length, 0);
+  const logPath = join(agent, FLEET_LOG_FILENAME);
+  assert.equal(statSync(logPath).mode & 0o777, 0o600);
+  assert.equal(JSON.parse(readFileSync(logPath, "utf8").trim()).event, "startup");
+});
+
 test
   .skipIf(!posix)
-  .for(["symlink", "hard link", "directory", "public file", "writable root", "noncanonical root", "missing root"])(
+  .for(["symlink", "hard link", "directory", "public file", "writable root", "symlink root", "missing root"])(
   "the logger rejects a %s without modifying it and warns once",
   (kind, context) => {
     const { root, logPath } = fleetDebugFixture(context);
@@ -111,7 +126,7 @@ test
       chmodSync(logPath, 0o644);
     }
     if (kind === "writable root") chmodSync(root, 0o770);
-    if (kind === "noncanonical root") {
+    if (kind === "symlink root") {
       targetRoot = join(root, "alias");
       symlinkSync(root, targetRoot);
     }

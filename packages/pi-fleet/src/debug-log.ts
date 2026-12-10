@@ -86,12 +86,15 @@ export function createFleetDebugLog(root: string, warn: () => void): FleetDebugL
   };
 }
 
-function appendPrivateRecord(root: string, bytes: Buffer): boolean {
+function appendPrivateRecord(profileRoot: string, bytes: Buffer): boolean {
   const uid = process.getuid?.();
   if (uid === undefined || !constants.O_NOFOLLOW || !constants.O_NONBLOCK) return false;
-  const directory = lstatSync(root, { bigint: true });
   const owner = BigInt(uid);
-  if (!safeRoot(directory, owner) || realpathSync(root) !== root) return false;
+  const profile = lstatSync(profileRoot, { bigint: true });
+  if (!safeRoot(profile, owner)) return false;
+  const root = realpathSync(profileRoot);
+  const directory = root === profileRoot ? profile : lstatSync(root, { bigint: true });
+  if (!safeRoot(directory, owner) || !sameIdentity(profile, directory)) return false;
   const target = join(root, FLEET_LOG_FILENAME);
   const previous = lstatSync(target, { bigint: true, throwIfNoEntry: false });
   if (previous && !privateFile(previous, owner)) return false;
@@ -104,6 +107,7 @@ function appendPrivateRecord(root: string, bytes: Buffer): boolean {
     const opened = fstatSync(fd, { bigint: true });
     const current = lstatSync(target, { bigint: true });
     const currentRoot = lstatSync(root, { bigint: true });
+    const currentProfile = root === profileRoot ? currentRoot : lstatSync(profileRoot, { bigint: true });
     return (
       privateFile(opened, owner) &&
       privateFile(current, owner) &&
@@ -111,7 +115,9 @@ function appendPrivateRecord(root: string, bytes: Buffer): boolean {
       (!previous || sameIdentity(previous, opened)) &&
       safeRoot(currentRoot, owner) &&
       sameIdentity(directory, currentRoot) &&
-      realpathSync(root) === root &&
+      safeRoot(currentProfile, owner) &&
+      sameIdentity(currentRoot, currentProfile) &&
+      realpathSync(profileRoot) === root &&
       writeSync(fd, bytes) === bytes.length
     );
   } finally {
