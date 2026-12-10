@@ -270,6 +270,8 @@ Manual compaction does not emit `agent_settled`, so its completion hook uses the
 Pi extensions cannot reserve an idle turn atomically like Codex core.
 Another extension can win the race after the idle check, and its newer turn supersedes the old continuation intent.
 
+For internal continuation, retry, compaction, and ownership rules, see the [continuation lifecycle reference](./docs/continuation-lifecycle.md).
+
 ## ⏳ External waiting
 
 Use `goal_wait` only after arranging a monitor or other wake source that will inject a non-Goal message when external state changes:
@@ -470,22 +472,6 @@ No compatibility aliases are registered.
 - Run refactors that require multiple tool cycles.
 - Encourage agents to test, lint, or typecheck before completion.
 - Make long-running Pi coding sessions more autonomous.
-
-## 🗂️ Package layout
-
-```text
-packages/pi-goal/
-├── src/                               # State, safety, waiting, settings, and protocol modules
-│   ├── index.ts                       # Thin Pi entrypoint
-│   └── goal.ts                        # Goal lifecycle, commands, and tools
-├── dist/                              # Generated Jiti runtime
-├── scripts/build-runtime.mjs          # Runtime builder
-├── docs/                              # Published reference documentation
-└── test/                              # Behavior and lifecycle coverage
-```
-
-The generated runtime is built from `src/index.ts` and does not import back into `src`.
-For internal continuation, retry, compaction, and ownership rules, see the [continuation lifecycle reference](./docs/continuation-lifecycle.md).
 
 ## 🔎 Keywords
 

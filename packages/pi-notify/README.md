@@ -114,19 +114,6 @@ Manual aborts and interactive confirmation prompts do not notify. `agent_settled
 
 Before reverting to a version without Teams, remove its IDs from every affected explicit Project selection, User selections, and all saved Teams destinations while this version remains installed. Revoke exposed or unused workflow URLs separately. Before reverting to a version without LINE, remove its destination IDs from explicit Project selections, User selections, and saved destinations while this version is installed; unselected unsupported destinations also disable older routing. Revoke credentials through LINE separately. Before reverting to a version without the five new providers, remove their IDs from every affected Project selection, User selections, and saved destinations while the current version is installed. Before reverting to a version without Slack support, remove Slack IDs from User and Project selections and remove the Slack destinations while the current version is installed. Older versions disable automatic delivery for unsupported destinations, even when unselected. See [rollback steps](./docs/settings.md#persistence-and-recovery).
 
-## 🗂️ Package layout
-
-- `dist/index.ts`: generated package entrypoint with split runtime chunks and source maps.
-- `src/index.ts`: repository source entrypoint forwarding to `src/notify.ts`.
-- `src/`: session coordination, metadata, settings, menu, and provider contract.
-- `src/providers/`: provider-specific transports and shared bounded HTTP handling.
-- `docs/`: installed settings and behavior reference.
-- [benchmarks/](https://github.com/narumiruna/pi-extensions/tree/main/packages/pi-notify/benchmarks): repository-only startup measurements and reproduction commands; not published.
-- `scripts/`: repository-only runtime builder wrapper.
-- `test/`: repository-only deterministic tests.
-
-The package publishes the generated runtime, TypeScript source, documentation, and its license. It does not publish build scripts, test fixtures, or credentials.
-
 ## 🔎 Keywords
 
 Pi coding agent, Telegram bot, Gotify, Slack Incoming Webhooks, ntfy, Pushover, Discord webhook, Bark, LINE Messaging API, Microsoft Teams Workflows, Generic webhook, self-hosted notifications, completion notification, inactivity reminder, Git worktree.

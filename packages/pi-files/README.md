@@ -94,15 +94,6 @@ Queued context is ephemeral and does not survive reload, session replacement, or
 
 Discovery does not implement `.gitignore`. The bounded context inventory is not a complete scope inventory: scope scan errors and limits fail the operation rather than authorize a partial result. Detailed discovery, path, UI, and platform limits remain in the linked behavior references. Physical-terminal and untested platform behavior is not established by deterministic tests; current evidence belongs in [verification](docs/verification.md).
 
-## 🗂️ Package layout
-
-- `src/index.ts` forwards to the single factory in `src/files.ts`; package-owned context and scope modules retain their separate responsibilities.
-- `dist/index.ts` and generated chunks form the published Jiti runtime; `scripts/build-runtime.mjs` uses the repository builder and keeps Pi peers external.
-- `docs/` contains both behavior references, migration guidance, and verification evidence.
-- `test/` contains repository-only coverage and smoke fixtures.
-
-Published files include `src/`, `dist/`, `docs/`, README, changelog, license, and package metadata. Tests, build scripts, and repository configuration are not shipped. Build before packing or loading the local package directory.
-
 ## 🔎 Keywords
 
 Pi extension, file explorer, exact context, Git provenance, edit scope, file allowlist, native editing guard.

@@ -92,20 +92,6 @@ The extension runs passively:
 - Does not read pull request comment bodies, review bodies, inline diff comments, or unresolved review-thread text.
 - Each refresh invokes `gh pr view` and one GraphQL count query.
 
-## 🗂️ Package layout
-
-```text
-packages/pi-github-pr/
-├── src/                               # Authoritative implementation and helpers
-│   ├── index.ts                       # Thin Pi entrypoint
-│   └── github-pr.ts                   # GitHub queries and status refresh
-├── dist/                              # Generated Jiti runtime
-├── scripts/build-runtime.mjs          # Runtime builder
-└── test/                              # Behavior and lifecycle coverage
-```
-
-The generated runtime is built from `src/index.ts` and does not import back into `src`.
-
 ## 🔎 Keywords
 
 `pi-package`, `pi-extension`, `github`, `pull-request`, `statusline`, `gh`

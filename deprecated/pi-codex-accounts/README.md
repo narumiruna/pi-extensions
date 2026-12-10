@@ -95,34 +95,6 @@ Account switches and token refreshes also close any cached Codex WebSocket for t
 - It does not switch Claude, Anthropic, or browser-cookie sessions.
 - Multiple Pi processes refreshing the same account at the same time are serialized through the extension's credential-file lock, but the newest refreshed token wins.
 
-## 🗂️ Package layout
-
-```txt
-deprecated/pi-codex-accounts/
-├── src/
-│   ├── codex-accounts.ts
-│   ├── oauth.ts
-│   ├── runtime-auth.ts
-│   └── storage.ts
-├── test/
-│   ├── codex-accounts-storage.test.ts
-│   └── codex-accounts.test.ts
-├── README.md
-├── LICENSE
-├── tsconfig.json
-└── package.json
-```
-
-The package exposes its Pi extension through `package.json`:
-
-```json
-{
-  "pi": {
-    "extensions": ["./src/codex-accounts.ts"]
-  }
-}
-```
-
 ## 🔎 Keywords
 
 Pi extension, Pi coding agent, Codex, ChatGPT Plus, ChatGPT Pro, subscription account switching, OAuth.

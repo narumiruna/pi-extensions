@@ -212,20 +212,6 @@ npm run package:pack -- codex-compact
 
 See the bundled [implementation reference](./docs/implementation.md) for current behavior and [Codex mechanism research](./docs/codex-compaction-mechanism.md) for pinned upstream history and design lessons.
 
-## 🗂️ Package layout
-
-```text
-packages/pi-codex-compact/
-├── src/                       # Implementation; index.ts is the thin source entrypoint
-├── dist/                      # Generated Jiti runtime, built from src/index.ts
-├── docs/                      # Published settings and implementation references
-├── scripts/build-runtime.mjs  # Runtime builder
-├── benchmark/                 # Repository-only benchmark and methodology
-└── test/                      # Behavior and lifecycle coverage
-```
-
-The generated runtime does not import back into `src`.
-
 ## 🔎 Keywords
 
 Pi extension, OpenAI Codex, ChatGPT OAuth, Azure OpenAI, Responses API, remote compaction, context management, opaque checkpoint.

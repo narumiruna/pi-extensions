@@ -75,28 +75,6 @@ If you include a concern, the command adds it to the message and asks the agent 
 
 If you need to continue after the explanation, just type a normal reply such as `ok continue`, `no, do not edit that file`, or another follow-up question.
 
-## 🗂️ Package layout
-
-```txt
-deprecated/pi-wait-what/
-├── src/
-│   └── wait-what.ts
-├── README.md
-├── LICENSE
-├── tsconfig.json
-└── package.json
-```
-
-The package exposes its Pi extension through `package.json`:
-
-```json
-{
-  "pi": {
-    "extensions": ["./src/wait-what.ts"]
-  }
-}
-```
-
 ## 🔎 Keywords
 
 Pi extension, Pi coding agent, wait what, pause agent, agent clarification, steering command, TypeScript Pi package, npm Pi extension.

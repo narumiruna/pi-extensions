@@ -126,12 +126,6 @@ A session caches at most 64 previews and 32 MiB of compressed preview data. An e
 
 Automated tests cover rendering and protocol data, not physical terminal acceptance. See [verification and external handoff](./docs/verification.md) for remaining visual, platform, and release checks. No publication or release action is authorized by local verification.
 
-## 🗂️ Package layout
-
-- `src/index.ts` forwards the extension factory; `src/` owns tools, settings, the menu, responsive previews, and native ESM render workers.
-- `docs/` contains verification instructions and external handoff limits.
-- `test/` contains repository-only settings, rendering, lifecycle, model-context, and runtime-loading tests.
-
 ## 🔎 Keywords
 
 Pi, SVG, Mermaid, Pele, Kitty graphics, terminal images, diagram preview, dark mode.

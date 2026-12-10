@@ -109,36 +109,6 @@ Run `/reload` to create a new verified MCP session after a binary, daemon, or st
 - Static tool schemas match the bundled skill, while the installed CLI performs final argument validation.
 - Worktree base reuse requires an exact clean snapshot and does not cover branch changes, dirty files, source-code search, change detection, index mutation, project forking, or overlays.
 
-## 🗂️ Package layout
-
-```text
-deprecated/pi-cbmem/
-├── dist/                           # Generated source-mapped Jiti runtime
-├── scripts/
-│   └── build-runtime.mjs           # Deterministic runtime builder and validator
-├── src/
-│   ├── index.ts                    # Thin Pi entrypoint
-│   ├── cbmem.ts                    # Bounded Pi-to-MCP tool adapter
-│   ├── daemon.ts                   # Daemon control and session lifecycle
-│   ├── mcp-session.ts              # Persistent verified MCP stdio client
-│   ├── render-result.ts            # Terminal-safe result rendering
-│   ├── tool-definitions.ts         # Pi tool metadata and TypeBox schemas
-│   └── worktree-project.ts         # Safe current-worktree project resolution
-├── skills/codebase-memory/
-│   └── SKILL.md                    # Graph-first operating guidance
-├── test/
-│   ├── build-runtime.test.ts       # Generated-runtime and Jiti loader coverage
-│   ├── cbmem.test.ts               # Tool and lifecycle coverage
-│   ├── mcp-session.test.ts         # MCP protocol and process coverage
-│   └── worktree-project.test.ts    # Worktree resolution coverage
-├── package.json                    # Pi extension and skill declarations
-├── tsconfig.json
-├── README.md
-└── LICENSE
-```
-
-The generated runtime is built from the authoritative `src/index.ts` graph and does not import back into `src`.
-
 ## 🔎 Keywords
 
 Pi, Codebase Memory, code knowledge graph, MCP, call graph, architecture, impact analysis, source indexing.

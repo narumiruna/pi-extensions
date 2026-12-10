@@ -14,7 +14,6 @@ REQUIRED_HEADINGS = (
     "✨ Features",
     "📦 Install",
     "🚀 Quick start",
-    "🗂️ Package layout",
     "🔎 Keywords",
     "📄 License",
 )

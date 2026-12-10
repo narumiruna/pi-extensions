@@ -121,22 +121,6 @@ While focused, use `Up`, `Down`, `PgUp`, `PgDn`, `Home`, or `j`, `k`, `u`, `d`, 
 - An open overlay is hidden below 90 terminal columns and reappears when the terminal is widened; `/jupyter` reports this hidden state.
 - Mouse resizing depends on terminal SGR mouse reporting and may require the terminal's selection modifier for text selection.
 
-## 🗂️ Package layout
-
-```text
-src/index.ts                Thin Pi entrypoint
-src/jupyter-command.ts      Single-command parser, completions, and direct-route dispatch
-src/jupyter-menu.ts         Current-state menu, picker, help, and responsive state summaries
-src/jupyter-preview.ts      Shortcuts, tool hooks, atomic transitions, watcher, and lifecycle
-src/notebook-panel.ts       Overlay component, adaptive hints, scrolling, and mouse resizing
-src/notebook.ts             Cancellable loading, validation, and cell/output rendering
-src/png-thumbnail.ts        Bounded PNG decoding and ANSI thumbnail rendering
-
-test/jupyter-command.test.ts      Command, completion, menu, navigation, and help behavior
-test/jupyter-preview.test.ts      Paths, validation, modes, rendering, hooks, and lifecycle
-test/jupyter-transitions.test.ts  Cancellation, failure preservation, races, and reopen behavior
-```
-
 ## 🔎 Keywords
 
 Pi extension, Jupyter notebook, ipynb preview, terminal UI, notebook side panel.

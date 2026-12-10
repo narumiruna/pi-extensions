@@ -325,30 +325,6 @@ Parallel writers require disjoint ownership or workspace isolation outside this 
 - The main agent must verify child claims against the actual diff and deterministic checks.
 - Jobs, broker requests, and retained results do not survive extension reload, session replacement, or process exit.
 
-## 🗂️ Package layout
-
-```text
-packages/pi-subagents/
-├── src/                               # Authoritative implementation and helpers
-│   ├── index.ts                       # Thin Pi entrypoint
-│   ├── subagents.ts                   # Commands and session lifecycle
-│   ├── tool-renderers.ts              # Conversation tool summaries and expanded details
-│   ├── message-renderers.ts           # Conversation completion and broker notifications
-│   ├── conversation-view.ts           # Shared bounded, sanitized conversation rendering
-│   ├── menu.ts                        # Job manager and session-local display controls
-│   ├── widget.ts                      # Retained widget ownership and event policies
-│   ├── widget-renderer.ts             # Bounded rows and active-job summaries
-│   ├── settings.ts                    # User preferences and atomic storage
-│   └── settings-ui.ts                 # Native settings editor
-├── dist/                              # Generated Jiti runtime, child bridge, and readiness probe
-├── scripts/build-runtime.mjs          # Runtime builder
-├── docs/                              # Published reference documentation
-├── skills/using-pi-subagents/         # Repository-only example; not published
-└── test/                              # Behavior and lifecycle coverage
-```
-
-The generated runtime is built from `src/index.ts` and does not import back into `src`.
-
 ## 🔎 Keywords
 
 Pi, subagents, delegation, subagent jobs, least privilege, main-agent messaging, cancellation, job lifecycle.

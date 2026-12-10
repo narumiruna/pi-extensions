@@ -157,28 +157,6 @@ Requests may incur charges according to the selected provider's account and mode
 - Large result sets are truncated in model-visible output; ask fewer questions or use fewer choice options when this occurs.
 - The OpenRouter fallback requires official OpenRouter provider authentication even when the active chat model uses another provider.
 
-## 🗂️ Package layout
-
-```text
-deprecated/pi-typesafe/
-├── src/
-│   ├── index.ts        # Thin Pi entrypoint
-│   ├── jev.ts          # Tool registration and public exports
-│   ├── client.ts       # Official SDK and OpenRouter transports with bounded output
-│   ├── validation.ts   # Request and response semantic validation
-│   └── types.ts        # Typed Jev questions and answers
-├── skills/
-│   └── typesafe-ai/
-│       ├── SKILL.md    # TypeSafe and Jev workflow guidance
-│       └── references/ # Concepts, APIs, SDKs, patterns, and cookbooks
-├── test/               # Tool, authentication, validation, and output coverage
-├── package.json
-├── README.md
-└── LICENSE
-```
-
-The package publishes its TypeScript source entrypoint for Pi's Jiti runtime and needs no build step.
-
 ## 🔎 Keywords
 
 Pi extension, Pi coding agent, OpenRouter, TypeSafe, Jev, System One, structured decisions, classification, routing, probability scoring.

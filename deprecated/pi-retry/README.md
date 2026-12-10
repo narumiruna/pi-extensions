@@ -89,29 +89,6 @@ Use `0`, `off`, or `false` to disable the watchdog. Retry attempts, budget, and 
 - Keep tool-heavy implementation tasks moving when a provider returns an unknown error or stream stalls.
 - Pair with `@narumitw/pi-goal` for more robust autonomous task loops.
 
-## 🗂️ Package layout
-
-```txt
-deprecated/pi-retry/
-├── src/
-│   ├── index.ts
-│   └── retry.ts
-├── README.md
-├── LICENSE
-├── tsconfig.json
-└── package.json
-```
-
-The package exposes its Pi extension through `package.json`:
-
-```json
-{
-  "pi": {
-    "extensions": ["./src/index.ts"]
-  }
-}
-```
-
 ## 🔎 Keywords
 
 Pi extension, Pi coding agent, retry, provider error, unknown error, stream stall, watchdog, AI provider reliability, agent resilience, TypeScript Pi package, npm Pi extension.

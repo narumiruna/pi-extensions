@@ -181,20 +181,6 @@ Never copy or remove only the main DB while an old process may still own its WAL
 - Statistics cover only events visible through Pi's public extension API.
 - Dedicated cache-warming observations require an upstream request-kind and completion signal; persisted warming token and cost totals are not imported into analytics.
 
-## 🗂️ Package layout
-
-```text
-packages/pi-analytics/
-├── src/                               # Authoritative implementation and helpers
-│   ├── index.ts                       # Thin Pi entrypoint
-│   └── analytics.ts                   # Collection lifecycle and dashboard command
-├── dist/                              # Generated Jiti runtime
-├── scripts/build-runtime.mjs          # Runtime builder
-└── test/                              # Behavior and lifecycle coverage
-```
-
-The generated runtime is built from `src/index.ts` and does not import back into `src`.
-
 ## 🔎 Keywords
 
 Pi extension, Pi coding agent, local analytics, agent skills, tool usage, model calls, provider reliability, JSON Lines, content-free metrics.

@@ -169,21 +169,6 @@ A server process inherits Pi's environment and receives any `servers[].env` over
 This guidance is informed by [Eric Traut's comment on LSP integration for coding agents](https://github.com/openai/codex/issues/8745#issuecomment-3713058579).
 The comment notes that repository-native checks may already provide much of the useful verification.
 
-## 🗂️ Package layout
-
-```text
-packages/pi-lsp/
-├── src/                               # Authoritative implementation and helpers
-│   ├── index.ts                       # Thin Pi entrypoint
-│   └── pi-lsp.ts                      # Diagnostics and source-fix tools
-├── dist/                              # Generated Jiti runtime
-├── scripts/build-runtime.mjs          # Runtime builder
-├── docs/                              # Published reference documentation
-└── test/                              # Behavior and lifecycle coverage
-```
-
-The generated runtime is built from `src/index.ts` and does not import back into `src`.
-
 ## 🔎 Keywords
 
 Pi extension, Pi Coding Agent, Language Server Protocol, LSP diagnostics, code actions, source fixes, configurable language servers, TypeScript Pi package.

@@ -106,15 +106,6 @@ Discovery does not read `.gitignore`. Scan errors or [fixed work and payload lim
 
 Native file tools retain their own mutation queue and cancellation behavior. Filesystem calls already in progress must settle before their owning flow can finish cleanup. Deterministic tests do not prove physical key delivery, IME placement, or terminal usability; remaining checks are in the [terminal handoff](./docs/verification.md#physical-terminal-handoff).
 
-## 🗂️ Package layout
-
-- `src/index.ts` is the thin Pi entrypoint; `src/edit-scope.ts` owns lifecycle, commands, enforcement, and publication.
-- Other `src/` modules own target resolution, state, model contracts, discovery, settings, and UI behavior.
-- `docs/verification.md` contains the detailed behavior reference, developer compatibility rules, historical evidence, and migration handoff.
-- `test/` contains repository-only tests and runtime smoke support.
-
-The package includes `src/`, `docs/`, `README.md`, and `LICENSE`, plus npm's package metadata. Tests and repository configuration are not shipped.
-
 ## 🔎 Keywords
 
 Pi extension, Pi coding agent, edit scope, selected files, file allowlist, editing guard.

@@ -176,20 +176,6 @@ See [Security and privacy](#-security-and-privacy) before sending selected file 
 - File history is limited to the 20 most recent commits.
   Untracked files have status and provenance but no HEAD diff hunk until Git tracks them.
 
-## 🗂️ Package layout
-
-```text
-packages/pi-file-context/
-├── src/                               # Authoritative implementation and helpers
-│   ├── index.ts                       # Thin Pi entrypoint
-│   └── file-context.ts                # Context selection and prompt attachment
-├── dist/                              # Generated Jiti runtime
-├── scripts/build-runtime.mjs          # Runtime builder
-└── test/                              # Behavior and lifecycle coverage
-```
-
-The generated runtime is built from `src/index.ts` and does not import back into `src`.
-
 ## 🔎 Keywords
 
 Pi extension, file explorer, source quote, line selection, coding agent, terminal UI.

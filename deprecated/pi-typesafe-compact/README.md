@@ -145,26 +145,6 @@ When a bound cannot be satisfied safely, the extension warns in UI-capable modes
 - Branch summaries created by `/tree` are not customized.
 - Multiple custom compaction routes can all perform remote work before Pi keeps only the last result. This extension cannot inspect another extension's state, so disable every other compaction extension with `pi config` before configuring its TypeSafe key.
 
-## 🗂️ Package layout
-
-```text
-deprecated/pi-typesafe-compact/
-├── src/
-│   ├── index.ts              # Thin Pi entrypoint
-│   ├── typesafe-compact.ts   # Lifecycle and compaction orchestration
-│   ├── evaluator.ts          # TypeSafe JEV Noul batching and decisions
-│   ├── history-units.ts      # Independent units, bounds, and persistence
-│   ├── summary.ts            # Pi native compact adapter
-│   ├── settings.ts           # Private atomic credential settings
-│   └── menu.ts               # Manager and masked setup flow
-├── test/                     # Settings, evaluation, lifecycle, UI, and loader tests
-├── package.json
-├── tsconfig.json
-└── LICENSE
-```
-
-The package publishes its TypeScript source entrypoint for Pi's Jiti runtime and needs no build step.
-
 ## 🔎 Keywords
 
 Pi extension, Pi coding agent, TypeSafe AI, JEV, Noul, context compaction, selective summarization, message history, tool history.

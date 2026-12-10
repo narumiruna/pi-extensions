@@ -230,22 +230,6 @@ Screenshot output is restricted to the current working directory or OS temporary
 - Drive local browser workflows without a separate MCP server.
 - Combine with Pi coding tools for end-to-end web app fixes.
 
-## 🗂️ Package layout
-
-```text
-packages/pi-chrome-devtools/
-├── src/                               # Authoritative implementation and helpers
-│   ├── index.ts                       # Thin Pi entrypoint
-│   └── chrome-devtools.ts             # Browser tools and command orchestration
-├── dist/                              # Generated Jiti runtime
-├── scripts/build-runtime.mjs          # Runtime builder
-├── docs/                              # Published reference documentation
-├── reference/webmcp/                  # Repository-only compatibility prototype
-└── test/                              # Behavior and lifecycle coverage
-```
-
-The generated runtime is built from `src/index.ts` and does not import back into `src`.
-
 ## 🔎 Keywords
 
 Pi extension, Pi coding agent, Chrome DevTools Protocol, CDP, WebMCP, browser automation, web debugging, JavaScript evaluation, screenshot automation, AI coding agent tools.

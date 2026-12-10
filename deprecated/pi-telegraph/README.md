@@ -224,27 +224,6 @@ Supported Markdown includes paragraphs, headings, bold/emphasis/strike, links, i
 
 Advanced raw nodes are limited to Telegraph's documented tags and `href`/`src` attributes. The extension rejects malformed objects, unsafe URL schemes, cycles, excessive nesting, empty content, and serialized content over Telegraph's 64 KB limit.
 
-## 🗂️ Package layout
-
-```txt
-deprecated/pi-telegraph/
-├── src/
-│   ├── telegraph.ts  # Pi entrypoint, tool controls, and file command
-│   ├── tools.ts      # Create, get, edit, and shared create execution
-│   ├── content.ts    # Markdown/node conversion and validation
-│   ├── client.ts     # Bounded Telegraph API client
-│   ├── config.ts     # Private config and lock handling
-│   ├── account.ts    # Lazy account resolution
-│   └── outputs.ts    # Private truncated-output files
-├── test/
-├── README.md
-├── LICENSE
-├── tsconfig.json
-└── package.json
-```
-
-Only `telegraph.ts` is a Pi entrypoint; the other source modules are package internals.
-
 ## 🔎 Keywords
 
 Pi extension, Pi coding agent, Telegraph, telegra.ph, public publishing, Markdown publishing, Telegraph API, AI publishing agent, TypeScript Pi tools.

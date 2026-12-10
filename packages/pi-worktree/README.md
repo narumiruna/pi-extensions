@@ -176,21 +176,6 @@ Use Git directly for force removal, branch deletion, custom prune expiry, detach
 - Project trust and cwd-bound extension/resource loading during a switch remain owned by Pi.
 - The extension registers no LLM tool, background watcher, project settings, or statusline item.
 
-## 🗂️ Package layout
-
-```text
-packages/pi-worktree/
-├── src/                               # Authoritative implementation and helpers
-│   ├── index.ts                       # Thin Pi entrypoint
-│   ├── worktree.ts                    # Command registration and settings lifecycle
-│   └── command.ts                     # Git manager, loaded on first valid invocation
-├── dist/                              # Generated Jiti runtime
-├── scripts/build-runtime.mjs          # Runtime builder
-└── test/                              # Behavior and lifecycle coverage
-```
-
-The generated runtime is built from `src/index.ts` and does not import back into `src`.
-
 ## 🔎 Keywords
 
 `pi-package`, `pi-extension`, `git`, `worktree`, `workspace`, `session`

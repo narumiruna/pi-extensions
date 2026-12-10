@@ -14,7 +14,7 @@ Run a short Python snippet from Pi in an experimental Monty sandbox.
 
 Use Node.js 22.18 or later and a platform supported by [Monty's JavaScript package](https://pydantic.dev/docs/monty/quickstart/javascript/). The package is private and not available from the npm registry.
 
-From the repository root, install the workspace dependencies and start Pi with only this extension and tool enabled:
+No build step is required. From the repository root, install the workspace dependencies and start Pi with only this extension and tool enabled:
 
 ```sh
 npm ci
@@ -53,11 +53,6 @@ The extension does not give the Python snippet access to host files, network, sh
 ## 🚧 Limitations
 
 Monty runs a [subset of Python](https://pydantic.dev/docs/monty/limitations/). The extension caps source at 20,000 characters, input at 64 KiB of JSON, printed output at 8 KiB including capture overhead, and the final result at 16 KiB of JSON. Monty gets a 1-second execution budget, a 2-second worker request deadline, and a 16 MiB sandbox memory budget.
-
-## 🗂️ Package layout
-
-- `src/` contains the Pi entrypoint and tool. The package loads the TypeScript source without a build step.
-- `test/` contains the Pi runtime smoke test, which uses a scripted model with no credentials.
 
 ## 🔎 Keywords
 

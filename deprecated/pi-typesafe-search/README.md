@@ -177,30 +177,6 @@ Deleting an index never deletes workspace source.
 - There is no watcher, manual index command, custom TUI, project credential, vector index, or downloaded local model.
 - TypeSafe availability, rate limits, pricing, and model behavior are external dependencies.
 
-## 🗂️ Package layout
-
-```text
-deprecated/pi-typesafe-search/
-├── src/
-│   ├── index.ts               # Thin Pi entrypoint
-│   ├── typesafe-search.ts     # Tool registration and session lifecycle
-│   ├── files.ts               # Safe workspace discovery and text loading
-│   ├── chunks.ts              # Natural-boundary chunks and file maps
-│   ├── database.ts            # Private SQLite FTS5 storage
-│   ├── indexer.ts             # Incremental transactional refresh
-│   ├── retrieval.ts           # Multi-query FTS and RRF candidates
-│   ├── jev-client.ts          # Batched TypeSafe Noul judgments
-│   └── search.ts              # Search pipeline and result policy
-├── dist/                      # Generated TypeScript runtime loaded by Pi
-├── scripts/                   # Deterministic runtime builder
-├── test/                      # Storage, retrieval, lifecycle, and failure tests
-├── package.json
-├── README.md
-└── LICENSE
-```
-
-The published package loads `dist/index.ts`; `src/index.ts` remains the authoritative repository entrypoint.
-
 ## 🔎 Keywords
 
 Pi extension, Jev, TypeSafe, semantic search, SQLite, FTS5, BM25, reranking, source search, no vector database.
