@@ -37,7 +37,7 @@ Revisions reuse the same draft. Reload, resume, and tree navigation restore acce
 
 ## Questionnaires and free discussion
 
-By default, new Plan workflows start with questionnaires enabled. With [Remember interaction mode](settings.md#remember-interaction-mode) on, new workflows use the last saved choice, even in a new session.
+New Plan workflows use the last saved interaction mode by default, even in a new session. With no saved choice, or with [Remember interaction mode](settings.md#remember-interaction-mode) off, new workflows start with questionnaires.
 In TUI, Ctrl+Shift+S switches the active workflow between questionnaires and free discussion by default. It works while the main editor is idle or that workflow's questionnaire is open.
 It does not leave Plan mode or change its tool policy, including whether the model can edit a managed draft.
 To change the key, use [Interaction shortcut](settings.md#interaction-shortcut). The separate `toggleShortcut` setting still controls entry to and exit from Plan mode.

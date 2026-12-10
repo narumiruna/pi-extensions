@@ -39,7 +39,7 @@ The entry/exit shortcut is disabled when `toggleShortcut` is omitted. The intera
   },
   "toggleShortcut": "<your_key>",
   "interactionShortcut": "ctrl+shift+s",
-  "rememberInteractionMode": false,
+  "rememberInteractionMode": true,
   "planPane": "right"
 }
 ```
@@ -221,20 +221,11 @@ At startup, Plan mode does not assume a keyboard layout maps Shift plus an ASCII
 
 ### Remember interaction mode
 
-Turn on **Remember interaction mode** in `/plan settings` to start new Plan workflows with the last saved interaction mode. This applies to new sessions and restarts that use the same Pi agent directory. It does not change an active workflow or override a restored workflow's mode.
+**Remember interaction mode** is on by default. When you switch between questionnaires and free discussion, Plan mode saves the choice in `pi-plan-mode.json`. New workflows use that choice, including after a restart or in a new session that uses the same Pi agent directory. If no choice is saved, new workflows start with questionnaires.
 
-The setting is off by default. When it is on, switching between questionnaires and free discussion saves the choice. If there is no saved choice, new workflows start with questionnaires. Turning it on in Settings during an active Plan saves that Plan's current mode if no choice is saved yet.
+To always start with questionnaires, turn off **Remember interaction mode** in `/plan settings` or set `"rememberInteractionMode": false` in `pi-plan-mode.json`. This stops using and updating the saved choice without erasing it. It does not change an active workflow or override a restored workflow's mode.
 
-To enable remembering and start with free discussion, add these fields to `pi-plan-mode.json`:
-
-```json
-{
-  "rememberInteractionMode": true,
-  "lastInteractionMode": "discussion"
-}
-```
-
-`lastInteractionMode` accepts `"questions"` or `"discussion"`. Setting `rememberInteractionMode` to `false` or omitting it stops using and updating the saved choice. It does not erase the value. A failed save does not undo the switch in the active workflow.
+To start with free discussion before switching modes for the first time, set `"lastInteractionMode": "discussion"` in `pi-plan-mode.json` and leave remembering on. The accepted values are `"questions"` and `"discussion"`. When you turn remembering back on during an active Plan, Settings saves the current mode if there is no saved choice. A failed save does not undo a switch in the active workflow.
 
 ### Safe shell subcommands
 
@@ -295,7 +286,7 @@ A Settings save does not change Pi's current or default thinking level and takes
 
 Settings saves are serialized in invocation order inside one Pi process.
 Each save re-reads the latest valid document, preserves unknown top-level fields and unedited `safeSubcommands`, then publishes through a same-directory temporary file and rename.
-An installation without a settings file does not write remembered modes unless the user has opted in.
+If there is no settings file, switching interaction modes while remembering is on creates it. Starting, restoring, or leaving a workflow does not save a choice.
 Invalid JSON, invalid values, oversized content, non-regular files, and read failures make Settings read-only; the existing bytes and previous effective settings remain.
 This in-process queue is not a cross-process lock, so concurrent separate Pi processes can still race.
 

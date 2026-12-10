@@ -555,6 +555,10 @@ export function configuredInteractionShortcut(settings: PlanModeSettings): KeyId
   return settings.interactionShortcut ?? DEFAULT_INTERACTION_SHORTCUT;
 }
 
+export function configuredRememberInteractionMode(settings: PlanModeSettings): boolean {
+  return settings.rememberInteractionMode ?? true;
+}
+
 export function configuredPlanModeToggleShortcut(settings: PlanModeSettings): KeyId | undefined {
   return settings.toggleShortcut;
 }

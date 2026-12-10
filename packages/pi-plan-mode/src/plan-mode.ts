@@ -98,6 +98,7 @@ import {
   configuredPlanModeToggleShortcut,
   configuredPlanPane,
   configuredPlanPaneWidthRatio,
+  configuredRememberInteractionMode,
   configuredThinkingLevel,
   type ImplementationPlanRetention,
   type PlanModeSettings,
@@ -1182,7 +1183,7 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
     advanceWorkflowGeneration();
     try {
       modeContractsRelevant = true;
-      const interactionMode = settings.rememberInteractionMode
+      const interactionMode = configuredRememberInteractionMode(settings)
         ? (interactionModeSaves.pending?.mode ?? settings.lastInteractionMode ?? "questions")
         : "questions";
       state = {
@@ -2498,7 +2499,7 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
   }
 
   async function saveLastInteractionMode(mode: PlanInteractionMode, ctx: ExtensionContext) {
-    if (!settings.rememberInteractionMode) return;
+    if (!configuredRememberInteractionMode(settings)) return;
     const saves = interactionModeSaves;
     const request = { mode };
     saves.pending = request;

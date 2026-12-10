@@ -168,7 +168,7 @@ Trusted commands can still mutate data or execute code with Pi's permissions; se
 
 ## 🧭 Planning and implementation
 
-New Plan workflows start with questionnaires unless you enable [Remember interaction mode](./docs/settings.md#remember-interaction-mode).
+New Plan workflows use the last saved interaction mode by default, even in a new session. If no choice is saved, they start with questionnaires.
 In TUI, Ctrl+Shift+S switches between questionnaires and free discussion by default. It works while the main editor is idle or the current workflow's questionnaire is open; it does not toggle Plan mode itself.
 Use the active `/plan` menu when idle if your terminal cannot send this key or another binding takes priority. To change the key, open `/plan settings` → **Interaction shortcut**, then run `/reload` or restart Pi.
 Other running work does not accept the toggle.
@@ -367,7 +367,7 @@ By default, Plan mode inherits thinking, allows active safe built-ins, uses the 
 The existing Plan-mode toggle shortcut (`toggleShortcut`) is disabled unless configured; enabling, changing, or removing it takes effect after `/reload` or restarting Pi.
 Until then, that shortcut binding stays unchanged.
 The separate [`interactionShortcut`](./docs/settings.md#interaction-shortcut) setting switches between questionnaires and free discussion. Its default is Ctrl+Shift+S.
-Turn on [Remember interaction mode](./docs/settings.md#remember-interaction-mode) to carry your last saved choice into new Plan workflows, including in new sessions. This setting is off by default.
+Turn off [Remember interaction mode](./docs/settings.md#remember-interaction-mode) to always start new Plan workflows with questionnaires.
 In the terminal UI, choose **Plan pane** to use a fullscreen split on the right (default) or left, a read-only **floating** preview in regular or fullscreen TUI, or no pane. Changes apply immediately.
 Workflow defaults apply to later workflows; an active implementation keeps its captured reinjection policy.
 The export destination affects the next export immediately.

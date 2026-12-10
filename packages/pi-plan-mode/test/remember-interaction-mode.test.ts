@@ -15,36 +15,20 @@ async function withSettingsPath(run: (settingsPath: string) => Promise<void>) {
   }
 }
 
-test("a new session starts in the last mode saved from Settings or a manual switch", async () => {
+test("a new session starts in the last mode saved by a manual switch by default", async () => {
   await withSettingsPath(async (settingsPath) => {
     await withDiscussion(
       async (f) => {
         await f.command("start");
         assert.equal(f.state().interactionMode, "questions");
+        await assert.rejects(access(settingsPath), { code: "ENOENT" });
         await f.dispatch(DISCUSSION_KEY_INPUT);
         assert.equal(f.state().interactionMode, "discussion");
-        await assert.rejects(access(settingsPath), { code: "ENOENT" });
-
-        const settingsMenu = f.command("settings");
-        try {
-          await f.tui.waitForOpen();
-          for (let index = 0; index < 8; index += 1) f.tui.press("tui.select.down");
-          f.tui.press("tui.select.confirm");
-          await f.tui.waitForPending();
-          await f.tui.waitForOpen();
-          assert.match(f.tui.render().join("\n"), /Remember interaction mode\s+on/u);
-        } finally {
-          f.tui.press("ctrl+c");
-          await settingsMenu;
-        }
-        assert.deepEqual(JSON.parse(await readFile(settingsPath, "utf8")), {
-          rememberInteractionMode: true,
-          lastInteractionMode: "discussion",
-        });
         await f.command("exit");
       },
       { settingsPath },
     );
+    assert.deepEqual(JSON.parse(await readFile(settingsPath, "utf8")), { lastInteractionMode: "discussion" });
 
     await withDiscussion(
       async (f) => {
@@ -73,9 +57,42 @@ test("a new session starts in the last mode saved from Settings or a manual swit
   });
 });
 
+test("turning remembering back on in an active Plan saves its mode if no choice was saved", async () => {
+  await withSettingsPath(async (settingsPath) => {
+    const disabled = '{"rememberInteractionMode":false}\n';
+    await writeFile(settingsPath, disabled);
+    await withDiscussion(
+      async (f) => {
+        await f.command("start");
+        await f.dispatch(DISCUSSION_KEY_INPUT);
+        assert.equal(f.state().interactionMode, "discussion");
+        assert.equal(await readFile(settingsPath, "utf8"), disabled);
+
+        const settingsMenu = f.command("settings");
+        try {
+          await f.tui.waitForOpen();
+          for (let index = 0; index < 8; index += 1) f.tui.press("tui.select.down");
+          f.tui.press("tui.select.confirm");
+          await f.tui.waitForPending();
+          await f.tui.waitForOpen();
+          assert.match(f.tui.render().join("\n"), /Remember interaction mode\s+on/u);
+        } finally {
+          f.tui.press("ctrl+c");
+          await settingsMenu;
+        }
+        assert.deepEqual(JSON.parse(await readFile(settingsPath, "utf8")), {
+          rememberInteractionMode: true,
+          lastInteractionMode: "discussion",
+        });
+      },
+      { settingsPath },
+    );
+  });
+});
+
 test("a restored workflow keeps its own mode and does not overwrite the saved choice", async () => {
   await withSettingsPath(async (settingsPath) => {
-    const original = '{"rememberInteractionMode":true,"lastInteractionMode":"discussion","otherSetting":true}\n';
+    const original = '{"lastInteractionMode":"discussion","otherSetting":true}\n';
     await writeFile(settingsPath, original);
     const branch = [
       {
