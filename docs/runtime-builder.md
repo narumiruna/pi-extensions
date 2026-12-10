@@ -2,7 +2,7 @@
 
 `scripts/runtime-builder.mjs` owns repository build policy; package wrappers own entrypoints, banners, temporary-directory prefixes, eager boundaries, and focused validators. It is not a published runtime dependency. Generated packages continue to load without this repository tooling.
 
-The root manifest declares the shared builder's exact `esbuild` production dependency and the lockfile records it at the root. Workspace declarations alone are insufficient: Node resolves the root module's imports from `scripts/`, so builds and prepack must not depend on npm hoisting workspace dependencies.
+Build and prepack must not depend on npm hoisting workspace dependencies. Node resolves the shared builder's imports from `scripts/`, so keep `esbuild` a root production dependency.
 
 ## Scope and verification
 
@@ -19,28 +19,13 @@ The shared tool does not own runtime source, settings, commands, UI, model-visib
 
 ## Production Git preparation
 
-`scripts/prepare.mjs` prepares the Kit runtime before building Inspector assets. Git hook installation is a separate `prek install` step. Pi Git installs omit development dependencies, so `scripts/prepare-kit-runtime.mjs` emits ESM JavaScript without TypeScript tooling. It preserves package imports and lazy boundaries. The preparer validates exact relative targets and source maps before replacing `dist`. If publication fails, it restores the previous directory or retains a named backup. Concurrent preparation and crash recovery are not supported.
-
-This preparation does not replace the Kit package build or prepack, which still emit library declarations. Root checks build Kit before typechecks and consumer tests. `test/prepare-kit-runtime.test.ts` verifies output, failure recovery, and production loading through Pi's Jiti loader without development tools.
+Pi Git installs omit development dependencies, so [Kit runtime preparation](../scripts/prepare-kit-runtime.mjs) runs without TypeScript tooling. It does not replace the Kit package build or prepack for library declarations. Git hook installation is a separate `prek install` step. Concurrent preparation and crash recovery are not supported.
 
 <a id="pi-syncs-embedded-daemon"></a>
 
 ## Legacy Pi Sync embedded daemon
 
-The following records the old build and smoke procedure. It applies only to historical revisions before [daemon retirement](../packages/pi-sync/docs/daemon-retirement.md). Current Pi Sync builds its engine with the normal Jiti runtime and does not stage or load a separate process.
-
-Build the complete local `@narumitw/pi-sync-daemon` workspace before building or packing `@narumitw/pi-sync`. The dependency-ordered root `npm run build` builds both in that order. The daemon's full build hashes its source and build inputs before compilation and rejects changes detected before writing `.daemon-build.json` in the workspace root, outside published `dist`. Build from stable inputs; the comparison does not make concurrent editing or building safe. Pi Sync checks that the workspace version matches its `devDependencies` range, that resolution points to that workspace, and that the record matches current source, build inputs, and emitted JavaScript and maps. Runtime-only Git preparation is not a substitute for this build; it serves the repository's source entrypoint.
-
-Pi Sync's wrapper stages the daemon's native files, license, and version metadata under `dist/daemon/`, and writes `dist/package.json` to map private `#pi-sync-daemon` imports from the Jiti graph to the native files. The package validator checks those mappings and the native graph's exact import targets, separately from the common `.ts` chunk validator. The embedded CLI is `dist/daemon/dist/cli.js`. The [decision record](adr/0009-pi-sync-ship-daemon-in-package.md) explains why only this CLI loads the pinned SDK bootstrap, and why the staged daemon metadata omits `type`.
-
-For an installed-artifact smoke on Linux, run the dependency-ordered build and pack both packages with `npm pack --ignore-scripts`. Use separate temporary npm roots for Pi Sync, the standalone daemon, and the host Pi SDK. Prepare a fresh npm cache with only the declared external dependencies (including Kit), then install the Pi Sync tarball offline with `--omit=peer`. Confirm that the cache contains no registry metadata or artifact for the standalone daemon. Install the standalone daemon from its local tarball and run:
-
-```sh
-env -u NODE_PATH node packages/pi-sync/test/installed-artifact-smoke.mjs \
-  /path/to/installed/pi-sync /path/to/host/npm-root /path/to/installed/pi-sync-daemon
-```
-
-The smoke uses Pi's Jiti loader, a temporary agent root, and real local IPC. It does not contact a storage backend or invoke a model. The foreground command graph keeps Kit and the interactive ignore-file editor behind their first-use boundaries. Plain ignore-file guidance can be shown without importing that editor.
+The embedded daemon and its build record apply only to revisions before [daemon retirement](../packages/pi-sync/docs/daemon-retirement.md). For a historical build or installed-artifact smoke, use the procedure in `docs/runtime-builder.md` at the revision being tested. The [decision record](adr/0009-pi-sync-ship-daemon-in-package.md) explains the original packaging constraints.
 
 ## Variation audit
 
@@ -79,7 +64,7 @@ The original migration replaced import-like string matching with parsed, non-bun
 
 See [`createRuntimeBuilder`](../scripts/runtime-builder.mjs) for wrapper options and callback arguments. Package validators add to the common checks; they cannot replace them.
 
-Only `dist` and the wrapper's test-output prefix are writable. Staging must be a build-owned sibling, and symlink outputs, staging links and parent aliases are rejected. Output ownership is checked again after validation. Publication preserves the previous directory until staging validates, restores it if the final rename fails, and retains a recovery backup if restoration itself fails. This is same-filesystem rename publication, not a cross-process lock or crash-durable transaction; concurrent builds of one destination are not supported.
+Publication uses same-filesystem renames. It is not a cross-process lock or a crash-durable transaction. Do not build concurrently to the same destination.
 
 ## Migration evidence
 

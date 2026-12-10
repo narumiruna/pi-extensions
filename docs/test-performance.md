@@ -2,82 +2,55 @@
 
 The matched local warm-cache Vitest-stage median fell from 384.332 to 200.683 seconds (47.8%).
 All 23,343 original passing cases and 18 skips remain; 61 new regressions bring the result to
-23,404 passed. Vitest uses at most four fork workers, capped by available CPUs. This is Linux
-evidence, not a hosted CI claim. The worker and fixture study below records the samples and limits.
+23,404 passed. This is Linux evidence, not a hosted CI claim. The worker and fixture study below
+records the samples and limits.
 
 The historical isolation study reduced its local median from 241.39 to 174.54 seconds (27.7%).
 Its 11,209 passing cases included 42 added regressions, with two intentional skips. Those older
 measurements describe a smaller inventory and must not be compared directly with the current suite.
 
-Standalone `npm test` builds prerequisites and reports build, test compilation, and Vitest subprocess
-elapsed time separately. `npm run check` and `npm test` remain separate verification gates.
+`npm run check` and `npm test` remain separate verification gates.
 
-The additive Vitest reporter saves all file and package measurements to
-`node_modules/.cache/pi-extensions-test-report.json`. The console shows only the five largest
-packages and files by execution time. JSON durations use milliseconds without per-file rounding.
-
-The reporter interval excludes CLI startup, discovery, and final process shutdown. Use the runner's
-Vitest stage for subprocess elapsed time. File execution includes tests and hooks; collection includes
-module imports, transform wait, and suite callbacks. Cumulative file times overlap across workers and
-must not be added to elapsed time. They do not reproduce Vitest's private pure-import calculation.
-Failed and interrupted runs retain their result in the report. The runner attempts to remove stale
-data before prerequisites; the reporter also clears previous data on start. A cleanup or publication
-failure warns without replacing a failing test's exit code. Treat the old report as stale if cleanup
-fails.
+Use the runner's Vitest stage for subprocess elapsed time. The [timing reporter](../test/vitest.timing-reporter.ts)
+excludes CLI startup, discovery, and final process shutdown. Cumulative file times overlap across
+workers and must not be added to elapsed time. They do not reproduce Vitest's private pure-import
+calculation. Treat an old report as stale if cleanup fails.
 
 ## GitHub Actions test jobs
 
-All jobs live in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml). The `check` job runs
-`npm run check` once. On success, `npm test -- --prepare-ci` selects tests and compiles test support
-once if there is work to run. The selection includes root integration tests and changed workspaces
-plus their local consumers. Shared test inputs or an unusable base select the full suite. Changes
-that do not affect tests skip compilation, the artifact, and the test jobs.
+See [the CI workflow](../.github/workflows/ci.yml) for job dependencies and
+[the test selector](../scripts/select-affected-tests.mjs) for affected workspaces. Restoring the
+shared build artifact must remove files generated only by npm's `prepare` hook.
+Keep `pi-illustrate` test files serial in its shard so native render subprocesses do not compete
+for CPU.
 
-`test-root` and the package matrix run in parallel. Each runner installs the lockfile dependencies,
-then replaces generated outputs with the same run's archived build output and compiled test support.
-This removes files created only by npm's `prepare` hook. `npm test -- --ci-shard <root|package-directory>`
-runs Vitest without rebuilding or recompiling. The projects retain their existing isolation rules.
-The `pi-illustrate` shard runs test files serially so native render subprocesses from different files
-do not compete for CPU. The five-second test limit and the worker settings for other shards and local
-`npm test` runs are unchanged.
-
-The required check named `ci` passes only when `check` and every selected test job pass. It accepts
-skips only when no work was selected for that job. If the shared artifact has expired, rerun all
-jobs so `check` can recreate it.
+Keep `ci` as the required check. If the shared artifact has expired, rerun all jobs so `check` can
+recreate it.
 
 Compare matching hosted runs before claiming a speedup. Measure the time until `ci` finishes as
 well as total runner use; setup and install cost can outweigh parallelism for a small change.
 
 ## Native bytecode cache
 
-The Vitest subprocess uses Node's native bytecode cache under
-`node_modules/.cache/pi-extensions-node-compile-cache`. This stores compiled code, not module
-instances or heap state. Top-level evaluation still runs in each isolated fork. Module identity,
-resource paths, and `import.meta.url` remain unchanged.
+Node's bytecode cache stores compiled code, not module instances or heap state. Top-level evaluation
+still runs in each isolated fork. Module identity, resource paths, and `import.meta.url` remain
+unchanged.
 
-Existing `NODE_COMPILE_CACHE` overrides, including an empty value, remain unchanged. Node's existing
-`NODE_DISABLE_COMPILE_CACHE` control is preserved. The runner does not add a default cache when
-`NODE_V8_COVERAGE` is present because cached functions can reduce coverage precision. An explicit
-user cache override retains its existing behavior. Vitest also disables worker caching for its own
-precise/custom coverage providers and flushes cached code before terminating each worker.
+The [test runner](../scripts/run-tests.mjs) avoids opting external V8 coverage into the default cache
+because cached functions can reduce coverage precision. Vitest also disables worker caching for its
+own precise/custom coverage providers and flushes cached code before terminating each worker.
 
-Native probes verify cold/warm execution, same-length source invalidation, disable-variable
-presence, and unavailable-directory fallback. Cache failure must not prevent tests. Keep cache
-storage trusted; do not restore bytecode supplied by an untrusted source.
+Cache failure must not prevent tests. Keep cache storage trusted; do not restore bytecode supplied
+by an untrusted source.
 
 ## Reviewed shared-module tests
 
-The shared-module boundary uses only literal paths in
-[`test/shared-module-tests.ts`](../test/shared-module-tests.ts). New files and all omitted files remain
-isolated. Changes to a listed test or its called source paths require a new semantic audit; remove
-its entry if module reuse can change its result or cleanup.
+Changes to a test in the [shared-module allowlist](../test/shared-module-tests.ts) or its called
+source paths require a new semantic audit. Remove its entry if module reuse can change its result
+or cleanup.
 
-Both projects inherit the same fork pool, `Math.min(4, availableParallelism())` worker cap, per-file
-setup, custom timeout runner, and 5,000 ms per-test cap. Root global setup runs once. Project includes are defined only on
-the children because inherited include arrays concatenate. The isolated project excludes exactly the
-reviewed list, and the shared project includes only that list. Verify the resolved inventory with
-Vitest's `list --filesOnly --json` command as well as the policy tests. Static case parsing alone
-cannot inventory the suites registered by shared helper functions.
+Verify the resolved inventory with Vitest's `list --filesOnly --json` command as well as the policy
+tests. Static case parsing alone cannot inventory the suites registered by shared helper functions.
 
 Admission requires one of these state classes:
 

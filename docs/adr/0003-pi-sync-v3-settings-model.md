@@ -23,42 +23,8 @@ new schema was approved as a fail-closed breaking boundary.
 
 ### Canonical document
 
-The canonical private file is `<agent-dir>/pi-sync.json`:
-
-```json
-{
-  "version": 3,
-  "activeSyncSetup": "home",
-  "onSwitch": "ask-before-pull",
-  "storageConnections": {
-    "r2": {
-      "type": "s3",
-      "endpoint": "https://example.r2.cloudflarestorage.com",
-      "region": "auto",
-      "credentials": {
-        "accessKeyId": "...",
-        "secretAccessKey": "..."
-      }
-    }
-  },
-  "syncSetups": {
-    "home": {
-      "storage": {
-        "connection": "r2",
-        "bucket": "personal-pi",
-        "path": "pi-sync/home"
-      },
-      "sync": {
-        "include": ["settings.json", "AGENTS.md", "skills", "prompts", "themes"],
-        "automatic": true
-      }
-    }
-  }
-}
-```
-
-The package README owns the complete field reference and backend examples. This ADR owns why the
-concepts and failure boundaries are separate.
+The private `pi-sync.json` holds both catalogs. See the package's
+[complete version 3 example](../../packages/pi-sync/skills/configure-pi-sync/references/configuration.md#complete-version-3-example).
 
 ### Storage connection ownership
 
@@ -116,11 +82,7 @@ Unselected remote content remains unmanaged and is preserved during publication.
 
 ### Switch policy
 
-`onSwitch` is one document-level policy with three values:
-
-- `ask-before-pull`;
-- `pull-after-switch`; or
-- `switch-only`.
+`onSwitch` is a document-level policy, not a per-setup setting.
 
 Switching first performs one atomic settings mutation that changes only `activeSyncSetup`. It does not
 implicitly publish. Any post-switch pull carries the selected setup explicitly and runs through the

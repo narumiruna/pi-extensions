@@ -12,7 +12,7 @@ canonical documentation:
 - [RPC mode](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/rpc.md)
 - [TUI components](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/tui.md)
 
-Review this section when the repository updates its Pi dependencies or latest-release CI target.
+Review this section when the repository updates its Pi dependencies.
 The official documentation is authoritative for the latest Pi behavior, while the repository's
 installed typings and tested runtime determine which APIs implementation code may rely on until its
 Pi dependencies are updated.
@@ -50,14 +50,13 @@ it is not an API reference.
   imported at runtime—`@earendil-works/pi-ai`, `@earendil-works/pi-agent-core`,
   `@earendil-works/pi-coding-agent`, `@earendil-works/pi-tui`, and `typebox`—in `peerDependencies`
   with version `"*"`; do not rely on `devDependencies` being installed with a production package.
-  **Verification:** `Validator` via `npm run check:dependencies` for declared dev/peer range alignment
-  and installed dependency compatibility; `Review` of imports and package metadata, plus an npm pack
-  dry run for dependency or publishing changes.
+  **Verification:** `Validator` via `npm run check:dependencies`; `Review` of imports and package metadata,
+  plus an npm pack dry run for dependency or publishing changes.
 - **MUST:** Treat installed extension code as fully privileged and load only trusted sources.
   **Verification:** `Review` of installation documentation and any code-loading path.
 
-Pi packages may declare multiple entrypoints, but this repository deliberately declares exactly one entrypoint per active extension.
-The repository always keeps a source forwarder and may publish either that source entrypoint or a build-backed TypeScript bundle for Pi's Jiti loader, as described below.
+Pi packages may declare multiple entrypoints. This repository deliberately requires one per active
+extension; see [Package layout and boundaries](#package-layout-and-boundaries).
 
 ### Factory and lifecycle
 
@@ -209,7 +208,7 @@ Use the same frame for direct command routes and their main-menu actions.
   **Verification:** `Validator` via `npm run check:boundaries`, `Review` of the bundle boundary, and clean-build package and Pi load smokes.
 - **MUST:** Keep extension packages independently resolvable. Depend on reusable libraries by
   package name, not by importing files from another workspace.
-  **Verification:** `Validator` via `npm run check:boundaries` checks package references and literal relative imports, including TypeScript `import("...")` types.
+  **Verification:** `Validator` via `npm run check:boundaries`.
 - **MUST:** Keep each extension independently installable, with its own runtime dependencies and
   package metadata. **Verification:** `Review` of package metadata and a `Smoke` npm pack dry run for
   dependency or publishing changes.
@@ -218,10 +217,9 @@ Use the same frame for direct command routes and their main-menu actions.
   documentation, tests, tooling, and path migrations may omit a changeset. Keep Changesets `fixed`
   and `linked` groups empty. **Verification:** `Review` of release intent and the Changesets status,
   version PR, or package-specific release as applicable.
-- **MUST:** Set each consumer's dependency floor to include every Kit API it uses. A new Kit API
-  and its consumers may share one Version PR and release batch only when Kit publishes first and its
-  exact registry tarball is available before dependent publication. Block dependent publication when
-  Kit publication, artifact verification, or availability checks fail.
+- **MUST:** Set each consumer's dependency floor to include every Kit API it uses. Follow the
+  [coordinated release safeguards](coordinated-releases.md#publication) when a new Kit API and
+  its consumers share one Version PR.
   **Verification:** `Test` of version propagation, publish ordering, failure, and retry fixtures;
   `Review` of the release plan and consumer dependency floors.
 - **MUST:** Keep package contents aligned with the manifest's `files` list and include required
@@ -246,7 +244,7 @@ Use JavaScript syntax with a `.ts` output extension when Pi must load the genera
 - **MUST:** Keep every generated static or dynamic relative import aligned with the exact emitted file path and extension.
   Do not rewrite an import extension unless the build renames its referenced file in the same staged output.
   **Verification:** A builder `Test` must inventory generated relative imports and reject every missing target before publication.
-- **MUST:** Generate deterministic source-mapped output in a staging directory, validate it before publication, and replace the previous `dist` atomically so a failed build does not publish partial or stale chunks.
+- **MUST:** Generate deterministic source-mapped output in a staging directory. Validate it before replacing `dist`, and do not publish partial or stale chunks after failure.
   **Verification:** `Test` of repeated builds, stale-chunk removal, failed validation, and failed publication recovery.
 - **MUST:** Exercise the generated entry with Pi's Jiti resource loader rather than relying only on a direct test-runner import, and preserve the extension's registration plus startup and shutdown behavior.
   When the output has lazy chunks, the generated-entry test must trigger a representative lazy boundary because initial entry loading does not resolve every deferred import.

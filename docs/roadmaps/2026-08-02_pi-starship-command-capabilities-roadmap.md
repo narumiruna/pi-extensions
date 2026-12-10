@@ -8,7 +8,6 @@ the footer. Follow the useful intent of upstream Starship commands—especially 
 render, lifecycle, privacy, and settings boundaries.
 
 **Current roadmap status:** Phases 1–4 are delivered on `main` and available from the published package.
-Phase 5 has verified implementation in PR #863 but remains unchecked until merge evidence is recorded.
 Phases 6–8 remain planned and have no complete implementation.
 
 ## Objectives
@@ -20,7 +19,7 @@ Phases 6–8 remain planned and have no complete implementation.
   once with a non-color state, current preview when available, and an accurate reason when it is not
   showing.
 - **Make configuration state transparent** — Success after Phase 5: users can distinguish overview, the exact loaded settings text, and effective public configuration.
-  Every read-only path creates zero files, deleting the settings document can be previewed as a valid transition to built-in defaults, and every failed or cancelled reload preserves the last valid effective footer.
+  Every read-only path creates zero files, deliberate removal of the settings document is previewable, and every failed or cancelled reload preserves the last valid effective footer.
 - **Keep mutations truthful and recoverable** — Success after Phase 6: no action conflates module
   `disabled` state with root-format reachability, and every approved mutation retains preview,
   confirmation, atomic publication, rollback, and unknown-field protection.
@@ -30,24 +29,10 @@ Phases 6–8 remain planned and have no complete implementation.
 
 ## Current State
 
-- `@narumitw/pi-starship` renders Starship-style TOML natively and does not invoke the Starship binary
-  or load `~/.config/starship.toml`.
-- The built-in footer uses an explicit nine-module root. Module reachability controls whether cached
-  filesystem, Git, command, timer, or network work starts; footer rendering itself is pure.
 - PR #516, PR #517, and PR #518 provide the trustworthy management baseline, footer explanation,
   and searchable module browser with lifecycle and settings regression coverage.
 - PR #629 adds complete Pi-native preset documents for every Starship 1.26 preset style plus Minimal,
   followed by an in-memory live-preview picker and the existing transactional apply workflow.
-- `/starship` now has seven top-level actions: Customize footer, Presets, Explain footer, Modules,
-  Configuration, Help, and Restore built-in.
-- The renderer's grouped output feeds a catalog that owns module names, descriptions, variables,
-  defaults, options, and ordering. One pure inspection model combines those entries with effective
-  config, root reachability, and the current immutable runtime snapshot for Explain and Modules.
-- Configuration now separates Overview, Effective configuration, Settings document, and Reload from disk on one nested level.
-  The effective projection is catalog-ordered public TOML, the loaded UTF-8 document stays separate and terminal-safe at the display boundary, and reload previews a final revalidated disk snapshot without writing files.
-- `/starship settings`, `/starship status`, and `/starship help` remain the only direct routes.
-  Print and JSON modes intentionally emit no ad hoc command output; RPC uses notifications rather
-  than custom terminal UI.
 - There is no structured module mutation UI, diagnostic-report exporter, or collector duration
   instrumentation.
 - Checked-in upstream Starship at the repository-pinned revision defines `explain` as a breakdown of
@@ -131,11 +116,7 @@ remote data, hidden writes during browsing, or weaker recovery behavior.
 
 ### Phase 5: Separate written and effective configuration
 
-- [ ] **Configuration** becomes one coherent section containing Overview, Effective configuration, Settings document, and Reload from disk while the top-level menu remains at seven or fewer goals.
-- [ ] Effective configuration deterministically projects every recognized public TOML field from normalized effective state in stable catalog order and excludes comments, unknown fields, ASTs, and private runtime selectors.
-- [ ] Settings document presents the exact loaded UTF-8 text through a terminal-safe read-only view, sanitizes only at the display boundary, and explains the healthy state in which no settings document exists.
-- [ ] Reload from disk validates and previews the current external state, applies only after confirmation in a valid current generation, and creates no file.
-  A missing document is a valid previewable transition to built-in defaults, while read or parse failure, cancellation, replacement, shutdown, or apply failure preserves the prior effective footer.
+- [x] Separate written settings from the effective configuration and make deliberate file removal a previewable transition. PR #863 merged as `4319eca44`.
 
 **Outcome:** Users can distinguish what they wrote from what pi-starship is using and can safely apply external edits or deliberate file removal without reloading the whole Pi session.
 
@@ -163,28 +144,10 @@ remote data, hidden writes during browsing, or weaker recovery behavior.
 
 **Outcome:** Performance information is either trustworthy and useful or deliberately absent rather than misleading.
 
-## Proposed Information Architecture
+## Navigation decisions
 
-```text
-/starship
-├─ Customize footer
-├─ Presets
-├─ Explain footer
-├─ Modules
-├─ Configuration
-│  ├─ Overview
-│  ├─ Effective configuration
-│  ├─ Settings document
-│  └─ Reload from disk
-├─ Help & support
-│  ├─ Quick help
-│  ├─ Diagnostic report
-│  └─ Documentation
-└─ Restore built-in…
-```
-
-`Explain footer` owns the current full preview and visible-module breakdown. A separate top-level
-Prompt preview is not planned because Pi already displays the footer continuously.
+Keep future diagnostics and documentation under **Help & support**. Do not add a separate
+top-level preview: Pi already displays the footer continuously.
 
 ## Upstream Command Adaptation
 
@@ -211,7 +174,7 @@ Prompt preview is not planned because Pi already displays the footer continuousl
 | Files created by read-only command paths | 0 | 0 | Missing-directory/filesystem tests |
 | Files changed by preset browsing or cancellation | 0 | 0 | Preset UX and lifecycle tests |
 | Public effective-config fields | No projection | Every recognized public TOML field in stable catalog order; no AST/private runtime data | Serialization contract tests |
-| Missing-document reload | Not available | Previewable built-in transition with 0 files created | Settings/lifecycle tests |
+| Missing-document reload | Not available | Previewable built-in transition | Settings/lifecycle tests |
 | Invalid/cancelled reload changes | Not available | 0 file bytes and 0 effective-state changes | Settings/lifecycle tests |
 | Sensitive or raw content in diagnostic report | No report | 0 excluded fields; 0 automatic network requests | Allowlist/redaction tests |
 | Adoption and task-completion rate | Unknown; no telemetry | TBD only if privacy-compatible evidence exists | No current measurement source |
@@ -239,9 +202,9 @@ Prompt preview is not planned because Pi already displays the footer continuousl
   pi-tui-kit compatibility floor, so Explain and Modules shipped through one extension-owned
   adaptive inspector rather than relying on newer monorepo-only APIs.
 - **2026-08-02 — Raise the helper floor explicitly:** after Phase 2–3 merged, a separate manually
-  reviewed change raises pi-starship's pi-tui-kit floor to the shared API-v5 release. The inspector
-  remains extension-owned because the kit still has no searchable read-only browse/detail screen;
-  consumer ranges must not be synchronized automatically.
+  reviewed change raised pi-starship's pi-tui-kit floor to the shared API-v5 release. At the time,
+  Kit lacked a searchable read-only browse/detail screen, so Starship kept its own inspector.
+  Do not synchronize consumer ranges automatically.
 - **2026-08-08 — Deliver presets and release:** PR #629 adds the full bundled preset catalog and live
   preview workflow. The subsequent release publishes the current command surface, removing the prior
   source-versus-registry availability gap.

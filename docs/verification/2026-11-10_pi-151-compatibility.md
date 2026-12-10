@@ -2,7 +2,9 @@
 
 ## Scope
 
-Resolve the account-continuation and test-host findings from the Pi 1.5.1 and 1.5.2 review. Repository development dependencies remain at 1.5.0. The already-installed global Pi 1.5.2 is available for isolated runtime checks; this does not authorize a fresh dependency-age exception.
+This review resolved account-continuation and test-host findings for Pi 1.5.1 and 1.5.2. The tested repository revision pinned its development dependencies to 1.5.0. The already-installed global Pi 1.5.2 was used for isolated runtime checks, not a full-suite run.
+
+The coding-agent artifacts were published at 2026-11-09T23:45:13.428Z for 1.5.1 and 2026-11-10T12:24:55.226Z for 1.5.2. These timestamps do not cover the companion packages.
 
 ## Findings and disposition
 
@@ -23,7 +25,7 @@ Applicable guides: `docs/extension-conventions.md`, `docs/extension-settings.md`
 
 Account cleanup uses the existing local identity contract: default authentication, account name plus applied key/access token, and fail-closed account identity. An initial default observation and ordinary unchanged authentication do not invalidate resources. Named/default transitions and key replacement do. The existing credential-refresh, shared-replacement, stale-task, and failure-recovery tests remain required.
 
-The scheduling audit includes detached startup, a delayed non-current provider while Codex is active, model selection during a run, pre-request cleanup failure, superseding synchronization, cancellation while storage is blocked, late protocol activation, credential replacement during active work, stale cleanup completion, session replacement, and shutdown. Pi's agent loop awaits `turn_start`; `before_agent_start` is not an idle boundary. Request preparation rechecks the live provider, latest task, session owner, and run signal after each await. Initial authentication can finish during the owning run-preparation hook without cancelling the run. Later current-account changes cancel active work, as documented in the package README and protocol reference.
+The scheduling audit includes detached startup, a delayed non-current provider while Codex is active, model selection during a run, pre-request cleanup failure, superseding synchronization, cancellation while storage is blocked, late protocol activation, credential replacement during active work, stale cleanup completion, session replacement, and shutdown. Pi's agent loop awaits `turn_start`; `before_agent_start` is not an idle boundary. See the [account session-resource tests](../../packages/pi-accounts/test/session-resources.test.ts) for the transition and cancellation cases.
 
 No private provider state is accessed by production code. Credential storage, permissions, settings precedence, and public protocol payloads are unchanged.
 
@@ -43,12 +45,6 @@ No private provider state is accessed by production code. Credential storage, pe
 - Final full `npm test`: passed, 943 files and 20,751 tests, with 34 unchanged skips and no unhandled errors. The run includes late-activation cancellation and deterministic compaction timing.
 
 ## External handoff and restrictions
-
-### Dependency upgrade
-
-Responsible role: dependency maintainer. Prerequisite: every required Pi patch artifact meets the repository's three-day release age, or a separately reviewed targeted exception has explicit maintainer approval. Action: update the coordinated root/workspace Pi development pins and lockfile, then run both root gates and the runtime regressions. Expected result: a policy-compliant upgrade. Unverified behavior: the full repository suite under Pi 1.5.2. Restriction: this pull request does not upgrade dependencies or claim full-suite patch-release readiness.
-
-The coding-agent artifacts were published at 2026-11-09T23:45:13.428Z for 1.5.1 and 2026-11-10T12:24:55.226Z for 1.5.2. Check each companion package's publication time instead of assuming the coding-agent timestamp covers the full package family.
 
 ### Live account switch
 

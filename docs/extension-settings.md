@@ -21,13 +21,6 @@ overrides:
 <workspace>/<CONFIG_DIR_NAME>/<unscoped-package-name>.json
 ```
 
-For example:
-
-```text
-~/.pi/agent/pi-lsp.json
-<workspace>/.pi/pi-lsp.json
-```
-
 - Use `getAgentDir()` instead of reconstructing `~/.pi/agent` or reading
   `PI_CODING_AGENT_DIR` directly.
 - Use `CONFIG_DIR_NAME` instead of hard-coding `.pi`.
@@ -76,7 +69,7 @@ Extensions with multiple directly editable settings should provide a screen matc
   forcing them into a value cycle.
 - Use the callback-provided theme and keybindings, and request a render after state changes.
 
-Use the same screen for menu and direct settings routes. See the [image generation settings screen](../packages/pi-codex-imagegen/src/settings-screen.ts) for a working `SettingsList` with bounded framing, ordered saves, and mouse routing. Map visible frame rows to native list rows after clipping rather than using a fixed header offset, and keep the list's returned rows read-only.
+Use the same screen for menu and direct settings routes. See the [image generation settings screen](../packages/pi-codex-imagegen/src/settings-screen.ts) for an example. Map visible frame rows to native list rows after clipping rather than using a fixed header offset, and keep the list's returned rows read-only.
 
 ## Scope and precedence
 

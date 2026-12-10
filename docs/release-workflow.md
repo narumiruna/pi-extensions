@@ -6,9 +6,7 @@ Merging a Version PR consumes its versioned changesets and updates manifests, ch
 
 ## Permissions and authentication
 
-Workflow permissions default to none. Mode selection, packing, and `verify-registry` have only repository read access. The gate has no npm or release credentials. Versioning has repository and pull-request write access and uses `PAT_TOKEN` so the generated PR triggers CI. Version commits are signed through the GitHub API. Only `publish-prerequisites` and `publish` have `id-token: write` for npm Trusted Publishing and provenance, with repository write access for tags and GitHub releases. Neither publishing job uses the PAT.
-
-Keep npm trusted-publisher bindings pointed at this repository's `publish.yml`. All release jobs disable persisted checkout credentials and dependency caches. See the [pack job](publish-workflow.md#jobs) for build and artifact rules.
+Versioning uses `PAT_TOKEN` so the generated PR triggers CI. Keep npm trusted-publisher bindings pointed at this repository's `publish.yml`. See the [publish workflow](../.github/workflows/publish.yml) for job permissions and the [pack job guidance](publish-workflow.md#jobs) for the build rationale.
 
 ## Failures and recovery
 
@@ -23,4 +21,4 @@ The [packed guard](coordinated-releases.md#publication) stops on artifact-verifi
 
 A fresh run does not repair missing tags or releases for versions that already reached npm. Inspect and repair them separately with explicit approval. Do not dispatch a release run or merge this release-tooling change just to validate it; either action can publish packages.
 
-For the official architecture and APIs, see [Automating Changesets](https://changesets.dev/guide/automating) and [Changesets GitHub Action](https://github.com/changesets/action). The workflow pins all Changesets sub-actions to the same audited revision.
+For the official architecture and APIs, see [Automating Changesets](https://changesets.dev/guide/automating) and [Changesets GitHub Action](https://github.com/changesets/action).

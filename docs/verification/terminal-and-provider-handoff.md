@@ -9,13 +9,13 @@ A maintainer or tester needs the built local packages in the target terminal, th
 | Area | Action and expected result |
 | --- | --- |
 | Ticker, Chat, and Files editor widgets | Check regular/fullscreen placement, palette changes, narrow resizing, and Chat dock height. The standard separator and bounded content must remain visible without changing editor input. |
-| Starship configuration chat | Check the main menu, inline Configuration summary, editor input, IME, resizing, save/discard, and return to the parent session. Follow the current [configuration chat runtime checklist](../../packages/pi-starship/docs/configuration-chat-runtime.md). |
+| Starship configuration chat | Check the main menu and inline Configuration summary. Follow the [configuration chat runtime checklist](../../packages/pi-starship/docs/configuration-chat-runtime.md#external-physical-terminal-handoff) for the chat flow. |
 | Subagents widget | Check task-first rows, thinking shown only when it differs from the captured parent default, saved display overrides, narrow layouts, and resizing. Rows must remain readable and bounded without changing editor input. |
 | Plan questions | Answer a question, then expand its result. Questions, answers, and notes must remain readable, with complete expanded text when graphemes fit the viewport. |
 | Fullscreen Plan pane | Drag the divider on both sides in a terminal or multiplexer that reports mouse input. The divider must track the drag without moving keyboard focus. Check release, focus loss, and a terminal resize that hides and restores the pane. |
 | Starship individual statuses | With a disposable profile, inspect usage beside Provider/Model, sync on the last optional line, absent-status line collapse, and per-key colors at normal and narrow widths. |
 | Goal waiting display | Review recorded or synthetic `goal_wait` output in collapsed and expanded form with the normal theme and statusline. The footer must stay short, the tool block readable, and full details accessible through expansion and Goal status. |
-| Pi Fleet in Rex | Follow the [native macOS Rex smoke](../../packages/pi-fleet/test/rex-smoke.md#native-macos-app). Verify the four placements, unchanged app focus, child Pi startup, and one optional kickoff. The headless test does not verify the native app or launch an interactive Pi. |
+| Pi Fleet in Rex | Follow the [native macOS Rex smoke](../../packages/pi-fleet/test/rex-smoke.md#native-macos-app), not the headless test. |
 
 Physical appearance, font metrics, color readability, IME behavior, and non-Linux platform behavior remain unverified for these changes. These external reviews are not new coding-plan completion gates.
 

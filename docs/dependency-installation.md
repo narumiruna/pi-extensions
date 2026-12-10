@@ -1,6 +1,6 @@
 # Dependency installation policy
 
-CI and release provision Node.js from [`.node-version`](../.node-version) and use its bundled npm. The exact npm assertion lives in [`scripts/check-install-policy.mjs`](../scripts/check-install-policy.mjs). Run that preflight from the repository root before installing dependencies locally to check the validated toolchain and effective policy.
+Before installing dependencies locally, run `node scripts/check-install-policy.mjs` from the repository root.
 
 CI and release use `npm ci`: manifest/lockfile mismatches fail instead of being repaired during installation. Local development and intentional dependency/Changesets lockfile updates still use `npm install`. Installation settings, platform restrictions, optional dependencies, and `omit` can affect the installed tree even when manifests and the lockfile are unchanged.
 
@@ -14,15 +14,13 @@ The reviewed `tsc-rs` postinstall validates its packaged native compiler version
 
 `fsevents` installation scripts are denied. Its reviewed artifact includes a native binary and no install lifecycle script or `binding.gyp`, although registry metadata and the lockfile indicate installation scripts. CI does not run a dedicated macOS installation job. Run the native smoke below on macOS after a clean install when validating platform compatibility; Linux skips this optional dependency and cannot establish macOS compatibility. A native smoke failure must be investigated, not fixed by automatically approving metadata scripts.
 
-The preflight rejects unexpected toolchain versions, disabled strict policy, changed release age, script-ignore/allow-all bypasses, changes to the exact exception list below, and explicit `before` cutoffs. An environment `allow-scripts` policy is rejected; an ignored lower-priority user/global `.npmrc` allowlist is not mistaken for an active override. Complete npm configuration is never logged by the preflight.
-
 Install policy is not a sandbox. It does not constrain an approved script, root/workspace-owned scripts, builds, tests, package tooling, runtime imports, or third-party Actions. npm separately excludes linked workspace inventory nodes, bundled dependency scripts, and platform-incompatible optional dependencies from strict review. Non-registry install/prepare scripts and implicit native build scripts require source-specific review when applicable.
 
 ## Release age and lockfile maintenance
 
 `.npmrc` applies a three-day minimum release age to newly resolved registry versions. The exceptions are `@narumitw/pi-tui-kit` and `@earendil-works/*`, which matches every package in the `@earendil-works` scope, including future packages. npm matches the resolved registry package name, not a dependency alias. Dependencies of exempt packages still follow the age rule unless they match an exception themselves.
 
-The exceptions do not approve installation scripts. The preflight requires exactly these two entries and rejects missing, additional, or substituted entries. This repository's `.npmrc` does not change external users' npm policies.
+The exceptions do not approve installation scripts. This repository's `.npmrc` does not change external users' npm policies.
 
 A range may select an older eligible version; a fresh exact version or range with no eligible candidate fails. **Existing lockfile versions can be retained without rechecking age**, both by lockfile-only updates and by `npm ci`. This policy is not an independent age audit of the lockfile.
 
@@ -36,16 +34,6 @@ For an urgent patch, prefer an eligible fixed version where possible. Otherwise 
 
 ## Dependency compatibility
 
-`npm run check:dependencies`, also run by `npm run check` locally and in CI, checks that each
-SemVer dev dependency range fits inside its declared peer range and that npm's actual installed tree
-has no missing or invalid required dependencies or peers. Optional peers can be absent, but installed
-peers must satisfy their ranges. Extraneous packages alone do not fail this compatibility check.
-The check also compares each installed root/workspace peer with its declared SemVer range, even when
-npm replaces that peer edge with a same-name regular, optional, or dev dependency. Non-SemVer sources,
-such as npm aliases, Git sources, and local directories, use their installed package version rather
-than a range comparison. Peer lookup uses the owning package's local or hoisted copy, without relying
-on a public `package.json` export or packages outside the repository install scope.
-
 Update peer support and test dependencies together when changing compatibility. If the check fails,
 align the named manifest ranges, run `npm install`, and inspect the lockfile diff before retrying.
 A newer peer nested under a consumer does not satisfy a hoisted dependency that resolves an older
@@ -58,6 +46,6 @@ not replace independent package-install or runtime compatibility smokes.
 
 Update the shared Node pin and bundled npm assertion together after inspecting the upstream release and running the policy fixtures. Pinning avoids unreviewed automatic toolchain changes but also requires prompt review of security patches. Do not broaden the supported npm range without behavioral evidence.
 
-Run `npm exec -- vitest run test/dependency-installation.test.ts test/install-policy-wiring.test.ts` for offline mock-registry fixtures and wiring checks, then `npm run check` and `npm test` separately. Fixtures verify script approval and denial, rejection of unreviewed scripts and policy overrides, and lockfile mismatches. Age tests cover both exceptions, npm aliases, non-exempt dependencies, and fresh versus reused lockfile behavior. The suite also covers updater proposal failures and the versioning lockfile command without publishing or modifying external repositories.
+Run `npm exec -- vitest run test/dependency-installation.test.ts test/install-policy-wiring.test.ts` for offline fixtures, then `npm run check` and `npm test` separately.
 
 On macOS, run `npm ci` followed by `npm exec -- vitest run test/macos-install.test.ts` to verify native file watching manually. The smoke also runs as part of `npm test` on macOS and is deliberately skipped elsewhere; platform metadata simulation is not native compatibility evidence. Keep clean-install/hash comparison, representative tarball inspection, and final release-gate review as part of a toolchain/policy change. Revert the focused policy, toolchain, workflow, test, and documentation changes together if recovery is needed; do not publish or dispatch release workflows as part of validation.
