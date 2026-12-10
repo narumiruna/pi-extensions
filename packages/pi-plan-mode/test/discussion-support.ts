@@ -65,6 +65,7 @@ async function discussionFixture(
     bindings?: KeybindingsConfig;
     nativeBindings?: boolean;
     interactionShortcut?: KeyId;
+    settingsPath?: string;
     mode?: "tui" | "rpc" | "print" | "json";
     branch?: unknown[];
     loadInteractiveUi?(): Promise<typeof import("../src/interactive-ui.js")>;
@@ -89,10 +90,17 @@ async function discussionFixture(
   const tui = createTuiHarness({ width: 80, rows: 30, keybindings: keys });
   const mock = createMockPi({ activeTools: ["read", "bash", "edit", "write"] });
   planMode(mock.pi, {
-    readSettings: async () =>
-      options.interactionShortcut
-        ? { kind: "loaded", settings: { thinkingLevel: "inherit", interactionShortcut: options.interactionShortcut } }
-        : { kind: "missing" },
+    ...(options.settingsPath
+      ? { settingsPath: options.settingsPath }
+      : {
+          readSettings: async () =>
+            options.interactionShortcut
+              ? {
+                  kind: "loaded",
+                  settings: { thinkingLevel: "inherit", interactionShortcut: options.interactionShortcut },
+                }
+              : { kind: "missing" },
+        }),
     ...(options.loadInteractiveUi ? { loadInteractiveUi: options.loadInteractiveUi } : {}),
   });
   const listeners = new Set<TerminalInputHandler>();

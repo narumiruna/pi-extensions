@@ -13,6 +13,7 @@ import {
   configuredPlanModeToggleShortcut,
   configuredPlanPane,
   configuredPlanPaneWidthRatio,
+  configuredRememberInteractionMode,
   normalizePlanModeSettings,
   readPlanModeSettings,
   updatePlanModeSettings,
@@ -57,6 +58,25 @@ test("interaction shortcut uses a default and rejects typing keys or invalid ide
   }
   for (const interactionShortcut of [null, 0, "", "s", "space", "shift+s", "ctrl+x ctrl+y", "ctrl+ctrl+s"]) {
     assert.equal(normalizePlanModeSettings({ interactionShortcut }), undefined);
+  }
+});
+
+test("remembering is on by default and validates explicit values", () => {
+  assert.equal(configuredRememberInteractionMode({ thinkingLevel: "inherit" }), true);
+  for (const rememberInteractionMode of [false, true]) {
+    for (const lastInteractionMode of ["questions", "discussion"]) {
+      const options = { rememberInteractionMode, lastInteractionMode };
+      const settings = normalizePlanModeSettings(options);
+      assert.deepEqual(settings, { thinkingLevel: "inherit", ...options });
+      assert.ok(settings);
+      assert.equal(configuredRememberInteractionMode(settings), rememberInteractionMode);
+    }
+  }
+  for (const rememberInteractionMode of [null, 1, "true"]) {
+    assert.equal(normalizePlanModeSettings({ rememberInteractionMode }), undefined);
+  }
+  for (const lastInteractionMode of [null, false, "free discussion"]) {
+    assert.equal(normalizePlanModeSettings({ lastInteractionMode }), undefined);
   }
 });
 

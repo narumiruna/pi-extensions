@@ -160,6 +160,8 @@ for (const reset of ["tree", "session", "workflow"] as const) {
       } else {
         await f.command("off");
         await f.command("start");
+        assert.equal(f.state().interactionMode, "discussion");
+        await f.dispatch(DISCUSSION_KEY_INPUT);
       }
       const current = reset === "session" ? undefined : f.execute("plan_mode_question", "new-call", { questions });
       if (current) await f.tui.waitForOpen();
@@ -577,7 +579,7 @@ test("tree navigation restores discussion and legacy branches restore the defaul
   });
 });
 
-test("saving a discussion plan clears its interaction mode and the next workflow starts with questionnaires", async () => {
+test("saving a discussion plan clears workflow state but keeps the remembered mode for the next workflow", async () => {
   await withDiscussion(async (f) => {
     await f.command("start");
     await f.dispatch(DISCUSSION_KEY_INPUT);
@@ -588,11 +590,9 @@ test("saving a discussion plan clears its interaction mode and the next workflow
     assert.equal(f.state().savedPlan?.plan, PLAN);
     await f.command("off");
     await f.command("start");
-    assert.equal(f.state().interactionMode, "questions");
-    const running = f.execute("plan_mode_question", "fresh-workflow", { questions });
-    await f.tui.waitForOpen();
-    f.tui.press("tui.select.cancel");
-    assert.equal((await running).details.reason, "cancelled");
+    assert.equal(f.state().interactionMode, "discussion");
+    const result = await f.execute("plan_mode_question", "fresh-workflow", { questions });
+    assert.equal(result.details.reason, "questions_paused");
   });
 });
 

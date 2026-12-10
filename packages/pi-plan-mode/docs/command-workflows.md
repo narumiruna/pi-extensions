@@ -22,7 +22,7 @@ Native MCP tools are explicit opt-ins; registered `codemode` and `deferred` expo
 Select the needed orchestrator separately, and select every nested callee; neither choice grants the other permission.
 Selected names awaiting metadata stay selected for first-request resolution.
 Reopen the selector to refresh newly registered tools.
-Active and ready workflows lock tools and settings; exit and start a new workflow to change the allowlist.
+Active and ready workflows keep their tool policy. Exit and start a new workflow to change the allowlist.
 See [Planning and implementation](../README.md#-planning-and-implementation) for the first-request policy boundary, completion, and same-session versus fresh-session handoff.
 
 ## Managed Markdown drafts
@@ -37,7 +37,7 @@ Revisions reuse the same draft. Reload, resume, and tree navigation restore acce
 
 ## Questionnaires and free discussion
 
-Every new Plan workflow starts with questionnaires enabled.
+New Plan workflows use the last saved interaction mode by default, even in a new session. With no saved choice, or with [Remember interaction mode](settings.md#remember-interaction-mode) off, new workflows start with questionnaires.
 In TUI, Ctrl+Shift+S switches the active workflow between questionnaires and free discussion by default. It works while the main editor is idle or that workflow's questionnaire is open.
 It does not leave Plan mode or change its tool policy, including whether the model can edit a managed draft.
 To change the key, use [Interaction shortcut](settings.md#interaction-shortcut). The separate `toggleShortcut` setting still controls entry to and exit from Plan mode.
@@ -59,8 +59,8 @@ A completed plan in discussion is displayed and stored with `plan ready`, while 
 No automatic action menu takes focus; open `/plan` manually to implement, save, export, revise, or exit.
 Further discussion uses the existing plan revision flow.
 `/plan finalize` can complete the plan or ask a material question in plain text without the structured-tool retry used when questionnaires are enabled.
-The interaction mode restores with its active workflow after reload, resume, branch navigation, and compaction; old sessions without this state use questionnaires.
-Leaving, saving, or handing off the plan does not carry discussion mode into the next workflow.
+An active workflow restores its own interaction mode after reload, resume, branch navigation, or compaction. Old workflows without this state use questionnaires.
+Restoring, leaving, saving, or handing off a workflow does not update the remembered choice.
 
 RPC uses the same active `/plan` menu while idle; it does not receive the TUI shortcut.
 RPC questionnaire cancellation keeps its existing behavior and does not switch interaction mode.

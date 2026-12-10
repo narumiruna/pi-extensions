@@ -377,10 +377,11 @@ test("a watched interaction shortcut replaces the default only on reload", async
     assert.deepEqual([...f.registrations().keys()], [NEXT_KEY, "f4"]);
     await f.runner.getCommand("plan")?.handler("off", f.runner.createCommandContext());
     await f.runner.getCommand("plan")?.handler("start", f.runner.createCommandContext());
-    f.terminal.send(INTERACTION_INPUT);
-    assert.equal(f.context.statuses.get("plan-mode"), "plan active");
-    f.terminal.send(NEXT_INPUT);
     assert.equal(f.context.statuses.get("plan-mode"), "plan discussion");
+    f.terminal.send(INTERACTION_INPUT);
+    assert.equal(f.context.statuses.get("plan-mode"), "plan discussion");
+    f.terminal.send(NEXT_INPUT);
+    assert.equal(f.context.statuses.get("plan-mode"), "plan active");
   });
 });
 

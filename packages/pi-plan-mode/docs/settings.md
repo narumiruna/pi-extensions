@@ -9,15 +9,16 @@
 - [Export destination](#export-destination)
 - [Toggle shortcut](#toggle-shortcut)
 - [Interaction shortcut](#interaction-shortcut)
+- [Remember interaction mode](#remember-interaction-mode)
 - [Safe shell subcommands](#safe-shell-subcommands)
 - [Thinking level and persistence](#thinking-level)
 
 ## ⚙️ Settings
 
-Run `/plan settings` or open **Settings** from an inactive `/plan` menu to edit **Plan thinking**, **Plan policy tools**, **Plan reinjection**, **Fresh model**, **Fresh thinking**, **Export destination**, **Plan mode shortcut**, and **Interaction shortcut**. In the terminal UI, this screen also includes **Plan pane**.
+Run `/plan settings` or open **Settings** from an inactive `/plan` menu to edit **Plan thinking**, **Plan policy tools**, **Plan reinjection**, **Fresh model**, **Fresh thinking**, **Export destination**, **Plan mode shortcut**, **Interaction shortcut**, and **Remember interaction mode**. In the terminal UI, this screen also includes **Plan pane**.
 You can also edit `$PI_CODING_AGENT_DIR/pi-plan-mode.json` (normally `~/.pi/agent/pi-plan-mode.json`) manually.
 `safeSubcommands` is JSON-only.
-The optional file is read at session start, watched for changes, and created only by an explicit Settings save or manual edit.
+Plan mode reads the optional file at session start and watches it for changes.
 The entry/exit shortcut is disabled when `toggleShortcut` is omitted. The interaction shortcut defaults to Ctrl+Shift+S.
 ```json
 {
@@ -38,6 +39,7 @@ The entry/exit shortcut is disabled when `toggleShortcut` is omitted. The intera
   },
   "toggleShortcut": "<your_key>",
   "interactionShortcut": "ctrl+shift+s",
+  "rememberInteractionMode": true,
   "planPane": "right"
 }
 ```
@@ -217,6 +219,14 @@ Save the change, then run `/reload` or restart Pi. Settings shows the saved valu
 Plan mode does not register this shortcut if it conflicts with a native Pi binding, the loaded Plan mode shortcut, Ctrl+C, or the Plan pane keys (F4 and F10–F12).
 At startup, Plan mode does not assume a keyboard layout maps Shift plus an ASCII letter to punctuation. A custom layout, terminal interception, or a shortcut from another extension can still cause a conflict. If the key does not work, use [the active `/plan` menu](command-workflows.md#questionnaires-and-free-discussion) when idle.
 
+### Remember interaction mode
+
+**Remember interaction mode** is on by default. When you switch between questionnaires and free discussion, Plan mode saves the choice in `pi-plan-mode.json`. New workflows use that choice, including after a restart or in a new session that uses the same Pi agent directory. If no choice is saved, new workflows start with questionnaires.
+
+To always start with questionnaires, turn off **Remember interaction mode** in `/plan settings` or set `"rememberInteractionMode": false` in `pi-plan-mode.json`. This stops using and updating the saved choice without erasing it. It does not change an active workflow or override a restored workflow's mode.
+
+To start with free discussion before switching modes for the first time, set `"lastInteractionMode": "discussion"` in `pi-plan-mode.json` and leave remembering on. The accepted values are `"questions"` and `"discussion"`. When you turn remembering back on during an active Plan, Settings saves the current mode if there is no saved choice. A failed save does not undo a switch in the active workflow.
+
 ### Safe shell subcommands
 
 `safeSubcommands` maps command prefixes to subcommand prefixes that the user chooses to trust within individual parsed segments of limited `bash` and `powershell` commands.
@@ -276,11 +286,11 @@ A Settings save does not change Pi's current or default thinking level and takes
 
 Settings saves are serialized in invocation order inside one Pi process.
 Each save re-reads the latest valid document, preserves unknown top-level fields and unedited `safeSubcommands`, then publishes through a same-directory temporary file and rename.
-A missing file stays absent until an explicit save.
+If there is no settings file, switching interaction modes while remembering is on creates it. Starting, restoring, or leaving a workflow does not save a choice.
 Invalid JSON, invalid values, oversized content, non-regular files, and read failures make Settings read-only; the existing bytes and previous effective settings remain.
 This in-process queue is not a cross-process lock, so concurrent separate Pi processes can still race.
 
 Invalid settings produce a warning and fall back to inherited Plan thinking, available safe-built-in tool defaults, `clear-on-start`, same-as-plan fresh runtime choices, and `PLAN.md`.
 Compatibility: a valid legacy `plan-mode.json` remains readable with a warning and is never modified automatically.
-If Settings is explicitly saved while only that legacy file exists, the extension creates canonical `pi-plan-mode.json` from the complete legacy document, applies the selected change, preserves unknown fields, and leaves the legacy file untouched.
+When the extension saves a setting while only the legacy file exists, it creates canonical `pi-plan-mode.json` from the complete legacy document, applies the change, preserves unknown fields, and leaves the legacy file untouched.
 If both files exist, the canonical filename takes precedence.

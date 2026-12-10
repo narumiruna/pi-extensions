@@ -8,6 +8,7 @@ import {
   snapshotAvailableImplementationModels,
 } from "./implementation-models.js";
 import { retentionLabel } from "./implementation-retention.js";
+import type { PlanInteractionMode } from "./interaction-contract.js";
 import { formatInteractionShortcut, normalizeInteractionShortcut } from "./interaction-shortcut.js";
 import { planExportDestination } from "./plan-export.js";
 import { PLAN_MODE_QUESTION_TOOL_NAME } from "./question-tool.js";
@@ -19,6 +20,7 @@ import {
   configuredPlanExportPath,
   configuredPlanModeToggleShortcut,
   configuredPlanPane,
+  configuredRememberInteractionMode,
   IMPLEMENTATION_PLAN_RETENTIONS,
   IMPLEMENTATION_THINKING_LEVELS,
   normalizeKeyId,
@@ -53,6 +55,7 @@ export interface PlanModeSettingsMenuOptions {
   legacySettingsPath?: string;
   startupToggleShortcut?: PlanModeSettings["toggleShortcut"];
   startupInteractionShortcut?: PlanModeSettings["interactionShortcut"];
+  activeInteractionMode?: PlanInteractionMode;
   readSettings?: (settingsPath?: string) => Promise<PlanModeSettingsLoadResult>;
   updateSettings?: (patch: PlanModeSettingsPatch, options?: UpdatePlanModeSettingsOptions) => Promise<PlanModeSettings>;
   onSaved(settings: PlanModeSettings): void;
@@ -74,6 +77,7 @@ type Action =
   | "set-shortcut"
   | "open-interaction-shortcut"
   | "set-interaction-shortcut"
+  | "set-remember-interaction"
   | "set-pane";
 
 function interactionShortcutValue(settings: PlanModeSettings): string {
@@ -194,6 +198,14 @@ export async function showPlanModeSettings(
                   currentValue: interactionShortcutValue(state.settings),
                   action: "open-interaction-shortcut",
                 },
+                {
+                  id: "rememberInteractionMode",
+                  label: "Remember interaction mode",
+                  description: "Start new Plan workflows in your last saved interaction mode, even in a new session.",
+                  currentValue: configuredRememberInteractionMode(state.settings) ? "on" : "off",
+                  values: ["off", "on"],
+                  action: "set-remember-interaction",
+                },
                 ...(ctx.mode === "tui"
                   ? [
                       {
@@ -298,6 +310,18 @@ export async function showPlanModeSettings(
           { thinkingLevel: value as PlanModeSettings["thinkingLevel"] },
           signal,
           `Plan mode thinking level: ${value}. Applies to the next Plan workflow.`,
+        );
+      },
+      "set-remember-interaction": async ({ ctx: actionCtx, state, value, signal }) => {
+        if (value !== "on" && value !== "off") return { kind: "rejected" };
+        const rememberInteractionMode = value === "on";
+        const lastInteractionMode =
+          rememberInteractionMode && !state.settings.lastInteractionMode ? options.activeInteractionMode : undefined;
+        return savePatch(
+          actionCtx,
+          { rememberInteractionMode, lastInteractionMode },
+          signal,
+          `Remember Plan interaction mode: ${value}. Applies to the next Plan workflow.`,
         );
       },
       "set-pane": async ({ ctx: actionCtx, value, signal }) => {
