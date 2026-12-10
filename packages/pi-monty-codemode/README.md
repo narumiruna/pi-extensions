@@ -21,8 +21,6 @@ npm ci
 pi -ne -e ./packages/pi-monty-codemode --tools monty-codemode
 ```
 
-The old `.pi/extensions/monty-codemode/` entrypoint is no longer discovered by `/reload`. Start Pi with the package directory instead. Do not load the old copy and the package together.
-
 Pi extensions run with the Pi process's user permissions. Load only trusted packages.
 
 ## 🚀 Quick start
