@@ -9,6 +9,7 @@ import { getCapabilities, truncateToWidth, visibleWidth, wrapTextWithAnsi } from
 import { completeStarshipArguments } from "./command-contract.js";
 import type { StarshipCommandOptions } from "./commands.js";
 import { type LoadedStarshipConfig, loadStarshipConfig, type StarshipConfig, settingsFilePath } from "./config.js";
+import { createEditorBorders } from "./editor-borders.js";
 import {
   type GitSnapshot,
   inspectStatuslineModules,
@@ -81,6 +82,7 @@ export default function piStarship(pi: ExtensionAPI, options: PiStarshipOptions 
   let loaded: LoadedStarshipConfig | undefined;
   let loadedRevision = 0;
   let previewLoaded: LoadedStarshipConfig | undefined;
+  const editorBorders = createEditorBorders();
   const runtime: RuntimeState = {
     activeTools: new Map(),
     isStreaming: false,
@@ -455,6 +457,7 @@ export default function piStarship(pi: ExtensionAPI, options: PiStarshipOptions 
         requestRefresh(target);
         requestReviews(target);
       }
+      editorBorders.sync(ctx, next.config);
       refresh();
     },
     preview(next, ctx) {
@@ -521,7 +524,9 @@ export default function piStarship(pi: ExtensionAPI, options: PiStarshipOptions 
       ctx.ui.notify(formatDiagnostics(loaded), "warning");
     }
     runtime.thinkingLevel = pi.getThinkingLevel();
+    editorBorders.dispose();
     installFooter(ctx);
+    editorBorders.sync(ctx, loaded.config);
   });
 
   pi.on("session_tree", (_event, ctx) => {
@@ -536,6 +541,7 @@ export default function piStarship(pi: ExtensionAPI, options: PiStarshipOptions 
     previewLoaded = undefined;
     sessionGeneration += 1;
     menuController.abort(new DOMException("Starship session shut down", "AbortError"));
+    editorBorders.dispose();
     releaseFooter();
     runtime.activeTools.clear();
     runtime.isStreaming = false;

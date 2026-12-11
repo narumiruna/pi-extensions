@@ -90,6 +90,24 @@ test("tools retain core editing semantics and preview only validated private dra
   }
 });
 
+test("border warnings in a hosted draft retain the valid fields without changing active settings", async () => {
+  const f = fixture(Buffer.from("format = 'footer'\n"));
+  try {
+    const result = await f.write.execute("write", {
+      path: f.draft.path,
+      content: "format = 'footer'\n[editor.top_border]\nsymbol = '━'\nworking_format = '$fill'\n",
+    });
+    assert.ok(
+      result.content.some((part) => part.type === "text" && part.text.includes("editor.top_border.working_format")),
+    );
+    assert.deepEqual(f.draft.candidate?.config.editor, { top: { symbol: "━" } });
+    assert.deepEqual(f.previews.at(-1)?.config.editor, { top: { symbol: "━" } });
+    assert.equal(readFileSync(f.settingsPath, "utf8"), "format = 'footer'\n");
+  } finally {
+    f.dispose();
+  }
+});
+
 test("read sees immutable active bytes and only approved bundled documents", async () => {
   const f = fixture();
   try {
