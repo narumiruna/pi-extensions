@@ -189,6 +189,13 @@ export function styleVariables(nodes: readonly FormatNode[]): Set<string> {
   return variables;
 }
 
+export function formatStyleString(
+  nodes: readonly StyleNode[],
+  variables?: RenderFormatOptions["styleVariables"],
+): string {
+  return nodes.map((part) => (part.type === "text" ? part.value : (ownValue(variables, part.name) ?? ""))).join("");
+}
+
 export function renderFormat(nodes: readonly FormatNode[], options: RenderFormatOptions): LayoutChunk[] {
   return renderNodes(nodes, options, undefined);
 }
@@ -213,10 +220,7 @@ function renderNodes(
         }
         break;
       case "group": {
-        const styleString = node.style
-          .map((part) => (part.type === "text" ? part.value : (ownValue(options.styleVariables, part.name) ?? "")))
-          .join("");
-        const style = parseStyle(styleString, options.palette);
+        const style = parseStyle(formatStyleString(node.style, options.styleVariables), options.palette);
         const rendered = renderNodes(node.children, options, style);
         if (node.children.length === 0) chunks.push({ text: "", style });
         else chunks.push(...rendered);

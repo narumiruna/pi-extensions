@@ -79,6 +79,40 @@ A saved built-in Starship example is not Pi's native footer and can be restored.
 Restore previews Pi's native footer and asks for confirmation before archiving the exact document bytes in History and removing the active settings document, including custom settings, unknown fields, and comments.
 Invalid content is preserved through the explicit recovery path.
 
+### Main editor borders
+
+Use `[editor.top_border]` and `[editor.bottom_border]` to style the main input editor. Each table is optional. Put any root `format` before the first table; it controls only the footer.
+
+```toml
+[editor.top_border]
+symbol = '━'
+style = 'pi:thinkingHigh'
+format = '$fill'
+working_format = '$fill([ $working ](bold pi:accent))$fill'
+
+[editor.bottom_border]
+symbol = '─'
+style = 'fg:pi:muted bg:236'
+format = '$fill[ Pi ](bold pi:muted)$fill'
+```
+
+| Field | Applies to | Rules and default |
+| --- | --- | --- |
+| `symbol` | Both borders | One printable grapheme that occupies one terminal cell. Default: `─`. |
+| `style` | Both borders | Style for `$fill` and value of `$style` in style groups. Accepts the usual colors, palette names, `pi:<role>`, backgrounds, and attributes. If omitted, fill with no group style uses Pi's current editor border color. Set `none` for unstyled fill. |
+| `format` | Both borders | One row of text, `$fill`, style groups, and conditional groups. Default: `$fill`. Each `$fill` receives an equal share of the available cells, with any extra cells assigned from left to right. This variable is not the footer's `$fill` module. |
+| `working_format` | Top only | The same syntax, plus exactly one `$working`. Pi supplies the current spinner frame and message as plain text, not as format syntax. Do not use hidden styles. If omitted, Pi renders Working as usual. |
+
+An empty table or a table with only invalid fields leaves that border native. A diagnostic names the full path of each invalid field; other valid fields still apply. Border fields do not accept newlines or raw terminal controls. Footer modules, `$all`, and extension status references are not available in border formats.
+
+Pi's scroll hints, retry, compaction, and branch-summary statuses keep their native rendering. If the custom top border cannot show the Working label (for example, when the terminal is too narrow or Pi returns no visible fragment), Pi renders the native top border.
+
+This feature requires the editor hooks verified on Pi 1.9.0 and runs only in TUI mode. If those hooks are missing or another extension already owns the editor, pi-starship reports that the borders are inactive and leaves the footer working. It does not wrap or take back a replaced editor.
+
+Previews show only the footer. Reload or apply settings to change the main editor borders. A style change does not replace the editor. When enabling or removing customization replaces the editor, Pi transfers the draft text but does not guarantee the cursor position or undo history.
+
+To restore Pi's two borders and Working without resetting the footer, remove both border tables and choose **Configuration** → **Reload from disk…**. To restore the entire previous document instead, use **Configuration** → **History**.
+
 ### Named profiles
 
 Profiles are complete TOML documents saved under `<getAgentDir()>/pi-starship/profiles/<name>.toml`.
