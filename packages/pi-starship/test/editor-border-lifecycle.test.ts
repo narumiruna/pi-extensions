@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CustomEditor, type ExtensionCommandContext, initTheme } from "@earendil-works/pi-coding-agent";
+import { CustomEditor, type ExtensionCommandContext, initTheme, SessionManager } from "@earendil-works/pi-coding-agent";
 import {
   CURSOR_MARKER,
   type EditorTheme,
@@ -28,7 +28,13 @@ type Factory = NonNullable<ReturnType<ExtensionCommandContext["ui"]["getEditorCo
 
 function editorContext(directory: string, mode: ExtensionCommandContext["mode"] = "tui") {
   const menu = createTuiHarness({ width: 100, rows: 40 });
-  const base = createMockContext({ mode, cwd: directory, custom: menu.custom, confirm: async () => true });
+  const base = createMockContext({
+    mode,
+    cwd: directory,
+    sessionManager: SessionManager.inMemory(directory),
+    custom: menu.custom,
+    confirm: async () => true,
+  });
   const ctx: ExtensionCommandContext = base.ctx;
   const terminal = new FullscreenTerminal();
   let renders = 0;

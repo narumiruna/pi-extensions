@@ -196,6 +196,11 @@ test("explicit none does not inherit the native border color, including within a
   assert.equal(renderer("[editor.top_border]\nsymbol = '━'\n")("top", 3), nativeColor("━━━"));
 });
 
+test.each(["none", "fg:none bold", ""])("an explicit group style %j replaces only its native fill", (style) => {
+  const render = renderer(`[editor.top_border]\nformat = '([$fill](${style}))$fill'\n`);
+  assert.equal(render("top", 6), `───${nativeColor("───")}`);
+});
+
 test("working text is literal, is never truncated, and must be visible before conditionals can render", () => {
   const render = renderer("[editor.top_border]\nworking_format = '$fill([ $working ](pi:accent))$fill'\n");
   const working = "⠋ 中文🙂 [$fill](red)";

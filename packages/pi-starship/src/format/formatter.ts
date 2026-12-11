@@ -1,4 +1,4 @@
-import { type ColorPalette, isFillChunk, type LayoutChunk, parseStyle, type TextStyle } from "./style.js";
+import { type ColorPalette, isFillChunk, type LayoutChunk, parseStyleResult, type TextStyle } from "./style.js";
 import { sanitizeFormatText } from "./terminal-safety.js";
 
 export type FormatNode =
@@ -220,7 +220,8 @@ function renderNodes(
         }
         break;
       case "group": {
-        const style = parseStyle(formatStyleString(node.style, options.styleVariables), options.palette);
+        const parsed = parseStyleResult(formatStyleString(node.style, options.styleVariables), options.palette);
+        const style = parsed.valid ? (parsed.style ?? {}) : undefined;
         const rendered = renderNodes(node.children, options, style);
         if (node.children.length === 0) chunks.push({ text: "", style });
         else chunks.push(...rendered);

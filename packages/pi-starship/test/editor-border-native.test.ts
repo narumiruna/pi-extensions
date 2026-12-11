@@ -63,10 +63,6 @@ for (const mode of ["regular", "fullscreen"] as const) {
       pi.on("session_start", (_event, ctx) => {
         context = ctx;
         ctx.ui.setWorkingIndicator({ frames: ["A", "B"], intervalMs: 20 });
-        ctx.ui.setEditorComponent((tui, theme, keybindings) => {
-          editor = new ProbeEditor(tui, theme, keybindings, { embedWorkingStatus: true });
-          return editor;
-        });
       });
     };
     const faux = fauxProvider({ tokensPerSecond: Infinity });
@@ -86,6 +82,15 @@ for (const mode of ["regular", "fullscreen"] as const) {
         modelsStorePath: join(directory, "models-store.json"),
       });
       modelRuntime.registerNativeProvider(faux.provider);
+      const history = SessionManager.inMemory(directory);
+      history.appendMessage({
+        role: "user",
+        content: [
+          { type: "text", text: "earlier" },
+          { type: "text", text: " prompt" },
+        ],
+        timestamp: 1,
+      });
       host = await createAgentSessionRuntime(
         async ({ cwd, agentDir, sessionManager }) => {
           const services = await createAgentSessionServices({
@@ -117,12 +122,20 @@ for (const mode of ["regular", "fullscreen"] as const) {
             diagnostics: services.diagnostics,
           };
         },
-        { cwd: directory, agentDir: directory, sessionManager: SessionManager.inMemory(directory) },
+        { cwd: directory, agentDir: directory, sessionManager: history },
       );
       app = new InteractiveMode(host, { tuiMode: mode, terminal, initialThemeSetting: "dark" });
       await app.init();
-      assert.ok(editor && context);
+      assert.ok(context);
       const { ui } = context;
+      terminal.input("\x1b[A");
+      assert.equal(ui.getEditorText(), "earlier prompt");
+      ui.setEditorText("");
+      ui.setEditorComponent((tui, theme, keybindings) => {
+        editor = new ProbeEditor(tui, theme, keybindings, { embedWorkingStatus: true });
+        return editor;
+      });
+      assert.ok(editor);
       assert.equal(editor.status, undefined);
       assert.equal(editor.embedWorkingStatus, true);
       assert.match(editor.renderTopBorder(24, 2), /↑ 2 more/);
@@ -195,6 +208,11 @@ format = '$fill[ PI ](bg:236)$fill'
       terminal.input("\x01");
       terminal.input("中");
       assert.equal(ui.getEditorText(), "中draft");
+      ui.setEditorText("");
+      terminal.input("\x1b[A");
+      assert.equal(ui.getEditorText(), "start the local fixture");
+      terminal.input("\x1b[A");
+      assert.equal(ui.getEditorText(), "earlier prompt");
       ui.setEditorText("/fixture-c");
       terminal.input("\t");
       await vi.waitFor(() => assert.match(writes(), /fixture-complete/u), { interval: 5 });
@@ -218,6 +236,13 @@ format = '$fill[ PI ](bg:236)$fill'
       assert.equal(ui.getEditorText(), "retained draft");
       terminal.input("!");
       assert.equal(ui.getEditorText(), "retained draft!");
+      ui.setEditorText("");
+      terminal.input("\x1b[A");
+      assert.equal(ui.getEditorText(), "earlier prompt", "Pi restores the native editor's own history");
+      ui.setEditorText("");
+      borders.sync(context, config);
+      terminal.input("\x1b[A");
+      assert.equal(ui.getEditorText(), "retry the local fixture", "re-enabling loads saved prompts from the session");
     } finally {
       gate.resolve();
       try {

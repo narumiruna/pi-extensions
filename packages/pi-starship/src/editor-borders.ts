@@ -172,13 +172,23 @@ export function createEditorBorders() {
         config,
         factory(tui, theme, keys) {
           next.requestRender = () => tui.requestRender();
-          return new StarshipBorderEditor(
+          const editor = new StarshipBorderEditor(
             tui,
             theme,
             keys,
             () => next.config,
             () => ui.theme.colors,
           );
+          for (const entry of ctx.sessionManager.buildContextEntries()) {
+            if (entry.type !== "message" || entry.message.role !== "user") continue;
+            const { content } = entry.message;
+            editor.addToHistory(
+              typeof content === "string"
+                ? content
+                : content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join(""),
+            );
+          }
+          return editor;
         },
       };
       try {
