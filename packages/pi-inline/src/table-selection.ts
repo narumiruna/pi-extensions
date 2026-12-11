@@ -66,7 +66,9 @@ function pointInTranscript(point: Point | undefined): point is Point {
   return Boolean(point?.scrollView && Number.isSafeInteger(point.row) && Number.isSafeInteger(point.col));
 }
 
-export function createTableSelection(tui: TUI, theme: Theme, codeBlockIndent: string | undefined) {
+export function createTableSelection(reference: TUI, theme: Theme, codeBlockIndent: string | undefined) {
+  if (reference.mode !== "fullscreen") return;
+  const tui = reference.valueOf() as TUI;
   if (tui.mode !== "fullscreen" || !Object.isExtensible(tui)) return;
   const host = tui as unknown as NativeSelectionInternals;
   if (
@@ -182,7 +184,8 @@ export function createTableSelection(tui: TUI, theme: Theme, codeBlockIndent: st
 
   return {
     transform(source: string, context: MarkdownTransformContext): string {
-      return disposed ? source : layouts.transform(source, context, tui.terminal.columns);
+      if (disposed || reference.valueOf() !== tui) return source;
+      return layouts.transform(source, context, tui.terminal.columns);
     },
     dispose() {
       if (disposed) return;
