@@ -1,6 +1,6 @@
 {
   "name": "@narumitw/pi-plan-mode",
-  "version": "0.65.0",
+  "version": "0.66.0",
   "description": "Pi extension that adds a Codex-like read-only /plan collaboration mode.",
   "type": "module",
   "license": "MIT",
