@@ -1,5 +1,11 @@
 # @narumitw/pi-inline
 
+## 0.10.0
+
+### Minor Changes
+
+- 8c477a4: In fullscreen mode, drag across a Markdown table to select a rectangle of cells. When you copy the selection, cells in each row are separated by tabs and rows are separated by newlines. Pi's Copy on select setting controls whether the selection is copied when you release the mouse.
+
 ## 0.9.2
 
 ### Patch Changes
