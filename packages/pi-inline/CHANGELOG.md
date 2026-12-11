@@ -1,5 +1,11 @@
 # @narumitw/pi-inline
 
+## 0.10.1
+
+### Patch Changes
+
+- a3aa2ae: Fix Markdown table selection in Pi fullscreen mode. Dragging across table cells now copies only the selected rows and columns, without table borders or text from other cells.
+
 ## 0.10.0
 
 ### Minor Changes
