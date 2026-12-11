@@ -1,5 +1,11 @@
 # @narumitw/pi-sync
 
+## 0.71.4
+
+### Patch Changes
+
+- ad6a10a: Update Pi Inspect's Radix Collapsible dependency to 1.2.3 and Pi Sync's minimum minimatch version to 11.0.11.
+
 ## 0.71.3
 
 ### Patch Changes

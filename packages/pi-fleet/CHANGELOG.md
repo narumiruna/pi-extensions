@@ -1,5 +1,12 @@
 # @narumitw/pi-fleet
 
+## 0.5.0
+
+### Minor Changes
+
+- 88e9f31: Add an opt-in Debug mode to `/fleet` Settings. When enabled at session start, it records sanitized events in `pi-fleet.log` and makes `pi_fleet_debug` available for live terminal preflight and local group diagnostics.
+- be8af9b: Add Superlogical Rex as a terminal backend on macOS and Linux. Pi Fleet can detect the current Rex pane automatically or select it with `terminal: "rex"`. Rex 1.0.1 or newer is required. Splits preserve focus and report success only after the child Pi authenticates.
+
 ## 0.4.0
 
 ### Minor Changes
