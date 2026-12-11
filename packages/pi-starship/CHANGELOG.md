@@ -1,5 +1,11 @@
 # @narumitw/pi-starship
 
+## 0.70.0
+
+### Minor Changes
+
+- 18bbb60: Add independent styles and one-line formats for Pi's main editor borders, including an optional format for the native Working indicator.
+
 ## 0.69.1
 
 ### Patch Changes
