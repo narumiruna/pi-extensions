@@ -20,6 +20,7 @@ import {
   saveCodeBlockCopyMode,
   savePromptHint,
 } from "./settings.js";
+import { createTableSelection } from "./table-selection.js";
 import { createTranscriptCopy } from "./transcript-copy.js";
 import { createWikilinks } from "./wikilinks.js";
 
@@ -44,6 +45,7 @@ interface Session {
   owner: ExtensionContext["sessionManager"];
   marker: ReturnType<typeof createLinkMarker>;
   copy: ReturnType<typeof createTranscriptCopy>;
+  tableSelection: ReturnType<typeof createTableSelection>;
   codeBlockCopyMode: CodeBlockCopyMode;
   codeBlockCopyButtonPosition: CodeBlockCopyButtonPosition;
   clearWidget(): void;
@@ -95,6 +97,7 @@ export function inlineMarkupExtension(
                 : ["File path copied", "Could not copy the file path."];
             ui.notify(success ? copied : failed, success ? "info" : "error");
           });
+          const tableSelection = createTableSelection(tui, theme, indent);
           const preview = createHoverPreview(tui, theme, cwd, (href) => current.wiki?.findPreview(href), marker, copy);
           const current: Session = {
             cwd,
@@ -103,6 +106,7 @@ export function inlineMarkupExtension(
             owner: sessionManager,
             marker,
             copy,
+            tableSelection,
             codeBlockCopyMode: "off",
             codeBlockCopyButtonPosition: DEFAULT_CODE_BLOCK_COPY_BUTTON_POSITION,
             clearWidget: () => ui.setWidget(WIDGET_KEY, undefined),
@@ -116,6 +120,7 @@ export function inlineMarkupExtension(
             current.menu?.abort();
             marker.clear();
             copy.dispose();
+            tableSelection?.dispose();
             preview.dispose();
             current.wiki?.dispose();
             current.wiki = undefined;
@@ -262,10 +267,11 @@ export function inlineMarkupExtension(
   pi.registerMarkdownTransformer((markdown, context) => {
     const { messageType } = context;
     if (!session || (messageType !== "user" && messageType !== "assistant")) return markdown;
-    const { cwd, theme, wiki, marker, copy } = session;
+    const { cwd, theme, wiki, marker, copy, tableSelection } = session;
     const decorated = renderInlineMarkup(markdown, cwd, theme, messageType === "user", wiki, marker, (href, icon) =>
       copy.renderPathButton(href, icon, context),
     );
-    return copy.transform(decorated, context);
+    const copyable = copy.transform(decorated, context);
+    return tableSelection?.transform(copyable, context) ?? copyable;
   });
 }

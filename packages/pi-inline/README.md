@@ -12,6 +12,7 @@ Style badges and preview local file citations in Pi's terminal transcript withou
 - Display decorative badges, linked badges, and local Markdown links in user and assistant messages.
 - Hover over a file link in fullscreen mode to preview local text files, including files outside the workspace, or workspace images.
 - Copy local Markdown destinations and whole code blocks with fullscreen copy buttons.
+- Drag to select a rectangle of Markdown table cells in fullscreen mode.
 - Turn on filename lookup for wikilinks in the current session.
 - Edit or turn off the system prompt hint for badges and file citations.
 
@@ -63,6 +64,14 @@ badge to copy its Markdown destination, including percent escapes and fragments
 such as `#L12`. This does not open or read the file. Click the label or badge
 to open the link, or hover over it to preview supported files. Click **📋**
 below a fenced code block to copy the source without fences or display wrapping.
+
+Drag from one cell to another inside the same table to select whole cells.
+Pi uses the same highlight as for ordinary text selection. When Pi's
+**Copy on select** (`fullscreenCopyOnSelect`) is on, releasing the mouse
+copies the selection and shows `Copied!` on success. When it is off, releasing
+keeps the highlight without copying. Redrawing an unchanged table keeps the
+selection. The clipboard contains one line per selected table row and a tab
+between columns, without grid lines or display wrapping.
 
 ## 💬 Commands
 
@@ -174,6 +183,12 @@ turning it off does not remove text from earlier requests or stored history.
   and apply to finished user and assistant messages. In regular mode or when
   Pi does not expose fullscreen viewport and selection information, the
   extension leaves native selection unchanged and retains the saved settings.
+- Table selection applies to top-level Markdown tables in finished user and
+  assistant messages. Drag from inside one cell to a cell in the same table.
+  Drags across tables or outside the table, unrendered grids, and unsupported
+  Pi fullscreen renderers use native text selection instead. Table selection
+  was tested with Pi 1.8.0 and 1.9.0 and requires fullscreen SGR mouse reporting.
+  Regular mode is unchanged.
 - Block copying applies to complete, nonempty fenced blocks at the top level.
   If decoration would change the original rendering, the extension leaves the
   code block unchanged. Buttons need enough room for their label.
