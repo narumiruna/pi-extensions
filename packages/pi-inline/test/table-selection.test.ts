@@ -185,6 +185,43 @@ test("honors Pi's Copy on select setting and keeps the native manual copy path",
   expect(f.copySelection.mock.calls).toEqual([["NT$30\nNT$20"], ["NT$30\nNT$20"]]);
 });
 
+test("keeps a table selection available for manual copy after an unchanged redraw", async ({ onTestFinished }) => {
+  const f = fixture(onTestFinished, { copyOnSelect: false });
+  const [first, last] = [f.point("NT$30"), f.point("NT$20")];
+  f.drag(first, last);
+  expect(f.highlighted(first)).toBe(true);
+  f.tui.invalidate();
+  f.render();
+  expect(f.highlighted(first)).toBe(true);
+  expect(f.highlighted(last)).toBe(true);
+  expect(f.copySelection).not.toHaveBeenCalled();
+  expect(await f.tui.copyActiveSelectionToClipboard()).toBe(true);
+  expect(f.copySelection.mock.calls).toEqual([["NT$30\nNT$20"]]);
+});
+
+test("clears a retained selection if the same table renders different values", async ({ onTestFinished }) => {
+  const source = table.replace("蘋果", "[蘋果](https://example.com)");
+  const f = fixture(onTestFinished, { source, copyOnSelect: false, width: 70 });
+  const tableMarker = /pi-inline-table-[a-f0-9]{64}/;
+  const marker = () => tableMarker.exec(f.tui.getScreenLines().join("\n"))?.[0];
+  const original = marker();
+  expect(original).toBeDefined();
+  f.drag(f.point("蘋果"), f.point("香蕉"));
+  expect(f.tui.hasActiveSelection()).toBe(true);
+  setCapabilityOverrides({ hyperlinks: false });
+  onTestFinished(() => setCapabilityOverrides({ hyperlinks: true }));
+  f.tui.invalidate();
+  f.render();
+  expect(marker()).toBe(original);
+  const updated = f.point("蘋果 (https://example.com)");
+  expect(f.highlighted(updated)).toBe(false);
+  expect(await f.tui.copyActiveSelectionToClipboard()).toBe(false);
+  expect(f.copySelection).not.toHaveBeenCalled();
+  f.drag(updated, f.point("香蕉"));
+  expect(await f.tui.copyActiveSelectionToClipboard()).toBe(true);
+  expect(f.copySelection.mock.calls).toEqual([["蘋果 (https://example.com)\n香蕉"]]);
+});
+
 test("lets Pi report clipboard failure instead of showing Copied!", async ({ onTestFinished }) => {
   const f = fixture(onTestFinished);
   f.copySelection.mockResolvedValue(false);

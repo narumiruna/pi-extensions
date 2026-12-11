@@ -69,9 +69,9 @@ Drag from one cell to another inside the same table to select whole cells.
 Pi uses the same highlight as for ordinary text selection. When Pi's
 **Copy on select** (`fullscreenCopyOnSelect`) is on, releasing the mouse
 copies the selection and shows `Copied!` on success. When it is off, releasing
-keeps the highlight without copying. The clipboard contains one line per
-selected table row and a tab between columns, without grid lines or display
-wrapping.
+keeps the highlight without copying. Redrawing an unchanged table keeps the
+selection. The clipboard contains one line per selected table row and a tab
+between columns, without grid lines or display wrapping.
 
 ## 💬 Commands
 

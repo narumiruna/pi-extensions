@@ -1,4 +1,5 @@
 import { createHmac, randomBytes } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { getMarkdownTheme, type MarkdownTransformContext, type Theme } from "@earendil-works/pi-coding-agent";
 import {
   type DefaultTextStyle,
@@ -190,7 +191,7 @@ export function createTableLayouts(theme: Theme, codeBlockIndent: string | undef
         if (!unwrapped || unwrapped.rows.some(({ first, last }) => first !== last)) continue;
         for (const [index, row] of grid.rows.entries()) row.values = unwrapped.rows[index].values;
       }
-      tables.set(candidate.id, grid);
+      if (!isDeepStrictEqual(tables.get(candidate.id), grid)) tables.set(candidate.id, grid);
       accepted.push(candidate);
     }
     return accepted.length ? decorate(normalized, accepted) : source;
