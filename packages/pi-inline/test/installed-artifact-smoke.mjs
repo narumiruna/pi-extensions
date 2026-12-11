@@ -29,8 +29,16 @@ try {
     JSON.stringify({ promptHintText: "Fixture hint", copyButtonStyle: "text" }),
   );
   const codingAgent = sdkEntry("@earendil-works/pi-coding-agent", host);
-  const { DefaultResourceLoader, getMarkdownTheme, initTheme, SessionManager, SettingsManager } = await import(
-    codingAgent
+  const {
+    AssistantMessageComponent,
+    DefaultResourceLoader,
+    getMarkdownTheme,
+    initTheme,
+    SessionManager,
+    SettingsManager,
+  } = await import(codingAgent);
+  const { createInteractiveTuiReference } = await import(
+    new URL("./modes/interactive/tui-renderer.js", codingAgent).href
   );
   const {
     getKeybindings,
@@ -39,6 +47,7 @@ try {
     Markdown,
     ProcessTerminal,
     rgbColor,
+    ScrollView,
     setCapabilityOverrides,
     setCellDimensions,
     stripTerminalSequences,
@@ -71,8 +80,21 @@ try {
   setCellDimensions({ widthPx: 9, heightPx: 18 });
   const terminal = new ProcessTerminal();
   Object.defineProperties(terminal, { columns: { value: 80 }, rows: { value: 24 } });
-  const tui = new TuiAltScreen(terminal);
+  let sendInput;
+  terminal.start = (onInput) => {
+    sendInput = onInput;
+  };
+  terminal.stop = terminal.write = terminal.hideCursor = terminal.showCursor = () => {};
+  const copied = [];
+  const tui = new TuiAltScreen(terminal, false, undefined, {
+    copyOnSelect: true,
+    copySelection: async (text) => {
+      copied.push(text);
+      return true;
+    },
+  });
   tui.requestRender = () => {};
+  const tuiReference = createInteractiveTuiReference(() => tui);
   const theme = {
     colors: new Proxy({}, { get: () => rgbColor(88, 60, 137) }),
     fg: (_role, text) => text,
@@ -92,7 +114,7 @@ try {
     ui: {
       setWidget(_key, factory) {
         widget?.dispose?.();
-        widget = factory?.(tui, theme);
+        widget = factory?.(tuiReference, theme);
       },
       async custom(factory) {
         const done = Promise.withResolvers();
@@ -135,6 +157,31 @@ try {
     assert.doesNotMatch(menu, /Copy Button Style/u);
     assert.deepEqual(notices, []);
 
+    const table = "| A | B | C | D | E |\n|---|---|---|---|---|\n| 1 | 2 | 3 | 4 | 5 |\n| 6 | 7 | 8 | 9 | 10 |";
+    const message = { role: "assistant", content: [{ type: "text", text: table }], stopReason: "stop" };
+    const assistant = new AssistantMessageComponent(message, false, getMarkdownTheme(), undefined, 1, [
+      extension.markdownTransformer.transformer,
+    ]);
+    tui.setLayoutRoot(new ScrollView(assistant, { primary: true }));
+    tui.start();
+    try {
+      tui.renderNow();
+      const tableLines = tui.getScreenLines().map(stripTerminalSequences);
+      const from = tableLines.findIndex((line) => line.includes(" 5 "));
+      const to = tableLines.findIndex((line) => line.includes(" 10 "));
+      assert.ok(from >= 0 && to > from, "expected to find both rendered table cells");
+      const mouse = (button, row, cell, release = false) => {
+        const column = tableLines[row].indexOf(` ${cell} `) + 2;
+        sendInput(`\x1b[<${button};${column};${row + 1}${release ? "m" : "M"}`);
+      };
+      mouse(0, from, "5");
+      mouse(32, to, "10");
+      mouse(0, to, "10", true);
+      assert.deepEqual(copied, ["5\n10"], "expected only the selected cells through Pi's TUI reference");
+    } finally {
+      tui.stop();
+    }
+
     const overlay = Promise.withResolvers();
     let hidden = false;
     tui.getScreenLines = () => lines;
@@ -165,6 +212,7 @@ try {
     }
     for (const handler of handlers.get("session_shutdown") ?? []) await handler({ type: "session_shutdown" }, ctx);
     assert.equal(widget, undefined);
+    assert.equal(Object.hasOwn(tui, "getSelectionBounds"), false);
     assert.equal(hidden, true);
     assert.equal(process.stdin.listenerCount("data"), originalListeners);
   } finally {

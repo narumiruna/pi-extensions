@@ -187,8 +187,9 @@ turning it off does not remove text from earlier requests or stored history.
   assistant messages. Drag from inside one cell to a cell in the same table.
   Drags across tables or outside the table, unrendered grids, and unsupported
   Pi fullscreen renderers use native text selection instead. Table selection
-  was tested with Pi 1.8.0 and 1.9.0 and requires fullscreen SGR mouse reporting.
-  Regular mode is unchanged.
+  requires fullscreen SGR mouse reporting. It was tested with Pi 1.8.0 and
+  1.9.1. Regular mode is unchanged. If you switch to fullscreen during a
+  session, run `/reload` to enable table selection on the new renderer.
 - Block copying applies to complete, nonempty fenced blocks at the top level.
   If decoration would change the original rendering, the extension leaves the
   code block unchanged. Buttons need enough room for their label.
