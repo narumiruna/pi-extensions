@@ -48,6 +48,20 @@ Install only from sources you trust because Pi extensions run with Pi's permissi
 Run `/plan` to open the state-aware menu, then start Plan mode and ask the agent to inspect and design the change.
 Run `/plan <prompt>` when the first planning request is already known.
 
+### Starting in Plan mode
+
+`/plan start` and `/plan <prompt>` switch an already running session. A host that launches one Pi process
+per session — Paseo, for example — can decide Plan mode up front instead: export `PI_PLAN_MODE=1` when it
+starts Pi, and the new session begins in Plan mode, so even the first turn runs read-only.
+
+```bash
+PI_PLAN_MODE=1 pi
+```
+
+`1`, `true`, `yes`, and `on` all enable it. The variable only affects a **new** session: resuming,
+forking, and reloading keep the state saved in the session, and once the session exists the usual
+`/plan` commands take over.
+
 ## 🧭 How it works
 
 Plan mode keeps exploration and implementation on opposite sides of an explicit review boundary:

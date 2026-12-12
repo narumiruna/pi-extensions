@@ -139,6 +139,19 @@ const PROPOSED_PLAN_MESSAGE_TYPE = "proposed-plan";
 const RECOVERED_RUNTIME_ADMISSION_INPUT_MESSAGE_TYPE = "plan-mode-recovered-input";
 const PLAN_ENABLED_NOTIFICATION =
   "Plan mode enabled. Project files remain read-only; a managed draft may be available.";
+
+/**
+ * Hosts that launch one Pi process per session can start a brand-new session in Plan mode by
+ * exporting this before Pi starts. Paseo-style hosts create the process and the first user message
+ * at the same moment, so this is the only channel that runs ahead of that first turn.
+ */
+const START_IN_PLAN_MODE_ENV = "PI_PLAN_MODE";
+
+function startsInPlanMode(): boolean {
+  const value = process.env[START_IN_PLAN_MODE_ENV]?.trim().toLowerCase();
+  return value === "1" || value === "true" || value === "yes" || value === "on";
+}
+
 const BLOCKED_MUTATING_TOOLS = new Set(["edit", "write", "update_plan"]);
 const DEFAULT_TOOLS = ["read", "bash", "edit", "write"];
 interface ReadyPresentationIntent {
@@ -653,6 +666,11 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
     paneShortcut.startSession(ctx, startupToggleShortcut);
     startPlanModeSettingsWatch(generation);
     if (!installRestoredState(restoredState, ctx)) return;
+    // A host that asked for Plan mode gets it from the very first turn, so the initial work is
+    // already read-only. Resumed, forked, and reloaded sessions keep the state saved in the session.
+    if (event.reason === "new" && !state.enabled && startsInPlanMode()) {
+      if (enterPlanMode(ctx)) ctx.ui.notify(PLAN_ENABLED_NOTIFICATION, "info");
+    }
     implementationRetention.restore(state.activeImplementation);
     updateUi(ctx);
     const isCurrent = captureMenuLifecycle().isCurrent;
