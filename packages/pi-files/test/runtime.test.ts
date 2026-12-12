@@ -111,6 +111,7 @@ describe("native Jiti runtime", () => {
     expect(extension.handlers.has("context_with_system")).toBe(true);
     const command = extension.commands.get("files");
     expect(command?.getArgumentCompletions?.("o")).toEqual([
+      { value: "open", label: "open", description: "View a project file by path" },
       { value: "off", label: "off", description: "End the editing restriction" },
     ]);
     expect(command?.getArgumentCompletions?.("br")).toEqual([
@@ -134,8 +135,10 @@ describe("native Jiti runtime", () => {
         ["", "/files requires Pi TUI mode"],
         [" browse", "/files requires Pi TUI mode"],
         [" off", "/files requires Pi TUI mode"],
-        [" remove", "Usage: /files [browse|off]"],
-        [" off trailing", "Usage: /files [browse|off]"],
+        [" open README.md", "/files requires Pi TUI mode"],
+        [" open", "Usage: /files [browse|open <path>|off]"],
+        [" remove", "Usage: /files [browse|open <path>|off]"],
+        [" off trailing", "Usage: /files [browse|open <path>|off]"],
       ];
       for (const [args, error] of routes) {
         const offset = errors.length;

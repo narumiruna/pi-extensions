@@ -54,7 +54,7 @@ export async function showFilesMenu(
           {
             id: "settings",
             label: "Settings",
-            description: "Browser shortcut and hidden-file discovery preference",
+            description: "Browser and viewer shortcuts, and hidden-file discovery",
             action: "settings",
           },
           { id: "status", label: "Status", description: "Review context and every allowed target", to: "status" },
@@ -68,6 +68,7 @@ export async function showFilesMenu(
         lines: [
           `Next prompt context: ${state.context.quotes.length}/${state.context.maximumQuotes} snippets · ${state.context.totalBytes}/${state.context.maximumBytes} bytes`,
           `Browser shortcut: ${state.context.shortcut ?? "disabled"}`,
+          `Viewer focus shortcut: ${state.context.focusShortcut ?? "unbound"}`,
           `Edit scope: ${state.scope.state}`,
           ...(state.scope.error ? [state.scope.error] : []),
           ...state.scope.targets.map(
@@ -87,6 +88,7 @@ export async function showFilesMenu(
           "Edit scope lasts until explicitly ended and is restored from the active session branch; selecting a target never loads its content.",
           "An active restriction allows only stock readers and target-checked native write/edit. Shell, codemode, delegation, and custom tools are blocked.",
           "This is an in-process guard, not an OS sandbox. The user-controlled external editor is outside native-tool enforcement.",
+          "Use /files open <path> or click a project file link in fullscreen to read a file without attaching it.",
           "Use /files browse or the configured shortcut to open the browser. Use /files off to end the restriction.",
           "Do not load predecessor extensions with Files. Remove or disable their user and project resources, then reload.",
           "Escape goes back. Ctrl+C closes transient UI without ending an active restriction.",

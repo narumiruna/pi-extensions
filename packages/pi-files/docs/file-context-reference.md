@@ -2,6 +2,24 @@
 
 Pi Files retains the File Context explorer and immutable snapshot workflow. Start with the [README](../README.md) for installation and the shared manager. Browsing, quoting, whole-file references, review, and removal never grant edit permission.
 
+## Read a file
+
+Run `/files open docs/Release Notes.md` without quotes. Use a path relative to Pi's working directory or an absolute path inside it. The command treats spaces, `%`, and `#` literally. It opens one file without scanning the project, adding a reference, queuing context, or changing edit scope. Use the browser instead to select lines for a prompt.
+
+In fullscreen mode, click a Markdown link such as `[Notes](./docs/Release%20Notes.md)` in a user or assistant message. This requires mouse reporting, OSC 8 hyperlinks, and a compatible Pi fullscreen URL handler. Pi Inline is not required. If you use Pi Inline, click the label, not the copy icon. Regular mode leaves link activation to your terminal.
+
+- Link paths resolve from Pi's working directory. Encode spaces as `%20` and literal `#` characters as `%23`. Local `file://` URLs also work. Fragments such as `#L12` open the whole file, not a specific line.
+- Web links, links with queries, and paths outside the project keep Pi's normal behavior. Pi Files checks the real file location before reading. A missing, oversized, nonregular, or binary file produces an error instead of opening a window. The [preview limits](#security-and-data-limits) apply.
+The viewer renders Markdown and highlights recognized source files. Use Up/Down to scroll, Space to search, and Escape to leave search or close the viewer. Ctrl+C closes the focused viewer even during search. Below 24 columns or 5 rows at opening, Pi TUI Kit uses an inline view.
+
+There is no default focus shortcut. To switch between the floating window and the prompt by keyboard, set [Viewer focus shortcut](#settings). You can type and send a message without closing the file. Switching preserves the search and draft. Switching to the prompt restores a maximized window to its normal size. Switching back expands a minimized window.
+
+With fullscreen mouse input:
+
+- Click the prompt to edit it, or the file to resume reading. The window leaves space for the standard editor and footer when the terminal is tall enough. If the window covers the prompt, move it by dragging the title, resize it by dragging an edge, or minimize it.
+- Click `−` to minimize and return to the prompt, or `+` to restore the window. Click `□` to fill Pi's screen, `❐` to restore the previous size and position, or `×` to close.
+- Start a selection inside the window. On compatible Pi renderers, the highlight and copied text stay inside its borders even if you drag outside. Pi's copy-on-select setting still applies. Outside search, use the configured Copy key (Ctrl+X by default) to copy the active selection.
+
 ## Browser workflow
 
 1. Open `/files` → **Browse files**, run `/files browse`, or use the configured browser shortcut. All three start the same cancellable project scan.
@@ -55,15 +73,18 @@ The optional user store is `<getAgentDir()>/pi-file-context.json`, normally `~/.
 
 ```json
 {
-  "openShortcut": "ctrl+shift+x"
+  "openShortcut": "ctrl+shift+x",
+  "focusShortcut": null
 }
 ```
 
 `openShortcut` accepts a valid Pi key identifier or `null` to disable the shortcut. Strings are trimmed and normalized to lowercase. Recognized modifiers are `ctrl`, `shift`, `alt`, and `super`, without duplicates. Supported bases include letters, digits, punctuation, standard navigation/editing keys, and unmodified F1–F12. Examples include `ctrl+shift+x`, `f8`, and `ctrl+alt+f`; modified function-key strings are not accepted by this validator. Use `/files browse` when the shortcut is disabled.
 
+**Viewer focus shortcut** (`focusShortcut`) is unbound when omitted or set to `null`. In `/files` → **Settings** → **Viewer focus shortcut**, enter an unused function key such as `f6` or a combination with Ctrl, Alt, or Super. Submit an empty field to clear it. This changes only the next floating file viewer, not global shortcuts. It does not reload Pi or require you to clear queued context. The title shows the key when it is available. A conflict with a Pi binding or the browser shortcut leaves focus switching unbound.
+
 Effective settings use defaults followed by recognized user fields. There are no project overrides or extension-specific environment variables. The retained basename is a deliberate compatibility exception; there is no `pi-files.json` or filename migration.
 
-Open `/files` → **Settings** → **Open shortcut** to save. Registration requires reload, so only this action is blocked while snippets are queued. The common settings screen remains available for the immediate hidden-file preference. A successful shortcut save reloads Pi automatically. If reload fails after saving, the file stays saved; run `/reload` to apply it. Manual JSON changes also require `/reload`.
+Open `/files` → **Settings** → **Open shortcut** to save. Registration requires reload, so only this action is blocked while snippets are queued. The common settings screen remains available for the immediate hidden-file preference. A successful **Open shortcut** save reloads Pi automatically. If reload fails after saving, the file stays saved; run `/reload` to apply it. Manual JSON changes also require `/reload`.
 
 The default Ctrl+Shift+X requires Kitty keyboard protocol or modifyOtherKeys to distinguish it from Ctrl+X. Use F8 if the terminal cannot do so. Choose a key that does not conflict with Pi or another extension. Ctrl+F is the explorer's search-mode toggle; Pi reserves Ctrl+X for `app.message.copy` by default, so remap that action before assigning Ctrl+X here. The extension does not replace another extension's custom editor.
 

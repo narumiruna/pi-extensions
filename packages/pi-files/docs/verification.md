@@ -1,23 +1,41 @@
 # Pi Files verification
 
+## File viewer and fullscreen links
+
+`ui.test.ts` sends mouse reports to Pi's fullscreen renderer for user and assistant Markdown links. It exercises `/files open <path>` in both native renderers. With Pi's `CustomEditor` and footer, it checks that the command returns before the window closes, and that clicking the prompt, editing, and submitting work at 12, 24, 32, and 48 rows. A regular-mode viewer without a focus key and an inline fallback still wait for close. The tests use an in-memory terminal, not a physical terminal. `file-links.test.ts` checks destination parsing, renderer changes, and cleanup.
+
+`bundled-viewer.test.ts` loads the built extension in Pi's bundled `InteractiveMode` with an in-memory terminal. It runs `/reload`, opens a file, edits and submits a draft, then returns to the viewer and checks the Copy action. The CLI and Kit can load different copies of `pi-tui`, so editor detection and selection copying must not depend on matching class identities.
+
+Pi processes OSC 8 clicks before extension input listeners. The link widget wraps the current fullscreen renderer's internal `openUrl` callback only when writable. It leaves clicks to Pi when an overlay is visible or the hook is unavailable. Recheck this integration when upgrading Pi. The command does not depend on this hook.
+
+For a fullscreen file overlay, Pi Files temporarily wraps the renderer's internal `handleSelectionMouseEvent`, `getSelectionBounds`, and `getSelectionColumns` methods. Pi uses these bounds for both highlighting and copying. If the methods are unavailable, Pi retains its usual selection behavior. Recheck the hooks and their cleanup when upgrading Pi. `ui.test.ts` covers forward and reverse drags, multi-click selection, resizing, copy on release, explicit copy, and transcript selection after close.
+
+For a physical check, use a fullscreen test session with the default shortcuts. Only one Files window can be open at a time.
+
+1. Open a file over a conversation. Drag across several lines and past each edge. Verify that the highlight and copied text exclude the border and background. Check that F6 does not switch focus. Close the viewer with `×`.
+2. At 24 rows, run `/files open README.md`. Click the prompt and send a message. Verify that Pi starts processing it while the viewer stays open. Start a test draft, then click the file. Close the viewer. Verify that the draft remains, then clear it.
+3. Open `/files` → **Settings** → **Viewer focus shortcut**. Enter an unused key and press Enter. Close Settings.
+4. Run `/files open README.md`. Use the shortcut to focus the prompt. Send a message and start a test draft. Use the shortcut again to focus the file. Press Space and enter a search term. Minimize, restore, maximize, and restore the viewer. Verify that the search and draft remain intact. Close the viewer and clear the test draft.
+5. Return to `/files` → **Settings** → **Viewer focus shortcut**. Clear the field and press Enter. Close Settings. Run `/files open README.md` and verify that the previous shortcut no longer switches focus. Close the viewer.
+
 ## `/files` command consolidation
 
-Baseline: `f52e4cb0`. Pi Files registers only `files`, with `browse` and `off` argument completions. The browser shortcut and the context review and scope actions remain available. The [migration guide](migration.md#replace-removed-commands) maps the removed routes. Do not submit those routes in a smoke: Pi can interpret them as prompts.
+Baseline: `f52e4cb0`. Pi Files registers only `files`, with `browse`, `open`, and `off` argument completions. The browser shortcut and the context review and scope actions remain available. The [migration guide](migration.md#replace-removed-commands) maps the removed routes. Do not submit those routes in a smoke: Pi can interpret them as prompts.
 
 Use these checks for the command change. The historical results below cover only the original package merge.
 
 | Area | Verification for this change |
 | --- | --- |
 | Command and UI behavior | Review the routes and migration links. Test exact registration, completions, usage and mode errors, review/removal, scope picker/apply/off, shortcut routing, non-default keys, and retained frame/width behavior. |
-| Lifecycle and settings | Exercise cancellation, disposal, tree navigation, session replacement, reload, and shutdown. Review stale ownership after awaits and settings precedence, save ordering, publication, and recovery. Verify that only changing the shortcut is blocked by queued context. |
+| Lifecycle and settings | Exercise cancellation, disposal, tree navigation, session replacement, reload, and shutdown. Review stale ownership after awaits and settings precedence, save ordering, publication, and recovery. Verify that queued context blocks only **Open shortcut**, not **Viewer focus shortcut**. |
 | Scope and model context | Verify scope and context independence, unchanged v1 snapshots and historical notice and anchor bytes, a single tail correction for retained active or blocked v1 notices, and stable normalized prefixes on subsequent turns. Cover unchanged inactive notices, delayed publication, branch/reload, compaction, and older-runtime restoration of version-1 scope state. Do not require older runtimes to place v2 notices at the same model-visible boundary. |
 | Generated runtime | Validate exact emitted import paths and unchanged lazy boundaries. Exercise `/files` through the generated Jiti entry and production Git-install fixture. Record before/after startup samples with `npm run benchmark:extension-startup`, without a timing threshold. |
-| Repository and package | Run `uv run scripts/check_readmes.py`, `npm run check`, and separately `npm test`. Check Changesets status for a minor bump of Pi Files only. Build the workspace and inspect the tarball from `npm run package:pack -- files`. |
+| Repository and package | Run `uv run scripts/check_readmes.py`, `npm run check`, and separately `npm test`. Check Changesets status for minor bumps of Pi Files and Pi TUI Kit. Build the workspace and inspect the tarball from `npm run package:pack -- files`. |
 | Native CLI | After rebuilding, run `node packages/pi-files/test/runtime-smoke.mjs`. It checks exact `files` registration by offline RPC `get_commands` for explicit loading and trusted discovery, no registration for denied discovery, and retained usage and TUI-mode errors in RPC, print, and JSON. It submits only `/files` forms. |
 
 Review against `docs/extension-conventions.md`, `docs/extension-settings.md`, `docs/readme-conventions.md`, and `docs/runtime-builder.md`. Report the exact tested commit and startup samples in the change handoff. Treat local timings as observations, not thresholds or provider timings.
 
-**External checks:** Physical-terminal completion, shortcut delivery, and interactive `/reload` are not verified by the offline CLI smoke or SDK tests. Repeat them on the target terminal if needed. These checks do not establish live-provider behavior or installation of the upgraded release from npm; release approval is separate.
+**External checks:** Repeat completion, shortcut delivery, and `/reload` on the target physical terminal. The bundled test simulates terminal input. These checks do not establish live-provider behavior or installation of the upgraded release from npm; release approval is separate.
 
 ## Historical evidence: original File Context and Edit Scope merge
 

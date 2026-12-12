@@ -30,7 +30,16 @@ interface Mounted {
 }
 
 /** Real Pi renderers and dock layout with a non-interactive in-memory terminal. */
-export function createScopeUIHost(mode: "regular" | "fullscreen", keys: KeybindingsManager, theme: Theme) {
+export function createScopeUIHost(
+  mode: "regular" | "fullscreen",
+  keys: KeybindingsManager,
+  theme: Theme,
+  options: {
+    document?: Component;
+    openUrl?: (href: string) => void;
+    copySelection?: (text: string) => Promise<boolean>;
+  } = {},
+) {
   const dimensions = { columns: 80, rows: 32 };
   let input = (_data: string) => {};
   const noop = () => {};
@@ -58,23 +67,34 @@ export function createScopeUIHost(mode: "regular" | "fullscreen", keys: Keybindi
     setProgress: noop,
     setProgramStatus: noop,
   };
-  const tui = mode === "fullscreen" ? new TuiAltScreen(terminal, false) : new TuiMainScreen(terminal);
-  const document = new Text("Native transcript", 0, 0);
+  const tui =
+    mode === "fullscreen"
+      ? new TuiAltScreen(terminal, false, undefined, { openUrl: options.openUrl, copySelection: options.copySelection })
+      : new TuiMainScreen(terminal);
+  const document = options.document ?? new Text("Native transcript", 0, 0);
   const editor = new Container();
   const widgetsAbove = new Container();
   const footer = new Container();
-  const widgets = new Map<string, Component>();
+  const widgets = new Map<string, Component & { dispose?(): void }>();
   const calls: unknown[] = [];
   const notifications: string[] = [];
   const opening = new Set<() => void>();
   let mounted: Mounted | undefined;
   let nativeFooter: InstanceType<typeof sdk.FooterComponent> | undefined;
+  const prompt = new sdk.CustomEditor(
+    tui,
+    { borderColor: (text) => theme.fg("borderMuted", text), selectList: sdk.getSelectListTheme() },
+    keys,
+  );
+  prompt.setText("native prompt");
   const resetEditor = () => {
     editor.clear();
-    editor.addChild(new Text("> native prompt", 0, 0));
+    editor.addChild(prompt);
+    tui.setFocus(prompt);
   };
   resetEditor();
   if (tui instanceof TuiAltScreen) {
+    tui.addChild(editor);
     tui.setLayoutRoot(
       createChatViewport({
         document,
@@ -132,6 +152,7 @@ export function createScopeUIHost(mode: "regular" | "fullscreen", keys: Keybindi
       notifications.push(message);
     },
     setWidget: ((key, content) => {
+      widgets.get(key)?.dispose?.();
       if (content === undefined) widgets.delete(key);
       else widgets.set(key, typeof content === "function" ? content(tui, theme) : new Text(content.join("\n"), 0, 0));
       widgetsAbove.clear();
@@ -143,6 +164,7 @@ export function createScopeUIHost(mode: "regular" | "fullscreen", keys: Keybindi
 
   return {
     tui,
+    prompt,
     ui,
     calls,
     notifications,
@@ -169,6 +191,11 @@ export function createScopeUIHost(mode: "regular" | "fullscreen", keys: Keybindi
     },
     send(data: string) {
       input(data);
+    },
+    click(col: number, row: number) {
+      input(`\x1b[<0;${col + 1};${row + 1}M`);
+      input(`\x1b[<0;${col + 1};${row + 1}m`);
+      tui.renderNow();
     },
     resize(columns: number, rows: number) {
       dimensions.columns = columns;

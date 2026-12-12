@@ -1,11 +1,19 @@
 import { stripVTControlCharacters } from "node:util";
 import { type ExtensionCommandContext, getSettingsListTheme } from "@earendil-works/pi-coding-agent";
-import { type Focusable, matchesKey, type SettingItem, SettingsList, type TuiMouseEvent } from "@earendil-works/pi-tui";
+import {
+  type Component,
+  type Focusable,
+  matchesKey,
+  type SettingItem,
+  SettingsList,
+  type TuiMouseEvent,
+} from "@earendil-works/pi-tui";
 import { HorizontalRule, renderBoundedFrameLayout, sanitizeTerminalText } from "@narumitw/pi-tui-kit";
 import type { ContextService } from "./context-service.js";
-import { normalizeKeyId } from "./file-context-settings.js";
+import { type FileContextSettings, normalizeKeyId } from "./file-context-settings.js";
 import type { ScopeService } from "./scope/edit-scope.js";
 import { ScopeInput } from "./scope/input.js";
+import { focusShortcutError, shortcutsOverlap } from "./viewer-shortcut.js";
 
 /** Edit the two retained settings stores without changing context or edit permission. */
 export async function showFilesSettings(
@@ -20,7 +28,9 @@ export async function showFilesSettings(
   const controller = new AbortController();
   const signal = AbortSignal.any([ownerSignal, controller.signal]);
   let pending = Promise.resolve();
-  let shortcut = context.getState(ctx).shortcut;
+  const initial = context.getState(ctx);
+  let shortcut = initial.shortcut;
+  let focusShortcut = initial.focusShortcut ?? null;
   let hidden = scope.getSettings(ctx).showHiddenFiles;
   let requestedHidden = hidden;
   let hiddenSaves = 0;
@@ -36,12 +46,13 @@ export async function showFilesSettings(
   const notify = (message: string, type: "warning" | "error") => {
     if (live()) ctx.ui.notify(sanitizeTerminalText(message), type);
   };
-  const shortcutBlock = (): string | undefined => {
+  const shortcutBlock = (field: keyof FileContextSettings): string | undefined => {
     const state = context.getState(ctx);
     if (state.settingsInvalidReason) {
       return `Repair ${sanitizeTerminalText(state.settingsPath)} first: ${sanitizeTerminalText(state.settingsInvalidReason)}`;
     }
-    if (state.quotes.length) return "Submit or remove queued context before changing the shortcut.";
+    if (field === "openShortcut" && state.quotes.length)
+      return "Submit or remove queued context before changing the shortcut.";
     if (shortcutSaving) return "Saving the shortcut…";
     return undefined;
   };
@@ -101,15 +112,17 @@ export async function showFilesSettings(
         submenuDone = undefined;
         complete?.();
       };
-      const openShortcut: NonNullable<SettingItem["submenu"]> = (_value, complete) => {
-        submenuDone = () => complete();
-        const input = new ScopeInput(shortcut ?? "", (text) => theme.fg("muted", text));
+      const editShortcut = (field: keyof FileContextSettings, complete: () => void): Component => {
+        const browser = field === "openShortcut";
+        const previous = browser ? shortcut : focusShortcut;
+        submenuDone = complete;
+        const input = new ScopeInput(previous ?? "", (text) => theme.fg("muted", text));
         editor = input;
         input.input.focused = focused;
         input.input.onEscape = leaveSubmenu;
         input.input.onSubmit = (value) => {
           if (!accepting || !live()) return;
-          const blocked = shortcutBlock();
+          const blocked = shortcutBlock(field);
           if (blocked) {
             notify(blocked, "warning");
             return;
@@ -120,20 +133,34 @@ export async function showFilesSettings(
             notify("Invalid Pi key identifier. Use a value such as ctrl+shift+x or f8.", "warning");
             return;
           }
+          if (normalized && browser && focusShortcut && shortcutsOverlap(normalized, focusShortcut)) {
+            notify("The viewer focus shortcut already uses this key. Choose another key.", "warning");
+            return;
+          }
+          if (normalized && !browser) {
+            const error = focusShortcutError(normalized, shortcut, keybindings);
+            if (error) {
+              notify(error, "warning");
+              return;
+            }
+          }
           leaveSubmenu();
-          if (normalized === shortcut) return;
+          if (normalized === previous) return;
           shortcutSaving = true;
           enqueue(async () => {
             try {
               // Context can change while an earlier hidden-file save is pending.
               const state = context.getState(ctx);
-              if (state.quotes.length || state.settingsInvalidReason) {
-                throw new Error(
-                  "Submit or remove queued context and repair invalid context settings before changing the shortcut",
-                );
-              }
-              await context.saveShortcut(ctx, normalized, signal);
+              if (state.settingsInvalidReason)
+                throw new Error("Repair invalid context settings before changing shortcuts");
+              if (browser && state.quotes.length)
+                throw new Error("Submit or remove queued context before changing the shortcut");
+              await context.saveShortcut(ctx, normalized, signal, field);
               if (!live()) return;
+              if (!browser) {
+                focusShortcut = normalized;
+                return;
+              }
               shortcut = normalized;
               accepting = false;
               // Drain all already accepted saves before closing and reloading Pi.
@@ -149,7 +176,7 @@ export async function showFilesSettings(
         return {
           render(width) {
             return [
-              theme.fg("accent", "Open shortcut"),
+              theme.fg("accent", browser ? "Open shortcut" : "Viewer focus shortcut"),
               ...input.render(width),
               theme.fg("dim", "Use a Pi key identifier. An empty value disables the shortcut."),
             ];
@@ -179,6 +206,7 @@ export async function showFilesSettings(
           currentValue: String(hidden),
           values: ["false", "true"],
         },
+        { id: "focus", label: "Viewer focus shortcut", currentValue: focusShortcut ?? "Unbound" },
       ];
       const list = new SettingsList(
         items,
@@ -226,13 +254,19 @@ export async function showFilesSettings(
         render(width) {
           if (!live()) return [];
           const renderWidth = Number.isFinite(width) ? Math.max(0, Math.floor(width)) : 0;
-          const blocked = shortcutBlock();
-          const shortcutItem = items[0];
-          if (shortcutItem) {
-            shortcutItem.description = blocked ?? "Open the context browser. Saving reloads Pi.";
-            shortcutItem.submenu = blocked ? undefined : openShortcut;
+          for (const item of items) {
+            if (item.id === "hidden") continue;
+            const field = item.id === "shortcut" ? "openShortcut" : "focusShortcut";
+            const blocked = shortcutBlock(field);
+            item.description =
+              blocked ??
+              (field === "openShortcut"
+                ? "Open the context browser. Saving reloads Pi."
+                : "Switch between a floating file and the prompt. Applies to the next viewer.");
+            item.submenu = blocked ? undefined : (_value, complete) => editShortcut(field, complete);
           }
           list.updateValue("shortcut", shortcut ?? "disabled");
+          list.updateValue("focus", focusShortcut ?? "Unbound");
           list.updateValue("hidden", String(hidden));
           listTheme.cursor = theme.fg("accent", "→ ");
           // Native hints contain fixed Enter/Escape labels. Omit them rather than

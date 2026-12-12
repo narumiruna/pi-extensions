@@ -241,9 +241,10 @@ test("serializes manager, browser, and shortcut flows and cancels without ending
   await f.apply();
   const running = f.command();
   await waitText(f.tui, "Manage edit scope");
-  for (const args of ["", "off", "browse"]) await expect(f.command(args)).rejects.toThrow("Files menu is already open");
+  for (const args of ["", "off", "browse", "open allowed.txt"])
+    await expect(f.command(args)).rejects.toThrow("Files menu is already open");
   await expect(f.shortcut()).rejects.toThrow("Files menu is already open");
-  await expect(f.command("invalid extra")).rejects.toThrow("Usage: /files [browse|off]");
+  await expect(f.command("invalid extra")).rejects.toThrow("Usage: /files [browse|open <path>|off]");
   f.tui.press("ctrl+c");
   await running;
 
@@ -278,6 +279,44 @@ test.each(["isIdle", "hasPendingMessages"] as const)(
   },
 );
 
+test("direct viewing preserves the quote queue and edit scope, including across tree cancellation", async () => {
+  const f = await fixture();
+  await quote(f);
+  await f.apply();
+  await writeFile(join(f.directory, "read me #1.txt"), "display only\n");
+  f.ctx.ui.custom = (factory, options) => {
+    expect(options?.overlay).toBe(true);
+    return f.tui.custom(factory);
+  };
+  const running = f.command("open read me #1.txt");
+  await waitText(f.tui, "display only");
+  expect(f.tui.render().join("\n")).toContain("read me #1.txt");
+  await expect(f.command("open allowed.txt")).rejects.toThrow("Files menu is already open");
+  await f.emit("session_tree");
+  await running;
+  expect(f.tui.isOpen).toBe(false);
+  expect(await gate(f, f.other)).toMatchObject({ block: true });
+  const attached = JSON.stringify(await f.emit("before_agent_start", { messageType: "user" }));
+  expect(attached).toContain("exact snapshot");
+  expect(attached).not.toContain("display only");
+});
+
+test("direct viewing uses the bounded project text loader and reports errors without mounting UI", async () => {
+  const f = await fixture();
+  await writeFile(join(f.directory, "binary"), "a\0b");
+  await writeFile(join(f.directory, "huge"), Buffer.alloc(1_000_001, "x"));
+  for (const [path, error] of [
+    ["../other.txt", "outside the project"],
+    ["missing", "Cannot open"],
+    ["binary", "appears to be binary"],
+    ["huge", "exceeds 1000000 bytes"],
+  ]) {
+    await f.command(`open ${path}`);
+    expect(f.base.notifications.at(-1)).toEqual({ level: "error", message: expect.stringContaining(error) });
+  }
+  expect(f.tui.openCount).toBe(0);
+});
+
 test("tree navigation cancels an open review and leaves queued snapshots available", async () => {
   const f = await fixture();
   await quote(f);
@@ -300,22 +339,25 @@ test.each(["rpc", "print", "json", "tui"])("rejects files UI without an interact
   const ctx = createMockContext({ mode, hasUI: mode === "rpc", cwd: f.directory, sessionManager: f.manager })
     .ctx as unknown as ExtensionCommandContext;
   ctx.ui.custom = f.tui.custom;
-  for (const args of ["", "browse", "off"]) await expect(f.command(args, ctx)).rejects.toThrow("requires Pi TUI mode");
-  await expect(f.command("browse trailing", ctx)).rejects.toThrow("Usage: /files [browse|off]");
+  for (const args of ["", "browse", "open allowed.txt", "off"])
+    await expect(f.command(args, ctx)).rejects.toThrow("requires Pi TUI mode");
+  await expect(f.command("browse trailing", ctx)).rejects.toThrow("Usage: /files [browse|open <path>|off]");
   expect(f.tui.openCount).toBe(0);
 });
 
 test("rejects unknown files arguments and supplies only known completions", async () => {
   const f = await fixture();
-  for (const args of ["help", "remove", "browse extra", "off extra", "OFF", "BROWSE"])
-    await expect(f.command(args)).rejects.toThrow("Usage: /files [browse|off]");
+  for (const args of ["help", "remove", "browse extra", "open ", "openfile", "off extra", "OFF", "BROWSE"])
+    await expect(f.command(args)).rejects.toThrow("Usage: /files [browse|open <path>|off]");
   expect(f.tui.openCount).toBe(0);
   const complete = f.mock.commands.get("files")?.getArgumentCompletions;
   const browse = { value: "browse", label: "browse", description: "Open the context browser" };
+  const open = { value: "open", label: "open", description: "View a project file by path" };
   const off = { value: "off", label: "off", description: "End the editing restriction" };
-  expect(complete?.("")).toEqual([browse, off]);
+  expect(complete?.("")).toEqual([browse, open, off]);
   expect(complete?.("br")).toEqual([browse]);
-  expect(complete?.("o")).toEqual([off]);
+  expect(complete?.("o")).toEqual([open, off]);
+  expect(complete?.("op")).toEqual([open]);
   for (const prefix of ["remove", "off extra", "browse ", "OFF"]) expect(complete?.(prefix)).toEqual([]);
 });
 
@@ -351,6 +393,7 @@ test("shows current state, Status, and Help without changing scope or queued con
   await waitText(f.tui, "Files Help");
   const help = f.tui.render().join("\n");
   expect(help).toContain("Context snapshots attach once");
+  expect(help).toContain("/files open <path>");
   expect(help).not.toMatch(/\/(?:file-context|edit-scope|scope)\b/u);
   f.tui.press("tui.select.cancel");
   await waitText(f.tui, "Manage edit scope");
@@ -399,6 +442,36 @@ test("isolates concurrent headless managers sharing the same no-op UI", async ()
   expect(await f.emit("tool_call", { toolName: "write", input: { path: f.other } }, b)).toBeUndefined();
   await f.emit("session_shutdown", {}, b);
   expect(await f.emit("tool_call", { toolName: "write", input: { path: f.other } }, a)).toMatchObject({ block: true });
+});
+
+test("viewer focus can be set and cleared with queued context, without reloading or registering a global shortcut", async () => {
+  const f = await fixture();
+  await quote(f);
+  const path = join(f.directory, "context.json");
+  await writeFile(path, JSON.stringify({ openShortcut: "f8", other: true }));
+  f.ctx.reload = async () => {
+    throw new Error("Unexpected reload");
+  };
+  const running = f.command();
+  await waitText(f.tui, "Manage edit scope");
+  select(f.tui, "Settings");
+  await waitText(f.tui, "Viewer focus shortcut");
+  for (const value of ["F7", ""]) {
+    select(f.tui, "Viewer focus shortcut");
+    await waitText(f.tui, "Use a Pi key identifier");
+    if (value) f.tui.type(value);
+    f.tui.press("tui.input.submit");
+    await waitText(f.tui, value ? "f7" : "Unbound");
+    expect(JSON.parse(await readFile(path, "utf8"))).toEqual({
+      openShortcut: "f8",
+      focusShortcut: value ? "f7" : null,
+      other: true,
+    });
+  }
+  f.tui.press("ctrl+c");
+  await running;
+  expect([...f.mock.shortcuts.keys()]).toEqual(["f8"]);
+  expect(JSON.stringify(await f.emit("before_agent_start", { messageType: "user" }))).toContain("exact snapshot");
 });
 
 test.each(["ctrl+y", null])(
