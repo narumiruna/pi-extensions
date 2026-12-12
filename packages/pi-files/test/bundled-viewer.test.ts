@@ -7,13 +7,15 @@ import { agentDir, cleanupSmokeRoot, createFixture, packageDir } from "./smoke-f
 
 afterAll(cleanupSmokeRoot);
 
-it("lets the bundled Pi editor receive input after /reload while the built viewer stays open", async () => {
+it.each([24, 48])("lets the bundled editor submit with the viewer open after /reload at %i rows", checkEditor);
+
+async function checkEditor(rows: number) {
   const pi: typeof import("@earendil-works/pi-coding-agent") = await import(
     new URL("./bundle/index.js", import.meta.resolve("@earendil-works/pi-coding-agent")).href
   );
   const { cwd } = createFixture();
   const terminal = new FullscreenTerminal();
-  terminal.rows = 48;
+  terminal.rows = rows;
   const runtime = await pi.createAgentSessionRuntime(
     async ({ sessionManager }) => {
       const services = await pi.createAgentSessionServices({
@@ -82,4 +84,4 @@ it("lets the bundled Pi editor receive input after /reload while the built viewe
     app.stop("resume-hint");
     await runtime.dispose();
   }
-});
+}

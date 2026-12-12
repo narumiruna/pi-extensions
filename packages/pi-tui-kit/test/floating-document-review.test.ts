@@ -1,7 +1,7 @@
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { stripVTControlCharacters } from "node:util";
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { CURSOR_MARKER, type KeyId, type OverlayHandle, visibleWidth } from "@earendil-works/pi-tui";
+import { type Component, CURSOR_MARKER, type KeyId, type OverlayHandle, visibleWidth } from "@earendil-works/pi-tui";
 import { expect, type TestContext, test, vi } from "vitest";
 import { runDocumentReview } from "../src/document-review.js";
 import { createRendererHost, deferred } from "./fixtures/renderer-host.js";
@@ -211,6 +211,20 @@ test("native fullscreen mouse moves and resizes the same review, preserving focu
   expect(f.host.getFocusedComponent()).toBe(f.editor);
 });
 
+function windowMouse(f: ReturnType<typeof fixture>, component: Component, handle: OverlayHandle) {
+  const click = (col: number, row: number) => {
+    f.send(`\x1b[<0;${col + 1};${row + 1}M`);
+    f.send(`\x1b[<0;${col + 1};${row + 1}m`);
+  };
+  const control = (label: string) => {
+    const rect = bounds(handle);
+    const index = plain(component.render(rect.width)).split("\n")[0].indexOf(label);
+    expect(index).toBeGreaterThan(0);
+    click(rect.col + index, rect.row);
+  };
+  return { click, control };
+}
+
 test("fullscreen controls preserve search and bounds, and clicks transfer focus without moving the window", async (t) => {
   const f = fixture(t, "fullscreen");
   const { host, theme } = f;
@@ -224,16 +238,7 @@ test("fullscreen controls preserve search and bounds, and clicks transfer focus 
     expect(header).toContain(theme.fg("muted", focused ? theme.bold(" README.md") : " README.md"));
   };
   expectFocusStyle(true);
-  const click = (col: number, row: number) => {
-    f.send(`\x1b[<0;${col + 1};${row + 1}M`);
-    f.send(`\x1b[<0;${col + 1};${row + 1}m`);
-  };
-  const control = (label: string) => {
-    const rect = bounds(handle);
-    const index = plain(component.render(rect.width)).split("\n")[0].indexOf(label);
-    expect(index).toBeGreaterThan(0);
-    click(rect.col + index, rect.row);
-  };
+  const { click, control } = windowMouse(f, component, handle);
   f.send(" ");
   f.send("row-33");
   click(4, 23);
@@ -310,6 +315,28 @@ test.for(["regular", "fullscreen"] as const)("no default focus shortcut in %s mo
   expect(plain(component.render(bounds(handle).width))).not.toMatch(/f6|focus/iu);
   f.send("\x1b[17~");
   expect(handle.isFocused()).toBe(true);
+  f.send("\x1b");
+  await running;
+});
+
+test("a review restores its size before switching to Main and expands when switching back", async (t) => {
+  const f = fixture(t, "fullscreen");
+  const running = runDocumentReview(f.ctx, { ...DOCUMENT, focusShortcut: "f6" });
+  const { component, handle } = await f.overlay.opened;
+  const initial = bounds(handle);
+  const { control } = windowMouse(f, component, handle);
+  control("□");
+  expect(bounds(handle).height).toBe(24);
+  f.send("\x1b[17~");
+  expect(f.host.getFocusedComponent()).toBe(f.editor);
+  expect(bounds(handle)).toEqual(initial);
+  f.send("\x1b[17~");
+  control("−");
+  expect(bounds(handle).height).toBe(1);
+  expect(f.host.getFocusedComponent()).toBe(f.editor);
+  f.send("\x1b[17~");
+  expect(handle.isFocused()).toBe(true);
+  expect(bounds(handle)).toEqual(initial);
   f.send("\x1b");
   await running;
 });
