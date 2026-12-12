@@ -138,31 +138,31 @@ function fixture(
   };
 }
 
-const nested = "> 第一層\n>\n> > 第二層\n> >\n> > > 第三層";
+const nested = "> First level.\n>\n> > Second level.\n> >\n> > > Third level.";
 
 test.for([false, true])("selects nested quote text without borders (reverse: %s)", (reverse, { onTestFinished }) => {
   const f = fixture(onTestFinished, { source: nested });
-  const from = f.point("第一");
-  const to = f.point("層", 2);
+  const from = f.point("First");
+  const to = f.point(".", 2);
   f.drag(reverse ? to : from, reverse ? from : to);
-  expect(f.highlighted(f.point("第二"))).toBe(true);
+  expect(f.highlighted(f.point("Second"))).toBe(true);
   expect(f.highlighted(f.point("│", 2))).toBe(false);
-  expect(f.highlighted(f.point("│ 第三"))).toBe(false);
-  expect(f.copySelection.mock.calls).toEqual([["第一層\n\n第二層\n\n第三層"]]);
+  expect(f.highlighted(f.point("│ Third"))).toBe(false);
+  expect(f.copySelection.mock.calls).toEqual([["First level.\n\nSecond level.\n\nThird level."]]);
 });
 
 test("uses the pressed border, not the sorted selection start, to keep Markdown levels", ({ onTestFinished }) => {
   const f = fixture(onTestFinished, { source: nested });
-  const inner = f.point("│ 第三");
-  f.drag(f.point("│"), f.point("層", 2));
+  const inner = f.point("│ Third");
+  f.drag(f.point("│"), f.point(".", 2));
   expect(f.highlighted(inner)).toBe(true);
   expect(f.copySelection.mock.calls).toEqual([[nested]]);
-  f.drag(inner, f.point("第一"));
+  f.drag(inner, f.point("First"));
   expect(f.copySelection.mock.lastCall).toEqual([nested]);
-  f.drag(f.point("層", 2), f.point("│"));
-  expect(f.copySelection.mock.lastCall).toEqual(["第一層\n\n第二層\n\n第三層"]);
-  f.drag(inner, f.point("三"));
-  expect(f.copySelection.mock.lastCall).toEqual(["> > > 第三"]);
+  f.drag(f.point(".", 2), f.point("│"));
+  expect(f.copySelection.mock.lastCall).toEqual(["First level.\n\nSecond level.\n\nThird level."]);
+  f.drag(inner, f.point("d level", 1));
+  expect(f.copySelection.mock.lastCall).toEqual(["> > > Third"]);
 });
 
 test("includes both endpoint lines when dragging along a quote border", ({ onTestFinished }) => {
@@ -170,7 +170,7 @@ test("includes both endpoint lines when dragging along a quote border", ({ onTes
   const first = f.point("│");
   const last = f.point("│", 4);
   f.drag(first, last);
-  expect(f.highlighted(f.point("第三"))).toBe(true);
+  expect(f.highlighted(f.point("Third"))).toBe(true);
   f.drag(last, first);
   expect(f.copySelection.mock.calls).toEqual([[nested], [nested]]);
 });
@@ -197,20 +197,30 @@ test.for([false, true])(
 test("distinguishes automatic wraps from explicit breaks and respects partial wide characters", ({
   onTestFinished,
 }) => {
-  const line = "幫我用 Three.js 還原這棟建築，支援第一人稱走動、日夜切換，盡可能還原照片中的細節。";
+  const line =
+    "Use Three.js to recreate this building 🏠 with first-person controls and a day/night toggle 🌗, matching the details in the photo.";
   const f = fixture(onTestFinished, { source: `> ${line}`, width: 78 });
-  const start = f.point("照");
-  const end = f.point("節");
+  const start = f.point("🏠");
+  const end = f.point("🌗");
   expect(end.y).toBe(start.y + 1);
   f.drag({ ...start, x: start.x + 1 }, end);
   expect(f.highlighted(f.point("│", 1))).toBe(false);
-  expect(f.copySelection.mock.calls).toEqual([["照片中的細節"]]);
-  f.drag(f.point("│"), f.point("。"));
+  expect(f.copySelection.mock.calls).toEqual([["🏠 with first-person controls and a day/night toggle 🌗"]]);
+  f.drag(f.point("│"), f.point(".", 1));
   expect(f.copySelection.mock.lastCall).toEqual([`> ${line}`]);
-  f.markdown.setText(`> ${line.replace("中的", "中\n> 的")}`);
+  f.markdown.setText(`> ${line.replace("a day/night", "a\n> day/night")}`);
   f.render();
   f.drag(start, end);
-  expect(f.copySelection.mock.lastCall).toEqual(["照片中\n的細節"]);
+  expect(f.copySelection.mock.lastCall).toEqual(["🏠 with first-person controls and a\nday/night toggle 🌗"]);
+});
+
+test("joins adjacent wide characters across a wrap without inserting a space", ({ onTestFinished }) => {
+  const f = fixture(onTestFinished, { source: "> 🌅🌞🌇🌙.", width: 10 });
+  const start = f.point("🌞");
+  const end = f.point("🌙");
+  expect(end.y).toBe(start.y + 1);
+  f.drag(start, end);
+  expect(f.copySelection.mock.lastCall).toEqual(["🌞🌇🌙"]);
 });
 
 test("restores word spacing inside wrapped nested quotes on manual copy after a redraw", async ({ onTestFinished }) => {
@@ -227,12 +237,12 @@ test("restores word spacing inside wrapped nested quotes on manual copy after a 
 
 test("keeps table selection independent and leaves cross-block drags native", ({ onTestFinished }) => {
   const f = fixture(onTestFinished, { source: `${nested}\n\n${table}\n\n${nested}`, rows: 30 });
-  f.drag(f.point("第二", 1), f.point("層", 5));
-  expect(f.copySelection.mock.lastCall).toEqual(["第二層\n\n第三層"]);
+  f.drag(f.point("Second", 1), f.point(".", 5));
+  expect(f.copySelection.mock.lastCall).toEqual(["Second level.\n\nThird level."]);
   f.drag(f.point("NT$30"), f.point("NT$20"));
   expect(f.copySelection.mock.lastCall).toEqual(["NT$30\nNT$20"]);
-  f.drag(f.point("第一"), f.point("第一", 1));
-  expect(f.copySelection.mock.lastCall?.[0]).toContain("│ │ 第二層");
+  f.drag(f.point("First"), f.point("First", 1));
+  expect(f.copySelection.mock.lastCall?.[0]).toContain("│ │ Second level.");
   expect(f.copySelection.mock.lastCall?.[0]).toContain("NT$30");
 });
 
@@ -259,17 +269,17 @@ test("handles a scrolled nested quote when its first line is offscreen", ({ onTe
   f.tui.scrollBy(2);
   f.render();
   expect(f.tui.getScreenLines().join("\n")).not.toContain("pi-inline-quote-");
-  f.drag(f.point("第二"), f.point("層", 1));
-  expect(f.copySelection.mock.lastCall).toEqual(["第二層\n\n第三層"]);
+  f.drag(f.point("Second"), f.point(".", 1));
+  expect(f.copySelection.mock.lastCall).toEqual(["Second level.\n\nThird level."]);
 });
 
 test("does not copy a stale quote after replacement or resize", ({ onTestFinished }) => {
   const f = fixture(onTestFinished, { source: nested });
   const from = f.point("│");
-  const to = f.point("第三");
+  const to = f.point("Third");
   f.mouse(0, from);
   f.mouse(32, to);
-  f.markdown.setText(nested.replace("第三", "第四"));
+  f.markdown.setText(nested.replace("Third", "Fourth"));
   f.render();
   expect(f.highlighted(to)).toBe(false);
   f.mouse(0, to, true);
