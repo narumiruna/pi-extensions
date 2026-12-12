@@ -7,6 +7,7 @@ import {
   type TUI,
   type TuiMainScreen,
 } from "@earendil-works/pi-tui";
+import { isMountedComponent } from "@narumitw/pi-tui-kit/floating-focus";
 import { type FloatingBounds, FloatingFrame, matchFloatingAdjustment } from "@narumitw/pi-tui-kit/floating-frame";
 import { createInteractionInputGuard } from "./interaction-coordinator.js";
 import type { PaneDocument } from "./plan-pane.js";
@@ -30,18 +31,11 @@ function focusedComponent(tui: TUI) {
   if (typeof screen.getFocusedComponent === "function") return screen.getFocusedComponent();
 }
 
-function mounted(tui: TUI, component: Component) {
-  return tui.children.some(
-    (root) =>
-      root === component || ("children" in root && Array.isArray(root.children) && root.children.includes(component)),
-  );
-}
-
 function mainEditor(tui: TUI) {
   const focused = focusedComponent(tui);
   if (
     focused &&
-    mounted(tui, focused) &&
+    isMountedComponent(tui, focused) &&
     "getText" in focused &&
     typeof focused.getText === "function" &&
     "setText" in focused &&
@@ -97,7 +91,7 @@ export function createFloatingPlanPane(
     const target = returnFocus;
     returnFocus = undefined;
     if (!target || !handle || !host || host.children !== renderer) return;
-    if (mounted(host, target)) handle.unfocus({ target });
+    if (isMountedComponent(host, target)) handle.unfocus({ target });
     else if (handle.isFocused()) handle.unfocus({ target: null });
   }
 

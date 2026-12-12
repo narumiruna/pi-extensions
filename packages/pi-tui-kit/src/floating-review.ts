@@ -1,7 +1,4 @@
 import {
-  type Component,
-  isKeyRelease,
-  isKeyRepeat,
   type KeybindingsManager,
   type KeyId,
   matchesKey,
@@ -14,6 +11,7 @@ import { componentKeyAvailable } from "./components/host-input.js";
 import { keysOverlap, usesDisambiguatedKeyProtocol } from "./components/key-matching.js";
 import { safeMenuText } from "./components/rendering.js";
 import { createReviewComponent, type ReviewOptions } from "./components/review.js";
+import { createFloatingFocus, isMountedComponent } from "./floating-focus.js";
 import { FloatingFrame, floatingFocusStyles } from "./floating-frame.js";
 
 const MIN_FLOATING_SIZE = { columns: 24, rows: 5 };
@@ -35,18 +33,6 @@ function availableFocusKey(tui: TUI, key: KeyId, bindings: KeybindingsManager) {
   return reserved.some((other) => other && keysOverlap(key, other, enhanced)) ? undefined : key;
 }
 
-function mounted(tui: TUI, target: Component): boolean {
-  const pending = new Set<Component>([tui]);
-  for (const component of pending) {
-    if (!("children" in component) || !Array.isArray(component.children)) continue;
-    for (const child of component.children) {
-      if (child === target) return true;
-      if (typeof child?.render === "function") pending.add(child);
-    }
-  }
-  return false;
-}
-
 export function createFloatingReview(
   options: ReviewOptions<"review", "confirm"> & { tui: TUI; keybindings: KeybindingsManager },
   focusShortcut?: KeyId,
@@ -63,12 +49,25 @@ export function createFloatingReview(
         : undefined,
   });
   const editor = host.getFocusedComponent?.();
-  const canSwitch = () => !!editor && mounted(tui, editor);
-  const editorFocused = () => !!editor && host.getFocusedComponent?.() === editor;
-  const switchKey =
-    focusShortcut && canSwitch() ? availableFocusKey(tui, focusShortcut, options.keybindings) : undefined;
-  let handle: OverlayHandle | undefined;
-  let removeInput: (() => void) | undefined;
+  let switchKey =
+    focusShortcut && editor && isMountedComponent(tui, editor)
+      ? availableFocusKey(tui, focusShortcut, options.keybindings)
+      : undefined;
+  let paste = false;
+  const focus =
+    editor && (switchKey || tui.mode === "fullscreen")
+      ? createFloatingFocus(tui, editor, {
+          matchesShortcut(data) {
+            const pasted = paste || data.includes("\x1b[200~");
+            paste = pasted && !data.includes("\x1b[201~");
+            return !pasted && !!switchKey && matchesKey(data, switchKey);
+          },
+          beforeSwitch(to) {
+            if (to === "overlay" && frame.mode === "minimized") frame.toggleMinimized();
+            if (to === "target" && frame.mode === "maximized") frame.toggleMaximized();
+          },
+        })
+      : undefined;
   let disposed = false;
   const close = () => options.onEvent({ kind: "close" });
   const frame: FloatingFrame = new FloatingFrame({
@@ -95,42 +94,17 @@ export function createFloatingReview(
       },
       handleInput: (data) => review.handleInput(data),
       handleMouse: (event) => {
-        if (event.type === "press" && event.button === "left" && editorFocused()) handle?.focus();
+        if (event.type === "press" && event.button === "left") focus?.focus("overlay");
         return review.handleMouse?.(event);
       },
     },
   });
 
-  function focusEditor() {
-    if (!editor || !handle?.isFocused() || !canSwitch()) return;
-    if (frame.mode === "maximized") frame.toggleMaximized();
-    handle.unfocus({ target: editor });
-  }
-
   return {
     overlayOptions: frame.overlayOptions,
     mount(overlay: OverlayHandle) {
-      if (disposed) return;
-      handle = overlay;
-      if (!editor || !canSwitch() || (!switchKey && tui.mode !== "fullscreen")) return;
-      frame.overlayOptions.nonCapturing = true;
-      let paste = false;
-      removeInput = tui.addInputListener((data) => {
-        const pasted = paste || data.includes("\x1b[200~");
-        paste = pasted && !data.includes("\x1b[201~");
-        if (disposed || overlay.isHidden()) return;
-        const inEditor = editorFocused();
-        if (inEditor) overlay.unfocus({ target: editor });
-        if (pasted || !switchKey || !matchesKey(data, switchKey)) return;
-        if ((!inEditor && !overlay.isFocused()) || !canSwitch()) return;
-        if (!isKeyRelease(data) && !isKeyRepeat(data)) {
-          if (inEditor) {
-            if (frame.mode === "minimized") frame.toggleMinimized();
-            overlay.focus();
-          } else focusEditor();
-        }
-        return { consume: true };
-      });
+      if (focus?.mount(overlay)) frame.overlayOptions.nonCapturing = true;
+      else switchKey = undefined;
     },
     get focused() {
       return frame.focused;
@@ -142,12 +116,11 @@ export function createFloatingReview(
     invalidate: () => frame.invalidate(),
     handleMouse(event: TuiMouseEvent) {
       if (disposed) return;
-      const mayFocus = frame.focused || editorFocused();
+      const mayFocus = frame.focused || focus?.owner() === "target";
       const before = frame.mode;
       const result = frame.handleMouse(event);
       if (mayFocus && before !== frame.mode) {
-        if (frame.mode === "minimized") focusEditor();
-        else handle?.focus();
+        focus?.focus(frame.mode === "minimized" ? "target" : "overlay");
       }
       return result?.focus && !mayFocus ? { ...result, focus: false } : result;
     },
@@ -160,7 +133,7 @@ export function createFloatingReview(
     },
     dispose() {
       disposed = true;
-      removeInput?.();
+      focus?.dispose();
       review.dispose?.();
     },
     waitForPending: () => review.waitForPending(),

@@ -1159,6 +1159,29 @@ For a physical terminal check, switch between light and dark themes, transfer fo
 
 After building Kit, BTW and Plan Mode, run `node test/floating-frame-artifact-smoke.mjs` from the repository root to verify the installed exports and both generated floating paths in an isolated test terminal.
 
+### Floating focus
+
+Use `@narumitw/pi-tui-kit/floating-focus` when an overlay and a component underneath it must both accept input. The helper uses Pi TUI, not a second agent runtime. It does not show, hide, or close overlays.
+
+- `isMountedComponent(tui, target)` looks for the exact object under `tui.children`. It follows nested child arrays once per component, including containers from other copies of Pi TUI. It does not test whether the component is an editor or whether it is visible. Plan Mode uses this check alone so its preview stays passive.
+- Call `createFloatingFocus(tui, target, options)` once per window. Capture the return target before opening the window. `options.matchesShortcut(data)` observes each input chunk, including paste markers; reject pasted data and reserved keys here. Return false for mouse-only switching. A matched shortcut switches only between this pair, not from a third component. Repeats and releases never switch. Use `beforeSwitch(to)` for local size changes.
+- Call `mount(handle)` once from `onHandle`. A successful mount registers one listener without changing the current focus or the overlay options. A missing target or unsupported focus controls return false. Keep the modal fallback in that case. Do not signal that the main editor is ready just because a handle exists.
+- `available()` requires a mounted target and a handle that is not hidden. `owner()` returns `"target"`, `"overlay"`, or `undefined` if neither side can switch. `focus("target")` and `focus("overlay")` only switch from the opposite side. If Pi moves focus directly to the target, `reconcile()` cancels pending overlay focus restoration. The listener does this on input; a component can also queue it after blur.
+- Call `dispose()` on every exit, including cancellation before mount. Repeated disposal is safe. The caller still finishes `ctx.ui.custom()` with `done()`.
+
+BTW sets `nonCapturing` before showing a switchable window and calls `focus("overlay")` after mount. It releases its command when the first page is ready. Document Review starts focused and sets `nonCapturing` on the original live options only after a successful mount. Files can then release the command while the viewer remains open. Sync still awaits the review result to choose Back or Close. Only Review restores a maximized window when switching to the target and expands a minimized window when returning.
+
+#### Checking two floating windows
+
+Use a fresh Pi process after rebuilding Kit. In a disposable agent directory, enable BTW's floating layout and test both opening orders with `/btw side question` (using a local test provider) and `/files open README.md`. Switch to the editor before opening the second window. These shortcuts are examples, not defaults.
+
+| Configuration | Check from the main editor |
+| --- | --- |
+| BTW F6, Files F7 | Each key returns to its own window. Press it again to return to the editor. |
+| Both F6 | One press makes at most one transfer. Close the selected window and check that F6 still reaches the other. |
+
+With identical bindings, listener order can determine which window wins. There is no shared most-recent-window registry across Kit instances. Use different keys for deterministic routing. The bundled runtime test covers both orders with a simulated terminal. On a physical terminal, also click the exposed editor, type with an IME, submit, and verify both windows retain their state. Physical input is not established by the automated checks. Follow [coordinated releases](../../../docs/coordinated-releases.md) for Kit-first publication after explicit approval.
+
 ### Fullscreen terminal handoff
 
 The opt-in `createFullscreenHandoff<T extends TUI>(parent, { isCurrent?, canRestoreParent? })` resource shares only physical terminal entry and restoration. Its methods are `enter(syncChildFactory): Promise<T | undefined>`, `restore(): Promise<void>`, and `setOverlayHandle(handle): void`. The [retained contract matrix and handoff record](./fullscreen-handoff.md) defines lifecycle ordering, error propagation, ownership, two-consumer admission, release requirements, verification evidence, and external limits.

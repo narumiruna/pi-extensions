@@ -19,7 +19,7 @@ import {
 import { FullscreenTerminal } from "@narumitw/pi-tui-kit/testing";
 import { test, vi } from "vitest";
 import { runBtwThread } from "../src/btw.js";
-import { BtwFloatingFrame } from "../src/floating-frame.js";
+import { BtwFloatingFrame, type FloatingPage } from "../src/floating-frame.js";
 import { runBtwFloating } from "../src/floating-ui.js";
 import { BtwAnsweringView, BtwTranscriptPager, type TranscriptPagerAction } from "../src/transcript-pager.js";
 import { appearanceTheme, editorTheme, response } from "./native-appearance-support.js";
@@ -970,6 +970,34 @@ test.for([
     }
   },
 );
+
+test("floating BTW releases Main only after the first page is mounted", async () => {
+  const h = harness("fullscreen", undefined, true);
+  const page = Promise.withResolvers<FloatingPage>();
+  const entered = Promise.withResolvers<void>();
+  const ready = vi.fn();
+  const running = runBtwFloating(
+    h.ctx,
+    async (ctx) =>
+      ctx.ui.custom(() => {
+        entered.resolve();
+        return page.promise;
+      }),
+    undefined,
+    ready,
+  );
+  try {
+    await entered.promise;
+    assert.equal(ready.mock.calls.length, 0);
+    page.resolve({ render: () => ["First page"], invalidate() {} });
+    await setImmediate();
+    assert.equal(ready.mock.calls.length, 1);
+    assert.equal(h.parent.getFocusedComponent(), h.host);
+  } finally {
+    h.dispose();
+    await running;
+  }
+});
 
 test("floating shutdown removes the focus listener and drains the workspace task", async () => {
   const h = harness("regular", undefined, true);
