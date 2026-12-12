@@ -1,5 +1,15 @@
 # @narumitw/pi-goal
 
+## 0.56.0
+
+### Minor Changes
+
+- c78c306: Treat former queue commands as objective text in all sessions. For example, `/goal add docs` can now start a paid model turn instead of showing a migration warning. Saved queues still do not run automatically.
+
+### Patch Changes
+
+- df4b403: Use natural wording in model prompts and tool descriptions to avoid triggering the `/goal` command in bridged agents. The user command is unchanged.
+
 ## 0.55.13
 
 ### Patch Changes
