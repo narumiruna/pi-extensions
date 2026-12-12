@@ -93,7 +93,7 @@ The [managed-run protocol](./src/run-protocol.ts) is intentionally unversioned. 
 
 1. Generate a session-unique `runId`, preferably a UUID. It identifies the run, not the caller. Without a valid ID there is no safe reply channel.
 2. Subscribe to `pi-goal:event:${runId}` before emitting `pi-goal:start`. Wait for a terminal event, not the return of `emit()`. Only `complete` means success.
-3. Handle errors by `code`, not the diagnostic `message`. Clean up subscriptions when the run ends or the session shuts down.
+3. Handle errors by `code`, not the diagnostic `message`. If the session is replaced or shuts down, stop waiting for a terminal event. Clean up subscriptions when the run or session ends.
 
 ## 🔎 Keywords
 

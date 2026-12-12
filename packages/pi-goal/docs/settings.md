@@ -8,9 +8,9 @@ See the [settings and defaults](../src/settings.ts) and [cost considerations](..
 
 ## Default wait deadline
 
-Use a deadline as a safety net, not a polling interval. Prefer minutes over repeated short waits. A deadline can start a paid model turn before the external work finishes.
+Use a deadline as a safety net, not a polling interval. Prefer minutes over repeated short waits. To wait for a wake message without a timer, choose **Off** and omit `resume_after_ms` when calling `goal_wait`.
 
-To rely on a wake message alone, choose **Off** and omit `resume_after_ms` when calling `goal_wait`.
+**Off** applies only to future waits. An existing deadline can still start a paid model turn before the external work finishes. Use `/goal pause` to cancel the current wait.
 
 ## Usage-limit recovery
 
@@ -28,4 +28,4 @@ Live quota resets, provider accounting delays, entitlement behavior, and agreeme
 
 - If you used the retired `experimental.goals` setting, see [Migrating from ordered goals](./managing-goals.md).
 - If you used the retired `toolVisibility` setting, review your tool allowlist. For allowlists that predate external waiting, add `goal_wait` alongside `goal_complete` and `goal_blocked`.
-- To avoid losing the outcome of an accepted run, keep listening for its events even if you turn off managed run RPC.
+- If you turn off managed run RPC, keep listening for events from an accepted run. If the session is replaced or shuts down, stop waiting. The run ends without a terminal event.
