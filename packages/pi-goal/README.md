@@ -46,7 +46,6 @@ Review progress with `/goal` in the TUI. Check the evidence behind `goal_complet
 
 - [Command syntax](./src/command.ts) and [tool parameters](./src/tools.ts)
 - [Settings and usage-limit recovery](./docs/settings.md)
-- [Migrating from ordered goals](./docs/managing-goals.md)
 - [Continuation and downgrade constraints](./docs/continuation-lifecycle.md)
 
 ## 💰 Cost and token budgets

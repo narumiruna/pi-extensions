@@ -1,7 +1,5 @@
 const MAX_OBJECTIVE_LENGTH = 4_000;
 
-const REMOVED_QUEUE_COMMANDS = new Set(["add", "prioritize", "drop-last", "skip", "push", "unshift", "pop", "shift"]);
-
 export interface CommandResult {
   kind: "start" | "pause" | "resume" | "clear" | "show" | "edit";
   objective?: string;
@@ -63,11 +61,6 @@ export function parseCommand(args: string): CommandResult | string {
   if (first === "edit") return parseObjective("edit", rest);
 
   return parseObjective("start", input);
-}
-
-export function isRemovedQueueCommand(args: string) {
-  const [first] = splitHead(args.trim());
-  return REMOVED_QUEUE_COMMANDS.has(first);
 }
 
 function parseObjective(kind: "start" | "edit", input: string): CommandResult | string {

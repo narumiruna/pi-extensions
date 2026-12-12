@@ -26,6 +26,6 @@ Live quota resets, provider accounting delays, entitlement behavior, and agreeme
 
 ## Compatibility
 
-- If you used the retired `experimental.goals` setting, see [Migrating from ordered goals](./managing-goals.md).
+- Pi Goal no longer restores objectives from `<getAgentDir()>/pi-goal-state.json` (normally `~/.pi/agent/pi-goal-state.json`). Copy any objective you need before starting a Goal or running `/goal clear`. A failed start or `/goal clear` can delete the entry for your working directory.
 - If you used the retired `toolVisibility` setting, review your tool allowlist. For allowlists that predate external waiting, add `goal_wait` alongside `goal_complete` and `goal_blocked`.
 - If you turn off managed run RPC, keep listening for events from an accepted run. If the session is replaced or shuts down, stop waiting. The run ends without a terminal event.

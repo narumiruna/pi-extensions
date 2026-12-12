@@ -32,10 +32,6 @@ export interface ActiveGoal {
   waiting?: GoalWait;
 }
 
-interface LegacyStoredGoal extends Omit<ActiveGoal, "status"> {
-  status: GoalStatus | "queued";
-}
-
 export interface GoalStateEntryData {
   goal: ActiveGoal | null;
 }
@@ -45,13 +41,8 @@ interface CompactGoalStateEntryData {
   objectiveEntryId: string;
 }
 
-export interface LegacyQueueState {
-  retainedGoals: number;
-}
-
 export interface LoadedGoalState {
   goal: ActiveGoal | undefined;
-  legacyQueueState: LegacyQueueState | undefined;
 }
 
 interface SessionEntry {
@@ -114,10 +105,10 @@ function findObjectiveEntryId(goal: ActiveGoal, history: CheckpointHistory): str
     seen.add(id);
     if (parentId && seen.has(parentId)) return undefined;
     if (isCanonicalEntry(entry)) {
-      const checkpoint = referenceCheckpoint(entry.data);
+      const checkpoint = readCheckpoint(entry.data);
       if (!checkpoint || !hasPersistableNumbers(checkpoint.goal)) return undefined;
       if (sourceId === undefined || id === sourceId) {
-        const full = fullReferenceSource(checkpoint.goal);
+        const full = fullCheckpointGoal(checkpoint.goal);
         if (full) return full.id === goal.id && full.text === goal.text ? id : undefined;
       }
       const link = compactCheckpoint(checkpoint);
@@ -153,17 +144,17 @@ export function loadGoalStateFromSession(ctx: SessionContext): LoadedGoalState {
   const canonicalEntry = entries.findLast(isCanonicalEntry);
   if (canonicalEntry) {
     const leaf = branch?.at(-1) ?? canonicalEntry;
-    return loadCanonicalGoalState(
-      resolveCheckpointObjective(canonicalEntry.data, leaf.id, () =>
-        branch ? (manager?.getEntries?.() ?? branch) : entries,
-      ),
+    const data = resolveCheckpointObjective(canonicalEntry.data, leaf.id, () =>
+      branch ? (manager?.getEntries?.() ?? branch) : entries,
     );
+    const goal = fullCheckpointGoal(readCheckpoint(data)?.goal);
+    return { goal: goal && normalizeLoadedGoal(goal) };
   }
 
   const legacyEntry = entries.findLast(
     (entry) => entry.type === "custom" && entry.customType === LEGACY_GOALS_STATE_ENTRY_TYPE,
   );
-  return legacyEntry ? loadLegacyGoalsState(legacyEntry.data) : emptyGoalState();
+  return { goal: loadLegacyGoal(legacyEntry?.data) };
 }
 
 function isCanonicalEntry(entry: SessionEntry): boolean {
@@ -177,24 +168,33 @@ function resolveCheckpointObjective(
 ): unknown {
   if (!isRecord(data) || !Object.hasOwn(data, "objectiveEntryId")) return data;
   if (isRecord(data.goal) && Object.hasOwn(data.goal, "text")) return data;
-  const checkpoint = compactCheckpoint(referenceCheckpoint(data));
+  const checkpoint = compactCheckpoint(readCheckpoint(data));
   if (!checkpoint || !leafId) return undefined;
   const text = referencedObjective(getRawEntries(), leafId, checkpoint.objectiveEntryId, checkpoint.goal.id);
   return text === undefined ? undefined : { ...data, goal: { ...checkpoint.goal, text } };
 }
 
-function referenceCheckpoint(data: unknown) {
-  if (!isRecord(data) || Object.hasOwn(data, "queue") || Object.hasOwn(data, "pendingAction")) return undefined;
+function isUnqueuedState(data: unknown): data is Record<string, unknown> {
+  return (
+    isRecord(data) &&
+    !Object.hasOwn(data, "queue") &&
+    !Object.hasOwn(data, "pendingAction") &&
+    !Object.hasOwn(data, "pendingUnshift")
+  );
+}
+
+function readCheckpoint(data: unknown) {
+  if (!isUnqueuedState(data) || Object.hasOwn(data, "goals")) return undefined;
   const goal = data.goal;
-  if (!isRecord(goal) || goal.status === "queued" || goal.status === "complete") return undefined;
+  if (!isRecord(goal) || goal.status === "complete") return undefined;
   return { goal, objectiveEntryId: data.objectiveEntryId };
 }
 
-function fullReferenceSource(goal: Record<string, unknown> | undefined) {
+function fullCheckpointGoal(goal: Record<string, unknown> | undefined) {
   return goal && Object.hasOwn(goal, "text") && isStoredGoal(goal) ? goal : undefined;
 }
 
-function compactCheckpoint(checkpoint: ReturnType<typeof referenceCheckpoint>) {
+function compactCheckpoint(checkpoint: ReturnType<typeof readCheckpoint>) {
   if (!checkpoint) return undefined;
   const { goal, objectiveEntryId } = checkpoint;
   if (typeof objectiveEntryId !== "string" || !objectiveEntryId) return undefined;
@@ -219,11 +219,11 @@ function referencedObjective(
     if (text === undefined) {
       if (entry.id === sourceId) {
         if (!isCanonicalEntry(entry)) return undefined;
-        const source = fullReferenceSource(referenceCheckpoint(entry.data)?.goal);
+        const source = fullCheckpointGoal(readCheckpoint(entry.data)?.goal);
         if (source?.id !== goalId) return undefined;
         text = source.text;
       } else if (isCanonicalEntry(entry)) {
-        const checkpoint = compactCheckpoint(referenceCheckpoint(entry.data));
+        const checkpoint = compactCheckpoint(readCheckpoint(entry.data));
         if (checkpoint?.objectiveEntryId !== sourceId || checkpoint.goal.id !== goalId) return undefined;
       }
     }
@@ -234,84 +234,14 @@ function referencedObjective(
   return text;
 }
 
-function loadCanonicalGoalState(data: unknown): LoadedGoalState {
-  if (!isRecord(data)) return emptyGoalState();
-  const rawGoal = data.goal;
-  if (rawGoal !== null && !isStoredGoal(rawGoal)) return emptyGoalState();
-  const rawQueue = Object.hasOwn(data, "queue") ? data.queue : undefined;
-  if (rawQueue !== undefined && (!Array.isArray(rawQueue) || !rawQueue.every(isQueueGoal))) {
-    return emptyGoalState();
-  }
-  const pendingAction = Object.hasOwn(data, "pendingAction")
-    ? normalizeCanonicalPendingAction(data.pendingAction)
-    : undefined;
-  if (Object.hasOwn(data, "pendingAction") && !pendingAction) return emptyGoalState();
-  const hasQueueFields = rawQueue !== undefined || pendingAction !== undefined;
-  if (hasQueueFields || (isStoredGoal(rawGoal) && rawGoal.status === "queued")) {
-    return legacyQueueState({
-      retainedGoals: countCanonicalLegacyGoals(rawGoal, rawQueue, pendingAction),
-    });
-  }
-
-  let goal = rawGoal === null || !isCanonicalGoal(rawGoal) ? undefined : normalizeLoadedGoal(rawGoal);
-  if (goal?.status === "complete") goal = undefined;
-  return { goal, legacyQueueState: undefined };
-}
-
-function countCanonicalLegacyGoals(
-  goal: unknown,
-  queue: LegacyStoredGoal[] | undefined,
-  pendingAction: { kind: string } | undefined,
-) {
-  let count = isStoredGoal(goal) && goal.status !== "complete" ? 1 : 0;
-  count += (queue ?? []).filter((queuedGoal) => queuedGoal.status !== "complete").length;
-  if (pendingAction?.kind === "prioritize") count += 1;
-  return count;
-}
-
-function normalizeCanonicalPendingAction(value: unknown): { kind: string } | undefined {
-  if (!isRecord(value)) return undefined;
-  if (value.kind === "prioritize" && validObjective(value.objective)) return { kind: "prioritize" };
-  if (
-    value.kind === "advance" &&
-    typeof value.goalId === "string" &&
-    value.goalId.trim() &&
-    (value.reason === "complete" || value.reason === "skip") &&
-    validObjective(value.completedText)
-  ) {
-    return { kind: "advance" };
-  }
-  return undefined;
-}
-
-function loadLegacyGoalsState(data: unknown): LoadedGoalState {
-  if (!isRecord(data)) return emptyGoalState();
-  let rawGoals: LegacyStoredGoal[];
-  if (Array.isArray(data.goals)) {
-    if (!data.goals.every(isStoredGoal)) return emptyGoalState();
-    rawGoals = data.goals.filter((goal) => goal.status !== "complete");
-  } else if (isStoredGoal(data.goal) && data.goal.status !== "complete") {
-    rawGoals = [data.goal];
-  } else {
-    rawGoals = [];
-  }
-  const pendingAction = normalizeLegacyPendingPrioritize(data.pendingUnshift);
-  const onlyGoal = rawGoals.length === 1 ? rawGoals[0] : undefined;
-  if (onlyGoal && isCanonicalGoal(onlyGoal) && pendingAction === undefined) {
-    return {
-      goal: normalizeLoadedGoal(onlyGoal),
-      legacyQueueState: undefined,
-    };
-  }
-  if (rawGoals.length === 0 && pendingAction === undefined) return emptyGoalState();
-  return legacyQueueState({
-    retainedGoals: rawGoals.length + (pendingAction ? 1 : 0),
-  });
-}
-
-function normalizeLegacyPendingPrioritize(value: unknown): { objective: string } | undefined {
-  if (!isRecord(value) || !validObjective(value.objective)) return undefined;
-  return { objective: value.objective };
+function loadLegacyGoal(data: unknown): ActiveGoal | undefined {
+  if (!isUnqueuedState(data)) return undefined;
+  const plural = Object.hasOwn(data, "goals");
+  if (plural && Object.hasOwn(data, "goal")) return undefined;
+  const goals = plural ? data.goals : [data.goal];
+  if (!Array.isArray(goals) || !goals.every(isStoredGoal)) return undefined;
+  const unfinished = goals.filter((goal) => goal.status !== "complete");
+  return unfinished.length === 1 ? normalizeLoadedGoal(unfinished[0]) : undefined;
 }
 
 function validObjective(value: unknown): value is string {
@@ -370,7 +300,7 @@ function readState(): Record<string, unknown> {
   }
 }
 
-function isStoredGoal(value: unknown): value is LegacyStoredGoal {
+function isStoredGoal(value: unknown): value is ActiveGoal {
   return isRecord(value) && validObjective(value.text) && hasStoredGoalFields(value);
 }
 
@@ -380,7 +310,7 @@ function hasStoredGoalFields(value: Record<string, unknown>): value is Record<st
     Boolean(value.id) &&
     value.id === value.id.trim() &&
     typeof value.status === "string" &&
-    ["active", "queued", "paused", "blocked", "usage_limited", "budget_limited", "complete"].includes(value.status) &&
+    ["active", "paused", "blocked", "usage_limited", "budget_limited", "complete"].includes(value.status) &&
     typeof value.startedAt === "number" &&
     typeof value.updatedAt === "number" &&
     typeof value.iteration === "number" &&
@@ -392,28 +322,6 @@ function hasStoredGoalFields(value: Record<string, unknown>): value is Record<st
   );
 }
 
-function isCanonicalGoal(goal: LegacyStoredGoal): goal is ActiveGoal {
-  return goal.status !== "queued";
-}
-
-function isQueueGoal(value: unknown): value is LegacyStoredGoal {
-  return isStoredGoal(value) && value.status !== "complete";
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function emptyGoalState(): LoadedGoalState {
-  return {
-    goal: undefined,
-    legacyQueueState: undefined,
-  };
-}
-
-function legacyQueueState(legacyQueue: LegacyQueueState): LoadedGoalState {
-  return {
-    goal: undefined,
-    legacyQueueState: legacyQueue,
-  };
 }

@@ -19,13 +19,7 @@ import {
   hasInactiveGoalContextContract,
 } from "./goal-contract.js";
 import { appendGoalPromptMarker, extractContinuationMarker, extractGoalPromptMarker } from "./markers.js";
-import {
-  type ActiveGoal,
-  clearLegacyPersistedGoal,
-  type LegacyQueueState,
-  type SafetyPauseCause,
-  serializeGoalState,
-} from "./persistence.js";
+import { type ActiveGoal, clearLegacyPersistedGoal, type SafetyPauseCause, serializeGoalState } from "./persistence.js";
 import { buildContinuePrompt, type GoalStatus } from "./prompts.js";
 import { nextToolFreeRepeatState, resetGoalSafetyEpoch } from "./safety.js";
 
@@ -170,8 +164,6 @@ interface GoalTerminalDetails {
 export interface GoalSettingsRuntimeSnapshot {
   settings: GoalSettings;
   activeGoal?: ActiveGoal;
-  legacyQueueState?: LegacyQueueState;
-  legacyExperimentalGoalsSetting: boolean;
   continuationIntent?: ContinuationTicket;
   continuationDelivery?: ContinuationTicket;
   goalRecovery?: GoalRecovery;
@@ -234,8 +226,6 @@ export class GoalRuntime {
   private settingsStatePublications?: GoalStateSnapshot[];
   private settingsCommitEffects?: Array<() => void>;
   readonly usageLimitRecovery: UsageLimitRecovery;
-  legacyQueueState?: LegacyQueueState;
-  legacyExperimentalGoalsSetting = false;
   completionStatusTimer?: NodeJS.Timeout;
   private continuationDispatchTimer?: NodeJS.Timeout;
   private readonly goalWaitTimer = new GoalWaitTimer();
@@ -338,10 +328,6 @@ export class GoalRuntime {
     const owner = this.workflowOwner;
     this.workflowMutex.release(owner);
     if (!this.workflowMutex.isOwner(owner)) this.workflowOwner = undefined;
-  }
-
-  hasLegacyQueueInterface() {
-    return this.legacyExperimentalGoalsSetting || this.legacyQueueState !== undefined;
   }
 
   setGoalStateSink(sink: ((snapshot: GoalStateSnapshot) => void) | undefined) {
@@ -1422,7 +1408,6 @@ export class GoalRuntime {
     this.clearBudgetWrapUp();
     this.clearStaleGoalToolCallBlock();
     this.activeGoal = undefined;
-    this.legacyQueueState = undefined;
     this.clearPersistedGoal(ctx.cwd, clearedGoal, reason);
     ctx.ui.setStatus(STATUS_KEY, undefined);
     if (releaseWorkflow) this.releaseWorkflow();
@@ -1432,8 +1417,6 @@ export class GoalRuntime {
     return {
       settings: structuredClone(this.settings),
       activeGoal: this.activeGoal ? structuredClone(this.activeGoal) : undefined,
-      legacyQueueState: this.legacyQueueState ? structuredClone(this.legacyQueueState) : undefined,
-      legacyExperimentalGoalsSetting: this.legacyExperimentalGoalsSetting,
       continuationIntent: this.continuationIntent ? structuredClone(this.continuationIntent) : undefined,
       continuationDelivery: this.continuationDelivery ? structuredClone(this.continuationDelivery) : undefined,
       goalRecovery: this.goalRecovery ? structuredClone(this.goalRecovery) : undefined,
@@ -1452,8 +1435,6 @@ export class GoalRuntime {
     }
     this.settings = structuredClone(snapshot.settings);
     this.activeGoal = snapshot.activeGoal ? structuredClone(snapshot.activeGoal) : undefined;
-    this.legacyQueueState = snapshot.legacyQueueState ? structuredClone(snapshot.legacyQueueState) : undefined;
-    this.legacyExperimentalGoalsSetting = snapshot.legacyExperimentalGoalsSetting;
     this.continuationIntent = snapshot.continuationIntent ? structuredClone(snapshot.continuationIntent) : undefined;
     this.continuationDelivery = snapshot.continuationDelivery
       ? structuredClone(snapshot.continuationDelivery)
