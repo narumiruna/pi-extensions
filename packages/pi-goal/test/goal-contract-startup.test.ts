@@ -166,7 +166,7 @@ for (const order of ["before", "after"] as const) {
       const continuation = requests
         .flatMap((request) => request.messages)
         .map((message) => text(message as { content: unknown }))
-        .find((content) => content.startsWith("Continue the active /goal until it is complete:"));
+        .find((content) => content.startsWith("Continue the active goal until it is complete:"));
       assert.ok(continuation);
       assert.ok(continuation.includes(objective));
       assert.ok(continuation.includes("Goal-mode rules:"));
