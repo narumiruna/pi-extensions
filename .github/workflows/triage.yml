@@ -31,7 +31,7 @@ jobs:
 
       - name: Persist refreshed credentials
         if: always() && steps.triage.outcome != 'skipped'
-        uses: narumiruna/pi-actions/persist-auth@b77cbf5e755b85751c35113ce9cda09b077c500f
+        uses: narumiruna/pi-actions/persist-auth@c76f7788fbb270cd330a983e2aa4063915ae7a3c
         with:
           auth-file: ${{ runner.temp }}/pi-triage-auth/auth.json
           auth-json: ${{ secrets.PI_AUTH_JSON }}
