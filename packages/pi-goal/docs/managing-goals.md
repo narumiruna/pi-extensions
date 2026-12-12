@@ -2,7 +2,7 @@
 
 [Back to README](../README.md)
 
-Pi Goal no longer restores goals from `~/.pi/agent/pi-goal-state.json`. Copy your objective from that file before starting a Goal or running `/goal clear`. A failed start or `/goal clear` can delete the entry for your working directory.
+Pi Goal no longer restores goals from `<getAgentDir()>/pi-goal-state.json` (normally `~/.pi/agent/pi-goal-state.json`). Copy your objective from that file before starting a Goal or running `/goal clear`. A failed start or `/goal clear` can delete the entry for your working directory.
 
 The standalone `pi-goals` experiment used a different session format. The experimental ordered queue has been removed. Combine the remaining tasks into one objective with `/goal <objective>`. To reprioritize an existing goal, use `/goal edit` and specify which work not to repeat:
 
