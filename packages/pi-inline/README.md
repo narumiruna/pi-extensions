@@ -12,6 +12,7 @@ Style badges and preview local file citations in Pi's terminal transcript withou
 - Display decorative badges, linked badges, and local Markdown links in user and assistant messages.
 - Hover over a file link in fullscreen mode to preview local text files, including files outside the workspace, or workspace images.
 - Copy local Markdown destinations and whole code blocks with fullscreen copy buttons.
+- Drag to copy quoted text with or without Markdown quote markers in fullscreen mode.
 - Drag to select a rectangle of Markdown table cells in fullscreen mode.
 - Turn on filename lookup for wikilinks in the current session.
 - Edit or turn off the system prompt hint for badges and file citations.
@@ -65,13 +66,24 @@ such as `#L12`. This does not open or read the file. Click the label or badge
 to open the link, or hover over it to preview supported files. Click **📋**
 below a fenced code block to copy the source without fences or display wrapping.
 
+In fullscreen mode, where you start a drag inside a blockquote determines what
+you copy. Drag from **text** for plain text, or from any **│** border to keep
+the Markdown quote levels. For example, dragging across the words in
+`│ │ Use WASD` copies `Use WASD`. Dragging from either border to the final
+letter copies `> > Use WASD`. Drag vertically along the border to include both
+the first and last rows. Both directions work. Inline keeps paragraph breaks
+and joins lines wrapped to fit the terminal. It copies displayed text, not
+the Markdown source of links or emphasis.
+
 Drag from one cell to another inside the same table to select whole cells.
-Pi uses the same highlight as for ordinary text selection. When Pi's
-**Copy on select** (`fullscreenCopyOnSelect`) is on, releasing the mouse
-copies the selection and shows `Copied!` on success. When it is off, releasing
-keeps the highlight without copying. Redrawing an unchanged table keeps the
-selection. The clipboard contains one line per selected table row and a tab
-between columns, without grid lines or display wrapping.
+The clipboard contains one line per selected table row and a tab between
+columns, without grid lines or display wrapping.
+
+Both quote and table selections use Pi's normal highlight. When **Copy on
+select** (`fullscreenCopyOnSelect`) is on, releasing the mouse copies the
+selection and shows `Copied!` on success. When it is off, releasing keeps the
+highlight for manual copying. Redrawing an unchanged quote or table keeps
+the selection.
 
 ## 💬 Commands
 
@@ -183,13 +195,18 @@ turning it off does not remove text from earlier requests or stored history.
   and apply to finished user and assistant messages. In regular mode or when
   Pi does not expose fullscreen viewport and selection information, the
   extension leaves native selection unchanged and retains the saved settings.
+- Quote selection requires fullscreen mouse reporting. Keep the drag inside
+  one top-level blockquote in a finished user or assistant message. Nested
+  quotes and paragraphs are supported. Other blocks inside a quote (such as
+  lists, tables or code), layouts that cannot be matched to the rendered
+  message, and drags outside the quote use Pi's native selection.
 - Table selection applies to top-level Markdown tables in finished user and
   assistant messages. Drag from inside one cell to a cell in the same table.
   Drags across tables or outside the table, unrendered grids, and unsupported
   Pi fullscreen renderers use native text selection instead. Table selection
   requires fullscreen SGR mouse reporting. It was tested with Pi 1.8.0 and
   1.9.1. Regular mode is unchanged. If you switch to fullscreen during a
-  session, run `/reload` to enable table selection on the new renderer.
+  session, run `/reload` to enable quote and table selection on the new renderer.
 - Block copying applies to complete, nonempty fenced blocks at the top level.
   If decoration would change the original rendering, the extension leaves the
   code block unchanged. Buttons need enough room for their label.
