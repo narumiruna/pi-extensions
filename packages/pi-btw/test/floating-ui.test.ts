@@ -1122,6 +1122,47 @@ for (const answering of [false, true]) {
   });
 }
 
+test.for([
+  { blocked: ["shift+left"], ignored: `${ESC}[C`, resize: "D", move: "w", width: 71, moved: { col: 15, row: 3 } },
+  { blocked: [], ignored: "d", resize: `${ESC}[1;2:2D`, move: `${ESC}[1;1:2D`, width: 69, moved: { col: 14, row: 4 } },
+] as const)(
+  "BTW adjusts with the reachable direction set when $blocked is reserved",
+  ({ blocked, ignored, resize, move, width, moved }) => {
+    const bindings = new KeybindingsManager(TUI_KEYBINDINGS, { "tui.select.confirm": [...blocked] });
+    const h = harness("regular", bindings);
+    try {
+      const frame = new BtwFloatingFrame(h.parent, theme, bindings, () => {}, { moveResizeWindow: "f10" });
+      const received: string[] = [];
+      frame.setPage({ render: () => [], invalidate() {}, handleInput: (data) => received.push(data) });
+      for (const key of [F10, `${ESC}[21;1:2~`, ignored, resize]) frame.handleInput(key);
+      assert.equal(frame.overlayOptions.width, width);
+      assert.equal(frame.movedPosition, undefined);
+      frame.handleInput(move);
+      assert.deepEqual(frame.movedPosition, moved);
+      frame.handleInput(ESC);
+      frame.handleInput("w");
+      assert.deepEqual(received, ["w"]);
+    } finally {
+      h.dispose();
+    }
+  },
+);
+
+test("BTW leaves adjustment disabled when neither direction set is reachable", () => {
+  const keys = new KeybindingsManager(TUI_KEYBINDINGS, { "tui.select.confirm": ["left", "w"] });
+  const h = harness("regular", keys);
+  try {
+    const frame = new BtwFloatingFrame(h.parent, theme, keys, () => {}, { moveResizeWindow: "f10" });
+    const received: string[] = [];
+    frame.setPage({ render: () => [], invalidate() {}, handleInput: (data) => received.push(data) });
+    for (const key of [F10, "s", `${ESC}[C`]) frame.handleInput(key);
+    assert.deepEqual(received, [F10, "s", `${ESC}[C`]);
+    assert.equal(frame.movedPosition, undefined);
+  } finally {
+    h.dispose();
+  }
+});
+
 test("floating geometry has no implicit move or minimize keys", () => {
   const h = harness("regular");
   try {

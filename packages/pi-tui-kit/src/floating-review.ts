@@ -12,7 +12,7 @@ import { keysOverlap, usesDisambiguatedKeyProtocol } from "./components/key-matc
 import { safeMenuText } from "./components/rendering.js";
 import { createReviewComponent, type ReviewOptions } from "./components/review.js";
 import { createFloatingFocus, isMountedComponent } from "./floating-focus.js";
-import { FloatingFrame } from "./floating-frame.js";
+import { FloatingFrame, floatingFocusStyles } from "./floating-frame.js";
 
 const MIN_FLOATING_SIZE = { columns: 24, rows: 5 };
 const EDITOR_AND_FOOTER_ROWS = 6;
@@ -82,8 +82,7 @@ export function createFloatingReview(
     },
     minSize: MIN_FLOATING_SIZE,
     requestRender: () => tui.requestRender(),
-    styleBorder: (text) => theme.fg(frame.focused ? "accent" : "border", text),
-    styleTitle: (text) => theme.fg("muted", frame.focused ? theme.bold(text) : text),
+    ...floatingFocusStyles(theme, () => frame.focused),
     title: () => ` ${title}${switchKey ? ` · ${switchKey} focus` : ""}`,
     focusOnDrag: true,
     controls: tui.mode === "fullscreen" ? { close, styleButton: (text) => theme.fg("text", text) } : undefined,

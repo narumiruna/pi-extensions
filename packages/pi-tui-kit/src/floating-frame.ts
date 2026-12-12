@@ -1,6 +1,8 @@
+import type { Theme } from "@earendil-works/pi-coding-agent";
 import {
   type Component,
   type Focusable,
+  type KeyId,
   type OverlayOptions,
   type TuiMouseEvent,
   type TuiMouseEventResult,
@@ -46,6 +48,36 @@ export interface FloatingFrameOptions {
     handleInput?(data: string): void;
     handleMouse?(event: TuiMouseEvent): TuiMouseEventResult | undefined;
   };
+}
+
+export function floatingFocusStyles(
+  theme: Pick<Theme, "fg" | "bold">,
+  isFocused: () => boolean,
+): Pick<FloatingFrameOptions, "styleBorder" | "styleTitle"> {
+  return {
+    styleBorder: (text) => theme.fg(isFocused() ? "accent" : "border", text),
+    styleTitle: (text) => theme.fg("muted", isFocused() ? theme.bold(text) : text),
+  };
+}
+
+const ARROWS = ["left", "right", "up", "down"] as const;
+const STEPS = [
+  [-1, 0],
+  [1, 0],
+  [0, -1],
+  [0, 1],
+] as const;
+
+export function matchFloatingAdjustment(
+  data: string,
+  matches: (data: string, key: KeyId) => boolean,
+  keys: typeof ARROWS | readonly ["a", "d", "w", "s"] = ARROWS,
+): { kind: "move" | "resize"; dx: number; dy: number } | undefined {
+  for (const [index, [dx, dy]] of STEPS.entries()) {
+    const key = keys[index];
+    if (matches(data, `shift+${key}`)) return { kind: "resize", dx, dy };
+    if (matches(data, key)) return { kind: "move", dx, dy };
+  }
 }
 
 type ResizeDirection = -1 | 0 | 1;
