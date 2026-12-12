@@ -1123,7 +1123,41 @@ Pass `controls: { close }` to add minimize, maximize, and close buttons to the t
 
 Use `frame.toggleMinimized()` and `frame.toggleMaximized()` for consumer-owned keyboard shortcuts. Read `frame.mode` to adjust hints for `"normal"`, `"minimized"`, or `"maximized"`. The minimized bar stays at the bottom, retains overlay focus, and gives the hidden body no render or input and a zero-sized viewport. Restore returns to the previous mode without remounting the body. Maximizing fills the available area and preserves the normal window's rectangle for restoration, clamped to the current terminal size. Moving and resizing are limited to normal mode.
 
-BTW and the Kit Showcase use the controls; Plan Mode uses the frame without them for a passive read-only preview. Each consumer owns its visibility and data lifecycle. After building all three packages, run `node test/floating-frame-artifact-smoke.mjs` from the repository root to verify the installed export and both generated floating paths in an isolated test terminal.
+BTW, floating document reviews and the Kit Showcase use the controls. Plan Mode uses the frame without them for a passive read-only preview. Each consumer owns its visibility and data lifecycle.
+
+#### Optional focus styles and keyboard adjustment
+
+The `@narumitw/pi-tui-kit/floating-frame` entry also exports two independent helpers. Neither changes the defaults of `FloatingFrame`.
+
+```ts
+import type { Theme } from "@earendil-works/pi-coding-agent";
+import { matchesKey } from "@earendil-works/pi-tui";
+import {
+  FloatingFrame, floatingFocusStyles, matchFloatingAdjustment, type FloatingFrameOptions,
+} from "@narumitw/pi-tui-kit/floating-frame";
+
+function createWindow(theme: Theme, options: Omit<FloatingFrameOptions, "styleBorder" | "styleTitle">) {
+  const frame: FloatingFrame = new FloatingFrame({
+    ...options,
+    ...floatingFocusStyles(theme, () => frame.focused),
+  });
+  return frame;
+}
+
+// Call only for input that the window owns in adjustment mode.
+function adjust(frame: FloatingFrame, data: string) {
+  const step = matchFloatingAdjustment(data, matchesKey);
+  if (step) frame[step.kind](step.dx, step.dy);
+}
+```
+
+- `floatingFocusStyles(theme, isFocused)` returns only `styleBorder` and `styleTitle`. Each call reads the current focus and theme methods. The border uses `accent` when focused and `border` otherwise. The title uses `muted` and is bold only when focused. BTW and floating document reviews share these styles, not their titles or controls. Plan Mode keeps its own status and adjustment hints.
+- `matchFloatingAdjustment(data, matchesKey, keys?)` uses the caller's Pi TUI matcher. The default keys are `["left", "right", "up", "down"]`. To use WASD instead, pass `["a", "d", "w", "s"]` in that order. The first match wins, checking Shift before the plain key for each direction. The result is `{ kind: "resize" | "move", dx, dy }` for one cell, or `undefined`. The helper does not consume input or change the frame.
+- The caller owns conflicts, repeat and paste handling, adjustment mode, and position storage. [BTW](../../pi-btw/docs/workflows.md) can fall back to WASD; [Plan Mode](../../pi-plan-mode/docs/settings.md) uses arrows only. Files and Sync do not enable keyboard adjustment.
+
+For a physical terminal check, switch between light and dark themes, transfer focus, and narrow the window. Check the border, title weight and buttons, then try Shift+arrow in adjustment mode. Simulated terminals cannot verify local fonts, palettes or key encoding. Follow [coordinated releases](../../../docs/coordinated-releases.md) for dependency floors and Kit-first publication after explicit approval.
+
+After building Kit, BTW and Plan Mode, run `node test/floating-frame-artifact-smoke.mjs` from the repository root to verify the installed exports and both generated floating paths in an isolated test terminal.
 
 ### Fullscreen terminal handoff
 
@@ -1259,6 +1293,7 @@ Consumer fixtures continue to own domain state, persistence, generation checks, 
 - `createEditorStatusView` — applies session-local manual modes and explicitly armed one-shot compaction; its focused subpath is `editor-status-view`.
 - `createEditorStatusCollection` — holds bounded whole-snapshot items with independent presentation controls; its focused subpath is `editor-status-collection`.
 - `createEditorStatusPublisher`, `createEditorStatusView`, and `createEditorStatusCollection` — optional [owner-local presentation helpers](./editor-status-presentation.md); each has a focused subpath with the corresponding `editor-status-*` name; publication uses only the shared display helpers and Pi TUI at runtime.
+- `floatingFocusStyles()` and `matchFloatingAdjustment()` — optional [floating frame helpers](#optional-focus-styles-and-keyboard-adjustment) exported by `@narumitw/pi-tui-kit/floating-frame` only.
 - `HorizontalRule` — renders a full-width or inset horizontal divider with an optional sanitized and aligned label plus render-time style callbacks.
 - `renderBoundedFrame()` and `BoundedFrameOptions` — frame preformatted rows within explicit width and height budgets, with caller-owned content priorities and no input or lifecycle ownership.
 - `renderBoundedFrameLayout()`, `BoundedFrameLayout`, and `BoundedFrameContentRow` — provide the same frame with original content indexes for caller-owned coordinate mapping.

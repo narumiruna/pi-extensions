@@ -1,8 +1,76 @@
 import assert from "node:assert/strict";
-import { CURSOR_MARKER, TuiAltScreen, TuiMainScreen, type TuiMouseEvent, visibleWidth } from "@earendil-works/pi-tui";
+import {
+  CURSOR_MARKER,
+  matchesKey,
+  TuiAltScreen,
+  TuiMainScreen,
+  type TuiMouseEvent,
+  visibleWidth,
+} from "@earendil-works/pi-tui";
 import { test } from "vitest";
-import { FloatingFrame } from "../src/floating-frame.js";
+import { FloatingFrame, floatingFocusStyles, matchFloatingAdjustment } from "../src/floating-frame.js";
 import { FullscreenTerminal } from "../src/testing/fullscreen-harness.js";
+import { rendererTheme } from "./fixtures/renderer-theme.js";
+
+test("floating focus styles read the current theme and focus on every render", () => {
+  const theme = rendererTheme("dark");
+  theme.bold = (text) => `\x1b[1m${text}\x1b[22m`;
+  theme.fg = (role, text) => `\x1b[${role === "accent" ? 36 : role === "border" ? 37 : 35}m${text}\x1b[39m`;
+  const frame: FloatingFrame = new FloatingFrame({
+    getTerminalSize: () => ({ columns: 32, rows: 12 }),
+    initialBounds: () => ({ col: 0, row: 0, width: 28, height: 8 }),
+    minSize: { columns: 24, rows: 5 },
+    requestRender() {},
+    ...floatingFocusStyles(theme, () => frame.focused),
+    title: () => " README.md",
+    controls: { close() {} },
+    body: { render: () => [], invalidate() {} },
+  });
+  const header = () => {
+    const line = frame.render(frame.bounds.width)[0];
+    assert.equal(visibleWidth(line), frame.bounds.width);
+    return line;
+  };
+  frame.focused = true;
+  const focused = header();
+  assert.ok(focused.includes(theme.fg("accent", "╭╴") + theme.fg("muted", theme.bold(" README.md"))));
+  frame.focused = false;
+  assert.ok(header().includes(theme.fg("border", "╭╴") + theme.fg("muted", " README.md")));
+  frame.focused = true;
+  frame.toggleMinimized();
+  assert.ok(header().includes(theme.fg("accent", "╶")));
+  frame.toggleMinimized();
+  assert.equal(header(), focused);
+  const light = rendererTheme("light");
+  theme.fg = light.fg.bind(light);
+  frame.invalidate();
+  assert.ok(header().includes(light.fg("accent", "╭╴") + light.fg("muted", theme.bold(" README.md"))));
+});
+
+const WASD = ["a", "d", "w", "s"] as const;
+
+test.for([
+  { arrow: "D", letter: "a", dx: -1, dy: 0 },
+  { arrow: "C", letter: "d", dx: 1, dy: 0 },
+  { arrow: "A", letter: "w", dx: 0, dy: -1 },
+  { arrow: "B", letter: "s", dx: 0, dy: 1 },
+])("floating adjustments move and resize by ($dx, $dy) with only the selected keys", ({ arrow, letter, dx, dy }) => {
+  const move = { kind: "move", dx, dy };
+  const resize = { kind: "resize", dx, dy };
+  assert.deepEqual(matchFloatingAdjustment(`\x1b[${arrow}`, matchesKey), move);
+  assert.deepEqual(matchFloatingAdjustment(`\x1b[1;2${arrow}`, matchesKey), resize);
+  assert.deepEqual(matchFloatingAdjustment(letter, matchesKey, WASD), move);
+  assert.deepEqual(matchFloatingAdjustment(letter.toUpperCase(), matchesKey, WASD), resize);
+  assert.equal(matchFloatingAdjustment(letter, matchesKey), undefined);
+  assert.equal(matchFloatingAdjustment(`\x1b[1;2${arrow}`, matchesKey, WASD), undefined);
+});
+
+test("floating adjustment uses the caller's matcher and checks Shift before the plain key in each direction", () => {
+  const match = (data: string, key: string) => data === "custom" && ["left", "shift+left", "right"].includes(key);
+  assert.deepEqual(matchFloatingAdjustment("custom", match), { kind: "resize", dx: -1, dy: 0 });
+  assert.equal(matchFloatingAdjustment("\x1b[D", match), undefined);
+  assert.equal(matchFloatingAdjustment("?", matchesKey), undefined);
+});
 
 for (const Renderer of [TuiMainScreen, TuiAltScreen]) {
   test(`${Renderer.name}: passive and capturing frames share native focus and restore only owned input`, () => {

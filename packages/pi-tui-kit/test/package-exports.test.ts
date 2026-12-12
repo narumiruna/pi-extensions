@@ -200,7 +200,11 @@ test("built package entrypoints resolve their documented exports", async (t) => 
   assert.deepEqual(Object.keys(customInteraction), ["runCustomInteraction"]);
   assert.deepEqual(Object.keys(documentReview), ["runDocumentReview"]);
   assert.deepEqual(Object.keys(editorStatusWidget), ["EditorStatusWidget"]);
-  assert.deepEqual(Object.keys(floatingFrame), ["FloatingFrame"]);
+  assert.deepEqual(Object.keys(floatingFrame).sort(), [
+    "FloatingFrame",
+    "floatingFocusStyles",
+    "matchFloatingAdjustment",
+  ]);
   assert.deepEqual(Object.keys(fullscreenHandoff), ["createFullscreenHandoff"]);
   assert.deepEqual(Object.keys(interactionHints), ["formatInteractionHints"]);
   assert.deepEqual(Object.keys(liveChoice), ["runLiveChoice"]);
@@ -230,10 +234,15 @@ test("built package entrypoints resolve their documented exports", async (t) => 
       `import { runCustomInteraction, type RunCustomInteractionResult } from "@narumitw/pi-tui-kit/custom-interaction";\n` +
       `import { runDocumentReview, type DocumentReviewConfirmation, type DocumentCopyAction as FocusedCopyAction, type DocumentCopyContext as FocusedCopyContext } from "@narumitw/pi-tui-kit/document-review";\n` +
       `import { EditorStatusWidget } from "@narumitw/pi-tui-kit/editor-status-widget";\n` +
-      `import { FloatingFrame, type FloatingViewport, type FloatingFrameOptions } from "@narumitw/pi-tui-kit/floating-frame";\n` +
+      `import { FloatingFrame, floatingFocusStyles, matchFloatingAdjustment, type FloatingViewport, type FloatingFrameOptions } from "@narumitw/pi-tui-kit/floating-frame";\n` +
+      `import { matchesKey } from "@earendil-works/pi-tui";\n` +
+      `declare const activeTheme: Theme;\n` +
       `declare const floatingOptions: FloatingFrameOptions;\n` +
       `const floating: import("@narumitw/pi-tui-kit").FloatingFrame = new FloatingFrame(floatingOptions);\n` +
       `const viewport: FloatingViewport = floating.viewport; floating.move(1, 1); floating.resize(1, 1); void viewport;\n` +
+      `const styled: FloatingFrame = new FloatingFrame({ ...floatingOptions, ...floatingFocusStyles(activeTheme, () => styled.focused) });\n` +
+      `const step = matchFloatingAdjustment("a", matchesKey, ["a", "d", "w", "s"]);\n` +
+      `if (step) floating[step.kind](step.dx, step.dy);\n` +
       `import { createFullscreenHandoff, type FullscreenHandoff, type FullscreenHandoffOptions } from "@narumitw/pi-tui-kit/fullscreen-handoff";\n` +
       `declare const parent: import("@earendil-works/pi-tui").TUI;\n` +
       `const handoffOptions: FullscreenHandoffOptions = { isCurrent: () => true, canRestoreParent: () => true };\n` +

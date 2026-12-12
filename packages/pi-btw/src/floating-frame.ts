@@ -14,7 +14,7 @@ import {
   type TuiMouseEvent,
   type TuiMouseEventResult,
 } from "@earendil-works/pi-tui";
-import { FloatingFrame } from "@narumitw/pi-tui-kit/floating-frame";
+import { FloatingFrame, floatingFocusStyles, matchFloatingAdjustment } from "@narumitw/pi-tui-kit/floating-frame";
 import {
   type BtwKeybindingOverrides,
   BtwPasteGuard,
@@ -38,12 +38,6 @@ const MAXIMIZE_KEYS = ["f5", "f3", "f2"] as const;
 const DIRECTION_SETS = [
   ["left", "right", "up", "down"],
   ["a", "d", "w", "s"],
-] as const;
-const DELTAS = [
-  [-1, 0],
-  [1, 0],
-  [0, -1],
-  [0, 1],
 ] as const;
 const floatingTuis = new WeakSet<TUI>();
 
@@ -85,8 +79,7 @@ export class BtwFloatingFrame implements Component, Focusable {
       },
       minSize: { columns: MIN_WIDTH, rows: MIN_HEIGHT },
       requestRender: () => parent.requestRender(),
-      styleBorder: (line) => theme.fg(this.focused ? "accent" : "border", line),
-      styleTitle: (line) => theme.fg("muted", this.focused ? theme.bold(line) : line),
+      ...floatingFocusStyles(theme, () => this.focused),
       title: () => " BTW",
       focusOnDrag: true,
       controls: {
@@ -219,19 +212,14 @@ export class BtwFloatingFrame implements Component, Focusable {
         this.setAdjusting(false);
         return;
       }
-      for (const [index, direction] of directions.entries()) {
-        const resize = matchesKey(data, `shift+${direction}`);
-        const delta = DELTAS[index];
-        if (delta && (resize || matchesKey(data, direction))) {
-          if (resize) {
-            this.frame.resize(delta[0], delta[1]);
-          } else {
-            const before = this.frame.bounds;
-            this.frame.move(delta[0], delta[1]);
-            this.recordMove(before);
-          }
-          return;
-        }
+      const adjustment = matchFloatingAdjustment(data, matchesKey, directions);
+      if (!adjustment) return;
+      const { kind, dx, dy } = adjustment;
+      if (kind === "resize") this.frame.resize(dx, dy);
+      else {
+        const before = this.frame.bounds;
+        this.frame.move(dx, dy);
+        this.recordMove(before);
       }
     } else {
       this.page?.handleInput?.(data);

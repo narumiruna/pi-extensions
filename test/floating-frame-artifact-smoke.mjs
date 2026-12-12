@@ -62,10 +62,15 @@ await writeFile(
   join(project, "usage.ts"),
   `
 import { FloatingFrame as RootFrame } from '@narumitw/pi-tui-kit';
-import { FloatingFrame, type FloatingFrameOptions, type FloatingViewport } from '@narumitw/pi-tui-kit/floating-frame';
+import { FloatingFrame, floatingFocusStyles, matchFloatingAdjustment, type FloatingFrameOptions, type FloatingViewport } from '@narumitw/pi-tui-kit/floating-frame';
+import { matchesKey } from '@earendil-works/pi-tui';
+declare const theme: import('@earendil-works/pi-coding-agent').Theme;
 declare const options: FloatingFrameOptions;
 const frame: RootFrame = new FloatingFrame(options);
 const viewport: FloatingViewport = frame.viewport;
+const styled: RootFrame = new FloatingFrame({ ...options, ...floatingFocusStyles(theme, () => styled.focused) });
+const step = matchFloatingAdjustment("a", matchesKey, ["a", "d", "w", "s"]);
+if (step) styled[step.kind](step.dx, step.dy);
 frame.move(1, 0);
 frame.resize(0, 1);
 void viewport;
@@ -101,10 +106,17 @@ async function runInstalled() {
   const sdk = await import("@earendil-works/pi-coding-agent");
   const tui = await import("@earendil-works/pi-tui");
   const { FullscreenTerminal } = await import("@narumitw/pi-tui-kit/testing");
-  const { FloatingFrame } = await import("@narumitw/pi-tui-kit/floating-frame");
+  const { FloatingFrame, floatingFocusStyles, matchFloatingAdjustment } = await import(
+    "@narumitw/pi-tui-kit/floating-frame"
+  );
   assert.equal((await import("@narumitw/pi-tui-kit")).FloatingFrame, FloatingFrame);
   const theme = { fg: (_role, text) => text, bg: (_role, text) => text, bold: (text) => text };
   sdk.initTheme("dark");
+  const styles = floatingFocusStyles({ fg: (role, text) => role + text, bold: (text) => `*${text}` }, () => true);
+  assert.equal(styles.styleBorder("│"), "accent│");
+  assert.equal(styles.styleTitle("BTW"), "muted*BTW");
+  assert.deepEqual(matchFloatingAdjustment("\x1b[1;2D", tui.matchesKey), { kind: "resize", dx: -1, dy: 0 });
+  assert.deepEqual(matchFloatingAdjustment("w", tui.matchesKey, ["a", "d", "w", "s"]), { kind: "move", dx: 0, dy: -1 });
 
   for (const name of ["pi-btw", "pi-plan-mode"]) {
     const planning = name === "pi-plan-mode";
