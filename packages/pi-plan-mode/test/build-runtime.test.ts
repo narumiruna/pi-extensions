@@ -31,6 +31,7 @@ const { packageRoot, loadBuilder } = registerRuntimeBuilderContract({
   forbiddenEagerExternals: ["@narumitw/pi-tui-kit"],
   allowedEagerExternals: [
     "@narumitw/pi-tui-kit/editor-status-widget",
+    "@narumitw/pi-tui-kit/input-guard",
     "@narumitw/pi-tui-kit/key-overlap",
     "@narumitw/pi-tui-kit/key-syntax",
     "@narumitw/pi-tui-kit/terminal-document",
@@ -72,6 +73,13 @@ test("generated interactive UI stays loadable with a lazy external questionnaire
     const eager = builder.validateEagerGraph(metadata);
     assert.ok(![...eager.eagerInputs].some((path) => path.endsWith("src/floating-plan-pane.ts")));
     assert.equal(eager.eagerOutputs.has(floatingChunks[0][0]), false);
+    assert.ok(
+      [...eager.eagerOutputs].some((path) =>
+        metadata.outputs?.[path]?.imports?.some(
+          (entry) => entry.external && entry.path === "@narumitw/pi-tui-kit/input-guard",
+        ),
+      ),
+    );
   } finally {
     await rm(root, { force: true, recursive: true });
   }

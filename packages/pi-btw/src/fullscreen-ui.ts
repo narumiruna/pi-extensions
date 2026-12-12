@@ -14,7 +14,6 @@ import {
 } from "./fullscreen-renderer.js";
 import {
   type BtwKeybindingOverrides,
-  BtwPasteGuard,
   getBtwShortcuts,
   resolveBtwShortcuts,
   setBtwHostInputBlockers,
@@ -22,6 +21,7 @@ import {
   setBtwShortcuts,
 } from "./keybindings.js";
 import type { BtwMainThreadUpdateSubscription } from "./main-thread-updates.js";
+import { BtwPasteGuard } from "./paste-guard.js";
 import type { BtwSplitLayout } from "./settings.js";
 import { sanitizeSingleLine } from "./text.js";
 import { type BtwFullscreenLayoutComponent, BtwMainThreadInput, BtwSplitPane } from "./workspace-layout.js";

@@ -528,7 +528,9 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
     if (shortcut) {
       pi.registerShortcut(shortcut, {
         description: "Toggle Plan mode",
-        handler: (ctx) => togglePlanMode(ctx),
+        handler: (ctx) => {
+          if (paneShortcut.allowsModeToggle(ctx)) togglePlanMode(ctx);
+        },
       });
     }
     startupToggleShortcut = shortcut;

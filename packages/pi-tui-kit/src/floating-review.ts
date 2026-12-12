@@ -13,6 +13,7 @@ import { safeMenuText } from "./components/rendering.js";
 import { createReviewComponent, type ReviewOptions } from "./components/review.js";
 import { createFloatingFocus, isMountedComponent } from "./floating-focus.js";
 import { FloatingFrame, floatingFocusStyles } from "./floating-frame.js";
+import { createPasteGuard } from "./input-guard.js";
 
 const MIN_FLOATING_SIZE = { columns: 24, rows: 5 };
 const EDITOR_AND_FOOTER_ROWS = 6;
@@ -53,14 +54,13 @@ export function createFloatingReview(
     focusShortcut && editor && isMountedComponent(tui, editor)
       ? availableFocusKey(tui, focusShortcut, options.keybindings)
       : undefined;
-  let paste = false;
+  const focusInput = createPasteGuard();
+  const frameInput = createPasteGuard();
   const focus =
     editor && (switchKey || tui.mode === "fullscreen")
       ? createFloatingFocus(tui, editor, {
           matchesShortcut(data) {
-            const pasted = paste || data.includes("\x1b[200~");
-            paste = pasted && !data.includes("\x1b[201~");
-            return !pasted && !!switchKey && matchesKey(data, switchKey);
+            return !!switchKey && focusInput(data) === "input" && matchesKey(data, switchKey);
           },
           beforeSwitch(to) {
             if (to === "overlay" && frame.mode === "minimized") frame.toggleMinimized();
@@ -125,6 +125,10 @@ export function createFloatingReview(
       return result?.focus && !mayFocus ? { ...result, focus: false } : result;
     },
     handleInput(data: string) {
+      const kind = frameInput(data);
+      if (frame.mode === "minimized" || !review.searchActive) {
+        if (kind === "paste" || (kind === "prefix" && data !== "\x1b")) return;
+      }
       if (frame.mode !== "minimized") frame.handleInput(data);
       else if (matchesKey(data, "ctrl+c")) close();
       else if (options.keybindings.matches(data, "tui.select.cancel")) {

@@ -33,7 +33,6 @@ import {
 } from "./conversation-chrome.js";
 import { isBtwFloatingTui } from "./floating-frame.js";
 import {
-  BtwPasteGuard,
   type BtwShortcuts,
   btwKeyHasReachableInput,
   getBtwHostInputBlockers,
@@ -41,6 +40,7 @@ import {
   getBtwShortcuts,
   normalizeBtwKey,
 } from "./keybindings.js";
+import { BtwPasteGuard } from "./paste-guard.js";
 import type { BtwThinkingLevel, SideTranscriptItem } from "./side-thread.js";
 import { formatKeyLabel, sanitizeSingleLine } from "./text.js";
 import type { BtwFullscreenLayoutComponent } from "./workspace-layout.js";

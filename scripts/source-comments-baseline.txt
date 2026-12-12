@@ -108,7 +108,6 @@
 "packages/pi-btw/src/keybindings.ts"	188611e2d123ed5522cb5f0fa890bc80ba9ecc791ab119d7f517a43a70e780a6
 "packages/pi-btw/src/keybindings.ts"	1aae94dd054d927fbee3fb070a2af66198eebb17ef20f9bb43e3b363fbb861b3
 "packages/pi-btw/src/keybindings.ts"	1db7e5fc4b03032956eae153a000803b197714ac3a82c1220b54412216776248
-"packages/pi-btw/src/keybindings.ts"	2d16f49db6a66fbad993872acc54fc52b3c0e06a8fa41556fb7e232648ee9701
 "packages/pi-btw/src/keybindings.ts"	3b0a9c1a72d116dc5c52f9ae0cff7a603a12d28a05895a1c1ce56a692e70aea4
 "packages/pi-btw/src/keybindings.ts"	507f6df85dc3805aaf80332c2081b86958bf35820732ea09d98045b59c5a119d
 "packages/pi-btw/src/keybindings.ts"	59fb362a6496e9600d4bffd69b393f2a4046e43ae687fd4d591baf22c4b8a021
@@ -1244,7 +1243,6 @@
 "packages/pi-plan-mode/src/interaction-coordinator.ts"	80b36e6e5b5dfd94da318c92ce63f860e4a2caa80551c0f8a4e13f42777c9910
 "packages/pi-plan-mode/src/interaction-coordinator.ts"	9049a751c6554d32851b39c5792866f0d11bde88d5789c6cc5245d9d7b5e8f5c
 "packages/pi-plan-mode/src/interaction-coordinator.ts"	a33608e20c821b3168597e68cd6fef5da34082360401055f64cd7d931c0363ed
-"packages/pi-plan-mode/src/interaction-coordinator.ts"	aaa320e521d2e752fca249c8cef789847a09cb9c688857ed30bd2ed9657f639c
 "packages/pi-plan-mode/src/message-transform.ts"	1ea55ddda02bf44792e829842c3c83be910769978acf981f5875e8306cf41b3b
 "packages/pi-plan-mode/src/message-transform.ts"	2ce7c7412b822419aedc6c9f99de248c771272a08606249cc1059fe47dde247a
 "packages/pi-plan-mode/src/plan-mode.ts"	230e60491b8d2745bcbe599b8d7a1404f64546bab7ca136b591084e667334f2a

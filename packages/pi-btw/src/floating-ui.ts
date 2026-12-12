@@ -2,7 +2,8 @@ import type { ExtensionCommandContext, KeybindingsManager, Theme } from "@earend
 import type { Component, OverlayHandle, TUI, TuiMainScreen } from "@earendil-works/pi-tui";
 import { createFloatingFocus, isMountedComponent } from "@narumitw/pi-tui-kit/floating-focus";
 import { BtwFloatingFrame, type FloatingPage } from "./floating-frame.js";
-import { type BtwKeybindingOverrides, BtwPasteGuard, getBtwShortcuts } from "./keybindings.js";
+import { type BtwKeybindingOverrides, getBtwShortcuts } from "./keybindings.js";
+import { BtwPasteGuard } from "./paste-guard.js";
 import type { BtwFloatingPosition } from "./settings.js";
 
 function focusedComponent(tui: TUI): Component | null | undefined {

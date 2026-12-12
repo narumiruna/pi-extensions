@@ -117,6 +117,22 @@ test("raw input guard ignores releases, repeats, complete and fragmented pastes"
   assert.equal(guard("\u001bOQ"), true);
 });
 
+test("Plan guards isolate sessions and prioritize Escape only outside a paste in adjustment", () => {
+  const session = createInteractionInputGuard();
+  const adjustment = createInteractionInputGuard(true);
+  assert.equal(session("\x1b"), false);
+  assert.equal(adjustment("\x1b"), true);
+  for (const guard of [session, adjustment]) {
+    for (const data of ["\x1b[2", "00~", "\x1b[201~\x1b[200~", "\x1b", "\x03", "\x1b[20", "1~"]) {
+      assert.equal(guard(data), false);
+    }
+    assert.equal(guard("\x1bOS"), true);
+  }
+  assert.equal(session("\x1b[200~"), false);
+  assert.equal(createInteractionInputGuard()("\x1bOS"), true);
+  assert.equal(adjustment("\x1b"), true);
+});
+
 test("restoration appends once and preserves every prior serialized message", () => {
   const f = fixture();
   const prefix = [

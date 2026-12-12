@@ -40,6 +40,7 @@ export type ReviewOptions<ScreenId extends string, ActionId extends string> = Me
 };
 
 interface ReviewComponent extends MenuScreenComponent, Partial<Focusable> {
+  readonly searchActive: boolean;
   render(width: number, floatingBodyRows?: number): string[];
 }
 
@@ -108,6 +109,9 @@ export function createReviewComponent<ScreenId extends string, ActionId extends 
 
   const component: ReviewComponent = {
     ...(capturesViewportInput ? { capturesViewportInput } : {}),
+    get searchActive() {
+      return search?.active ?? false;
+    },
     render(width, floatingBodyRows) {
       if (!Number.isFinite(width) || width <= 0) {
         mouseLayout = undefined;

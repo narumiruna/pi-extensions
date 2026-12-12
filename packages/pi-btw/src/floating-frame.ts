@@ -17,7 +17,6 @@ import {
 import { FloatingFrame, floatingFocusStyles, matchFloatingAdjustment } from "@narumitw/pi-tui-kit/floating-frame";
 import {
   type BtwKeybindingOverrides,
-  BtwPasteGuard,
   btwKeyHasReachableInput,
   getBtwFloatingShortcutBlockers,
   getBtwShortcuts,
@@ -26,6 +25,7 @@ import {
   setBtwKeybindings,
   setBtwShortcuts,
 } from "./keybindings.js";
+import { BtwPasteGuard } from "./paste-guard.js";
 import type { BtwFloatingPosition } from "./settings.js";
 
 export type FloatingPage = Component & { dispose?(): void; getPrimaryScrollView?(): ScrollView };

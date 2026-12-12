@@ -346,6 +346,24 @@ test.each([
   assert.equal(paneShortcutAvailable({ binding: Array.isArray(binding) ? [...binding] : binding }), available);
 });
 
+test("a fragmented paste cannot toggle Plan mode via the registered editor shortcut", async () => {
+  await withShortcut(KEY, async (f) => {
+    for (const data of ["\x1b[20", "0~", INPUT, "\x1b[201", "~"]) f.terminal.send(data);
+    assert.equal(f.active(), false);
+    f.terminal.send(INPUT);
+    assert.equal(f.active(), true);
+  });
+});
+
+test("a replacement session drops an unfinished paste before the next Plan shortcut", async () => {
+  await withShortcut(KEY, async (f) => {
+    f.terminal.send("\x1b[200~");
+    await f.reload();
+    f.terminal.send(INPUT);
+    assert.equal(f.active(), true);
+  });
+});
+
 test("native editor dispatch switches discussion in both directions without submitting the draft", async () => {
   await withShortcut(undefined, async (f) => {
     await f.runner.getCommand("plan")?.handler("start", f.runner.createCommandContext());
@@ -461,6 +479,7 @@ test("native editor dispatch toggles the pane, not paste, key repeat or dialog f
       press("\u001b[14;1:2~");
       press("\u001b[14;1:3~");
       press(`\u001b[200~hello${key}\nworld\u001b[201~`);
+      for (const part of ["\x1b[20", "0~", key, "\x1b[201", "~"]) press(part);
       assert.doesNotMatch(f.frame(), divider);
       assert.match(f.terminal.editor.getExpandedText(), /hello.*\nworld/u);
       press("\u001b[1;1S");

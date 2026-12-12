@@ -47,9 +47,9 @@ test.for(["floating-frame", "floating-focus"])("%s entry loads only native Pi TU
   assert.ok(imports.every((entry) => entry.external && entry.path === "@earendil-works/pi-tui"));
 });
 
-test("fullscreen handoff entry has no eager runtime dependencies", async () => {
+test.for(["fullscreen-handoff", "input-guard"])("%s entry has no eager runtime dependencies", async (entry) => {
   const result = await build({
-    entryPoints: [path.join(packageRoot, "dist/fullscreen-handoff.js")],
+    entryPoints: [path.join(packageRoot, `dist/${entry}.js`)],
     bundle: true,
     format: "esm",
     platform: "node",
@@ -59,7 +59,7 @@ test("fullscreen handoff entry has no eager runtime dependencies", async () => {
   });
   assert.deepEqual(
     Object.keys(result.metafile.inputs).map((input) => path.basename(input)),
-    ["fullscreen-handoff.js"],
+    [`${entry}.js`],
   );
   assert.deepEqual(
     Object.values(result.metafile.outputs).flatMap((output) => output.imports),
@@ -142,6 +142,10 @@ test("built package entrypoints resolve their documented exports", async (t) => 
   const floatingFrame = await import(floatingFrameSpecifier);
   const fullscreenHandoff = await import(fullscreenHandoffSpecifier);
   const interactionHints = await import(interactionHintsSpecifier);
+  const guardSpecifier = "@narumitw/pi-tui-kit/input-guard";
+  const guard = await import(guardSpecifier);
+  assert.deepEqual(Object.keys(guard), ["createPasteGuard"]);
+  assert.equal(guard.createPasteGuard()("\x1b[200~"), "paste");
   const keySyntaxSpecifier = "@narumitw/pi-tui-kit/key-syntax";
   const keySyntax = await import(keySyntaxSpecifier);
   const keyOverlapSpecifier = "@narumitw/pi-tui-kit/key-overlap";
@@ -249,7 +253,9 @@ test("built package entrypoints resolve their documented exports", async (t) => 
       `import { createFullscreenHandoff, type FullscreenHandoff, type FullscreenHandoffOptions } from "@narumitw/pi-tui-kit/fullscreen-handoff";\n` +
       `declare const parent: import("@earendil-works/pi-tui").TUI;\n` +
       `import { createFloatingFocus, isMountedComponent, type FloatingFocusOptions } from "@narumitw/pi-tui-kit/floating-focus";\n` +
-      `const focusOptions: FloatingFocusOptions = { matchesShortcut: () => false };\n` +
+      `import { createPasteGuard } from "@narumitw/pi-tui-kit/input-guard";\n` +
+      `const guard: (data: string) => "input" | "prefix" | "paste" = createPasteGuard();\n` +
+      `const focusOptions: FloatingFocusOptions = { matchesShortcut: data => guard(data) === "input" && matchesKey(data, "f6") };\n` +
       `if (isMountedComponent(parent, floating)) createFloatingFocus(parent, floating, focusOptions).dispose();\n` +
       `const handoffOptions: FullscreenHandoffOptions = { isCurrent: () => true, canRestoreParent: () => true };\n` +
       `const handoff: FullscreenHandoff<typeof parent> = createFullscreenHandoff(parent, handoffOptions);\n` +

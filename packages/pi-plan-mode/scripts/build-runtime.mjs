@@ -24,6 +24,7 @@ export const { buildRuntime, validateEagerGraph, validateGeneratedFiles, publish
   // Passive rendering and key matching use lightweight subpaths; interactive Kit APIs stay lazy.
   allowedEagerExternals: [
     "@narumitw/pi-tui-kit/editor-status-widget",
+    "@narumitw/pi-tui-kit/input-guard",
     "@narumitw/pi-tui-kit/key-overlap",
     "@narumitw/pi-tui-kit/key-syntax",
     "@narumitw/pi-tui-kit/terminal-document",

@@ -26,7 +26,7 @@ for (const id of ["pi-tui-kit", "pi-btw", "pi-plan-mode"]) {
   const paths = new Set(artifact.files.map((file) => file.path));
   if (manifest.pi) assert.ok(paths.has("dist/index.ts"));
   else {
-    for (const entry of ["floating-frame", "floating-focus"]) {
+    for (const entry of ["floating-frame", "floating-focus", "input-guard"]) {
       assert.ok(paths.has(`dist/${entry}.js`));
       assert.ok(paths.has(`dist/${entry}.d.ts`));
     }
@@ -58,7 +58,7 @@ for (const { name, version } of manifests) {
   const source = await Promise.all(
     chunks.filter((name) => name.endsWith(".ts")).map((name) => readFile(join(installed, "dist/chunks", name), "utf8")),
   );
-  for (const entry of ["floating-frame", "floating-focus"]) {
+  for (const entry of ["floating-frame", "floating-focus", "input-guard"]) {
     assert.ok(
       source.some(
         (code) => code.includes(`"@narumitw/pi-tui-kit/${entry}"`) || code.includes(`'@narumitw/pi-tui-kit/${entry}'`),
@@ -73,13 +73,15 @@ await writeFile(
 import { FloatingFrame as RootFrame } from '@narumitw/pi-tui-kit';
 import { FloatingFrame, floatingFocusStyles, matchFloatingAdjustment, type FloatingFrameOptions, type FloatingViewport } from '@narumitw/pi-tui-kit/floating-frame';
 import { createFloatingFocus, isMountedComponent } from '@narumitw/pi-tui-kit/floating-focus';
+import { createPasteGuard } from '@narumitw/pi-tui-kit/input-guard';
 import { matchesKey } from '@earendil-works/pi-tui';
 declare const theme: import('@earendil-works/pi-coding-agent').Theme;
 declare const tui: import('@earendil-works/pi-tui').TUI;
 declare const target: import('@earendil-works/pi-tui').Component;
 declare const handle: import('@earendil-works/pi-tui').OverlayHandle;
 if (isMountedComponent(tui, target)) {
-  const focus = createFloatingFocus(tui, target, { matchesShortcut: () => false });
+  const guard: (data: string) => "input" | "prefix" | "paste" = createPasteGuard();
+  const focus = createFloatingFocus(tui, target, { matchesShortcut: data => guard(data) === "input" && matchesKey(data, "f6") });
   if (focus.mount(handle)) focus.focus("overlay");
   focus.dispose();
 }
@@ -121,6 +123,15 @@ async function runInstalled() {
   const agentDir = join(root, "agent");
   await mkdir(agentDir);
   process.env.PI_CODING_AGENT_DIR = agentDir;
+  const { createPasteGuard } = await import("@narumitw/pi-tui-kit/input-guard");
+  const guard = createPasteGuard();
+  assert.deepEqual(["\x1b[20", "0~", "\x03", "\x1b[201~", "\x03"].map(guard), [
+    "prefix",
+    "paste",
+    "paste",
+    "paste",
+    "input",
+  ]);
   const sdk = await import("@earendil-works/pi-coding-agent");
   const tui = await import("@earendil-works/pi-tui");
   const { FullscreenTerminal } = await import("@narumitw/pi-tui-kit/testing");
