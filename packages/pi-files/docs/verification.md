@@ -10,7 +10,13 @@ Pi processes OSC 8 clicks before extension input listeners. The link widget wrap
 
 For a fullscreen file overlay, Pi Files temporarily wraps the renderer's internal `handleSelectionMouseEvent`, `getSelectionBounds`, and `getSelectionColumns` methods. Pi uses these bounds for both highlighting and copying. If the methods are unavailable, Pi retains its usual selection behavior. Recheck the hooks and their cleanup when upgrading Pi. `ui.test.ts` covers forward and reverse drags, multi-click selection, resizing, copy on release, explicit copy, and transcript selection after close.
 
-For a physical check, open a file over a conversation. Drag across several lines and past each edge. Verify the highlight and clipboard exclude the border and background. Check that F6 does not switch focus by default. At 24 rows, run `/files open README.md`. Click the prompt and send a message. Verify that Pi starts processing it before you close the viewer. Start a new draft, then click the file. Set **Viewer focus shortcut** to an unused key, reopen the file, and repeat with that key. Clear the shortcut and check that the next viewer has no focus key. Check the draft and search after minimizing, maximizing, restoring, and closing.
+For a physical check, use a fullscreen test session with the default shortcuts. Only one Files window can be open at a time.
+
+1. Open a file over a conversation. Drag across several lines and past each edge. Verify that the highlight and copied text exclude the border and background. Check that F6 does not switch focus. Close the viewer with `×`.
+2. At 24 rows, run `/files open README.md`. Click the prompt and send a message. Verify that Pi starts processing it while the viewer stays open. Start a test draft, then click the file. Close the viewer. Verify that the draft remains, then clear it.
+3. Open `/files` → **Settings** → **Viewer focus shortcut**. Enter an unused key and press Enter. Close Settings.
+4. Run `/files open README.md`. Use the shortcut to focus the prompt. Send a message and start a test draft. Use the shortcut again to focus the file. Press Space and enter a search term. Minimize, restore, maximize, and restore the viewer. Verify that the search and draft remain intact. Close the viewer and clear the test draft.
+5. Return to `/files` → **Settings** → **Viewer focus shortcut**. Clear the field and press Enter. Close Settings. Run `/files open README.md` and verify that the previous shortcut no longer switches focus. Close the viewer.
 
 ## `/files` command consolidation
 
