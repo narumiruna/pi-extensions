@@ -391,7 +391,7 @@ export function registerGoalLifecycle(
     abortCurrentTurn(ctx);
     return {
       block: true,
-      reason: "Blocked stale /goal tool call after the goal stopped or was interrupted.",
+      reason: "Blocked stale goal tool call after the goal stopped or was interrupted.",
     };
   });
 

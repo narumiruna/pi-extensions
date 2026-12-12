@@ -7,7 +7,7 @@ import { createMockContext, createMockPi } from "../../../../test/support.js";
 import goal from "../../src/goal.js";
 import { createGoal } from "../../src/runtime.js";
 
-export const STALE_GOAL_TOOL_REASON = "Blocked stale /goal tool call after the goal stopped or was interrupted.";
+export const STALE_GOAL_TOOL_REASON = "Blocked stale goal tool call after the goal stopped or was interrupted.";
 export const GOAL_SETTINGS_DIRECTORY = mkdtempSync(join(tmpdir(), "pi-goal-test-settings-"));
 export const DEFAULT_SETTINGS_PATH = join(GOAL_SETTINGS_DIRECTORY, "default.json");
 export const WAIT_DEADLINE_OFF_SETTINGS_PATH = join(GOAL_SETTINGS_DIRECTORY, "wait-deadline-off.json");

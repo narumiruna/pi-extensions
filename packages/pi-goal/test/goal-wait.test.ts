@@ -255,7 +255,9 @@ test("user resume clears waiting without rotating the goal or resetting safety",
   assert.equal(resumed.automaticModelTurns, 4);
   assert.equal(resumed.toolFreeRepeatCount, 2);
   assert.equal(waiting.mock.sentUserMessages.length, 1);
-  assert.match(waiting.mock.sentUserMessages.at(-1)?.text ?? "", /resumed.*waiting/is);
+  const resumePrompt = waiting.mock.sentUserMessages.at(-1)?.text ?? "";
+  assert.match(resumePrompt, /resumed.*waiting/is);
+  assert.doesNotMatch(resumePrompt, /\/goal\b/u);
   await vi.advanceTimersByTimeAsync(300_000);
   assert.equal(waiting.mock.sentUserMessages.length, 1);
 });

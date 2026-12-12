@@ -38,6 +38,8 @@ test("goal registers command, status tools, and lifecycle hooks", () => {
   assert.deepEqual(mock.rawPi.getActiveTools(), ["read", "bash", "goal_complete", "goal_blocked", "goal_wait"]);
   for (const tool of mock.tools.filter((candidate) => candidate.name?.startsWith("goal_"))) {
     assert.match(String(tool.description), /visibility alone does not activate Goal mode/i);
+    assert.doesNotMatch(String(tool.description), /\/goal\b/u);
+    assert.doesNotMatch(JSON.stringify(tool.parameters), /\/goal\b/u);
     assert.equal(tool.promptSnippet, undefined);
     assert.equal(tool.promptGuidelines, undefined);
   }
