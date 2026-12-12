@@ -6,6 +6,7 @@ import { registerRuntimeBuilderContract } from "../../../test/runtime-builder-co
 
 const lazyInputs = [
   "src/files-menu.ts",
+  "src/file-viewer.ts",
   "src/file-context-explorer.ts",
   "src/file-context-menu.ts",
   "src/scope/menu.ts",

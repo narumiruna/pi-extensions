@@ -16,7 +16,7 @@ import type {
 const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
 const previousOffline = process.env.PI_OFFLINE;
 const smokeRoot = realpathSync(mkdtempSync(join(tmpdir(), "pi-scope-runtime-")));
-const agentDir = join(smokeRoot, "agent");
+export const agentDir = join(smokeRoot, "agent");
 mkdirSync(agentDir);
 // Set infrastructure variables before Pi or the extension graph is imported.
 process.env.PI_CODING_AGENT_DIR = agentDir;

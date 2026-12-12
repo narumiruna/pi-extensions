@@ -1,5 +1,5 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import type { OverlayOptions } from "@earendil-works/pi-tui";
+import type { KeyId } from "@earendil-works/pi-tui";
 import { componentKeyAvailable } from "./components/host-input.js";
 import { prepareMenuScreenRendering } from "./components/mermaid.js";
 import { safeMenuText } from "./components/rendering.js";
@@ -34,6 +34,7 @@ export interface RunDocumentReviewOptions<Context extends MenuContext = Extensio
   format?: ReviewFormat;
   viewportSize?: number | "adaptive";
   presentation?: "floating";
+  focusShortcut?: KeyId;
   /** Enable literal search over displayed document text in TUI mode. */
   enableSearch?: boolean;
   /** Copy the original content in place in TUI mode only. */
@@ -94,13 +95,21 @@ async function runTuiDocumentReview<Context extends MenuContext>(
   return result.value === INLINE_FALLBACK ? { kind: "stale" } : result.value;
 
   function interact(floating: boolean) {
-    let overlayOptions: OverlayOptions = {};
+    let window: ReturnType<typeof createFloatingReview> | undefined;
     const interaction: RunCustomInteractionOptions<DocumentReviewValue | typeof INLINE_FALLBACK, Context> &
       InternalInteractionUi = {
       signal: options.signal,
       isCurrent: options.isCurrent,
       onError: (currentCtx, error) => reportDocumentReviewError(currentCtx, options, error),
-      ...(floating ? { [interactionUi]: { overlay: true, overlayOptions: () => overlayOptions } } : {}),
+      ...(floating
+        ? {
+            [interactionUi]: {
+              overlay: true,
+              overlayOptions: () => window?.overlayOptions ?? {},
+              onHandle: (handle) => window?.mount(handle),
+            },
+          }
+        : {}),
       create: ({ tui, theme, keybindings, complete, signal }) => {
         if (prefersFloating && !componentKeyAvailable(tui, "ctrl+c", true)) {
           throw new Error(
@@ -125,9 +134,8 @@ async function runTuiDocumentReview<Context extends MenuContext>(
           },
         };
         if (!floating) return createReviewComponent(reviewOptions);
-        const frame = createFloatingReview({ ...reviewOptions, tui });
-        overlayOptions = frame.overlayOptions;
-        return frame;
+        window = createFloatingReview({ ...reviewOptions, tui, keybindings }, options.focusShortcut);
+        return window;
       },
     };
     return runCustomInteraction(ctx, interaction);

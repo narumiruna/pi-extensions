@@ -36,6 +36,7 @@ export type ReviewOptions<ScreenId extends string, ActionId extends string> = Me
 > & {
   screen: Extract<MenuScreen<ScreenId, ActionId>, { kind: "review" }>;
   capturesViewportInput?: boolean;
+  copySelection?(): void;
 };
 
 interface ReviewComponent extends MenuScreenComponent, Partial<Focusable> {
@@ -241,6 +242,12 @@ export function createReviewComponent<ScreenId extends string, ActionId extends 
       } else if (search && searchActivationAvailable && matchesKey(data, DOCUMENT_SEARCH_ACTIVATE_KEY)) {
         search.activate(lastLines, lastSoftWrapAfter, lastIgnoreLeadingWhitespace, lastSearchSources, scrollOffset);
         options.tui.requestRender();
+      } else if (
+        !options.screen.copy &&
+        options.copySelection &&
+        options.keybindings.matches(data, "app.message.copy")
+      ) {
+        options.copySelection();
       } else copy.handleInput(data);
     },
     handleMouse(event) {

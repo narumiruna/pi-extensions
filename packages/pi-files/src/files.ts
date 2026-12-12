@@ -1,12 +1,16 @@
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { EditorStatusWidgetState } from "@narumitw/pi-tui-kit/editor-status-widget";
+import { sanitizeTerminalText } from "@narumitw/pi-tui-kit/terminal-text";
 import { type ContextOptions, type ContextService, registerFileContext } from "./context-service.js";
 import type { FileQuote } from "./file-context.js";
+import { createFileLinks } from "./file-links.js";
 import { publishFilesWidget } from "./files-widget.js";
 import { registerScope, type ScopeOptions, type ScopeView } from "./scope/edit-scope.js";
 
+const LINK_WIDGET = "files.links";
+
 interface Flow {
-  kind: "browse" | "manager";
+  kind: "browse" | "manager" | "open";
   controller: AbortController;
   promise: Promise<void>;
 }
@@ -62,6 +66,18 @@ export async function registerFiles(pi: ExtensionAPI, options: FilesOptions = {}
       });
     return flow.promise;
   };
+  const openFile = (ctx: ExtensionContext, path: string, onReady?: () => void) =>
+    runFlow(ctx, "open", async (scoped) => {
+      try {
+        const { showProjectFile } = await import("./file-viewer.js");
+        if (!scoped.signal?.aborted) await showProjectFile(scoped, path, context.getState(scoped), onReady);
+      } catch (error) {
+        if (!scoped.signal?.aborted) {
+          const message = error instanceof Error ? error.message : String(error);
+          scoped.ui.notify(`Files: ${sanitizeTerminalText(message)}`, "error");
+        }
+      }
+    });
   const cancelFlow = (ctx: ExtensionContext) => {
     const flow = flows.get(ctx.sessionManager);
     if (!flow) return;
@@ -69,15 +85,29 @@ export async function registerFiles(pi: ExtensionAPI, options: FilesOptions = {}
     // Reload waits for lifecycle hooks: do not wait here for the command that requested it.
     // Services drain native work and writes; aborted UI continuations cannot publish new state.
     if (flows.get(ctx.sessionManager) === flow) flows.delete(ctx.sessionManager);
+    if (flow.kind === "open") return flow.promise.catch(() => {});
   };
   // Run before the service handlers so replaced UI cannot outlive restoration.
-  pi.on("session_start", (_event, ctx) => {
-    cancelFlow(ctx);
+  pi.on("session_start", async (_event, ctx) => {
+    await cancelFlow(ctx);
     displays.delete(ctx.sessionManager);
     if (ctx.hasUI) ctx.ui.setWidget("files", undefined);
+    if (ctx.mode !== "tui" || !ctx.hasUI) return;
+    ctx.ui.setWidget(
+      LINK_WIDGET,
+      (tui) =>
+        createFileLinks(tui, ctx.cwd, (path) => {
+          if (flows.has(ctx.sessionManager)) return;
+          void openFile(ctx, path).catch(() => {});
+        }),
+      { placement: "belowEditor" },
+    );
   });
   pi.on("session_tree", (_event, ctx) => cancelFlow(ctx));
-  pi.on("session_shutdown", (_event, ctx) => cancelFlow(ctx));
+  pi.on("session_shutdown", (_event, ctx) => {
+    if (ctx.mode === "tui" && ctx.hasUI) ctx.ui.setWidget(LINK_WIDGET, undefined);
+    return cancelFlow(ctx);
+  });
 
   const serviceAPI: ExtensionAPI = {
     ...pi,
@@ -105,16 +135,25 @@ export async function registerFiles(pi: ExtensionAPI, options: FilesOptions = {}
   });
 
   pi.registerCommand("files", {
-    description: "Browse file context and manage allowed edit targets",
+    description: "Open files, browse file context, and manage allowed edit targets",
     getArgumentCompletions: (prefix) =>
       [
         { value: "browse", label: "browse", description: "Open the context browser" },
+        { value: "open", label: "open", description: "View a project file by path" },
         { value: "off", label: "off", description: "End the editing restriction" },
       ].filter((item) => item.value.startsWith(prefix)),
     handler: async (args, ctx) => {
       const route = args.trim();
-      if (route !== "" && route !== "browse" && route !== "off") throw new Error("Usage: /files [browse|off]");
+      const path = /^open\s+(.+)$/u.exec(route)?.[1];
+      if (!path && route !== "" && route !== "browse" && route !== "off") {
+        throw new Error("Usage: /files [browse|open <path>|off]");
+      }
       if (ctx.mode !== "tui" || !ctx.hasUI) throw new Error("/files requires Pi TUI mode");
+      if (path) {
+        const ready = Promise.withResolvers<void>();
+        const closed = openFile(ctx, path, ready.resolve);
+        return Promise.race([closed, ready.promise]);
+      }
       await runFlow(ctx, route === "browse" ? "browse" : "manager", async (scoped) => {
         if (route === "browse") return context.browse(scoped);
         const commandCtx = scoped as ExtensionCommandContext;

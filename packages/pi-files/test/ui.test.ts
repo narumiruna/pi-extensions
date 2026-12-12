@@ -1,12 +1,26 @@
-import { writeFileSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { stripVTControlCharacters } from "node:util";
 import type { ExtensionCommandContext, ExtensionUIContext, Theme } from "@earendil-works/pi-coding-agent";
-import { getKeybindings, isFocusable, setKeybindings, Text, type TUI, visibleWidth } from "@earendil-works/pi-tui";
+import {
+  getKeybindings,
+  getOsc8LinkAtColumn,
+  isFocusable,
+  setCapabilityOverrides,
+  setKeybindings,
+  stripTerminalSequences,
+  Text,
+  type TUI,
+  TuiAltScreen,
+  visibleWidth,
+} from "@earendil-works/pi-tui";
 import { runTask } from "@narumitw/pi-tui-kit";
 import { afterAll, afterEach, expect, it, vi } from "vitest";
 import { scopeOverlayContext } from "../src/scope/ui.js";
 import {
+  agentDir,
+  assistant,
   callTool,
   cleanupSmokeRoot,
   createFixture,
@@ -25,6 +39,273 @@ const theme = {
 } as unknown as Theme;
 afterEach(() => setKeybindings(originalKeys));
 afterAll(cleanupSmokeRoot);
+
+it.for(["regular", "fullscreen"] as const)(
+  "%s honors the configured viewer focus key without replacing the prompt",
+  async (mode, { onTestFinished }) => {
+    const path = join(agentDir, "pi-file-context.json");
+    writeFileSync(path, JSON.stringify({ focusShortcut: "F7" }));
+    onTestFinished(() => rmSync(path, { force: true }));
+    const keys = nativeKeys();
+    setKeybindings(keys);
+    const host = createScopeUIHost(mode, keys, theme);
+    const fixture = createFixture();
+    const { session, errors } = await createNativeSession(fixture, { mode: "tui", uiContext: host.ui });
+    const command = session.prompt("/files open ./outside.txt");
+    try {
+      const viewer = await host.waitForOpen();
+      await command;
+      const frame = () => host.screen().map(stripTerminalSequences).join("\n");
+      expect(viewer?.handle?.isFocused()).toBe(true);
+      expect(frame()).toContain("╭╴ outside.txt");
+      expect(frame()).toContain("outside original");
+      expect(host.calls).toEqual([expect.objectContaining({ overlay: true })]);
+      host.send(" ");
+      host.send("original");
+      expect(frame()).toContain("1/1");
+      expect(frame()).toContain("f7 focus");
+      host.send("\x1b[17~");
+      expect(viewer?.handle?.isFocused()).toBe(true);
+      host.send("\x1b[18~");
+      expect(viewer?.handle?.isFocused()).toBe(false);
+      host.send("X");
+      host.send("\x1b[18~");
+      expect(viewer?.handle?.isFocused()).toBe(true);
+      expect(frame()).toContain("1/1");
+      host.send("\x1b");
+      expect(viewer?.handle?.isFocused()).toBe(true);
+      host.send("\x1b");
+      expect(host.tui.hasOverlay()).toBe(false);
+      expect(frame()).toContain("native promptX");
+      expect(errors).toEqual([]);
+      expect((await callTool(session, "write", { path: fixture.outside, content: "blocked" })).isError).toBe(true);
+    } finally {
+      await disposeNativeSession(session);
+      await command;
+      host.dispose();
+    }
+  },
+);
+
+it.for(["user", "assistant"])(
+  "opens Markdown links in %s messages once and restores Pi's URL handler on shutdown",
+  async (role, { onTestFinished }) => {
+    setCapabilityOverrides({ hyperlinks: true });
+    onTestFinished(() => setCapabilityOverrides({}));
+    const keys = nativeKeys();
+    setKeybindings(keys);
+    const openUrl = vi.fn();
+    const source = "See [README](./README.md) and [Web](https://example.test)";
+    const document =
+      role === "user"
+        ? new sdk.UserMessageComponent(source)
+        : new sdk.AssistantMessageComponent(assistant([{ type: "text", text: source }]));
+    const host = createScopeUIHost("fullscreen", keys, theme, { document, openUrl });
+    const fixture = createFixture();
+    writeFileSync(join(fixture.cwd, "README.md"), "# Local guide\n\nRead this document.");
+    const { session, errors } = await createNativeSession(fixture, { mode: "tui", uiContext: host.ui });
+    try {
+      host.attach(session, 1);
+      host.resize(80, 24);
+      const link = (label: string, href: string) => {
+        const screen = host.screen();
+        const row = screen.findIndex((line) => stripTerminalSequences(line).includes(label));
+        const column = stripTerminalSequences(screen[row]).indexOf(label);
+        expect(getOsc8LinkAtColumn(screen[row], column)).toBe(href);
+        return (button: string, action: "M" | "m", delta = 0) =>
+          host.send(`\x1b[<${button};${column + 1 + delta};${row + 1}${action}`);
+      };
+      const readme = link("README", "./README.md");
+      const web = link("Web", "https://example.test");
+      readme("0", "M");
+      readme("32", "M", 4);
+      readme("0", "m", 4);
+      web("0", "M");
+      web("0", "m");
+      expect(openUrl).toHaveBeenCalledExactlyOnceWith("https://example.test");
+      readme("0", "M");
+      readme("0", "m");
+      const viewer = await host.waitForOpen();
+      expect(viewer?.handle?.isFocused()).toBe(true);
+      const screen = host.screen().map(stripTerminalSequences).join("\n");
+      expect(screen).toContain("╭╴ README.md");
+      expect(screen).toContain("Local guide");
+      expect(screen).toContain("Read this document.");
+      expect(host.calls).toHaveLength(1);
+      expect(openUrl).toHaveBeenCalledTimes(1);
+      const row = host.screen().findIndex((line) => stripTerminalSequences(line).includes("native prompt"));
+      expect(row).toBeGreaterThan(0);
+      host.click(7, row);
+      host.send("X");
+      expect(host.prompt.getText()).toBe("native Xprompt");
+      expect(viewer?.handle?.isFocused()).toBe(false);
+      await session.extensionRunner.emit({ type: "session_shutdown", reason: "reload" });
+      expect(host.tui.hasOverlay()).toBe(false);
+      expect(Reflect.get(host.tui, "openUrl")).toBe(openUrl);
+      expect(Object.hasOwn(host.tui, "handleSelectionMouseEvent")).toBe(false);
+      expect(errors).toEqual([]);
+    } finally {
+      await disposeNativeSession(session);
+      host.dispose();
+    }
+  },
+);
+
+it.each([12, 24, 32, 48])("keeps Pi's editor clickable and usable below an open file at %i rows", async (rows) => {
+  const keys = nativeKeys();
+  setKeybindings(keys);
+  const host = createScopeUIHost("fullscreen", keys, theme);
+  const { session, errors } = await createNativeSession(createFixture(), { mode: "tui", uiContext: host.ui });
+  host.attach(session);
+  host.resize(80, rows);
+  const screen = () => host.screen().map(stripTerminalSequences);
+  const promptRow = screen().findIndex((line) => line.includes("native prompt"));
+  expect(promptRow).toBeGreaterThan(0);
+  const submit = vi.fn();
+  host.prompt.onSubmit = submit;
+  const released = vi.fn();
+  const command = session.prompt("/files open outside.txt").then(released);
+  try {
+    const viewer = await host.waitForOpen();
+    await nextTurn();
+    expect(released).toHaveBeenCalledOnce();
+    const bounds = viewer?.handle?.getBounds();
+    if (!bounds) throw new Error("Missing viewer");
+    expect(bounds.row + bounds.height).toBeLessThan(promptRow);
+    expect(screen()[promptRow]).toContain("native prompt");
+    host.click(7, promptRow);
+    expect(host.tui.getFocusedComponent()).toBe(host.prompt);
+    host.send("X");
+    host.send("\r");
+    expect(submit).toHaveBeenCalledExactlyOnceWith("native Xprompt");
+    expect(host.tui.getFocusedComponent()).toBe(host.prompt);
+    expect(host.tui.hasOverlay()).toBe(true);
+    host.send("new draft");
+    host.click(bounds.col + 2, bounds.row + 1);
+    expect(viewer?.handle?.isFocused()).toBe(true);
+    host.send("\x1b");
+    expect(host.tui.hasOverlay()).toBe(false);
+    expect(host.prompt.getText()).toBe("new draft");
+    expect(errors).toEqual([]);
+  } finally {
+    await disposeNativeSession(session);
+    await command;
+    host.dispose();
+  }
+});
+
+it.for(["regular", "fullscreen"] as const)("keeps a modal %s file review attached to its command", async (mode) => {
+  const keys = nativeKeys();
+  setKeybindings(keys);
+  const host = createScopeUIHost(mode, keys, theme);
+  const { session, errors } = await createNativeSession(createFixture(), { mode: "tui", uiContext: host.ui });
+  if (mode === "fullscreen") host.resize(23, 24);
+  const released = vi.fn();
+  const command = session.prompt("/files open outside.txt").then(released);
+  try {
+    const viewer = await host.waitForOpen();
+    await nextTurn();
+    expect(!!viewer?.handle).toBe(mode === "regular");
+    expect(released).not.toHaveBeenCalled();
+    host.send("\x1b");
+    await command;
+    expect(released).toHaveBeenCalledOnce();
+    expect(host.tui.getFocusedComponent()).toBe(host.prompt);
+    expect(errors).toEqual([]);
+  } finally {
+    await disposeNativeSession(session);
+    await command;
+    host.dispose();
+  }
+});
+
+it("clips native drag highlights and copied text to the floating file, including reverse and outside drags", async () => {
+  const keys = nativeKeys();
+  setKeybindings(keys);
+  const copySelection = vi.fn(async (_text: string) => true);
+  const document = new Text("BEHIND".repeat(300), 0, 0);
+  const host = createScopeUIHost("fullscreen", keys, theme, { document, copySelection });
+  const fixture = createFixture();
+  writeFileSync(join(fixture.cwd, "notes.txt"), "start here\n中間\nend here\n");
+  const { session, errors } = await createNativeSession(fixture, { mode: "tui", uiContext: host.ui });
+  const command = session.prompt("/files open notes.txt");
+  try {
+    const { tui } = host;
+    if (!(tui instanceof TuiAltScreen)) throw new Error("Expected fullscreen");
+    const viewer = await host.waitForOpen();
+    const bounds = viewer?.handle?.getBounds();
+    if (!bounds) throw new Error("Missing file window");
+    const x = bounds.col + 1;
+    const y = bounds.row + 1;
+    function mouse(button: number, col: number, row: number, action = "M") {
+      host.send(`\x1b[<${button};${col + 1};${row + 1}${action}`);
+      host.screen();
+    }
+    host.send("\x1b[17~");
+    expect(viewer?.handle?.isFocused()).toBe(true);
+    const prompt = host.screen().findIndex((line) => stripTerminalSequences(line).includes("native prompt"));
+    expect(prompt).toBeGreaterThan(bounds.row + bounds.height - 1);
+    mouse(0, 4, prompt);
+    mouse(0, 4, prompt, "m");
+    expect(viewer?.handle?.isFocused()).toBe(false);
+    mouse(0, x + 6, y);
+    expect(viewer?.handle?.isFocused()).toBe(true);
+    mouse(32, x + 2, y + 2);
+    const middle = host.screen()[y + 1];
+    expect(visibleWidth(middle.slice(0, middle.indexOf("\x1b[7m")))).toBe(x);
+    expect(visibleWidth(middle.slice(0, middle.lastIndexOf("\x1b[27m")))).toBe(bounds.col + bounds.width - 1);
+    mouse(0, x + 2, y + 2, "m");
+    expect(copySelection).toHaveBeenCalledExactlyOnceWith("here\n中間\nend");
+    tui.setCopyOnSelect(false);
+    mouse(0, x + 2, y + 2);
+    mouse(32, 0, 0);
+    mouse(0, 0, 0, "m");
+    expect(host.screen()[bounds.row]).not.toContain("\x1b[7m");
+    expect(copySelection).toHaveBeenCalledTimes(1);
+    host.send("\x18");
+    expect(copySelection).toHaveBeenLastCalledWith("start here\n中間\nend");
+    mouse(0, x + 6, y);
+    mouse(32, 79, y + 2);
+    mouse(0, 79, y + 2, "m");
+    expect(await tui.copyActiveSelectionToClipboard()).toBe(true);
+    expect(copySelection).toHaveBeenLastCalledWith("here\n中間\nend here");
+
+    for (let click = 0; click < 3; click++) {
+      mouse(0, x + 6, y + 2);
+      if (click === 2) mouse(32, 0, y);
+      mouse(0, click === 2 ? 0 : x + 6, click === 2 ? y : y + 2, "m");
+    }
+    host.send("\x18");
+    expect(copySelection).toHaveBeenLastCalledWith("start here\n中間\nend here");
+    host.resize(60, 24);
+    host.screen();
+    expect(tui.hasActiveSelection()).toBe(false);
+    const resized = viewer?.handle?.getBounds();
+    if (!resized) throw new Error("Missing resized file window");
+    mouse(0, resized.col + 1, resized.row + 1);
+    mouse(32, 59, 23);
+    mouse(0, 59, 23, "m");
+    expect(tui.hasActiveSelection()).toBe(true);
+    host.send("\x18");
+    const copied = copySelection.mock.calls.at(-1)?.[0];
+    expect(copied).toContain("start here\n中間\nend here");
+    expect(copied).not.toMatch(/BEHIND|│|╰|╯|native prompt/u);
+    host.send("\x1b");
+    await nextTurn();
+    expect(tui.hasActiveSelection()).toBe(false);
+    expect(Object.hasOwn(tui, "getSelectionBounds")).toBe(false);
+    mouse(0, 0, 0);
+    mouse(32, 5, 0);
+    mouse(0, 5, 0, "m");
+    expect(await tui.copyActiveSelectionToClipboard()).toBe(true);
+    expect(copySelection).toHaveBeenLastCalledWith("BEHIND");
+    expect(errors).toEqual([]);
+  } finally {
+    await disposeNativeSession(session);
+    await command;
+    host.dispose();
+  }
+});
 
 async function openScope(host: ReturnType<typeof createScopeUIHost>, confirm = "\r") {
   const files = await host.waitForOpen();

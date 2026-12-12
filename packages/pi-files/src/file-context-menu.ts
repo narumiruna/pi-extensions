@@ -1,4 +1,5 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import type { KeyId } from "@earendil-works/pi-tui";
 import type { RunMenuResult } from "@narumitw/pi-tui-kit";
 
 export interface FileContextMenuQuote {
@@ -11,7 +12,8 @@ export interface FileContextMenuQuote {
 
 export interface FileContextMenuState {
   quotes: readonly FileContextMenuQuote[];
-  shortcut: string | null;
+  shortcut: KeyId | null;
+  focusShortcut?: KeyId | null;
   maximumQuotes: number;
   maximumBytes: number;
   totalBytes: number;

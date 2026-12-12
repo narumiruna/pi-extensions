@@ -121,6 +121,7 @@ export function createRendererHost(
   const transcript = new Text(Array.from({ length: 100 }, (_, index) => `history ${index}`).join("\n"), 0, 0);
   const scroll = new ScrollView(transcript, { primary: true, follow: "end" });
   if (host instanceof FullscreenHost) {
+    host.addChild(dock);
     host.setLayoutRoot(new VStack([{ component: scroll, basis: 0, grow: 1, minSize: 1 }, dock]));
   } else {
     host.addChild(transcript);

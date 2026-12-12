@@ -29,6 +29,9 @@ function fixture(
   options: Parameters<typeof createRendererHost>[2] = {},
 ) {
   const theme = rendererTheme();
+  const fg = theme.fg.bind(theme);
+  theme.fg = (role, text) => (role === "accent" ? `\x1b[36m${text}\x1b[39m` : fg(role, text));
+  theme.bold = (text) => `\x1b[1m${text}\x1b[22m`;
   const host = createRendererHost(mode, theme, { width: 80, rows: 24, ...options });
   const overlay = createShowcaseOverlay(host, theme);
   const ctx = host.ctx as ExtensionCommandContext;
@@ -103,7 +106,9 @@ for (const mode of ["regular", "fullscreen"] as const) {
     expect(plain(frame())).toContain("-old value");
     expect(plain(frame())).toContain("+new value");
     expect(plain(frame())).toContain("  row-0 界 é  ");
-    expect(plain(frame())).toMatch(/^╭╴ Review .*changed settings ╶─+╮/u);
+    expect(plain(frame())).toMatch(
+      mode === "regular" ? /^╭╴ Review .*changed settings ╶─+╮/u : /^╭╴ Review .*changed settings ╶─+ − {2}□ {2}× ╮/u,
+    );
     expect(frame().join("\n")).not.toContain("\x1b[2J");
     expect(frame().join("\n")).not.toContain(CURSOR_MARKER);
     expect(plain(frame())).toContain("q back");
@@ -138,8 +143,8 @@ for (const mode of ["regular", "fullscreen"] as const) {
     const fg = vi.fn(light.fg.bind(light));
     f.theme.fg = fg;
     f.host.invalidate();
-    expect(frame().join("\n")).toContain(light.fg("borderMuted", "│"));
-    expect(fg).toHaveBeenCalledWith("borderMuted", "│");
+    expect(frame().join("\n")).toContain(light.fg("accent", "│"));
+    expect(fg).toHaveBeenCalledWith("accent", "│");
     expect(fg).toHaveBeenCalledWith("toolDiffContext", expect.any(String));
     for (const [width, height] of [
       [32, 12],
@@ -204,6 +209,118 @@ test("native fullscreen mouse moves and resizes the same review, preserving focu
   expect(f.host.getFocusedComponent()).toBe(nativeSearch);
   f.send("\x1b[99;5u");
   expect(f.host.getFocusedComponent()).toBe(f.editor);
+});
+
+test("fullscreen controls preserve search and bounds, and clicks transfer focus without moving the window", async (t) => {
+  const f = fixture(t, "fullscreen");
+  const { host, theme } = f;
+  if (!("getScreenLines" in host)) throw new Error("Expected fullscreen");
+  const running = runDocumentReview(f.ctx, { ...DOCUMENT, title: "README.md" });
+  const { component, handle } = await f.overlay.opened;
+  const initial = bounds(handle);
+  const expectFocusStyle = (focused: boolean) => {
+    const header = host.getScreenLines()[initial.row];
+    expect(header).toContain(theme.fg(focused ? "accent" : "border", "╭╴"));
+    expect(header).toContain(theme.fg("muted", focused ? theme.bold(" README.md") : " README.md"));
+  };
+  expectFocusStyle(true);
+  const click = (col: number, row: number) => {
+    f.send(`\x1b[<0;${col + 1};${row + 1}M`);
+    f.send(`\x1b[<0;${col + 1};${row + 1}m`);
+  };
+  const control = (label: string) => {
+    const rect = bounds(handle);
+    const index = plain(component.render(rect.width)).split("\n")[0].indexOf(label);
+    expect(index).toBeGreaterThan(0);
+    click(rect.col + index, rect.row);
+  };
+  f.send(" ");
+  f.send("row-33");
+  click(4, 23);
+  expect(f.host.getFocusedComponent()).toBe(f.editor);
+  expectFocusStyle(false);
+  f.send("X");
+  expect(f.editor.getValue()).toContain("X");
+  expect(bounds(handle)).toEqual(initial);
+  click(initial.col + 2, initial.row + 5);
+  expect(handle.isFocused()).toBe(true);
+  expectFocusStyle(true);
+  control("□");
+  expect(bounds(handle)).toEqual({ col: 0, row: 0, width: 80, height: 24 });
+  control("−");
+  expect(bounds(handle).height).toBe(1);
+  expect(f.host.getFocusedComponent()).toBe(f.editor);
+  control("+");
+  expect(handle.isFocused()).toBe(true);
+  expect(bounds(handle).height).toBe(24);
+  control("❐");
+  expect(bounds(handle)).toEqual(initial);
+  control("−");
+  f.send("\x1b[17~");
+  expect(f.host.getFocusedComponent()).toBe(f.editor);
+  expect(bounds(handle).height).toBe(1);
+  control("+");
+  expect(bounds(handle)).toEqual(initial);
+  expect(plain(component.render(initial.width))).toContain("row-33");
+  expect(plain(component.render(initial.width))).toContain("1/1");
+  control("×");
+  await expect(running).resolves.toEqual({ kind: "cancelled", reason: "close" });
+  expect(f.overlay.mounts).toBe(1);
+  expect(f.host.getFocusedComponent()).toBe(f.editor);
+});
+
+test.for(["regular", "fullscreen"] as const)(
+  "an opt-in key switches between the editor and %s review without stealing unrelated input",
+  async (mode, t) => {
+    const f = fixture(t, mode);
+    const running = runDocumentReview(f.ctx, { ...DOCUMENT, focusShortcut: "f6" });
+    const { component, handle } = await f.overlay.opened;
+    const f6 = "\x1b[17~";
+    const header = () => component.render(bounds(handle).width)[0];
+    const focusedHeader = header();
+    expect(plain([focusedHeader])).toContain("f6 focus");
+    f.send("\x1b[200~");
+    f.send(f6);
+    f.send("\x1b[201~");
+    expect(handle.isFocused()).toBe(true);
+    f.send(f6);
+    expect(header()).not.toBe(focusedHeader);
+    f.send("Z");
+    expect(f.editor.getValue()).toBe("main draftZ");
+    const other = f.host.showOverlay({ render: () => ["Other"], invalidate() {} });
+    f.send(f6);
+    expect(other.isFocused()).toBe(true);
+    other.hide();
+    expect(f.host.getFocusedComponent()).toBe(f.editor);
+    f.send(f6);
+    expect(handle.isFocused()).toBe(true);
+    expect(header()).toBe(focusedHeader);
+    f.send("\x1b");
+    await running;
+    f.send(f6);
+    expect(f.host.getFocusedComponent()).toBe(f.editor);
+    expect(f.editor.getValue()).toBe("main draftZ");
+  },
+);
+
+test.for(["regular", "fullscreen"] as const)("no default focus shortcut in %s mode", async (mode, t) => {
+  const f = fixture(t, mode);
+  const running = runDocumentReview(f.ctx, DOCUMENT);
+  const { component, handle } = await f.overlay.opened;
+  expect(plain(component.render(bounds(handle).width))).not.toMatch(/f6|focus/iu);
+  f.send("\x1b[17~");
+  expect(handle.isFocused()).toBe(true);
+  f.send("\x1b");
+  await running;
+});
+
+test("a remapped cancel key takes precedence over F6 focus", async (t) => {
+  const f = fixture(t, "fullscreen", { bindings: { "tui.select.cancel": "f6" } });
+  const running = runDocumentReview(f.ctx, { ...DOCUMENT, focusShortcut: "f6" });
+  const { component, handle } = await f.overlay.opened;
+  expect(plain(component.render(bounds(handle).width))).not.toContain("f6 focus");
+  f.send("\x1b[17~");
+  await expect(running).resolves.toEqual({ kind: "cancelled", reason: "back" });
 });
 
 test("a host-owned Space key is not advertised as document search", async (t) => {
