@@ -234,7 +234,6 @@ test("Default wait deadline shows the effective value and can be changed with th
     assert.deepEqual(readGoalSettings(path), {
       kind: "loaded",
       settings: state.settings,
-      legacyExperimentalGoals: false,
     });
     tui.press("ctrl+c");
     await running;
@@ -259,7 +258,6 @@ test.each([
   assert.deepEqual(readGoalSettings(path), {
     kind: "loaded",
     settings: state.settings,
-    legacyExperimentalGoals: false,
   });
 });
 

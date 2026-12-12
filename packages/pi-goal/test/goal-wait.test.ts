@@ -731,53 +731,30 @@ test("failed edit and replacement delivery restore the exact waiting goal and de
       () => undefined,
       waiting.ctx,
     );
-    const sendUserMessage = waiting.mock.rawPi.sendUserMessage.bind(waiting.mock.rawPi);
-    waiting.mock.rawPi.sendUserMessage = () => {
+    const resumeAt = Date.now() + MIN_GOAL_WAIT_DELAY_MS;
+    await vi.advanceTimersByTimeAsync(1_000);
+    const sendUserMessage = waiting.mock.rawPi.sendUserMessage;
+    const failedSend = vi.fn(() => {
       throw new Error("delivery failed");
-    };
+    });
+    waiting.mock.rawPi.sendUserMessage = failedSend;
 
     await waiting.mock.commands.get("goal")?.handler(command, waiting.ctx);
+    assert.equal(failedSend.mock.calls.length, 1);
     const restored = requireLastGoal(waiting.mock);
     assert.equal(restored.id, goal.id);
     assert.deepEqual(restored.waiting, {
       reason: "Waiting before failed delivery",
-      resumeAt: Date.now() + MIN_GOAL_WAIT_DELAY_MS,
+      resumeAt,
     });
 
     waiting.mock.rawPi.sendUserMessage = sendUserMessage;
-    await vi.advanceTimersByTimeAsync(MIN_GOAL_WAIT_DELAY_MS);
+    await vi.advanceTimersByTimeAsync(resumeAt - Date.now() - 1);
+    assert.equal(waiting.mock.sentUserMessages.length, 1);
+    await vi.advanceTimersByTimeAsync(1);
     assert.equal(waiting.mock.sentUserMessages.length, 2);
+    assert.equal(vi.getTimerCount(), 0);
   }
-});
-
-test("failed priority delivery restores the waiting head and its deadline", async () => {
-  const queueSettings = settingsPath("wait-priority-rollback.json");
-  writeFileSync(queueSettings, '{"experimental":{"goals":true}}\n');
-  const waiting = await startGoalForTest({}, "original goal", queueSettings);
-  const goal = requireLastGoal(waiting.mock);
-  await requireGoalTool(waiting.mock, "goal_wait").execute(
-    "wait-priority-rollback",
-    {
-      goal_id: goal.id,
-      reason: "Waiting before failed priority",
-      resume_after_ms: MIN_GOAL_WAIT_DELAY_MS,
-    },
-    new AbortController().signal,
-    () => undefined,
-    waiting.ctx,
-  );
-  const sendUserMessage = waiting.mock.rawPi.sendUserMessage.bind(waiting.mock.rawPi);
-  waiting.mock.rawPi.sendUserMessage = () => {
-    throw new Error("priority delivery failed");
-  };
-
-  await waiting.mock.commands.get("goal")?.handler("prioritize urgent goal", waiting.ctx);
-  assert.equal(requireLastGoal(waiting.mock).id, goal.id);
-  assert.equal(requireLastGoal(waiting.mock).waiting?.reason, "Waiting before failed priority");
-
-  waiting.mock.rawPi.sendUserMessage = sendUserMessage;
-  await vi.advanceTimersByTimeAsync(MIN_GOAL_WAIT_DELAY_MS);
-  assert.equal(waiting.mock.sentUserMessages.length, 2);
 });
 
 test("session restore keeps a default deadline absolute and wakes once even if the setting is now Off", async () => {

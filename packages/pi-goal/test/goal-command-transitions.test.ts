@@ -1,14 +1,16 @@
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
-import { test } from "vitest";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { onTestFinished, test, vi } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
+import { createGoal } from "../src/runtime.js";
+import { AGENT_WORKFLOW_GROUP, WORKFLOW_MUTEX_CHANNEL } from "../src/workflow-mutex.js";
 import {
   assistantUsageEntry,
   LOW_LIMITS_SETTINGS_PATH,
   lastGoalStatus,
   pickSafetyState,
   registerGoal,
-  registerGoalWithSettingsPath,
   requireLastGoal,
   restoreActiveGoalForTest,
   restoreGoalForTest,
@@ -43,157 +45,91 @@ test.each(["tui", "rpc", "print", "json"] as const)(
   },
 );
 
-test("legacy queue sessions warn on bare queue commands and accept quoted objective text", async () => {
-  const legacySettingsPath = settingsPath("legacy-experimental-goals.json");
-  writeFileSync(legacySettingsPath, '{"experimental":{"goals":true}}\n');
-  const active = await startGoalForTest({}, "current objective", legacySettingsPath);
-  const before = requireLastGoal(active.mock);
-  const command = active.mock.commands.get("goal");
+test.each([false, true])("normal replacement confirmation (retired setting: %s)", async (retired) => {
+  const path = settingsPath("objective-words.json");
+  writeFileSync(path, retired ? '{"experimental":{"goals":true}}' : "{}");
+  const confirm = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  const { mock, ctx, notifications } = await startGoalForTest({ confirm }, "add docs", path);
+  const command = mock.commands.get("goal");
   assert.ok(command);
+  const before = requireLastGoal(mock);
+  assert.equal(before.text, "add docs");
+  assert.equal(mock.sentUserMessages.length, 1);
 
-  await command.handler("prioritize urgent objective", active.ctx);
-
-  assert.equal(requireLastGoal(active.mock).id, before.id);
-  assert.equal(requireLastGoal(active.mock).text, "current objective");
-  assert.equal(active.mock.sentUserMessages.length, 1);
-  assert.match(active.notifications.at(-1)?.message ?? "", /ordered goal queue has been removed/i);
-  assert.match(active.notifications.at(-1)?.message ?? "", /\/goal edit/i);
+  await command.handler("prioritize urgent objective", ctx);
+  assert.equal(confirm.mock.calls.length, 1);
+  assert.equal(requireLastGoal(mock).id, before.id);
+  assert.equal(mock.sentUserMessages.length, 1);
 
   const objective = '"skip" this step\n\nThen  review the docs.';
-  await command.handler(objective, active.ctx);
-
-  assert.notEqual(requireLastGoal(active.mock).id, before.id);
-  assert.equal(requireLastGoal(active.mock).text, objective);
-  assert.ok(active.mock.sentUserMessages[1]?.text.includes(`<goal_objective>\n${objective}\n</goal_objective>`));
+  await command.handler(objective, ctx);
+  assert.equal(confirm.mock.calls.length, 2);
+  assert.notEqual(requireLastGoal(mock).id, before.id);
+  assert.equal(requireLastGoal(mock).text, objective);
+  assert.ok(mock.sentUserMessages[1]?.text.includes(`<goal_objective>\n${objective}\n</goal_objective>`));
+  assert.ok(notifications.every(({ level }) => level === "info"));
 });
 
-test("legacy persisted queue state is inert and shows migration guidance", () => {
-  const mock = createMockPi();
-  registerGoal(mock.pi);
-  const legacyGoal = {
-    id: "legacy-head",
-    text: "legacy head",
-    status: "active",
-    startedAt: 1,
-    updatedAt: 1,
-    iteration: 0,
-    tokensUsed: 0,
-    timeUsedSeconds: 0,
-    baselineTokens: 0,
-    automaticModelTurns: 0,
-    toolFreeRepeatCount: 0,
+function restoreQueueCheckpoint() {
+  const goal = {
+    ...createGoal("old objective", undefined, 0),
+    waiting: { reason: "Old deadline", resumeAt: Date.now() + 60_000 },
   };
-  const context = createMockContext({
-    sessionManager: {
-      getBranch: () => [
-        {
-          type: "custom",
-          customType: "goal-state",
-          data: { goal: legacyGoal, queue: [{ ...legacyGoal, id: "legacy-tail" }] },
-        },
-      ],
-    },
-  });
+  return restoreStoredGoalForTest(createGoal("earlier objective", undefined, 0), [
+    { type: "custom", customType: "goal-state", data: { goal, queue: [createGoal("next", undefined, 0)] } },
+  ]);
+}
 
-  mock.events.get("session_start")?.[0]?.({}, context.ctx);
+function workflowBusy({ mock, ctx }: ReturnType<typeof restoreQueueCheckpoint>) {
+  const session = (ctx as unknown as { sessionManager: object }).sessionManager;
+  const attempt = { session, group: AGENT_WORKFLOW_GROUP, busy: false };
+  mock.eventBus.emit(WORKFLOW_MUTEX_CHANNEL, attempt);
+  return attempt.busy;
+}
 
+test("a queue checkpoint restores no work and accepts a new objective without migration prompts", async () => {
+  vi.useFakeTimers();
+  const restored = restoreQueueCheckpoint();
+  const { mock, ctx, statuses, notifications } = restored;
   assert.equal(mock.sentUserMessages.length, 0);
-  assert.equal(context.statuses.get("goal"), undefined);
-  assert.match(context.notifications.at(-1)?.message ?? "", /ordered goal queue has been removed/i);
-  assert.match(context.notifications.at(-1)?.message ?? "", /\/goal <objectives>/i);
-  assert.match(context.notifications.at(-1)?.message ?? "", /\/goal clear/i);
-
-  mock.commands.get("goal")?.handler("clear", context.ctx);
-
-  assert.equal(context.statuses.get("goal"), undefined);
-  assert.equal(mock.entries.at(-1)?.customType, "goal-state");
-  assert.deepEqual(mock.entries.at(-1)?.data, { goal: null });
-  assert.match(context.notifications.at(-1)?.message ?? "", /legacy ordered goal queue state/i);
-});
-
-test("legacy setting plus persisted queue state emits one usable warning", () => {
-  const legacySettingsPath = settingsPath("legacy-setting-with-persisted-queue.json");
-  writeFileSync(legacySettingsPath, '{"experimental":{"goals":true}}\n');
-  const mock = createMockPi();
-  registerGoalWithSettingsPath(mock.pi, legacySettingsPath);
-  const legacyGoal = {
-    id: "legacy-head",
-    text: "legacy head",
-    status: "active",
-    startedAt: 1,
-    updatedAt: 1,
-    iteration: 0,
-    tokensUsed: 0,
-    timeUsedSeconds: 0,
-    baselineTokens: 0,
-    automaticModelTurns: 0,
-    toolFreeRepeatCount: 0,
-  };
-  const context = createMockContext({
-    sessionManager: {
-      getBranch: () => [
-        {
-          type: "custom",
-          customType: "goal-state",
-          data: { goal: legacyGoal, queue: [{ ...legacyGoal, id: "legacy-tail" }] },
-        },
-      ],
-    },
-  });
-
-  mock.events.get("session_start")?.[0]?.({}, context.ctx);
-
-  const queueWarnings = context.notifications.filter((notification) =>
-    /ordered goal queue has been removed/i.test(notification.message),
-  );
-  assert.equal(queueWarnings.length, 1);
-  assert.match(queueWarnings[0]?.message ?? "", /\/goal <objectives>/i);
-  assert.doesNotMatch(queueWarnings[0]?.message ?? "", /\/goal edit/i);
-});
-
-test("failed start from inert legacy queue state preserves the old queue", async () => {
-  const mock = createMockPi();
-  registerGoal(mock.pi);
-  const legacyGoal = {
-    id: "legacy-head",
-    text: "legacy head",
-    status: "active",
-    startedAt: 1,
-    updatedAt: 1,
-    iteration: 0,
-    tokensUsed: 0,
-    timeUsedSeconds: 0,
-    baselineTokens: 0,
-    automaticModelTurns: 0,
-    toolFreeRepeatCount: 0,
-  };
-  const context = createMockContext({
-    sessionManager: {
-      getBranch: () => [
-        {
-          type: "custom",
-          customType: "goal-state",
-          data: { goal: legacyGoal, queue: [{ ...legacyGoal, id: "legacy-tail" }] },
-        },
-      ],
-    },
-  });
-
-  mock.events.get("session_start")?.[0]?.({}, context.ctx);
-  mock.rawPi.sendUserMessage = () => {
-    throw new Error("runtime became busy");
-  };
-
-  await mock.commands.get("goal")?.handler("merged objective", context.ctx);
-
   assert.equal(mock.entries.length, 0);
-  assert.equal(mock.sentUserMessages.length, 0);
-  assert.equal(context.statuses.get("goal"), undefined);
+  assert.equal(statuses.get("goal"), undefined);
+  assert.equal(vi.getTimerCount(), 0);
+  assert.equal(workflowBusy(restored), false);
+  assert.equal(notifications.length, 0);
 
-  await mock.commands.get("goal")?.handler("", context.ctx);
+  const command = mock.commands.get("goal");
+  assert.ok(command);
+  await command.handler("status", ctx);
+  assert.match(notifications.at(-1)?.message ?? "", /No goal is currently set/);
+  await command.handler("skip this step", ctx);
+  assert.equal(requireLastGoal(mock).text, "skip this step");
+  assert.equal(mock.sentUserMessages.length, 1);
+  assert.equal(workflowBusy(restored), true);
+});
 
-  assert.match(context.notifications.at(-1)?.message ?? "", /Legacy queue state with 2 retained goals/i);
-  assert.match(context.notifications.at(-1)?.message ?? "", /\/goal <objectives>/i);
+test.each(["clear", "failed start"])("%s after an ignored checkpoint uses ordinary cleanup", async (action) => {
+  vi.useFakeTimers();
+  const agentDir = process.env.PI_CODING_AGENT_DIR;
+  assert.ok(agentDir);
+  const stateFile = join(agentDir, "pi-goal-state.json");
+  const original = JSON.stringify({ [process.cwd()]: { stale: true }, other: { keep: true } });
+  writeFileSync(stateFile, original, { flag: "wx" });
+  onTestFinished(() => rmSync(stateFile, { force: true }));
+  const restored = restoreQueueCheckpoint();
+  const { mock, ctx, notifications } = restored;
+  assert.equal(readFileSync(stateFile, "utf8"), original);
+  mock.rawPi.sendUserMessage = () => {
+    throw new Error("start delivery failed");
+  };
+
+  await mock.commands.get("goal")?.handler(action === "clear" ? "clear" : "new objective", ctx);
+
+  assert.match(notifications.at(-1)?.message ?? "", action === "clear" ? /No active goal/ : /start delivery failed/);
+  assert.deepEqual(mock.entries.at(-1)?.data, { goal: null });
+  assert.deepEqual(JSON.parse(readFileSync(stateFile, "utf8")), { other: { keep: true } });
+  assert.equal(vi.getTimerCount(), 0);
+  assert.equal(workflowBusy(restored), false);
 });
 
 test("session persistence restores stopped states with resumable command hints", async () => {

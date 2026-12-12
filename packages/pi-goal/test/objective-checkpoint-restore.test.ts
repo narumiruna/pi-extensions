@@ -96,6 +96,8 @@ test("invalid compact references do not restore an older Goal", () => {
 const referenceBarriers = [
   { name: "a legacy queue", metadata: { queue: [] } },
   { name: "an invalid queue", metadata: { queue: null } },
+  { name: "plural goal data", metadata: { goals: [goal] } },
+  { name: "a pending insertion", metadata: { pendingUnshift: { objective: "Next objective" } } },
   { name: "a pending priority", metadata: { pendingAction: { kind: "prioritize", objective: "Next objective" } } },
   {
     name: "a pending advance",
@@ -127,7 +129,7 @@ test.each(referenceBarriers.flatMap((barrier) => barrierPositions.map((position)
 
     const entries = cases[position];
     for (const sessionManager of [{ getBranch: () => entries }, { getEntries: () => entries }]) {
-      assert.deepEqual(loadGoalStateFromSession({ sessionManager }), { goal: undefined, legacyQueueState: undefined });
+      assert.equal(loadGoalStateFromSession({ sessionManager }).goal, undefined);
     }
   },
 );
