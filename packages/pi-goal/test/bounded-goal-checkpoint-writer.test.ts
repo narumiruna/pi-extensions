@@ -154,7 +154,13 @@ test("the writer falls back at missing, cyclic, malformed, or unrelated sources"
     "source is not a Goal checkpoint": [{ ...source, customType: "notes" }, reference],
     "source is a compact checkpoint": [{ ...source, data: compact(goal, "earlier") }, reference],
     "reference crosses a different source": [source, otherLink, { ...reference, parentId: otherLink.id }],
-    "legacy queue metadata": [{ ...source, data: { goal, queue: [] } }, reference],
+    "queue at source": [{ ...source, data: { goal, queue: [] } }, reference],
+    "pending action at tip": [source, row("pending", source.id, { ...compact(goal, source.id), pendingAction: null })],
+    "queue between references": [
+      source,
+      row("queue", source.id, { ...compact(goal, source.id), queue: [] }),
+      { ...reference, parentId: "queue" },
+    ],
     "completed source": [{ ...source, data: { goal: { ...goal, status: "complete" } } }, reference],
     "compact link crosses completion": [
       source,

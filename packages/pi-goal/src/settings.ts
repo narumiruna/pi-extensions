@@ -28,9 +28,9 @@ export const DEFAULT_GOAL_SETTINGS: GoalSettings = {
 };
 
 export type GoalSettingsLoadResult =
-  | { kind: "missing"; legacyExperimentalGoals: false }
+  | { kind: "missing" }
   | { kind: "invalid"; reason: string }
-  | { kind: "loaded"; settings: GoalSettings; legacyExperimentalGoals: boolean };
+  | { kind: "loaded"; settings: GoalSettings };
 
 export type GoalSettingsLoadIssue = Extract<GoalSettingsLoadResult, { kind: "invalid" }>;
 
@@ -173,25 +173,19 @@ export function readGoalSettings(settingsPath = join(getAgentDir(), GOAL_SETTING
     contents = readFileSync(settingsPath, "utf8");
   } catch (error: unknown) {
     if (isNodeError(error) && error.code === "ENOENT") {
-      return { kind: "missing", legacyExperimentalGoals: false };
+      return { kind: "missing" };
     }
     return { kind: "invalid", reason: `${settingsPath}: ${formatError(error)}` };
   }
 
   try {
-    const parsed = JSON.parse(contents) as unknown;
-    const settings = normalizeGoalSettings(parsed);
+    const settings = normalizeGoalSettings(JSON.parse(contents));
     return settings
-      ? { kind: "loaded", settings, legacyExperimentalGoals: hasLegacyExperimentalGoals(parsed) }
+      ? { kind: "loaded", settings }
       : { kind: "invalid", reason: `${settingsPath}: invalid settings shape` };
   } catch (error: unknown) {
     return { kind: "invalid", reason: `${settingsPath}: ${formatError(error)}` };
   }
-}
-
-function hasLegacyExperimentalGoals(value: unknown) {
-  const experimental = ownRecord(ownRecord(value)?.experimental);
-  return experimental?.goals === true;
 }
 
 function ownRecord(value: unknown): Record<string, unknown> | undefined {

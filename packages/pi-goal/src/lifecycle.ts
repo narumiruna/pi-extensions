@@ -29,11 +29,6 @@ import { hasAssistantToolCall } from "./safety.js";
 import { DEFAULT_GOAL_SETTINGS, readGoalSettings } from "./settings.js";
 import { usageLimitScope } from "./usage-limit-recovery.js";
 
-const REMOVED_QUEUE_SETTING_WARNING =
-  "Ordered goal queue has been removed. Use /goal edit to reprioritize an active objective, or start /goal <objectives> if no active goal exists.";
-const REMOVED_PERSISTED_QUEUE_WARNING =
-  "Ordered goal queue has been removed. Start /goal <objectives> to continue with one merged objective, or use /goal clear to discard the old queue state.";
-
 interface GoalLifecycleOptions {
   settingsPath?: string;
 }
@@ -67,24 +62,16 @@ export function registerGoalLifecycle(
     runtime.clearGoalRecovery();
     runtime.clearBudgetWrapUp();
     runtime.clearStaleGoalToolCallBlock();
-    runtime.legacyQueueState = undefined;
-    runtime.legacyExperimentalGoalsSetting = false;
     runtime.clearTerminalDetails();
     const settingsResult = readGoalSettings(options.settingsPath);
     const loaded = loadGoalStateFromSession(ctx);
     runtime.settings = settingsResult.kind === "loaded" ? settingsResult.settings : DEFAULT_GOAL_SETTINGS;
     runtime.settingsLoadIssue = settingsResult.kind === "invalid" ? settingsResult : undefined;
     runtime.activeGoal = undefined;
-    runtime.legacyQueueState = loaded.legacyQueueState;
-    runtime.legacyExperimentalGoalsSetting =
-      settingsResult.kind !== "invalid" && settingsResult.legacyExperimentalGoals;
     runController.bindSession(ctx);
 
     if (settingsResult.kind === "invalid") {
       notifyTerminal(ctx.ui, `pi-goal settings ignored: ${settingsResult.reason}. Using default settings.`, "warning");
-    }
-    if (runtime.legacyExperimentalGoalsSetting && !runtime.legacyQueueState) {
-      notifyTerminal(ctx.ui, REMOVED_QUEUE_SETTING_WARNING, "warning");
     }
 
     if (loaded.goal?.status === "active") {
@@ -132,11 +119,6 @@ export function registerGoalLifecycle(
     }
 
     runtime.activeGoal = loaded.goal;
-    if (runtime.legacyQueueState) {
-      ctx.ui.setStatus(STATUS_KEY, undefined);
-      notifyTerminal(ctx.ui, REMOVED_PERSISTED_QUEUE_WARNING, "warning");
-      return;
-    }
     if (runtime.activeGoal) {
       runtime.persistGoal(runtime.activeGoal);
       runtime.ensureInactiveGoalContextContract(ctx);
@@ -169,8 +151,6 @@ export function registerGoalLifecycle(
     runtime.clearBudgetWrapUp();
     runtime.clearStaleGoalToolCallBlock();
     runtime.activeGoal = undefined;
-    runtime.legacyQueueState = undefined;
-    runtime.legacyExperimentalGoalsSetting = false;
     ctx.ui.setStatus(STATUS_KEY, undefined);
     runtime.clearCompletionStatusTimer();
     runtime.clearTerminalDetails();
