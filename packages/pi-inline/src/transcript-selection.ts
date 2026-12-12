@@ -1,13 +1,20 @@
 import type { MarkdownTransformContext, Theme } from "@earendil-works/pi-coding-agent";
 import { sliceByColumn, stripTerminalSequences, type TUI, visibleWidth } from "@earendil-works/pi-tui";
+import { createQuoteLayouts, isQuoteBorder, type QuoteHit } from "./quote-layout.js";
 import { createTableLayouts, type TableHit } from "./table-layout.js";
 
 const rectangle = Symbol("table rectangle");
+const quote = Symbol("quote selection");
 
 interface Point {
   row: number;
   col: number;
   scrollView?: object;
+  [quote]?: {
+    originalColumn: number;
+    left: number;
+    spans: { start: number; end: number; line: string; width: number }[];
+  };
   [rectangle]?: {
     originalColumn: number;
     left: number;
@@ -55,7 +62,7 @@ const methods = [
 
 interface Press {
   point: Point;
-  hit: TableHit;
+  hit: TableHit | QuoteHit;
   read(row: number): string;
   columns: number;
   rows: number;
@@ -66,7 +73,7 @@ function pointInTranscript(point: Point | undefined): point is Point {
   return Boolean(point?.scrollView && Number.isSafeInteger(point.row) && Number.isSafeInteger(point.col));
 }
 
-export function createTableSelection(reference: TUI, theme: Theme, codeBlockIndent: string | undefined) {
+export function createTranscriptSelection(reference: TUI, theme: Theme, codeBlockIndent: string | undefined) {
   if (reference.mode !== "fullscreen") return;
   const tui = reference.valueOf() as TUI;
   if (tui.mode !== "fullscreen" || !Object.isExtensible(tui)) return;
@@ -79,7 +86,8 @@ export function createTableSelection(reference: TUI, theme: Theme, codeBlockInde
   )
     return;
 
-  const layouts = createTableLayouts(theme, codeBlockIndent);
+  const tables = createTableLayouts(theme, codeBlockIndent);
+  const quotes = createQuoteLayouts();
   const original = {
     mouse: host.handleSelectionMouseEvent.bind(host),
     bounds: host.getSelectionBounds.bind(host),
@@ -89,27 +97,68 @@ export function createTableSelection(reference: TUI, theme: Theme, codeBlockInde
   let press: Press | undefined;
   let disposed = false;
 
-  function selected(): { bounds: Range | undefined; text?: () => string } {
+  function quoteSelection(hit: QuoteHit, bounds: Range, read: Press["read"]) {
+    const { top, left, rows, markdown } = hit;
+    const first = bounds.start.row - top;
+    const last = bounds.end.row - top;
+    if (first < 0 || last >= rows.length) return { bounds };
+    const selectedRows = rows.slice(first, last + 1);
+    const startColumn = original.columns(read(bounds.start.row), bounds.start.row, bounds).start;
+    const endColumn = original.columns(read(bounds.end.row), bounds.end.row, bounds).end;
+    const includeLastRow = markdown && first !== last && isQuoteBorder(bounds.end.col - left, rows[last].depth);
+    const spans = selectedRows.map(({ line, width, depth }, index) => {
+      const body = left + depth * 2;
+      const right = left + width;
+      const start = index === 0 && startColumn > body ? startColumn : markdown ? left : body;
+      const end = first + index === last && !includeLastRow ? Math.min(right, endColumn) : right;
+      return { start, end, line, width };
+    });
+    return {
+      bounds: {
+        ...bounds,
+        start: { ...bounds.start, [quote]: { originalColumn: bounds.start.col, left, spans } },
+      },
+      text: () => {
+        let text = "";
+        for (const [i, { line, depth, separator }] of selectedRows.entries()) {
+          const { start, end } = spans[i];
+          const from = Math.max(start - left, depth * 2);
+          const length = Math.max(0, end - left - from);
+          if (!length && (i === 0 || i === selectedRows.length - 1)) continue;
+          const prefix = markdown && (!text || separator === "\n") ? "> ".repeat(depth) : "";
+          if (text) text += separator;
+          text += length ? prefix + sliceByColumn(line, from, length, true) : prefix.trimEnd();
+        }
+        return text || undefined;
+      },
+    };
+  }
+
+  function selected(): { bounds: Range | undefined; text?: () => string | undefined } {
     const bounds = original.bounds();
     const target = press;
     if (!target || disposed || host.selectionAnchor !== target.point) return { bounds };
     target.resized ||= tui.terminal.columns !== target.columns || tui.terminal.rows !== target.rows;
     if (target.resized) return { bounds: undefined };
     if (!bounds) return { bounds };
-    if (!layouts.current(target.hit, target.read)) return { bounds: undefined };
+    const { hit, read } = target;
+    const current =
+      "grid" in hit ? tables.current(hit, read) : quotes.current(hit, read, bounds.start.row, bounds.end.row);
+    if (!current) return { bounds: undefined };
     if (tui.hasOverlay() || !pointInTranscript(bounds.start) || !pointInTranscript(bounds.end)) return { bounds };
     const end = bounds.start === target.point ? bounds.end : bounds.end === target.point ? bounds.start : undefined;
     if (!end || end.scrollView !== target.point.scrollView) return { bounds };
-    const focus = layouts.cell(target.hit, target.read, end.row, end.col);
+    if (!("grid" in hit)) return quoteSelection(hit, bounds, read);
+    const focus = tables.cell(hit, read, end.row, end.col);
     if (!focus) return { bounds };
-    const firstRow = Math.min(target.hit.row, focus.row);
-    const lastRow = Math.max(target.hit.row, focus.row);
-    const firstColumn = Math.min(target.hit.column, focus.column);
-    const lastColumn = Math.max(target.hit.column, focus.column);
-    const { grid, left, top } = target.hit;
+    const firstRow = Math.min(hit.row, focus.row);
+    const lastRow = Math.max(hit.row, focus.row);
+    const firstColumn = Math.min(hit.column, focus.column);
+    const lastColumn = Math.max(hit.column, focus.column);
+    const { grid, left, top } = hit;
     const firstLine = grid.rows[firstRow].first;
     const lastLine = grid.rows[lastRow].last;
-    if (!layouts.matchesLines(target.hit, target.read, firstLine, lastLine)) return { bounds: undefined };
+    if (!tables.matchesLines(hit, read, firstLine, lastLine)) return { bounds: undefined };
     return {
       bounds: {
         start: {
@@ -146,13 +195,21 @@ export function createTableSelection(reference: TUI, theme: Theme, codeBlockInde
       const point = host.selectionAnchor;
       if (!pointInTranscript(point)) return;
       const read = (row: number) => host.getSelectionSourceLine({ ...point, row });
-      const hit = layouts.hitAt(read, point.row, point.col);
+      const hit = quotes.hitAt(read, point.row, point.col) ?? tables.hitAt(read, point.row, point.col);
       if (hit) press = { point, hit, read, columns: tui.terminal.columns, rows: tui.terminal.rows };
     },
     getSelectionBounds() {
       return selected().bounds;
     },
     getSelectionColumns(line, row, range, min = 0, max = visibleWidth(line)) {
+      const selection = range.start[quote];
+      if (selection) {
+        const offset = range.start.col - selection.originalColumn;
+        const { start, end, line: expected, width } = selection.spans[row - range.start.row];
+        const frame = sliceByColumn(line, selection.left + offset, width, true);
+        if (stripTerminalSequences(frame) !== expected) return { start: 0, end: 0 };
+        return { start: Math.max(min, start + offset), end: Math.min(max, end + offset) };
+      }
       const region = range.start[rectangle];
       if (!region) return original.columns(line, row, range, min, max);
       const screenOffset = range.start.col - region.originalColumn;
@@ -185,7 +242,8 @@ export function createTableSelection(reference: TUI, theme: Theme, codeBlockInde
   return {
     transform(source: string, context: MarkdownTransformContext): string {
       if (disposed || reference.valueOf() !== tui) return source;
-      return layouts.transform(source, context, tui.terminal.columns);
+      const columns = tui.terminal.columns;
+      return tables.transform(quotes.transform(source, context, columns), context, columns);
     },
     dispose() {
       if (disposed) return;
@@ -196,7 +254,8 @@ export function createTableSelection(reference: TUI, theme: Theme, codeBlockInde
         tui.requestRender();
       }
       press = undefined;
-      layouts.clear();
+      tables.clear();
+      quotes.clear();
     },
   };
 }
