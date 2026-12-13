@@ -2,6 +2,12 @@
 
 This changelog retains the published `@narumitw/pi-todo` predecessor history below the first `pi-progress` release.
 
+## 0.9.0
+
+### Minor Changes
+
+- 27cba23: Add `get_progress` to read the current branch's steps on demand instead of automatically inserting Progress Status messages after summaries. Allow `get_progress` alongside `update_progress` in restricted tool lists. Existing saved progress and the widget still work without a migration.
+
 ## 0.8.8
 
 ### Patch Changes
