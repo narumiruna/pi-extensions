@@ -2,6 +2,16 @@
 
 Versions through 0.54.3 were released as `@narumitw/pi-langfuse`.
 
+## 0.56.3
+
+### Patch Changes
+
+- Updated dependencies [08f5831]
+- Updated dependencies [d8cb72e]
+- Updated dependencies [328daff]
+- Updated dependencies [2e8e72e]
+  - @narumitw/pi-tui-kit@0.77.0
+
 ## 0.56.2
 
 ### Patch Changes

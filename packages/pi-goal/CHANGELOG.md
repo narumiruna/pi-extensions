@@ -1,5 +1,20 @@
 # @narumitw/pi-goal
 
+## 0.57.0
+
+### Minor Changes
+
+- 53bb4da: After a Goal completes, request a separate assistant report by default. This can incur an extra model charge outside the Goal budget. Turn off **Completion summary** or choose a custom Markdown template in Goal settings.
+
+### Patch Changes
+
+- 474f3af: Count unattended model responses in tool loops, retries, and external wake-ups toward the automatic-work limit. Keep Goal controls directly available in Codemode, reject mixed `goal_wait` batches before execution, and block tools while waiting.
+- Updated dependencies [08f5831]
+- Updated dependencies [d8cb72e]
+- Updated dependencies [328daff]
+- Updated dependencies [2e8e72e]
+  - @narumitw/pi-tui-kit@0.77.0
+
 ## 0.56.0
 
 ### Minor Changes
