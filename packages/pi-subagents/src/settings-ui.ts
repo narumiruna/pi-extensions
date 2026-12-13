@@ -209,7 +209,7 @@ export async function showSubagentSettings(
               } else if (id === "pinView") widget.setPinned(value === "Yes");
               else if (id === "autoSummary") {
                 const choice = AUTO_SUMMARY.find(({ label }) => label === value);
-                if (choice) widget.setTrigger(choice.value);
+                if (choice) widget.setTrigger(choice.value, () => ctx.waitForIdle());
               } else if (id === "resetRows") widget.resetItems();
             } catch (error) {
               reportFailure(error instanceof Error ? error.message : String(error), "Could not update subagent status");

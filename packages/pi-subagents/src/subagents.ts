@@ -230,6 +230,7 @@ export default function subagents(pi: ExtensionAPI, dependencies: SubagentsDepen
     if (!ownsSession(ctx)) return;
     cyclePhase = "maintenance";
     if (!ready) return;
+    const pendingReply = widget.pendingReplyRevision(ctx);
     const generation = ++sessionGeneration;
     ready = false;
     menuOpen = false;
@@ -238,7 +239,7 @@ export default function subagents(pi: ExtensionAPI, dependencies: SubagentsDepen
     await store.flush();
     if (generation !== sessionGeneration || !ownsSession(ctx)) return;
     settings = store.settings;
-    widget.start(ctx, settings, cyclePhase);
+    widget.start(ctx, settings, cyclePhase, pendingReply);
     ready = true;
   });
 

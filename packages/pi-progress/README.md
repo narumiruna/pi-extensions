@@ -137,10 +137,11 @@ The widget shares limited terminal space with other widgets. Its size is based o
 ### Automatic compaction
 
 Use **Widget view** → **Automatic compaction** to shrink the list once, without compacting the conversation.
-Choose the next consumed user message to compact as soon as Pi picks up input, or a future settled user cycle to wait for a successful response.
-Messages from extensions can count as user input. Blocked work and pins can delay compaction.
+Choose the next consumed user message to compact as soon as Pi picks up input, including user messages sent by extensions. Blocked work and pins can delay compaction.
 
-If maintenance ends and an extension starts a custom run without an observed idle gap, the rule can wait one extra cycle. Pi exposes no exact run-activity query to extensions.
+To wait for a successful reply, choose **Next eligible future user cycle settled**. This excludes a run already in preparation. A later run started by an extension counts if it processes a user message, including a queued follow-up. Custom messages alone, errors, and aborted replies leave the reply rule pending.
+
+Manual context compaction is not a reply. Tree navigation keeps the pending reply rule only if the steps are unchanged. In hosts that do not report the end of maintenance in time, the widget may wait one extra reply.
 
 ## ⚙️ Settings
 

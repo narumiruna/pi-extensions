@@ -297,7 +297,7 @@ export default function progressWidgetExtension(pi: ExtensionAPI, dependencies: 
           setTrigger: (trigger) => {
             if (!isCurrent()) return;
             syncActiveCycle(ctx);
-            presentation?.view.setTrigger(trigger);
+            presentation?.view.setTrigger(trigger, cyclePhase === "unconfirmed" ? () => ctx.waitForIdle() : undefined);
           },
           item: (id) => (isCurrent() ? presentation?.item(id) : undefined),
           refresh: () => {
@@ -447,6 +447,7 @@ export default function progressWidgetExtension(pi: ExtensionAPI, dependencies: 
 
   pi.on("session_tree", (_event, ctx) => {
     if (!ownsSession(ctx)) return;
+    const pendingReply = presentation?.view.trigger === "settled-cycle" ? JSON.stringify(steps) : undefined;
     finishCycle(false);
     cyclePhase = "maintenance";
     // Abort menus before resetting handles and the branch presentation generation.
@@ -472,6 +473,9 @@ export default function progressWidgetExtension(pi: ExtensionAPI, dependencies: 
       clearTimeout: cancelTimeout,
     });
     presentation.reset(steps, false, settingsReady);
+    if (pendingReply !== undefined && pendingReply === JSON.stringify(steps)) {
+      presentation.view.setTrigger("settled-cycle");
+    }
   });
 
   pi.on("session_shutdown", async (_event, ctx) => {

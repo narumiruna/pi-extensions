@@ -8,7 +8,7 @@ export interface EditorStatusView {
   /** Explicit view choices cancel the selected automatic rule. */
   setMode(mode: EditorStatusMode): void;
   setPinned(pinned: boolean): void;
-  setTrigger(trigger: EditorStatusTrigger): void;
+  setTrigger(trigger: EditorStatusTrigger, waitForIdle?: () => Promise<void>): void;
   /** Rearm on semantic changes only; identical values do not renew a rule. */
   revision(value: string): void;
   /** Repeated starts before settlement belong to the same cycle, including retries. */
@@ -18,6 +18,27 @@ export interface EditorStatusView {
   settled(eligible: boolean): void;
   reset(): void;
   dispose(): void;
+}
+
+interface IdleTicket {
+  observed: boolean;
+}
+
+function observePendingIdle(ticket: IdleTicket, waitForIdle: () => Promise<void>) {
+  let wasPending = false;
+  try {
+    void waitForIdle().then(
+      () => {
+        ticket.observed = wasPending;
+      },
+      () => {},
+    );
+  } catch {
+    return;
+  }
+  queueMicrotask(() => {
+    wasPending = true;
+  });
 }
 
 export interface EditorStatusViewOptions {
@@ -34,12 +55,13 @@ export function createEditorStatusView(options: EditorStatusViewOptions): Editor
   let contentRevision: string | undefined;
   let userOrdinal = 0;
   let cycleOrdinal = 0;
-  let cycle: { ordinal: number; userOrdinal: number } | undefined;
+  let cycle: { ordinal: number; userOrdinal: number; idle?: IdleTicket } | undefined;
   let armedUser = 0;
   let armedCycle = 0;
   let disposed = false;
 
   function arm() {
+    if (cycle) cycle.idle = undefined;
     armedUser = userOrdinal;
     armedCycle = cycleOrdinal;
   }
@@ -71,6 +93,7 @@ export function createEditorStatusView(options: EditorStatusViewOptions): Editor
       if (disposed || (mode === next && trigger === "manual")) return;
       mode = next;
       trigger = "manual";
+      if (cycle) cycle.idle = undefined;
       options.onChange();
     },
     setPinned(next) {
@@ -78,10 +101,14 @@ export function createEditorStatusView(options: EditorStatusViewOptions): Editor
       pinned = next;
       options.onChange();
     },
-    setTrigger(next) {
+    setTrigger(next, waitForIdle) {
       if (disposed || trigger === next) return;
       trigger = next;
       arm();
+      if (next === "settled-cycle" && cycle && waitForIdle) {
+        cycle.idle = { observed: false };
+        observePendingIdle(cycle.idle, waitForIdle);
+      }
       options.onChange();
     },
     revision(value) {
@@ -90,7 +117,11 @@ export function createEditorStatusView(options: EditorStatusViewOptions): Editor
       arm();
     },
     agentStarted() {
-      if (disposed || cycle) return;
+      if (disposed) return;
+      if (cycle && !cycle.idle?.observed) {
+        cycle.idle = undefined;
+        return;
+      }
       cycle = { ordinal: ++cycleOrdinal, userOrdinal: 0 };
     },
     userMessage() {

@@ -29,7 +29,7 @@ export interface SubagentWidgetControls {
   state(): { mode: EditorStatusMode; pinned: boolean; trigger: EditorStatusTrigger };
   setMode(mode: EditorStatusMode): void;
   setPinned(pinned: boolean): void;
-  setTrigger(trigger: EditorStatusTrigger): void;
+  setTrigger(trigger: EditorStatusTrigger, waitForIdle?: () => Promise<void>): void;
   resetItems(): void;
   item(jobId: string): EditorStatusItemHandle | undefined;
 }
@@ -37,7 +37,8 @@ export interface SubagentWidgetControls {
 export type SubagentCyclePhase = "idle" | "maintenance" | "unconfirmed" | "auto-preparing" | "preparing" | "running";
 
 export interface SubagentWidgetController {
-  start(ctx: ExtensionContext, settings?: SubagentSettings, phase?: SubagentCyclePhase): void;
+  start(ctx: ExtensionContext, settings?: SubagentSettings, phase?: SubagentCyclePhase, pendingReply?: string): void;
+  pendingReplyRevision(ctx: ExtensionContext): string | undefined;
   update(ctx: ExtensionContext, settings: SubagentSettings): void;
   shutdown(ctx: ExtensionContext): void;
   controls(ctx: ExtensionContext): SubagentWidgetControls | undefined;
@@ -75,6 +76,7 @@ export function createSubagentWidgetController(runtime: SubagentRuntime): Subage
   let controls: SubagentWidgetControls | undefined;
   let jobs: readonly ActiveJobDisplay[] = [];
   let publishedValue: string | undefined;
+  let revision: string | undefined;
   let cyclePhase: SubagentCyclePhase = "idle";
   let lastOutcome: string | undefined;
   let settings = { ...DEFAULT_SUBAGENT_SETTINGS };
@@ -110,6 +112,7 @@ export function createSubagentWidgetController(runtime: SubagentRuntime): Subage
       controls = undefined;
       jobs = [];
       publishedValue = undefined;
+      revision = undefined;
       cyclePhase = "idle";
       lastOutcome = undefined;
     }
@@ -136,7 +139,8 @@ export function createSubagentWidgetController(runtime: SubagentRuntime): Subage
     // Capacity validation is atomic; do not change the published owner snapshot on failure.
     collection.replace(entries);
     jobs = next;
-    view.revision(JSON.stringify(entries.map(({ id, revision }) => [id, revision])));
+    revision = JSON.stringify(entries.map(({ id, revision }) => [id, revision]));
+    view.revision(revision);
     publish();
   };
 
@@ -164,7 +168,10 @@ export function createSubagentWidgetController(runtime: SubagentRuntime): Subage
   };
 
   return {
-    start(ctx, preferences = DEFAULT_SUBAGENT_SETTINGS, phase = "idle") {
+    pendingReplyRevision(ctx) {
+      return ownsSession(ctx) && view?.trigger === "settled-cycle" ? revision : undefined;
+    },
+    start(ctx, preferences = DEFAULT_SUBAGENT_SETTINGS, phase = "idle", pendingReply) {
       // Dispose while the old publisher still owns its key, then transfer ownership.
       stop();
       const token = generation;
@@ -200,10 +207,10 @@ export function createSubagentWidgetController(runtime: SubagentRuntime): Subage
           setPinned: (pinned) => {
             if (isCurrent()) ownedView.setPinned(pinned);
           },
-          setTrigger: (trigger) => {
+          setTrigger: (trigger, waitForIdle) => {
             if (!isCurrent()) return;
             syncActiveCycle(ctx);
-            ownedView.setTrigger(trigger);
+            ownedView.setTrigger(trigger, cyclePhase === "unconfirmed" ? waitForIdle : undefined);
           },
           resetItems() {
             if (!isCurrent()) return;
@@ -231,6 +238,7 @@ export function createSubagentWidgetController(runtime: SubagentRuntime): Subage
         }, SUBAGENT_WIDGET_REFRESH_INTERVAL_MS);
         refreshTimer.unref();
         refresh();
+        if (pendingReply !== undefined && pendingReply === revision) ownedView.setTrigger("settled-cycle");
       } catch (error) {
         stop([error]);
       }
