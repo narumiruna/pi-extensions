@@ -1289,12 +1289,10 @@
 "packages/pi-progress/src/progress-settings-ui.ts"	9c7ddd56c6605ba864595cadfd90be4675b12c7e06e5938261a3663a3af09173
 "packages/pi-progress/src/progress-settings-ui.ts"	bc28fcdada94c9025d18b68316c8f7e331d82c2a3591228a10e3b81a69e9fa28
 "packages/pi-progress/src/progress-settings-ui.ts"	e860bd4fcc88457ffabf213b0badb2840977036acf604edac1a4cff8e61de399
-"packages/pi-progress/src/progress-state.ts"	23fb3f0e376b0f5f51dd22a7ae22ae954ee1c9c20f9d1caa8a8c4e21e747870f
 "packages/pi-progress/src/progress-state.ts"	3bc959bcc7f585f5ba1fc94414bed856ab33d78219b8ba3f97afa4cb8caa8475
 "packages/pi-progress/src/progress-state.ts"	452e5f8fac4545eacf1d3b889d679a326cc86cb65bd7031992415b9edea8b988
 "packages/pi-progress/src/progress-state.ts"	4601cbdbea211479a397a513f171cd580006e8f975f67741023948a59023f199
 "packages/pi-progress/src/progress-state.ts"	4bf17ebc9478b3be1d2c086018b1d38ff3c518b1806915ca2c2751fdf2c6b7a1
-"packages/pi-progress/src/progress-state.ts"	63b440bd032a08c8648dfc16d120d2be6ce80f1d8483d6843ffbbd9d2fb47b56
 "packages/pi-progress/src/progress-state.ts"	e6f0b20b268b79a20a408b6e1a6d0a91e4c865e09d7631f2ce36194e1b68a0d3
 "packages/pi-progress/src/progress-widget.ts"	09d1c9f5af59415b2ebea045b4dfdb979916ba5e4025660e01a1272409c3d553
 "packages/pi-progress/src/progress-widget.ts"	0d731e1b0d6aef8a1c36e03fff07c6fb16b240d11c9471df897a5702db1b90f9

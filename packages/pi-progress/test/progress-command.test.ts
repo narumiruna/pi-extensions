@@ -63,6 +63,9 @@ for (const mode of ["tui", "rpc"] as const) {
       type: "info",
     });
     assert.deepEqual(await harness.context(messages, current.ctx), before);
+    assert.deepEqual(await harness.getProgress(current.ctx), { steps });
+    assert.equal(current.widgets.at(-1)?.content, undefined);
+    assert.equal(current.widgets.at(-1)?.lines, undefined);
     assert.deepEqual(harness.entries, entriesBefore);
     assert.deepEqual(current.branch, branchBefore);
 

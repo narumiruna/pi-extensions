@@ -55,10 +55,10 @@ test("generated runtime is loadable by Pi's Jiti resource loader", async () => {
     assert.deepEqual(loaded.errors, []);
     assert.equal(loaded.extensions.length, 1);
     const extension = loaded.extensions[0];
-    assert.deepEqual([...(extension?.tools.keys() ?? [])], ["update_progress"]);
+    assert.deepEqual([...(extension?.tools.keys() ?? [])], ["update_progress", "get_progress"]);
     assert.deepEqual([...(extension?.commands.keys() ?? [])], ["progress"]);
     assert.ok(extension?.handlers.has("session_start"));
-    assert.ok(extension?.handlers.has("context"));
+    assert.equal(extension.handlers.has("context"), false);
     assert.ok(extension?.handlers.has("session_tree"));
     assert.ok(extension?.handlers.has("session_shutdown"));
 
@@ -110,6 +110,23 @@ test("generated runtime is loadable by Pi's Jiti resource loader", async () => {
       version: 5,
       steps: [{ text: "Verify generated runtime — waiting for approval", status: "blocked" }],
     });
+    const read = extension.tools.get("get_progress");
+    assert.ok(read);
+    const result = await read.definition.execute(
+      "read-progress",
+      {},
+      undefined,
+      undefined,
+      runner.createToolContext("read-progress", undefined),
+    );
+    assert.deepEqual(result.content, [
+      {
+        type: "text",
+        text: JSON.stringify({
+          steps: [{ text: "Verify generated runtime — waiting for approval", status: "blocked" }],
+        }),
+      },
+    ]);
     const widget = widgets.at(-1)?.content as Parameters<ExtensionContext["ui"]["setWidget"]>[1];
     assert.ok(typeof widget === "function");
     const component = widget({ terminal: { rows: 36 }, requestRender() {} } as unknown as TUI, theme);

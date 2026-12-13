@@ -279,6 +279,7 @@ test("failed tree cleanup aborts menus before invalidating handles and prevents 
   const failure = new Error("tree display clear failed");
   const attempts = rejectClear(current, failure, () => assert.equal(signal?.aborted, true));
   await assert.rejects(harness.emit("session_tree", current.ctx), (error) => error === failure);
+  assert.deepEqual(await harness.getProgress(current.ctx), { steps: [] }, "do not expose the previous branch");
   assert.equal(liveAtAbort, true, "Menu abort must precede handle invalidation");
   assert.equal(handle?.remove(), false);
   const publications = current.widgets.length;

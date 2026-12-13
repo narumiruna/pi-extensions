@@ -81,7 +81,7 @@ These extensions are part of my daily Pi setup:
 | [`pi-caffeinate`](./packages/pi-caffeinate) | Prevent system sleep while Pi processes a long-running prompt. | `pi install npm:@narumitw/pi-caffeinate` |
 | [`pi-goal`](./packages/pi-goal) | Keep the agent working on one goal until it verifies completion. | `pi install npm:@narumitw/pi-goal` |
 | [`pi-notes`](./packages/pi-notes) | Browse and edit global Markdown notes in an isolated embedded-agent workspace. | `pi install npm:@narumitw/pi-notes` |
-| [`pi-progress`](./packages/pi-progress) | Keep branch-aware multi-step work visible above the editor with the `update_progress` model tool. | `pi install npm:@narumitw/pi-progress` |
+| [`pi-progress`](./packages/pi-progress) | Track multi-step work above the editor with `update_progress` and read the current branch's steps with `get_progress`. | `pi install npm:@narumitw/pi-progress` |
 | [`pi-worktree`](./packages/pi-worktree) | Create, switch, remove, and prune Git worktrees while carrying the Pi session into another workspace. | `pi install npm:@narumitw/pi-worktree` |
 
 Current Plan and Goal releases can coexist on the characterized Pi runtime through their anonymous cooperative workflow mutex.

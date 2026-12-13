@@ -13,7 +13,7 @@ and documentation is still pending.
 
 > [!WARNING]
 > Remove `@narumitw/pi-todo` before installing this package.
-> Loading both packages exposes two independent tools and widgets with competing progress guidance.
+> Loading both packages exposes independent tools and widgets with competing progress guidance.
 
 ## ✨ Features
 
@@ -93,7 +93,11 @@ Treat the list as the model's report, not proof of completion. Pi Progress canno
 
 ## 🛠️ Reporting progress
 
-Use `update_progress` for a snapshot of current work, not an activity log. Include what would unblock a step in its text:
+Use `get_progress` with `{}` to read the current branch's steps if you need them after compaction or when resuming a session.
+It returns JSON in the same format that `update_progress` accepts, or `{"steps":[]}` if the list is empty.
+Reading does not change the list or reopen a hidden widget.
+
+Use `update_progress` to replace the complete list, not to append a step. Include what would unblock a step in its text:
 
 ```json
 {
@@ -122,7 +126,10 @@ The text limit allows an old 300-character step and a 200-character reason to fi
 A JSON Schema `maxLength` would count code points rather than grapheme clusters and could reject migrated text.
 See the [session decoder](./src/progress-state.ts) for supported historical Progress and Todo results.
 
-An upgrade that changes the tool definition or guidance can invalidate the model's cached prefix. An existing pre-migration compaction boundary is preserved to avoid changing that prefix until the next summary.
+Pi Progress no longer inserts a Progress Status message after a compaction or branch summary.
+It restores the widget from saved tool results and ignores old reminder entries without rewriting them.
+If you restrict available tools, allow `get_progress` alongside `update_progress` so the model can recover missing steps.
+The new tool and the removal of old reminders can change the cached prompt prefix on upgrade.
 
 ## 🖥️ Widget presentation
 
@@ -163,7 +170,7 @@ To migrate from `pi-todo.json`, copy `enabled`, `displayMode`, `showCompleted`, 
 ## 🔒 Security and privacy
 
 Pi Progress does not start processes, access credentials, or make network requests.
-Pi stores progress text in normal session tool results, so they follow the user's session persistence choices.
+Pi stores progress in normal session tool results. A `get_progress` call returns the full list to the model, including steps hidden in the widget. Session persistence settings apply to these results.
 Terminal escape sequences, control characters, and bidirectional display controls are stripped only at the display boundary; stored tool payloads remain unchanged.
 
 ## 🔎 Keywords
