@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { createFauxCore, fauxAssistantMessage, fauxToolCall, InMemoryCredentialStore } from "@earendil-works/pi-ai";
 import {
   createAgentSession,
+  createCodemodeExtension,
   DefaultResourceLoader,
   ModelRegistry,
   ModelRuntime,
@@ -22,6 +23,7 @@ export async function createHarness(
   goalSettings,
   piSettings = {},
   managedRun,
+  registerObserver,
 ) {
   const root = await mkdtemp(join(tmpdir(), "pi-goal-runtime-"));
   const agentDir = join(root, "agent");
@@ -107,9 +109,11 @@ export async function createHarness(
       settingsManager,
       additionalExtensionPaths: [extensionPath],
       extensionFactories: [
+        ...(piSettings.codemode ? [{ name: "codemode", factory: createCodemodeExtension() }] : []),
         {
           name: "runtime-smoke-observer",
           factory: (pi) => {
+            registerObserver?.(pi);
             if (managedRun) {
               cancelManagedRun = (reason) => pi.events.emit("pi-goal:cancel", { runId: managedRun.runId, reason });
               pi.events.on(`pi-goal:event:${managedRun.runId}`, (event) => {
@@ -177,6 +181,9 @@ export async function createHarness(
       });
     });
     await result.session.bindExtensions({});
+    if (piSettings.codemode) {
+      result.session.setActiveToolsByName([...result.session.getActiveToolNames(), "codemode"]);
+    }
     return {
       agentDir,
       cancelManagedRun,

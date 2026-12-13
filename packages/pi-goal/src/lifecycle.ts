@@ -27,6 +27,7 @@ import {
 } from "./runtime.js";
 import { hasAssistantToolCall } from "./safety.js";
 import { DEFAULT_GOAL_SETTINGS, readGoalSettings } from "./settings.js";
+import { mixedWaitCallIds } from "./tool-policy.js";
 import { usageLimitScope } from "./usage-limit-recovery.js";
 
 interface GoalLifecycleOptions {
@@ -46,9 +47,11 @@ export function registerGoalLifecycle(
   // starts true so handlers keep working on runners where session_start was
   // never emitted (for example late extension loading).
   let sessionActive = true;
+  let mixedWaitCalls: Set<string> | undefined;
   let endedGoalRun: { goalId: string; aborted: boolean } | undefined;
   pi.on("session_start", async (_event, ctx) => {
     sessionActive = true;
+    mixedWaitCalls = undefined;
     runtime.pendingLengthRecovery = undefined;
     endedGoalRun = undefined;
     runtime.bindWorkflowSession(ctx.sessionManager);
@@ -131,6 +134,7 @@ export function registerGoalLifecycle(
 
   pi.on("session_shutdown", (_event, ctx) => {
     sessionActive = false;
+    mixedWaitCalls = undefined;
     runtime.pendingLengthRecovery = undefined;
     endedGoalRun = undefined;
     const shutdownSession = ctx.sessionManager;
@@ -259,13 +263,13 @@ export function registerGoalLifecycle(
       runtime.noteQueuedNonGoalInput(event.text, "followUp", true);
       return;
     }
-    if (event.streamingBehavior === "steer") {
-      runtime.noteQueuedNonGoalInput(event.text, "steer");
-    }
-    runtime.pendingLengthRecovery = undefined;
     runtime.clearGoalRecovery();
     runtime.clearBudgetWrapUp();
     runtime.clearStaleGoalToolCallBlock();
+    if (event.streamingBehavior === "steer") {
+      runtime.noteQueuedNonGoalInput(event.text, "steer", true);
+      return;
+    }
     runtime.resetActiveSafetyEpoch(ctx);
   });
 
@@ -301,12 +305,8 @@ export function registerGoalLifecycle(
         ? message.content
         : "";
     const ownedPrompt = runtime.consumeOwnedGoalPrompt(prompt);
-    const ownedPromptBoundary = runtime.hasOwnedPromptBoundary(prompt);
-    const queuedNonGoalInput = runtime.consumeQueuedNonGoalInput(prompt, !ownedPromptBoundary);
     if (!ownedPrompt) {
-      if (queuedNonGoalInput?.behavior === "followUp") {
-        beginNonGoalFollowUp(ctx, queuedNonGoalInput.resetSafetyEpoch);
-      }
+      beginQueuedInput(ctx, prompt, !runtime.hasOwnedPromptBoundary(prompt));
       return;
     }
     if (runtime.activeGoal?.id !== ownedPrompt.goalId || !runtime.ownsWorkflow(runtime.activeGoal)) {
@@ -347,6 +347,15 @@ export function registerGoalLifecycle(
   pi.on("tool_call", (event, ctx) => {
     if (!sessionActive) return;
     runtime.markAgentToolAttempted();
+    if (runtime.ownsWorkflow()) {
+      if (runtime.activeGoal?.waiting) {
+        return { block: true, terminate: true, reason: "Goal is waiting for an external wake-up." };
+      }
+      mixedWaitCalls ??= mixedWaitCallIds(ctx.sessionManager);
+      if (mixedWaitCalls.has(event.toolCallId)) {
+        return { block: true, reason: "Call goal_wait alone. The entire batch was rejected; no tools ran." };
+      }
+    }
     if (
       runtime.activeGoal?.status === "budget_limited" &&
       runtime.budgetWrapUp?.goalId === runtime.activeGoal.id &&
@@ -416,15 +425,8 @@ export function registerGoalLifecycle(
     const ownedPromptBoundary = runtime.hasOwnedPromptBoundary(event.prompt);
     const activeBudgetWrapUp = runtime.hasActiveBudgetWrapUp();
     const activeGoalRecovery = runtime.hasActiveGoalRecovery();
-    const queuedNonGoalInput = activeBudgetWrapUp
-      ? undefined
-      : runtime.consumeQueuedNonGoalInput(
-          event.prompt,
-          !activeGoalRecovery && ownedPromptGoalId === undefined && !ownedPromptBoundary,
-        );
-    if (queuedNonGoalInput?.behavior === "followUp") {
-      beginNonGoalFollowUp(ctx, queuedNonGoalInput.resetSafetyEpoch);
-    }
+    const allowDeliveryFallback = !activeGoalRecovery && ownedPromptGoalId === undefined && !ownedPromptBoundary;
+    if (!activeBudgetWrapUp) beginQueuedInput(ctx, event.prompt, allowDeliveryFallback);
     if (!ownedPromptGoalId && !ownedPromptBoundary) {
       runtime.supersedeOwnedInputCollision(event.prompt);
       if (runtime.activeGoal?.waiting) runtime.clearGoalWait(ctx, runtime.activeGoal.id);
@@ -488,6 +490,7 @@ export function registerGoalLifecycle(
 
   pi.on("turn_end", (event, ctx) => {
     if (!sessionActive) return;
+    mixedWaitCalls = undefined;
     runtime.recordAutomaticTurn(ctx, event.message);
     // Terminal Goal tools transition state synchronously, but their inactive contract
     // must wait until Pi has persisted the real tool result at this turn boundary.
@@ -538,8 +541,8 @@ export function registerGoalLifecycle(
         return;
       }
       if (
-        run.origin === "automatic" &&
-        (runtime.enforceAutomaticTurnLimit(ctx, true) || runtime.enforceNoProgressLimit(ctx, true))
+        runtime.enforceAutomaticTurnLimit(ctx, true) ||
+        (run.origin === "automatic" && runtime.enforceNoProgressLimit(ctx, true))
       ) {
         return;
       }
@@ -637,6 +640,15 @@ export function registerGoalLifecycle(
   function goalContractBoundaryResult(ctx: StatusContext, goal?: ActiveGoal) {
     const message = runtime.goalContextContractForPrompt(ctx, goal);
     return message ? { message } : undefined;
+  }
+
+  function beginQueuedInput(ctx: StatusContext, prompt: string, allowDeliveryFallback: boolean) {
+    const input = runtime.consumeQueuedNonGoalInput(prompt, allowDeliveryFallback);
+    if (input?.behavior === "followUp") {
+      beginNonGoalFollowUp(ctx, input.resetSafetyEpoch);
+    } else if (input?.resetSafetyEpoch) {
+      runtime.resetActiveSafetyEpoch(ctx);
+    }
   }
 
   function beginNonGoalFollowUp(ctx: StatusContext, resetSafetyEpoch: boolean) {

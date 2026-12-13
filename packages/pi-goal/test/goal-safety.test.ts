@@ -306,7 +306,12 @@ test("quoted or externally extended continuation markers remain non-owned", asyn
       active.ctx,
     );
 
-    assert.equal(requireLastGoal(active.mock).automaticModelTurns, 0, variant);
+    assert.equal(requireLastGoal(active.mock).automaticModelTurns, 1, variant);
+    await active.mock.events.get("agent_end")?.[0]?.(
+      { messages: [{ role: "assistant", stopReason: "stop", content: [] }] },
+      active.ctx,
+    );
+    assert.equal(requireLastGoal(active.mock).toolFreeRepeatCount, 0, variant);
   }
 });
 
@@ -733,7 +738,7 @@ test("provider retry does not consume a pending transformed follow-up", async ()
   assert.equal(requireLastGoal(active.mock).automaticModelTurns, 0);
 });
 
-test("custom starts keep non-goal ownership at the message boundary", async () => {
+test("custom starts count responses without taking automatic recovery ownership", async () => {
   const active = await startGoalForTest({}, "finish", LOW_LIMITS_SETTINGS_PATH);
   const message = {
     role: "custom",
@@ -757,7 +762,12 @@ test("custom starts keep non-goal ownership at the message boundary", async () =
     { message: { role: "assistant", stopReason: "stop", content: [] }, toolResults: [] },
     active.ctx,
   );
-  assert.equal(requireLastGoal(active.mock).automaticModelTurns, 0);
+  assert.equal(requireLastGoal(active.mock).automaticModelTurns, 1);
+  await active.mock.events.get("agent_end")?.[0]?.(
+    { messages: [{ role: "assistant", stopReason: "stop", content: [] }] },
+    active.ctx,
+  );
+  assert.equal(requireLastGoal(active.mock).toolFreeRepeatCount, 0);
   assert.equal(lastGoalStatus(active.mock), "active");
 });
 
@@ -782,7 +792,7 @@ test("queued non-goal follow-up does not inherit automatic recovery ownership", 
   };
   active.mock.events.get("turn_end")?.[0]?.({ message: retryableError, toolResults: [] }, active.ctx);
   await active.mock.events.get("agent_end")?.[0]?.({ messages: [retryableError] }, active.ctx);
-  const turnsBeforeFollowUp = requireLastGoal(active.mock).automaticModelTurns;
+  const turnsBeforeFollowUp = requireLastGoal(active.mock).automaticModelTurns ?? 0;
   const followUpStart = active.mock.events.get("before_agent_start")?.[0]?.(
     { prompt: "unrelated follow-up", systemPrompt: "base" },
     active.ctx,
@@ -792,12 +802,13 @@ test("queued non-goal follow-up does not inherit automatic recovery ownership", 
     { message: { role: "assistant", stopReason: "stop", content: [] }, toolResults: [] },
     active.ctx,
   );
-  assert.equal(requireLastGoal(active.mock).automaticModelTurns, turnsBeforeFollowUp);
+  assert.equal(requireLastGoal(active.mock).automaticModelTurns, turnsBeforeFollowUp + 1);
   await active.mock.events.get("agent_end")?.[0]?.(
     { messages: [{ role: "assistant", stopReason: "stop", content: [] }] },
     active.ctx,
   );
   await active.mock.events.get("agent_settled")?.[0]?.({}, active.ctx);
+  assert.equal(requireLastGoal(active.mock).toolFreeRepeatCount, 0);
   assert.equal(active.mock.sentUserMessages.length, 3);
 });
 

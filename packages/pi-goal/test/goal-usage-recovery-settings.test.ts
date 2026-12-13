@@ -473,7 +473,7 @@ test.each([
     assert.equal(aborts, 0);
     assert.equal(fixture.runtime.goalRecovery?.kind, "provider_retry", "native run ownership must remain intact");
     assert.equal(fixture.runtime.goalRecovery?.usageLimitScope, undefined);
-    assert.equal(fixture.runtime.activeGoal?.automaticModelTurns, origin === "manual" ? 0 : 2);
+    assert.equal(fixture.runtime.activeGoal?.automaticModelTurns, origin === "manual" ? 1 : 2);
     assert.deepEqual(statuses(fixture), ["active"]);
   },
 );

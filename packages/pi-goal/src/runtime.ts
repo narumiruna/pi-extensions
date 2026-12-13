@@ -248,6 +248,7 @@ export class GoalRuntime {
   agentRunToolAttempted = false;
   agentRunUsageLimitRetry?: UsageLimitScope;
   private agentRunResponseSeen = false;
+  private directResponseGoalId?: string;
   guardAbortGoalId?: string;
   staleGoalToolCallsBlocked = false;
   private readonly workflowMutex: WorkflowMutex;
@@ -445,6 +446,7 @@ export class GoalRuntime {
       toolAttempted: this.agentRunToolAttempted,
       usageLimitRetry: this.agentRunUsageLimitRetry,
     };
+    this.directResponseGoalId = undefined;
     this.clearAgentRun();
     return run;
   }
@@ -459,10 +461,6 @@ export class GoalRuntime {
 
   reclassifyAgentRunAsManual() {
     if (this.agentRunGoalId !== undefined) this.agentRunOrigin = "manual";
-  }
-
-  isAutomaticRunForGoal(goalId: string) {
-    return this.agentRunGoalId === goalId && this.agentRunOrigin === "automatic";
   }
 
   recordGoalUsage(
@@ -888,27 +886,25 @@ export class GoalRuntime {
 
   recordAutomaticTurn(ctx: StatusContext, message: unknown) {
     const goal = this.activeGoal;
-    if (goal?.status !== "active") return false;
+    if (goal?.status !== "active" || this.agentRunGoalId !== goal.id || !this.ownsWorkflow(goal)) return false;
     const candidate = findFinalAssistantMessage([message]);
-    if (
-      this.agentRunGoalId === goal.id &&
-      candidate &&
-      candidate.stopReason !== "error" &&
-      candidate.stopReason !== "aborted"
-    ) {
+    if (!candidate || candidate.stopReason === "aborted") return false;
+    if (candidate.stopReason !== "error") {
       // A successful native response has recovered, even in a manual-origin run
       // or a tool loop that has not reached agent_end yet. Keep native ownership,
       // but retire the quota-policy scope before settings or model events run.
       if (this.goalRecovery?.goalId === goal.id) this.goalRecovery.usageLimitScope = undefined;
       this.agentRunUsageLimitRetry = undefined;
     }
-    if (!this.isAutomaticRunForGoal(goal.id)) return false;
-    if (candidate?.stopReason === "aborted") return false;
+    if (this.directResponseGoalId === goal.id) {
+      this.directResponseGoalId = undefined;
+      this.agentRunResponseSeen = true;
+      return false;
+    }
     const quotaRejected =
       this.agentRunUsageLimitRetry !== undefined &&
       !this.agentRunResponseSeen &&
       !this.agentRunToolAttempted &&
-      candidate &&
       isUsageLimitedGoalInterruption(candidate) &&
       (candidate.content ?? []).every((block) => block.type === "text" && block.text.trim() === "");
     this.agentRunResponseSeen = true;
@@ -918,10 +914,12 @@ export class GoalRuntime {
     }
     this.recordGoalUsage(goal, ctx);
     this.persistGoal(goal);
+    if (this.activeGoal !== goal || !this.ownsWorkflow(goal)) return false;
     this.updateStatus(ctx, goal);
+    if (this.activeGoal !== goal || !this.ownsWorkflow(goal)) return false;
     // Terminal errors need agent_end classification before a safety pause can
     // choose between usage_limited, blocked, or retryable cleanup.
-    if (candidate?.role === "assistant" && candidate.stopReason === "error") return false;
+    if (candidate.stopReason === "error") return false;
     return this.enforceAutomaticTurnLimit(ctx, true);
   }
 
@@ -987,10 +985,13 @@ export class GoalRuntime {
   resetActiveSafetyEpoch(ctx: StatusContext) {
     const goal = this.activeGoal;
     if (goal?.status !== "active") return false;
-    this.activeGoal = resetGoalSafetyEpoch(goal);
+    const reset = resetGoalSafetyEpoch(goal);
+    this.activeGoal = reset;
+    this.directResponseGoalId = goal.id;
     this.reclassifyAgentRunAsManual();
-    this.persistGoal(this.activeGoal);
-    this.updateStatus(ctx, this.activeGoal);
+    this.persistGoal(reset);
+    if (this.activeGoal !== reset || !this.ownsWorkflow(reset)) return false;
+    this.updateStatus(ctx, reset);
     return true;
   }
 
@@ -1025,8 +1026,6 @@ export class GoalRuntime {
         return true;
       }
       if (!this.goalToolsAvailable()) return this.pauseGoalForUnavailableTools(ctx, false);
-      // A parallel tool batch can continue after accepting goal_wait. Preserve
-      // its arranged wake source and deadline instead of replacing that wait.
       if (goal.waiting) return true;
       const nativeRetry = recovery.kind === "provider_retry";
       const waitingGoal = this.enterGoalWait(ctx, goal.id, {
@@ -1062,6 +1061,7 @@ export class GoalRuntime {
   }
 
   clearSettledSafetyTracking() {
+    this.directResponseGoalId = undefined;
     this.guardAbortGoalId = undefined;
     this.pendingNonGoalInputs = [];
     this.claimedGoalPromptMarkers.clear();
@@ -1093,6 +1093,7 @@ export class GoalRuntime {
   }
 
   clearPendingGoalPrompts() {
+    this.directResponseGoalId = undefined;
     this.pendingGoalPromptMarkers.clear();
     this.claimedGoalPromptMarkers.clear();
     this.cancelledGoalPromptMarkers.clear();
@@ -1505,7 +1506,7 @@ export class GoalRuntime {
     return { marker, prompt: ownedPrompt };
   }
 
-  private consumePendingGoalPrompt(prompt: string) {
+  consumeOwnedGoalPrompt(prompt: string) {
     const marker = extractGoalPromptMarker(prompt);
     if (!marker) return undefined;
     const pending = this.pendingGoalPromptMarkers.get(marker);
@@ -1514,6 +1515,7 @@ export class GoalRuntime {
     }
     this.pendingGoalPromptMarkers.delete(marker);
     this.rememberClaimedGoalPromptMarker(marker, inputFingerprint(prompt));
+    this.directResponseGoalId = pending.goalId;
     return pending;
   }
 
@@ -1536,10 +1538,6 @@ export class GoalRuntime {
     if (this.claimedContinuationMarkers.size <= MAX_CANCELLED_CONTINUATION_PROMPTS) return;
     const oldest = this.claimedContinuationMarkers.keys().next().value;
     if (oldest) this.claimedContinuationMarkers.delete(oldest);
-  }
-
-  consumeOwnedGoalPrompt(prompt: string) {
-    return this.consumePendingGoalPrompt(prompt);
   }
 
   private rememberCancelledContinuationMarker(ticket: ContinuationTicket) {
