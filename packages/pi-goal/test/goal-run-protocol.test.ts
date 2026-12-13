@@ -515,6 +515,17 @@ test("a completion listener can start the next managed run", async () => {
     ["active"],
   );
   assert.deepEqual(errors(secondEvents), []);
+  mock.events.get("turn_end")?.[0]?.(
+    {
+      message: { role: "assistant" },
+      toolResults: [{ toolName: "goal_complete", toolCallId: "complete-chained-first" }],
+    },
+    context.ctx,
+  );
+  mock.events.get("agent_settled")?.[0]?.({ aborted: false }, context.ctx);
+  assert.ok(
+    !mock.sentMessages.some(({ message }) => (message as { customType: string }).customType === "goal-summary"),
+  );
   assert.equal(lastPersistedGoal(mock)?.text, "second managed objective");
   assert.equal(lastPersistedGoal(mock)?.status, "active");
 });

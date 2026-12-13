@@ -1,5 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { currentTokenTotal } from "./accounting.js";
+import { SUMMARY_MESSAGE } from "./completion-summary.js";
 import { notifyTerminal } from "./errors.js";
 import {
   GOAL_CONTRACT_MESSAGE_TYPE,
@@ -47,10 +48,12 @@ export function registerGoalLifecycle(
   // starts true so handlers keep working on runners where session_start was
   // never emitted (for example late extension loading).
   let sessionActive = true;
+  const report = runtime.completionSummary;
   let mixedWaitCalls: Set<string> | undefined;
   let endedGoalRun: { goalId: string; aborted: boolean } | undefined;
   pi.on("session_start", async (_event, ctx) => {
     sessionActive = true;
+    report.reset();
     mixedWaitCalls = undefined;
     runtime.pendingLengthRecovery = undefined;
     endedGoalRun = undefined;
@@ -134,6 +137,7 @@ export function registerGoalLifecycle(
 
   pi.on("session_shutdown", (_event, ctx) => {
     sessionActive = false;
+    report.reset();
     mixedWaitCalls = undefined;
     runtime.pendingLengthRecovery = undefined;
     endedGoalRun = undefined;
@@ -184,7 +188,9 @@ export function registerGoalLifecycle(
   });
 
   pi.on("session_compact_failed", (event) => {
-    if (!sessionActive || !runtime.ownsWorkflow() || !runtime.activeGoal) return;
+    if (!sessionActive) return;
+    if (event.aborted) report.cancelPending();
+    if (!runtime.ownsWorkflow() || !runtime.activeGoal) return;
     // A repeated length failure ends recovery without another before_compact.
     if (event.reason === "overflow") claimCompactionRecovery(runtime.activeGoal.id);
     // Native compaction-only cancellation does not set agent_settled.aborted.
@@ -236,6 +242,7 @@ export function registerGoalLifecycle(
 
   pi.on("input", (event, ctx) => {
     if (!sessionActive) return;
+    report.cancelPending();
     if (event.source === "extension") {
       if (
         runtime.consumeCancelledGoalPrompt(event.text) ||
@@ -275,7 +282,8 @@ export function registerGoalLifecycle(
 
   pi.on("message_start", (event, ctx) => {
     if (!sessionActive) return;
-    const message = event.message as { role?: unknown; content?: unknown };
+    const message = event.message;
+    if (message.role === "user") report.reset();
     if (
       message.role === "assistant" &&
       runtime.activeGoal?.status === "paused" &&
@@ -285,7 +293,15 @@ export function registerGoalLifecycle(
       return;
     }
     if (message.role === "custom") {
-      if (Reflect.get(message, "customType") === GOAL_CONTRACT_MESSAGE_TYPE) return;
+      if (message.customType === GOAL_CONTRACT_MESSAGE_TYPE) return;
+      if (message.customType === SUMMARY_MESSAGE) {
+        runtime.beginAgentRun(null, undefined);
+        if (runtime.activeGoal || !runtime.settings.completionSummary.enabled || !report.start(message)) {
+          abortCurrentTurn(ctx);
+        }
+        return;
+      }
+      if (!report.running || report.running.lastTurn) report.reset();
       if (runtime.isActiveBudgetWrapUpMessage(message)) return;
       if (runtime.activeGoal?.waiting) runtime.clearGoalWait(ctx, runtime.activeGoal.id);
       if (runtime.guardAbortGoalId === runtime.activeGoal?.id) {
@@ -325,7 +341,10 @@ export function registerGoalLifecycle(
 
   pi.on("context", (event, ctx) => {
     if (!sessionActive) return;
-    const keptMessages = event.messages.filter((message) => runtime.keepBudgetWrapUpMessage(message));
+    if (report.running?.lastTurn === "tools") abortCurrentTurn(ctx);
+    const keptMessages = event.messages.filter(
+      (message) => report.keepMessage(message) && runtime.keepBudgetWrapUpMessage(message),
+    );
     const hasGoalContractHistory =
       keptMessages.some(isGoalContextContract) || runtime.hasGoalContextContractHistory(ctx);
     const messages =
@@ -346,6 +365,9 @@ export function registerGoalLifecycle(
 
   pi.on("tool_call", (event, ctx) => {
     if (!sessionActive) return;
+    if (report.running) {
+      return { block: true, terminate: true, reason: "Goal completion reports cannot run tools." };
+    }
     runtime.markAgentToolAttempted();
     if (runtime.ownsWorkflow()) {
       if (runtime.activeGoal?.waiting) {
@@ -491,6 +513,7 @@ export function registerGoalLifecycle(
   pi.on("turn_end", (event, ctx) => {
     if (!sessionActive) return;
     mixedWaitCalls = undefined;
+    report.finishTurn(event);
     runtime.recordAutomaticTurn(ctx, event.message);
     // Terminal Goal tools transition state synchronously, but their inactive contract
     // must wait until Pi has persisted the real tool result at this turn boundary.
@@ -625,6 +648,7 @@ export function registerGoalLifecycle(
     const resumedWait = runtime.dispatchDueGoalWait(ctx);
     if (!resumedWait) runtime.dispatchContinuationIfSettled(ctx);
     runtime.clearSettledSafetyTracking();
+    report.settle(runtime, ctx, event.aborted, options.settingsPath);
   });
 
   function claimCompactionRecovery(goalId: string) {

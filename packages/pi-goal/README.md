@@ -44,6 +44,11 @@ Give Pi the objective and the checks you want it to run. For example:
 
 Review progress with `/goal` in the TUI. Check the evidence behind `goal_complete`: the summary alone cannot prove the work is done.
 
+After a successful `goal_complete`, Pi requests a final assistant report by default.
+**This separate model run can incur charges outside the Goal budget.**
+To keep the immediate stop, turn off **Completion summary** in `/goal` → **Settings…**.
+You can also [choose a Markdown template](./docs/settings.md#completion-summary).
+
 - [Command syntax](./src/command.ts) and [tool parameters](./src/tools.ts)
 - [Settings and usage-limit recovery](./docs/settings.md)
 - [Continuation and downgrade constraints](./docs/continuation-lifecycle.md)

@@ -15,6 +15,7 @@ import {
 import { Type } from "typebox";
 
 const extensionPath = resolve(import.meta.dirname, "../../src/goal.ts");
+const generatedPath = resolve(import.meta.dirname, "../../dist/index.ts");
 
 export async function createHarness(
   responses,
@@ -22,6 +23,34 @@ export async function createHarness(
   prepareSession,
   goalSettings,
   piSettings = {},
+  managedRun,
+  registerObserver,
+) {
+  // Keep existing recovery and budget probes on the immediate-stop path so
+  // their exact request counts exclude the separate report.
+  return createRuntime(
+    extensionPath,
+    responses,
+    fauxOptions,
+    prepareSession,
+    { completionSummary: { enabled: false }, ...goalSettings },
+    piSettings,
+    managedRun,
+    registerObserver,
+  );
+}
+
+export function createSummaryHarness(responses, goalSettings) {
+  return createRuntime(generatedPath, responses, {}, undefined, goalSettings, {});
+}
+
+async function createRuntime(
+  entry,
+  responses,
+  fauxOptions,
+  prepareSession,
+  goalSettings,
+  piSettings,
   managedRun,
   registerObserver,
 ) {
@@ -107,7 +136,7 @@ export async function createHarness(
       cwd,
       agentDir,
       settingsManager,
-      additionalExtensionPaths: [extensionPath],
+      additionalExtensionPaths: [entry],
       extensionFactories: [
         ...(piSettings.codemode ? [{ name: "codemode", factory: createCodemodeExtension() }] : []),
         {

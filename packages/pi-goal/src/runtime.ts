@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { checkpointGoalActiveTime, formatDuration, formatTokenCount, updateGoalUsage } from "./accounting.js";
+import { CompletionSummary } from "./completion-summary.js";
 import {
   findFinalAssistantMessage,
   formatError,
@@ -225,6 +226,7 @@ export class GoalRuntime {
   private goalStateSink?: (snapshot: GoalStateSnapshot) => void;
   private settingsStatePublications?: GoalStateSnapshot[];
   private settingsCommitEffects?: Array<() => void>;
+  readonly completionSummary = new CompletionSummary();
   readonly usageLimitRecovery: UsageLimitRecovery;
   completionStatusTimer?: NodeJS.Timeout;
   private continuationDispatchTimer?: NodeJS.Timeout;
