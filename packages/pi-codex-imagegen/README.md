@@ -10,10 +10,8 @@ Generate images from Pi through the Codex image endpoint, without starting Codex
 
 ## ✨ Features
 
-- Generate an image manually from a menu or through a model tool.
-- Write original image bytes to an explicit destination with Pi-native file handling.
-- Cancel owned requests and prevent results from reaching a replaced session.
-- Keep authentication with Pi rather than create another credential store.
+- Generate an image manually or let the model generate one as part of a coding task.
+- Save the original image to a path you choose, even when Pi resizes the preview.
 
 ## 📦 Install
 
@@ -45,27 +43,21 @@ To keep the local checkout installed instead of loading it for one invocation:
 pi install ./packages/pi-codex-imagegen
 ```
 
-The source entrypoint needs no package build. The repository build prepares the Kit library used by the menu.
+The repository build prepares the Kit library used by the menu.
 
 ## 🚀 Quick start
 
-Use Pi's `/login` to sign in to the `openai-codex` provider, then open `/codex-imagegen`, choose **Generate Image**, enter a prompt, and enter a destination such as `assets/fox.png`. Choose a new path unless you intend to overwrite an existing file. The saved path is shown with the result.
+In Pi's TUI, use `/login` to sign in to the `openai-codex` provider, then open `/codex-imagegen`, choose **Generate Image**, enter a prompt, and enter a destination such as `assets/fox.png`. Choose a new path unless you intend to overwrite an existing file.
 
 The `openai` provider's login and a login held only by Codex CLI are not substitutes. This extension does not import `~/.codex/auth.json`. Your main Pi model can use another provider. Generation sends the prompt to ChatGPT and can consume account quota.
 
-## 💬 Commands
-
-`/codex-imagegen` opens the generation manager, user settings, authentication status, and help. It accepts no arguments and requires TUI mode. RPC receives an unsupported-mode notice; print and JSON receive a command error. No generation is started by these rejection paths.
-
-The prompt dialog preserves Pi's native multiline editing and paste behavior. External-editor launch is unavailable in this cancellable dialog because Pi's external-editor handoff cannot be aborted when the dialog is disposed.
+The prompt dialog cannot launch an external editor because Pi cannot abort the handoff when the dialog closes.
 
 ## 🛠️ Tools
 
-`codex_imagegen` requires `prompt` and `path`, with an optional `transparentBackground` override. It returns the absolute destination path, image content, and structured file details. Image content is handled by Pi's normal tool-result image policy.
+Model access is **enabled by default**. For manual generation only, disable the tool in `/codex-imagegen` → Settings. Existing `toolEnabled: false` settings remain disabled.
 
-The tool is **enabled by default**, including codemode and nested calls. Disable it in `/codex-imagegen` → Settings to hide it from the model, codemode, tool search, and nested calls. Existing `toolEnabled: false` settings remain disabled. The manual menu does not require tool enablement. The enabled tool also works in headless modes.
-
-`path` uses the same resolution as Pi's `write`: relative paths use the session working directory; absolute paths, `~/`, leading `@`, and file URLs are supported. Shell variables and wildcards are literal, not expanded. There is no default destination or generated filename. No extension is added or changed; the extension does not select or convert the returned image format.
+Example `codex_imagegen` call:
 
 ```json
 {
@@ -74,18 +66,13 @@ The tool is **enabled by default**, including codemode and nested calls. Disable
 }
 ```
 
-Missing parent directories are created. Existing files are overwritten and symlinks are followed. See [Security and privacy](#-security-and-privacy) before using model access.
+Choose a path as you would for Pi's `write`. The filename does not select or convert the image format. See [Security and privacy](#-security-and-privacy) before allowing model access.
 
 ## ⚙️ Settings
 
-User settings live in `<getAgentDir()>/pi-codex-imagegen.json`, normally `~/.pi/agent/pi-codex-imagegen.json`. Edit them through the menu or manually. Menu changes save immediately; Escape does not undo saved changes. Manual edits take effect on the next session start or `/reload`. There are no project overrides or extension-specific environment variables.
+Change settings while the session is idle. Escape does not undo saved changes. Changing model access can affect prompt caching.
 
-| Setting | Default | Accepted value |
-| --- | --- | --- |
-| `toolEnabled` | `true` | Boolean; permits model access. |
-| `transparentBackground` | `false` | Boolean; requests transparency by default, with a per-call override. Actual alpha support is provider-dependent. |
-
-For example, to disable the tool:
+For manual configuration, edit `pi-codex-imagegen.json` in Pi's agent directory (normally `~/.pi/agent`) and run `/reload`. For example, to disable the tool:
 
 ```json
 {
@@ -93,34 +80,29 @@ For example, to disable the tool:
 }
 ```
 
-Defaults and Status do not create files or directories. Each generation requires an explicit path and can create its parent directories even if generation later fails.
+Repair invalid settings before enabling the tool. Avoid concurrent edits from separate Pi processes.
 
-Missing settings mean defaults. Invalid or unreadable files disable the tool, produce a warning or lifecycle error, and block settings writes until repaired. Saves preserve unknown fields, use temporary-file-plus-rename publication, and keep the prior effective values after a failed save or application. Settings reads and writes are ordered within one Pi process, not locked across separate Pi processes.
-
-Changes require an idle session. Enabling or disabling the tool deliberately changes the model-visible tool set and can affect prompt caching. Ordinary turns do not change tools, prompts, or earlier messages. Manual results append at the conversation tail without starting a model turn.
+Use `transparentBackground` to request transparency. Actual alpha support depends on the provider.
 
 ## 🔒 Security and privacy
 
-Only the entered prompt and fixed generation options are sent to `https://chatgpt.com/backend-api/codex/images/generations`. No conversation history, input files, Codex instructions, or plugin settings are sent by this extension. Compatible Pi OAuth supplies the token and account header. Neither credentials nor account identifiers appear in extension settings, status, or errors.
+Generation sends the prompt and generation options to `https://chatgpt.com/backend-api/codex/images/generations`, not your conversation history or input files. Pi OAuth supplies the token and account header. Provider denials are not a reason to bypass policy.
 
-The destination is fixed, redirects are rejected, arbitrary provider headers are not forwarded, and no model or API fallback is used. The client identifies itself as `pi-codex-imagegen`. Provider denials are errors, not a reason to bypass policy.
+Output follows Pi's `write` behavior. Existing files are overwritten and symlinks can direct writes outside the project. Parent directories can be created even if generation fails.
 
-Output follows Pi's `write` behavior: it creates parent directories, overwrites existing files, follows symlinks, and uses normal filesystem permissions and umask. Paths are not confined to the repository. A symlink can direct the write outside the project.
-
-Returned image data is validated before writing file bytes. Destination checks before generation do not reserve the path against concurrent changes. Writes are not atomic or rolled back: a write failure or cancellation can leave an existing file truncated or partially replaced. Restore overwritten content from version control or a backup.
+Destination checks before generation do not reserve the path against concurrent changes. Writes are not atomic or rolled back: a write failure or cancellation can leave an existing file truncated or partially replaced. Restore overwritten content from version control or a backup.
 
 The client uses runtime `fetch` without changing global network settings. Proxy handling depends on the host's HTTP dispatcher; SDK hosts must provide their own network setup. Pi-specific provider or WebSocket proxy routing is not a separate guarantee for this endpoint.
 
 ## 🚧 Limitations
 
-- Only the legacy `openai-codex` OAuth provider at the canonical ChatGPT backend is accepted. Custom gateways, API keys, generic OpenAI OAuth, and automatic CLI credential reuse are unsupported.
-- The fixed image model is `gpt-image-2`, with quality and size set to `auto`. Image editing, references, masks, batches, and extra model/format controls are unsupported.
-- Authentication waits are limited to 30 seconds; the whole operation has a five-minute HTTP/auth budget. Generation can finish before headers are sent, so headers share that longer budget. The client never retries automatically.
+- Use legacy `openai-codex` OAuth at the canonical ChatGPT backend, not a custom gateway or API key.
+- Generation can finish before the server sends response headers, so a long wait for headers is possible.
 - Cancelling closes owned HTTP work but cannot guarantee that remote generation stops or quota is refunded. Pi-owned OAuth refresh may finish after this extension stops waiting. A file saved before late cancellation remains on disk.
-- Pi's normal session shutdown aborts work directly. Direct SDK `AgentSession.dispose()` omits that event in the tested runtime; active flows check public context liveness every 100 ms and before subsequent side effects. No poll runs while the extension is idle.
-- Responses are limited to 32 MiB decoded, 16,384 pixels per side, and 16,777,216 pixels total. Static PNG, JPEG, and WebP containers are supported; animations are rejected. Header/container checks are not a complete JPEG/WebP entropy decoder or a codec-security guarantee.
+- Direct SDK `AgentSession.dispose()` omits the normal shutdown event in the tested runtime.
+- Image validation is not a complete JPEG/WebP entropy decoder or a codec-security guarantee.
 - Filesystem writes inherit native behavior. Device/pipe targets or stalled filesystems can block, and cancellation is best effort.
-- Inline previews depend on terminal support and Pi image settings. Manual previews can be resized while the original file stays unchanged. Image usage and quota are not reported as an invented Pi dollar cost.
+- Inline previews depend on terminal support and Pi image settings. Do not infer account cost from Pi's dollar totals.
 
 See the [architecture](./docs/architecture.md) and [workflow diagrams](./docs/workflows.md) for a visual overview, the [protocol contract](./docs/protocol.md) for implementation evidence, and the [verification guide](./docs/verification.md) for remaining account and physical-terminal checks.
 

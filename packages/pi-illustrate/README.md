@@ -8,16 +8,15 @@ Preview static SVG and Mermaid diagrams in Pi through the Kitty graphics protoco
 
 ## ✨ Features
 
-- Render diagrams inline without opening a browser or writing image files to the project.
-- Follow the available terminal width while preserving the image aspect ratio.
-- Match Mermaid colors to Pi's light or dark appearance without changing the diagram layout.
-- Send an image to the model only when the tool call explicitly requests it.
+- Preview diagrams inline without opening a browser or writing image files to the project.
+- Match Mermaid colors to Pi's light or dark appearance.
+- Choose per tool call whether to share a diagram image with the model.
 
 ## 📦 Install
 
 Extensions run with Pi's permissions. Review the source before loading it. A terminal that Pi recognizes as Kitty-capable is required; tmux, screen, and iTerm2 image transport are not supported. System fonts must cover the text in the diagram.
 
-This package has not been published. From the repository root:
+From the repository root:
 
 ```bash
 npm install
@@ -31,9 +30,7 @@ To keep this local checkout installed:
 pi install ./packages/pi-illustrate
 ```
 
-The extension loads from source. The repository build prepares the Kit menu library; no generated extension bundle is needed.
-
-After a separately approved npm publication, install or try it with:
+To install or try the npm package:
 
 ```bash
 pi install npm:@narumitw/pi-illustrate
@@ -49,25 +46,9 @@ flowchart LR
   A[Input] --> B[SVG] --> C[Terminal preview]
 ```
 
-The diagram appears inline. Open `/illustrate` to inspect terminal status or change defaults. Normal agent requests still use your selected provider; diagram rendering itself does not call a provider.
+Open `/illustrate` to check terminal status or change the default width and Mermaid appearance. For a self-contained static SVG, ask for `illustrate_svg` with the diagram text in `svg`.
 
-## 💬 Commands
-
-`/illustrate` opens diagram settings, terminal status, and help. It takes no arguments and opens menus only in TUI mode. RPC receives an unsupported-mode notification with the settings path. Print and JSON report command rejection on stderr without starting model work. Unknown or trailing arguments produce a command error.
-
-Settings save immediately. Escape returns to the menu without undoing saved changes; Ctrl+C closes the flow. A custom numeric width uses Pi's native single-line input.
-
-## 🛠️ Tools
-
-| Tool | Required input | Purpose |
-| --- | --- | --- |
-| `illustrate_svg` | `svg` | Preview self-contained static SVG text without changing its colors. |
-| `illustrate_mermaid` | `source` | Lay out Mermaid once with Pele and preview it with appearance-aware colors. |
-
-Both tools accept `cols` and `sendToModel`:
-
-- `cols: "auto"` follows the available tool content width. A positive safe integer sets a maximum width in terminal columns; narrow terminals shrink it. Omission uses the user default, initially `"auto"`.
-- `sendToModel: false` is the default for every call. With `true`, an immutable PNG snapshot is included in model context and can use image tokens. The selected model must support image input. There is no global switch for this option.
+For example, to fit a Mermaid diagram to the available width without sharing the image:
 
 ```json
 {
@@ -77,52 +58,27 @@ Both tools accept `cols` and `sendToModel`:
 }
 ```
 
-The tools require TUI mode and Kitty image capability, even with `sendToModel: true`. Print, JSON, RPC, and unsupported terminal paths fail before rendering. Pi's show-images preference is respected; disabling inline images does not cancel an explicitly requested model snapshot.
-
-The saved tool content remains text-only. A deterministic context projection adds only the explicitly requested snapshot to the model-visible tool result. The terminal still displays one preview, not a second copy of that snapshot. Resize and palette changes never change the earlier model snapshot or the earlier request prefix.
-
-### Sizing and rendering
-
-Pi's available component width and cached character-cell pixels determine the target image size. The cell dimensions can be estimated; they do not identify the physical monitor resolution. Geometry is rounded to terminal cells.
-
-Shrinking reuses the current PNG. Enlargement also reuses it while its resolution is sufficient. When more resolution is needed, the preview scales immediately and a new PNG is generated after resize has stopped for 150 ms. A Mermaid appearance change requests a new PNG without rerunning the layout. Missing previews and old Mermaid palettes are labeled during updates.
-
-A full render queue delays updates and is retried automatically. Other rendering errors remain visible and are not retried for the same size and appearance.
-
-At the 64-preview cache limit, completed tool calls still return their record and any requested model image; an uncached local preview shows the limit instead.
-
-Fixed limits cap resolution and work; reaching the pixel limit can leave a large display upscaled. This is not a claim of pixel-perfect rendering on every terminal or display density.
+Set `sendToModel: true` only if you want the model to receive a PNG snapshot. This requires image input support and can use image tokens. Hiding inline images in Pi does not prevent delivery, and later preview changes do not update a snapshot already sent.
 
 ## ⚙️ Settings
 
-Open `/illustrate` and choose Settings. User settings are stored in `<getAgentDir()>/pi-illustrate.json`, normally `~/.pi/agent/pi-illustrate.json`. Reads do not create this file. There are no project settings or extension-specific environment variables.
+Use `/illustrate` → **Settings**. With Pi's `system` theme, automatic Mermaid appearance depends on the terminal information Pi receives. A fixed Pi theme follows its own appearance instead.
 
-| Setting | Values | Default | Applies to |
-| --- | --- | --- | --- |
-| `defaultCols` | `"auto"` or a positive safe integer | `"auto"` | Later calls that omit `cols`. An explicit call value always wins. |
-| `mermaidAppearance` | `"auto"`, `"dark"`, `"light"` | `"auto"` | Current and future Mermaid previews; `"auto"` follows Pi's `theme.appearance`. |
-
-With Pi's `system` theme, automatic appearance follows the terminal information Pi receives. With a fixed Pi theme, it follows that theme instead. These settings do not recolor user-supplied SVG or change historical model snapshots.
-
-UI edits save and apply immediately. Manual file edits load at session start, `/reload`, session replacement, or tree navigation. Unknown fields are preserved. Invalid documents produce a warning and block saves until repaired. Failed saves restore the previous effective value. Writes use atomic rename and are ordered within one process; separate Pi processes are not coordinated.
+If you edit `~/.pi/agent/pi-illustrate.json` (or the equivalent in your Pi agent directory), avoid concurrent edits from other Pi processes. Run `/reload` to apply manual changes.
 
 ## 🔒 Security and privacy
 
-Rendering is local. Source cannot load remote images, local files, external fonts, CSS imports, scripts, or HTML. Only a bounded static SVG subset is accepted. Rendering runs in a bounded child process; cancellation or timeout terminates that process, including synchronous native rendering.
+Rendering is local, but normal agent requests still use your selected provider. Pi can store diagram arguments, SVG data, and requested PNG snapshots in the session. Do not include secrets you do not want stored or sent to the model. `sendToModel: false` excludes image bytes, not the original arguments or textual tool result.
 
-Raw diagram calls, bounded SVG reconstruction data, and opted-in PNG snapshots remain in Pi's session storage. Preview caches are session-owned. Do not include secrets you do not want stored in a session or sent to the selected model. `sendToModel: false` excludes image bytes from model context; the model can still see its original tool arguments and the textual tool result.
-
-No diagram files are written into the project. Explicitly saving settings writes only the user settings file. No browser, network renderer, API key, or new authentication flow is used.
+Use self-contained static SVG without external resources, scripts, or HTML. The rendering process provides cancellation, not a security sandbox. Its JavaScript heap limit does not bound native memory, and the preview cache budget does not cover Pi's transcript or session storage.
 
 ## 🚧 Limitations
 
-Pele has its own Mermaid-compatible syntax support, layout, and visual style; it is not a pixel-identical Mermaid.js replacement. External diagram plugins, interactive links, images, math resolvers, and custom icon resolvers are not enabled. Raw SVG filters, embedded images, animation, `foreignObject`, external resources, and unsupported CSS constructs are rejected rather than rendered inaccurately. CSS variable cycles, oversized selector specificity, and diagrams that combine `<use>` with CSS variables are also rejected; flatten those references or use fixed presentation values.
+Pele has its own Mermaid-compatible syntax, layout, and visual style; it is not a pixel-identical Mermaid.js replacement. For SVG that combines `<use>` with CSS variables, flatten the references or use fixed presentation values.
 
 Pi can fail to detect images through terminal multiplexers or SSH. This package does not force global terminal capability overrides. Cached cell pixels can be estimates or become stale after font zoom. Missing system fonts can change label metrics or show missing glyphs, especially for CJK and emoji.
 
-Work is bounded to 50,000 input characters, 4 MiB normalized SVG, 1,000 edges/references, 20,000 SVG elements, depth 128, 1,000 CSS rules, 8,000,000 raster pixels, 8,192 pixels per raster axis, and 4 MiB PNG. One worker runs at a time with at most four accepted operations and a 128 MiB JavaScript heap. Worker startup and each ready-worker operation have separate five-second deadlines. Pixel limits bound output bitmaps; the JavaScript heap limit is not an OS-level limit on native memory. The child process provides cancellation, not a general-purpose security sandbox.
-
-A session caches at most 64 previews and 32 MiB of compressed preview data. An evicted preview reports the cache limit; a size or appearance change can request it again. Display height is limited to 4,096 terminal rows. The host's own transcript and session storage are outside this cache budget.
+Large previews can look upscaled when they reach the raster resolution limit.
 
 Automated tests cover rendering and protocol data, not physical terminal acceptance. See [verification and external handoff](./docs/verification.md) for remaining visual, platform, and release checks. No publication or release action is authorized by local verification.
 
