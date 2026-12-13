@@ -96,7 +96,6 @@ for (const scenario of [
     assert.equal(resumed.file, seeded.file);
     assert.ok((await readFile(seeded.file, "utf8")).startsWith(saved));
     // A third fresh process must see the follow-up written by the resumed session.
-    // It also reuses any restored context boundary persisted by the second process.
     const inspected = await request(children[2], { operation: "inspect", file: seeded.file, ...scenario });
     assert.notEqual(inspected.pid, resumed.pid);
     assert.notEqual(inspected.pid, seeded.pid);

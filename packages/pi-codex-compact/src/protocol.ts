@@ -73,6 +73,35 @@ function compactionItemKey(item: JsonObject): string {
   });
 }
 
+export function createCompactionCollector(maxItemBytes?: number) {
+  let completedResponse: JsonObject | undefined;
+  const items = new Map<string, JsonObject>();
+
+  function observe(parsed: unknown) {
+    if (!isObject(parsed)) return;
+    if (parsed.type === "response.completed") {
+      completedResponse = isObject(parsed.response) ? parsed.response : {};
+    }
+    for (const candidate of compactionItemsFromEvent(parsed)) {
+      const item = validateCompactionItem(candidate, maxItemBytes);
+      items.set(compactionItemKey(item), item);
+    }
+  }
+
+  function finish(): CollectedCompaction {
+    if (!completedResponse) {
+      throw new CodexCompactionProtocolError("Remote compaction stream ended without response.completed");
+    }
+    if (items.size !== 1) {
+      throw new CodexCompactionProtocolError(
+        `Remote compaction returned ${items.size} distinct compaction items; expected exactly one`,
+      );
+    }
+    return { item: [...items.values()][0], completedResponse };
+  }
+  return { observe, finish };
+}
+
 export async function collectCompactionSse(
   stream: ReadableStream<Uint8Array>,
   options: {
@@ -91,8 +120,7 @@ export async function collectCompactionSse(
   let bytes = 0;
   let pending = "";
   let dataLines: string[] = [];
-  let completedResponse: JsonObject | undefined;
-  const items = new Map<string, JsonObject>();
+  const collector = createCompactionCollector(options.maxItemBytes);
 
   const checkAbort = () => {
     if (options.signal?.aborted) throw new DOMException("Compaction aborted", "AbortError");
@@ -108,14 +136,7 @@ export async function collectCompactionSse(
     } catch {
       throw new CodexCompactionProtocolError("Remote compaction returned malformed SSE JSON");
     }
-    if (!isObject(parsed)) return;
-    if (parsed.type === "response.completed") {
-      completedResponse = isObject(parsed.response) ? parsed.response : {};
-    }
-    for (const candidate of compactionItemsFromEvent(parsed)) {
-      const item = validateCompactionItem(candidate, options.maxItemBytes);
-      items.set(compactionItemKey(item), item);
-    }
+    collector.observe(parsed);
   };
   const processLine = (line: string) => {
     if (line === "") {
@@ -157,15 +178,7 @@ export async function collectCompactionSse(
     reader.releaseLock();
   }
 
-  if (!completedResponse) {
-    throw new CodexCompactionProtocolError("Remote compaction stream ended without response.completed");
-  }
-  if (items.size !== 1) {
-    throw new CodexCompactionProtocolError(
-      `Remote compaction returned ${items.size} distinct compaction items; expected exactly one`,
-    );
-  }
-  return { item: [...items.values()][0], completedResponse };
+  return collector.finish();
 }
 
 function isRetainedCompactContent(value: unknown): value is JsonObject {

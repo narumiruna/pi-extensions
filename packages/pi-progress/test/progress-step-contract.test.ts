@@ -7,16 +7,9 @@ import {
   cloneProgressSteps,
   ProgressParameters,
   type ProgressStep,
-  reconcileProgressContext,
   reconstructProgress,
 } from "../src/progress-state.js";
-import {
-  createContext,
-  createHarness,
-  progressToolCallMessage,
-  progressToolResultMessage,
-  toolResultEntry,
-} from "./progress-harness.js";
+import { createContext, createHarness, progressToolCallMessage, toolResultEntry } from "./progress-harness.js";
 
 const schema = Compile(ProgressParameters);
 const canonical: ProgressStep[] = [
@@ -158,6 +151,7 @@ for (const mode of ["tui", "rpc", "print", "json"] as const) {
       const updated = await runProgressCall(harness, current.ctx, raw);
       assert.equal(updated.isError, false);
       assert.deepEqual(updated.result.details, { version: 5, steps: canonical });
+      current.branch.push(toolResultEntry(updated.result.details));
       assert.deepEqual(raw, before);
       assert.deepEqual(cloneProgressSteps(canonical), canonical);
       assert.equal(
@@ -168,11 +162,7 @@ for (const mode of ["tui", "rpc", "print", "json"] as const) {
       const invalid = await runProgressCall(harness, current.ctx, [{ text: "wait", status: "blocked", extra: true }]);
       assert.equal(invalid.isError, true);
       assert.equal(current.widgets.length, publicationCount);
-      const summary = { role: "compactionSummary", summary: "Earlier work", tokensBefore: 100, timestamp: 0 } as const;
-      const restored = await harness.context([summary], current.ctx);
-      const state = restored.find((message) => message.role === "custom");
-      assert.ok(state?.role === "custom");
-      assert.equal(String(state.content).endsWith(JSON.stringify({ steps: canonical })), true);
+      assert.deepEqual(await harness.getProgress(current.ctx), { steps: canonical });
       const cleared = await runProgressCall(harness, current.ctx, []);
       assert.equal(cleared.isError, false);
       assert.deepEqual(cleared.result.details, { version: 5, steps: [] });
@@ -182,28 +172,42 @@ for (const mode of ["tui", "rpc", "print", "json"] as const) {
   });
 }
 
-test("retained normalized calls suppress redundant compaction context without repairing invalid results", () => {
-  const summary = { role: "compactionSummary", summary: "Earlier work", tokensBefore: 100, timestamp: 0 } as const;
+test("get_progress reads only accepted branch results when RPC publication fails", async () => {
+  const previous = [{ text: "saved", status: "pending" }];
+  const current = createContext({ mode: "rpc", branch: [toolResultEntry({ version: 5, steps: previous })] });
+  const harness = createHarness();
+  await harness.emit("session_start", current.ctx);
+  const setWidget = current.ctx.ui.setWidget;
+  try {
+    current.ctx.ui.setWidget = (_key, content) => {
+      if (Array.isArray(content)) throw new Error("RPC publication failed");
+    };
+    const failed = await runProgressCall(harness, current.ctx, canonical);
+    assert.equal(failed.isError, true);
+    assert.match(JSON.stringify(failed.result.content), /RPC publication failed/u);
+    current.branch.push(toolResultEntry(failed.result.details, undefined, "failed", "tool-result", failed.isError));
+    assert.deepEqual(await harness.getProgress(current.ctx), { steps: previous });
+
+    current.ctx.ui.setWidget = setWidget;
+    const retried = await runProgressCall(harness, current.ctx, canonical);
+    assert.equal(retried.isError, false);
+    assert.deepEqual(await harness.getProgress(current.ctx), { steps: previous }, "Pi has not recorded the result yet");
+    current.branch.push(toolResultEntry(retried.result.details, undefined, "retry", "failed"));
+    assert.deepEqual(await harness.getProgress(current.ctx), { steps: canonical });
+  } finally {
+    current.ctx.ui.setWidget = setWidget;
+    await harness.emit("session_shutdown", current.ctx);
+  }
+});
+
+test("restoring progress never repairs invalid persisted results or treats reads as writes", () => {
   const raw = canonical.map((step) => (step.status === "blocked" ? step : { ...step, reason: "note" }));
-  const messages = [summary, progressToolCallMessage(raw), progressToolResultMessage({ version: 5, steps: canonical })];
-  assert.equal(reconcileProgressContext(messages, canonical), messages);
   assert.deepEqual(
     reconstructProgress([
       toolResultEntry({ version: 5, steps: canonical }),
       toolResultEntry({ version: 5, steps: raw }, undefined, "invalid"),
+      toolResultEntry({ version: 5, steps: [] }, "get_progress", "read"),
     ]),
     canonical,
   );
-  for (const invalid of [
-    [{ text: "queued", status: "pending", reason: "note", extra: true }],
-    [{ text: "waiting", status: "blocked" }],
-    [{ text: "queued", status: "unknown", reason: "note" }],
-  ]) {
-    const badCall = [
-      summary,
-      progressToolCallMessage(invalid),
-      progressToolResultMessage({ version: 5, steps: canonical }),
-    ];
-    assert.equal(reconcileProgressContext(badCall, canonical).filter((message) => message.role === "custom").length, 1);
-  }
 });

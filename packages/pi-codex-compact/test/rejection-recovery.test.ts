@@ -370,8 +370,8 @@ test("legacy pre-checkpoint omission supports replay and checkpoint-aware recove
     ]),
   );
   const before = structuredClone(h.entries);
-  const context = (await h.mock.events.get("context")?.[0](
-    { type: "context", messages: buildSessionContext(h.entries).messages },
+  const context = (await h.mock.events.get("context_with_system")?.[0](
+    { type: "context_with_system", messages: buildSessionContext(h.entries).messages },
     h.ctx,
   )) as { messages: unknown[] };
   assert.ok(context?.messages);
@@ -755,11 +755,11 @@ test("URL credential and query secret changes do not fingerprint credentials or 
   for (let i = 0; i < 200; i += 1) cache.observe(`successful-route-${i}`, `successful-backend-${i}`);
   cache.add("first-backend");
   cache.observe("route", "first-backend");
-  assert.equal(cache.hasObserved("route"), true);
+  assert.equal(cache.isPaused("route"), true);
   cache.observe("route", "second-backend");
-  assert.equal(cache.hasObserved("route"), false);
+  assert.equal(cache.isPaused("route"), false);
   cache.observe("route", "first-backend");
-  assert.equal(cache.hasObserved("route"), true);
+  assert.equal(cache.isPaused("route"), true);
 });
 
 for (const protocol of ["auto", "responses-compact", "remote-v2", "context-management"] as const) {

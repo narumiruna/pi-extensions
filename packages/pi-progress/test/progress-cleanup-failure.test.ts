@@ -3,7 +3,13 @@ import type { ExtensionCommandContext, ExtensionContext } from "@earendil-works/
 import { afterEach, test, vi } from "vitest";
 import { createProgressPresentation } from "../src/progress-presentation.js";
 import { DEFAULT_PROGRESS_SETTINGS, type ProgressSettingsLoadResult } from "../src/settings.js";
-import { createContext, createHarness, defaultSettingsResult, setProgress } from "./progress-harness.js";
+import {
+  createContext,
+  createHarness,
+  defaultSettingsResult,
+  setProgress,
+  toolResultEntry,
+} from "./progress-harness.js";
 
 const interactions = vi.hoisted(() => ({
   settings: undefined as typeof import("../src/progress-settings-ui.js").showProgressSettings | undefined,
@@ -279,6 +285,7 @@ test("failed tree cleanup aborts menus before invalidating handles and prevents 
   const failure = new Error("tree display clear failed");
   const attempts = rejectClear(current, failure, () => assert.equal(signal?.aborted, true));
   await assert.rejects(harness.emit("session_tree", current.ctx), (error) => error === failure);
+  assert.deepEqual(await harness.getProgress(current.ctx), { steps: [] }, "do not expose the previous branch");
   assert.equal(liveAtAbort, true, "Menu abort must precede handle invalidation");
   assert.equal(handle?.remove(), false);
   const publications = current.widgets.length;
@@ -329,6 +336,18 @@ for (const result of ["resolved", "rejected"] as const) {
     assert.equal(attempts(), 1);
   });
 }
+
+test("a failed startup clear does not hide saved steps from get_progress", async () => {
+  const steps = [{ text: "saved", status: "in_progress" }];
+  const current = createContext({ branch: [toolResultEntry({ version: 5, steps })] });
+  const harness = createHarness();
+  const failure = new Error("startup clear failed");
+  const attempts = rejectClear(current, failure);
+  await assert.rejects(harness.emit("session_start", current.ctx), (error) => error === failure);
+  assert.equal(attempts(), 1);
+  assert.deepEqual(await harness.getProgress(current.ctx), { steps });
+  await harness.emit("session_shutdown", current.ctx);
+});
 
 test("direct clear reports UI failure and retains saved progress", async () => {
   const harness = createHarness();
