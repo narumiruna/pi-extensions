@@ -1,6 +1,6 @@
 {
   "name": "@narumitw/pi-notify",
-  "version": "0.4.10",
+  "version": "0.4.11",
   "description": "Multi-provider notifications when Pi settles, with optional inactivity reminders.",
   "type": "module",
   "license": "MIT",
@@ -43,7 +43,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@narumitw/pi-tui-kit": "^0.76.0"
+    "@narumitw/pi-tui-kit": "^0.77.0"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*",

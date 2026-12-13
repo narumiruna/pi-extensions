@@ -1,5 +1,15 @@
 # @narumitw/pi-codex-compact
 
+## 0.56.13
+
+### Patch Changes
+
+- Updated dependencies [08f5831]
+- Updated dependencies [d8cb72e]
+- Updated dependencies [328daff]
+- Updated dependencies [2e8e72e]
+  - @narumitw/pi-tui-kit@0.77.0
+
 ## 0.56.12
 
 ### Patch Changes

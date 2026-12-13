@@ -1,5 +1,19 @@
 # @narumitw/pi-inline
 
+## 0.11.0
+
+### Minor Changes
+
+- e8f8184: Drag from text in a fullscreen blockquote to copy plain text, or from a quote border to keep Markdown quote levels. Both modes remove display wrapping and preserve paragraph breaks.
+
+### Patch Changes
+
+- Updated dependencies [08f5831]
+- Updated dependencies [d8cb72e]
+- Updated dependencies [328daff]
+- Updated dependencies [2e8e72e]
+  - @narumitw/pi-tui-kit@0.77.0
+
 ## 0.10.1
 
 ### Patch Changes
