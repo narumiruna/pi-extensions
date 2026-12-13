@@ -384,15 +384,3 @@ export function setBtwShortcuts(tui: TUI, shortcuts: BtwShortcuts): void {
 export function getBtwShortcuts(tui: TUI, keybindings?: KeybindingsManager): BtwShortcuts {
   return bindingsByTui.get(tui) ?? resolveBtwShortcuts({}, getBtwKeybindings(tui, keybindings));
 }
-
-/** Keep split bracketed-paste payloads away from screen-level shortcuts. */
-export class BtwPasteGuard {
-  private active = false;
-  consume(data: string): boolean {
-    const wasActive = this.active;
-    const starts = data.includes("\u001b[200~");
-    if (starts) this.active = true;
-    if (this.active && data.includes("\u001b[201~")) this.active = false;
-    return wasActive || starts;
-  }
-}

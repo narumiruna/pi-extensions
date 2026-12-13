@@ -217,6 +217,27 @@ for (const answering of [false, true]) {
     if (answering) assert.match(h.queued[0] ?? "", /large 中文 🙂/u);
     else assert.equal(h.actions[0]?.kind, "submit");
   });
+  test(`fragmented paste reaches the editor once without dispatching commands (answering=${answering})`, () => {
+    const h = nativeHarness(bindings(), turns(), answering);
+    h.clickComposer();
+    const input = vi.spyOn(Editor.prototype, "handleInput");
+    const chunks = ["\x1b[20", "0~", " 中文\n", "\x1b[Z", "\x03", "\x1b[20", "1~"];
+    try {
+      for (const chunk of chunks) h.send(chunk);
+      assert.deepEqual(
+        input.mock.calls.map(([data]) => data),
+        chunks,
+      );
+      assert.deepEqual(h.levels, []);
+      assert.equal(h.actions.length, 0);
+      assert.equal(h.cancellations, 0);
+      h.send("\x03");
+      assert.equal(answering ? h.cancellations : h.actions.filter((action) => action.kind === "close").length, 1);
+    } finally {
+      input.mockRestore();
+    }
+  });
+
   test(`native composer click hard cancel settles once (answering=${answering})`, () => {
     const h = nativeHarness(bindings(), turns(), answering);
     h.clickComposer();

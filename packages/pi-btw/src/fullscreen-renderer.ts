@@ -14,6 +14,7 @@ import {
   type TuiInputListenerResult,
   type TuiStopOptions,
 } from "@earendil-works/pi-tui";
+import { BtwPasteGuard } from "./paste-guard.js";
 import { formatKeyLabel, sanitizeSingleLine } from "./text.js";
 
 export type BtwFullscreenTui = TUI & {
@@ -117,9 +118,6 @@ class BtwTuiAltScreen extends TuiAltScreen {
     listeners.regular.delete(listener);
   }
 }
-
-const BRACKETED_PASTE_START = "\u001b[200~";
-const BRACKETED_PASTE_END = "\u001b[201~";
 
 // TuiAltScreen evaluates these actions before bottom, so shared keys cannot jump to latest.
 const ALT_SCREEN_ACTIONS_BEFORE_BOTTOM = [
@@ -287,17 +285,10 @@ export function createBtwFullscreenTui(
     },
   });
   if (!copyOnSelect) {
-    let isInBracketedPaste = false;
+    const pasteGuard = new BtwPasteGuard();
     fullscreen.addInputListenerBeforeViewport((data) => {
-      const wasInBracketedPaste = isInBracketedPaste;
-      const startsBracketedPaste = data.includes(BRACKETED_PASTE_START);
-      if (startsBracketedPaste) isInBracketedPaste = true;
-      if (isInBracketedPaste && data.includes(BRACKETED_PASTE_END)) {
-        isInBracketedPaste = false;
-      }
       if (
-        wasInBracketedPaste ||
-        startsBracketedPaste ||
+        pasteGuard.consume(data) ||
         fullscreen.hasFocusedOverlay() ||
         isKeyRelease(data) ||
         !keybindings.matches(data, "app.message.copy")

@@ -9,13 +9,13 @@ import {
 } from "@earendil-works/pi-tui";
 import { afterEach, test, vi } from "vitest";
 import {
-  BtwPasteGuard,
   btwKeysOverlap,
   getBtwFloatingShortcutBlockers,
   normalizeBtwKey,
   resolveBtwShortcuts,
   validateBtwShortcutEdit,
 } from "../src/keybindings.js";
+import { BtwPasteGuard } from "../src/paste-guard.js";
 
 test.each([false, true])("manual import fallback respects terminal mode %s", (kitty) => {
   setKittyProtocolActive(kitty);
@@ -406,6 +406,15 @@ test("Pi stdin buffering delivers complete pastes across every delimiter split",
       }
     }
   }
+});
+
+test("raw BTW chunks block shortcuts across split and adjacent markers, not standalone Escape", () => {
+  const guard = new BtwPasteGuard();
+  assert.equal(guard.consume("\x1b"), false);
+  for (const chunk of ["\x1b[20", "0~", "\x03", "\x1b[201~more\x1b[200~", "\x11", "\x1b[201", "~"]) {
+    assert.equal(guard.consume(chunk), true);
+  }
+  assert.equal(guard.consume("\x11"), false);
 });
 
 test("paste guard covers whole, split, repeated and closed bracketed payloads", () => {

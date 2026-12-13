@@ -33,7 +33,6 @@ import {
 } from "./conversation-chrome.js";
 import { isBtwFloatingTui } from "./floating-frame.js";
 import {
-  BtwPasteGuard,
   type BtwShortcuts,
   btwKeyHasReachableInput,
   getBtwHostInputBlockers,
@@ -41,6 +40,7 @@ import {
   getBtwShortcuts,
   normalizeBtwKey,
 } from "./keybindings.js";
+import { BtwPasteGuard } from "./paste-guard.js";
 import type { BtwThinkingLevel, SideTranscriptItem } from "./side-thread.js";
 import { formatKeyLabel, sanitizeSingleLine } from "./text.js";
 import type { BtwFullscreenLayoutComponent } from "./workspace-layout.js";
@@ -361,9 +361,9 @@ export class BtwTranscriptPager implements BtwFullscreenLayoutComponent, Focusab
     ).map((line) => truncateToWidth(line, safeWidth));
   }
 
-  handleInput(data: string): void {
+  handleInput(data: string, pasted?: boolean): void {
     if (this.finished) return;
-    if (this.pasteGuard.consume(data)) {
+    if (pasted ?? this.pasteGuard.consume(data)) {
       this.editor.handleEditorInput(data);
       this.tui.requestRender();
       return;
@@ -637,9 +637,9 @@ export class BtwAnsweringView implements BtwFullscreenLayoutComponent, Focusable
     ).map((line) => truncateToWidth(line, safeWidth));
   }
 
-  handleInput(data: string): void {
+  handleInput(data: string, pasted?: boolean): void {
     if (this.finished) return;
-    if (this.pasteGuard.consume(data)) {
+    if (pasted ?? this.pasteGuard.consume(data)) {
       this.editor?.handleEditorInput(data);
       this.tui.requestRender();
       return;

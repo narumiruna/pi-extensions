@@ -1634,7 +1634,9 @@ test("native terminal smoke: split pasted exit bytes do not cancel streaming; ex
   try {
     await flushAsyncWork();
     assert.ok(view);
-    for (const data of ["\u001b[200~", "\u0011", "\u0003", "\u001b[201~"]) harness.terminal.send(data);
+    for (const data of ["\x1b[200~", "\x11", "\x03", "\x1b[201~\x1b[200~", "\x11", "\x1b[201", "~"]) {
+      harness.terminal.send(data);
+    }
     assert.equal(view.signal.aborted, false);
     assert.equal(cancellations, 0);
     harness.terminal.send("\u0011");
@@ -2640,13 +2642,13 @@ test("manual fullscreen forwards split bracketed paste containing the copy bindi
     },
   );
 
-  harness.input("\u001b[200~");
-  harness.input(copyInput);
-  harness.input("pasted");
-  harness.input("\u001b[201~");
+  const chunks = ["\x1b[200~", copyInput, "pasted", "\x1b[201~", "\x1b[20", "0~", copyInput, "\x1b[201", "~"];
+  for (const chunk of chunks) harness.input(chunk);
   await flushAsyncWork();
   assert.equal(copyCalls, 0);
-  assert.deepEqual(receivedInput, ["\u001b[200~", copyInput, "pasted", "\u001b[201~"]);
+  assert.deepEqual(receivedInput, chunks);
+  harness.input(copyInput);
+  assert.deepEqual(receivedInput, chunks, "manual copy resumes on the next key");
   closeSide();
   assert.equal(await running, "closed");
 });

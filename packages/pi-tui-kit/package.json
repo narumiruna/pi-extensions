@@ -70,6 +70,10 @@
       "types": "./dist/interaction-hints.d.ts",
       "import": "./dist/interaction-hints.js"
     },
+    "./input-guard": {
+      "types": "./dist/input-guard.d.ts",
+      "import": "./dist/input-guard.js"
+    },
     "./key-overlap": {
       "types": "./dist/key-overlap.d.ts",
       "import": "./dist/key-overlap.js"

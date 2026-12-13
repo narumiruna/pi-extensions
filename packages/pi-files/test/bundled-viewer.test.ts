@@ -75,6 +75,9 @@ async function checkEditor(rows: number) {
     expect(renderer.hasOverlay()).toBe(true);
     click(8, fileRow);
     const copy = vi.spyOn(renderer, "copyActiveSelectionToClipboard").mockResolvedValue(true);
+    for (const data of ["\x1b[20", "0~", "\x18", "\x1b", "\x03", "\x1b[20", "1~"]) terminal.input(data);
+    expect(copy).not.toHaveBeenCalled();
+    expect(renderer.hasOverlay()).toBe(true);
     terminal.input("\x18");
     expect(copy).toHaveBeenCalledOnce();
     terminal.input("\x1b");

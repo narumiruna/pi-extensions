@@ -376,7 +376,7 @@ test("bracketed paste is forwarded verbatim without interpreting mouse-shaped te
   await Promise.resolve();
   assert.equal(focus.current, mainInput);
 
-  const chunks = ["\u001b[200~", mouse(0, 10), "payload", "\u001b[201~"];
+  const chunks = ["\x1b[200~", mouse(0, 10), "payload", "\x1b[201~\x1b[20", "0~", mouse(0, 10), "\x1b[20", "1~"];
   for (const chunk of chunks) assert.equal(component.handleTerminalInput(chunk), true);
   await Promise.resolve();
 

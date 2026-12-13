@@ -308,6 +308,93 @@ test.for(["regular", "fullscreen"] as const)(
   },
 );
 
+test.for(["regular", "fullscreen"] as const)(
+  "fragmented and adjacent pastes do not switch %s focus or dispatch review commands",
+  async (mode, t) => {
+    const f = fixture(t, mode);
+    const running = runDocumentReview(f.ctx, { ...DOCUMENT, focusShortcut: "f6" });
+    const { component, handle } = await f.overlay.opened;
+    const key = "\x1b[17~";
+    for (const data of [
+      "\x1b[200~value\x1b[201~",
+      "\x1b[20",
+      "0~",
+      key,
+      "\x1b[201~\x1b[200~",
+      key,
+      "\x03",
+      "\x1b[201",
+      "~",
+    ]) {
+      f.send(data);
+      expect(handle.isFocused()).toBe(true);
+    }
+    f.send(" ");
+    for (const part of ["r\x1b[20", "0~ow", "\x1b[201~\x1b[200~-", "\x1b[20", "1~3"]) f.send(part);
+    expect(plain(component.render(bounds(handle).width))).toMatch(/Find: > row-3.*1\/9/u);
+    f.send("\x1b");
+    expect(handle.isFocused()).toBe(true);
+    f.send(key);
+    expect(f.host.getFocusedComponent()).toBe(f.editor);
+    const input = vi.spyOn(f.editor, "handleInput");
+    const chunks = ["\x1b[200~", "draft", key, "\x1b[20", "1~"];
+    for (const chunk of chunks) f.send(chunk);
+    expect(input.mock.calls.map(([data]) => data)).toEqual(chunks);
+    f.send(key);
+    expect(handle.isFocused()).toBe(true);
+    f.send("\x03");
+    await expect(running).resolves.toEqual({ kind: "cancelled", reason: "close" });
+  },
+);
+
+test.for([
+  { key: "\x1b", reason: "back", focusShortcut: undefined },
+  { key: "\x03", reason: "close", focusShortcut: "f6" },
+] as const)("review tracks paste across editor focus before $reason", async ({ key, reason, focusShortcut }, t) => {
+  const f = fixture(t, "fullscreen");
+  const running = runDocumentReview(f.ctx, { ...DOCUMENT, focusShortcut });
+  const { component, handle } = await f.overlay.opened;
+  const { click } = windowMouse(f, component, handle);
+  const rect = bounds(handle);
+  click(4, 23);
+  expect(f.host.getFocusedComponent()).toBe(f.editor);
+  f.send("\x1b[20");
+  f.send("0~");
+  click(rect.col + 2, rect.row + 5);
+  f.send(key);
+  expect(handle.isFocused()).toBe(true);
+  f.send("\x1b[201~");
+
+  f.send("\x1b[20");
+  f.send("0~");
+  click(4, 23);
+  expect(f.host.getFocusedComponent()).toBe(f.editor);
+  f.send("\x1b[201~");
+  click(rect.col + 2, rect.row + 5);
+  expect(handle.isFocused()).toBe(true);
+  f.send(key);
+  expect(f.overlay.completions).toBe(1);
+  await expect(running).resolves.toEqual({ kind: "cancelled", reason });
+});
+
+test("aborting mid-paste does not block focus or Escape in the next review", async (t) => {
+  const f = fixture(t, "fullscreen");
+  const owner = new AbortController();
+  const options = { ...DOCUMENT, focusShortcut: "f6" } as const;
+  const first = runDocumentReview(f.ctx, { ...options, signal: owner.signal });
+  await f.overlay.opened;
+  f.send("\x1b[200~");
+  owner.abort();
+  await expect(first).resolves.toEqual({ kind: "stale" });
+  const second = runDocumentReview(f.ctx, options);
+  await vi.waitFor(() => expect(f.overlay.mounts).toBe(2));
+  f.send("\x1b[17~");
+  expect(f.host.getFocusedComponent()).toBe(f.editor);
+  f.send("\x1b[17~");
+  f.send("\x1b");
+  await expect(second).resolves.toEqual({ kind: "cancelled", reason: "back" });
+});
+
 test.for(["regular", "fullscreen"] as const)("no default focus shortcut in %s mode", async (mode, t) => {
   const f = fixture(t, mode);
   const running = runDocumentReview(f.ctx, DOCUMENT);
@@ -423,6 +510,8 @@ test.for(["abort", "dispose"] as const)(
       },
     });
     const { component, handle } = await f.overlay.opened;
+    for (const chunk of ["\x1b[20", "0~", "\x18", "\x1b[20", "1~"]) f.send(chunk);
+    expect(signal).toBeUndefined();
     f.send("\x18");
     expect(signal?.aborted).toBe(false);
     const other = f.host.showOverlay({ render: () => ["Unrelated"], invalidate() {} });

@@ -6,6 +6,7 @@
 - [Editor status widgets](#-editor-status-widgets)
 - [Bounded frames](#bounded-frames)
 - [Configured keys](#configured-keys)
+- [Bracketed paste](#bracketed-paste)
 - [Complete menu example](#-complete-menu-example)
 - [Standalone interactions](#standalone-tasks)
 - [Full-source document copy](#full-source-document-copy)
@@ -184,6 +185,32 @@ Use `configuredKeysOverlap(first, second, options?)` from `@narumitw/pi-tui-kit/
 This is configured-key syntax, not raw terminal-event decoding. Use Pi's `matchesKey()` or the injected keybinding manager for dispatch. Canonical equality does not establish input equivalence, conflict freedom, availability, or reachability. Native legacy aliases, logical/physical shifted symbols, keyboard layouts, terminal modes, and earlier listeners can give different names the same input.
 
 Protocol-overlap and global availability helpers remain deferred: arbitrary byte strings accepted by the native matcher are not the same contract as keys a terminal can produce. Each caller retains its blockers, action priority, fallback selection, paste exclusions, and host integration policy. Kit's internal hint filtering is not a public dispatch contract.
+
+## Bracketed paste
+
+Use `createPasteGuard()` from `@narumitw/pi-tui-kit/input-guard` to keep pasted key sequences out of shortcut handling. The entry has no runtime imports. Create one guard per input stream. Call it once for **every** chunk in order, not just candidate shortcuts. Discard it when you remove the listener or replace its owner, even if a paste never ended.
+
+If focus can move between a window and the main editor, classify input in the listener that sees both destinations, even when no focus shortcut is set. Reuse that result in the focused component. A guard that sees only window input can miss a paste marker sent to the editor.
+
+```ts
+import { matchesKey } from "@earendil-works/pi-tui";
+import { createPasteGuard } from "@narumitw/pi-tui-kit/input-guard";
+
+const guard = createPasteGuard();
+const matchesShortcut = (data: string) => guard(data) === "input" && matchesKey(data, "f6");
+```
+
+| Result | Meaning |
+| --- | --- |
+| `"paste"` | The chunk started inside a paste or contained a complete start or end marker, including one completed across chunks. Do not run a shortcut, even for mixed text. |
+| `"prefix"` | The stream ends in a possible marker prefix outside a paste. Defer shortcut matching unless a standalone key takes priority. |
+| `"input"` | Apply the usual key, repeat, release, and focus rules. |
+
+Pi normally delivers one complete bracketed paste. For fragmented input the guard remembers only whether a paste is open and up to five characters of a possible `ESC[200~` or `ESC[201~` marker. The last complete marker sets the state for the next chunk. An unmatched end leaves the guard outside a paste. A lone Escape is indistinguishable from the first byte of a split marker. Callers that use Escape for immediate cancellation can honor it on `"prefix"`, never on `"paste"`.
+
+The guard does not consume, buffer, or replay editor text. Forward the original chunk through the normal input path. For controls such as document search that need text on both sides of a paste, keep the segment-aware parser.
+
+To check a physical terminal, use a disposable session and synthetic text. Paste several lines of Chinese and spaces into the active editor with a floating window open. Check for duplicate or missing text and unexpected focus changes. Press the configured focus key immediately after pasting. In a file review, press Space, paste a search term, then press Escape to leave search. Also try IME input and a standalone Escape in window adjustment mode. Tests inject raw fragments and separately check Pi's `StdinBuffer`; they cannot establish how a particular terminal encodes input. See [coordinated releases](../../../docs/coordinated-releases.md) for the Kit dependency floor and required publication approval.
 
 ## 🧭 Complete menu example
 
@@ -1164,7 +1191,7 @@ After building Kit, BTW and Plan Mode, run `node test/floating-frame-artifact-sm
 Use `@narumitw/pi-tui-kit/floating-focus` when an overlay and a component underneath it must both accept input. The helper uses Pi TUI, not a second agent runtime. It does not show, hide, or close overlays.
 
 - `isMountedComponent(tui, target)` looks for the exact object under `tui.children`. It follows nested child arrays once per component, including containers from other copies of Pi TUI. It does not test whether the component is an editor or whether it is visible. Plan Mode uses this check alone so its preview stays passive.
-- Call `createFloatingFocus(tui, target, options)` once per window. Capture the return target before opening the window. `options.matchesShortcut(data)` observes each input chunk, including paste markers; reject pasted data and reserved keys here. Return false for mouse-only switching. A matched shortcut switches only between this pair, not from a third component. Repeats and releases never switch. Use `beforeSwitch(to)` for local size changes.
+- Call `createFloatingFocus(tui, target, options)` once per window. Capture the return target before opening the window. `options.matchesShortcut(data)` observes each input chunk, including paste markers; use a [paste guard](#bracketed-paste) and reject reserved keys here. Return false for mouse-only switching. A matched shortcut switches only between this pair, not from a third component. Repeats and releases never switch. Use `beforeSwitch(to)` for local size changes.
 - Call `mount(handle)` once from `onHandle`. A successful mount registers one listener without changing the current focus or the overlay options. A missing target or unsupported focus controls return false. Keep the modal fallback in that case. Do not signal that the main editor is ready just because a handle exists.
 - `available()` requires a mounted target and a handle that is not hidden. `owner()` returns `"target"`, `"overlay"`, or `undefined` if neither side can switch. `focus("target")` and `focus("overlay")` only switch from the opposite side. If Pi moves focus directly to the target, `reconcile()` cancels pending overlay focus restoration. The listener does this on input; a component can also queue it after blur.
 - Call `dispose()` on every exit, including cancellation before mount. Repeated disposal is safe. The caller still finishes `ctx.ui.custom()` with `done()`.

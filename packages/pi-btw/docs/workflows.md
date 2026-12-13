@@ -87,6 +87,7 @@ Manual copying requires Pi's fullscreen selection APIs; if unavailable, pi-btw r
 The view reports `No selection to copy`, `Copied!`, or a sanitized clipboard error for the request; actual clipboard access still depends on the operating system and terminal.
 Right-click clipboard paste is not installed because Pi has no public clipboard-read callback for this workspace.
 With BTW focused, Ctrl+C cancels the side flow even if `app.message.copy` also uses Ctrl+C.
+BTW forwards bracketed paste to the active editor without treating pasted key sequences as exit, copy, pane-switch, or window controls. The next key after the paste works normally, even if you click between the floating window and the main editor during the paste.
 
 Use Pi's effective transcript-search binding (`Ctrl+Shift+F` by default) to search the displayed transcript, excluding the footer.
 Search remains available while answering, covering previous turns and the current question; the current answer appears only after the response completes.

@@ -126,6 +126,9 @@ test.each(["regular", "fullscreen"] as const)(
         f.host.send(key);
         assert.deepEqual(handle.getBounds(), before, "adjustment ignores WASD, unknown keys and repeats");
       }
+      for (const key of ["\x1b[20", "0~", LEFT, F4, "\x03", "\x1b", "\x1b[201", "~"]) f.host.send(key);
+      assert.equal(handle.isFocused(), true);
+      assert.deepEqual(handle.getBounds(), before);
       f.host.send(LEFT);
       f.host.send(DOWN);
       f.host.send(SHIFT_LEFT);

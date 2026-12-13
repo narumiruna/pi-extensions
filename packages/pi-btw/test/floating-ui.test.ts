@@ -501,6 +501,54 @@ test("fullscreen floating body preserves native links and text selection", async
   }
 });
 
+test.for([
+  { action: "close", key: CTRL_C },
+  { action: "bring to main", key: "\x12" },
+])("floating BTW tracks paste across editor focus before $action", async ({ key }) => {
+  const h = harness("fullscreen", undefined, true);
+  const { running, ready } = runSwitchable(h);
+  const click = (col: number, row: number) => {
+    h.mouse(0, col, row);
+    h.mouse(0, col, row, "m");
+  };
+  try {
+    await ready;
+    const tui = h.parent;
+    assert.ok(tui instanceof TuiAltScreen);
+    const rect = h.bounds();
+    const mainRow = tui.getScreenLines().findIndex((line) => line.includes("main draft"));
+    assert.ok(mainRow >= 0);
+    const main = () => click(2, mainRow);
+    const side = () => click(rect.col + 3, rect.row);
+    const start = () => {
+      h.terminal.input(`${ESC}[20`);
+      h.terminal.input("0~");
+    };
+    main();
+    assert.equal(tui.getFocusedComponent(), h.main);
+    start();
+    side();
+    assert.equal(tui.getFocusedComponent(), h.host);
+    h.terminal.input(key);
+    await setImmediate();
+    assert.equal(h.closes, 0, "an opener in Main also protects the side page");
+    h.terminal.input(`${ESC}[201~`);
+
+    start();
+    main();
+    assert.equal(tui.getFocusedComponent(), h.main);
+    h.terminal.input(`${ESC}[201~`);
+    side();
+    assert.equal(tui.getFocusedComponent(), h.host);
+    h.terminal.input(key);
+    await setImmediate();
+    assert.equal(h.closes, 1);
+  } finally {
+    h.dispose();
+    await running;
+  }
+});
+
 test("fullscreen clicks place the main cursor without changing BTW bounds", async () => {
   const h = harness("fullscreen", undefined, true);
   const tui = h.parent;
@@ -637,7 +685,13 @@ test("BTW does not intercept paste, repeat, key release, or a replacement editor
     h.terminal.input(repeated);
     h.terminal.input(released);
     assert.equal(h.parent.getFocusedComponent(), h.main);
-    for (const chunk of [`${ESC}[200~`, F6, `${ESC}[201~`]) h.terminal.input(chunk);
+    const input = vi.spyOn(h.main, "handleInput");
+    const chunks = [`${ESC}[200~`, F6, `${ESC}[201~`, `${ESC}[2`, "00~", F6, `${ESC}[201`, "~"];
+    for (const chunk of chunks) h.terminal.input(chunk);
+    assert.deepEqual(
+      input.mock.calls.map(([data]) => data),
+      chunks,
+    );
     assert.equal(h.parent.getFocusedComponent(), h.main);
     h.terminal.input(F6);
     const replacement = new Editor(h.parent, editorTheme(theme));
@@ -1190,10 +1244,27 @@ test("floating geometry shortcuts do not consume pasted input", () => {
     });
     const passed: string[] = [];
     frame.setPage({ render: () => [], invalidate() {}, handleInput: (data) => passed.push(data) });
-    const paste = [`${ESC}[200~`, F10, F4, F5, CTRL_C, `${ESC}[201~`];
+    const paste = [
+      `${ESC}[200~`,
+      F10,
+      F4,
+      F5,
+      CTRL_C,
+      `${ESC}[201~`,
+      `${ESC}[20`,
+      "0~",
+      F10,
+      CTRL_C,
+      `${ESC}[201`,
+      "~",
+    ];
     for (const part of paste) frame.handleInput(part);
     assert.deepEqual(passed, paste);
     assert.equal(frame.overlayOptions.maxHeight, 21);
+    for (const key of [F10, `${ESC}[20`, "0~", `${ESC}[C`, ESC, `${ESC}[201`, "~"]) frame.handleInput(key);
+    assert.equal(frame.movedPosition, undefined);
+    frame.handleInput(`${ESC}[C`);
+    assert.deepEqual(frame.movedPosition, { col: 16, row: 4 });
   } finally {
     h.dispose();
   }

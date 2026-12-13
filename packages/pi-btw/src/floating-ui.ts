@@ -2,7 +2,7 @@ import type { ExtensionCommandContext, KeybindingsManager, Theme } from "@earend
 import type { Component, OverlayHandle, TUI, TuiMainScreen } from "@earendil-works/pi-tui";
 import { createFloatingFocus, isMountedComponent } from "@narumitw/pi-tui-kit/floating-focus";
 import { BtwFloatingFrame, type FloatingPage } from "./floating-frame.js";
-import { type BtwKeybindingOverrides, BtwPasteGuard, getBtwShortcuts } from "./keybindings.js";
+import { type BtwKeybindingOverrides, getBtwShortcuts } from "./keybindings.js";
 import type { BtwFloatingPosition } from "./settings.js";
 
 function focusedComponent(tui: TUI): Component | null | undefined {
@@ -81,11 +81,11 @@ export const runBtwFloating: RunBtwFloating = async (ctx, run, overrides, onRead
         }
         closeHost = done;
         const main = nativeEditor(parent);
-        const paste = new BtwPasteGuard();
         const focus =
           main &&
           createFloatingFocus(parent, main, {
-            matchesShortcut: (data) => !paste.consume(data) && getBtwShortcuts(window.tui).matches(data, "switchPane"),
+            matchesShortcut: (data) =>
+              !window.observePaste(data) && getBtwShortcuts(window.tui).matches(data, "switchPane"),
           });
         disposeFocus = focus?.dispose;
         let ready = false;
