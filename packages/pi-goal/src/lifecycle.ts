@@ -350,9 +350,10 @@ export function registerGoalLifecycle(
     if (!sessionActive) return;
     continuation.admit(event, ctx);
     if (report.stale || report.running?.lastTurn === "tools") abortCurrentTurn(ctx);
+    const rejected = continuation.rejectedIndexes(event.messages, ctx);
     const keptMessages = event.messages.filter(
-      (message) =>
-        continuation.keep(message) && report.keepMessage(message) && runtime.keepBudgetWrapUpMessage(message),
+      (message, index) =>
+        !rejected.has(index) && report.keepMessage(message) && runtime.keepBudgetWrapUpMessage(message),
     );
     const hasGoalContractHistory =
       keptMessages.some(isGoalContextContract) || runtime.hasGoalContextContractHistory(ctx);

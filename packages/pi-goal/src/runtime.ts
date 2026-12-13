@@ -169,6 +169,7 @@ export interface GoalSettingsRuntimeSnapshot {
   activeGoal?: ActiveGoal;
   continuationIntent?: ContinuationTicket;
   continuationDelivery?: ContinuationTicket;
+  continuationDispatchGeneration?: number;
   interruptedContinuation: boolean;
   goalRecovery?: GoalRecovery;
   budgetWrapUp?: BudgetWrapUp;
@@ -1356,6 +1357,7 @@ export class GoalRuntime {
       activeGoal: this.activeGoal ? structuredClone(this.activeGoal) : undefined,
       continuationIntent: this.continuationIntent ? structuredClone(this.continuationIntent) : undefined,
       continuationDelivery: this.continuationDelivery ? structuredClone(this.continuationDelivery) : undefined,
+      continuationDispatchGeneration: this.continuationDispatchTimer ? this.menuGeneration : undefined,
       interruptedContinuation: this.interruptedContinuation,
       goalRecovery: this.goalRecovery ? structuredClone(this.goalRecovery) : undefined,
       pendingLengthRecovery: this.pendingLengthRecovery ? structuredClone(this.pendingLengthRecovery) : undefined,
@@ -1366,7 +1368,7 @@ export class GoalRuntime {
     };
   }
 
-  restoreSettingsApplicationState(snapshot: GoalSettingsRuntimeSnapshot) {
+  restoreSettingsApplicationState(snapshot: GoalSettingsRuntimeSnapshot, ctx: StatusContext) {
     if (snapshot.activeGoal?.status === "active" && !this.acquireWorkflow()) {
       throw new Error("another workflow became active before Goal settings could roll back");
     }
@@ -1385,6 +1387,9 @@ export class GoalRuntime {
     this.guardAbortGoalId = snapshot.guardAbortGoalId;
     this.staleGoalToolCallsBlocked = snapshot.staleGoalToolCallsBlocked;
     this.terminalDetails = snapshot.terminalDetails ? structuredClone(snapshot.terminalDetails) : undefined;
+    if (snapshot.continuationDispatchGeneration === this.menuGeneration && this.continuationIntent) {
+      this.scheduleContinuationDispatch(ctx, this.continuationIntent.goalId);
+    }
   }
 
   pauseGoalForUnavailableTools(ctx: StatusContext, abortTurn = true, recordUsage = true) {

@@ -28,7 +28,8 @@ let a late delivery consume a replacement ticket.
 Keep admitted messages in the model history for retries and prompt cache reuse.
 Filter rejected instructions before the request. Where Pi supports context
 edits, also omit the rejected entry from the session projection at `turn_end`.
-Otherwise, remember its marker across reloads and filter later requests.
+Otherwise, save the rejected entry ID and filter later requests. A replay shares
+the original marker but has a different entry ID. Keep the admitted original.
 
 ## Alternatives
 

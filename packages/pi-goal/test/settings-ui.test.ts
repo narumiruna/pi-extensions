@@ -79,6 +79,47 @@ test("applyGoalSettings restores runtime settings when persistence fails", () =>
   assert.deepEqual(state.settings, DEFAULT_GOAL_SETTINGS);
 });
 
+test.for(["keep", "pause", "replace", "cancel", "no timer"] as const)(
+  "settings rollback preserves only the original post-compaction dispatch: %s",
+  (action, t) => {
+    vi.useFakeTimers();
+    t.onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const mock = createMockPi({ activeTools: ["goal_complete", "goal_blocked", "goal_wait"] });
+    const state = new GoalRuntime(mock.pi);
+    const sessionManager = { getBranch: () => [] };
+    const { ctx } = createMockContext({ sessionManager });
+    const goal = createGoal("finish", undefined, 0);
+    goal.automaticModelTurns = 2;
+    state.activeGoal = goal;
+    assert.ok(state.acquireWorkflow(sessionManager));
+    assert.ok(state.requestContinuation(goal));
+    const marker = state.continuationIntent?.marker;
+    if (action !== "no timer") state.scheduleContinuationDispatch(ctx, goal.id);
+
+    const next = structuredClone(state.settings);
+    next.continuationLimits.automaticTurns = action === "pause" ? 1 : 10;
+    vi.spyOn(state, "updateStatus").mockImplementationOnce(() => {
+      throw new Error("status failed");
+    });
+    assert.throws(() => applyGoalSettings(state, next, ctx), /status failed/);
+    assert.equal(state.activeGoal?.status, "active");
+    assert.equal(state.continuationIntent?.marker, marker);
+    if (action === "cancel" || action === "replace") state.cancelContinuationWork();
+    if (action === "replace") {
+      assert.ok(state.requestContinuation(state.activeGoal));
+      assert.notEqual(state.continuationIntent?.marker, marker);
+    }
+    assert.equal(continuationMessages(mock).length, 0);
+    vi.runOnlyPendingTimers();
+    assert.deepEqual(
+      continuationMessages(mock).map((message) => message.details.marker),
+      action === "keep" || action === "pause" ? [marker] : [],
+    );
+  },
+);
+
 test("lowering the no-progress limit pauses and aborts in-flight Goal work", () => {
   const mock = createMockPi({ activeTools: ["goal_complete", "goal_blocked", "goal_wait"] });
   const state = new GoalRuntime(mock.pi);

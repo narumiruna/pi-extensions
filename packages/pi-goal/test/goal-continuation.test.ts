@@ -213,6 +213,7 @@ test("a consumed ticket cannot authorize a replay or erase the original from the
     messages: unknown[];
   };
   assert.equal(aborts(), 1);
+  assert.ok(rejected.messages.includes(first));
   assert.ok(!rejected.messages.includes(message));
   const aborted = { role: "assistant", stopReason: "aborted" };
   const turn = {
@@ -231,6 +232,49 @@ test("a consumed ticket cannot authorize a replay or erase the original from the
     | { messages: unknown[] }
     | undefined;
   assert.ok(!later || later.messages.includes(first));
+});
+
+test("legacy replay rejection keeps the admitted occurrence before and after reload", async () => {
+  const branch: unknown[] = [];
+  let retained = branch;
+  const sessionManager = { getBranch: () => branch, buildContextEntries: () => retained };
+  const { mock, ctx, aborts } = await scheduledContinuation({ sessionManager });
+  const first = startContinuation(mock, ctx);
+  const entry = { ...first, type: "custom_message", id: "original" };
+  const response = { role: "assistant", stopReason: "stop", content: [] };
+  branch.push(entry, { type: "message", id: "response", message: response });
+  mock.events.get("turn_end")?.[0]?.({ message: response }, ctx);
+  await mock.events.get("agent_end")?.[0]?.({ messages: [response] }, ctx);
+
+  const replay = structuredClone(first);
+  mock.events.get("message_start")?.[0]?.({ message: replay }, ctx);
+  branch.push({ ...entry, id: "replay" });
+  function context(messages: unknown[], context = ctx) {
+    const result = mock.events.get("context")?.[0]?.({ messages }, context) as { messages: unknown[] } | undefined;
+    return result?.messages ?? messages;
+  }
+  const current = context([first, response, replay]);
+  assert.equal(aborts(), 1);
+  assert.ok(current.includes(first));
+  assert.ok(!current.includes(replay));
+  const aborted = { role: "assistant", stopReason: "aborted" };
+  mock.events.get("turn_end")?.[0]?.({ message: aborted }, ctx);
+  await mock.events.get("agent_end")?.[0]?.({ messages: [aborted] }, ctx);
+  const records = mock.entries.filter((item) => item.customType === "pi-goal-rejected-continuation");
+  assert.equal(records.length, 1);
+  branch.push({ ...records[0], type: "custom", id: "rejection" });
+
+  const later = context([first, response, replay]);
+  assert.ok(later.includes(first));
+  assert.ok(!later.includes(replay));
+  const reopened = createMockContext({ sessionManager });
+  await mock.events.get("session_start")?.[0]?.({}, reopened.ctx);
+  const restored = { ...first, timestamp: 123 };
+  const duplicate = structuredClone(restored);
+  assert.deepEqual(context([restored, response, duplicate], reopened.ctx), [restored, response]);
+  assert.deepEqual(context([duplicate, aborted], reopened.ctx), [aborted], "a context hook trimmed the prefix");
+  retained = branch.slice(2);
+  assert.deepEqual(context([duplicate, aborted], reopened.ctx), [aborted]);
 });
 
 test("a visible queue at first context blocks admission and preserves other turn-end drafts", async () => {

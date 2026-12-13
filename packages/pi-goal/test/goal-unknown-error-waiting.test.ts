@@ -856,7 +856,7 @@ test("settings rollback preserves an owned unconfirmed length candidate", async 
   const snapshot = fixture.runtime.snapshotSettingsApplicationState();
   fixture.runtime.clearGoalRecovery();
   assert.equal(fixture.runtime.pendingLengthRecovery, undefined);
-  fixture.runtime.restoreSettingsApplicationState(snapshot);
+  fixture.runtime.restoreSettingsApplicationState(snapshot, fixture.ctx);
   assert.deepEqual(fixture.runtime.pendingLengthRecovery, snapshot.pendingLengthRecovery);
   assert.notEqual(fixture.runtime.pendingLengthRecovery, snapshot.pendingLengthRecovery);
 });
