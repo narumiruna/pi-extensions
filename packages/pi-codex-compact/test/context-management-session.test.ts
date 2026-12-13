@@ -97,7 +97,10 @@ test("persisted server checkpoints replay after reload/resume/fork and stop befo
       await mock.events.get("session_start")?.[0]?.({ type: "session_start", reason: "resume" }, ctx);
       assert.equal(reloads, 1);
       const messages = current.buildSessionContext().messages;
-      const projected = (await mock.events.get("context")?.[0]?.({ type: "context", messages }, ctx)) as {
+      const projected = (await mock.events.get("context_with_system")?.[0]?.(
+        { type: "context_with_system", messages },
+        ctx,
+      )) as {
         messages: Array<{ content: Array<{ text: string }> | string }>;
       };
       const marker = projected.messages[0].content;
@@ -121,7 +124,7 @@ test("persisted server checkpoints replay after reload/resume/fork and stop befo
       assert.deepEqual(latestCheckpoint(current.getBranch())?.details.replacementHistory, history);
       const selectedModel = createMockContext({ model: { ...model, id: "other" }, sessionManager: current }).ctx;
       assert.deepEqual(
-        await mock.events.get("context")?.[0]?.({ type: "context", messages }, selectedModel),
+        await mock.events.get("context_with_system")?.[0]?.({ type: "context_with_system", messages }, selectedModel),
         projected,
       );
       await mock.events.get("session_shutdown")?.[0]?.({ type: "session_shutdown", reason: "reload" }, ctx);
