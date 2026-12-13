@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import type { ContextEvent } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { test, vi } from "vitest";
 import {
@@ -19,10 +18,6 @@ import {
   setProgress,
   toolResultEntry,
 } from "./progress-harness.js";
-
-function customText(message: ContextEvent["messages"][number] | undefined): string {
-  return message?.role === "custom" && typeof message.content === "string" ? message.content : "";
-}
 
 function widgetHidden(current: ReturnType<typeof createContext>): boolean {
   const widget = current.widgets.at(-1);
@@ -114,6 +109,7 @@ test.each(["tui", "rpc"] as const)("%s: transient completion summary retains Pro
     await setProgress(harness, current.ctx, [{ text: "finish", status: "in_progress" }]);
     const result = await setProgress(harness, current.ctx, [{ text: "finish", status: "completed" }]);
     assert.deepEqual(result.details.steps, [{ text: "finish", status: "completed" }]);
+    current.branch.push(toolResultEntry(result.details));
     const { theme } = identityTheme();
     if (mode === "tui") {
       assert.deepEqual(current.widgets.at(-1)?.content?.(current.tui, theme).render(40), [
@@ -129,12 +125,7 @@ test.each(["tui", "rpc"] as const)("%s: transient completion summary retains Pro
     await vi.advanceTimersByTimeAsync(1);
     assert.deepEqual(current.widgets.at(-1), { key: WIDGET_KEY, content: undefined, options: undefined });
 
-    const restored = await harness.context(
-      [{ role: "compactionSummary", summary: "Earlier work", tokensBefore: 10, timestamp: 0 }],
-      current.ctx,
-    );
-    assert.match(customText(restored[1]), /"status":"completed"/u);
-    assert.match(customText(restored[1]), /"text":"finish"/u);
+    assert.deepEqual(await harness.getProgress(current.ctx), { steps: [{ text: "finish", status: "completed" }] });
   } finally {
     vi.useRealTimers();
   }
@@ -169,12 +160,11 @@ test("keeps a completed snapshot hidden on session start without dropping restor
         assert.equal(vi.getTimerCount(), 0, label);
         assert.equal(widgetHidden(current), true, label);
 
-        const restored = await harness.context(
-          [{ role: "compactionSummary", summary: "Earlier work", tokensBefore: 10, timestamp: 0 }],
-          current.ctx,
+        assert.deepEqual(
+          await harness.getProgress(current.ctx),
+          { steps: [{ text: snapshot.text, status: "completed" }] },
+          label,
         );
-        assert.match(customText(restored[1]), new RegExp(`"text":"${snapshot.text}"`, "u"), label);
-        assert.match(customText(restored[1]), /"status":"completed"/u, label);
 
         await harness.emit("session_tree", current.ctx);
         assert.equal(widgetTail(current, mode), `✓ ${snapshot.text}`, label);

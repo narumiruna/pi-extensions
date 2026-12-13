@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
 import { type AgentTool, runToolCall } from "@earendil-works/pi-agent-core";
-import type { ContextEvent, SessionEntry } from "@earendil-works/pi-coding-agent";
+import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { Compile } from "typebox/compile";
 import { test } from "vitest";
 import {
   ProgressParameters,
   type ProgressStep,
   prepareProgressArguments,
-  reconcileProgressContext,
   reconstructProgress,
 } from "../src/progress-state.js";
 import {
@@ -16,7 +15,6 @@ import {
   customEntry,
   identityTheme,
   progressToolCallMessage,
-  progressToolResultMessage,
   setProgress,
   toolResultEntry,
 } from "./progress-harness.js";
@@ -49,14 +47,6 @@ for (const [name, unit] of [
       assert.deepEqual(reconstructProgress([entry]), steps);
       assert.ok(entry.type === "message");
       assert.deepEqual(entry.message.role === "toolResult" ? entry.message.details : undefined, original);
-      const messages = [
-        summary,
-        progressToolCallMessage([legacyStep(version, text, reason)], toolName(version), argumentKey(version)),
-        progressToolResultMessage(original, toolName(version)),
-      ];
-      const before = JSON.stringify(messages);
-      assert.equal(reconcileProgressContext(messages, steps), messages);
-      assert.equal(JSON.stringify(messages), before);
     }
     const harness = createHarness();
     const current = createContext({ mode: "print" });
@@ -106,7 +96,7 @@ for (const [name, unit] of [
 }
 
 for (const version of versions) {
-  test(`v${version} blocked reasons survive restart, forks, compaction, and established boundary reload`, async () => {
+  test(`v${version} blocked reasons survive restart, forks, compaction, and obsolete reminder entries`, async () => {
     const oldStep = legacyStep(version, "deploy", "approval");
     const steps: ProgressStep[] = [{ text: "deploy — approval", status: "blocked" }];
     const branch: SessionEntry[] = [
@@ -128,17 +118,17 @@ for (const version of versions) {
       current.widgets.at(-1)?.content?.(current.tui, identityTheme().theme).render(80).at(-1),
       "⚠ deploy — approval",
     );
-    const generated = await first.context([summary], current.ctx);
-    assert.match(String(generated[1]?.role === "custom" ? generated[1].content : ""), /PI PROGRESS STATUS v5/u);
-    assert.equal(first.entries.length, 1);
+    assert.deepEqual(await first.getProgress(current.ctx), { steps });
+    assert.deepEqual(await first.context([summary], current.ctx), [summary]);
+    assert.deepEqual(first.entries, []);
     const oldContent =
       version === 4
         ? `[PI PROGRESS STATUS v4]\nCurrent progress steps as JSON data:\n${JSON.stringify({ steps: [oldStep] })}`
         : `[PI TODO STATUS v3]\nCurrent todo list as JSON data:\n${JSON.stringify({ todos: [oldStep] })}`;
     branch.push(
       customEntry(
-        "progress-restored-context-boundary",
-        { ...(first.entries[0]?.data as Record<string, unknown>), content: oldContent },
+        version === 4 ? "progress-restored-context-boundary" : "todo-restored-context-boundary",
+        { version: 1, summaryEpoch: JSON.stringify([summary]), content: oldContent },
         "boundary",
         "compaction",
       ),
@@ -147,17 +137,15 @@ for (const version of versions) {
     const reloaded = createHarness();
     await reloaded.emit("session_start", current.ctx);
     try {
-      const established = await reloaded.context([summary], current.ctx);
-      assert.equal(established[1]?.role === "custom" ? established[1].content : undefined, oldContent);
+      assert.deepEqual(await reloaded.context([summary], current.ctx), [summary]);
+      assert.deepEqual(await reloaded.getProgress(current.ctx), { steps });
       assert.equal(reloaded.entries.length, 0);
-      await setProgress(reloaded, current.ctx, [{ text: "verify", status: "pending" }]);
-      const afterUpdate = await reloaded.context(
-        [...established, { role: "user", content: [{ type: "text", text: "continue" }], timestamp: 0 }],
-        current.ctx,
-      );
-      assert.deepEqual(afterUpdate.slice(0, established.length), established);
-      await setProgress(reloaded, current.ctx, []);
-      assert.equal((await reloaded.context(established, current.ctx))[1]?.role, "custom");
+      const updated = await setProgress(reloaded, current.ctx, [{ text: "verify", status: "pending" }]);
+      branch.push(toolResultEntry(updated.details, undefined, "verify", "boundary"));
+      assert.deepEqual(await reloaded.getProgress(current.ctx), { steps: [{ text: "verify", status: "pending" }] });
+      const cleared = await setProgress(reloaded, current.ctx, []);
+      branch.push(toolResultEntry(cleared.details, undefined, "clear", "verify"));
+      assert.deepEqual(await reloaded.getProgress(current.ctx), { steps: [] });
       branch.splice(
         0,
         branch.length,
@@ -169,14 +157,9 @@ for (const version of versions) {
         ),
       );
       await reloaded.emit("session_tree", current.ctx);
-      const sibling = await reloaded.context([summary], current.ctx);
-      const content = sibling[1]?.role === "custom" ? String(sibling[1].content) : "";
-      assert.match(content, /PI PROGRESS STATUS v5/u);
-      assert.ok(content.endsWith(JSON.stringify({ steps: [{ text: "sibling — credentials", status: "blocked" }] })));
-      assert.deepEqual(
-        reconcileProgressContext(sibling, [{ text: "sibling — credentials", status: "blocked" }]),
-        sibling,
-      );
+      assert.deepEqual(await reloaded.getProgress(current.ctx), {
+        steps: [{ text: "sibling — credentials", status: "blocked" }],
+      });
     } finally {
       await reloaded.emit("session_shutdown", current.ctx);
     }
@@ -204,44 +187,6 @@ for (const version of versions) {
     });
   }
 }
-
-test("v4 raw calls keep only the historical non-blocked tolerance and exact blocker evidence", () => {
-  const result = {
-    version: 4,
-    steps: [
-      { text: "done", status: "completed" },
-      { text: "deploy", status: "blocked", reason: "approval" },
-    ],
-  };
-  const steps: ProgressStep[] = [
-    { text: "done", status: "completed" },
-    { text: "deploy — approval", status: "blocked" },
-  ];
-  const raw = [{ ...result.steps[0], reason: { arbitrary: "ignored" } }, result.steps[1]];
-  const messages: ContextEvent["messages"] = [summary, progressToolCallMessage(raw), progressToolResultMessage(result)];
-  const before = JSON.stringify(messages);
-  assert.equal(reconcileProgressContext(messages, steps), messages);
-  assert.equal(JSON.stringify(messages), before);
-  for (const invalid of [
-    [
-      { text: "done", status: "completed" },
-      { text: "deploy — approval", status: "blocked" },
-    ],
-    [
-      { text: "done", status: "completed" },
-      { text: "deploy", status: "blocked", reason: "credentials" },
-    ],
-    [{ ...raw[0], extra: true }, raw[1]],
-  ]) {
-    assert.equal(
-      reconcileProgressContext(
-        [summary, progressToolCallMessage(invalid), progressToolResultMessage(result)],
-        steps,
-      ).filter((message) => message.role === "custom").length,
-      1,
-    );
-  }
-});
 
 test("new persisted results never normalize reason or silently accept invalid state", () => {
   const good = [{ text: "valid", status: "blocked" }];

@@ -77,7 +77,7 @@ async function run(request: RestartRequest): Promise<RestartResult> {
     settingsManager,
     resourceLoader: loader,
     sessionManager: manager,
-    tools: ["update_progress"],
+    tools: ["update_progress", "get_progress"],
     thinkingLevel: "off",
   });
   const errors: unknown[] = [];
@@ -141,7 +141,6 @@ async function run(request: RestartRequest): Promise<RestartResult> {
       await clear();
       if (request.compacted) {
         // Use Pi's persistence API, not a hand-constructed in-memory branch.
-        // No retained messages: the progress context must be reconstructed on reopen.
         manager.appendCompaction("Earlier work was summarized.", null, 100);
       }
     } else {
@@ -157,31 +156,35 @@ async function run(request: RestartRequest): Promise<RestartResult> {
       );
       assert.deepEqual(manager.getEntries(), originalEntries);
 
-      // Capture the real model request after Pi's context hooks have run.
-      let seen: TranscriptContext["messages"] | undefined;
+      const requests: TranscriptContext["messages"][] = [];
       provider.setResponses([
         (context) => {
-          seen = structuredClone(context.messages);
+          requests.push(structuredClone(context.messages));
+          return fauxAssistantMessage(fauxToolCall("get_progress", {}), { stopReason: "toolUse" });
+        },
+        (context) => {
+          requests.push(structuredClone(context.messages));
           return fauxAssistantMessage("Restored.");
         },
       ]);
       await session.prompt("What progress was saved?");
-      assert.ok(seen);
-      if (request.compacted) {
-        const restored = seen
-          .flatMap((message) =>
-            typeof message.content === "string"
-              ? [message.content]
-              : message.content.flatMap((block) => (block.type === "text" ? [block.text] : [])),
-          )
-          .filter((text) => text.startsWith("[PI PROGRESS STATUS v5]"));
-        assert.equal(restored.length, 1, "one model-visible restored progress block");
-        assert.ok(restored[0].endsWith(JSON.stringify({ steps: [{ text: "saved task", status: request.status }] })));
-        const boundaries = manager
-          .getEntries()
-          .filter((entry) => entry.type === "custom" && entry.customType === "progress-restored-context-boundary");
-        assert.equal(boundaries.length, 1, "persist or reuse exactly one restored boundary across processes");
+      const [seen, afterRead] = requests;
+      assert.ok(seen && afterRead);
+      assert.doesNotMatch(JSON.stringify(requests), /PI (PROGRESS|TODO) STATUS/u);
+      if (request.compacted && request.operation === "resume") {
+        assert.doesNotMatch(JSON.stringify(seen), /saved task/u);
       }
+      const result = afterRead.findLast((message) => message.role === "toolResult");
+      assert.ok(result?.role === "toolResult");
+      assert.equal(result.toolName, "get_progress");
+      assert.equal(result.isError, false);
+      assert.deepEqual(result.content, [{ type: "text", text: JSON.stringify({ steps: expectedSteps }) }]);
+      assert.equal(
+        manager
+          .getEntries()
+          .some((entry) => entry.type === "custom" && entry.customType === "progress-restored-context-boundary"),
+        false,
+      );
       if (!request.compacted || request.operation === "inspect") {
         const calls = seen.flatMap((message) =>
           message.role === "assistant"

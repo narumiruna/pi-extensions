@@ -1,9 +1,4 @@
-import type {
-  ContextEvent,
-  ExtensionAPI,
-  ExtensionCommandContext,
-  ExtensionContext,
-} from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { createProgressPresentation, type ProgressPresentation, WIDGET_KEY } from "./progress-presentation.js";
 import { renderProgressWidget, sanitizeProgressText } from "./progress-renderer.js";
 
@@ -12,18 +7,13 @@ export { COMPLETION_SUMMARY_MS, WIDGET_KEY } from "./progress-presentation.js";
 import {
   allProgressCompleted,
   cloneProgressSteps,
-  leadingSummaryEpoch,
+  GetProgressParameters,
   PROGRESS_DETAILS_VERSION,
-  PROGRESS_RESTORED_BOUNDARY_ENTRY_TYPE,
-  PROGRESS_RESTORED_BOUNDARY_VERSION,
   type ProgressDetails,
   ProgressParameters,
   type ProgressStep,
   prepareProgressArguments,
-  progressBoundaryContent,
-  reconcileProgressContext,
   reconstructProgress,
-  reconstructRestoredProgressBoundary,
   TOOL_NAME,
   validateProgressArguments,
 } from "./progress-state.js";
@@ -55,7 +45,6 @@ export default function progressWidgetExtension(pi: ExtensionAPI, dependencies: 
   let presentation: ProgressPresentation | undefined;
   let steps: ProgressStep[] = [];
   let settings = cloneDefaultSettings();
-  let restoredBoundary: { summaryEpoch: string; content: string } | undefined;
   let settingsController = new AbortController();
   let controlsController = new AbortController();
   let displayGeneration = 0;
@@ -89,7 +78,6 @@ export default function progressWidgetExtension(pi: ExtensionAPI, dependencies: 
       generation += 1;
       steps = [];
       settings = cloneDefaultSettings();
-      restoredBoundary = undefined;
       activeSession = undefined;
       cyclePhase = "idle";
       cycleFailed = false;
@@ -146,11 +134,10 @@ export default function progressWidgetExtension(pi: ExtensionAPI, dependencies: 
         throw new Error("Cannot update progress because the session changed.");
       }
       const nextSteps = validateProgressArguments(params).steps;
-      const wasComplete = allProgressCompleted(steps);
+      const becameComplete = allProgressCompleted(nextSteps) && !allProgressCompleted(steps);
       presentation?.showOnUpdate();
-      steps = cloneProgressSteps(nextSteps);
-      const becameComplete = steps.length > 0 && allProgressCompleted(steps) && !wasComplete;
-      presentation?.update(steps, settings, becameComplete);
+      presentation?.update(nextSteps, settings, becameComplete);
+      steps = nextSteps;
 
       const details: ProgressDetails = {
         version: PROGRESS_DETAILS_VERSION,
@@ -176,6 +163,24 @@ export default function progressWidgetExtension(pi: ExtensionAPI, dependencies: 
         ],
         details,
       };
+    },
+  });
+
+  pi.registerTool({
+    name: "get_progress",
+    label: "Get progress",
+    description:
+      'Read progress for the current branch without changing it. Returns JSON with a steps array, or {"steps":[]} if empty.',
+    promptSnippet: "Read the current progress steps and their statuses",
+    promptGuidelines: [
+      "Use get_progress when you need the current steps and they are missing from context, such as after compaction or resuming a session.",
+    ],
+    parameters: GetProgressParameters,
+    async execute(_toolCallId, _params, signal, _onUpdate, ctx) {
+      signal?.throwIfAborted();
+      if (!ownsSession(ctx)) throw new Error("Cannot read progress because the session changed.");
+      const savedSteps = reconstructProgress(ctx.sessionManager.getBranch());
+      return { content: [{ type: "text", text: JSON.stringify({ steps: savedSteps }) }], details: undefined };
     },
   });
 
@@ -315,12 +320,6 @@ export default function progressWidgetExtension(pi: ExtensionAPI, dependencies: 
     },
   });
 
-  const restoreBranchState = (ctx: ExtensionContext): void => {
-    const branch = ctx.sessionManager.getBranch();
-    steps = reconstructProgress(branch);
-    restoredBoundary = reconstructRestoredProgressBoundary(branch);
-  };
-
   pi.on("session_start", async (_event, ctx) => {
     // A failed old-owner clear invalidates pending reads but must not acquire new UI.
     releaseSession();
@@ -328,13 +327,13 @@ export default function progressWidgetExtension(pi: ExtensionAPI, dependencies: 
     settingsController = new AbortController();
     const ownerController = settingsController;
     const ownerGeneration = generation;
+    steps = reconstructProgress(ctx.sessionManager.getBranch());
     activeSession = ctx.sessionManager;
     // Clear leftovers at owner acquisition, not on ordinary publications.
     if (ctx.hasUI && (ctx.mode === "tui" || ctx.mode === "rpc")) ctx.ui.setWidget(WIDGET_KEY, undefined);
     cyclePhase = ctx.signal === undefined ? "idle" : "running";
     cycleFailed = false;
     settings = cloneDefaultSettings();
-    restoreBranchState(ctx);
     const ownerDisplay = displayGeneration;
     presentation = createProgressPresentation({
       context: ctx,
@@ -427,26 +426,9 @@ export default function progressWidgetExtension(pi: ExtensionAPI, dependencies: 
     finishCycle(!event.aborted && !cycleFailed);
   });
 
-  pi.on("context", (event: ContextEvent, ctx) => {
-    if (!ownsSession(ctx)) return;
-    const summaryEpoch = leadingSummaryEpoch(event.messages);
-    if (restoredBoundary?.summaryEpoch !== summaryEpoch) restoredBoundary = undefined;
-    const messages = reconcileProgressContext(event.messages, steps, restoredBoundary?.content);
-    if (restoredBoundary === undefined && summaryEpoch) {
-      const content = progressBoundaryContent(messages);
-      if (content !== undefined) {
-        restoredBoundary = { summaryEpoch, content };
-        pi.appendEntry(PROGRESS_RESTORED_BOUNDARY_ENTRY_TYPE, {
-          version: PROGRESS_RESTORED_BOUNDARY_VERSION,
-          ...restoredBoundary,
-        });
-      }
-    }
-    if (messages !== event.messages) return { messages };
-  });
-
   pi.on("session_tree", (_event, ctx) => {
     if (!ownsSession(ctx)) return;
+    steps = reconstructProgress(ctx.sessionManager.getBranch());
     finishCycle(false);
     cyclePhase = "maintenance";
     // Abort menus before resetting handles and the branch presentation generation.
@@ -463,7 +445,6 @@ export default function progressWidgetExtension(pi: ExtensionAPI, dependencies: 
     }
     controlsController = new AbortController();
     const ownerDisplay = displayGeneration;
-    restoreBranchState(ctx);
     presentation = createProgressPresentation({
       context: ctx,
       isCurrent: () => displayGeneration === ownerDisplay && ownsSession(ctx),
@@ -494,17 +475,11 @@ export default function progressWidgetExtension(pi: ExtensionAPI, dependencies: 
 }
 
 export {
-  LEGACY_TODO_CONTEXT_MESSAGE_TYPE,
-  LEGACY_TODO_RESTORED_BOUNDARY_ENTRY_TYPE,
   MAX_PROGRESS_STEPS,
   MAX_PROGRESS_TEXT_LENGTH,
-  PROGRESS_CONTEXT_MESSAGE_TYPE,
-  PROGRESS_CONTEXT_VERSION,
   PROGRESS_DETAILS_VERSION,
-  PROGRESS_RESTORED_BOUNDARY_ENTRY_TYPE,
   type ProgressDetails,
   type ProgressStep,
-  reconcileProgressContext,
   TOOL_NAME,
   validateProgressArguments,
 } from "./progress-state.js";
