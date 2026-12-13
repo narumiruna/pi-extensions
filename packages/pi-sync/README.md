@@ -105,6 +105,8 @@ A startup **Review needed** notice is advisory: changes on both sides do not nec
 
 In fullscreen TUI, click **Sync** to collapse or expand the widget, or open and close `/sync` to restore it with the keyboard.
 
+<a id="-settings"></a>
+
 ## ⚙️ Settings
 
 Run `/sync` → **Set up sync** to create the private user file at `<getAgentDir()>/pi-sync.json` (normally `~/.pi/agent/pi-sync.json`). Use **Settings** for routine changes. Pi Sync's settings lock does not cover external editors. Version 1, version 2, and non-empty unversioned settings require manual recovery rather than automatic migration.
@@ -239,6 +241,8 @@ The retired `/sync daemon` command only shows [migration guidance](./docs/daemon
 ### Migrating from the retired check commands
 
 **Breaking change:** `/sync status`, `/sync doctor`, `/sync config`, and the **Check remote status** and **Diagnostics** menu actions are gone. Entering the old commands shows migration advice without contacting storage. Use **/sync → Settings** to review sync setups and storage connections, **View differences** or `/sync diff` to compare files, and the Debug tool below for baseline-relative checks. A read does not verify write access. For a missing WebDAV history entry, open **History** and review **Repair active snapshot history**. No settings conversion is required.
+
+<a id="-tools"></a>
 
 ## 🛠️ Tools
 

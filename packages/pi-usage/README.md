@@ -7,7 +7,7 @@ Check provider usage, limits, reset times, and API balances from Pi.
 ## ✨ Features
 
 - Compare configured providers without treating subscription allowances, API balances, and spending as interchangeable.
-- Track the active account in the statusline.
+- Track usage for the active account in the statusline. Run `/usage` to see account details when the provider supplies them.
 - Manage Codex Fast mode and eligible usage resets.
 
 ## 📦 Install
@@ -49,6 +49,8 @@ Run `/fast` to toggle Fast mode for the active supported Codex model.
 Fast mode uses more plan allowance; see [Codex Fast mode](./docs/providers/openai-codex.md#codex-fast-mode) for eligibility and when changes apply.
 Codex reset redemption requires a freshly matched current OAuth account and explicit confirmation; **after confirmation, its progress view cannot cancel the reset**.
 Read the [target selection guide](./docs/operations.md#choose-a-provider-target) and [Codex reset guide](./docs/providers/openai-codex.md#redeem-a-codex-usage-reset) for cancellation and safe retry behavior.
+
+<a id="-settings"></a>
 
 ## ⚙️ Settings
 

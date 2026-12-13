@@ -46,6 +46,8 @@ Signing in does not guarantee compaction permission; see [ChatGPT OAuth rejectio
 
 In the TUI, run `/codex-compact` to inspect the route or select **Compact now**. Closing the menu does not compact the session or undo saved settings.
 
+<a id="-settings"></a>
+
 ## ⚙️ Settings
 
 Use `/codex-compact` → **Settings**, or edit the global JSON file at `<getAgentDir()>/pi-codex-compact.json` (normally `~/.pi/agent/pi-codex-compact.json`).

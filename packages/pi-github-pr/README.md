@@ -7,7 +7,7 @@ See the current branch's pull request number, checks, review state, and discussi
 ## ✨ Features
 
 - Follow the current branch without setting up webhooks or a separate service.
-- Check discussion activity without reading or displaying comment or review text.
+- Check discussion activity at a glance.
 - Use GitHub CLI authentication without storing a separate token.
 
 ## 📦 Install
@@ -57,7 +57,9 @@ PR #123: checks pending (5), commented, 12 comments
 PR #123: no checks, draft, no comments
 ```
 
-The trailing count combines comments and reviews. It is not a count of unresolved review threads.
+The trailing count combines PR conversation comments and reviews. It excludes inline diff comments and does not count unresolved review threads.
+
+GitHub CLI can include review text in `latestReviews`. The extension parses the response but does not display comment or review text.
 
 If you see `PR gh missing`, install GitHub CLI. For `PR gh auth`, run `gh auth login` for the repository's host.
 

@@ -97,7 +97,7 @@ did not happen, and dependent work must not proceed without confirmation.
 Pi extensions can read user files and process memory. Install only trusted extensions; `pi.events` is not a security boundary.
 Account selections in Pi session files contain provider IDs and account names, not credentials.
 
-If activation fails, requests for that provider are blocked rather than silently using another credential.
+A rejected activation request can leave the previous account active. If Pi Accounts cannot authenticate the selected account, it blocks requests for that provider instead of using another credential.
 A conflicting authentication header can block the provider even on a model you have not selected. Remove the conflicting header or choose `default` in `/accounts`.
 If a session's saved selections are malformed, use `/accounts` to recover. Other providers whose selections cannot be trusted revert to Pi's built-in login.
 

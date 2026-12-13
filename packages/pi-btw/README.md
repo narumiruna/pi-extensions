@@ -47,6 +47,8 @@ Open `/btw` to resume a thread or change [Settings](#-settings). Close the curre
 
 See the [workflow guide](./docs/workflows.md) for context selection, copying, search, steering, and draft recovery.
 
+<a id="-settings"></a>
+
 ## ⚙️ Settings
 
 Open `/btw` → **Settings** → **Model** to choose a side model or **Same as main thread** to remove the override. Use a model with valid credentials. If a configured model is unavailable, BTW can send your question to the main model instead.

@@ -110,6 +110,9 @@ To edit settings by hand, use a regular file, not a symbolic link, at
 saving before editing the file by hand or from another Pi process. Repair
 invalid settings before saving through the menu.
 
+Run `/reload` after manual edits. Opening `/inline` alone does not apply
+changes to `codeBlockCopyMode`.
+
 To restore the original prompt hint, remove `promptHintEnabled` and
 `promptHintText`, then run `/reload`. Do not include terminal or bidirectional
 controls in custom text.

@@ -42,6 +42,10 @@ To expand it with the keyboard, hide it and show it again with `/cache-hit-monit
 ## 📊 Interpreting the metrics
 
 Compaction and branch summaries change the prompt prefix. Compare requests within each interval, not across those boundaries.
+
+- **re-billed** estimates missed reuse: `max(0, min(previous prompt tokens, current prompt tokens) − current cache-read tokens)`.
+- **miss premium** estimates the extra cost: `re-billed × max(0, paid rate − cache-read rate)`. The paid rate is the average cost per token for the current request's input and cache writes.
+
 For the whole active branch, use **Session**. Its totals include summary calls and confirmed cache warming, so they can differ from the conversational requests you see.
 
 Pi's extension API has no warm-completion event. If a warm finishes while Pi is idle, hide and show the widget to refresh it.

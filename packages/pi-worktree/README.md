@@ -38,7 +38,7 @@ Run `/worktree` in TUI or RPC mode and choose an action.
 Git must be installed and Pi must be inside a non-bare worktree.
 
 See [Add defaults](#-add-defaults) for creation rules and [Pi workspace switching](#-pi-workspace-switching) for conversation transfer and failure recovery.
-Before confirming removal or pruning, review [Safety boundaries](#-safety-boundaries). You can lose ignored files and recovery pointers even though branches are not deleted.
+Before confirming removal or pruning, review [Safety boundaries](#safety-boundaries). You can lose ignored files and recovery pointers even though branches are not deleted.
 
 ## 🌿 Add defaults
 
@@ -82,6 +82,8 @@ Pi controls project trust and which extensions and resources load in the new wor
 If switching fails after Add, the extension retains the successfully created Git worktree.
 If Pi prepared a target session before the failure, it retains that session too.
 Resolve the reported Pi or session issue, then run `/worktree` and choose **Switch worktree**.
+
+<a id="safety-boundaries"></a>
 
 ## 🛡️ Safety boundaries
 

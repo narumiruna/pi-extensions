@@ -43,7 +43,7 @@ Do not enable this with `@narumitw/pi-statusline`: both own Pi's footer, and Pi 
 ## 🚀 Quick start
 
 Run `/starship` in the TUI. Choose **Presets** to preview a layout, **Configure with agent** for guided changes, or `/starship settings` to edit TOML directly.
-Check the Nerd Font requirement before choosing a [preset](./skills/configure-pi-starship/references/configuration.md#-presets).
+Check the Nerd Font requirement before choosing a [preset](./skills/configure-pi-starship/references/configuration.md#%EF%B8%8F-presets).
 Preset updates do not rewrite an already applied footer or saved profile.
 
 The bundled configuration skill is manual-only and is not available for automatic model invocation.

@@ -7,7 +7,7 @@ Pi Tool lets you browse every tool configured in the current Pi session and opti
 ## ✨ Features
 
 - Check where a tool comes from and inspect its parameters and prompt guidance without enabling or running it.
-- Check which tools are available to the model or callable from scripts.
+- Use the catalog to see which tools are active. The widget shows counts by extension, not which individual extension tools a script can call.
 
 ## 📦 Install
 
