@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { type ExtensionContext, SessionManager } from "@earendil-works/pi-coding-agent";
 import { test } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
 import { createGoal, GoalRuntime } from "../src/runtime.js";
@@ -275,6 +275,27 @@ test("legacy replay rejection keeps the admitted occurrence before and after rel
   assert.deepEqual(context([duplicate, aborted], reopened.ctx), [aborted], "a context hook trimmed the prefix");
   retained = branch.slice(2);
   assert.deepEqual(context([duplicate, aborted], reopened.ctx), [aborted]);
+});
+
+test("a context edit cannot shift a legacy replay rejection onto the admitted original", async () => {
+  const sessionManager = SessionManager.inMemory();
+  const append = () =>
+    sessionManager.appendCustomMessageEntry("pi-goal-continuation", "Continue", false, { marker: "shared" });
+  append();
+  const legacyReplay = append();
+  sessionManager.appendCustomEntry("pi-goal-rejected-continuation", legacyReplay);
+  const newerReplay = append();
+  sessionManager.appendContextEdit(newerReplay, null);
+
+  const mock = createMockPi();
+  registerGoal(mock.pi);
+  const { ctx } = createMockContext({ sessionManager });
+  await mock.events.get("session_start")?.[0]?.({}, ctx);
+  const { messages } = sessionManager.buildSessionProjection();
+  assert.equal(messages.length, 2, "Pi omits the newer replay");
+  const result = mock.events.get("context")?.[0]?.({ messages }, ctx) as { messages: unknown[] };
+  assert.equal(result.messages.length, 1);
+  assert.equal(result.messages[0], messages[0], "Goal must keep the original, not the legacy replay");
 });
 
 test("a visible queue at first context blocks admission and preserves other turn-end drafts", async () => {

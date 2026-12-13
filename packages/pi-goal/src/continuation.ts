@@ -11,8 +11,17 @@ function markerOf(message: { details?: unknown }) {
 
 function continuationEntryIds(ctx: ExtensionContext) {
   const session = ctx.sessionManager;
+  const entries =
+    session
+      .buildSessionProjection?.()
+      .entries.filter(({ messages }) => messages.length > 0)
+      .map(({ sourceEntry }) => sourceEntry) ??
+    session.buildContextEntries?.() ??
+    session.getBranch?.() ??
+    session.getEntries?.() ??
+    [];
   const ids = new Map<string, string[]>();
-  for (const entry of session.buildContextEntries?.() ?? session.getBranch?.() ?? session.getEntries?.() ?? []) {
+  for (const entry of entries) {
     if (entry.type !== "custom_message" || entry.customType !== CONTINUATION_MESSAGE) continue;
     const marker = markerOf(entry);
     if (!marker) continue;
