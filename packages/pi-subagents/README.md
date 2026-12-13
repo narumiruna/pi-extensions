@@ -97,6 +97,26 @@ In `/subagents settings`, use **Saved preferences** for future sessions and **Th
 
 For manual changes, edit `<getAgentDir()>/pi-subagents.json` (normally `~/.pi/agent/pi-subagents.json`) and reload between jobs. Avoid simultaneous edits from separate Pi processes; they do not share a file lock. Repair malformed JSON before saving through the UI.
 
+### Child Pi executable
+
+For a standalone runtime without a core `package.json`, such as pi-rust, set `piExecutablePath` in your user `pi-subagents.json` and run `/reload`. This setting is JSON-only.
+
+```json
+{
+  "piExecutablePath": {
+    "linux": "/home/user/.local/bin/pi",
+    "darwin": "/opt/homebrew/bin/pi",
+    "win32": "C:\\Program Files\\Pi\\pi.exe"
+  }
+}
+```
+
+Use the absolute path to a trusted Pi-compatible executable, not a shell command. Do not add arguments or use `~`.
+Only the entry for the current `process.platform` applies. It overrides the child executable for every Pi runtime that shares this settings file on that platform.
+If the field or platform entry is absent, subagents use the loaded Pi core as before. If the entry is invalid or the executable cannot start, the launch fails without trying another executable.
+
+On Linux with pi-rust 0.12.45, leave the child on the default QuickJS runtime. To use Node for the parent only, start it with `pi --extension-runtime node`. Forcing Node for the child caused the readiness check to time out in testing.
+
 ## ⚙️ Job configuration
 
 The task should state the child's role, objective, scope, constraints, and expected result.

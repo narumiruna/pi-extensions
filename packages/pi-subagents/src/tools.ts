@@ -189,6 +189,7 @@ type MainSendSelection =
 export interface SubagentToolsDependencies extends RuntimeDependencies {
   createBroker?: (onMessage: (message: BrokerInboundMessage) => void) => MessageBroker;
   platform?: NodeJS.Platform;
+  getPiExecutablePath?: () => string | undefined;
 }
 
 export interface RegisteredSubagentTools {
@@ -263,8 +264,10 @@ export function registerSubagentTools(
       const defaultThinkingLevel = resolveThinkingLevel(ctx.thinkingLevel ?? pi.getThinkingLevel());
       const thinkingLevel = resolveThinkingLevel(params.thinkingLevel ?? defaultThinkingLevel);
       resolveTimeoutMs(params.timeout);
+      const piExecutablePath = dependencies.getPiExecutablePath?.();
       launch.assertChildCommandCapacity(
         {
+          piExecutablePath,
           tools,
           mcpServers,
           skills: attachments.skills,
@@ -283,6 +286,7 @@ export function registerSubagentTools(
       return toolResult(
         runtime.start(
           {
+            piExecutablePath,
             task,
             tools,
             mcpServers,

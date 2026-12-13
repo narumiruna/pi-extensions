@@ -11,7 +11,10 @@ import { registerSubagentTools, type SubagentToolsDependencies } from "./tools.j
 import { createSubagentWidgetController, type SubagentCyclePhase } from "./widget.js";
 
 export interface SubagentsDependencies extends SubagentToolsDependencies {
-  settingsStore?: Pick<SubagentSettingsStore, "userPath" | "settings" | "load" | "save" | "flush">;
+  settingsStore?: Pick<
+    SubagentSettingsStore,
+    "userPath" | "settings" | "load" | "save" | "flush" | "getPiExecutablePath"
+  >;
 }
 
 export default function subagents(pi: ExtensionAPI, dependencies: SubagentsDependencies = {}): void {
@@ -26,6 +29,7 @@ export default function subagents(pi: ExtensionAPI, dependencies: SubagentsDepen
   let settings: SubagentSettings = { ...DEFAULT_SUBAGENT_SETTINGS };
   const tools = registerSubagentTools(pi, {
     ...dependencies,
+    getPiExecutablePath: () => store.getPiExecutablePath(dependencies.platform),
     getActiveJobLimit: () => {
       if (!ready) throw new Error("Subagent runtime is unavailable because settings are not loaded.");
       return settings.maxActiveJobs;

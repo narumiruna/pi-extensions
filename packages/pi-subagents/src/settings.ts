@@ -1,5 +1,5 @@
 import fs from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, join, posix, win32 } from "node:path";
 import { getAgentDir, withFileMutationQueue } from "@earendil-works/pi-coding-agent";
 import { DEFAULT_ACTIVE_JOB_LIMIT, MAX_ACTIVE_JOB_LIMIT } from "./job-limits.js";
 
@@ -33,6 +33,7 @@ export function subagentSettingsPath(): string {
 /** User-only settings with in-process ordering; this does not lock other Pi processes. */
 export class SubagentSettingsStore {
   private effective: SubagentSettings = { ...DEFAULT_SUBAGENT_SETTINGS };
+  private executablePaths: unknown;
   private tail: Promise<void> = Promise.resolve();
 
   constructor(readonly userPath: string) {}
@@ -41,11 +42,34 @@ export class SubagentSettingsStore {
     return { ...this.effective };
   }
 
+  getPiExecutablePath(platform: NodeJS.Platform = process.platform): string | undefined {
+    const paths = this.executablePaths;
+    if (paths === undefined) return undefined;
+    if (typeof paths !== "object" || paths === null || Array.isArray(paths)) {
+      throw new Error("Invalid piExecutablePath in pi-subagents.json: expected an object keyed by platform.");
+    }
+    if (!Object.hasOwn(paths, platform)) return undefined;
+    const value = (paths as Record<string, unknown>)[platform];
+    if (
+      typeof value !== "string" ||
+      value.includes("\0") ||
+      (platform === "win32"
+        ? !win32.isAbsolute(value) || win32.parse(value).root.length <= 1
+        : !posix.isAbsolute(value))
+    ) {
+      throw new Error(
+        `Invalid piExecutablePath.${platform} in pi-subagents.json: expected an absolute executable path.`,
+      );
+    }
+    return value;
+  }
+
   load(): Promise<{ settings: SubagentSettings; diagnostics: string[] }> {
     return this.enqueue(async () => {
       const loaded = await readDocument(this.userPath);
       const settings = normalizeSettings(loaded.document ?? {}, loaded.diagnostics);
       this.effective = settings;
+      this.executablePaths = loaded.document?.piExecutablePath;
       return { settings: this.settings, diagnostics: loaded.diagnostics };
     }).catch((error: unknown) => ({
       settings: this.settings,
@@ -86,6 +110,7 @@ export class SubagentSettingsStore {
         await fs.rename(staged, this.userPath);
         // Rename is the commit point. Cancellation or cleanup must not turn a commit into a failure.
         this.effective = settings;
+        this.executablePaths = document.piExecutablePath;
         return this.settings;
       } finally {
         await fs.rm(temporary, { recursive: true, force: true }).catch(() => {});

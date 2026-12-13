@@ -76,7 +76,7 @@ export async function runChild(request: ChildRequest): Promise<ChildResult> {
   if (request.signal.aborted) return cancelledResult();
   try {
     assertChildCommandCapacity(request);
-    const invocation = resolvePiInvocation(buildPiArgs(request));
+    const invocation = resolvePiInvocation(request);
     return await executeProcess(invocation, request);
   } catch (error) {
     if (request.signal.aborted) return cancelledResult();
@@ -94,7 +94,7 @@ export async function runChild(request: ChildRequest): Promise<ChildResult> {
 
 type ChildCommandRequest = Pick<
   ChildRequest,
-  "tools" | "skills" | "extensions" | "mcpServers" | "thinkingLevel" | "projectTrusted"
+  "piExecutablePath" | "tools" | "skills" | "extensions" | "mcpServers" | "thinkingLevel" | "projectTrusted"
 >;
 
 export function buildPiArgs(request: ChildCommandRequest): string[] {
@@ -125,7 +125,7 @@ export function assertChildCommandCapacity(
   platform: NodeJS.Platform = process.platform,
 ): void {
   if (platform !== "win32") return;
-  const invocation = resolvePiInvocation(buildPiArgs(request));
+  const invocation = resolvePiInvocation(request);
   const commandLineLength = [invocation.command, ...invocation.args].map(quoteWindowsArgument).join(" ").length;
   if (commandLineLength + 1 > MAX_WINDOWS_COMMAND_LINE_CODE_UNITS) {
     throw new Error("Subagent child command line exceeds the Windows process limit.");
@@ -740,7 +740,9 @@ async function executeProcess(
   };
 }
 
-function resolvePiInvocation(args: string[]): { command: string; args: string[] } {
+function resolvePiInvocation(request: ChildCommandRequest): { command: string; args: string[] } {
+  const args = buildPiArgs(request);
+  if (request.piExecutablePath !== undefined) return { command: request.piExecutablePath, args };
   const packageDirectory = fs.realpathSync(getPackageDir());
   const manifestPath = path.join(packageDirectory, "package.json");
   const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8")) as {
