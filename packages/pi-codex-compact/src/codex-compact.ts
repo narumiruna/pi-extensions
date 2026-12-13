@@ -41,6 +41,7 @@ import { type CompactionRoute, resolveCompactionRoute } from "./model-api.js";
 import { hasCheckpointMarker, rewriteCheckpointMarker } from "./protocol.js";
 import { RejectedRoutes, rejectionRouteKey } from "./rejection-state.js";
 import { type RemoteCompactionRequest, requestRemoteCompaction } from "./remote.js";
+import { isJsonObject } from "./remote-types.js";
 import {
   type CodexCompactSettings,
   type CodexCompactSettingsRuntime,
@@ -156,6 +157,7 @@ async function compactRemotely(
   rejected: RejectedRoutes,
   isCurrent: () => boolean,
   ownsStatus: () => boolean,
+  compressedImageModel: string | undefined,
   fetch?: typeof globalThis.fetch,
 ) {
   const model = ctx.model;
@@ -233,11 +235,29 @@ async function compactRemotely(
     // again makes normalizeContext prepend a second, different system message.
     const context: Context =
       codexV2 && messages[0]?.role === "system" ? { messages } : { systemPrompt, messages, tools: activeTools(pi) };
+    // Codex HTTP and WebSocket can encode the same tool images differently.
+    // ChatGPT rejects explicit image.context_compression on HTTP requests.
+    const useSocket =
+      codexV2 &&
+      !fetch &&
+      model.provider === "openai-codex" &&
+      model.baseUrl === "https://chatgpt.com/backend-api" &&
+      model.id === compressedImageModel &&
+      messages.some(
+        (message) => message.role === "toolResult" && message.content.some((part) => part.type === "image"),
+      );
+    if (useSocket) {
+      // Socket requests do not pass through the injected fetch boundary.
+      paused = rejected.hasObserved(publicRouteKey);
+      if (paused) throw new Error("Remote compaction route is paused after an OAuth operation rejection");
+      remoteAttempted = true;
+    }
     const request: RemoteCompactionRequest = {
       provider,
       model,
       context,
       sessionId: codexV2 ? sessionId : undefined,
+      transport: useSocket ? "websocket" : "sse",
       protocol: route.protocol,
       profile: route.profile,
       thinkingLevel: ctx.thinkingLevel,
@@ -263,7 +283,7 @@ async function compactRemotely(
         routeKey = rejectionRouteKey(model, route, endpoint);
         endpointObserved = true;
         rejected.observe(publicRouteKey, routeKey);
-        paused = rejected.has(routeKey);
+        paused = rejected.has(routeKey) || rejected.has(publicRouteKey);
         if (paused) {
           // Cancel only the remote subrequest, including adapter-owned retries.
           // Keep the parent compaction signal available for checkpoint recovery.
@@ -432,6 +452,7 @@ export function createCodexCompactExtension(
       controller: AbortController;
       rejected: RejectedRoutes;
       sessionId: string;
+      compressedImageModel?: string;
       operation?: AbortController;
       run?: ContinuationRun;
     };
@@ -542,6 +563,15 @@ export function createCodexCompactExtension(
       if (!owner.controller.signal.aborted) owner.run = { used: false };
     });
 
+    pi.on("provider_stream_event", (event, ctx) => {
+      if (event.provider !== "openai-codex" || event.api !== "openai-codex-responses") return;
+      const data = event.data;
+      if (!isJsonObject(data) || (data.type !== "response.completed" && data.type !== "response.done")) return;
+      const image = isJsonObject(data.response) ? data.response.image : undefined;
+      ownerFor(ctx).compressedImageModel =
+        isJsonObject(image) && image.context_compression === "enabled" ? event.model : undefined;
+    });
+
     pi.on("session_before_compact", (event, ctx) => {
       const owner = ownerFor(ctx);
       const run = owner.run;
@@ -573,6 +603,7 @@ export function createCodexCompactExtension(
         owner.rejected,
         isCurrent,
         () => owners.get(ctx.sessionManager) === owner && owner.operation === operation,
+        owner.compressedImageModel,
         options.fetch,
       )
         .then((result) => {
@@ -806,13 +837,19 @@ export function createCodexCompactExtension(
     pi.on("session_tree", (_event, ctx) => {
       cancelOperation(ctx);
       const owner = owners.get(ctx.sessionManager);
-      if (owner) owner.run = undefined;
+      if (owner) {
+        owner.run = undefined;
+        owner.compressedImageModel = undefined;
+      }
     });
 
     pi.on("model_select", (event, ctx) => {
       cancelOperation(ctx);
       const owner = owners.get(ctx.sessionManager);
-      if (owner) owner.run = undefined;
+      if (owner) {
+        owner.run = undefined;
+        owner.compressedImageModel = undefined;
+      }
       if (!settingsRuntime.get().settings.enabled) return;
       const settings = settingsRuntime.get().settings;
       const checkpoint = activeCheckpoint(ctx);

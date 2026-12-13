@@ -9,7 +9,7 @@ import {
   type TranscriptContext,
 } from "@earendil-works/pi-ai";
 import { type SessionBeforeCompactEvent, type SessionEntry, SessionManager } from "@earendil-works/pi-coding-agent";
-import { test } from "vitest";
+import { onTestFinished, test, vi } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
 import { createCheckpointDetails, fallbackSummary, parseCheckpointDetails } from "../src/checkpoint.js";
 import { createCodexCompactExtension } from "../src/codex-compact.js";
@@ -522,6 +522,68 @@ test("Codex Remote V2 reuses Pi's session and transcript prefix across compactio
   await compact(next);
   assert.deepEqual(requests[1].messages, replay.messages);
   assert.deepEqual(getCurrentTools(requests[1].messages), [tool]);
+});
+
+test("uses WebSocket only for compressed Codex tool images on the matching model and branch", async () => {
+  const http = vi.spyOn(globalThis, "fetch").mockImplementation(async () => sseResponse());
+  onTestFinished(() => {
+    http.mockRestore();
+  });
+  const mock = createMockPi();
+  const manager = SessionManager.inMemory();
+  const selected = { ...model, baseUrl: "https://chatgpt.com/backend-api" };
+  const transports: unknown[] = [];
+  const provider = fakeProvider((options) => {
+    transports.push(options.transport);
+    // Deliver parsed provider events without going through the extension's HTTP fetch.
+    if (options.transport === "websocket") options.fetch = async () => sseResponse();
+  }, selected);
+  createCodexCompactExtension({ settingsRuntime: settingsRuntime() })(mock.pi);
+  const { ctx } = createMockContext({
+    model: selected,
+    sessionManager: manager,
+    getSystemPrompt: () => "system",
+    modelRegistry: { getApiKeyAndHeaders: async () => ({ ok: true }), getProvider: () => provider },
+  });
+  const report = async (mode: string, id = model.id) => {
+    const data = { type: "response.completed", response: { image: { context_compression: mode } } };
+    await mock.events.get("provider_stream_event")?.[0]?.(
+      { type: "provider_stream_event", provider: model.provider, api: model.api, model: id, data },
+      ctx,
+    );
+  };
+  const tail = manager.appendMessage({ role: "user", content: "Check the chart", timestamp: 1 });
+  const compact = async () => {
+    const input = event(undefined, manager.getBranch());
+    input.preparation.firstKeptEntryId = tail;
+    const result = (await mock.events.get("session_before_compact")?.[0]?.(input, ctx)) as {
+      compaction: { details: unknown };
+    };
+    assert.equal(parseCheckpointDetails(result.compaction.details)?.protocol, "remote-v2");
+  };
+  await report("enabled");
+  await compact(); // no tool images
+  manager.appendMessage({
+    role: "toolResult",
+    toolCallId: "call",
+    toolName: "read",
+    timestamp: 2,
+    isError: false,
+    content: [
+      { type: "text", text: "chart" },
+      { type: "image", data: "AQ==", mimeType: "image/png" },
+    ],
+  });
+  await report("disabled");
+  await compact();
+  await report("enabled", "other-model");
+  await compact();
+  await report("enabled");
+  await compact();
+  await mock.events.get("session_tree")?.[0]?.({ type: "session_tree" }, ctx);
+  await compact();
+  assert.deepEqual(transports, ["sse", "sse", "sse", "websocket", "sse"]);
+  assert.equal(http.mock.calls.length, 4);
 });
 
 test("remote requests preserve ordered active tool fields exposed by Pi", async () => {

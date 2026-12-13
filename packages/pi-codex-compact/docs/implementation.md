@@ -10,7 +10,7 @@ A custom provider must honor Pi's public `transport: "sse"`, `onPayload`, and in
 
 1. Pi prepares compaction and selects the recent message suffix it will retain.
 2. If an earlier compatible checkpoint is present, the extension identifies its boundary from the summary persisted on the active `CompactionEntry` and validates the retained suffix fingerprints.
-3. Remote V2 projects that checkpoint into a normal Responses SSE request and appends exactly one final `compaction_trigger`.
+3. Remote V2 projects that checkpoint into a normal streaming Responses request and appends exactly one final `compaction_trigger`.
 4. Unary compact captures the provider-built payload and authentication, rewrites only the same-origin `/responses` path to `/responses/compact`, and requests JSON without making a normal inference call.
 5. Context Management makes a streaming inference request, selecting the latest completed checkpoint and all safe completed output after it in event order.
 6. Remote V2 and unary compact require one bounded non-empty opaque `compaction` item; unary output may precede it only with user-role retained messages.
@@ -40,6 +40,13 @@ cache affinity. When the transcript has a leading system message, it already con
 prompt and tool declarations. Replaying that transcript directly avoids a second prompt prefix.
 Checkpoint projection runs in `context_with_system` so later prompt and tool updates stay at
 their original positions instead of changing the prefix on every update.
+
+Remote V2 normally uses SSE. On the built-in ChatGPT Codex route, if the last work response
+for this model reported `image.context_compression: "enabled"` and the transcript contains tool
+images, it requests WebSocket instead. [Changing transport can change how tool images are encoded](https://developers.openai.com/api/docs/guides/prompt-caching#switching-between-websocket-and-http-with-tool-images)
+and break prefix reuse. The ChatGPT endpoint rejects an explicit `image` parameter over HTTP.
+Pi owns the socket and any pre-stream fallback to SSE. Both paths require a completed response
+and one distinct, bounded checkpoint. Only the model ID is remembered, in memory.
 
 To verify hosted behavior, use an entitled account and a disposable synthetic session. Check
 that the server accepts the checkpoint and that continuation uses the retained context. Inspect
@@ -100,7 +107,7 @@ Pi owns the compaction threshold, `/compact`, overflow retry, append-only sessio
 
 This is payload replay, not full Codex-core parity. The extension does not reproduce Codex's context-window generations, summary-free token-budget reset, exact pre-turn and mid-turn continuation state, pending-input boundary, provider `comp_hash` compatibility checks, request lineage headers, or prompt-cache window identity.
 
-Pi's public `getAllTools()` metadata omits the optional `constrainedSampling` field. Remote V2 can preserve the exposed active tool order, names, descriptions, and schemas, but cannot reproduce that field.
+When no transcript head is available, Pi's public `getAllTools()` metadata preserves the active tool order, names, descriptions, and schemas but omits `constrainedSampling`.
 
 ## Codex CLI routing comparison
 

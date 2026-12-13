@@ -3,6 +3,8 @@ import {
   CodexCompactionProtocolError,
   type CollectedCompaction,
   collectCompactionSse,
+  createCompactionCollector,
+  MAX_SSE_BYTES,
   prepareRemoteCompactionPayload,
 } from "./protocol.js";
 import { collectProviderUsage } from "./remote-shared.js";
@@ -10,6 +12,7 @@ import {
   abortError,
   assertPreparedInput,
   codexReasoningEffort,
+  isJsonObject,
   type RemoteCompactionRequest,
   type RemoteCompactionResponse,
 } from "./remote-types.js";
@@ -35,19 +38,32 @@ export async function requestRemoteCompactionV2(request: RemoteCompactionRequest
     });
   };
 
+  // A WebSocket response bypasses fetch. If Pi falls back to HTTP, keep using
+  // the inspected SSE stream and its byte limit instead of counting it twice.
+  const socket = request.transport === "websocket" ? createCompactionCollector() : undefined;
+  let socketBytes = 0;
   const stream = request.provider.stream(request.model, normalizeContext(request.context), {
     apiKey: request.apiKey,
     headers: request.headers,
     env: request.env,
     signal: request.signal,
     reasoningEffort: codexReasoningEffort(request),
-    transport: "sse",
+    transport: request.transport ?? "sse",
     sessionId: request.sessionId,
     cacheRetention: request.sessionId ? undefined : "none",
     timeoutMs: request.requestTimeoutMs ?? 5 * 60 * 1000,
     maxRetries: request.maxRetries ?? 2,
     fetch: inspectedFetch,
-    onProviderStreamEvent: request.onProviderStreamEvent,
+    onProviderStreamEvent(event) {
+      request.onProviderStreamEvent?.(event);
+      if (!socket || inspections.length) return;
+      socketBytes += Buffer.byteLength(JSON.stringify(event));
+      if (socketBytes > MAX_SSE_BYTES)
+        throw new CodexCompactionProtocolError("Remote compaction stream exceeded the size limit");
+      socket.observe(
+        isJsonObject(event) && event.type === "response.done" ? { ...event, type: "response.completed" } : event,
+      );
+    },
     onPayload: (payload) => {
       const prepared = prepareRemoteCompactionPayload(payload, request.priorCheckpoint);
       sentInput = assertPreparedInput(prepared).slice(0, -1);
@@ -59,6 +75,7 @@ export async function requestRemoteCompactionV2(request: RemoteCompactionRequest
   if (!sentInput) {
     throw new CodexCompactionProtocolError("Provider did not expose a request payload");
   }
+  if (socket && inspections.length === 0) return { item: socket.finish().item, promptInput: sentInput, usage };
   if (inspections.length !== 1) {
     throw new CodexCompactionProtocolError(
       `Provider exposed ${inspections.length} successful SSE responses; expected exactly one`,

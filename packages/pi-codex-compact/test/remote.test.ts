@@ -146,6 +146,42 @@ test("uses the public provider stream with reordered SSE items, bounded retry op
   assert.equal(result.promptInput.length, 1);
 });
 
+test("Remote V2 validates socket events and uses the inspected SSE response on transport fallback", async () => {
+  const item = { type: "compaction", encrypted_content: "socket" };
+  const request: RemoteCompactionRequest = {
+    provider: fakeProvider(() => {}),
+    model,
+    context: { messages: [] },
+    protocol: "remote-v2",
+    profile: "codex-responses-v1",
+    transport: "websocket",
+    signal: new AbortController().signal,
+    fetch: async () => responseSse("fallback"),
+  };
+  const socket = (events: unknown[]) =>
+    fakeProvider((_, options) => {
+      assert.equal(options.transport, "websocket");
+      options.fetch = async () => {
+        for (const event of events) await options.onProviderStreamEvent?.(event, model);
+        return new Response();
+      };
+    });
+  const done = { type: "response.output_item.done", item };
+  const complete = { type: "response.done", response: { output: [item] } };
+  const result = await requestRemoteCompaction({ ...request, provider: socket([done, complete]) });
+  assert.deepEqual(result.item, item);
+  assert.deepEqual(result.usage, usage);
+  await assert.rejects(requestRemoteCompaction({ ...request, provider: socket([done]) }), /without response.completed/);
+  await assert.rejects(
+    requestRemoteCompaction({
+      ...request,
+      provider: socket([{ ...done, item: { ...item, encrypted_content: "conflict" } }, complete]),
+    }),
+    /2 distinct/,
+  );
+  assert.equal((await requestRemoteCompaction(request)).item.encrypted_content, "fallback");
+});
+
 test("expands a previous checkpoint before requesting repeated compaction", async () => {
   const marker = "checkpoint marker";
   let sentInput: unknown[] = [];
