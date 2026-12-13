@@ -45,6 +45,7 @@ export interface ChildControl {
 }
 
 export interface ChildRequest {
+  piExecutablePath?: string;
   task: string;
   tools: string[];
   skills: string[];

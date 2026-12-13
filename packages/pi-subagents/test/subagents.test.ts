@@ -924,6 +924,35 @@ test("rejects invalid spawn arguments and nesting before child launch", async ()
   assert.equal(launches, 0);
 });
 
+test("reload selects the user executable for both Windows preflight and launch", async () => {
+  const launches: ChildRequest[] = [];
+  const { mock, context, settingsStore } = await setup({
+    platform: "win32",
+    runChild: async (request) => {
+      launches.push(request);
+      return completed("done");
+    },
+  });
+  const reload = async (win32: string | undefined) => {
+    writeFileSync(settingsStore.userPath, JSON.stringify({ piExecutablePath: { win32 } }));
+    await emit(mock, "session_start", { reason: "reload" }, context.ctx);
+  };
+  await reload("pi.exe");
+  await assert.rejects(() => spawnJob(mock, context, "relative path"), /piExecutablePath\.win32/u);
+  await reload(`C:\\${"a".repeat(32_767)}`);
+  await assert.rejects(() => spawnJob(mock, context, "too long"), /Windows process limit/u);
+  assert.equal(launches.length, 0);
+
+  const executable = "C:\\Program Files\\Pi\\pi.exe";
+  await reload(executable);
+  await spawnJob(mock, context, "configured");
+  assert.equal(launches[0]?.piExecutablePath, executable);
+  await reload(undefined);
+  await spawnJob(mock, context, "automatic");
+  assert.equal(launches.length, 2);
+  assert.equal(launches[1]?.piExecutablePath, undefined);
+});
+
 test("bounds the private model selection before queueing on Windows", async () => {
   let launches = 0;
   const { mock, context } = await setup(

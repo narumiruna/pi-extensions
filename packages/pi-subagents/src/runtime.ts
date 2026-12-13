@@ -69,6 +69,7 @@ export interface ActiveJobDisplay extends SubagentModelOverrides {
 }
 
 export interface StartJobInput {
+  piExecutablePath?: string;
   task: string;
   tools: string[];
   skills: string[];
@@ -208,6 +209,7 @@ export class SubagentRuntime {
       let child: ChildResult;
       try {
         child = await runChild({
+          piExecutablePath: input.piExecutablePath,
           task: input.task,
           tools: [...input.tools],
           skills: [...input.skills],
