@@ -6,11 +6,8 @@ Prevent system or display sleep while Pi is running an agent task, then release 
 
 ## ✨ Features
 
-- Starts an OS sleep inhibitor when a Pi run begins and releases it when the run or session ends.
-- Supports macOS, Windows, WSL, and Linux, with display-awake as the default.
-- Provides `/caffeinate` controls for keep-awake mode and status.
-- Persists preferences locally and accepts an optional custom inhibitor command.
-- Falls back when possible, warns on partial activation, and reports when no inhibitor is available.
+- Choose whether to keep just the system awake or the display as well on macOS, Windows, WSL, and Linux.
+- Supply a custom inhibitor if the built-in options don't suit your system.
 
 ## 📦 Install
 
@@ -31,91 +28,29 @@ npm --workspace @narumitw/pi-caffeinate run build
 pi -e ./packages/pi-caffeinate
 ```
 
-The package declares `dist/index.ts`, so an unbuilt local checkout must be built before Pi loads the package directory.
 Pi extensions run with the Pi process's user permissions, so install only trusted packages.
 
 ## 🚀 Quick start
 
-Load the extension and use Pi normally.
-During each agent run, pi-caffeinate uses the saved mode and defaults to keeping the system and display awake.
-Run `/caffeinate` for controls or `/caffeinate status` for the current state.
+Run `/caffeinate` to choose a mode or `/caffeinate status` to check it.
+Use `/caffeinate sleep` to let the screen go dark during a long task and `/caffeinate display` to keep it awake.
 
-## 🖥️ Supported platforms
-
-The default `display` mode prevents system sleep, suspend, or hibernate and keeps the display awake.
-Use `/caffeinate sleep` to prevent system sleep while allowing normal screen blanking or monitor power-off.
-
-| Platform | `sleep` mode | `display` mode, default |
-| --- | --- | --- |
-| macOS | `caffeinate -ims` | `caffeinate -dimsu` |
-| Windows | PowerShell `SetThreadExecutionState(0x80000001)` | PowerShell `SetThreadExecutionState(0x80000003)` |
-| WSL | Windows `powershell.exe` with `SetThreadExecutionState(0x80000001)` | Windows `powershell.exe` with `SetThreadExecutionState(0x80000003)` |
-| Linux with systemd | `systemd-inhibit --what=sleep ... sleep infinity` | D-Bus `org.freedesktop.ScreenSaver.Inhibit` + `systemd-inhibit --what=idle:sleep ... sleep infinity` |
-| Linux without systemd | `caffeinate -ims` when available | D-Bus `org.freedesktop.ScreenSaver.Inhibit` + `caffeinate -dimsu` when available; D-Bus only otherwise |
-
-On Linux, `display` mode requests idle inhibition from `org.freedesktop.ScreenSaver` over D-Bus.
-It tries `/org/freedesktop/ScreenSaver` and `/ScreenSaver` for desktop compatibility and keeps the session-bus connection open for the agent turn.
-Calling `UnInhibit` or closing the connection releases the request.
-`systemd-inhibit --what=idle:sleep` runs alongside D-Bus to preserve logind idle and sleep inhibition.
-If the ScreenSaver service is unavailable, pi-caffeinate keeps the systemd or `caffeinate` blocker and warns that activation is partial.
-If only D-Bus is available, it warns that direct system suspend may remain possible.
-D-Bus calls have 2-second deadlines, and stop or shutdown aborts an in-progress acquisition before closing the connection.
-
-If no supported inhibitor is available, the extension stays loaded and reports that caffeinate is unavailable.
-
-## 💬 Commands
-
-| Command | Purpose |
-| --- | --- |
-| `/caffeinate` | Open keep-awake controls. |
-| `/caffeinate display` (alias: `screen`) | Keep the system and display awake. |
-| `/caffeinate sleep` (alias: `system`) | Keep the system awake while allowing display sleep. |
-| `/caffeinate status` | Show inhibitor state, mode, quiet mode, and settings path. |
-| `/caffeinate mode` (aliases: `config`, `settings`) | Choose the keep-awake mode. |
-| `/caffeinate stop` (alias: `off`) | Release the inhibitor until the next agent run. |
-| `/caffeinate help` | Show command usage. |
-
-All routes support TUI and RPC and reject unknown or trailing arguments.
-Print and JSON modes reject the menu and mode selector; other direct routes run but do not display notification feedback.
-Changing to `display` or `sleep` restarts an active inhibitor immediately.
+On Linux, check any partial activation warning. Some desktops need the D-Bus ScreenSaver service to prevent blanking, and D-Bus alone may not prevent system suspend.
 
 ## ⚙️ Settings
 
-### Persisted settings
-
-`/caffeinate sleep` and `/caffeinate display` save the selected mode to:
-
-```text
-${PI_CODING_AGENT_DIR:-~/.pi/agent}/pi-caffeinate.json
-```
-
-Example:
+To suppress routine notifications and the status item, edit `${PI_CODING_AGENT_DIR:-~/.pi/agent}/pi-caffeinate.json`:
 
 ```json
 {
   "mode": "display",
-  "quiet": true,
-  "updatedAt": 1791763200000
+  "quiet": true
 }
 ```
 
-Set `"quiet": true` to hide routine start and release notifications and clear the `caffeinate` status item while active or unavailable.
-Quiet mode does not hide warnings or explicit command feedback.
-It defaults to `false` when omitted.
-The file is read at startup and on `/reload`.
-After editing it in a running session, run `/reload` before using mode commands.
+After editing the file in a running session, run `/reload` before using mode commands.
 
-Missing, invalid, or deleted settings use `display` mode with quiet mode off.
-A missing file stays absent until the first successful mode change.
-Within one Pi process, mode saves run in invocation order, reread the latest valid document, and preserve unknown fields.
-Malformed JSON or an invalid recognized field blocks saves until repaired.
-A failed save keeps the previous runtime mode.
-If applying a published mode fails while an inhibitor is active, the extension restores the previous saved mode and inhibitor or reports a rollback failure.
-
-Older versions used `pi-caffeinate-settings.json`.
-A legacy-only file remains readable with a warning and is not modified automatically; rename it to `pi-caffeinate.json`.
-The next settings save writes the canonical file.
-If both files exist, `pi-caffeinate.json` takes precedence.
+If you still use `pi-caffeinate-settings.json`, rename it to `pi-caffeinate.json` unless the new file already exists.
 The legacy filename is deprecated and will be removed in a future major release.
 
 ### Environment variables
@@ -126,14 +61,11 @@ Disable the extension:
 PI_CAFFEINATE_DISABLED=1 pi
 ```
 
-Use a custom inhibitor command:
+To override the saved mode, supply an executable and its arguments without relying on shell expansion:
 
 ```bash
 PI_CAFFEINATE_COMMAND='systemd-inhibit --what=idle:sleep --why="pi running" --mode=block sleep infinity' pi
 ```
-
-The custom command uses shell-like argument parsing but runs directly without a shell.
-`PI_CAFFEINATE_COMMAND` overrides the saved mode, and `/caffeinate status` reports the override.
 
 Deprecated: `PI_CAFFEINATE_ICON` still works for now.
 If you use `@narumitw/pi-statusline`, move the icon to `${PI_CODING_AGENT_DIR:-~/.pi/agent}/pi-statusline.json`:
@@ -147,13 +79,6 @@ If you use `@narumitw/pi-statusline`, move the icon to `${PI_CODING_AGENT_DIR:-~
 ```
 
 Without `@narumitw/pi-statusline`, keep using `PI_CAFFEINATE_ICON` during the compatibility window.
-In `pi-statusline.json`, use an empty string to show caffeinate status without an icon.
-
-Status output calls `display` mode `display-awake` and `sleep` mode `system-awake`.
-
-## 📦 Dependencies
-
-On Linux, `display` mode uses the pure-JavaScript `dbus-native` package to call `org.freedesktop.ScreenSaver` on the session bus.
 
 ## 🔎 Keywords
 
