@@ -6,15 +6,14 @@ Run a short Python snippet from Pi in an experimental Monty sandbox.
 
 ## ✨ Features
 
-- Runs Python calculations and data transformations through the `monty-codemode` tool.
-- Accepts optional JSON data and returns the final expression with separate stdout and stderr.
-- Starts a fresh Python session for each call and applies fixed resource limits.
+- Use `monty-codemode` for calculations and data transformations on JSON input.
+- Run each snippet in a fresh Python session.
 
 ## 📦 Install
 
-Use Node.js 22.18 or later and a platform supported by [Monty's JavaScript package](https://pydantic.dev/docs/monty/quickstart/javascript/). The package is private and not available from the npm registry.
+Check the [Node.js requirement](./package.json) and use a platform supported by [Monty's JavaScript package](https://pydantic.dev/docs/monty/quickstart/javascript/). The package is not available from the npm registry.
 
-No build step is required. From the repository root, install the workspace dependencies and start Pi with only this extension and tool enabled:
+From the repository root, install the workspace dependencies and start Pi with only this extension and tool enabled:
 
 ```sh
 npm ci
@@ -34,25 +33,11 @@ Ask Pi to use `monty-codemode` to count and sum the prices `[100, 250, 50]`. An 
 }
 ```
 
-The result is:
-
-```json
-{ "ok": true, "result": 400, "stdout": "3\n", "stderr": "" }
-```
-
-## 🛠️ Tools
-
-- `monty-codemode` accepts raw Python source in `code`. The optional `input` JSON object is available as `data`; it defaults to an empty dict.
-- The last expression supplies `result`, or `null` if there is no final expression. Convert unsupported values such as tuples, sets, bytes, unsafe integers, and dicts with non-string keys before returning them. Use `str()` to return a large integer exactly.
-- A failed execution returns `{ ok: false, error: { kind, message }, stdout, stderr }` and sets Pi's error flag. It can include output captured before the error.
+Return a JSON-compatible value. Use `str()` to return a large integer exactly.
 
 ## 🔒 Security and privacy
 
-The extension does not give the Python snippet access to host files, network, shell, or other Pi tools. Variables from one call are not available in the next.
-
-## 🚧 Limitations
-
-Monty runs a [subset of Python](https://pydantic.dev/docs/monty/limitations/). The extension caps source at 20,000 characters, input at 64 KiB of JSON, printed output at 8 KiB including capture overhead, and the final result at 16 KiB of JSON. Monty gets a 1-second execution budget, a 2-second worker request deadline, and a 16 MiB sandbox memory budget.
+The extension does not give the Python snippet access to host files, network, shell, or other Pi tools. Monty runs a [subset of Python](https://pydantic.dev/docs/monty/limitations/).
 
 ## 🔎 Keywords
 

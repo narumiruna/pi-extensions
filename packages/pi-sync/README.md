@@ -3,21 +3,14 @@
 [![npm](https://img.shields.io/npm/v/@narumitw/pi-sync)](https://www.npmjs.com/package/@narumitw/pi-sync) [![Pi extension](https://img.shields.io/badge/Pi-extension-blue)](https://pi.dev) [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](./LICENSE)
 
 Pi Sync synchronizes selected Pi settings and content across machines through Git, WebDAV, Cloudflare R2, or another S3-compatible store.
-Reusable storage connections hold credentials, while named sync setups define exactly what to sync, where to store it, and whether to sync automatically. Pi Sync runs in Pi's process without a daemon or IPC.
 
 > **Upgrading from a daemon-based release?** [Stop the old owner and verify its exit](./docs/daemon-retirement.md) before loading this release on the same agent directory. Pi Sync does not stop or replace the old owner for you.
 
 ## ✨ Features
 
-- Manages Git, WebDAV, Cloudflare R2, and general S3-compatible storage through `/sync`.
-- Separates reusable storage connections from named setups with exact reviewed remote paths.
-- Uses one ordered include list for Pi roots, safe agent-relative paths, and privacy-sensitive sessions, with optional path/glob exclusions.
-- Protects changes with immutable snapshots, secret scanning, locks, conflict checks, pull backups, transactional apply, and recovery journals.
-- Keeps snapshot selection portable and free of credentials.
-- Offers opt-in file and directory size limits for new local applies and remote publications.
-- Writes settings atomically, preserves unknown fields, rejects stale edits, and fails closed on unsafe configuration.
-- Offers an opt-in, one-shot startup transfer when the setup has an accepted baseline and no conflicts.
-- Bundles an on-demand skill for configuration and local troubleshooting.
+- Choose what to share across machines and what to keep local, down to individual settings fields.
+- Review differences before replacing files, or merge independent changes in both directions.
+- Reuse a storage connection across named setups with separate destinations and automatic sync permissions.
 
 ## 📦 Install
 
@@ -40,165 +33,104 @@ npm --workspace @narumitw/pi-sync run build
 pi -e ./packages/pi-sync
 ```
 
-Pi loads `dist/index.ts` from the package directory, so build Kit and Pi Sync before loading an unbuilt checkout.
 Extensions run with Pi's permissions, so install only packages from sources you trust.
 
-Use a Pi runtime that satisfies this package’s declared peer floor. Installing an extension dependency does not upgrade a separately installed Pi runtime. The declared Kit floor supplies exact scrolling/paginated review and configured-keybinding support.
+Use a Pi runtime that satisfies this package’s declared peer floor. Installing an extension dependency does not upgrade a separately installed Pi runtime.
 
 ## 🚀 Quick start
 
-Run `/sync` and choose **Set up sync**.
-Name the setup once; its first storage connection uses the same name.
-Input prompts show examples or an explicit default that you can accept by submitting an empty value; cancelling never accepts a default.
-Remote URLs, endpoints, usernames, and credentials require your own values, not the displayed examples.
-All new setups default to storage path `./`: the Git repository root, the WebDAV collection URL, or the selected R2/S3 bucket root.
-Git also suggests branch `main`.
-Use different folders or prefixes for independent setups sharing a WebDAV collection or bucket; existing settings and paths are unchanged.
-If another configured setup already uses the chosen location, setup asks for a different path before the content selection and review; Git requires a different branch, even when the directory differs.
-New setups recommend **Selected paths**: choose the files and folders to sync. **Agent directory** can include eligible current and future files unless excluded. Sessions require a separate opt-in. Choose **Join an existing remote** to save with sessions and automatic sync off, then review its policy.
-Before saving, review the exact destination, scope and rules, automatic-sync choice, and hidden-credential summary. R2/S3 always asks for an existing bucket; an example bucket name is not a default.
+In TUI mode, run `/sync` and choose **Set up sync**.
 
-Invalid fields ask for a correction without restarting setup. A temporary local save failure keeps the review for another Save; changed settings require reopening and reviewing the current values. Saving writes local settings and may create a starter rule file. It does not start a transfer or grant permission for one. A connection saved through **Add a new storage connection…** remains saved if you later cancel the setup.
+Use your own remote URL, endpoint, username, and credentials, not the displayed examples. Buckets and remote repositories must already exist. Protect the private settings file: it holds WebDAV usernames and passwords or app passwords, and R2/S3 credentials.
 
-Buckets and remote repositories must already exist.
+Review the destination carefully: `./` means the Git repository root, WebDAV collection URL, or selected R2/S3 bucket root. Use separate folders or prefixes for independent setups sharing a collection or bucket. For Git, use a separate branch even if the directories differ.
+
+Choose **Recommended Pi settings** for a fixed list of selected paths. **Agent directory** can include future files unless excluded. Opt into sessions separately only after reviewing the [privacy risks](#-security-and-privacy). To **Join an existing remote**, match its scope and review its policy before enabling sessions or automatic sync.
+
+Before saving, review the destination, content rules, and automatic sync permissions. Saving does not start a transfer. If the settings change during review, reopen setup and check the current values. A connection saved through **Add a new storage connection…** remains saved even if you cancel setup.
+
 Git uses existing non-interactive SSH or credential-helper configuration and never stores Git credentials.
 It owns the entire selected branch: use an empty repository or a new branch if `main` already contains unrelated content.
 At `./`, Git stores `manifest.json` and `files/` at the repository root; it does not modify your local working tree.
 WebDAV and R2/S3 store `latest.json`, `history.json`, and `snapshots/` directly under their selected root, not under a literal `./` prefix.
 
+For a new, empty remote, reopen `/sync` and choose **Push to remote** to publish your first snapshot.
+
 ## 🧭 Manager, conflicts, and recovery
 
-The `/sync` manager opens an action list in TUI mode, with up to six visible choices and help for only the selected action. The heading identifies the active setup without relying on the summary, which can be hidden in a short terminal. The summary uses local state without contacting remote storage and shows the configured storage path:
-
-```text
-Manage sync · home
-Storage: Cloudflare R2 · r2 · personal-pi · pi-sync/home
-Remote status: Not checked
-Last applied snapshot: Never synced
-```
+Open `/sync` to check the active setup and storage path. The summary uses cached observations, not a live comparison. **Last applied snapshot** is an ID, not a timestamp; see **History** for the full ID.
 
 Use **Sync…** (**Sync now** in RPC) to merge both ways. **Push to remote** uses this device's version for managed files; **Pull from remote** uses the remote version. These two actions transfer without another confirmation if they will not discard destination changes and all safety checks pass.
 
 If either action would discard destination changes, including on first sync, choose **Review differences** to compare without transferring, or **Force pull…** / **Force push…** to review the exact changes and confirm replacement. Pull backs up local files before applying. Push preserves the previous remote version in **History**; see [Recover excluded files from History](#recover-excluded-files-from-history) for files the current rules no longer select.
 
-A stale preview cannot authorize a write, and unrelated errors do not offer Force.
+Selecting a direction does not authorize background transfers or model use. For a pending journal from the retired ignore-file policy, follow the [manual recovery guide](./skills/configure-pi-sync/references/configuration.md#retired-ignore-file-policy).
 
-Selecting a direction does not authorize background transfers or model use. If a transfer stops at an uncertain write, preserve its journal and backups instead of repeating it. For a pending journal from the retired ignore-file policy, follow the [manual recovery guide](./skills/configure-pi-sync/references/configuration.md#retired-ignore-file-policy).
+Use **View differences** (`/sync diff`) for a read-only comparison, even with Debug mode off. In TUI, search and press Enter to open a file. The `−` lines are local and the `+` lines are remote, not a proposed transfer or changes since the last sync. Escape returns to the list; Ctrl+C closes the review. RPC shows a file summary.
 
-Use the navigation keys to select an action or scroll when more actions are available. **Settings** and **History** are directly available. Switching appears only when multiple valid setups exist; review and access-recovery actions appear when needed.
+Make the setup current before editing its preferences in **Settings**. **Storage location** changes only that setup's destination. Before editing a shared connection, review every affected setup. Back does not undo saved changes. If the setup changes while the manager is open, review the refreshed values before continuing.
 
-The summary shows cached observations and last applied state; neither proves current remote equality. It flags enabled automatic-transfer permissions, with details in Settings. Setup-specific actions stay bound to the displayed setup; if its configuration changes while the menu is open, review the refreshed setup before continuing. Choose **View differences** (`/sync diff`) to read current local and remote file differences, even with Debug mode off. In TUI, search the changed-file list and press Enter to open one read-only diff. The `−` lines are local and the `+` lines are remote; neither is a proposed transfer or a comparison against the last sync. Press Escape to return to the same list position and filter, or Ctrl+C to close the review. RPC keeps the file summary. **Last applied snapshot** shows an ID, not the time it was applied. Long IDs are shortened in the menu; **History** shows the full ID.
-
-After Pi Sync detects an included-content mismatch, the manager shows **Sync status: Review needed** and puts **Review synced content (recommended)** first.
-**Sync now** remains unavailable until you review the mismatch.
-Opening the manager does not make another remote request.
-**Settings** opens **Pi Sync Settings** directly as one searchable list. It shows the content-policy controls for the current setup. Compare the remote path policy separately from file contents. **Storage location** edits only the current setup's bucket, branch, or path; it does not change the connection or included content. **Manage sync setups** and **Manage storage connections** open the existing catalogs. Connections hold reusable server addresses and sign-in details, and edits show every affected setup. Make another setup current before changing its preferences. Each description identifies the setup, device-wide, or shared-connection scope. Simple preferences report saving and durable save results; Back does not undo saved changes. Complex editors and risky changes retain their reviews. RPC reports the manual settings path and preserves catalog management without opening the TUI preference editor.
-
-**History** shows snapshots for reviewed rollback and offers [WebDAV history repair](#-backend-and-recovery-model) when the active snapshot is missing from the list. Use **Review unresolved conflicts** for recorded unresolved groups.
-
-On secondary menus, **Back** and Escape return to the previous screen. In setup inputs and save reviews, cancellation (including Ctrl+C) discards the current unsaved draft and returns to its owning menu. Session replacement or shutdown closes the owning flow.
-Specialized operation and masked-credential prompts show the effective cancellation bindings and keep Ctrl+C as a hard-cancel input when Back is remapped.
-Other destructive, credential-bearing, and externally visible actions show previews and confirmations where applicable. Automatic transfers require their own authorization.
+Use **History** to review a rollback or [repair a missing WebDAV history entry](#-backend-and-recovery-model).
 
 ### Review transfer changes
 
-Unless another explicit transfer authorization applies, a merged **Sync now** transfer shows one confirmation with separate local and remote file changes, remote snapshot publication, session inclusion, and unresolved groups. **No, cancel** is initially selected in TUI mode. Up and Down select actions without scrolling the summary. If the summary does not fit, use Page Up and Page Down (or their configured selection-page bindings) to review it before confirming **Yes**. A terminal resize resets the review and selects **No**. Cancellation remains available throughout. This scrollable summary intentionally replaces Kit's clipped choice context, and the safe default differs from Pi's native Yes-first confirmation.
+For a merged **Sync now** transfer, review both sides and any unresolved groups. Check remote publication separately: a snapshot can be published even without file changes. Push removals affect the active snapshot, not retained history. For Pull and rollback, check case-variant path cleanup too.
 
-In TUI, select **Yes** from the first confirmation to proceed. **View details** is optional and shows the complete add/update/delete lists and unresolved paths. It cannot apply changes. Escape returns to confirmation with **No** selected; Ctrl+C cancels the whole TUI flow. RPC can show details in bounded pages and can require opening them first. RPC offers No first but the client controls visual selection, and protocol cancellation from details returns to confirmation. Session replacement or shutdown closes the flow; local files and remote state are rechecked before transfer.
+Unlike Pi's native Yes-first confirmation, the TUI starts on **No, cancel**. To avoid clipping important information on short terminals, use Page Up and Page Down (or their configured bindings) to review the entire summary before selecting **Yes**. Review it again after resizing.
 
-Unresolved paths stay unchanged on each side. A backup and recovery journal protect the transfer; resources do not reload automatically. Remote snapshot publication is shown separately because it can occur without file-content changes. File lists on the main screen are shortened when needed; details retain every path. `--yes` does not bypass a required policy-transition review. Automatic transfers require their own authorization and a compatible policy. The direct `/sync push` and `/sync pull` routes retain their reviewed behavior and existing flags. Their TUI previews show directional add/update/remove counts and safety notes. Individual file paths are in **View details**, so a large file list does not delay confirmation. Loaded sessions are excluded from local change counts. Pull and rollback also list case-variant path cleanup; changed aliases invalidate approval. Push describes changes to the active immutable snapshot, not physical deletion of retained history. RPC and History rollback keep their existing confirmation protocols, with the complete directional summary. Local bytes, settings, baseline, and remote head are rechecked before applying a reviewed transfer.
+Open **View details** for the full path lists. Escape returns to confirmation; Ctrl+C cancels the TUI flow. RPC clients control visual selection and may require paging through details before approval. If the preview becomes stale, review the changes again. `--yes` does not bypass a required policy-transition review.
 
 ### Restore sync access
 
 If a transfer stops after it may have written data, keep the journal and backups. Resolve the pending operation before retrying. Reload starts a new session and can run an already enabled [Startup transfer](#opt-in-automatic-transfer); it does not authorize a retry of an uncertain write.
 
-While an operation is running, the manager shows its command and process ID, disables sync and settings changes, and puts **Refresh operation status** first.
-When an active guard still protects lock metadata, the manager asks you to wait because another Pi Sync process may be starting or finishing.
-It never offers lock removal while an owner or guard may still be active.
+If an operation or guard is active, wait and choose **Refresh operation status**. Unreadable lock metadata means Pi Sync cannot verify the owner.
 
-If a stopped operation leaves its local lock behind, the manager shows **Sync paused** and puts **Restore sync access… (recommended)** first.
-Unreadable metadata receives a stronger warning because Pi Sync cannot verify its owner.
-Close every other Pi session that may still be syncing, review the local-lock-only confirmation, and choose **Remove local lock and continue**.
-Before removal, the guarded recovery path rechecks metadata and ownership.
-
-Successful recovery changes no settings, local files, sync state, or remote data and returns to the normal manager.
-Cancellation leaves the lock unchanged.
-If ownership changes or a guard is still expiring, Pi Sync refuses removal and keeps refresh or retry available.
-After the same no-other-sync verification, `/sync unlock --stale` provides a deterministic fallback.
+Only if the operation has stopped, close every other Pi session that might be syncing. Choose **Restore sync access… (recommended)**, review the local-lock-only confirmation, then choose **Remove local lock and continue**. If ownership changes or a guard is still expiring, wait and refresh. After the same no-other-sync verification, `/sync unlock --stale` provides a fallback. Removing a lock does not resolve an interrupted transfer.
 
 ### Resolve conflicts in the manager
 
-**Sync now** merges independent file additions, edits, and deletions against an established baseline. Equal concurrent edits are accepted. With the settings field merge opt-in enabled, supported `settings.json` fields can also merge using a verified accepted ancestor; arrays, nested objects and coupled fields remain atomic. Other divergent file edits, delete/modify conflicts, protected-session changes, selection changes, and case/file-directory collisions still require review; one unresolved path stops the entire merged transfer unless partial sync is explicitly enabled. Explicit push and pull remain directional.
+With an established baseline, use **Sync now** to merge independent changes. Unless you opt into [partial sync](#merge-and-partial-sync), one unresolved path stops the merged transfer.
 
-When **Sync now** requires a direction choice, the manager opens **Resolve sync conflict**.
-The flow names the current setup and explains whether local content, remote content, or the included-content policy changed.
+If **Synced content differs**, compare the path policy separately from the files. Choose **Review synced content (recommended)** and **Review all paths (recommended)**. Check the order even when both lists contain the same paths.
 
-An explicit remote content-list mismatch opens **Synced content differs** in the same manager flow.
-Nothing changes until you choose an action.
-Choose **Review all paths (recommended)** first to compare exact remote-only paths, device-only paths, and both ordered lists.
-If membership matches but order differs, the review says that only ordering differs.
-Then choose one action:
+- **Use remote content list** saves the reviewed selection and exclusions without pulling files. Choose **Done** or continue with a fresh transfer review.
+- **Keep this device's content list and update remote…** requires a forced-push review. Check the [secret-scan setting](./skills/configure-pi-sync/references/configuration.md#secret-scanning) first.
 
-- **Use remote content list** revalidates the remote snapshot and reviewed local setup before saving `sync.include` and the reviewed exclusion rules together.
-  **Remote content list saved** confirms that no files were pulled and offers a separate **Continue Sync/Pull/Push now…** action plus **Done**.
-  Continue starts a fresh operation and exact preview for the captured setup rather than resuming stale work.
-- **Keep this device's content list and update remote…** opens the existing `push --force` preparation and exact confirmation without `--yes`.
-  Cancelling preparation or confirmation returns to the content-list choice without changing remote data.
-- **Cancel** returns to the manager without changing settings, files, remote data, or sync state.
+For a file conflict, choose **Review differences (recommended)** before deciding which side to replace. **Keep local content and replace remote…** forces a push. **Use remote content and replace local…** forces a pull. On first sync, **Choose initial source** returns to the source choices without transferring. If the remote is empty, start by pushing local content.
 
-Choose **Review differences (recommended)** in an ordinary file-direction conflict to inspect the exact affected paths without changing local files, remote data, or sync state.
-Then choose one reviewed direction:
+Use interactive TUI review for a policy mismatch. RPC review is read-only; `--yes` is not a substitute for resolving the mismatch.
 
-- **Keep local content and replace remote…** uses the existing forced-push path.
-  It applies the [secret-scan setting](./skills/configure-pi-sync/references/configuration.md#secret-scanning), shows the exact remote publication effect, re-reads a changed remote head, and asks again if the reviewed plan changed.
-- **Use remote content and replace local…** uses the existing forced-pull path.
-  It shows exact local writes and deletions, protects the live session, and creates a local backup before applying.
-- On first sync, select **Choose initial source** from the difference review to return to **Use local as initial source…** and **Use remote as initial source…**. This does not start a transfer.
-  An empty remote offers **Push local content…** only.
+A startup **Review needed** notice is advisory: changes on both sides do not necessarily conflict. Open `/sync` for the reason. For a legacy remote without an authoritative content list, choose a direction explicitly before using **Startup transfer**.
 
-Cancelling a preparation or confirmation returns to conflict resolution with no side effects.
-Back returns to the sync manager, and Ctrl+C closes the complete flow.
+In fullscreen TUI, click **Sync** to collapse or expand the widget, or open and close `/sync` to restore it with the keyboard.
 
-Startup checks never open a dialog. While checking, TUI and RPC status show **sync ...**. With a sync baseline and no content-list mismatch, they use **sync ⇡** for local changes to push and **sync ⇣** for remote changes to pull. Review conditions use **sync ⇕**; in TUI, a compact widget shows **Sync · Needs review** and one line directing you to `/sync` for the named setup. The manager retains the reason: both sides changed, first sync with an existing remote snapshot, a differing content list (including order-only differences), or a missing remote snapshot despite an existing baseline. Both sides changing is a reason to review, not a confirmed file conflict.
-No selected content and first sync with an empty remote stay quiet outside `/sync`, which provides setup or initialization guidance. Legacy remote metadata without an authoritative content list does not independently trigger a widget for observation-only checks. With **Startup transfer** enabled, an established legacy remote instead shows review attention and requires an explicit direction to adopt the content policy; no automatic transfer runs. An included-content mismatch puts **Review synced content (recommended)** in the manager, where a fresh review verifies the remote snapshot before offering changes.
-Check results are advisory observations against the last sync baseline, not proof of a file conflict or current equality. Opening the manager uses local information and shows when the check completed; it does not contact remote storage. Transfer actions recheck current content.
-In fullscreen TUI mode, click anywhere in **Sync** to collapse or expand the widget without moving keyboard focus. Attention updates keep the collapse state. Open and close `/sync` to restore the body with the keyboard; a new session resets the state.
-
-The widget has no expiry timer. Attention stays in memory and is invalidated by relevant settings/state changes or a foreground transfer's commit boundary, and cleared on session replacement or shutdown. A newer observation replaces the presentation, clearing the widget when only status or no reminder is needed. Cancelling a review or a failure before commit preserves a still-valid observation and its appropriate presentation.
-
-Interactive TUI `/sync sync`, `/sync pull`, and `/sync push` routes without `--yes` open the same review flow when they detect the mismatch.
-Explicit `--yes` routes remain non-interactive and report exact remote-only, device-only, or order-only guidance while leaving visible attention for later review.
-Shutdown automatic sync never opens a dialog because Pi is exiting.
-RPC startup checks use status for one-sided changes and nonblocking warning notifications for review conditions; included-content review remains read-only.
-Print and JSON modes do not support `/sync` because UI output is not observable there.
+<a id="-settings"></a>
 
 ## ⚙️ Settings
 
-Run `/sync` → **Set up sync** to create the canonical private user file at `<getAgentDir()>/pi-sync.json` (normally `~/.pi/agent/pi-sync.json`).
-Use **Settings** to manage an existing setup.
-Missing settings stay unconfigured without creating files or locks.
+Run `/sync` → **Set up sync** to create the private user file at `<getAgentDir()>/pi-sync.json` (normally `~/.pi/agent/pi-sync.json`). Use **Settings** for routine changes. Pi Sync's settings lock does not cover external editors. Version 1, version 2, and non-empty unversioned settings require manual recovery rather than automatic migration.
 
-Legacy directory scope selects all eligible files, applies `exclude`, then restores matches from `reinclude`. Pi login credentials, project trust, and Pi Sync's own state stay local regardless of those rules. Folder-wide sync may include private files that the secret scan cannot identify. Review the content before transferring to a trusted destination. Existing setups keep their selected paths and are not migrated automatically. See [Agent-directory scope](./skills/configure-pi-sync/references/configuration.md#agent-directory-scope) for formats, precedence, and recovery.
+Existing setups keep their selected paths. Review [Agent-directory scope](./skills/configure-pi-sync/references/configuration.md#agent-directory-scope) before widening the selection.
 
 <a id="debug-startup-timings"></a>
 
 ### Debug mode
 
-Turn on **/sync → Settings → Debug mode**. The default is **Off**. Use `/reload` or start a new Pi session to apply the choice. In TUI and RPC, Debug mode also lets the model [recheck remote storage without a confirmation prompt](#-tools).
+Turn on **/sync → Settings → Debug mode**, then use `/reload` or start a new Pi session. In TUI and RPC, this also lets the model [recheck remote storage without a confirmation prompt](#-tools).
 
-Pi Sync appends startup timings and selected outcomes to the private, local-only `<getAgentDir()>/pi-sync.log` (normally `~/.pi/agent/pi-sync.log`). Records use one JSON object per line and omit raw errors, credentials, file contents, and model data. Timing reports appear in the TUI transcript or as RPC notifications without entering model context. Print and JSON modes do not write debug records. See the [Debug mode reference](./skills/configure-pi-sync/references/configuration.md#debug-mode) for old records and safe cleanup.
+For local troubleshooting, check `<getAgentDir()>/pi-sync.log` (normally `~/.pi/agent/pi-sync.log`) for startup timings and outcomes. See the [Debug mode reference](./skills/configure-pi-sync/references/configuration.md#debug-mode) for old records and safe cleanup.
 
 ### Background startup checks
 
-Startup loads command and transfer implementations only when needed. In TUI and RPC, Pi Sync checks for pending local transactions during startup. Recovery is an awaited safety barrier. If it cannot verify or complete recovery, keep the journal and backups and resolve the reported error before transferring. Print and JSON modes do not apply pending transactions.
+**Compatibility change:** turning on **Automatic sync** (`sync.automatic`) no longer performs a startup push or pull. In TUI and RPC, it schedules a background check at session start, including `/reload`. Do not assume you are using the latest remote content. [Review the result](#resolve-conflicts-in-the-manager) and use **Sync now** for a reviewed transfer.
 
-With **Automatic sync** enabled, session startup schedules a background check instead of waiting for a transfer. Pi remains usable while Git, WebDAV, R2, or S3 checks local hashes and remote metadata. Results follow the [status and review classifications](#resolve-conflicts-in-the-manager); check failures provide `/sync` guidance without opening a dialog. Use **Sync now** for a reviewed transfer, **View differences** for a manual read, or ask Pi to [recheck in Debug mode](#-tools). Foreground `/sync` cancels and drains the background check before starting.
+Two exceptions matter when planning startup:
 
-Checks run once per session start, including `/reload`, new, resumed, and forked sessions, in TUI and RPC only. Print/JSON skip startup checks. This one-shot policy has no polling or automatic retry loop. The overall deadline is 30 seconds, followed by underlying cleanup where needed; Git process termination and temporary-ref cleanup can take additional time. Git checks can still fetch objects and update the extension's private bare cache, but never push, apply managed files, update the sync baseline, or reload Pi.
+- Pi Sync waits for local transaction recovery, which can restore interrupted changes before use. If recovery fails, keep the journal and backups and resolve the error before transferring. Print and JSON modes do not apply pending transactions.
+- Git checks can fetch objects and update the private bare cache. Process and temporary-ref cleanup can outlast the check deadline.
 
-**Compatibility change:** the existing `sync.automatic` boolean and Off default are unchanged, but On no longer performs startup push/pull. Startup is not guaranteed to use the latest remote content. Local transaction recovery remains an awaited safety barrier and can restore interrupted file changes before use; existing legacy settings-file initialization is also retained.
-
-In TUI and RPC, **Automatic sync** can authorize a shutdown push when sessions are included. The push covers all selected content, not just session files. Shutdown does not open a dialog. Print and JSON modes and `/reload` skip the shutdown push. Turning **Automatic sync** off disables its startup checks and shutdown pushes, but does not change the separate **Startup transfer** setting.
+With sessions included, **Automatic sync** can also authorize a shutdown push **of all selected content**, without a dialog. Print and JSON modes and `/reload` skip the shutdown push. Turning off **Automatic sync** does not disable [Startup transfer](#opt-in-automatic-transfer).
 
 <a id="experimental-agent-mode"></a>
 
@@ -214,28 +146,22 @@ In TUI and RPC, **Automatic sync** can authorize a shutdown push when sessions a
 
 ### Opt-in automatic transfer
 
-**Settings → Startup transfer** controls the separate per-setup `sync.automaticTransfer` boolean, which defaults to `false`. It authorizes one conflict-free startup transfer at a validated idle boundary in TUI/RPC, including session replacement and `/reload`. Busy startup waits for `agent_settled`; foreground commands, a new agent run, replacement, and shutdown cancel and drain owned work. Changing the setting affects authorization immediately; enabling it schedules the next attempt on the next session start. There is no watcher or polling loop.
+Enable **Settings → Startup transfer** separately for each setup that may transfer without a prompt. The next TUI or RPC session start (including replacement or `/reload`) can trigger one transfer when Pi is idle. This is not continuous sync.
 
-A baseline and matching authoritative content list are required. First-source choice, changed selection, missing established remote, secrets, and real conflicts remain review barriers. Automatic transfer requires conditional or lease-protected publication: Git, verified WebDAV, and R2/S3 with verified conditional writes are supported. The existing **Automatic sync** setting and shutdown policy are unchanged when this new opt-in is absent.
+First establish a baseline and a matching content list with a reviewed sync. Resolve changes in selection, missing snapshots, secrets, and conflicts manually. Storage must support lease-protected or verified conditional publication.
 
-Unchanged automatic transfers use a read-only fast path after a fresh head read and verified baseline/cache checks, avoiding snapshot downloads and baseline rewrites. Recovery, partial-sync, legacy, and uncertain cases keep the full path. See [unchanged transfer conditions](./skills/configure-pi-sync/references/configuration.md#unchanged-transfer-fast-path).
+After local resources change, reload or restart when ready; explicitly resume newly pulled conversations. If an older journal cannot verify a settings or session directory change, preserve the backup rather than downgrading. See [merge safety and recovery](./docs/merge-implementation-audit.md).
 
-Successful transfers show one summary. They do not reload resources, activate extension code, or rewrite model context. After local resources change, reload or restart when ready; newly pulled conversations still require explicit resume. Reviewed directional settings/session-root transitions record both roots and verified settings evidence so interrupted apply can recover before or after settings installation. Older pending journals without transition evidence retain their original root-ownership checks and may require reviewed recovery; preserve their backups rather than downgrading. See [merge safety and recovery](./docs/merge-implementation-audit.md) for journal boundaries, external-writer limits, and downgrade guidance.
+### Merge and partial sync
 
-**Settings → Merge settings fields** controls the per-setup `sync.mergeSettings` opt-in, default **Off**. It combines independent global `settings.json` fields, not arbitrary JSON or keybindings. Missing/corrupt ancestors, unsupported syntax, and incompatible fields retain whole-transfer review. Sensitive accepted content is cached privately under the denied state root; disabling does not delete evidence.
+- Use **Merge settings fields** for independent fields in global `settings.json`, not arbitrary JSON or keybindings. Disabling it does not delete cached sensitive content.
+- Configure **Machine-local fields** consistently on every receiving machine. Changing these rules requires a separately confirmed force direction even with `--yes`. Old remote history is **not erased**. Review [settings merge and local fields](./skills/configure-pi-sync/references/configuration.md#settings-field-merge-and-machine-local-fields) for version requirements and migration.
+- Before enabling **Content merge / partial progress**, check format compatibility with older clients. A clean text merge is **not a semantic correctness guarantee**. Review divergent session histories manually.
+- Use partial sync to advance independent paths while keeping unresolved versions on both sides. Choose **Review unresolved conflicts** (`/sync conflicts`) to review private versions and resolve a whole group. Resolve outstanding groups before ordinary push, pull, or rollback; force a direction only after reviewing the consequences. See [content merge and partial recovery](./docs/content-merge-audit.md).
 
-**Settings → Machine-local fields** edits explicit `sync.localFields` root field names for global `settings.json` (default none). Excluded values and absence stay local; future portable snapshots omit them. An explicit array requires at least settings version 4 and snapshot version 2; agent-directory scope keeps settings version 7 or later and snapshot version 5. Nonempty rules require `settings.json` in `sync.include` only for selected-path setups. All receiving machines must configure compatible rules. Additions/removals require a separately confirmed force-direction migration, even with `--yes`; old remote history is **not erased**. See [settings merge and local fields](./skills/configure-pi-sync/references/configuration.md#settings-field-merge-and-machine-local-fields) for formats, compatibility and recovery.
+For status labels and optional [Pi Statusline integration](https://github.com/narumiruna/pi-extensions/blob/main/packages/pi-statusline/docs/extension-status-protocol.md), see [Status display](./skills/configure-pi-sync/references/configuration.md#status-display).
 
-**Settings → Content merge / partial progress** controls independent `sync.mergeContent` and `sync.partialSync` opt-ins, both default **Off**. Saving opts into at least settings version 5; partial publications use snapshot version 3 for selected paths, version 4 with selected-path exclusions, or version 5 for agent-directory scope. Older readers must refuse unsupported formats. Supported Markdown/plain-text resources merge bounded independent line edits without Git or conflict markers. Diff grids and hunk comparisons share an eight-million-work-unit budget across the operation and its retries; exhausted paths remain conflicts for review. Same-session reconciliation only accepts validated complete byte-prefix extensions; divergent histories and the loaded session require review. A syntactically clean text merge is **not a semantic correctness guarantee**.
-
-Partial sync keeps each side's unresolved versions, preserves their previous accepted hashes/ancestors, and advances only independent paths. Resource/collision dependency groups are withheld together, including local-only files, never represented as deletion. The conditional **Review unresolved conflicts** action, or `/sync conflicts`, opens exact private versions on request and resolves one freshly validated whole group. Automatic pushes, non-forced push/pull, and rollback refuse unresolved groups; use group review or an explicit manual push/pull force direction instead. Artifacts remain below the denied state root, with stable conflict identity and at most 32 proven-completed records retained; unresolved or unrecognized evidence is never automatically pruned. Failed attempts release only newly created artifacts whose inode/content ownership and lack of state/journal references are verified. See [content merge and partial recovery](./docs/content-merge-audit.md).
-
-**Settings → Show sync status** defaults to **On**. Turning it Off immediately clears and suppresses pi-sync status text for background checks, transfers, and review attention; widgets and notifications remain available.
-
-With a footer that supports the [public semantic status protocol](https://github.com/narumiruna/pi-extensions/blob/main/packages/pi-statusline/docs/extension-status-protocol.md), Pi Statusline shows short static markers for checking, transfers, and review. Configured icons remain effective. Native Pi footers, RPC observers, and older or absent consumers retain the existing readable raw status; Sync needs no other extension to operate. See [Status display](./skills/configure-pi-sync/references/configuration.md#status-display) for reason labels and unchanged recovery behavior.
-
-**Settings → Skip secret scan** defaults to **Off**; enable it only after reviewing the destination and selected content because it disables push scanning for every setup.
-See [Secret scanning](./skills/configure-pi-sync/references/configuration.md#secret-scanning) for the setting and its risks.
+### Example settings
 
 A minimal Git setup uses an existing private remote and keeps automatic sync off:
 
@@ -268,13 +194,6 @@ A minimal Git setup uses an existing private remote and keeps automatic sync off
 }
 ```
 
-The settings writer uses a private same-directory temporary file and rename (`0600` on POSIX), preserves unknown fields, and coordinates Pi Sync processes through a settings lock. The lock does not cover external editors. Use Settings for routine changes.
-Malformed, invalid, unsupported, symlinked, or concurrently changed documents remain untouched.
-Version 1, version 2, and non-empty unversioned settings require manual recovery rather than automatic migration.
-
-Adding `sessions` can upload prompts, tool output, paths, images, and secrets; interactive flows require a privacy acknowledgement.
-Startup checks report included-content differences without changing anything. Transfers retain their existing included-content policy checks instead of silently expanding local scope.
-
 ### Retired ignore-file policy
 
 **Breaking change:** Pi Sync no longer uses `.syncignore` or a custom rule file. It blocks retired settings, snapshots, and recovery records instead of guessing what to sync. Upgrading does not delete or convert existing settings, rule files, or remote history.
@@ -283,21 +202,21 @@ If only the remote snapshot or last accepted sync is blocked, keep your setup an
 
 ### Legacy path rules
 
-For selected-path setups, **Settings → Excluded paths** edits `sync.exclude` rules that win over `include`; saving opts into at least settings version 6 and snapshot version 4. For directory scope, **Settings → Agent directory scope** also edits `reinclude` and session opt-in. Excluded local files remain untouched, including on rollback. New publications omit matching remote paths, but old history is **not erased**. Removing rules can expose or replace content. See [Excluded paths](./skills/configure-pi-sync/references/configuration.md#excluded-paths) for syntax, review, and recovery.
+Use **Settings → Excluded paths** for selected paths or **Settings → Agent directory scope** for directory rules. Excluded local files stay in place, even on rollback. New publications omit matching paths, but old history is **not erased**. Removing rules can expose or replace content. See [Excluded paths](./skills/configure-pi-sync/references/configuration.md#excluded-paths) for syntax, compatibility and recovery.
 
 The [exclude policy safety audit](./docs/exclude-policy-audit.md) maps implementation boundaries to regression coverage.
 
 ### Transfer size limits
 
-In **/sync → Settings**, use **Max file size** and **Max directory size** for the current setup. Both default to **Off**. Enter `Off` or a positive whole number of MiB. Pi Sync checks the uncompressed bytes selected for each new local apply or remote publication. A directory limit counts all included files below that directory, not the entire sync root. A failure stops the transfer instead of skipping files, even for automatic transfers or with `--force` or `--yes`.
+In **/sync → Settings**, set **Max file size** or **Max directory size** for the current setup. Enter `Off` or a positive whole number of MiB. Allow for uncompressed sizes, including nested files in each directory, not the entire sync root. Exceeding a limit blocks the transfer rather than skipping files, even with `--force` or `--yes`.
 
 **Before enabling either limit, close or upgrade older Pi processes that use this agent directory.** Enabling a limit upgrades an older local `pi-sync.json` to version 9. Older processes refuse the entire document, even for other setups. Turning both limits Off does not downgrade the file. Remote peers need no upgrade for this setting alone; it does not change snapshots.
 
-A save applies to subsequent transfer attempts. It neither starts a transfer nor grants automatic permission. If blocked, inspect `/sync diff`, narrow the selection with [path exclusions](#legacy-path-rules), then review a Push or Pull from the side that has the version you want. See [Transfer size limits](./skills/configure-pi-sync/references/configuration.md#transfer-size-limits) for the manual settings fields, an example, and recovery guidance.
+If blocked, inspect `/sync diff`, narrow the selection with [path exclusions](#legacy-path-rules), then review a Push or Pull from the side that has the version you want. See [Transfer size limits](./skills/configure-pi-sync/references/configuration.md#transfer-size-limits) for the manual settings fields, an example, and recovery guidance.
 
 ### Scan limits
 
-If the agent-directory scan exceeds 64 MiB, open **Settings → Agent directory scope** to exclude large files or folders you do not need to sync. Reopen the transfer review. A remote read does not change the local scan limit.
+If the agent-directory scan exceeds 64 MiB, open **Settings → Agent directory scope** to exclude large files or folders you do not need to sync. Reopen the transfer review.
 
 Read the [settings reference](./skills/configure-pi-sync/references/configuration.md) for complete S3/R2, Git, and WebDAV examples, backend fields, content policy, legacy paths, and recovery steps.
 
@@ -309,56 +228,32 @@ The skill explains settings and uses summarized evidence for troubleshooting. It
 
 ## 💬 Commands
 
-| Command | Purpose |
-| --- | --- |
-| `/sync` | Set up storage, manage synced content, and review sync operations or recovery. |
-| `/sync help` | Show command usage. |
-| `/sync daemon [legacy-arguments]` | Show [retirement guidance](./docs/daemon-retirement.md), including when invoked with old subcommands. Does not inspect, stop, or start a process. |
-| `/sync use <setup>` | Switch the active local sync setup, following its switch policy. |
-| `/sync init` | Create a local configuration template. |
-| `/sync files` | Open the current setup’s path selection or agent-directory rules in TUI. |
-| `/sync diff` | Inspect changed files and open individual text diffs in TUI; show a file summary in RPC. No transfer. |
-| `/sync conflicts` | Review private unresolved dependency groups and choose local or remote group versions after fresh validation. |
-| `/sync push` | Publish local content to remote storage. |
-| `/sync pull` | Back up local content, then apply the remote snapshot. |
-| `/sync sync` | Review and merge changes without model assistance; initial source and policy changes retain separate reviews. |
-| `/sync history` | Browse remote snapshots, review a rollback in TUI, or confirm WebDAV history repair when offered. |
-| `/sync rollback <snapshot-id>` | Back up local content, apply a historical snapshot, and republish it remotely. |
-| `/sync migrate-state` | Migrate the legacy local state directory. |
-| `/sync unlock --stale` | Recover an abandoned local lock after guarded ownership checks. |
+Use `/sync` in TUI or RPC and `/sync help` for syntax. Print and JSON modes cannot show the required prompts. RPC settings preferences and included-content reviews are read-only.
 
-All routes support TUI and RPC; RPC settings and included-content screens are read-only.
-Print and JSON modes reject `/sync`.
-Except for the retirement guidance route, unknown commands or flags, trailing values, and missing setup or snapshot values are rejected, including the former version 2 setup-addressing flag.
+- For manual setup, start with `/sync init`. Use `/sync use <setup>` to switch setups and `/sync files` to review selection. To inspect another setup without switching, try `/sync diff --setup home`.
+- Review `/sync diff` before a two-way `/sync sync` or a directional `/sync push` or `/sync pull`. Use `/sync conflicts` for unresolved groups.
+- Find the full ID in `/sync history` before `/sync rollback <snapshot-id>`. Rollback both replaces local content and republishes the historical snapshot.
 
-- `--setup <name>` targets a setup without switching it on `files`, `diff`, `conflicts`, `push`, `pull`, `sync`, `history`, and `rollback`.
-- `--yes` (alias: `-y`) skips confirmation on `push`, `pull`, `sync`, `rollback`, and `migrate-state`; use only after reviewing the affected content.
-- `--force` lets `push` or `pull` accept content conflicts without disabling backend concurrency protection. It is also accepted by `sync`, which still requires a direction choice for divergent content, and by `rollback` for compatibility. For legacy path policies, explicit forced directions can also resolve an interrupted merge after a fresh review, archiving its old journal instead of restoring old bytes.
-- `--stale` is accepted only by `unlock` and is required to remove a stale lock.
+Push publishes data externally; Pull can replace or delete local files. Use `--yes` (`-y`) only after reviewing the affected content. For divergent changes, choose a direction explicitly: `--force` on `sync` does not choose for you. Review [Settings](#-settings) and [Manager, conflicts, and recovery](#-manager-conflicts-and-recovery) before forcing a direction, skipping confirmation, or removing a lock.
 
-Push and rollback publish data externally; pull and rollback can replace or delete local managed files.
-Review [Settings](#-settings) for included-content privacy and [Manager, conflicts, and recovery](#-manager-conflicts-and-recovery) before forcing a direction, skipping confirmation, or removing a lock.
+The retired `/sync daemon` command only shows [migration guidance](./docs/daemon-retirement.md); it cannot stop an old process.
 
 ### Migrating from the retired check commands
 
 **Breaking change:** `/sync status`, `/sync doctor`, `/sync config`, and the **Check remote status** and **Diagnostics** menu actions are gone. Entering the old commands shows migration advice without contacting storage. Use **/sync → Settings** to review sync setups and storage connections, **View differences** or `/sync diff` to compare files, and the Debug tool below for baseline-relative checks. A read does not verify write access. For a missing WebDAV history entry, open **History** and review **Repair active snapshot history**. No settings conversion is required.
 
+<a id="-tools"></a>
+
 ## 🛠️ Tools
 
-Start Pi or use `/reload` with [Debug mode](#debug-mode) enabled in TUI or RPC to make `pi_sync_debug` available. Pi's tool allowlist still applies. The model can call it directly or use `tools.pi_sync_debug({ action: "latest" })` in `codemode` on Pi versions that support it. In `codemode.mode: "only"`, it is available only through scripts. It is not available in print or JSON.
+With [Debug mode](#debug-mode) enabled in TUI or RPC, Pi's tool allowlist still applies. The model can call `pi_sync_debug` directly or use `tools.pi_sync_debug({ action: "latest" })` in `codemode` on Pi versions that support it. In `codemode.mode: "only"`, use scripts.
 
-- `latest` reads the most recent matching summary from the last 64 KiB of the private log. The result is historical; no record does not mean sync is clean. This action does not contact storage.
+- `latest` reads a recent summary from the private log without contacting storage. The result is historical; no record does not mean sync is clean.
 - `recheck` reads the current setup's remote storage and returns a summary to the model **without a confirmation prompt**. A legacy snapshot may need to be read to compare its content selection. Leave Debug mode off if you do not want the model to have this access.
 
-The tool returns bounded summaries, not raw log lines, credentials, paths, storage addresses, file contents, or raw errors. It does not publish, apply, probe writes, or repair History. Enabling the tool starts no new background checks.
+The model receives a summary, not raw logs, credentials, paths, or file contents. A read does not verify write access or repair History.
 
 ## 🔄 Backend and recovery model
-
-| Backend | Publication guarantee | Authentication | Remote path |
-| --- | --- | --- | --- |
-| Git | Exact expected-ref lease | Existing SSH/configured credential helper | `<branch>:<storage.path>` |
-| WebDAV | Verified strong conditional requests | Private settings username/app password | `<url>/<storage.path>` |
-| R2/S3 | Verified strong conditional requests | Private settings credentials | `<bucket>/<storage.path>` |
 
 Git requires Git 2.30 or newer and a SHA-1-format remote repository.
 HTTPS userinfo, URL passwords, local paths, `file`, `git`, `ext`, and remote-helper transports are rejected.
@@ -367,19 +262,23 @@ The private bare cache under `<agent-dir>/pi-sync/git/` is rebuildable.
 
 WebDAV requires HTTPS except loopback tests.
 URL credentials, query strings, fragments, unsafe redirects, weak/missing ETags, and ignored conditional headers fail closed.
-Pi Sync verifies conditional writes before publication. If a publication activates a snapshot but leaves its History entry missing, open **/sync → History** and choose **Repair active snapshot history** when offered. Confirm the exact setup and snapshot. The repair uses a temporary write/delete probe and adds the missing entry; it does not change the active snapshot or any local files. No repair runs automatically or through the Debug tool.
+If a publication activates a snapshot but leaves its History entry missing, open **/sync → History** and choose **Repair active snapshot history** when offered. Confirm the exact setup and snapshot. The repair uses a temporary write/delete probe and adds the missing entry; it does not change the active snapshot or any local files.
 
-S3/R2 requests reject redirects, including same-origin redirects; configure the canonical endpoint before syncing. Credentials and snapshot bodies are never forwarded to a redirect destination.
+For S3/R2, configure the canonical endpoint before syncing; even same-origin redirects are rejected. The server must honor `If-Match` and `If-None-Match: *` and rotate strong ETags. Credentials must allow read, write, and delete under the selected storage path for the publication probe. If cleanup fails, manually remove the reported key under `.pi-sync-probes/`. Bucket versioning may retain probe versions.
 
-S3/R2 publishes `latest.json` and history using ETag `If-Match`, or `If-None-Match: *` for first creation, then verifies the active pointer. Before each publication, an isolated `.pi-sync-probes/<random-id>` object verifies that the server rejects stale ETags and create-only writes to existing objects and rotates strong ETags. Credentials must allow read, write, and delete under the selected storage path; the probe is deleted even after cancellation. Missing/weak ETags, ignored conditions, and probe or cleanup failures stop publication. A failed cleanup reports the probe key for manual removal; bucket versioning may retain probe versions.
+Preserve a blocked transaction and its backup, close Pi, and review the private evidence before restoring selected paths. Malformed or unsupported journals are not disposable. Pi may have loaded resources before recovery, so reload or restart explicitly if loaded resources need to match restored files.
 
-Snapshot recovery is guarded: new journals record before/after images, older journals are retired only when their unchanged preimages are provable, and unrecognized bytes remain untouched for manual review. Known active session files are never restored during startup. Preserve a blocked transaction and its backup, close Pi, and review the private evidence before restoring selected paths; malformed/unsupported journals are not disposable. Pi may have loaded resources before lifecycle recovery, so reload or restart explicitly after recovery if loaded resources need to match the restored files.
+Pull and rollback save a backup in `backups/` under the [active state root](#migrate-local-state) before applying changes. See [Restore a local backup](#restore-a-local-backup) for local edits that were never published.
 
-Before pull or rollback, Pi Sync writes a backup under `<agent-dir>/pi-sync/backups/`. It leaves byte-identical regular files in place when their exact paths already match and no structural change is needed. It checks those files again before accepting the transfer. See [Restore a local backup](#restore-a-local-backup) for local edits that were never published.
-Snapshot apply and recovery require canonical agent and session paths. Preflight refuses parent aliases it detects because Pi's file queue uses different keys for existing and missing aliases. Node's path-based writes and deletes cannot prevent another process from replacing a parent directory after a check. Use directories you control, and pause tools that move or replace their directories during sync. Preserve any pending recovery evidence; an unresolved startup recovery barrier still blocks transfers. Old journals recorded under an alias require manual review because their exact root and target paths remain pinned. Changing the agent path alone does not authorize recovery or rewriting those journals.
-Apply preflights paths and checksums, journals mutations, and restores prior state only when current bytes match verified preimages or planned postimages. Unknown intermediate directory states and newer edits require review rather than a blind rollback. An interruption after replacement is armed can require manual recovery even if installation never ran; a later deletion of installed content is not treated as an unfinished remove.
-Pi's file queues coordinate writers in the current Pi process. Cross-process locks serialize Pi Sync settings saves and sync operations; writes to Pi's own `settings.json` also use Pi's settings lock. Pi Sync protects known active session files and blocks managed local writes while another registered Pi uses the same agent directory. Pull checks for other registered Pi processes before creating its backup. It checks again when it starts a protected write. Before applying a transfer, close the other Pi processes that use this directory and review `/sync diff`. If you usually keep several Pi windows open, leave **Startup transfer** off and run a reviewed transfer from the only open Pi. Protection starts when Pi Sync registers the session, not when Pi core first opens it. It does not detect every Pi process or exclude arbitrary editors. Close older Pi processes and pause other writers before applying a transfer. Hash-based journals cannot distinguish a later write of identical recorded bytes or provide an atomic check-and-write against those writers.
-Merged transfers instead retain a private publication/apply/baseline journal and roll forward only when the active remote candidate and every changed local preimage/postimage can be verified. A crash or uncertain publication is reconciled through `/sync sync` without blind republishing. If newer local or remote changes prevent reconciliation, preserve the evidence and review `/sync diff`. An explicitly reviewed `push --force` or `pull --force` can archive the old journal. Disabling automatic transfer does not undo completed transfers. Do not downgrade while a merge or snapshot recovery journal is pending.
+Use canonical agent and session paths in directories you control. Pi's file queue uses different keys for existing and missing aliases. Old journals recorded under an alias require manual review; changing the agent path alone does not authorize recovery or rewriting those journals.
+
+Before applying a transfer, close other Pi processes that use this directory and review `/sync diff`. Pi Sync blocks managed local writes while another registered Pi uses the same agent directory and protects known active sessions. Protection starts at registration, not when Pi core opens a session. If you usually keep several Pi windows open, leave **Startup transfer** off and run a reviewed transfer from the only open Pi.
+
+Pause other writers, especially tools that move or replace directories. Pi Sync cannot detect every Pi process or exclude arbitrary editors. Node's path-based operations cannot prevent parent replacement after a check. Hash-based journals cannot distinguish later writes of identical bytes or provide atomic check-and-write against external writers.
+
+Newer edits or an interrupted replacement can require manual recovery even if installation never ran. Do not assume missing content means a removal is unfinished.
+
+After a crash or uncertain merged publication, run `/sync sync` to reconcile the journal instead of blindly republishing. If newer local or remote changes prevent reconciliation, preserve the evidence and review `/sync diff`. An explicitly reviewed `push --force` or `pull --force` can archive the old journal instead of restoring old bytes. Disabling automatic transfer does not undo completed transfers. Do not downgrade while a merge or snapshot recovery journal is pending.
 
 Removing a local setup or connection never deletes remote data.
 
@@ -412,31 +311,26 @@ printf '%s\n' "$scratch/restored"
 
 Compare the extracted file with the current version. Keep any newer changes you need, then copy the verified file back to its original path. For a logical `sessions/` path, use the session directory from before Pull, not necessarily `<agent-dir>/sessions/`. Do not copy over a symlink, publish a local backup, or extract it wholesale over the agent directory. Remove the temporary copy after verifying your restored file.
 
-The operational state root is `<agent-dir>/pi-sync/`.
-An existing installation continues using `<agent-dir>/.pisync/` and shows migration guidance on startup; it is never moved merely because no sync is active.
-Close every other Pi process, then run `/sync migrate-state` and confirm the review (or pass `--yes` for an already reviewed RPC workflow).
-The command serializes against every upgraded state/cache user and atomically renames `.pisync/` only when no legacy sync lock or guard is active.
-Close Pi instances running older pi-sync versions during the migration because they do not understand the migration guard.
-If both roots exist, or either root is a symlink or non-directory, pi-sync refuses stateful work instead of merging, following, or deleting data.
+### Migrate local state
+
+New installations use `<agent-dir>/pi-sync/`. If you still use `<agent-dir>/.pisync/`, close every other Pi process, especially older versions that do not understand the migration guard. Run `/sync migrate-state` and confirm the review (or pass `--yes` for an already reviewed RPC workflow). If a legacy lock or guard is active, wait for it to clear.
+
+If both roots exist or either root is a symlink or non-directory, do not merge or delete data.
 Preserve both roots before manual recovery; with every Pi process closed and no destination conflict, rollback is an atomic rename from `pi-sync/` back to `.pisync/`.
 
 ## 🔒 Security and privacy
 
-- Canonical, legacy, temporary, and recovery settings paths are denied from snapshots; both `pi-sync/` and `.pisync/` state roots are permanently denied.
-- Push scans managed local content for common secret patterns unless the user explicitly enables **Skip secret scan**.
-- Remote snapshot references, checksums, paths, manifests, response sizes, and publication revisions are validated.
-- Symlink parents, path escapes, duplicate paths, and unsafe file/directory replacement fail before local mutation.
-- Live locks block mutation; stale recovery rechecks process and guard ownership.
-- Cancellation aborts preparation and dialogs.
-  Publication/apply commit boundaries finish with bounded signals and report ambiguous outcomes explicitly.
-- Terminal-bound names, paths, metadata, and errors are control-character sanitized.
+Agent-directory sync excludes Pi login credentials, project trust, and Pi Sync state. It can still include private files that secret scanning cannot identify. Adding `sessions` can upload prompts, tool output, paths, images, and secrets. Review the content and use a trusted destination.
+
+Enable **Settings → Skip secret scan** only after reviewing the destination and selected content because it disables push scanning for **every setup**. See [Secret scanning](./skills/configure-pi-sync/references/configuration.md#secret-scanning).
+
+Cancellation is not an undo operation. If publication or apply may already have started, check the outcome and preserve any recovery evidence before retrying.
 
 ## ♿ Terminal accessibility
 
 Pi exposes terminal components rather than a semantic or ARIA tree.
 Release checks cover textual state, keyboard operation, Escape and Back behavior, control escaping, and narrow rendering.
-Critical meaning appears in text such as `(current)`, `Review needed`, `No startup transfer`, `Warning`, `Invalid`, `Saved`, `Cancelled`, and `Applied`.
-Color is supplementary. The attention widget's mouse control changes only its presentation; `/sync` provides keyboard access to review actions.
+Color is supplementary. Use `/sync` for keyboard access to review actions.
 
 ## 🔎 Keywords
 
