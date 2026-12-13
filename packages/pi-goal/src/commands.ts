@@ -86,7 +86,6 @@ export class GoalCommandController {
     this.runtime.clearGoalRecovery();
     this.runtime.clearBudgetWrapUp();
     this.runtime.clearStaleGoalToolCallBlock();
-    this.runtime.completionSummary.cancelPending();
     this.runtime.activeGoal = createGoal(objective, tokenBudget, currentTokenTotal(ctx));
     const startedGoal = this.runtime.activeGoal;
     onActivated?.(startedGoal);

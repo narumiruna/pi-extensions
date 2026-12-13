@@ -296,12 +296,11 @@ export function registerGoalLifecycle(
       if (message.customType === GOAL_CONTRACT_MESSAGE_TYPE) return;
       if (message.customType === SUMMARY_MESSAGE) {
         runtime.beginAgentRun(null, undefined);
-        if (runtime.activeGoal || !runtime.settings.completionSummary.enabled || !report.start(message)) {
-          abortCurrentTurn(ctx);
-        }
+        report.start(message, !runtime.activeGoal && runtime.settings.completionSummary.enabled);
         return;
       }
-      if (!report.running || report.running.lastTurn) report.reset();
+      if (report.stale || (report.running && !report.running.lastTurn)) return;
+      report.reset();
       if (runtime.isActiveBudgetWrapUpMessage(message)) return;
       if (runtime.activeGoal?.waiting) runtime.clearGoalWait(ctx, runtime.activeGoal.id);
       if (runtime.guardAbortGoalId === runtime.activeGoal?.id) {
@@ -341,7 +340,7 @@ export function registerGoalLifecycle(
 
   pi.on("context", (event, ctx) => {
     if (!sessionActive) return;
-    if (report.running?.lastTurn === "tools") abortCurrentTurn(ctx);
+    if (report.stale || report.running?.lastTurn === "tools") abortCurrentTurn(ctx);
     const keptMessages = event.messages.filter(
       (message) => report.keepMessage(message) && runtime.keepBudgetWrapUpMessage(message),
     );

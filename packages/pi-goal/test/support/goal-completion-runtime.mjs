@@ -10,7 +10,88 @@ import {
   waitForSettlement,
 } from "./goal-runtime-harness.mjs";
 
+async function replacementDuringStartup() {
+  const restored = [];
+  const requests = [];
+  let replaced = false;
+  const h = await createSummaryHarness(
+    [completionResponse, completionResponse, fauxAssistantMessage("New Goal report.")].map((response) => (context) => {
+      requests.push(context.messages.map(modelMessageText));
+      return typeof response === "function" ? response(context) : response;
+    }),
+    undefined,
+    (pi) => {
+      pi.on("before_agent_start", async (event) => {
+        if (event.message?.customType !== "goal-summary" || replaced) return;
+        replaced = true;
+        await h.session.prompt("/goal New objective");
+      });
+    },
+  );
+  try {
+    await h.session.bindExtensions({
+      mode: "tui",
+      abortHandler: () => {
+        const { steering, followUp } = h.session.clearQueue();
+        restored.push(...steering, ...followUp);
+        void h.session.abort();
+      },
+    });
+    await h.session.prompt("/goal Original objective");
+    await waitForSettlement(h, "replacement during report startup");
+    assert.equal(restored.length, 0, "Pi must not return the new Goal to the editor");
+    assert.equal(requests.length, 3);
+    assert.ok(!requests[1].some((text) => text.includes("<summary_template>")));
+    assert.equal(
+      requests[1].filter((text) => text.startsWith("Goal mode is active.") && text.includes("New objective")).length,
+      1,
+    );
+    assert.ok(requests[2].some((text) => text.includes("<completed_objective>New objective</completed_objective>")));
+    assert.equal(persistedGoalStatus(h.session), null);
+  } finally {
+    await h.cleanup();
+  }
+}
+
+async function attachmentDuringStartup() {
+  const requests = [];
+  const probe = (context) => {
+    requests.push(context.messages.map(modelMessageText));
+    return fauxAssistantMessage(fauxToolCall("budget_probe", {}));
+  };
+  const h = await createSummaryHarness(
+    [completionResponse, probe, probe, fauxAssistantMessage("Probe complete.")],
+    undefined,
+    (pi) => {
+      pi.on("before_agent_start", (event) => {
+        if (event.message?.customType !== "goal-summary") return;
+        const message = { customType: "probe-request", content: "Run the probe.", display: false };
+        pi.sendMessage({ ...message, content: "Run a new task." }, { triggerTurn: true, deliverAs: "followUp" });
+        return { message };
+      });
+    },
+  );
+  try {
+    await h.session.prompt("/goal Finish before custom input");
+    await waitForSettlement(h, "custom message during report startup");
+    assert.ok(requests[0].includes("Run the probe."));
+    assert.ok(requests[0].some((text) => text.includes("<summary_template>")));
+    assert.ok(!requests[0].includes("Run a new task."));
+    assert.ok(requests[1].includes("Run a new task."));
+    assert.ok(!requests[1].some((text) => text.includes("<summary_template>")));
+    assert.deepEqual(
+      h.session.messages.filter((message) => message.toolName === "budget_probe").map((message) => message.isError),
+      [true, false],
+    );
+    assert.equal(persistedGoalStatus(h.session), null);
+  } finally {
+    await h.cleanup();
+  }
+}
+
 export async function completionSummaryScenario() {
+  await replacementDuringStartup();
+  await attachmentDuringStartup();
   const template = (await readFile(new URL("../../templates/summary.md", import.meta.url), "utf8"))
     .replace(/\r\n/g, "\n")
     .trimEnd();

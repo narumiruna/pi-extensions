@@ -54,15 +54,19 @@ export class CompletionSummary {
   private pending?: Completion & { ready: boolean };
   private requestedId?: string;
   running?: { goalId: string; lastTurn?: "tools" | "response" };
+  stale = false;
 
   cancelPending() {
+    const requested = this.requestedId !== undefined;
     this.pending = undefined;
     this.requestedId = undefined;
+    return requested;
   }
 
   reset() {
     this.cancelPending();
     this.running = undefined;
+    this.stale = false;
   }
 
   accept(completion: Completion) {
@@ -115,12 +119,12 @@ export class CompletionSummary {
     }
   }
 
-  start(message: { details?: unknown }) {
+  start(message: { details?: unknown }, eligible: boolean) {
     const id = (message.details as { goalId?: unknown } | undefined)?.goalId;
-    if (!this.requestedId || id !== this.requestedId) return false;
-    this.running = { goalId: this.requestedId };
+    const requestedId = this.requestedId;
     this.requestedId = undefined;
-    return true;
+    this.running = eligible && requestedId && id === requestedId ? { goalId: requestedId } : undefined;
+    this.stale = !this.running;
   }
 
   keepMessage(message: { role: string; customType?: string; details?: unknown }) {

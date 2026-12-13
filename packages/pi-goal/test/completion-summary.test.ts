@@ -164,9 +164,10 @@ test("a deferred report superseded by a new Goal cannot claim its tools or conte
   await f.mock.commands.get("goal")?.handler("Work on something else", f.ctx);
   const message = { role: "custom", ...(dispatch.message as object) };
   f.emit("message_start", { message });
-  assert.equal(aborts, 1);
+  assert.equal(aborts, 0);
   assert.equal(f.emit("tool_call", { toolName: "read" }), undefined);
   const context = f.emit("context", { messages: [message] }) as { messages: unknown[] };
+  assert.equal(aborts, 1);
   assert.ok(!context.messages.includes(message));
   f.emit("agent_end", { messages: [{ role: "assistant", stopReason: "aborted" }] });
   f.settle(true);

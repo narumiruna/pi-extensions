@@ -40,8 +40,8 @@ export async function createHarness(
   );
 }
 
-export function createSummaryHarness(responses, goalSettings) {
-  return createRuntime(generatedPath, responses, {}, undefined, goalSettings, {});
+export function createSummaryHarness(responses, goalSettings, registerObserver) {
+  return createRuntime(generatedPath, responses, {}, undefined, goalSettings, {}, undefined, registerObserver);
 }
 
 async function createRuntime(
