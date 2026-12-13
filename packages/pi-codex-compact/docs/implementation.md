@@ -41,12 +41,23 @@ prompt and tool declarations. Replaying that transcript directly avoids a second
 Checkpoint projection runs in `context_with_system` so later prompt and tool updates stay at
 their original positions instead of changing the prefix on every update.
 
+A `before_agent_start` handler can force a prompt without changing the saved transcript.
+Pi shares the prompt options between handlers. The extension keeps a weak reference so it
+can see later handlers' changes without retaining the options if startup fails. At the first
+`agent_start`, it checks whether `forceSystemPrompt` is set and keeps only that flag until
+settlement. Retries and model changes within a run do not clear Pi's override.
+For this run, Remote V2 uses `ctx.getSystemPrompt()` and the current transcript tools in one
+leading system message, even when the forced text is empty or matches the saved prompt.
+Ordinary prompt updates still replay in place. This does not reproduce request-only tool
+filtering by `prepareLoadout` or arbitrary provider payload changes by other extensions.
+
 Remote V2 normally uses SSE. On the built-in ChatGPT Codex route, if the last work response
 for this model reported `image.context_compression: "enabled"` and the transcript contains tool
 images, it requests WebSocket instead. [Changing transport can change how tool images are encoded](https://developers.openai.com/api/docs/guides/prompt-caching#switching-between-websocket-and-http-with-tool-images)
 and break prefix reuse. The ChatGPT endpoint rejects an explicit `image` parameter over HTTP.
 Pi owns the socket and any pre-stream fallback to SSE. Both paths require a completed response
-and one distinct, bounded checkpoint. Only the model ID is remembered, in memory.
+and one distinct, bounded checkpoint. On HTTP fallback, the extension validates the SSE stream
+instead of counting its parsed events again. Only the model ID is kept for image routing.
 
 To verify hosted behavior, use an entitled account and a disposable synthetic session. Check
 that the server accepts the checkpoint and that continuation uses the retained context. Inspect
@@ -97,9 +108,13 @@ Ordinary requests preserve their prefix after each compaction and append the con
 
 ## OAuth rejection state
 
-Later compactions skip the rejected operation while compatible checkpoint replay remains enabled, even with fallback notifications off. Rejections are isolated by session manager and provider/model/API/profile/protocol plus the configured and dispatched endpoint origin/path (and Azure's `api-version`). Pi/provider authentication and request preparation still run to resolve the effective backend; rejected dispatches stop before network work. Changing the resolved compaction protocol (including selecting Context Management) or the backend permits a new attempt. Switching back remains paused.
+Later compactions skip the rejected operation while compatible checkpoint replay remains enabled, even with fallback notifications off. Rejections are isolated by session manager and provider/model/API/profile/protocol plus the configured and dispatched endpoint origin/path (and Azure's `api-version`). Pi/provider authentication and request preparation still run to resolve the effective backend; rejected dispatches stop before network work. Changing the resolved compaction protocol or configured route permits a new attempt. An endpoint-specific rejection does not block a new SSE endpoint. Switching back remains paused.
 
-Session start, `/reload`, resume, fork, replacement, and shutdown clear rejection state. The first 128 rejected identities are retained until reset; further identities follow ordinary failure handling without evicting earlier ones. The menu reports the last observed dispatch identity, which is rechecked at the next compaction. URL credentials and query secrets are excluded; non-Azure query routing changes, header-/body-only backend changes, and credentials on an otherwise unchanged route require `/reload` to retry. State is temporary, not a settings write or an entitlement cache.
+Session start, `/reload`, resume, fork, replacement, and shutdown clear rejection state. The first 128 rejected identities are retained until reset; further identities follow ordinary failure handling without evicting earlier ones.
+
+WebSocket can report a rejection before any HTTP endpoint is observed. This pauses the configured route for both transports. A blocked SSE attempt can update the last observed endpoint but cannot clear that pause. The menu and WebSocket check both the configured route and its last observed endpoint. SSE checks the configured route and the actual dispatch endpoint.
+
+URL credentials and query secrets are excluded; non-Azure query routing changes, header-/body-only backend changes, and credentials on an otherwise unchanged route require `/reload` to retry. State is temporary, not a settings write or an entitlement cache.
 
 ## Pi and Codex ownership boundary
 

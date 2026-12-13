@@ -38,8 +38,6 @@ export async function requestRemoteCompactionV2(request: RemoteCompactionRequest
     });
   };
 
-  // A WebSocket response bypasses fetch. If Pi falls back to HTTP, keep using
-  // the inspected SSE stream and its byte limit instead of counting it twice.
   const socket = request.transport === "websocket" ? createCompactionCollector() : undefined;
   let socketBytes = 0;
   const stream = request.provider.stream(request.model, normalizeContext(request.context), {

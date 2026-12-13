@@ -73,7 +73,6 @@ function compactionItemKey(item: JsonObject): string {
   });
 }
 
-/** Shared validation for provider WebSocket events and decoded SSE frames. */
 export function createCompactionCollector(maxItemBytes?: number) {
   let completedResponse: JsonObject | undefined;
   const items = new Map<string, JsonObject>();

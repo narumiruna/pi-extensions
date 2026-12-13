@@ -97,7 +97,7 @@ type=rejected_by_hardened_oauth_boundary
 message=This ChatPass credential is not authorized for the requested operation.
 ```
 
-A rejection can pause that operation for the session route without blocking compatible checkpoint replay. See [checkpoint recovery](#checkpoint-recovery). The menu's route is not an entitlement check, and forcing Remote V2 is not a verified workaround.
+A rejection can pause that operation for the session route without blocking compatible checkpoint replay. Switching between WebSocket and SSE does not clear a route pause. See [checkpoint recovery](#checkpoint-recovery). The menu's route is not an entitlement check, and forcing Remote V2 is not a verified workaround.
 
 `/reload` or a new session clears the pause, not the underlying permission issue. Re-login or upgrading Pi is not a guaranteed remedy. See OpenAI's [inference](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference) and [errors and recovery](https://developers.openai.com/siwc/token-sharing-open-source/errors-and-recovery) guidance, plus the [route-pause details](./docs/implementation.md#oauth-rejection-state).
 

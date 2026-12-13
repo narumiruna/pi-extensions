@@ -1,6 +1,7 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import type { Api, Context, Model, Tool } from "@earendil-works/pi-ai";
+import { type Api, type Context, getCurrentTools, type Model, type Tool } from "@earendil-works/pi-ai";
 import {
+  type BeforeAgentStartEvent,
   buildSessionContext,
   convertToLlm,
   type ExtensionAPI,
@@ -148,6 +149,11 @@ function sessionStillOwned(ctx: ExtensionContext, sessionId: string, signal: Abo
   return !signal.aborted && ctx.sessionManager.getSessionId() === sessionId;
 }
 
+type CodexRequestState = {
+  compressedImageModel?: string;
+  forcePrompt?: boolean;
+};
+
 async function compactRemotely(
   pi: ExtensionAPI,
   event: SessionBeforeCompactEvent,
@@ -157,7 +163,7 @@ async function compactRemotely(
   rejected: RejectedRoutes,
   isCurrent: () => boolean,
   ownsStatus: () => boolean,
-  compressedImageModel: string | undefined,
+  { compressedImageModel, forcePrompt }: CodexRequestState,
   fetch?: typeof globalThis.fetch,
 ) {
   const model = ctx.model;
@@ -231,12 +237,25 @@ async function compactRemotely(
     }
     const codexV2 = route.protocol === "remote-v2" && model.api === "openai-codex-responses";
     const messages = convertToLlm(current.messages);
-    // Pi's transcript already carries the prompt and tool deltas. Supplying both
-    // again makes normalizeContext prepend a second, different system message.
-    const context: Context =
-      codexV2 && messages[0]?.role === "system" ? { messages } : { systemPrompt, messages, tools: activeTools(pi) };
-    // Codex HTTP and WebSocket can encode the same tool images differently.
-    // ChatGPT rejects explicit image.context_compression on HTTP requests.
+    let context: Context;
+    if (!codexV2 || messages[0]?.role !== "system") {
+      context = { systemPrompt, messages, tools: activeTools(pi) };
+    } else if (forcePrompt && systemPrompt !== undefined) {
+      const toolsAdded = getCurrentTools(messages);
+      context = {
+        messages: [
+          {
+            role: "system",
+            content: systemPrompt,
+            timestamp: messages[0].timestamp,
+            ...(toolsAdded.length ? { toolsAdded } : {}),
+          },
+          ...messages.filter((message) => message.role !== "system"),
+        ],
+      };
+    } else {
+      context = { messages };
+    }
     const useSocket =
       codexV2 &&
       !fetch &&
@@ -247,8 +266,7 @@ async function compactRemotely(
         (message) => message.role === "toolResult" && message.content.some((part) => part.type === "image"),
       );
     if (useSocket) {
-      // Socket requests do not pass through the injected fetch boundary.
-      paused = rejected.hasObserved(publicRouteKey);
+      paused = rejected.isPaused(publicRouteKey);
       if (paused) throw new Error("Remote compaction route is paused after an OAuth operation rejection");
       remoteAttempted = true;
     }
@@ -283,7 +301,7 @@ async function compactRemotely(
         routeKey = rejectionRouteKey(model, route, endpoint);
         endpointObserved = true;
         rejected.observe(publicRouteKey, routeKey);
-        paused = rejected.has(routeKey) || rejected.has(publicRouteKey);
+        paused = rejected.isPaused(publicRouteKey, routeKey);
         if (paused) {
           // Cancel only the remote subrequest, including adapter-owned retries.
           // Keep the parent compaction signal available for checkpoint recovery.
@@ -448,13 +466,18 @@ export function createCodexCompactExtension(
         entryId?: string;
       };
     };
-    type Owner = {
+    type Owner = CodexRequestState & {
       controller: AbortController;
       rejected: RejectedRoutes;
       sessionId: string;
-      compressedImageModel?: string;
+      pendingPrompt?: WeakRef<BeforeAgentStartEvent["systemPromptOptions"]>;
       operation?: AbortController;
       run?: ContinuationRun;
+    };
+    const clearRun = (owner: Owner) => {
+      owner.run = undefined;
+      owner.pendingPrompt = undefined;
+      owner.forcePrompt = undefined;
     };
     const owners = new WeakMap<object, Owner>();
     const ownerFor = (ctx: ExtensionContext): Owner => {
@@ -498,7 +521,7 @@ export function createCodexCompactExtension(
           isPaused: () => {
             const route = resolveCompactionRoute(ctx.model, settingsRuntime.get().settings);
             return (
-              !!ctx.model && route.kind === "remote" && owner.rejected.hasObserved(rejectionRouteKey(ctx.model, route))
+              !!ctx.model && route.kind === "remote" && owner.rejected.isPaused(rejectionRouteKey(ctx.model, route))
             );
           },
           hasCheckpoint: () => hasActiveCheckpointClaim(ctx.sessionManager.getBranch()),
@@ -558,9 +581,19 @@ export function createCodexCompactExtension(
 
     // before_agent_start follows pre-prompt compaction and runs once per user run,
     // unlike agent_start, which also fires for Pi retries and our continuation.
-    pi.on("before_agent_start", (_event, ctx) => {
+    pi.on("before_agent_start", (event, ctx) => {
       const owner = ownerFor(ctx);
-      if (!owner.controller.signal.aborted) owner.run = { used: false };
+      if (owner.controller.signal.aborted) return;
+      owner.run = { used: false };
+      owner.pendingPrompt = event.systemPromptOptions && new WeakRef(event.systemPromptOptions);
+      owner.forcePrompt = false;
+    });
+
+    pi.on("agent_start", (_event, ctx) => {
+      const owner = owners.get(ctx.sessionManager);
+      if (!owner?.pendingPrompt) return;
+      owner.forcePrompt = owner.pendingPrompt.deref()?.forceSystemPrompt !== undefined;
+      owner.pendingPrompt = undefined;
     });
 
     pi.on("provider_stream_event", (event, ctx) => {
@@ -575,6 +608,7 @@ export function createCodexCompactExtension(
     pi.on("session_before_compact", (event, ctx) => {
       const owner = ownerFor(ctx);
       const run = owner.run;
+      const forcePrompt = owner.forcePrompt;
       if (run) run.pending = undefined;
       cancelOperation(ctx);
       const operation = new AbortController();
@@ -589,6 +623,7 @@ export function createCodexCompactExtension(
         const currentSettings = settingsRuntime.get().settings;
         const currentRoute = resolveCompactionRoute(ctx.model, currentSettings);
         return (
+          owner.forcePrompt === forcePrompt &&
           JSON.stringify(currentSettings) === JSON.stringify(settings) &&
           (key === undefined ||
             (!!ctx.model && currentRoute.kind === "remote" && rejectionRouteKey(ctx.model, currentRoute) === key))
@@ -603,7 +638,7 @@ export function createCodexCompactExtension(
         owner.rejected,
         isCurrent,
         () => owners.get(ctx.sessionManager) === owner && owner.operation === operation,
-        owner.compressedImageModel,
+        owner,
         options.fetch,
       )
         .then((result) => {
@@ -711,11 +746,9 @@ export function createCodexCompactExtension(
 
     pi.on("agent_settled", (_event, ctx) => {
       const owner = owners.get(ctx.sessionManager);
-      if (owner) owner.run = undefined;
+      if (owner) clearRun(owner);
     });
 
-    // A changed `context` result folds later system and tool updates into the
-    // leading prompt. Keep those updates in place when projecting a checkpoint.
     pi.on("context_with_system", async (event, ctx) => {
       if (!settingsRuntime.get().settings.enabled) return undefined;
       const settings = settingsRuntime.get().settings;
@@ -838,7 +871,7 @@ export function createCodexCompactExtension(
       cancelOperation(ctx);
       const owner = owners.get(ctx.sessionManager);
       if (owner) {
-        owner.run = undefined;
+        clearRun(owner);
         owner.compressedImageModel = undefined;
       }
     });
@@ -870,7 +903,7 @@ export function createCodexCompactExtension(
       owner.controller.abort();
       owner.rejected = new RejectedRoutes();
       owner.operation = undefined;
-      owner.run = undefined;
+      clearRun(owner);
       // Keep an aborted tombstone until session_start so queued old-context
       // events cannot recreate an active controller after shutdown.
       providerWarnings.clear();

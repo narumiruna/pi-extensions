@@ -755,11 +755,11 @@ test("URL credential and query secret changes do not fingerprint credentials or 
   for (let i = 0; i < 200; i += 1) cache.observe(`successful-route-${i}`, `successful-backend-${i}`);
   cache.add("first-backend");
   cache.observe("route", "first-backend");
-  assert.equal(cache.hasObserved("route"), true);
+  assert.equal(cache.isPaused("route"), true);
   cache.observe("route", "second-backend");
-  assert.equal(cache.hasObserved("route"), false);
+  assert.equal(cache.isPaused("route"), false);
   cache.observe("route", "first-backend");
-  assert.equal(cache.hasObserved("route"), true);
+  assert.equal(cache.isPaused("route"), true);
 });
 
 for (const protocol of ["auto", "responses-compact", "remote-v2", "context-management"] as const) {

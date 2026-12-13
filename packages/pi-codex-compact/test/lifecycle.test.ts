@@ -524,7 +524,7 @@ test("Codex Remote V2 reuses Pi's session and transcript prefix across compactio
   assert.deepEqual(getCurrentTools(requests[1].messages), [tool]);
 });
 
-test("uses WebSocket only for compressed Codex tool images on the matching model and branch", async () => {
+function codexImageFixture(socketResponse = sseResponse) {
   const http = vi.spyOn(globalThis, "fetch").mockImplementation(async () => sseResponse());
   onTestFinished(() => {
     http.mockRestore();
@@ -536,11 +536,16 @@ test("uses WebSocket only for compressed Codex tool images on the matching model
   const provider = fakeProvider((options) => {
     transports.push(options.transport);
     // Deliver parsed provider events without going through the extension's HTTP fetch.
-    if (options.transport === "websocket") options.fetch = async () => sseResponse();
+    if (options.transport === "websocket") options.fetch = async () => socketResponse();
   }, selected);
   createCodexCompactExtension({ settingsRuntime: settingsRuntime() })(mock.pi);
-  const { ctx } = createMockContext({
+  let menu = "";
+  const { ctx, notifications } = createMockContext({
     model: selected,
+    mode: "tui",
+    select: async (title: string) => {
+      menu = title;
+    },
     sessionManager: manager,
     getSystemPrompt: () => "system",
     modelRegistry: { getApiKeyAndHeaders: async () => ({ ok: true }), getProvider: () => provider },
@@ -556,34 +561,71 @@ test("uses WebSocket only for compressed Codex tool images on the matching model
   const compact = async () => {
     const input = event(undefined, manager.getBranch());
     input.preparation.firstKeptEntryId = tail;
-    const result = (await mock.events.get("session_before_compact")?.[0]?.(input, ctx)) as {
-      compaction: { details: unknown };
-    };
+    return mock.events.get("session_before_compact")?.[0]?.(input, ctx);
+  };
+  const addImage = () =>
+    manager.appendMessage({
+      role: "toolResult",
+      toolCallId: "call",
+      toolName: "read",
+      timestamp: 2,
+      isError: false,
+      content: [
+        { type: "text", text: "chart" },
+        { type: "image", data: "AQ==", mimeType: "image/png" },
+      ],
+    });
+  const navigate = () => mock.events.get("session_tree")?.[0]?.({ type: "session_tree" }, ctx);
+  const reload = () => mock.events.get("session_start")?.[0]?.({ type: "session_start", reason: "reload" }, ctx);
+  const readMenu = async () => {
+    await mock.commands.get("codex-compact")?.handler("", ctx);
+    return menu;
+  };
+  return { http, notifications, transports, report, compact, addImage, navigate, reload, readMenu };
+}
+
+test("uses WebSocket only for compressed Codex tool images on the matching model and branch", async () => {
+  const { http, transports, report, compact: request, addImage, navigate } = codexImageFixture();
+  const compact = async () => {
+    const result = (await request()) as { compaction: { details: unknown } };
     assert.equal(parseCheckpointDetails(result.compaction.details)?.protocol, "remote-v2");
   };
   await report("enabled");
   await compact(); // no tool images
-  manager.appendMessage({
-    role: "toolResult",
-    toolCallId: "call",
-    toolName: "read",
-    timestamp: 2,
-    isError: false,
-    content: [
-      { type: "text", text: "chart" },
-      { type: "image", data: "AQ==", mimeType: "image/png" },
-    ],
-  });
+  addImage();
   await report("disabled");
   await compact();
   await report("enabled", "other-model");
   await compact();
   await report("enabled");
   await compact();
-  await mock.events.get("session_tree")?.[0]?.({ type: "session_tree" }, ctx);
+  await navigate();
   await compact();
   assert.deepEqual(transports, ["sse", "sse", "sse", "websocket", "sse"]);
   assert.equal(http.mock.calls.length, 4);
+});
+
+test("a socket rejection stays paused across a blocked SSE attempt until reload", async () => {
+  const error = { code: "hardened_oauth_rule_missing", type: "rejected_by_hardened_oauth_boundary" };
+  const { http, notifications, transports, report, compact, addImage, navigate, reload, readMenu } = codexImageFixture(
+    () => new Response(`data: ${JSON.stringify({ type: "error", error })}\n\n`),
+  );
+  addImage();
+  await report("enabled");
+  await compact();
+  assert.match(notifications[0].message, /route is paused/);
+  await navigate();
+  await compact();
+  await report("enabled");
+  await compact();
+  assert.deepEqual(transports, ["websocket", "sse"]);
+  assert.equal(http.mock.calls.length, 0);
+  assert.match(await readMenu(), /paused after OAuth rejection/);
+  await reload();
+  assert.doesNotMatch(await readMenu(), /paused after OAuth rejection/);
+  await report("enabled");
+  await compact();
+  assert.deepEqual(transports, ["websocket", "sse", "websocket"]);
 });
 
 test("remote requests preserve ordered active tool fields exposed by Pi", async () => {
