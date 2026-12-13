@@ -8,7 +8,7 @@ import {
   type Provider,
   type TranscriptContext,
 } from "@earendil-works/pi-ai";
-import type { SessionBeforeCompactEvent, SessionEntry } from "@earendil-works/pi-coding-agent";
+import { type SessionBeforeCompactEvent, type SessionEntry, SessionManager } from "@earendil-works/pi-coding-agent";
 import { test } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
 import { createCheckpointDetails, fallbackSummary, parseCheckpointDetails } from "../src/checkpoint.js";
@@ -277,6 +277,8 @@ test("configured custom Codex Responses APIs compact and replay only while curre
       }),
       getProvider: () =>
         fakeProvider((options) => {
+          assert.equal(options.sessionId, undefined);
+          assert.equal(options.cacheRetention, "none");
           forwardedHeaders = options.headers;
         }, customModel),
     },
@@ -329,8 +331,8 @@ test("configured custom Codex Responses APIs compact and replay only while curre
     content: [{ type: "text" as const, text: "later" }],
     timestamp: 4,
   };
-  const contextHandler = mock.events.get("context")?.[0];
-  const contextEvent = { type: "context" as const, messages: [summaryMessage, kept, later] };
+  const contextHandler = mock.events.get("context_with_system")?.[0];
+  const contextEvent = { type: "context_with_system" as const, messages: [summaryMessage, kept, later] };
   const projected = (await contextHandler?.(contextEvent, replayContext)) as {
     messages: Array<{ content: Array<{ text: string }> }>;
   };
@@ -466,6 +468,62 @@ test("manual, threshold, and overflow compaction publish reordered items at Pi p
   }
 });
 
+test("Codex Remote V2 reuses Pi's session and transcript prefix across compactions", async () => {
+  const manager = SessionManager.inMemory();
+  const tool = { name: "read", description: "Read the archive", parameters: { type: "object" } };
+  const mock = createMockPi({ activeTools: ["read"], allTools: [tool] });
+  const requests: TranscriptContext[] = [];
+  const provider = fakeProvider(
+    (options) => {
+      assert.equal(options.sessionId, manager.getSessionId());
+      assert.notEqual(options.cacheRetention, "none");
+    },
+    model,
+    undefined,
+    "remote-v2",
+    (context) => requests.push(context),
+  );
+  createCodexCompactExtension({ settingsRuntime: settingsRuntime(), fetch: async () => sseResponse() })(mock.pi);
+  const handler = mock.events.get("session_before_compact")?.[0];
+  const { ctx } = createMockContext({
+    model,
+    getSystemPrompt: () => "Current prompt",
+    sessionManager: manager,
+    modelRegistry: { getApiKeyAndHeaders: async () => ({ ok: true }), getProvider: () => provider },
+  });
+  async function compact(firstKeptEntryId: string) {
+    const input = event(undefined, manager.getBranch());
+    input.preparation.firstKeptEntryId = firstKeptEntryId;
+    const result = (await handler?.(input, ctx)) as { compaction: { summary: string; details: unknown } };
+    assert.ok(result?.compaction);
+    manager.appendCompaction(result.compaction.summary, firstKeptEntryId, 123, result.compaction.details, true);
+  }
+
+  manager.appendMessage({ role: "system", content: "Initial prompt", toolsAdded: [tool], timestamp: 1 });
+  manager.appendMessage({ role: "user", content: "Start", timestamp: 2 });
+  manager.appendMessage({ role: "system", content: "Update", timestamp: 3 });
+  const tail = manager.appendMessage({ role: "user", content: "Continue", timestamp: 4 });
+  const ordinary = manager.buildSessionContext().messages;
+  await compact(tail);
+  assert.deepEqual(requests[0].messages, ordinary);
+
+  manager.appendMessage({ role: "system", content: "Later", timestamp: 5 });
+  const next = manager.appendMessage({ role: "user", content: "Next", timestamp: 6 });
+  const replay = (await mock.events.get("context_with_system")?.[0]?.(
+    { type: "context_with_system", messages: manager.buildSessionContext().messages },
+    ctx,
+  )) as TranscriptContext;
+  assert.deepEqual(
+    replay.messages.map((message) => message.role),
+    ["system", "user", "system", "user"],
+  );
+  assert.equal(replay.messages[0].content, "Initial prompt\n\nUpdate");
+  assert.equal(replay.messages[2].content, "Later");
+  await compact(next);
+  assert.deepEqual(requests[1].messages, replay.messages);
+  assert.deepEqual(getCurrentTools(requests[1].messages), [tool]);
+});
+
 test("remote requests preserve ordered active tool fields exposed by Pi", async () => {
   const constrainedSampling = { type: "json_schema" as const, strict: "require" as const };
   const mock = createMockPi({
@@ -562,7 +620,7 @@ for (const protocol of ["remote-v2", "context-management"] as const) {
         getBranch: () => [...entries, checkpointEntry],
       },
     });
-    const contextHandler = mock.events.get("context")?.[0];
+    const contextHandler = mock.events.get("context_with_system")?.[0];
     const payloadHandler = mock.events.get("before_provider_request")?.[0];
     const summaryMessage = {
       role: "compactionSummary" as const,
@@ -576,7 +634,7 @@ for (const protocol of ["remote-v2", "context-management"] as const) {
       timestamp: 4,
     };
     const contextEvent = {
-      type: "context" as const,
+      type: "context_with_system" as const,
       messages: [summaryMessage, kept, later],
     };
     const firstProjection = (await contextHandler?.(contextEvent, ctx)) as {

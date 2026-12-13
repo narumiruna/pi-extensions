@@ -42,6 +42,7 @@ const tools = ["inspect_fixture", "check_fixture"].map((name) => ({
 const apiKey = `header.${Buffer.from(
   JSON.stringify({ "https://api.openai.com/auth": { chatgpt_account_id: "fixture-account" } }),
 ).toString("base64url")}.signature`;
+const sessionId = "codex-wire-session";
 const marker = "Synthetic checkpoint marker";
 const checkpoint = { type: "compaction", id: "cmp_previous", encrypted_content: "opaque-previous" };
 const nextCheckpoint = { type: "compaction", id: "cmp_next", encrypted_content: "opaque-next" };
@@ -155,6 +156,7 @@ async function ordinary(
   const answer = await provider
     .streamSimple(model, context(messages), {
       apiKey,
+      sessionId,
       reasoning,
       transport: "sse",
       maxRetries: 0,
@@ -259,6 +261,7 @@ for (const protocol of ["responses-compact", "remote-v2", "context-management", 
       provider,
       model,
       context: context(messages),
+      sessionId,
       protocol: protocol === "recovery" ? "context-management" : protocol,
       profile: "codex-responses-v1",
       thinkingLevel: "high",
@@ -268,6 +271,7 @@ for (const protocol of ["responses-compact", "remote-v2", "context-management", 
       maxRetries: 0,
       fetch: async (url, init) => {
         requests.push(requestBody(init));
+        if (protocol === "remote-v2") assert.equal(new Headers(init?.headers).get("session-id"), sessionId);
         if (protocol === "responses-compact") {
           assert.match(String(url), /\/responses\/compact$/u);
           return Response.json({ id: "resp_compact", output: [nextCheckpoint], usage });
@@ -281,6 +285,10 @@ for (const protocol of ["responses-compact", "remote-v2", "context-management", 
     assert.equal(requests.length, 1);
     const [body] = requests;
     assertCheckpoint(body);
+    if (protocol === "remote-v2") {
+      assert.equal(baseline.body.prompt_cache_key, sessionId);
+      assert.equal(body.prompt_cache_key, baseline.body.prompt_cache_key);
+    }
     const tail =
       protocol === "remote-v2"
         ? [{ type: "compaction_trigger" }]

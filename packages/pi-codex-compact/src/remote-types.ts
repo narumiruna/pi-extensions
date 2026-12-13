@@ -21,6 +21,7 @@ export interface RemoteCompactionRequest {
   model: Model<Api>;
   profile: ResponsesCompactionProfile;
   context: Context;
+  sessionId?: string;
   protocol: RemoteCompactionProtocol;
   thinkingLevel?: ThinkingLevel;
   apiKey?: string;

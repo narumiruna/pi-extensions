@@ -184,7 +184,7 @@ Context Management does not retain the original plaintext alongside its checkpoi
 - Backend compaction contracts and OAuth restrictions can change independently; keep backups of important sessions.
 - Opaque checkpoint replay requires this extension, its issuing provider, an authorized API/profile, and a backend that accepts the checkpoint. Removing the extension exposes only the fallback marker and recent messages.
 - The package does not reproduce Codex core's context-window lineage, previous-model fallback, exact pre-turn ordering, or exact mid-turn model-session ownership.
-- Pi's public tool metadata omits `constrainedSampling`; Remote V2 preserves active tool order, names, descriptions, and schemas but cannot reproduce that optional field.
+- Codex Remote V2 reuses the transcript's system and tool declarations. For histories without a leading system message, the fallback uses Pi's active tool metadata, which omits `constrainedSampling`.
 - Successful recovery replaces active opaque history with a lossy summary; native fallback after recovery failure cannot read opaque-only history. Raw session entries remain available, but rolling back the extension does not restore the active context. Use `/tree` before the required checkpoint or restore a transcript backup.
 - Settings saves are ordered within one Pi process, not locked across processes; a detected concurrent edit is rejected.
 

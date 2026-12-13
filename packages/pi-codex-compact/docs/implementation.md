@@ -35,11 +35,16 @@ mid-conversation effort changes, Pi 1.6.0 uses `medium` in `reasoning.effort` an
 in `reasoning.effort` and adds updates only when effort changes. The fixture checks that
 compaction, checkpoint replay, and recovery preserve the applicable layout.
 
-Hosted acceptance and cache behavior for this request layout remain unverified. A maintainer with
-an approved Codex account and the selected protocol's entitlement can compact and continue a
-synthetic, disposable session on the Pi version under test, then check that the server accepts
-the checkpoint and that continuation uses the retained context. Inspect cache usage separately;
-request-prefix equality alone does not prove a cache hit. Do not use production history for this check.
+For `openai-codex-responses`, Remote V2 passes the active Pi session ID to the provider for
+cache affinity. When the transcript has a leading system message, it already contains Pi's
+prompt and tool declarations. Replaying that transcript directly avoids a second prompt prefix.
+Checkpoint projection runs in `context_with_system` so later prompt and tool updates stay at
+their original positions instead of changing the prefix on every update.
+
+To verify hosted behavior, use an entitled account and a disposable synthetic session. Check
+that the server accepts the checkpoint and that continuation uses the retained context. Inspect
+cache usage separately; request-prefix equality alone does not prove a cache hit. Do not use
+production history for this check.
 
 ## Provider changes
 

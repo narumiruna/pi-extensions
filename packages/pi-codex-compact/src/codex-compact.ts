@@ -227,15 +227,17 @@ async function compactRemotely(
       if (!stillCurrent()) return { cancel: true };
       return { compaction };
     }
-    const context: Context = {
-      systemPrompt: ctx.getSystemPrompt(),
-      messages: convertToLlm(current.messages),
-      tools: activeTools(pi),
-    };
+    const codexV2 = route.protocol === "remote-v2" && model.api === "openai-codex-responses";
+    const messages = convertToLlm(current.messages);
+    // Pi's transcript already carries the prompt and tool deltas. Supplying both
+    // again makes normalizeContext prepend a second, different system message.
+    const context: Context =
+      codexV2 && messages[0]?.role === "system" ? { messages } : { systemPrompt, messages, tools: activeTools(pi) };
     const request: RemoteCompactionRequest = {
       provider,
       model,
       context,
+      sessionId: codexV2 ? sessionId : undefined,
       protocol: route.protocol,
       profile: route.profile,
       thinkingLevel: ctx.thinkingLevel,
@@ -681,7 +683,9 @@ export function createCodexCompactExtension(
       if (owner) owner.run = undefined;
     });
 
-    pi.on("context", async (event, ctx) => {
+    // A changed `context` result folds later system and tool updates into the
+    // leading prompt. Keep those updates in place when projecting a checkpoint.
+    pi.on("context_with_system", async (event, ctx) => {
       if (!settingsRuntime.get().settings.enabled) return undefined;
       const settings = settingsRuntime.get().settings;
       const checkpoint = activeCheckpoint(ctx);

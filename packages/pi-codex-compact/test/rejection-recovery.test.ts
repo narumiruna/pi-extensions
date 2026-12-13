@@ -370,8 +370,8 @@ test("legacy pre-checkpoint omission supports replay and checkpoint-aware recove
     ]),
   );
   const before = structuredClone(h.entries);
-  const context = (await h.mock.events.get("context")?.[0](
-    { type: "context", messages: buildSessionContext(h.entries).messages },
+  const context = (await h.mock.events.get("context_with_system")?.[0](
+    { type: "context_with_system", messages: buildSessionContext(h.entries).messages },
     h.ctx,
   )) as { messages: unknown[] };
   assert.ok(context?.messages);
