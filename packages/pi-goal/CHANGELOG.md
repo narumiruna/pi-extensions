@@ -1,5 +1,11 @@
 # @narumitw/pi-goal
 
+## 0.58.0
+
+### Minor Changes
+
+- 7397207: Send automatic continuations and wait-deadline wake-ups as hidden custom messages. The model still receives the full Goal instructions, but session history and input hooks no longer report automatic work as user input.
+
 ## 0.57.0
 
 ### Minor Changes

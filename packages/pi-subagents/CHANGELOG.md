@@ -1,5 +1,11 @@
 # @narumitw/pi-subagents
 
+## 4.3.0
+
+### Minor Changes
+
+- 9474638: Set `piExecutablePath` per platform in your user `pi-subagents.json` to run a Pi-compatible executable such as pi-rust without a core `package.json`. Unconfigured platforms still use the loaded Pi core.
+
 ## 4.2.1
 
 ### Patch Changes
