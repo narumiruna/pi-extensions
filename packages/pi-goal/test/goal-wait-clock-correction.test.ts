@@ -2,7 +2,13 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, test, vi } from "vitest";
 import { createMockContext } from "../../../test/support.js";
 import { MIN_GOAL_WAIT_DELAY_MS } from "../src/wait.js";
-import { requireGoalTool, requireLastGoal, startGoalForTest } from "./support/goal-fixture.js";
+import {
+  continuationMessages,
+  goalPromptCount,
+  requireGoalTool,
+  requireLastGoal,
+  startGoalForTest,
+} from "./support/goal-fixture.js";
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -36,28 +42,30 @@ test("a backward clock correction wakes the goal exactly once at its absolute de
   const resumeAt = requireLastGoal(waiting.mock).waiting?.resumeAt;
   vi.setSystemTime(Date.now() - 100);
   await vi.advanceTimersByTimeAsync(MIN_GOAL_WAIT_DELAY_MS);
-  assert.equal(waiting.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(waiting.mock), 1);
   assert.equal(requireLastGoal(waiting.mock).waiting?.resumeAt, resumeAt);
   assert.equal(vi.getTimerCount(), 1);
   await vi.advanceTimersByTimeAsync(99);
-  assert.equal(waiting.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(waiting.mock), 1);
   await vi.advanceTimersByTimeAsync(1);
   assert.equal(Date.now(), resumeAt);
-  assert.equal(waiting.mock.sentUserMessages.length, 2);
+  assert.equal(continuationMessages(waiting.mock).length, 1);
   assert.equal(requireLastGoal(waiting.mock).waiting, undefined);
   await waiting.mock.events.get("agent_settled")?.[0]?.({}, waiting.ctx);
   await vi.runOnlyPendingTimersAsync();
-  assert.equal(waiting.mock.sentUserMessages.length, 2);
+  assert.equal(goalPromptCount(waiting.mock), 2);
 });
 
 test.each([false, true])("a corrected retry preserves bounded delivery (retry fails: %s)", async (retryFails) => {
   const waiting = await startWaiting();
-  const sendUserMessage = waiting.mock.rawPi.sendUserMessage.bind(waiting.mock.rawPi);
+  const sendMessage = waiting.mock.rawPi.sendMessage.bind(waiting.mock.rawPi);
   let attempts = 0;
-  waiting.mock.rawPi.sendUserMessage = (...args) => {
-    attempts += 1;
-    if (attempts === 1 || retryFails) throw new Error("deadline delivery failed");
-    sendUserMessage(...args);
+  waiting.mock.rawPi.sendMessage = (message, options) => {
+    if ((message as { customType?: string }).customType === "pi-goal-continuation") {
+      attempts += 1;
+      if (attempts === 1 || retryFails) throw new Error("deadline delivery failed");
+    }
+    sendMessage(message, options);
   };
   await vi.advanceTimersByTimeAsync(MIN_GOAL_WAIT_DELAY_MS);
   assert.equal(attempts, 1);
@@ -68,11 +76,12 @@ test.each([false, true])("a corrected retry preserves bounded delivery (retry fa
   assert.equal(vi.getTimerCount(), 1);
   await vi.advanceTimersByTimeAsync(100);
   assert.equal(attempts, 2);
-  assert.equal(waiting.mock.sentUserMessages.length, retryFails ? 1 : 2);
+  assert.equal(continuationMessages(waiting.mock).length, retryFails ? 0 : 1);
   assert.equal(Boolean(requireLastGoal(waiting.mock).waiting), retryFails);
   await vi.advanceTimersByTimeAsync(10_000);
   await waiting.mock.events.get("agent_settled")?.[0]?.({}, waiting.ctx);
   assert.equal(attempts, 2);
+  assert.equal(waiting.mock.sentUserMessages.length, 1);
 });
 
 test.each(["busy", "pending"] as const)("a corrected deadline preserves the %s gate", async (gate) => {
@@ -84,11 +93,12 @@ test.each(["busy", "pending"] as const)("a corrected deadline preserves the %s g
   gated = true;
   vi.setSystemTime(Date.now() - 100);
   await vi.advanceTimersByTimeAsync(MIN_GOAL_WAIT_DELAY_MS + 100);
-  assert.equal(waiting.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(waiting.mock), 1);
   assert.ok(requireLastGoal(waiting.mock).waiting);
   gated = false;
   await waiting.mock.events.get("agent_settled")?.[0]?.({}, waiting.ctx);
-  assert.equal(waiting.mock.sentUserMessages.length, 2);
+  assert.equal(continuationMessages(waiting.mock).length, 1);
+  assert.equal(waiting.mock.sentUserMessages.length, 1);
   assert.equal(requireLastGoal(waiting.mock).waiting, undefined);
 });
 
@@ -114,8 +124,8 @@ test.each(["shutdown", "session replacement", "pause", "clear", "goal replacemen
         ?.handler(action === "goal replacement" ? "replacement objective" : action, waiting.ctx);
     }
     assert.equal(vi.getTimerCount(), 0);
-    const messagesAfterAction = waiting.mock.sentUserMessages.length;
+    const messagesAfterAction = goalPromptCount(waiting.mock);
     await vi.advanceTimersByTimeAsync(100);
-    assert.equal(waiting.mock.sentUserMessages.length, messagesAfterAction);
+    assert.equal(goalPromptCount(waiting.mock), messagesAfterAction);
   },
 );

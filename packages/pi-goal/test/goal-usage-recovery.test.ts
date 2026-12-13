@@ -3,9 +3,12 @@ import { writeFileSync } from "node:fs";
 import { afterEach, test, vi } from "vitest";
 import {
   assistantUsageEntry,
+  continuationMessages,
   DEFAULT_SETTINGS_PATH,
+  goalPromptCount,
   requireLastGoal,
   settingsPath,
+  startContinuation,
   startGoalForTest,
 } from "./support/goal-fixture.js";
 
@@ -27,14 +30,10 @@ async function start(overrides: Record<string, unknown> = {}, settings = enabled
   vi.setSystemTime(new Date("2026-11-08T00:00:00Z"));
   const fixture = await startGoalForTest({ model, ...overrides }, "finish the objective", settings);
   fixtures.push(fixture);
-  beginPrompt(fixture);
-  return fixture;
-}
-
-function beginPrompt(fixture: Fixture) {
   const prompt = fixture.mock.sentUserMessages.at(-1)?.text ?? "";
   fixture.mock.events.get("before_agent_start")?.[0]?.({ prompt, systemPrompt: "base" }, fixture.ctx);
   fixture.mock.events.get("agent_start")?.[0]?.({}, fixture.ctx);
+  return fixture;
 }
 
 async function end(fixture: Fixture, errorMessage: string | null = QUOTA_ERROR, content: unknown[] = []) {
@@ -61,7 +60,7 @@ test("usage-limit recovery remains stopped by default", async () => {
   await end(fixture);
   assert.equal(requireLastGoal(fixture.mock).status, "usage_limited");
   await vi.advanceTimersByTimeAsync(RETRY_MS);
-  assert.equal(fixture.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(fixture.mock), 1);
 });
 
 test("the reported quota error waits 15 minutes without a usage service and dispatches once", async () => {
@@ -82,15 +81,15 @@ test("the reported quota error waits 15 minutes without a usage service and disp
   assert.deepEqual(requireLastGoal(fixture.mock).waiting, persistedWait);
   assert.equal(fixture.statuses.get("goal"), "waiting");
   await vi.advanceTimersByTimeAsync(RETRY_MS - 1);
-  assert.equal(fixture.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(fixture.mock), 1);
   await vi.advanceTimersByTimeAsync(1);
-  assert.equal(fixture.mock.sentUserMessages.length, 2);
+  assert.equal(continuationMessages(fixture.mock).length, 1);
   assert.equal(requireLastGoal(fixture.mock).id, id);
   assert.equal(requireLastGoal(fixture.mock).waiting, undefined);
   assert.equal(fixture.statuses.get("goal"), "active 0s · automatic 0/25");
   await fixture.mock.events.get("agent_settled")?.[0]?.({}, fixture.ctx);
   await fixture.mock.events.get("agent_settled")?.[0]?.({}, fixture.ctx);
-  assert.equal(fixture.mock.sentUserMessages.length, 2);
+  assert.equal(goalPromptCount(fixture.mock), 2);
 });
 
 test("20 scheduled quota rejections preserve work allowance and real usage, then successful work counts", async () => {
@@ -103,8 +102,8 @@ test("20 scheduled quota rejections preserve work allowance and real usage, then
   const initial = requireLastGoal(fixture.mock).automaticModelTurns;
   for (let attempt = 1; attempt <= 20; attempt++) {
     await vi.advanceTimersByTimeAsync(RETRY_MS);
-    assert.equal(fixture.mock.sentUserMessages.length, attempt + 1);
-    beginPrompt(fixture);
+    assert.equal(continuationMessages(fixture.mock).length, attempt);
+    startContinuation(fixture.mock, fixture.ctx);
     branch.push(assistantUsageEntry({ totalTokens: 2, input: 2, output: 0 }));
     await end(fixture);
     const waiting = requireLastGoal(fixture.mock);
@@ -115,7 +114,9 @@ test("20 scheduled quota rejections preserve work allowance and real usage, then
     assert.equal(waiting.tokensUsed, attempt * 2);
   }
   await vi.advanceTimersByTimeAsync(RETRY_MS);
-  beginPrompt(fixture);
+  assert.equal(fixture.mock.sentUserMessages.length, 1);
+  assert.equal(continuationMessages(fixture.mock).length, 21);
+  startContinuation(fixture.mock, fixture.ctx);
   await end(fixture, null, [{ type: "text", text: "Verified progress." }]);
   assert.equal(requireLastGoal(fixture.mock).waiting, undefined);
   assert.equal(requireLastGoal(fixture.mock).automaticModelTurns, (initial ?? 0) + 1);

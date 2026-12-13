@@ -482,7 +482,7 @@ function applyGoalSettingsTransaction(
   } catch (error) {
     const rollbackErrors: unknown[] = [];
     try {
-      if (applyingRuntime) runtime.restoreSettingsApplicationState(snapshot);
+      if (applyingRuntime) runtime.restoreSettingsApplicationState(snapshot, ctx);
       else runtime.settings = structuredClone(snapshot.settings);
     } catch (rollbackError) {
       rollbackErrors.push(rollbackError);

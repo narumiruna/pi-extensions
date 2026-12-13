@@ -9,7 +9,13 @@ import { GoalCommandController } from "../src/commands.js";
 import { createGoal, GoalRuntime } from "../src/runtime.js";
 import { DEFAULT_GOAL_SETTINGS, type GoalSettings, readGoalSettings } from "../src/settings.js";
 import { applyGoalSettings, parseGoalLimit, showGoalSettings } from "../src/settings-ui.js";
-import { requireGoalTool, requireLastGoal, settingsPath, startGoalForTest } from "./support/goal-fixture.js";
+import {
+  continuationMessages,
+  requireGoalTool,
+  requireLastGoal,
+  settingsPath,
+  startGoalForTest,
+} from "./support/goal-fixture.js";
 
 initTheme("dark", false);
 
@@ -72,6 +78,47 @@ test("applyGoalSettings restores runtime settings when persistence fails", () =>
   );
   assert.deepEqual(state.settings, DEFAULT_GOAL_SETTINGS);
 });
+
+test.for(["keep", "pause", "replace", "cancel", "no timer"] as const)(
+  "settings rollback preserves only the original post-compaction dispatch: %s",
+  (action, t) => {
+    vi.useFakeTimers();
+    t.onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const mock = createMockPi({ activeTools: ["goal_complete", "goal_blocked", "goal_wait"] });
+    const state = new GoalRuntime(mock.pi);
+    const sessionManager = { getBranch: () => [] };
+    const { ctx } = createMockContext({ sessionManager });
+    const goal = createGoal("finish", undefined, 0);
+    goal.automaticModelTurns = 2;
+    state.activeGoal = goal;
+    assert.ok(state.acquireWorkflow(sessionManager));
+    assert.ok(state.requestContinuation(goal));
+    const marker = state.continuationIntent?.marker;
+    if (action !== "no timer") state.scheduleContinuationDispatch(ctx, goal.id);
+
+    const next = structuredClone(state.settings);
+    next.continuationLimits.automaticTurns = action === "pause" ? 1 : 10;
+    vi.spyOn(state, "updateStatus").mockImplementationOnce(() => {
+      throw new Error("status failed");
+    });
+    assert.throws(() => applyGoalSettings(state, next, ctx), /status failed/);
+    assert.equal(state.activeGoal?.status, "active");
+    assert.equal(state.continuationIntent?.marker, marker);
+    if (action === "cancel" || action === "replace") state.cancelContinuationWork();
+    if (action === "replace") {
+      assert.ok(state.requestContinuation(state.activeGoal));
+      assert.notEqual(state.continuationIntent?.marker, marker);
+    }
+    assert.equal(continuationMessages(mock).length, 0);
+    vi.runOnlyPendingTimers();
+    assert.deepEqual(
+      continuationMessages(mock).map((message) => message.details.marker),
+      action === "keep" || action === "pause" ? [marker] : [],
+    );
+  },
+);
 
 test("lowering the no-progress limit pauses and aborts in-flight Goal work", () => {
   const mock = createMockPi({ activeTools: ["goal_complete", "goal_blocked", "goal_wait"] });
@@ -430,9 +477,10 @@ test("/goal Settings applies the new default to the next wait without moving the
   const loaded = readGoalSettings(path);
   assert.equal(loaded.kind === "loaded" && loaded.settings.defaultWaitDelayMs, 600_000);
   await vi.advanceTimersByTimeAsync(298_999);
-  assert.equal(mock.sentUserMessages.length, 1);
+  assert.equal(continuationMessages(mock).length, 0);
   await vi.advanceTimersByTimeAsync(1);
-  assert.equal(mock.sentUserMessages.length, 2);
+  assert.equal(continuationMessages(mock).length, 1);
+  assert.equal(mock.sentUserMessages.length, 1);
 
   const result = await wait("next");
   assert.equal(result.details?.resume_after_ms, 600_000);

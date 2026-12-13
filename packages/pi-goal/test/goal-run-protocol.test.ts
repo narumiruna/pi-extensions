@@ -6,6 +6,7 @@ import { afterAll, test } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
 import goal from "../src/goal.js";
 import type { ActiveGoal } from "../src/persistence.js";
+import { continuationMessages, goalPromptCount } from "./support/goal-fixture.js";
 
 const START_CHANNEL = "pi-goal:start";
 const CANCEL_CHANNEL = "pi-goal:cancel";
@@ -138,7 +139,7 @@ test("managed run RPC is disabled when settings are missing, invalid, or explici
     );
     assert.equal(states(events).length, 0);
     assert.equal(lastPersistedGoal(mock), undefined);
-    assert.equal(mock.sentUserMessages.length, 0);
+    assert.equal(goalPromptCount(mock), 0);
   }
 });
 
@@ -196,7 +197,7 @@ test("unsafe or missing run ids are ignored without creating channel injection",
   await flush();
 
   assert.equal(lastPersistedGoal(mock), undefined);
-  assert.equal(mock.sentUserMessages.length, 0);
+  assert.equal(goalPromptCount(mock), 0);
 });
 
 test("valid run ids receive structured request validation errors", async () => {
@@ -218,7 +219,7 @@ test("valid run ids receive structured request validation errors", async () => {
       errors(events).map((event) => event.error.code),
       ["INVALID_REQUEST"],
     );
-    assert.equal(mock.sentUserMessages.length, 0);
+    assert.equal(goalPromptCount(mock), 0);
   }
 });
 
@@ -289,7 +290,7 @@ test("payload evaluation cannot revive a replaced session", async () => {
     ["SUPERSEDED"],
   );
   assert.equal(lastPersistedGoal(mock), undefined);
-  assert.equal(mock.sentUserMessages.length, 0);
+  assert.equal(goalPromptCount(mock), 0);
 });
 
 test("start rejects a pre-existing manual goal without replacement confirmation", async () => {
@@ -339,20 +340,23 @@ test("duplicate run ids are rejected without starting twice", async () => {
     errors(events).map((event) => event.error.code),
     ["RUN_ID_IN_USE"],
   );
-  assert.equal(mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(mock), 1);
 });
 
 test("cancel pauses only the matching managed run", async () => {
   const mock = createMockPi({ activeTools: ["read", "bash"] });
   registerGoal(mock);
   let aborts = 0;
-  bindSession(mock, createMockContext({ abort: () => aborts++ }));
+  const context = bindSession(mock, createMockContext({ abort: () => aborts++ }));
   const events = observeRun(mock, "cancel-run");
   startRun(mock, "cancel-run");
   await flush();
 
+  await mock.events.get("agent_end")?.[0]?.({ messages: [{ role: "assistant", stopReason: "stop" }] }, context.ctx);
   cancelRun(mock, "cancel-run", { reason: "parent cancelled" });
   await flush();
+  await mock.events.get("agent_settled")?.[0]?.({}, context.ctx);
+  assert.equal(goalPromptCount(mock), 1, "cancellation must suppress the pending continuation");
 
   assert.deepEqual(
     states(events).map((event) => event.status),
@@ -382,7 +386,7 @@ test("cancel during the first active event prevents kickoff delivery", async () 
     states(events).map((event) => event.status),
     ["active", "paused"],
   );
-  assert.equal(mock.sentUserMessages.length, 0);
+  assert.equal(goalPromptCount(mock), 0);
   assert.equal(lastPersistedGoal(mock)?.status, "paused");
   assert.equal(context.statuses.get("goal"), "paused · automatic 0/25");
 });
@@ -526,6 +530,7 @@ test("a completion listener can start the next managed run", async () => {
   assert.ok(
     !mock.sentMessages.some(({ message }) => (message as { customType: string }).customType === "goal-summary"),
   );
+  assert.equal(continuationMessages(mock).length, 0);
   assert.equal(lastPersistedGoal(mock)?.text, "second managed objective");
   assert.equal(lastPersistedGoal(mock)?.status, "active");
 });
@@ -597,6 +602,7 @@ test.each([
   assert.equal(lastPersistedGoal(mock)?.id, goalId);
   assert.ok(lastPersistedGoal(mock)?.waiting);
   assert.equal(lastPersistedGoal(mock)?.waiting?.resumeAt, undefined);
+  assert.equal(goalPromptCount(mock), 1, "a managed run must wait for input without continuing");
   assert.deepEqual(
     states(events).map((event) => event.status),
     ["active"],

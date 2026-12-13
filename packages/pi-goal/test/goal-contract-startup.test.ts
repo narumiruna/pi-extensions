@@ -137,14 +137,13 @@ for (const order of ["before", "after"] as const) {
       await session.waitForIdle();
       await running;
 
-      const activeContracts = session.sessionManager
-        .getBranch()
-        .filter(
-          (entry) =>
-            entry.type === "custom_message" &&
-            entry.customType === "goal-contract" &&
-            (entry.details as { state?: string } | undefined)?.state === "active",
-        );
+      const branch = session.sessionManager.getBranch();
+      const activeContracts = branch.filter(
+        (entry) =>
+          entry.type === "custom_message" &&
+          entry.customType === "goal-contract" &&
+          (entry.details as { state?: string } | undefined)?.state === "active",
+      );
       assert.equal(activeContracts.length, 1, "only one active contract should reach the transcript");
       assert.equal(requests.length, 3);
       for (const [index, request] of requests.entries()) {
@@ -163,13 +162,28 @@ for (const order of ["before", "after"] as const) {
           );
         }
       }
-      const continuation = requests
-        .flatMap((request) => request.messages)
-        .map((message) => text(message as { content: unknown }))
-        .find((content) => content.startsWith("Continue the active goal until it is complete:"));
-      assert.ok(continuation);
-      assert.ok(continuation.includes(objective));
-      assert.ok(continuation.includes("Goal-mode rules:"));
+      const continuations = branch.flatMap((entry) =>
+        entry.type === "custom_message" && entry.customType === "pi-goal-continuation" ? [entry] : [],
+      );
+      assert.equal(continuations.length, order === "before" ? 1 : 2);
+      const userMessages = branch.flatMap((entry) =>
+        entry.type === "message" && entry.message.role === "user" ? [text(entry.message)] : [],
+      );
+      assert.equal(userMessages.length, order === "before" ? 2 : 1);
+      assert.ok(userMessages.every((prompt) => !prompt.includes("pi-goal-continuation:")));
+      const finalRequest = requests.at(-1);
+      assert.ok(finalRequest);
+      const instructions = finalRequest.messages
+        .map(text)
+        .filter((content) => content.startsWith("Continue the active goal until it is complete:"));
+      const hiddenPrompts = continuations.map((entry) => {
+        assert.equal(entry.display, false);
+        const content = text(entry);
+        assert.ok(content.includes(objective));
+        assert.ok(content.includes("Goal-mode rules:"));
+        return content;
+      });
+      assert.deepEqual(instructions, hiddenPrompts);
     } finally {
       eventBus.emit("goal-test:release", {});
       await session?.abort();

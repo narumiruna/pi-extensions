@@ -7,6 +7,8 @@ import { createGoal } from "../src/runtime.js";
 import { AGENT_WORKFLOW_GROUP, WORKFLOW_MUTEX_CHANNEL } from "../src/workflow-mutex.js";
 import {
   assistantUsageEntry,
+  continuationMessages,
+  goalPromptCount,
   LOW_LIMITS_SETTINGS_PATH,
   lastGoalStatus,
   pickSafetyState,
@@ -18,6 +20,7 @@ import {
   STALE_GOAL_TOOL_REASON,
   type StoredGoal,
   settingsPath,
+  startContinuation,
   startGoalForTest,
 } from "./support/goal-fixture.js";
 
@@ -59,7 +62,7 @@ test.each([false, true])("normal replacement confirmation (retired setting: %s)"
   await command.handler("prioritize urgent objective", ctx);
   assert.equal(confirm.mock.calls.length, 1);
   assert.equal(requireLastGoal(mock).id, before.id);
-  assert.equal(mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(mock), 1);
 
   const objective = '"skip" this step\n\nThen  review the docs.';
   await command.handler(objective, ctx);
@@ -91,7 +94,7 @@ test("a queue checkpoint restores no work and accepts a new objective without mi
   vi.useFakeTimers();
   const restored = restoreQueueCheckpoint();
   const { mock, ctx, statuses, notifications } = restored;
-  assert.equal(mock.sentUserMessages.length, 0);
+  assert.equal(goalPromptCount(mock), 0);
   assert.equal(mock.entries.length, 0);
   assert.equal(statuses.get("goal"), undefined);
   assert.equal(vi.getTimerCount(), 0);
@@ -292,8 +295,7 @@ test("direct active input resets safety and reclassifies an in-flight automatic 
     active.ctx,
   );
   await active.mock.events.get("agent_settled")?.[0]?.({}, active.ctx);
-  const continuation = active.mock.sentUserMessages.at(-1)?.text ?? "";
-  active.mock.events.get("before_agent_start")?.[0]?.({ prompt: continuation, systemPrompt: "base" }, active.ctx);
+  startContinuation(active.mock, active.ctx);
   active.mock.events.get("turn_end")?.[0]?.(
     { message: { role: "assistant", stopReason: "stop", content: [] }, toolResults: [] },
     active.ctx,
@@ -334,8 +336,7 @@ test("busy active edit claims ownership and resets safety only when its queued r
     edited.ctx,
   );
   await edited.mock.events.get("agent_settled")?.[0]?.({}, edited.ctx);
-  const continuation = edited.mock.sentUserMessages.at(-1)?.text ?? "";
-  edited.mock.events.get("before_agent_start")?.[0]?.({ prompt: continuation, systemPrompt: "base" }, edited.ctx);
+  startContinuation(edited.mock, edited.ctx);
   const previous = requireLastGoal(edited.mock);
   assert.equal(previous.automaticModelTurns, 2);
   assert.equal(previous.toolFreeRepeatCount, 2);
@@ -366,17 +367,21 @@ test("busy active edit claims ownership and resets safety only when its queued r
   );
   await edited.mock.events.get("agent_settled")?.[0]?.({}, edited.ctx);
   assert.equal(lastGoalStatus(edited.mock), "active");
-  assert.equal(edited.mock.sentUserMessages.length, 3);
+  assert.equal(edited.mock.sentUserMessages.length, 1);
+  assert.deepEqual(
+    continuationMessages(edited.mock).map(({ details }) => details.goalId),
+    [previous.id, candidate.id],
+  );
 });
 
 test("resume rejects active goals and exhausted budgets without rotating goal_id", async () => {
   const active = await startGoalForTest();
   const activeGoal = requireLastGoal(active.mock);
-  const activeMessageCount = active.mock.sentUserMessages.length;
+  const activeMessageCount = goalPromptCount(active.mock);
   await active.mock.commands.get("goal")?.handler("resume", active.ctx);
   assert.match(active.notifications.at(-1)?.message ?? "", /only paused, blocked/i);
   assert.equal(requireLastGoal(active.mock).id, activeGoal.id);
-  assert.equal(active.mock.sentUserMessages.length, activeMessageCount);
+  assert.equal(goalPromptCount(active.mock), activeMessageCount);
 
   for (const status of ["paused", "blocked", "usage_limited", "budget_limited"] as const) {
     const exhausted = restoreGoalForTest(status, { tokensUsed: 10 });
@@ -385,7 +390,7 @@ test("resume rejects active goals and exhausted budgets without rotating goal_id
     exhausted.mock.events.get("session_shutdown")?.[0]?.({}, exhausted.ctx);
     assert.equal(lastGoalStatus(exhausted.mock), status);
     assert.equal(requireLastGoal(exhausted.mock).id, exhausted.sessionGoal.id);
-    assert.equal(exhausted.mock.sentUserMessages.length, 0);
+    assert.equal(goalPromptCount(exhausted.mock), 0);
   }
 });
 
@@ -400,7 +405,7 @@ test("failed resume delivery restores the stopped state and original goal_id", a
   assert.equal(lastGoalStatus(restored.mock), "blocked");
   assert.equal(requireLastGoal(restored.mock).id, restored.sessionGoal.id);
   assert.equal(restored.statuses.get("goal"), "blocked · automatic 0/25");
-  assert.equal(restored.mock.sentUserMessages.length, 0);
+  assert.equal(goalPromptCount(restored.mock), 0);
   assert.match(restored.notifications.at(-1)?.message ?? "", /runtime became busy/i);
   assert.deepEqual(
     restored.mock.events.get("tool_call")?.[0]?.(
@@ -421,7 +426,7 @@ test("resume stays stopped when another policy hides terminal tools", async () =
 
   assert.equal(lastGoalStatus(restored.mock), "paused");
   assert.equal(requireLastGoal(restored.mock).id, originalId);
-  assert.equal(restored.mock.sentUserMessages.length, 0);
+  assert.equal(goalPromptCount(restored.mock), 0);
   assert.match(restored.notifications.at(-1)?.message ?? "", /Cannot resume \/goal/i);
 });
 
@@ -452,7 +457,7 @@ test("active edit pauses when another policy hides terminal tools", async () => 
   const restored = requireLastGoal(edited.mock);
   assert.equal(restored.status, "paused");
   assert.equal(restored.text, "finish");
-  assert.equal(edited.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(edited.mock), 1);
   assert.match(edited.notifications.at(-1)?.message ?? "", /goal tools.*paused/i);
 });
 
@@ -558,7 +563,7 @@ test("editing paused, blocked, or usage-limited goals preserves their stopped st
     assert.equal(edited.status, status);
     assert.equal(edited.tokenBudget, 20);
     assert.notEqual(edited.id, oldId);
-    assert.equal(restored.mock.sentUserMessages.length, 0);
+    assert.equal(goalPromptCount(restored.mock), 0);
     assert.deepEqual(
       restored.mock.events.get("tool_call")?.[0]?.(
         { toolName: "bash", toolCallId: `stale-after-edit-${status}`, input: {} },

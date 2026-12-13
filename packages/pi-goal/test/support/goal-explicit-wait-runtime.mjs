@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
 import {
   assertActiveGoalContract,
+  assertContinuations,
   assertNativeRetries,
   completionResponse,
-  continuationMessages,
   createHarness,
   goalIdFromContext,
   persistedGoalHistory,
@@ -34,6 +34,7 @@ export async function unattendedRunScenario() {
     await loop.session.prompt("/goal bound the initial tool loop");
     await waitForSettlement(loop, "initial response limit");
     assert.equal(loop.faux.state.callCount, 3);
+    assertContinuations(loop, []);
     assert.equal(loop.lifecycleEvents.filter((event) => event === "budget_probe_execute").length, 3);
     assert.equal(persistedGoalState(loop.session)?.goal?.safetyPauseCause, "continuation_limit");
   } finally {
@@ -58,6 +59,7 @@ export async function unattendedRunScenario() {
       assert.equal(Boolean(goal.waiting), used === 1);
     }
     assert.equal(wakes.faux.state.callCount, 3);
+    assertContinuations(wakes, []);
   } finally {
     await wakes.cleanup();
   }
@@ -84,6 +86,7 @@ export async function standaloneWaitScenario() {
       assert.equal(harness.lifecycleEvents.includes("budget_probe_execute"), false);
       assert.ok(persistedGoalState(harness.session)?.goal?.waiting);
       assert.equal(harness.faux.state.callCount, 2);
+      assertContinuations(harness, []);
     } finally {
       await harness.cleanup();
     }
@@ -107,6 +110,7 @@ export async function standaloneWaitScenario() {
     await only.session.waitForIdle();
     assert.equal(persistedGoalStatus(only.session), null);
     assert.equal(only.faux.state.callCount, 2);
+    assertContinuations(only, [], 2);
   } finally {
     await only.cleanup();
   }
@@ -144,12 +148,13 @@ export async function lateWorkAfterWaitScenario() {
       assert.deepEqual(goal.waiting, accepted?.waiting);
       assert.equal(harness.faux.state.callCount, 2);
       assert.equal(harness.faux.getPendingResponseCount(), 1);
-      assert.equal(continuationMessages(harness.session).length, 0);
+      assertContinuations(harness, []);
       assertNativeRetries(harness, [], false);
       assertActiveGoalContract(harness.session, goal.id);
       await harness.session.prompt("The external review is complete; finish the same Goal.");
       await harness.session.waitForIdle();
       assert.equal(harness.faux.state.callCount, 3);
+      assertContinuations(harness, [], 2);
       assert.equal(persistedGoalStatus(harness.session), null);
       assert.deepEqual(new Set(persistedGoalHistory(harness.session).map((entry) => entry.id)), new Set([goal.id]));
       assert.deepEqual(

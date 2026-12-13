@@ -9,6 +9,7 @@ import { AGENT_WORKFLOW_GROUP, WORKFLOW_MUTEX_CHANNEL, WorkflowMutex } from "../
 import {
   assistantUsageEntry,
   DEFAULT_SETTINGS_PATH,
+  goalPromptCount,
   lastGoalStatus,
   registerGoalWithSettingsPath,
   requireGoalTool,
@@ -179,7 +180,7 @@ test("busy direct start and resume preserve Goal state in every command mode", a
     const snapshot = {
       tools: mock.rawPi.getActiveTools(),
       entries: mock.entries.length,
-      messages: mock.sentUserMessages.length,
+      messages: goalPromptCount(mock),
       status: [...context.statuses],
     };
     const command = mock.commands.get("goal");
@@ -191,7 +192,7 @@ test("busy direct start and resume preserve Goal state in every command mode", a
     }
     assert.deepEqual(mock.rawPi.getActiveTools(), snapshot.tools);
     assert.equal(mock.entries.length, snapshot.entries);
-    assert.equal(mock.sentUserMessages.length, snapshot.messages);
+    assert.equal(goalPromptCount(mock), snapshot.messages);
     assert.deepEqual([...context.statuses], snapshot.status);
     assert.equal(lastGoalStatus(mock), null);
   }
@@ -229,10 +230,10 @@ test("busy active restore pauses safely without widening tools or scheduling wor
   assert.equal(activeToolWrites, 0);
   assert.deepEqual(mock.rawPi.getActiveTools(), ["read"]);
   assert.equal(lastGoalStatus(mock), "paused");
-  assert.equal(mock.sentUserMessages.length, 0);
+  assert.equal(goalPromptCount(mock), 0);
   assert.match(context.notifications.at(-1)?.message ?? "", /paused during restore/u);
   await mock.events.get("agent_settled")?.[0]?.({}, context.ctx);
-  assert.equal(mock.sentUserMessages.length, 0);
+  assert.equal(goalPromptCount(mock), 0);
 });
 
 test("busy managed-run RPC emits one anonymous terminal activation error", async () => {
@@ -267,7 +268,7 @@ test("busy managed-run RPC emits one anonymous terminal activation error", async
       },
     ]);
     assert.equal(mock.entries.length, 0);
-    assert.equal(mock.sentUserMessages.length, 0);
+    assert.equal(goalPromptCount(mock), 0);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
