@@ -139,6 +139,8 @@ Progress and Subagents rebuild the view on tree navigation. Pi can start work on
 2. Immediately before disposing the old view, call `navigationReply()`. Keep the owner's cycle phase and assistant outcome. Do not reselect the rule against a run that started after the original selection.
 3. After setting the new view's content revision, pass the saved result, if any, to `restoreReply()` in the same session. A matching revision preserves the reply rule, its position in the active cycle, or a switch that already occurred during navigation. A changed revision discards it. Fresh views do not inherit idle callbacks, pins, item choices, manual modes, or the next-message rule.
 
+With nested navigation, each handler can restore the same completed switch as it finishes. The next `beginNavigation()` clears the marker so a later navigation does not restore that switch.
+
 ## Bounded item presentation
 
 Import `createEditorStatusCollection` from `@narumitw/pi-tui-kit/editor-status-collection`.

@@ -181,7 +181,8 @@ export function createEditorStatusView(options: EditorStatusViewOptions): Naviga
     },
     restoreReply(reply) {
       if (disposed || reply.revision !== contentRevision) return;
-      if (reply.compacted) mode = "compact";
+      replyCompacted = reply.compacted;
+      if (replyCompacted) mode = "compact";
       else trigger = "settled-cycle";
       userOrdinal = reply.userOrdinal;
       cycleOrdinal = reply.cycleOrdinal;

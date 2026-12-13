@@ -441,6 +441,38 @@ for (const consumer of ["progress", "subagents"] as const) {
     }
   }
 
+  test(`${consumer}: a reply stays compact when nested navigation handlers finish`, async () => {
+    const runtime = await createRuntime(consumer, true);
+    const target = await seed(runtime);
+    const { manager, session, state } = runtime;
+    const original = manager.getLeafId();
+    assert.ok(original && original !== target);
+    await runtime.arm();
+    const outer = hold();
+    const inner = hold();
+    state.treeHold = outer;
+    const navigating = runtime.track(session.navigateTree(target, { summarize: false }));
+    try {
+      await outer.entered.promise;
+      state.treeHold = inner;
+      const nested = runtime.track(session.navigateTree(original, { summarize: false }));
+      await inner.entered.promise;
+      await successfulCycle(runtime);
+      runtime.assertCompact();
+      inner.release.resolve();
+      await nested;
+      runtime.assertCompact();
+    } finally {
+      inner.release.resolve();
+      outer.release.resolve();
+      await navigating;
+    }
+    runtime.assertCompact();
+    state.treeHold = undefined;
+    await session.navigateTree(target, { summarize: false });
+    runtime.assertExpanded();
+  });
+
   for (const timing of ["before-reset", "after-reset", "already-active"] as const) {
     test(`${consumer}: reply started by an earlier session_tree handler, ${timing}`, async () => {
       const runtime = await createRuntime(consumer, true);
