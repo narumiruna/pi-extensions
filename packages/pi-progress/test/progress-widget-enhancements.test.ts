@@ -109,6 +109,7 @@ test.each(["tui", "rpc"] as const)("%s: transient completion summary retains Pro
     await setProgress(harness, current.ctx, [{ text: "finish", status: "in_progress" }]);
     const result = await setProgress(harness, current.ctx, [{ text: "finish", status: "completed" }]);
     assert.deepEqual(result.details.steps, [{ text: "finish", status: "completed" }]);
+    current.branch.push(toolResultEntry(result.details));
     const { theme } = identityTheme();
     if (mode === "tui") {
       assert.deepEqual(current.widgets.at(-1)?.content?.(current.tui, theme).render(40), [

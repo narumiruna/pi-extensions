@@ -140,9 +140,11 @@ for (const version of versions) {
       assert.deepEqual(await reloaded.context([summary], current.ctx), [summary]);
       assert.deepEqual(await reloaded.getProgress(current.ctx), { steps });
       assert.equal(reloaded.entries.length, 0);
-      await setProgress(reloaded, current.ctx, [{ text: "verify", status: "pending" }]);
+      const updated = await setProgress(reloaded, current.ctx, [{ text: "verify", status: "pending" }]);
+      branch.push(toolResultEntry(updated.details, undefined, "verify", "boundary"));
       assert.deepEqual(await reloaded.getProgress(current.ctx), { steps: [{ text: "verify", status: "pending" }] });
-      await setProgress(reloaded, current.ctx, []);
+      const cleared = await setProgress(reloaded, current.ctx, []);
+      branch.push(toolResultEntry(cleared.details, undefined, "clear", "verify"));
       assert.deepEqual(await reloaded.getProgress(current.ctx), { steps: [] });
       branch.splice(
         0,

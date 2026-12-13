@@ -8,6 +8,7 @@ import {
   type ExtensionContext,
   ExtensionRunner,
   initTheme,
+  SessionManager,
   SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import type { TUI } from "@earendil-works/pi-tui";
@@ -64,7 +65,7 @@ test("generated runtime is loadable by Pi's Jiti resource loader", async () => {
 
     const widgets: Array<{ key: string; content: unknown }> = [];
     const notifications: Array<{ message: string; type: string | undefined }> = [];
-    const sessionManager = { getBranch: () => [] };
+    const sessionManager = SessionManager.inMemory(root);
     const theme = createProgressTheme();
     const ctx = {
       mode: "tui",
@@ -85,7 +86,7 @@ test("generated runtime is loadable by Pi's Jiti resource loader", async () => {
     assert.deepEqual(widgets.at(-1), { key: "progress", content: undefined });
     assert.deepEqual(notifications, []);
 
-    const runner = new ExtensionRunner(loaded.extensions, loaded.runtime, root, sessionManager as never, {} as never);
+    const runner = new ExtensionRunner(loaded.extensions, loaded.runtime, root, sessionManager, {} as never);
     runner.setUIContext(ctx.ui, "tui");
     const tool = extension.tools.get("update_progress");
     assert.ok(tool);
@@ -109,6 +110,15 @@ test("generated runtime is loadable by Pi's Jiti resource loader", async () => {
     assert.deepEqual(updated.details, {
       version: 5,
       steps: [{ text: "Verify generated runtime — waiting for approval", status: "blocked" }],
+    });
+    sessionManager.appendMessage({
+      role: "toolResult",
+      toolCallId: "generated-progress",
+      toolName: "update_progress",
+      content: updated.content,
+      details: updated.details,
+      isError: false,
+      timestamp: 0,
     });
     const read = extension.tools.get("get_progress");
     assert.ok(read);

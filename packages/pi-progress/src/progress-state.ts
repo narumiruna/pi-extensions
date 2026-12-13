@@ -161,14 +161,15 @@ export function allProgressCompleted(steps: readonly ProgressStep[]): boolean {
 }
 
 export function reconstructProgress(entries: readonly SessionEntry[]): ProgressStep[] {
-  let restored: ProgressStep[] = [];
-  for (const entry of entries) {
-    if (entry.type !== "message") continue;
+  for (let index = entries.length - 1; index >= 0; index--) {
+    const entry = entries[index];
+    if (entry?.type !== "message") continue;
     const message = entry.message;
     if (message.role !== "toolResult" || message.isError) continue;
-    restored = decodePersistedResult(message.toolName, message.details) ?? restored;
+    const saved = decodePersistedResult(message.toolName, message.details);
+    if (saved !== undefined) return saved;
   }
-  return restored;
+  return [];
 }
 
 function rejectProgress(message: string): never {

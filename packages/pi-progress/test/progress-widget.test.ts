@@ -344,14 +344,16 @@ test("get_progress returns the full snapshot without changing progress, history 
     { text: "waiting for approval", status: "blocked" },
     { text: "next", status: "pending" },
   ];
-  await setProgress(harness, current.ctx, steps);
+  const saved = await setProgress(harness, current.ctx, steps);
+  current.branch.push(toolResultEntry(saved.details));
   const widgetCount = current.widgets.length;
   const renders = current.renderRequests;
   assert.deepEqual(await harness.getProgress(current.ctx), { steps });
   assert.deepEqual(await harness.getProgress(current.ctx), { steps });
   assert.equal(current.widgets.length, widgetCount);
   assert.equal(current.renderRequests, renders);
-  await setProgress(harness, current.ctx, []);
+  const cleared = await setProgress(harness, current.ctx, []);
+  current.branch.push(toolResultEntry(cleared.details, undefined, "clear", "tool-result"));
   assert.deepEqual(await harness.getProgress(current.ctx), { steps: [] });
   assert.deepEqual(harness.entries, []);
   await harness.emit("session_shutdown", current.ctx);

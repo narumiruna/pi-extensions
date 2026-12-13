@@ -151,6 +151,7 @@ for (const mode of ["tui", "rpc", "print", "json"] as const) {
       const updated = await runProgressCall(harness, current.ctx, raw);
       assert.equal(updated.isError, false);
       assert.deepEqual(updated.result.details, { version: 5, steps: canonical });
+      current.branch.push(toolResultEntry(updated.result.details));
       assert.deepEqual(raw, before);
       assert.deepEqual(cloneProgressSteps(canonical), canonical);
       assert.equal(
@@ -170,6 +171,34 @@ for (const mode of ["tui", "rpc", "print", "json"] as const) {
     }
   });
 }
+
+test("get_progress reads only accepted branch results when RPC publication fails", async () => {
+  const previous = [{ text: "saved", status: "pending" }];
+  const current = createContext({ mode: "rpc", branch: [toolResultEntry({ version: 5, steps: previous })] });
+  const harness = createHarness();
+  await harness.emit("session_start", current.ctx);
+  const setWidget = current.ctx.ui.setWidget;
+  try {
+    current.ctx.ui.setWidget = (_key, content) => {
+      if (Array.isArray(content)) throw new Error("RPC publication failed");
+    };
+    const failed = await runProgressCall(harness, current.ctx, canonical);
+    assert.equal(failed.isError, true);
+    assert.match(JSON.stringify(failed.result.content), /RPC publication failed/u);
+    current.branch.push(toolResultEntry(failed.result.details, undefined, "failed", "tool-result", failed.isError));
+    assert.deepEqual(await harness.getProgress(current.ctx), { steps: previous });
+
+    current.ctx.ui.setWidget = setWidget;
+    const retried = await runProgressCall(harness, current.ctx, canonical);
+    assert.equal(retried.isError, false);
+    assert.deepEqual(await harness.getProgress(current.ctx), { steps: previous }, "Pi has not recorded the result yet");
+    current.branch.push(toolResultEntry(retried.result.details, undefined, "retry", "failed"));
+    assert.deepEqual(await harness.getProgress(current.ctx), { steps: canonical });
+  } finally {
+    current.ctx.ui.setWidget = setWidget;
+    await harness.emit("session_shutdown", current.ctx);
+  }
+});
 
 test("restoring progress never repairs invalid persisted results or treats reads as writes", () => {
   const raw = canonical.map((step) => (step.status === "blocked" ? step : { ...step, reason: "note" }));

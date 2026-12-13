@@ -95,6 +95,7 @@ Treat the list as the model's report, not proof of completion. Pi Progress canno
 
 Use `get_progress` with `{}` to read the current branch's steps if you need them after compaction or when resuming a session.
 It returns JSON in the same format that `update_progress` accepts, or `{"steps":[]}` if the list is empty.
+It reads the most recent successful update recorded on that branch. Failed or pending updates do not replace the saved list.
 Reading does not change the list or reopen a hidden widget.
 
 Use `update_progress` to replace the complete list, not to append a step. Include what would unblock a step in its text:

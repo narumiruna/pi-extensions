@@ -134,11 +134,10 @@ export default function progressWidgetExtension(pi: ExtensionAPI, dependencies: 
         throw new Error("Cannot update progress because the session changed.");
       }
       const nextSteps = validateProgressArguments(params).steps;
-      const wasComplete = allProgressCompleted(steps);
+      const becameComplete = allProgressCompleted(nextSteps) && !allProgressCompleted(steps);
       presentation?.showOnUpdate();
-      steps = cloneProgressSteps(nextSteps);
-      const becameComplete = steps.length > 0 && allProgressCompleted(steps) && !wasComplete;
-      presentation?.update(steps, settings, becameComplete);
+      presentation?.update(nextSteps, settings, becameComplete);
+      steps = nextSteps;
 
       const details: ProgressDetails = {
         version: PROGRESS_DETAILS_VERSION,
@@ -180,7 +179,8 @@ export default function progressWidgetExtension(pi: ExtensionAPI, dependencies: 
     async execute(_toolCallId, _params, signal, _onUpdate, ctx) {
       signal?.throwIfAborted();
       if (!ownsSession(ctx)) throw new Error("Cannot read progress because the session changed.");
-      return { content: [{ type: "text", text: JSON.stringify({ steps }) }], details: undefined };
+      const savedSteps = reconstructProgress(ctx.sessionManager.getBranch());
+      return { content: [{ type: "text", text: JSON.stringify({ steps: savedSteps }) }], details: undefined };
     },
   });
 
@@ -327,13 +327,13 @@ export default function progressWidgetExtension(pi: ExtensionAPI, dependencies: 
     settingsController = new AbortController();
     const ownerController = settingsController;
     const ownerGeneration = generation;
+    steps = reconstructProgress(ctx.sessionManager.getBranch());
     activeSession = ctx.sessionManager;
     // Clear leftovers at owner acquisition, not on ordinary publications.
     if (ctx.hasUI && (ctx.mode === "tui" || ctx.mode === "rpc")) ctx.ui.setWidget(WIDGET_KEY, undefined);
     cyclePhase = ctx.signal === undefined ? "idle" : "running";
     cycleFailed = false;
     settings = cloneDefaultSettings();
-    steps = reconstructProgress(ctx.sessionManager.getBranch());
     const ownerDisplay = displayGeneration;
     presentation = createProgressPresentation({
       context: ctx,
