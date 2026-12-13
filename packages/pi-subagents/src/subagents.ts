@@ -184,52 +184,50 @@ export default function subagents(pi: ExtensionAPI, dependencies: SubagentsDepen
   pi.on("before_agent_start", (_event, ctx) => {
     if (!ownsSession(ctx)) return;
     cyclePhase = "preparing";
-    if (ready) widget.preparing(ctx);
+    widget.preparing(ctx);
   });
   pi.on("session_before_compact", (event, ctx) => {
     if (!ownsSession(ctx)) return;
     if (event.reason === "manual") {
       cyclePhase = "maintenance";
-      if (ready) widget.maintenance(ctx);
+      widget.maintenance(ctx);
     } else {
       if (cyclePhase !== "running") cyclePhase = "auto-preparing";
-      if (ready) widget.automaticCompaction(ctx);
+      widget.automaticCompaction(ctx);
     }
   });
   pi.on("session_before_tree", (_event, ctx) => {
     if (!ownsSession(ctx)) return;
     cyclePhase = "maintenance";
-    if (ready) widget.maintenance(ctx);
+    widget.maintenance(ctx, "tree");
   });
   pi.on("input", (_event, ctx) => {
     // Discard a canceled maintenance/preparation guard before a new idle prompt.
     // Do not count input as a consumed user message.
     if (!ownsSession(ctx) || !ctx.isIdle()) return;
     cyclePhase = "idle";
-    if (ready) widget.clearCycle(ctx);
+    widget.clearCycle(ctx);
   });
   pi.on("agent_start", (_event, ctx) => {
     if (!ownsSession(ctx)) return;
     cyclePhase = "running";
-    if (ready) widget.agentStarted(ctx);
+    widget.agentStarted(ctx);
   });
   pi.on("message_start", (event, ctx) => {
     // Input submission is not consumption. Extension-generated user messages count too.
-    if (ready && ownsSession(ctx) && event.message.role === "user") widget.userMessage(ctx);
+    if (ownsSession(ctx) && event.message.role === "user") widget.userMessage(ctx);
   });
   pi.on("turn_end", (event, ctx) => {
-    if (ready && ownsSession(ctx) && event.message.role === "assistant")
-      widget.turnEnded(ctx, event.message.stopReason);
+    if (ownsSession(ctx) && event.message.role === "assistant") widget.turnEnded(ctx, event.message.stopReason);
   });
   pi.on("agent_settled", (event, ctx) => {
     if (!ownsSession(ctx)) return;
     cyclePhase = "idle";
-    if (ready) widget.settled(ctx, event.aborted);
+    widget.settled(ctx, event.aborted);
   });
   pi.on("session_tree", async (_event, ctx) => {
-    if (!ownsSession(ctx)) return;
-    cyclePhase = "maintenance";
-    if (!ready) return;
+    if (!ownsSession(ctx) || !ready) return;
+    if (cyclePhase === "maintenance" && ctx.isIdle()) widget.clearCycle(ctx);
     const pendingReply = widget.pendingReplyRevision(ctx);
     const generation = ++sessionGeneration;
     ready = false;

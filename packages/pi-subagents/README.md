@@ -83,7 +83,7 @@ Under **Switch to counts**, choose **On next message** to switch when Pi starts 
 
 Choose **After next reply** to wait for a successful reply. This excludes a run already in preparation. A later run started by an extension counts if it processes a user message, including a queued follow-up. Custom messages alone, errors, and aborted replies leave the reply rule pending.
 
-Manual context compaction is not a reply. Tree navigation keeps **After next reply** only if the active jobs are unchanged. Elapsed time does not count as a change. In hosts that do not report the end of maintenance in time, the widget may wait one extra reply.
+Manual context compaction is not a reply. Tree navigation keeps **After next reply** only if the active jobs are unchanged. Elapsed time does not count as a change. Replies on the new branch count even while Subagents waits for settings to save. In hosts that do not report the end of maintenance in time, the widget may wait one extra reply.
 
 ## 🛠️ Tools
 

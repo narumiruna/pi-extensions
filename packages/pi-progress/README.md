@@ -141,7 +141,7 @@ Choose the next consumed user message to compact as soon as Pi picks up input, i
 
 To wait for a successful reply, choose **Next eligible future user cycle settled**. This excludes a run already in preparation. A later run started by an extension counts if it processes a user message, including a queued follow-up. Custom messages alone, errors, and aborted replies leave the reply rule pending.
 
-Manual context compaction is not a reply. Tree navigation keeps the pending reply rule only if the steps are unchanged. In hosts that do not report the end of maintenance in time, the widget may wait one extra reply.
+Manual context compaction is not a reply. Tree navigation keeps the pending reply rule only if the steps are unchanged. A reply that starts on the new branch can count before navigation finishes. In hosts that do not report the end of maintenance in time, the widget may wait one extra reply.
 
 ## ⚙️ Settings
 

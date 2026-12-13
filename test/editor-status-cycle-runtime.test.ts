@@ -441,6 +441,50 @@ for (const consumer of ["progress", "subagents"] as const) {
     }
   }
 
+  for (const timing of ["before-reset", "after-reset", "already-active"] as const) {
+    test(`${consumer}: reply started by an earlier session_tree handler, ${timing}`, async () => {
+      const runtime = await createRuntime(consumer, true);
+      const target = await seed(runtime);
+      const { state, session } = runtime;
+      if (timing !== "already-active") await runtime.arm();
+      const tree = hold();
+      const response = hold();
+      state.treeHold = tree;
+      state.responseHold = response;
+      const navigating = runtime.track(session.navigateTree(target, { summarize: false }));
+      await tree.entered.promise;
+      assert.equal(session.isIdle, true);
+      const { users, settled } = state;
+      runtime.provider.setResponses([
+        async () => {
+          response.entered.resolve();
+          await response.release.promise;
+          return fauxAssistantMessage("Successful reply.");
+        },
+      ]);
+      const replying = runtime.track(session.prompt("Work on the new branch."));
+      await response.entered.promise;
+      assert.equal(state.users, users + 1);
+      if (timing === "already-active") await runtime.arm();
+      if (timing === "before-reset") {
+        response.release.resolve();
+        await replying;
+        runtime.assertCompact();
+      }
+      tree.release.resolve();
+      await navigating;
+      if (timing !== "before-reset") runtime.assertExpanded();
+      response.release.resolve();
+      await replying;
+      assert.equal(state.settled, settled + 1);
+      if (timing === "already-active") {
+        runtime.assertExpanded();
+        await successfulCycle(runtime);
+      }
+      runtime.assertCompact();
+    });
+  }
+
   test(`${consumer}: arming during held manual compaction permits the first actual user cycle`, async () => {
     const runtime = await createRuntime(consumer);
     await seed(runtime);

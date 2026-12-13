@@ -9,7 +9,6 @@ import {
   createEditorStatusView,
   type EditorStatusMode,
   type EditorStatusTrigger,
-  type EditorStatusView,
 } from "@narumitw/pi-tui-kit/editor-status-view";
 import { MAX_ACTIVE_JOB_LIMIT } from "./job-limits.js";
 import type { ActiveJobDisplay, SubagentRuntime } from "./runtime.js";
@@ -45,7 +44,7 @@ export interface SubagentWidgetController {
   preparing(ctx: ExtensionContext): void;
   automaticCompaction(ctx: ExtensionContext): void;
   clearCycle(ctx: ExtensionContext): void;
-  maintenance(ctx: ExtensionContext): void;
+  maintenance(ctx: ExtensionContext, operation?: "tree" | "compaction"): void;
   agentStarted(ctx: ExtensionContext): void;
   userMessage(ctx: ExtensionContext): void;
   turnEnded(ctx: ExtensionContext, stopReason: string): void;
@@ -72,7 +71,7 @@ export function createSubagentWidgetController(runtime: SubagentRuntime): Subage
   let unsubscribeJobs: (() => void) | undefined;
   let publisher: EditorStatusPublisher<SubagentWidgetSnapshot> | undefined;
   let collection: EditorStatusCollection<ActiveJobDisplay> | undefined;
-  let view: EditorStatusView | undefined;
+  let view: ReturnType<typeof createEditorStatusView> | undefined;
   let controls: SubagentWidgetControls | undefined;
   let jobs: readonly ActiveJobDisplay[] = [];
   let publishedValue: string | undefined;
@@ -169,9 +168,14 @@ export function createSubagentWidgetController(runtime: SubagentRuntime): Subage
 
   return {
     pendingReplyRevision(ctx) {
-      return ownsSession(ctx) && view?.trigger === "settled-cycle" ? revision : undefined;
+      return ownsSession(ctx) ? view?.navigationReply()?.revision : undefined;
     },
     start(ctx, preferences = DEFAULT_SUBAGENT_SETTINGS, phase = "idle", pendingReply) {
+      const reply =
+        pendingReply !== undefined && ownsSession(ctx) && pendingReply === revision
+          ? view?.navigationReply()
+          : undefined;
+      const outcome = lastOutcome;
       // Dispose while the old publisher still owns its key, then transfer ownership.
       stop();
       const token = generation;
@@ -195,7 +199,6 @@ export function createSubagentWidgetController(runtime: SubagentRuntime): Subage
         // General busy state also includes navigation and manual compaction.
         if (phase === "maintenance") cyclePhase = phase;
         else if (phase !== "idle") startCycle(phase);
-        syncActiveCycle(ctx);
         const ownedView = view;
         controls = {
           state: () => ({ mode: ownedView.mode, pinned: ownedView.pinned, trigger: ownedView.trigger }),
@@ -238,7 +241,11 @@ export function createSubagentWidgetController(runtime: SubagentRuntime): Subage
         }, SUBAGENT_WIDGET_REFRESH_INTERVAL_MS);
         refreshTimer.unref();
         refresh();
-        if (pendingReply !== undefined && pendingReply === revision) ownedView.setTrigger("settled-cycle");
+        if (reply && reply.revision === revision) {
+          lastOutcome = outcome;
+          ownedView.restoreReply(reply);
+        }
+        syncActiveCycle(ctx);
       } catch (error) {
         stop([error]);
       }
@@ -270,10 +277,11 @@ export function createSubagentWidgetController(runtime: SubagentRuntime): Subage
     clearCycle(ctx) {
       if (ownsSession(ctx)) finishCycle(false);
     },
-    maintenance(ctx) {
+    maintenance(ctx, operation) {
       if (!ownsSession(ctx)) return;
       finishCycle(false);
       cyclePhase = "maintenance";
+      if (operation === "tree") view?.beginNavigation();
     },
     agentStarted(ctx) {
       if (ownsSession(ctx) && view) startCycle("running");

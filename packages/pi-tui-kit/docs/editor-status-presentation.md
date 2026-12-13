@@ -133,7 +133,11 @@ The helper makes no physical-human-only, N-turn, first-text, or universal auto-h
 Call `revision(value)` only when meaningful content changes.
 It rearms the selected rule against the new event position; repaint, resize, theme changes, elapsed-time ticks, and identical snapshots must not supply new revisions.
 `reset()` clears session-local choices and tracking; `dispose()` rejects later actions.
-Progress and Subagents rebuild the view on tree navigation. They restore only a pending `settled-cycle` rule when the steps or active jobs have the same semantic revision. Pins, item choices, modes, and the next-message rule reset. A new session does not inherit a rule.
+Progress and Subagents rebuild the view on tree navigation. Pi can start work on the new branch before all `session_tree` handlers finish. Keep forwarding run events to the current view until the replacement is ready, including while settings writes finish.
+
+1. At `session_before_tree`, close the previous cycle as ineligible and call `beginNavigation()`. A reply that already compacted the old branch must not compact the new one.
+2. Immediately before disposing the old view, call `navigationReply()`. Keep the owner's cycle phase and assistant outcome. Do not reselect the rule against a run that started after the original selection.
+3. After setting the new view's content revision, pass the saved result, if any, to `restoreReply()` in the same session. A matching revision preserves the reply rule, its position in the active cycle, or a switch that already occurred during navigation. A changed revision discards it. Fresh views do not inherit idle callbacks, pins, item choices, manual modes, or the next-message rule.
 
 ## Bounded item presentation
 

@@ -185,6 +185,34 @@ for (const timing of ["stub", "throws", "rejects", "after-preparation", "revisio
   });
 }
 
+test("navigation transfers only reply state for unchanged content, not earlier compaction or idle callbacks", async () => {
+  const { view } = harness();
+  view.revision("one");
+  view.setTrigger("settled-cycle");
+  cycle(view);
+  view.beginNavigation();
+  assert.equal(view.navigationReply(), undefined);
+  const idle = Promise.withResolvers<void>();
+  view.agentStarted();
+  view.setTrigger("settled-cycle", () => idle.promise);
+  const reply = view.navigationReply();
+  assert.ok(reply);
+  view.dispose();
+  const changed = harness().view;
+  changed.revision("two");
+  changed.restoreReply(reply);
+  assert.equal(changed.trigger, "manual");
+  const next = harness().view;
+  next.revision("one");
+  next.restoreReply(reply);
+  idle.resolve();
+  await idle.promise;
+  cycle(next);
+  assert.equal(next.trigger, "settled-cycle");
+  cycle(next);
+  assert.equal(next.mode, "compact");
+});
+
 test("queued consumed messages and retry starts remain one cycle until settlement", () => {
   const h = harness();
   h.view.setTrigger("settled-cycle");
