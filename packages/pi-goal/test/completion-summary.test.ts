@@ -56,9 +56,13 @@ test("a bare completion schedules one hidden request after the real result, with
   assert.match(message.content, /Verify &lt;example&gt;/);
   assert.match(message.content, /Verified A &amp; B\./);
   assert.ok(message.content.includes(`<summary_template>\n${template}\n</summary_template>`));
-  for (const section of ["Goal", "Outcome", "Changes", "Verification", "Notes"]) {
-    assert.ok(template.includes(`## ${section}\n`));
-  }
+  assert.deepEqual(template.match(/^## .+$/gm), [
+    "## Goal",
+    "## Outcome",
+    "## Changes",
+    "## Verification",
+    "## Notes (optional)",
+  ]);
   f.emit("message_start", { message: { role: "custom", ...message } });
   for (const toolName of ["read", "goal_complete", "codemode"]) {
     assert.deepEqual(f.emit("tool_call", { toolName }), {

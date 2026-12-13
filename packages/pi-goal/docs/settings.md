@@ -15,7 +15,8 @@ The report cannot run tools. Cancelling it or losing the response does not reope
 The original tool result remains available. Goal skips the report if the run was aborted, new input or another Goal took priority, or the session changed.
 
 To stop at the tool result, turn off **Completion summary** or set `completionSummary.enabled` to `false`.
-To change the [default report layout](../templates/summary.md), choose **Summary template** → **Set path…** or specify a Markdown file:
+The [default report](../templates/summary.md) covers **Goal**, **Outcome**, **Changes**, and **Verification**. It adds **Notes** only for relevant limitations, risks, compatibility concerns, or follow-up actions.
+To change the layout, choose **Summary template** → **Set path…** or specify a Markdown file:
 
 ```json
 {
