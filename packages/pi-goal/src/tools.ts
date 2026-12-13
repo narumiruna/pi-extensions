@@ -62,6 +62,7 @@ const MAX_BLOCKER_EVIDENCE_LENGTH = 4_000;
 export function registerGoalTools(pi: ExtensionAPI, runtime: GoalRuntime) {
   const goalCompleteTool = defineTool({
     name: GOAL_COMPLETE_TOOL,
+    exposure: "model-only",
     label: "Goal Complete",
     description:
       "Mark an active goal complete only when the latest effective Goal contract explicitly says Goal mode is active, supplies the matching current goal_id, and every requirement is verified. Tool visibility alone does not activate Goal mode. Never call for ordinary work, partial progress, blockers, failures, or unverified work.",
@@ -184,6 +185,7 @@ export function registerGoalTools(pi: ExtensionAPI, runtime: GoalRuntime) {
 
   const goalBlockedTool = defineTool({
     name: GOAL_BLOCKED_TOOL,
+    exposure: "model-only",
     label: "Goal Blocked",
     description:
       "Stop an active goal only when the latest effective Goal contract explicitly says Goal mode is active, supplies the matching current goal_id, and the same evidenced external blocker recurred for at least three consecutive Goal turns. Tool visibility alone does not activate Goal mode. Never call for ordinary clarification, uncertainty, incomplete work, or recoverable failures.",
@@ -260,6 +262,7 @@ export function registerGoalTools(pi: ExtensionAPI, runtime: GoalRuntime) {
 
   const goalWaitTool = defineTool({
     name: GOAL_WAIT_TOOL,
+    exposure: "model-only",
     label: "Goal Wait",
     renderCall: renderGoalWaitCall,
     renderResult: renderGoalWaitResult,

@@ -52,6 +52,7 @@ Review progress with `/goal` in the TUI. Check the evidence behind `goal_complet
 
 Starting a Goal, editing an active Goal, or resuming can incur charges.
 For tighter control, lower the response limit (`continuationLimits.automaticTurns`) or set a token budget with `/goal --tokens`.
+The first response to your request does not count toward the response limit. Later responses in the same tool loop, automatic continuations, and responses to external wake-ups share the [automatic-work limit](./docs/settings.md#automatic-work-limit) (default: 25).
 Be careful with **Unlimited**: tool loops can consume many tokens.
 
 **Neither limit is a spending cap.** The provider reports usage when a call finishes, so the final call can exceed the token budget.
@@ -63,9 +64,13 @@ When checking [token accounting](./src/accounting.ts), avoid double-counting: `r
 
 ## ⏳ External waiting
 
-Arrange a wake message before calling `goal_wait`.
-Call it alone: Pi only guarantees early termination when every tool result in the batch requests it.
+Arrange a wake message before calling `goal_wait` instead of repeatedly sleeping or polling logs.
+Call `goal_wait` alone. If the model includes another tool call in the same response, Goal rejects the entire batch before any tool runs.
+While the Goal waits, it blocks further tool calls until a wake message, deadline, or explicit resume.
+For long jobs, [set a longer deadline or turn it off](./docs/settings.md#default-wait-deadline).
 Pi does not identify the sending extension, so check the external state again after a wake-up.
+
+`goal_wait`, `goal_complete`, and `goal_blocked` are direct model tools, even in Codemode's `only` mode. Scripts cannot call them.
 
 A Goal can wait indefinitely after a provider error.
 Fix authentication, permissions, or invalid input before waking the Goal: a follow-up can repeat the failure and incur another charge.

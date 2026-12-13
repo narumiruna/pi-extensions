@@ -571,8 +571,7 @@ test.each(["goal_wait", "goal_blocked"] as const)("explicit %s supersedes pendin
   assert.equal(fixture.mock.sentUserMessages.length, 1);
 });
 
-// A parallel sibling tool can keep Pi running after goal_wait has been accepted.
-// An error from that continued run must not replace the accepted wait contract.
+// Late provider work must not replace an accepted wait contract.
 test.each(
   [UNKNOWN_ERROR, "HTTP 503: temporary failure"].flatMap((errorMessage) =>
     (

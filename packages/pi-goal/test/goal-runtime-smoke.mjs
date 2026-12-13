@@ -5,7 +5,11 @@ import {
   isContextOverflow,
   isRetryableAssistantError,
 } from "@earendil-works/pi-ai";
-import { explicitWaitErrorScenario } from "./support/goal-explicit-wait-runtime.mjs";
+import {
+  lateWorkAfterWaitScenario,
+  standaloneWaitScenario,
+  unattendedRunScenario,
+} from "./support/goal-explicit-wait-runtime.mjs";
 import {
   assertNativeRetries,
   assertQuietErrorWait,
@@ -975,7 +979,9 @@ await managedUnknownErrorWaitScenario();
 await unknownErrorFullAbortScenario();
 await unknownErrorSafetyScenario();
 await unknownErrorThresholdCompactionScenario();
-await explicitWaitErrorScenario();
+await unattendedRunScenario();
+await standaloneWaitScenario();
+await lateWorkAfterWaitScenario();
 await usageLimitRecoveryScenario();
 await nativeBackoffAbortScenario("session");
 await nativeBackoffAbortScenario("retry");

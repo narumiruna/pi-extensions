@@ -18,6 +18,40 @@ import {
   startGoalForTest,
 } from "./support/goal-fixture.js";
 
+test.each([
+  ["goal_wait", "bash"],
+  ["bash", "goal_wait"],
+  ["goal_wait", "goal_wait"],
+  ["goal_complete", "goal_wait"],
+])("rejects both calls in a mixed %s + %s batch before execution", async (first, second) => {
+  const content = [first, second].map((name, i) => ({ type: "toolCall", name, id: String(i), arguments: {} }));
+  const message = { role: "assistant", content, stopReason: "toolUse" };
+  const assistant = { type: "message", id: "batch", message };
+  let leaf: unknown = { type: "custom", parentId: assistant.id };
+  const { mock, ctx } = await startGoalForTest({
+    sessionManager: {
+      getLeafEntry: () => leaf,
+      getEntry: (id: string) => (id === assistant.id ? assistant : undefined),
+      getBranch: () => [],
+      getEntries: () => [],
+    },
+  });
+  const emit = (name: string, event: unknown) => mock.events.get(name)?.[0]?.(event, ctx);
+  for (const call of content) {
+    const result = emit("tool_call", { toolName: call.name, toolCallId: call.id }) as {
+      block?: boolean;
+      reason?: string;
+    };
+    assert.equal(result?.block, true);
+    assert.match(result.reason ?? "", /goal_wait alone/);
+    leaf = { type: "message", message: { role: "toolResult", toolCallId: call.id } };
+  }
+  assert.equal(requireLastGoal(mock).waiting, undefined);
+  emit("turn_end", { message });
+  leaf = { type: "message", message: { ...message, content: [content[0]] } };
+  assert.equal(emit("tool_call", { toolName: first, toolCallId: "0" }), undefined);
+});
+
 test("goal registers command, status tools, and lifecycle hooks", () => {
   // Production leaves extension tools active until session_start; factory registration
   // itself does not call setActiveTools (actions may still be unbound).
@@ -37,6 +71,7 @@ test("goal registers command, status tools, and lifecycle hooks", () => {
   mock.events.get("session_start")?.[0]?.({}, context.ctx);
   assert.deepEqual(mock.rawPi.getActiveTools(), ["read", "bash", "goal_complete", "goal_blocked", "goal_wait"]);
   for (const tool of mock.tools.filter((candidate) => candidate.name?.startsWith("goal_"))) {
+    assert.equal(tool.exposure, "model-only");
     assert.match(String(tool.description), /visibility alone does not activate Goal mode/i);
     assert.doesNotMatch(String(tool.description), /\/goal\b/u);
     assert.doesNotMatch(JSON.stringify(tool.parameters), /\/goal\b/u);

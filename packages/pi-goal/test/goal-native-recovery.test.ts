@@ -264,7 +264,7 @@ test.each(["interactive steer", "extension input", "custom follow-up", "interact
         );
       }
     }
-    const beforeRetry = requireLastGoal(fixture.mock).automaticModelTurns;
+    const beforeRetry = requireLastGoal(fixture.mock).automaticModelTurns ?? 0;
     fixture.mock.events.get("session_before_compact")?.[0]?.({ reason: "overflow", willRetry: true }, fixture.ctx);
     await fixture.mock.events.get("session_compact")?.[0]?.({ reason: "overflow", willRetry: true }, fixture.ctx);
     fixture.mock.events.get("agent_start")?.[0]?.({}, fixture.ctx);
@@ -275,8 +275,8 @@ test.each(["interactive steer", "extension input", "custom follow-up", "interact
     });
     assert.equal(
       requireLastGoal(fixture.mock).automaticModelTurns,
-      beforeRetry,
-      "new manual work must not inherit old automatic recovery",
+      beforeRetry + (boundary === "custom follow-up" ? 1 : 0),
+      "a fresh custom response counts without restoring the old recovery",
     );
   },
 );

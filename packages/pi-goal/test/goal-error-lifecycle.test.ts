@@ -302,12 +302,12 @@ test("agent_end keeps native-retryable interruptions recoverable and stops on re
     retryable.notifications.at(-1)?.message ?? "",
     /Goal waiting after provider retries were exhausted.*follow-up.*\/goal resume/is,
   );
-  assert.equal(
+  assert.deepEqual(
     retryable.mock.events.get("tool_call")?.[0]?.(
       { toolName: "bash", toolCallId: "retry-exhausted-tool", input: {} },
       retryable.ctx,
     ),
-    undefined,
+    { block: true, terminate: true, reason: "Goal is waiting for an external wake-up." },
   );
   const entryCountAfterWait = retryable.mock.entries.length;
   await retryable.mock.events.get("agent_settled")?.[0]?.({}, retryable.ctx);
@@ -393,12 +393,12 @@ test("a native-classified connection interruption keeps the same goal active thr
     assert.equal(waiting.activeStartedAt, undefined);
     assert.equal(aborts, 0);
     assert.equal(fixture.mock.sentUserMessages.length, 1);
-    assert.equal(
+    assert.deepEqual(
       fixture.mock.events.get("tool_call")?.[0]?.(
         { toolName: "bash", toolCallId: "premature-close-recovery", input: {} },
         fixture.ctx,
       ),
-      undefined,
+      { block: true, terminate: true, reason: "Goal is waiting for an external wake-up." },
     );
     assert.equal(
       fixture.mock.sentMessages.some(({ message }) => {

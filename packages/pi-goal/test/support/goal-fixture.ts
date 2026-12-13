@@ -105,7 +105,8 @@ export function assertHardenedGoalPrompt(prompt: string) {
   assert.match(prompt, /prefer longer goal_wait deadlines.*minutes.*busy polling/is);
   assert.match(prompt, /below 10000ms.*clamped.*omitting resume_after_ms.*configured default.*five minutes/is);
   assert.match(prompt, /default is Off.*waits for external input or explicit resume/i);
-  assert.match(prompt, /goal_wait alone.*parallel sibling tools/is);
+  assert.match(prompt, /do not.*sleep.*poll.*status.*logs/i);
+  assert.match(prompt, /goal_wait alone.*reject.*entire batch/i);
   assert.match(prompt, /goal_blocked.*recoverable external wait/is);
 }
 
