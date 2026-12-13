@@ -9,6 +9,7 @@ import { npmInvocation } from "./npm-invocation.mjs";
 import { changedFilesSince, selectAffectedTests } from "./select-affected-tests.mjs";
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const syncShards = new Map(["1/3", "2/3", "3/3"].map((part) => [`pi-sync:${part}`, part]));
 
 export function runTests({
   args = [],
@@ -28,7 +29,8 @@ export function runTests({
   }
   const prepareCI = args.length === 1 && args[0] === "--prepare-ci";
   if (args.length === 2 && args[0] === "--ci-shard") {
-    const shard = args[1];
+    const part = syncShards.get(args[1]);
+    const shard = part ? "pi-sync" : args[1];
     const directory = shard === "root" ? "test" : isWorkspaceDirectory(shard) ? `packages/${shard}/test` : undefined;
     if (!directory || !hasTestFile(path.join(root, directory))) {
       console.error(`No test files for CI shard: ${JSON.stringify(shard)}.`);
@@ -38,11 +40,12 @@ export function runTests({
       console.error("Missing compiled CI test inputs; restore the check job artifact first.");
       return 1;
     }
+    if (part) return runVitest([`--shard=${part}`], directory);
     // Native render suites spawn child processes and compete for CPU on hosted runners.
     return runVitest(shard === "pi-illustrate" ? ["--no-file-parallelism"] : [], directory);
   }
   if (args.length > 0 && !prepareCI) {
-    console.error("Expected no arguments, --prepare-ci, or --ci-shard <root|package-directory>.");
+    console.error("Expected no arguments, --prepare-ci, or --ci-shard <root|package-directory|pi-sync:N/3>.");
     return 1;
   }
   if (prepareCI && !env.GITHUB_OUTPUT) {
@@ -148,7 +151,10 @@ function isWorkspaceDirectory(directory) {
 }
 
 function writeCIPlan(output, testRoot, packages) {
-  fs.appendFileSync(output, `test-root=${testRoot}\npackages=${JSON.stringify(packages)}\n`);
+  const jobs = packages.includes("pi-sync")
+    ? [...syncShards.keys(), ...packages.filter((name) => name !== "pi-sync")]
+    : packages;
+  fs.appendFileSync(output, `test-root=${testRoot}\npackages=${JSON.stringify(jobs)}\n`);
 }
 
 function testSelection(root, env) {

@@ -19,8 +19,19 @@ calculation. Treat an old report as stale if cleanup fails.
 ## GitHub Actions test jobs
 
 See [the CI workflow](../.github/workflows/ci.yml) for job dependencies and
-[the test selector](../scripts/select-affected-tests.mjs) for affected workspaces. Restoring the
-shared build artifact must remove files generated only by npm's `prepare` hook.
+[the test selector](../scripts/select-affected-tests.mjs) for affected workspaces. Only `check`
+fetches full Git history to compare the base and head. Test jobs check out one commit and restore
+the shared build artifact, removing files generated only by npm's `prepare` hook.
+
+When selected, `pi-sync` runs in three parallel jobs. Vitest partitions the package's files across
+both test projects. This adds two job setups but keeps the longest suite from running on one runner.
+After preparing the test inputs, run `npm test -- --ci-shard pi-sync:1/3` to reproduce the first
+partition, or `npm test -- --ci-shard pi-sync` for the entire package. Plain `npm test` does not
+partition packages.
+
+Measure the time from the first partition's start to the last partition's finish, including any
+staggered starts. Sum job durations only when measuring runner use.
+
 Keep `pi-illustrate` test files serial in its shard so native render subprocesses do not compete
 for CPU.
 
