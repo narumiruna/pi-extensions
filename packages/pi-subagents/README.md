@@ -79,7 +79,11 @@ Treat model and thinking labels as spawn-time differences, not confirmation of t
 
 In fullscreen mode, click the widget to collapse it or the separator to reopen it. For keyboard access, choose **Job rows** or **Counts only** in `/subagents settings`. To hide one task, remove its row in the manager. Hiding a row does not cancel the job or suppress completion messages. Use **Restore job rows** to undo removal.
 
-Use **Switch to counts** to show counts when Pi processes the next user message or after a successful reply to a later user message. If maintenance ends and an extension starts a custom run without an observed idle gap, the rule can wait one extra cycle. Pi exposes no exact run-activity query to extensions.
+Under **Switch to counts**, choose **On next message** to switch when Pi starts processing the next user message.
+
+Choose **After next reply** to wait for a successful reply. This excludes a run already in preparation. A later run started by an extension counts if it processes a user message, including a queued follow-up. Custom messages alone, errors, and aborted replies leave the reply rule pending.
+
+Manual context compaction is not a reply. Tree navigation keeps **After next reply** only if the active jobs are unchanged. Elapsed time does not count as a change. Replies on the new branch count even while Subagents waits for settings to save. In hosts that do not report the end of maintenance in time, the widget may wait one extra reply.
 
 ## 🛠️ Tools
 

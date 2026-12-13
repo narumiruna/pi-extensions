@@ -586,6 +586,50 @@ test("existing keyboard view controls restore disclosure without changing settin
   }
 });
 
+for (const outcome of ["success", "custom-only", "error", "aborted", "late-settlement"] as const) {
+  test(`reply during navigation settings flush: ${outcome}`, async () => {
+    const tui = createTuiHarness();
+    const { mock, context, store } = await setup({ mode: "tui", custom: tui.custom });
+    const { ctx } = context;
+    await spawnJob(mock, context);
+    await armTrigger(mock, context, tui, "After next reply");
+    await emit(mock, "session_before_tree", ctx);
+    const entered = deferred();
+    const release = deferred();
+    vi.spyOn(store, "flush").mockImplementationOnce(() => {
+      entered.resolve();
+      return release.promise;
+    });
+    const reply = async (result: typeof outcome) => {
+      await emit(mock, "before_agent_start", ctx);
+      await emit(mock, "agent_start", ctx);
+      await emit(mock, "message_start", ctx, { message: { role: result === "custom-only" ? "custom" : "user" } });
+      await emit(mock, "turn_end", ctx, {
+        message: { role: "assistant", stopReason: result === "error" ? "error" : "stop" },
+      });
+      if (result !== "late-settlement") await emit(mock, "agent_settled", ctx, { aborted: result === "aborted" });
+    };
+    const navigating = emit(mock, "session_tree", ctx);
+    try {
+      await entered.promise;
+      await reply(outcome);
+    } finally {
+      release.resolve();
+      await navigating;
+      tui.dispose();
+    }
+    if (outcome === "late-settlement") {
+      assert.match(widgetText(context), /Run test task/u);
+      await emit(mock, "agent_settled", ctx, { aborted: false });
+    } else if (outcome !== "success") {
+      assert.match(widgetText(context), /Run test task/u);
+      await reply("success");
+    }
+    assert.match(widgetText(context), /1 running · 0 queued/u);
+    assert.doesNotMatch(widgetText(context), /Run test task/u);
+  });
+}
+
 test("tree navigation keeps a job limit that commits after the settings dialog closes", async () => {
   const tui = createTuiHarness();
   const { mock, context, store, children } = await setup({ mode: "tui", custom: tui.custom });

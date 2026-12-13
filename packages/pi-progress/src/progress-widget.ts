@@ -302,7 +302,7 @@ export default function progressWidgetExtension(pi: ExtensionAPI, dependencies: 
           setTrigger: (trigger) => {
             if (!isCurrent()) return;
             syncActiveCycle(ctx);
-            presentation?.view.setTrigger(trigger);
+            presentation?.view.setTrigger(trigger, cyclePhase === "unconfirmed" ? () => ctx.waitForIdle() : undefined);
           },
           item: (id) => (isCurrent() ? presentation?.item(id) : undefined),
           refresh: () => {
@@ -404,6 +404,7 @@ export default function progressWidgetExtension(pi: ExtensionAPI, dependencies: 
   pi.on("session_before_tree", (_event, ctx) => {
     if (!ownsSession(ctx)) return;
     finishCycle(false);
+    presentation?.view.beginNavigation();
     cyclePhase = "maintenance";
   });
   pi.on("input", (_event, ctx) => {
@@ -429,8 +430,8 @@ export default function progressWidgetExtension(pi: ExtensionAPI, dependencies: 
   pi.on("session_tree", (_event, ctx) => {
     if (!ownsSession(ctx)) return;
     steps = reconstructProgress(ctx.sessionManager.getBranch());
-    finishCycle(false);
-    cyclePhase = "maintenance";
+    if (cyclePhase === "unconfirmed" && ctx.isIdle()) finishCycle(false);
+    const reply = presentation?.view.navigationReply();
     // Abort menus before resetting handles and the branch presentation generation.
     controlsController.abort();
     try {
@@ -453,6 +454,8 @@ export default function progressWidgetExtension(pi: ExtensionAPI, dependencies: 
       clearTimeout: cancelTimeout,
     });
     presentation.reset(steps, false, settingsReady);
+    if (reply) presentation.view.restoreReply(reply);
+    if (cyclePhase !== "idle" && cyclePhase !== "maintenance") presentation.view.agentStarted();
   });
 
   pi.on("session_shutdown", async (_event, ctx) => {

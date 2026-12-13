@@ -114,8 +114,14 @@ An earlier extension can hold preparation before an owner's hook runs, so a prov
 Observe an idle `input` only to clear abandoned tracking, not to count accepted input.
 An unfinished preparation closes as ineligible before the next preparation; its earlier automatic compaction remains in the same cycle.
 Pi exposes no exact session-run query to extensions, so owners must not infer completion from a missing signal or a maintenance-success hook.
-One limit remains: maintenance can end and a custom-triggered run can start without an idle observation reaching the owner. Its public state can match a run that was already preparing when the rule was armed.
-The conservative busy exclusion preserves the current run, but can delay that future custom-triggered cycle by one settlement. A live high-level run query or an ordered cycle-identity API from Pi is needed to distinguish those cases without changing busy-time arming behavior.
+
+When only general busy state suggests an active cycle, call `view.agentStarted()` provisionally and pass the command's idle waiter to `view.setTrigger("settled-cycle", () => ctx.waitForIdle())`. Omit the waiter for confirmed runs. Do not await it in the command.
+Kit registers the promise reaction before a microtask checkpoint. A promise already fulfilled at registration, such as the unbound SDK command's no-op, runs its reaction before the checkpoint and does not count.
+Kit separates the provisional cycle from the next start only if the idle callback runs after the checkpoint and before the next `agentStarted()`. Pi can already be busy again when the callback runs.
+The first start discards the observation, so a late callback cannot split a retry. A new rule, manual view choice, content revision, settlement, reset, or disposal also invalidates it.
+
+Use a host that binds the command waiter to the session's idle transition, as Pi's TUI and RPC modes do. A missing, failed, or late notification leaves the conservative exclusion in place and can delay the switch by one reply. An SDK adapter must not simulate idle with a delayed no-op.
+
 An eligible future cycle must itself consume a user message after arming; user activity in an earlier excluded or failed cycle cannot expire the rule during a later autonomous cycle.
 Queued inputs can share one cycle.
 `agent_settled.aborted === false` is not evidence of success; inspect relevant owner outcomes if success is required.
@@ -127,7 +133,13 @@ The helper makes no physical-human-only, N-turn, first-text, or universal auto-h
 Call `revision(value)` only when meaningful content changes.
 It rearms the selected rule against the new event position; repaint, resize, theme changes, elapsed-time ticks, and identical snapshots must not supply new revisions.
 `reset()` clears session-local choices and tracking; `dispose()` rejects later actions.
-The owner defines and tests session start, tree-navigation, shutdown, and context-replacement reset behavior.
+Progress and Subagents rebuild the view on tree navigation. Pi can start work on the new branch before all `session_tree` handlers finish. Keep forwarding run events to the current view until the replacement is ready, including while settings writes finish.
+
+1. At `session_before_tree`, close the previous cycle as ineligible and call `beginNavigation()`. A reply that already compacted the old branch must not compact the new one.
+2. Immediately before disposing the old view, call `navigationReply()`. Keep the owner's cycle phase and assistant outcome. Do not reselect the rule against a run that started after the original selection.
+3. After setting the new view's content revision, pass the saved result, if any, to `restoreReply()` in the same session. A matching revision preserves the reply rule, its position in the active cycle, or a switch that already occurred during navigation. A changed revision discards it. Fresh views do not inherit idle callbacks, pins, item choices, manual modes, or the next-message rule.
+
+With nested navigation, each handler can restore the same completed switch as it finishes. The next `beginNavigation()` clears the marker so a later navigation does not restore that switch.
 
 ## Bounded item presentation
 
@@ -186,7 +198,7 @@ Changesets fixtures verify that the Kit minor release raises each adopting consu
 
 Verification uses the repository's pinned Node release and both gates: `npm run check` and separate `npm test`.
 Named-disclosure regressions include full-width/body clicks, native drag selection and exact copy, independent owners, current-data restore, keyboard recovery, stale/disposed input, reentrant body/theme callbacks, and moved or replaced press targets in Pi's installed fullscreen host.
-These passing gates do not establish exact tracking across an unobserved maintenance/custom-run boundary; a separate native diagnostic reproduces the one-extra-cycle limit above.
+The native session tests in `test/editor-status-cycle-runtime.test.ts` cover immediate custom runs after manual compaction and navigation, the reverse order with held preparation, and unsuccessful replies. View tests cover unavailable, late, and stale waiters.
 The complete intended diff was reviewed for correctness, security, lifecycle safety, compatibility, regressions, and scope against the extension, settings, README, Kit admission, and coordinated-release guides.
 Failure-injection tests cover cleanup exceptions across the consumers, joining source/menu/settings/runtime work, stale context getters, retrying failed publication cleanup, reentrant policy/measurement callbacks, and capacity bypass attempts.
 
