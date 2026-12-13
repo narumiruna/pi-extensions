@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 import {
+  continuationMessages,
   LOW_LIMITS_SETTINGS_PATH,
   ONE_TURN_LIMIT_SETTINGS_PATH,
   requireGoalTool,
   requireLastGoal,
+  startContinuation,
   startGoalForTest,
   UNLIMITED_SETTINGS_PATH,
 } from "./support/goal-fixture.js";
@@ -32,6 +34,8 @@ async function kickoff(settings = LOW_LIMITS_SETTINGS_PATH) {
     await emit("agent_settled");
   };
   return {
+    mock,
+    ctx,
     emit,
     start,
     turn,
@@ -140,6 +144,31 @@ test("wakes share the remaining allowance; explicit wait resume does not reset i
     assert.equal(f.goal().safetyPauseCause, "continuation_limit");
   } finally {
     await f.emit("session_shutdown");
+  }
+});
+
+test("a hidden deadline wake consumes the final response without a direct exemption", async () => {
+  vi.useFakeTimers();
+  const f = await kickoff(ONE_TURN_LIMIT_SETTINGS_PATH);
+  try {
+    await f.wait();
+    assert.equal(f.goal().automaticModelTurns, 0);
+    assert.equal(continuationMessages(f.mock).length, 0);
+    await vi.advanceTimersByTimeAsync(60_000);
+    const wake = startContinuation(f.mock, f.ctx);
+    assert.equal(wake.display, false);
+    assert.equal(wake.details.goalId, f.goal().id);
+    f.turn();
+    assert.equal(f.goal().automaticModelTurns, 1);
+    assert.equal(f.goal().safetyPauseCause, "continuation_limit");
+    assert.equal(f.aborts(), 1);
+    await f.emit("agent_end", { messages: [{ role: "assistant", stopReason: "aborted" }] });
+    await f.emit("agent_settled");
+    assert.equal(f.mock.sentUserMessages.length, 1);
+    assert.equal(continuationMessages(f.mock).length, 1);
+  } finally {
+    await f.emit("session_shutdown");
+    vi.useRealTimers();
   }
 });
 

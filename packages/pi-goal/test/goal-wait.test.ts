@@ -7,6 +7,8 @@ import { createGoal, GoalRuntime } from "../src/runtime.js";
 import { registerGoalTools } from "../src/tools.js";
 import { MAX_GOAL_WAIT_DELAY_MS, MIN_GOAL_WAIT_DELAY_MS } from "../src/wait.js";
 import {
+  continuationMessages,
+  goalPromptCount,
   lastGoal,
   requireGoalTool,
   requireLastGoal,
@@ -71,7 +73,7 @@ test("goal_wait keeps an active goal quiet across agent_end and repeated settlem
   await waiting.mock.events.get("agent_settled")?.[0]?.({}, waiting.ctx);
   await waiting.mock.events.get("agent_settled")?.[0]?.({}, waiting.ctx);
 
-  assert.equal(waiting.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(waiting.mock), 1);
   assert.deepEqual((lastGoal(waiting.mock) as { waiting?: unknown } | null)?.waiting, {
     reason: "Waiting for the review monitor",
   });
@@ -158,7 +160,7 @@ test("manual compaction preserves a deadline-free wait without scheduling contin
   await vi.runOnlyPendingTimersAsync();
   await waiting.mock.events.get("agent_settled")?.[0]?.({}, waiting.ctx);
 
-  assert.equal(waiting.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(waiting.mock), 1);
   assert.equal(requireLastGoal(waiting.mock).waiting?.reason, "Waiting across compaction");
 });
 
@@ -177,7 +179,7 @@ test("non-goal extension input wakes a waiting goal and restores normal continua
     waiting.ctx,
   );
   await waiting.mock.events.get("agent_settled")?.[0]?.({}, waiting.ctx);
-  assert.equal(waiting.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(waiting.mock), 1);
 
   waiting.mock.events.get("input")?.[0]?.(
     {
@@ -196,8 +198,10 @@ test("non-goal extension input wakes a waiting goal and restores normal continua
   );
   await waiting.mock.events.get("agent_settled")?.[0]?.({}, waiting.ctx);
 
-  assert.equal(waiting.mock.sentUserMessages.length, 2);
-  assert.match(waiting.mock.sentUserMessages.at(-1)?.text ?? "", /automatic continuation/i);
+  assert.equal(waiting.mock.sentUserMessages.length, 1);
+  const continuations = continuationMessages(waiting.mock);
+  assert.equal(continuations.length, 1);
+  assert.match(continuations[0]?.content ?? "", /automatic continuation/i);
 });
 
 test("RPC input and custom follow-up boundaries wake waiting goals", async () => {
@@ -232,7 +236,7 @@ test("user resume clears waiting without rotating the goal or resetting safety",
   const goal = requireLastGoal(waiting.mock);
   assert.equal(goal.automaticModelTurns, 4);
   assert.equal(goal.toolFreeRepeatCount, 2);
-  assert.equal(waiting.mock.sentUserMessages.length, 0);
+  assert.equal(goalPromptCount(waiting.mock), 0);
   await requireGoalTool(waiting.mock, "goal_wait").execute(
     "wait-resume",
     { goal_id: goal.id, reason: "Waiting for approval" },
@@ -259,7 +263,7 @@ test("user resume clears waiting without rotating the goal or resetting safety",
   assert.match(resumePrompt, /resumed.*waiting/is);
   assert.doesNotMatch(resumePrompt, /\/goal\b/u);
   await vi.advanceTimersByTimeAsync(300_000);
-  assert.equal(waiting.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(waiting.mock), 1);
 });
 
 test("goal_wait validates stale ownership, reason, deadline, and duplicate waits", async () => {
@@ -338,12 +342,12 @@ test("goal_wait clamps sub-ten-second deadlines and reports the effective delay"
     assert.equal(requireLastGoal(waiting.mock).waiting?.resumeAt, Date.now() + MIN_GOAL_WAIT_DELAY_MS);
 
     await vi.advanceTimersByTimeAsync(MIN_GOAL_WAIT_DELAY_MS - 1);
-    assert.equal(waiting.mock.sentUserMessages.length, 1);
+    assert.equal(goalPromptCount(waiting.mock), 1);
     await vi.advanceTimersByTimeAsync(1);
-    assert.equal(waiting.mock.sentUserMessages.length, 2);
+    assert.equal(continuationMessages(waiting.mock).length, 1);
     assert.equal(requireLastGoal(waiting.mock).waiting, undefined);
     await vi.runOnlyPendingTimersAsync();
-    assert.equal(waiting.mock.sentUserMessages.length, 2);
+    assert.equal(goalPromptCount(waiting.mock), 2);
   }
 });
 
@@ -400,9 +404,10 @@ test.each([undefined, 20_000])("custom default applies unless an explicit delay 
   else assert.doesNotMatch(text, /configured default/i);
 
   await vi.advanceTimersByTimeAsync(effectiveMs - 1);
-  assert.equal(waiting.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(waiting.mock), 1);
   await vi.advanceTimersByTimeAsync(1);
-  assert.equal(waiting.mock.sentUserMessages.length, 2);
+  assert.equal(continuationMessages(waiting.mock).length, 1);
+  assert.equal(waiting.mock.sentUserMessages.length, 1);
 });
 
 test("external input cancels the default deadline without a stale continuation", async () => {
@@ -425,7 +430,7 @@ test("external input cancels the default deadline without a stale continuation",
   assert.equal(requireLastGoal(waiting.mock).waiting, undefined);
   assert.equal(vi.getTimerCount(), 0);
   await vi.advanceTimersByTimeAsync(300_000);
-  assert.equal(waiting.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(waiting.mock), 1);
 });
 
 test("clamp output sanitizes terminal controls and remains bounded", async () => {
@@ -460,9 +465,10 @@ test("restoring a persisted short absolute deadline does not extend it to the ne
   const restored = restoreStoredGoalForTest(stored);
 
   await vi.advanceTimersByTimeAsync(99);
-  assert.equal(restored.mock.sentUserMessages.length, 0);
+  assert.equal(goalPromptCount(restored.mock), 0);
   await vi.advanceTimersByTimeAsync(1);
-  assert.equal(restored.mock.sentUserMessages.length, 1);
+  assert.equal(continuationMessages(restored.mock).length, 1);
+  assert.equal(restored.mock.sentUserMessages.length, 0);
   assert.equal(requireLastGoal(restored.mock).waiting, undefined);
 });
 
@@ -491,17 +497,29 @@ test("goal_wait uses a five-minute deadline by default and wakes exactly once", 
     waiting.ctx,
   );
   await waiting.mock.events.get("agent_settled")?.[0]?.({}, waiting.ctx);
-  assert.equal(waiting.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(waiting.mock), 1);
 
   await vi.advanceTimersByTimeAsync(299_999);
-  assert.equal(waiting.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(waiting.mock), 1);
   await vi.advanceTimersByTimeAsync(1);
-  assert.equal(waiting.mock.sentUserMessages.length, 2);
+  const continuations = continuationMessages(waiting.mock);
+  assert.equal(continuations.length, 1);
+  const [wake] = continuations;
+  assert.ok(wake);
+  assert.equal(wake.display, false);
+  assert.equal(wake.details.goalId, goal.id);
+  assert.equal(wake.details.iteration, requireLastGoal(waiting.mock).iteration);
+  assert.ok(wake.details.marker);
+  assert.ok(wake.content.includes(wake.details.marker));
+  assert.deepEqual(waiting.mock.sentMessages.find(({ message }) => message === wake)?.options, {
+    triggerTurn: true,
+    deliverAs: "followUp",
+  });
   assert.equal((lastGoal(waiting.mock) as { waiting?: unknown } | null)?.waiting, undefined);
 
   await waiting.mock.events.get("agent_settled")?.[0]?.({}, waiting.ctx);
   await vi.runOnlyPendingTimersAsync();
-  assert.equal(waiting.mock.sentUserMessages.length, 2);
+  assert.equal(goalPromptCount(waiting.mock), 2);
 });
 
 test("a wait published synchronously during deadline wake keeps its own timer and status", async () => {
@@ -524,14 +542,27 @@ test("a wait published synchronously during deadline wake keeps its own timer an
   await vi.advanceTimersByTimeAsync(MIN_GOAL_WAIT_DELAY_MS);
   assert.deepEqual(requireLastGoal(mock).waiting, nextWait);
   assert.equal(context.statuses.get("goal"), "waiting");
-  assert.equal(mock.sentUserMessages.length, 0);
+  assert.equal(goalPromptCount(mock), 0);
   assert.equal(vi.getTimerCount(), 1);
 
   await vi.advanceTimersByTimeAsync(MIN_GOAL_WAIT_DELAY_MS);
   assert.equal(requireLastGoal(mock).waiting, undefined);
-  assert.equal(mock.sentUserMessages.length, 1);
+  assert.equal(continuationMessages(mock).length, 1);
+  assert.equal(mock.sentUserMessages.length, 0);
   assert.equal(vi.getTimerCount(), 0);
 });
+
+function failDeadlineDelivery(mock: ReturnType<typeof createMockPi>) {
+  const sendMessage = mock.rawPi.sendMessage.bind(mock.rawPi);
+  const fail = vi.fn(() => {
+    throw new Error("deadline delivery failed");
+  });
+  mock.rawPi.sendMessage = (message, options) => {
+    if ((message as { customType?: string }).customType === "pi-goal-continuation") fail();
+    sendMessage(message, options);
+  };
+  return { fail, sendMessage };
+}
 
 test("a failed deadline delivery restores waiting and retries exactly once", async () => {
   const waiting = await startGoalForTest();
@@ -547,24 +578,22 @@ test("a failed deadline delivery restores waiting and retries exactly once", asy
     () => undefined,
     waiting.ctx,
   );
-  const sendUserMessage = waiting.mock.rawPi.sendUserMessage.bind(waiting.mock.rawPi);
-  waiting.mock.rawPi.sendUserMessage = () => {
-    throw new Error("deadline delivery failed");
-  };
+  const { fail, sendMessage } = failDeadlineDelivery(waiting.mock);
 
   await vi.advanceTimersByTimeAsync(MIN_GOAL_WAIT_DELAY_MS);
-  assert.equal(waiting.mock.sentUserMessages.length, 1);
+  assert.equal(fail.mock.calls.length, 1);
+  assert.equal(goalPromptCount(waiting.mock), 1);
   assert.equal(requireLastGoal(waiting.mock).waiting?.reason, "Waiting for retry");
   assert.equal(requireLastGoal(waiting.mock).activeStartedAt, undefined);
 
-  waiting.mock.rawPi.sendUserMessage = sendUserMessage;
+  waiting.mock.rawPi.sendMessage = sendMessage;
   await vi.advanceTimersByTimeAsync(999);
-  assert.equal(waiting.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(waiting.mock), 1);
   await vi.advanceTimersByTimeAsync(1);
-  assert.equal(waiting.mock.sentUserMessages.length, 2);
+  assert.equal(continuationMessages(waiting.mock).length, 1);
   assert.equal(requireLastGoal(waiting.mock).waiting, undefined);
   await vi.runOnlyPendingTimersAsync();
-  assert.equal(waiting.mock.sentUserMessages.length, 2);
+  assert.equal(goalPromptCount(waiting.mock), 2);
 });
 
 test("two failed deadline deliveries leave a visible wait without retry looping", async () => {
@@ -581,16 +610,16 @@ test("two failed deadline deliveries leave a visible wait without retry looping"
     () => undefined,
     waiting.ctx,
   );
-  waiting.mock.rawPi.sendUserMessage = () => {
-    throw new Error("deadline delivery failed");
-  };
+  const { fail } = failDeadlineDelivery(waiting.mock);
 
   await vi.advanceTimersByTimeAsync(MIN_GOAL_WAIT_DELAY_MS + 1_000);
-  assert.equal(waiting.mock.sentUserMessages.length, 1);
+  assert.equal(fail.mock.calls.length, 2);
+  assert.equal(goalPromptCount(waiting.mock), 1);
   assert.equal(requireLastGoal(waiting.mock).waiting?.reason, "Waiting after retry failure");
   await vi.advanceTimersByTimeAsync(10_000);
   await waiting.mock.events.get("agent_settled")?.[0]?.({}, waiting.ctx);
-  assert.equal(waiting.mock.sentUserMessages.length, 1);
+  assert.equal(fail.mock.calls.length, 2);
+  assert.equal(goalPromptCount(waiting.mock), 1);
   assert.ok(requireLastGoal(waiting.mock).waiting);
 });
 
@@ -610,16 +639,16 @@ test.each(["busy", "pending"])("the default deadline waits for settlement while 
   );
   await vi.advanceTimersByTimeAsync(300_000);
   await waiting.mock.events.get("agent_settled")?.[0]?.({}, waiting.ctx);
-  assert.equal(waiting.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(waiting.mock), 1);
   assert.ok(requireLastGoal(waiting.mock).waiting);
 
   gated = false;
   await waiting.mock.events.get("agent_settled")?.[0]?.({}, waiting.ctx);
-  assert.equal(waiting.mock.sentUserMessages.length, 2);
+  assert.equal(continuationMessages(waiting.mock).length, 1);
   assert.equal(requireLastGoal(waiting.mock).waiting, undefined);
   await waiting.mock.events.get("agent_settled")?.[0]?.({}, waiting.ctx);
   await vi.runOnlyPendingTimersAsync();
-  assert.equal(waiting.mock.sentUserMessages.length, 2);
+  assert.equal(goalPromptCount(waiting.mock), 2);
 });
 
 test.each(["automatic-work limit", "token budget"])("the default deadline respects the %s", async (limit) => {
@@ -642,7 +671,7 @@ test.each(["automatic-work limit", "token budget"])("the default deadline respec
   else state.activeGoal.automaticModelTurns = 25;
 
   await vi.advanceTimersByTimeAsync(300_000);
-  assert.equal(mock.sentUserMessages.length, 0);
+  assert.equal(goalPromptCount(mock), 0);
   assert.equal(requireLastGoal(mock).status, limit === "token budget" ? "budget_limited" : "paused");
   assert.equal(requireLastGoal(mock).waiting, undefined);
 });
@@ -664,7 +693,7 @@ test("shutdown cancels a waiting deadline without discarding persisted waiting s
   await waiting.mock.events.get("session_shutdown")?.[0]?.({}, waiting.ctx);
   await vi.advanceTimersByTimeAsync(MIN_GOAL_WAIT_DELAY_MS);
 
-  assert.equal(waiting.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(waiting.mock), 1);
   assert.equal(lastGoal(waiting.mock)?.waiting?.reason, "Waiting through reload");
 });
 
@@ -711,10 +740,10 @@ test("pause, clear, edit, completion, and blocking cancel waiting deadlines", as
       );
     }
 
-    const messagesAfterAction = waiting.mock.sentUserMessages.length;
+    const messagesAfterAction = goalPromptCount(waiting.mock);
     assert.equal(lastGoal(waiting.mock)?.waiting, undefined, action);
     await vi.advanceTimersByTimeAsync(MIN_GOAL_WAIT_DELAY_MS);
-    assert.equal(waiting.mock.sentUserMessages.length, messagesAfterAction, action);
+    assert.equal(goalPromptCount(waiting.mock), messagesAfterAction, action);
   }
 });
 
@@ -752,9 +781,10 @@ test("failed edit and replacement delivery restore the exact waiting goal and de
 
     waiting.mock.rawPi.sendUserMessage = sendUserMessage;
     await vi.advanceTimersByTimeAsync(resumeAt - Date.now() - 1);
-    assert.equal(waiting.mock.sentUserMessages.length, 1);
+    assert.equal(goalPromptCount(waiting.mock), 1);
     await vi.advanceTimersByTimeAsync(1);
-    assert.equal(waiting.mock.sentUserMessages.length, 2);
+    assert.equal(continuationMessages(waiting.mock).length, 1);
+    assert.equal(waiting.mock.sentUserMessages.length, 1);
     assert.equal(vi.getTimerCount(), 0);
   }
 });
@@ -775,14 +805,14 @@ test("session restore keeps a default deadline absolute and wakes once even if t
   await vi.advanceTimersByTimeAsync(400);
   const restored = restoreStoredGoalForTest(stored, [], {}, WAIT_DEADLINE_OFF_SETTINGS_PATH);
   assert.deepEqual(requireLastGoal(restored.mock).waiting, stored.waiting);
-  assert.equal(restored.mock.sentUserMessages.length, 0);
+  assert.equal(goalPromptCount(restored.mock), 0);
   await vi.advanceTimersByTimeAsync(300_000 - 401);
-  assert.equal(restored.mock.sentUserMessages.length, 0);
+  assert.equal(goalPromptCount(restored.mock), 0);
   await vi.advanceTimersByTimeAsync(1);
-  assert.equal(restored.mock.sentUserMessages.length, 1);
+  assert.equal(continuationMessages(restored.mock).length, 1);
   assert.equal(requireLastGoal(restored.mock).waiting, undefined);
   await vi.runOnlyPendingTimersAsync();
-  assert.equal(restored.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(restored.mock), 1);
 });
 
 test("session restore does not add a default deadline to a legacy indefinite wait", async () => {
@@ -794,7 +824,7 @@ test("session restore does not add a default deadline to a legacy indefinite wai
   assert.equal(vi.getTimerCount(), 0);
   await vi.advanceTimersByTimeAsync(24 * 60 * 60_000);
   await restored.mock.events.get("agent_settled")?.[0]?.({}, restored.ctx);
-  assert.equal(restored.mock.sentUserMessages.length, 0);
+  assert.equal(goalPromptCount(restored.mock), 0);
   assert.deepEqual(requireLastGoal(restored.mock).waiting, stored.waiting);
 });
 

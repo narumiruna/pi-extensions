@@ -9,7 +9,13 @@ import { GoalCommandController } from "../src/commands.js";
 import { createGoal, GoalRuntime } from "../src/runtime.js";
 import { DEFAULT_GOAL_SETTINGS, type GoalSettings, readGoalSettings } from "../src/settings.js";
 import { applyGoalSettings, parseGoalLimit, showGoalSettings } from "../src/settings-ui.js";
-import { requireGoalTool, requireLastGoal, settingsPath, startGoalForTest } from "./support/goal-fixture.js";
+import {
+  continuationMessages,
+  requireGoalTool,
+  requireLastGoal,
+  settingsPath,
+  startGoalForTest,
+} from "./support/goal-fixture.js";
 
 initTheme("dark", false);
 
@@ -430,9 +436,10 @@ test("/goal Settings applies the new default to the next wait without moving the
   const loaded = readGoalSettings(path);
   assert.equal(loaded.kind === "loaded" && loaded.settings.defaultWaitDelayMs, 600_000);
   await vi.advanceTimersByTimeAsync(298_999);
-  assert.equal(mock.sentUserMessages.length, 1);
+  assert.equal(continuationMessages(mock).length, 0);
   await vi.advanceTimersByTimeAsync(1);
-  assert.equal(mock.sentUserMessages.length, 2);
+  assert.equal(continuationMessages(mock).length, 1);
+  assert.equal(mock.sentUserMessages.length, 1);
 
   const result = await wait("next");
   assert.equal(result.details?.resume_after_ms, 600_000);

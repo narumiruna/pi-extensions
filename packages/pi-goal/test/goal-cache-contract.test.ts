@@ -7,7 +7,9 @@ import {
   assertHardenedGoalPrompt,
   assertPromptHasGoalId,
   assistantUsageEntry,
+  continuationMessages,
   DEFAULT_SETTINGS_PATH,
+  goalPromptCount,
   registerGoalWithSettingsPath,
   requireGoalTool,
   requireLastGoal,
@@ -25,17 +27,25 @@ interface CapturedRequest {
 async function captureRequest(
   mock: ReturnType<typeof createMockPi>,
   ctx: ReturnType<typeof createMockContext>["ctx"],
-  prompt: string,
+  prompt: string | ReturnType<typeof continuationMessages>[number],
   messages: unknown[],
   includeAgentStart = true,
 ): Promise<CapturedRequest> {
   const baseSystemPrompt = "stable base system prompt";
+  const message = typeof prompt === "string" ? undefined : { ...prompt, role: "custom", timestamp: Date.now() };
+  const start = message ? { messageType: "custom", message } : { prompt };
   const beforeResult = (
     includeAgentStart
-      ? await mock.events.get("before_agent_start")?.[0]?.({ prompt, systemPrompt: baseSystemPrompt }, ctx)
+      ? await mock.events.get("before_agent_start")?.[0]?.({ ...start, systemPrompt: baseSystemPrompt }, ctx)
       : undefined
   ) as { message?: unknown; systemPrompt?: string } | undefined;
-  const boundaryMessages = beforeResult?.message ? [...messages, beforeResult.message] : messages;
+  const boundaryMessages = [...messages];
+  if (message) {
+    mock.events.get("agent_start")?.[0]?.({}, ctx);
+    mock.events.get("message_start")?.[0]?.({ message }, ctx);
+    boundaryMessages.push(message);
+  }
+  if (beforeResult?.message) boundaryMessages.push(beforeResult.message);
   const contextResult = (await mock.events.get("context")?.[0]?.({ messages: boundaryMessages }, ctx)) as
     | { messages?: unknown[] }
     | undefined;
@@ -434,13 +444,14 @@ test("token-budgeted continuation and wait resume preserve the post-activation r
     context.ctx,
   );
   await mock.events.get("agent_settled")?.[0]?.({}, context.ctx);
-  const continuationPrompt = mock.sentUserMessages.at(-1)?.text ?? "";
-  const continuationMessages = [
+  assert.equal(mock.sentUserMessages.length, 1);
+  const [sent] = continuationMessages(mock);
+  assert.ok(sent);
+  assert.equal(sent.display, false);
+  const continuation = await captureRequest(mock, context.ctx, sent, [
     ...kickoffMessages,
     assistantMessage("Initial work remains incomplete."),
-    userMessage(continuationPrompt),
-  ];
-  const continuation = await captureRequest(mock, context.ctx, continuationPrompt, continuationMessages);
+  ]);
 
   const goal = requireLastGoal(mock);
   await requireGoalTool(mock, "goal_wait").execute(
@@ -459,7 +470,7 @@ test("token-budgeted continuation and wait resume preserve the post-activation r
   await mock.commands.get("goal")?.handler("resume", context.ctx);
   const resumePrompt = mock.sentUserMessages.at(-1)?.text ?? "";
   const resumeMessages = [
-    ...continuationMessages,
+    ...continuation.messages,
     assistantMessage("Waiting for the provider-side event."),
     userMessage(resumePrompt),
   ];
@@ -477,13 +488,15 @@ test("token-budgeted continuation and wait resume preserve the post-activation r
   const continuationProviderRequest = await serializeProviderRequest(continuation);
   const resumedProviderRequest = await serializeProviderRequest(resumed);
   const kickoffProviderInput = kickoffProviderRequest.input as unknown[];
-  const continuationProviderInput = continuationProviderRequest.input as unknown[];
+  const continuationProviderInput = continuationProviderRequest.input as Array<{ content?: unknown }>;
   const resumedProviderInput = resumedProviderRequest.input as unknown[];
   assert.deepEqual(continuationProviderInput.slice(0, kickoffProviderInput.length), kickoffProviderInput);
   assert.deepEqual(resumedProviderInput.slice(0, continuationProviderInput.length), continuationProviderInput);
   assert.deepEqual(continuationProviderRequest.tools, kickoffProviderRequest.tools);
   assert.deepEqual(resumedProviderRequest.tools, continuationProviderRequest.tools);
-  assert.match(continuationPrompt, /Token budget: 500\/10k used\./u);
+  assert.equal(continuationProviderInput.length, kickoffProviderInput.length + 2);
+  assert.deepEqual(continuationProviderInput.at(-1)?.content, [{ type: "input_text", text: sent.content }]);
+  assert.match(sent.content, /Token budget: 500\/10k used\./u);
   assert.match(resumePrompt, /Token budget: 750\/10k used\./u);
 });
 
@@ -733,7 +746,7 @@ test("persisting a restored waiting Goal contract does not wake the Goal", async
     reason: "external event pending",
   });
   await restored.mock.events.get("agent_settled")?.[0]?.({}, restored.ctx);
-  assert.equal(restored.mock.sentUserMessages.length, 0);
+  assert.equal(goalPromptCount(restored.mock), 0);
 });
 
 test("idle manual compaction preserves the active contract position after immediate persistence", async () => {
@@ -859,7 +872,7 @@ for (const status of ["paused", "blocked", "usage_limited", "budget_limited", "c
 
     await mock.events.get("session_compact")?.[0]?.({ reason: "manual", willRetry: false }, context.ctx);
     assert.equal(mock.sentMessages.length, 1, "retained matching contract must not be republished");
-    assert.equal(mock.sentUserMessages.length, 0, "inactive restoration must not trigger Goal continuation");
+    assert.equal(goalPromptCount(mock), 0, "inactive restoration must not trigger Goal continuation");
   });
 }
 

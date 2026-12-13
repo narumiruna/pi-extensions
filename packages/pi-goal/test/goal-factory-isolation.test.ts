@@ -3,7 +3,9 @@ import { test, vi } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
 import {
   assistantUsageEntry,
+  continuationMessages,
   findPersistedGoal,
+  goalPromptCount,
   lastGoal,
   lastGoalStatus,
   nonGoalContractSentMessages,
@@ -12,6 +14,7 @@ import {
   requireLastGoal,
   STALE_GOAL_TOOL_REASON,
   type StoredGoal,
+  startContinuation,
 } from "./support/goal-fixture.js";
 
 test("parent and child stable Goal tool envelopes stay isolated", async () => {
@@ -278,7 +281,9 @@ test("pending continuation and stopped budget state survive later child startup"
   const rootBranch: Record<string, unknown>[] = [assistantUsageEntry({ totalTokens: 0 })];
   const root = createMockPi();
   registerGoal(root.pi);
+  const abortRoot = vi.fn();
   const rootContext = createMockContext({
+    abort: abortRoot,
     sessionManager: { getBranch: () => rootBranch, getEntries: () => rootBranch },
   });
   root.events.get("session_start")?.[0]?.({}, rootContext.ctx);
@@ -294,17 +299,25 @@ test("pending continuation and stopped budget state survive later child startup"
   const childContext = createMockContext();
   child.events.get("session_start")?.[0]?.({}, childContext.ctx);
   root.events.get("agent_settled")?.[0]?.({}, rootContext.ctx);
-  assert.equal(root.sentUserMessages.length, rootUserMessagesBefore + 1);
-  const staleContinuation = root.sentUserMessages.at(-1)?.text ?? "";
-  assert.match(staleContinuation, new RegExp(`<!-- pi-goal-continuation:${rootGoal.id}:`));
-  assert.equal(child.sentUserMessages.length, 0);
+  assert.equal(root.sentUserMessages.length, rootUserMessagesBefore);
+  const continuations = continuationMessages(root);
+  assert.equal(continuations.length, 1);
+  const [staleContinuation] = continuations;
+  assert.ok(staleContinuation);
+  assert.equal(staleContinuation.details.goalId, rootGoal.id);
+  assert.match(staleContinuation.content, new RegExp(`<!-- pi-goal-continuation:${rootGoal.id}:`));
+  assert.equal(goalPromptCount(child), 0);
 
   // Exhaust the parent budget before another child starts. No follow-up work is queued,
   // and a historical wrap-up marker remains stale after the child startup.
   rootBranch.push(assistantUsageEntry({ totalTokens: 5 }));
   root.events.get("tool_execution_end")?.[0]?.({}, rootContext.ctx);
   assert.equal(lastGoalStatus(root), "budget_limited");
-  assert.equal(nonGoalContractSentMessages(root).length, 0);
+  assert.deepEqual(
+    nonGoalContractSentMessages(root).map(({ message }) => message),
+    [staleContinuation],
+  );
+  assert.equal(root.sentUserMessages.length, rootUserMessagesBefore);
 
   const laterChild = createMockPi();
   registerGoal(laterChild.pi);
@@ -321,11 +334,16 @@ test("pending continuation and stopped budget state survive later child startup"
   assert.equal(laterChild.sentMessages.length, 0);
   assert.equal(lastGoalStatus(child), null);
   assert.equal(lastGoalStatus(laterChild), null);
-  assert.deepEqual(root.events.get("input")?.[0]?.({ source: "extension", text: staleContinuation }, rootContext.ctx), {
-    action: "handled",
-  });
+  abortRoot.mockClear();
+  startContinuation(root, rootContext.ctx);
+  assert.equal(abortRoot.mock.calls.length, 1);
+  assert.equal(lastGoalStatus(root), "budget_limited");
+  // Quoting the parent's prompt does not make ordinary child input a continuation.
   assert.equal(
-    laterChild.events.get("input")?.[0]?.({ source: "extension", text: staleContinuation }, laterChildContext.ctx),
+    laterChild.events.get("input")?.[0]?.(
+      { source: "extension", text: staleContinuation.content },
+      laterChildContext.ctx,
+    ),
     undefined,
   );
 
@@ -400,8 +418,9 @@ test("pending compaction recovery survives later child startup", async () => {
     rootContext.ctx,
   );
   await root.events.get("agent_settled")?.[0]?.({}, rootContext.ctx);
-  assert.equal(root.sentUserMessages.length, rootUserMessagesBefore + 1);
-  assert.equal(child.sentUserMessages.length, 0);
+  assert.equal(root.sentUserMessages.length, rootUserMessagesBefore);
+  assert.equal(continuationMessages(root).length, 1);
+  assert.equal(goalPromptCount(child), 0);
   assert.equal(lastGoalStatus(root), "active");
   assert.equal(lastGoalStatus(child), null);
 

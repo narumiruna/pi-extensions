@@ -7,11 +7,14 @@ import {
   normalizeVisibleAssistantOutput,
 } from "../src/safety.js";
 import {
+  continuationMessages,
+  goalPromptCount,
   LOW_LIMITS_SETTINGS_PATH,
   lastGoalStatus,
   ONE_TURN_LIMIT_SETTINGS_PATH,
   requireLastGoal,
   restoreActiveGoalForTest,
+  startContinuation,
   startGoalForTest,
 } from "./support/goal-fixture.js";
 
@@ -103,8 +106,7 @@ test("assistant toolCall blocks reset no-progress even when tool_call hook never
   );
   await active.mock.events.get("agent_settled")?.[0]?.({}, active.ctx);
   for (let run = 1; run <= 2; run++) {
-    const prompt = active.mock.sentUserMessages.at(-1)?.text ?? "";
-    active.mock.events.get("before_agent_start")?.[0]?.({ prompt, systemPrompt: "base" }, active.ctx);
+    startContinuation(active.mock, active.ctx);
     await active.mock.events.get("agent_end")?.[0]?.(
       { messages: [{ role: "assistant", stopReason: "stop", content: [] }] },
       active.ctx,
@@ -113,8 +115,7 @@ test("assistant toolCall blocks reset no-progress even when tool_call hook never
   }
   assert.equal(requireLastGoal(active.mock).toolFreeRepeatCount, 2);
 
-  const prompt = active.mock.sentUserMessages.at(-1)?.text ?? "";
-  active.mock.events.get("before_agent_start")?.[0]?.({ prompt, systemPrompt: "base" }, active.ctx);
+  startContinuation(active.mock, active.ctx);
   await active.mock.events.get("agent_end")?.[0]?.(
     {
       messages: [
@@ -146,8 +147,7 @@ test("automatic turn_end hard cap pauses a tool loop before another normal respo
     capped.ctx,
   );
   await capped.mock.events.get("agent_settled")?.[0]?.({}, capped.ctx);
-  const continuationPrompt = capped.mock.sentUserMessages.at(-1)?.text ?? "";
-  capped.mock.events.get("before_agent_start")?.[0]?.({ prompt: continuationPrompt, systemPrompt: "base" }, capped.ctx);
+  startContinuation(capped.mock, capped.ctx);
 
   for (let turn = 1; turn <= 3; turn++) {
     capped.mock.events.get("tool_call")?.[0]?.({ toolName: "read", toolCallId: `tool-${turn}`, input: {} }, capped.ctx);
@@ -183,57 +183,48 @@ test("automatic turn_end hard cap pauses a tool loop before another normal respo
     capped.ctx,
   );
   await capped.mock.events.get("agent_settled")?.[0]?.({}, capped.ctx);
-  assert.equal(capped.mock.sentUserMessages.length, 2);
+  assert.equal(goalPromptCount(capped.mock), 2);
 });
 
-test("a preceding input transform preserves automatic continuation ownership", async () => {
+async function queueContinuation() {
   let aborts = 0;
-  const capped = await startGoalForTest({ abort: () => aborts++ }, "finish", ONE_TURN_LIMIT_SETTINGS_PATH);
-  await capped.mock.events.get("agent_end")?.[0]?.(
-    { messages: [{ role: "assistant", stopReason: "stop", content: [] }] },
-    capped.ctx,
-  );
-  await capped.mock.events.get("agent_settled")?.[0]?.({}, capped.ctx);
-  const continuation = capped.mock.sentUserMessages.at(-1)?.text ?? "";
-  const transformed = `Respond briefly:\n\n${continuation}`;
+  const { mock, ctx } = await startGoalForTest({ abort: () => aborts++ }, "finish", LOW_LIMITS_SETTINGS_PATH);
+  const response = { role: "assistant", stopReason: "stop", content: [] };
+  await mock.events.get("agent_end")?.[0]?.({ messages: [response] }, ctx);
+  await mock.events.get("agent_settled")?.[0]?.({}, ctx);
+  const [sent] = continuationMessages(mock);
+  assert.ok(sent);
+  const continuation = { ...sent, role: "custom", timestamp: Date.now() };
+  const deliver = async (message: unknown) => {
+    mock.events.get("agent_start")?.[0]?.({}, ctx);
+    mock.events.get("message_start")?.[0]?.({ message }, ctx);
+    const context = mock.events.get("context")?.[0]?.({ messages: [message] }, ctx) as
+      | { messages: unknown[] }
+      | undefined;
+    assert.equal(aborts, 0);
+    assert.ok(!context || context.messages.includes(message));
+    mock.events.get("turn_end")?.[0]?.({ message: response, toolResults: [] }, ctx);
+    await mock.events.get("agent_end")?.[0]?.({ messages: [response] }, ctx);
+  };
+  return { mock, ctx, continuation, deliver };
+}
 
-  capped.mock.events.get("input")?.[0]?.({ source: "extension", text: transformed }, capped.ctx);
-  capped.mock.events.get("before_agent_start")?.[0]?.({ prompt: transformed, systemPrompt: "base" }, capped.ctx);
-  capped.mock.events.get("turn_end")?.[0]?.(
-    { message: { role: "assistant", stopReason: "stop", content: [] }, toolResults: [] },
-    capped.ctx,
-  );
-
-  const stopped = requireLastGoal(capped.mock);
-  assert.equal(stopped.status, "paused");
-  assert.equal(stopped.automaticModelTurns, 1);
-  assert.equal(stopped.safetyPauseCause, "continuation_limit");
-  assert.equal(aborts, 1);
+test("a queued hidden continuation owns automatic work without before_agent_start", async () => {
+  const { mock, continuation, deliver } = await queueContinuation();
+  await deliver(continuation);
+  assert.equal(requireLastGoal(mock).automaticModelTurns, 1);
+  assert.equal(requireLastGoal(mock).toolFreeRepeatCount, 1);
 });
 
-test("a following prefix transform preserves automatic continuation ownership", async () => {
-  let aborts = 0;
-  const capped = await startGoalForTest({ abort: () => aborts++ }, "finish", ONE_TURN_LIMIT_SETTINGS_PATH);
-  await capped.mock.events.get("agent_end")?.[0]?.(
-    { messages: [{ role: "assistant", stopReason: "stop", content: [] }] },
-    capped.ctx,
+test("a different custom message cannot claim a prepared continuation by copying its content", async () => {
+  const { mock, ctx, continuation, deliver } = await queueContinuation();
+  mock.events.get("before_agent_start")?.[0]?.(
+    { messageType: "custom", message: continuation, systemPrompt: "base" },
+    ctx,
   );
-  await capped.mock.events.get("agent_settled")?.[0]?.({}, capped.ctx);
-  const continuation = capped.mock.sentUserMessages.at(-1)?.text ?? "";
-  const transformed = `Respond briefly:\n\n${continuation}`;
-
-  capped.mock.events.get("input")?.[0]?.({ source: "extension", text: continuation }, capped.ctx);
-  capped.mock.events.get("before_agent_start")?.[0]?.({ prompt: transformed, systemPrompt: "base" }, capped.ctx);
-  capped.mock.events.get("turn_end")?.[0]?.(
-    { message: { role: "assistant", stopReason: "stop", content: [] }, toolResults: [] },
-    capped.ctx,
-  );
-
-  const stopped = requireLastGoal(capped.mock);
-  assert.equal(stopped.status, "paused");
-  assert.equal(stopped.automaticModelTurns, 1);
-  assert.equal(stopped.safetyPauseCause, "continuation_limit");
-  assert.equal(aborts, 1);
+  await deliver({ ...continuation, customType: "other-extension-follow-up" });
+  assert.equal(requireLastGoal(mock).automaticModelTurns, 1);
+  assert.equal(requireLastGoal(mock).toolFreeRepeatCount, 0);
 });
 
 test("a preceding input transform preserves Goal prompt ownership", async () => {
@@ -279,41 +270,26 @@ test("a following marker quote or appended text cannot claim a Goal prompt", asy
   }
 });
 
-test("quoted or externally extended continuation markers remain non-owned", async () => {
-  for (const variant of ["quoted-marker", "appended-text"] as const) {
-    const active = await startGoalForTest({}, "finish", LOW_LIMITS_SETTINGS_PATH);
-    await active.mock.events.get("agent_end")?.[0]?.(
-      { messages: [{ role: "assistant", stopReason: "stop", content: [] }] },
-      active.ctx,
-    );
-    await active.mock.events.get("agent_settled")?.[0]?.({}, active.ctx);
-    const continuation = active.mock.sentUserMessages.at(-1)?.text ?? "";
-    const marker = continuation.match(/<!-- pi-goal-continuation:[^>]+-->/u)?.[0] ?? "";
-    assert.notEqual(marker, "");
-    const external =
-      variant === "quoted-marker"
-        ? `External monitor quoted ${marker}`
-        : `${continuation}\n\nExternal monitor result: approved`;
+test.each(["exact", "prefixed", "quoted-marker", "appended-text"])(
+  "copied continuation text in extension input cannot claim automatic work: %s",
+  async (variant) => {
+    const { mock, ctx, continuation, deliver } = await queueContinuation();
+    const marker = continuation.content.match(/<!-- pi-goal-continuation:[^>]+-->/u)?.[0];
+    assert.ok(marker);
+    let prompt = continuation.content;
+    if (variant === "prefixed") prompt = `Respond briefly:\n\n${prompt}`;
+    if (variant === "quoted-marker") prompt = `External monitor quoted ${marker}`;
+    if (variant === "appended-text") prompt += "\n\nExternal monitor result: approved";
 
-    // pi-goal sees the exact prompt before a later input handler rewrites it.
-    active.mock.events.get("input")?.[0]?.(
-      { source: "extension", text: continuation, streamingBehavior: "followUp" },
-      active.ctx,
-    );
-    active.mock.events.get("before_agent_start")?.[0]?.({ prompt: external, systemPrompt: "base" }, active.ctx);
-    active.mock.events.get("turn_end")?.[0]?.(
-      { message: { role: "assistant", stopReason: "stop", content: [] }, toolResults: [] },
-      active.ctx,
-    );
+    mock.events.get("input")?.[0]?.({ source: "extension", text: prompt, streamingBehavior: "followUp" }, ctx);
+    mock.events.get("before_agent_start")?.[0]?.({ prompt, systemPrompt: "base" }, ctx);
+    await deliver({ role: "user", content: [{ type: "text", text: prompt }] });
 
-    assert.equal(requireLastGoal(active.mock).automaticModelTurns, 1, variant);
-    await active.mock.events.get("agent_end")?.[0]?.(
-      { messages: [{ role: "assistant", stopReason: "stop", content: [] }] },
-      active.ctx,
-    );
-    assert.equal(requireLastGoal(active.mock).toolFreeRepeatCount, 0, variant);
-  }
-});
+    // An extension response still counts toward the cap, but not Goal's no-progress streak.
+    assert.equal(requireLastGoal(mock).automaticModelTurns, 1);
+    assert.equal(requireLastGoal(mock).toolFreeRepeatCount, 0);
+  },
+);
 
 test("hard cap aborts Pi recovery started after a retryable boundary error", async () => {
   let aborts = 0;
@@ -323,8 +299,7 @@ test("hard cap aborts Pi recovery started after a retryable boundary error", asy
     capped.ctx,
   );
   await capped.mock.events.get("agent_settled")?.[0]?.({}, capped.ctx);
-  const continuation = capped.mock.sentUserMessages.at(-1)?.text ?? "";
-  capped.mock.events.get("before_agent_start")?.[0]?.({ prompt: continuation, systemPrompt: "base" }, capped.ctx);
+  startContinuation(capped.mock, capped.ctx);
   const retryableError = {
     role: "assistant",
     stopReason: "error",
@@ -350,7 +325,7 @@ test("hard cap aborts Pi recovery started after a retryable boundary error", asy
   );
   await capped.mock.events.get("agent_settled")?.[0]?.({}, capped.ctx);
   assert.equal(requireLastGoal(capped.mock).automaticModelTurns, 1);
-  assert.equal(capped.mock.sentUserMessages.length, 2);
+  assert.equal(goalPromptCount(capped.mock), 2);
 });
 
 test("an aborted automatic response does not consume the final hard-cap turn", async () => {
@@ -360,11 +335,7 @@ test("an aborted automatic response does not consume the final hard-cap turn", a
     interrupted.ctx,
   );
   await interrupted.mock.events.get("agent_settled")?.[0]?.({}, interrupted.ctx);
-  const continuation = interrupted.mock.sentUserMessages.at(-1)?.text ?? "";
-  interrupted.mock.events.get("before_agent_start")?.[0]?.(
-    { prompt: continuation, systemPrompt: "base" },
-    interrupted.ctx,
-  );
+  startContinuation(interrupted.mock, interrupted.ctx);
   const aborted = { role: "assistant", stopReason: "aborted", content: [] };
   interrupted.mock.events.get("turn_end")?.[0]?.({ message: aborted, toolResults: [] }, interrupted.ctx);
   assert.equal(lastGoalStatus(interrupted.mock), "active");
@@ -385,8 +356,7 @@ test("recognized usage errors stop while unknown errors respect the automatic re
       capped.ctx,
     );
     await capped.mock.events.get("agent_settled")?.[0]?.({}, capped.ctx);
-    const continuation = capped.mock.sentUserMessages.at(-1)?.text ?? "";
-    capped.mock.events.get("before_agent_start")?.[0]?.({ prompt: continuation, systemPrompt: "base" }, capped.ctx);
+    startContinuation(capped.mock, capped.ctx);
     const error = { role: "assistant", stopReason: "error", errorMessage, content: [] };
     capped.mock.events.get("turn_end")?.[0]?.({ message: error, toolResults: [] }, capped.ctx);
     assert.equal(lastGoalStatus(capped.mock), "active");
@@ -399,7 +369,7 @@ test("recognized usage errors stop while unknown errors respect the automatic re
     );
     await capped.mock.events.get("agent_settled")?.[0]?.({}, capped.ctx);
     assert.equal(requireLastGoal(capped.mock).waiting, undefined);
-    assert.equal(capped.mock.sentUserMessages.length, 2);
+    assert.equal(goalPromptCount(capped.mock), 2);
   }
 });
 
@@ -411,8 +381,7 @@ test("hard-cap cleanup guard does not abort an unrelated queued follow-up", asyn
     capped.ctx,
   );
   await capped.mock.events.get("agent_settled")?.[0]?.({}, capped.ctx);
-  const continuation = capped.mock.sentUserMessages.at(-1)?.text ?? "";
-  capped.mock.events.get("before_agent_start")?.[0]?.({ prompt: continuation, systemPrompt: "base" }, capped.ctx);
+  startContinuation(capped.mock, capped.ctx);
   capped.mock.events.get("input")?.[0]?.(
     {
       source: "extension",
@@ -447,8 +416,7 @@ test("queued custom follow-up starts without cleanup abort or stale tool blockin
     capped.ctx,
   );
   await capped.mock.events.get("agent_settled")?.[0]?.({}, capped.ctx);
-  const continuation = capped.mock.sentUserMessages.at(-1)?.text ?? "";
-  capped.mock.events.get("before_agent_start")?.[0]?.({ prompt: continuation, systemPrompt: "base" }, capped.ctx);
+  startContinuation(capped.mock, capped.ctx);
   capped.mock.events.get("turn_end")?.[0]?.(
     { message: { role: "assistant", stopReason: "stop", content: [] }, toolResults: [] },
     capped.ctx,
@@ -483,8 +451,7 @@ test("a queued follow-up marker is not consumed by an earlier matching steer", a
     capped.ctx,
   );
   await capped.mock.events.get("agent_settled")?.[0]?.({}, capped.ctx);
-  const continuation = capped.mock.sentUserMessages.at(-1)?.text ?? "";
-  capped.mock.events.get("before_agent_start")?.[0]?.({ prompt: continuation, systemPrompt: "base" }, capped.ctx);
+  startContinuation(capped.mock, capped.ctx);
   capped.mock.events.get("input")?.[0]?.(
     { source: "extension", text: "same prompt", streamingBehavior: "followUp" },
     capped.ctx,
@@ -524,8 +491,7 @@ test("mid-stream steer does not suppress hard-cap cleanup abort", async () => {
     capped.ctx,
   );
   await capped.mock.events.get("agent_settled")?.[0]?.({}, capped.ctx);
-  const continuation = capped.mock.sentUserMessages.at(-1)?.text ?? "";
-  capped.mock.events.get("before_agent_start")?.[0]?.({ prompt: continuation, systemPrompt: "base" }, capped.ctx);
+  startContinuation(capped.mock, capped.ctx);
   capped.mock.events.get("input")?.[0]?.(
     { source: "extension", text: "unrelated steer", streamingBehavior: "steer" },
     capped.ctx,
@@ -543,8 +509,7 @@ test("mid-stream steer does not suppress hard-cap cleanup abort", async () => {
 
 test("queued user follow-up resets safety only when its message starts", async () => {
   const active = await startContinuationWithSafetyForTest("f");
-  const continuation = active.mock.sentUserMessages.at(-1)?.text ?? "";
-  active.mock.events.get("before_agent_start")?.[0]?.({ prompt: continuation, systemPrompt: "base" }, active.ctx);
+  startContinuation(active.mock, active.ctx);
   active.mock.events.get("input")?.[0]?.(
     { source: "interactive", text: "user follow-up", streamingBehavior: "followUp" },
     active.ctx,
@@ -563,13 +528,11 @@ test("queued user follow-up resets safety only when its message starts", async (
     active.ctx,
   );
   assert.equal(requireLastGoal(active.mock).automaticModelTurns, 0);
-  assert.match(continuation, /pi-goal-continuation:/);
 });
 
 test("expanded queued follow-up claims manual ownership at its delivery boundary", async () => {
   const active = await startContinuationWithSafetyForTest("9");
-  const continuation = active.mock.sentUserMessages.at(-1)?.text ?? "";
-  active.mock.events.get("before_agent_start")?.[0]?.({ prompt: continuation, systemPrompt: "base" }, active.ctx);
+  startContinuation(active.mock, active.ctx);
   assert.equal(requireLastGoal(active.mock).automaticModelTurns, 2);
   assert.equal(requireLastGoal(active.mock).toolFreeRepeatCount, 2);
   active.mock.events.get("input")?.[0]?.(
@@ -637,7 +600,7 @@ describe("owned goal lifecycle boundaries do not consume a transformed follow-up
         },
       });
       await active.mock.events.get("session_compact")?.[0]?.({ reason: "overflow", willRetry: true }, active.ctx);
-      assert.equal(active.mock.sentUserMessages.length, 1);
+      assert.equal(goalPromptCount(active.mock), 1);
       assert.equal(requireLastGoal(active.mock).automaticModelTurns, 2);
       assert.equal(requireLastGoal(active.mock).toolFreeRepeatCount, 2);
 
@@ -660,19 +623,16 @@ describe("owned continuation lifecycle boundaries do not consume a transformed f
   for (const order of ["message-before-agent", "agent-before-message"] as const) {
     test(order, async () => {
       const active = await startContinuationWithSafetyForTest("8");
-      const continuation = active.mock.sentUserMessages.at(-1)?.text ?? "";
+      const [sent] = continuationMessages(active.mock);
+      assert.ok(sent);
+      const message = { ...sent, role: "custom", timestamp: Date.now() };
       active.mock.events.get("input")?.[0]?.(
         { source: "interactive", text: "/skill:review", streamingBehavior: "followUp" },
         active.ctx,
       );
 
-      const startMessage = () =>
-        active.mock.events.get("message_start")?.[0]?.(
-          { message: { role: "user", content: [{ type: "text", text: continuation }] } },
-          active.ctx,
-        );
-      const startAgent = () =>
-        active.mock.events.get("before_agent_start")?.[0]?.({ prompt: continuation, systemPrompt: "base" }, active.ctx);
+      const startMessage = () => active.mock.events.get("message_start")?.[0]?.({ message }, active.ctx);
+      const startAgent = () => active.mock.events.get("agent_start")?.[0]?.({}, active.ctx);
       if (order === "message-before-agent") {
         startMessage();
         startAgent();
@@ -680,6 +640,7 @@ describe("owned continuation lifecycle boundaries do not consume a transformed f
         startAgent();
         startMessage();
       }
+      active.mock.events.get("context")?.[0]?.({ messages: [message] }, active.ctx);
 
       assert.equal(requireLastGoal(active.mock).automaticModelTurns, 2);
       assert.equal(requireLastGoal(active.mock).toolFreeRepeatCount, 2);
@@ -705,8 +666,7 @@ test("provider retry does not consume a pending transformed follow-up", async ()
     active.ctx,
   );
   await active.mock.events.get("agent_settled")?.[0]?.({}, active.ctx);
-  const continuation = active.mock.sentUserMessages.at(-1)?.text ?? "";
-  active.mock.events.get("before_agent_start")?.[0]?.({ prompt: continuation, systemPrompt: "base" }, active.ctx);
+  startContinuation(active.mock, active.ctx);
   active.mock.events.get("input")?.[0]?.(
     { source: "interactive", text: "/skill:review", streamingBehavior: "followUp" },
     active.ctx,
@@ -778,8 +738,7 @@ test("queued non-goal follow-up does not inherit automatic recovery ownership", 
     active.ctx,
   );
   await active.mock.events.get("agent_settled")?.[0]?.({}, active.ctx);
-  const continuation = active.mock.sentUserMessages.at(-1)?.text ?? "";
-  active.mock.events.get("before_agent_start")?.[0]?.({ prompt: continuation, systemPrompt: "base" }, active.ctx);
+  startContinuation(active.mock, active.ctx);
   active.mock.events.get("input")?.[0]?.(
     { source: "extension", text: "unrelated follow-up", streamingBehavior: "followUp" },
     active.ctx,
@@ -809,7 +768,8 @@ test("queued non-goal follow-up does not inherit automatic recovery ownership", 
   );
   await active.mock.events.get("agent_settled")?.[0]?.({}, active.ctx);
   assert.equal(requireLastGoal(active.mock).toolFreeRepeatCount, 0);
-  assert.equal(active.mock.sentUserMessages.length, 3);
+  assert.equal(active.mock.sentUserMessages.length, 1);
+  assert.equal(continuationMessages(active.mock).length, 2);
 });
 
 test("three blank automatic runs pause for no progress without a fourth continuation", async () => {
@@ -823,8 +783,7 @@ test("three blank automatic runs pause for no progress without a fourth continua
   await stalled.mock.events.get("agent_settled")?.[0]?.({}, stalled.ctx);
 
   for (let run = 1; run <= 3; run++) {
-    const prompt = stalled.mock.sentUserMessages.at(-1)?.text ?? "";
-    stalled.mock.events.get("before_agent_start")?.[0]?.({ prompt, systemPrompt: "base" }, stalled.ctx);
+    startContinuation(stalled.mock, stalled.ctx);
     await stalled.mock.events.get("agent_end")?.[0]?.(
       {
         messages: [{ role: "assistant", stopReason: "stop", content: [{ type: "text", text: "   ...  " }] }],
@@ -838,6 +797,7 @@ test("three blank automatic runs pause for no progress without a fourth continua
   assert.equal(stopped.status, "paused");
   assert.equal(stopped.toolFreeRepeatCount, 3);
   assert.equal(stopped.safetyPauseCause, "no_progress");
-  assert.equal(stalled.mock.sentUserMessages.length, 4);
+  assert.equal(stalled.mock.sentUserMessages.length, 1);
+  assert.equal(continuationMessages(stalled.mock).length, 3);
   assert.match(stalled.notifications.at(-1)?.message ?? "", /no progress.*3 automatic runs/i);
 });

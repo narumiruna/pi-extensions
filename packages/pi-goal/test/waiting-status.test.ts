@@ -4,6 +4,7 @@ import { afterEach, beforeEach, test, vi } from "vitest";
 import { createGoal, formatStatus } from "../src/runtime.js";
 import {
   DEFAULT_SETTINGS_PATH,
+  goalPromptCount,
   requireGoalTool,
   requireLastGoal,
   restoreStoredGoalForTest,
@@ -108,7 +109,7 @@ for (const { language, reason } of reasons) {
         fixtures.push(restored);
         assert.equal(restored.statuses.get("goal"), "waiting");
         assert.deepEqual(requireLastGoal(restored.mock).waiting, expectedWait);
-        assert.equal(restored.mock.sentUserMessages.length, 0);
+        assert.equal(goalPromptCount(restored.mock), 0);
         await restored.mock.commands.get("goal")?.handler("status", restored.ctx);
         assert.equal(restored.notifications.at(-1)?.message, fullStatus);
 
@@ -123,7 +124,7 @@ for (const { language, reason } of reasons) {
         assert.equal(restored.statuses.get("goal"), `active 0s · ${automatic}`);
         assert.equal(restored.mock.sentUserMessages.length, 1);
         await vi.advanceTimersByTimeAsync(60_000);
-        assert.equal(restored.mock.sentUserMessages.length, 1, "resume cancels the previous wait deadline");
+        assert.equal(goalPromptCount(restored.mock), 1, "resume cancels the previous wait deadline");
         await restored.mock.events.get("session_shutdown")?.[0]?.({}, restored.ctx);
         assert.equal(restored.statuses.get("goal"), undefined);
       },

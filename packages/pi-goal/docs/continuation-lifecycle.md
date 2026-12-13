@@ -4,9 +4,21 @@
 
 ## Public continuation boundary and remaining limits
 
-Unlike Codex core, Pi extensions cannot reserve an idle turn atomically. Another extension can start work between the idle check and a Goal prompt send; the [workflow mutex](../src/workflow-mutex.ts) only coordinates participants.
+When an active Goal finishes a run without meeting its objective, `agent_end` records an intent. It does not send a prompt. Pi can still retry a failed request, compact the context, or process queued input.
 
-A migration from the [settled dispatcher](../src/runtime.ts) to Pi's in-run `agent_before_settle` must account for recovery, queued input, and cancellation. Standalone manual compaction has no `agent_settled` event. Pi can reject a send inside `session_compact` before it clears the compaction controller.
+At `agent_settled`, [Goal](../src/runtime.ts) checks the current session, Goal, iteration, tools and limits. It submits one hidden `pi-goal-continuation` message only when Pi is idle and reports no pending input. A due wait deadline uses the same delivery path. Manual compaction can finish without `agent_settled`, so its existing callback checks eligibility again after Pi releases the compaction controller.
+
+Pi records a custom session entry, not a user message. The model receives the full continuation instructions. The `input` hook does not run. Extensions that count user activity should use the session role, not the provider's rendering of the message.
+
+- At `before_agent_start`, Goal can supply the current contract for a matching custom trigger. Some hosts skip this event for custom runs.
+- At `message_start`, Goal checks the hidden message against the pending delivery, including its fresh marker and original text. A user prompt that quotes the marker does not become automatic work.
+- At the first `context` event, the [delivery guard](../src/continuation.ts) checks ownership again. Only the matching ticket can authorize the continuation. Later tool calls and retries reuse the accepted context. A delivery that lost ownership cannot charge or stop a replacement Goal. If routing fails before the first `context` event, Goal releases the ticket at `turn_end` so Pi can retry the same instructions.
+
+Pi can save a canceled trigger before Goal can stop it. Goal filters the rejected message out of the current request. On Pi versions with `turn_end` context edits, it also removes the entry from the model context used for later requests and compaction. The raw session entry remains. On older versions, Goal saves a rejection marker and filters later `context` events. This fallback cannot change a summary that Pi builds directly from session entries.
+
+Input already queued at settlement prevents dispatch. Once Pi has started a run, its streaming rules apply. A user message delivered before the first request supersedes the continuation. Goal steers an explicit replacement into that request. If the user queues a follow-up during startup, Goal lets Pi finish the current turn and deliver the follow-up. Aborting instead can strand the message in the queue or return it to the editor.
+
+Submission during settlement keeps Pi's ordering within the current batch. Deferring the send to a timer could overtake an earlier prompt still in input preparation, or miss the end of a print session. The public API cannot reserve the next run or reveal every deferred action. In particular, nested runs can delay an input waiting in an outer batch. The [workflow mutex](../src/workflow-mutex.ts) only coordinates participants.
 
 ## Completion report startup
 

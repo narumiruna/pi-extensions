@@ -124,6 +124,37 @@ export function escapeRegExp(value: string) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+type ContinuationMessage = {
+  customType: "pi-goal-continuation";
+  display: false;
+  content: string;
+  details: { goalId: string; iteration: number; marker: string };
+};
+
+export function continuationMessages(mock: ReturnType<typeof createMockPi>) {
+  return mock.sentMessages
+    .map(({ message }) => message)
+    .filter(
+      (message): message is ContinuationMessage =>
+        (message as { customType?: string }).customType === "pi-goal-continuation",
+    );
+}
+
+export function goalPromptCount(mock: ReturnType<typeof createMockPi>) {
+  return mock.sentUserMessages.length + continuationMessages(mock).length;
+}
+
+export function startContinuation(mock: ReturnType<typeof createMockPi>, ctx: unknown) {
+  const sent = continuationMessages(mock).at(-1);
+  assert.ok(sent, "expected a hidden continuation");
+  const message = { ...sent, role: "custom" as const, timestamp: Date.now() };
+  mock.events.get("before_agent_start")?.[0]?.({ messageType: "custom", message, systemPrompt: "base" }, ctx);
+  mock.events.get("agent_start")?.[0]?.({}, ctx);
+  mock.events.get("message_start")?.[0]?.({ message }, ctx);
+  mock.events.get("context")?.[0]?.({ messages: [message] }, ctx);
+  return message;
+}
+
 export function nonGoalContractSentMessages(mock: ReturnType<typeof createMockPi>) {
   return mock.sentMessages.filter((sent) => (sent.message as { customType?: string }).customType !== "goal-contract");
 }

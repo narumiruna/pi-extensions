@@ -44,6 +44,10 @@ Give Pi the objective and the checks you want it to run. For example:
 
 Review progress with `/goal` in the TUI. Check the evidence behind `goal_complete`: the summary alone cannot prove the work is done.
 
+Automatic continuations and wait deadlines send the model a hidden Goal message.
+They do not add a user prompt to the session or trigger the `input` hook.
+Starting, editing, or explicitly resuming a Goal still uses the normal prompt path.
+
 After a successful `goal_complete`, Pi requests a final assistant report by default.
 **This separate model run can incur charges outside the Goal budget.**
 To keep the immediate stop, turn off **Completion summary** in `/goal` → **Settings…**.

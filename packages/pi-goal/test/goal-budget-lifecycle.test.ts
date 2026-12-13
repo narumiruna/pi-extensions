@@ -3,6 +3,7 @@ import { test } from "vitest";
 import {
   assertPromptHasGoalId,
   assistantUsageEntry,
+  goalPromptCount,
   lastGoalStatus,
   nonGoalContractSentMessages,
   requireGoalTool,
@@ -53,7 +54,7 @@ test("tool_execution_end stops budget work, blocks stale tools, and releases the
   assert.equal(budgeted.statuses.get("goal"), "budget 12/10 · automatic 0/25");
   assert.equal(nonGoalContractSentMessages(budgeted.mock).length, 0);
   await budgeted.mock.events.get("agent_settled")?.[0]?.({}, budgeted.ctx);
-  assert.equal(budgeted.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(budgeted.mock), 1);
   assert.deepEqual(
     budgeted.mock.events.get("tool_call")?.[0]?.(
       { toolName: "bash", toolCallId: "substantive-after-budget", input: {} },
@@ -300,7 +301,7 @@ test("compaction cancels before retry when persisted usage has exhausted the bud
 
   await budgeted.mock.events.get("session_compact")?.[0]?.({ reason: "overflow", willRetry: true }, budgeted.ctx);
   await budgeted.mock.events.get("agent_settled")?.[0]?.({}, budgeted.ctx);
-  assert.equal(budgeted.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(budgeted.mock), 1);
 });
 
 test("budget edits require an actual increase before rotating the stale id", async () => {
@@ -322,7 +323,7 @@ test("budget edits require an actual increase before rotating the stale id", asy
   assert.equal(unchanged.status, "budget_limited");
   assert.equal(unchanged.id, exhaustedGoal.id);
   assert.equal(unchanged.text, exhaustedGoal.text);
-  assert.equal(budgeted.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(budgeted.mock), 1);
   assert.match(budgeted.notifications.at(-1)?.message ?? "", /raise the budget/i);
 
   await budgeted.mock.commands.get("goal")?.handler("edit --tokens 20 increased budget", budgeted.ctx);
@@ -359,31 +360,27 @@ test("failed budget-increase edit delivery restores the limited goal and stale i
   assert.match(budgeted.notifications.at(-1)?.message ?? "", /edit delivery failed/i);
 });
 
-test("budget exhaustion between agent_end and agent_settled cancels continuation intent", async () => {
-  const branch = [
-    {
-      type: "message",
-      message: { role: "assistant", usage: { input: 0, output: 0 } },
-    },
-  ];
-  const budgeted = await startGoalForTest(
-    {
-      sessionManager: { getBranch: () => branch, getEntries: () => [] },
-    },
-    "--tokens 1 finish",
-  );
+test.each(["agent_end", "agent_settled"])(
+  "budget exhaustion before %s cancels continuation intent",
+  async (boundary) => {
+    const branch = [assistantUsageEntry({ input: 0, output: 0 })];
+    const budgeted = await startGoalForTest(
+      { sessionManager: { getBranch: () => branch, getEntries: () => branch } },
+      "--tokens 1 finish",
+    );
 
-  branch.push({
-    type: "message",
-    message: { role: "assistant", usage: { input: 1, output: 0 } },
-  });
-  await budgeted.mock.events.get("agent_end")?.[0]?.(
-    { messages: [{ role: "assistant", stopReason: "stop" }] },
-    budgeted.ctx,
-  );
-  assert.equal(lastGoalStatus(budgeted.mock), "budget_limited");
-  assert.equal(nonGoalContractSentMessages(budgeted.mock).length, 0);
+    const usage = assistantUsageEntry({ input: 1, output: 0 });
+    if (boundary === "agent_end") branch.push(usage);
+    await budgeted.mock.events.get("agent_end")?.[0]?.(
+      { messages: [{ role: "assistant", stopReason: "stop" }] },
+      budgeted.ctx,
+    );
+    assert.equal(lastGoalStatus(budgeted.mock), boundary === "agent_end" ? "budget_limited" : "active");
+    assert.equal(nonGoalContractSentMessages(budgeted.mock).length, 0);
 
-  await budgeted.mock.events.get("agent_settled")?.[0]?.({}, budgeted.ctx);
-  assert.equal(budgeted.mock.sentUserMessages.length, 1);
-});
+    if (boundary === "agent_settled") branch.push(usage);
+    await budgeted.mock.events.get("agent_settled")?.[0]?.({}, budgeted.ctx);
+    assert.equal(goalPromptCount(budgeted.mock), 1);
+    assert.equal(lastGoalStatus(budgeted.mock), "budget_limited");
+  },
+);

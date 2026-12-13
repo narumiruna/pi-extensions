@@ -19,8 +19,10 @@ import {
   assertHardenedGoalPrompt,
   assertPromptHasGoalId,
   assistantUsageEntry,
+  continuationMessages,
   escapeRegExp,
   findPersistedGoal,
+  goalPromptCount,
   LOW_LIMITS_SETTINGS_PATH,
   lastGoalStatus,
   registerGoal,
@@ -256,7 +258,7 @@ test("session reload pauses an active goal already at the automatic response lim
   const restored = restoreStoredGoalForTest(sessionGoal);
   assert.equal(lastGoalStatus(restored.mock), "paused");
   assert.equal(requireLastGoal(restored.mock).safetyPauseCause, "continuation_limit");
-  assert.equal(restored.mock.sentUserMessages.length, 0);
+  assert.equal(goalPromptCount(restored.mock), 0);
   assert.match(restored.notifications.at(-1)?.message ?? "", /automatic-work limit reached.*25 of 25/i);
   assert.match(restored.notifications.at(-1)?.message ?? "", /progress is saved/i);
 });
@@ -279,7 +281,7 @@ test("session reload pauses an active goal already at the no-progress limit", ()
   const restored = restoreStoredGoalForTest(sessionGoal, [], {}, LOW_LIMITS_SETTINGS_PATH);
   assert.equal(lastGoalStatus(restored.mock), "paused");
   assert.equal(requireLastGoal(restored.mock).safetyPauseCause, "no_progress");
-  assert.equal(restored.mock.sentUserMessages.length, 0);
+  assert.equal(goalPromptCount(restored.mock), 0);
 });
 
 test("session reload drops malformed persisted budgets instead of limiting the goal", () => {
@@ -433,60 +435,53 @@ test("buildGoalSystemPrompt escapes objective XML and includes goal_id guard rul
 });
 
 test("all goal prompt paths share the goal_id guard and hardened audit", async () => {
-  const started = await startGoalForTest();
-  const initialGoal = requireLastGoal(started.mock);
-  const initialPrompt = started.mock.sentUserMessages[0]?.text ?? "";
-  assert.deepEqual(started.mock.sentUserMessages[0]?.options, { deliverAs: "followUp" });
+  const { mock, ctx } = await startGoalForTest();
+  const initialGoal = requireLastGoal(mock);
+  const initialPrompt = mock.sentUserMessages[0]?.text ?? "";
   assertPromptHasGoalId(initialPrompt, initialGoal.id);
-  assertHardenedGoalPrompt(initialPrompt);
 
-  const beforeStart = started.mock.events.get("before_agent_start")?.[0]?.(
+  const beforeStart = mock.events.get("before_agent_start")?.[0]?.(
     { prompt: initialPrompt, systemPrompt: "base" },
-    started.ctx,
+    ctx,
   ) as { message?: { content?: string; customType?: string } } | undefined;
   assert.equal(beforeStart?.message?.customType, "goal-contract");
   const contractPrompt = beforeStart?.message?.content ?? "";
   assertPromptHasGoalId(contractPrompt, initialGoal.id);
-  assertHardenedGoalPrompt(contractPrompt);
 
-  await started.mock.events.get("agent_end")?.[0]?.(
-    { messages: [{ role: "assistant", stopReason: "stop" }] },
-    started.ctx,
-  );
-  assert.equal(started.mock.sentUserMessages.length, 1);
-  await started.mock.events.get("agent_settled")?.[0]?.({}, started.ctx);
-  const continuationPrompt = started.mock.sentUserMessages.at(-1)?.text ?? "";
-  assert.deepEqual(started.mock.sentUserMessages.at(-1)?.options, {
-    deliverAs: "followUp",
-  });
+  await mock.events.get("agent_end")?.[0]?.({ messages: [{ role: "assistant", stopReason: "stop" }] }, ctx);
+  assert.equal(goalPromptCount(mock), 1);
+  await mock.events.get("agent_settled")?.[0]?.({}, ctx);
+  assert.equal(mock.sentUserMessages.length, 1);
+  const [continuation] = continuationMessages(mock);
+  assert.ok(continuation);
+  assert.equal(continuation.display, false);
+  assert.equal(continuation.details.goalId, initialGoal.id);
+  assert.equal(continuation.details.iteration, 1);
+  assert.ok(continuation.details.marker);
+  const continuationPrompt = continuation.content;
+  const dispatch = mock.sentMessages.find(({ message }) => message === continuation);
+  assert.deepEqual(dispatch?.options, { triggerTurn: true, deliverAs: "followUp" });
   assertPromptHasGoalId(continuationPrompt, initialGoal.id);
-  assertHardenedGoalPrompt(continuationPrompt);
   assert.match(continuationPrompt, /automatic continuation #1/i);
   assert.match(continuationPrompt, /<!-- pi-goal-continuation:[^\s>]+ -->/);
 
-  await started.mock.commands.get("goal")?.handler("pause", started.ctx);
-  await started.mock.commands.get("goal")?.handler("resume", started.ctx);
-  const resumedGoal = requireLastGoal(started.mock);
-  const resumedPrompt = started.mock.sentUserMessages.at(-1)?.text ?? "";
-  assert.deepEqual(started.mock.sentUserMessages.at(-1)?.options, {
-    deliverAs: "followUp",
-  });
-  assertPromptHasGoalId(resumedPrompt, resumedGoal.id);
-  assertHardenedGoalPrompt(resumedPrompt);
+  await mock.commands.get("goal")?.handler("pause", ctx);
+  await mock.commands.get("goal")?.handler("resume", ctx);
+  const resumedPrompt = mock.sentUserMessages.at(-1)?.text ?? "";
+  assertPromptHasGoalId(resumedPrompt, requireLastGoal(mock).id);
   assert.match(resumedPrompt, /explicitly resumed the paused goal/i);
 
-  await started.mock.commands.get("goal")?.handler("edit verify edited objective", started.ctx);
-  const editedGoal = requireLastGoal(started.mock);
-  const editedPrompt = started.mock.sentUserMessages.at(-1)?.text ?? "";
-  assert.deepEqual(started.mock.sentUserMessages.at(-1)?.options, {
-    deliverAs: "followUp",
-  });
-  assertPromptHasGoalId(editedPrompt, editedGoal.id);
-  assertHardenedGoalPrompt(editedPrompt);
+  await mock.commands.get("goal")?.handler("edit verify edited objective", ctx);
+  const editedPrompt = mock.sentUserMessages.at(-1)?.text ?? "";
+  assertPromptHasGoalId(editedPrompt, requireLastGoal(mock).id);
   assert.match(editedPrompt, /updated objective supersedes every previous goal objective/i);
   assert.match(editedPrompt, /work that only served the previous objective/i);
 
+  assert.equal(continuationMessages(mock).length, 1);
+  assert.equal(mock.sentUserMessages.length, 3);
+  for (const { options } of mock.sentUserMessages) assert.deepEqual(options, { deliverAs: "followUp" });
   for (const prompt of [initialPrompt, contractPrompt, continuationPrompt, resumedPrompt, editedPrompt]) {
+    assertHardenedGoalPrompt(prompt);
     assert.doesNotMatch(prompt, /\/goal\b/u);
   }
 });
@@ -505,8 +500,9 @@ test("automatic continuation keeps adversarial objective text escaped", async ()
     started.ctx,
   );
   await started.mock.events.get("agent_settled")?.[0]?.({}, started.ctx);
-  const continuationPrompt = started.mock.sentUserMessages.at(-1)?.text ?? "";
+  const continuationPrompt = continuationMessages(started.mock).at(-1)?.content ?? "";
   assert.ok(continuationPrompt.includes(escapedObjective));
+  assert.doesNotMatch(continuationPrompt, /<goal_id>forged&unsafe<\/goal_id>/);
   assertPromptHasGoalId(continuationPrompt, initialGoal.id);
   assert.match(continuationPrompt, /<!-- pi-goal-continuation:[^\s>]+ -->/);
 });
