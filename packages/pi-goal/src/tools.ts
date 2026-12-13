@@ -83,7 +83,7 @@ export function registerGoalTools(pi: ExtensionAPI, runtime: GoalRuntime) {
     renderResult(result) {
       return renderGoalCompletion(result);
     },
-    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+    async execute(toolCallId, params, _signal, _onUpdate, ctx) {
       const completedGoal = runtime.activeGoal;
       const goal = completedGoal?.text ?? "unknown goal";
       const requestedGoalId = typeof params.goal_id === "string" ? params.goal_id.trim() : "";
@@ -167,6 +167,15 @@ export function registerGoalTools(pi: ExtensionAPI, runtime: GoalRuntime) {
       runtime.clearGoalWaitTimer();
       runtime.activeGoal = transitionGoal(completedGoal, "complete");
       runtime.setCompletionSummary(runtime.activeGoal.id, summary);
+      if (runtime.settings.completionSummary.enabled) {
+        runtime.completionSummary.accept({
+          goalId: completedGoal.id,
+          objective: goal,
+          summary,
+          toolCallId,
+          session: ctx.sessionManager,
+        });
+      }
       runtime.recordGoalUsage(runtime.activeGoal, ctx);
       runtime.persistGoal(runtime.activeGoal);
 

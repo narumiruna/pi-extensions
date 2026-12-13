@@ -5,6 +5,7 @@ import {
   isContextOverflow,
   isRetryableAssistantError,
 } from "@earendil-works/pi-ai";
+import { completionSummaryScenario } from "./support/goal-completion-runtime.mjs";
 import {
   lateWorkAfterWaitScenario,
   standaloneWaitScenario,
@@ -969,6 +970,7 @@ async function manualCompactionScenario() {
 }
 
 await agentDirectoryIsolationScenario();
+await completionSummaryScenario();
 await normalContinuationScenario();
 await runawayNoProgressScenario();
 await automaticToolLoopLimitScenario();

@@ -103,6 +103,6 @@ function continuationMarkerComment(marker: string) {
   return `<!-- pi-goal-continuation:${marker} -->`;
 }
 
-function escapeXmlText(value: string) {
+export function escapeXmlText(value: string) {
   return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }

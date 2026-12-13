@@ -6,6 +6,32 @@ Use `/goal` → **Settings…** in the TUI, or edit `<getAgentDir()>/pi-goal.jso
 
 See the [settings and defaults](../src/settings.ts) and [cost considerations](../README.md#-cost-and-token-budgets) before disabling a safety limit.
 
+## Completion summary
+
+**Completion summary** is on by default, including for existing settings files.
+After `goal_complete` succeeds and Pi becomes idle, Goal requests a separate assistant response in the same session.
+This run can incur model charges outside the completed Goal's token and response limits. Pi's native retry settings still apply.
+The report cannot run tools. Cancelling it or losing the response does not reopen the Goal or change its managed-run result.
+The original tool result remains available. Goal skips the report if the run was aborted, new input or another Goal took priority, or the session changed.
+
+To stop at the tool result, turn off **Completion summary** or set `completionSummary.enabled` to `false`.
+The [default report](../templates/summary.md) covers **Goal**, **Outcome**, **Changes**, and **Verification**. It adds **Notes** only for relevant limitations, risks, compatibility concerns, or follow-up actions.
+To change the layout, choose **Summary template** → **Set path…** or specify a Markdown file:
+
+```json
+{
+  "completionSummary": {
+    "enabled": true,
+    "template": "templates/goal-summary.md"
+  }
+}
+```
+
+Relative paths start in the directory containing `pi-goal.json`, not the workspace. Absolute paths and `~/` paths also work.
+Choose a file you trust: its contents are sent to the model as formatting guidance when a report is requested.
+Choose **Reset to default**, omit `template`, or leave it blank to use the built-in layout.
+If the file is missing, unreadable, or empty, Goal warns you and uses the built-in layout.
+
 ## Automatic-work limit
 
 `continuationLimits.automaticTurns` counts model responses, not individual tool calls. The default is 25. For example, with a limit of 2, a new Goal can receive one direct response and two more responses before it pauses. A single response can request several tools.

@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { checkpointGoalActiveTime, formatDuration, formatTokenCount, updateGoalUsage } from "./accounting.js";
+import { CompletionSummary } from "./completion-summary.js";
 import {
   findFinalAssistantMessage,
   formatError,
@@ -225,6 +226,7 @@ export class GoalRuntime {
   private goalStateSink?: (snapshot: GoalStateSnapshot) => void;
   private settingsStatePublications?: GoalStateSnapshot[];
   private settingsCommitEffects?: Array<() => void>;
+  readonly completionSummary = new CompletionSummary();
   readonly usageLimitRecovery: UsageLimitRecovery;
   completionStatusTimer?: NodeJS.Timeout;
   private continuationDispatchTimer?: NodeJS.Timeout;
@@ -1156,7 +1158,8 @@ export class GoalRuntime {
   ) {
     if (this.activeGoal?.id !== goalId || !this.ownsWorkflow(this.activeGoal)) return false;
     const pending = this.rememberPendingGoalPrompt(goalId, prompt, resetSafetyEpoch);
-    const sent = await sendPrompt(this.pi, ctx, pending.prompt, isCurrent);
+    const delivery = this.completionSummary.cancelPending() ? "steer" : "followUp";
+    const sent = await sendPrompt(this.pi, ctx, pending.prompt, delivery, isCurrent);
     if (!sent || (isCurrent && !isCurrent()) || this.activeGoal?.id !== goalId || !this.ownsWorkflow(this.activeGoal)) {
       this.pendingGoalPromptMarkers.delete(pending.marker);
       return false;
@@ -1733,9 +1736,15 @@ function goalContractEntries(ctx: StatusContext) {
   };
 }
 
-async function sendPrompt(pi: ExtensionAPI, ctx: StatusContext, prompt: string, isCurrent?: () => boolean) {
+async function sendPrompt(
+  pi: ExtensionAPI,
+  ctx: StatusContext,
+  prompt: string,
+  deliverAs: "steer" | "followUp",
+  isCurrent?: () => boolean,
+) {
   try {
-    await pi.sendUserMessage(prompt, { deliverAs: "followUp" });
+    await pi.sendUserMessage(prompt, { deliverAs });
     return true;
   } catch (error) {
     if (!isCurrent || isCurrent()) {

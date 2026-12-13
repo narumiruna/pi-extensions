@@ -14,6 +14,10 @@ export interface GoalSettings {
   rpc: {
     enabled: boolean;
   };
+  completionSummary: {
+    enabled: boolean;
+    template?: string;
+  };
   continuationLimits: {
     automaticTurns: ContinuationLimit;
     noProgressTurns: ContinuationLimit;
@@ -24,6 +28,7 @@ export const DEFAULT_GOAL_SETTINGS: GoalSettings = {
   retryUsageLimits: false,
   defaultWaitDelayMs: 300_000,
   rpc: { enabled: false },
+  completionSummary: { enabled: true },
   continuationLimits: { automaticTurns: 25, noProgressTurns: 3 },
 };
 
@@ -64,6 +69,11 @@ export function normalizeGoalSettings(value: unknown): GoalSettings | undefined 
       : DEFAULT_GOAL_SETTINGS.rpc.enabled;
   if (typeof rpcEnabled !== "boolean") return undefined;
 
+  const completionSummary = normalizeCompletionSummary(
+    Object.hasOwn(value, "completionSummary") ? Reflect.get(value, "completionSummary") : {},
+  );
+  if (!completionSummary) return undefined;
+
   const continuationLimitsValue = Object.hasOwn(value, "continuationLimits")
     ? Reflect.get(value, "continuationLimits")
     : undefined;
@@ -93,6 +103,7 @@ export function normalizeGoalSettings(value: unknown): GoalSettings | undefined 
     retryUsageLimits,
     defaultWaitDelayMs,
     rpc: { enabled: rpcEnabled },
+    completionSummary,
     continuationLimits: { automaticTurns, noProgressTurns },
   };
 }
@@ -105,6 +116,16 @@ export function isDefaultWaitDelay(value: unknown): value is number | null {
       MIN_GOAL_WAIT_DELAY_MS <= value &&
       value <= MAX_GOAL_WAIT_DELAY_MS)
   );
+}
+
+function normalizeCompletionSummary(value: unknown): GoalSettings["completionSummary"] | undefined {
+  const summary = ownRecord(value);
+  if (!summary) return undefined;
+  const enabled = Object.hasOwn(summary, "enabled") ? summary.enabled : DEFAULT_GOAL_SETTINGS.completionSummary.enabled;
+  const path = Object.hasOwn(summary, "template") ? summary.template : undefined;
+  if (typeof enabled !== "boolean" || (path !== undefined && typeof path !== "string")) return undefined;
+  const template = path?.trim();
+  return template ? { enabled, template } : { enabled };
 }
 
 function normalizeContinuationLimit(value: unknown, fallback: ContinuationLimit): ContinuationLimit | undefined {
@@ -143,6 +164,11 @@ export function saveGoalSettings(
       retryUsageLimits: normalized.retryUsageLimits,
       defaultWaitDelayMs: normalized.defaultWaitDelayMs,
       rpc: { ...rpc, enabled: normalized.rpc.enabled },
+      completionSummary: {
+        ...ownRecord(raw.completionSummary),
+        enabled: normalized.completionSummary.enabled,
+        template: normalized.completionSummary.template,
+      },
       continuationLimits: {
         ...continuationLimits,
         automaticTurns: normalized.continuationLimits.automaticTurns,
