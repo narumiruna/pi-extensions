@@ -10,7 +10,7 @@ See the [settings and defaults](../src/settings.ts) and [cost considerations](..
 
 `continuationLimits.automaticTurns` counts model responses, not individual tool calls. The default is 25. For example, with a limit of 2, a new Goal can receive one direct response and two more responses before it pauses. A single response can request several tools.
 
-- Starting a Goal, editing an active Goal, resuming a stopped Goal, or giving new user input resets the counter. Only the first response to that request is exempt.
+- Starting a Goal, editing an active Goal, resuming a stopped Goal, or giving new user input resets the counter. For queued steering messages and follow-ups, the counter resets when Pi delivers the message, not when you send it. Only the first response to that request is exempt.
 - `/goal resume` while waiting exempts the direct response but keeps the count. Tool loops, automatic continuations, external wake-ups, and native retries do not start a new allowance.
 - Notifications without a model response and aborted responses do not count. A scheduled usage-limit retry that the provider rejects again before any work does not count.
 - **Unlimited** removes the response limit. The no-progress guard and any token budget still apply.

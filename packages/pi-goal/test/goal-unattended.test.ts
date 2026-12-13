@@ -61,12 +61,34 @@ test.each(["kickoff", "resume", "edit"])("%s exempts only the direct response of
   assert.equal(f.aborts(), before + 1);
 });
 
+test.each(["message_start", "before_agent_start"])("a queued steer grants one exemption at %s", async (boundary) => {
+  const f = await kickoff(ONE_TURN_LIMIT_SETTINGS_PATH);
+  const text = "new evidence";
+  f.emit("input", { source: "interactive", text, streamingBehavior: "steer" });
+  f.turn();
+  if (boundary === "message_start") f.emit(boundary, { message: { role: "user", content: text } });
+  else f.emit(boundary, { prompt: text });
+  f.turn();
+  assert.equal(f.goal().automaticModelTurns, 0);
+  assert.equal(f.goal().status, "active");
+  assert.equal(f.aborts(), 0);
+
+  f.turn();
+  assert.equal(f.goal().automaticModelTurns, 1);
+  assert.equal(f.goal().safetyPauseCause, "continuation_limit");
+  assert.equal(f.aborts(), 1);
+});
+
 test("Unlimited still counts work and an interactive steer grants one new direct response", async () => {
   const f = await kickoff(UNLIMITED_SETTINGS_PATH);
   for (let i = 0; i < 81; i++) f.turn();
   assert.equal(f.goal().automaticModelTurns, 80);
   assert.equal(f.goal().status, "active");
   f.emit("input", { source: "interactive", text: "new evidence", streamingBehavior: "steer" });
+  assert.equal(f.goal().automaticModelTurns, 80);
+  f.turn();
+  assert.equal(f.goal().automaticModelTurns, 81);
+  f.emit("message_start", { message: { role: "user", content: "new evidence" } });
   f.turn();
   assert.equal(f.goal().automaticModelTurns, 0);
   f.turn("aborted");

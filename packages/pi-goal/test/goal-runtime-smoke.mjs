@@ -632,7 +632,7 @@ async function managedNativeRetryWaitScenario() {
   }
 }
 
-async function queuedInputScenario() {
+async function queuedInputScenario(streamingBehavior) {
   const observedPrompts = [];
   const harness = await createHarness(
     [
@@ -650,12 +650,14 @@ async function queuedInputScenario() {
       },
     ],
     { tokensPerSecond: 200, tokenSize: { min: 1, max: 1 } },
+    undefined,
+    { continuationLimits: { automaticTurns: 1, noProgressTurns: null } },
   );
   try {
     await harness.session.prompt("/goal queued work smoke");
-    await waitFor(() => harness.session.isStreaming, "initial turn streaming");
-    await harness.session.prompt("queued user work", { streamingBehavior: "followUp" });
-    await waitFor(() => harness.faux.state.callCount === 3, "continuation after queued input");
+    await waitFor(() => observedPrompts.length === 1, "initial request in progress");
+    await harness.session.prompt("queued user work", { streamingBehavior });
+    await waitFor(() => harness.faux.state.callCount === 3, `continuation after queued ${streamingBehavior}`);
     await harness.session.agent.waitForIdle();
     const queuedIndex = observedPrompts.findIndex((text) => text.includes("queued user work"));
     const continuationIndex = observedPrompts.findIndex((text) => text.includes("pi-goal-continuation:"));
@@ -986,7 +988,8 @@ await usageLimitRecoveryScenario();
 await nativeBackoffAbortScenario("session");
 await nativeBackoffAbortScenario("retry");
 await managedNativeRetryWaitScenario();
-await queuedInputScenario();
+await queuedInputScenario("followUp");
+await queuedInputScenario("steer");
 await busyEditOwnershipScenario();
 await pauseScenario();
 await staleBlockedToolAbortScenario();

@@ -263,13 +263,13 @@ export function registerGoalLifecycle(
       runtime.noteQueuedNonGoalInput(event.text, "followUp", true);
       return;
     }
-    if (event.streamingBehavior === "steer") {
-      runtime.noteQueuedNonGoalInput(event.text, "steer");
-    }
-    runtime.pendingLengthRecovery = undefined;
     runtime.clearGoalRecovery();
     runtime.clearBudgetWrapUp();
     runtime.clearStaleGoalToolCallBlock();
+    if (event.streamingBehavior === "steer") {
+      runtime.noteQueuedNonGoalInput(event.text, "steer", true);
+      return;
+    }
     runtime.resetActiveSafetyEpoch(ctx);
   });
 
@@ -305,12 +305,8 @@ export function registerGoalLifecycle(
         ? message.content
         : "";
     const ownedPrompt = runtime.consumeOwnedGoalPrompt(prompt);
-    const ownedPromptBoundary = runtime.hasOwnedPromptBoundary(prompt);
-    const queuedNonGoalInput = runtime.consumeQueuedNonGoalInput(prompt, !ownedPromptBoundary);
     if (!ownedPrompt) {
-      if (queuedNonGoalInput?.behavior === "followUp") {
-        beginNonGoalFollowUp(ctx, queuedNonGoalInput.resetSafetyEpoch);
-      }
+      beginQueuedInput(ctx, prompt, !runtime.hasOwnedPromptBoundary(prompt));
       return;
     }
     if (runtime.activeGoal?.id !== ownedPrompt.goalId || !runtime.ownsWorkflow(runtime.activeGoal)) {
@@ -429,15 +425,8 @@ export function registerGoalLifecycle(
     const ownedPromptBoundary = runtime.hasOwnedPromptBoundary(event.prompt);
     const activeBudgetWrapUp = runtime.hasActiveBudgetWrapUp();
     const activeGoalRecovery = runtime.hasActiveGoalRecovery();
-    const queuedNonGoalInput = activeBudgetWrapUp
-      ? undefined
-      : runtime.consumeQueuedNonGoalInput(
-          event.prompt,
-          !activeGoalRecovery && ownedPromptGoalId === undefined && !ownedPromptBoundary,
-        );
-    if (queuedNonGoalInput?.behavior === "followUp") {
-      beginNonGoalFollowUp(ctx, queuedNonGoalInput.resetSafetyEpoch);
-    }
+    const allowDeliveryFallback = !activeGoalRecovery && ownedPromptGoalId === undefined && !ownedPromptBoundary;
+    if (!activeBudgetWrapUp) beginQueuedInput(ctx, event.prompt, allowDeliveryFallback);
     if (!ownedPromptGoalId && !ownedPromptBoundary) {
       runtime.supersedeOwnedInputCollision(event.prompt);
       if (runtime.activeGoal?.waiting) runtime.clearGoalWait(ctx, runtime.activeGoal.id);
@@ -651,6 +640,15 @@ export function registerGoalLifecycle(
   function goalContractBoundaryResult(ctx: StatusContext, goal?: ActiveGoal) {
     const message = runtime.goalContextContractForPrompt(ctx, goal);
     return message ? { message } : undefined;
+  }
+
+  function beginQueuedInput(ctx: StatusContext, prompt: string, allowDeliveryFallback: boolean) {
+    const input = runtime.consumeQueuedNonGoalInput(prompt, allowDeliveryFallback);
+    if (input?.behavior === "followUp") {
+      beginNonGoalFollowUp(ctx, input.resetSafetyEpoch);
+    } else if (input?.resetSafetyEpoch) {
+      runtime.resetActiveSafetyEpoch(ctx);
+    }
   }
 
   function beginNonGoalFollowUp(ctx: StatusContext, resetSafetyEpoch: boolean) {
