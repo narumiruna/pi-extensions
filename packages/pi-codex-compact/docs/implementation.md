@@ -51,6 +51,14 @@ leading system message, even when the forced text is empty or matches the saved 
 Ordinary prompt updates still replay in place. This does not reproduce request-only tool
 filtering by `prepareLoadout` or arbitrary provider payload changes by other extensions.
 
+For threshold compaction during an active run, Remote V2 can also reuse the leading prompt
+rendered by an earlier `context_with_system` hook. Load the prompt extension first. The text
+must match the leading developer item observed at this extension's `before_provider_request`
+hook. Only the prompt text is substituted. Tool declarations and later updates stay in place.
+The observation is scoped to the run, branch and route. It is not saved in the transcript or
+reused by a later manual `/compact`. A forced run prompt still takes precedence. Extensions
+that rewrite the provider payload after this check are outside this guarantee.
+
 Remote V2 normally uses SSE. On the built-in ChatGPT Codex route, if the last work response
 for this model reported `image.context_compression: "enabled"` and the transcript contains tool
 images, it requests WebSocket instead. [Changing transport can change how tool images are encoded](https://developers.openai.com/api/docs/guides/prompt-caching#switching-between-websocket-and-http-with-tool-images)

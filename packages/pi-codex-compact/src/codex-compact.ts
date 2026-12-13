@@ -1,5 +1,12 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import { type Api, type Context, getCurrentTools, type Model, type Tool } from "@earendil-works/pi-ai";
+import {
+  type Api,
+  type Context,
+  getCurrentTools,
+  getSystemMessageText,
+  type Model,
+  type Tool,
+} from "@earendil-works/pi-ai";
 import {
   type BeforeAgentStartEvent,
   buildSessionContext,
@@ -149,7 +156,24 @@ function sessionStillOwned(ctx: ExtensionContext, sessionId: string, signal: Abo
   return !signal.aborted && ctx.sessionManager.getSessionId() === sessionId;
 }
 
+type ProjectedHead = { route: string; leafId: string; text: string };
+
+// The projected head must belong to a request on this branch that actually produced a response.
+function sampledOnBranch(event: SessionBeforeCompactEvent, head: ProjectedHead, model: Model<Api>): boolean {
+  const anchor = event.branchEntries.findIndex((entry) => entry.id === head.leafId);
+  if (anchor < 0) return false;
+  const next = event.branchEntries.slice(anchor + 1).find((entry) => entry.type === "message");
+  return (
+    next?.message.role === "assistant" &&
+    next.message.provider === model.provider &&
+    next.message.model === model.id &&
+    next.message.stopReason !== "error" &&
+    next.message.stopReason !== "aborted"
+  );
+}
+
 type CodexRequestState = {
+  projectedHead?: ProjectedHead;
   compressedImageModel?: string;
   forcePrompt?: boolean;
 };
@@ -163,7 +187,7 @@ async function compactRemotely(
   rejected: RejectedRoutes,
   isCurrent: () => boolean,
   ownsStatus: () => boolean,
-  { compressedImageModel, forcePrompt }: CodexRequestState,
+  { compressedImageModel, forcePrompt, projectedHead }: CodexRequestState,
   fetch?: typeof globalThis.fetch,
 ) {
   const model = ctx.model;
@@ -253,6 +277,14 @@ async function compactRemotely(
           ...messages.filter((message) => message.role !== "system"),
         ],
       };
+    } else if (
+      projectedHead?.route === publicRouteKey &&
+      projectedHead.text !== getSystemMessageText(messages[0]) &&
+      sampledOnBranch(event, projectedHead, model)
+    ) {
+      // Preserve the tool declarations and later system updates at their original boundaries.
+      const [head, ...tail] = messages;
+      context = { messages: [{ ...head, content: projectedHead.text, sections: undefined }, ...tail] };
     } else {
       context = { messages };
     }
@@ -458,6 +490,8 @@ export function createCodexCompactExtension(
     const providerWarnings = new Set<string>();
     const settingsRuntime = options.settingsRuntime ?? createCodexCompactSettingsRuntime();
     type ContinuationRun = {
+      candidateHead?: ProjectedHead;
+      requestHead?: ProjectedHead;
       used: boolean;
       pending?: {
         checkpointId: string;
@@ -609,7 +643,12 @@ export function createCodexCompactExtension(
       const owner = ownerFor(ctx);
       const run = owner.run;
       const forcePrompt = owner.forcePrompt;
-      if (run) run.pending = undefined;
+      const projectedHead = event.reason === "threshold" ? run?.requestHead : undefined;
+      if (run) {
+        run.candidateHead = undefined;
+        run.requestHead = undefined;
+        run.pending = undefined;
+      }
       cancelOperation(ctx);
       const operation = new AbortController();
       owner.operation = operation;
@@ -638,7 +677,7 @@ export function createCodexCompactExtension(
         owner.rejected,
         isCurrent,
         () => owners.get(ctx.sessionManager) === owner && owner.operation === operation,
-        owner,
+        { compressedImageModel: owner.compressedImageModel, forcePrompt, projectedHead },
         options.fetch,
       )
         .then((result) => {
@@ -750,8 +789,33 @@ export function createCodexCompactExtension(
     });
 
     pi.on("context_with_system", async (event, ctx) => {
-      if (!settingsRuntime.get().settings.enabled) return undefined;
       const settings = settingsRuntime.get().settings;
+      // A preceding hook can replace the leading prompt without writing it to the transcript.
+      // Keep only the rendered text for this request, never a copy of the conversation.
+      const state = owners.get(ctx.sessionManager);
+      if (state?.run) {
+        state.run.requestHead = undefined;
+        state.run.candidateHead = undefined;
+        const head = event.messages[0];
+        const model = ctx.model;
+        const route = resolveCompactionRoute(model, settings);
+        if (
+          model?.api === "openai-codex-responses" &&
+          route.kind === "remote" &&
+          route.protocol === "remote-v2" &&
+          !state.forcePrompt &&
+          head?.role === "system"
+        ) {
+          const leafId = ctx.sessionManager.getLeafId?.();
+          if (leafId)
+            state.run.candidateHead = {
+              route: rejectionRouteKey(model, route),
+              leafId,
+              text: getSystemMessageText(head),
+            };
+        }
+      }
+      if (!settings.enabled) return undefined;
       const checkpoint = activeCheckpoint(ctx);
       if (!checkpoint) return undefined;
       const route = resolveCompactionRoute(ctx.model, settings);
@@ -854,6 +918,18 @@ export function createCodexCompactExtension(
       // call. Mid-turn compaction and queued work already satisfy continuation.
       const run = owners.get(ctx.sessionManager)?.run;
       if (run?.pending?.entryId) run.pending = undefined;
+      if (run?.candidateHead) {
+        // A later context hook may have superseded the projection. Don't replay an unseen head.
+        const payload = event.payload;
+        const first =
+          isJsonObject(payload) && Array.isArray(payload.input)
+            ? payload.input.find((item) => isJsonObject(item) && item.type !== "additional_tools")
+            : undefined;
+        if (isJsonObject(first) && first.role === "developer" && first.content === run.candidateHead.text) {
+          run.requestHead = run.candidateHead;
+        }
+        run.candidateHead = undefined;
+      }
       if (!settingsRuntime.get().settings.enabled) return undefined;
       const settings = settingsRuntime.get().settings;
       const checkpoint = activeCheckpoint(ctx);
