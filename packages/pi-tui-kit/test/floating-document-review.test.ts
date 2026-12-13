@@ -347,6 +347,36 @@ test.for(["regular", "fullscreen"] as const)(
   },
 );
 
+test.for([
+  { key: "\x1b", reason: "back", focusShortcut: undefined },
+  { key: "\x03", reason: "close", focusShortcut: "f6" },
+] as const)("review tracks paste across editor focus before $reason", async ({ key, reason, focusShortcut }, t) => {
+  const f = fixture(t, "fullscreen");
+  const running = runDocumentReview(f.ctx, { ...DOCUMENT, focusShortcut });
+  const { component, handle } = await f.overlay.opened;
+  const { click } = windowMouse(f, component, handle);
+  const rect = bounds(handle);
+  click(4, 23);
+  expect(f.host.getFocusedComponent()).toBe(f.editor);
+  f.send("\x1b[20");
+  f.send("0~");
+  click(rect.col + 2, rect.row + 5);
+  f.send(key);
+  expect(handle.isFocused()).toBe(true);
+  f.send("\x1b[201~");
+
+  f.send("\x1b[20");
+  f.send("0~");
+  click(4, 23);
+  expect(f.host.getFocusedComponent()).toBe(f.editor);
+  f.send("\x1b[201~");
+  click(rect.col + 2, rect.row + 5);
+  expect(handle.isFocused()).toBe(true);
+  f.send(key);
+  expect(f.overlay.completions).toBe(1);
+  await expect(running).resolves.toEqual({ kind: "cancelled", reason });
+});
+
 test("aborting mid-paste does not block focus or Escape in the next review", async (t) => {
   const f = fixture(t, "fullscreen");
   const owner = new AbortController();

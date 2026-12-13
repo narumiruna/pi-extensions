@@ -54,13 +54,14 @@ export function createFloatingReview(
     focusShortcut && editor && isMountedComponent(tui, editor)
       ? availableFocusKey(tui, focusShortcut, options.keybindings)
       : undefined;
-  const focusInput = createPasteGuard();
-  const frameInput = createPasteGuard();
+  const classify = createPasteGuard();
+  let observedInput: ReturnType<typeof classify> | undefined;
   const focus =
     editor && (switchKey || tui.mode === "fullscreen")
       ? createFloatingFocus(tui, editor, {
           matchesShortcut(data) {
-            return !!switchKey && focusInput(data) === "input" && matchesKey(data, switchKey);
+            observedInput = classify(data);
+            return observedInput === "input" && !!switchKey && matchesKey(data, switchKey);
           },
           beforeSwitch(to) {
             if (to === "overlay" && frame.mode === "minimized") frame.toggleMinimized();
@@ -125,7 +126,8 @@ export function createFloatingReview(
       return result?.focus && !mayFocus ? { ...result, focus: false } : result;
     },
     handleInput(data: string) {
-      const kind = frameInput(data);
+      const kind = observedInput ?? classify(data);
+      observedInput = undefined;
       if (frame.mode === "minimized" || !review.searchActive) {
         if (kind === "paste" || (kind === "prefix" && data !== "\x1b")) return;
       }

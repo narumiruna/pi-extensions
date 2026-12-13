@@ -28,7 +28,11 @@ import {
 import { BtwPasteGuard } from "./paste-guard.js";
 import type { BtwFloatingPosition } from "./settings.js";
 
-export type FloatingPage = Component & { dispose?(): void; getPrimaryScrollView?(): ScrollView };
+export type FloatingPage = Component & {
+  handleInput?(data: string, pasted?: boolean): void;
+  dispose?(): void;
+  getPrimaryScrollView?(): ScrollView;
+};
 
 type FocusTransfer = { isMainFocused(): boolean; canActivate(): boolean; blurred(): void };
 const MIN_WIDTH = 32;
@@ -53,6 +57,7 @@ export class BtwFloatingFrame implements Component, Focusable {
   private moved: BtwFloatingPosition | undefined;
   private adjusting = false;
   private readonly pasteGuard = new BtwPasteGuard();
+  private observedPaste: boolean | undefined;
   private readonly shortcutBlockers: string[];
   private readonly directionBlockers: string[];
   private chosenKeys: { kitty: boolean; directions?: (typeof DIRECTION_SETS)[number]; maximize?: KeyId } | undefined;
@@ -173,10 +178,17 @@ export class BtwFloatingFrame implements Component, Focusable {
     return this.frame.render(width);
   }
 
+  observePaste(data: string): boolean {
+    this.observedPaste = this.pasteGuard.consume(data);
+    return this.observedPaste;
+  }
+
   handleInput(data: string): void {
     const mode = this.frame.mode;
-    if (this.pasteGuard.consume(data)) {
-      if (mode !== "minimized" && !this.adjusting) this.page?.handleInput?.(data);
+    const pasted = this.observedPaste ?? this.pasteGuard.consume(data);
+    this.observedPaste = undefined;
+    if (pasted) {
+      if (mode !== "minimized" && !this.adjusting) this.page?.handleInput?.(data, true);
       return;
     }
     const shortcuts = getBtwShortcuts(this.tui);
@@ -222,7 +234,7 @@ export class BtwFloatingFrame implements Component, Focusable {
         this.recordMove(before);
       }
     } else {
-      this.page?.handleInput?.(data);
+      this.page?.handleInput?.(data, false);
     }
   }
 

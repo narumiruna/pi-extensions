@@ -190,6 +190,8 @@ Protocol-overlap and global availability helpers remain deferred: arbitrary byte
 
 Use `createPasteGuard()` from `@narumitw/pi-tui-kit/input-guard` to keep pasted key sequences out of shortcut handling. The entry has no runtime imports. Create one guard per input stream. Call it once for **every** chunk in order, not just candidate shortcuts. Discard it when you remove the listener or replace its owner, even if a paste never ended.
 
+If focus can move between a window and the main editor, classify input in the listener that sees both destinations, even when no focus shortcut is set. Reuse that result in the focused component. A guard that sees only window input can miss a paste marker sent to the editor.
+
 ```ts
 import { matchesKey } from "@earendil-works/pi-tui";
 import { createPasteGuard } from "@narumitw/pi-tui-kit/input-guard";
