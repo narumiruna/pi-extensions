@@ -16,7 +16,13 @@ For a requested change, name the exact row in **/sync → Settings** and explain
 
 Use `/sync` for initial setup and masked credentials. For content rules, identify the applicable `include`, `exclude`, or `reinclude` review. Saving settings does not start a transfer or authorize model disclosure.
 
-For automatic work, explain [**On startup** and **On shutdown**](references/configuration.md#startup-and-shutdown-actions) separately. Both default to **Off**. Check for [legacy behavior](references/configuration.md#legacy-setups-and-upgrades) before advising a change. Explain the version 10 compatibility review and why an explicit shutdown action no longer depends on selecting sessions. For multiple windows, distinguish [waiting, a skipped exit, and recovery](references/configuration.md#waiting-skipped-transfers-and-recovery). Never promise a retry or a sync on the last exit.
+For automatic work, explain [**On startup** and **On shutdown**](references/configuration.md#startup-and-shutdown-actions) separately.
+Both default to **Off**.
+Check for [legacy behavior](references/configuration.md#legacy-setups-and-upgrades) before advising a change.
+Explain that selecting an action saves immediately and converts both actions for a legacy setup.
+Explain the version 10 compatibility warning and why an explicit shutdown action no longer depends on selecting sessions.
+For multiple windows, distinguish [waiting, a skipped exit, and recovery](references/configuration.md#waiting-skipped-transfers-and-recovery).
+Never promise a retry or a sync on the last exit.
 
 ## Recover from an old release
 

@@ -18,7 +18,7 @@ export function lifecycleDetails(config: AnySyncConfig) {
   ];
 }
 
-export function lifecycleEffects(onStartup: StartupAction, onShutdown: ShutdownAction) {
+function lifecycleEffects(onStartup: StartupAction, onShutdown: ShutdownAction) {
   const effects: string[] = [];
   if (onStartup === "pull")
     effects.push(

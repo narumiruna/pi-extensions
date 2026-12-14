@@ -17,7 +17,7 @@ export function createMockContext(overrides: Record<string, unknown> = {}) {
     const harness = createCustomSelectorHarness(factory, 160, undefined, 200);
     const frame = stripVTControlCharacters(harness.render().join("\n"));
     const label =
-      /enter (Save setup|Save sync setup|Save storage connection|Add sync setup|Add storage connection|Save both actions|Save both and authorize Push only)/u.exec(
+      /enter (Save setup|Save sync setup|Save storage connection|Add sync setup|Add storage connection)/u.exec(
         frame,
       )?.[1];
     if (!label || !harness.isPiTuiKitScreen || /^\s*→/mu.test(frame)) {

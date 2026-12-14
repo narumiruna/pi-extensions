@@ -17,7 +17,7 @@ import { captureMutationOwner } from "../sync/sync-local.js";
 import { lifecycleDetails } from "./automatic-sync-summary.js";
 import type { RunRoute } from "./cancellable-operation.js";
 import { directoryScopeSummary, showExcludedPaths } from "./excluded-paths-ui.js";
-import { lifecycleRows, reviewLifecycleAction } from "./lifecycle-settings.js";
+import { editLifecycleAction, lifecycleRows } from "./lifecycle-settings.js";
 import { dispatchManagerResult } from "./manager-result-dispatcher.js";
 import { boundedSettingsUI } from "./settings-frame.js";
 import { showEditSyncSetupStorage, showSyncSetupManager } from "./setup/setup-actions.js";
@@ -85,7 +85,7 @@ export async function showSyncSettings(
         ...(config
           ? [
               ...lifecycleDetails(config),
-              "Review both actions in /sync → Settings in TUI mode. For manual setup, set sync.onStartup (off, check, pull, sync) and sync.onShutdown (off, push, sync) together. Remove sync.automatic and sync.automaticTransfer from this setup. Shutdown then applies only on quit, even without sessions.",
+              "Choose an action in /sync → Settings in TUI mode to save it immediately. For manual setup, set sync.onStartup (off, check, pull, sync) and sync.onShutdown (off, push, sync) together. Remove sync.automatic and sync.automaticTransfer from this setup. Shutdown then applies only on quit, even without sessions.",
               LIFECYCLE_COMPATIBILITY,
               "In the active entry in syncSetups, set sync.maxFileSizeMiB or sync.maxDirectorySizeMiB to a positive whole number of MiB with a safe byte count. Remove a field to turn that limit Off.",
               "A limit requires settings version 9 or later. Upgrade all Pi Sync clients and daemons that share this agent directory before enabling a limit. Do not downgrade when both limits are Off.",
@@ -555,7 +555,7 @@ export async function showSyncSettings(
     return async ({ state, signal: actionSignal }: { state: SettingsState; signal: AbortSignal }) => {
       const editorSignal = signal ? AbortSignal.any([signal, actionSignal]) : actionSignal;
       try {
-        await reviewLifecycleAction(ctx, state, field, editorSignal);
+        await editLifecycleAction(ctx, state, field, editorSignal);
       } catch (error) {
         if (!editorSignal.aborted && isCurrent()) notifySaveFailure(ctx, error);
       }

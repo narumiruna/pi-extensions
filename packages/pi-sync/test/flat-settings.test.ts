@@ -11,7 +11,6 @@ import { showSyncManager } from "../src/ui/manager-ui.js";
 import { boundedSettingsUI } from "../src/ui/settings-frame.js";
 import { showSyncSettings } from "../src/ui/settings-ui.js";
 import { v3S3Settings, withTempHome } from "./helpers.js";
-import { createMockContext as setupContext } from "./setup-test-context.js";
 
 initTheme("dark", false);
 
@@ -349,7 +348,7 @@ for (const [row, labels, values] of [
   ["On shutdown", ["Off", "Push only", "Sync"], ["off", "push", "sync"]],
 ] as const) {
   for (const [index, label] of labels.entries()) {
-    test(`${row} offers only the approved actions and saves ${label} after review`, async () =>
+    test(`${row} saves ${label} directly from the action picker`, async () =>
       withTempHome(async (root) => {
         mkdirSync(root, { recursive: true });
         const settings = v3S3Settings();
@@ -363,27 +362,24 @@ for (const [row, labels, values] of [
         const home = { ...settings.syncSetups.home, sync };
         const before = JSON.stringify({ ...settings, version: 10, syncSetups: { home } });
         writeFileSync(localConfigPath(), before);
-        const choices = [row, label, "Save both actions", undefined];
-        const frames: Array<{ title: string; options: string[]; settings: string }> = [];
-        const context = setupContext({
+        const choices = [row, label, undefined];
+        const frames: Array<{ title: string; options: string[] }> = [];
+        const context = createMockContext({
           mode: "tui",
           select: async (title: string, options: string[]) => {
-            frames.push({ title, options, settings: readFileSync(localConfigPath(), "utf8") });
+            frames.push({ title, options });
             return choices.shift();
           },
+          confirm: async () => assert.fail("Selecting an action must not require confirmation"),
         });
         const routes: string[] = [];
         await showSyncSettings(context.ctx, async (route) => {
           routes.push(route);
         });
         assert.deepEqual(frames[1]?.options, labels);
-        assert.equal(frames[2]?.settings, before);
-        const review = frames[2]?.title ?? "";
-        assert.match(review, /On startup: .* → .*\s+On shutdown: .* → /u);
-        assert.match(review, /Sessions: Off/u);
-        assert.doesNotMatch(review, /Legacy:|access-key|secret-key/u);
-        if (label === "Pull only") assert.match(review, /never uploads/u);
-        if (!startup && label === "Sync") assert.match(review, /never falls back to Push/u);
+        assert.ok(frames[1]?.title.startsWith(`${row} for “home”`));
+        assert.doesNotMatch(frames[1]?.title ?? "", /[Ll]egacy|access-key|secret-key|review|v10/u);
+        for (const frame of frames.slice(2)) assert.match(frame.title, /Pi Sync Settings/u);
         const expected = { ...sync, [startup ? "onStartup" : "onShutdown"]: values[index] };
         assert.deepEqual(JSON.parse(readFileSync(localConfigPath(), "utf8")).syncSetups.home.sync, expected);
         assert.match(context.notifications.at(-1)?.message ?? "", /No transfer started/u);
@@ -394,7 +390,7 @@ for (const [row, labels, values] of [
 
 for (const sessions of [true, false]) {
   for (const save of [true, false]) {
-    test(`legacy conversion reviews both actions, scope, triggers and compatibility (sessions=${sessions}, save=${save})`, async () =>
+    test(`legacy action picker explains conversion before saving (sessions=${sessions}, save=${save})`, async () =>
       withTempHome(async (root) => {
         mkdirSync(root, { recursive: true });
         const settings = v3S3Settings({ automatic: true, include: ["settings.json", "sessions"] });
@@ -405,29 +401,31 @@ for (const sessions of [true, false]) {
         const before = JSON.stringify({ ...settings, version: sessions ? 9 : 10, syncSetups: { home, work } });
         writeFileSync(localConfigPath(), before);
         const frames: string[] = [];
-        const choices = [
-          "On startup",
-          "Sync",
-          save ? (sessions ? "Save both and authorize Push only" : "Save both actions") : "Cancel",
-          undefined,
-        ];
-        const context = setupContext({
+        const choice = sessions ? "Sync + Push only on quit" : "Sync";
+        const choices = ["On startup", save ? choice : undefined, undefined];
+        const context = createMockContext({
           mode: "tui",
-          select: async (title: string) => {
+          select: async (title: string, options: string[]) => {
             frames.push(title);
+            if (frames.length === 2) {
+              assert.ok(options.includes(choice));
+              if (sessions) assert.ok(options.every((option) => option.endsWith(" + Push only on quit")));
+            }
             return choices.shift();
           },
+          confirm: async () => assert.fail("Legacy conversion must not open a separate confirmation"),
         });
         await showSyncSettings(context.ctx, async () => assert.fail("must not transfer"));
-        const review = frames[2] ?? "";
-        assert.match(review, /On startup: Check only → Sync/u);
-        assert.ok(review.includes(sessions ? "On shutdown: Push only → Push only" : "On shutdown: Off → Off"));
-        assert.match(review, /only when sessions are selected.*resuming or forking/u);
-        assert.match(review, /only on quit.*new, resume, fork or reload/u);
-        assert.match(review, /all selected content even without sessions/u);
-        assert.match(review, /settings version 10 for the entire file.*cannot read any setup/u);
-        assert.match(review, /Included paths:\s+settings.json\s+sessions/u);
-        assert.ok(review.includes(exclude[0]));
+        const picker = frames[1] ?? "";
+        assert.match(picker, /On startup for “home” · Current: Check only/u);
+        if (sessions) {
+          assert.match(picker, /Push only will no longer require sessions/u);
+          assert.match(picker, /whole file to v10.*Older clients cannot read/u);
+        } else {
+          assert.match(picker, /On shutdown stays Off/u);
+          assert.doesNotMatch(picker, /v10/u);
+        }
+        for (const frame of frames.slice(2)) assert.match(frame, /Pi Sync Settings/u);
         if (!save) {
           assert.equal(readFileSync(localConfigPath(), "utf8"), before);
           assert.deepEqual(context.notifications, []);
@@ -446,8 +444,25 @@ for (const sessions of [true, false]) {
   }
 }
 
+test("selecting the current shutdown action converts a legacy setup only once", async () =>
+  withTempHome(async (root) => {
+    mkdirSync(root, { recursive: true });
+    const settings = v3S3Settings({ automatic: true, include: ["settings.json", "sessions"] });
+    writeFileSync(localConfigPath(), JSON.stringify(settings));
+    for (const legacy of [true, false]) {
+      const choices = ["On shutdown", "Push only", undefined];
+      const context = createMockContext({ mode: "tui", select: async () => choices.shift() });
+      await showSyncSettings(context.ctx, async () => assert.fail("must not transfer"));
+      const config = await loadConfig();
+      assert.equal(config.onStartup, "check");
+      assert.equal(config.onShutdown, "push");
+      if (legacy) assert.match(context.notifications.at(-1)?.message ?? "", /No transfer started/u);
+      else assert.deepEqual(context.notifications, []);
+    }
+  }));
+
 for (const change of ["active setup", "selection", "source", "action"] as const) {
-  test(`a stale ${change} cannot overwrite a newer shutdown review`, async () =>
+  test(`shutdown selection cannot overwrite a newer ${change}`, async () =>
     withTempHome(async (root) => {
       mkdirSync(root, { recursive: true });
       const settings = v3S3Settings();
@@ -457,17 +472,12 @@ for (const change of ["active setup", "selection", "source", "action"] as const)
       const initial = change === "source" ? home : { ...home, sync: paired };
       const document = { ...settings, version: 10, syncSetups: { home: initial, work } };
       writeFileSync(localConfigPath(), JSON.stringify(document));
-      const choices = [
-        "On shutdown",
-        "Push only",
-        change === "source" ? "Save both and authorize Push only" : "Save both actions",
-        undefined,
-      ];
+      const choices = ["On shutdown", "Push only", undefined];
       let external: string | undefined;
-      const context = setupContext({
+      const context = createMockContext({
         mode: "tui",
         select: async (title: string) => {
-          if (title.includes("Review startup and shutdown")) {
+          if (title.startsWith("On shutdown for")) {
             if (change === "active setup") document.activeSyncSetup = "work";
             if (change === "selection") paired.include = ["AGENTS.md"];
             if (change === "source") document.syncSetups.home = { ...home, sync: paired };
