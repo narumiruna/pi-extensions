@@ -156,9 +156,29 @@ function sessionStillOwned(ctx: ExtensionContext, sessionId: string, signal: Abo
   return !signal.aborted && ctx.sessionManager.getSessionId() === sessionId;
 }
 
-type ProjectedHead = { route: string; leafId: string; text: string };
+type ProjectedHead = {
+  route: string;
+  leafId: string;
+  text: string;
+  layout?: "head-only" | "inline";
+};
 
-// The projected head must belong to a request on this branch that actually produced a response.
+function observedPromptLayout(payload: unknown, text: string, model: Model<Api> | undefined): ProjectedHead["layout"] {
+  if (!isJsonObject(payload) || !Array.isArray(payload.input)) return;
+  const input: unknown[] = payload.input;
+  const index = input.findIndex((item) => isJsonObject(item) && item.type !== "additional_tools");
+  const first = input[index];
+  if (!isJsonObject(first) || first.role !== "developer" || first.content !== text) return;
+  const compat = model?.compat;
+  if (compat && "supportsMidConvoSystemMessages" in compat && compat.supportsMidConvoSystemMessages) {
+    const inline = input.some(
+      (item, i) => i > index && isJsonObject(item) && item.type !== "additional_tools" && item.role === "developer",
+    );
+    if (inline) return "inline";
+  }
+  return "head-only";
+}
+
 function sampledOnBranch(event: SessionBeforeCompactEvent, head: ProjectedHead, model: Model<Api>): boolean {
   const anchor = event.branchEntries.findIndex((entry) => entry.id === head.leafId);
   if (anchor < 0) return false;
@@ -280,9 +300,9 @@ async function compactRemotely(
     } else if (
       projectedHead?.route === publicRouteKey &&
       projectedHead.text !== getSystemMessageText(messages[0]) &&
-      sampledOnBranch(event, projectedHead, model)
+      sampledOnBranch(event, projectedHead, model) &&
+      (projectedHead.layout === "inline" || !messages.some((message, i) => i > 0 && message.role === "system"))
     ) {
-      // Preserve the tool declarations and later system updates at their original boundaries.
       const [head, ...tail] = messages;
       context = { messages: [{ ...head, content: projectedHead.text, sections: undefined }, ...tail] };
     } else {
@@ -490,8 +510,6 @@ export function createCodexCompactExtension(
     const providerWarnings = new Set<string>();
     const settingsRuntime = options.settingsRuntime ?? createCodexCompactSettingsRuntime();
     type ContinuationRun = {
-      candidateHead?: ProjectedHead;
-      requestHead?: ProjectedHead;
       used: boolean;
       pending?: {
         checkpointId: string;
@@ -512,6 +530,7 @@ export function createCodexCompactExtension(
       owner.run = undefined;
       owner.pendingPrompt = undefined;
       owner.forcePrompt = undefined;
+      owner.projectedHead = undefined;
     };
     const owners = new WeakMap<object, Owner>();
     const ownerFor = (ctx: ExtensionContext): Owner => {
@@ -619,6 +638,7 @@ export function createCodexCompactExtension(
       const owner = ownerFor(ctx);
       if (owner.controller.signal.aborted) return;
       owner.run = { used: false };
+      owner.projectedHead = undefined;
       owner.pendingPrompt = event.systemPromptOptions && new WeakRef(event.systemPromptOptions);
       owner.forcePrompt = false;
     });
@@ -643,12 +663,10 @@ export function createCodexCompactExtension(
       const owner = ownerFor(ctx);
       const run = owner.run;
       const forcePrompt = owner.forcePrompt;
-      const projectedHead = event.reason === "threshold" ? run?.requestHead : undefined;
-      if (run) {
-        run.candidateHead = undefined;
-        run.requestHead = undefined;
-        run.pending = undefined;
-      }
+      const projectedHead =
+        event.reason === "threshold" && owner.projectedHead?.layout ? owner.projectedHead : undefined;
+      owner.projectedHead = undefined;
+      if (run) run.pending = undefined;
       cancelOperation(ctx);
       const operation = new AbortController();
       owner.operation = operation;
@@ -790,12 +808,9 @@ export function createCodexCompactExtension(
 
     pi.on("context_with_system", async (event, ctx) => {
       const settings = settingsRuntime.get().settings;
-      // A preceding hook can replace the leading prompt without writing it to the transcript.
-      // Keep only the rendered text for this request, never a copy of the conversation.
       const state = owners.get(ctx.sessionManager);
-      if (state?.run) {
-        state.run.requestHead = undefined;
-        state.run.candidateHead = undefined;
+      if (state?.forcePrompt === false) {
+        state.projectedHead = undefined;
         const head = event.messages[0];
         const model = ctx.model;
         const route = resolveCompactionRoute(model, settings);
@@ -803,12 +818,11 @@ export function createCodexCompactExtension(
           model?.api === "openai-codex-responses" &&
           route.kind === "remote" &&
           route.protocol === "remote-v2" &&
-          !state.forcePrompt &&
           head?.role === "system"
         ) {
           const leafId = ctx.sessionManager.getLeafId?.();
           if (leafId)
-            state.run.candidateHead = {
+            state.projectedHead = {
               route: rejectionRouteKey(model, route),
               leafId,
               text: getSystemMessageText(head),
@@ -916,19 +930,12 @@ export function createCodexCompactExtension(
     pi.on("before_provider_request", (event, ctx) => {
       // This hook is for normal session requests, not the separate maintenance
       // call. Mid-turn compaction and queued work already satisfy continuation.
-      const run = owners.get(ctx.sessionManager)?.run;
-      if (run?.pending?.entryId) run.pending = undefined;
-      if (run?.candidateHead) {
-        // A later context hook may have superseded the projection. Don't replay an unseen head.
-        const payload = event.payload;
-        const first =
-          isJsonObject(payload) && Array.isArray(payload.input)
-            ? payload.input.find((item) => isJsonObject(item) && item.type !== "additional_tools")
-            : undefined;
-        if (isJsonObject(first) && first.role === "developer" && first.content === run.candidateHead.text) {
-          run.requestHead = run.candidateHead;
-        }
-        run.candidateHead = undefined;
+      const owner = owners.get(ctx.sessionManager);
+      if (owner?.run?.pending?.entryId) owner.run.pending = undefined;
+      if (owner?.projectedHead && !owner.projectedHead.layout) {
+        const head = owner.projectedHead;
+        head.layout = observedPromptLayout(event.payload, head.text, ctx.model);
+        if (!head.layout) owner.projectedHead = undefined;
       }
       if (!settingsRuntime.get().settings.enabled) return undefined;
       const settings = settingsRuntime.get().settings;
@@ -957,6 +964,7 @@ export function createCodexCompactExtension(
       const owner = owners.get(ctx.sessionManager);
       if (owner) {
         owner.run = undefined;
+        owner.projectedHead = undefined;
         owner.compressedImageModel = undefined;
       }
       if (!settingsRuntime.get().settings.enabled) return;
