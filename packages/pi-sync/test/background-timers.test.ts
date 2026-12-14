@@ -9,6 +9,7 @@ test("background startup deadlines are unreferenced and repeated stop clears the
     {} as Parameters<typeof createStartupCheck>[1],
   );
   const context = createMockContext({ mode: "rpc" });
+  vi.spyOn(performance, "now").mockReturnValue(0);
   const timeouts = vi.spyOn(globalThis, "setTimeout");
   const cleared = vi.spyOn(globalThis, "clearTimeout");
 
