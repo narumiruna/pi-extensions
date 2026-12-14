@@ -53,8 +53,7 @@ In **Selected paths**, `skills` selects files under `skills/`, not a sibling nam
 
 Git uses existing non-interactive SSH or credential-helper configuration and never stores Git credentials.
 It owns the entire selected branch: use an empty repository or a new branch if `main` already contains unrelated content.
-At `./`, Git stores `manifest.json` and `files/` at the repository root; it does not modify your local working tree.
-WebDAV and R2/S3 store `latest.json`, `history.json`, and `snapshots/` directly under their selected root, not under a literal `./` prefix.
+Git does not modify your local working tree.
 
 For a new, empty remote, reopen `/sync` and choose **Push to remote** to publish your first snapshot.
 
@@ -92,7 +91,7 @@ Only if the operation has stopped, close every other Pi session that might be sy
 
 ### Resolve conflicts in the manager
 
-With an established baseline, use **Sync now** to merge independent changes. Unless you opt into [partial sync](#merge-and-partial-sync), one unresolved path stops the merged transfer.
+After a sync establishes a baseline (the last accepted sync), use **Sync now** to merge independent changes. Unless you opt into [partial sync](#merge-and-partial-sync), one unresolved path stops the merged transfer.
 
 If **Synced content differs**, compare the path policy separately from the files. Choose **Review synced content (recommended)** and **Review all paths (recommended)**. Check the order even when both lists contain the same paths.
 
@@ -128,17 +127,7 @@ For local troubleshooting, check `<getAgentDir()>/pi-sync.log` (normally `~/.pi/
 
 ### Startup and shutdown
 
-In **/sync → Settings**, choose two independent actions for the current setup. Both default to **Off**. Selecting an action saves it immediately without starting a transfer. Press Escape in the picker to cancel. For example, use **Check only** at startup and **Off** at shutdown to see changes without transferring files. To upload changes only when you quit, use **Off** and **Push only**.
-
-| Setting | Choice | What Pi Sync does |
-| --- | --- | --- |
-| On startup | Off | Skips the background check and transfer. |
-| | Check only | Compares local and remote content without publishing, applying files, or changing the last accepted sync (the baseline). Git can update its private cache. |
-| | Pull only | Downloads applicable remote changes only if selected local content still matches the baseline. Never uploads. |
-| | Sync | Tries a two-way sync when Pi is idle, using the setup's merge rules. |
-| On shutdown | Off | Skips the exit transfer. |
-| | Push only | Tries to upload selected local changes without applying remote files or overwriting unmerged remote changes. |
-| | Sync | Tries a two-way sync only if Pi Sync can verify that no other registered Pi uses this agent directory. Otherwise it skips the transfer, without falling back to Push. |
+In **/sync → Settings**, choose the [startup and shutdown actions](./skills/configure-pi-sync/references/configuration.md#startup-and-shutdown-actions) for the current setup. Selecting an action saves it immediately without starting a transfer. Press Escape in the picker to cancel. For example, use **Check only** at startup and **Off** at shutdown to see changes without transferring files. To upload changes only when you quit, use **Off** and **Push only**.
 
 These actions run in TUI and RPC only. Session starts include new, resume, fork, and `/reload`. **On shutdown** runs only when you quit Pi. It works with or without sessions selected and never adds sessions. Setting both rows to **Off** does not disable file protection or required local recovery.
 
@@ -215,7 +204,7 @@ If only the remote snapshot or last accepted sync is blocked, keep your setup an
 
 Use **Settings → Excluded paths** for selected paths or **Settings → Agent directory scope** for directory rules. Excluded local files stay in place, even on rollback. New publications omit matching paths, but old history is **not erased**. Removing rules can expose or replace content. See [Excluded paths](./skills/configure-pi-sync/references/configuration.md#excluded-paths) for syntax, compatibility and recovery.
 
-The [exclude policy safety audit](./docs/exclude-policy-audit.md) maps implementation boundaries to regression coverage.
+See the [exclude policy safety audit](./docs/exclude-policy-audit.md) for the review checklist and limits of local testing.
 
 ### Transfer size limits
 
@@ -267,7 +256,7 @@ The model receives a summary, not raw logs, credentials, paths, or file contents
 ## 🔄 Backend and recovery model
 
 Git requires Git 2.30 or newer and a SHA-1-format remote repository.
-HTTPS userinfo, URL passwords, local paths, `file`, `git`, `ext`, and remote-helper transports are rejected.
+Use an SSH or HTTPS remote without embedded credentials.
 When editing a Git setup, changing its storage path also requires a new owned branch so the existing branch remains readable at its reviewed path.
 The private bare cache under `<agent-dir>/pi-sync/git/` is rebuildable.
 If an older version reported a malformed Git tree after publishing a filename containing U+2028 or U+2029, check the existing head with the updated reader before retrying. It can read those names without rewriting the branch.
@@ -343,7 +332,6 @@ Cancellation is not an undo operation. If publication or apply may already have 
 ## ♿ Terminal accessibility
 
 Pi exposes terminal components rather than a semantic or ARIA tree.
-Release checks cover textual state, keyboard operation, Escape and Back behavior, control escaping, and narrow rendering.
 Color is supplementary. Use `/sync` for keyboard access to review actions.
 
 ## 🔎 Keywords

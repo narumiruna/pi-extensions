@@ -42,18 +42,9 @@ npm --workspace @narumitw/pi-sync run build --if-present
 node packages/pi-sync/test/skill-cli-smoke.ts
 ```
 
-`test/skill.test.ts` checks real Pi discovery through package and root manifests, skill catalog visibility before and after reload, reference boundaries, retained legacy fragments in the authoritative reference, and README and skill JSON examples against the settings validator and action resolver.
-The tests also check the action labels and values, the change to the legacy push condition, and rejection of version downgrades.
-
-`test/skill-cli-smoke.ts` reads the installed Pi package's `bin.pi` entry and starts it with `process.execPath`, without a global `pi` or npm's PATH changes.
-It starts the real `pi -e <package-directory>` process in RPC mode with a temporary HOME, workspace, agent directory, and loopback-only canned provider.
-It verifies that ordinary requests advertise only skill metadata, that the system prompt stays stable across ordinary turns, and that explicit requests still expand the skill instructions. It checks that both paths still work after public `ctx.reload()` through a temporary test-only extension command.
 The smoke uses only a loopback fixture and enables only the built-in `read` tool, which Pi needs to advertise skills. The fixture does not call it.
-It verifies that no private Pi Sync settings, sync state, or workspace content was created.
-It closes the child, drains its exit, closes the HTTP fixture, clears timers, and removes its temporary files on success and failure.
 Failure-injection runs replaced `spawn` through a temporary Node preload with an immediately exiting child and a missing executable.
 Both runs failed as expected and left no owned smoke directories behind.
-The operation deadline starts only after the RPC readiness handshake.
 
 The canned provider verifies catalog visibility and explicit instruction loading, not whether a live model selects the skill for a matching request or gives correct answers.
 The source-grounded review above is separate evidence and does not establish a model success rate.

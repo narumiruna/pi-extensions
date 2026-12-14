@@ -14,15 +14,7 @@ Do this for each agent directory that used a daemon. Keep the old installation a
 
 ## A remaining owner lock on Windows
 
-The old daemon created `owner.lock` before it published its identity. It then renewed the lock every five seconds. A Windows restart can leave both records on disk.
-
-Pi Sync keeps both records. It can recognize an old lock only if all these checks pass:
-
-- The identity matches the agent directory, and Windows reports that the recorded PID is absent.
-- The lock is an empty directory created before the identity file.
-- The last lock update and metadata change occurred more than 30 seconds after identity publication and more than 30 seconds before the estimated Windows boot time. Pi Sync uses system uptime to estimate boot time.
-
-Pi Sync checks the records again before allowing writes. A startup lock, pending recovery, or retained grant still blocks writes.
+A Windows restart can leave the old daemon's `owner.lock` and identity file on disk. Pi Sync keeps both records. It can recognize a lock from before the restart only if the identity matches the agent directory and Windows reports that the recorded PID is absent. A startup lock, pending recovery, or retained grant still blocks writes.
 
 `/sync diff` compares files. It does not repair ownership. If the warning remains, keep the records and follow the checks above.
 

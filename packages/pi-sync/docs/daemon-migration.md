@@ -24,7 +24,7 @@ After an update, start Pi or use `/reload`. The next eligible interactive connec
 
 For an older or unversioned owner that does not support guarded upgrades, wait for all sync work to finish and close the Pi sessions that could submit more work. Run `restart --root <agent-directory>` using the [daemon CLI](#daemon-cli) from the intended build, then start Pi or use `/reload`. This is the one-time upgrade step for a legacy owner: it cannot check for new work before accepting a manual stop.
 
-The replacement starts only after the old owner releases its identity and lock and its exit is verified. Pi reports the new version after it attaches to the expected build. `/sync daemon status` shows both builds and any known blocker without starting or replacing the owner. Other open sessions retain their registered file protection and can `/reload` to attach to the new instance. If a guarded upgrade is deferred, Pi registers the open session file for protection without joining the old owner's sync work. On a legacy owner, Pi uses a protection-only connection; it cannot submit sync work. The restart does not transfer data, replay a request, change settings, or grant consent. Startup transfer retains its authorization checks. Retiring Autonomous and Continuous sync does not stop an older process until it is drained and exits. Print, JSON, and shutdown paths do not replace an older owner.
+The replacement starts only after the old owner releases its identity and lock and its exit is verified. `/sync daemon status` shows both builds and any known blocker without starting or replacing the owner. Other open sessions retain their registered file protection and can `/reload` to attach to the new instance. The restart does not transfer data, replay a request, change settings, or grant consent. Startup transfer retains its authorization checks. Retiring Autonomous and Continuous sync does not stop an older process until it is drained and exits. Print, JSON, and shutdown paths do not replace an older owner.
 
 Manual recovery:
 
@@ -74,42 +74,34 @@ Before enabling [transfer size limits](../skills/configure-pi-sync/references/co
 
 ## Lifetime is not consent
 
-Autonomous and Continuous sync are retired. When no registered live client PID remains for that canonical root, a fixed 30-second grace period starts. Explicit CLI start without clients follows the same policy. Live passive, disconnected, publishing, and orderly retired PIDs keep the owner alive; detach, heartbeat loss, and an empty active-participant list do not prove process exit. `/reload`, `/new`, fork, and resume retain protection while their Pi process lives. A client arriving before shutdown becomes final cancels automatic exit. No new setting, environment variable, or keep-alive flag is added.
+Autonomous and Continuous sync are retired. When no registered live client PID remains for that canonical root, a fixed 30-second grace period starts. Explicit CLI start without clients follows the same policy. Detach, heartbeat loss, and an empty active-participant list do not prove process exit. No new setting, environment variable, or keep-alive flag is added.
 
-After grace, stop new automatic work, cancel cancellable work, and drain committed writes, monitor work, mutation-queue releases, persistence, and owned callbacks before releasing ownership. Closing adds no final sync or model request and preserves journals, backups, request accounting, and existing transfer permissions. The next eligible interactive client or explicit command can use singleton startup only after the old owner's exit is proven. Print/JSON never launch a replacement.
+Closing adds no final sync or model request and preserves journals, backups, request accounting, and existing transfer permissions. The next eligible interactive client or explicit command can use singleton startup only after the old owner's exit is proven. Print/JSON never launch a replacement.
 
 The new daemon does not honor retained after-exit grants. `/sync daemon allow-after-exit` reports retirement; `/sync daemon revoke-after-exit` remains available to clear a retained grant. Follow [Ownership and upgrade](#ownership-and-upgrade) if an old owner is still running or a grant blocks the upgrade. Before a downgrade, review and disable legacy automation preferences and clear grants; older builds can still read and act on preserved settings.
 
-Headless print/JSON startup never launches a persistent service. It passively attaches to an existing one to protect its session and pause automatic work. Orderly closed clients retain live-PID file protection without remaining active participants; ambiguous disconnections and replacement gaps remain pauses. Pending recovery needs a configured observable client and reviewed ownership before managed files can be changed. No event automatically reloads resources or changes the model-visible prompt/tool prefix; reload remains an explicit reviewed client action.
+Headless print/JSON startup never launches a persistent service. It passively attaches to an existing one to protect its session and pause automatic work. Pending recovery needs a configured observable client and reviewed ownership before managed files can be changed. No event automatically reloads resources or changes the model-visible prompt/tool prefix; reload remains an explicit reviewed client action.
 
 ## Write coordination and disconnection
 
-The service owns synchronization scheduling and execution, not every writer on the machine. Participating Pi clients hold their actual public file-mutation queues through apply and acknowledge release. A joining client waits to publish its attachment until the current reservation, including nested writes and release acknowledgements, ends; the next transaction includes its queues. This also applies to passive print/JSON startup. Attach waits remain cancellable without an idle timeout that could otherwise bypass this protection during a long apply; shutdown cancels the partial connection instead of waiting for admission. Pi core settings updates use a separate authoritative file lock, which the daemon must also hold. Creating an absent `settings.json` with a live Pi is refused because the Pi missing-file branch does not reread after acquiring its lock.
+The service owns synchronization scheduling and execution, not every writer on the machine. Participating Pi clients hold their file-mutation queues through apply. A joining client waits for release. An idle timeout could bypass this protection during a long apply. Pi core settings updates use a separate authoritative file lock, which the daemon must also hold. Creating an absent `settings.json` with a live Pi is refused because the Pi missing-file branch does not reread after acquiring its lock.
 
-A new Pi Sync client records its open session in the private runtime directory before it reads sync settings or joins the service. This includes print and JSON sessions with a persistent file and does not start the service or authorize sync. If an earlier daemon write is still active, the registration waits for it to finish or for verified daemon exit. A timeout does not let startup proceed. The daemon protects these files along with its connected and disconnected live-PID session files. Known protected files are excluded from a pull; if a competing session or transition becomes protected during an apply, the daemon stops the affected write and retains the journal and backup. Wait for the transition, or reload or close the other Pi, then review and retry. Do not delete private records to force recovery.
+A new Pi Sync client records its open session in the private runtime directory before it reads sync settings or joins the service. This includes print and JSON sessions with a persistent file and does not start the service or authorize sync. Known protected files are excluded from a pull; if a competing session or transition becomes protected during an apply, the daemon stops the affected write and retains the journal and backup. Wait for the transition, or reload or close the other Pi, then review and retry. Do not delete private records to force recovery.
 
 Protection starts after Pi Sync finishes registering, not before Pi core opens the session on initial startup. Both the client and running daemon must include this change. Close or upgrade older Pi processes that share the agent directory. Pi sessions without this extension, clients that fail to register, external editors, and shell commands are not covered. A warning in TUI or RPC identifies a registration failure in that Pi. An absent record does not prove that no such writer exists.
 
-The Pi host loads the debug writer after it validates the Debug mode setting and before writing the first eligible record. It loads the debug tool implementation on the first permitted call. A background startup check loads the sync state reader before comparing the inspected state with current local state. These imports do not defer settings validation, authenticated attach, or pending transaction recovery.
-
-Retired clients cannot authorize work or keep the daemon running by presence alone. Ambiguous disconnect and orderly exit retain protection while the PID lives; a confirmed replacement can hand over the registration. A contact timeout revokes work; it does not release an acquired mutation grant. A grant with uncertain release stays held until explicit release or confirmed daemon exit. Preimage checks, conditional publication, backups, and journal recovery still apply.
+A contact timeout revokes work; it does not release an acquired mutation grant. A grant with uncertain release stays held until explicit release or confirmed daemon exit. Preimage checks, conditional publication, backups, and journal recovery still apply.
 
 When a running daemon expires a Pi client's heartbeat (for example, during
 computer sleep), the TUI or RPC client tries to reconnect to that same daemon
-without reloading Pi. The next `/sync` command also checks contact before
-submitting work. `/sync daemon status` reports `connected` only after the daemon
+without reloading Pi. `/sync daemon status` reports `connected` only after the daemon
 accepts the current participant's facts. An older daemon can stay reachable
 without supporting this repair; a healthy CLI status alone does not confirm Pi
 participation.
 
 Ordinary reconnect does not replay a submitted operation or restart startup transfers.
-If Pi releases a file queue but the local acknowledgement is lost in transit,
-it retries that acknowledgement with the same daemon. Brief retries stay
-quiet; longer retries show `sync recovering` when sync status is enabled.
-If a background release remains unconfirmed during a command, Pi reports it
-after the command finishes.
-A release acknowledgement alone does not confirm that a transfer succeeded.
-For the manager's explicit **Push to remote** and **Pull from remote** actions, the client first resolves the original job with the same daemon. On an eligible file-queue failure it can then drain that exact owner and reconnect after verifying exit. It never repeats a verified result. It can retry a non-forced transfer after a proven pre-write failure only once and only when the original setup and source/destination evidence still match. A Force transfer stopped before writing needs a new review; recovery can report a verified result but cannot replay Force. It does not restart an owner that still has other live participating Pi clients, pending work, or unresolved consent or upgrade state. A missing result or conflicting evidence is not permission to replay. If recovery stops after a verified transfer, Pi Sync reports the restore point to the active session. If `/sync daemon status` is blocked by recovery, run it after recovery finishes. This path does not extend transfer or model permission.
+A file-queue release acknowledgement alone does not confirm that a transfer succeeded.
+For the manager's explicit **Push to remote** and **Pull from remote** actions, Pi Sync can retry a non-forced transfer only once after an eligible file-queue failure. It must verify that the failure occurred before writing and that the original setup and source/destination evidence still match. A Force transfer stopped before writing needs a new review; recovery can report a verified result but cannot replay Force. A missing result or conflicting evidence is not permission to replay. If recovery stops after a verified transfer, Pi Sync reports the restore point to the active session. If `/sync daemon status` is blocked by recovery, run it after recovery finishes. This path does not extend transfer or model permission.
 
 ## Recover from uncertain daemon cleanup
 
@@ -164,7 +156,7 @@ Before rollback:
    bypass the check. Keep journals and backups and verify the local and remote snapshot IDs before
    retrying uncertain work.
 
-Operation retries are instance-bound and deduplicated. An expired result or old instance requires journal reconciliation, not blind replay. A full bounded result ledger requires an explicit drained restart.
+An expired result or old instance requires journal reconciliation, not blind replay. A full bounded result ledger requires an explicit drained restart.
 
 ## Verification status
 
@@ -179,8 +171,8 @@ Completed on disposable roots and synthetic loopback endpoints:
 - Standalone import, executable symlink/Help, start/API/stop, package-directory native Jiti loading, lazy `/sync help`, and survival after the installed Pi process exited.
 - Production Git preparation without development tools: Kit and daemon runtime JavaScript, exact imports, executable CLI, source-entry Jiti Help, and daemon start/API/stop.
 - Actual-daemon typed sync/selection decisions through both command and recovery routing; RPC resolution-menu cancellation without mutation; live-PID protection through detach/exit/pause/replacement gaps, unrelated attach, restart, and confirmed PID exit; parameterized child programs keep data outside executable source. Targeted old-policy negative controls failed, and both regression suites passed after the fixes were restored.
-- Seventeen admission/cancellation regressions cover print/JSON/RPC joins during queue grant, apply, and release, nested targets, future cohort coverage, cancelled waiters/attachments, transport disconnection, request timeout policy, partial-connection pause/disposal, hook re-entry, and shutdown; releasing admission early makes twelve cases fail.
-- Twenty new regressions cover external-root queue coordination and explicit Continuous retry. Real Pi clients with different session roots can pull into an existing or new external destination. A repaired authentication failure resumes after explicit sync. Authentication/storage/unknown failures retain nonempty calls and attempts; setup mismatch, stale or cancelled origins, busy clients, disabled policy, resolver disposal, and consent-publication failure remain guarded. Negative controls fail, and all 26 focused cases pass after restoration.
+- Seventeen admission/cancellation regressions; releasing admission early makes twelve cases fail.
+- Twenty new regressions cover external-root queue coordination and explicit Continuous retry. Negative controls fail, and all 26 focused cases pass after restoration.
 - Two actual Pi RPC clients sharing one owner; new/reload/fork/resume/exit; stable provider-visible prompt/message prefix and ordered tools; real loopback S3/WebDAV cancellation; actual Pi file queues and SettingsManager lock branches; native model resolution through command/startup/Continuous/retry/zero-client paths; stale reviews and durable grant revocation across restart.
 
 The semantic audit used `docs/extension-conventions.md`, `docs/extension-settings.md`, `docs/readme-conventions.md`, and both package instruction files. It covered cancellation/disposal/replacement, every owned process/task, callback generations and post-await freshness, settings read/write ordering and failure recovery, unknown/invalid-file preservation, conditional publication/journals, provider capability and post-auth validation, bounded IPC/logs, loading boundaries, and model-prefix stability. The README audit covered 39 active packages and 92 affected local links.
@@ -190,11 +182,7 @@ Intentional compatibility limits are explicit: there is no legacy in-process fal
 ### Heartbeat recovery verification
 
 An isolated daemon clock and real Pi RPC clients reproduced the stuck first
-command before the fix. Regression tests now verify same-owner, same-session
-recovery with and without a command, and no replay or remote write after an
-interrupted loopback WebDAV push. Daemon tests exercise admission, lifecycle
-cancellation, legacy replies, committed work, and uncertain queue release.
-The Jiti tests load the built extension and exercise its lazy command path.
+command before the fix.
 
 Physical suspend and wake timing on target devices remains unverified. See
 [External handoff](#external-handoff) before making a platform claim or
@@ -218,7 +206,7 @@ These are same-host observations on Linux with Node `v26.11.1`, not limits or st
 | Two-Pi RSS after transfers | 163.2 + 161.9 MiB | Pi 153.9 + 146.3 + service 182.4 MiB |
 | Aggregate CPU over a one-second idle sample after two seconds of settling | 0% | 3.0% |
 
-A separately started unconfigured service reached readiness in 68 ms at 67.7 MiB RSS without importing the full Continuous/model engine graph. Eligible monitoring loads that graph lazily and rechecks every eligibility branch afterward. First transfer/model work loads more of the existing engine and public SDK. The extraction adds process/IPC cost; these samples do **not** show an aggregate memory or latency reduction. RSS sums can double-count shared pages and are not physical-memory measurements. Each conflict case made exactly one synthetic request. Content compatibility checks used SHA-256 `f34848ca92665c342abd5816c9e3eda0e82180671195362bcd0080544a3bc2ac` for `base` plus newline and `c81662749eb30a2c7f6b6b9b1a561a7b0be5cc115759b72442ddb476e7712751` for `remote` plus newline.
+A separately started unconfigured service reached readiness in 68 ms at 67.7 MiB RSS without importing the full Continuous/model engine graph. The extraction adds process/IPC cost; these samples do **not** show an aggregate memory or latency reduction. RSS sums can double-count shared pages and are not physical-memory measurements. Each conflict case made exactly one synthetic request. Content compatibility checks used SHA-256 `f34848ca92665c342abd5816c9e3eda0e82180671195362bcd0080544a3bc2ac` for `base` plus newline and `c81662749eb30a2c7f6b6b9b1a561a7b0be5cc115759b72442ddb476e7712751` for `remote` plus newline.
 
 The archived previous engine also held its real operation lock in a separate process: reviewed new-owner handover refused the active lock, a declined review still refused an idle old process with no lock, and reviewed handover succeeded only after that process exited. Configuration bytes remained unchanged. This proves the observed-lock and explicit-review branches, not automatic discovery of every idle older process.
 
