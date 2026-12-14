@@ -1,5 +1,12 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import { type Api, type Context, getCurrentTools, type Model, type Tool } from "@earendil-works/pi-ai";
+import {
+  type Api,
+  type Context,
+  getCurrentTools,
+  getSystemMessageText,
+  type Model,
+  type Tool,
+} from "@earendil-works/pi-ai";
 import {
   type BeforeAgentStartEvent,
   buildSessionContext,
@@ -149,7 +156,44 @@ function sessionStillOwned(ctx: ExtensionContext, sessionId: string, signal: Abo
   return !signal.aborted && ctx.sessionManager.getSessionId() === sessionId;
 }
 
+type ProjectedHead = {
+  route: string;
+  leafId: string;
+  text: string;
+  layout?: "head-only" | "inline";
+};
+
+function observedPromptLayout(payload: unknown, text: string, model: Model<Api> | undefined): ProjectedHead["layout"] {
+  if (!isJsonObject(payload) || !Array.isArray(payload.input)) return;
+  const input: unknown[] = payload.input;
+  const index = input.findIndex((item) => isJsonObject(item) && item.type !== "additional_tools");
+  const first = input[index];
+  if (!isJsonObject(first) || first.role !== "developer" || first.content !== text) return;
+  const compat = model?.compat;
+  if (compat && "supportsMidConvoSystemMessages" in compat && compat.supportsMidConvoSystemMessages) {
+    const inline = input.some(
+      (item, i) => i > index && isJsonObject(item) && item.type !== "additional_tools" && item.role === "developer",
+    );
+    if (inline) return "inline";
+  }
+  return "head-only";
+}
+
+function sampledOnBranch(event: SessionBeforeCompactEvent, head: ProjectedHead, model: Model<Api>): boolean {
+  const anchor = event.branchEntries.findIndex((entry) => entry.id === head.leafId);
+  if (anchor < 0) return false;
+  const next = event.branchEntries.slice(anchor + 1).find((entry) => entry.type === "message");
+  return (
+    next?.message.role === "assistant" &&
+    next.message.provider === model.provider &&
+    next.message.model === model.id &&
+    next.message.stopReason !== "error" &&
+    next.message.stopReason !== "aborted"
+  );
+}
+
 type CodexRequestState = {
+  projectedHead?: ProjectedHead;
   compressedImageModel?: string;
   forcePrompt?: boolean;
 };
@@ -163,7 +207,7 @@ async function compactRemotely(
   rejected: RejectedRoutes,
   isCurrent: () => boolean,
   ownsStatus: () => boolean,
-  { compressedImageModel, forcePrompt }: CodexRequestState,
+  { compressedImageModel, forcePrompt, projectedHead }: CodexRequestState,
   fetch?: typeof globalThis.fetch,
 ) {
   const model = ctx.model;
@@ -253,6 +297,14 @@ async function compactRemotely(
           ...messages.filter((message) => message.role !== "system"),
         ],
       };
+    } else if (
+      projectedHead?.route === publicRouteKey &&
+      projectedHead.text !== getSystemMessageText(messages[0]) &&
+      sampledOnBranch(event, projectedHead, model) &&
+      (projectedHead.layout === "inline" || !messages.some((message, i) => i > 0 && message.role === "system"))
+    ) {
+      const [head, ...tail] = messages;
+      context = { messages: [{ ...head, content: projectedHead.text, sections: undefined }, ...tail] };
     } else {
       context = { messages };
     }
@@ -478,6 +530,7 @@ export function createCodexCompactExtension(
       owner.run = undefined;
       owner.pendingPrompt = undefined;
       owner.forcePrompt = undefined;
+      owner.projectedHead = undefined;
     };
     const owners = new WeakMap<object, Owner>();
     const ownerFor = (ctx: ExtensionContext): Owner => {
@@ -585,6 +638,7 @@ export function createCodexCompactExtension(
       const owner = ownerFor(ctx);
       if (owner.controller.signal.aborted) return;
       owner.run = { used: false };
+      owner.projectedHead = undefined;
       owner.pendingPrompt = event.systemPromptOptions && new WeakRef(event.systemPromptOptions);
       owner.forcePrompt = false;
     });
@@ -609,6 +663,9 @@ export function createCodexCompactExtension(
       const owner = ownerFor(ctx);
       const run = owner.run;
       const forcePrompt = owner.forcePrompt;
+      const projectedHead =
+        event.reason === "threshold" && owner.projectedHead?.layout ? owner.projectedHead : undefined;
+      owner.projectedHead = undefined;
       if (run) run.pending = undefined;
       cancelOperation(ctx);
       const operation = new AbortController();
@@ -638,7 +695,7 @@ export function createCodexCompactExtension(
         owner.rejected,
         isCurrent,
         () => owners.get(ctx.sessionManager) === owner && owner.operation === operation,
-        owner,
+        { compressedImageModel: owner.compressedImageModel, forcePrompt, projectedHead },
         options.fetch,
       )
         .then((result) => {
@@ -750,8 +807,29 @@ export function createCodexCompactExtension(
     });
 
     pi.on("context_with_system", async (event, ctx) => {
-      if (!settingsRuntime.get().settings.enabled) return undefined;
       const settings = settingsRuntime.get().settings;
+      const state = owners.get(ctx.sessionManager);
+      if (state?.forcePrompt === false) {
+        state.projectedHead = undefined;
+        const head = event.messages[0];
+        const model = ctx.model;
+        const route = resolveCompactionRoute(model, settings);
+        if (
+          model?.api === "openai-codex-responses" &&
+          route.kind === "remote" &&
+          route.protocol === "remote-v2" &&
+          head?.role === "system"
+        ) {
+          const leafId = ctx.sessionManager.getLeafId?.();
+          if (leafId)
+            state.projectedHead = {
+              route: rejectionRouteKey(model, route),
+              leafId,
+              text: getSystemMessageText(head),
+            };
+        }
+      }
+      if (!settings.enabled) return undefined;
       const checkpoint = activeCheckpoint(ctx);
       if (!checkpoint) return undefined;
       const route = resolveCompactionRoute(ctx.model, settings);
@@ -852,8 +930,13 @@ export function createCodexCompactExtension(
     pi.on("before_provider_request", (event, ctx) => {
       // This hook is for normal session requests, not the separate maintenance
       // call. Mid-turn compaction and queued work already satisfy continuation.
-      const run = owners.get(ctx.sessionManager)?.run;
-      if (run?.pending?.entryId) run.pending = undefined;
+      const owner = owners.get(ctx.sessionManager);
+      if (owner?.run?.pending?.entryId) owner.run.pending = undefined;
+      if (owner?.projectedHead && !owner.projectedHead.layout) {
+        const head = owner.projectedHead;
+        head.layout = observedPromptLayout(event.payload, head.text, ctx.model);
+        if (!head.layout) owner.projectedHead = undefined;
+      }
       if (!settingsRuntime.get().settings.enabled) return undefined;
       const settings = settingsRuntime.get().settings;
       const checkpoint = activeCheckpoint(ctx);
@@ -881,6 +964,7 @@ export function createCodexCompactExtension(
       const owner = owners.get(ctx.sessionManager);
       if (owner) {
         owner.run = undefined;
+        owner.projectedHead = undefined;
         owner.compressedImageModel = undefined;
       }
       if (!settingsRuntime.get().settings.enabled) return;

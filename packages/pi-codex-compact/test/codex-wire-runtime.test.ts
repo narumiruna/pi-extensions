@@ -193,7 +193,19 @@ async function ordinary(
   return { body: requests[0], answer };
 }
 
-for (const override of ["different", "equal", "empty", "none"]) {
+for (const override of [
+  "different",
+  "equal",
+  "empty",
+  "none",
+  "projected",
+  "projected-once",
+  "projected-head-only",
+  "projected-switch",
+  "superseded",
+  "folded",
+  "legacy",
+]) {
   test(`Remote V2 automatic compaction matches Pi's run-only prompt layout: ${override}`, async () => {
     const directory = await mkdtemp(join(tmpdir(), "pi-codex-run-prompt-"));
     let session: Awaited<ReturnType<typeof createAgentSession>>["session"] | undefined;
@@ -228,6 +240,15 @@ for (const override of ["different", "equal", "empty", "none"]) {
         streamSimple: (m, context, options) =>
           native.streamSimple(m, context, { ...options, transport: "sse", maxRetries: 0, fetch: fixtureFetch }),
       });
+      const sessionModel = {
+        ...model,
+        compat: {
+          ...model.compat,
+          supportsMidConvoSystemMessages: override !== "folded" && override !== "projected-head-only",
+          supportsAdditionalTools: true,
+        },
+      };
+      if (override === "projected-switch") await modelRuntime.refresh({ allowNetwork: false });
       const state = {
         kind: "loaded" as const,
         path: join(directory, "pi-codex-compact.json"),
@@ -248,6 +269,31 @@ for (const override of ["different", "equal", "empty", "none"]) {
         noThemes: true,
         agentsFilesOverride: () => ({ agentsFiles: [] }),
         extensionFactories: [
+          (pi) => {
+            if (override === "folded" || override === "legacy") {
+              // A legacy context replacement makes Pi fold the system updates into the head.
+              pi.on("context", ({ messages }) => {
+                if (requests.length === 1) return { messages: messages.map((message) => ({ ...message })) };
+              });
+            }
+            pi.on("context_with_system", ({ messages }) => {
+              const projectOnce = override.startsWith("projected-") || override === "superseded";
+              if (override !== "projected" && !(projectOnce && requests.length === 1)) return;
+              const [head, ...rest] = messages;
+              if (head?.role !== "system") return;
+              return {
+                messages: [
+                  {
+                    ...head,
+                    timestamp: head.timestamp + 1,
+                    content: "Projected preset",
+                    sections: { extra: "Projected section" },
+                  },
+                  ...rest,
+                ],
+              };
+            });
+          },
           createCodexCompactExtension({
             fetch: fixtureFetch,
             settingsRuntime: {
@@ -258,11 +304,17 @@ for (const override of ["different", "equal", "empty", "none"]) {
             },
           }),
           (pi) => {
-            pi.on("before_agent_start", (event) => {
-              if (requests.length !== 1) return;
+            pi.on("context_with_system", ({ messages }) => {
+              if (override !== "superseded" || requests.length !== 1) return;
+              const [head, ...rest] = messages;
+              if (head?.role === "system") return { messages: [{ ...head, content: "Later hook" }, ...rest] };
+            });
+            pi.on("before_agent_start", async (event) => {
+              if (requests.length !== 1 || override === "projected-head-only") return;
               event.systemPromptOptions.selectedTools = ["ls"];
               event.systemPromptOptions.sections.example = "Updated section";
-              if (override === "none") return;
+              if (override === "projected-switch") await pi.setModel({ ...sessionModel, id: "codex-after-switch" });
+              if (!["different", "equal", "empty"].includes(override)) return;
               return {
                 systemPrompt: override === "equal" ? event.systemPrompt : override === "empty" ? "" : "Run only",
               };
@@ -277,10 +329,7 @@ for (const override of ["different", "equal", "empty", "none"]) {
         cwd: directory,
         agentDir: directory,
         modelRuntime,
-        model: {
-          ...model,
-          compat: { ...model.compat, supportsMidConvoSystemMessages: true, supportsAdditionalTools: true },
-        },
+        model: sessionModel,
         resourceLoader,
         settingsManager,
         sessionManager,
@@ -293,22 +342,46 @@ for (const override of ["different", "equal", "empty", "none"]) {
       const work = inputOf(requests[1]);
       const compact = inputOf(requests[2]);
       const prompt = work.find((item) => item.role === "developer" && item.content)?.content;
+      if (override.startsWith("projected")) assert.equal(prompt, "Projected preset\n\nProjected section");
+      if (override === "projected-switch") {
+        assert.equal(requests[1].model, "codex-after-switch");
+        assert.equal(requests[2].model, requests[1].model);
+      }
+      if (override === "folded" || override === "legacy") {
+        assert.match(String(prompt), /Updated section/);
+        assert.equal(JSON.stringify(compact).match(/Updated section/g)?.length, 1);
+      }
       if (override === "different") assert.equal(prompt, "Run only");
       if (override === "equal")
         assert.equal(prompt, getCurrentSystemPrompt(sessionManager.buildSessionContext().messages));
       if (override === "empty") assert.equal(prompt, undefined);
       assert.equal(compact.at(-1)?.type, "compaction_trigger");
-      assert.deepEqual(compact.slice(0, work.length), work);
+      if (override === "superseded") {
+        assert.match(JSON.stringify(work), /Later hook/);
+        assert.doesNotMatch(JSON.stringify(compact), /Projected preset/);
+      } else if (override === "legacy") {
+        const initial = inputOf(requests[0]);
+        assert.deepEqual(compact.slice(0, initial.length), initial);
+      } else {
+        assert.deepEqual(compact.slice(0, work.length), work);
+      }
       assert.deepEqual(requests[2].tools, requests[1].tools);
       assert.equal(requests[2].prompt_cache_key, sessionManager.getSessionId());
       assert.ok(sessionManager.getBranch().some((entry) => entry.type === "compaction" && entry.fromHook));
       assert.doesNotMatch(JSON.stringify(sessionManager.getBranch()), /Run only/);
+      assert.doesNotMatch(JSON.stringify(sessionManager.getBranch()), /Projected preset/);
       await session.prompt(`After settlement ${"data ".repeat(600)}`);
       assert.doesNotMatch(JSON.stringify(requests[3]), /Run only/);
+      if (override.startsWith("projected-")) assert.doesNotMatch(JSON.stringify(requests[3]), /Projected preset/);
       const replay = inputOf(requests[3]);
       assert.ok(replay.some((item) => item.type === "compaction"));
       await session.compact();
-      assert.deepEqual(inputOf(requests[4]).slice(0, replay.length), replay);
+      if (override === "projected") {
+        // An idle manual compact must not reuse a transient prompt from the settled run.
+        assert.doesNotMatch(JSON.stringify(requests[4]), /Projected preset/);
+      } else {
+        assert.deepEqual(inputOf(requests[4]).slice(0, replay.length), replay);
+      }
     } finally {
       session?.dispose();
       await rm(directory, { recursive: true, force: true });
