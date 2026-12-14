@@ -1,5 +1,12 @@
 # @narumitw/pi-sync
 
+## 0.72.1
+
+### Patch Changes
+
+- Save **On startup** and **On shutdown** directly from the action picker without a separate review screen. For legacy setups, the picker shows the conversion notice before you select an action. ([#2281](https://github.com/narumiruna/pi-extensions/pull/2281) by [@narumiruna](https://github.com/narumiruna))
+- On Windows, allow writes when the recorded daemon has exited and its unchanged, empty owner lock predates the current boot. Keep the lock and recovery records. Identify remaining ownership blocks without suggesting `/sync diff`. ([#2279](https://github.com/narumiruna/pi-extensions/pull/2279) by [@narumiruna](https://github.com/narumiruna))
+
 ## 0.72.0
 
 ### Minor Changes
