@@ -64,6 +64,7 @@ These extensions are part of my daily Pi setup:
 | [`pi-lsp`](./packages/pi-lsp) | Language-server diagnostics and code actions across JavaScript, TypeScript, Python, Rust, Go, Ruby, C/C++, JVM, .NET, Swift, shell, infrastructure formats, and more. | `pi install npm:@narumitw/pi-lsp` |
 | [`pi-monty`](./packages/pi-monty) | Run Python in a fresh Monty sandbox and return structured results. | [Try locally](./packages/pi-monty#-install); not published |
 | [`pi-plan-mode`](./packages/pi-plan-mode) | Codex-like, read-only `/plan` collaboration before implementation begins. | `pi install npm:@narumitw/pi-plan-mode` |
+| [`pi-stt`](./packages/pi-stt) | Dictate into the Pi editor with local Whisper speech recognition. Review the text before sending. | [Install locally](./packages/pi-stt#-install); not yet published |
 | [`pi-subagents`](./packages/pi-subagents) | Start bounded background Pi jobs with authenticated main-agent messaging. | `pi install npm:@narumitw/pi-subagents` |
 
 ### Browser and research
