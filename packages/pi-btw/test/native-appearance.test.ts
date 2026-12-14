@@ -17,7 +17,7 @@ import {
   visibleWidth,
 } from "@earendil-works/pi-tui";
 import { afterEach, beforeEach, test, vi } from "vitest";
-import { setBtwHostInputBlockers } from "../src/keybindings.js";
+import { type BtwShortcuts, resolveBtwShortcuts, setBtwHostInputBlockers } from "../src/keybindings.js";
 import {
   answer,
   appearanceHarness,
@@ -56,13 +56,17 @@ function harness(...args: Parameters<typeof appearanceHarness>) {
   cleanup.push(() => h.dispose());
   return h;
 }
+// The matrix fixes both the default bindings and Kitty mode. Keep each view and terminal fresh.
+let matrixShortcuts: BtwShortcuts | undefined;
 for (const palette of ["dark", "light", "system"] as const) {
   for (const state of states) {
     test.each(widths)(`appearance matrix: ${palette}/${state}, width=%i`, (width) => {
       initTheme(palette);
       const longModel = { provider: "provider中文🙂", id: "model中文🙂".repeat(24) };
-      const regular = harness(state, appearanceTheme(palette), { model: longModel });
-      const native = harness(state, appearanceTheme(palette), { native: true, model: longModel });
+      matrixShortcuts ??= resolveBtwShortcuts({}, keys());
+      const options = { model: longModel, shortcuts: matrixShortcuts };
+      const regular = harness(state, appearanceTheme(palette), options);
+      const native = harness(state, appearanceTheme(palette), { ...options, native: true });
       for (const height of heights) {
         regular.resize(width, height);
         native.resize(width, height);

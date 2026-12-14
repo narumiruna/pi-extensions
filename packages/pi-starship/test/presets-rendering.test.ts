@@ -224,7 +224,7 @@ function nativeAnsiRuns(ansi: string): Array<{ codes: string; text: string }> {
   return runs;
 }
 
-function assertTerminalSafe(ansi: string, label: string): void {
+function terminalSafeText(ansi: string, label: string): string {
   // Only native SGR and logical newlines are needed by these local presets.
   const text = ansi.replace(new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "gu"), "");
   for (const character of text) {
@@ -233,6 +233,7 @@ function assertTerminalSafe(ansi: string, label: string): void {
   }
   assert.equal(text, stripVTControlCharacters(ansi), label);
   assert.doesNotMatch(text, /clipboard-payload|terminal-title|private-payload|c1-payload/u, label);
+  return text;
 }
 
 // Include the retained presets so the same native safety contract covers the whole catalog.
@@ -247,7 +248,7 @@ for (const preset of STARSHIP_PRESETS) {
         const label = `${preset.id}/${name}/${width}/${trueColor ? "truecolor" : "256color"}`;
         const rendered = renderStatusline(config, snapshot, width, trueColor);
         assert.deepEqual(renderStatusline(config, snapshot, width, trueColor), rendered, label);
-        assertTerminalSafe(rendered.ansi, label);
+        const text = terminalSafeText(rendered.ansi, label);
         if (!preset.requiresNerdFont) assert.doesNotMatch(rendered.ansi, PRIVATE_USE, label);
 
         // Fixed segments may exceed width; the shared footer wrapper owns the final row bounds.
@@ -255,15 +256,12 @@ for (const preset of STARSHIP_PRESETS) {
         assert.deepEqual(wrapFormattedStatusline(rendered.ansi, width), lines, label);
         if (width === 0) assert.deepEqual(lines, [], label);
         else assert.ok(lines.length > 0, label);
-        for (const line of lines) {
-          assert.ok(visibleWidth(line) <= width, `${label}: ${visibleWidth(line)} cells`);
-          assertTerminalSafe(line, label);
-        }
-        return {
-          text: stripVTControlCharacters(rendered.ansi),
-          rows: lines.map(stripVTControlCharacters),
-          chunks: rendered.chunks,
-        };
+        const rows = lines.map((line) => {
+          const cells = visibleWidth(line);
+          assert.ok(cells <= width, `${label}: ${cells} cells`);
+          return terminalSafeText(line, label);
+        });
+        return { text, rows, chunks: rendered.chunks };
       });
       assert.deepEqual(layouts[0], layouts[1], `${preset.id}/${name}/${width}: color must not change layout`);
     }

@@ -322,13 +322,15 @@ function git(args: string[]) {
   ).trim();
 }
 
-for (const [changedFile, expected] of [
+const syncJobs = ["pi-sync:1/3", "pi-sync:2/3", "pi-sync:3/3"];
+for (const [changedFile, expected, jobs = expected] of [
   ["test/example.test.ts", []],
   ["packages/pi-base/src/index.ts", ["pi-base", "pi-consumer"]],
-  ["scripts/shared.mjs", ["pi-base", "pi-consumer", "pi-unrelated"]],
+  ["packages/pi-sync/src/index.ts", ["pi-sync"], syncJobs],
+  ["scripts/shared.mjs", ["pi-base", "pi-consumer", "pi-sync"], [...syncJobs, "pi-base", "pi-consumer"]],
 ] as const) {
   test(`local and CI selection cover the same groups (${changedFile})`, () => {
-    for (const name of ["pi-base", "pi-consumer", "pi-unrelated"]) {
+    for (const name of ["pi-base", "pi-consumer", "pi-sync"]) {
       mkdirSync(path.join(root, "packages", name, "test"), { recursive: true });
       writeFileSync(path.join(root, "packages", name, "test/example.test.ts"), "// fixture\n");
       writeFileSync(
@@ -369,7 +371,7 @@ for (const [changedFile, expected] of [
       calls.map(({ args }) => args.at(-1)),
       ["tsconfig.test.json"],
     );
-    assert.equal(readFileSync(output, "utf8"), `test-root=true\npackages=${JSON.stringify(expected)}\n`);
+    assert.equal(readFileSync(output, "utf8"), `test-root=true\npackages=${JSON.stringify(jobs)}\n`);
   });
 }
 
@@ -383,6 +385,10 @@ test("CI preparation keeps compilation failures fatal and publishes no plan", ()
 for (const [shard, directory, vitestArgs] of [
   ["root", "test", []],
   ["pi-base", "packages/pi-base/test", []],
+  ["pi-sync", "packages/pi-sync/test", []],
+  ["pi-sync:1/3", "packages/pi-sync/test", ["--shard=1/3"]],
+  ["pi-sync:2/3", "packages/pi-sync/test", ["--shard=2/3"]],
+  ["pi-sync:3/3", "packages/pi-sync/test", ["--shard=3/3"]],
   ["pi-illustrate", "packages/pi-illustrate/test", ["--no-file-parallelism"]],
 ] as const) {
   test(`CI shard ${shard} only runs Vitest and leaves restored inputs intact`, () => {
@@ -398,6 +404,19 @@ for (const [shard, directory, vitestArgs] of [
     assert.ok(existsSync(path.join(compiled, "fixture.js")));
   });
 }
+
+test("CI rejects unplanned partitions even with restored inputs", () => {
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  mkdirSync(path.join(root, "node_modules/.cache/pi-extensions-test"), { recursive: true });
+  for (const name of ["pi-base", "pi-sync"]) {
+    mkdirSync(path.join(root, "packages", name, "test"), { recursive: true });
+    writeFileSync(path.join(root, "packages", name, "test/example.test.ts"), "// fixture\n");
+  }
+  for (const shard of ["pi-sync:0/3", "pi-sync:1/2", "pi-sync:4/3", "pi-base:1/3", "root:1/3"]) {
+    assert.equal(run({}, [], ["--ci-shard", shard]), 1);
+  }
+  assert.equal(calls.length, 0);
+});
 
 for (const args of [
   ["--ci-shard", "root"],
