@@ -1,5 +1,12 @@
 # @narumitw/pi-codex-imagegen
 
+## 0.2.12
+
+### Patch Changes
+
+- Updated dependencies [ac1b1ba]
+  - @narumitw/pi-tui-kit@0.78.0
+
 ## 0.2.11
 
 ### Patch Changes

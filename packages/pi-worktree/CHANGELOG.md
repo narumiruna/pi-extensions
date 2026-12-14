@@ -1,5 +1,12 @@
 # @narumitw/pi-worktree
 
+## 0.51.20
+
+### Patch Changes
+
+- Updated dependencies [ac1b1ba]
+  - @narumitw/pi-tui-kit@0.78.0
+
 ## 0.51.19
 
 ### Patch Changes

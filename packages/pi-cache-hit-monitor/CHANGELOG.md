@@ -1,5 +1,12 @@
 # @narumitw/pi-cache-hit-monitor
 
+## 0.1.13
+
+### Patch Changes
+
+- Updated dependencies [ac1b1ba]
+  - @narumitw/pi-tui-kit@0.78.0
+
 ## 0.1.12
 
 ### Patch Changes

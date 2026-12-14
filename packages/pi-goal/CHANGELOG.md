@@ -1,5 +1,12 @@
 # @narumitw/pi-goal
 
+## 0.58.1
+
+### Patch Changes
+
+- Updated dependencies [ac1b1ba]
+  - @narumitw/pi-tui-kit@0.78.0
+
 ## 0.58.0
 
 ### Minor Changes

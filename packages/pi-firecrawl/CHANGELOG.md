@@ -1,5 +1,12 @@
 # @narumitw/pi-firecrawl
 
+## 0.52.3
+
+### Patch Changes
+
+- Updated dependencies [ac1b1ba]
+  - @narumitw/pi-tui-kit@0.78.0
+
 ## 0.52.2
 
 ### Patch Changes

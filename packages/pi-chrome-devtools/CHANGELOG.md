@@ -1,5 +1,12 @@
 # @narumitw/pi-chrome-devtools
 
+## 0.54.9
+
+### Patch Changes
+
+- Updated dependencies [ac1b1ba]
+  - @narumitw/pi-tui-kit@0.78.0
+
 ## 0.54.8
 
 ### Patch Changes
