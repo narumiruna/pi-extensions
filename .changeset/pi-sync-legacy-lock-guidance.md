@@ -2,4 +2,4 @@
 "@narumitw/pi-sync": patch
 ---
 
-Identify the legacy lock that blocks writes and report when the recorded daemon PID has exited. Do not suggest changing settings or running `/sync diff` to resolve ownership.
+On Windows, allow writes when the recorded daemon has exited and its unchanged, empty owner lock predates the current boot. Keep the lock and recovery records. Identify remaining ownership blocks without suggesting `/sync diff`.
