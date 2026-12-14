@@ -24,6 +24,7 @@ export function reviewedSnapshotPreimages(
   reviewed: readonly SnapshotFile[],
   plan: SnapshotApplyPlan,
   inventory?: AgentDirectoryInventory,
+  deletions?: ReadonlyMap<string, { target: string }>,
 ) {
   const images = new Map<string, string | DirectoryImage>();
   function insert(target: string, entry: string | DirectoryImage) {
@@ -45,7 +46,10 @@ export function reviewedSnapshotPreimages(
       entry = directory;
     }
   }
-  for (const file of reviewed) insert(snapshotTarget(root, file.path, sessionDir), `file:${file.sha256}`);
+  for (const file of reviewed) {
+    const logical = snapshotTarget(root, file.path, sessionDir);
+    insert(deletions?.get(logical)?.target ?? logical, `file:${file.sha256}`);
+  }
   if (inventory) {
     for (const [target, kind] of inventory.entries) {
       if (kind === "directory") insert(target, { entries: new Map() });

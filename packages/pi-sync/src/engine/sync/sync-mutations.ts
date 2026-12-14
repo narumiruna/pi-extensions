@@ -37,7 +37,7 @@ import { formatPullSummary } from "../ui/sync-format.js";
 import { setSyncStatus } from "../ui/sync-status.js";
 import { confirmTransferReview } from "../ui/transfer-review.js";
 import { authorizeAutomatic, requireSyncWriter } from "./agent-policy.js";
-import { inspectCaseCleanup, revalidateCaseCleanup } from "./apply-review.js";
+import { inspectCaseCleanup, revalidateCaseCleanup, reviewSelectedDeletions } from "./apply-review.js";
 import {
   checkpointDirectionalAction,
   foregroundDirectionalAction,
@@ -617,6 +617,12 @@ export async function pull(
       throw new DirectionalDestinationConflict();
     }
   }
+  const { reviewedDeletions, preview } = await reviewSelectedDeletions(
+    local,
+    physical,
+    snapshotOptions,
+    reviewedProtectedPaths,
+  );
   const caseCleanup = action || options.yes ? [] : await inspectCaseCleanup(physical, snapshotOptions);
   validateMutation();
   if (
@@ -631,7 +637,7 @@ export async function pull(
       formatPullSummary(
         config,
         backend.destination,
-        local,
+        preview,
         physical,
         reviewedProtectedPaths,
         caseCleanup.map((item) => item.path),
@@ -695,7 +701,8 @@ export async function pull(
     await requireSyncWriter("startup-preflight", validateMutation);
   } else await engineHost().requireExclusiveLocalWriter?.();
   validateMutation();
-  const restorePoint = strict ? await backupDirectionalSnapshot(local, options.signal) : undefined;
+  const restorePoint =
+    strict || reviewedDeletions.size ? await backupDirectionalSnapshot(local, options.signal) : undefined;
   const backup =
     restorePoint?.backupPath ?? (await backupLocal(config.snapshotIdentity, snapshotOptions, options.signal));
   let mayHaveApplied = false;
@@ -723,6 +730,7 @@ export async function pull(
 
     const protectedPaths = protectedSessionPaths(ctx, snapshotOptions.sessionDir);
     const validateApplySettings = async () => {
+      await restorePoint?.validate();
       if (configIdentity !== syncCheckConfigFingerprint(await loadConfig(options.setup, options.signal)))
         throw new Error("Settings changed before pull apply.");
       validateMutation();
@@ -761,6 +769,7 @@ export async function pull(
       ...snapshotOptions,
       sessionDir: applySessionDir,
       ...applyGuards,
+      reviewedDeletions,
       rejectPendingRecovery: options.auto,
       onApplyStart: () => {
         mayHaveApplied = true;

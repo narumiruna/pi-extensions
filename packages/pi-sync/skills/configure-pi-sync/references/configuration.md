@@ -226,6 +226,7 @@ Existing settings, paths, and local state identities remain unchanged.
 Editing a setup defaults to its current path.
 Manually written documents still require an explicit non-empty `storage.path`; use `./` rather than an empty string for root.
 Git branches are exclusively managed by pi-sync; an existing branch containing unrelated files is rejected rather than overwritten.
+Git filenames can contain U+2028 (line separator) or U+2029 (paragraph separator). If an older client reported a malformed tree after Push, check the existing head with an updated client. These characters do not require a new publication.
 When adding a setup, locally configured destinations are checked before content selection and review, including equivalent connection aliases.
 An occupied destination requires an explicit different path; Git requires a different branch because directories do not isolate publications on one branch.
 This check does not contact the server or discover setups configured only on other machines.
@@ -408,6 +409,12 @@ skills, prompts, themes, extensions, sessions
 
 Safe agent-relative custom files or directories may also be included.
 Absolute paths, `..`, backslashes, controls, denied secret/settings paths, duplicate case variants, and ambiguous nested paths under reserved roots are rejected.
+
+Built-in directories match whole path components: `skills` includes `skills/a`, not `skills2`.
+A trailing slash on a custom path makes it directory-only. For example, `notes/` can receive `notes/a` even if the directory is missing locally. A regular file named `notes` blocks the transfer.
+Do not combine a directory with a child such as `["notes/", "notes/a"]`. If an existing setup reports overlapping paths, select just `notes/` for the entire directory or just `notes/a` for that file. If the remote snapshot itself lists overlapping paths, Pi Sync can read the stored selection but will not apply it. Preserve that history and use a separate empty destination for a corrected setup.
+
+When Pull or rollback removes a selected top-level file, the preview uses its spelling on disk. The backup uses the selected name. For example, `agents.md` can be backed up as `AGENTS.md`. If more than one entry matches, preserve the copies and resolve the conflict before retrying. Skipping confirmation does not bypass this check.
 
 An empty array is valid.
 It means no useful transfer is selected: **Sync now** reports the condition and does not claim that the setup is up to date.

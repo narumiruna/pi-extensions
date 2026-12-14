@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { Dirent, Stats } from "node:fs";
+import type { BigIntStats, Dirent, Stats } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { assertWithinRoot, isDeniedPath, isPathInside, parentPaths, safeJoin, toPosix } from "../paths.js";
@@ -10,7 +10,7 @@ import {
   compileSyncPolicyExclude,
   requireLegacyTransferPolicy,
 } from "../sync/sync-policy.js";
-import { agentDir } from "./session-paths.js";
+import { agentDir, requireStableMergeSessionRoot } from "./session-paths.js";
 import {
   agentDirectoryConfiguredSessionDir,
   agentDirectoryInventory,
@@ -31,6 +31,7 @@ import {
   recoverPendingSnapshotTransactions,
   type SkippedSnapshotWrite,
 } from "./snapshot-transaction.js";
+import { recheckUnchangedFile, verifyUnchangedFile } from "./snapshot-transaction-images.js";
 import type { Snapshot, SnapshotApplyPlan, SnapshotOptions } from "./snapshot-types.js";
 
 function sha256(value: Buffer) {
@@ -39,6 +40,62 @@ function sha256(value: Buffer) {
 
 function fileHashMap(snapshot: Snapshot) {
   return Object.fromEntries(snapshot.files.map((file) => [file.path, file.sha256]));
+}
+
+interface SelectedDeletion {
+  target: string;
+  sha256: string;
+  stat: BigIntStats;
+}
+
+export async function resolveSelectedDeletions(
+  current: Snapshot,
+  incoming: Snapshot,
+  options: SnapshotOptions,
+  protectedPaths: ReadonlySet<string>,
+  reviewed?: ReadonlyMap<string, SelectedDeletion>,
+) {
+  const result = new Map<string, SelectedDeletion>();
+  if (options.scope === "agent-directory" || incoming.selection?.version === 3) return result;
+  const root = agentDir();
+  const excluded = compileSyncPolicyExclude(options);
+  const retained = new Set(incoming.files.map((file) => toPosix(file.path)));
+  const missing = current.files.filter(
+    ({ path }) => !path.includes("/") && !retained.has(path) && !protectedPaths.has(path) && !excluded(path),
+  );
+  if (reviewed && reviewed.size !== missing.length) throw new Error("Selected deletions changed; reopen the review.");
+  if (!missing.length) return result;
+
+  const entries = new Map<string, Dirent | null>();
+  for (const entry of await fs.readdir(root, { withFileTypes: true })) {
+    const key = entry.name.toLowerCase();
+    entries.set(key, entries.has(key) ? null : entry);
+  }
+  assertMutationCurrent(options);
+  for (const file of missing) {
+    const entry = entries.get(file.path.toLowerCase());
+    if (!entry?.isFile() || !isSafeSnapshotPath(entry.name) || excluded(entry.name))
+      throw new Error("Selected deletion has a missing, unsafe or ambiguous spelling; review the local files.");
+    if (file.path === "settings.json" && entry.name !== file.path) requireStableMergeSessionRoot(current, incoming);
+    const target = safeJoin(root, entry.name);
+    const logical = safeJoin(root, file.path);
+    const previous = reviewed?.get(logical);
+    if (reviewed) {
+      if (!previous || previous.target !== target || previous.sha256 !== file.sha256)
+        throw new Error("Selected deletion changed during transfer review; reopen the preview.");
+      await recheckUnchangedFile(target, previous.stat, options, "Selected deletion");
+      result.set(logical, previous);
+    } else {
+      const stat = await verifyUnchangedFile(
+        target,
+        decodeBase64Strict(file.contentBase64, file.path),
+        options,
+        "Selected deletion",
+      );
+      result.set(logical, { target, sha256: file.sha256, stat });
+    }
+  }
+  return result;
 }
 
 export async function applySnapshot(
@@ -58,7 +115,12 @@ export async function applySnapshot(
     | "validateMutation"
     | "validateApplyReview"
     | "expectedFileHashes"
-  > & { reviewedLocal?: Pick<Snapshot, "files">; onApplyStart?: () => void; rejectPendingRecovery?: boolean } = {},
+  > & {
+    reviewedLocal?: Pick<Snapshot, "files">;
+    reviewedDeletions?: ReadonlyMap<string, SelectedDeletion>;
+    onApplyStart?: () => void;
+    rejectPendingRecovery?: boolean;
+  } = {},
 ) {
   requireLegacyTransferPolicy(snapshot);
   assertSnapshotExcludesDebugLog(snapshot);
@@ -103,6 +165,22 @@ export async function applySnapshot(
       ...current.files.filter(({ path }) => protectedRelativePaths.has(path)),
     ]);
   }
+  const deletions = await resolveSelectedDeletions(
+    current,
+    snapshot,
+    options,
+    protectedRelativePaths,
+    options.reviewedDeletions,
+  );
+  const selectedDeletions = new Map<string, BigIntStats>();
+  for (const [logical, { target, sha256, stat }] of deletions) {
+    const expected = transactionOptions.expectedPreimages.get(logical);
+    if (expected !== undefined && expected !== `file:${sha256}`)
+      throw new Error("Reviewed deletion preimage changed before apply.");
+    transactionOptions.expectedPreimages.delete(logical);
+    transactionOptions.expectedPreimages.set(target, `file:${sha256}`);
+    selectedDeletions.set(target, stat);
+  }
   const plan = await addTopLevelCaseVariantDeletes(
     root,
     protectSnapshotApplyPlan(
@@ -114,6 +192,7 @@ export async function applySnapshot(
     snapshot,
     options,
   );
+  plan.deletes = plan.deletes.map((target) => deletions.get(target)?.target ?? target);
   const currentHashes = new Map(current.files.map(({ path, sha256 }) => [path, sha256]));
   const dependencies = collidingPaths([...plan.deletes, ...plan.writes.map(({ target }) => target)].map(toPosix));
   const unchangedHashes = new Map<string, string>();
@@ -139,7 +218,7 @@ export async function applySnapshot(
     ? await preflightSnapshotMutations(root, plan, sessionDir, options, unchangedHashes)
     : undefined;
   if (options.reviewedLocal || inventory) {
-    const images = reviewedSnapshotPreimages(root, sessionDir, current.files, plan, inventory);
+    const images = reviewedSnapshotPreimages(root, sessionDir, current.files, plan, inventory, deletions);
     const reviewed = options.reviewedLocal;
     if (reviewed && inventory) {
       const approved = reviewedSnapshotPreimages(
@@ -160,7 +239,7 @@ export async function applySnapshot(
   }
   await applySnapshotTransaction(
     plan,
-    transactionOptions,
+    { ...transactionOptions, selectedDeletions },
     skipped ?? (await preflightSnapshotMutations(root, plan, sessionDir, options, unchangedHashes)),
   );
   return appliedFileHashMap(snapshot, current, protectedRelativePaths);
@@ -306,6 +385,7 @@ function isSafeSnapshotPath(relativePath: string) {
   const normalized = toPosix(relativePath);
   return (
     Boolean(normalized) &&
+    !normalized.endsWith("/") &&
     normalized !== "." &&
     normalized !== ".." &&
     !normalized.startsWith("../") &&

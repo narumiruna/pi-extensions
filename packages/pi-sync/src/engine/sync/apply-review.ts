@@ -3,9 +3,25 @@ import { constants } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { agentDir } from "../snapshot/session-paths.js";
-import { addTopLevelCaseVariantDeletes } from "../snapshot/snapshot-apply.js";
+import { addTopLevelCaseVariantDeletes, resolveSelectedDeletions } from "../snapshot/snapshot-apply.js";
 import type { Snapshot, SnapshotOptions } from "../snapshot/snapshot-types.js";
 import { throwIfAborted } from "./signals.js";
+
+export async function reviewSelectedDeletions(
+  local: Snapshot,
+  incoming: Snapshot,
+  options: SnapshotOptions,
+  protectedPaths: ReadonlySet<string>,
+) {
+  const reviewedDeletions = await resolveSelectedDeletions(local, incoming, options, protectedPaths);
+  if (!reviewedDeletions.size) return { reviewedDeletions, preview: local };
+  const root = agentDir();
+  const files = local.files.map((file) => {
+    const deletion = reviewedDeletions.get(path.join(root, file.path));
+    return deletion ? { ...file, path: path.basename(deletion.target) } : file;
+  });
+  return { reviewedDeletions, preview: { ...local, files } };
+}
 
 export interface CaseCleanupReview {
   path: string;

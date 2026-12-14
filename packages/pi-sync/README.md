@@ -49,6 +49,8 @@ Choose **Recommended Pi settings** for a fixed list of selected paths. **Agent d
 
 Before saving, review the destination and content rules. **On startup** and **On shutdown** both default to **Off**, even when joining an existing remote. Saving does not start a transfer. If the settings change during review, reopen setup and check the current values. A connection saved through **Add a new storage connection…** remains saved even if you cancel setup.
 
+In **Selected paths**, `skills` selects files under `skills/`, not a sibling named `skills2`. A custom path such as `notes/` selects a directory only. If Pi Sync reports overlapping paths such as `notes/` and `notes/a`, keep only the directory or the specific file you want.
+
 Git uses existing non-interactive SSH or credential-helper configuration and never stores Git credentials.
 It owns the entire selected branch: use an empty repository or a new branch if `main` already contains unrelated content.
 At `./`, Git stores `manifest.json` and `files/` at the repository root; it does not modify your local working tree.
@@ -268,6 +270,7 @@ Git requires Git 2.30 or newer and a SHA-1-format remote repository.
 HTTPS userinfo, URL passwords, local paths, `file`, `git`, `ext`, and remote-helper transports are rejected.
 When editing a Git setup, changing its storage path also requires a new owned branch so the existing branch remains readable at its reviewed path.
 The private bare cache under `<agent-dir>/pi-sync/git/` is rebuildable.
+If an older version reported a malformed Git tree after publishing a filename containing U+2028 or U+2029, check the existing head with the updated reader before retrying. It can read those names without rewriting the branch.
 
 WebDAV requires HTTPS except loopback tests.
 URL credentials, query strings, fragments, unsafe redirects, weak/missing ETags, and ignored conditional headers fail closed.
@@ -278,6 +281,8 @@ For S3/R2, configure the canonical endpoint before syncing; even same-origin red
 Preserve a blocked transaction and its backup, close Pi, and review the private evidence before restoring selected paths. Malformed or unsupported journals are not disposable. Pi may have loaded resources before recovery, so reload or restart explicitly if loaded resources need to match restored files.
 
 Pull and rollback save a backup in `backups/` under the [active state root](#migrate-local-state) before applying changes. See [Restore a local backup](#restore-a-local-backup) for local edits that were never published.
+
+For a selected top-level file, Pull and rollback show the name on disk before deletion. For example, a backup can list `AGENTS.md` while the file to remove is `agents.md`. If both spellings exist, preserve both copies and resolve the ambiguity before retrying.
 
 Use canonical agent and session paths in directories you control. Pi's file queue uses different keys for existing and missing aliases. Old journals recorded under an alias require manual review; changing the agent path alone does not authorize recovery or rewriting those journals.
 
