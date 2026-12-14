@@ -110,7 +110,9 @@ class BashRow implements Component {
     const hint = key ? theme.fg("dim", `  (${key} to expand)`) : "";
     const room = width - visibleWidth(status);
     const label = truncateToWidth(title, room, "…") + status;
-    return [visibleWidth(title + hint) <= room ? label + hint : truncateToWidth(label, width, "…")];
+    const summary = visibleWidth(title + hint) <= room ? label + hint : truncateToWidth(label, width, "…");
+    const border = theme.fg(state.colorKey, "─".repeat(width));
+    return [border, summary, border];
   }
 }
 

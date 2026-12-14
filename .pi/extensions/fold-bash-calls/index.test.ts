@@ -85,7 +85,8 @@ test.each(["regular", "fullscreen"] as const)("folds native Bash rows in the %s 
     const chat: Container = Reflect.get(app, "chatContainer");
     const pending: Container = Reflect.get(app, "pendingMessagesContainer");
     const transcript = () => stripTerminalSequences(chat.render(80).join("\n"));
-    expect(transcript()).toContain("$ old command");
+    const border = "─".repeat(80);
+    expect(transcript()).toContain(`${border}\n ▸ $ old command  (ctrl+o to expand)\n${border}`);
     expect(transcript()).not.toContain("earlier output");
 
     terminal.input("!wt switch");
@@ -116,10 +117,13 @@ test.each(["regular", "fullscreen"] as const)("folds native Bash rows in the %s 
       expect(transcript()).not.toContain("short result");
       expect(transcript()).toContain("▸ $ wt switch");
     }
-    for (const width of [0, 1, 12, 80]) {
+    expect(row?.render(0)).toEqual([]);
+    for (const width of [1, 12, 80]) {
       const lines = row?.render(width) ?? [];
-      expect(lines).toHaveLength(width === 0 ? 0 : 1);
-      expect(visibleWidth(lines[0] ?? "")).toBeLessThanOrEqual(width);
+      expect(lines).toHaveLength(3);
+      expect(stripTerminalSequences(lines[0])).toBe("─".repeat(width));
+      expect(visibleWidth(lines[1])).toBeLessThanOrEqual(width);
+      expect(lines[2]).toBe(lines[0]);
     }
     terminal.input("\x0f");
     expect(transcript()).toContain("earlier output");
