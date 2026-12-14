@@ -1,6 +1,8 @@
 # Fold Bash Calls
 
-This project-local Pi extension puts `!` and `!!` commands in the scrolling transcript, even while the assistant is replying. A collapsed command shows a single summary line between two full-width horizontal rules. Running, failed, cancelled, and truncated commands show their status on that line.
+This project-local Pi extension puts `!` and `!!` commands in the scrolling transcript, even while the assistant is replying. After compaction, pending commands appear below the summary and keep their expanded or collapsed state.
+
+A collapsed command shows a single summary line between two full-width horizontal rules. Running, failed, cancelled, and truncated commands show their status on that line.
 
 ## Quick start
 

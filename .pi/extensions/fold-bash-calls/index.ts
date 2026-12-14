@@ -124,8 +124,9 @@ function attach(tui: TUI, theme: Theme) {
   if (!(chat instanceof Container)) return;
 
   const addChat = chat.addChild;
+  const clearChat = chat.clear;
   const addPending = pending.addChild;
-  const moved = new WeakMap<BashExecutionComponent, BashRow>();
+  const moved = new Map<BashExecutionComponent, BashRow>();
   const fold = (child: Component) => (child instanceof BashExecutionComponent ? new BashRow(child, theme) : child);
 
   const appendChat = (child: Component) => {
@@ -152,8 +153,19 @@ function attach(tui: TUI, theme: Theme) {
     else chat.children.splice(reply, 0, row);
   };
 
+  const clearForRebuild = () => {
+    clearChat.call(chat);
+    if (!moved.size) return;
+    // Both compaction paths rebuild history synchronously. Pending commands aren't in that history yet.
+    queueMicrotask(() => {
+      for (const bash of moved.keys()) appendPending(bash);
+      if (moved.size) tui.requestRender();
+    });
+  };
+
   chat.children = chat.children.map(fold);
   chat.addChild = appendChat;
+  chat.clear = clearForRebuild;
   pending.addChild = appendPending;
   for (const child of [...pending.children]) {
     if (!(child instanceof BashExecutionComponent)) continue;
@@ -163,13 +175,14 @@ function attach(tui: TUI, theme: Theme) {
 
   return () => {
     if (chat.addChild === appendChat) chat.addChild = addChat;
+    if (chat.clear === clearForRebuild) chat.clear = clearChat;
     if (pending.addChild === appendPending) pending.addChild = addPending;
     chat.children = chat.children.flatMap<Component>((child) => {
       if (!(child instanceof BashRow)) return [child];
-      if (!moved.has(child.bash)) return [child.bash];
-      pending.addChild(child.bash);
-      return [];
+      return moved.has(child.bash) ? [] : [child.bash];
     });
+    for (const bash of moved.keys()) pending.addChild(bash);
+    moved.clear();
   };
 }
 

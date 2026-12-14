@@ -8,7 +8,9 @@ const pi: typeof import("@earendil-works/pi-coding-agent") = await import(
   new URL("./bundle/index.js", import.meta.resolve("@earendil-works/pi-coding-agent")).href
 );
 
-test.each(["regular", "fullscreen"] as const)("folds native Bash rows in the %s transcript", async (tuiMode) => {
+const modes = ["regular", "fullscreen"] as const;
+
+async function createApp(tuiMode: (typeof modes)[number]) {
   const cwd = process.env.PI_CODING_AGENT_DIR;
   if (!cwd) throw new Error("Expected the Vitest temporary agent directory");
   vi.stubEnv("PI_OFFLINE", "1");
@@ -79,12 +81,18 @@ test.each(["regular", "fullscreen"] as const)("folds native Bash rows in the %s 
     { cwd, agentDir: cwd, sessionManager: history },
   );
   const app = new pi.InteractiveMode(runtime, { tuiMode, terminal, initialThemeSetting: "dark" });
+  const chat: Container = Reflect.get(app, "chatContainer");
+  const pending: Container = Reflect.get(app, "pendingMessagesContainer");
+  const transcript = () => stripTerminalSequences(chat.render(80).join("\n"));
+  return { app, runtime, terminal, history, chat, pending, transcript, messageGate, commandGate };
+}
+
+test.each(modes)("folds native Bash rows in the %s transcript", async (tuiMode) => {
+  const { app, runtime, terminal, history, chat, pending, transcript, messageGate, commandGate } =
+    await createApp(tuiMode);
   let prompt: Promise<void> | undefined;
   try {
     await app.init();
-    const chat: Container = Reflect.get(app, "chatContainer");
-    const pending: Container = Reflect.get(app, "pendingMessagesContainer");
-    const transcript = () => stripTerminalSequences(chat.render(80).join("\n"));
     const border = "─".repeat(80);
     expect(transcript()).toContain(`${border}\n ▸ $ old command  (ctrl+o to expand)\n${border}`);
     expect(transcript()).not.toContain("earlier output");
@@ -177,6 +185,59 @@ test.each(["regular", "fullscreen"] as const)("folds native Bash rows in the %s 
     commandGate.resolve();
     messageGate.resolve();
     await prompt;
+    app.stop("resume-hint");
+    await runtime.dispose();
+    vi.unstubAllEnvs();
+  }
+});
+
+test.each(modes)("keeps pending Bash rows through both %s compaction rebuilds", async (tuiMode) => {
+  const { app, runtime, terminal, history, chat, pending, transcript } = await createApp(tuiMode);
+  try {
+    await app.init();
+    const ui = Reflect.get(app, "ui");
+    const earlier = new pi.BashExecutionComponent("earlier", ui);
+    earlier.setComplete(1, false);
+    pending.addChild(earlier);
+    // Reload migrates a component that is already in Pi's pending container.
+    await Reflect.get(app, "handleReloadCommand").call(app);
+    expect(transcript()).toContain("$ earlier (exit 1)");
+
+    const running = new pi.BashExecutionComponent("live", ui);
+    try {
+      running.appendOutput("live output");
+      pending.addChild(running);
+      const id = history.appendCompaction("summary", null, 100);
+      const entry = history.getEntry(id);
+      const handleEvent = Reflect.get(app, "handleEvent").bind(app);
+      await handleEvent({ type: "entry_appended", entry });
+      expect(transcript()).toMatch(/\[compaction\].*\$ earlier \(exit 1\).*\$ live \(running\)/s);
+      terminal.input("\x0f");
+      expect(transcript()).toContain("live output");
+      await handleEvent({
+        type: "compaction_end",
+        result: entry,
+        reason: "threshold",
+        aborted: false,
+        willRetry: false,
+      });
+      expect(transcript()).toContain("live output");
+      expect(pending.render(80)).toEqual([]);
+      terminal.input("\x0f");
+      expect(transcript()).toContain("$ live (running)");
+    } finally {
+      running.setComplete(0, false);
+    }
+    expect(transcript()).toContain("$ earlier (exit 1)");
+    expect(transcript()).toContain("▸ $ live  (ctrl+o to expand)");
+    chat.addChild(earlier);
+    chat.addChild(running);
+    expect(transcript().match(/\$ earlier/g)).toHaveLength(1);
+    expect(transcript().match(/\$ live/g)).toHaveLength(1);
+    await Reflect.get(app, "rebuildChatFromMessages").call(app);
+    expect(transcript()).not.toContain("$ earlier");
+    expect(transcript()).not.toContain("$ live");
+  } finally {
     app.stop("resume-hint");
     await runtime.dispose();
     vi.unstubAllEnvs();
