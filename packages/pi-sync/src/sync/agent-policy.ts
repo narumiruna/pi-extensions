@@ -8,6 +8,7 @@ export {
   AGENT_TIMEOUT_MS,
   AutomaticStop,
   authorizeAutomatic,
-  requireAutomaticWriter,
+  hasSyncPeer,
+  requireSyncWriter,
   startupTransferEnabled,
 } from "../engine/sync/agent-policy.js";

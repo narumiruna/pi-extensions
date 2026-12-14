@@ -50,7 +50,11 @@ For a [legacy setup](../skills/configure-pi-sync/references/configuration.md#leg
 
 If a new remote snapshot has the same selected file hashes as the baseline, startup Pull clears the change notice without reporting a busy window or advancing the baseline. If an automatic transfer fails and requires recovery, show the transfer error with the recovery instructions.
 
-Distinguish waiting for another Pi window from a skipped transfer, a review request, and pending recovery. A startup plan that needs local writes can defer before making changes. It gets at most one fresh attempt at the first eligible `agent_settled` within the original 30 seconds. Shutdown **Sync** must verify exclusive use among registered processes sharing the agent directory. Otherwise it skips without waiting, retrying, or falling back to Push. If a write may have started, preserve the journal and backup and direct the user to [recovery](../skills/configure-pi-sync/references/configuration.md#waiting-skipped-transfers-and-recovery).
+When another registered Pi blocks a new startup plan that needs local writes, defer the whole plan before publication or backup. Keep the review observation. Show **Sync deferred · another Pi is using this agent directory** in the TUI status when **Show sync status** is on. Send one informational notification in RPC. Do not prompt or report success.
+
+The first eligible `agent_settled` within 30 seconds **after deferral** can start one fresh attempt in the same session. Busy events do not extend the wait. Expiry removes only the waiting hint. There is no polling or retry on window closure alone. Opening `/sync` cancels the wait. Manual two-way sync refuses blocked writes before publication; close the other Pi processes and review `/sync diff` again.
+
+Shutdown **Sync** must verify exclusive use among registered processes sharing the agent directory. Otherwise it skips without waiting, retrying, or falling back to Push. If a write may have started, preserve the journal and backup and direct the user to [recovery](../skills/configure-pi-sync/references/configuration.md#waiting-skipped-transfers-and-recovery).
 
 ### Debug mode verification
 
@@ -99,14 +103,14 @@ Manager opening and refresh remain observational and do not contact remote stora
 
 ## Quiet footer presentation
 
-Sync publishes optional semantic metadata alongside its unchanged raw `sync` status. A compatible footer shows short markers for active work. Pi Statusline owns glyph selection, reason formatting, and visual suppression through the [extension-neutral v1 contract](https://github.com/narumiruna/pi-extensions/blob/main/packages/pi-statusline/docs/extension-status-protocol.md). Native footers, RPC observers, and older or absent consumers retain the original readable raw value.
+Sync publishes optional semantic metadata alongside its raw `sync` status. A compatible footer shows short markers for active work. Pi Statusline owns glyph selection, reason formatting, and visual suppression through the [extension-neutral v1 contract](https://github.com/narumiruna/pi-extensions/blob/main/packages/pi-statusline/docs/extension-status-protocol.md). Native footers, RPC observers, and older or absent consumers retain the original readable raw value.
 
 The producer inventory is:
 
 | Source | Existing raw status / branch | Semantic activity |
 | --- | --- | --- |
 | `startup-check.ts` | `sync ...` | `checking` |
-| `startup-check.ts` | `sync waiting` | `retry` (busy) |
+| `sync-attention.ts` | `Sync deferred · another Pi is using this agent directory` (TUI); `sync waiting` (RPC) | `retry` (busy) |
 | `startup-check.ts` | `sync skipped`; `sync recovery` | `blocked` (busy or unknown); `blocked` (repair) |
 | `sync-queries.ts`; `remote-selection-ui.ts` | Setup and selected-content inspection | `checking` |
 | `sync-mutations.ts` | Push; pull | `pushing`; `pulling` |

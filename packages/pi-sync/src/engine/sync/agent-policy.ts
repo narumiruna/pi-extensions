@@ -19,15 +19,25 @@ export class AutomaticStop extends Error {
   }
 }
 
-export async function requireAutomaticWriter(stage: "startup-preflight" | "write") {
+export async function hasSyncPeer() {
   const probe = engineHost().hasOtherProcess;
-  let busy: boolean;
   try {
     if (!probe) throw new Error("Pi session presence is unavailable.");
-    busy = await probe();
+    const busy = await probe();
+    if (typeof busy !== "boolean") throw new Error("Unknown Pi session presence.");
+    return busy;
   } catch (cause) {
     throw new AutomaticStop("unverified", "Cannot verify exclusive access to the Pi agent directory.", { cause });
   }
+}
+
+export async function requireSyncWriter(stage: "startup-preflight" | "manual" | "write", validate?: () => void) {
+  const busy = await hasSyncPeer();
+  validate?.();
+  if (busy && stage === "manual")
+    throw new Error(
+      "Another Pi process uses this agent directory. Close the other Pi processes, then review /sync diff before syncing again.",
+    );
   if (busy)
     throw new AutomaticStop(
       stage === "startup-preflight" ? "waiting" : "skipped",

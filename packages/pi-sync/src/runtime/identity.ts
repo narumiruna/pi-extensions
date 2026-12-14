@@ -86,12 +86,15 @@ export async function readPrivateRecord(file: string, description: string): Prom
     await handle?.close();
   }
 }
+export class UnverifiedProcessError extends Error {}
+
 export function processExists(pid: number) {
   try {
     process.kill(pid, 0);
     return true;
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code !== "ESRCH";
+    if ((error as NodeJS.ErrnoException).code === "ESRCH") return false;
+    throw new UnverifiedProcessError("Cannot verify Pi process presence.");
   }
 }
 async function readPidNamespace() {
@@ -125,17 +128,16 @@ export async function readProcessBirth(pid: number): Promise<string | undefined>
 export async function processExited({ pid, birth }: ProcessIdentity): Promise<boolean> {
   const exists = processExists(pid);
   if (birth === undefined) return !exists;
-  if (process.platform !== "linux" || !validBirth(birth)) return false;
   const namespaces = birth.split(":")[1];
-  if (!exists) {
-    try {
-      return (await readPidNamespace()) === namespaces.split(".")[0];
-    } catch {
-      return false;
+  if (process.platform === "linux" && validBirth(birth)) {
+    if (!exists) {
+      if ((await readPidNamespace().catch(() => undefined)) === namespaces.split(".")[0]) return true;
+    } else {
+      const current = await readProcessBirth(pid);
+      if (current && current.split(":")[1] === namespaces) return current !== birth;
     }
   }
-  const current = await readProcessBirth(pid);
-  return current !== undefined && current !== birth && current.split(":")[1] === namespaces;
+  throw new UnverifiedProcessError("Cannot verify Pi process identity.");
 }
 export async function publishPrivateRecord(paths: RuntimePaths, file: string, value: object) {
   const temporary = path.join(paths.directory, `.${randomUUID()}.json`);

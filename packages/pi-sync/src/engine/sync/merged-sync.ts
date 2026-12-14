@@ -24,7 +24,7 @@ import { readStateForConfig, statePathForConfig, syncStateFingerprint } from "..
 import { confirmMergeReview } from "../ui/merge-review.js";
 import { mergedSyncSummary } from "../ui/merged-sync-summary.js";
 import { safeTerminalText } from "../ui/terminal-text.js";
-import { AutomaticStop, authorizeAutomatic, requireAutomaticWriter } from "./agent-policy.js";
+import { AutomaticStop, authorizeAutomatic, requireSyncWriter } from "./agent-policy.js";
 import { releaseConflictArtifacts } from "./conflict-artifact-ownership.js";
 import {
   type CreatedConflictArtifact,
@@ -139,14 +139,14 @@ export async function mergeSync(
   const validateFresh = async (exclusive = shutdown) => {
     await validate();
     if (exclusive) {
-      await requireAutomaticWriter("write");
+      await requireSyncWriter("write");
       validateOwner();
     }
   };
   await validateFresh();
   const pending = await timings.measure("transfer journal read", () => readMergeJournal(config));
   await validate();
-  if (pending && options.auto && (shutdown || !lifecycleActions(config).legacy))
+  if (pending && options.auto && (shutdown || options.startupRetry || !lifecycleActions(config).legacy))
     throw new AutomaticStop("recovery", "A pending merge requires reviewed recovery. Keep the journal and backup.");
   if (!pending && options.recoveryOnly)
     throw new Error("The pending merge journal changed. No new transfer was attempted.");
@@ -611,7 +611,10 @@ export async function mergeSync(
       await validate();
       if (!sameMergeRecoveryHead(backend, refreshedHead, head))
         throw new ContinuousError("stale", "Remote changed during review; no merged transfer was performed.");
-      if (apply && options.automaticAction === "startup-sync") await requireAutomaticWriter("startup-preflight");
+      if (apply && !shutdown) {
+        const stage = !options.auto ? "manual" : attempt === 0 ? "startup-preflight" : "write";
+        await requireSyncWriter(stage, validateOwner);
+      }
       await options.agentAcceptance?.commitCandidate?.();
       await validateFresh();
       progress = await persistProgress();

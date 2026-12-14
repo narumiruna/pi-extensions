@@ -5,10 +5,10 @@ import { lifecycleActions } from "../settings/lifecycle.js";
 import type { AnySyncConfig } from "../settings/settings-types.js";
 import { snapshotOptionsForContext } from "../snapshot/session-paths.js";
 import { withStateDirectoryAccess } from "../state/state-directory.js";
-import type { SyncAttentionController } from "../ui/sync-attention.js";
+import { type SyncAttentionController, showStartupDeferral } from "../ui/sync-attention.js";
 import { setSyncStatus } from "../ui/sync-status.js";
 import { safeTerminalText } from "../ui/terminal-text.js";
-import { AutomaticStop, requireAutomaticWriter, startupTransferEnabled } from "./agent-policy.js";
+import { AutomaticStop, hasSyncPeer, startupTransferEnabled } from "./agent-policy.js";
 import { assertAutomaticRecoveryCleared } from "./local-recovery.js";
 import { combineSignals, throwIfAborted } from "./signals.js";
 import { createStartupTimings, type StartupTimingPublisher } from "./startup-timings.js";
@@ -32,32 +32,42 @@ export function createStartupCheck(
     | undefined;
 
   type Deferred = {
-    ctx: ExtensionContext;
+    owner: ExtensionContext["sessionManager"];
+    sessionId: string;
     signal: AbortSignal;
     identity: string;
     deadline: number;
-    peer: boolean;
+    reason: "idle" | "peer";
+    withdraw?: () => void;
     logTimings?: (report: string) => void;
   };
   let pending: Deferred | undefined;
   let expiry: ReturnType<typeof setTimeout> | undefined;
   function clearPending() {
     clearTimeout(expiry);
+    pending?.signal.removeEventListener("abort", cancelPending);
     pending = undefined;
   }
-  function defer(queued: Deferred) {
+  function cancelPending() {
+    const queued = pending;
+    clearPending();
+    if (queued && queued.sessionId === queued.owner.getSessionId()) queued.withdraw?.();
+  }
+  function expire(ctx: ExtensionContext, queued: Deferred) {
+    if (pending !== queued) return;
+    clearPending();
+    if (queued.signal.aborted || queued.owner.getSessionId() !== queued.sessionId) return;
+    if (queued.reason === "peer") queued.withdraw?.();
+    else setSyncStatus(ctx, "sync skipped", { activity: "blocked", reason: "busy" });
+  }
+  function defer(ctx: ExtensionContext, queued: Deferred) {
     clearPending();
     pending = queued;
-    const expire = () => {
-      if (pending !== queued) return;
-      clearPending();
-      if (!queued.signal.aborted) setSyncStatus(queued.ctx, "sync skipped", { activity: "blocked", reason: "busy" });
-    };
-    const remaining = queued.deadline - Date.now();
-    if (remaining <= 0) return expire();
-    expiry = setTimeout(expire, remaining);
-    expiry.unref();
-    if (queued.peer) setSyncStatus(queued.ctx, "sync waiting", { activity: "retry", reason: "busy" });
+    queued.signal.addEventListener("abort", cancelPending, { once: true });
+    const remaining = queued.deadline - performance.now();
+    if (remaining <= 0) return expire(ctx, queued);
+    expiry = setTimeout(() => expire(ctx, queued), Math.ceil(remaining)).unref();
+    if (queued.reason === "peer" && !queued.withdraw) queued.withdraw = showStartupDeferral(ctx);
   }
 
   const controllerApi = {
@@ -69,13 +79,12 @@ export function createStartupCheck(
     },
     settled(ctx: ExtensionContext) {
       const queued = pending;
-      if (!queued || active || queued.ctx.sessionManager !== ctx.sessionManager || !ctx.isIdle()) return;
+      if (!queued || active || queued.owner !== ctx.sessionManager) return;
+      if (queued.signal.aborted || queued.sessionId !== ctx.sessionManager.getSessionId()) return clearPending();
+      if (performance.now() >= queued.deadline) return expire(ctx, queued);
+      if (!ctx.hasUI || (ctx.mode !== "tui" && ctx.mode !== "rpc")) return cancelPending();
+      if (!ctx.isIdle()) return;
       clearPending();
-      if (queued.signal.aborted) return;
-      if (Date.now() >= queued.deadline) {
-        setSyncStatus(ctx, "sync skipped", { activity: "blocked", reason: "busy" });
-        return;
-      }
       controllerApi.start(ctx, queued.signal, undefined, queued.logTimings, queued);
     },
     start(
@@ -86,14 +95,17 @@ export function createStartupCheck(
       queued?: Deferred,
     ) {
       if (!ctx.hasUI || sessionSignal.aborted || (ctx.mode !== "tui" && ctx.mode !== "rpc")) return;
-      const deadline = queued?.deadline ?? Date.now() + timeoutMs;
+      const deadline = queued?.deadline ?? performance.now() + timeoutMs;
+      const owner = ctx.sessionManager;
+      const sessionId = owner.getSessionId();
       if (initialConfig && startupTransferEnabled(initialConfig) && !ctx.isIdle()) {
-        defer({
-          ctx,
+        defer(ctx, {
+          owner,
+          sessionId,
           signal: sessionSignal,
           identity: syncCheckConfigFingerprint(initialConfig),
+          reason: "idle",
           deadline,
-          peer: false,
           logTimings,
         });
         return;
@@ -104,44 +116,57 @@ export function createStartupCheck(
       const signal = combineSignals(sessionSignal, controller.signal);
       const task = {
         controller,
-        owner: ctx.sessionManager,
+        owner,
         promise: Promise.resolve(),
         transfer: Boolean(queued || (initialConfig && startupTransferEnabled(initialConfig))),
       };
       active = task;
-      const isCurrent = () => !sessionSignal.aborted && active === task && task.owner === ctx.sessionManager;
-      const timer = setTimeout(
-        () => controller.abort(new DOMException("Startup check timed out", "TimeoutError")),
-        queued ? Math.max(0, deadline - Date.now()) : timeoutMs,
-      );
-      timer.unref();
+      const isCurrent = () =>
+        !sessionSignal.aborted && active === task && owner === ctx.sessionManager && owner.getSessionId() === sessionId;
+      const checkOwner = () => {
+        throwIfAborted(signal);
+        if (!isCurrent()) throw new DOMException("Session changed", "AbortError");
+      };
+      const timeout = () => controller.abort(new DOMException("Startup check timed out", "TimeoutError"));
+      let timer = setTimeout(timeout, Math.max(0, Math.ceil(deadline - performance.now()))).unref();
       let config: AnySyncConfig | undefined;
       let checking = false;
       let stopped = false;
+      const deferred = queued?.reason === "peer";
+      const withdraw = () => {
+        if (owner.getSessionId() === sessionId) queued?.withdraw?.();
+      };
+      if (deferred) signal.addEventListener("abort", withdraw, { once: true });
       let retryStarted = false;
       let committed = false;
-      let waiting: "peer" | "idle" | undefined;
+      let waiting: Deferred["reason"] | undefined;
+      let waitDeadline = deadline;
       let stopKind: AutomaticStop["kind"] | undefined;
       const cancelled = () => signal.aborted && controller.signal.reason?.name !== "TimeoutError";
       async function publishResult() {
-        if (cancelled()) return setSyncStatus(ctx, undefined);
+        if (cancelled()) return deferred && !retryStarted ? withdraw() : setSyncStatus(ctx, undefined);
         const latest = await loadConfigForCheck().catch(() => undefined);
         if (!isCurrent()) return;
-        if (cancelled()) return setSyncStatus(ctx, undefined);
+        if (cancelled()) return deferred && !retryStarted ? withdraw() : setSyncStatus(ctx, undefined);
         if (!config || !latest || syncCheckConfigFingerprint(latest) !== syncCheckConfigFingerprint(config))
           return attention.reset(ctx);
         if (waiting && !signal.aborted) {
-          attention.clearObservation();
-          if (waiting === "idle") setSyncStatus(ctx, undefined);
-          return defer({
-            ctx,
+          if (waiting === "idle") {
+            attention.clearObservation();
+            setSyncStatus(ctx, undefined);
+          }
+          return defer(ctx, {
+            owner,
+            sessionId,
             signal: sessionSignal,
             identity: syncCheckConfigFingerprint(config),
-            deadline,
-            peer: waiting === "peer",
+            deadline: waitDeadline,
+            reason: waiting,
+            withdraw: queued?.withdraw,
             logTimings,
           });
         }
+        if (deferred && !retryStarted && stopKind === "skipped") return queued.withdraw?.();
         if (stopKind === "recovery")
           return setSyncStatus(ctx, "sync recovery", { activity: "blocked", reason: "repair" });
         if (stopKind === "skipped" || stopKind === "unverified")
@@ -155,14 +180,14 @@ export function createStartupCheck(
       task.promise = Promise.resolve()
         .then(async () => {
           try {
-            throwIfAborted(signal);
+            checkOwner();
             if (queued) {
               checking = true;
-              setSyncStatus(ctx, "sync ...", { activity: "checking" });
+              if (!deferred) setSyncStatus(ctx, "sync ...", { activity: "checking" });
             }
             config = initialConfig ?? (await loadConfigForCheck(undefined, signal));
+            checkOwner();
             task.transfer = startupTransferEnabled(config);
-            throwIfAborted(signal);
             const captured = config;
             const identity = syncCheckConfigFingerprint(captured);
             const { onStartup } = lifecycleActions(captured);
@@ -170,32 +195,42 @@ export function createStartupCheck(
               if (queued) attention.clearObservation();
               return;
             }
-            if (queued?.peer) {
+            if (deferred) {
               await assertAutomaticRecoveryCleared(config);
-              await requireAutomaticWriter("startup-preflight");
-              throwIfAborted(signal);
+              checkOwner();
+              const peer = await hasSyncPeer();
+              checkOwner();
+              if (performance.now() >= deadline) {
+                stopKind = "skipped";
+                return;
+              }
+              if (peer || !ctx.isIdle()) {
+                waiting = "peer";
+                return;
+              }
               retryStarted = true;
+              clearTimeout(timer);
+              timer = setTimeout(timeout, timeoutMs).unref();
             }
-            if (!checking) setSyncStatus(ctx, "sync ...", { activity: "checking" });
+            if (!checking || retryStarted) setSyncStatus(ctx, "sync ...", { activity: "checking" });
             checking = true;
             const { inspectSync } = await timings.measure("inspection import", () => loaders.inspection());
-            throwIfAborted(signal);
+            checkOwner();
             const currentConfig = await loadConfigForCheck(undefined, signal);
-            throwIfAborted(signal);
-            if (syncCheckConfigFingerprint(currentConfig) !== identity) return;
+            checkOwner();
+            if (syncCheckConfigFingerprint(currentConfig) !== identity || (retryStarted && !ctx.isIdle())) return;
             const inspection = await timings.measure("inspection and guards", () =>
               inspectSync(captured, snapshotOptionsForContext(ctx, captured), signal, undefined, timings),
             );
-            throwIfAborted(signal);
+            checkOwner();
             const { readStateForConfig, syncStateFingerprint } = await import("../state/sync-state-store.js");
-            throwIfAborted(signal);
-            if (!isCurrent()) return;
+            checkOwner();
             const latest = await loadConfigForCheck(undefined, signal);
-            throwIfAborted(signal);
+            checkOwner();
             if (syncCheckConfigFingerprint(latest) !== identity) return;
             const state = await withStateDirectoryAccess(() => readStateForConfig(latest));
-            throwIfAborted(signal);
-            if (syncStateFingerprint(state) !== inspection.stateIdentity || !isCurrent()) return;
+            checkOwner();
+            if (syncStateFingerprint(state) !== inspection.stateIdentity) return;
             attention.observe({
               setupName: captured.setupName,
               configIdentity: identity,
@@ -211,10 +246,10 @@ export function createStartupCheck(
               inspection.selectionState?.kind === "same"
             ) {
               const operations = await timings.measure("operations import", () => loaders.operations());
-              throwIfAborted(signal);
+              checkOwner();
               const transferConfig = await loadConfigForCheck(undefined, signal);
-              throwIfAborted(signal);
-              if (!isCurrent() || syncCheckConfigFingerprint(transferConfig) !== identity) return;
+              checkOwner();
+              if (syncCheckConfigFingerprint(transferConfig) !== identity) return;
               if (!ctx.isIdle()) {
                 if (!retryStarted) waiting = "idle";
                 return;
@@ -231,17 +266,27 @@ export function createStartupCheck(
                   reload: false,
                   auto: true,
                   automaticFingerprint: identity,
+                  startupRetry: retryStarted,
                   signal,
                   startupTimings: timings,
                   onCommit: () => {
                     committed = true;
-                    attention.clearObservation();
+                    if (isCurrent()) attention.clearObservation();
                   },
+                }).catch((error: unknown) => {
+                  if (error instanceof AutomaticStop && error.kind === "waiting" && !committed)
+                    return "deferred" as const;
+                  throw error;
                 }),
               );
-              throwIfAborted(signal);
-              if (!isCurrent()) return;
-              if (outcome === "cancelled") stopKind = "unverified";
+              checkOwner();
+              if (outcome === "deferred") {
+                if (retryStarted) stopKind = "skipped";
+                else {
+                  waiting = "peer";
+                  waitDeadline = performance.now() + timeoutMs;
+                }
+              } else if (outcome === "cancelled") stopKind = "unverified";
               else attention.clearObservation();
               return;
             }
@@ -250,6 +295,10 @@ export function createStartupCheck(
             stopped = true;
             if (!isCurrent() || sessionSignal.aborted || isMissingConfigError(error)) return;
             if (cancelled()) return;
+            if (deferred && !retryStarted && signal.aborted) {
+              stopKind = "skipped";
+              return;
+            }
             // A settings edit invalidates failures as well as successful observations.
             if (config) {
               const latest = await loadConfigForCheck().catch(() => undefined);
@@ -265,11 +314,6 @@ export function createStartupCheck(
                 );
                 return;
               }
-              if (error.kind === "waiting" && !committed && !signal.aborted) {
-                if (!retryStarted) waiting = "peer";
-                else stopKind = "skipped";
-                return;
-              }
             }
             ctx.ui.notify(
               config && startupTransferEnabled(config)
@@ -278,6 +322,7 @@ export function createStartupCheck(
               "warning",
             );
           } finally {
+            signal.removeEventListener("abort", withdraw);
             clearTimeout(timer);
             if (isCurrent() && checking) await publishResult();
             if (isCurrent()) {
@@ -286,7 +331,7 @@ export function createStartupCheck(
                 config?.debug ?? false,
                 sessionSignal,
                 "background startup",
-                signal.aborted || stopped ? "stopped" : "completed",
+                signal.aborted || stopped || waiting || stopKind ? "stopped" : "completed",
                 logTimings,
               );
             }
@@ -300,9 +345,7 @@ export function createStartupCheck(
         });
     },
     async stop() {
-      const queued = pending;
-      clearPending();
-      if (queued?.peer && !queued.signal.aborted) setSyncStatus(queued.ctx, undefined);
+      cancelPending();
       const task = active;
       if (!task) return;
       task.controller.abort(new DOMException("Startup check cancelled", "AbortError"));
