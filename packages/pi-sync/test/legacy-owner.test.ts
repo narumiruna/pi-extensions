@@ -1,13 +1,16 @@
+import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { syncErrorGuidance } from "../src/engine/sync/sync-error-guidance.js";
 import { assertLegacyOwnerAllowsWrite, inspectLegacyOwner } from "../src/runtime/legacy-owner.js";
 
 const hooks = vi.hoisted(() => ({
   route: (file: fs.PathLike) => file,
   stat: (_file: fs.PathLike) => {},
+  lockTimes: undefined as Pick<fs.BigIntStats, "birthtimeNs" | "mtimeNs" | "ctimeNs"> | undefined,
   open: (_file: fs.PathLike) => {},
 }));
 vi.mock("node:fs", async (importOriginal) => {
@@ -17,7 +20,9 @@ vi.mock("node:fs", async (importOriginal) => {
     lstatSync(file: fs.PathLike, options: fs.StatOptions) {
       const target = hooks.route(file);
       hooks.stat(target);
-      return actual.lstatSync(target, options);
+      const info = actual.lstatSync(target, options);
+      if (info && hooks.lockTimes && target === path.join(runtime, "owner.lock")) Object.assign(info, hooks.lockTimes);
+      return info;
     },
     openSync(file: fs.PathLike, flags: number) {
       const target = hooks.route(file);
@@ -31,12 +36,12 @@ vi.mock("node:fs", async (importOriginal) => {
 const instance = "12345678-1234-1234-1234-123456789abc";
 const token = "a".repeat(64);
 const recordedPid = 1234;
-const windows = process.platform === "win32";
+const platform = process.platform;
+const windows = platform === "win32";
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
-const namespace = path.join(
-  windows ? path.join(os.homedir(), "AppData", "Local") : "/tmp",
-  `sync-daemon-${process.getuid?.() ?? hash(os.homedir()).slice(0, 12)}`,
-);
+const userNamespace = `sync-daemon-${process.getuid?.() ?? hash(os.homedir()).slice(0, 12)}`;
+const windowsNamespace = path.join(os.homedir(), "AppData", "Local", userNamespace);
+const namespace = windows ? windowsNamespace : path.join("/tmp", userNamespace);
 let fixture: string;
 let root: string;
 let runtime: string;
@@ -87,14 +92,18 @@ beforeEach(() => {
   sandboxNamespace = path.join(fixture, "namespace");
   runtime = path.join(sandboxNamespace, hash(root));
   privateDir(root);
-  hooks.route = (file) =>
-    typeof file === "string" && (file === namespace || file.startsWith(`${namespace}${path.sep}`))
-      ? sandboxNamespace + file.slice(namespace.length)
+  hooks.route = (file) => {
+    const base = process.platform === "win32" ? windowsNamespace : namespace;
+    return typeof file === "string" && (file === base || file.startsWith(`${base}${path.sep}`))
+      ? sandboxNamespace + file.slice(base.length)
       : file;
+  };
 });
 
 afterEach(() => {
   vi.restoreAllMocks();
+  Object.defineProperty(process, "platform", { value: platform });
+  hooks.lockTimes = undefined;
   hooks.route = (file) => file;
   hooks.stat = () => {};
   hooks.open = () => {};
@@ -207,13 +216,96 @@ test.each(["startup.lock", "owner.lock"])("blocks %s with or without an exited P
   expect(inspectLegacyOwner(root)).toMatchObject({
     allowed: false,
     state: "uncertain",
-    reason: expect.stringMatching(/lock remains/),
+    reason: expect.stringContaining(entry === "owner.lock" ? "owner.lock remains without an owner identity" : entry),
   });
   identity();
   simulateExitedPid();
-  expect(() => assertLegacyOwnerAllowsWrite(root)).toThrow(/lock remains/);
+  assert.throws(
+    () => assertLegacyOwnerAllowsWrite(root),
+    (error: Error) => {
+      expect(error.message).toContain(entry === "owner.lock" ? "PID has exited" : entry);
+      expect(syncErrorGuidance(error)).toBe(error.message);
+      return true;
+    },
+  );
   expect(fs.statSync(lock).mtimeMs).toBe(+stale);
 });
+
+function priorBootOwner() {
+  Object.defineProperty(process, "platform", { value: "win32" });
+  const lock = path.join(runtime, "owner.lock");
+  privateDir(lock);
+  const { file, bytes } = identity();
+  const info = fs.statSync(file, { bigint: true });
+  const heartbeat = info.ctimeNs + 60_000_000_000n;
+  const times = { birthtimeNs: info.birthtimeNs - 10_000_000n, mtimeNs: heartbeat, ctimeNs: heartbeat };
+  hooks.lockTimes = times;
+  const boot = Number(heartbeat / 1_000_000n) + 86_400_000;
+  vi.spyOn(Date, "now").mockReturnValue(boot + Math.ceil(os.uptime() * 1000));
+  const probe = simulateExitedPid();
+  return { lock, file, bytes, times, info, boot, probe };
+}
+
+test("Windows accepts a prior-boot owner after verified exit without modifying the lock or identity", () => {
+  const { lock, file, bytes } = priorBootOwner();
+  const before = fs.lstatSync(lock, { bigint: true });
+  expect(inspectLegacyOwner(root)).toEqual({ allowed: true, state: "exited" });
+  expect(() => assertLegacyOwnerAllowsWrite(root)).not.toThrow();
+  expect(fs.readFileSync(file, "utf8")).toBe(bytes);
+  expect(fs.lstatSync(lock, { bigint: true }).ino).toBe(before.ino);
+  expect(fs.lstatSync(lock, { bigint: true }).mtimeNs).toBe(before.mtimeNs);
+  expect(fs.readdirSync(runtime).sort()).toEqual(["identity.json", "owner.lock"]);
+});
+
+test("a prior-boot lock cannot override a live or unverified PID", () => {
+  const { probe } = priorBootOwner();
+  probe.mockReturnValueOnce(true);
+  expect(inspectLegacyOwner(root)).toMatchObject({ allowed: false, state: "live" });
+  probe.mockImplementationOnce(() => {
+    throw errno("EPERM");
+  });
+  expect(inspectLegacyOwner(root)).toMatchObject({ allowed: false, state: "uncertain" });
+});
+
+test.each([
+  "new lock",
+  "recent heartbeat",
+  "recent change",
+  "no renewal",
+  "nonempty",
+  "missing identity",
+  "linked identity",
+  "junction",
+])("Windows rejects an ambiguous prior-boot lock: %s", (kind) => {
+  const { times, info, boot, lock, file } = priorBootOwner();
+  if (kind === "new lock") times.birthtimeNs = info.birthtimeNs + 1n;
+  if (kind === "recent heartbeat") times.mtimeNs = BigInt(boot) * 1_000_000n;
+  if (kind === "recent change") times.ctimeNs = BigInt(boot) * 1_000_000n;
+  if (kind === "no renewal") times.ctimeNs = times.mtimeNs = info.ctimeNs;
+  if (kind === "nonempty") put(path.join(lock, "unexpected"), "keep");
+  if (kind === "missing identity") fs.unlinkSync(file);
+  if (kind === "linked identity") fs.linkSync(file, path.join(fixture, "other.json"));
+  if (kind === "junction") {
+    const target = path.join(fixture, "other");
+    fs.renameSync(lock, target);
+    fs.symlinkSync(target, lock, "junction");
+  }
+  expect(inspectLegacyOwner(root)).toMatchObject({ allowed: false, state: "uncertain" });
+});
+
+test.each(["startup.lock", "upgrade-owner.json", "session-write.json", "grant", "lock changed"])(
+  "Windows still checks other evidence with a prior-boot lock: %s",
+  (kind) => {
+    const { times } = priorBootOwner();
+    if (kind === "grant") consent("pi-sync", true);
+    else if (kind === "lock changed") {
+      hooks.stat = (file) => {
+        if (file === path.join(root, "pi-sync")) times.mtimeNs += 1n;
+      };
+    } else privateDir(path.join(runtime, kind));
+    expect(inspectLegacyOwner(root)).toMatchObject({ allowed: false, state: "uncertain" });
+  },
+);
 
 test.each(["upgrade-owner.json", "session-write.json"])("retains and blocks pending legacy evidence: %s", (entry) => {
   const file = path.join(runtime, entry);

@@ -12,6 +12,22 @@ Do this for each agent directory that used a daemon. Keep the old installation a
 4. If the verified owner is still running, use `stop --root <agent-directory>` with the same compatible legacy CLI. Verify that the recorded owner has exited in the operating system, for example with `ps -p <pid> -o pid,args` on macOS or Linux, or Task Manager's **Details** tab on Windows. Check status again and resolve any pending or ambiguous ownership before proceeding. A successful `stop` alone does not prove process exit. Do not run `start`, `restart`, or another old Pi on that directory after this check.
 5. Install or load the new Pi Sync release. Use `/sync` to verify the setup locally. Review the first transfer and re-enable only the automatic work you still want. Starting Pi with an existing opt-in can trigger eligible work, so leave automatic work off until you are ready.
 
+## A remaining owner lock on Windows
+
+The old daemon created `owner.lock` before it published its identity. It then renewed the lock every five seconds. A Windows restart can leave both records on disk.
+
+Pi Sync keeps both records. It can recognize an old lock only if all these checks pass:
+
+- The identity matches the agent directory, and Windows reports that the recorded PID is absent.
+- The lock is an empty directory created before the identity file.
+- The last lock update and metadata change occurred more than 30 seconds after identity publication and more than 30 seconds before the estimated Windows boot time. Pi Sync uses system uptime to estimate boot time.
+
+Pi Sync checks the records again before allowing writes. A startup lock, pending recovery, or retained grant still blocks writes.
+
+`/sync diff` compares files. It does not repair ownership. If the warning remains, keep the records and follow the checks above.
+
+## Compatibility after cutover
+
 Before adding a setup or changing **On startup** or **On shutdown**, review [version 10 compatibility](../skills/configure-pi-sync/references/configuration.md#legacy-setups-and-upgrades). An older client or daemon cannot read the upgraded private settings file, even for a setup that still uses legacy options. Turning both actions Off does not downgrade the file.
 
 The [legacy daemon guide](./daemon-migration.md) documents old CLI names and diagnostic output. Its daemon startup, handover, restart, and grant instructions do not apply to this release. The new Pi Sync blocks writes when it finds a live or uncertain legacy owner, pending legacy evidence, or a retained unattended grant. Resolve these blocks with compatible legacy tools before cutover. Keep the evidence if you cannot verify a safe exit. Do not restore a stale settings backup over newer bytes, clear a journal, or force a transfer to get past the block.
