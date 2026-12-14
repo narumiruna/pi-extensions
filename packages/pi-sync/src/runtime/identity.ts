@@ -86,13 +86,15 @@ export async function readPrivateRecord(file: string, description: string): Prom
     await handle?.close();
   }
 }
+export class UnverifiedProcessError extends Error {}
+
 export function processExists(pid: number) {
   try {
     process.kill(pid, 0);
     return true;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ESRCH") return false;
-    throw new Error("Cannot verify Pi process presence.");
+    throw new UnverifiedProcessError("Cannot verify Pi process presence.");
   }
 }
 async function readPidNamespace() {
@@ -135,7 +137,7 @@ export async function processExited({ pid, birth }: ProcessIdentity): Promise<bo
       if (current && current.split(":")[1] === namespaces) return current !== birth;
     }
   }
-  throw new Error("Cannot verify Pi process identity.");
+  throw new UnverifiedProcessError("Cannot verify Pi process identity.");
 }
 export async function publishPrivateRecord(paths: RuntimePaths, file: string, value: object) {
   const temporary = path.join(paths.directory, `.${randomUUID()}.json`);
