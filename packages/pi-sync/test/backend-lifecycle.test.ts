@@ -122,6 +122,8 @@ test("replacement cancellation drains an engine-owned still-preparing shutdown p
     const entered = deferred();
     let aborted = false;
     const owner = new AbortController();
+    const options = await shutdownPushOptions();
+    const context = createMockContext({ mode: "rpc" });
     const original = globalThis.fetch;
     globalThis.fetch = ((_input, init) => {
       entered.resolve();
@@ -136,9 +138,8 @@ test("replacement cancellation drains an engine-owned still-preparing shutdown p
         ),
       );
     }) as typeof fetch;
-    const context = createMockContext({ mode: "rpc" });
     const shutdown = pushSessionsOnShutdown(context.ctx, {
-      ...(await shutdownPushOptions()),
+      ...options,
       signal: AbortSignal.any([owner.signal, AbortSignal.timeout(30_000)]),
     });
     void shutdown.catch(() => {});

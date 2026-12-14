@@ -48,6 +48,8 @@ For a [legacy setup](../skills/configure-pi-sync/references/configuration.md#leg
 
 **Check only** cannot change the baseline or transfer files. **Pull only** cannot publish and stops on any unsynced local change. **Push only** cannot apply remote changes locally. **Sync** follows the approved merge policy. Neither shutdown action adds sessions or requires them. Print and JSON skip automatic work. **Off** preserves process registration, active-file protection, and required startup recovery.
 
+If a new remote snapshot has the same selected file hashes as the baseline, startup Pull clears the change notice without reporting a busy window or advancing the baseline. If an automatic transfer fails and requires recovery, show the transfer error with the recovery instructions.
+
 Distinguish waiting for another Pi window from a skipped transfer, a review request, and pending recovery. A startup plan that needs local writes can defer before making changes. It gets at most one fresh attempt at the first eligible `agent_settled` within the original 30 seconds. Shutdown **Sync** must verify exclusive use among registered processes sharing the agent directory. Otherwise it skips without waiting, retrying, or falling back to Push. If a write may have started, preserve the journal and backup and direct the user to [recovery](../skills/configure-pi-sync/references/configuration.md#waiting-skipped-transfers-and-recovery).
 
 ### Debug mode verification

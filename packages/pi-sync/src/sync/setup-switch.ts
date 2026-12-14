@@ -37,7 +37,7 @@ export async function saveOnSwitch(action: OnSwitchAction, signal?: AbortSignal)
   await updateLocalConfig((settings) => ({ ...settings, onSwitch: action }), signal);
 }
 
-export type SetupPullOutcome = "applied" | "cancelled";
+export type SetupPullOutcome = "applied" | "cancelled" | "unchanged";
 
 export interface SetupSwitchResult {
   pullApplied: boolean;

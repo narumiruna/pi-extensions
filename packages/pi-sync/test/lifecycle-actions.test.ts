@@ -4,6 +4,7 @@ import path from "node:path";
 import { test, vi } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
 import { WebDavSyncBackend } from "../src/engine/backends/webdav/webdav-backend.js";
+import { runtimePaths } from "../src/runtime/identity.js";
 import { loadConfig, syncCheckConfigFingerprint } from "../src/settings/config.js";
 import { localConfigPath } from "../src/settings/config-file.js";
 import type { ShutdownAction, StartupAction } from "../src/settings/settings-types.js";
@@ -12,7 +13,7 @@ import { readStateForConfig, statePathForConfig, syncStateFingerprint } from "..
 import { mergeJournalIdentity, readMergeJournal, writeMergeJournal } from "../src/sync/merge-journal.js";
 import { pull, push, syncBoth } from "../src/sync/sync-mutations.js";
 import sync from "../src/sync.js";
-import { snapshot, v3WebDavSettings, withTempHome } from "./helpers.js";
+import { registerFixtureCleanup, snapshot, v3WebDavSettings, withTempHome } from "./helpers.js";
 import { mergeOptions } from "./merge-options.js";
 import { createMergeFixture } from "./merged-sync-fixture.js";
 import { MockWebDavServer } from "./mock-webdav-server.js";
@@ -38,11 +39,11 @@ async function fixture(root: string, onStartup: StartupAction, onShutdown: Shutd
     assert.equal(config.backend.type, "webdav");
     const backend = new WebDavSyncBackend(config.backend);
     const baseline = await readStateForConfig(config);
-    const changeRemote = async () => {
+    const changeRemote = async (content = "incoming") => {
       const head = await backend.readHead();
       assert.ok(head);
       const current = await backend.readSnapshot(head.snapshotRef);
-      const files = snapshot([{ path: "AGENTS.md", content: Buffer.from("incoming") }]).files;
+      const files = snapshot([{ path: "AGENTS.md", content: Buffer.from(content) }]).files;
       await backend.publishSnapshot(regenerateSnapshotIdentity({ ...current, files }), {
         kind: "revision",
         revision: head.revision,
@@ -60,6 +61,11 @@ async function fixture(root: string, onStartup: StartupAction, onShutdown: Shutd
     });
     const completed = observeStartupReport(ctx);
     sync(mock.pi);
+    const { directory } = await runtimePaths(root);
+    registerFixtureCleanup(() => fs.rm(directory, { recursive: true, force: true }));
+    registerFixtureCleanup(async () => {
+      await mock.events.get("session_shutdown")?.[0]?.({ reason: "reload" }, ctx);
+    });
     const start = async () => {
       await mock.events.get("session_start")?.[0]?.({ reason: "startup" }, ctx);
       if (onStartup !== "off" && (mode === "rpc" || mode === "tui")) await completed;
@@ -165,6 +171,51 @@ for (const action of ["push", "sync"] as const)
         }
       }));
 
+test("startup Pull clears the observation when a new remote snapshot has the same selected content", () =>
+  withTempHome(async (root) => {
+    const f = await fixture(root, "pull", "off");
+    try {
+      await f.changeRemote("base");
+      const head = await f.backend.readHead();
+      assert.ok(head);
+      assert.notEqual(head.snapshotId, f.baseline.lastAppliedSnapshot);
+      await f.start();
+      assert.ok(f.storage.requests.some(({ path }) => path.includes("/snapshots/")));
+      assert.ok(f.storage.requests.every(({ method }) => method === "GET"));
+      assert.equal(f.statuses.get("sync"), undefined, JSON.stringify(f.notifications));
+      assert.deepEqual(await readStateForConfig(f.config), f.baseline);
+      assert.equal(await fs.readFile(f.file, "utf8"), "base");
+      await assert.rejects(fs.access(path.join(root, "pi-sync/backups")), { code: "ENOENT" });
+      await f.end("reload");
+    } finally {
+      await f.storage.close();
+    }
+  }));
+
+for (const phase of ["startup", "shutdown"] as const)
+  test(`${phase} Sync reports the publication failure and retains recovery evidence`, () =>
+    withTempHome(async (root) => {
+      const f = await fixture(root, phase === "startup" ? "sync" : "off", phase === "shutdown" ? "sync" : "off");
+      try {
+        await fs.writeFile(f.file, "outgoing");
+        f.storage.options.failLatestPut = true;
+        await f.start();
+        if (phase === "startup") assert.equal(f.statuses.get("sync"), "sync recovery");
+        await f.end("quit");
+        assert.equal(f.headWrites(), 1);
+        const warning = f.notifications.find(({ level }) => level === "warning")?.message ?? "";
+        assert.match(warning, /Transfer failure: .*500/u);
+        assert.match(warning, /Recovery required/u);
+        const journal = await readMergeJournal(f.config);
+        assert.ok(journal);
+        await fs.access(journal.backup);
+        assert.deepEqual(await readStateForConfig(f.config), f.baseline);
+        assert.equal((await f.backend.readHead())?.snapshotId, f.baseline.lastAppliedSnapshot);
+      } finally {
+        await f.storage.close();
+      }
+    }));
+
 for (const scenario of [
   "local only",
   "both changed",
@@ -180,6 +231,7 @@ for (const scenario of [
         if (scenario !== "local only") await f.changeRemote();
         if (scenario === "local only" || scenario === "both changed") await fs.writeFile(f.file, "mine");
         let heads = 0;
+        let revoked = false;
         f.storage.options.beforeRequest = async (request) => {
           if (!request.path.endsWith("/latest.json")) return;
           heads++;
@@ -195,10 +247,12 @@ for (const scenario of [
           if (heads === 3 && scenario === "settings revoked") {
             f.policy.onStartup = "off";
             await f.save();
+            revoked = true;
           }
         };
         await f.start();
         await f.end("reload");
+        if (scenario === "settings revoked") assert.ok(revoked);
         if (scenario === "new file before apply")
           assert.equal(await fs.readFile(path.join(root, "prompts/mine.md"), "utf8"), "mine");
         assert.equal(
@@ -224,9 +278,9 @@ for (const onShutdown of ["push", "sync"] as const) {
         let staged = false;
         f.storage.options.beforeRequest = async ({ method, path }) => {
           if (method === "PUT" && path.includes("/snapshots/")) {
-            staged = true;
             f.policy.onShutdown = "off";
             await f.save();
+            staged = true;
           }
         };
         await f.start();

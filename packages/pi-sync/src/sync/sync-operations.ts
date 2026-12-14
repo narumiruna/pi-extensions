@@ -76,7 +76,7 @@ export async function withTransfer<T>(
         try {
           return await run(owned, input, operations);
         } catch (error) {
-          if (!signal.aborted) await assertAutomaticRecoveryCleared(config);
+          if (!signal.aborted) await assertAutomaticRecoveryCleared(config, error);
           throw error;
         }
       }

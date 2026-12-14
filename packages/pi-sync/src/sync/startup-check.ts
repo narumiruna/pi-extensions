@@ -241,8 +241,8 @@ export function createStartupCheck(
               );
               throwIfAborted(signal);
               if (!isCurrent()) return;
-              if (outcome !== "cancelled") attention.clearObservation();
-              else stopKind = "skipped";
+              if (outcome === "cancelled") stopKind = "unverified";
+              else attention.clearObservation();
               return;
             }
             if (ctx.mode === "rpc") attention.notifyObservation(ctx);
@@ -258,6 +258,13 @@ export function createStartupCheck(
             }
             if (error instanceof AutomaticStop) {
               stopKind = error.kind;
+              if (error.kind === "recovery") {
+                ctx.ui.notify(
+                  `pi-sync automatic transfer stopped: ${safeTerminalText(errorMessage(error))}`,
+                  "warning",
+                );
+                return;
+              }
               if (error.kind === "waiting" && !committed && !signal.aborted) {
                 if (!retryStarted) waiting = "peer";
                 else stopKind = "skipped";

@@ -4,6 +4,7 @@ import { assertNoRetiredRuleJournal } from "../engine/settings/retired-ignore-re
 import type { AnySyncConfig } from "../engine/settings/settings-types.js";
 import { pendingTransactionEntries } from "../engine/snapshot/snapshot-transaction-directory.js";
 import { AutomaticStop } from "./agent-policy.js";
+import { errorMessage } from "./sync-errors.js";
 
 export const LOCAL_RECOVERED_NOTICE =
   "Recovered an interrupted local write. No new transfer ran; review the files before retrying.";
@@ -30,13 +31,16 @@ export async function assertLocalRecoveryCleared() {
     );
 }
 
-export async function assertAutomaticRecoveryCleared(config: AnySyncConfig) {
+export async function assertAutomaticRecoveryCleared(config: AnySyncConfig, transferError?: unknown) {
   const { requireNoMergeJournal } = await import("../engine/sync/merge-journal.js");
   try {
     await assertLocalRecoveryCleared();
     await requireNoMergeJournal(config);
   } catch (cause) {
-    throw new AutomaticStop("recovery", "Recovery required. Keep journals and backups and review /sync.", { cause });
+    const failure = transferError === undefined ? "" : `${errorMessage(transferError)} `;
+    throw new AutomaticStop("recovery", `${failure}Recovery required. Keep journals and backups and review /sync.`, {
+      cause: transferError ?? cause,
+    });
   }
 }
 

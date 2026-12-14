@@ -573,7 +573,7 @@ export async function pull(
   const remoteChanged = hasRemoteChanges(remote, state, config, reviewedProtectedPaths);
   if (options.auto && !remoteChanged) {
     setSyncStatus(ctx, undefined);
-    return "cancelled" as const;
+    return "unchanged" as const;
   }
   if (!action && localChanged && remoteChanged && state.lastAppliedSnapshot && !options.force) {
     throw createSyncDecision({
