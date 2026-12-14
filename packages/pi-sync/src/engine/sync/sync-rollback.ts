@@ -21,7 +21,12 @@ import type { Snapshot } from "../snapshot/snapshot-types.js";
 import { pruneMergeBaselines } from "../state/merge-baseline-store.js";
 import { readStateForConfig, syncStateFingerprint, writeStateForConfig } from "../state/sync-state-store.js";
 import { formatRollbackSummary } from "../ui/sync-format.js";
-import { inspectCaseCleanup, revalidateCaseCleanup, reviewSelectedDeletions } from "./apply-review.js";
+import {
+  captureApplySource,
+  inspectCaseCleanup,
+  revalidateCaseCleanup,
+  reviewSelectedDeletions,
+} from "./apply-review.js";
 import { confirmFieldMigration } from "./field-migration.js";
 import { overlayLocalFields, portableSnapshot, sameLocalFields, validatePortableSnapshot } from "./local-fields.js";
 import { requireNoMergeJournal, retireMergeJournal } from "./merge-journal.js";
@@ -96,7 +101,7 @@ export async function rollback(
     snapshotOptions,
   );
   const remote = portableSnapshot(regenerateSnapshotIdentity(selected), config.localFields);
-  const local = await createSnapshot(config.snapshotIdentity, snapshotOptions);
+  const { local, reviewedSessionDir } = await captureApplySource(config.snapshotIdentity, snapshotOptions);
   const expectedHead = await backend.readHead(options.signal);
   const currentRemote = expectedHead ? await readSnapshotForHead(backend, expectedHead, options.signal) : undefined;
   validateMutation();
@@ -209,6 +214,7 @@ export async function rollback(
     sessionDir: applySessionDir,
     ...applyGuards,
     reviewedDeletions,
+    reviewedSessionDir,
     ...(restorePoint || config.scope === "agent-directory" || sizeLimited ? { reviewedLocal: local } : {}),
     expectedFileHashes: config.localFields?.length
       ? { "settings.json": fileHashMap(local)["settings.json"] ?? null }

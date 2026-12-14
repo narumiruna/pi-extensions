@@ -378,6 +378,8 @@ Do not combine a directory with a child such as `["notes/", "notes/a"]`. If an e
 
 When Pull or rollback removes a selected top-level file, the preview uses its spelling on disk. The backup uses the selected name. For example, `agents.md` can be backed up as `AGENTS.md`. If more than one entry matches, preserve the copies and resolve the conflict before retrying. If a selected file changes while Pi Sync saves the backup for this deletion, review the new contents and retry. Skipping confirmation does not bypass these checks.
 
+If the same transfer changes `sessionDir` and includes sessions, the backup covers the selected sessions in the original directory. Pi Sync checks them for edits. It stops if a selected session in the new directory would be overwritten with different content or deleted.
+
 An empty array is valid.
 It means no useful transfer is selected: **Sync now** reports the condition and does not claim that the setup is up to date.
 Unselected content remains unmanaged locally and is preserved when republishing existing remote snapshots.
@@ -647,7 +649,7 @@ It rejects malformed/partial records, migrations, identity/header changes, dupli
 Loaded session files and their aliases are protected when Pi Sync knows their active paths. This protection does not discover processes that do not register.
 Nothing resumes a pulled conversation.
 
-Partial sync keeps the local and remote versions of unresolved files on their respective sides. Related paths can be withheld together when their independence is uncertain. Treat a partially conflicted settings file or session as a unit. Preserve evidence of an uncertain publication.
+Partial sync keeps the local and remote versions of unresolved files on their respective sides. A conflict under a selected directory such as `notes/` also withholds its other files. Independent changes outside the directory can still sync. Treat a partially conflicted settings file or session as a unit. Preserve evidence of an uncertain publication.
 Older codecs refuse version-3 partial snapshots and older settings readers refuse version 5, so do not collapse state for downgrade.
 
 `/sync conflicts` (also the conditional main **Review unresolved conflicts** action) shows private versions only when requested, in TUI or paginated RPC.

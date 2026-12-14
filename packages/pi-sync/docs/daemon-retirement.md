@@ -14,9 +14,12 @@ Do this for each agent directory that used a daemon. Keep the old installation a
 
 ## A remaining owner lock on Windows
 
-A Windows restart can leave the old daemon's `owner.lock` and identity file on disk. Pi Sync keeps both records. It can recognize a lock from before the restart only if the identity matches the agent directory and Windows reports that the recorded PID is absent. A startup lock, pending recovery, or retained grant still blocks writes.
+A Windows restart can leave `owner.lock` and `identity.json` on disk. Even if the identity matches the agent directory and Windows reports that the recorded PID is absent, Pi Sync can still block writes. Check these records without changing them:
 
-`/sync diff` compares files. It does not repair ownership. If the warning remains, keep the records and follow the checks above.
+- `owner.lock` must be an empty directory created before `identity.json`. Both records need valid file IDs on the same local volume. The identity file must have only one link.
+- The lock's last modification and metadata change must both be more than 30 seconds after the identity file's last metadata change and more than 30 seconds before the estimated Windows boot time. Pi Sync estimates boot time from system uptime.
+
+A startup lock, pending recovery, or retained grant still blocks writes. `/sync diff` does not repair ownership. If the warning remains, keep both records and [verify the old owner](#stop-and-verify-the-old-owner-before-upgrading). Do not change timestamps or empty the lock directory.
 
 ## Compatibility after cutover
 

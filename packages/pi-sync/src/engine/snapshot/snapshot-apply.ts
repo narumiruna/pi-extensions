@@ -17,6 +17,7 @@ import {
   createSnapshot,
   isSessionFilePath,
   isSessionPath,
+  observeSnapshot,
   sessionStorageRoot,
   snapshotIncludesSessions,
   snapshotTarget,
@@ -32,7 +33,7 @@ import {
   type SkippedSnapshotWrite,
 } from "./snapshot-transaction.js";
 import { recheckUnchangedFile, verifyUnchangedFile } from "./snapshot-transaction-images.js";
-import type { Snapshot, SnapshotApplyPlan, SnapshotOptions } from "./snapshot-types.js";
+import type { Snapshot, SnapshotApplyPlan, SnapshotFileHash, SnapshotOptions } from "./snapshot-types.js";
 
 function sha256(value: Buffer) {
   return createHash("sha256").update(value).digest("hex");
@@ -117,6 +118,7 @@ export async function applySnapshot(
     | "expectedFileHashes"
   > & {
     reviewedLocal?: Pick<Snapshot, "files">;
+    reviewedSessionDir?: string;
     reviewedDeletions?: ReadonlyMap<string, SelectedDeletion>;
     onApplyStart?: () => void;
     rejectPendingRecovery?: boolean;
@@ -127,10 +129,14 @@ export async function applySnapshot(
   const root = agentDir();
   if (snapshot.version === 5 && options.scope !== "agent-directory")
     throw new Error("Agent-directory snapshot apply requires the local agent-directory policy.");
-  const sessionDir =
-    options.scope === "agent-directory"
-      ? sessionStorageRoot(root, options.sessionDir ?? (await agentDirectoryConfiguredSessionDir(options.signal, root)))
-      : options.sessionDir;
+  const { reviewedLocal, reviewedSessionDir } = options;
+  let sessionDir = options.sessionDir;
+  if (options.scope === "agent-directory")
+    sessionDir = sessionStorageRoot(
+      root,
+      sessionDir ?? (await agentDirectoryConfiguredSessionDir(options.signal, root)),
+    );
+  else if (reviewedLocal && reviewedSessionDir) sessionDir = sessionStorageRoot(root, sessionDir);
   options.validateMutation?.();
   options = { ...options, sessionDir };
   const excluded = excludedApplyPath(root, options);
@@ -157,8 +163,18 @@ export async function applySnapshot(
     sessionDir,
   });
   const inventory = agentDirectoryInventory(current);
-  if (options.reviewedLocal && !sameReviewedFiles(current, options.reviewedLocal))
-    throw new Error("Reviewed local files changed before apply; reopen the transfer preview.");
+  if (reviewedLocal) {
+    let scanned: SnapshotFileHash[] = current.files;
+    if (reviewedSessionDir && reviewedSessionDir !== sessionDir) {
+      const source = await observeSnapshot({ ...options, include: ["sessions"], sessionDir: reviewedSessionDir });
+      const incoming = fileHashMap(snapshot);
+      if (current.files.some((file) => isSessionPath(file.path) && incoming[file.path] !== file.sha256))
+        throw new Error("The new session directory contains unreviewed sessions; review its contents before applying.");
+      scanned = [...current.files.filter((file) => !isSessionPath(file.path)), ...source.files];
+    }
+    if (!sameReviewedFiles(scanned, reviewedLocal))
+      throw new Error("Reviewed local files changed before apply; reopen the transfer preview.");
+  }
   if (options.scope === "agent-directory") {
     assertAgentDirectorySnapshotBound([
       ...snapshot.files.filter(({ path }) => !protectedRelativePaths.has(path)),
@@ -217,16 +233,15 @@ export async function applySnapshot(
   const skipped = inventory
     ? await preflightSnapshotMutations(root, plan, sessionDir, options, unchangedHashes)
     : undefined;
-  if (options.reviewedLocal || inventory) {
+  if (reviewedLocal || inventory) {
     const images = reviewedSnapshotPreimages(root, sessionDir, current.files, plan, inventory, deletions);
-    const reviewed = options.reviewedLocal;
-    if (reviewed && inventory) {
+    if (reviewedLocal && inventory) {
       const approved = reviewedSnapshotPreimages(
         root,
         sessionDir,
-        reviewed.files,
+        reviewedLocal.files,
         plan,
-        agentDirectoryInventory(reviewed),
+        agentDirectoryInventory(reviewedLocal),
       );
       if ([...images].some(([target, image]) => image !== approved.get(target)))
         throw new Error("Reviewed directory preimage changed before apply; reopen the transfer preview.");
@@ -245,11 +260,10 @@ export async function applySnapshot(
   return appliedFileHashMap(snapshot, current, protectedRelativePaths);
 }
 
-function sameReviewedFiles(scanned: Pick<Snapshot, "files">, reviewed: Pick<Snapshot, "files">) {
-  const hashes = new Map(scanned.files.map((file) => [file.path, file.sha256]));
+function sameReviewedFiles(scanned: SnapshotFileHash[], reviewed: Pick<Snapshot, "files">) {
+  const hashes = new Map(scanned.map((file) => [file.path, file.sha256]));
   return (
-    scanned.files.length === reviewed.files.length &&
-    reviewed.files.every((file) => hashes.get(file.path) === file.sha256)
+    scanned.length === reviewed.files.length && reviewed.files.every((file) => hashes.get(file.path) === file.sha256)
   );
 }
 

@@ -37,7 +37,12 @@ import { formatPullSummary } from "../ui/sync-format.js";
 import { setSyncStatus } from "../ui/sync-status.js";
 import { confirmTransferReview } from "../ui/transfer-review.js";
 import { authorizeAutomatic, requireSyncWriter } from "./agent-policy.js";
-import { inspectCaseCleanup, revalidateCaseCleanup, reviewSelectedDeletions } from "./apply-review.js";
+import {
+  captureApplySource,
+  inspectCaseCleanup,
+  revalidateCaseCleanup,
+  reviewSelectedDeletions,
+} from "./apply-review.js";
 import {
   checkpointDirectionalAction,
   foregroundDirectionalAction,
@@ -514,7 +519,7 @@ export async function pull(
   validateMutation();
   if (initial && initial.sessionDir !== snapshotOptions.sessionDir)
     throw new Error("Pi session storage changed before initial pull; run sync again.");
-  const local = await createSnapshot(config.snapshotIdentity, snapshotOptions);
+  const { local, reviewedSessionDir } = await captureApplySource(config.snapshotIdentity, snapshotOptions);
   validateMutation();
   if (initial && !sameHashes(initial.localHashes, fileHashMap(local)))
     throw new Error("Local bytes changed before initial pull; run sync again.");
@@ -770,6 +775,7 @@ export async function pull(
       sessionDir: applySessionDir,
       ...applyGuards,
       reviewedDeletions,
+      reviewedSessionDir,
       rejectPendingRecovery: options.auto,
       onApplyStart: () => {
         mayHaveApplied = true;
