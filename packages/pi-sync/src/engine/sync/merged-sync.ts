@@ -102,10 +102,10 @@ export async function mergeSync(
   };
   const config = await loadConfig(options.setup);
   validateOwner(config);
+  validateRetryAuthorization(config);
   authorizeAutomatic(ctx, options, config, "sync");
   if (options.auto && resolution) throw new Error("Resolving conflicts requires manual review.");
   const shutdown = options.automaticAction === "shutdown-sync";
-  validateRetryAuthorization(config);
   const configToken = syncCheckConfigFingerprint(config);
   const modelToken = JSON.stringify(ctx.model);
   const sessionRoot =
