@@ -184,8 +184,15 @@ export function inspectLegacyOwner(agentRoot: string): LegacyOwnerStatus {
           state: "live",
           reason: "The legacy Pi Sync daemon is still running. Close older Pi sessions and wait for it to exit.",
         };
-      if (evidence.observe(path.join(runtime, "startup.lock")) || evidence.observe(path.join(runtime, "owner.lock")))
-        return uncertain("A legacy Pi Sync startup or owner lock remains.");
+      if (evidence.observe(path.join(runtime, "startup.lock")))
+        return uncertain("A legacy Pi Sync startup.lock remains.");
+      if (evidence.observe(path.join(runtime, "owner.lock"))) {
+        return uncertain(
+          pid === undefined
+            ? "A legacy Pi Sync owner.lock remains without an owner identity."
+            : "The recorded daemon PID has exited, but the legacy Pi Sync owner.lock remains. Its current owner is unknown.",
+        );
+      }
       if (evidence.observe(path.join(runtime, "upgrade-owner.json")))
         return uncertain("A legacy Pi Sync upgrade or recovery is pending.");
       if (evidence.observe(path.join(runtime, "session-write.json")))
@@ -219,5 +226,5 @@ export function inspectLegacyOwner(agentRoot: string): LegacyOwnerStatus {
 
 export function assertLegacyOwnerAllowsWrite(agentRoot: string): void {
   const status = inspectLegacyOwner(agentRoot);
-  if (!status.allowed) throw new Error(status.reason);
+  if (!status.allowed) throw Object.assign(new Error(status.reason), { code: "PI_SYNC_LEGACY_OWNER" });
 }

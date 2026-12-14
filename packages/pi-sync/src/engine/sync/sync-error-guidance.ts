@@ -5,6 +5,7 @@ export function syncErrorGuidance(error: unknown): string {
   const message = detail.length > 1200 ? `${detail.slice(0, 1200)}… (details truncated)` : detail;
   const code = (error as NodeJS.ErrnoException | undefined)?.code;
   const status = (error as { status?: number } | undefined)?.status;
+  if (code === "PI_SYNC_LEGACY_OWNER") return message;
   let next: string;
   if (code === "ENOSPC") {
     next = "Free disk space for the private pi-sync settings/state directory, then retry.";

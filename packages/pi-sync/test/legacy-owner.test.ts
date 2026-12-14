@@ -1,8 +1,10 @@
+import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { syncErrorGuidance } from "../src/engine/sync/sync-error-guidance.js";
 import { assertLegacyOwnerAllowsWrite, inspectLegacyOwner } from "../src/runtime/legacy-owner.js";
 
 const hooks = vi.hoisted(() => ({
@@ -207,11 +209,18 @@ test.each(["startup.lock", "owner.lock"])("blocks %s with or without an exited P
   expect(inspectLegacyOwner(root)).toMatchObject({
     allowed: false,
     state: "uncertain",
-    reason: expect.stringMatching(/lock remains/),
+    reason: expect.stringContaining(entry === "owner.lock" ? "owner.lock remains without an owner identity" : entry),
   });
   identity();
   simulateExitedPid();
-  expect(() => assertLegacyOwnerAllowsWrite(root)).toThrow(/lock remains/);
+  assert.throws(
+    () => assertLegacyOwnerAllowsWrite(root),
+    (error: Error) => {
+      expect(error.message).toContain(entry === "owner.lock" ? "PID has exited" : entry);
+      expect(syncErrorGuidance(error)).toBe(error.message);
+      return true;
+    },
+  );
   expect(fs.statSync(lock).mtimeMs).toBe(+stale);
 });
 
