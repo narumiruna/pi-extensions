@@ -14,7 +14,7 @@ This matrix describes local settings effects, not proof of remote access. Tests 
 | Switch setup | Explicit target and existing on-switch policy. | Existing switch confirmation and optional pull semantics remain unchanged. | Stale preview is rejected; cancellation does not silently switch. |
 | Remove | Setup or unused connection, local-only confirmation. | Current setup with siblings must first be switched; an in-use connection cannot be removed. Remote history is never deleted. | Remove dependent setups first; the UI does not offer a nonexistent rebind operation. |
 
-Creating a setup or joining an existing remote sets **On startup** and **On shutdown** to **Off**. The save review shows both actions and the whole-file version 10 compatibility warning. Older setups retain their existing behavior. Use **Settings** for a separate [startup and shutdown review](../docs/tui-contract.md#startup-and-shutdown-review) after setup.
+Creating a setup or joining an existing remote sets **On startup** and **On shutdown** to **Off**. The save review shows both actions and the whole-file version 10 compatibility warning. Older setups retain their existing behavior. After setup, select a [startup or shutdown action](../docs/tui-contract.md#startup-and-shutdown-settings) in **Settings** to save it immediately.
 
 Required blank fields, invalid names, duplicates, control characters, unsafe paths, invalid URLs/branches, and unreplaced placeholders retry the current field. Earlier answers remain in the draft. Escape cancels that input/draft. Masked input retains the field after an empty submission and consumes split bracketed paste before submission shortcuts.
 

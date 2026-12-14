@@ -91,11 +91,11 @@ Versions 3–9 use **Automatic sync** (`sync.automatic`, a required boolean) and
 
 The legacy push covers **all selected content**, not just sessions. It can run on new, resume, fork, or quit, but not on `/reload`. Excluding sessions can therefore stop a legacy push. It does not stop an explicit **Push only** action.
 
-Starting Pi, opening Settings, changing unrelated preferences, or converting another setup does not convert a legacy setup. Before adding or converting a setup, close or upgrade older clients sharing this agent directory. The first save that requires version 10 upgrades the **entire private settings file** after review. Older clients cannot read even an unconverted setup in that file. Remote snapshots do not change.
+Starting Pi, opening Settings, changing unrelated preferences, or converting another setup does not convert a legacy setup. Before adding or converting a setup, close or upgrade older clients sharing this agent directory. The first save that requires version 10 upgrades the **entire private settings file**. Older clients cannot read even an unconverted setup in that file. Remote snapshots do not change.
 
-When changing either action for a legacy setup, review both actions, the selected content, the change to quit-only behavior, and the effect on older clients. Cancel to keep the old behavior. **Save both and authorize Push only** allows uploads even if you later deselect sessions. If you do not want any automatic uploads, set **On shutdown** to **Off** first and choose **Off**, **Check only**, or **Pull only** for startup.
+For a legacy setup, the picker shows the other action and warns if saving will upgrade the file. Selecting either action, even its current value, immediately converts this setup and saves both actions. Press Escape in the picker to keep the old behavior. If startup choices include **+ Push only on quit**, selecting one also authorizes uploads on quit even if you later deselect sessions. If you do not want any automatic uploads, set **On shutdown** to **Off** first and choose **Off**, **Check only**, or **Pull only** for startup.
 
-For example, the [WebDAV setup below](#complete-version-10-example) uses the legacy conditional push. After confirming **Check only** and **Push only**, its `sync` object looks like this. The review replaces the legacy fields; it does not add these actions alongside them.
+For example, the [WebDAV setup below](#complete-version-10-example) uses the legacy conditional push. Selecting **On shutdown → Push only** keeps **Check only** at startup and replaces the legacy fields. Its `sync` object then looks like this:
 
 ```json
 {
@@ -118,7 +118,7 @@ Descriptions identify the owner: this setup, all setups on this device, or share
 Simple choices report saving, then a setting-specific confirmation or an error in Pi's notifications. They preserve the selected row and search during refresh and restore the previous value if saving fails.
 Escape closes the screen without undoing successful saves.
 Complex values retain their input/review flows.
-Review the current setup and both actions before saving a change to **On startup** or **On shutdown**.
+Selecting an **On startup** or **On shutdown** action saves immediately without a separate review. For [legacy setups](#legacy-setups-and-upgrades), selecting either action saves both.
 
 The main menu shows cached status separately from transfer, inspection, and management actions. **View differences** (`/sync diff`) reads current file differences only when selected. In TUI, select an entry to inspect one text diff; RPC shows the file summary. It works with Debug mode off and is not a comparison against the last sync.
 **Last applied snapshot** shows an ID, not an application time. The menu shortens long IDs; **History** shows the full IDs.

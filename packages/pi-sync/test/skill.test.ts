@@ -134,7 +134,8 @@ test("skill directs writes to Settings and limits troubleshooting to approved re
   for (const contract of [
     "start with read-only local checks",
     "**On startup** and **On shutdown**",
-    "version 10 compatibility review",
+    "selecting an action saves immediately",
+    "version 10 compatibility warning",
     "name the exact row in **/sync → Settings**",
     "Do not edit `pi-sync.json` with a file tool or script, import internal writers, or call an old daemon",
     "Do not start, stop, replace, or authorize any owner on the user's behalf",

@@ -126,7 +126,7 @@ For local troubleshooting, check `<getAgentDir()>/pi-sync.log` (normally `~/.pi/
 
 ### Startup and shutdown
 
-In **/sync → Settings**, choose two independent actions for the current setup. Both default to **Off**. For example, use **Check only** at startup and **Off** at shutdown to see changes without transferring files. To upload changes only when you quit, use **Off** and **Push only**.
+In **/sync → Settings**, choose two independent actions for the current setup. Both default to **Off**. Selecting an action saves it immediately without starting a transfer. Press Escape in the picker to cancel. For example, use **Check only** at startup and **Off** at shutdown to see changes without transferring files. To upload changes only when you quit, use **Off** and **Push only**.
 
 | Setting | Choice | What Pi Sync does |
 | --- | --- | --- |
@@ -146,7 +146,7 @@ If another Pi uses the same agent directory, startup defers any transfer that ne
 
 Opening `/sync` cancels the wait. Manual two-way sync never queues your approval. Close the other Pi windows and review `/sync diff` before trying again. If a transfer stopped after writing, keep the journal and backups. See [waiting, skipped transfers, and recovery](./skills/configure-pi-sync/references/configuration.md#waiting-skipped-transfers-and-recovery).
 
-**Upgrading:** Existing setups keep their [legacy behavior](./skills/configure-pi-sync/references/configuration.md#legacy-setups-and-upgrades) until you confirm conversion. A legacy push still requires sessions and can also run on new, resume, or fork. Before adding a setup or converting one, close or upgrade older clients using this agent directory. They cannot read any setup in a version 10 settings file. The upgrade does not change remote snapshots.
+**Upgrading:** Existing setups keep their [legacy behavior](./skills/configure-pi-sync/references/configuration.md#legacy-setups-and-upgrades) until you select either action. This saves both actions for that setup. A legacy push requires sessions and can also run on new, resume, or fork. Startup choices marked **+ Push only on quit** also authorize uploads after you deselect sessions. To avoid this, set **On shutdown** to **Off** first. Before adding a setup or converting one, close or upgrade older clients using this agent directory. They cannot read any setup in a version 10 settings file. The upgrade does not change remote snapshots.
 
 <a id="experimental-agent-mode"></a>
 

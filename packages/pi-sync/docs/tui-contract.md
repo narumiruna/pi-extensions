@@ -23,8 +23,8 @@ All settings are private to this device. There are no project overrides. Default
 | Included paths | `sync.include`, explicit array | Current setup | Draft, then exact Save/Discard review; subsequent operations |
 | Compare included paths | `sync.include` | Current setup | Review remote policy and fresh head before save; does not transfer files without explicit Continue |
 | Machine-local fields | `sync.localFields`, absent | Current setup | Input and compatibility review; subsequent snapshots exclude whole settings.json root fields; directional migration required |
-| On startup | `sync.onStartup`, `"off"` | Current setup | Review both actions before saving; next TUI/RPC session start, including new, resume, fork, and reload. Choices: Off, Check only, Pull only, Sync. |
-| On shutdown | `sync.onShutdown`, `"off"` | Current setup | Review both actions before saving; next TUI/RPC quit, not session replacement or reload. Choices: Off, Push only, Sync. |
+| On startup | `sync.onStartup`, `"off"` | Current setup | Save on selection; next TUI/RPC session start, including new, resume, fork, and reload. Choices: Off, Check only, Pull only, Sync. |
+| On shutdown | `sync.onShutdown`, `"off"` | Current setup | Save on selection; next TUI/RPC quit, not session replacement or reload. Choices: Off, Push only, Sync. |
 | On setup switch | `onSwitch`, `ask-before-pull` | All setups | Immediate save; subsequent switches |
 | Storage location | `storage.bucket`, `branch`, `path` as applicable | Current setup | Reviewed save; changes future destination without moving remote history |
 | Manage sync setups | `syncSetups`, `activeSyncSetup` | This device | Existing reviewed catalog flows; replacing/removing the current setup closes its old settings owner |
@@ -40,11 +40,11 @@ Opening foreground Settings cancels and drains startup work. Simple changes repo
 
 Writers queue the complete read-modify-write operation, hold the cross-process lock through validation and same-directory atomic replacement, preserve unknown fields and private permissions, and refuse invalid existing files. UI changes do not replace those writers.
 
-### Startup and shutdown review
+### Startup and shutdown settings
 
-New setups, including **Join an existing remote**, show **Off** for both actions in the setup review. Change either action in **Settings** after setup. Selecting a choice drafts the change. The review shows the setup, destination, scope, session selection, and both actions before saving the pair. Saving never starts a transfer. Cancellation, stale review, or a failed save grants no new permission.
+New setups, including **Join an existing remote**, show **Off** for both actions in the setup review. Change either action in **Settings** after setup. Selecting an action saves it immediately and returns to the same Settings row. There is no separate review. Selecting the current value on an already converted setup does nothing. Cancelling the picker, a stale selection, or a failed save leaves the stored settings unchanged. Saving never starts a transfer.
 
-For a [legacy setup](../skills/configure-pi-sync/references/configuration.md#legacy-setups-and-upgrades), show whether its shutdown push depends on sessions or is disabled. The conditional push can run on new, resume, fork, or quit. Conversion must disclose the change to quit only, the removal of the session requirement, and version 10 compatibility for the whole private settings file. A user must confirm an independent **Push only** even when it matches the displayed legacy value. Do not convert other setups.
+For a [legacy setup](../skills/configure-pi-sync/references/configuration.md#legacy-setups-and-upgrades), show whether its shutdown push depends on sessions or is disabled. The conditional push can run on new, resume, fork, or quit. The picker shows the other action and warns before a whole-file upgrade to version 10. If a legacy push is active, each startup choice includes **+ Push only on quit**. The picker warns that this action no longer requires sessions. Selecting either action, including the current value, converts only this setup and saves both actions together.
 
 **Check only** cannot change the baseline or transfer files. **Pull only** cannot publish and stops on any unsynced local change. **Push only** cannot apply remote changes locally. **Sync** follows the approved merge policy. Neither shutdown action adds sessions or requires them. Print and JSON skip automatic work. **Off** preserves process registration, active-file protection, and required startup recovery.
 
