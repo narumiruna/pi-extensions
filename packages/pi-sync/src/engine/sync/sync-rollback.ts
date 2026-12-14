@@ -209,7 +209,7 @@ export async function rollback(
     sessionDir: applySessionDir,
     ...applyGuards,
     reviewedDeletions,
-    ...(config.scope === "agent-directory" || sizeLimited ? { reviewedLocal: local } : {}),
+    ...(restorePoint || config.scope === "agent-directory" || sizeLimited ? { reviewedLocal: local } : {}),
     expectedFileHashes: config.localFields?.length
       ? { "settings.json": fileHashMap(local)["settings.json"] ?? null }
       : undefined,

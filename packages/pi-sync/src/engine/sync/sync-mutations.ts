@@ -774,7 +774,7 @@ export async function pull(
       onApplyStart: () => {
         mayHaveApplied = true;
       },
-      ...(strict || config.scope === "agent-directory" || sizeLimited ? { reviewedLocal: local } : {}),
+      ...(restorePoint || config.scope === "agent-directory" || sizeLimited ? { reviewedLocal: local } : {}),
       expectedFileHashes: config.localFields?.length
         ? { "settings.json": fileHashMap(local)["settings.json"] ?? null }
         : undefined,

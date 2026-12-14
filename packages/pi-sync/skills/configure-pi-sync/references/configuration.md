@@ -414,7 +414,7 @@ Built-in directories match whole path components: `skills` includes `skills/a`, 
 A trailing slash on a custom path makes it directory-only. For example, `notes/` can receive `notes/a` even if the directory is missing locally. A regular file named `notes` blocks the transfer.
 Do not combine a directory with a child such as `["notes/", "notes/a"]`. If an existing setup reports overlapping paths, select just `notes/` for the entire directory or just `notes/a` for that file. If the remote snapshot itself lists overlapping paths, Pi Sync can read the stored selection but will not apply it. Preserve that history and use a separate empty destination for a corrected setup.
 
-When Pull or rollback removes a selected top-level file, the preview uses its spelling on disk. The backup uses the selected name. For example, `agents.md` can be backed up as `AGENTS.md`. If more than one entry matches, preserve the copies and resolve the conflict before retrying. Skipping confirmation does not bypass this check.
+When Pull or rollback removes a selected top-level file, the preview uses its spelling on disk. The backup uses the selected name. For example, `agents.md` can be backed up as `AGENTS.md`. If more than one entry matches, preserve the copies and resolve the conflict before retrying. If a selected file changes while Pi Sync saves the backup for this deletion, review the new contents and retry. Skipping confirmation does not bypass these checks.
 
 An empty array is valid.
 It means no useful transfer is selected: **Sync now** reports the condition and does not claim that the setup is up to date.

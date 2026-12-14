@@ -19,9 +19,9 @@ import { MemorySyncBackend } from "./memory-sync-backend.js";
 import { mergeOptions } from "./merge-options.js";
 import { caseInsensitiveLookup } from "./snapshot-queue-fixture.js";
 
-async function fixture(root: string, logical = "AGENTS.md", actual = "agents.md") {
+async function fixture(root: string, logical = "AGENTS.md", actual = "agents.md", ...otherPaths: string[]) {
   await fs.mkdir(root, { recursive: true });
-  await fs.writeFile(localConfigPath(), JSON.stringify(v3S3Settings({ include: [logical] })));
+  await fs.writeFile(localConfigPath(), JSON.stringify(v3S3Settings({ include: [logical, ...otherPaths] })));
   const config = await loadConfig();
   const scan = () => createSnapshot(config.snapshotIdentity, config);
   const empty = await scan();
@@ -96,10 +96,15 @@ for (const direction of ["pull", "rollback"] as const) {
 }
 
 for (const direction of ["pull", "rollback"] as const) {
-  for (const change of ["missing", "edited", "backup"] as const)
+  for (const change of ["missing", "edited", "nested", "backup"] as const)
     test(`${direction} --yes refuses a ${change} change during local backup`, () =>
       withTempHome(async (root) => {
-        const f = await fixture(root);
+        const f = await fixture(root, "AGENTS.md", "agents.md", "skills");
+        const nested = path.join(root, "skills/a");
+        if (change === "nested") {
+          await fs.mkdir(path.dirname(nested));
+          await fs.writeFile(nested, "reviewed");
+        }
         const head = await f.backend.readHead();
         const state = await f.state();
         const open = fs.open.bind(fs);
@@ -109,6 +114,7 @@ for (const direction of ["pull", "rollback"] as const) {
           if (!changed && file.endsWith(".json.gz")) {
             if (change === "missing") await fs.unlink(f.target);
             if (change === "edited") await fs.writeFile(f.target, "newer");
+            if (change === "nested") await fs.writeFile(nested, "newer");
             if (change === "backup" && args[1] !== "wx") await fs.writeFile(file, "invalid");
             changed = change !== "backup" || args[1] !== "wx";
           }
@@ -120,6 +126,7 @@ for (const direction of ["pull", "rollback"] as const) {
         } finally {
           spy.mockRestore();
         }
+        if (change === "nested") assert.equal(await fs.readFile(nested, "utf8"), "newer");
         if (change === "missing") await assert.rejects(fs.access(f.target), { code: "ENOENT" });
         else assert.equal(await fs.readFile(f.target, "utf8"), change === "edited" ? "newer" : "original");
         assert.deepEqual(await f.state(), state);
