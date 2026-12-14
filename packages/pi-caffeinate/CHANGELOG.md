@@ -1,5 +1,12 @@
 # @narumitw/pi-caffeinate
 
+## 0.49.23
+
+### Patch Changes
+
+- Updated dependencies [ac1b1ba]
+  - @narumitw/pi-tui-kit@0.78.0
+
 ## 0.49.22
 
 ### Patch Changes

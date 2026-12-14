@@ -1,5 +1,12 @@
 # @narumitw/pi-analytics
 
+## 0.50.10
+
+### Patch Changes
+
+- Updated dependencies [ac1b1ba]
+  - @narumitw/pi-tui-kit@0.78.0
+
 ## 0.50.9
 
 ### Patch Changes

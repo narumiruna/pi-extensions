@@ -1,5 +1,12 @@
 # @narumitw/pi-btw
 
+## 0.67.2
+
+### Patch Changes
+
+- Updated dependencies [ac1b1ba]
+  - @narumitw/pi-tui-kit@0.78.0
+
 ## 0.67.1
 
 ### Patch Changes

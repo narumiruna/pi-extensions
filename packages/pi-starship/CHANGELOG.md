@@ -1,5 +1,12 @@
 # @narumitw/pi-starship
 
+## 0.70.2
+
+### Patch Changes
+
+- Updated dependencies [ac1b1ba]
+  - @narumitw/pi-tui-kit@0.78.0
+
 ## 0.70.1
 
 ### Patch Changes

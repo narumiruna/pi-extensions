@@ -1,5 +1,12 @@
 # @narumitw/pi-sync
 
+## 0.71.6
+
+### Patch Changes
+
+- Updated dependencies [ac1b1ba]
+  - @narumitw/pi-tui-kit@0.78.0
+
 ## 0.71.5
 
 ### Patch Changes

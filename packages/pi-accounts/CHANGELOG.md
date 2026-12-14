@@ -1,5 +1,12 @@
 # @narumitw/pi-accounts
 
+## 0.54.13
+
+### Patch Changes
+
+- Updated dependencies [ac1b1ba]
+  - @narumitw/pi-tui-kit@0.78.0
+
 ## 0.54.12
 
 ### Patch Changes
