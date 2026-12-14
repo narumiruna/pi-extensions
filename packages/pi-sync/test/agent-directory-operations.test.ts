@@ -80,6 +80,7 @@ async function fixture(
   try {
     configureEngineHost({
       root: () => root,
+      hasOtherProcess: async () => false,
       mutate: async (_target, action) => action(),
       review: async () => true,
     });
