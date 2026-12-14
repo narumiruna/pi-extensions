@@ -9,7 +9,7 @@ import { lifecycleActions } from "../settings/lifecycle.js";
 import type { AnySyncConfig } from "../settings/settings-types.js";
 import { withLock } from "../state/lock.js";
 import { withStateDirectoryAccess } from "../state/state-directory.js";
-import { authorizeAutomatic, requireAutomaticWriter } from "./agent-policy.js";
+import { authorizeAutomatic, requireSyncWriter } from "./agent-policy.js";
 import {
   assertAutomaticRecoveryCleared,
   assertLocalRecoveryCleared,
@@ -63,10 +63,10 @@ export async function withTransfer<T>(
           authorizeAutomatic(owned, options, latest, kind);
         };
         validate();
-        if (options.automaticAction === "startup-sync" && lifecycleActions(config).legacy)
+        if (options.automaticAction === "startup-sync" && !options.startupRetry && lifecycleActions(config).legacy)
           await assertLocalRecoveryCleared();
         else await assertAutomaticRecoveryCleared(config);
-        if (options.automaticAction === "shutdown-sync") await requireAutomaticWriter("write");
+        if (options.automaticAction === "shutdown-sync") await requireSyncWriter("write");
         validate(await loadConfigForCheck(undefined, signal));
         input.background = { validate };
         input.onCommit = () => {

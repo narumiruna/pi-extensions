@@ -9,8 +9,25 @@ import {
   createSyncAttentionController,
   observationNeedsAttention,
   observationSummary,
+  showStartupDeferral,
 } from "../src/ui/sync-attention.js";
 import { configureSyncStatus } from "../src/ui/sync-status.js";
+
+test("startup deferral respects the TUI status preference without opening a review", () => {
+  for (const enabled of [true, false]) {
+    const { ctx, statuses, widgets, notifications } = createMockContext({ mode: "tui" });
+    configureSyncStatus(ctx, enabled);
+    const withdraw = showStartupDeferral(ctx);
+    assert.equal(
+      statuses.get("sync"),
+      enabled ? "Sync deferred · another Pi is using this agent directory" : undefined,
+    );
+    withdraw();
+    assert.equal(statuses.get("sync"), undefined);
+    assert.equal(widgets.size, 0);
+    assert.deepEqual(notifications, []);
+  }
+});
 
 const divider = (width: number, collapsed = false) =>
   new HorizontalRule({

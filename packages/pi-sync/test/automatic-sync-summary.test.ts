@@ -65,6 +65,8 @@ for (const agentMode of [false, true])
       assert.match(help, /On shutdown: Off.*Push only.*without replacing local files.*Sync.*registered Pi/u);
       assert.match(help, /only on quit, with or without sessions/u);
       assert.match(help, /Both default to Off/u);
+      assert.match(help, /retry once at an idle event within 30 seconds of deferral/u);
+      assert.match(help, /Manual Sync never queues approval.*\/sync diff/u);
       assert.match(help, /Older clients cannot read any setup.*version 10/u);
       assert.doesNotMatch(help, /Automatic sync:|Startup transfer:/u);
       assert.doesNotMatch([manager.title, help, detail, switchReview].join("\n"), /experimental|agent[ -]mode/i);

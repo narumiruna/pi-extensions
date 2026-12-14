@@ -36,7 +36,7 @@ import { readStateForConfig, syncStateFingerprint, writeStateForConfig } from ".
 import { formatPullSummary } from "../ui/sync-format.js";
 import { setSyncStatus } from "../ui/sync-status.js";
 import { confirmTransferReview } from "../ui/transfer-review.js";
-import { authorizeAutomatic, requireAutomaticWriter } from "./agent-policy.js";
+import { authorizeAutomatic, requireSyncWriter } from "./agent-policy.js";
 import { inspectCaseCleanup, revalidateCaseCleanup } from "./apply-review.js";
 import {
   checkpointDirectionalAction,
@@ -692,7 +692,7 @@ export async function pull(
     await validateActionBoundary?.();
     if (syncStateFingerprint(await readStateForConfig(config)) !== syncStateFingerprint(state))
       throw new Error("Baseline changed before automatic Pull.");
-    await requireAutomaticWriter("startup-preflight");
+    await requireSyncWriter("startup-preflight", validateMutation);
   } else await engineHost().requireExclusiveLocalWriter?.();
   validateMutation();
   const restorePoint = strict ? await backupDirectionalSnapshot(local, options.signal) : undefined;

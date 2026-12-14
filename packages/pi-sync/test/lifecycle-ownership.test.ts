@@ -11,7 +11,7 @@ import { runtimePaths } from "../src/runtime/identity.js";
 import { createSessionPresence } from "../src/runtime/session-presence.js";
 import { loadConfig } from "../src/settings/config.js";
 import { regenerateSnapshotIdentity } from "../src/snapshot/snapshot.js";
-import { readStateForConfig } from "../src/state/sync-state-store.js";
+import { readStateForConfig, statePathForConfig } from "../src/state/sync-state-store.js";
 import { readMergeJournal } from "../src/sync/merge-journal.js";
 import { fileHashMap } from "../src/sync/sync-state.js";
 import sync from "../src/sync.js";
@@ -209,6 +209,60 @@ async function startSync(inject?: () => () => void, action: "pull" | "sync" = "s
   }
 }
 
+test("a second RPC startup defers without a modal or publication and foreground review cancels it", async () => {
+  const head = await changeRemote();
+  await configure(f, "sync", "off");
+  const peer = f.connect();
+  const finished = new Promise<void>((resolve, reject) => {
+    const remove = peer.onRecord((record) => {
+      if (record.type === "fixture_error") reject(new Error(String(record.error)));
+      if (record.method === "notify" && String(record.message).startsWith("pi-sync debug: background startup")) {
+        remove();
+        resolve();
+      }
+    });
+  });
+  await peer.start();
+  await finished;
+  const notices = peer.records.filter(
+    ({ method, message }) => method === "notify" && !String(message).startsWith("pi-sync debug:"),
+  );
+  assert.deepEqual(
+    notices.map(({ message, notifyType }) => [message, notifyType]),
+    [["Sync deferred · another Pi is using this agent directory", "info"]],
+  );
+  assert.ok(!peer.records.some(({ method }) => method === "confirm" || method === "select"));
+  await assertUntouched();
+  await peer.command("/sync help", () => false);
+  await f.writer.close();
+  const count = f.storage.requests.length;
+  await peer.prompt("ok");
+  await peer.close();
+  assert.equal(f.storage.requests.length, count);
+  assert.deepEqual(await f.backend.readHead(), head);
+  assert.equal(f.requests.length, 1);
+  assert.deepEqual(await readStateForConfig(f.config), f.baseline);
+});
+
+test("a manual mixed Sync with a second RPC process refuses before publication and requires fresh review", async () => {
+  await configure(f, "off", "off");
+  const head = await changeRemote();
+  const peer = f.connect();
+  await peer.start();
+  const start = f.writer.records.length;
+  await f.writer.command("/sync sync --yes", () => false);
+  assert.equal(puts("/latest.json"), 0);
+  await assertUntouched();
+  const notice = f.writer.records
+    .slice(start)
+    .find(({ method, notifyType }) => method === "notify" && notifyType === "error");
+  assert.match(String(notice?.message), /Another Pi process.*Close.*\/sync diff/u);
+  await peer.close();
+  await f.writer.call({ type: "get_state" });
+  assert.deepEqual(await f.backend.readHead(), head);
+  await assertUntouched();
+});
+
 test("a startup Pull waits before backup and rereads local changes at the next eligible event", async () => {
   await fs.writeFile(path.join(f.agent, "AGENTS.md"), base["AGENTS.md"]);
   const head = await changeRemote();
@@ -244,12 +298,41 @@ test("a peer defers the whole mixed startup Sync before writing, then settled re
     assert.deepEqual(await f.backend.readHead(), previous);
     await emit("agent_start");
     await f.writer.close();
-    const fresh = { ...merged, "AGENTS.md": "later edit\n" };
+    const newer = { ...remote, "prompts/b.md": "later remote edit\n" };
+    const before = await f.backend.readSnapshot(previous.snapshotRef);
+    await f.backend.publishSnapshot(regenerateSnapshotIdentity({ ...before, files: image(newer).files }), {
+      kind: "revision",
+      revision: previous.revision,
+    });
+    f.storage.requests.length = 0;
+    const fresh = { ...newer, "AGENTS.md": "later edit\n" };
     await fs.writeFile(path.join(f.agent, "AGENTS.md"), fresh["AGENTS.md"]);
     const retry = observeCheckCompletion(ctx);
     await emit("agent_settled");
     await retry.completed;
     await assertSynced(fresh);
+  } finally {
+    await emit("session_shutdown");
+  }
+});
+
+test("a startup retry never reuses a baseline removed during the wait", async () => {
+  const head = await changeRemote();
+  const { ctx, emit, statuses } = await startSync();
+  try {
+    assert.equal(statuses.get("sync"), "sync waiting");
+    await f.writer.close();
+    await fs.unlink(statePathForConfig(f.config));
+    const retry = observeStartupReport(ctx);
+    await emit("agent_settled");
+    await retry;
+    assert.equal(statuses.get("sync"), "sync ⇕");
+    assert.equal(puts("/snapshots/"), 0);
+    assert.equal(puts("/latest.json"), 0);
+    assert.deepEqual(await f.backend.readHead(), head);
+    await assert.rejects(fs.access(statePathForConfig(f.config)), { code: "ENOENT" });
+    assert.equal(await readMergeJournal(f.config), undefined);
+    await assertLocal(local);
   } finally {
     await emit("session_shutdown");
   }
@@ -263,9 +346,9 @@ test("an unknown record cancels a deferred startup Sync without another transfer
     await f.writer.close();
     const { file } = await unknownRecord();
     const count = f.storage.requests.length;
-    const retry = observeCheckCompletion(ctx);
+    const retry = observeStartupReport(ctx);
     await emit("agent_settled");
-    await retry.completed;
+    await retry;
     assert.equal(statuses.get("sync"), "sync skipped");
     await fs.unlink(file);
     await emit("agent_settled");
@@ -366,6 +449,45 @@ for (const phase of ["before", "after"] as const) {
     await recover(local, phase === "after" ? "apply" : "retire");
   });
 }
+
+test("a late peer blocks the first local write after the retry publishes, without a third attempt", async () => {
+  await changeRemote();
+  const { ctx, emit, statuses } = await startSync();
+  const host = engineHost();
+  const protect = host.protectSessionWrite;
+  assert.ok(protect);
+  let peer: SyncRpc | undefined;
+  let writes = 0;
+  try {
+    assert.equal(statuses.get("sync"), "sync waiting");
+    await f.writer.close();
+    configureEngineHost({
+      ...host,
+      async protectSessionWrite(targets, action) {
+        writes++;
+        assert.equal(puts("/latest.json"), 1);
+        peer = f.connect();
+        await peer.start();
+        return protect(targets, action);
+      },
+    });
+    const retry = observeStartupReport(ctx);
+    await emit("agent_settled");
+    await retry;
+    assert.equal(writes, 1);
+    assert.ok(peer);
+    assert.equal(statuses.get("sync"), "sync recovery");
+    await peer.close();
+    const requests = f.storage.requests.length;
+    await emit("agent_settled");
+    assert.equal(statuses.get("sync"), "sync recovery");
+    assert.equal(f.storage.requests.length, requests);
+  } finally {
+    configureEngineHost(host);
+    await emit("session_shutdown");
+  }
+  await recover(local, "apply");
+});
 
 for (const interruption of ["a late Pi", "an I/O failure"] as const) {
   test(`${interruption} at the second startup write leaves partial apply for foreground recovery`, async () => {

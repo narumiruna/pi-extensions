@@ -7,6 +7,7 @@ import { loadConfig } from "../src/settings/config.js";
 import { localConfigPath } from "../src/settings/config-file.js";
 import { updateSyncSetup } from "../src/settings/settings-management.js";
 import { readLocalConfigObject } from "../src/settings/settings-store.js";
+import { AutomaticStop } from "../src/sync/agent-policy.js";
 
 let sync: typeof import("../src/sync-extension.js")["default"];
 
@@ -90,6 +91,41 @@ test("busy startup queues one attempt until agent_settled, not agent_end", async
     assert.equal(transfers, 1);
     await mock.events.get("session_shutdown")?.[0]?.({ reason: "reload" }, context.ctx);
   }));
+
+for (const boundary of ["foreground", "reload", "switch", "quit"] as const)
+  test(`${boundary} withdraws a pending startup deferral before a later idle event`, () =>
+    withTempHome(async (root) => {
+      await configure(root);
+      const mock = createMockPi();
+      let transfers = 0;
+      sync(mock.pi, {
+        loadSyncInspection: async () => ({
+          inspectSync: (config) => inspectionFixture(config, { remoteChanged: true }),
+        }),
+        loadSyncOperations: async () => ({
+          ...(await import("../src/sync/sync-operations.js")),
+          syncBoth: async () => {
+            transfers++;
+            throw new AutomaticStop("waiting", "peer");
+          },
+        }),
+      });
+      const { ctx, statuses, notifications } = createMockContext({ mode: "rpc" });
+      const done = observeCheckCompletion(ctx);
+      await mock.events.get("session_start")?.[0]?.({}, ctx);
+      await done.completed;
+      assert.equal(statuses.get("sync"), "sync waiting");
+      if (boundary === "foreground") await mock.commands.get("sync")?.handler("help", ctx);
+      else if (boundary === "switch") await mock.events.get("session_before_switch")?.[0]?.({}, ctx);
+      else await mock.events.get("session_shutdown")?.[0]?.({ reason: boundary }, ctx);
+      const remaining = boundary === "foreground" ? "sync ⇣" : undefined;
+      assert.equal(statuses.get("sync"), remaining);
+      await mock.events.get("agent_settled")?.[0]?.({}, ctx);
+      assert.equal(statuses.get("sync"), remaining);
+      await mock.events.get("session_shutdown")?.[0]?.({ reason: "reload" }, ctx);
+      assert.equal(transfers, 1);
+      assert.equal(notifications.filter(({ message }) => message.startsWith("Sync deferred")).length, 1);
+    }));
 
 for (const event of ["foreground", "agent_start", "replacement", "shutdown"] as const)
   test(`${event} cancels and drains automatic work before continuing`, async () =>

@@ -142,7 +142,9 @@ These actions run in TUI and RPC only. Session starts include new, resume, fork,
 
 Before enabling automatic transfers, review a manual sync to establish a baseline and match the content rules. Automatic transfers can replace or delete selected files without a prompt. They never reload resources. If you need to verify a transfer, run it before quitting: Pi can exit before shutdown work finishes. After a transfer, reload or restart when ready and explicitly resume newly pulled conversations.
 
-If another Pi window would block local writes, startup can defer the whole transfer and try once more when Pi next becomes idle, within the original 30 seconds. Closing a window does not guarantee a retry. If a transfer stopped after writing, keep the journal and backups. See [waiting, skipped transfers, and recovery](./skills/configure-pi-sync/references/configuration.md#waiting-skipped-transfers-and-recovery).
+If another Pi uses the same agent directory, startup defers any transfer that needs local writes **before** publishing or backing up. Upload-only plans can still run. For 30 seconds after deferral, the first eligible idle event in the same session can start one fresh attempt. Closing a window does not trigger a retry by itself.
+
+Opening `/sync` cancels the wait. Manual two-way sync never queues your approval. Close the other Pi windows and review `/sync diff` before trying again. If a transfer stopped after writing, keep the journal and backups. See [waiting, skipped transfers, and recovery](./skills/configure-pi-sync/references/configuration.md#waiting-skipped-transfers-and-recovery).
 
 **Upgrading:** Existing setups keep their [legacy behavior](./skills/configure-pi-sync/references/configuration.md#legacy-setups-and-upgrades) until you confirm conversion. A legacy push still requires sessions and can also run on new, resume, or fork. Before adding a setup or converting one, close or upgrade older clients using this agent directory. They cannot read any setup in a version 10 settings file. The upgrade does not change remote snapshots.
 

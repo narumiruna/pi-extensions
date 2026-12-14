@@ -1,0 +1,168 @@
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { test, vi } from "vitest";
+import { SyncBackendConflictError } from "../src/backends/sync-backend.js";
+import { configureEngineHost, engineHost } from "../src/engine/host.js";
+import { localConfigPath } from "../src/settings/config-file.js";
+import { readStateForConfig, syncStateFingerprint } from "../src/state/sync-state-store.js";
+import { AutomaticStop } from "../src/sync/agent-policy.js";
+import { conflictDirectory } from "../src/sync/conflict-artifacts.js";
+import { mergeJournalIdentity, readMergeJournal, writeMergeJournal } from "../src/sync/merge-journal.js";
+import { syncBoth } from "../src/sync/sync-mutations.js";
+import { withTransfer } from "../src/sync/sync-operations.js";
+import { withTempHome } from "./helpers.js";
+import { startupSyncOptions } from "./merge-options.js";
+import { createMergeFixture, mergeOptions } from "./merged-sync-fixture.js";
+import { fixture, options, publish } from "./partial-sync-fixture.js";
+
+async function prepare(root: string, apply: boolean, publish: boolean) {
+  const f = await createMergeFixture(root);
+  const settings = JSON.parse(await fs.readFile(localConfigPath(), "utf8"));
+  settings.syncSetups.home.sync.automaticTransfer = true;
+  await fs.writeFile(localConfigPath(), JSON.stringify(settings));
+  if (apply) await f.remoteEdit("AGENTS.md", "remote\n");
+  if (publish) await fs.writeFile(path.join(root, "settings.json"), '{"local":true}\n');
+  const head = await f.backend.readHead();
+  const state = await readStateForConfig(f.config);
+  const commits = vi.fn();
+  const publication = vi.spyOn(f.backend, "publishSnapshot");
+  const run = async (auto: boolean, signal?: AbortSignal) =>
+    syncBoth(
+      f.ctx,
+      { ...(auto ? await startupSyncOptions() : mergeOptions), onCommit: commits, signal },
+      () => f.backend,
+    );
+  async function untouched() {
+    assert.equal(commits.mock.calls.length, 0);
+    assert.equal(publication.mock.calls.length, 0);
+    assert.deepEqual(await f.backend.readHead(), head);
+    assert.deepEqual(await readStateForConfig(f.config), state);
+    assert.equal(await readMergeJournal(f.config), undefined);
+    assert.equal(await fs.readFile(path.join(root, "AGENTS.md"), "utf8"), "original instructions\n");
+    await assert.rejects(fs.access(conflictDirectory(f.config)), { code: "ENOENT" });
+    for (const name of ["backups", "transactions"])
+      await assert.rejects(fs.access(path.join(root, "pi-sync", name)), { code: "ENOENT" });
+  }
+  return { ...f, run, untouched, publication, commits, state };
+}
+
+for (const auto of [false, true])
+  for (const apply of [false, true])
+    for (const publish of [false, true])
+      for (const peer of [false, true])
+        test(`fresh merge preflight: auto=${auto} apply=${apply} publish=${publish} peer=${peer}`, () =>
+          withTempHome(async (root) => {
+            const f = await prepare(root, apply, publish);
+            const probe = vi.fn(async () => peer);
+            configureEngineHost({ ...engineHost(), hasOtherProcess: probe });
+            if (apply && peer) {
+              await assert.rejects(f.run(auto), (error: unknown) => {
+                if (auto) assert.ok(error instanceof AutomaticStop && error.kind === "waiting");
+                else assert.match(String(error), /Another Pi process.*Close.*\/sync diff/u);
+                return true;
+              });
+              await f.untouched();
+            } else {
+              assert.equal(await f.run(auto), "applied");
+              assert.equal(f.publication.mock.calls.length, Number(publish));
+              assert.equal(
+                await fs.readFile(path.join(root, "AGENTS.md"), "utf8"),
+                apply ? "remote\n" : "original instructions\n",
+              );
+              assert.equal(
+                (await readStateForConfig(f.config)).lastAppliedSnapshot,
+                (await f.backend.readHead())?.snapshotId,
+              );
+            }
+            assert.equal(probe.mock.calls.length, Number(apply));
+          }));
+
+test("a blocked partial merge cannot persist withheld groups before preflight", () =>
+  withTempHome(async (root) => {
+    const f = await fixture(root);
+    await fs.writeFile(path.join(root, "AGENTS.md"), "LOCAL\nb\nc\n");
+    await publish(f, { "AGENTS.md": "REMOTE\nb\nc\n", "prompts/safe.md": "incoming\n" });
+    const head = await f.backend.readHead();
+    configureEngineHost({ ...engineHost(), hasOtherProcess: async () => true });
+    await assert.rejects(
+      syncBoth(f.context.ctx, options, () => f.backend),
+      /Another Pi process/,
+    );
+    assert.deepEqual(await readStateForConfig(f.config), f.state);
+    assert.deepEqual(await f.backend.readHead(), head);
+    assert.equal(await readMergeJournal(f.config), undefined);
+    await assert.rejects(fs.access(conflictDirectory(f.config)), { code: "ENOENT" });
+  }));
+
+for (const boundary of ["missing", "unknown", "cancelled"] as const)
+  test(`merge presence cannot authorize or defer on ${boundary} preflight`, () =>
+    withTempHome(async (root) => {
+      const f = await prepare(root, true, true);
+      const controller = new AbortController();
+      const probe = async () => {
+        if (boundary === "unknown") throw new Error("Another Pi process uses this agent directory.");
+        controller.abort();
+        return true;
+      };
+      configureEngineHost({ ...engineHost(), hasOtherProcess: boundary === "missing" ? undefined : probe });
+      await assert.rejects(f.run(true, controller.signal), (error: unknown) => {
+        if (boundary === "cancelled") assert.equal(error, controller.signal.reason);
+        else assert.ok(error instanceof AutomaticStop && error.kind === "unverified");
+        return true;
+      });
+      await f.untouched();
+    }));
+
+for (const boundary of ["before lock", "after lock"] as const)
+  test(`legacy startup retry refuses a recoverable journal inserted ${boundary}`, () =>
+    withTempHome(async (root) => {
+      const f = await prepare(root, true, false);
+      const head = await f.backend.readHead();
+      assert.ok(head);
+      const after = await f.backend.readSnapshot(head.snapshotRef);
+      const journal = {
+        version: 1 as const,
+        identity: mergeJournalIdentity(f.config, f.backend.identity),
+        before: f.base,
+        after,
+        upload: after,
+        expectedHead: head,
+        committedHead: head,
+        applyOnly: true as const,
+        backup: "retained-private-backup",
+        stateIdentity: syncStateFingerprint(f.state),
+      };
+      const options = { ...(await startupSyncOptions()), startupRetry: true };
+      if (boundary === "before lock") await writeMergeJournal(f.config, journal);
+      let entered = false;
+      await assert.rejects(
+        withTransfer(f.ctx, "sync", options, async (owned, input) => {
+          entered = true;
+          if (boundary === "after lock") await writeMergeJournal(f.config, journal);
+          return syncBoth(owned, input, () => f.backend);
+        }),
+        (error: unknown) => error instanceof AutomaticStop && error.kind === "recovery",
+      );
+      assert.equal(entered, boundary === "after lock");
+      assert.deepEqual(await readMergeJournal(f.config), journal);
+      assert.deepEqual(await readStateForConfig(f.config), f.state);
+      assert.equal(f.publication.mock.calls.length, 0);
+      assert.equal(await fs.readFile(path.join(root, "AGENTS.md"), "utf8"), "original instructions\n");
+    }));
+
+for (const auto of [false, true])
+  test(`a peer after a backend conflict cannot defer an earlier attempt (auto=${auto})`, () =>
+    withTempHome(async (root) => {
+      const f = await prepare(root, true, true);
+      const probe = vi.fn(async () => f.publication.mock.calls.length > 0);
+      configureEngineHost({ ...engineHost(), hasOtherProcess: probe });
+      f.publication.mockRejectedValueOnce(new SyncBackendConflictError("head advanced"));
+      await assert.rejects(f.run(auto), auto ? /Remote changed before commit/ : /Another Pi process.*\/sync diff/u);
+      assert.equal(probe.mock.calls.length, auto ? 1 : 2);
+      assert.equal(f.publication.mock.calls.length, 1);
+      assert.equal(f.commits.mock.calls.length, 0);
+      assert.deepEqual(await readStateForConfig(f.config), f.state);
+      assert.equal(await readMergeJournal(f.config), undefined);
+      assert.equal((await fs.readdir(path.join(root, "pi-sync", "backups"))).length, 1);
+    }));
