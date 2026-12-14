@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, test } from "vitest";
 import { npmInvocation } from "../scripts/npm-invocation.mjs";
+import { fixtureChangesetConfig } from "./changesets-fixture.js";
 
 const repositoryRoot = process.cwd();
 const kitName = "@narumitw/pi-tui-kit";
@@ -89,8 +90,7 @@ describe("Version PR command with an unpublished npm workspace Kit", { concurren
       version: "1.2.3",
       dependencies: { [kitName]: "^0.9998.1" },
     });
-    mkdirSync(path.join(fixture, ".changeset"));
-    copyFileSync(path.join(repositoryRoot, ".changeset/config.json"), path.join(fixture, ".changeset/config.json"));
+    writeJson(".changeset/config.json", fixtureChangesetConfig());
     copyFileSync(path.join(repositoryRoot, ".npmrc"), path.join(fixture, ".npmrc"));
     writeFileSync(path.join(fixture, ".changeset/kit.md"), `---\n"${kitName}": minor\n---\n\nAdd a Kit API.\n`);
     await npm(["install", "--package-lock-only", "--ignore-scripts"]);

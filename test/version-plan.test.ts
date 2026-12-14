@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, test } from "vitest";
+import { fixtureChangesetConfig } from "./changesets-fixture.js";
 
 const repositoryRoot = process.cwd();
 const cli = path.join(repositoryRoot, "node_modules/@changesets/cli/bin.js");
@@ -29,7 +30,7 @@ function fixture({ privateVersion = false, ignored = false, versionless = false,
     mkdirSync(path.dirname(filename), { recursive: true });
     writeFileSync(filename, `${JSON.stringify(value)}\n`);
   };
-  const config = JSON.parse(readFileSync(path.join(repositoryRoot, ".changeset/config.json"), "utf8"));
+  const config = fixtureChangesetConfig();
   writeJson("package.json", { name: "fixture-root", private: true, workspaces: ["packages/*"] });
   writeJson("package-lock.json", { lockfileVersion: 3 });
   writeJson("packages/public/package.json", {
@@ -117,6 +118,26 @@ for (const scenario of [
     if (!scenario.expected) assert.match(result.stdout, /No package versions would change/u);
   });
 }
+
+test("version links a committed changeset offline and preserves older changelog entries", () => {
+  const repository = fixture();
+  repository.changeset("credit", [publicName]);
+  repository.git("add", ".changeset/credit.md");
+  repository.git("commit", "--quiet", "-m", "Add a changeset");
+  const sha = repository.git("rev-parse", "HEAD").trim();
+  const changelog = path.join(repository.cwd, "packages/public/CHANGELOG.md");
+  const previous = "## 1.0.0\n\n- abcdef0: Existing entry.\n";
+  writeFileSync(changelog, `# ${publicName}\n\n${previous}`);
+  execFileSync(process.execPath, [cli, "version"], {
+    cwd: repository.cwd,
+    env: { ...process.env, GITHUB_TOKEN: "" },
+    stdio: "pipe",
+  });
+  const content = readFileSync(changelog, "utf8");
+  const link = `[\`${sha.slice(0, 7)}\`](https://github.com/narumiruna/pi-extensions/commit/${sha})`;
+  assert.ok(content.includes(`- Test release. (${link})`), content);
+  assert.ok(content.endsWith(previous), content);
+});
 
 test("private-only changesets reproduce the successful no-op version command behind PR 1828", () => {
   const repository = fixture();
