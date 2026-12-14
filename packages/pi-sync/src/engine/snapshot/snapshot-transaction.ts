@@ -341,7 +341,10 @@ export async function recoverSnapshotTransactionsOnStartup(options: TransactionO
 }
 
 export async function recoverPendingSnapshotTransactions(options: TransactionOptions = {}) {
-  for (const entry of (await pendingTransactionEntries()).sort((a, b) => a.name.localeCompare(b.name))) {
+  const entries = await pendingTransactionEntries();
+  if (options.rejectPendingRecovery && entries.length)
+    throw new Error("A pending local transaction must be reconciled separately. Preserve recovery evidence.");
+  for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
     if (!entry.isDirectory()) continue;
     const directory = path.join(transactionRoot(), entry.name);
     let journal: TransactionJournal;

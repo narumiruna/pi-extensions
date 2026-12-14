@@ -14,6 +14,7 @@ import { fileHashMap } from "../src/sync/sync-state.js";
 import { agentContext, selectRemote } from "./agent-test-helpers.js";
 import { withTempHome } from "./helpers.js";
 import type { MemorySyncBackend } from "./memory-sync-backend.js";
+import { startupSyncOptions } from "./merge-options.js";
 import { createMergeFixture, mergeOptions } from "./merged-sync-fixture.js";
 
 function weakBackend(backend: MemorySyncBackend): SyncBackend {
@@ -77,7 +78,7 @@ for (const auto of [false, true]) {
         const publish = vi.spyOn(f.backend, "publishSnapshot");
         const weak = weakBackend(f.backend);
         const mock = agentContext(selectRemote);
-        const options = { ...mergeOptions, auto };
+        const options = auto ? await startupSyncOptions() : mergeOptions;
         const result = await withStateDirectoryAccess(() =>
           withAgentSyncLock(mock.ctx, options, (current) => syncBoth(mock.ctx, current, () => weak)),
         );
@@ -99,7 +100,7 @@ for (const auto of [false, true]) {
       }));
 
   if (auto)
-    test(`Startup transfer rejects a new transfer on weak backend`, async () =>
+    test(`Startup Sync rejects a new transfer on weak backend`, async () =>
       withTempHome(async (agentDir) => {
         const f = await createMergeFixture(agentDir);
         const config = await enable();
@@ -110,7 +111,7 @@ for (const auto of [false, true]) {
         const publish = vi.spyOn(f.backend, "publishSnapshot");
         const weak = weakBackend(f.backend);
         const mock = agentContext(selectRemote);
-        const options = { ...mergeOptions, auto };
+        const options = auto ? await startupSyncOptions() : mergeOptions;
         await assert.rejects(
           withStateDirectoryAccess(() =>
             withAgentSyncLock(mock.ctx, options, (current) => syncBoth(mock.ctx, current, () => weak)),

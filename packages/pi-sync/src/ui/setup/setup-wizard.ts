@@ -11,7 +11,7 @@ export async function showSetupWizard(ctx: ExtensionCommandContext, signal?: Abo
   if (ctx.mode !== "tui") {
     if (ctx.hasUI)
       ctx.ui.notify(
-        `Guided sync setup requires TUI mode for masked credential input. Create settings in ${safeTerminalText(localConfigPath())} (version 7 for agent-directory scope).`,
+        `Guided sync setup requires TUI mode for masked credential input. Create settings in ${safeTerminalText(localConfigPath())} (settings version 10 with sync.onStartup and sync.onShutdown both set to "off").`,
         "warning",
       );
     return false;

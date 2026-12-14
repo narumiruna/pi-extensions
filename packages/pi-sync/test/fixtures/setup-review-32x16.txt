@@ -7,7 +7,7 @@ Sync setup: team-archive-team-ar
 chive-team-archive-team-archive-
 team-archive-team-archive-team-a
 rchive-team-archive-
-1-4/73
+1-4/74
 ↑/↓ navigate • enter Save setup
 • esc back • ctrl+c close
 ────────────────────────────────
@@ -22,7 +22,7 @@ Credentials: stored privately (v
 alues hidden)
 Saves local settings only. No re
 mote data is changed.
-70-73/73
+71-74/74
 ↑/↓ navigate • enter Save setup
 • esc back • ctrl+c close
 ────────────────────────────────

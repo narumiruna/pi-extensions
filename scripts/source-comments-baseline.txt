@@ -1678,11 +1678,9 @@
 "packages/pi-sync/src/sync/startup-check.ts"	298d9eb854e08da0bfa14c267bd128ca93c2790c8e9f8f97dcdb1039b2bcb494
 "packages/pi-sync/src/sync/startup-check.ts"	3549f5464e2d82dd91d703d5df097ad8254349acce48b1387af59e2e92c5952c
 "packages/pi-sync/src/sync/startup-check.ts"	52bcdad54518ad3aaf93a4c269adea22ae6ffcce483ba5394bbd3c3963c63ca4
-"packages/pi-sync/src/sync/startup-check.ts"	59b9e40d77c3dee110b01f9a56c775a650b81fd076d3e44b42b22d3c62d9039d
 "packages/pi-sync/src/sync/startup-check.ts"	873b700be576c6f3892f18239db14528b92f7d518e36ae148d5de112036a5048
 "packages/pi-sync/src/sync/startup-check.ts"	9886bad29a2259aee972446d855485a06bcf36267491cd2ad5218787e69af623
 "packages/pi-sync/src/types.ts"	03f236260570cd8419472bdafc5ebbe667e79f3158726d22a5f3de142e9fefa0
-"packages/pi-sync/src/ui/automatic-sync-summary.ts"	185c8249889f16d65d13c85a5b51d25bb9bdca37bdf4a00f1dce9c6128446e14
 "packages/pi-sync/src/ui/cancellable-operation.ts"	164d413e9dddef277f90418c97d8a88486c460933e4d53028868498d1c2d620e
 "packages/pi-sync/src/ui/cancellable-operation.ts"	73a2acca35373c8c4473b38f6fc0e78e72d3fca0dd80c8d8aabcc240545fdbdd
 "packages/pi-sync/src/ui/cancellable-operation.ts"	7ce7f2792b2eda94ec7602420db7ce916fa7941a05e64fccda43b87df18ad55a

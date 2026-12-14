@@ -8,6 +8,7 @@ import { throwIfAborted } from "../sync/signals.js";
 import { syncErrorGuidance } from "../sync/sync-error-guidance.js";
 import { captureMutationOwner } from "../sync/sync-local.js";
 import { syncIncludeSelection, syncSessionsSelected } from "../sync/sync-policy.js";
+import { lifecycleDetails } from "./automatic-sync-summary.js";
 import { safeTerminalText } from "./terminal-text.js";
 
 export async function hasAnotherSwitchableSetup(
@@ -207,11 +208,10 @@ async function loadSetupMenuState(selectedName: string | undefined, signal?: Abo
         ? `Sync scope: Pi agent directory · ${config.exclude?.length ?? 0} exclusions · ${config.reinclude?.length ?? 0} exceptions`
         : `Included content: ${selection.builtIns.length} built-in groups · ${selection.custom.length} extra paths`,
       `Sessions: ${syncSessionsSelected(config) ? "On — privacy-sensitive" : "Off"}`,
-      `Automatic sync: ${config.automatic ? "On" : "Off"}`,
-      `Automatic transfer at startup: ${config.automaticTransfer ? "On — may upload, replace, or delete selected files; no reload" : "Off"}`,
+      ...lifecycleDetails(config),
       isCurrent
-        ? "Edit included content and automatic sync in /sync → Settings."
-        : "To edit included content or automatic sync, make this setup current, then open /sync → Settings.",
+        ? "Edit included content and startup or shutdown actions in /sync → Settings."
+        : "To edit included content or startup and shutdown actions, make this setup current, then open /sync → Settings.",
     ];
   } catch (error) {
     valid = false;

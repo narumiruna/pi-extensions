@@ -16,7 +16,7 @@ import { RemoteSelectionMismatchError, selectionForSnapshot } from "../src/sync/
 import { agentContext, selectRemote } from "./agent-test-helpers.js";
 import { snapshot, v3S3Settings, withTempHome } from "./helpers.js";
 import { MemorySyncBackend } from "./memory-sync-backend.js";
-import { mergeOptions } from "./merge-options.js";
+import { mergeOptions, startupSyncOptions } from "./merge-options.js";
 
 const options = { ...mergeOptions, yes: true, force: true };
 async function prepare(root: string) {
@@ -128,9 +128,14 @@ for (const mode of ["automatic", "pull-force", "push"])
         selection: selectionForSnapshot(["skills"], ["skills/other"]),
       };
       const { head } = await backend.publishSnapshot(remote, { kind: "missing" });
+      if (mode === "automatic")
+        await updateLocalConfig((current) => {
+          current.syncSetups.home.sync.automaticTransfer = true;
+          return current;
+        });
       const operation =
         mode === "automatic"
-          ? syncBoth(ctx, { ...options, force: false, auto: true }, () => backend)
+          ? syncBoth(ctx, await startupSyncOptions(), () => backend)
           : mode === "pull-force"
             ? pull(ctx, options, () => backend)
             : push(ctx, { ...options, force: false }, undefined, () => backend);

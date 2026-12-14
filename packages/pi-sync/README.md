@@ -10,7 +10,7 @@ Pi Sync synchronizes selected Pi settings and content across machines through Gi
 
 - Choose what to share across machines and what to keep local, down to individual settings fields.
 - Review differences before replacing files, or merge independent changes in both directions.
-- Reuse a storage connection across named setups with separate destinations and automatic sync permissions.
+- Reuse a storage connection across named setups and choose what each setup does at startup and shutdown.
 
 ## 📦 Install
 
@@ -45,9 +45,9 @@ Use your own remote URL, endpoint, username, and credentials, not the displayed 
 
 Review the destination carefully: `./` means the Git repository root, WebDAV collection URL, or selected R2/S3 bucket root. Use separate folders or prefixes for independent setups sharing a collection or bucket. For Git, use a separate branch even if the directories differ.
 
-Choose **Recommended Pi settings** for a fixed list of selected paths. **Agent directory** can include future files unless excluded. Opt into sessions separately only after reviewing the [privacy risks](#-security-and-privacy). To **Join an existing remote**, match its scope and review its policy before enabling sessions or automatic sync.
+Choose **Recommended Pi settings** for a fixed list of selected paths. **Agent directory** can include future files unless excluded. Opt into sessions separately only after reviewing the [privacy risks](#-security-and-privacy). To **Join an existing remote**, match its scope and review its policy before enabling sessions or automatic transfers.
 
-Before saving, review the destination, content rules, and automatic sync permissions. Saving does not start a transfer. If the settings change during review, reopen setup and check the current values. A connection saved through **Add a new storage connection…** remains saved even if you cancel setup.
+Before saving, review the destination and content rules. **On startup** and **On shutdown** both default to **Off**, even when joining an existing remote. Saving does not start a transfer. If the settings change during review, reopen setup and check the current values. A connection saved through **Add a new storage connection…** remains saved even if you cancel setup.
 
 Git uses existing non-interactive SSH or credential-helper configuration and never stores Git credentials.
 It owns the entire selected branch: use an empty repository or a new branch if `main` already contains unrelated content.
@@ -82,7 +82,7 @@ Open **View details** for the full path lists. Escape returns to confirmation; C
 
 ### Restore sync access
 
-If a transfer stops after it may have written data, keep the journal and backups. Resolve the pending operation before retrying. Reload starts a new session and can run an already enabled [Startup transfer](#opt-in-automatic-transfer); it does not authorize a retry of an uncertain write.
+If a transfer stops after it may have written data, keep the journal and backups. Resolve the pending operation before retrying. Reload starts a new session and can run the configured [startup action](#startup-and-shutdown); it does not authorize a retry of an uncertain write.
 
 If an operation or guard is active, wait and choose **Refresh operation status**. Unreadable lock metadata means Pi Sync cannot verify the owner.
 
@@ -101,7 +101,7 @@ For a file conflict, choose **Review differences (recommended)** before deciding
 
 Use interactive TUI review for a policy mismatch. RPC review is read-only; `--yes` is not a substitute for resolving the mismatch.
 
-A startup **Review needed** notice is advisory: changes on both sides do not necessarily conflict. Open `/sync` for the reason. For a legacy remote without an authoritative content list, choose a direction explicitly before using **Startup transfer**.
+A startup **Review needed** notice is advisory: changes on both sides do not necessarily conflict. Open `/sync` for the reason. For a legacy remote without an authoritative content list, choose a direction explicitly before enabling automatic transfers.
 
 In fullscreen TUI, click **Sync** to collapse or expand the widget, or open and close `/sync` to restore it with the keyboard.
 
@@ -121,36 +121,42 @@ Turn on **/sync → Settings → Debug mode**, then use `/reload` or start a new
 
 For local troubleshooting, check `<getAgentDir()>/pi-sync.log` (normally `~/.pi/agent/pi-sync.log`) for startup timings and outcomes. See the [Debug mode reference](./skills/configure-pi-sync/references/configuration.md#debug-mode) for old records and safe cleanup.
 
-### Background startup checks
+<a id="background-startup-checks"></a>
+<a id="opt-in-automatic-transfer"></a>
 
-**Compatibility change:** turning on **Automatic sync** (`sync.automatic`) no longer performs a startup push or pull. In TUI and RPC, it schedules a background check at session start, including `/reload`. Do not assume you are using the latest remote content. [Review the result](#resolve-conflicts-in-the-manager) and use **Sync now** for a reviewed transfer.
+### Startup and shutdown
 
-Two exceptions matter when planning startup:
+In **/sync → Settings**, choose two independent actions for the current setup. Both default to **Off**. For example, use **Check only** at startup and **Off** at shutdown to see changes without transferring files. To upload changes only when you quit, use **Off** and **Push only**.
 
-- Pi Sync waits for local transaction recovery, which can restore interrupted changes before use. If recovery fails, keep the journal and backups and resolve the error before transferring. Print and JSON modes do not apply pending transactions.
-- Git checks can fetch objects and update the private bare cache. Process and temporary-ref cleanup can outlast the check deadline.
+| Setting | Choice | What Pi Sync does |
+| --- | --- | --- |
+| On startup | Off | Skips the background check and transfer. |
+| | Check only | Compares local and remote content without publishing, applying files, or changing the last accepted sync (the baseline). Git can update its private cache. |
+| | Pull only | Downloads applicable remote changes only if selected local content still matches the baseline. Never uploads. |
+| | Sync | Tries a two-way sync when Pi is idle, using the setup's merge rules. |
+| On shutdown | Off | Skips the exit transfer. |
+| | Push only | Tries to upload selected local changes without applying remote files or overwriting unmerged remote changes. |
+| | Sync | Tries a two-way sync only if Pi Sync can verify that no other registered Pi uses this agent directory. Otherwise it skips the transfer, without falling back to Push. |
 
-With sessions included, **Automatic sync** can also authorize a shutdown push **of all selected content**, without a dialog. Print and JSON modes and `/reload` skip the shutdown push. Turning off **Automatic sync** does not disable [Startup transfer](#opt-in-automatic-transfer).
+These actions run in TUI and RPC only. Session starts include new, resume, fork, and `/reload`. **On shutdown** runs only when you quit Pi. It works with or without sessions selected and never adds sessions. Setting both rows to **Off** does not disable file protection or required local recovery.
+
+Before enabling automatic transfers, review a manual sync to establish a baseline and match the content rules. Automatic transfers can replace or delete selected files without a prompt. They never reload resources. If you need to verify a transfer, run it before quitting: Pi can exit before shutdown work finishes. After a transfer, reload or restart when ready and explicitly resume newly pulled conversations.
+
+If another Pi window would block local writes, startup can defer the whole transfer and try once more when Pi next becomes idle, within the original 30 seconds. Closing a window does not guarantee a retry. If a transfer stopped after writing, keep the journal and backups. See [waiting, skipped transfers, and recovery](./skills/configure-pi-sync/references/configuration.md#waiting-skipped-transfers-and-recovery).
+
+**Upgrading:** Existing setups keep their [legacy behavior](./skills/configure-pi-sync/references/configuration.md#legacy-setups-and-upgrades) until you confirm conversion. A legacy push still requires sessions and can also run on new, resume, or fork. Before adding a setup or converting one, close or upgrade older clients using this agent directory. They cannot read any setup in a version 10 settings file. The upgrade does not change remote snapshots.
 
 <a id="experimental-agent-mode"></a>
 
 ### Autonomous sync
 
-**Retired:** Pi Sync no longer runs Autonomous sync or sends conflict content to a model. Existing `sync.agentMode` values are accepted but ignored, without rewriting settings. Review changes with **Sync now** or opt into one eligible [startup transfer](#opt-in-automatic-transfer). If an older daemon is still running, follow the [cutover guide](./docs/daemon-retirement.md).
+**Retired:** Pi Sync no longer runs Autonomous sync or sends conflict content to a model. Existing `sync.agentMode` values are accepted but ignored, without rewriting settings. Review changes with **Sync now** or choose a [startup or shutdown action](#startup-and-shutdown). If an older daemon is still running, follow the [cutover guide](./docs/daemon-retirement.md).
 
 <a id="experimental-continuous-sync"></a>
 
 ### Continuous sync
 
 **Retired:** Pi Sync ignores existing `sync.continuous` values and no longer watches or polls for recurring transfers. It does not honor retained after-exit grants. Older releases can still act on saved preferences and grants. Follow the [cutover guide](./docs/daemon-retirement.md) before upgrading.
-
-### Opt-in automatic transfer
-
-Enable **Settings → Startup transfer** separately for each setup that may transfer without a prompt. The next TUI or RPC session start (including replacement or `/reload`) can trigger one transfer when Pi is idle. This is not continuous sync.
-
-First establish a baseline and a matching content list with a reviewed sync. Resolve changes in selection, missing snapshots, secrets, and conflicts manually. Storage must support lease-protected or verified conditional publication.
-
-After local resources change, reload or restart when ready; explicitly resume newly pulled conversations. If an older journal cannot verify a settings or session directory change, preserve the backup rather than downgrading. See [merge safety and recovery](./docs/merge-implementation-audit.md).
 
 ### Merge and partial sync
 
@@ -163,11 +169,11 @@ For status labels and optional [Pi Statusline integration](https://github.com/na
 
 ### Example settings
 
-A minimal Git setup uses an existing private remote and keeps automatic sync off:
+This minimal Git setup uses an existing private remote and shows both default actions:
 
 ```json
 {
-  "version": 3,
+  "version": 10,
   "activeSyncSetup": "home",
   "onSwitch": "ask-before-pull",
   "skipSecretScan": false,
@@ -187,7 +193,8 @@ A minimal Git setup uses an existing private remote and keeps automatic sync off
       },
       "sync": {
         "include": ["settings.json", "AGENTS.md"],
-        "automatic": false
+        "onStartup": "off",
+        "onShutdown": "off"
       }
     }
   }
@@ -210,7 +217,7 @@ The [exclude policy safety audit](./docs/exclude-policy-audit.md) maps implement
 
 In **/sync → Settings**, set **Max file size** or **Max directory size** for the current setup. Enter `Off` or a positive whole number of MiB. Allow for uncompressed sizes, including nested files in each directory, not the entire sync root. Exceeding a limit blocks the transfer rather than skipping files, even with `--force` or `--yes`.
 
-**Before enabling either limit, close or upgrade older Pi processes that use this agent directory.** Enabling a limit upgrades an older local `pi-sync.json` to version 9. Older processes refuse the entire document, even for other setups. Turning both limits Off does not downgrade the file. Remote peers need no upgrade for this setting alone; it does not change snapshots.
+**Before enabling either limit, close or upgrade older Pi processes that use this agent directory.** Enabling a limit requires version 9 or later of the local `pi-sync.json`. Older processes refuse the entire document, even for other setups. Turning both limits Off does not downgrade the file. Remote peers need no upgrade for this setting alone; it does not change snapshots.
 
 If blocked, inspect `/sync diff`, narrow the selection with [path exclusions](#legacy-path-rules), then review a Push or Pull from the side that has the version you want. See [Transfer size limits](./skills/configure-pi-sync/references/configuration.md#transfer-size-limits) for the manual settings fields, an example, and recovery guidance.
 
@@ -272,7 +279,7 @@ Pull and rollback save a backup in `backups/` under the [active state root](#mig
 
 Use canonical agent and session paths in directories you control. Pi's file queue uses different keys for existing and missing aliases. Old journals recorded under an alias require manual review; changing the agent path alone does not authorize recovery or rewriting those journals.
 
-Before applying a transfer, close other Pi processes that use this directory and review `/sync diff`. Pi Sync blocks managed local writes while another registered Pi uses the same agent directory and protects known active sessions. Protection starts at registration, not when Pi core opens a session. If you usually keep several Pi windows open, leave **Startup transfer** off and run a reviewed transfer from the only open Pi.
+Before applying a transfer, close other Pi processes that use this directory and review `/sync diff`. Pi Sync blocks managed local writes while another registered Pi uses the same agent directory and protects known active sessions. Protection starts at registration, not when Pi core opens a session. If you usually keep several Pi windows open, use **On startup → Check only** and run a reviewed transfer from the only open Pi.
 
 Pause other writers, especially tools that move or replace directories. Pi Sync cannot detect every Pi process or exclude arbitrary editors. Node's path-based operations cannot prevent parent replacement after a check. Hash-based journals cannot distinguish later writes of identical bytes or provide atomic check-and-write against external writers.
 

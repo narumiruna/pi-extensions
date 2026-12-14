@@ -26,6 +26,7 @@ import { BUILT_IN_SYNC_ROOTS, RemoteSelectionMismatchError } from "../src/sync/s
 import sync from "../src/sync.js";
 import { showFileSelection } from "../src/ui/file-selection.js";
 import { v3S3Settings, withTempHome } from "./helpers.js";
+import { shutdownPushOptions } from "./merge-options.js";
 import { createRegisteredMockPi as createMockPi } from "./registered-fixture.js";
 import { contextUi, deferred, inspectionFixture, observeCheckCompletion } from "./startup-check-helpers.js";
 
@@ -584,7 +585,7 @@ test("startup selection mismatch stays passive until the user opens the manager"
     await assert.rejects(
       pushSessionsOnShutdown(
         shutdown.ctx,
-        { ...parseOptions([]), signal: new AbortController().signal },
+        { ...(await shutdownPushOptions()), signal: new AbortController().signal },
         {
           operations: async () =>
             ({
@@ -1067,7 +1068,7 @@ test("unsupported settings pause startup automatic sync and remain unchanged", a
     await notified.promise;
     await mock.events.get("session_shutdown")?.[0]?.({ reason: "reload" }, ctx);
     const output = notifications.map((item) => item.message).join("\n");
-    assert.match(output, /recovery required.*Unsupported pi-sync settings.*version 3 through 9/su);
+    assert.match(output, /recovery required.*Unsupported pi-sync settings.*version 3 through 10/su);
     assert.doesNotMatch(output, /hidden/u);
     assert.deepEqual(readFileSync(localConfigPath()), bytes);
   });

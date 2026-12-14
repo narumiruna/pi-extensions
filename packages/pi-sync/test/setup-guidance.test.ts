@@ -15,7 +15,7 @@ import { v3S3Settings, withTempHome } from "./helpers.js";
 import { createMockContext } from "./setup-test-context.js";
 
 for (const kind of ["git", "webdav", "s3", "r2"]) {
-  test.each([true, false, undefined])(`${kind} additional setup explicitly chooses automatic %s`, async (automatic) => {
+  test.each([true, false])(`${kind} additional setup reviews the whole-file upgrade: save=%s`, async (save) => {
     await withTempHome(async (dir) => {
       mkdirSync(dir, { recursive: true });
       const settings = v3S3Settings();
@@ -33,8 +33,7 @@ for (const kind of ["git", "webdav", "s3", "r2"]) {
       const choices = [
         ...(kind === "r2" ? ["Same bucket as “home”"] : kind === "s3" ? ["Use an existing bucket at ./"] : []),
         "Minimal settings",
-        automatic === undefined ? "Cancel" : automatic ? "Enable automatic sync" : "Keep automatic sync off",
-        "Add sync setup",
+        save ? "Add sync setup" : "Cancel",
       ];
       const inputs = kind === "s3" ? ["existing-bucket"] : ["", ""];
       const frames: string[] = [];
@@ -50,19 +49,23 @@ for (const kind of ["git", "webdav", "s3", "r2"]) {
       if (kind === "git") await showAddGitTarget(ctx, "work", kind);
       else if (kind === "webdav") await showAddWebDavTarget(ctx, "work", kind);
       else await showAddS3Target(ctx, settings, kind, "work");
-      if (automatic === undefined) {
+      const review = frames.at(-1) ?? "";
+      assert.match(review, /On startup: Off\s+On shutdown: Off/u);
+      assert.match(review, /settings version 10 for the entire file/u);
+      assert.match(review, /Older Pi Sync clients and daemons cannot read any setup/u);
+      if (!save) {
         assert.equal(readFileSync(localConfigPath(), "utf8"), before);
         return;
       }
-      assert.equal((await loadConfig("work")).automatic, automatic);
+      const saved = await readLocalConfigObject();
+      assert.equal(saved?.version, 10);
+      assert.deepEqual(saved.syncSetups.home, settings.syncSetups.home);
+      assert.deepEqual(saved.syncSetups.work.sync, {
+        include: ["settings.json", "AGENTS.md"],
+        onStartup: "off",
+        onShutdown: "off",
+      });
       assert.equal((await loadConfig()).setupName, "home");
-      assert.equal((await loadConfig("work")).include.includes("sessions"), false);
-      assert.match(
-        frames.join("\n"),
-        automatic
-          ? /Automatic sync: On \(startup check; shutdown pushes selected content if sessions included\)/u
-          : /Automatic sync: Off/u,
-      );
     });
   });
 }
@@ -92,45 +95,65 @@ test("invalid endpoint values retry one field and keep examples distinct from de
   assert.ok(notifications.every((entry) => entry.message.includes("corrected value")));
 });
 
-test("nested new connection remains saved when the surrounding setup is cancelled", async () => {
-  await withTempHome(async (dir) => {
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(localConfigPath(), JSON.stringify(v3S3Settings()));
-    const choices = [
-      "Settings",
-      "Manage sync setups",
-      "Add sync setup",
-      "Add a new storage connection…",
-      "Git",
-      "Add storage connection",
-      undefined,
-    ];
-    const inputs = ["work", "archive", "git@github.com:owner/archive.git", undefined];
-    const frames: string[] = [];
-    const { ctx, notifications } = createMockContext({
-      hasUI: true,
-      mode: "tui",
-      input: async () => inputs.shift(),
-      select: async (title: string) => {
-        frames.push(title);
-        return choices.shift();
-      },
+test.each(["cancelled", "stale"])(
+  "a new connection survives a %s setup review without upgrading the file",
+  async (outcome) => {
+    await withTempHome(async (dir) => {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(localConfigPath(), JSON.stringify(v3S3Settings()));
+      const choices = [
+        "Settings",
+        "Manage sync setups",
+        "Add sync setup",
+        "Add a new storage connection…",
+        "Git",
+        "Add storage connection",
+        "Minimal settings",
+        outcome === "cancelled" ? "Cancel" : "Add sync setup",
+        undefined,
+      ];
+      const inputs = ["work", "archive", "git@github.com:owner/archive.git", "", ""];
+      const frames: string[] = [];
+      const { ctx, notifications } = createMockContext({
+        hasUI: true,
+        mode: "tui",
+        input: async () => inputs.shift(),
+        select: async (title: string) => {
+          frames.push(title);
+          if (outcome === "stale" && title.includes("Review Git sync setup")) {
+            await updateLocalConfig((settings) => ({
+              ...settings,
+              storageConnections: {
+                ...settings.storageConnections,
+                archive: { type: "git", remote: "git@github.com:owner/other.git" },
+              },
+            }));
+          }
+          return choices.shift();
+        },
+      });
+      await showSyncManager(ctx, async () => undefined);
+      const saved = await readLocalConfigObject();
+      assert.equal(saved?.version, 3);
+      assert.equal(saved.storageConnections.archive?.type, "git");
+      const review = frames.find((frame) => frame.includes("Review Git sync setup")) ?? "";
+      assert.match(review, /settings version 10 for the entire file/u);
+      assert.match(review, /On startup: Off\s+On shutdown: Off/u);
+      if (outcome === "stale")
+        assert.ok(notifications.some((item) => /connection changed.*reopen/iu.test(item.message)));
+      assert.equal(saved?.syncSetups.work, undefined);
+      assert.match(frames.join("\n"), /saved separately and remains/u);
+      assert.ok(notifications.some((item) => /Cancelling setup will keep this connection/u.test(item.message)));
     });
-    await showSyncManager(ctx, async () => undefined);
-    const saved = await readLocalConfigObject();
-    assert.equal(saved?.storageConnections.archive?.type, "git");
-    assert.equal(saved?.syncSetups.work, undefined);
-    assert.match(frames.join("\n"), /saved separately and remains/u);
-    assert.ok(notifications.some((item) => /Cancelling setup will keep this connection/u.test(item.message)));
-  });
-});
+  },
+);
 
 test("additional setup rejects a connection changed during exact destination review", async () => {
   await withTempHome(async (dir) => {
     mkdirSync(dir, { recursive: true });
     const settings = v3S3Settings();
     writeFileSync(localConfigPath(), JSON.stringify(settings));
-    const choices = ["Same bucket as “home”", "Minimal settings", "Keep automatic sync off"];
+    const choices = ["Same bucket as “home”", "Minimal settings"];
     let reviewed = false;
     const { ctx } = createMockContext({
       hasUI: true,

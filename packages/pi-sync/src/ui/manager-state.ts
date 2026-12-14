@@ -14,7 +14,8 @@ import { readStateForConfig, syncStateFingerprint } from "../state/sync-state-st
 import { sameSyncExclude } from "../sync/exclude-policy.js";
 import { errorMessage } from "../sync/sync-errors.js";
 import type { StartupObservation } from "../sync/sync-inspection.js";
-import { compareSyncInclude, syncSelectionHasContent, syncSessionsSelected } from "../sync/sync-policy.js";
+import { compareSyncInclude, syncSelectionHasContent } from "../sync/sync-policy.js";
+import { lifecycleSummary } from "./automatic-sync-summary.js";
 import {
   observationMatchesConfig,
   observationSummary,
@@ -63,7 +64,7 @@ export async function describeManagerState(
       title: [
         "Manage sync",
         "",
-        "Settings file needs repair. Automatic sync and settings writes are paused.",
+        "Settings file needs repair. Automatic actions and settings writes are paused.",
         `Error: ${safeTerminalText(errorMessage(error))}`,
         ...(document ? [`File: ${safeTerminalText(document.path)}`] : []),
         "",
@@ -166,9 +167,7 @@ export async function describeManagerState(
           ? [`Observed ${safeTerminalText(currentObservation.checkedAt)}: ${observationSummary(currentObservation)}`]
           : ["Remote status: Not checked"]),
       `Last applied snapshot: ${lastAppliedSnapshot}`,
-      ...(config.automaticTransfer || (config.automatic && syncSessionsSelected(config))
-        ? ["Automatic transfer permission: On · see Settings"]
-        : []),
+      lifecycleSummary(config).join(" · "),
       ...(noSyncedContent
         ? ["", "No included content is selected. Choose included content in Settings before syncing."]
         : []),
@@ -193,7 +192,7 @@ export async function describeManagerState(
       title: [
         "Manage sync",
         "",
-        "Settings need attention. Automatic sync is paused.",
+        "Settings need attention. Automatic actions are paused.",
         `Current sync setup: ${safeTerminalText(view.activeSetupName ?? "none")}`,
         `Error: ${safeTerminalText(errorMessage(error))}`,
         `File: ${safeTerminalText(document.path)}`,

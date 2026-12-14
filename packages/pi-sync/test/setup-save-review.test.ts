@@ -11,7 +11,8 @@ const lines = [
   "WebDAV URL: https://cloud.example.com/dav/team/archive/",
   "Remote path: backups/team/settings",
   ...Array.from({ length: 30 }, (_, index) => `Included path ${index}: exact/${index}/settings.json`),
-  "Automatic sync: Off",
+  "On startup: Off",
+  "On shutdown: Off",
   "Credentials: stored privately (values hidden)",
   "Saves local settings only. No remote data is changed.",
 ];
@@ -38,7 +39,7 @@ for (const width of [32, 48, 80]) {
       const evidence = frames.join("\n");
       assert.doesNotMatch(evidence, /^\s*→/mu);
       assert.match(evidence, /team-archive/u);
-      assert.match(evidence, /Automatic sync: Off/u);
+      assert.match(evidence, /On startup: Off\s+On shutdown: Off/u);
       assert.match(evidence, /Included path 29/u);
       assert.match(evidence, /Save setup/u);
       await expect(`${frames[0]}\n\nScrolled to end:\n${frames.at(-1)}\n`).toMatchFileSnapshot(

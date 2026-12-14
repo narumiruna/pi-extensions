@@ -3,7 +3,6 @@ import { refreshTargetCompletions } from "../../commands/setup-completions.js";
 import { addSyncSetup, saveNewV3Settings, updateSyncSetup } from "../../settings/settings-management.js";
 import type { PartialConfig } from "../../settings/settings-types.js";
 import { normalizeS3Bucket, normalizeS3Endpoint, normalizeStoragePath } from "../../settings/settings-validation.js";
-import { automaticSyncSummary } from "../automatic-sync-summary.js";
 import { safeTerminalText } from "../terminal-text.js";
 import { chooseS3Credentials } from "./s3-credentials-ui.js";
 import {
@@ -58,7 +57,6 @@ export async function showS3Setup(
       `Bucket: ${safeTerminalText(location.bucket)}`,
       `Storage location: ${safeTerminalText(location.path)}`,
       ...policy.lines,
-      `Automatic sync: ${automaticSyncSummary(policy.sync.automatic)}`,
       `Credentials: ${credentials.summary}`,
       "The bucket must already exist. Saving does not contact remote storage or start syncing.",
     ],
@@ -121,8 +119,6 @@ export async function showAddS3Target(
       `Bucket: ${safeTerminalText(storage.bucket)}`,
       `Storage location: ${safeTerminalText(storage.path)}`,
       ...policy.lines,
-      `Automatic sync: ${automaticSyncSummary(policy.sync.automatic)}`,
-      "Only the current setup is checked at startup. Shutdown can push selected content when sessions are included.",
       "The bucket must already exist. Adding this setup does not sync or modify remote data.",
     ],
     "Add sync setup",

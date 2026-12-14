@@ -207,13 +207,17 @@ export function sessionPresenceReader(root: string) {
   };
   let location: ReturnType<typeof initialize> | undefined;
   const locate = () => (location ??= initialize());
+  async function hasOtherProcess() {
+    const { paths, assertLocation } = await locate();
+    assertLocation();
+    const { otherProcess } = await readPresence(paths);
+    assertLocation();
+    return otherProcess;
+  }
   return {
+    hasOtherProcess,
     async requireExclusiveWriter() {
-      const { paths, assertLocation } = await locate();
-      assertLocation();
-      const { otherProcess } = await readPresence(paths);
-      assertLocation();
-      assertNoPeer(otherProcess);
+      assertNoPeer(await hasOtherProcess());
     },
     async files() {
       const { paths, assertLocation } = await locate();

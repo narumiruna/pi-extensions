@@ -25,6 +25,7 @@ import { mergeSync } from "../src/sync/merged-sync.js";
 import { push } from "../src/sync/sync-mutations.js";
 import { fileHashMap } from "../src/sync/sync-state.js";
 import { withTempHome } from "./helpers.js";
+import { startupSyncOptions } from "./merge-options.js";
 import { fixture, options, publish } from "./partial-sync-fixture.js";
 
 test("verified text ancestor merges independent edits end to end", async () =>
@@ -730,7 +731,7 @@ test("automatic transfer refuses partial conflicts without publication, apply, s
     const head = await f.backend.readHead();
     const publication = vi.spyOn(f.backend, "publishSnapshot");
     await assert.rejects(
-      mergeSync(f.context.ctx, { ...options, auto: true }, () => f.backend),
+      mergeSync(f.context.ctx, await startupSyncOptions(), () => f.backend),
       /require review/,
     );
     assert.equal(publication.mock.calls.length, 0);

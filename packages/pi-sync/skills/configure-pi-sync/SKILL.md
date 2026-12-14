@@ -14,7 +14,9 @@ Use the exact agent directory the user identifies or resolve it with the running
 
 For a requested change, name the exact row in **/sync → Settings** and explain its scope and effect. This applies to routine preferences such as **Debug mode** and **Show sync status** as well as reviewed changes. Do not edit `pi-sync.json` with a file tool or script, import internal writers, or call an old daemon. Settings owns validation, write locking, and review. If the user is not in the TUI, point them to the [non-TUI settings guidance](references/configuration.md#editing-in-the-manager).
 
-Use `/sync` for initial setup and masked credentials. For content rules, identify the applicable `include`, `exclude`, or `reinclude` review. Explain the difference between [Automatic sync and Startup transfer](references/configuration.md#automatic-sync-controls) before suggesting either. A settings edit does not authorize another operation, model disclosure, or an unreviewed transfer.
+Use `/sync` for initial setup and masked credentials. For content rules, identify the applicable `include`, `exclude`, or `reinclude` review. Saving settings does not start a transfer or authorize model disclosure.
+
+For automatic work, explain [**On startup** and **On shutdown**](references/configuration.md#startup-and-shutdown-actions) separately. Both default to **Off**. Check for [legacy behavior](references/configuration.md#legacy-setups-and-upgrades) before advising a change. Explain the version 10 compatibility review and why an explicit shutdown action no longer depends on selecting sessions. For multiple windows, distinguish [waiting, a skipped exit, and recovery](references/configuration.md#waiting-skipped-transfers-and-recovery). Never promise a retry or a sync on the last exit.
 
 ## Recover from an old release
 

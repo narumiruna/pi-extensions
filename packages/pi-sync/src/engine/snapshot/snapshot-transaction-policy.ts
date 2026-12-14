@@ -49,6 +49,7 @@ export type TransactionOptions = SyncSelectionConfig &
     protectedTargets?: readonly string[];
     expectedPreimages?: ReadonlyMap<string, string>;
     resolveConfiguredSessionDir?: boolean;
+    rejectPendingRecovery?: boolean;
   };
 
 export function validateJournalPolicy(journal: TransactionJournalPolicy) {

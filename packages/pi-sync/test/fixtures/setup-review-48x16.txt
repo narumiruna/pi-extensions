@@ -7,7 +7,7 @@ ve-team-archive-team-archive-team-archive-team-a
 rchive-team-archive-
 WebDAV URL: https://cloud.example.com/dav/team/a
 rchive/
-1-5/40
+1-5/41
 ↑/↓ navigate • enter Save setup • esc back •
 ctrl+c close
 ────────────────────────────────────────────────
@@ -17,12 +17,12 @@ Scrolled to end:
 Review sync setup
 Review before saving. Back cancels this draft.
 
-Included path 29: exact/29/settings.json
-Automatic sync: Off
+On startup: Off
+On shutdown: Off
 Credentials: stored privately (values hidden)
 Saves local settings only. No remote data is cha
 nged.
-36-40/40
+37-41/41
 ↑/↓ navigate • enter Save setup • esc back •
 ctrl+c close
 ────────────────────────────────────────────────

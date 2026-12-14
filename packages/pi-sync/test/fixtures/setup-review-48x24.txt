@@ -15,7 +15,7 @@ Included path 3: exact/3/settings.json
 Included path 4: exact/4/settings.json
 Included path 5: exact/5/settings.json
 Included path 6: exact/6/settings.json
-1-13/40
+1-13/41
 ↑/↓ navigate • enter Save setup • esc back •
 ctrl+c close
 ────────────────────────────────────────────────
@@ -25,7 +25,6 @@ Scrolled to end:
 Review sync setup
 Review before saving. Back cancels this draft.
 
-Included path 21: exact/21/settings.json
 Included path 22: exact/22/settings.json
 Included path 23: exact/23/settings.json
 Included path 24: exact/24/settings.json
@@ -34,11 +33,12 @@ Included path 26: exact/26/settings.json
 Included path 27: exact/27/settings.json
 Included path 28: exact/28/settings.json
 Included path 29: exact/29/settings.json
-Automatic sync: Off
+On startup: Off
+On shutdown: Off
 Credentials: stored privately (values hidden)
 Saves local settings only. No remote data is cha
 nged.
-28-40/40
+29-41/41
 ↑/↓ navigate • enter Save setup • esc back •
 ctrl+c close
 ────────────────────────────────────────────────

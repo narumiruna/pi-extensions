@@ -17,6 +17,7 @@ export async function withEngineFixtureHost<T>(action: () => Promise<T>): Promis
 export function installEngineFixtureHost() {
   configureEngineHost({
     root: getAgentDir,
+    hasOtherProcess: async () => false,
     mutate: (target, action) => withFileMutationQueue(target, action),
     review: async (context, request, signal, isCurrent) => {
       const { confirmMergeReview } = await import("../src/ui/merge-review.js");

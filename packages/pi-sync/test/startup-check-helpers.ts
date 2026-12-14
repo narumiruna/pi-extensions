@@ -45,6 +45,20 @@ export function contextUi(ctx: ExtensionContext) {
   return ctx.ui;
 }
 
+export function observeStartupReport(ctx: ExtensionContext) {
+  const done = deferred();
+  const ui = ctx.ui;
+  const notify = ui.notify.bind(ui);
+  ui.notify = (message, level) => {
+    notify(message, level);
+    if (message.startsWith("pi-sync debug: background startup")) {
+      ui.notify = notify;
+      done.resolve();
+    }
+  };
+  return done.promise;
+}
+
 export function observeCheckCompletion(ctx: ExtensionContext) {
   const ui = ctx.ui;
   const completed = deferred();

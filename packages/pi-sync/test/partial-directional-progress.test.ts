@@ -11,6 +11,7 @@ import { mergeSync } from "../src/sync/merged-sync.js";
 import { pull, push, rollback } from "../src/sync/sync-mutations.js";
 import { createEngineTestLoaders as createSyncLoaders } from "./engine-loaders.js";
 import { withTempHome } from "./helpers.js";
+import { shutdownPushOptions } from "./merge-options.js";
 import { fixture, options } from "./partial-sync-fixture.js";
 
 async function pendingFixture(root: string) {
@@ -123,7 +124,11 @@ test("shutdown session push keeps local-only conflicts even when remote accepted
       }),
     });
     await assert.rejects(
-      pushSessionsOnShutdown(f.context.ctx, { ...options, signal: new AbortController().signal }, loaders),
+      pushSessionsOnShutdown(
+        f.context.ctx,
+        { ...(await shutdownPushOptions()), signal: new AbortController().signal },
+        loaders,
+      ),
       /Unresolved partial conflicts/u,
     );
     assert.equal(publish.mock.calls.length, 0);

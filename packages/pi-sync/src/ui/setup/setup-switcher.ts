@@ -12,7 +12,7 @@ import { ownRecord } from "../../settings/settings-validation.js";
 import { useSyncSetup } from "../../sync/setup-switch.js";
 import { errorMessage } from "../../sync/sync-errors.js";
 import { syncSessionsSelected } from "../../sync/sync-policy.js";
-import { automaticSyncSummary } from "../automatic-sync-summary.js";
+import { lifecycleDetails } from "../automatic-sync-summary.js";
 import { type RunRoute, runCancellableOperation } from "../cancellable-operation.js";
 import { dispatchManagerResult } from "../manager-result-dispatcher.js";
 import { backendStorageDescription } from "../manager-state.js";
@@ -138,8 +138,8 @@ export async function showSetupSwitcher(
       config.scope === "agent-directory"
         ? `Scope: Pi agent directory · ${config.exclude?.length ?? 0} excluded and ${config.reinclude?.length ?? 0} re-included rules`
         : `Included content: ${config.include.length} paths`,
-      `Automatic sync: ${automaticSyncSummary(config.automatic)} · Sessions: ${syncSessionsSelected(config) ? "On" : "Off"}`,
-      `Automatic transfer at startup: ${config.automaticTransfer ? "On — may upload, replace, or delete selected files; no reload" : "Off"}`,
+      `Sessions: ${syncSessionsSelected(config) ? "On" : "Off"}`,
+      ...lifecycleDetails(config),
       "",
       switchEffect,
     ].join("\n"),
