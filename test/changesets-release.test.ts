@@ -1,22 +1,13 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import {
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "vitest";
+import { fixtureChangesetConfig } from "./changesets-fixture.js";
 
 const repositoryRoot = process.cwd();
 const changesetBin = path.join(repositoryRoot, "node_modules", ".bin", "changeset");
-const changesetConfig = path.join(repositoryRoot, ".changeset", "config.json");
 
 const kitName = "@narumitw/pi-tui-kit";
 const consumerName = "@fixture/pi-consumer";
@@ -36,7 +27,7 @@ for (const scenario of [
   test(`Changesets Kit ${scenario.title} and produces dependency-ordered publish chunks`, () => {
     const fixture = mkdtempSync(path.join(tmpdir(), "pi-changesets-"));
     try {
-      const config = JSON.parse(readFileSync(changesetConfig, "utf8"));
+      const config = fixtureChangesetConfig();
       assert.equal(config.bumpVersionsWithWorkspaceProtocolOnly, false);
       assert.equal(config.updateInternalDependencies, "patch");
       assert.deepEqual(config.fixed, []);
@@ -63,8 +54,7 @@ for (const scenario of [
       }
       const compatiblePath = path.join(fixture, "packages/pi-compatible/package.json");
       const compatibleBefore = readFileSync(compatiblePath, "utf8");
-      mkdirSync(path.join(fixture, ".changeset"));
-      copyFileSync(changesetConfig, path.join(fixture, ".changeset/config.json"));
+      writeJson(path.join(fixture, ".changeset/config.json"), config);
       writeFileSync(
         path.join(fixture, ".changeset/independent.md"),
         [
@@ -212,8 +202,7 @@ for (const { label, packageNames, minorConsumers } of [
         lockfileVersion: 3,
         packages: { "": { name: "kit-api-release-fixture", workspaces: ["packages/*"] } },
       });
-      mkdirSync(path.join(fixture, ".changeset"));
-      copyFileSync(changesetConfig, path.join(fixture, ".changeset/config.json"));
+      writeJson(path.join(fixture, ".changeset/config.json"), fixtureChangesetConfig());
       for (const manifest of manifests) {
         writeJson(path.join(fixture, "packages", path.basename(manifest.name), "package.json"), {
           name: manifest.name,
