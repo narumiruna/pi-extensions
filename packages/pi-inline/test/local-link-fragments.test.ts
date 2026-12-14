@@ -215,6 +215,24 @@ test("copies the selected Markdown destination, not its label or resolved URL", 
   expect(session.flash).toHaveBeenCalledTimes(2);
 });
 
+test("previews a workspace file URL and copies its original escapes and line anchor", async ({ onTestFinished }) => {
+  const session = await fragmentFixture(onTestFinished);
+  const path = join(fixtureRoot, "notes #1.md");
+  await writeFile(path, "# First line\nSecond line\n");
+  const url = pathToFileURL(path).href;
+  for (const href of [url, `${url}#L2`]) {
+    const [row] = session.draw(`[Notes](${href})`);
+    expect(getOsc8LinkAtColumn(row, fileLabelColumn)).toBe(url);
+    expect(osc8Params(row)).toHaveLength(1);
+    await click(0);
+    expect(copyToClipboard).toHaveBeenLastCalledWith(href);
+    const card = session.nextCard();
+    await session.hover(fileLabelColumn);
+    expect(await card).toContain("Second line");
+    expect((await card).includes("First line")).toBe(href === url);
+  }
+});
+
 test("lets Pi open the link itself but not its adjacent copy button", async ({ onTestFinished }) => {
   onTestFinished(stubRawInput());
   let input: ((data: string) => void) | undefined;

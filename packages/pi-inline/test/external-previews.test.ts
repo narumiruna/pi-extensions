@@ -182,6 +182,7 @@ test.for([true, false])(
     const url = pathToFileURL(plan).href;
     for (const [source, link, icon, label] of [
       [`[rename plan](${href})`, url, "📄", "rename plan"],
+      [`[[[rename plan]]](${url}#L2-L3)`, url, "📄", "\uE0B6\u00a0rename\u00a0plan\u00a0\uE0B4"],
       [`[rename plan](${relative})`, url, "📄", "rename plan"],
       ["[rename plan](<../plans/rename plan.md#L2-L3>)", url, "📄", "rename plan"],
       [`[[[rename plan](${relative})]]`, url, "📄", "\uE0B6\u00a0rename\u00a0plan\u00a0\uE0B4"],
@@ -197,7 +198,7 @@ test.for([true, false])(
     for (const source of [
       "[Note](https://example.test/a.md)",
       "[Note](//example.test/a.md)",
-      "[Note](file:///tmp/a.md)",
+      "[Note](file://example.test/tmp/a.md)",
       "[Note](../plans/%zz.md)",
       "[Note](../plans/%1b.md)",
       "[Note](../plans/unsafe\x07.md)",
@@ -269,16 +270,18 @@ test.for(["replacement", "shutdown"] as const)(
 );
 
 test.for([
-  { absolute: true, anchor: "", legacy: undefined },
-  { absolute: false, anchor: "#L2-L3", legacy: { externalPreviewRoots: [] } },
-  { absolute: true, anchor: "#L2-L3", legacy: { externalPreviewRoots: "invalid" } },
+  { format: "absolute", anchor: "", settings: undefined },
+  { format: "relative", anchor: "#L2-L3", settings: { externalPreviewRoots: [] } },
+  { format: "absolute", anchor: "#L2-L3", settings: { externalPreviewRoots: "invalid" } },
+  { format: "url", anchor: "", settings: { promptHintEnabled: false } },
+  { format: "url", anchor: "#L2-L3", settings: { promptHintEnabled: false } },
 ])(
   "shows a bounded external Markdown excerpt without approval (%j)",
-  async ({ absolute, anchor, legacy }, { onTestFinished }) => {
+  async ({ format, anchor, settings }, { onTestFinished }) => {
     const session = fixture(onTestFinished);
-    if (legacy) await writeSettings(legacy);
+    if (settings) await writeSettings(settings);
     await session.start();
-    const directory = absolute ? plans : "../plans";
+    const directory = format === "url" ? pathToFileURL(plans).href : format === "absolute" ? plans : "../plans";
     const source = `[rename plan](${directory}/rename%20plan.md${anchor})`;
     const shown = Promise.withResolvers<void>();
     session.show.mockImplementationOnce(() => {
@@ -286,6 +289,7 @@ test.for([
       return { hide: session.hide } as unknown as OverlayHandle;
     });
     const rendered = session.link(source);
+    expect(rendered).toContain("📄");
     await session.hover(0);
     expect(readExcerpt).not.toHaveBeenCalled();
     await session.hover();
@@ -323,15 +327,17 @@ test("does not read external targets from unsigned or changed links, images, or 
   await writeFile(join(plans, "image.png"), "Not a preview");
   await session.start();
   clearIo();
-  const unsigned = hyperlink("Note", "../plans/rename%20plan.md");
-  session.screen.mockReturnValue([unsigned]);
-  await session.hover();
+  for (const href of ["../plans/rename%20plan.md", pathToFileURL(plan).href]) {
+    session.screen.mockReturnValue([hyperlink("Note", href)]);
+    await session.hover();
+  }
   const signed = session.link("[Note](../plans/rename%20plan.md)");
   session.screen.mockReturnValue([signed.replace("rename%20plan.md", "other.txt")]);
   await session.hover();
   for (const href of [
     "../plans/image.png",
     "../plans/image.png#heading",
+    pathToFileURL(join(plans, "image.png")).href,
     "../node_modules/dependency.md#L2",
     "https://example.test/a.md#L2",
   ]) {

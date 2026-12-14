@@ -9,7 +9,7 @@ import {
   TuiAltScreen,
 } from "@earendil-works/pi-tui";
 import type { createLinkMarker } from "./external-link-marker.js";
-import { classifyLinkPath, parseLineRange, readExcerpt, renderFilePreview } from "./filelinks.js";
+import { classifyLinkPath, LOCAL_FILE_URL, parseLineRange, readExcerpt, renderFilePreview } from "./filelinks.js";
 import { prepareImagePreview, previewImageMime } from "./image-preview.js";
 import {
   hoverLinkLine,
@@ -80,7 +80,7 @@ export function createHoverPreview(
     const file = marker.findFile(line, col, href);
     if (file === null) return undefined;
     const preview = file ? undefined : findWikiPreview(href);
-    const local = file ?? (preview ? undefined : classifyLinkPath(cwd, href));
+    const local = file ?? (preview || LOCAL_FILE_URL.test(href) ? undefined : classifyLinkPath(cwd, href));
     if (!preview && !local) return undefined;
     const external = local?.kind === "external";
     if (external && (previewImageMime(local.path) || (!file && !marker.matchesExternal(line, col, href))))

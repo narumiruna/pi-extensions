@@ -217,7 +217,7 @@ test("compares native and decorated click destinations for README links", async 
     [`${path}#快速開始`, fileUrl],
     [path, path],
     [fileUrl, fileUrl],
-    [`${fileUrl}#L5`, `${fileUrl}#L5`],
+    [`${fileUrl}#L5`, fileUrl],
     ["./README.md#", "./README.md#"],
     ["./README.md?view=source#L5", "./README.md?view=source#L5"],
     ["./README.md?#L5", "./README.md?#L5"],
@@ -259,7 +259,7 @@ test.for([
   "![See [[README.md]]](./photo.png)",
   "![See [[[README]]](./README.md)](./photo.png)",
   "[[[README](https://example.com)]]",
-  "[[[README]]](file:///README.md)",
+  "[[[README]]](file://example.test/README.md)",
   "\\[[README.md]]",
 ])("leaves unsupported or literal markup unchanged: %s", async (source, { onTestFinished }) => {
   const session = await startSession();
@@ -320,6 +320,7 @@ test.for([
 
 test.for([
   { href: "./cat.png", label: "Photo", icon: "🖼️" },
+  { href: "file:///tmp/cat.png", label: "Photo", icon: "🖼️" },
   { href: "./cat.jpg", label: "Photo", icon: "🖼️" },
   { href: "./cat%2EJPEG?size=full#L2", label: "`Photo`", icon: "🖼️" },
   { href: "./cat.gif", label: "Photo", icon: "🖼️" },
@@ -400,10 +401,15 @@ test("plain badges do not index, link, or preview an existing file", async ({ on
 test("classifies eligible local paths inside and outside the workspace", () => {
   const workflow = join(fixtureRoot, ".github", "workflows", "ci.yml");
   const outside = join(dirname(fixtureRoot), ".outside.md");
+  const note = join(fixtureRoot, "筆記 #%20.md");
+  const url = pathToFileURL(note).href;
   for (const [href, kind, path] of [
     ["./notes/a%20b.md#part", "workspace", join(fixtureRoot, "notes", "a b.md")],
     ["./notes/.hidden.md", "workspace", join(fixtureRoot, "notes", ".hidden.md")],
     [`${workflow}#L1`, "workspace", workflow],
+    [`${url}#L2-L3`, "workspace", note],
+    [url.replace("file://", "FILE://localhost"), "workspace", note],
+    [pathToFileURL(outside).href, "external", outside],
     ["./%2e%2e/.outside.md", "external", outside],
     [outside, "external", outside],
   ]) {
@@ -411,7 +417,15 @@ test("classifies eligible local paths inside and outside the workspace", () => {
   }
   for (const href of [
     "https://example.test/a.md",
-    `file://${join(fixtureRoot, "a.md")}`,
+    "file:relative.md",
+    "file://example.test/a.md",
+    "file:////example.test/a.md",
+    "file:///tmp/%zz.md",
+    "file:///tmp/a%2Fb.md",
+    "file:///tmp/a%5Cb.md",
+    "file:///tmp/a%00.md",
+    "file:///tmp/%E2%80%AE.md",
+    pathToFileURL(join(fixtureRoot, "node_modules", "a.md")).href,
     "//example.test/a.md",
     "./.hidden/node_modules/pkg/README.md",
     "../node_modules/pkg/README.md",
