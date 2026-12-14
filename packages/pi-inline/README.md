@@ -89,13 +89,15 @@ the change now. Choose No to defer it until `/reload` or a new session.
 [[[README]]](./README.md)
 [`runTests()`](./scripts/run-tests.mjs#L12-L20)
 [rename plan](/home/alex/.agents/plans/rename%20plan.md#L2-L5)
+[build log](file:///tmp/build%20log.txt#L12-L20)
 ```
 
 - `[[label]]` is decorative unless you enable wikilinks. Use either linked
   badge form above to specify a file without enabling wikilinks.
-- Use an absolute path or a path relative to Pi's working directory. Encode
-  spaces as `%20` and `#` in a filename as `%23`. A file icon does not prove
-  that a file exists.
+- Use a path relative to Pi's working directory, an absolute path, or a local
+  file URL (`file:///…` or `file://localhost/…`). Other hosts are not supported.
+  Encode spaces as `%20` and `#` in a filename as `%23`. A file icon does not
+  prove that a file exists.
 - Use `#L12` or `#L12-L20` (also `#L12-20`) to preview literal source lines.
   Clicking the link opens the file, not the line or heading.
 
