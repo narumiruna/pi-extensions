@@ -23,6 +23,7 @@ import { RemoteSelectionMismatchError } from "../src/sync/sync-policy.js";
 import { classifyObservation, createSyncAttentionController } from "../src/ui/sync-attention.js";
 import { snapshot, v3S3Settings, withTempHome } from "./helpers.js";
 import { MemorySyncBackend } from "./memory-sync-backend.js";
+import { startupSyncOptions } from "./merge-options.js";
 
 const options: CommandOptions = {
   yes: true,
@@ -37,7 +38,9 @@ const options: CommandOptions = {
 test("sync and pull pause without mutation when remote included content differs", async () => {
   await withTempHome(async (agentDir) => {
     mkdirSync(agentDir, { recursive: true });
-    writeFileSync(localConfigPath(), JSON.stringify(v3S3Settings()), { mode: 0o600 });
+    const settings = v3S3Settings();
+    Object.assign(settings.syncSetups.home.sync, { automaticTransfer: true });
+    writeFileSync(localConfigPath(), JSON.stringify(settings), { mode: 0o600 });
     writeFileSync(path.join(agentDir, "settings.json"), '{"local":true}\n');
     const backend = new MemorySyncBackend();
     const remote = {
@@ -55,7 +58,7 @@ test("sync and pull pause without mutation when remote included content differs"
     const { ctx, notifications } = createMockContext({ hasUI: true, mode: "tui" });
 
     for (const operation of [
-      () => syncBoth(ctx, { ...options, auto: true }, () => backend),
+      async () => syncBoth(ctx, await startupSyncOptions(), () => backend),
       () => pull(ctx, { ...options, force: true }, () => backend),
     ]) {
       await assert.rejects(operation(), RemoteSelectionMismatchError);

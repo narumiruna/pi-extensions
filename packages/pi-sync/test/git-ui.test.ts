@@ -40,11 +40,11 @@ for (const remote of [
   });
 }
 
-test("first Git setup writes the exact version 3 connection and setup shapes", async () => {
+test("first Git setup writes the exact version 10 connection and setup shapes", async () => {
   await withTempHome(async (agentDir) => {
     mkdirSync(agentDir, { recursive: true });
     const inputs = ["git@github.com:user/pi-sync.git", "pi-sync/home", "pi-sync/home"];
-    const choices = ["Recommended Pi settings", "Enable automatic sync", "Save setup"];
+    const choices = ["Recommended Pi settings", "Save setup"];
     const { ctx, notifications } = createMockContext({
       hasUI: true,
       mode: "tui",
@@ -62,7 +62,9 @@ test("first Git setup writes the exact version 3 connection and setup shapes", a
       branch: "pi-sync/home",
       path: "pi-sync/home",
     });
-    assert.equal(raw?.syncSetups.home.sync.automatic, true);
+    assert.equal(raw?.version, 10);
+    assert.equal(raw.syncSetups.home.sync.onStartup, "off");
+    assert.equal(raw.syncSetups.home.sync.onShutdown, "off");
     assert.doesNotMatch(JSON.stringify(raw), /password|secretAccessKey/u);
     assert.match(notifications.at(-1)?.message ?? "", /Saved Git sync setup/u);
   });
@@ -78,7 +80,7 @@ test("Git field correction keeps earlier remote and branch answers", async () =>
       "../escape",
       "backups/settings",
     ];
-    const choices = ["Minimal settings", "Keep automatic sync off", "Save setup"];
+    const choices = ["Minimal settings", "Save setup"];
     const titles: string[] = [];
     const { ctx, notifications } = createMockContext({
       hasUI: true,
@@ -116,7 +118,7 @@ test("Git connection reuse adds an independent setup with a reviewed path", asyn
     assert.equal(await showAddGitStorageProfile(connectionCtx.ctx), true);
 
     const setupInputs = ["pi-sync/work", "pi-sync/work"];
-    const choices = ["Minimal settings", "Keep automatic sync off", "Add sync setup"];
+    const choices = ["Minimal settings", "Add sync setup"];
     const setupCtx = createMockContext({
       hasUI: true,
       mode: "tui",
@@ -127,7 +129,8 @@ test("Git connection reuse adds an independent setup with a reviewed path", asyn
     const config = await loadConfig("work");
     assert.equal(config.connectionName, "git");
     assert.equal(config.storagePath, "pi-sync/work");
-    assert.equal(config.automatic, false);
+    assert.equal(config.onStartup, "off");
+    assert.equal(config.onShutdown, "off");
   });
 });
 
@@ -246,14 +249,21 @@ test("Git setup preserves unknown empty-catalog settings and edit defaults retai
       { mode: 0o600 },
     );
     const inputs = ["git@github.com:user/pi-sync.git", "archives", "backups/home"];
-    const choices = ["Recommended Pi settings", "Keep automatic sync off", "Save setup"];
+    const choices = ["Recommended Pi settings", "Save setup"];
+    let review = "";
     const { ctx } = createMockContext({
       hasUI: true,
       mode: "tui",
       input: async () => inputs.shift(),
-      select: async () => choices.shift(),
+      select: async (title: string) => {
+        review = title;
+        return choices.shift();
+      },
     });
     assert.equal(await showGitSetup(ctx, "home"), true);
+    assert.match(review, /settings version 10 for the entire file/u);
+    assert.match(review, /Older Pi Sync clients and daemons cannot read any setup/u);
+    assert.equal((await readLocalConfigObject())?.version, 10);
     assert.deepEqual((await readLocalConfigObject())?.future, { keep: true });
     const before = readFileSync(localConfigPath());
     const titles: string[] = [];
@@ -270,6 +280,25 @@ test("Git setup preserves unknown empty-catalog settings and edit defaults retai
     assert.match(titles[0], /Default: archives/u);
     assert.match(titles[1], /Default: backups\/home/u);
     assert.deepEqual(readFileSync(localConfigPath()), before);
+  });
+});
+
+test("an initial setup cannot upgrade a catalog populated during review", async () => {
+  await withTempHome(async (dir) => {
+    mkdirSync(dir, { recursive: true });
+    const inputs = ["git@github.com:user/pi-sync.git", "", ""];
+    const before = JSON.stringify(v3S3Settings());
+    const { ctx } = createMockContext({
+      mode: "tui",
+      input: async () => inputs.shift(),
+      select: async (title: string) => {
+        if (!title.includes("Review Git sync setup")) return "Minimal settings";
+        writeFileSync(localConfigPath(), before);
+        return "Save setup";
+      },
+    });
+    await assert.rejects(showGitSetup(ctx, "work"), /Settings already exist/u);
+    assert.equal(readFileSync(localConfigPath(), "utf8"), before);
   });
 });
 

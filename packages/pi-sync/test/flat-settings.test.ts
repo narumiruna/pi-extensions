@@ -10,8 +10,8 @@ import { localConfigPath } from "../src/settings/config-file.js";
 import { showSyncManager } from "../src/ui/manager-ui.js";
 import { boundedSettingsUI } from "../src/ui/settings-frame.js";
 import { showSyncSettings } from "../src/ui/settings-ui.js";
-import { startupTransferSummary } from "../src/ui/sync-behavior.js";
 import { v3S3Settings, withTempHome } from "./helpers.js";
+import { createMockContext as setupContext } from "./setup-test-context.js";
 
 initTheme("dark", false);
 
@@ -124,8 +124,8 @@ const settingLabels = [
   "Storage location",
   "Manage sync setups",
   "Manage storage connections",
-  "Automatic sync",
-  "Startup transfer",
+  "On startup",
+  "On shutdown",
   "On setup switch",
   "Merge settings fields",
   "Content merge / partial progress",
@@ -344,14 +344,143 @@ test("Settings search handles paste and Backspace, retains saved scope and mouse
     }
   }));
 
-test("startup preference reports capability requirements without claiming current eligibility", async () =>
-  withTempHome(async (root) => {
-    mkdirSync(root, { recursive: true });
-    writeFileSync(localConfigPath(), JSON.stringify(v3S3Settings()));
-    const config = await loadConfig();
-    assert.equal(startupTransferSummary(config), "Off");
-    assert.match(
-      startupTransferSummary({ ...config, automaticTransfer: true }),
-      /conditional-write verification required/,
-    );
-  }));
+for (const [row, labels, values] of [
+  ["On startup", ["Off", "Check only", "Pull only", "Sync"], ["off", "check", "pull", "sync"]],
+  ["On shutdown", ["Off", "Push only", "Sync"], ["off", "push", "sync"]],
+] as const) {
+  for (const [index, label] of labels.entries()) {
+    test(`${row} offers only the approved actions and saves ${label} after review`, async () =>
+      withTempHome(async (root) => {
+        mkdirSync(root, { recursive: true });
+        const settings = v3S3Settings();
+        const startup = row === "On startup";
+        const sync = {
+          include: ["settings.json"],
+          onStartup: startup && index === 0 ? "pull" : startup ? "off" : "check",
+          onShutdown: !startup && index === 0 ? "sync" : startup ? "push" : "off",
+          future: true,
+        };
+        const home = { ...settings.syncSetups.home, sync };
+        const before = JSON.stringify({ ...settings, version: 10, syncSetups: { home } });
+        writeFileSync(localConfigPath(), before);
+        const choices = [row, label, "Save both actions", undefined];
+        const frames: Array<{ title: string; options: string[]; settings: string }> = [];
+        const context = setupContext({
+          mode: "tui",
+          select: async (title: string, options: string[]) => {
+            frames.push({ title, options, settings: readFileSync(localConfigPath(), "utf8") });
+            return choices.shift();
+          },
+        });
+        const routes: string[] = [];
+        await showSyncSettings(context.ctx, async (route) => {
+          routes.push(route);
+        });
+        assert.deepEqual(frames[1]?.options, labels);
+        assert.equal(frames[2]?.settings, before);
+        const review = frames[2]?.title ?? "";
+        assert.match(review, /On startup: .* → .*\s+On shutdown: .* → /u);
+        assert.match(review, /Sessions: Off/u);
+        assert.doesNotMatch(review, /Legacy:|access-key|secret-key/u);
+        if (label === "Pull only") assert.match(review, /never uploads/u);
+        if (!startup && label === "Sync") assert.match(review, /never falls back to Push/u);
+        const expected = { ...sync, [startup ? "onStartup" : "onShutdown"]: values[index] };
+        assert.deepEqual(JSON.parse(readFileSync(localConfigPath(), "utf8")).syncSetups.home.sync, expected);
+        assert.match(context.notifications.at(-1)?.message ?? "", /No transfer started/u);
+        assert.deepEqual(routes, []);
+      }));
+  }
+}
+
+for (const sessions of [true, false]) {
+  for (const save of [true, false]) {
+    test(`legacy conversion reviews both actions, scope, triggers and compatibility (sessions=${sessions}, save=${save})`, async () =>
+      withTempHome(async (root) => {
+        mkdirSync(root, { recursive: true });
+        const settings = v3S3Settings({ automatic: true, include: ["settings.json", "sessions"] });
+        const work = v3S3Settings({ path: "work", automatic: true }).syncSetups.home;
+        const exclude = sessions ? ["cache"] : ["sessions/**"];
+        const home = settings.syncSetups.home;
+        Object.assign(home.sync, { automaticTransfer: false, exclude });
+        const before = JSON.stringify({ ...settings, version: sessions ? 9 : 10, syncSetups: { home, work } });
+        writeFileSync(localConfigPath(), before);
+        const frames: string[] = [];
+        const choices = [
+          "On startup",
+          "Sync",
+          save ? (sessions ? "Save both and authorize Push only" : "Save both actions") : "Cancel",
+          undefined,
+        ];
+        const context = setupContext({
+          mode: "tui",
+          select: async (title: string) => {
+            frames.push(title);
+            return choices.shift();
+          },
+        });
+        await showSyncSettings(context.ctx, async () => assert.fail("must not transfer"));
+        const review = frames[2] ?? "";
+        assert.match(review, /On startup: Check only → Sync/u);
+        assert.ok(review.includes(sessions ? "On shutdown: Push only → Push only" : "On shutdown: Off → Off"));
+        assert.match(review, /only when sessions are selected.*resuming or forking/u);
+        assert.match(review, /only on quit.*new, resume, fork or reload/u);
+        assert.match(review, /all selected content even without sessions/u);
+        assert.match(review, /settings version 10 for the entire file.*cannot read any setup/u);
+        assert.match(review, /Included paths:\s+settings.json\s+sessions/u);
+        assert.ok(review.includes(exclude[0]));
+        if (!save) {
+          assert.equal(readFileSync(localConfigPath(), "utf8"), before);
+          assert.deepEqual(context.notifications, []);
+          return;
+        }
+        const saved = JSON.parse(readFileSync(localConfigPath(), "utf8"));
+        assert.equal(saved.version, 10);
+        assert.deepEqual(saved.syncSetups.work, work);
+        assert.deepEqual(saved.syncSetups.home.sync, {
+          include: home.sync.include,
+          exclude,
+          onStartup: "sync",
+          onShutdown: sessions ? "push" : "off",
+        });
+      }));
+  }
+}
+
+for (const change of ["active setup", "selection", "source", "action"] as const) {
+  test(`a stale ${change} cannot overwrite a newer shutdown review`, async () =>
+    withTempHome(async (root) => {
+      mkdirSync(root, { recursive: true });
+      const settings = v3S3Settings();
+      const work = v3S3Settings({ path: "work" }).syncSetups.home;
+      const home = settings.syncSetups.home;
+      const paired = { include: ["settings.json"], onStartup: "off", onShutdown: "off" };
+      const initial = change === "source" ? home : { ...home, sync: paired };
+      const document = { ...settings, version: 10, syncSetups: { home: initial, work } };
+      writeFileSync(localConfigPath(), JSON.stringify(document));
+      const choices = [
+        "On shutdown",
+        "Push only",
+        change === "source" ? "Save both and authorize Push only" : "Save both actions",
+        undefined,
+      ];
+      let external: string | undefined;
+      const context = setupContext({
+        mode: "tui",
+        select: async (title: string) => {
+          if (title.includes("Review startup and shutdown")) {
+            if (change === "active setup") document.activeSyncSetup = "work";
+            if (change === "selection") paired.include = ["AGENTS.md"];
+            if (change === "source") document.syncSetups.home = { ...home, sync: paired };
+            if (change === "action") paired.onStartup = "sync";
+            external = JSON.stringify(document);
+            writeFileSync(localConfigPath(), external);
+          }
+          return choices.shift();
+        },
+      });
+      await showSyncSettings(context.ctx, async () => assert.fail("must not transfer"));
+      assert.ok(external);
+      assert.equal(readFileSync(localConfigPath(), "utf8"), external);
+      assert.match(context.notifications.at(-1)?.message ?? "", /changed.*reopen/iu);
+    }));
+}

@@ -6,5 +6,8 @@ export {
   AGENT_MAX_UNITS,
   AGENT_OUTPUT_BYTES,
   AGENT_TIMEOUT_MS,
+  AutomaticStop,
+  authorizeAutomatic,
+  requireAutomaticWriter,
   startupTransferEnabled,
 } from "../engine/sync/agent-policy.js";

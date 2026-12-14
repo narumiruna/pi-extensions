@@ -1,5 +1,5 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { AUTOMATIC_SYNC_DESCRIPTION, STARTUP_TRANSFER_DESCRIPTION } from "../ui/sync-behavior.js";
+import { SHUTDOWN_DESCRIPTION, STARTUP_DESCRIPTION } from "../ui/sync-behavior.js";
 import type { CommandArgumentCompletion, CommandOptions } from "./command-types.js";
 
 const YES_FLAG_COMPLETIONS: readonly CommandArgumentCompletion[] = [
@@ -239,10 +239,14 @@ export function usage() {
     `Commands: ${commands}`,
     "In the /sync manager, Push to remote and Pull from remote use the chosen source and preserve a restore point without a second confirmation. Direct commands retain their existing review and flags.",
     "To review file differences without transferring files, use /sync diff. For check summaries or a fresh read-only recheck, start or /reload Pi with Debug mode enabled and ask Pi to use pi_sync_debug.",
-    `Automatic sync: ${AUTOMATIC_SYNC_DESCRIPTION}`,
-    `Startup transfer: ${STARTUP_TRANSFER_DESCRIPTION}`,
-    "Automatic transfer at startup is a separate opt-in: one conflict-free established-baseline transfer at idle in TUI/RPC, with conditional/lease publication and no resource reload.",
-    "Autonomous sync and Continuous sync are retired. Saved flags no longer transfer files or call a model. Use Sync now to review a transfer or enable Startup transfer for one eligible startup sync.",
+    "Startup and shutdown are independent for each setup in TUI/RPC. Both default to Off for new and joined setups. Saving starts no transfer.",
+    `On startup: ${STARTUP_DESCRIPTION}`,
+    `On shutdown: ${SHUTDOWN_DESCRIPTION}`,
+    "Startup includes reload and session replacement. New shutdown actions run only on quit, with or without sessions. They do not add sessions.",
+    "New automatic transfers require an accepted baseline and matching selection. Publishing requires verified conditional writes or a lease. Sync may upload, replace or delete selected files. No automatic resource reload.",
+    "Startup may wait for other Pi windows and retry once at idle within its time limit. Opening /sync cancels pending startup work. Off does not disable file protection or required recovery.",
+    "Legacy setups keep their old behavior until you confirm both actions. A legacy shutdown push requires sessions and can also run on new, resume or fork, but not reload. Older clients cannot read any setup after the settings file upgrades to version 10.",
+    "Autonomous sync and Continuous sync are retired. Saved flags no longer transfer files or call a model. Use Sync now to review a transfer.",
     "Settings: open /sync → Settings to review sync setups and storage connections. Use /sync init or edit pi-sync.json in the Pi agent directory for manual setup. Version 1 and version 2 settings are unsupported and are never rewritten.",
   ].join("\n");
 }

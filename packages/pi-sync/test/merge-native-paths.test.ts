@@ -8,7 +8,7 @@ import { regenerateSnapshotIdentity } from "../src/snapshot/snapshot.js";
 import { push, syncBoth } from "../src/sync/sync-mutations.js";
 import { snapshot, v3S3Settings, withTempHome } from "./helpers.js";
 import { MemorySyncBackend } from "./memory-sync-backend.js";
-import { mergeOptions } from "./merge-options.js";
+import { mergeOptions, startupSyncOptions } from "./merge-options.js";
 
 for (const filePath of [
   "notes:2026.md",
@@ -47,7 +47,10 @@ for (const filePath of [
                 }),
                 { kind: "revision", revision: head.revision },
               );
-            assert.equal(await syncBoth(ctx, { ...mergeOptions, auto }, () => backend), "applied");
+            assert.equal(
+              await syncBoth(ctx, auto ? await startupSyncOptions() : mergeOptions, () => backend),
+              "applied",
+            );
             if (change === "delete") await assert.rejects(fs.access(path.join(agentDir, filePath)), { code: "ENOENT" });
             else
               assert.equal(

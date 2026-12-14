@@ -367,10 +367,9 @@ async function replaceLocalConfigDocumentUnlocked(
   signal?: AbortSignal,
   review?: PublicationReview,
 ) {
-  if (document.parsed.version === 9 && (typeof value.version !== "number" || value.version < 9)) {
-    throw new Error(
-      "Pi Sync settings version 9 cannot be downgraded; keep version 9 even when transfer limits are Off.",
-    );
+  const version = document.parsed.version;
+  if ((version === 9 || version === 10) && (typeof value.version !== "number" || value.version < version)) {
+    throw new Error(`Pi Sync settings version ${version} cannot be downgraded.`);
   }
   const nextBytes = serializedConfig(value);
   const canonicalPath = localConfigPath();

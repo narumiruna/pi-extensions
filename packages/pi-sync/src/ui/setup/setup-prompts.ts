@@ -4,7 +4,8 @@ import type { SyncPolicySettings } from "../../settings/settings-types.js";
 import { validateConfigName } from "../../settings/settings-validation.js";
 import { captureMutationOwner } from "../../sync/sync-local.js";
 import { DEFAULT_SYNC_INCLUDE } from "../../sync/sync-policy.js";
-import { AUTOMATIC_SYNC_DESCRIPTION } from "../sync-behavior.js";
+import { lifecycleSummary } from "../automatic-sync-summary.js";
+import { LIFECYCLE_COMPATIBILITY } from "../sync-behavior.js";
 import { safeTerminalText } from "../terminal-text.js";
 import {
   acknowledgeSessions,
@@ -13,8 +14,6 @@ import {
   starterDirectoryRules,
 } from "./directory-rules.js";
 import { promptTextInput } from "./text-input.js";
-
-export { AUTOMATIC_SYNC_DESCRIPTION } from "../sync-behavior.js";
 
 export async function readSetupConnection(name: string, signal?: AbortSignal) {
   const connection = (await readLocalConfigObject())?.storageConnections[name];
@@ -77,34 +76,33 @@ export async function chooseSetupPolicy(
     validate();
     draft.reinclude = reinclude;
   }
-  const automatic = join ? false : await chooseAutomaticSync(ctx, signal);
-  if (signal?.aborted || automatic === undefined) return undefined;
-  validate();
+  const actions = { onStartup: "off", onShutdown: "off" } as const;
   const sessions = join || (legacy && !legacySessions) ? false : await chooseSessions(ctx, signal);
   if (signal?.aborted || sessions === undefined) return undefined;
   validate();
   const remoteWarning = join
-    ? "After saving, compare the remote policy. Automatic sync and sessions start Off. No policy is adopted without your review."
+    ? "After saving, compare the remote policy. Sessions start Off. No policy is adopted without your review."
     : "If this location already has sync data, compare its policy in Settings before transferring. A mismatch blocks sync.";
-  if (legacy) {
-    const include = choice === "Minimal settings" ? ["settings.json", "AGENTS.md"] : [...DEFAULT_SYNC_INCLUDE];
-    return {
-      sync: { include: [...include, ...(sessions ? ["sessions"] : [])], automatic },
-      lines: [...includedContentLines(include, sessions), remoteWarning],
-      join,
-    };
-  }
   draft.sessions = sessions;
   if (sessions && !editRules) draft.exclude = draft.exclude.filter((rule) => rule !== "sessions");
+  const include = choice === "Minimal settings" ? ["settings.json", "AGENTS.md"] : [...DEFAULT_SYNC_INCLUDE];
+  const sync: SyncPolicySettings = legacy
+    ? { include: [...include, ...(sessions ? ["sessions"] : [])], ...actions }
+    : {
+        scope: "agent-directory",
+        exclude: draft.exclude,
+        ...(draft.reinclude.length ? { reinclude: draft.reinclude } : {}),
+        sessions,
+        ...actions,
+      };
   return {
-    sync: {
-      scope: "agent-directory",
-      exclude: draft.exclude,
-      ...(draft.reinclude.length ? { reinclude: draft.reinclude } : {}),
-      sessions: draft.sessions,
-      automatic,
-    },
-    lines: [...directoryScopeLines(draft), remoteWarning],
+    sync,
+    lines: [
+      ...lifecycleSummary(sync),
+      LIFECYCLE_COMPATIBILITY,
+      ...(legacy ? includedContentLines(include, sessions) : directoryScopeLines(draft)),
+      remoteWarning,
+    ],
     join,
   };
 }
@@ -122,16 +120,6 @@ export async function finishSetup(
   const { showRemoteSelectionReview } = await import("../remote-selection-ui.js");
   if (signal?.aborted) return;
   await showRemoteSelectionReview(ctx, name, signal, undefined, { origin: "settings" });
-}
-
-export async function chooseAutomaticSync(ctx: ExtensionCommandContext, signal?: AbortSignal) {
-  const choice = await ctx.ui.select(
-    `Automatic sync for this setup\n\n${AUTOMATIC_SYNC_DESCRIPTION}`,
-    ["Keep automatic sync off", "Enable automatic sync", "Cancel"],
-    { signal },
-  );
-  signal?.throwIfAborted();
-  return !choice || choice === "Cancel" ? undefined : choice === "Enable automatic sync";
 }
 
 async function chooseSessions(ctx: ExtensionCommandContext, signal?: AbortSignal) {

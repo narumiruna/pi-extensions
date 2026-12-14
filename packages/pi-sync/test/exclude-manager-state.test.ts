@@ -93,5 +93,7 @@ for (const [exclude, enabled] of [
       Object.assign(settings.syncSetups.home.sync, { exclude: [...exclude] });
       await fs.writeFile(localConfigPath(), JSON.stringify(settings), { mode: 0o600 });
       const manager = await describeManagerState(undefined, undefined, async () => ({ kind: "free" }));
-      assert.equal(manager.title.includes("Automatic transfer permission: On"), enabled);
+      assert.ok(
+        manager.title.includes(`On shutdown: ${enabled ? "Push only" : "Off"} (legacy: push requires sessions)`),
+      );
     }));

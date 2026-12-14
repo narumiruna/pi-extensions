@@ -31,6 +31,7 @@ import { push, rollback, syncBoth } from "../src/sync/sync-mutations.js";
 import { fileHashMap } from "../src/sync/sync-state.js";
 import { snapshot, v3S3Settings, withTempHome } from "./helpers.js";
 import { MemorySyncBackend } from "./memory-sync-backend.js";
+import { startupSyncOptions } from "./merge-options.js";
 import { createMergeFixture as fixture, mergeOptions as options } from "./merged-sync-fixture.js";
 
 for (const mode of ["manual-review", "manual-yes", "automatic"] as const)
@@ -54,7 +55,11 @@ for (const mode of ["manual-review", "manual-yes", "automatic"] as const)
       const publish = vi.spyOn(f.backend, "publishSnapshot");
       try {
         await assert.rejects(
-          syncBoth(f.ctx, { ...options, yes: mode !== "manual-review", auto: mode === "automatic" }, () => f.backend),
+          syncBoth(
+            f.ctx,
+            mode === "automatic" ? await startupSyncOptions() : { ...options, yes: mode !== "manual-review" },
+            () => f.backend,
+          ),
           (error: unknown) => {
             assert.ok(error instanceof SyncDecisionRequiredError);
             assert.equal(error.decision.kind, "remote-or-policy-changed");
@@ -184,7 +189,7 @@ for (const auto of [false, true])
         const publish = vi.spyOn(f.backend, "publishSnapshot");
         try {
           await assert.rejects(
-            syncBoth(f.ctx, { ...options, auto }, () => f.backend),
+            syncBoth(f.ctx, auto ? await startupSyncOptions() : options, () => f.backend),
             /changes the session root/,
           );
           assert.equal(publish.mock.calls.length, 0);
@@ -864,7 +869,7 @@ test("automatic transfer rejects missing baseline and nonconditional publication
     await fs.writeFile(localConfigPath(), JSON.stringify(settings));
     const weak = { ...backendFacade(f.backend), capability: "read-check-write-verify" as const };
     await assert.rejects(
-      syncBoth(f.ctx, { ...options, auto: true }, () => weak),
+      syncBoth(f.ctx, await startupSyncOptions(), () => weak),
       /requires conditional/,
     );
   }));
@@ -880,7 +885,7 @@ test("automatic transfer accepts the S3 conditional-required capability at an es
     const capability = new S3SyncBackend(f.config.backend).capability;
     const backend = { ...backendFacade(f.backend), capability };
     await fs.writeFile(path.join(agentDir, "AGENTS.md"), "local instructions\n");
-    assert.equal(await syncBoth(f.ctx, { ...options, auto: true }, () => backend), "applied");
+    assert.equal(await syncBoth(f.ctx, await startupSyncOptions(), () => backend), "applied");
     const head = await f.backend.readHead();
     assert.notEqual(head?.snapshotId, f.baseHead.snapshotId);
     assert.equal((await readStateForConfig(f.config)).lastAppliedSnapshot, head?.snapshotId);

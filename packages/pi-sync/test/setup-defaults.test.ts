@@ -18,7 +18,7 @@ const fixtures = [
   {
     preset: "Git",
     inputs: ["", "git@github.com:owner/private-pi-sync.git", "", ""],
-    choices: ["Recommended Pi settings", "Keep automatic sync off", "Save setup"],
+    choices: ["Recommended Pi settings", "Save setup"],
     path: "./",
     hints: [
       "git@github.com:owner/private-pi-sync.git (SSH)",
@@ -32,7 +32,7 @@ const fixtures = [
   {
     preset: "WebDAV",
     inputs: ["", "https://cloud.example.com/dav", "user", ""],
-    choices: ["Minimal settings", "Keep automatic sync off", "Keep sessions off (recommended)", "Save setup"],
+    choices: ["Minimal settings", "Keep sessions off (recommended)", "Save setup"],
     path: "./",
     hints: [
       "Example: https://cloud.example.com/remote.php/dav/files/user",
@@ -55,7 +55,6 @@ const fixtures = [
       "Customize remote location",
       "Store credentials privately",
       "Minimal settings",
-      "Keep automatic sync off",
       "Keep sessions off (recommended)",
       "Save sync setup",
     ],
@@ -73,7 +72,7 @@ const fixtures = [
 ];
 
 for (const fixture of fixtures) {
-  test.each([true, false, undefined])(`${fixture.preset} explicitly chooses automatic sync %s`, async (automatic) => {
+  test(`${fixture.preset} reviews both actions Off before creating version 10 settings`, async () => {
     await withTempHome(async () => {
       const choices = [fixture.preset, ...fixture.choices];
       const inputs = [...fixture.inputs];
@@ -85,30 +84,18 @@ for (const fixture of fixtures) {
         input: async () => inputs.shift(),
         select: async (title: string) => {
           frames.push(title);
-          const choice = choices.shift();
-          return choice === "Keep automatic sync off"
-            ? automatic === undefined
-              ? "Cancel"
-              : automatic
-                ? "Enable automatic sync"
-                : choice
-            : choice;
+          return choices.shift();
         },
       });
-      assert.equal(await showSetupWizard(ctx), automatic !== undefined);
-      if (automatic === undefined) {
-        assert.equal(existsSync(localConfigPath()), false);
-        return;
-      }
+      assert.equal(await showSetupWizard(ctx), true);
       const config = await loadConfig();
-      assert.equal(config.automatic, automatic);
+      assert.equal(config.onStartup, "off");
+      assert.equal(config.onShutdown, "off");
       assert.equal(config.include.includes("sessions"), false);
-      assert.match(
-        frames.join("\n"),
-        automatic
-          ? /Automatic sync: On \(startup check; shutdown pushes selected content if sessions included\)/u
-          : /Automatic sync: Off/u,
-      );
+      const review = frames.at(-1) ?? "";
+      assert.match(review, /On startup: Off\s+On shutdown: Off/u);
+      assert.match(review, /settings version 10 for the entire file/u);
+      assert.doesNotMatch(frames.join("\n"), /Automatic sync|Startup transfer/u);
       const expected =
         fixture.preset === "Git"
           ? [

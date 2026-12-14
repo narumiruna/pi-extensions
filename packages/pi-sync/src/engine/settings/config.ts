@@ -16,6 +16,7 @@ import { assertNoRetiredRuleJournal } from "./retired-ignore-recovery.js";
 import { readLocalConfigDocument } from "./settings-store.js";
 import type {
   AnySyncConfig,
+  LifecycleSettings,
   OnSwitchAction,
   PartialConfig,
   PiSyncSettingsV3,
@@ -118,8 +119,7 @@ export async function loadPartialConfig(setupName?: string): Promise<PartialConf
     ...(config.scope === undefined ? {} : { scope: config.scope }),
     ...(config.exclude === undefined ? {} : { exclude: [...config.exclude] }),
     ...(config.reinclude === undefined ? {} : { reinclude: [...config.reinclude] }),
-    automatic: config.automatic,
-    automaticTransfer: config.automaticTransfer ?? false,
+    ...lifecycleConfig(config),
     agentMode: config.agentMode ?? false,
     continuous: config.continuous ?? false,
     onSwitch: config.onSwitch,
@@ -156,8 +156,9 @@ export function syncConfigReviewIdentity(config: AnySyncConfig) {
     config.connectionName,
     backendIdentityCoordinates(config),
     config.include,
-    config.automatic,
-    config.automaticTransfer ?? false,
+    ...(config.onStartup === undefined
+      ? [config.automatic, config.automaticTransfer ?? false]
+      : ["lifecycle", config.onStartup, config.onShutdown]),
     config.agentMode ?? false,
     config.localFields,
     config.mergeSettings ?? false,
@@ -195,6 +196,12 @@ function storageReviewFromConfig(config: AnySyncConfig): SyncSetupStorageReview 
   };
 }
 
+function lifecycleConfig({ onStartup, onShutdown, automatic, automaticTransfer }: LifecycleSettings) {
+  return onStartup === undefined
+    ? { automatic, automaticTransfer: automaticTransfer ?? false }
+    : { onStartup, onShutdown };
+}
+
 function resolveSyncConfig(
   setupName: string,
   setup: SyncSetupSettings,
@@ -225,8 +232,7 @@ function resolveSyncConfig(
     storagePath,
     snapshotIdentity: namespace,
     ...selection,
-    automatic: setup.sync.automatic,
-    automaticTransfer: setup.sync.automaticTransfer ?? false,
+    ...lifecycleConfig(policy),
     agentMode: false,
     continuous: false,
     localFields: setup.sync.localFields === undefined ? undefined : normalizeLocalFields(setup.sync.localFields),

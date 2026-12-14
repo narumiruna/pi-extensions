@@ -15,6 +15,7 @@ import {
 import { syncBoth } from "../src/sync/sync-mutations.js";
 import { BUILT_IN_SYNC_ROOTS } from "../src/sync/sync-policy.js";
 import { snapshot, withTempHome } from "./helpers.js";
+import { startupSyncOptions } from "./merge-options.js";
 import { createMergeFixture, mergeOptions } from "./merged-sync-fixture.js";
 
 const refusal = /noncanonical case variant/;
@@ -38,7 +39,7 @@ for (const auto of [false, true])
         const publish = vi.spyOn(f.backend, "publishSnapshot");
         try {
           await assert.rejects(
-            syncBoth(f.ctx, { ...mergeOptions, auto }, () => f.backend),
+            syncBoth(f.ctx, auto ? await startupSyncOptions() : mergeOptions, () => f.backend),
             refusal,
           );
           assert.equal(publish.mock.calls.length, 0);

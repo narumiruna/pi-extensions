@@ -108,7 +108,7 @@ for (const mode of [
         joining ? "Join an existing remote" : custom ? "Agent directory · edit starter rules" : "Agent directory",
         ...(joining
           ? [mode === "join legacy" ? "Selected paths" : "Pi agent directory"]
-          : ["Keep automatic sync off", optIn ? "Include session conversations" : "Keep sessions off (recommended)"]),
+          : [optIn ? "Include session conversations" : "Keep sessions off (recommended)"]),
         mode === "discard" ? "Cancel" : "Save setup",
       ];
       let firstOption: string | undefined;
@@ -142,21 +142,24 @@ for (const mode of [
       }
       const document = await readLocalConfigObject();
       const policy = document?.syncSetups.home.sync;
+      assert.equal(document?.version, 10);
+      assert.equal(policy?.onStartup, "off");
+      assert.equal(policy?.onShutdown, "off");
+      assert.equal(policy?.automatic, undefined);
+      assert.equal(policy?.automaticTransfer, undefined);
+      assert.match(seen.join("\n"), /On startup: Off\s+On shutdown: Off/u);
       if (joining) {
         assert.equal(joinedVersion, document?.version);
         const call = reviewRemote.mock.calls[0];
         assert.equal(call[1], "home");
         assert.deepEqual(call[4], { origin: "settings" });
-        assert.equal(policy?.automatic, false);
         assert.match(seen.join("\n"), /No policy is adopted without your review/u);
       }
       if (mode === "join legacy") {
-        assert.equal(document?.version, 3);
         assert.equal(policy?.scope, undefined);
         assert.equal(policy?.include?.includes("sessions"), false);
         return;
       }
-      assert.equal(document?.version, 7);
       assert.equal(policy?.scope, "agent-directory");
       assert.equal(Object.hasOwn(policy ?? {}, "include"), false);
       assert.deepEqual(policy?.exclude, custom ? ["bin", "private", "sessions"] : optIn ? ["bin", "npm"] : starters);

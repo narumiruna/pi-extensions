@@ -9,9 +9,9 @@ import {
   withLocalOwner,
 } from "./runtime/local-host.js";
 import { sessionPresence } from "./runtime/session-presence-binding.js";
+import { lifecycleActions } from "./settings/lifecycle.js";
 import type { AnySyncConfig } from "./settings/settings-types.js";
-import { startupTransferEnabled } from "./sync/agent-policy.js";
-import { autoPushSessions, startSession } from "./sync/automatic-sync.js";
+import { runShutdownAction, startSession } from "./sync/automatic-sync.js";
 import { registerPiSyncDebug } from "./sync/debug-tool.js";
 import { createStartupCheck } from "./sync/startup-check.js";
 import { errorMessage } from "./sync/sync-errors.js";
@@ -184,7 +184,7 @@ export default function sync(pi: ExtensionAPI, dependencies: Partial<SyncDepende
     const config = await current.initialization;
     if (!owns(current)) return;
     exposeDebug(current.debug);
-    if (config && (config.automatic || startupTransferEnabled(config)))
+    if (config && lifecycleActions(config).onStartup !== "off")
       withLocalOwner(owner, ctx, (owned) =>
         current.check.start(
           owned,
@@ -242,10 +242,10 @@ export default function sync(pi: ExtensionAPI, dependencies: Partial<SyncDepende
           session === current &&
           event?.reason !== "reload"
         )
-          await withLocalOwner(current.owner, ctx, (owned) => autoPushSessions(owned, signal));
+          await withLocalOwner(current.owner, ctx, (owned) => runShutdownAction(owned, event?.reason, signal));
       } catch (error) {
         if (!signal.aborted && session === current && ctx.hasUI)
-          ctx.ui.notify(`pi-sync shutdown skipped: ${safeTerminalText(errorMessage(error))}`, "warning");
+          ctx.ui.notify(`pi-sync shutdown stopped: ${safeTerminalText(errorMessage(error))}`, "warning");
       } finally {
         end.abort();
         try {

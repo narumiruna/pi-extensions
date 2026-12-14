@@ -1,7 +1,9 @@
 import type { CommandOptions } from "../engine/commands/command-types.js";
 import { type EngineContext, engineHost } from "../engine/host.js";
 import { assertNoRetiredRuleJournal } from "../engine/settings/retired-ignore-recovery.js";
+import type { AnySyncConfig } from "../engine/settings/settings-types.js";
 import { pendingTransactionEntries } from "../engine/snapshot/snapshot-transaction-directory.js";
+import { AutomaticStop } from "./agent-policy.js";
 
 export const LOCAL_RECOVERED_NOTICE =
   "Recovered an interrupted local write. No new transfer ran; review the files before retrying.";
@@ -26,6 +28,16 @@ export async function assertLocalRecoveryCleared() {
     throw new Error(
       "Local transfer outcome is not verified. Preserve the journal and backups; review /sync diff before starting another transfer.",
     );
+}
+
+export async function assertAutomaticRecoveryCleared(config: AnySyncConfig) {
+  const { requireNoMergeJournal } = await import("../engine/sync/merge-journal.js");
+  try {
+    await assertLocalRecoveryCleared();
+    await requireNoMergeJournal(config);
+  } catch (cause) {
+    throw new AutomaticStop("recovery", "Recovery required. Keep journals and backups and review /sync.", { cause });
+  }
 }
 
 export async function reconcileInterruptedTransfer(

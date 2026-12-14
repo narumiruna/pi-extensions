@@ -1,14 +1,14 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { setSyncSetupCompletions } from "../commands/command.js";
 import { engineContext } from "../runtime/local-host.js";
-import { configFromSettings, loadConfigForCheck } from "../settings/config.js";
+import { configFromSettings, loadConfigForCheck, syncCheckConfigFingerprint } from "../settings/config.js";
 import { isMissingConfigError } from "../settings/config-errors.js";
+import { lifecycleActions } from "../settings/lifecycle.js";
 import { readLocalConfigObject } from "../settings/settings-store.js";
 import { stateDirectoryMigrationNotice } from "../state/state-directory.js";
 import { configureSyncStatus } from "../ui/sync-status.js";
 import { LOCAL_RECOVERED_NOTICE, recoverLocalTransactions } from "./local-recovery.js";
 import { createStartupTimings, type StartupTimingPublisher } from "./startup-timings.js";
-import { syncSessionsSelected } from "./sync-policy.js";
 
 export async function startSession(ctx: ExtensionContext, signal: AbortSignal, publish?: StartupTimingPublisher) {
   signal.throwIfAborted();
@@ -46,17 +46,22 @@ export async function startSession(ctx: ExtensionContext, signal: AbortSignal, p
   };
 }
 
-export async function autoPushSessions(ctx: ExtensionContext, signal: AbortSignal) {
+export async function runShutdownAction(ctx: ExtensionContext, reason: string | undefined, signal: AbortSignal) {
   if (!ctx.hasUI || (ctx.mode !== "tui" && ctx.mode !== "rpc")) return;
   signal.throwIfAborted();
   const config = await loadConfigForCheck(undefined, signal).catch((error: unknown) => {
     if (!isMissingConfigError(error)) throw error;
   });
   signal.throwIfAborted();
-  if (!config?.automatic || !syncSessionsSelected(config)) return;
-  const { shutdownPush } = await import("./sync-operations.js");
+  if (!config) return;
+  const { onShutdown, legacy } = lifecycleActions(config);
+  if (onShutdown === "off" || (legacy ? reason === "reload" : reason !== "quit")) return;
+  const { shutdownPush, syncBoth } = await import("./sync-operations.js");
   signal.throwIfAborted();
-  await shutdownPush(ctx, {
+  const run = onShutdown === "push" ? shutdownPush : syncBoth;
+  await run(ctx, {
+    automaticAction: onShutdown === "push" ? "shutdown-push" : "shutdown-sync",
+    automaticFingerprint: syncCheckConfigFingerprint(config),
     args: [],
     yes: true,
     auto: true,
