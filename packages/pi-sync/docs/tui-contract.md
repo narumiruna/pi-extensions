@@ -12,7 +12,7 @@ The homepage shows the setup, destination, cached observation, last applied stat
 
 The attention widget retains its labeled muted separator and one body row: **Open /sync to review** with the setup name. It remains passive, preserves collapse state and observation classification, and exposes detailed reasons through the manager and existing notifications. Session replacement, shutdown and stale asynchronous publication retain their existing cleanup guards.
 
-Verification follows `docs/extension-conventions.md`, `docs/extension-settings.md`, and `docs/readme-conventions.md`. Palette tests cover bounded rendering, stable normal-height navigation, selected-action help, ignored typing and paste, non-default bindings, RPC and owner cancellation; existing transfer and stale-setup tests remain applicable. Physical-terminal appearance with the target font and pane sizes requires maintainer inspection. Live provider/backend behavior, Windows and Android were not newly verified by this presentation change. The palette change itself did not alter the settings schema, Kit API, transfer authorization, or model-visible prefix.
+Verification follows `docs/extension-conventions.md`, `docs/extension-settings.md`, and `docs/readme-conventions.md`. Physical-terminal appearance with the target font and pane sizes requires maintainer inspection. Live provider/backend behavior, Windows and Android were not newly verified by this presentation change. The palette change itself did not alter the settings schema, Kit API, transfer authorization, or model-visible prefix.
 
 ## Settings
 
@@ -38,7 +38,7 @@ All settings are private to this device. There are no project overrides. Default
 
 Opening foreground Settings cancels and drains startup work. Simple changes report saving, then one setting-specific confirmation or an error in Pi's notifications. Back does not undo successful saves; cancelling a draft or compatibility review leaves that change unsaved. In a transfer-size input or its version-upgrade review, Ctrl+C discards the draft and closes the `/sync` flow; ordinary cancellation returns to Settings. A failed save retains the previous document and effective/displayed value. Completed transfers are never undone by changing a preference.
 
-Writers queue the complete read-modify-write operation, hold the cross-process lock through validation and same-directory atomic replacement, preserve unknown fields and private permissions, and refuse invalid existing files. UI changes do not replace those writers.
+Settings saves preserve unknown fields and private permissions and refuse invalid existing files.
 
 ### Startup and shutdown settings
 
@@ -74,20 +74,20 @@ Startup and shutdown summaries describe saved preferences, not current eligibili
 
 ## Transfer review matrix
 
-| Branch | Review and effect | Freshness / acceptance evidence |
-| --- | --- | --- |
-| Sync now, empty selection | Warning; no useful transfer | `empty-policy-acceptance.test.ts` |
-| Sync now, first sync / empty remote | Existing initial-source decision or reviewed directional transfer; **Choose initial source** returns from the read-only review to the source choices | `sync.test.ts`, `sync-decision.test.ts`, `sync-resolution-ui.test.ts`; selection/policy checks remain |
-| Sync now, equal files | Existing no-op or baseline acceptance; not represented as file changes | `sync.test.ts`, `sync-inspection.test.ts` |
-| Pull | Remote → local counts and paths; protected loaded session excluded; backup before apply | `sync-mutations.ts`: settings, local hashes, head and baseline rechecked before commit; `recovery-pull-freshness.test.ts`, `local-field-pull-policy.test.ts` |
-| Push | Local → remote active snapshot counts and paths; preserve eligible unmanaged content; removals do not erase retained history | `sync-mutations.ts`: fresh interactive before-image, local hashes/settings/baseline rechecked, expected-head publication; `backend-orchestration.test.ts`, `review-feedback.test.ts` |
-| Forced Pull/Push | A manager Pull or Push that would discard destination changes offers a read-only comparison or an exact Force confirmation, even without a baseline | Pull backs up local files; Push retains the previous remote version. Force does not bypass freshness, protection, or conditional publication checks; `generated-flat-menus.test.ts`, `foreground-conflicts.test.ts`, `manager-review-safety.test.ts`, `sync-state-revision.test.ts`, `local-field-migration.test.ts` |
-| Merge / partial progress | Effective before/after snapshots, local/remote counts, conflicts/withheld groups, backups and publication | Existing scrollable review unless another explicit transfer authorization applies; recheck settings, hashes, state and remote before journal/apply; `merged-sync-confirmation.test.ts`, `partial-directional-progress.test.ts`, `merged-sync-summary.test.ts` |
-| Conflicts | Review complete dependency group and separately choose authority | Artifact fingerprint, group versions, baseline, config, owner and head checks; `conflict-confirmation.test.ts`, `conflict-preview.test.ts` |
-| Case-variant cleanup | Pull/rollback include the apply engine’s additional top-level alias removals, even when canonical snapshot bytes are unchanged | `apply-review.ts` uses the authoritative apply planner, streams file hashes, records symlink identity without following its target, and rechecks the complete alias set before commit; `transfer-preview.test.ts` covers changed, added, removed, cancelled and symlink aliases plus descriptor cleanup on cancellation. Merge preflight rejects noncanonical changed targets instead of deleting aliases. |
-| History rollback | Historical snapshot → local and active remote head; backup and protected-session summary | Settings, local bytes, current head, selected backend/setup and baseline rechecked; `history-confirmation-cancellation.test.ts`, `history-cancellation.test.ts`, `rollback-field-policy.test.ts` |
-| Explicit `--yes` | Existing documented review bypass only | Mandatory migration, configured transfer size limits, and other safety checks remain |
-| Automatic startup / shutdown | No modal, forced direction, model use, or automatic reload. Recheck the selected action and setup before writing. | `automatic-transfer.test.ts`, `startup-check.test.ts`, `shutdown-push-lifecycle.test.ts`, `managed-write-ownership.test.ts` |
+| Branch | Review, effect and freshness |
+| --- | --- |
+| Sync now, empty selection | Warning; no useful transfer |
+| Sync now, first sync / empty remote | Existing initial-source decision or reviewed directional transfer; **Choose initial source** returns from the read-only review to the source choices. Selection and policy checks remain. |
+| Sync now, equal files | Existing no-op or baseline acceptance; not represented as file changes |
+| Pull | Remote → local counts and paths; protected loaded session excluded; backup before apply. Recheck settings, local hashes, head and baseline before commit. |
+| Push | Local → remote active snapshot counts and paths; preserve eligible unmanaged content; removals do not erase retained history. Interactive review uses a fresh remote before-image; recheck local hashes, settings and baseline; publish against the expected head. |
+| Forced Pull/Push | A manager Pull or Push that would discard destination changes offers a read-only comparison or an exact Force confirmation, even without a baseline. Pull backs up local files; Push retains the previous remote version. Force does not bypass freshness, protection, or conditional publication checks. |
+| Merge / partial progress | Effective before/after snapshots, local/remote counts, conflicts/withheld groups, backups and publication. Existing scrollable review unless another explicit transfer authorization applies; recheck settings, hashes, state and remote before journal/apply. |
+| Conflicts | Review complete dependency group and separately choose authority. Artifact fingerprint, group versions, baseline, config, owner and head checks. |
+| Case-variant cleanup | Pull/rollback include the apply engine’s additional top-level alias removals, even when canonical snapshot bytes are unchanged. Recheck the complete alias set before commit without following symlink targets. Merge preflight rejects noncanonical changed targets instead of deleting aliases. |
+| History rollback | Historical snapshot → local and active remote head; backup and protected-session summary. Settings, local bytes, current head, selected backend/setup and baseline rechecked. |
+| Explicit `--yes` | Existing documented review bypass only. Mandatory migration, configured transfer size limits, and other safety checks remain. |
+| Automatic startup / shutdown | No modal, forced direction, model use, or automatic reload. Recheck the selected action and setup before writing. |
 
 TUI Pull and Push show directional counts and safety notes in the confirmation. Exact path rows are available in the read-only **View details** document. The configured Up and Down actions always select an option; selection-page bindings and the mouse wheel scroll the summary independently. Approval still requires displaying every row of the compact summary; a resize restarts the review. On a terminal too short to show the summary, resize to continue or cancel. RPC and History rollback retain full file lists in their existing confirmation protocols. All changed counts come from effective snapshot differences rather than raw merge decisions. Protected paths, preserved remote files, merged bytes, and withheld paths must be accounted for before rendering. Cancellation performs no transfer; pre-commit preparation may retain recovery evidence. After the commit boundary, existing completion/recovery rules apply instead of promising undo.
 
@@ -104,18 +104,6 @@ Manager opening and refresh remain observational and do not contact remote stora
 ## Quiet footer presentation
 
 Sync publishes optional semantic metadata alongside its raw `sync` status. A compatible footer shows short markers for active work. Pi Statusline owns glyph selection, reason formatting, and visual suppression through the [extension-neutral v1 contract](https://github.com/narumiruna/pi-extensions/blob/main/packages/pi-statusline/docs/extension-status-protocol.md). Native footers, RPC observers, and older or absent consumers retain the original readable raw value.
-
-The producer inventory is:
-
-| Source | Existing raw status / branch | Semantic activity |
-| --- | --- | --- |
-| `startup-check.ts` | `sync ...` | `checking` |
-| `sync-attention.ts` | `Sync deferred · another Pi is using this agent directory` (TUI); `sync waiting` (RPC) | `retry` (busy) |
-| `startup-check.ts` | `sync skipped`; `sync recovery` | `blocked` (busy or unknown); `blocked` (repair) |
-| `sync-queries.ts`; `remote-selection-ui.ts` | Setup and selected-content inspection | `checking` |
-| `sync-mutations.ts` | Push; pull | `pushing`; `pulling` |
-| `sync-attention.ts` | Local change; remote change; review | `local-change`; `remote-change`; `review` |
-| Status helper, command cleanup, automatic sync, and lifecycle cleanup | Clear; unannotated raw status; Show sync status Off | Withdraw optional metadata; raw behavior stays compatible |
 
 Status display does not grant permission or replace recovery guidance.
 

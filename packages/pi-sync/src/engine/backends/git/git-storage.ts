@@ -222,7 +222,7 @@ export function parseGitTree(output: Buffer): GitTreeEntry[] {
     .toString("utf8")
     .split("\0")
     .map((line) => {
-      const match = /^(?<mode>[0-9]{6}) (?<type>blob|tree|commit) (?<object>[0-9a-f]{40})\t(?<path>.+)$/u.exec(line);
+      const match = /^(?<mode>[0-9]{6}) (?<type>blob|tree|commit) (?<object>[0-9a-f]{40})\t(?<path>.+)$/su.exec(line);
       if (!match?.groups || hasControlCharacter(match.groups.path)) {
         throw new Error("Git publication tree response is malformed.");
       }

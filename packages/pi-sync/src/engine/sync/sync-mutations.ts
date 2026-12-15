@@ -37,7 +37,12 @@ import { formatPullSummary } from "../ui/sync-format.js";
 import { setSyncStatus } from "../ui/sync-status.js";
 import { confirmTransferReview } from "../ui/transfer-review.js";
 import { authorizeAutomatic, requireSyncWriter } from "./agent-policy.js";
-import { inspectCaseCleanup, revalidateCaseCleanup } from "./apply-review.js";
+import {
+  captureApplySource,
+  inspectCaseCleanup,
+  revalidateCaseCleanup,
+  reviewSelectedDeletions,
+} from "./apply-review.js";
 import {
   checkpointDirectionalAction,
   foregroundDirectionalAction,
@@ -514,7 +519,7 @@ export async function pull(
   validateMutation();
   if (initial && initial.sessionDir !== snapshotOptions.sessionDir)
     throw new Error("Pi session storage changed before initial pull; run sync again.");
-  const local = await createSnapshot(config.snapshotIdentity, snapshotOptions);
+  const { local, reviewedSessionDir } = await captureApplySource(config.snapshotIdentity, snapshotOptions);
   validateMutation();
   if (initial && !sameHashes(initial.localHashes, fileHashMap(local)))
     throw new Error("Local bytes changed before initial pull; run sync again.");
@@ -617,6 +622,12 @@ export async function pull(
       throw new DirectionalDestinationConflict();
     }
   }
+  const { reviewedDeletions, preview } = await reviewSelectedDeletions(
+    local,
+    physical,
+    snapshotOptions,
+    reviewedProtectedPaths,
+  );
   const caseCleanup = action || options.yes ? [] : await inspectCaseCleanup(physical, snapshotOptions);
   validateMutation();
   if (
@@ -631,7 +642,7 @@ export async function pull(
       formatPullSummary(
         config,
         backend.destination,
-        local,
+        preview,
         physical,
         reviewedProtectedPaths,
         caseCleanup.map((item) => item.path),
@@ -695,7 +706,8 @@ export async function pull(
     await requireSyncWriter("startup-preflight", validateMutation);
   } else await engineHost().requireExclusiveLocalWriter?.();
   validateMutation();
-  const restorePoint = strict ? await backupDirectionalSnapshot(local, options.signal) : undefined;
+  const restorePoint =
+    strict || reviewedDeletions.size ? await backupDirectionalSnapshot(local, options.signal) : undefined;
   const backup =
     restorePoint?.backupPath ?? (await backupLocal(config.snapshotIdentity, snapshotOptions, options.signal));
   let mayHaveApplied = false;
@@ -723,6 +735,7 @@ export async function pull(
 
     const protectedPaths = protectedSessionPaths(ctx, snapshotOptions.sessionDir);
     const validateApplySettings = async () => {
+      await restorePoint?.validate();
       if (configIdentity !== syncCheckConfigFingerprint(await loadConfig(options.setup, options.signal)))
         throw new Error("Settings changed before pull apply.");
       validateMutation();
@@ -761,11 +774,13 @@ export async function pull(
       ...snapshotOptions,
       sessionDir: applySessionDir,
       ...applyGuards,
+      reviewedDeletions,
+      reviewedSessionDir,
       rejectPendingRecovery: options.auto,
       onApplyStart: () => {
         mayHaveApplied = true;
       },
-      ...(strict || config.scope === "agent-directory" || sizeLimited ? { reviewedLocal: local } : {}),
+      ...(restorePoint || config.scope === "agent-directory" || sizeLimited ? { reviewedLocal: local } : {}),
       expectedFileHashes: config.localFields?.length
         ? { "settings.json": fileHashMap(local)["settings.json"] ?? null }
         : undefined,

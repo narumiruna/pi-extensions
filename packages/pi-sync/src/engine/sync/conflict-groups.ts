@@ -31,7 +31,7 @@ export function conflictGroups(plan: Extract<FileMergePlan, { kind: "planned" }>
   const includes = new Set(
     config.include
       .filter((value) => !["settings.json", "AGENTS.md", "sessions"].includes(value))
-      .map(mergePathIdentity),
+      .map((value) => mergePathIdentity(value).replace(/\/$/u, "")),
   );
   const buckets = new Map<string, number>();
   const bucket = (key: string, index: number) => {

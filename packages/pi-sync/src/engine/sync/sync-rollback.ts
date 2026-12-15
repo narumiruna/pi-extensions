@@ -21,14 +21,25 @@ import type { Snapshot } from "../snapshot/snapshot-types.js";
 import { pruneMergeBaselines } from "../state/merge-baseline-store.js";
 import { readStateForConfig, syncStateFingerprint, writeStateForConfig } from "../state/sync-state-store.js";
 import { formatRollbackSummary } from "../ui/sync-format.js";
-import { inspectCaseCleanup, revalidateCaseCleanup } from "./apply-review.js";
+import {
+  captureApplySource,
+  inspectCaseCleanup,
+  revalidateCaseCleanup,
+  reviewSelectedDeletions,
+} from "./apply-review.js";
 import { confirmFieldMigration } from "./field-migration.js";
 import { overlayLocalFields, portableSnapshot, sameLocalFields, validatePortableSnapshot } from "./local-fields.js";
 import { requireNoMergeJournal, retireMergeJournal } from "./merge-journal.js";
 import { readSnapshotForHead, sameRemoteHead, snapshotForUpload } from "./remote-snapshot.js";
 import { throwIfAborted } from "./signals.js";
 import { PublicationStatePersistenceError, RollbackPublicationError } from "./sync-errors.js";
-import { backupLocal, captureMutationOwner, maybeReload, protectedSessionPaths } from "./sync-local.js";
+import {
+  backupDirectionalSnapshot,
+  backupLocal,
+  captureMutationOwner,
+  maybeReload,
+  protectedSessionPaths,
+} from "./sync-local.js";
 import { requireLegacyTransferPolicy, syncSessionsSelected } from "./sync-policy.js";
 import { acceptedSelection, fileHashMap, sameHashes } from "./sync-state.js";
 import {
@@ -90,7 +101,7 @@ export async function rollback(
     snapshotOptions,
   );
   const remote = portableSnapshot(regenerateSnapshotIdentity(selected), config.localFields);
-  const local = await createSnapshot(config.snapshotIdentity, snapshotOptions);
+  const { local, reviewedSessionDir } = await captureApplySource(config.snapshotIdentity, snapshotOptions);
   const expectedHead = await backend.readHead(options.signal);
   const currentRemote = expectedHead ? await readSnapshotForHead(backend, expectedHead, options.signal) : undefined;
   validateMutation();
@@ -109,9 +120,15 @@ export async function rollback(
   );
   validateMutation();
   if (config.scope === "agent-directory") validatePortableSnapshot(upload);
+  const reviewedProtectedPaths = protectedSessionPaths(ctx, snapshotOptions.sessionDir);
+  const { reviewedDeletions, preview } = await reviewSelectedDeletions(
+    local,
+    physical,
+    snapshotOptions,
+    reviewedProtectedPaths,
+  );
   const caseCleanup = options.yes ? [] : await inspectCaseCleanup(physical, snapshotOptions);
   validateMutation();
-  const reviewedProtectedPaths = protectedSessionPaths(ctx, snapshotOptions.sessionDir);
   const sizeLimited = transferSizeLimitsEnabled(config);
   if (sizeLimited)
     requireTransferSize(
@@ -125,7 +142,7 @@ export async function rollback(
     const summary = formatRollbackSummary(
       config,
       backend.destination,
-      local,
+      preview,
       physical,
       target,
       reviewedProtectedPaths,
@@ -149,7 +166,9 @@ export async function rollback(
     throw new Error("Remote changed during rollback review.");
   validateMutation();
   throwIfAborted(options.signal);
-  const backup = await backupLocal(config.snapshotIdentity, snapshotOptions, options.signal);
+  const restorePoint = reviewedDeletions.size ? await backupDirectionalSnapshot(local, options.signal) : undefined;
+  const backup =
+    restorePoint?.backupPath ?? (await backupLocal(config.snapshotIdentity, snapshotOptions, options.signal));
   const applySessionDir = await sessionDirForApply(ctx, config.scope ? physical : remote, snapshotOptions);
   const currentState = await readStateForConfig(config);
   if (!options.yes && syncStateFingerprint(currentState) !== syncStateFingerprint(state))
@@ -178,6 +197,7 @@ export async function rollback(
     validateMutation,
 
     validateSettings: async () => {
+      await restorePoint?.validate();
       if (
         syncCheckConfigFingerprint(config) !==
         syncCheckConfigFingerprint(await loadConfig(options.setup, options.signal))
@@ -193,7 +213,9 @@ export async function rollback(
     ...snapshotOptions,
     sessionDir: applySessionDir,
     ...applyGuards,
-    ...(config.scope === "agent-directory" || sizeLimited ? { reviewedLocal: local } : {}),
+    reviewedDeletions,
+    reviewedSessionDir,
+    ...(restorePoint || config.scope === "agent-directory" || sizeLimited ? { reviewedLocal: local } : {}),
     expectedFileHashes: config.localFields?.length
       ? { "settings.json": fileHashMap(local)["settings.json"] ?? null }
       : undefined,
