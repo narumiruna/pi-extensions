@@ -1,5 +1,11 @@
 # @narumitw/pi-sync
 
+## 0.72.2
+
+### Patch Changes
+
+- Keep unselected siblings untouched and preserve files selected with a trailing directory slash across Push and Pull. Partial sync keeps conflicts in these directories together. Read existing Git snapshots containing Unicode line or paragraph separators. Pull and rollback now remove the verified on-disk spelling of a selected file and stop if that spelling is ambiguous. When a transfer also changes session storage, Pi Sync checks the original sessions separately from the destination. ([#2283](https://github.com/narumiruna/pi-extensions/pull/2283) by [@narumiruna](https://github.com/narumiruna))
+
 ## 0.72.1
 
 ### Patch Changes
