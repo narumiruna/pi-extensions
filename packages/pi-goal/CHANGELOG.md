@@ -1,5 +1,11 @@
 # @narumitw/pi-goal
 
+## 0.58.2
+
+### Patch Changes
+
+- Show tokens left or over budget in the Goal footer and distinguish safety pauses from ordinary pauses. Keep routine automatic response counts in `/goal`. ([#2285](https://github.com/narumiruna/pi-extensions/pull/2285) by [@narumiruna](https://github.com/narumiruna))
+
 ## 0.58.1
 
 ### Patch Changes
