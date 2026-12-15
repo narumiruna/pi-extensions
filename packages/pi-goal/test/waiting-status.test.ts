@@ -29,14 +29,12 @@ const limits = [
     settings: DEFAULT_SETTINGS_PATH,
     offSettings: WAIT_DEADLINE_OFF_SETTINGS_PATH,
     limit: 25,
-    automatic: "automatic 0/25",
   },
   {
     label: "unlimited",
     settings: UNLIMITED_SETTINGS_PATH,
     offSettings: unlimitedWithoutDeadline,
     limit: null,
-    automatic: "automatic Unlimited",
   },
 ];
 const fixtures: Pick<Awaited<ReturnType<typeof startGoalForTest>>, "mock" | "ctx">[] = [];
@@ -71,7 +69,7 @@ test("formatStatus ignores every waiting detail without mutating the Goal", () =
 });
 
 for (const { language, reason } of reasons) {
-  for (const { label, settings, offSettings, automatic } of limits) {
+  for (const { label, settings, offSettings } of limits) {
     test.each([undefined, 60_000])(
       `long ${language} waiting stays compact with ${label} work and delay %s through restore and resume`,
       async (delay) => {
@@ -121,7 +119,7 @@ for (const { language, reason } of reasons) {
         assert.equal(resumed.automaticModelTurns, stored.automaticModelTurns);
         assert.equal(resumed.toolFreeRepeatCount, stored.toolFreeRepeatCount);
         assert.equal(resumed.timeUsedSeconds, stored.timeUsedSeconds);
-        assert.equal(restored.statuses.get("goal"), `active 0s · ${automatic}`);
+        assert.equal(restored.statuses.get("goal"), "active 0s");
         assert.equal(restored.mock.sentUserMessages.length, 1);
         await vi.advanceTimersByTimeAsync(60_000);
         assert.equal(goalPromptCount(restored.mock), 1, "resume cancels the previous wait deadline");

@@ -1529,26 +1529,22 @@ export function formatStatus(
 ) {
   if (!goal) return undefined;
   if (goal.status === "complete") return "complete";
-  const automatic =
-    automaticTurnLimit === null ? "automatic Unlimited" : `automatic ${goal.automaticModelTurns}/${automaticTurnLimit}`;
-  if (goal.waiting) {
-    return "waiting";
+  if (goal.waiting) return "waiting";
+  if (goal.status === "paused") {
+    if (goal.safetyPauseCause === "no_progress") return "paused · stalled";
+    if (goal.safetyPauseCause !== "continuation_limit") return "paused";
+    if (automaticTurnLimit === null || goal.automaticModelTurns < automaticTurnLimit) return "paused prev limit";
+    return `paused auto ${goal.automaticModelTurns}/${automaticTurnLimit}`;
   }
-  if (goal.status === "paused" && goal.safetyPauseCause === "continuation_limit") {
-    if (automaticTurnLimit === null) {
-      return `paused · previous automatic limit at ${goal.automaticModelTurns}`;
-    }
-    if (goal.automaticModelTurns < automaticTurnLimit) {
-      return `paused · automatic ${goal.automaticModelTurns}/${automaticTurnLimit}`;
-    }
-    return `paused · automatic limit ${goal.automaticModelTurns}/${automaticTurnLimit}`;
+  if (goal.status === "blocked") return "blocked";
+  if (goal.status === "usage_limited") return "usage limit";
+  if (goal.tokenBudget === undefined) {
+    return goal.status === "budget_limited" ? "token limit" : `active ${formatDuration(goal.timeUsedSeconds)}`;
   }
-  if (goal.status === "paused") return `paused · ${automatic}`;
-  if (goal.status === "blocked") return `blocked · ${automatic}`;
-  if (goal.status === "usage_limited") return `usage · ${automatic}`;
-  if (goal.status === "budget_limited") return `budget ${formatBudget(goal)} · ${automatic}`;
-  if (goal.tokenBudget !== undefined) return `active ${formatBudget(goal)} · ${automatic}`;
-  return `active ${formatDuration(goal.timeUsedSeconds)} · ${automatic}`;
+  const remaining = goal.tokenBudget - goal.tokensUsed;
+  if (remaining < 0) return `${formatTokenCount(-remaining)} tok over`;
+  if (remaining === 0 || goal.status === "budget_limited") return "token limit";
+  return `${formatTokenCount(remaining)} tok left`;
 }
 
 export function formatBudget(goal: ActiveGoal) {

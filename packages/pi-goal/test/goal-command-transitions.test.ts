@@ -139,11 +139,11 @@ test("session persistence restores stopped states with resumable command hints",
   for (const [status, statusline] of [
     ["paused", "paused"],
     ["blocked", "blocked"],
-    ["usage_limited", "usage"],
-    ["budget_limited", "budget 5/10"],
+    ["usage_limited", "usage limit"],
+    ["budget_limited", "token limit"],
   ] as const) {
     const restored = restoreGoalForTest(status);
-    assert.equal(restored.statuses.get("goal"), `${statusline} · automatic 0/25`);
+    assert.equal(restored.statuses.get("goal"), statusline);
 
     await restored.mock.commands.get("goal")?.handler("", restored.ctx);
     assert.match(restored.notifications.at(-1)?.message ?? "", new RegExp(`Status: ${status}`));
@@ -161,7 +161,7 @@ test("resume safely reactivates every resumable stopped status and rotates goal_
     const resumed = requireLastGoal(restored.mock);
     assert.equal(resumed.status, "active", `${status} should resume`);
     assert.notEqual(resumed.id, beforeResume.id);
-    assert.equal(restored.statuses.get("goal"), "active 5/10 · automatic 0/25");
+    assert.equal(restored.statuses.get("goal"), "5 tok left");
     assert.match(restored.notifications.at(-1)?.message ?? "", /counter.*0 of 25/i);
     assert.match(restored.notifications.at(-1)?.message ?? "", /progress and cumulative usage are preserved/i);
     assert.equal(restored.mock.sentUserMessages.length, 1);
@@ -404,7 +404,7 @@ test("failed resume delivery restores the stopped state and original goal_id", a
 
   assert.equal(lastGoalStatus(restored.mock), "blocked");
   assert.equal(requireLastGoal(restored.mock).id, restored.sessionGoal.id);
-  assert.equal(restored.statuses.get("goal"), "blocked · automatic 0/25");
+  assert.equal(restored.statuses.get("goal"), "blocked");
   assert.equal(goalPromptCount(restored.mock), 0);
   assert.match(restored.notifications.at(-1)?.message ?? "", /runtime became busy/i);
   assert.deepEqual(
@@ -579,7 +579,7 @@ test("pause remains active-only for new stopped statuses", async () => {
     const restored = restoreGoalForTest(status);
     await restored.mock.commands.get("goal")?.handler("pause", restored.ctx);
     assert.match(restored.notifications.at(-1)?.message ?? "", /only active goals can be paused/i);
-    const label = status === "usage_limited" ? "usage" : status === "budget_limited" ? "budget 5/10" : status;
-    assert.equal(restored.statuses.get("goal"), `${label} · automatic 0/25`);
+    const label = status === "usage_limited" ? "usage limit" : status === "budget_limited" ? "token limit" : status;
+    assert.equal(restored.statuses.get("goal"), label);
   }
 });

@@ -15,6 +15,7 @@ import {
   parseCommand,
   parseTokenBudget,
 } from "../src/goal.js";
+import { createGoal } from "../src/runtime.js";
 import {
   assertHardenedGoalPrompt,
   assertPromptHasGoalId,
@@ -344,41 +345,37 @@ test("parseTokenBudget and format helpers use compact units", () => {
   assert.equal(formatDuration(3660), "1h1m");
 });
 
-test("formatStatus reports active, stopped, budget-limited, complete, and empty states", () => {
-  const activeGoal = {
-    id: "g1",
-    text: "finish",
-    status: "active",
-    startedAt: 0,
-    updatedAt: 0,
-    iteration: 1,
-    tokenBudget: 2000,
-    tokensUsed: 500,
-    timeUsedSeconds: 90,
-    baselineTokens: 0,
-    automaticModelTurns: 0,
-    toolFreeRepeatCount: 0,
-  } as const;
+test("formatStatus shows the token balance before rounding, even before the stop transition", () => {
+  const goal = createGoal("finish", 2_000, 0);
+  assert.equal(formatStatus({ ...goal, tokensUsed: 500 }), "1.5k tok left");
+  assert.equal(formatStatus({ ...goal, tokensUsed: 1_999 }, null), "1 tok left");
+  assert.equal(formatStatus({ ...goal, tokensUsed: 2_000 }), "token limit");
+  assert.equal(formatStatus({ ...goal, tokensUsed: 2_001 }), "1 tok over");
+  assert.equal(formatStatus({ ...goal, status: "budget_limited", tokensUsed: 2_000 }), "token limit");
+  assert.equal(formatStatus({ ...goal, status: "budget_limited", tokensUsed: 2_200 }), "200 tok over");
+});
 
-  assert.equal(formatStatus(undefined, 25), undefined);
-  assert.equal(formatStatus(activeGoal, 25), "active 500/2k · automatic 0/25");
-  assert.equal(
-    formatStatus(
-      {
-        ...activeGoal,
-        status: "paused",
-        automaticModelTurns: 25,
-        safetyPauseCause: "continuation_limit",
-      },
-      25,
-    ),
-    "paused · automatic limit 25/25",
-  );
-  assert.equal(formatStatus({ ...activeGoal, status: "blocked" }, 25), "blocked · automatic 0/25");
-  assert.equal(formatStatus({ ...activeGoal, status: "usage_limited" }, 25), "usage · automatic 0/25");
-  assert.equal(formatStatus({ ...activeGoal, status: "budget_limited" }, 25), "budget 500/2k · automatic 0/25");
-  assert.equal(formatStatus(activeGoal, null), "active 500/2k · automatic Unlimited");
-  assert.equal(formatStatus({ ...activeGoal, status: "complete" }, 25), "complete");
+test("formatStatus shows elapsed time or the current state without routine automatic counts", () => {
+  const goal = { ...createGoal("finish", undefined, 0), timeUsedSeconds: 300, automaticModelTurns: 3 };
+  assert.equal(formatStatus(undefined), undefined);
+  assert.equal(formatStatus(goal), "active 5m");
+  assert.equal(formatStatus(goal, null), "active 5m");
+  assert.equal(formatStatus({ ...goal, status: "paused" }), "paused");
+  assert.equal(formatStatus({ ...goal, status: "blocked" }), "blocked");
+  assert.equal(formatStatus({ ...goal, status: "usage_limited" }), "usage limit");
+  assert.equal(formatStatus({ ...goal, status: "complete" }), "complete");
+});
+
+test("formatStatus distinguishes a current automatic limit from a raised or removed limit", () => {
+  const goal = {
+    ...createGoal("finish", 2_000, 0),
+    status: "paused",
+    safetyPauseCause: "continuation_limit",
+    automaticModelTurns: 25,
+  } as const;
+  assert.equal(formatStatus(goal, 25), "paused auto 25/25");
+  assert.equal(formatStatus(goal, 50), "paused prev limit");
+  assert.equal(formatStatus(goal, null), "paused prev limit");
 });
 
 test("goal start feedback exposes the default cap and explicit Unlimited mode", async () => {
@@ -949,7 +946,7 @@ test("goal_blocked requires a current active goal and strict blocker evidence", 
   assertNoTerminalControls(accepted.content?.[0]?.text ?? "");
   assert.doesNotMatch(accepted.content?.[0]?.text ?? "", /clipboard|\[2J/u);
   assert.equal(lastGoalStatus(blocked.mock), "blocked");
-  assert.equal(blocked.statuses.get("goal"), "blocked · automatic 0/25");
+  assert.equal(blocked.statuses.get("goal"), "blocked");
   assert.match(blocked.notifications.at(-1)?.message ?? "", /goal blocked/i);
   assertNoTerminalControls(blocked.notifications.at(-1)?.message ?? "");
   assert.deepEqual(
