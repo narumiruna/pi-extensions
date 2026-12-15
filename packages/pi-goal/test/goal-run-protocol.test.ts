@@ -388,7 +388,7 @@ test("cancel during the first active event prevents kickoff delivery", async () 
   );
   assert.equal(goalPromptCount(mock), 0);
   assert.equal(lastPersistedGoal(mock)?.status, "paused");
-  assert.equal(context.statuses.get("goal"), "paused · automatic 0/25");
+  assert.equal(context.statuses.get("goal"), "paused");
 });
 
 test("unknown, stale, and manual runs cannot be cancelled", async () => {

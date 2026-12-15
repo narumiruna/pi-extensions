@@ -164,6 +164,7 @@ test("automatic turn_end hard cap pauses a tool loop before another normal respo
   assert.equal(stopped.status, "paused");
   assert.equal(stopped.automaticModelTurns, 3);
   assert.equal(stopped.safetyPauseCause, "continuation_limit");
+  assert.equal(capped.statuses.get("goal"), "paused auto 3/3");
   assert.equal(aborts, 1);
   assert.equal(
     capped.notifications.filter((notice) => /Automatic-work limit reached: 3 of 3 responses/i.test(notice.message))
@@ -797,6 +798,7 @@ test("three blank automatic runs pause for no progress without a fourth continua
   assert.equal(stopped.status, "paused");
   assert.equal(stopped.toolFreeRepeatCount, 3);
   assert.equal(stopped.safetyPauseCause, "no_progress");
+  assert.equal(stalled.statuses.get("goal"), "paused · stalled");
   assert.equal(stalled.mock.sentUserMessages.length, 1);
   assert.equal(continuationMessages(stalled.mock).length, 3);
   assert.match(stalled.notifications.at(-1)?.message ?? "", /no progress.*3 automatic runs/i);

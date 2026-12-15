@@ -86,7 +86,7 @@ test("the reported quota error waits 15 minutes without a usage service and disp
   assert.equal(continuationMessages(fixture.mock).length, 1);
   assert.equal(requireLastGoal(fixture.mock).id, id);
   assert.equal(requireLastGoal(fixture.mock).waiting, undefined);
-  assert.equal(fixture.statuses.get("goal"), "active 0s · automatic 0/25");
+  assert.equal(fixture.statuses.get("goal"), "active 0s");
   await fixture.mock.events.get("agent_settled")?.[0]?.({}, fixture.ctx);
   await fixture.mock.events.get("agent_settled")?.[0]?.({}, fixture.ctx);
   assert.equal(goalPromptCount(fixture.mock), 2);

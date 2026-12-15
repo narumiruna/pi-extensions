@@ -56,6 +56,16 @@ You can also [choose a Markdown template](./docs/settings.md#completion-summary)
 - [Settings and usage-limit recovery](./docs/settings.md)
 - [Continuation and downgrade constraints](./docs/continuation-lifecycle.md)
 
+## 🎯 Goal status
+
+The footer shows elapsed working time (`active 5m`) or the remaining token budget (`1.5k tok left`).
+`token limit` means the budget is exhausted. If a call exceeds it, the footer shows the excess (`200 tok over`).
+`usage limit` refers to the provider's quota, not the Goal budget.
+
+A normal pause shows `paused`. A safety pause shows `paused · stalled` for no progress or `paused auto 25/25` for the automatic response limit.
+If you raise or remove that limit after the pause, `paused prev limit` means the Goal is still paused.
+Open `/goal` to see the detailed counters.
+
 ## 💰 Cost and token budgets
 
 Starting a Goal, editing an active Goal, or resuming can incur charges.

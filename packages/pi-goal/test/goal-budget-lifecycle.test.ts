@@ -51,7 +51,7 @@ test("tool_execution_end stops budget work, blocks stale tools, and releases the
 
   assert.equal(lastGoalStatus(budgeted.mock), "budget_limited");
   assert.equal(requireLastGoal(budgeted.mock).tokensUsed, 12);
-  assert.equal(budgeted.statuses.get("goal"), "budget 12/10 · automatic 0/25");
+  assert.equal(budgeted.statuses.get("goal"), "2 tok over");
   assert.equal(nonGoalContractSentMessages(budgeted.mock).length, 0);
   await budgeted.mock.events.get("agent_settled")?.[0]?.({}, budgeted.ctx);
   assert.equal(goalPromptCount(budgeted.mock), 1);
