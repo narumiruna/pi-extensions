@@ -115,8 +115,8 @@ export default function githubPr(pi: ExtensionAPI, options: GithubPrOptions = {}
     generation: number,
     controller: AbortController,
   ): Promise<boolean> => {
-    const sessionManager = ctx.sessionManager;
     try {
+      const sessionManager = ctx.sessionManager;
       const request = await refreshStatus(ctx, controller.signal, generation);
       return (
         !controller.signal.aborted &&
