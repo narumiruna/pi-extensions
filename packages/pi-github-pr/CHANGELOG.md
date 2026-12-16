@@ -1,5 +1,11 @@
 # @narumitw/pi-github-pr
 
+## 0.49.12
+
+### Patch Changes
+
+- Stop a periodic PR refresh quietly when its session context is already stale instead of raising an unhandled promise rejection. ([#2290](https://github.com/narumiruna/pi-extensions/pull/2290) by [@chiliec](https://github.com/chiliec))
+
 ## 0.49.11
 
 ### Patch Changes
