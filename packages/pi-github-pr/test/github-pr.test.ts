@@ -904,6 +904,49 @@ test("agent-end after session shutdown cannot restart polling", async () => {
   assert.equal(context.statuses.get("github-pr"), undefined);
 });
 
+test("a periodic refresh on a stale context stops without an unhandled rejection", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout"] });
+  const mock = createMockPi();
+  let prViews = 0;
+  installExec(mock, async (command, args) => {
+    if (command === "git") return textResult("", 128, "not a git repository");
+    if (args[0] === "pr") prViews += 1;
+    return okResult(args[0] === "pr" ? samplePr : sampleCounts);
+  });
+  githubPr(mock.pi, { refreshIntervalMs: 100 });
+  const context = createMockContext({ cwd: "/repo" });
+  const sessionManager = (context.ctx as { sessionManager: unknown }).sessionManager;
+  let stale = false;
+  Object.defineProperty(context.ctx, "sessionManager", {
+    get() {
+      if (stale) throw new Error("This extension ctx is stale after session replacement or reload.");
+      return sessionManager;
+    },
+  });
+  const sessionStart = mock.events.get("session_start")?.[0];
+  assert.ok(sessionStart);
+  const unhandled: unknown[] = [];
+  const onUnhandled = (error: unknown) => unhandled.push(error);
+  process.on("unhandledRejection", onUnhandled);
+  try {
+    await sessionStart({}, context.ctx);
+    await waitForMicrotasks(
+      () => (context.statuses.get("github-pr") ?? "").includes("#123"),
+      "initial refresh completes before the context goes stale",
+    );
+    await drainMicrotasks();
+    stale = true;
+    vi.advanceTimersByTime(100);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.deepEqual(unhandled, []);
+    assert.equal(prViews, 1);
+    vi.advanceTimersByTime(100);
+    assert.equal(prViews, 1);
+  } finally {
+    process.off("unhandledRejection", onUnhandled);
+  }
+});
+
 test("an older periodic refresh cannot overwrite a newer agent-end refresh", async () => {
   const mock = createMockPi();
   const periodicPrView = deferred<ExecResult>();
