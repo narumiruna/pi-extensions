@@ -601,3 +601,42 @@ test.for([true, false])("floating confirmation revalidates the owner (current=%s
   await expect(running).resolves.toEqual({ kind: active ? "confirmed" : "stale" });
   expect(f.host.hasOverlay()).toBe(false);
 });
+
+test("fullscreen floating reviews keep the line range while paging and dragging the themed scrollbar", async (t) => {
+  const f = fixture(t, "fullscreen");
+  const fg = vi.spyOn(f.theme, "fg");
+  const running = runDocumentReview(f.ctx, DOCUMENT);
+  const { component, handle } = await f.overlay.opened;
+  const { col, row, width } = bounds(handle);
+  const render = () => component.render(width);
+  const initial = render();
+  expect(fg).toHaveBeenCalledWith("scrollbarTrack", "│");
+  expect(fg).toHaveBeenCalledWith("scrollbarThumb", "┃");
+  expect(plain(initial)).toMatch(/\b1-\d+\/41\b/u);
+  f.send("\x1b[6~");
+  const paged = render();
+  expect(plain(paged)).not.toContain("@@ -1,40 +1,40 @@");
+  const thumb = paged.findIndex((line) => line.includes("┃"));
+  const first = initial.findIndex((line) => line.includes("┃"));
+  expect(first).toBeGreaterThan(0);
+  expect(thumb).toBeGreaterThan(first);
+  const x = col + width - 1;
+  f.send(`\x1b[<0;${x};${row + thumb + 1}M`);
+  expect(plain(render())).toContain("█");
+  f.send(`\x1b[<32;${x};${row + first + 1}M`);
+  f.send(`\x1b[<0;${x};${row + first + 1}m`);
+  expect(plain(render())).toBe(plain(initial));
+  f.send("\x1b");
+  await running;
+});
+
+test("a short floating review has no scrollbar", async (t) => {
+  const f = fixture(t, "fullscreen");
+  const running = runDocumentReview(f.ctx, { ...DOCUMENT, content: "+short" });
+  const { component, handle } = await f.overlay.opened;
+  const text = plain(component.render(bounds(handle).width));
+  expect(text).toContain("+short");
+  expect(text).not.toMatch(/[┃█]/u);
+  f.send("\x1b");
+  await running;
+});

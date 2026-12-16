@@ -84,12 +84,16 @@ export function createFloatingReview(
     minSize: MIN_FLOATING_SIZE,
     requestRender: () => tui.requestRender(),
     ...floatingFocusStyles(theme, () => frame.focused),
+    styleScrollbarTrack: (text) => theme.fg("scrollbarTrack", text),
+    styleScrollbarThumb: (text) => theme.fg("scrollbarThumb", text),
     title: () => ` ${title}${switchKey ? ` · ${switchKey} focus` : ""}`,
     focusOnDrag: true,
     controls: tui.mode === "fullscreen" ? { close, styleButton: (text) => theme.fg("text", text) } : undefined,
     body: {
       render: ({ columns, rows }) => review.render(columns, rows),
       invalidate: () => review.invalidate(),
+      scrollMetrics: review.scrollMetrics,
+      scrollTo: review.scrollTo,
       setFocused: (focused) => {
         if ("focused" in review) review.focused = focused;
       },

@@ -8,6 +8,7 @@ import {
   truncateToWidth,
   wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
+import type { FloatingScrollMetrics } from "../floating-frame.js";
 import type { MenuScreen, ReviewScreen } from "../types.js";
 import type { MenuKeybindings, MenuScreenComponent, MenuScreenComponentOptions } from "./contracts.js";
 import { createDocumentCopy } from "./document-copy.js";
@@ -41,6 +42,8 @@ export type ReviewOptions<ScreenId extends string, ActionId extends string> = Me
 
 interface ReviewComponent extends MenuScreenComponent, Partial<Focusable> {
   readonly searchActive: boolean;
+  scrollMetrics(): FloatingScrollMetrics | undefined;
+  scrollTo(offset: number): void;
   render(width: number, floatingBodyRows?: number): string[];
 }
 
@@ -70,10 +73,9 @@ export function createReviewComponent<ScreenId extends string, ActionId extends 
   let lastSearchSources: DocumentPresentation["searchSources"] = [];
   let mouseLayout:
     | {
+        metrics: FloatingScrollMetrics;
         width: number;
         searchFrameRow?: number;
-        documentStartRow: number;
-        documentEndRow: number;
       }
     | undefined;
   const documentLineCache = createDocumentLineCache(options.theme, Boolean(options.screen.enableSearch));
@@ -112,6 +114,8 @@ export function createReviewComponent<ScreenId extends string, ActionId extends 
     get searchActive() {
       return search?.active ?? false;
     },
+    scrollMetrics: () => mouseLayout?.metrics,
+    scrollTo: moveTo,
     render(width, floatingBodyRows) {
       if (!Number.isFinite(width) || width <= 0) {
         mouseLayout = undefined;
@@ -172,10 +176,15 @@ export function createReviewComponent<ScreenId extends string, ActionId extends 
       lastMaximumScroll = frame.maximumScroll;
       lastViewportSize = frame.viewportSize;
       mouseLayout = {
+        metrics: {
+          trackRow: frame.documentStartRow,
+          trackRows: frame.documentEndRow - frame.documentStartRow,
+          offset: frame.scrollOffset,
+          total: allLines.length,
+          viewport: frame.viewportSize,
+        },
         width: safeWidth,
         searchFrameRow: frame.searchFrameRow,
-        documentStartRow: frame.documentStartRow,
-        documentEndRow: frame.documentEndRow,
       };
       return frame.lines;
     },
@@ -284,15 +293,9 @@ export function createReviewComponent<ScreenId extends string, ActionId extends 
     });
   }
   function routeDocumentWheel(event: TuiMouseEvent): TuiMouseEventResult | undefined {
-    if (
-      !mouseLayout ||
-      event.type !== "wheel" ||
-      !event.wheelDelta ||
-      event.y < mouseLayout.documentStartRow ||
-      event.y >= mouseLayout.documentEndRow
-    ) {
-      return undefined;
-    }
+    if (!mouseLayout || event.type !== "wheel" || !event.wheelDelta) return undefined;
+    const { trackRow, trackRows } = mouseLayout.metrics;
+    if (event.y < trackRow || event.y >= trackRow + trackRows) return undefined;
     const previous = scrollOffset;
     moveTo(scrollOffset + (event.wheelDelta < 0 ? -1 : 1));
     return { handled: true, render: previous !== scrollOffset };
