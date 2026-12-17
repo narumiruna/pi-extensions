@@ -54,8 +54,9 @@ async function fragmentFixture(onTestFinished: (cleanup: () => void) => void) {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   onTestFinished(stubRawInput());
   const terminal = new ProcessTerminal();
+  vi.spyOn(terminal, "hideCursor").mockImplementation(() => {});
   const columns = vi.spyOn(terminal, "columns", "get").mockReturnValue(80);
-  vi.spyOn(terminal, "rows", "get").mockReturnValue(24);
+  const rows = vi.spyOn(terminal, "rows", "get").mockReturnValue(24);
   const tui = new TuiAltScreen(terminal);
   const session = await startInlineSession(extension, fixtureRoot, tui);
   onTestFinished(session.stop);
@@ -65,6 +66,8 @@ async function fragmentFixture(onTestFinished: (cleanup: () => void) => void) {
   const show = vi.spyOn(tui, "showOverlay").mockReturnValue({ hide } as unknown as OverlayHandle);
   return {
     ...session,
+    tui,
+    rows,
     columns,
     screen,
     show,
@@ -231,6 +234,134 @@ test("previews a workspace file URL and copies its original escapes and line anc
     expect(await card).toContain("Second line");
     expect((await card).includes("First line")).toBe(href === url);
   }
+});
+
+async function actionFixture(onTestFinished: (cleanup: () => void) => void) {
+  const session = await fragmentFixture(onTestFinished);
+  session.show.mockRestore();
+  const overlays = vi.spyOn(session.tui, "showOverlay");
+  const open = vi.fn(() => expect(session.tui.hasOverlay()).toBe(false));
+  session.emit.mockImplementation((channel, data) => {
+    expect(channel).toBe("files:viewer-offer:v1");
+    const request = data as { session: object; offer(value: unknown): void };
+    expect(request.session).toBe(session.sessionManager);
+    request.offer(null);
+    request.offer(open);
+    request.offer(() => {
+      throw new Error("duplicate viewer");
+    });
+  });
+  const editor = { render: () => ["draft"], invalidate() {} };
+  session.tui.setFocus(editor);
+  const menu = () => {
+    const [component, options] = overlays.mock.calls.at(-1) ?? [];
+    if (!component || typeof options?.width !== "number") throw new Error("Missing file actions");
+    const width = options.width;
+    const frame = () => component.render(width).map(stripTerminalSequences);
+    return { component, options, frame };
+  };
+  return { ...session, overlays, open, editor, menu };
+}
+
+test("offers both actions for either icon cell and restores focus before opening", async ({ onTestFinished }) => {
+  const f = await actionFixture(onTestFinished);
+  const href = `${pathToFileURL(join(fixtureRoot, "Release Notes.md")).href}#L2`;
+  f.draw(`[[[Notes]]](${href})`);
+  for (const x of [0, 1]) {
+    await click(x);
+    expect(f.emit).toHaveBeenLastCalledWith("files:viewer-offer:v1", expect.objectContaining({ href }));
+    const { component, options, frame } = f.menu();
+    expect(options).toMatchObject({ col: 0, row: 1, width: 20 });
+    expect(frame()).toEqual([
+      "╭──────────────────╮",
+      "│→ Copy path       │",
+      "│  Open in window  │",
+      "╰──────────────────╯",
+    ]);
+    expect(f.open).toHaveBeenCalledTimes(x);
+    component.handleInput?.("\x1b[B");
+    expect(frame()[2]).toContain("→ Open in window");
+    component.handleInput?.("\x1b[A");
+    expect(frame()[1]).toContain("→ Copy path");
+    component.handleInput?.("\x1b[A");
+    component.handleInput?.("\r");
+    component.handleInput?.("\r");
+    expect(f.tui.getFocusedComponent()).toBe(f.editor);
+    expect(f.open).toHaveBeenCalledTimes(x + 1);
+  }
+  expect(copyToClipboard).not.toHaveBeenCalled();
+});
+
+test("keeps the menu above a bottom-right icon and fits both choices in a small terminal", async ({
+  onTestFinished,
+}) => {
+  const f = await actionFixture(onTestFinished);
+  f.columns.mockReturnValue(26);
+  const [line] = f.draw("A long prefix [X](./x.md)");
+  f.screen.mockReturnValue([...Array(23).fill(""), line]);
+  await click(buttonColumn(line, "📄"), 23);
+  expect(f.menu().options).toMatchObject({ row: 19, col: 6, width: 20 });
+  f.menu().component.handleInput?.("\x1b");
+  expect(f.tui.getFocusedComponent()).toBe(f.editor);
+  f.columns.mockReturnValue(18);
+  f.rows.mockReturnValue(3);
+  f.draw("[X](./x.md)");
+  await click(1);
+  expect(f.menu().frame()).toEqual(["→ Copy path       ", "  Open in window  "]);
+  f.menu().component.handleInput?.("\x1b");
+  f.rows.mockReturnValue(2);
+  await click(0);
+  f.columns.mockReturnValue(17);
+  f.rows.mockReturnValue(8);
+  await click(0);
+  expect(f.flash).toHaveBeenCalledTimes(2);
+  expect(f.tui.hasOverlay()).toBe(false);
+  expect(f.open).not.toHaveBeenCalled();
+  expect(copyToClipboard).not.toHaveBeenCalled();
+});
+
+test.for(["outside", "wheel", "resize", "replace", "shutdown", "other overlay"])(
+  "cancels the file action menu without a stale action on %s",
+  async (reason, { onTestFinished }) => {
+    const f = await actionFixture(onTestFinished);
+    f.draw("[X](./x.md)");
+    await click(0);
+    const { component, frame } = f.menu();
+    frame();
+    let other: OverlayHandle | undefined;
+    if (reason === "outside") await click(21, 2);
+    if (reason === "wheel") process.stdin.emit("data", "\x1b[<64;2;3M");
+    if (reason === "resize") f.columns.mockReturnValue(65);
+    if (reason === "replace") f.draw("[Y](./y.md)");
+    if (reason === "shutdown") await f.stop();
+    if (reason === "other overlay") other = f.tui.showOverlay({ render: () => ["other"], invalidate() {} });
+    f.renderWidget(80);
+    await Promise.resolve();
+    expect(f.tui.hasOverlay()).toBe(Boolean(other));
+    if (other) expect(other.isFocused()).toBe(true);
+    other?.hide();
+    expect(f.tui.getFocusedComponent()).toBe(f.editor);
+    component.handleInput?.("\r");
+    expect(f.open).not.toHaveBeenCalled();
+    expect(copyToClipboard).not.toHaveBeenCalled();
+  },
+);
+
+test("ignores late offers and skips the viewer protocol for images", async ({ onTestFinished }) => {
+  const f = await fragmentFixture(onTestFinished);
+  const open = vi.fn();
+  f.emit.mockImplementation((_channel, data) => {
+    const request = data as { offer(open: () => void): void };
+    queueMicrotask(() => request.offer(open));
+  });
+  for (const href of ["./Release%20Notes.md#L2", "./image.png"]) {
+    f.draw(`[X](${href})`);
+    await click(0);
+    expect(copyToClipboard).toHaveBeenLastCalledWith(href);
+  }
+  expect(f.emit).toHaveBeenCalledOnce();
+  expect(f.show).not.toHaveBeenCalled();
+  expect(open).not.toHaveBeenCalled();
 });
 
 test("lets Pi open the link itself but not its adjacent copy button", async ({ onTestFinished }) => {

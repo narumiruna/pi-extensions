@@ -44,7 +44,9 @@ pi install ./packages/pi-files
 
 ## 🚀 Quick start
 
-In the Pi TUI, run `/files open README.md` to read a project file. In fullscreen mode with mouse input and terminal hyperlinks enabled, you can also click **README** in a message containing `[README](./README.md)`. Press Space to search and Escape to close the search or the window.
+In the Pi TUI, run `/files open README.md` to read a project file. Press Space to search and Escape to close the search or the window.
+
+**Link clicks have changed.** Clicking **README** in `[README](./README.md)` now uses Pi's normal link handler. To read the file inside Pi with the mouse, load a compatible [Pi Inline](https://www.npmjs.com/package/@narumitw/pi-inline) alongside Pi Files. In fullscreen mode, click **📄** next to the link and choose **Open in window**. The command works without Pi Inline.
 
 To attach an excerpt instead:
 

@@ -88,7 +88,7 @@ it.for(["regular", "fullscreen"] as const)(
 );
 
 it.for(["user", "assistant"])(
-  "opens Markdown links in %s messages once and restores Pi's URL handler on shutdown",
+  "leaves Markdown labels in %s messages to Pi across renderer changes, reload, and shutdown",
   async (role, { onTestFinished }) => {
     setCapabilityOverrides({ hyperlinks: true });
     onTestFinished(() => setCapabilityOverrides({}));
@@ -100,7 +100,19 @@ it.for(["user", "assistant"])(
       role === "user"
         ? new sdk.UserMessageComponent(source)
         : new sdk.AssistantMessageComponent(assistant([{ type: "text", text: source }]));
-    const host = createScopeUIHost("fullscreen", keys, theme, { document, openUrl });
+    const copySelection = vi.fn(async () => true);
+    const host = createScopeUIHost("fullscreen", keys, theme, { document, openUrl, copySelection });
+    const regular = createScopeUIHost("regular", keys, theme);
+    const { createInteractiveTuiReference } = await import(
+      new URL("./modes/interactive/tui-renderer.js", import.meta.resolve("@earendil-works/pi-coding-agent")).href
+    );
+    let current = host.tui;
+    const reference = createInteractiveTuiReference(() => current);
+    const setWidget = host.ui.setWidget;
+    host.ui.setWidget = (key, content, options) => {
+      if (typeof content === "function") setWidget(key, () => content(reference, theme), options);
+      else setWidget(key, content, options);
+    };
     const fixture = createFixture();
     writeFileSync(join(fixture.cwd, "README.md"), "# Local guide\n\nRead this document.");
     const { session, errors } = await createNativeSession(fixture, { mode: "tui", uiContext: host.ui });
@@ -115,6 +127,8 @@ it.for(["user", "assistant"])(
         return (button: string, action: "M" | "m", delta = 0) =>
           host.send(`\x1b[<${button};${column + 1 + delta};${row + 1}${action}`);
       };
+      expect(Reflect.get(host.tui, "openUrl")).toBe(openUrl);
+      expect(host.widgets.has("files.links")).toBe(false);
       const readme = link("README", "./README.md");
       const web = link("Web", "https://example.test");
       readme("0", "M");
@@ -125,27 +139,32 @@ it.for(["user", "assistant"])(
       expect(openUrl).toHaveBeenCalledExactlyOnceWith("https://example.test");
       readme("0", "M");
       readme("0", "m");
-      const viewer = await host.waitForOpen();
-      expect(viewer?.handle?.isFocused()).toBe(true);
-      const screen = host.screen().map(stripTerminalSequences).join("\n");
-      expect(screen).toContain("╭╴ README.md");
-      expect(screen).toContain("Local guide");
-      expect(screen).toContain("Read this document.");
-      expect(host.calls).toHaveLength(1);
-      expect(openUrl).toHaveBeenCalledTimes(1);
-      const row = host.screen().findIndex((line) => stripTerminalSequences(line).includes("native prompt"));
-      expect(row).toBeGreaterThan(0);
-      host.click(7, row);
+      expect(openUrl.mock.calls).toEqual([["https://example.test"], ["./README.md"]]);
+      current = regular.tui;
+      host.screen();
+      expect(Reflect.get(host.tui, "openUrl")).toBe(openUrl);
+      current = host.tui;
+      host.screen();
+      expect(Reflect.get(host.tui, "openUrl")).toBe(openUrl);
+      const prompt = host.screen().findIndex((line) => stripTerminalSequences(line).includes("native prompt"));
+      host.click(7, prompt);
       host.send("X");
       expect(host.prompt.getText()).toBe("native Xprompt");
-      expect(viewer?.handle?.isFocused()).toBe(false);
-      await session.extensionRunner.emit({ type: "session_shutdown", reason: "reload" });
+      await session.reload();
+      expect(Reflect.get(host.tui, "openUrl")).toBe(openUrl);
+      const reloaded = link("README", "./README.md");
+      reloaded("0", "M");
+      reloaded("0", "m");
+      expect(openUrl.mock.calls).toEqual([["https://example.test"], ["./README.md"], ["./README.md"]]);
+      await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
+      expect(host.calls).toEqual([]);
       expect(host.tui.hasOverlay()).toBe(false);
       expect(Reflect.get(host.tui, "openUrl")).toBe(openUrl);
       expect(Object.hasOwn(host.tui, "handleSelectionMouseEvent")).toBe(false);
       expect(errors).toEqual([]);
     } finally {
       await disposeNativeSession(session);
+      regular.dispose();
       host.dispose();
     }
   },
