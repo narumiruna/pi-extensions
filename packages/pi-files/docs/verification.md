@@ -2,11 +2,23 @@
 
 ## File viewer and fullscreen links
 
-`ui.test.ts` sends mouse reports to Pi's fullscreen renderer for user and assistant Markdown links. It exercises `/files open <path>` in both native renderers. With Pi's `CustomEditor` and footer, it checks that the command returns before the window closes, and that clicking the prompt, editing, and submitting work at 12, 24, 32, and 48 rows. A regular-mode viewer without a focus key and an inline fallback still wait for close. The tests use an in-memory terminal, not a physical terminal. `file-links.test.ts` checks destination parsing, renderer changes, and cleanup.
+`ui.test.ts` sends mouse reports to Pi's fullscreen renderer for user and assistant Markdown links. It exercises `/files open <path>` in both native renderers. With Pi's `CustomEditor` and footer, it checks that the command returns before the window closes, and that clicking the prompt, editing, and submitting work at 12, 24, 32, and 48 rows. A regular-mode viewer without a focus key and an inline fallback still wait for close. The tests use an in-memory terminal, not a physical terminal. `file-links.test.ts` checks destination parsing, single-use offers, and invalidation on cancellation and session changes.
 
 `bundled-viewer.test.ts` loads the built extension in Pi's bundled `InteractiveMode` with an in-memory terminal. It runs `/reload`, opens a file, edits and submits a draft, then returns to the viewer and checks the Copy action. The CLI and Kit can load different copies of `pi-tui`, so editor detection and selection copying must not depend on matching class identities.
 
-Pi processes OSC 8 clicks before extension input listeners. The link widget wraps the current fullscreen renderer's internal `openUrl` callback only when writable. It leaves clicks to Pi when an overlay is visible or the hook is unavailable. Recheck this integration when upgrading Pi. The command does not depend on this hook.
+`test/file-action-menu.test.ts` loads both built extensions in each order and separately. Pi handles clicks on the rendered OSC 8 target. Neither extension replaces `openUrl`. On a verified 📄 click, Pi Inline emits `files:viewer-offer:v1` with `{ session, href, offer }`. Pi Files checks the session manager and project path and can synchronously call `offer(open)`. Only choosing **Open in window** calls `open()` and starts a file read. Without an offer, Pi Inline copies the original destination.
+
+For `[Notes](./Release%20Notes.md#L2)`, the previous fullscreen behavior with both extensions was **📄 Notes** → `Copied!` on an icon click, or the viewer on a label click. The new in-memory menu frame, with terminal colors removed, is:
+
+```text
+📄 Notes
+╭──────────────────╮
+│→ Copy path       │
+│  Open in window  │
+╰──────────────────╯
+```
+
+For a physical check, use an isolated fullscreen session with both extensions, mouse reporting, and hyperlinks. Use a harmless `Release Notes.md` with two different lines. Hover over **Notes** to preview line 2, then click **📄**. Verify that **Copy path** copies `./Release%20Notes.md#L2` and **Open in window** displays both lines. Repeat near the bottom and right edges. Check that Escape and outside clicks dismiss the menu without changing the draft. Click **Notes** and compare the OS opener with Pi Inline alone; the file association is platform-specific.
 
 For a fullscreen file overlay, Pi Files temporarily wraps the renderer's internal `handleSelectionMouseEvent`, `getSelectionBounds`, and `getSelectionColumns` methods. Pi uses these bounds for both highlighting and copying. If the methods are unavailable, Pi retains its usual selection behavior. Recheck the hooks and their cleanup when upgrading Pi. `ui.test.ts` covers forward and reverse drags, multi-click selection, resizing, copy on release, explicit copy, and transcript selection after close.
 

@@ -6,10 +6,17 @@ Pi Files retains the File Context explorer and immutable snapshot workflow. Star
 
 Run `/files open docs/Release Notes.md` without quotes. Use a path relative to Pi's working directory or an absolute path inside it. The command treats spaces, `%`, and `#` literally. It opens one file without scanning the project, adding a reference, queuing context, or changing edit scope. Use the browser instead to select lines for a prompt.
 
-In fullscreen mode, click a Markdown link such as `[Notes](./docs/Release%20Notes.md)` in a user or assistant message. This requires mouse reporting, OSC 8 hyperlinks, and a compatible Pi fullscreen URL handler. Pi Inline is not required. If you use Pi Inline, click the label, not the copy icon. Regular mode leaves link activation to your terminal.
+Pi Files no longer intercepts link clicks. Clicking the label in fullscreen mode uses Pi's normal handler for the rendered hyperlink. The result depends on the platform's default application and how it resolves the link. In regular mode the terminal handles links. Use `/files open` to read a file inside Pi in either mode.
 
-- Link paths resolve from Pi's working directory. Encode spaces as `%20` and literal `#` characters as `%23`. Local `file://` URLs also work. Fragments such as `#L12` open the whole file, not a specific line.
-- Web links, links with queries, and paths outside the project keep Pi's normal behavior. Pi Files checks the real file location before reading. A missing, oversized, nonregular, or binary file produces an error instead of opening a window. The [preview limits](#security-and-data-limits) apply.
+With compatible versions of Pi Inline and Pi Files loaded, use fullscreen mode with mouse reporting. In a finished user or assistant message such as `[Notes](./docs/Release%20Notes.md#L12)`, click **📄** before the label:
+
+- **Copy path** copies `./docs/Release%20Notes.md#L12` exactly.
+- **Open in window** resolves the path from Pi's working directory and opens the whole file, not line 12. Local `file://` URLs also work. Encode spaces as `%20` and literal `#` characters as `%23`.
+
+Click a row or use Up/Down and Enter. Press Escape or click outside to dismiss the menu. When no viewer is available, the icon still copies immediately. Images, paths outside the project, and destinations with queries do not get a viewer action.
+
+The menu does not check whether the file exists. When you choose **Open in window**, Pi Files checks the real location before reading. A missing, oversized, nonregular, or binary file produces an error instead of opening a window. The [preview limits](#security-and-data-limits) apply.
+
 The viewer renders Markdown and highlights recognized source files. Use Up/Down to scroll, Space to search, and Escape to leave search or close the viewer. Ctrl+C closes the focused viewer even during search. Below 24 columns or 5 rows at opening, Pi TUI Kit uses an inline view.
 
 There is no default focus shortcut. To switch between the floating window and the prompt by keyboard, set [Viewer focus shortcut](#settings). You can type and send a message without closing the file. Switching preserves the search and draft. Switching to the prompt restores a maximized window to its normal size. Switching back expands a minimized window.

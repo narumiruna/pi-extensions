@@ -1,6 +1,6 @@
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { TUI } from "@earendil-works/pi-tui";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 export function projectLinkPath(cwd: string, href: string): string | undefined {
   const [destination] = href.split("#", 1);
@@ -25,44 +25,67 @@ export function projectLinkPath(cwd: string, href: string): string | undefined {
   return local;
 }
 
-export function createFileLinks(reference: TUI, cwd: string, open: (path: string) => void) {
-  let renderer: TUI | undefined;
-  let restore: (() => void) | undefined;
-  let disposed = false;
+interface ViewerRequest {
+  session: object;
+  href: string;
+  offer(open: () => void): void;
+}
 
-  function sync() {
-    if (disposed) return;
-    const current = reference.valueOf() as TUI;
-    if (current === renderer) return;
-    restore?.();
-    restore = undefined;
-    renderer = current;
-    if (current.mode !== "fullscreen") return;
-    const descriptor = Object.getOwnPropertyDescriptor(current, "openUrl");
-    if (!descriptor?.writable || typeof descriptor.value !== "function") return;
-    const original = descriptor.value;
-    const activate = (href: string) => {
-      const path = disposed || renderer !== current || current.hasOverlay() ? undefined : projectLinkPath(cwd, href);
-      if (path) open(path);
-      else original.call(current, href);
-    };
-    if (!Reflect.set(current, "openUrl", activate)) return;
-    restore = () => {
-      if (Reflect.get(current, "openUrl") === activate) Reflect.set(current, "openUrl", original);
-    };
+function viewerRequest(data: unknown): ViewerRequest | undefined {
+  try {
+    if (!data || typeof data !== "object" || Array.isArray(data)) return;
+    const { session, href, offer } = data as Partial<ViewerRequest>;
+    if (!session || typeof session !== "object" || typeof href !== "string" || typeof offer !== "function") return;
+    return { session, href, offer };
+  } catch {
+    return;
   }
+}
 
-  sync();
-  return {
-    render() {
-      sync();
-      return [];
-    },
-    invalidate() {},
-    dispose() {
-      disposed = true;
-      restore?.();
-      restore = undefined;
-    },
-  };
+export function registerViewerOffers(
+  pi: ExtensionAPI,
+  busy: (session: object) => boolean,
+  openFile: (ctx: ExtensionContext, path: string) => Promise<void>,
+) {
+  let current: { session: object; ctx: ExtensionContext; cwd: string } | undefined;
+  function activate(ctx: ExtensionContext) {
+    const session = ctx.sessionManager;
+    if (ctx.mode === "tui" && ctx.hasUI) current = { session, ctx, cwd: ctx.cwd };
+    else if (current?.session === session) current = undefined;
+  }
+  pi.on("session_start", (_event, ctx) => activate(ctx));
+  pi.on("session_tree", (_event, ctx) => {
+    if (current?.session === ctx.sessionManager) activate(ctx);
+  });
+  pi.on("session_shutdown", (_event, ctx) => {
+    if (current?.session === ctx.sessionManager) current = undefined;
+  });
+
+  pi.events.on("files:viewer-offer:v1", (data) => {
+    const request = viewerRequest(data);
+    const owner = current;
+    if (!request || !owner || request.session !== owner.session) return;
+    const { session, ctx, cwd } = owner;
+    const available = () => {
+      if (current !== owner || busy(session)) return false;
+      try {
+        return (
+          ctx.sessionManager === session && ctx.cwd === cwd && ctx.mode === "tui" && ctx.hasUI && !ctx.signal?.aborted
+        );
+      } catch {
+        return false;
+      }
+    };
+    if (!available()) return;
+    const path = projectLinkPath(cwd, request.href);
+    if (!path) return;
+    const signal = ctx.signal;
+    let used = false;
+    request.offer(() => {
+      if (used) return;
+      used = true;
+      if (signal?.aborted || !available()) return;
+      void openFile(ctx, path).catch(() => {});
+    });
+  });
 }

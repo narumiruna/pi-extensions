@@ -11,6 +11,7 @@ Style badges and preview local file citations in Pi's terminal transcript withou
 
 - Use decorative badges, linked badges, or session-only wikilinks in messages.
 - Hover over file citations to preview text or workspace images.
+- With Pi Files, open project text files in a searchable window from **📄**.
 - Copy file destinations, code blocks, quotes, and table cells in fullscreen mode.
 
 ## 📦 Install
@@ -53,10 +54,18 @@ Start Pi in a directory with a `README.md` file. Send a message containing
 `[README](./README.md)` and hover over the link in fullscreen mode. With Kitty
 graphics support, try a workspace image link such as `[Cat Photo](./cat.png)`.
 
-In fullscreen mode, click **📄** or **🖼️** before a styled file link or linked
-badge to copy its Markdown destination, including escapes and fragments such as
-`#L12`. Click the label or badge instead to open the link. Click **📋** below
-a fenced code block to copy the source.
+In fullscreen mode, click the **label or badge** to let Pi open the link.
+Click **📄** before it to copy the Markdown destination. With a compatible
+[`@narumitw/pi-files`](https://www.npmjs.com/package/@narumitw/pi-files)
+loaded, **📄** offers two actions for project files:
+
+- **Copy path** copies the original destination, including escapes and fragments such as `#L12`.
+- **Open in window** shows the whole file in Pi Files without adding it to a prompt.
+
+Click an action or use Up/Down and Enter. Press Escape or click outside to
+cancel. If no viewer is available, **📄** still copies immediately. This also
+applies to external paths and links with queries. **🖼️** always copies the
+image destination. Click **📋** below a fenced code block to copy the source.
 
 In fullscreen mode, where you start a drag inside a blockquote determines what
 you copy. Drag from **text** for plain text, or from any **│** border to keep
@@ -137,7 +146,7 @@ turning it off does not remove text from earlier requests or stored history.
 ## 🚧 Limitations
 
 - Rounded badges require a font with Powerline glyphs.
-- Copy buttons, **Click block**, and quote and table selection require
+- File actions, copy buttons, **Click block**, and quote and table selection require
   fullscreen SGR mouse reporting and finished user or assistant messages.
   Keep drags within one top-level quote or table. After switching to fullscreen
   during a session, run `/reload` to enable quote and table selection.

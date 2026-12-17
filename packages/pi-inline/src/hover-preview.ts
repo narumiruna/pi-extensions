@@ -11,6 +11,7 @@ import {
 import type { createLinkMarker } from "./external-link-marker.js";
 import { classifyLinkPath, LOCAL_FILE_URL, parseLineRange, readExcerpt, renderFilePreview } from "./filelinks.js";
 import { prepareImagePreview, previewImageMime } from "./image-preview.js";
+import type { createTranscriptCopy } from "./transcript-copy.js";
 import {
   hoverLinkLine,
   renderWikiGroupPreview,
@@ -52,7 +53,7 @@ export function createHoverPreview(
   cwd: string,
   findWikiPreview: (href: string) => WikiPreview | undefined,
   marker: LinkMarker,
-  copy?: { observe(data: string): void; clearGesture(): void },
+  copy: ReturnType<typeof createTranscriptCopy>,
 ): Component & { dismiss(): void; dispose(): void } {
   let hover: Hover | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -199,11 +200,11 @@ export function createHoverPreview(
   // without replacing Pi's handler, taking focus, or changing terminal modes.
   const input = new StdinBuffer();
   input.on("data", (data) => {
-    copy?.observe(data);
     if (tui instanceof TuiAltScreen) observe(data);
+    copy.observe(data);
   });
   input.on("paste", () => {
-    copy?.clearGesture();
+    copy.clearGesture();
     hide();
   });
   const onData = (data: string | Buffer) => {
@@ -214,6 +215,7 @@ export function createHoverPreview(
   return {
     dismiss: hide,
     render(): string[] {
+      copy.validateMenu();
       if (hover && viewport) {
         const current = hover;
         const size = viewport;

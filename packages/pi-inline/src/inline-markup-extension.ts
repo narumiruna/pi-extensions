@@ -8,6 +8,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import type { TUI } from "@earendil-works/pi-tui";
 import { createLinkMarker } from "./external-link-marker.js";
+import { requestViewer } from "./file-action-menu.js";
 import { createHoverPreview } from "./hover-preview.js";
 import { renderInlineMarkup } from "./inline-markup.js";
 import {
@@ -89,14 +90,21 @@ export function inlineMarkupExtension(
       ui.setWidget(
         WIDGET_KEY,
         (tui, theme) => {
-          const copy = createTranscriptCopy(tui, theme, indent, copyToClipboard, (success, kind) => {
-            if (!hasUI || session !== current) return;
-            const [copied, failed] =
-              kind === "code"
-                ? ["Code copied", "Could not copy the code block."]
-                : ["File path copied", "Could not copy the file path."];
-            ui.notify(success ? copied : failed, success ? "info" : "error");
-          });
+          const copy = createTranscriptCopy(
+            tui,
+            theme,
+            indent,
+            copyToClipboard,
+            (success, kind) => {
+              if (!hasUI || session !== current) return;
+              const [copied, failed] =
+                kind === "code"
+                  ? ["Code copied", "Could not copy the code block."]
+                  : ["File path copied", "Could not copy the file path."];
+              ui.notify(success ? copied : failed, success ? "info" : "error");
+            },
+            pi.events ? (href) => requestViewer(pi.events, sessionManager, href) : undefined,
+          );
           const selection = createTranscriptSelection(tui, theme, indent);
           const preview = createHoverPreview(tui, theme, cwd, (href) => current.wiki?.findPreview(href), marker, copy);
           const current: Session = {
@@ -148,6 +156,10 @@ export function inlineMarkupExtension(
       }
       throw error;
     }
+  });
+
+  pi.on("session_tree", (_event, ctx) => {
+    if (session && session.owner === ctx.sessionManager) session.copy.dismissMenu();
   });
 
   pi.on("session_shutdown", async (_event, ctx) => {

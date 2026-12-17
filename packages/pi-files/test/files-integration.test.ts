@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -76,6 +76,15 @@ async function fixture() {
     if (!registered) throw new Error("Missing /files");
     return registered.handler(args, context);
   };
+  const offers = (href: string) => {
+    const callbacks: Array<() => void> = [];
+    mock.eventBus.emit("files:viewer-offer:v1", {
+      session: manager,
+      href,
+      offer: (open: () => void) => callbacks.push(open),
+    });
+    return callbacks;
+  };
   const shortcut = async () => {
     const registered = mock.shortcuts.get("f8");
     if (!registered) throw new Error("Missing browser shortcut");
@@ -114,6 +123,7 @@ async function fixture() {
     emit,
     command,
     shortcut,
+    offers,
     close,
     apply: () => scope((options) => options.apply([target])),
   };
@@ -301,19 +311,54 @@ test("direct viewing preserves the quote queue and edit scope, including across 
   expect(attached).not.toContain("display only");
 });
 
-test("direct viewing uses the bounded project text loader and reports errors without mounting UI", async () => {
+test("a viewer offer opens the current file once and shares command ownership and tree cancellation", async () => {
+  const f = await fixture();
+  f.ctx.ui.custom = (factory) => f.tui.custom(factory);
+  const [open] = f.offers("./Release%20Notes.md#L2");
+  const [other] = f.offers(pathToFileURL(f.other).href);
+  expect(f.tui.openCount).toBe(0);
+  expect(f.base.notifications).toEqual([]);
+  await writeFile(join(f.directory, "Release Notes.md"), "first line\nsecond line\n");
+  open();
+  other();
+  expect(f.offers("allowed.txt")).toEqual([]);
+  await expect(f.command("open allowed.txt")).rejects.toThrow("Files menu is already open");
+  await waitText(f.tui, "first line");
+  expect(f.tui.render().join("\n")).toContain("second line");
+  await f.emit("session_tree");
+  expect(f.tui.isOpen).toBe(false);
+  open();
+  other();
+  expect(f.tui.openCount).toBe(1);
+  expect(f.offers("allowed.txt")).toHaveLength(1);
+  expect(f.base.notifications).toEqual([]);
+  expect(await f.emit("before_agent_start", { messageType: "user" })).toBeUndefined();
+});
+
+test.each(["command", "offer"])("%s uses the bounded project loader and reports errors without UI", async (route) => {
   const f = await fixture();
   await writeFile(join(f.directory, "binary"), "a\0b");
   await writeFile(join(f.directory, "huge"), Buffer.alloc(1_000_001, "x"));
+  const external = join(root, "external.txt");
+  await writeFile(external, "outside");
+  await symlink(external, join(f.directory, "escape.txt"), "file");
   for (const [path, error] of [
-    ["../other.txt", "outside the project"],
+    [route === "command" ? "../external.txt" : "escape.txt", "outside the project"],
     ["missing", "Cannot open"],
     ["binary", "appears to be binary"],
     ["huge", "exceeds 1000000 bytes"],
   ]) {
-    await f.command(`open ${path}`);
+    if (route === "command") await f.command(`open ${path}`);
+    else {
+      const [open] = f.offers(path);
+      open();
+      await expect.poll(() => f.offers(path)).toHaveLength(1);
+      open();
+      expect(f.offers(path)).toHaveLength(1);
+    }
     expect(f.base.notifications.at(-1)).toEqual({ level: "error", message: expect.stringContaining(error) });
   }
+  expect(f.base.notifications).toHaveLength(4);
   expect(f.tui.openCount).toBe(0);
 });
 
