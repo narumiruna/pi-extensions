@@ -454,6 +454,29 @@ test("an interrupted editor paste finishes a split terminator without leaking ma
   await running;
 });
 
+test.for([
+  { split: "none", before: "", after: ["tail\x1b[201~\x1b[200~3\x1b[201~"] },
+  { split: "start", before: "", after: ["tail\x1b[201~\x1b[20", "0~3\x1b[201~"] },
+  { split: "end", before: "", after: ["tail\x1b[201", "~\x1b[200~3\x1b[201~"] },
+  { split: "end across focus", before: "\x1b[201", after: ["~\x1b[200~3\x1b[201~"] },
+])("search keeps the next paste after an interrupted editor paste (split: $split)", async ({ before, after }, t) => {
+  const f = fixture(t, "fullscreen");
+  const running = runDocumentReview(f.ctx, DOCUMENT);
+  const { component, handle } = await f.overlay.opened;
+  const { click } = windowMouse(f, component, handle);
+  const rect = bounds(handle);
+  f.send(" ");
+  f.send("row-");
+  click(70, 23);
+  f.send(`\x1b[200~kept${before}`);
+  click(rect.col + 2, rect.row + 5);
+  for (const chunk of after) f.send(chunk);
+  expect(plain(component.render(rect.width))).toMatch(/Find: > row-3.*1\/9/u);
+  expect(f.editor.getValue()).toBe("main draftkept");
+  f.send("\x03");
+  await expect(running).resolves.toEqual({ kind: "cancelled", reason: "close" });
+});
+
 test("the editor accepts a fresh paste adjacent to an interrupted search paste", async (t) => {
   const f = fixture(t, "fullscreen");
   const running = runDocumentReview(f.ctx, DOCUMENT);

@@ -67,9 +67,10 @@ function createEditorPaste(editor: Component) {
     interrupt() {
       startPrefix = "";
       if (endPrefix === undefined) return;
-      const remaining = PASTE_END.slice(endPrefix.length);
+      const prefix = endPrefix;
       endPrefix = undefined;
-      editor.handleInput?.(remaining);
+      editor.handleInput?.(PASTE_END.slice(prefix.length));
+      return prefix;
     },
   };
 }
@@ -147,6 +148,12 @@ export function createFloatingReview(
     },
   });
 
+  function routeSearchInput(data: string, paste: boolean) {
+    if (frame.mode === "minimized") return;
+    const input = review.filterSearchInput(data, paste);
+    if (input) frame.handleInput(input);
+  }
+
   return {
     overlayOptions: frame.overlayOptions,
     mount(overlay: OverlayHandle) {
@@ -162,7 +169,10 @@ export function createFloatingReview(
     },
     set focused(value: boolean) {
       frame.focused = value;
-      if (value && focus?.available()) editorPaste?.interrupt();
+      if (value && focus?.available()) {
+        const endPrefix = editorPaste?.interrupt();
+        if (endPrefix) routeSearchInput(endPrefix, true);
+      }
     },
     render: (width: number) => frame.render(width),
     invalidate: () => frame.invalidate(),
@@ -179,11 +189,9 @@ export function createFloatingReview(
     handleInput(data: string) {
       const kind = observedInput ?? classify(data);
       observedInput = undefined;
-      if (
-        (kind === "paste" || (kind === "prefix" && data !== "\x1b")) &&
-        (frame.mode === "minimized" || !review.acceptsSearchInput(data, kind === "paste"))
-      )
-        return;
+      if (kind === "paste" || (kind === "prefix" && data !== "\x1b")) {
+        return routeSearchInput(data, kind === "paste");
+      }
       if (frame.mode !== "minimized") frame.handleInput(data);
       else if (matchesKey(data, "ctrl+c")) close();
       else if (options.keybindings.matches(data, "tui.select.cancel")) {

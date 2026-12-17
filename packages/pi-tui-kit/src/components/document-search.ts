@@ -179,7 +179,7 @@ export class DocumentSearchController implements Focusable {
   private currentIndex = 0;
   private pasting = false;
   private pasteBuffer = "";
-  private pasteStartBuffer = "";
+  private pasteMarkerPrefix = "";
   private anchorRow = 0;
 
   get input() {
@@ -239,15 +239,24 @@ export class DocumentSearchController implements Focusable {
   private resetPaste() {
     this.pasting = false;
     this.pasteBuffer = "";
-    this.pasteStartBuffer = "";
+    this.pasteMarkerPrefix = "";
   }
 
-  ownsPaste(data: string) {
-    if (this.pasting) return true;
-    const input = this.pasteStartBuffer + data;
+  filterPaste(data: string) {
+    if (this.pasting) return data;
+    const input = this.pasteMarkerPrefix + data;
     const start = input.indexOf(PASTE_START);
+    if (start < 0) {
+      const prefixLength = Math.max(
+        trailingMarkerPrefixLength(input, PASTE_START),
+        trailingMarkerPrefixLength(input, PASTE_END),
+      );
+      this.pasteMarkerPrefix = input.slice(input.length - prefixLength);
+      return;
+    }
+    this.pasteMarkerPrefix = "";
     const end = input.indexOf(PASTE_END);
-    return start >= 0 && (end < 0 || start < end);
+    return end >= 0 && end < start ? input.slice(start) : input;
   }
 
   updateLines(
@@ -280,8 +289,8 @@ export class DocumentSearchController implements Focusable {
     shouldDispatchPrefix: (data: string) => boolean = () => false,
   ) {
     let changed = false;
-    const input = this.pasteStartBuffer + data;
-    this.pasteStartBuffer = "";
+    const input = this.pasteMarkerPrefix + data;
+    this.pasteMarkerPrefix = "";
     let offset = 0;
     while (offset < input.length) {
       if (this.pasting) {
@@ -306,7 +315,7 @@ export class DocumentSearchController implements Focusable {
         if (prefix && shouldDispatchPrefix(prefix)) {
           return { changed, stopped: !handleOutsidePaste(prefix) };
         }
-        this.pasteStartBuffer = prefix;
+        this.pasteMarkerPrefix = prefix;
         return { changed, stopped: false };
       }
       if (start > offset && !handleOutsidePaste(input.slice(offset, start))) {

@@ -41,7 +41,7 @@ export type ReviewOptions<ScreenId extends string, ActionId extends string> = Me
 };
 
 interface ReviewComponent extends MenuScreenComponent, Partial<Focusable> {
-  acceptsSearchInput(data: string, paste: boolean): boolean;
+  filterSearchInput(data: string, paste: boolean): string | undefined;
   scrollMetrics(): FloatingScrollMetrics | undefined;
   scrollTo(offset: number): void;
   render(width: number, floatingBodyRows?: number): string[];
@@ -119,8 +119,9 @@ export function createReviewComponent<ScreenId extends string, ActionId extends 
 
   const component: ReviewComponent = {
     ...(capturesViewportInput ? { capturesViewportInput } : {}),
-    acceptsSearchInput(data, paste) {
-      return !!search?.active && (!paste || search.ownsPaste(data));
+    filterSearchInput(data, paste) {
+      if (!search?.active) return;
+      return paste ? search.filterPaste(data) : data;
     },
     scrollMetrics: () => mouseLayout?.metrics,
     scrollTo: moveTo,

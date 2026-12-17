@@ -389,7 +389,7 @@ The opt-in review accepts viewport keys while focused, including in the inline f
 
 Pi Sync uses `presentation: "floating"` for diffs and Pi Files uses it for project files. Both use the same document renderer, typed results, and cancellation and cleanup contract as inline reviews.
 
-Floating search keeps its query when focus changes. If the host delivers a paste in fragments, switching focus discards unfinished search text. The editor keeps only the text it received before losing focus. Neither view runs the remaining paste fragments as commands.
+Floating search keeps its query when focus changes. If the host delivers a paste in fragments, switching focus discards unfinished search text. The editor keeps only the text it received before losing focus. Neither view runs the remaining paste fragments as commands. If the host sends the end of an interrupted editor paste and a new paste together, search adds only the new text to the query.
 
 The configured cancel key (Escape by default) and Ctrl+C return typed `cancelled` results with Back and Close reasons, respectively. In active search, the configured search-close key closes only search; Ctrl+C still closes the review. `hint: "close"` also maps the ordinary cancel action to Close. Keyboard input belongs to the focused overlay; closing or aborting the review does not dismiss any other overlay.
 When `confirmation` is omitted, no action can confirm the document; optional Copy stays in the same view.
@@ -1028,7 +1028,7 @@ Action handlers return one of these results:
 ```
 
 In TUI settings and multi-select screens, Kit saves changes in order. After an accepted save, Kit reloads state and checks the next queued item against the updated screen before calling its handler. If a setting no longer offers the queued value, Kit rejects that change without calling the handler.
-After the queue drains, the first accepted navigation takes precedence over `stay`. An explicit Back, Close, or multi-select action requested while a save is pending takes precedence over save transitions.
+After the queue drains, the first accepted navigation takes precedence over `stay`. Back, Close, or a multi-select action takes precedence over save transitions only if Kit receives it before the first accepted save settles. After that, the screen ignores new input while the remaining saves finish.
 A rejected settings or multi-select action restores the last accepted value.
 Throwing has the same recovery behavior and is routed through `onError`.
 
