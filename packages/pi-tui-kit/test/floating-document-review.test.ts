@@ -760,3 +760,24 @@ test("a two-row scrollbar supports track clicks and dragging back to the first r
   f.send("\x1b");
   await running;
 });
+
+test("a one-row scrollbar drags relative to the starting document offset", async (t) => {
+  const f = fixture(t, "fullscreen");
+  const running = runDocumentReview(f.ctx, { ...DOCUMENT, lines: [], viewportSize: 1 });
+  const { component, handle } = await f.overlay.opened;
+  const { col, row, width } = bounds(handle);
+  const render = () => component.render(width);
+  const initial = render();
+  const thumb = initial.findIndex((line) => line.includes("┃"));
+  expect(thumb).toBeGreaterThan(0);
+  const x = col + width - 1;
+  const y = row + thumb + 1;
+  f.send(`\x1b[<0;${x};${y}M`);
+  f.send(`\x1b[<32;${x};${y + 1}M`);
+  expect(plain(render())).toContain("-old value");
+  f.send(`\x1b[<32;${x};${y}M`);
+  f.send(`\x1b[<0;${x};${y}m`);
+  expect(plain(render())).toBe(plain(initial));
+  f.send("\x1b");
+  await running;
+});

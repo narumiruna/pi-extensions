@@ -304,8 +304,8 @@ export class FloatingFrame implements Component, Focusable {
         trackRows: bar.trackRows,
         thumbHeight: bar.thumbHeight,
         maxScroll: bar.maxScroll,
-        origin: event.screenY - row + bar.trackRow + grab,
-        travel: bar.trackRows - bar.thumbHeight,
+        origin: bar.trackRows === 1 ? event.screenY - bar.offset : event.screenY - row + bar.trackRow + grab,
+        travel: bar.trackRows === 1 ? bar.maxScroll : bar.trackRows - bar.thumbHeight,
       };
       if (!onThumb) this.scrollToPointer(event.screenY, this.scrollDrag);
       this.options.requestRender();
@@ -492,7 +492,7 @@ function scrollbarGeometry(metrics: FloatingScrollMetrics | undefined, columns: 
   const maxThumbHeight = Math.max(1, trackRows - 1);
   const thumbHeight = clamp(Math.round((trackRows * trackRows) / total), Math.min(2, maxThumbHeight), maxThumbHeight);
   const thumbRow = trackRow + Math.round((clamp(offset, 0, maxScroll) / maxScroll) * (trackRows - thumbHeight));
-  return { trackRow, trackRows, thumbRow, thumbHeight, maxScroll };
+  return { trackRow, trackRows, thumbRow, thumbHeight, maxScroll, offset };
 }
 
 function sameScrollDragGeometry(
