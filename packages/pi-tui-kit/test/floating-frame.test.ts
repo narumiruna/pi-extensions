@@ -409,3 +409,116 @@ test("floating scrollbars follow overflowing document rows and capture drags ind
   frame.toggleMinimized();
   assert.equal(markers(), ".");
 });
+
+test("active scrollbar drag cancels on mid-drag resize or geometry change", () => {
+  const size = { columns: 60, rows: 24 };
+  let total = 30;
+  let offset = 0;
+  let trackRows = 0;
+  let scrollCalls = 0;
+  let renderRequests = 0;
+  const bodyMouse: TuiMouseEvent["type"][] = [];
+  const frame = new FloatingFrame({
+    getTerminalSize: () => size,
+    initialBounds: () => ({ col: 4, row: 3, width: 20, height: 12 }),
+    minSize: { columns: 10, rows: 5 },
+    requestRender: () => renderRequests++,
+    styleBorder: (text) => text,
+    styleTitle: (text) => text,
+    styleScrollbarTrack: (text) => `\x1b[34m${text}\x1b[39m`,
+    styleScrollbarThumb: (text) => `\x1b[35m${text}\x1b[39m`,
+    title: () => "Review",
+    body: {
+      invalidate() {},
+      render({ rows, columns }) {
+        trackRows = rows - 2;
+        return Array<string>(rows).fill("x".repeat(columns));
+      },
+      scrollMetrics: () => ({ trackRow: 1, trackRows, offset, total, viewport: trackRows }),
+      scrollTo(value) {
+        scrollCalls++;
+        offset = value;
+      },
+      handleMouse(event) {
+        bodyMouse.push(event.type);
+        return { handled: true };
+      },
+    },
+  });
+  const render = () => frame.render(frame.bounds.width);
+  const markers = () =>
+    render()
+      .map((line) => {
+        assert.equal(visibleWidth(line), frame.bounds.width);
+        if (line.endsWith("\x1b[34m│\x1b[39m│")) return "│";
+        if (line.endsWith("\x1b[35m┃\x1b[39m│")) return "┃";
+        if (line.endsWith("\x1b[35m█\x1b[39m│")) return "█";
+        return ".";
+      })
+      .join("");
+  const mouse = (type: TuiMouseEvent["type"], x: number, y: number, rect = frame.bounds) =>
+    frame.handleMouse({
+      type,
+      button: "left",
+      x,
+      y,
+      screenX: rect.col + x,
+      screenY: rect.row + y,
+      width: rect.width,
+      height: rect.height,
+      shift: false,
+      alt: false,
+      ctrl: false,
+    });
+
+  // 1. Programmatic resize mid-drag cancels the drag and ignores follow-up drag/release.
+  assert.ok(markers().includes("┃"));
+  const beforeResize = frame.bounds;
+  assert.deepEqual(mouse("press", beforeResize.width - 2, 2, beforeResize), { capture: true });
+  assert.ok(markers().includes("█"));
+  frame.resize(0, -3);
+  assert.ok(!markers().includes("█"));
+  assert.ok(markers().includes("┃"));
+  const callsBeforeDrag = scrollCalls;
+  const offsetBeforeDrag = offset;
+  assert.deepEqual(mouse("drag", 5, 10, beforeResize), { handled: true });
+  assert.deepEqual(mouse("release", 5, 10, beforeResize), { handled: true });
+  assert.equal(scrollCalls, callsBeforeDrag);
+  assert.equal(offset, offsetBeforeDrag);
+  assert.deepEqual(bodyMouse, []);
+
+  // 2. A fresh drag on the resized scrollbar uses the updated geometry.
+  const resized = frame.bounds;
+  assert.deepEqual(mouse("press", resized.width - 2, 2, resized), { capture: true });
+  assert.ok(markers().includes("█"));
+  assert.deepEqual(mouse("drag", resized.width - 2, 20, resized), { handled: true });
+  assert.equal(offset, total - trackRows);
+
+  // 3. Terminal resize mid-drag before render cancels on the next drag event.
+  const preTerminalResize = frame.bounds;
+  const callsBeforeTerminalResize = scrollCalls;
+  const requestsBefore = renderRequests;
+  size.rows = 7;
+  assert.deepEqual(mouse("drag", preTerminalResize.width - 2, 0, preTerminalResize), { handled: true });
+  assert.equal(scrollCalls, callsBeforeTerminalResize);
+  assert.equal(offset, total - trackRows);
+  assert.ok(renderRequests > requestsBefore);
+  assert.ok(!markers().includes("█"));
+  assert.deepEqual(mouse("release", preTerminalResize.width - 2, 0, preTerminalResize), { handled: true });
+  assert.deepEqual(bodyMouse, []);
+
+  // 4. Content shrinking below overflow mid-drag cancels the active drag on render.
+  size.rows = 24;
+  offset = 0;
+  assert.ok(markers().includes("┃"));
+  const restored = frame.bounds;
+  assert.deepEqual(mouse("press", restored.width - 2, 2, restored), { capture: true });
+  assert.ok(markers().includes("█"));
+  total = 2;
+  assert.equal(markers(), ".".repeat(restored.height));
+  const callsAfterShrink = scrollCalls;
+  assert.deepEqual(mouse("drag", restored.width - 2, 10, restored), { handled: true });
+  assert.deepEqual(mouse("release", restored.width - 2, 10, restored), { handled: true });
+  assert.equal(scrollCalls, callsAfterShrink);
+  assert.deepEqual(bodyMouse, []);
+});
