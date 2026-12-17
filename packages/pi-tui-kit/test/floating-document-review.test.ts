@@ -601,3 +601,183 @@ test.for([true, false])("floating confirmation revalidates the owner (current=%s
   await expect(running).resolves.toEqual({ kind: active ? "confirmed" : "stale" });
   expect(f.host.hasOverlay()).toBe(false);
 });
+
+test("fullscreen floating reviews keep the line range while paging and dragging the themed scrollbar", async (t) => {
+  const f = fixture(t, "fullscreen");
+  const fg = vi.spyOn(f.theme, "fg");
+  const running = runDocumentReview(f.ctx, DOCUMENT);
+  const { component, handle } = await f.overlay.opened;
+  const { col, row, width } = bounds(handle);
+  const render = () => component.render(width);
+  const initial = render();
+  expect(fg).toHaveBeenCalledWith("scrollbarTrack", "│");
+  expect(fg).toHaveBeenCalledWith("scrollbarThumb", "┃");
+  expect(plain(initial)).toMatch(/\b1-\d+\/41\b/u);
+  f.send("\x1b[6~");
+  const paged = render();
+  expect(plain(paged)).not.toContain("@@ -1,40 +1,40 @@");
+  const thumb = paged.findIndex((line) => line.includes("┃"));
+  const first = initial.findIndex((line) => line.includes("┃"));
+  expect(first).toBeGreaterThan(0);
+  expect(thumb).toBeGreaterThan(first);
+  const x = col + width - 1;
+  f.send(`\x1b[<0;${x};${row + thumb + 1}M`);
+  expect(plain(render())).toContain("█");
+  f.send(`\x1b[<32;${x};${row + first + 1}M`);
+  f.send(`\x1b[<0;${x};${row + first + 1}m`);
+  expect(plain(render())).toBe(plain(initial));
+  f.send("\x1b");
+  await running;
+});
+
+test("a short floating review has no scrollbar", async (t) => {
+  const f = fixture(t, "fullscreen");
+  const running = runDocumentReview(f.ctx, { ...DOCUMENT, content: "+short" });
+  const { component, handle } = await f.overlay.opened;
+  const text = plain(component.render(bounds(handle).width));
+  expect(text).toContain("+short");
+  expect(text).not.toMatch(/[┃█]/u);
+  f.send("\x1b");
+  await running;
+});
+
+test("overflowing floating reviews reserve the scrollbar column before wrapping full-width final characters", async (t) => {
+  const innerWidth = 70;
+  const fullAscii = `+${"a".repeat(innerWidth - 2)}Z`;
+  const fullWide = `+${"b".repeat(innerWidth - 3)}界`;
+
+  const overflowingHost = fixture(t, "fullscreen");
+  const overflowing = runDocumentReview(overflowingHost.ctx, {
+    ...DOCUMENT,
+    content: [fullAscii, fullWide, ...Array.from({ length: 30 }, (_, i) => `  line-${i}`)].join("\n"),
+  });
+  const firstOverlay = await overflowingHost.overlay.opened;
+  const firstRect = bounds(firstOverlay.handle);
+  expect(firstRect.width).toBe(innerWidth + 2);
+  const overflowingLines = firstOverlay.component.render(firstRect.width);
+  expect(overflowingLines.every((line) => visibleWidth(line) === firstRect.width)).toBe(true);
+  const overflowingPlain = overflowingLines.map((line) => stripVTControlCharacters(line));
+  expect(overflowingPlain.join("\n")).toContain("┃");
+  expect(overflowingPlain).toContain(`│+${"a".repeat(innerWidth - 2)}┃│`);
+  expect(overflowingPlain).toContain(`│Z${" ".repeat(innerWidth - 2)}┃│`);
+  expect(overflowingPlain).toContain(`│+${"b".repeat(innerWidth - 3)} ┃│`);
+  expect(overflowingPlain).toContain(`│界${" ".repeat(innerWidth - 3)}││`);
+  overflowingHost.send("\x1b");
+  await overflowing;
+
+  const shortHost = fixture(t, "fullscreen");
+  const shortRunning = runDocumentReview(shortHost.ctx, {
+    ...DOCUMENT,
+    content: [fullAscii, fullWide].join("\n"),
+  });
+  const shortOverlay = await shortHost.overlay.opened;
+  const shortRect = bounds(shortOverlay.handle);
+  const shortLines = shortOverlay.component.render(shortRect.width);
+  const shortPlain = shortLines.map((line) => stripVTControlCharacters(line));
+  expect(shortPlain.join("\n")).not.toMatch(/[┃█]/u);
+  expect(shortPlain).toContain(`│${fullAscii}│`);
+  expect(shortPlain).toContain(`│${fullWide}│`);
+  shortHost.send("\x1b");
+  await shortRunning;
+
+  // Boundary case: exact viewport height at full width must retain full width and omit the scrollbar,
+  // even though wrapping at innerWidth - 1 would overflow by one line.
+  const exactFitRows = shortRect.height - 2 - 3; // interior minus header, separator, and hint
+  const fitHost = fixture(t, "fullscreen");
+  const exactFit = runDocumentReview(fitHost.ctx, {
+    ...DOCUMENT,
+    content: [fullAscii, ...Array.from({ length: exactFitRows - 1 }, (_, i) => `  fit-${i}`)].join("\n"),
+  });
+  const fitOverlay = await fitHost.overlay.opened;
+  const fitLines = fitOverlay.component.render(bounds(fitOverlay.handle).width);
+  const fitPlain = fitLines.map((line) => stripVTControlCharacters(line));
+  expect(fitPlain.join("\n")).not.toMatch(/[┃█]/u);
+  expect(fitPlain).toContain(`│${fullAscii}│`);
+  fitHost.send("\x1b");
+  await exactFit;
+});
+
+test("fullscreen floating reviews cancel an active scrollbar drag on mid-drag resize", async (t) => {
+  const f = fixture(t, "fullscreen");
+  const running = runDocumentReview(f.ctx, DOCUMENT);
+  const { component, handle } = await f.overlay.opened;
+  const render = () => component.render(bounds(handle).width);
+  const initial = render();
+  const initialRect = bounds(handle);
+  const thumbRow = initial.findIndex((line) => line.includes("┃"));
+  expect(thumbRow).toBeGreaterThan(0);
+  const x = initialRect.col + initialRect.width - 1;
+  f.send(`\x1b[<0;${x};${initialRect.row + thumbRow + 1}M`);
+  expect(plain(render())).toContain("█");
+
+  f.resize(60, 18);
+  const resizedRect = bounds(handle);
+  expect(resizedRect).not.toEqual(initialRect);
+  const afterResize = plain(render());
+  expect(afterResize).not.toContain("█");
+  expect(afterResize).toContain("┃");
+
+  f.send(`\x1b[<32;${x};${initialRect.row + initialRect.height}M`);
+  f.send(`\x1b[<0;${x};${initialRect.row + initialRect.height}m`);
+  expect(plain(render())).toBe(afterResize);
+
+  // A new drag on the resized scrollbar works with the updated bounds.
+  const resizedLines = render();
+  const resizedThumb = resizedLines.findIndex((line) => line.includes("┃"));
+  expect(resizedThumb).toBeGreaterThan(0);
+  const nextX = resizedRect.col + resizedRect.width - 1;
+  f.send(`\x1b[<0;${nextX};${resizedRect.row + resizedThumb + 1}M`);
+  expect(plain(render())).toContain("█");
+  f.send(`\x1b[<32;${nextX};${resizedRect.row + resizedRect.height}M`);
+  f.send(`\x1b[<0;${nextX};${resizedRect.row + resizedRect.height}m`);
+  const scrolled = plain(render());
+  expect(scrolled).not.toContain("█");
+  expect(scrolled).toContain("row-37");
+  f.send("\x1b");
+  await running;
+});
+
+test("a two-row scrollbar supports track clicks and dragging back to the first row", async (t) => {
+  const f = fixture(t, "fullscreen");
+  const running = runDocumentReview(f.ctx, { ...DOCUMENT, lines: [] });
+  const { component, handle } = await f.overlay.opened;
+  f.resize(24, 5);
+  const { col, row, width, height } = bounds(handle);
+  expect([width, height]).toEqual([24, 5]);
+  const render = () => component.render(width);
+  const initial = render();
+  const thumb = initial.findIndex((line) => line.includes("┃"));
+  expect(thumb).toBeGreaterThan(0);
+  const x = col + width - 1;
+  const top = row + thumb + 1;
+  f.send(`\x1b[<0;${x};${top + 1}M`);
+  f.send(`\x1b[<0;${x};${top + 1}m`);
+  expect(render().findIndex((line) => line.includes("┃"))).toBe(thumb + 1);
+  f.send(`\x1b[<0;${x};${top + 1}M`);
+  f.send(`\x1b[<32;${x};${top}M`);
+  f.send(`\x1b[<0;${x};${top}m`);
+  expect(plain(render())).toBe(plain(initial));
+  f.send("\x1b");
+  await running;
+});
+
+test("a one-row scrollbar drags relative to the starting document offset", async (t) => {
+  const f = fixture(t, "fullscreen");
+  const running = runDocumentReview(f.ctx, { ...DOCUMENT, lines: [], viewportSize: 1 });
+  const { component, handle } = await f.overlay.opened;
+  const { col, row, width } = bounds(handle);
+  const render = () => component.render(width);
+  const initial = render();
+  const thumb = initial.findIndex((line) => line.includes("┃"));
+  expect(thumb).toBeGreaterThan(0);
+  const x = col + width - 1;
+  const y = row + thumb + 1;
+  f.send(`\x1b[<0;${x};${y}M`);
+  f.send(`\x1b[<32;${x};${y + 1}M`);
+  expect(plain(render())).toContain("-old value");
+  f.send(`\x1b[<32;${x};${y}M`);
+  f.send(`\x1b[<0;${x};${y}m`);
+  expect(plain(render())).toBe(plain(initial));
+  f.send("\x1b");
+  await running;
+});

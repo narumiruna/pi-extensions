@@ -98,6 +98,8 @@ export async function runFloatingDiffDemo(
           body: {
             render: ({ columns, rows }) => (closed ? [] : review.render(columns, rows)),
             invalidate: () => review.invalidate(),
+            scrollMetrics: review.scrollMetrics,
+            scrollTo: review.scrollTo,
             handleInput: (data) => review.handleInput(data),
             handleMouse: (event) => review.handleMouse?.(event),
           },

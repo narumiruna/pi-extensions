@@ -54,6 +54,8 @@ export class FloatingDiffWindow extends FloatingFrame {
       minSize: { columns: 24, rows: 5 },
       requestRender: () => tui.requestRender(),
       styleBorder: (text) => theme.fg("borderMuted", text),
+      styleScrollbarTrack: (text) => theme.fg("scrollbarTrack", text),
+      styleScrollbarThumb: (text) => theme.fg("scrollbarThumb", text),
       styleTitle: (text) => text,
       title: (columns) => this.renderTitle(columns),
       controls: {

@@ -8,6 +8,7 @@ import {
   truncateToWidth,
   wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
+import type { FloatingScrollMetrics } from "../floating-frame.js";
 import type { MenuScreen, ReviewScreen } from "../types.js";
 import type { MenuKeybindings, MenuScreenComponent, MenuScreenComponentOptions } from "./contracts.js";
 import { createDocumentCopy } from "./document-copy.js";
@@ -41,6 +42,8 @@ export type ReviewOptions<ScreenId extends string, ActionId extends string> = Me
 
 interface ReviewComponent extends MenuScreenComponent, Partial<Focusable> {
   readonly searchActive: boolean;
+  scrollMetrics(): FloatingScrollMetrics | undefined;
+  scrollTo(offset: number): void;
   render(width: number, floatingBodyRows?: number): string[];
 }
 
@@ -70,10 +73,17 @@ export function createReviewComponent<ScreenId extends string, ActionId extends 
   let lastSearchSources: DocumentPresentation["searchSources"] = [];
   let mouseLayout:
     | {
+        metrics: FloatingScrollMetrics;
         width: number;
         searchFrameRow?: number;
-        documentStartRow: number;
-        documentEndRow: number;
+      }
+    | undefined;
+  let fullWidthLineCount:
+    | {
+        width: number;
+        content: string;
+        format: ReviewScreen<ActionId>["format"];
+        count: number;
       }
     | undefined;
   const documentLineCache = createDocumentLineCache(options.theme, Boolean(options.screen.enableSearch));
@@ -112,16 +122,71 @@ export function createReviewComponent<ScreenId extends string, ActionId extends 
     get searchActive() {
       return search?.active ?? false;
     },
+    scrollMetrics: () => mouseLayout?.metrics,
+    scrollTo: moveTo,
     render(width, floatingBodyRows) {
       if (!Number.isFinite(width) || width <= 0) {
         mouseLayout = undefined;
         return [];
       }
       const safeWidth = Math.max(1, Math.floor(width));
-      const presentation = documentLineCache.presentation(options.screen.content, options.screen.format, safeWidth);
-      const allLines = presentation.lines.some((line) => stripVTControlCharacters(line).trim().length > 0)
-        ? presentation.lines
-        : [];
+      const hasOuterFrame = floatingBodyRows !== undefined;
+      const searchActive = search?.active ?? false;
+      const availableRows = floatingBodyRows ?? options.tui.terminal.rows;
+      const prepared = prepareReviewChrome({
+        screen: options.screen,
+        searchEnabled: searchActivationAvailable,
+        searchActive,
+        copyHint: copy.hint(searchActive),
+        alwaysShowHardCancel: capturesViewportInput,
+        width: safeWidth,
+        availableRows,
+        hasOuterFrame,
+        theme: options.theme,
+        keybindings: options.keybindings,
+      });
+      const maximumViewportFor = (lineCount: number) =>
+        options.screen.viewportSize === "adaptive"
+          ? undefined
+          : Math.min(reviewViewportSize(options.screen), lineCount);
+      let presentation: DocumentPresentation;
+      let allLines: readonly string[];
+      if (hasOuterFrame && safeWidth >= 2) {
+        let fullPresentation: DocumentPresentation | undefined;
+        let fullLines: readonly string[] | undefined;
+        let fullCount: number;
+        if (
+          fullWidthLineCount &&
+          fullWidthLineCount.width === safeWidth &&
+          fullWidthLineCount.content === options.screen.content &&
+          fullWidthLineCount.format === options.screen.format
+        ) {
+          fullCount = fullWidthLineCount.count;
+        } else {
+          fullPresentation = documentLineCache.presentation(options.screen.content, options.screen.format, safeWidth);
+          fullLines = nonEmptyDocumentLines(fullPresentation.lines);
+          fullCount = fullLines.length;
+          fullWidthLineCount = {
+            width: safeWidth,
+            content: options.screen.content,
+            format: options.screen.format,
+            count: fullCount,
+          };
+        }
+        const fullChrome = resolveReviewChrome(prepared, fullCount, maximumViewportFor(fullCount));
+        if (fullChrome.viewportSize > 0 && fullCount > fullChrome.viewportSize) {
+          presentation = documentLineCache.presentation(options.screen.content, options.screen.format, safeWidth - 1);
+          allLines = nonEmptyDocumentLines(presentation.lines);
+        } else {
+          presentation =
+            fullPresentation ??
+            documentLineCache.presentation(options.screen.content, options.screen.format, safeWidth);
+          allLines = fullLines ?? nonEmptyDocumentLines(presentation.lines);
+        }
+      } else {
+        presentation = documentLineCache.presentation(options.screen.content, options.screen.format, safeWidth);
+        allLines = nonEmptyDocumentLines(presentation.lines);
+      }
       lastLines = allLines.length > 0 ? presentation.searchLines : [];
       lastSoftWrapAfter = allLines.length > 0 ? presentation.softWrapAfter : [];
       lastIgnoreLeadingWhitespace = allLines.length > 0 ? presentation.ignoreLeadingWhitespace : [];
@@ -132,28 +197,16 @@ export function createReviewComponent<ScreenId extends string, ActionId extends 
         lastIgnoreLeadingWhitespace,
         lastSearchSources,
       );
-      const searchActive = search?.active ?? false;
-      const availableRows = floatingBodyRows ?? options.tui.terminal.rows;
       const layoutChanged =
         Boolean(searchRebuilt) || availableRows !== lastAvailableRows || searchActive !== lastSearchActive;
       const frameOptions: AdaptiveReviewFrameOptions<ActionId> = {
-        screen: options.screen,
+        prepared,
         allLines: search?.highlight(allLines, options.theme) ?? allLines,
         searchLine: searchActive ? search?.render(safeWidth) : undefined,
-        searchEnabled: searchActivationAvailable,
-        searchActive,
-        copyHint: copy.hint(searchActive),
-        alwaysShowHardCancel: capturesViewportInput,
         width: safeWidth,
-        availableRows,
-        hasOuterFrame: floatingBodyRows !== undefined,
-        maximumViewportSize:
-          options.screen.viewportSize === "adaptive"
-            ? undefined
-            : Math.min(reviewViewportSize(options.screen), allLines.length),
+        maximumViewportSize: maximumViewportFor(allLines.length),
         scrollOffset,
         theme: options.theme,
-        keybindings: options.keybindings,
       };
       let frame = renderAdaptiveReviewFrame(frameOptions);
       if (
@@ -172,15 +225,21 @@ export function createReviewComponent<ScreenId extends string, ActionId extends 
       lastMaximumScroll = frame.maximumScroll;
       lastViewportSize = frame.viewportSize;
       mouseLayout = {
+        metrics: {
+          trackRow: frame.documentStartRow,
+          trackRows: frame.documentEndRow - frame.documentStartRow,
+          offset: frame.scrollOffset,
+          total: allLines.length,
+          viewport: frame.viewportSize,
+        },
         width: safeWidth,
         searchFrameRow: frame.searchFrameRow,
-        documentStartRow: frame.documentStartRow,
-        documentEndRow: frame.documentEndRow,
       };
       return frame.lines;
     },
     invalidate() {
       mouseLayout = undefined;
+      fullWidthLineCount = undefined;
       documentLineCache.invalidate();
       search?.invalidate();
     },
@@ -269,6 +328,7 @@ export function createReviewComponent<ScreenId extends string, ActionId extends 
       disposed = true;
       copy.dispose();
       mouseLayout = undefined;
+      fullWidthLineCount = undefined;
       search?.dispose();
       options.onDispose?.();
     },
@@ -284,15 +344,9 @@ export function createReviewComponent<ScreenId extends string, ActionId extends 
     });
   }
   function routeDocumentWheel(event: TuiMouseEvent): TuiMouseEventResult | undefined {
-    if (
-      !mouseLayout ||
-      event.type !== "wheel" ||
-      !event.wheelDelta ||
-      event.y < mouseLayout.documentStartRow ||
-      event.y >= mouseLayout.documentEndRow
-    ) {
-      return undefined;
-    }
+    if (!mouseLayout || event.type !== "wheel" || !event.wheelDelta) return undefined;
+    const { trackRow, trackRows } = mouseLayout.metrics;
+    if (event.y < trackRow || event.y >= trackRow + trackRows) return undefined;
     const previous = scrollOffset;
     moveTo(scrollOffset + (event.wheelDelta < 0 ? -1 : 1));
     return { handled: true, render: previous !== scrollOffset };
@@ -301,10 +355,8 @@ export function createReviewComponent<ScreenId extends string, ActionId extends 
   return component;
 }
 
-interface AdaptiveReviewFrameOptions<ActionId extends string> {
+interface PrepareReviewChromeOptions<ActionId extends string> {
   screen: ReviewScreen<ActionId>;
-  allLines: readonly string[];
-  searchLine?: string;
   searchEnabled: boolean;
   searchActive: boolean;
   copyHint: string;
@@ -312,10 +364,27 @@ interface AdaptiveReviewFrameOptions<ActionId extends string> {
   width: number;
   availableRows: number;
   hasOuterFrame: boolean;
+  theme: MenuScreenComponentOptions<string, ActionId>["theme"];
+  keybindings: MenuKeybindings;
+}
+
+interface PreparedReviewChrome {
+  framed: boolean;
+  documentRows: number;
+  searchRows: number;
+  fullHeader: string[];
+  fullHint: string[];
+  criticalHint: string;
+}
+
+interface AdaptiveReviewFrameOptions<ActionId extends string> {
+  prepared: PreparedReviewChrome;
+  allLines: readonly string[];
+  searchLine?: string;
+  width: number;
   maximumViewportSize?: number;
   scrollOffset: number;
   theme: MenuScreenComponentOptions<string, ActionId>["theme"];
-  keybindings: MenuKeybindings;
 }
 
 interface AdaptiveReviewFrame {
@@ -336,13 +405,17 @@ interface AdaptiveReviewChrome {
   viewportSize: number;
 }
 
-function renderAdaptiveReviewFrame<ActionId extends string>(
-  options: AdaptiveReviewFrameOptions<ActionId>,
-): AdaptiveReviewFrame {
+function nonEmptyDocumentLines(lines: readonly string[]): readonly string[] {
+  return lines.some((line) => stripVTControlCharacters(line).trim().length > 0) ? lines : [];
+}
+
+function prepareReviewChrome<ActionId extends string>(
+  options: PrepareReviewChromeOptions<ActionId>,
+): PreparedReviewChrome {
   const totalRows = options.hasOuterFrame ? options.availableRows : componentRows(options.availableRows);
   const framed = !options.hasOuterFrame && totalRows >= MIN_FRAMED_ROWS;
   const availableRows = framed ? totalRows - 2 : totalRows;
-  const searchRows = options.searchLine === undefined ? 0 : 1;
+  const searchRows = options.searchActive ? 1 : 0;
   const documentRows = Math.max(0, availableRows - searchRows);
   const destination = options.screen.hint ?? "back";
   const confirmAction = options.screen.confirm ? safeMenuText(options.screen.confirm.label) : "";
@@ -382,28 +455,43 @@ function renderAdaptiveReviewFrame<ActionId extends string>(
       options.alwaysShowHardCancel,
     ),
   );
+  return { framed, documentRows, searchRows, fullHeader, fullHint, criticalHint };
+}
 
+function resolveReviewChrome(
+  prepared: PreparedReviewChrome,
+  lineCount: number,
+  maximumViewportSize?: number,
+): AdaptiveReviewChrome {
   let chrome =
-    options.allLines.length === 0
-      ? allocateEmptyReviewChrome(documentRows, fullHeader, fullHint, criticalHint)
+    lineCount === 0
+      ? allocateEmptyReviewChrome(prepared.documentRows, prepared.fullHeader, prepared.fullHint, prepared.criticalHint)
       : allocateAdaptiveReviewChrome(
-          documentRows,
-          fullHeader,
-          fullHint,
-          criticalHint,
+          prepared.documentRows,
+          prepared.fullHeader,
+          prepared.fullHint,
+          prepared.criticalHint,
           false,
-          options.maximumViewportSize,
+          maximumViewportSize,
         );
-  if (documentRows >= 4 && options.allLines.length > chrome.viewportSize) {
+  if (prepared.documentRows >= 4 && lineCount > chrome.viewportSize) {
     chrome = allocateAdaptiveReviewChrome(
-      documentRows,
-      fullHeader,
-      fullHint,
-      criticalHint,
+      prepared.documentRows,
+      prepared.fullHeader,
+      prepared.fullHint,
+      prepared.criticalHint,
       true,
-      options.maximumViewportSize,
+      maximumViewportSize,
     );
   }
+  return chrome;
+}
+
+function renderAdaptiveReviewFrame<ActionId extends string>(
+  options: AdaptiveReviewFrameOptions<ActionId>,
+): AdaptiveReviewFrame {
+  const { prepared } = options;
+  const chrome = resolveReviewChrome(prepared, options.allLines.length, options.maximumViewportSize);
 
   const maximumScroll = Math.max(0, options.allLines.length - chrome.viewportSize);
   const scrollOffset = Math.max(0, Math.min(options.scrollOffset, maximumScroll));
@@ -419,16 +507,16 @@ function renderAdaptiveReviewFrame<ActionId extends string>(
     ...position,
     ...chrome.hint,
   ].map((line) => truncateToWidth(line, options.width, ""));
-  const lines = framed
+  const lines = prepared.framed
     ? [
         renderHorizontalRule(options.width, options.theme),
         ...contentLines,
         renderHorizontalRule(options.width, options.theme),
       ]
     : contentLines;
-  const frameOffset = framed ? 1 : 0;
+  const frameOffset = prepared.framed ? 1 : 0;
   const searchFrameRow = options.searchLine === undefined ? undefined : frameOffset + chrome.header.length;
-  const documentStartRow = frameOffset + chrome.header.length + searchRows + Number(chrome.separator);
+  const documentStartRow = frameOffset + chrome.header.length + prepared.searchRows + Number(chrome.separator);
 
   return {
     lines,

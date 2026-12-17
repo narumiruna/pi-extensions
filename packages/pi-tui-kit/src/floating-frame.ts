@@ -26,12 +26,22 @@ type WindowSizeAction = "minimize" | "maximize";
 type WindowAction = WindowSizeAction | "close";
 type WindowMode = "normal" | "maximized" | "minimized";
 
+export interface FloatingScrollMetrics {
+  trackRow: number;
+  trackRows: number;
+  offset: number;
+  total: number;
+  viewport: number;
+}
+
 export interface FloatingFrameOptions {
   getTerminalSize(): FloatingViewport;
   initialBounds(viewport: FloatingViewport): FloatingBounds;
   minSize: FloatingViewport;
   requestRender(): void;
   styleBorder(text: string): string;
+  styleScrollbarTrack?(text: string): string;
+  styleScrollbarThumb?(text: string): string;
   styleTitle(text: string): string;
   title(innerColumns: number): string;
   overlay?: Pick<OverlayOptions, "nonCapturing" | "visible">;
@@ -44,6 +54,8 @@ export interface FloatingFrameOptions {
   body: {
     render(viewport: FloatingViewport): readonly string[];
     invalidate(): void;
+    scrollMetrics?(): FloatingScrollMetrics | undefined;
+    scrollTo?(offset: number): void;
     setFocused?(focused: boolean): void;
     handleInput?(data: string): void;
     handleMouse?(event: TuiMouseEvent): TuiMouseEventResult | undefined;
@@ -80,6 +92,18 @@ export function matchFloatingAdjustment(
   }
 }
 
+interface ScrollDrag {
+  bounds: FloatingBounds;
+  trackRow: number;
+  trackRows: number;
+  thumbHeight: number;
+  maxScroll: number;
+  origin: number;
+  travel: number;
+}
+
+type ScrollbarLayout = NonNullable<ReturnType<typeof scrollbarGeometry>> & { bounds: FloatingBounds };
+
 type ResizeDirection = -1 | 0 | 1;
 
 export class FloatingFrame implements Component, Focusable {
@@ -88,6 +112,9 @@ export class FloatingFrame implements Component, Focusable {
   private drag:
     | { start: FloatingBounds; x: number; y: number; horizontal: ResizeDirection; vertical: ResizeDirection }
     | undefined;
+  private scrollbar: ScrollbarLayout | undefined;
+  private scrollDrag: ScrollDrag | undefined;
+  private cancelledScrollDrag = false;
   private bodyPress = false;
   private isFocused = false;
   private windowMode: WindowMode = "normal";
@@ -167,6 +194,8 @@ export class FloatingFrame implements Component, Focusable {
 
   invalidate(): void {
     this.pressed = undefined;
+    this.scrollbar = undefined;
+    this.cancelScrollDrag();
     this.options.body.invalidate();
   }
 
@@ -175,16 +204,37 @@ export class FloatingFrame implements Component, Focusable {
   }
 
   render(width: number): string[] {
-    const { height } = this.bounds;
+    const bounds = this.bounds;
+    const { height } = bounds;
+    this.scrollbar = undefined;
     width = nonnegativeInteger(width);
-    if (width === 0 || height === 0) return [];
-    if (this.mode === "minimized") return [this.titleBar(width).line];
+    if (width === 0 || height === 0) {
+      this.cancelScrollDrag();
+      return [];
+    }
+    if (this.mode === "minimized") {
+      this.cancelScrollDrag();
+      return [this.titleBar(width).line];
+    }
+    const renderedBounds = { ...bounds, width };
     const viewport = innerViewport(width, height);
     const inset = hasFrame(width, height);
     const body = this.options.body.render(viewport);
+    const bar = scrollbarGeometry(this.options.body.scrollMetrics?.(), viewport.columns);
+    this.scrollbar = bar ? { ...bar, bounds: renderedBounds } : undefined;
+    if (this.scrollDrag && (!bar || !sameScrollDragGeometry(this.scrollDrag, renderedBounds, bar))) {
+      this.cancelScrollDrag();
+    }
     const border = (text: string) => this.options.styleBorder(text);
     const lines = Array.from({ length: viewport.rows }, (_, row) => {
-      const line = truncateToWidth(body[row] ?? "", viewport.columns, "", true);
+      let glyph = "";
+      if (bar && row >= bar.trackRow && row < bar.trackRow + bar.trackRows) {
+        const onThumb = row >= bar.thumbRow && row < bar.thumbRow + bar.thumbHeight;
+        glyph = onThumb
+          ? (this.options.styleScrollbarThumb ?? this.options.styleTitle)(this.scrollDrag ? "█" : "┃")
+          : (this.options.styleScrollbarTrack ?? border)("│");
+      }
+      const line = truncateToWidth(body[row] ?? "", glyph ? viewport.columns - 1 : viewport.columns, "", true) + glyph;
       return inset ? border("│") + line + border("│") : line;
     });
     if (!inset) return lines;
@@ -195,6 +245,8 @@ export class FloatingFrame implements Component, Focusable {
     const { x, y, width, height } = event;
     if (event.type === "press") {
       this.drag = undefined;
+      this.scrollDrag = undefined;
+      this.cancelledScrollDrag = false;
       this.bodyPress = false;
     }
     const framed = hasFrame(width, height);
@@ -210,6 +262,55 @@ export class FloatingFrame implements Component, Focusable {
       else this.moveFrom(start, dx, dy);
       return { handled: true };
     }
+    const inset = framed ? 1 : 0;
+    if (this.cancelledScrollDrag && (event.type === "drag" || event.type === "release" || event.type === "click")) {
+      if (event.type === "click") this.cancelledScrollDrag = false;
+      return { handled: true };
+    }
+    const bounds = this.bounds;
+    if (this.scrollDrag && (event.type === "drag" || event.type === "release")) {
+      if (!this.scrollbar || !sameScrollDragGeometry(this.scrollDrag, bounds, this.scrollbar)) {
+        this.cancelScrollDrag();
+        this.options.requestRender();
+        return { handled: true };
+      }
+      if (event.type === "drag") this.scrollToPointer(event.screenY, this.scrollDrag);
+      else {
+        this.scrollDrag = undefined;
+        this.options.requestRender();
+      }
+      return { handled: true };
+    }
+    const bar = this.scrollbar;
+    const row = y - inset;
+    if (
+      event.type === "press" &&
+      event.button === "left" &&
+      bar &&
+      sameBounds(bounds, bar.bounds) &&
+      width === bounds.width &&
+      height === bounds.height &&
+      this.options.body.scrollTo &&
+      x === width - inset - 1 &&
+      row >= bar.trackRow &&
+      row < bar.trackRow + bar.trackRows
+    ) {
+      const delta = row - bar.thumbRow;
+      const onThumb = delta >= 0 && delta < bar.thumbHeight;
+      const grab = onThumb ? delta : Math.floor(bar.thumbHeight / 2);
+      this.scrollDrag = {
+        bounds,
+        trackRow: bar.trackRow,
+        trackRows: bar.trackRows,
+        thumbHeight: bar.thumbHeight,
+        maxScroll: bar.maxScroll,
+        origin: bar.trackRows === 1 ? event.screenY - bar.offset : event.screenY - row + bar.trackRow + grab,
+        travel: bar.trackRows === 1 ? bar.maxScroll : bar.trackRows - bar.thumbHeight,
+      };
+      if (!onThumb) this.scrollToPointer(event.screenY, this.scrollDrag);
+      this.options.requestRender();
+      return this.options.focusOnDrag ? { capture: true, focus: true } : { capture: true };
+    }
     if (event.type === "press" && event.button === "left" && framed && x >= 0 && x < width && y >= 0 && y < height) {
       const bottom = y === height - 1;
       const horizontal = x === 0 ? -1 : x === width - 1 || (bottom && x === width - 2) ? 1 : 0;
@@ -221,7 +322,6 @@ export class FloatingFrame implements Component, Focusable {
         return this.options.focusOnDrag ? { capture: true, focus: true } : { capture: true };
       }
     }
-    const inset = framed ? 1 : 0;
     const continuesBodyPress = this.bodyPress && (event.type === "drag" || event.type === "release");
     if (event.type === "release") this.bodyPress = false;
     if (
@@ -240,6 +340,16 @@ export class FloatingFrame implements Component, Focusable {
       this.bodyPress = Boolean(result.handled || result.capture || result.focus);
     }
     return result;
+  }
+
+  private cancelScrollDrag(): void {
+    if (!this.scrollDrag) return;
+    this.scrollDrag = undefined;
+    this.cancelledScrollDrag = true;
+  }
+
+  private scrollToPointer(screenY: number, { origin, travel, maxScroll }: ScrollDrag) {
+    if (travel > 0) this.options.body.scrollTo?.(Math.round((clamp(screenY - origin, 0, travel) / travel) * maxScroll));
   }
 
   private titleBar(width: number) {
@@ -318,6 +428,8 @@ export class FloatingFrame implements Component, Focusable {
     if (this.mode === "normal") this.preferred ??= this.bounds;
     if (this.mode !== "minimized") this.expandedMode = this.mode;
     this.windowMode = mode;
+    this.scrollbar = undefined;
+    this.cancelScrollDrag();
     this.drag = undefined;
     this.bodyPress = false;
     this.pressed = undefined;
@@ -342,7 +454,9 @@ export class FloatingFrame implements Component, Focusable {
   }
 
   private moveFrom(start: FloatingBounds, dx: number, dy: number): void {
+    const before = this.bounds;
     this.preferred = this.fitBounds({ ...start, col: start.col + dx, row: start.row + dy }, this.terminalSize());
+    if (!sameBounds(before, this.bounds)) this.cancelScrollDrag();
     this.options.requestRender();
   }
 
@@ -353,6 +467,7 @@ export class FloatingFrame implements Component, Focusable {
     horizontal: ResizeDirection,
     vertical: ResizeDirection,
   ): void {
+    const before = this.bounds;
     const size = this.terminalSize();
     const bounds = this.fitBounds(start, size);
     const [col, width] = resizeAxis(
@@ -365,8 +480,33 @@ export class FloatingFrame implements Component, Focusable {
     );
     const [row, height] = resizeAxis(bounds.row, bounds.height, dy, this.options.minSize.rows, size.rows, vertical);
     this.preferred = { col, row, width, height };
+    if (!sameBounds(before, this.bounds)) this.cancelScrollDrag();
     this.options.requestRender();
   }
+}
+
+function scrollbarGeometry(metrics: FloatingScrollMetrics | undefined, columns: number) {
+  if (!metrics || columns < 2 || metrics.trackRows <= 0 || metrics.total <= metrics.viewport) return;
+  const { trackRow, trackRows, total, viewport, offset } = metrics;
+  const maxScroll = total - viewport;
+  const maxThumbHeight = Math.max(1, trackRows - 1);
+  const thumbHeight = clamp(Math.round((trackRows * trackRows) / total), Math.min(2, maxThumbHeight), maxThumbHeight);
+  const thumbRow = trackRow + Math.round((clamp(offset, 0, maxScroll) / maxScroll) * (trackRows - thumbHeight));
+  return { trackRow, trackRows, thumbRow, thumbHeight, maxScroll, offset };
+}
+
+function sameScrollDragGeometry(
+  drag: ScrollDrag,
+  bounds: FloatingBounds,
+  bar: NonNullable<ReturnType<typeof scrollbarGeometry>>,
+): boolean {
+  return (
+    sameBounds(drag.bounds, bounds) &&
+    drag.trackRow === bar.trackRow &&
+    drag.trackRows === bar.trackRows &&
+    drag.thumbHeight === bar.thumbHeight &&
+    drag.maxScroll === bar.maxScroll
+  );
 }
 
 function sameBounds(a: FloatingBounds, b: FloatingBounds): boolean {
