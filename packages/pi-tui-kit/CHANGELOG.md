@@ -1,5 +1,15 @@
 # @narumitw/pi-tui-kit
 
+## 0.79.0
+
+### Minor Changes
+
+- Show a vertical scrollbar when a floating review overflows its window. In fullscreen mode, click the track or drag the thumb to scroll. Keyboard scrolling stays the same in both TUI modes. ([#2292](https://github.com/narumiruna/pi-extensions/pull/2292) by [@mvanhorn](https://github.com/mvanhorn))
+
+### Patch Changes
+
+- Preserve queued menu edits and navigation, reject obsolete setting values, settle tasks after host disposal, and keep newer RPC status updates visible after a failed write. Fix masked xterm and combining-character input, questionnaire undo, paste handling across focus changes, scrollbar dragging, and compact review paging. ([#2296](https://github.com/narumiruna/pi-extensions/pull/2296) by [@narumiruna](https://github.com/narumiruna))
+
 ## 0.78.0
 
 ### Minor Changes

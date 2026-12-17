@@ -1,6 +1,6 @@
 {
   "name": "@narumitw/pi-progress",
-  "version": "0.9.1",
+  "version": "0.9.2",
   "description": "Pi extension for branch-aware multi-step session progress.",
   "type": "module",
   "license": "MIT",
@@ -33,7 +33,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@narumitw/pi-tui-kit": "^0.78.0"
+    "@narumitw/pi-tui-kit": "^0.79.0"
   },
   "peerDependencies": {
     "@earendil-works/pi-ai": "*",

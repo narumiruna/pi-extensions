@@ -1,5 +1,18 @@
 # @narumitw/pi-files
 
+## 0.5.0
+
+### Minor Changes
+
+- **Pi Files 0.x behavior change:** Clicking a file link now uses Pi's normal link handler instead of opening the Pi Files viewer. Use `/files open <path>` to read a project file inside Pi without Pi Inline. ([#2294](https://github.com/narumiruna/pi-extensions/pull/2294) by [@narumiruna](https://github.com/narumiruna))
+
+  With both extensions updated, click 📄 next to a project file in fullscreen mode and choose **Copy path** or **Open in window**. Pi Inline still copies the original Markdown destination immediately when no viewer is available.
+
+### Patch Changes
+
+- Updated dependencies ([#2292](https://github.com/narumiruna/pi-extensions/pull/2292) by [@mvanhorn](https://github.com/mvanhorn); [#2296](https://github.com/narumiruna/pi-extensions/pull/2296) by [@narumiruna](https://github.com/narumiruna))
+  - @narumitw/pi-tui-kit@0.79.0
+
 ## 0.4.1
 
 ### Patch Changes
