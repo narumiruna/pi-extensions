@@ -1128,6 +1128,195 @@ test("RPC explains disabled action rows and never invokes their targets", async 
   assert.equal(selectCalls, 2);
 });
 
+test.each(["save", "disabled", "error"] as const)("queued toggles refresh immutable state: %s", async (outcome) => {
+  let selected = ["a", "b"];
+  const saves: string[][] = [];
+  const failure = new Error("Cannot reload settings");
+  const context = createMockContext({
+    mode: "tui",
+    hasUI: true,
+    custom: async (factory: unknown) => {
+      const harness = createCustomSelectorHarness(factory);
+      for (const key of ["tui.select.confirm", "tui.select.down", "tui.select.confirm", "tui.select.cancel"]) {
+        harness.handleInput(key);
+      }
+      await harness.waitForPending();
+      return harness.resultPromise;
+    },
+  });
+  const menu = defineMenu<string[], "tools", "toggle">({
+    start: "tools",
+    screens: {
+      tools: ({ state }) => ({
+        kind: "multiSelect",
+        title: "Tools",
+        items: ["a", "b"].map((id) => ({
+          id,
+          label: id,
+          selected: state.includes(id),
+          disabled: outcome === "disabled" && !state.includes("a"),
+        })),
+        action: "toggle",
+      }),
+    },
+    actions: {
+      toggle: async ({ state, itemId }) => {
+        await Promise.resolve();
+        selected = state.filter((id) => id !== itemId);
+        saves.push(selected);
+        return { kind: "stay" };
+      },
+    },
+  });
+  const result = await runMenu(context.ctx, menu, {
+    getState: () => {
+      if (outcome === "error" && saves.length) throw failure;
+      return [...selected];
+    },
+  });
+  assert.deepEqual(saves, outcome === "save" ? [["b"], []] : [["b"]]);
+  assert.deepEqual(
+    result,
+    outcome === "error" ? { kind: "error", error: failure } : { kind: "closed", reason: "back" },
+  );
+  assert.equal(context.notifications.length, outcome === "error" ? 1 : 0);
+});
+
+test("a multi-select action queued behind a toggle sees the saved selection", async () => {
+  let selected = false;
+  const snapshots: boolean[] = [];
+  const context = createMockContext({
+    mode: "tui",
+    hasUI: true,
+    custom: async (factory: unknown) => {
+      const harness = createCustomSelectorHarness(factory);
+      for (const key of ["tui.select.confirm", "tui.select.down", "tui.select.confirm"]) harness.handleInput(key);
+      await harness.waitForPending();
+      return harness.resultPromise;
+    },
+  });
+  const menu = defineMenu<boolean, "tools", "toggle" | "done">({
+    start: "tools",
+    screens: {
+      tools: ({ state }) => ({
+        kind: "multiSelect",
+        title: "Tools",
+        items: [{ id: "a", label: "A", selected: state }],
+        action: "toggle",
+        actions: [{ id: "done", label: "Done", action: "done" }],
+      }),
+    },
+    actions: {
+      toggle: async () => {
+        selected = true;
+        return { kind: "stay" };
+      },
+      done: async ({ state }) => {
+        snapshots.push(state);
+        return { kind: "close" };
+      },
+    },
+  });
+  assert.deepEqual(await runMenu(context.ctx, menu, { getState: () => selected }), { kind: "closed", reason: "close" });
+  assert.deepEqual(snapshots, [true]);
+});
+
+test("a queued setting cannot save a value removed by the preceding change", async () => {
+  let saved = { mode: "full", quality: "low" };
+  const writes: string[] = [];
+  const frames: string[] = [];
+  const context = createMockContext({
+    mode: "tui",
+    hasUI: true,
+    custom: async (factory: unknown) => {
+      const harness = createCustomSelectorHarness(factory);
+      frames.push(harness.render().join("\n"));
+      if (frames.length === 1) {
+        for (const key of ["tui.select.confirm", "tui.select.down", "tui.select.confirm"]) harness.handleInput(key);
+        await harness.waitForPending();
+      } else harness.handleInput("\x03");
+      return harness.resultPromise;
+    },
+  });
+  const menu = defineMenu<typeof saved, "options", "set">({
+    start: "options",
+    screens: {
+      options: ({ state }) => ({
+        kind: "settings",
+        title: "Options",
+        items: [
+          { id: "mode", label: "Mode", currentValue: state.mode, values: ["full", "lite"], action: "set" },
+          {
+            id: "quality",
+            label: "Quality",
+            currentValue: state.quality,
+            values: state.mode === "full" ? ["low", "high"] : ["low"],
+            action: "set",
+          },
+        ],
+      }),
+    },
+    actions: {
+      set: ({ state, itemId, value }) => {
+        writes.push(itemId);
+        saved = { ...state, [itemId]: value };
+        return { kind: "stay" };
+      },
+    },
+  });
+  const result = await runMenu(context.ctx, menu, { getState: () => ({ ...saved }) });
+  assert.deepEqual(writes, ["mode"]);
+  assert.deepEqual(saved, { mode: "lite", quality: "low" });
+  assert.match(frames[1], /Quality.*low/);
+  assert.deepEqual(result, { kind: "closed", reason: "close" });
+  assert.deepEqual(context.notifications, []);
+});
+
+test("a queued settings destination wins over a save refresh", async () => {
+  const frames: string[] = [];
+  let saved = false;
+  const context = createMockContext({
+    mode: "tui",
+    hasUI: true,
+    custom: async (factory: unknown) => {
+      const harness = createCustomSelectorHarness(factory);
+      frames.push(harness.render().join("\n"));
+      if (frames.length === 1) {
+        harness.handleInput("tui.select.confirm");
+        harness.handleInput("tui.select.down");
+        harness.handleInput("tui.select.confirm");
+        await harness.waitForPending();
+      } else harness.handleInput("\u0003");
+      return harness.resultPromise;
+    },
+  });
+  const menu = defineMenu<boolean, "settings" | "tools", "save" | "open">({
+    start: "settings",
+    screens: {
+      settings: () => ({
+        kind: "settings",
+        title: "Settings",
+        items: [
+          { id: "mode", label: "Mode", currentValue: "off", values: ["off", "on"], action: "save" },
+          { id: "open", label: "Open", currentValue: "", action: "open" },
+        ],
+      }),
+      tools: () => ({ kind: "detail", title: "Tools", lines: [] }),
+    },
+    actions: {
+      save: async () => {
+        await Promise.resolve();
+        saved = true;
+        return { kind: "stay" };
+      },
+      open: async ({ state }) => (state ? { kind: "to", screen: "tools" } : { kind: "rejected" }),
+    },
+  });
+  assert.deepEqual(await runMenu(context.ctx, menu, { getState: () => saved }), { kind: "closed", reason: "close" });
+  assert.equal(frames.length, 2);
+  assert.match(frames[1], /Tools/);
+});
+
 test("searchable multi-select TUI dispatches the filtered raw item id", async () => {
   const invoked: string[] = [];
   const context = createMockContext({

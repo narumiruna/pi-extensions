@@ -303,7 +303,7 @@ For abort-aware work outside a menu, use `runTask()`.
 TUI mode shows the Kit's Pi-styled cancellable bordered loader; RPC, print, and JSON execute the same task directly.
 The effective cancellation bindings are shown in the loader, and Ctrl+C remains a hard-cancel input when those bindings are remapped.
 The loader rebuilds hint colors after theme invalidation and bounds each line after resize; widths below one cell or non-finite widths produce no rows.
-User cancellation, owner replacement, external component disposal, errors, and successful completion remain distinct typed results.
+User cancellation returns `cancelled`. Owner replacement or host disposal of an active task returns `stale`, even if Pi leaves the dialog promise pending.
 
 ```ts
 import { runTask } from "@narumitw/pi-tui-kit";
@@ -388,6 +388,8 @@ Set `presentation: "floating"` to open the same review in a `FloatingFrame` in T
 The opt-in review accepts viewport keys while focused, including in the inline fallback. Native fullscreen transcript-search activation runs before both presentations. If it conflicts with Ctrl+C, Kit refuses to mount and returns `error`. Change the native search binding or exit fullscreen to open the review.
 
 Pi Sync uses `presentation: "floating"` for diffs and Pi Files uses it for project files. Both use the same document renderer, typed results, and cancellation and cleanup contract as inline reviews.
+
+Floating search keeps its query when focus changes. If the host delivers a paste in fragments, switching focus discards unfinished search text. The editor keeps only the text it received before losing focus. Neither view runs the remaining paste fragments as commands. If the host sends the end of an interrupted editor paste and a new paste together, search adds only the new text to the query.
 
 The configured cancel key (Escape by default) and Ctrl+C return typed `cancelled` results with Back and Close reasons, respectively. In active search, the configured search-close key closes only search; Ctrl+C still closes the review. `hint: "close"` also maps the ordinary cancel action to Close. Keyboard input belongs to the focused overlay; closing or aborting the review does not dismiss any other overlay.
 When `confirmation` is omitted, no action can confirm the document; optional Copy stays in the same view.
@@ -548,7 +550,8 @@ const result = await runSecretInput(ctx, {
 if (result.kind === "submitted") await saveCredential(result.value);
 ```
 
-TUI renders one masked, horizontally scrolling draft and supports callback-provided submit, cancel, cursor, deletion, kill/yank, undo, and line-editing bindings, bracketed paste, Kitty printable input, IME focus, and mouse cursor placement.
+TUI renders one masked, horizontally scrolling draft and supports callback-provided submit, cancel, cursor, deletion, kill/yank, undo, and line-editing bindings, bracketed paste, Kitty and xterm `modifyOtherKeys` printable input, IME focus, and mouse cursor placement.
+Each mask represents one grapheme, even when a base letter and its accent arrive separately. Backspace removes the same grapheme before and after cutting and restoring text.
 `required` defaults to `true`; required-empty and pasted-control validation retries in the same component without exposing the value.
 Back and Ctrl+C return distinct `closed` reasons, while owner abort, stale ownership, external disposal, unsupported modes, and failures retain typed results.
 Completion and every exit clear the component's internal references, but the API does not promise secure erasure from the JavaScript runtime.
@@ -599,9 +602,9 @@ The custom editor owns editing and submission keys, including Escape; Ctrl+C rem
 Its `onSubmit` value is authoritative, including intentional whitespace normalization; raw marker decoding still preserves unsafe characters without restoring the pre-submit draft.
 Editing hints defer to the custom editor's keybindings instead of advertising selector cancellation or standard submission keys it may consume.
 The questionnaire does not replace the main editor, alter its draft, or copy its application action handlers.
-Without a custom factory, the existing Editor and cancellation behavior remain unchanged; selector and Review cancellation also remain unchanged.
+Without a custom factory, Pi's `Editor` preserves pasted text, including tabs, when you undo an edit after a validation error.
 Questionnaire-owned editor instances receive focus and optional mouse/key-release input.
-Each later answer or note edit gets a fresh custom editor instance so earlier asynchronous submissions cannot affect it.
+Each new answer or note edit gets a fresh editor so undo history and late submissions cannot cross drafts.
 Retired instances receive any pending owned key releases before their optional `dispose()` method runs; interaction cleanup disposes every remaining instance.
 For release-aware editors, key cycles stay with the editor that received the press across answer/note submission; selector-owned opening releases and repeats are not forwarded.
 RPC preserves the existing sequential `select()` and `editor()` fallback for choices and free-form answers, but does not collect TUI-only notes or show the final review.
@@ -1001,7 +1004,7 @@ const markdownReviewScreen = {
 
 Rich Markdown rendering is TUI-only.
 RPC keeps sanitized, bounded source pages, and a host without Pi's public rich-Markdown capability safely displays readable source for unsupported rich elements.
-Omitted `viewportSize` keeps the fixed 14-row TUI viewport, and numeric values remain fixed integers from 1 through 50.
+Omitting `viewportSize` limits the TUI to 14 document rows. A numeric value from 1 through 50 caps the page size even in a compact floating window.
 Set `viewportSize: "adaptive"` to recompute from the live terminal height on every TUI render.
 Adaptive review reserves three terminal rows for Pi-owned UI.
 It keeps the complete frame within `max(1, floor(terminal rows) - 3)` rows and is not capped at the numeric 50-row maximum.
@@ -1024,6 +1027,8 @@ Action handlers return one of these results:
 { kind: "rejected", error?: unknown }
 ```
 
+In TUI settings and multi-select screens, Kit saves changes in order. After an accepted save, Kit reloads state and checks the next queued item against the updated screen before calling its handler. If a setting no longer offers the queued value, Kit rejects that change without calling the handler.
+After the queue drains, the first accepted navigation takes precedence over `stay`. Back, Close, or a multi-select action takes precedence over save transitions only if Kit receives it before the first accepted save settles. After that, the screen ignores new input while the remaining saves finish.
 A rejected settings or multi-select action restores the last accepted value.
 Throwing has the same recovery behavior and is routed through `onError`.
 
@@ -1148,7 +1153,7 @@ Import `FloatingFrame` from `@narumitw/pi-tui-kit/floating-frame` (also availabl
 
 To show a vertical scrollbar, return `{ trackRow, trackRows, offset, total, viewport }` from `body.scrollMetrics()` after rendering. `trackRow` is the zero-based first document row in the body and `trackRows` counts the document rows painted. `offset` is the zero-based first visible wrapped line, `total` counts all wrapped lines, and `viewport` is the number of lines that fit. Return `undefined` to omit the bar.
 
-The bar replaces the last inner cell on document rows only when `total > viewport`, `trackRows > 0`, and the interior is at least two columns wide. `styleScrollbarTrack(text)` and `styleScrollbarThumb(text)` default to `styleBorder` and `styleTitle`, respectively. Implement `body.scrollTo(offset)` to let fullscreen users click the track or drag the thumb. The right border still resizes the window. Floating reviews retain their line range and keyboard scrolling in both modes.
+The bar replaces the last inner cell on document rows only when `total > viewport`, `trackRows > 0`, and the interior is at least two columns wide. `styleScrollbarTrack(text)` and `styleScrollbarThumb(text)` default to `styleBorder` and `styleTitle`, respectively. Implement `body.scrollTo(offset)` to let fullscreen users click the track or drag the thumb. The frame consumes scrollbar clicks instead of forwarding them to the body. A vertical drag keeps the grabbed part of the thumb under the pointer until it reaches an end of the track. Dragging horizontally or returning to the starting row preserves the original scroll offset. The right border still resizes the window. Floating reviews retain their line range and keyboard scrolling in both modes.
 
 Pass `controls: { close }` to add minimize, maximize, and close buttons to the title row. The frame calls `close()` on a completed click and leaves overlay cleanup to the caller. Use `controls.styleButton(text)` to style the icons and `controls.enabled(action)` to disable `"minimize"` or `"maximize"` when the consumer cannot offer an input path. Narrow frames give the close button first use of the available cells. With controls enabled, `title(columns)` receives the space left for the title after the buttons.
 

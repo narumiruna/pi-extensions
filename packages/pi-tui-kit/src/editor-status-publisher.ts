@@ -62,7 +62,8 @@ export function createEditorStatusPublisher<T>(options: EditorStatusPublisherOpt
     // Retain cleanup ownership after failure, but not after a reentrant new write.
     if (writeVersion === version) needsClear = false;
   };
-  const fail = (error: unknown): never => {
+  const fail = (attempt: number, error: unknown): never => {
+    if (writeVersion !== attempt) throw error;
     try {
       clear();
     } catch (cleanupError) {
@@ -82,15 +83,15 @@ export function createEditorStatusPublisher<T>(options: EditorStatusPublisherOpt
       }
       if (mode === "rpc") {
         if (unchanged && rpcVisible) return;
+        const attempt = ++writeVersion;
         try {
           const lines = [...render(snapshot, ui.theme, 80, 36)];
-          if (!current() || !Object.is(latest, snapshot)) return;
+          if (!current() || writeVersion !== attempt || !Object.is(latest, snapshot)) return;
           rpcVisible = true;
           needsClear = true;
-          writeVersion++;
           ui.setWidget(key, lines, { placement: "aboveEditor" });
         } catch (error) {
-          fail(error);
+          fail(attempt, error);
         }
         return;
       }
@@ -189,8 +190,7 @@ export function createEditorStatusPublisher<T>(options: EditorStatusPublisherOpt
           { placement: "aboveEditor" },
         );
       } catch (error) {
-        if (writeVersion === attempt) fail(error);
-        throw error;
+        fail(attempt, error);
       }
     },
     setCollapsed(collapsed) {

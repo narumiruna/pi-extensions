@@ -553,7 +553,7 @@ export class QuestionnaireComponent<QuestionId extends string> implements Compon
   private beginEditor(kind: "answer" | "note", value: string | undefined): void {
     // A fresh custom instance also isolates callbacks that read this.onSubmit only when they settle.
     // Rebinding a callback on a reused editor cannot identify those earlier submissions.
-    if (this.options.editorFactory && this.editorGeneration > 0) {
+    if (this.editorGeneration > 0) {
       const next = this.createEditor();
       this.retiredEditors.add(this.editor);
       this.editor = next;

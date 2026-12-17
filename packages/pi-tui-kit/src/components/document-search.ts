@@ -179,7 +179,7 @@ export class DocumentSearchController implements Focusable {
   private currentIndex = 0;
   private pasting = false;
   private pasteBuffer = "";
-  private pasteStartBuffer = "";
+  private pasteMarkerPrefix = "";
   private anchorRow = 0;
 
   get input() {
@@ -192,6 +192,7 @@ export class DocumentSearchController implements Focusable {
 
   set focused(value: boolean) {
     this.parentFocused = value;
+    if (!value) this.resetPaste();
     this.syncFocus();
   }
 
@@ -231,10 +232,31 @@ export class DocumentSearchController implements Focusable {
     this.releaseCorpus();
     this.currentIndex = 0;
     this.anchorRow = 0;
+    this.resetPaste();
+    this.syncFocus();
+  }
+
+  private resetPaste() {
     this.pasting = false;
     this.pasteBuffer = "";
-    this.pasteStartBuffer = "";
-    this.syncFocus();
+    this.pasteMarkerPrefix = "";
+  }
+
+  filterPaste(data: string) {
+    if (this.pasting) return data;
+    const input = this.pasteMarkerPrefix + data;
+    const start = input.indexOf(PASTE_START);
+    if (start < 0) {
+      const prefixLength = Math.max(
+        trailingMarkerPrefixLength(input, PASTE_START),
+        trailingMarkerPrefixLength(input, PASTE_END),
+      );
+      this.pasteMarkerPrefix = input.slice(input.length - prefixLength);
+      return;
+    }
+    this.pasteMarkerPrefix = "";
+    const end = input.indexOf(PASTE_END);
+    return end >= 0 && end < start ? input.slice(start) : input;
   }
 
   updateLines(
@@ -267,8 +289,8 @@ export class DocumentSearchController implements Focusable {
     shouldDispatchPrefix: (data: string) => boolean = () => false,
   ) {
     let changed = false;
-    const input = this.pasteStartBuffer + data;
-    this.pasteStartBuffer = "";
+    const input = this.pasteMarkerPrefix + data;
+    this.pasteMarkerPrefix = "";
     let offset = 0;
     while (offset < input.length) {
       if (this.pasting) {
@@ -293,7 +315,7 @@ export class DocumentSearchController implements Focusable {
         if (prefix && shouldDispatchPrefix(prefix)) {
           return { changed, stopped: !handleOutsidePaste(prefix) };
         }
-        this.pasteStartBuffer = prefix;
+        this.pasteMarkerPrefix = prefix;
         return { changed, stopped: false };
       }
       if (start > offset && !handleOutsidePaste(input.slice(offset, start))) {
@@ -605,7 +627,7 @@ function sanitizePastedSearchData(data: string, initiallyPasting: boolean, initi
       if (end < 0) {
         return { data: result, pasting, buffer: appendPasteBuffer(buffer, data.slice(offset)) };
       }
-      result += sanitizeSearchQuery(combined.slice(0, end)) + PASTE_END;
+      result += PASTE_START + sanitizeSearchQuery(combined.slice(0, end)) + PASTE_END;
       const consumed = Math.max(0, end + PASTE_END.length - buffer.length);
       buffer = "";
       offset += consumed;
@@ -620,7 +642,7 @@ function sanitizePastedSearchData(data: string, initiallyPasting: boolean, initi
         buffer,
       };
     }
-    result += sanitizeUnbracketedSearchData(data.slice(offset, start)) + PASTE_START;
+    result += sanitizeUnbracketedSearchData(data.slice(offset, start));
     offset = start + PASTE_START.length;
     pasting = true;
   }

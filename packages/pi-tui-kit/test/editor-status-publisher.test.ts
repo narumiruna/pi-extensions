@@ -797,6 +797,48 @@ test("RPC publishes full string snapshots at 80 columns and 36 rows, then clears
   publisher.publish("ignored");
 });
 
+for (const phase of ["render", "setWidget"] as const) {
+  test(`RPC keeps a newer publication when the older ${phase} call throws`, () => {
+    const failure = new Error(`${phase} failed`);
+    const calls: unknown[] = [];
+    function replaceAndFail() {
+      publisher.publish("new");
+      throw failure;
+    }
+    const context = {
+      mode: "rpc",
+      hasUI: true,
+      ui: {
+        theme: {},
+        setWidget(_key: string, content: unknown) {
+          calls.push(content);
+          if (phase === "setWidget" && Array.isArray(content) && content[0] === "old") replaceAndFail();
+        },
+      },
+    } as Context;
+    const publisher = createEditorStatusPublisher<string>({
+      key: "rpc:view",
+      context,
+      isCurrent: () => true,
+      render(snapshot) {
+        if (phase === "render" && snapshot === "old") replaceAndFail();
+        return [snapshot];
+      },
+    });
+
+    assert.throws(
+      () => publisher.publish("old"),
+      (error: unknown) => error === failure,
+    );
+    publisher.publish("new");
+    const expected = phase === "render" ? [["new"]] : [["old"], ["new"]];
+    assert.deepEqual(calls, expected);
+    publisher.dispose();
+    publisher.dispose();
+    assert.deepEqual(calls, [...expected, undefined]);
+  });
+}
+
 test("RPC publication failures clear only the owned key and allow the same snapshot to retry", () => {
   const calls: Array<{ key: string; content: unknown }> = [];
   let fail = true;

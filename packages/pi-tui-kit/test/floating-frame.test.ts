@@ -7,7 +7,7 @@ import {
   type TuiMouseEvent,
   visibleWidth,
 } from "@earendil-works/pi-tui";
-import { test } from "vitest";
+import { type TestContext, test } from "vitest";
 import { FloatingFrame, floatingFocusStyles, matchFloatingAdjustment } from "../src/floating-frame.js";
 import { FullscreenTerminal } from "../src/testing/fullscreen-harness.js";
 import { rendererTheme } from "./fixtures/renderer-theme.js";
@@ -408,6 +408,85 @@ test("floating scrollbars follow overflowing document rows and capture drags ind
   assert.deepEqual(inputs, ["\x1b[6~"]);
   frame.toggleMinimized();
   assert.equal(markers(), ".");
+});
+
+function nativeScrollbar(t: TestContext, offset: number, trackRows = 12) {
+  const terminal = new FullscreenTerminal();
+  const tui = new TuiAltScreen(terminal);
+  const bounds = { col: 4, row: 3, width: 20, height: trackRows + 2 };
+  const bodyMouse: TuiMouseEvent["type"][] = [];
+  const frame = new FloatingFrame({
+    getTerminalSize: () => terminal,
+    initialBounds: () => bounds,
+    minSize: { columns: 10, rows: 3 },
+    requestRender: () => tui.requestRender(),
+    styleBorder: (text) => text,
+    styleTitle: (text) => text,
+    title: () => "Review",
+    body: {
+      render: () => [],
+      invalidate() {},
+      scrollMetrics: () => ({ trackRow: 0, trackRows, offset, total: 1000, viewport: trackRows }),
+      scrollTo(value) {
+        offset = value;
+      },
+      handleMouse(event) {
+        bodyMouse.push(event.type);
+        return { handled: true };
+      },
+    },
+  });
+  tui.start();
+  const handle = tui.showOverlay(frame, frame.overlayOptions);
+  t.onTestFinished(() => {
+    handle.hide();
+    tui.stop();
+  });
+  tui.renderNow();
+  return {
+    bodyMouse,
+    mouse(type: "press" | "drag" | "release", row: number, dx = 0) {
+      const x = bounds.col + bounds.width - 1 + dx;
+      const y = bounds.row + 2 + row;
+      terminal.input(`\x1b[<${type === "drag" ? 32 : 0};${x};${y}${type === "release" ? "m" : "M"}`);
+      tui.renderNow();
+      return offset;
+    },
+  };
+}
+
+test("native fullscreen consumes thumb and track clicks but delivers the next body click", (t) => {
+  const { mouse, bodyMouse } = nativeScrollbar(t, 30);
+  mouse("press", 0);
+  assert.equal(mouse("release", 0), 30);
+  mouse("press", 6);
+  assert.equal(mouse("release", 6), 494);
+  assert.deepEqual(bodyMouse, []);
+  mouse("press", 6, -1);
+  mouse("release", 6, -1);
+  assert.deepEqual(bodyMouse, ["press", "release", "click"]);
+});
+
+test.for([
+  { trackRows: 12, next: 129 },
+  { trackRows: 1, next: 31 },
+])("a $trackRows-row scrollbar anchors the drag to the grabbed document offset", ({ trackRows, next }, t) => {
+  const { mouse, bodyMouse } = nativeScrollbar(t, 30, trackRows);
+  mouse("press", 0);
+  assert.equal(mouse("drag", 0, -2), 30);
+  assert.equal(mouse("drag", 1, -2), next);
+  assert.equal(mouse("drag", 0, -2), 30);
+  assert.equal(mouse("release", 0, -2), 30);
+  assert.deepEqual(bodyMouse, []);
+});
+
+test.for([464, 524])("a thumb grabbed at offset %i reaches both ends of the track", (offset, t) => {
+  const { mouse } = nativeScrollbar(t, offset);
+  mouse("press", 6);
+  assert.equal(mouse("drag", 1), 0);
+  assert.equal(mouse("drag", 11), 988);
+  assert.equal(mouse("drag", 6), offset);
+  mouse("release", 6);
 });
 
 test("active scrollbar drag cancels on mid-drag resize or geometry change", () => {

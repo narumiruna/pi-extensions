@@ -80,7 +80,7 @@ Create a fresh publisher per owner lifetime, with `isCurrent` checking a session
 Dispose it while the owner is still current, before transferring ownership or invalidating its context.
 Do not key ownership by `ctx.ui`, because headless sessions can share that object.
 Host component disposal invalidates only its mount; an older component cannot clear a replacement.
-Failed initialization clears the owned key and reports the original error.
+Failed initialization clears the owned key and reports the original error. If an RPC render or write publishes a newer snapshot before failing, the newer snapshot stays visible.
 The owner remains responsible for releasing listeners, timers, pending reads, and domain tasks.
 
 ## View state and explicit events

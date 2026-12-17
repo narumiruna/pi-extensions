@@ -72,18 +72,28 @@ async function runTuiMenu<State, ScreenId extends string, ActionId extends strin
   const searchQueries = new Map<ScreenId, string>();
   try {
     while (!navigator.closed) {
-      const loaded = await loadState(ctx, options, menuSignal);
-      if (loaded.kind !== "loaded") return loaded.result;
-      const state = loaded.state;
       const screenId = navigator.current;
-      const screen = resolveMenuScreen(definition, screenId, state);
+      const loaded = await loadScreen(ctx, options, menuSignal, definition, screenId);
+      if (loaded.kind !== "loaded") return loaded.result;
+      let { state, screen } = loaded;
       const renderingPreparation = prepareMenuScreenRendering(screen);
       if (renderingPreparation) {
         await renderingPreparation;
         if (!isMenuCurrent(options) || menuSignal.aborted) return { kind: "stale" };
       }
-      let staleAction = false;
+      let needsRefresh = false;
+      let interrupted: RunMenuResult | undefined;
       const interact = async (interaction: MenuInteraction, interactionSignal?: AbortSignal) => {
+        if (needsRefresh && !interrupted) {
+          const next = await loadScreen(ctx, options, interactionSignal ?? menuSignal, definition, screenId);
+          if (next.kind === "result") interrupted = next.result;
+          else {
+            state = next.state;
+            screen = next.screen;
+            needsRefresh = false;
+          }
+        }
+        if (interrupted) return componentCloseInvocation<ScreenId>();
         const invocation = await invokeMenuInteraction({
           ctx,
           definition,
@@ -97,7 +107,13 @@ async function runTuiMenu<State, ScreenId extends string, ActionId extends strin
         if (invocation.selectionItemId) {
           navigator.rememberSelection(navigator.current, invocation.selectionItemId);
         }
-        if (invocation.stale) staleAction = true;
+        if (invocation.stale) {
+          interrupted = { kind: "stale" };
+          return componentCloseInvocation<ScreenId>();
+        }
+        if (invocation.accepted && (interaction.kind === "setting" || interaction.kind === "multiSelect")) {
+          needsRefresh = true;
+        }
         return invocation;
       };
       const event = await showTuiScreen(
@@ -121,15 +137,13 @@ async function runTuiMenu<State, ScreenId extends string, ActionId extends strin
               },
               signal,
             ),
-          onInputSubmit: async (change, signal) => {
-            const invocation = await interact({ kind: "input", value: change.value }, signal);
-            return invocation.stale ? componentCloseInvocation<ScreenId>() : invocation;
-          },
+          onInputSubmit: (change, signal) => interact({ kind: "input", value: change.value }, signal),
         },
       );
-      if (event?.kind === "disposed" || staleAction || !isMenuCurrent(options) || menuSignal.aborted) {
+      if (event?.kind === "disposed" || !isMenuCurrent(options) || menuSignal.aborted) {
         return { kind: "stale" };
       }
+      if (interrupted) return interrupted;
       if (!event) {
         navigator.apply({ kind: "close" });
         continue;
@@ -145,7 +159,7 @@ async function runTuiMenu<State, ScreenId extends string, ActionId extends strin
         continue;
       }
       const outcome = await interact({ kind: "activate", itemId: event.itemId });
-      if (outcome.stale) return { kind: "stale" };
+      if (interrupted) return interrupted;
       if (outcome.transition.kind !== "stay") searchQueries.delete(screenId);
       navigator.apply(outcome.transition);
     }
@@ -262,10 +276,9 @@ async function runDialogMenu<State, ScreenId extends string, ActionId extends st
   const navigator = createMenuNavigator(definition.start);
   try {
     while (!navigator.closed) {
-      const loaded = await loadState(ctx, options, menuSignal);
+      const loaded = await loadScreen(ctx, options, menuSignal, definition, navigator.current);
       if (loaded.kind !== "loaded") return loaded.result;
-      const state = loaded.state;
-      const screen = resolveMenuScreen(definition, navigator.current, state);
+      const { state, screen } = loaded;
       const interact = (interaction: MenuInteraction) =>
         invokeMenuInteraction({
           ctx,
@@ -546,11 +559,15 @@ function dialogExitChoice<ScreenId extends string, ActionId extends string>(scre
   return "hint" in screen && screen.hint === "close" ? "Done" : "Back";
 }
 
-async function loadState<State, Context extends MenuContext>(
+async function loadScreen<State, ScreenId extends string, ActionId extends string, Context extends MenuContext>(
   ctx: Context,
   options: RunMenuOptions<State, Context>,
   signal: AbortSignal,
-): Promise<{ kind: "loaded"; state: State } | { kind: "result"; result: RunMenuResult }> {
+  definition: MenuDefinition<State, ScreenId, ActionId, Context>,
+  screenId: ScreenId,
+): Promise<
+  { kind: "loaded"; state: State; screen: MenuScreen<ScreenId, ActionId> } | { kind: "result"; result: RunMenuResult }
+> {
   if (signal.aborted || !isMenuCurrent(options)) {
     return { kind: "result", result: { kind: "stale" } };
   }
@@ -559,7 +576,7 @@ async function loadState<State, Context extends MenuContext>(
     if (signal.aborted || !isMenuCurrent(options)) {
       return { kind: "result", result: { kind: "stale" } };
     }
-    return { kind: "loaded", state };
+    return { kind: "loaded", state, screen: resolveMenuScreen(definition, screenId, state) };
   } catch (error) {
     if (signal.aborted || !isMenuCurrent(options)) {
       return { kind: "result", result: { kind: "stale" } };

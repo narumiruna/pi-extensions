@@ -1,4 +1,5 @@
 import {
+  type Component,
   type KeybindingsManager,
   type KeyId,
   matchesKey,
@@ -15,6 +16,8 @@ import { createFloatingFocus, isMountedComponent } from "./floating-focus.js";
 import { FloatingFrame, floatingFocusStyles } from "./floating-frame.js";
 import { createPasteGuard } from "./input-guard.js";
 
+const PASTE_START = "\x1b[200~";
+const PASTE_END = "\x1b[201~";
 const MIN_FLOATING_SIZE = { columns: 24, rows: 5 };
 const EDITOR_AND_FOOTER_ROWS = 6;
 
@@ -32,6 +35,44 @@ function availableFocusKey(tui: TUI, key: KeyId, bindings: KeybindingsManager) {
   const enhanced = usesDisambiguatedKeyProtocol(tui);
   const reserved = ["ctrl+c", "home", "end", "space", ...Object.values(bindings.getResolvedBindings?.() ?? {}).flat()];
   return reserved.some((other) => other && keysOverlap(key, other, enhanced)) ? undefined : key;
+}
+
+function createEditorPaste(editor: Component) {
+  let startPrefix = "";
+  let endPrefix: string | undefined;
+  return {
+    filter(data: string, kind: "input" | "prefix" | "paste") {
+      let chunk = startPrefix + data;
+      startPrefix = "";
+      if (kind === "prefix" && PASTE_START.startsWith(chunk)) {
+        startPrefix = chunk;
+        return chunk === "\x1b" ? undefined : { consume: true };
+      }
+      if (kind !== "paste") return;
+      if (endPrefix === undefined) {
+        const start = chunk.indexOf(PASTE_START);
+        if (start < 0) return { consume: true };
+        const orphanEnd = chunk.indexOf(PASTE_END);
+        if (orphanEnd >= 0 && orphanEnd < start) chunk = chunk.slice(start);
+      }
+      const text = (endPrefix ?? "") + chunk;
+      const end = text.lastIndexOf(PASTE_END);
+      if (end >= 0 && end > text.lastIndexOf(PASTE_START)) endPrefix = undefined;
+      else {
+        const tail = text.slice(text.lastIndexOf("\x1b"));
+        endPrefix = PASTE_END.startsWith(tail) ? tail : "";
+      }
+      if (chunk !== data) return { data: chunk };
+    },
+    interrupt() {
+      startPrefix = "";
+      if (endPrefix === undefined) return;
+      const prefix = endPrefix;
+      endPrefix = undefined;
+      editor.handleInput?.(PASTE_END.slice(prefix.length));
+      return prefix;
+    },
+  };
 }
 
 export function createFloatingReview(
@@ -69,6 +110,8 @@ export function createFloatingReview(
           },
         })
       : undefined;
+  const editorPaste = editor && focus ? createEditorPaste(editor) : undefined;
+  let removeEditorGuard: (() => void) | undefined;
   let disposed = false;
   const close = () => options.onEvent({ kind: "close" });
   const frame: FloatingFrame = new FloatingFrame({
@@ -105,17 +148,31 @@ export function createFloatingReview(
     },
   });
 
+  function routeSearchInput(data: string, paste: boolean) {
+    if (frame.mode === "minimized") return;
+    const input = review.filterSearchInput(data, paste);
+    if (input) frame.handleInput(input);
+  }
+
   return {
     overlayOptions: frame.overlayOptions,
     mount(overlay: OverlayHandle) {
-      if (focus?.mount(overlay)) frame.overlayOptions.nonCapturing = true;
-      else switchKey = undefined;
+      if (focus?.mount(overlay)) {
+        frame.overlayOptions.nonCapturing = true;
+        removeEditorGuard = tui.addInputListener((data) => {
+          if (observedInput && focus.owner() === "target") return editorPaste?.filter(data, observedInput);
+        });
+      } else switchKey = undefined;
     },
     get focused() {
       return frame.focused;
     },
     set focused(value: boolean) {
       frame.focused = value;
+      if (value && focus?.available()) {
+        const endPrefix = editorPaste?.interrupt();
+        if (endPrefix) routeSearchInput(endPrefix, true);
+      }
     },
     render: (width: number) => frame.render(width),
     invalidate: () => frame.invalidate(),
@@ -132,8 +189,8 @@ export function createFloatingReview(
     handleInput(data: string) {
       const kind = observedInput ?? classify(data);
       observedInput = undefined;
-      if (frame.mode === "minimized" || !review.searchActive) {
-        if (kind === "paste" || (kind === "prefix" && data !== "\x1b")) return;
+      if (kind === "paste" || (kind === "prefix" && data !== "\x1b")) {
+        return routeSearchInput(data, kind === "paste");
       }
       if (frame.mode !== "minimized") frame.handleInput(data);
       else if (matchesKey(data, "ctrl+c")) close();
@@ -143,6 +200,7 @@ export function createFloatingReview(
     },
     dispose() {
       disposed = true;
+      removeEditorGuard?.();
       focus?.dispose();
       review.dispose?.();
     },

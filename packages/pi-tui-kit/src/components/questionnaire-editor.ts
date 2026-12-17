@@ -1,10 +1,12 @@
 import type { ExtensionUIContext, KeybindingsManager } from "@earendil-works/pi-coding-agent";
 import {
+  decodePrintableKey,
   Editor,
   type EditorComponent,
   type EditorTheme,
   type Focusable,
   isFocusable,
+  isKeyRelease,
   Key,
   matchesKey,
   type TUI,
@@ -19,6 +21,7 @@ const BRACKETED_PASTE_END = "\u001b[201~";
 export class RawPreservingEditor implements Focusable {
   private readonly editor: EditorComponent & { dispose?(): void };
   private readonly rawByMarker = new Map<string, string>();
+  private readonly reservedMarkers = new Set<string>();
   private markerCodePoint = 0xe000;
   private pasteBuffer: string | undefined;
   private inputDraft: string | undefined;
@@ -51,6 +54,7 @@ export class RawPreservingEditor implements Focusable {
     this.editor.onSubmit = undefined;
     this.pasteBuffer = undefined;
     this.rawByMarker.clear();
+    this.reservedMarkers.clear();
     this.editor.dispose?.();
   }
 
@@ -82,13 +86,16 @@ export class RawPreservingEditor implements Focusable {
     }
     const pasteStart = data.indexOf(BRACKETED_PASTE_START);
     if (pasteStart >= 0) {
-      if (pasteStart > 0) this.forwardInput(data.slice(0, pasteStart));
+      if (pasteStart > 0) this.handleInput(data.slice(0, pasteStart));
       this.pasteBuffer = data.slice(pasteStart + BRACKETED_PASTE_START.length);
       this.flushPasteBuffer();
       return;
     }
-    if ([...data].some((character) => isUnsafeDirectEditorCharacter(character) || this.rawByMarker.has(character))) {
-      this.forwardInput(this.encode(data));
+    const decoded = decodePrintableKey(data);
+    const printable = decoded && !isKeyRelease(data) ? decoded : data;
+    if (/\p{Co}/u.test(printable) || [...printable].some(isUnsafeDirectEditorCharacter)) {
+      const encoded = this.encode(printable);
+      this.forwardInput(encoded === printable ? data : encoded);
       return;
     }
     this.forwardInput(data);
@@ -118,8 +125,6 @@ export class RawPreservingEditor implements Focusable {
   }
 
   setText(value: string): void {
-    this.rawByMarker.clear();
-    this.markerCodePoint = 0xe000;
     this.pasteBuffer = undefined;
     this.editor.setText(this.encode(value));
   }
@@ -140,19 +145,19 @@ export class RawPreservingEditor implements Focusable {
   }
 
   private encode(value: string): string {
-    const forbidden = new Set([
-      ...value,
-      ...(this.editor.getExpandedText?.() ?? this.editor.getText()),
-      ...this.rawByMarker.keys(),
-    ]);
+    const current = this.editor.getExpandedText?.() ?? this.editor.getText();
+    for (const character of (value + current).match(/\p{Co}/gu) ?? []) this.reservedMarkers.add(character);
+    const markerByRaw = new Map<string, string>();
     return [...value]
       .map((character) => {
         if (!isUnsafeEditorCharacter(character) && !this.rawByMarker.has(character)) {
           return character;
         }
-        const marker = this.nextMarker(forbidden);
+        const existing = markerByRaw.get(character);
+        if (existing) return existing;
+        const marker = this.nextMarker();
         this.rawByMarker.set(marker, character);
-        forbidden.add(marker);
+        markerByRaw.set(character, marker);
         return marker;
       })
       .join("");
@@ -162,7 +167,7 @@ export class RawPreservingEditor implements Focusable {
     return [...value].map((character) => this.rawByMarker.get(character) ?? character).join("");
   }
 
-  private nextMarker(forbidden: ReadonlySet<string>): string {
+  private nextMarker(): string {
     for (;;) {
       if (this.markerCodePoint === 0xf900) this.markerCodePoint = 0xf0000;
       if (this.markerCodePoint === 0xffffe) this.markerCodePoint = 0x100000;
@@ -170,7 +175,7 @@ export class RawPreservingEditor implements Focusable {
         throw new Error("Questionnaire editor exhausted its safe input markers");
       }
       const marker = String.fromCodePoint(this.markerCodePoint++);
-      if (!forbidden.has(marker)) return marker;
+      if (!this.reservedMarkers.has(marker)) return marker;
     }
   }
 }

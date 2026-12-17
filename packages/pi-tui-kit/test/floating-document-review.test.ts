@@ -377,6 +377,122 @@ test.for([
   await expect(running).resolves.toEqual({ kind: "cancelled", reason });
 });
 
+test.for(["editor", "search"] as const)("search drops interrupted pastes that start in %s", async (from, t) => {
+  const f = fixture(t, "fullscreen");
+  const running = runDocumentReview(f.ctx, DOCUMENT);
+  const { component, handle } = await f.overlay.opened;
+  const { click } = windowMouse(f, component, handle);
+  const rect = bounds(handle);
+  const focusSearch = () => click(rect.col + 2, rect.row + 5);
+  const rendered = () => plain(component.render(rect.width));
+  f.send(" ");
+  f.send("row-");
+  if (from === "editor") click(4, 23);
+  f.send("\x1b[20");
+  f.send("0~not part of the query");
+  if (from === "editor") {
+    focusSearch();
+    f.send("\x03");
+    expect(f.overlay.completions).toBe(0);
+  } else click(4, 23);
+  f.send("\x1b[201~");
+  if (from === "search") focusSearch();
+  f.send("3");
+  expect(rendered()).toMatch(/Find: > row-3.*1\/9/u);
+  f.send("\x1b");
+  expect(rendered()).not.toContain("Find:");
+  f.send("\x03");
+  await expect(running).resolves.toEqual({ kind: "cancelled", reason: "close" });
+});
+
+test.for(["editor", "search"] as const)(
+  "switching away from %s mid-paste leaves the editor usable",
+  async (from, t) => {
+    const f = fixture(t, "fullscreen");
+    const running = runDocumentReview(f.ctx, { ...DOCUMENT, focusShortcut: "f6" });
+    const { component, handle } = await f.overlay.opened;
+    const { click } = windowMouse(f, component, handle);
+    const rect = bounds(handle);
+    const switchFocus = () => f.send("\x1b[17~");
+    f.send(" ");
+    if (from === "editor") switchFocus();
+    f.send("\x1b[200~");
+    if (from === "editor") click(rect.col + 2, rect.row + 5);
+    else click(70, 23);
+    expect(handle.isFocused()).toBe(from === "editor");
+    f.send("\x15");
+    f.send("\x1b[201~");
+    expect(f.editor.getValue()).toBe("main draft");
+    if (from === "editor") switchFocus();
+    expect(f.host.getFocusedComponent()).toBe(f.editor);
+    f.send("z");
+    expect(f.editor.getValue()).toBe("main draftz");
+    switchFocus();
+    f.send("\x03");
+    await expect(running).resolves.toEqual({ kind: "cancelled", reason: "close" });
+    f.send("q");
+    expect(f.editor.getValue()).toBe("main draftzq");
+  },
+);
+
+test("an interrupted editor paste finishes a split terminator without leaking marker bytes", async (t) => {
+  const f = fixture(t, "fullscreen");
+  const running = runDocumentReview(f.ctx, { ...DOCUMENT, focusShortcut: "f6" });
+  const { component, handle } = await f.overlay.opened;
+  const { click } = windowMouse(f, component, handle);
+  const rect = bounds(handle);
+  f.send("\x1b[17~");
+  f.send("\x1b[20");
+  f.send("0~kept\x1b[20");
+  click(rect.col + 2, rect.row + 5);
+  f.send("1~");
+  f.send("\x1b[17~");
+  f.send("!");
+  expect(f.editor.getValue()).toBe("main draftkept!");
+  f.send("\x1b[17~");
+  f.send("\x03");
+  await running;
+});
+
+test.for([
+  { split: "none", before: "", after: ["tail\x1b[201~\x1b[200~3\x1b[201~"] },
+  { split: "start", before: "", after: ["tail\x1b[201~\x1b[20", "0~3\x1b[201~"] },
+  { split: "end", before: "", after: ["tail\x1b[201", "~\x1b[200~3\x1b[201~"] },
+  { split: "end across focus", before: "\x1b[201", after: ["~\x1b[200~3\x1b[201~"] },
+])("search keeps the next paste after an interrupted editor paste (split: $split)", async ({ before, after }, t) => {
+  const f = fixture(t, "fullscreen");
+  const running = runDocumentReview(f.ctx, DOCUMENT);
+  const { component, handle } = await f.overlay.opened;
+  const { click } = windowMouse(f, component, handle);
+  const rect = bounds(handle);
+  f.send(" ");
+  f.send("row-");
+  click(70, 23);
+  f.send(`\x1b[200~kept${before}`);
+  click(rect.col + 2, rect.row + 5);
+  for (const chunk of after) f.send(chunk);
+  expect(plain(component.render(rect.width))).toMatch(/Find: > row-3.*1\/9/u);
+  expect(f.editor.getValue()).toBe("main draftkept");
+  f.send("\x03");
+  await expect(running).resolves.toEqual({ kind: "cancelled", reason: "close" });
+});
+
+test("the editor accepts a fresh paste adjacent to an interrupted search paste", async (t) => {
+  const f = fixture(t, "fullscreen");
+  const running = runDocumentReview(f.ctx, DOCUMENT);
+  const { component, handle } = await f.overlay.opened;
+  const { click } = windowMouse(f, component, handle);
+  const rect = bounds(handle);
+  f.send(" ");
+  f.send("\x1b[200~private");
+  click(70, 23);
+  f.send("tail\x1b[201~\x1b[200~new\x1b[201~");
+  expect(f.editor.getValue()).toBe("main draftnew");
+  click(rect.col + 2, rect.row + 5);
+  f.send("\x03");
+  await running;
+});
+
 test("aborting mid-paste does not block focus or Escape in the next review", async (t) => {
   const f = fixture(t, "fullscreen");
   const owner = new AbortController();
@@ -737,6 +853,37 @@ test("fullscreen floating reviews cancel an active scrollbar drag on mid-drag re
   await running;
 });
 
+test("a one-row thumb drag stays under the pointer after rounding and release", async (t) => {
+  const f = fixture(t, "fullscreen");
+  const running = runDocumentReview(f.ctx, {
+    title: "Review",
+    presentation: "floating",
+    viewportSize: 5,
+    content: Array.from({ length: 10 }, (_, n) => `line ${n}`).join("\n"),
+  });
+  const { component, handle } = await f.overlay.opened;
+  const { col, row, width } = bounds(handle);
+  const x = col + width - 1;
+  const bar = () =>
+    component
+      .render(width)
+      .slice(1, 6)
+      .map((line) => stripVTControlCharacters(line).at(-2))
+      .join("");
+  f.send("\x1b[B");
+  expect(bar()).toBe("┃┃┃││");
+  f.send(`\x1b[<0;${x};${row + 2}M`);
+  f.send(`\x1b[<32;${x};${row + 3}M`);
+  expect(bar()).toBe("│███│");
+  f.send(`\x1b[<0;${x};${row + 3}m`);
+  expect(bar()).toBe("│┃┃┃│");
+  const before = plain(component.render(width));
+  windowMouse(f, component, handle).click(x - 1, row + 2);
+  expect(plain(component.render(width))).toBe(before);
+  f.send("\x1b");
+  await running;
+});
+
 test("a two-row scrollbar supports track clicks and dragging back to the first row", async (t) => {
   const f = fixture(t, "fullscreen");
   const running = runDocumentReview(f.ctx, { ...DOCUMENT, lines: [] });
@@ -757,6 +904,26 @@ test("a two-row scrollbar supports track clicks and dragging back to the first r
   f.send(`\x1b[<32;${x};${top}M`);
   f.send(`\x1b[<0;${x};${top}m`);
   expect(plain(render())).toBe(plain(initial));
+  f.send("\x1b");
+  await running;
+});
+
+test("a compact floating review respects the fixed one-row page size", async (t) => {
+  const f = fixture(t, "fullscreen");
+  const running = runDocumentReview(f.ctx, {
+    ...DOCUMENT,
+    lines: [],
+    viewportSize: 1,
+    content: "first\nsecond\nthird",
+  });
+  const { component, handle } = await f.overlay.opened;
+  f.resize(24, 5);
+  const render = () => plain(component.render(bounds(handle).width));
+  expect(render()).toContain("first");
+  expect(render()).not.toContain("second");
+  f.send("\x1b[6~");
+  expect(render()).toContain("second");
+  expect(render()).not.toContain("third");
   f.send("\x1b");
   await running;
 });
