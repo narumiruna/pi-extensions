@@ -736,3 +736,27 @@ test("fullscreen floating reviews cancel an active scrollbar drag on mid-drag re
   f.send("\x1b");
   await running;
 });
+
+test("a two-row scrollbar supports track clicks and dragging back to the first row", async (t) => {
+  const f = fixture(t, "fullscreen");
+  const running = runDocumentReview(f.ctx, { ...DOCUMENT, lines: [] });
+  const { component, handle } = await f.overlay.opened;
+  f.resize(24, 5);
+  const { col, row, width, height } = bounds(handle);
+  expect([width, height]).toEqual([24, 5]);
+  const render = () => component.render(width);
+  const initial = render();
+  const thumb = initial.findIndex((line) => line.includes("┃"));
+  expect(thumb).toBeGreaterThan(0);
+  const x = col + width - 1;
+  const top = row + thumb + 1;
+  f.send(`\x1b[<0;${x};${top + 1}M`);
+  f.send(`\x1b[<0;${x};${top + 1}m`);
+  expect(render().findIndex((line) => line.includes("┃"))).toBe(thumb + 1);
+  f.send(`\x1b[<0;${x};${top + 1}M`);
+  f.send(`\x1b[<32;${x};${top}M`);
+  f.send(`\x1b[<0;${x};${top}m`);
+  expect(plain(render())).toBe(plain(initial));
+  f.send("\x1b");
+  await running;
+});

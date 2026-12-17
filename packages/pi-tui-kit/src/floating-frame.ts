@@ -489,7 +489,8 @@ function scrollbarGeometry(metrics: FloatingScrollMetrics | undefined, columns: 
   if (!metrics || columns < 2 || metrics.trackRows <= 0 || metrics.total <= metrics.viewport) return;
   const { trackRow, trackRows, total, viewport, offset } = metrics;
   const maxScroll = total - viewport;
-  const thumbHeight = clamp(Math.round((trackRows * trackRows) / total), Math.min(2, trackRows), trackRows);
+  const maxThumbHeight = Math.max(1, trackRows - 1);
+  const thumbHeight = clamp(Math.round((trackRows * trackRows) / total), Math.min(2, maxThumbHeight), maxThumbHeight);
   const thumbRow = trackRow + Math.round((clamp(offset, 0, maxScroll) / maxScroll) * (trackRows - thumbHeight));
   return { trackRow, trackRows, thumbRow, thumbHeight, maxScroll };
 }
