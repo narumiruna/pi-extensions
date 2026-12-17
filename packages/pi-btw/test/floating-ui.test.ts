@@ -657,11 +657,19 @@ test("an in-flight side answer finishes while the main editor has focus", async 
     h.terminal.input("x");
     assert.equal(h.ctx.ui.getEditorText(), "main draftx");
     assert.equal(signal?.aborted, false);
+    const partial = response("**Preview**");
+    partial.content.unshift({ type: "thinking", thinking: "Private reasoning" });
+    answer.push({ type: "text_delta", contentIndex: 1, delta: "**Preview**", partial });
+    const frame = () => stripVTControlCharacters(h.host.render(h.bounds().width).join("\n"));
+    await vi.waitFor(() => assert.match(frame(), /Preview/));
+    assert.doesNotMatch(frame(), /Private reasoning|\*\*Preview\*\*/);
+    assert.equal(h.parent.getFocusedComponent(), h.main);
     answer.end(response("Completed side answer"));
     await setImmediate();
     assert.equal(h.parent.getFocusedComponent(), h.main);
     h.terminal.input(F6);
-    await vi.waitFor(() => assert.match(h.host.render(h.bounds().width).join("\n"), /Completed side answer/));
+    await vi.waitFor(() => assert.match(frame(), /Completed side answer/));
+    assert.doesNotMatch(frame(), /Preview/);
     assert.equal(h.closes, 0);
   } finally {
     h.dispose();

@@ -555,6 +555,61 @@ test("theme invalidation rebuilds transcript colours without changing draft or e
   assert.match(light, /draft 中文 🙂/u);
 });
 
+function previewHarness() {
+  vi.useFakeTimers();
+  const view = new BtwAnsweringView(regularHarness(), plainTheme, [], "pending", () => {});
+  cleanup.push(() => view.dispose());
+  const frame = () => stripVTControlCharacters(view.render(80).join("\n"));
+  return { view, frame };
+}
+
+test("answer previews replace snapshots and stop refreshing when finished", () => {
+  const { view, frame } = previewHarness();
+  view.showPartial(response("first"));
+  vi.advanceTimersByTime(40);
+  assert.match(frame(), /first/);
+  view.showPartial(response("first second"));
+  view.showPartial(response("first second third"));
+  vi.advanceTimersByTime(40);
+  assert.match(frame(), /first second third/);
+  assert.equal(frame().match(/first/g)?.length, 1);
+  view.showPartial(response("late"));
+  view.finish();
+  vi.advanceTimersByTime(100);
+  assert.doesNotMatch(frame(), /late/);
+});
+
+test("malformed partials do not replace a valid preview or interrupt later updates", () => {
+  const { view, frame } = previewHarness();
+  view.showPartial(response("valid"));
+  view.showPartial({ ...response(""), content: undefined } as never);
+  vi.advanceTimersByTime(40);
+  assert.match(frame(), /valid/);
+
+  const partial = response("temporary");
+  view.showPartial(partial);
+  Object.assign(partial, { content: null });
+  vi.advanceTimersByTime(40);
+  assert.match(frame(), /valid/);
+  view.showPartial(response("recovered"));
+  vi.advanceTimersByTime(40);
+  assert.match(frame(), /recovered/);
+});
+
+test("an empty text snapshot clears the preview while the answer is pending", () => {
+  const { view, frame } = previewHarness();
+  view.showPartial(response("withdrawn"));
+  vi.advanceTimersByTime(40);
+  assert.match(frame(), /withdrawn/);
+  view.showPartial(response(""));
+  vi.advanceTimersByTime(40);
+  assert.doesNotMatch(frame(), /withdrawn/);
+  assert.match(frame(), /Answering…/);
+  view.showPartial(response("replacement"));
+  vi.advanceTimersByTime(40);
+  assert.match(frame(), /replacement/);
+});
+
 test("answering status uses Editor border; queue remains bounded, ordered, and timing-labelled", () => {
   const tui = regularHarness();
   const view = new BtwAnsweringView(tui, plainTheme, turns(1), "pending", () => {}, "high", {

@@ -1,5 +1,11 @@
 import assert from "node:assert/strict";
-import type { AssistantMessage, Context, Model, SimpleStreamOptions } from "@earendil-works/pi-ai";
+import {
+  type AssistantMessage,
+  type Context,
+  createAssistantMessageEventStream,
+  type Model,
+  type SimpleStreamOptions,
+} from "@earendil-works/pi-ai";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { createTuiHarness } from "@narumitw/pi-tui-kit/testing";
 import { test } from "vitest";
@@ -84,10 +90,7 @@ test("the real idle composer displays the selected side model, not the live main
 test("the real answering view uses display-only side metadata without changing the provider request", async () => {
   initTheme("dark");
   const tui = createTuiHarness({ width: 120, rows: 24 });
-  let complete!: (message: AssistantMessage) => void;
-  const completion = new Promise<AssistantMessage>((resolve) => {
-    complete = resolve;
-  });
+  const completion = createAssistantMessageEventStream();
   const requests: Array<{ model: typeof selectedModel; context: Context; options: SimpleStreamOptions }> = [];
   const mock = createMockContext({
     mode: "tui",
@@ -98,7 +101,7 @@ test("the real answering view uses display-only side metadata without changing t
     modelRegistry: {
       streamSimple(model: typeof selectedModel, context: Context, options: SimpleStreamOptions) {
         requests.push({ model, context, options });
-        return { result: () => completion };
+        return completion;
       },
     },
   });
@@ -127,7 +130,7 @@ test("the real answering view uses display-only side metadata without changing t
     assert.doesNotMatch(request, /btw ·|thinking low|Ctrl\+C|Main focus/u);
     assert.equal(mock.editorText, "main draft");
   } finally {
-    complete(answer());
+    completion.end(answer());
     await running;
     await new Promise<void>((resolve) => setImmediate(resolve));
   }

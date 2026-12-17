@@ -42,6 +42,7 @@ For example, try `/btw What trade-offs did we consider?`.
 Open `/btw` to resume a thread or change [Settings](#-settings). Close the current BTW workspace before opening another. Side questions and selected context go to the chosen model's provider.
 
 - While composing, use **Import main updates** to preview and confirm new context. Imports can increase context size and provider cost; see [import scope and branch limits](./docs/workflows.md#import-main-updates).
+- While the model answers, BTW shows a live Markdown preview. Only the final answer enters the side-thread history.
 - After an answer, use **Bring to main** to review the text in the main editor before submitting. Replacing an existing draft requires confirmation.
 - **Ctrl+C with BTW focused cancels the response and discards the draft and queued questions**, even if you configure another exit key. Completed exchanges remain in memory only. `/new`, `/resume`, `/fork`, `/reload`, and restart discard retained threads.
 
@@ -104,7 +105,7 @@ Finish saving before editing `pi-btw.json` externally. Separate Pi processes and
 
 ## 🚧 Limitations
 
-- The side model cannot run tools. Wait for the whole answer before reviewing it.
+- The side model cannot run tools.
 - Main-conversation context is a limited text snapshot, not the complete session; see [context scope](./docs/workflows.md#choose-context-and-resume-threads).
 - Clipboard access depends on Pi's host helper, the operating system, and the terminal.
 - Pi has no public workspace-composition API. The split workspace uses private layout access and a second TUI, contrary to Pi's advice. Only one renderer owns the terminal at a time, without an official support guarantee. See the [core-alignment handoff](./docs/core-alignment.md) and [shared fullscreen handoff record](https://github.com/narumiruna/pi-extensions/blob/main/packages/pi-tui-kit/docs/fullscreen-handoff.md).

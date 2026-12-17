@@ -41,7 +41,7 @@ import {
   normalizeBtwKey,
 } from "./keybindings.js";
 import { BtwPasteGuard } from "./paste-guard.js";
-import type { BtwThinkingLevel, SideTranscriptItem } from "./side-thread.js";
+import { type BtwThinkingLevel, extractAssistantText, type SideTranscriptItem } from "./side-thread.js";
 import { formatKeyLabel, sanitizeSingleLine } from "./text.js";
 import type { BtwFullscreenLayoutComponent } from "./workspace-layout.js";
 
@@ -506,6 +506,9 @@ export class BtwAnsweringView implements BtwFullscreenLayoutComponent, Focusable
   private readonly pasteGuard = new BtwPasteGuard();
   private readonly transcriptComponents: Component[];
   private readonly loader: BtwWorkingIndicator;
+  private preview?: AssistantMessageComponent;
+  private pendingPartial?: AssistantMessage;
+  private previewTimer?: ReturnType<typeof setTimeout>;
   private readonly editor: BtwComposer | undefined;
   private readonly controller = new AbortController();
   private readonly scrollView: ScrollView;
@@ -645,8 +648,7 @@ export class BtwAnsweringView implements BtwFullscreenLayoutComponent, Focusable
       return;
     }
     if (this.shortcuts.matches(data, "exit")) {
-      this.finished = true;
-      this.loader.stop();
+      this.finish();
       this.controller.abort();
       this.onCancel();
       return;
@@ -673,13 +675,52 @@ export class BtwAnsweringView implements BtwFullscreenLayoutComponent, Focusable
     this.layoutRoot.invalidate();
   }
 
+  showPartial(message: AssistantMessage): void {
+    if (this.finished || !Array.isArray(message?.content)) return;
+    this.pendingPartial = message;
+    // Coalesce snapshots so long Markdown replies aren't parsed once per token.
+    if (this.previewTimer) return;
+    this.previewTimer = setTimeout(() => {
+      this.previewTimer = undefined;
+      const partial = this.pendingPartial;
+      this.pendingPartial = undefined;
+      // Pi shares a live message, so its content can change before the timer fires.
+      if (!partial || this.finished || !Array.isArray(partial.content)) return;
+      const text = extractAssistantText(partial);
+      if (!this.preview) {
+        if (!text) return;
+        this.preview = new AssistantMessageComponent(
+          undefined,
+          true,
+          getMarkdownTheme(),
+          "",
+          1,
+          this.options.markdownTransformers,
+        );
+        this.transcriptComponents.push(this.preview);
+      }
+      this.preview.updateContent(
+        {
+          ...partial,
+          content: [{ type: "text", text: escapeTerminalControls(text) }],
+          stopReason: "stop",
+          errorMessage: undefined,
+        },
+        true,
+      );
+      this.tui.requestRender();
+    }, 40);
+  }
+
   finish(): void {
+    clearTimeout(this.previewTimer);
     this.finished = true;
     releaseScrollbar(this.scrollView);
     this.loader.stop();
   }
 
   dispose(): void {
+    clearTimeout(this.previewTimer);
     releaseScrollbar(this.scrollView);
     if (this.finished) {
       this.loader.stop();

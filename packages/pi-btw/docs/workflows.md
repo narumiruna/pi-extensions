@@ -90,7 +90,7 @@ With BTW focused, Ctrl+C cancels the side flow even if `app.message.copy` also u
 BTW forwards bracketed paste to the active editor without treating pasted key sequences as exit, copy, pane-switch, or window controls. The next key after the paste works normally, even if you click between the floating window and the main editor during the paste.
 
 Use Pi's effective transcript-search binding (`Ctrl+Shift+F` by default) to search the displayed transcript, excluding the footer.
-Search remains available while answering, covering previous turns and the current question; the current answer appears only after the response completes.
+While the model answers, you can search previous turns, the current question, and the text visible in the live preview.
 The default next-match keys are Enter or `Ctrl+G`; previous-match keys are `Shift+Enter` or `Ctrl+Shift+G`.
 Pi's effective search-close binding, Escape by default, closes search and returns focus to the composer.
 
