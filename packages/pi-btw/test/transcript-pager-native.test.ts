@@ -555,6 +555,25 @@ test("theme invalidation rebuilds transcript colours without changing draft or e
   assert.match(light, /draft 中文 🙂/u);
 });
 
+test("answer previews replace snapshots and stop refreshing when finished", () => {
+  vi.useFakeTimers();
+  const view = new BtwAnsweringView(regularHarness(), plainTheme, [], "pending", () => {});
+  cleanup.push(() => view.dispose());
+  const frame = () => stripVTControlCharacters(view.render(80).join("\n"));
+  view.showPartial(response("first"));
+  vi.advanceTimersByTime(40);
+  assert.match(frame(), /first/);
+  view.showPartial(response("first second"));
+  view.showPartial(response("first second third"));
+  vi.advanceTimersByTime(40);
+  assert.match(frame(), /first second third/);
+  assert.equal(frame().match(/first/g)?.length, 1);
+  view.showPartial(response("late"));
+  view.finish();
+  vi.advanceTimersByTime(100);
+  assert.doesNotMatch(frame(), /late/);
+});
+
 test("answering status uses Editor border; queue remains bounded, ordered, and timing-labelled", () => {
   const tui = regularHarness();
   const view = new BtwAnsweringView(tui, plainTheme, turns(1), "pending", () => {}, "high", {
