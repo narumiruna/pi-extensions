@@ -192,6 +192,7 @@ export class DocumentSearchController implements Focusable {
 
   set focused(value: boolean) {
     this.parentFocused = value;
+    if (!value) this.resetPaste();
     this.syncFocus();
   }
 
@@ -231,10 +232,22 @@ export class DocumentSearchController implements Focusable {
     this.releaseCorpus();
     this.currentIndex = 0;
     this.anchorRow = 0;
+    this.resetPaste();
+    this.syncFocus();
+  }
+
+  private resetPaste() {
     this.pasting = false;
     this.pasteBuffer = "";
     this.pasteStartBuffer = "";
-    this.syncFocus();
+  }
+
+  ownsPaste(data: string) {
+    if (this.pasting) return true;
+    const input = this.pasteStartBuffer + data;
+    const start = input.indexOf(PASTE_START);
+    const end = input.indexOf(PASTE_END);
+    return start >= 0 && (end < 0 || start < end);
   }
 
   updateLines(
@@ -605,7 +618,7 @@ function sanitizePastedSearchData(data: string, initiallyPasting: boolean, initi
       if (end < 0) {
         return { data: result, pasting, buffer: appendPasteBuffer(buffer, data.slice(offset)) };
       }
-      result += sanitizeSearchQuery(combined.slice(0, end)) + PASTE_END;
+      result += PASTE_START + sanitizeSearchQuery(combined.slice(0, end)) + PASTE_END;
       const consumed = Math.max(0, end + PASTE_END.length - buffer.length);
       buffer = "";
       offset += consumed;
@@ -620,7 +633,7 @@ function sanitizePastedSearchData(data: string, initiallyPasting: boolean, initi
         buffer,
       };
     }
-    result += sanitizeUnbracketedSearchData(data.slice(offset, start)) + PASTE_START;
+    result += sanitizeUnbracketedSearchData(data.slice(offset, start));
     offset = start + PASTE_START.length;
     pasting = true;
   }

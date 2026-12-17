@@ -41,7 +41,7 @@ export type ReviewOptions<ScreenId extends string, ActionId extends string> = Me
 };
 
 interface ReviewComponent extends MenuScreenComponent, Partial<Focusable> {
-  readonly searchActive: boolean;
+  acceptsSearchInput(data: string, paste: boolean): boolean;
   scrollMetrics(): FloatingScrollMetrics | undefined;
   scrollTo(offset: number): void;
   render(width: number, floatingBodyRows?: number): string[];
@@ -119,8 +119,8 @@ export function createReviewComponent<ScreenId extends string, ActionId extends 
 
   const component: ReviewComponent = {
     ...(capturesViewportInput ? { capturesViewportInput } : {}),
-    get searchActive() {
-      return search?.active ?? false;
+    acceptsSearchInput(data, paste) {
+      return !!search?.active && (!paste || search.ownsPaste(data));
     },
     scrollMetrics: () => mouseLayout?.metrics,
     scrollTo: moveTo,
@@ -573,7 +573,7 @@ function allocateAdaptiveReviewChrome(
       separator: false,
       hint: [criticalHint],
       showPosition: false,
-      viewportSize: availableRows - compactHeader.length - 1,
+      viewportSize: Math.min(availableRows - compactHeader.length - 1, maximumViewportSize ?? availableRows),
     };
   }
 

@@ -17,7 +17,6 @@ import type { MenuScreen, MenuSettingItem } from "../types.js";
 import { createBrowseComponent } from "./browse.js";
 import type {
   BrowseOptions,
-  MenuChangeResponse,
   MenuKeybindings,
   MenuScreenComponent,
   MenuScreenComponentOptions,
@@ -38,6 +37,7 @@ import {
   selectedLabelFallback,
 } from "./rendering.js";
 import { createReviewComponent, type ReviewOptions } from "./review.js";
+import { createSaveQueue } from "./save-queue.js";
 import { renderSettingsRows } from "./settings-rows.js";
 
 export { browseDialogLabel, browseDialogPages } from "./browse.js";
@@ -492,19 +492,10 @@ function createSettingsComponent<ScreenId extends string, ActionId extends strin
     0,
     filteredItems.findIndex(({ item }) => item.id === options.selectedItemId),
   );
-  let pending = Promise.resolve();
-  let disposed = false;
-  let closing = false;
+  const saves = createSaveQueue(options);
   let mousePressedIndex: number | undefined;
   let mouseLayout: ListMouseLayout | undefined;
   const selectedItem = () => filteredItems[selectedIndex]?.item;
-  const closeAfterPending = (kind: "back" | "close") => {
-    if (closing || disposed) return;
-    closing = true;
-    void pending.then(() => {
-      if (!disposed) options.onEvent({ kind });
-    });
-  };
   const select = (index: number) => {
     if (filteredItems.length === 0) return;
     selectedIndex = (index + filteredItems.length) % filteredItems.length;
@@ -521,7 +512,7 @@ function createSettingsComponent<ScreenId extends string, ActionId extends strin
   };
   const activate = () => {
     const item = selectedItem();
-    if (!item || item.disabled || closing || disposed) return;
+    if (!item || item.disabled || saves.closed) return;
     const values = item.values ?? [item.currentValue];
     if (values.length === 0) return;
     const currentValue = displayed.get(item.id) ?? item.currentValue;
@@ -530,33 +521,19 @@ function createSettingsComponent<ScreenId extends string, ActionId extends strin
     displayed.set(item.id, value);
     const revision = (revisions.get(item.id) ?? 0) + 1;
     revisions.set(item.id, revision);
-    const operation = pending.then(async () => {
-      if (disposed) return;
-      const previousValue = committed.get(item.id) ?? item.currentValue;
-      let response: MenuChangeResponse<ScreenId> = false;
-      try {
-        response =
-          (await options.onSettingChange?.({
-            itemId: item.id,
-            value,
-            previousValue,
-          })) ?? false;
-      } catch (error) {
-        options.onError?.(error);
-      }
-      if (disposed) return;
-      const accepted = typeof response === "boolean" ? response : response.accepted;
-      if (accepted) committed.set(item.id, value);
-      else if (revisions.get(item.id) === revision) displayed.set(item.id, previousValue);
-      options.tui.requestRender();
-      if (accepted && typeof response !== "boolean") {
-        closing = true;
-        void pending.then(() => {
-          if (!disposed) options.onTransition?.(response.transition);
-        });
-      }
-    });
-    pending = operation.catch(() => undefined);
+    saves.enqueue(
+      () =>
+        options.onSettingChange?.({
+          itemId: item.id,
+          value,
+          previousValue: committed.get(item.id) ?? item.currentValue,
+        }),
+      (accepted) => {
+        if (accepted) committed.set(item.id, value);
+        else if (revisions.get(item.id) === revision)
+          displayed.set(item.id, committed.get(item.id) ?? item.currentValue);
+      },
+    );
   };
   const component: MenuScreenComponent & Focusable = {
     get focused() {
@@ -604,11 +581,11 @@ function createSettingsComponent<ScreenId extends string, ActionId extends strin
       searchInput.invalidate();
     },
     handleInput(data) {
-      if (disposed || closing) return;
+      if (saves.closed) return;
       mousePressedIndex = undefined;
-      if (matchesKey(data, Key.ctrl("c"))) closeAfterPending("close");
+      if (matchesKey(data, Key.ctrl("c"))) saves.finish({ kind: "close" });
       else if (options.keybindings.matches(data, "tui.select.cancel")) {
-        closeAfterPending("back");
+        saves.finish({ kind: "back" });
       } else if (options.keybindings.matches(data, "tui.select.up")) {
         select(selectedIndex - 1);
       } else if (options.keybindings.matches(data, "tui.select.down")) {
@@ -625,7 +602,7 @@ function createSettingsComponent<ScreenId extends string, ActionId extends strin
       options.tui.requestRender();
     },
     handleMouse(event) {
-      if (disposed || closing) return undefined;
+      if (saves.closed) return undefined;
       const inputResult = routeInputMouse(searchInput, event, mouseLayout, 0);
       if (inputResult) return inputResult;
       return routeListMouse(event, mouseLayout, {
@@ -639,13 +616,11 @@ function createSettingsComponent<ScreenId extends string, ActionId extends strin
         },
       });
     },
-    waitForPending: () => pending,
+    waitForPending: saves.waitForPending,
     dispose() {
-      if (disposed) return;
-      disposed = true;
       mousePressedIndex = undefined;
       mouseLayout = undefined;
-      options.onDispose?.();
+      saves.dispose();
     },
   };
   return component;

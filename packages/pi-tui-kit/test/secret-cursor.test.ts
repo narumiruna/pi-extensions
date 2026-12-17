@@ -74,6 +74,19 @@ for (const mode of ["regular", "fullscreen"] as const) {
     }
   }
 
+  test(`${mode} masked input decodes xterm modifyOtherKeys printables`, async (t) => {
+    const fixture = createRendererHost(mode, rendererTheme());
+    t.onTestFinished(() => fixture.stop());
+    const running = runSecretInput(fixture.ctx, { title: "Credential" });
+    await fixture.waitForOpen();
+    fixture.send("a");
+    fixture.send("\x1b[27;2;69~");
+    fixture.send("b");
+    assert.equal(inputLine(fixture.frame()).match(/•/gu)?.length, 3);
+    fixture.send("\r");
+    assert.deepEqual(await running, { kind: "submitted", value: "aEb" });
+  });
+
   test(`${mode} masked editing and split paste retain non-default native bindings`, async (t) => {
     const fixture = createRendererHost(mode, rendererTheme(), {
       bindings: {

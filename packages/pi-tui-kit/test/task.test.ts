@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { Loader, stripTerminalSequences, type TUI, visibleWidth } from "@earendil-works/pi-tui";
 import { test, vi } from "vitest";
@@ -260,7 +261,9 @@ test("runTask non-cancellable mode ignores cancel input and hides the hint", asy
       await new Promise<void>((resolve) => setImmediate(resolve));
       abortedAfterHardCancel = taskSignal?.aborted;
       releaseTask?.();
-      return harness.resultPromise;
+      const result = await harness.resultPromise;
+      harness.dispose();
+      return result;
     },
   });
 
@@ -382,6 +385,44 @@ test("runTask treats external component disposal as stale", async () => {
   assert.deepEqual(result, { kind: "stale" });
   assert.equal(observedAbort, true);
 });
+
+for (const reset of ["disposal", "owner abort then disposal", "user cancellation then disposal"] as const) {
+  test(`runTask drains after ${reset} without calling done when Pi leaves custom pending`, async () => {
+    const owner = new AbortController();
+    const drain = Promise.withResolvers<void>();
+    const done = vi.fn();
+    let taskSignal: AbortSignal | undefined;
+    const context = createMockContext({
+      mode: "tui",
+      hasUI: true,
+      custom: (factory: unknown) => {
+        const harness = createCustomSelectorHarness(factory);
+        void harness.resultPromise.then(done);
+        if (reset === "owner abort then disposal") owner.abort();
+        if (reset === "user cancellation then disposal") harness.handleInput("tui.select.cancel");
+        harness.dispose();
+        return harness.resultPromise;
+      },
+    });
+    const running = runTask(context.ctx, {
+      label: "Loading",
+      signal: owner.signal,
+      task: ({ signal }) => {
+        taskSignal = signal;
+        return drain.promise;
+      },
+    });
+
+    assert.equal(taskSignal?.aborted, true);
+    assert.equal(await Promise.race([running, nextTurn("pending")]), "pending");
+    drain.reject(new Error("Late failure"));
+    assert.deepEqual(await Promise.race([running, nextTurn("pending")]), {
+      kind: reset === "user cancellation then disposal" ? "cancelled" : "stale",
+    });
+    assert.equal(done.mock.calls.length, 0);
+    assert.deepEqual(context.notifications, []);
+  });
+}
 
 test("runTask returns the original error when a custom reporter rejects", async () => {
   const failure = new Error("Task failed");

@@ -1,7 +1,7 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import {
   CURSOR_MARKER,
-  decodeKittyPrintable,
+  decodePrintableKey,
   type Focusable,
   Key,
   type KeybindingsManager,
@@ -272,7 +272,7 @@ class MaskedInput implements Focusable {
       this.moveWordForward();
       return;
     }
-    const printable = decodeKittyPrintable(data) ?? data;
+    const printable = decodePrintableKey(data) ?? data;
     if (!hasControlCharacter(printable) && printable.length > 0) {
       if (isSecretWhitespace(printable) || this.lastAction !== "type-word") this.pushUndo();
       this.lastAction = "type-word";

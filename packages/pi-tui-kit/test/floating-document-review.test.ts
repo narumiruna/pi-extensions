@@ -377,6 +377,34 @@ test.for([
   await expect(running).resolves.toEqual({ kind: "cancelled", reason });
 });
 
+test.for(["editor", "search"] as const)("search drops interrupted pastes that start in %s", async (from, t) => {
+  const f = fixture(t, "fullscreen");
+  const running = runDocumentReview(f.ctx, DOCUMENT);
+  const { component, handle } = await f.overlay.opened;
+  const { click } = windowMouse(f, component, handle);
+  const rect = bounds(handle);
+  const focusSearch = () => click(rect.col + 2, rect.row + 5);
+  const rendered = () => plain(component.render(rect.width));
+  f.send(" ");
+  f.send("row-");
+  if (from === "editor") click(4, 23);
+  f.send("\x1b[20");
+  f.send("0~not part of the query");
+  if (from === "editor") {
+    focusSearch();
+    f.send("\x03");
+    expect(f.overlay.completions).toBe(0);
+  } else click(4, 23);
+  f.send("\x1b[201~");
+  if (from === "search") focusSearch();
+  f.send("3");
+  expect(rendered()).toMatch(/Find: > row-3.*1\/9/u);
+  f.send("\x1b");
+  expect(rendered()).not.toContain("Find:");
+  f.send("\x03");
+  await expect(running).resolves.toEqual({ kind: "cancelled", reason: "close" });
+});
+
 test("aborting mid-paste does not block focus or Escape in the next review", async (t) => {
   const f = fixture(t, "fullscreen");
   const owner = new AbortController();
@@ -757,6 +785,26 @@ test("a two-row scrollbar supports track clicks and dragging back to the first r
   f.send(`\x1b[<32;${x};${top}M`);
   f.send(`\x1b[<0;${x};${top}m`);
   expect(plain(render())).toBe(plain(initial));
+  f.send("\x1b");
+  await running;
+});
+
+test("a compact floating review respects the fixed one-row page size", async (t) => {
+  const f = fixture(t, "fullscreen");
+  const running = runDocumentReview(f.ctx, {
+    ...DOCUMENT,
+    lines: [],
+    viewportSize: 1,
+    content: "first\nsecond\nthird",
+  });
+  const { component, handle } = await f.overlay.opened;
+  f.resize(24, 5);
+  const render = () => plain(component.render(bounds(handle).width));
+  expect(render()).toContain("first");
+  expect(render()).not.toContain("second");
+  f.send("\x1b[6~");
+  expect(render()).toContain("second");
+  expect(render()).not.toContain("third");
   f.send("\x1b");
   await running;
 });

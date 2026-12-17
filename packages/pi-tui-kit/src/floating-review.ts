@@ -132,9 +132,11 @@ export function createFloatingReview(
     handleInput(data: string) {
       const kind = observedInput ?? classify(data);
       observedInput = undefined;
-      if (frame.mode === "minimized" || !review.searchActive) {
-        if (kind === "paste" || (kind === "prefix" && data !== "\x1b")) return;
-      }
+      if (
+        (kind === "paste" || (kind === "prefix" && data !== "\x1b")) &&
+        (frame.mode === "minimized" || !review.acceptsSearchInput(data, kind === "paste"))
+      )
+        return;
       if (frame.mode !== "minimized") frame.handleInput(data);
       else if (matchesKey(data, "ctrl+c")) close();
       else if (options.keybindings.matches(data, "tui.select.cancel")) {

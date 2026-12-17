@@ -10,7 +10,7 @@ import {
   wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
 import type { ActionMenuItem, MenuMultiSelectItem } from "../types.js";
-import type { MenuChangeResponse, MenuScreenComponent, MultiSelectOptions } from "./contracts.js";
+import type { MenuScreenComponent, MultiSelectOptions } from "./contracts.js";
 import {
   actionMenuItemPresentation,
   actionMenuUnavailableDescription,
@@ -18,6 +18,7 @@ import {
   renderFrameLayout,
   safeMenuText,
 } from "./rendering.js";
+import { createSaveQueue } from "./save-queue.js";
 
 type ToggleRow = { kind: "toggle"; item: MenuMultiSelectItem };
 type ActionRow<ScreenId extends string, ActionId extends string> = {
@@ -48,9 +49,7 @@ export function createMultiSelectComponent<ScreenId extends string, ActionId ext
     rows.findIndex(({ item }) => item.id === options.selectedItemId),
   );
   let restoreItemId: string | undefined;
-  let pending = Promise.resolve();
-  let closing = false;
-  let disposed = false;
+  const saves = createSaveQueue(options);
   let mousePressedIndex: number | undefined;
   let mouseLayout:
     | {
@@ -60,13 +59,6 @@ export function createMultiSelectComponent<ScreenId extends string, ActionId ext
       }
     | undefined;
   const selectedRow = () => rows[selectedIndex];
-  const closeAfterPending = (kind: "back" | "close") => {
-    if (closing || disposed) return;
-    closing = true;
-    void pending.then(() => {
-      if (!disposed) options.onEvent({ kind });
-    });
-  };
   const setSelectedIndex = (index: number, rememberUserSelection: boolean) => {
     if (rows.length === 0) {
       selectedIndex = 0;
@@ -108,11 +100,7 @@ export function createMultiSelectComponent<ScreenId extends string, ActionId ext
     if (!row || row.item.disabled) return;
     restoreItemId = undefined;
     if (row.kind === "action") {
-      if (closing || disposed) return;
-      closing = true;
-      void pending.then(() => {
-        if (!disposed) options.onEvent({ kind: "activate", itemId: row.item.id });
-      });
+      saves.finish({ kind: "activate", itemId: row.item.id });
       return;
     }
     const item = row.item;
@@ -121,34 +109,13 @@ export function createMultiSelectComponent<ScreenId extends string, ActionId ext
     selected.set(item.id, nextSelected);
     const revision = (revisions.get(item.id) ?? 0) + 1;
     revisions.set(item.id, revision);
-    const operation = pending.then(async () => {
-      if (disposed) return;
-      let response: MenuChangeResponse<ScreenId> = false;
-      try {
-        response =
-          (await options.onMultiSelectChange?.({
-            itemId: item.id,
-            selected: nextSelected,
-            previousSelected,
-          })) ?? false;
-      } catch (error) {
-        options.onError?.(error);
-      }
-      if (disposed) return;
-      const accepted = typeof response === "boolean" ? response : response.accepted;
-      if (accepted) committedSelected.set(item.id, nextSelected);
-      else if (revisions.get(item.id) === revision) {
-        selected.set(item.id, committedSelected.get(item.id) ?? false);
-      }
-      options.tui.requestRender();
-      if (accepted && typeof response !== "boolean") {
-        closing = true;
-        void pending.then(() => {
-          if (!disposed) options.onTransition?.(response.transition);
-        });
-      }
-    });
-    pending = operation.catch(() => undefined);
+    saves.enqueue(
+      () => options.onMultiSelectChange?.({ itemId: item.id, selected: nextSelected, previousSelected }),
+      (accepted) => {
+        if (accepted) committedSelected.set(item.id, nextSelected);
+        else if (revisions.get(item.id) === revision) selected.set(item.id, committedSelected.get(item.id) ?? false);
+      },
+    );
   };
   const component: MenuScreenComponent & Partial<Focusable> = {
     render(width) {
@@ -249,11 +216,11 @@ export function createMultiSelectComponent<ScreenId extends string, ActionId ext
       if (options.screen.enableSearch) searchInput.invalidate();
     },
     handleInput(data) {
-      if (disposed || closing) return;
+      if (saves.closed) return;
       mousePressedIndex = undefined;
-      if (matchesKey(data, Key.ctrl("c"))) closeAfterPending("close");
+      if (matchesKey(data, Key.ctrl("c"))) saves.finish({ kind: "close" });
       else if (options.keybindings.matches(data, "tui.select.cancel")) {
-        closeAfterPending(options.screen.hint ?? "back");
+        saves.finish({ kind: options.screen.hint ?? "back" });
       } else if (options.keybindings.matches(data, "tui.select.up")) move(-1);
       else if (options.keybindings.matches(data, "tui.select.down")) move(1);
       else if (options.keybindings.matches(data, "tui.select.pageUp")) {
@@ -269,19 +236,17 @@ export function createMultiSelectComponent<ScreenId extends string, ActionId ext
       options.tui.requestRender();
     },
     handleMouse(event) {
-      if (disposed || closing || !mouseLayout || event.width !== mouseLayout.width) return undefined;
+      if (saves.closed || !mouseLayout || event.width !== mouseLayout.width) return undefined;
       if (options.screen.enableSearch && event.y === mouseLayout.inputFrameRow) {
         return searchInput.handleMouse({ ...event, y: 0, width: mouseLayout.width, height: 1 });
       }
       return routeRowsMouse(event);
     },
-    waitForPending: () => pending,
+    waitForPending: saves.waitForPending,
     dispose() {
-      if (disposed) return;
-      disposed = true;
       mousePressedIndex = undefined;
       mouseLayout = undefined;
-      options.onDispose?.();
+      saves.dispose();
     },
   };
   if (options.screen.enableSearch) {
