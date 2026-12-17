@@ -1,5 +1,16 @@
 # @narumitw/pi-btw
 
+## 0.68.0
+
+### Minor Changes
+
+- Show side-thread replies as streaming Markdown while waiting for the final answer. ([#2293](https://github.com/narumiruna/pi-extensions/pull/2293) by [@Labyrinth0419](https://github.com/Labyrinth0419) & [@narumiruna](https://github.com/narumiruna))
+
+### Patch Changes
+
+- Updated dependencies ([#2292](https://github.com/narumiruna/pi-extensions/pull/2292) by [@mvanhorn](https://github.com/mvanhorn); [#2296](https://github.com/narumiruna/pi-extensions/pull/2296) by [@narumiruna](https://github.com/narumiruna))
+  - @narumitw/pi-tui-kit@0.79.0
+
 ## 0.67.2
 
 ### Patch Changes

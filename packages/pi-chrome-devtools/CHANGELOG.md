@@ -1,5 +1,12 @@
 # @narumitw/pi-chrome-devtools
 
+## 0.54.10
+
+### Patch Changes
+
+- Updated dependencies ([#2292](https://github.com/narumiruna/pi-extensions/pull/2292) by [@mvanhorn](https://github.com/mvanhorn); [#2296](https://github.com/narumiruna/pi-extensions/pull/2296) by [@narumiruna](https://github.com/narumiruna))
+  - @narumitw/pi-tui-kit@0.79.0
+
 ## 0.54.9
 
 ### Patch Changes

@@ -1,6 +1,6 @@
 {
   "name": "@narumitw/pi-sync",
-  "version": "0.72.2",
+  "version": "0.72.3",
   "description": "Pi extension that syncs Pi configuration through Git, WebDAV, Cloudflare R2, or S3-compatible storage.",
   "type": "module",
   "license": "MIT",
@@ -46,7 +46,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@narumitw/pi-tui-kit": "^0.78.0",
+    "@narumitw/pi-tui-kit": "^0.79.0",
     "fast-xml-parser": "^5.12.1",
     "minimatch": "^11.0.11",
     "proper-lockfile": "^4.1.2",
