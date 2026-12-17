@@ -1221,6 +1221,57 @@ test("a multi-select action queued behind a toggle sees the saved selection", as
   assert.deepEqual(snapshots, [true]);
 });
 
+test("a queued setting cannot save a value removed by the preceding change", async () => {
+  let saved = { mode: "full", quality: "low" };
+  const writes: string[] = [];
+  const frames: string[] = [];
+  const context = createMockContext({
+    mode: "tui",
+    hasUI: true,
+    custom: async (factory: unknown) => {
+      const harness = createCustomSelectorHarness(factory);
+      frames.push(harness.render().join("\n"));
+      if (frames.length === 1) {
+        for (const key of ["tui.select.confirm", "tui.select.down", "tui.select.confirm"]) harness.handleInput(key);
+        await harness.waitForPending();
+      } else harness.handleInput("\x03");
+      return harness.resultPromise;
+    },
+  });
+  const menu = defineMenu<typeof saved, "options", "set">({
+    start: "options",
+    screens: {
+      options: ({ state }) => ({
+        kind: "settings",
+        title: "Options",
+        items: [
+          { id: "mode", label: "Mode", currentValue: state.mode, values: ["full", "lite"], action: "set" },
+          {
+            id: "quality",
+            label: "Quality",
+            currentValue: state.quality,
+            values: state.mode === "full" ? ["low", "high"] : ["low"],
+            action: "set",
+          },
+        ],
+      }),
+    },
+    actions: {
+      set: ({ state, itemId, value }) => {
+        writes.push(itemId);
+        saved = { ...state, [itemId]: value };
+        return { kind: "stay" };
+      },
+    },
+  });
+  const result = await runMenu(context.ctx, menu, { getState: () => ({ ...saved }) });
+  assert.deepEqual(writes, ["mode"]);
+  assert.deepEqual(saved, { mode: "lite", quality: "low" });
+  assert.match(frames[1], /Quality.*low/);
+  assert.deepEqual(result, { kind: "closed", reason: "close" });
+  assert.deepEqual(context.notifications, []);
+});
+
 test("a queued settings destination wins over a save refresh", async () => {
   const frames: string[] = [];
   let saved = false;

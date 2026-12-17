@@ -389,7 +389,7 @@ The opt-in review accepts viewport keys while focused, including in the inline f
 
 Pi Sync uses `presentation: "floating"` for diffs and Pi Files uses it for project files. Both use the same document renderer, typed results, and cancellation and cleanup contract as inline reviews.
 
-Floating search keeps its query when focus changes. It discards unfinished pastes on blur and ignores fragments of a paste started in the editor.
+Floating search keeps its query when focus changes. If the host delivers a paste in fragments, switching focus discards unfinished search text. The editor keeps only the text it received before losing focus. Neither view runs the remaining paste fragments as commands.
 
 The configured cancel key (Escape by default) and Ctrl+C return typed `cancelled` results with Back and Close reasons, respectively. In active search, the configured search-close key closes only search; Ctrl+C still closes the review. `hint: "close"` also maps the ordinary cancel action to Close. Keyboard input belongs to the focused overlay; closing or aborting the review does not dismiss any other overlay.
 When `confirmation` is omitted, no action can confirm the document; optional Copy stays in the same view.
@@ -551,6 +551,7 @@ if (result.kind === "submitted") await saveCredential(result.value);
 ```
 
 TUI renders one masked, horizontally scrolling draft and supports callback-provided submit, cancel, cursor, deletion, kill/yank, undo, and line-editing bindings, bracketed paste, Kitty and xterm `modifyOtherKeys` printable input, IME focus, and mouse cursor placement.
+Each mask represents one grapheme, even when a base letter and its accent arrive separately. Backspace removes the same grapheme before and after cutting and restoring text.
 `required` defaults to `true`; required-empty and pasted-control validation retries in the same component without exposing the value.
 Back and Ctrl+C return distinct `closed` reasons, while owner abort, stale ownership, external disposal, unsupported modes, and failures retain typed results.
 Completion and every exit clear the component's internal references, but the API does not promise secure erasure from the JavaScript runtime.
@@ -1026,7 +1027,7 @@ Action handlers return one of these results:
 { kind: "rejected", error?: unknown }
 ```
 
-In TUI settings and multi-select screens, Kit saves changes in order. After an accepted save, Kit reloads state and checks the next queued item against the updated screen before calling its handler.
+In TUI settings and multi-select screens, Kit saves changes in order. After an accepted save, Kit reloads state and checks the next queued item against the updated screen before calling its handler. If a setting no longer offers the queued value, Kit rejects that change without calling the handler.
 After the queue drains, the first accepted navigation takes precedence over `stay`. An explicit Back, Close, or multi-select action requested while a save is pending takes precedence over save transitions.
 A rejected settings or multi-select action restores the last accepted value.
 Throwing has the same recovery behavior and is routed through `onError`.
@@ -1152,7 +1153,7 @@ Import `FloatingFrame` from `@narumitw/pi-tui-kit/floating-frame` (also availabl
 
 To show a vertical scrollbar, return `{ trackRow, trackRows, offset, total, viewport }` from `body.scrollMetrics()` after rendering. `trackRow` is the zero-based first document row in the body and `trackRows` counts the document rows painted. `offset` is the zero-based first visible wrapped line, `total` counts all wrapped lines, and `viewport` is the number of lines that fit. Return `undefined` to omit the bar.
 
-The bar replaces the last inner cell on document rows only when `total > viewport`, `trackRows > 0`, and the interior is at least two columns wide. `styleScrollbarTrack(text)` and `styleScrollbarThumb(text)` default to `styleBorder` and `styleTitle`, respectively. Implement `body.scrollTo(offset)` to let fullscreen users click the track or drag the thumb. The frame consumes scrollbar clicks instead of forwarding them to the body. Dragging the thumb horizontally or returning it to the starting row preserves the original scroll offset. The right border still resizes the window. Floating reviews retain their line range and keyboard scrolling in both modes.
+The bar replaces the last inner cell on document rows only when `total > viewport`, `trackRows > 0`, and the interior is at least two columns wide. `styleScrollbarTrack(text)` and `styleScrollbarThumb(text)` default to `styleBorder` and `styleTitle`, respectively. Implement `body.scrollTo(offset)` to let fullscreen users click the track or drag the thumb. The frame consumes scrollbar clicks instead of forwarding them to the body. A vertical drag keeps the grabbed part of the thumb under the pointer until it reaches an end of the track. Dragging horizontally or returning to the starting row preserves the original scroll offset. The right border still resizes the window. Floating reviews retain their line range and keyboard scrolling in both modes.
 
 Pass `controls: { close }` to add minimize, maximize, and close buttons to the title row. The frame calls `close()` on a completed click and leaves overlay cleanup to the caller. Use `controls.styleButton(text)` to style the icons and `controls.enabled(action)` to disable `"minimize"` or `"maximize"` when the consumer cannot offer an input path. Narrow frames give the close button first use of the available cells. With controls enabled, `title(columns)` receives the space left for the title after the buttons.
 

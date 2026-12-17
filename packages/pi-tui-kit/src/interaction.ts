@@ -83,7 +83,8 @@ export async function invokeMenuInteraction<
     case "setting": {
       if (screen.kind !== "settings") return rejected();
       const item = screen.items.find((candidate) => candidate.id === interaction.itemId);
-      if (!item || item.disabled) return rejected();
+      if (!item || item.disabled || !(item.values ?? [item.currentValue]).includes(interaction.value))
+        return rejected();
       return withSelection(
         await invokeAction(ctx, definition.actions[item.action], state, signal, item.id, runtime, {
           value: interaction.value,

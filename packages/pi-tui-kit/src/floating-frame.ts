@@ -331,7 +331,12 @@ export class FloatingFrame implements Component, Focusable {
     if (travel === 0) offset += delta;
     else if (delta < 0 && position <= 0) offset = 0;
     else if (delta > 0 && position >= travel) offset = drag.maxScroll;
-    else offset += Math.round((delta / travel) * drag.maxScroll);
+    else {
+      offset += Math.round((delta / travel) * drag.maxScroll);
+      if (thumbPosition(offset, drag.maxScroll, travel) !== position) {
+        offset = Math.round((position / travel) * drag.maxScroll);
+      }
+    }
     this.options.body.scrollTo?.(clamp(offset, 0, drag.maxScroll));
   }
 
@@ -474,8 +479,12 @@ function scrollbarGeometry(metrics: FloatingScrollMetrics | undefined, columns: 
   const maxScroll = total - viewport;
   const maxThumbHeight = Math.max(1, trackRows - 1);
   const thumbHeight = clamp(Math.round((trackRows * trackRows) / total), Math.min(2, maxThumbHeight), maxThumbHeight);
-  const thumbRow = trackRow + Math.round((clamp(offset, 0, maxScroll) / maxScroll) * (trackRows - thumbHeight));
+  const thumbRow = trackRow + thumbPosition(offset, maxScroll, trackRows - thumbHeight);
   return { trackRow, trackRows, thumbRow, thumbHeight, maxScroll, offset };
+}
+
+function thumbPosition(offset: number, maxScroll: number, travel: number) {
+  return Math.round((clamp(offset, 0, maxScroll) / maxScroll) * travel);
 }
 
 function sameScrollDragGeometry(
