@@ -139,6 +139,25 @@ const PROPOSED_PLAN_MESSAGE_TYPE = "proposed-plan";
 const RECOVERED_RUNTIME_ADMISSION_INPUT_MESSAGE_TYPE = "plan-mode-recovered-input";
 const PLAN_ENABLED_NOTIFICATION =
   "Plan mode enabled. Project files remain read-only; a managed draft may be available.";
+
+const STARTUP_BLOCKED_MESSAGE =
+  "Plan mode could not start. The prompt was not sent. Retry with /plan start or use /plan exit to continue in Normal mode.";
+
+function startsInPlanMode(ctx: ExtensionContext): boolean {
+  const value = process.env.PI_PLAN_MODE?.trim().toLowerCase();
+  if (value !== "1" && value !== "true" && value !== "yes" && value !== "on") return false;
+  return ctx.sessionManager
+    .getEntries()
+    .every(
+      (entry) =>
+        entry.type === "model_change" ||
+        entry.type === "thinking_level_change" ||
+        entry.type === "session_info" ||
+        (entry.type === "custom" && entry.customType !== STATE_ENTRY_TYPE) ||
+        (entry.type === "custom_message" && !entry.display && entry.customType !== MODE_CONTRACT_MESSAGE_TYPE),
+    );
+}
+
 const BLOCKED_MUTATING_TOOLS = new Set(["edit", "write", "update_plan"]);
 const DEFAULT_TOOLS = ["read", "bash", "edit", "write"];
 interface ReadyPresentationIntent {
@@ -242,7 +261,7 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
   let nextReadyPresentationNonce = 0;
   let menuGeneration = 0;
   let workflowGeneration = 0;
-  let refreshStateBeforeFirstAgentStart = false;
+  let newSessionSetup: "refresh" | "announce-plan" | undefined;
   let activeImplementationRuntimeApplication: ActiveImplementationRuntimeApplication | undefined;
   let pendingRuntimeAdmissionSession: object | undefined;
   let queuedRuntimeAdmissionInputs: QueuedRuntimeAdmissionInput[] = [];
@@ -629,7 +648,7 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
     shutdownTask = undefined;
     workflowOwner = undefined;
     workflowMutex.bindSession(ctx.sessionManager);
-    refreshStateBeforeFirstAgentStart = event.reason === "new";
+    newSessionSetup = event.reason === "new" ? "refresh" : undefined;
     pendingRuntimeAdmissionSession = undefined;
     queuedRuntimeAdmissionInputs = [];
     menuController.abort(new DOMException("Plan-mode session replaced", "AbortError"));
@@ -655,14 +674,22 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
     paneShortcut.startSession(ctx, startupToggleShortcut);
     startPlanModeSettingsWatch(generation);
     if (!installRestoredState(restoredState, ctx)) return;
+    if ((event.reason === "startup" || event.reason === "new") && !state.enabled && startsInPlanMode(ctx)) {
+      state = { ...state, startupPending: true };
+      try {
+        if (enterPlanMode(ctx)) {
+          if (event.reason === "new") newSessionSetup = "announce-plan";
+          else ctx.ui.notify(PLAN_ENABLED_NOTIFICATION, "info");
+        }
+      } finally {
+        if (!state.enabled) persistState();
+      }
+    }
     implementationRetention.restore(state.activeImplementation);
     updateUi(ctx);
     const isCurrent = captureMenuLifecycle().isCurrent;
     await refreshDraftPreview(ctx);
     if (!isCurrent()) return;
-    // A new session receives its setup entries after session_start, so its input gate refreshes
-    // them. Resumed and forked sessions already have the intent and must apply it here because
-    // extension-triggered custom-message turns bypass the user-input gates.
     if (event.reason !== "new") await applyPendingImplementationRuntime(ctx);
   });
 
@@ -771,7 +798,7 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
     menuController.abort(new DOMException("Plan-mode session shut down", "AbortError"));
     readyPresentationIntent = undefined;
     latestCommandContext = undefined;
-    refreshStateBeforeFirstAgentStart = false;
+    newSessionSetup = undefined;
     pendingRuntimeAdmissionSession = undefined;
     queuedRuntimeAdmissionInputs = [];
     workflowAllowedToolNames = undefined;
@@ -809,6 +836,7 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
   }
 
   pi.on("tool_call", async (event, ctx) => {
+    if (state.startupPending) return { block: true, reason: STARTUP_BLOCKED_MESSAGE };
     const requiredHelper =
       event.toolName === PLAN_MODE_QUESTION_TOOL_NAME || event.toolName === PLAN_MODE_COMPLETE_TOOL_NAME;
     if (!state.enabled) {
@@ -1024,7 +1052,13 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
   else pi.on("context", transformPlanContext);
 
   pi.on("input", async (event, ctx) => {
-    refreshStateForFirstPrompt(ctx);
+    try {
+      refreshStateForFirstPrompt(ctx);
+      if (!startupReady(ctx)) return { action: "handled" };
+    } catch (error) {
+      if (!state.startupPending) throw error;
+      return { action: "handled" };
+    }
     const waitsForRuntimeAdmission =
       activeImplementationRuntimeApplication?.sessionManager === ctx.sessionManager ||
       pendingRuntimeAdmissionSession === ctx.sessionManager;
@@ -1047,6 +1081,19 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
 
   pi.on("agent_start", (_event, ctx) => {
     if (currentSession !== ctx.sessionManager) return;
+    if (state.startupPending) {
+      try {
+        if (!startupReady(ctx)) return;
+        const admitted = { ...state, startupPending: undefined };
+        statePersistence.persist(admitted, ctx.sessionManager.getBranch());
+        state = admitted;
+      } finally {
+        if (state.startupPending) {
+          ctx.abort();
+          persistState();
+        }
+      }
+    }
     if (pendingRuntimeAdmissionSession === ctx.sessionManager) {
       pendingRuntimeAdmissionSession = undefined;
     }
@@ -1060,7 +1107,10 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
   });
 
   pi.on("before_agent_start", (event, ctx) => {
-    if (event.messageType === "custom") return;
+    if (event.messageType === "custom") {
+      if (state.enabled && state.startupPending) refreshStateForFirstPrompt(ctx);
+      return;
+    }
     refreshStateForFirstPrompt(ctx);
     if (!state.enabled || !workflowMutex.isOwner(workflowOwner)) return;
     if (state.latestPlan || state.awaitingAction) {
@@ -1240,6 +1290,7 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
     state = {
       ...state,
       enabled: false,
+      startupPending: undefined,
       interactionMode: undefined,
       latestPlan: undefined,
       latestPlanSource: undefined,
@@ -2092,17 +2143,35 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
     return queued.images?.length ? [{ type: "text" as const, text: queued.text }, ...queued.images] : queued.text;
   }
 
+  function startupReady(ctx: ExtensionContext) {
+    if (!state.startupPending) return true;
+    if (state.enabled) {
+      if (workflowMutex.isOwner(workflowOwner) && planModeHelperToolsAvailable(safeGetActiveTools())) return true;
+      rollbackNewActivation({ enabled: false, awaitingAction: false, startupPending: true }, ctx);
+    }
+    ctx.ui.notify(STARTUP_BLOCKED_MESSAGE, "error");
+    return false;
+  }
+
   function refreshStateForFirstPrompt(ctx: ExtensionContext) {
-    if (!refreshStateBeforeFirstAgentStart) return;
-    refreshStateBeforeFirstAgentStart = false;
+    if (!newSessionSetup) return;
+    const announcePlan = newSessionSetup === "announce-plan";
+    newSessionSetup = undefined;
     implementationRetention.reset();
     const branch = ctx.sessionManager.getBranch();
+    if (
+      state.startupPending &&
+      !branch.some((entry) => entry.type === "custom" && entry.customType === STATE_ENTRY_TYPE)
+    ) {
+      return;
+    }
     const restoredState = restorePlanModeState(branch, STATE_ENTRY_TYPE);
     statePersistence.restore(restoredState);
     restoreModeContractTracking(branch, restoredState);
-    if (!installRestoredState(restoredState, ctx)) return;
+    if (!installRestoredState(restoredState, ctx, true)) return;
     implementationRetention.restore(state.activeImplementation);
     updateUi(ctx);
+    if (announcePlan && state.enabled && state.startupPending) ctx.ui.notify(PLAN_ENABLED_NOTIFICATION, "info");
   }
 
   async function applyPendingImplementationRuntime(
@@ -2308,7 +2377,21 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
     }
   }
 
-  function installRestoredState(candidate: PlanModeState, ctx: ExtensionContext) {
+  function installRestoredState(candidate: PlanModeState, ctx: ExtensionContext, firstPrompt = false) {
+    const previousState = state;
+    let installed = false;
+    try {
+      installed = tryInstallRestoredState(candidate, ctx);
+      return installed;
+    } finally {
+      if (!installed && candidate.enabled && (candidate.startupPending || (firstPrompt && previousState.enabled))) {
+        state = previousState;
+        rollbackNewActivation({ enabled: false, awaitingAction: false, startupPending: true }, ctx);
+      }
+    }
+  }
+
+  function tryInstallRestoredState(candidate: PlanModeState, ctx: ExtensionContext) {
     const previousState = state;
     const previousWorkflowAllowedToolNames = workflowAllowedToolNames;
     const previousPendingWorkflowToolPolicy = pendingWorkflowToolPolicy;

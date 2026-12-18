@@ -118,15 +118,12 @@ export async function startFreshImplementationSession(
         startedAt: Date.now(),
         retention: request.retention,
       };
-  const destinationState: PlanModeState | undefined =
-    activeImplementation || pendingImplementationRuntime
-      ? {
-          enabled: false,
-          awaitingAction: false,
-          ...(activeImplementation ? { activeImplementation } : {}),
-          ...(pendingImplementationRuntime ? { pendingImplementationRuntime } : {}),
-        }
-      : undefined;
+  const destinationState: PlanModeState = {
+    enabled: false,
+    awaitingAction: false,
+    ...(activeImplementation ? { activeImplementation } : {}),
+    ...(pendingImplementationRuntime ? { pendingImplementationRuntime } : {}),
+  };
   const handoff = usesConversationHistory
     ? formatTransferredPlanPrompt(request.plan, true)
     : formatImplementationHandoff(request.plan);
@@ -149,16 +146,14 @@ export async function startFreshImplementationSession(
             contract.display,
             contract.details,
           );
-          if (destinationState) {
-            sessionManager.appendCustomEntry(request.stateEntryType, destinationState);
-          }
+          sessionManager.appendCustomEntry(request.stateEntryType, destinationState);
         } catch (error: unknown) {
           setupError = safeErrorDetail(error);
         }
       },
       withSession: async (replacementCtx) => {
         if (setupError) {
-          recoverSetupFailure(replacementCtx, handoff, setupError);
+          recoverSetupFailure(replacementCtx, request.stateEntryType, handoff, setupError);
           return;
         }
         const reportKickoffFailure = (detail: string) => {
@@ -312,7 +307,22 @@ function destinationRuntimeConsumptionStatus(
   }
 }
 
-function recoverSetupFailure(ctx: ReplacementContext, handoff: string, setupError: string) {
+function recoverSetupFailure(ctx: ReplacementContext, stateEntryType: string, handoff: string, setupError: string) {
+  let normalMode: boolean;
+  try {
+    const state = restorePlanModeState(ctx.sessionManager.getBranch(), stateEntryType);
+    normalMode = !state.enabled && !state.startupPending;
+  } catch {
+    normalMode = false;
+  }
+  if (!normalMode) {
+    safeNotify(
+      ctx,
+      `Fresh session setup failed: ${setupError}. Normal mode could not be confirmed. Do not submit the request here. Resume the parent planning session and retry the handoff.`,
+      "error",
+    );
+    return;
+  }
   const recoveredInEditor = safeSetEditorText(ctx, handoff);
   safeNotify(
     ctx,

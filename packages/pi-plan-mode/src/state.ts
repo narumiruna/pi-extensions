@@ -55,6 +55,7 @@ export interface PlanInteractionRestoration {
 
 export interface PlanModeState {
   enabled: boolean;
+  startupPending?: true;
   /** An absent value in an enabled legacy workflow means questions. */
   interactionMode?: PlanInteractionMode;
   /** Historical model-visible anchors survive toggles and exits, not as active interaction state. */
@@ -116,6 +117,7 @@ export function restorePlanModeState(entries: unknown[], stateEntryType: string)
     : normalizePendingImplementationRuntime(entry.data.pendingImplementationRuntime);
   return {
     enabled,
+    ...(entry.data.startupPending === true ? { startupPending: true as const } : {}),
     ...(enabled && entry.data.interactionMode !== undefined ? { interactionMode } : {}),
     ...(interactionRestorations.length ? { interactionRestorations } : {}),
     ...(enabled ? { draft: normalizePlanDraftIdentity(entry.data.draft) } : {}),
