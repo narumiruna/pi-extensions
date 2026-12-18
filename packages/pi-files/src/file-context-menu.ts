@@ -1,13 +1,10 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import type { KeyId } from "@earendil-works/pi-tui";
 import type { RunMenuResult } from "@narumitw/pi-tui-kit";
+import type { QueuedFileQuote } from "./file-context.js";
 
-export interface FileContextMenuQuote {
+export interface FileContextMenuQuote extends QueuedFileQuote {
   id: string;
-  path: string;
-  startLine: number;
-  endLine: number;
-  text: string;
 }
 
 export interface FileContextMenuState {
@@ -60,7 +57,12 @@ export async function showFileContextMenu(
           : {
               kind: "choice",
               title: "Selected context",
-              lines: [`${state.quotes.length} snippets · Enter reviews the exact snapshot before removal`],
+              lines: [
+                `${state.quotes.length} snippets · Enter reviews the exact snapshot before removal`,
+                ...(state.quotes.some((quote) => quote.requiresConfirmation)
+                  ? ["Attachment requires confirmation."]
+                  : []),
+              ],
               items: state.quotes.map((quote, index) => ({
                 id: quote.id,
                 label: `${index + 1}. ${quote.path}`,

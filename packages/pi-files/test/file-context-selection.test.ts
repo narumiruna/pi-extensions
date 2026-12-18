@@ -270,8 +270,9 @@ test("preview uses the effective external-editor binding and reloads edited cont
   assert.match(explorer.render(80).join("\n"), /> 1 │ edited/u);
 });
 
-test("preview invokes the default external-editor action and explains an unbound action", async () => {
+test("preview invokes the bound external-editor action only while trusted and explains an unbound action", async () => {
   let edits = 0;
+  let trusted = false;
   const keybindings = {
     matches(data: string, key: string) {
       return (data === "enter" && key === "tui.select.confirm") || (data === "ctrl-g" && key === "app.editor.external");
@@ -288,6 +289,7 @@ test("preview invokes the default external-editor action and explains an unbound
       bold: (text: string) => text,
     } as never,
     keybindings: keybindings as never,
+    isProjectTrusted: () => trusted,
     files: ["edit.ts"],
     loadFile: async () => ({ path: "edit.ts", lines: ["one"] }),
     editFile: async () => {
@@ -298,6 +300,12 @@ test("preview invokes the default external-editor action and explains an unbound
 
   explorer.handleInput("enter");
   await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.doesNotMatch(explorer.render(80).join("\n"), /Ctrl\+G edit/u);
+  explorer.handleInput("ctrl-g");
+  assert.match(explorer.render(80).join("\n"), /requires project trust/u);
+  assert.equal(edits, 0);
+  trusted = true;
+  explorer.handleInput(" ");
   assert.match(explorer.render(80).join("\n"), /Ctrl\+G edit/u);
   explorer.handleInput("ctrl-g");
   await new Promise<void>((resolve) => setImmediate(resolve));

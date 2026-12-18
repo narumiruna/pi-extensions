@@ -746,6 +746,76 @@ describe("native Jiti runtime", () => {
     expect(errors).toEqual([]);
   });
 
+  it.each(["steer", "followUp"] as const)(
+    "does not silently carry a selection past a %s message",
+    async (streamingBehavior) => {
+      const tui = createTuiHarness();
+      const confirm = vi.fn(async () => false);
+      const uiContext = {
+        custom: componentCustom(tui),
+        notify() {},
+        setWidget() {},
+        confirm,
+      } as unknown as ExtensionUIContext;
+      const { session, errors } = await open(createFixture(), { mode: "tui", uiContext });
+      vi.spyOn(session.modelRuntime, "hasConfiguredAuth").mockReturnValue(true);
+      const requests: string[][] = [];
+      const started = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      session.agent.streamFunction = (_model, context) => {
+        requests.push(context.messages.map((message) => JSON.stringify(message.content)));
+        const stream = createAssistantMessageEventStream();
+        started.resolve();
+        void release.promise.then(() =>
+          stream.push({ type: "done", reason: "stop", message: assistant([{ type: "text", text: "local answer" }]) }),
+        );
+        return stream;
+      };
+      async function selectSnapshot() {
+        const browsing = session.prompt("/files browse");
+        const screen = () => (tui.isOpen ? tui.render().join("\n") : "");
+        await expect.poll(screen, { interval: 5 }).toContain("File Context · files");
+        tui.type("allowed.txt");
+        tui.press("tui.select.confirm");
+        await expect.poll(screen, { interval: 5 }).toContain("Enter add");
+        tui.press("tui.select.confirm");
+        const feedback = screen();
+        if (tui.isOpen) tui.press("ctrl+c");
+        await browsing;
+        return feedback;
+      }
+      await selectSnapshot();
+      const running = session.sendCustomMessage(
+        { customType: "background", content: "working", display: false },
+        { triggerTurn: true },
+      );
+      let feedback: string;
+      try {
+        await started.promise;
+        feedback = await selectSnapshot();
+        await session.prompt("explain this file", { streamingBehavior });
+      } finally {
+        release.resolve();
+        await running;
+        tui.dispose();
+      }
+      await session.prompt("unrelated next question");
+      expect(requests).toHaveLength(3);
+      expect(requests[1].join("")).toContain("explain this file");
+      expect(requests[2].join("")).toContain("unrelated next question");
+      expect(requests.flat().join("")).not.toContain("allowed original");
+      expect(feedback).toContain("Wait until Pi is idle");
+      expect(confirm).toHaveBeenCalledOnce();
+      confirm.mockResolvedValue(true);
+      await session.prompt("now include the file");
+      await session.prompt("continue");
+      for (const request of requests.slice(3)) expect(request.join("").match(/allowed original/g)).toHaveLength(1);
+      expect(requests[4].slice(0, requests[3].length)).toEqual(requests[3]);
+      expect(confirm).toHaveBeenCalledTimes(2);
+      expect(errors).toEqual([]);
+    },
+  );
+
   it("keeps normalized provider input prefixes and declarations stable across real offline agent requests", async () => {
     const fixture = createFixture();
     const { createScopeNotice } = await import("../src/scope/contracts.js");

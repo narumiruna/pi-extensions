@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { realpath } from "node:fs/promises";
-import { isAbsolute, relative, resolve, sep } from "node:path";
+import { isAbsolute, posix, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
@@ -60,6 +60,7 @@ export interface GitHistoryEntry {
 
 export interface GitRevisionFile {
   path: string;
+  repositoryPath: string;
   lines: string[];
   revision: string;
   commit: string;
@@ -83,9 +84,9 @@ export class GitContext {
   }
 
   async getFileContext(projectPath: string, signal?: AbortSignal): Promise<GitFileContext> {
-    this.assertProjectPath(projectPath);
+    const repositoryPath = this.repositoryPath(projectPath);
     const [blobResult, diffResult] = await Promise.all([
-      this.run(["rev-parse", "--verify", `HEAD:${this.repositoryPath(projectPath)}`], true, signal),
+      this.run(["rev-parse", "--verify", `HEAD:${repositoryPath}`], true, signal),
       this.run(["diff", "--no-ext-diff", "--no-textconv", "--unified=3", "HEAD", "--", projectPath], true, signal),
     ]);
     signal?.throwIfAborted();
@@ -125,16 +126,17 @@ export class GitContext {
   }
 
   async getBlame(
-    projectPath: string,
+    file: string | GitRevisionFile,
     line: number,
-    revision?: string,
     signal?: AbortSignal,
   ): Promise<GitBlameInfo | undefined> {
-    this.assertProjectPath(projectPath);
+    const revision = typeof file === "string" ? undefined : file.commit;
     if (!Number.isSafeInteger(line) || line < 1) throw new Error("Blame line must be positive");
     if (revision && !/^[0-9a-f]{40}$/i.test(revision)) throw new Error("Invalid blame revision");
     const result = await this.run(
       [
+        "-C",
+        this.project.repositoryRoot,
         "blame",
         "--no-textconv",
         "--line-porcelain",
@@ -142,7 +144,7 @@ export class GitContext {
         `${line},${line}`,
         ...(revision ? [revision] : []),
         "--",
-        projectPath,
+        this.repositoryPath(file),
       ],
       true,
       signal,
@@ -152,18 +154,20 @@ export class GitContext {
     return parseBlame(result.stdout);
   }
 
-  async getHistory(projectPath: string, signal?: AbortSignal): Promise<GitHistoryEntry[]> {
-    this.assertProjectPath(projectPath);
+  async getHistory(file: string | GitRevisionFile, signal?: AbortSignal): Promise<GitHistoryEntry[]> {
     const result = await this.run(
       [
+        "-C",
+        this.project.repositoryRoot,
         "log",
         `--max-count=${MAX_HISTORY_ENTRIES}`,
         "--format=%x1e%H%x1f%an%x1f%at%x1f%s",
         "--name-only",
         "-z",
         "--follow",
+        ...(typeof file === "string" ? [] : [file.commit]),
         "--",
-        projectPath,
+        this.repositoryPath(file),
       ],
       true,
       signal,
@@ -173,12 +177,13 @@ export class GitContext {
   }
 
   async loadRevision(
-    projectPath: string,
+    file: string | GitRevisionFile,
     revision: string,
     historicalPath?: string,
     signal?: AbortSignal,
   ): Promise<GitRevisionFile> {
-    this.assertProjectPath(projectPath);
+    const projectPath = typeof file === "string" ? file : file.path;
+    const currentPath = this.repositoryPath(file);
     const normalizedRevision = revision.trim();
     if (!normalizedRevision || /[\0\r\n]/.test(normalizedRevision)) {
       throw new Error("Revision is required");
@@ -193,9 +198,7 @@ export class GitContext {
     }
     signal?.throwIfAborted();
     const commit = resolved.stdout.trim().toLowerCase();
-    const repositoryPath = historicalPath
-      ? this.assertRepositoryPath(historicalPath)
-      : this.repositoryPath(projectPath);
+    const repositoryPath = historicalPath ? this.assertRepositoryPath(historicalPath) : currentPath;
     const [contentsResult, blobResult] = await Promise.all([
       this.run(["show", `${commit}:${repositoryPath}`], true, signal),
       this.run(["rev-parse", "--verify", `${commit}:${repositoryPath}`], true, signal),
@@ -211,7 +214,8 @@ export class GitContext {
       throw new Error(`${projectPath} appears to be binary at ${normalizedRevision}`);
     }
     return {
-      path: historicalPath ?? projectPath,
+      path: posix.relative(`/${this.project.projectPrefix}`, `/${repositoryPath}`),
+      repositoryPath,
       lines: normalizeLines(contentsResult.stdout),
       revision: normalizedRevision,
       commit,
@@ -234,12 +238,13 @@ export class GitContext {
     return work;
   }
 
-  private repositoryPath(projectPath: string): string {
-    return `${this.project.projectPrefix}${projectPath}`.replaceAll("\\", "/");
+  private repositoryPath(file: string | GitRevisionFile): string {
+    if (typeof file !== "string") return this.assertRepositoryPath(file.repositoryPath);
+    this.assertProjectPath(file);
+    return this.project.projectPrefix + file.replaceAll(sep, "/");
   }
 
-  private assertRepositoryPath(repositoryPath: string): string {
-    const normalized = repositoryPath.replaceAll("\\", "/");
+  private assertRepositoryPath(normalized: string): string {
     if (!normalized || isAbsolute(normalized) || normalized.includes("\0")) {
       throw new Error("Invalid historical Git path");
     }
@@ -317,19 +322,23 @@ interface GitResult {
 
 async function runGit(cwd: string, args: string[], allowFailure: boolean, signal?: AbortSignal): Promise<GitResult> {
   try {
-    const task = execFileAsync("git", ["--no-pager", "-c", "core.pager=cat", "-c", "core.fsmonitor=false", ...args], {
-      cwd,
-      encoding: "utf8",
-      timeout: GIT_TIMEOUT_MS,
-      maxBuffer: GIT_MAX_BUFFER,
-      signal,
-      env: {
-        ...process.env,
-        GIT_OPTIONAL_LOCKS: "0",
-        GIT_PAGER: "cat",
-        PAGER: "cat",
+    const task = execFileAsync(
+      "git",
+      ["--no-pager", "--literal-pathspecs", "-c", "core.pager=cat", "-c", "core.fsmonitor=false", ...args],
+      {
+        cwd,
+        encoding: "utf8",
+        timeout: GIT_TIMEOUT_MS,
+        maxBuffer: GIT_MAX_BUFFER,
+        signal,
+        env: {
+          ...process.env,
+          GIT_OPTIONAL_LOCKS: "0",
+          GIT_PAGER: "cat",
+          PAGER: "cat",
+        },
       },
-    });
+    );
     const closed = new Promise<void>((resolve) => {
       task.child.once("close", () => resolve());
     });
@@ -362,7 +371,7 @@ function parseStatuses(output: string, projectPrefix: string): Map<string, GitFi
     const record = records[index];
     if (!record || record.length < 4) continue;
     const code = record.slice(0, 2);
-    const repositoryPath = record.slice(3).replaceAll("\\", "/");
+    const repositoryPath = record.slice(3);
     const projectPath = projectPrefix
       ? repositoryPath.startsWith(projectPrefix)
         ? repositoryPath.slice(projectPrefix.length)
@@ -425,8 +434,12 @@ function parseUnifiedDiff(output: string): GitDiffHunk[] {
       continue;
     }
     if (!current) continue;
+    if (line.startsWith("diff --git ")) {
+      current = undefined;
+      continue;
+    }
     current.lines.push(line);
-    if (line.startsWith("+") && !line.startsWith("+++")) {
+    if (line.startsWith("+")) {
       current.changedLines.push(newLine);
       newLine += 1;
     } else if (!line.startsWith("-") && !line.startsWith("\\")) {

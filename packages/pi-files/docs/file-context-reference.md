@@ -33,10 +33,12 @@ With fullscreen mouse input:
 2. Use Up/Down to select an immediate child folder or file, then Enter to open it. When the search field is empty, Escape, Left, or Backspace returns to the parent folder. Type to fuzzy-search file names across discovered folders in relevance order. Tab on a file inserts a normal whole-file `@path` reference; Enter opens its quote preview.
 3. Ctrl+F switches between file-name and content search. Content search is literal and case-insensitive by default. Alt+C toggles case sensitivity; Alt+F toggles ordered fuzzy matching. The current states stay visible above results.
 4. Content results are highlighted path-and-line cards. Up/Down selects a card, Tab inserts a whole-file reference, and Enter previews the file at the matching line. Escape from preview restores the query, selected result, and scroll position.
-5. In preview, Space anchors a selection; Up/Down extends the range. Enter queues the snapshot and closes. The `a` action queues it and returns to the originating folder or results so browsing can continue. The adaptive footer shows selection, capacity, navigation, Git actions, external editing, and `?` help.
-6. Use Pi's `app.editor.external` action (default Ctrl+G) to edit the current worktree file. See [External editing](#external-editing) before use.
+5. In preview, Space anchors a selection; Up/Down extends the range. When Pi is idle with no pending messages, press Enter to queue the snapshot and close the browser. Press `a` instead to queue it and return to the originating folder or results.
+6. In a trusted project, use Pi's `app.editor.external` action (default Ctrl+G) to edit the current worktree file. See [External editing](#external-editing) before use.
 7. Press `?` in preview to review actions. In a Git worktree, `[`/`]` selects changed hunks, `b` shows current-line blame, `h` opens file history, `r` opens a commit/branch/tag, and `d` reviews and adds explicit diff context. Historical previews are read-only.
 8. Open `/files` → **Review queued context**. Press Enter on a snapshot to inspect the exact text and access **Remove from next prompt**. Removing a snapshot does not delete the file. Submit the question normally to attach queued snippets once, in order, then clear the queue.
+
+While Pi is busy or has pending messages, you can still browse, select lines, insert a Tab reference, review snapshots, and remove them. Pi Files rejects attempts to add lines or a diff hunk. Retry when Pi is idle with no pending messages. If the preview has closed, reopen it with `/files browse`.
 
 The explorer and the scope checked-file picker are separate components. In the explorer, Tab inserts a whole-file reference; it does not check an allowed edit target. No action both queues context and authorizes editing.
 
@@ -44,7 +46,9 @@ The explorer and the scope checked-file picker are separate components. In the e
 
 Escape returns from a preview to its originating folder or results. With an empty file-search field, Escape from a nested folder returns to its parent. At the root with an empty search field, Escape closes the browser. Ctrl+C closes the flow. Either cancel key stops project scanning; cancellation does not open a stale explorer.
 
-Review cancellation does not remove snapshots. Each queued snippet retains the text visible when selected; submission does not silently reread changed files. The next ordinary prompt consumes all queued snippets together. Extension-triggered custom turns do not consume them.
+Review cancellation does not remove snapshots. Each queued snippet retains the text visible when selected; submission does not silently reread changed files. Normally, the next ordinary prompt consumes all queued snippets together. Extension-triggered custom turns do not consume them.
+
+A steering or follow-up message during a run goes without queued snapshots. If that happens, **Context awaiting confirmation** replaces **Next prompt context**. Before a later ordinary prompt, Pi Files asks whether to attach the entire selection, including any newer snippets. Choose **Yes** to attach once. Choose **No** or dismiss the question to keep the selection without attaching it. Without a TUI, the selection stays queued. Removing all snapshots that the message skipped also clears the confirmation requirement.
 
 The queue is session-owned and in memory. It does not survive `/reload`, session replacement, or shutdown. Same-session tree navigation does not apply a blanket queue reset. Scope restoration has a separate branch-owned lifetime. Starting, replacing, or ending scope does not clear context; selecting or attaching context does not change scope.
 
@@ -60,13 +64,15 @@ selected content
 
 Non-Git quotes retain their original `path` and `lines` attributes. Git quotes add ordered optional provenance: HEAD at selection time, branch, file status, revision or baseline, tracked blob when available, source (`worktree`, `revision`, or `git_diff`), and SHA-256 of the exact attached text. HEAD alone does not identify uncommitted content; `content_sha256` identifies the snapshot. The session message identity remains `file-context-quotes`.
 
+Git treats filenames such as `[id].ts` literally. On POSIX, `src\note.txt` and `src/note.txt` are different files. History follows renames and shows paths relative to Pi's working directory. A historical path outside that directory (for example, `../old.ts`) is read-only. Use `[` or `]` to select a changed hunk. If it exceeds the [quote limits](#security-and-data-limits), press Space to clear the range and select fewer lines.
+
 Token counts use `ceil(UTF-8 bytes / 4)`. They are deterministic estimates, not provider billing predictions. Diff context is never attached automatically. Git failures fall back to filesystem-only browsing where possible. File history shows up to 20 recent commits. Untracked files have status and provenance but no HEAD diff hunk until tracked.
 
 ## External editing
 
 External editing is a user-controlled operation **outside the native-tool scope guard**. The editor runs with user permissions and may modify other files or access external services. An active scope neither authorizes nor contains it.
 
-The action requires project trust and a canonical, project-contained regular worktree file. It rejects a final symlink. Pi's file mutation queue covers the complete editor lifetime. Pi Files pauses its TUI, waits for editor exit, restores the terminal, then reloads bounded text and Git state. A reload failure stays visible in preview. Cancellation and disposal cancel owned work; filesystem operations already in progress must settle before cleanup completes.
+Pi Files checks project trust before reading editor settings and again after waiting for other changes to the file. Without trust, the editor does not start, even if you set a global command. The target must be a regular worktree file whose real path is inside the project. Pi Files rejects a final symlink. Pi's file mutation queue covers the complete editor lifetime. Pi Files pauses its TUI, waits for editor exit, restores the terminal, then reloads bounded text and Git state. A reload failure stays visible in preview. Cancellation and disposal cancel owned work; filesystem operations already in progress must settle before cleanup completes.
 
 Only a current worktree File Preview exposes this action. Historical revisions, Git diffs, history lists, revision input, file lists, and search results do not. Historical text is never written over the current worktree by this action.
 

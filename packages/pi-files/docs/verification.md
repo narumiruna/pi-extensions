@@ -1,5 +1,15 @@
 # Pi Files verification
 
+## Snapshot selection and delivery
+
+After `npm run build`, run `npm exec -- vitest run packages/pi-files/test test/file-action-menu.test.ts` from the repository root.
+
+- `git-context.test.ts` uses temporary repositories to check literal filename matching, POSIX backslashes, nested history across renames, blame, revision blobs, and explicit diff selection. The explorer checks cover `++` additions, deletion-only hunks, and shortening a 150,000-line selection after a limit error.
+- `runtime.test.ts` holds an offline model response open for steering and follow-up requests. It checks that the next unrelated prompt receives no skipped context without confirmation and that the confirmed snapshot appears once in later request history.
+- `files-integration.test.ts` checks idle and pending-message guards, the final append race, Tab references, confirmation, removal, cancellation, session replacement, and the fullscreen instructions in Help. `external-editor.test.ts` uses fake processes to check target paths, trust loss while queued, and terminal restoration.
+
+**External checks:** On native Windows, repeat the Git and fake-editor tests with a nested project on a drive path. Verify the editor receives the intended native path. In an isolated physical Pi TUI with disposable files, try adding while busy, then retry when idle. Check that only the retry queues a snapshot. With a test editor, check that an untrusted project cannot start it and that returning from a trusted edit restores focus. Check the fullscreen link actions below with compatible Pi Inline. Automated fixtures do not verify physical input or focus.
+
 ## File viewer and fullscreen links
 
 `ui.test.ts` sends mouse reports to Pi's fullscreen renderer for user and assistant Markdown links. It exercises `/files open <path>` in both native renderers. With Pi's `CustomEditor` and footer, it checks that the command returns before the window closes, and that clicking the prompt, editing, and submitting work at 12, 24, 32, and 48 rows. A regular-mode viewer without a focus key and an inline fallback still wait for close. The tests use an in-memory terminal, not a physical terminal. `file-links.test.ts` checks destination parsing, single-use offers, and invalidation on cancellation and session changes.

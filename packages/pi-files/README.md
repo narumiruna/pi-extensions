@@ -51,8 +51,11 @@ In the Pi TUI, run `/files open README.md` to read a project file. Press Space t
 To attach an excerpt instead:
 
 1. Run `/files browse` or press `Ctrl+Shift+X`.
-2. Open a file, press `Space` to anchor an exact line selection, extend it with arrows, then press `Enter` to queue the snapshot.
-3. Review queued context through `/files`, then submit the request normally.
+2. Open a file, press `Space` to anchor a selection, and extend it with the arrow keys.
+3. When Pi is idle and no messages are pending, press `Enter` to queue the snapshot.
+4. Review queued context through `/files`, then submit your request.
+
+You can browse while Pi is busy. Steering and follow-up messages do not include queued snapshots. If you send one while snapshots are waiting, Pi Files asks before attaching them to a later prompt. Choose **No** to keep them queued.
 
 To restrict edits separately, open scope management from `/files`, check files in its dedicated picker, and explicitly apply. End the restriction with `/files off` before running tools such as tests or formatters.
 
@@ -81,7 +84,7 @@ The supported guard boundary is **unmodified stock Pi CLI tools with trusted ext
 
 Stock readers can still access other files. Stock `write` and `edit` require an exact authorized target. Shell tools, codemode, delegation, replacement tools, and unsupported custom tools are blocked, even with `readOnlyHint`. Keep at least one stock direct writer active; native `codemode.mode=only` is unsupported when codemode is active.
 
-The guard does not contain user-issued shell commands, RPC shell calls, extension code, other programs, existing background processes, or filesystem races. **The user-controlled external editor is outside this guard**, runs with user permissions, and can modify other files or access services. Selected scope paths and canonical redirects enter a model notice; selected quotes send file text to the model. Inspect content and Git diffs before submission.
+The guard does not contain user-issued shell commands, RPC shell calls, extension code, other programs, existing background processes, or filesystem races. **External editing requires project trust and is outside this guard.** The editor runs with your permissions and can modify other files or access services. Selected scope paths and canonical redirects enter a model notice; selected quotes send file text to the model. Inspect content and Git diffs before submission.
 
 See [context data boundaries](docs/file-context-reference.md#security-and-data-limits) and [scope protection and recovery](docs/edit-scope-reference.md#protection-boundary) before relying on either workflow.
 

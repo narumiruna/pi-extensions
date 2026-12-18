@@ -48,6 +48,7 @@ interface FileQuoteExplorerOptions {
   cwd?: string;
   loadFile: (path: string, signal?: AbortSignal) => Promise<LoadedProjectTextFile>;
   editFile?: (path: string, signal?: AbortSignal) => Promise<void>;
+  isProjectTrusted?: () => boolean;
   gitContext?: GitContext;
   getSelectedContextState?: () => SelectedContextState;
   validateQuote?: (quote: FileQuote) => void;
@@ -241,8 +242,14 @@ export class FileQuoteExplorer implements Component, Focusable {
       error: this.error,
       selectedContext: this.options.getSelectedContextState?.(),
       canContinue: this.options.onAddAndContinue !== undefined,
-      canEdit: this.options.editFile !== undefined && this.loadedRevision === undefined,
+      canEdit: !this.editRestriction(),
     });
+  }
+
+  private editRestriction(): string | undefined {
+    if (this.loadedRevision) return "Historical revisions are read-only";
+    if (this.options.isProjectTrusted?.() === false) return "External editing requires project trust";
+    if (!this.options.editFile) return "External editing is unavailable";
   }
 
   private renderPreviewHelp(width: number): string[] {
@@ -252,7 +259,7 @@ export class FileQuoteExplorer implements Component, Focusable {
       this.options.keybindings,
       width,
       availableRows,
-      this.options.editFile !== undefined && this.loadedRevision === undefined,
+      this.editRestriction(),
     );
   }
 
@@ -396,13 +403,9 @@ export class FileQuoteExplorer implements Component, Focusable {
     if (!loadedFile) return;
     const lines = loadedFile.lines;
     if (this.options.keybindings.matches(data, "app.editor.external")) {
-      if (this.loadedRevision) {
-        this.error = "Historical revisions are read-only; return to the worktree preview to edit";
-      } else if (this.options.editFile && !this.loading) {
-        void this.editCurrentFile();
-      } else if (!this.options.editFile) {
-        this.error = "External editing is unavailable";
-      }
+      const restriction = this.editRestriction();
+      if (restriction) this.error = restriction;
+      else if (!this.loading) void this.editCurrentFile();
       return;
     }
     if (matchesKey(data, Key.escape)) {
@@ -651,9 +654,15 @@ export class FileQuoteExplorer implements Component, Focusable {
     this.error = undefined;
     this.options.tui.requestRender();
     try {
-      const loadedRevision = await gitContext.loadRevision(path, revision, historicalPath, signal);
+      const loadedRevision = await gitContext.loadRevision(
+        this.loadedRevision ?? path,
+        revision,
+        historicalPath,
+        signal,
+      );
       if (this.finished || request !== this.detailRequest) return;
       this.loadedRevision = loadedRevision;
+      this.loadedGit = undefined;
       this.loadedFile = { path: loadedRevision.path, lines: loadedRevision.lines };
       this.activeContentMatch = undefined;
       this.previewCursor = 0;
@@ -681,7 +690,7 @@ export class FileQuoteExplorer implements Component, Focusable {
     this.error = undefined;
     this.options.tui.requestRender();
     try {
-      const blame = await gitContext.getBlame(path, requestedLine, this.loadedRevision?.commit, signal);
+      const blame = await gitContext.getBlame(this.loadedRevision ?? path, requestedLine, signal);
       if (
         this.finished ||
         request !== this.detailRequest ||
@@ -710,7 +719,7 @@ export class FileQuoteExplorer implements Component, Focusable {
     this.error = undefined;
     this.options.tui.requestRender();
     try {
-      const history = await gitContext.getHistory(path, signal);
+      const history = await gitContext.getHistory(this.loadedRevision ?? path, signal);
       if (this.finished || request !== this.detailRequest || this.mode !== "preview") return;
       this.history = history;
       this.historyIndex = 0;
@@ -786,9 +795,9 @@ export class FileQuoteExplorer implements Component, Focusable {
           : hunks.length - 1
         : (this.hunkIndex + direction + hunks.length) % hunks.length;
     const hunk = hunks[this.hunkIndex];
-    const selectedLines = hunk.changedLines.length > 0 ? hunk.changedLines : [hunk.newStart];
-    const start = Math.max(0, Math.min(...selectedLines) - 1);
-    const end = Math.max(start, Math.min(lineCount - 1, Math.max(...selectedLines) - 1));
+    const lineIndex = (line: number) => Math.max(0, Math.min(lineCount - 1, line - 1));
+    const start = lineIndex(hunk.changedLines[0] ?? hunk.newStart);
+    const end = lineIndex(hunk.changedLines.at(-1) ?? hunk.newStart);
     this.previewAnchor = start;
     this.movePreviewCursor(end);
     this.error = undefined;

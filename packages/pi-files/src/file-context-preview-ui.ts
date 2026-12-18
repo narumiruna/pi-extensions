@@ -9,6 +9,7 @@ import type { GitBlameInfo, GitFileContext, GitHistoryEntry, GitProjectInfo, Git
 
 export interface SelectedContextState {
   count: number;
+  requiresConfirmation?: boolean;
   totalBytes: number;
   maximumCount: number;
   maximumBytes: number;
@@ -122,23 +123,20 @@ export function renderFilePreviewHelp(
   keybindings: KeybindingsManager,
   width: number,
   availableRows: number,
-  canEdit: boolean,
+  editRestriction?: string,
 ): string[] {
   const externalEditorKey = bindingHint(keybindings, "app.editor.external", []);
-  const editDetailed = canEdit
-    ? externalEditorKey
+  const editDetailed =
+    editRestriction ??
+    (externalEditorKey
       ? `${externalEditorKey.padEnd(6, " ")} Edit the current worktree file in the external editor`
-      : "Edit   External editor action is unbound"
-    : "Edit   Historical revisions are read-only";
-  const editCompact = canEdit
-    ? externalEditorKey
-      ? `${externalEditorKey} edit worktree`
-      : "External editor unbound"
-    : "Historical revision · read-only";
+      : "Edit   External editor action is unbound");
+  const editCompact =
+    editRestriction ?? (externalEditorKey ? `${externalEditorKey} edit worktree` : "External editor unbound");
   const detailed = [
     theme.fg("accent", theme.bold("Preview actions")),
-    "Enter  Add selected lines and close File Context",
-    "A      Add selected lines and keep browsing",
+    "Enter  Add selected lines when Pi is idle and close File Context",
+    "A      Add when idle and keep browsing",
     "Space  Set or clear the range anchor; arrows extend the range",
     "[ / ]  Select the previous or next changed hunk",
     "B      Blame: show ownership for the current line when Git is available",
@@ -149,8 +147,8 @@ export function renderFilePreviewHelp(
     "Esc    Return to the preview without changing selected context",
   ];
   const compact = [
-    theme.fg("accent", theme.bold("Preview actions")),
-    "Enter add · A keep browsing · Space range",
+    theme.fg("accent", theme.bold("Preview actions · add when idle")),
+    "Enter add · A add more · Space range",
     "↑↓ extend · [/] hunk · B blame",
     "H history · R revision · D Git diff",
     editCompact,
@@ -191,7 +189,9 @@ function previewFooterLines(
       : undefined;
   if (width < 74) {
     const selection = `L${startLine}-${endLine} · ~${tokens} tok`;
-    const capacity = state ? (warning ?? `Next ${nextCount}/${state.maximumCount}`) : undefined;
+    const capacity = state
+      ? (warning ?? `${state.requiresConfirmation ? "Confirm" : "Next"} ${nextCount}/${state.maximumCount}`)
+      : undefined;
     const lines = [
       [selection, capacity].filter(Boolean).join(" · "),
       canContinue ? "Enter add · A keep browsing" : "Enter add & close",
@@ -208,7 +208,7 @@ function previewFooterLines(
       ? "Snippet limit exceeded; shorten the range before adding"
       : aggregateOverLimit
         ? "Next prompt limit exceeded; shorten the range or review selected context"
-        : `Next prompt: ${nextCount}/${state.maximumCount} snippets · ~${estimateTokens(nextBytes ?? 0)} tokens`
+        : `${state.requiresConfirmation ? "Confirm first" : "Next prompt"}: ${nextCount}/${state.maximumCount} snippets · ~${estimateTokens(nextBytes ?? 0)} tokens`
     : undefined;
   const primaryActions = canContinue
     ? "Enter add & close · A add & continue · ↑↓ move · Space range · Esc back"

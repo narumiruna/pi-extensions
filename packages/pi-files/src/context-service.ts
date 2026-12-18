@@ -1,4 +1,9 @@
-import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type {
+  BeforeAgentStartEventResult,
+  ExtensionAPI,
+  ExtensionCommandContext,
+  ExtensionContext,
+} from "@earendil-works/pi-coding-agent";
 import type { KeyId } from "@earendil-works/pi-tui";
 import { editProjectFileInExternalEditor } from "./external-editor.js";
 import {
@@ -11,6 +16,7 @@ import {
   MAX_PENDING_QUOTES,
   MAX_QUOTE_BYTES,
   MAX_QUOTE_LINES,
+  type QueuedFileQuote,
 } from "./file-context.js";
 import type { FileQuoteExplorer, FileQuoteExplorerResult } from "./file-context-explorer.js";
 import type { FileContextMenuQuote, FileContextMenuState } from "./file-context-menu.js";
@@ -29,10 +35,6 @@ interface ActiveExplorer {
   controller: AbortController;
   component?: FileQuoteExplorer;
 }
-interface PendingQuote {
-  id: string;
-  quote: FileQuote;
-}
 type ExplorerDiscovery = [string[], Awaited<ReturnType<typeof createGitContext>>];
 
 export interface ContextOptions {
@@ -41,7 +43,7 @@ export interface ContextOptions {
   updateSettings?: typeof updateFileContextSettings;
   discoverFiles?: typeof discoverProjectFiles;
   createGit?: typeof createGitContext;
-  onChange?(ctx: ExtensionContext, quotes: readonly FileQuote[]): void;
+  onChange?(ctx: ExtensionContext, quotes: readonly QueuedFileQuote[]): void;
 }
 export interface ContextService {
   review(ctx: ExtensionCommandContext): Promise<void>;
@@ -62,7 +64,8 @@ interface ContextOwner {
   getState(): FileContextMenuState;
   saveShortcut: ContextService["saveShortcut"];
   refresh(ctx: ExtensionContext): Promise<void>;
-  consume(ctx: ExtensionContext): FileQuote[];
+  interrupt(ctx: ExtensionContext): void;
+  consume(ctx: ExtensionContext): Promise<BeforeAgentStartEventResult | undefined>;
   release(ctx: ExtensionContext): Promise<void>;
 }
 
@@ -87,7 +90,7 @@ export async function registerFileContext(
 
   function createOwner(context: ExtensionContext): ContextOwner {
     let loadedSettings = initialSettings;
-    let pendingQuotes: PendingQuote[] = [];
+    let pendingQuotes: FileContextMenuQuote[] = [];
     let nextPendingQuoteId = 1;
     const activeSessionManager = context.sessionManager;
     const sessionGeneration = 0;
@@ -106,24 +109,20 @@ export async function registerFileContext(
     let activeExplorerLaunch: { promise: Promise<void> } | undefined;
     let activeReviewLaunch: { promise: Promise<void> } | undefined;
     const updatePendingWidget = (ctx: ExtensionContext) =>
-      (dependencies.onChange ?? publishFilesWidget)(
-        ctx,
-        pendingQuotes.map((item) => item.quote),
-      );
+      (dependencies.onChange ?? publishFilesWidget)(ctx, pendingQuotes);
     const clearPending = (ctx: ExtensionContext) => {
       pendingQuotes = [];
-      nextPendingQuoteId = 1;
       updatePendingWidget(ctx);
     };
-    const validatePending = (quote: FileQuote) => {
-      appendPendingQuote(
-        pendingQuotes.map((item) => item.quote),
-        quote,
-      );
+    const validatePending = (quote: FileQuote, ctx: ExtensionContext) => {
+      if (!ctx.isIdle() || ctx.hasPendingMessages()) {
+        throw new Error("Wait until Pi is idle with no pending messages, then add again");
+      }
+      appendPendingQuote(pendingQuotes, quote);
     };
     const appendPending = (quote: FileQuote, ctx: ExtensionContext) => {
-      validatePending(quote);
-      pendingQuotes = [...pendingQuotes, { id: `quote-${nextPendingQuoteId++}`, quote }];
+      validatePending(quote, ctx);
+      pendingQuotes = [...pendingQuotes, { ...quote, id: `quote-${nextPendingQuoteId++}` }];
       updatePendingWidget(ctx);
     };
     const isCurrentSession = (key: unknown, generation: number) =>
@@ -131,13 +130,6 @@ export async function registerFileContext(
       generation === sessionGeneration &&
       owners.get(activeSessionManager) === runtime &&
       !sessionController.signal.aborted;
-    const menuQuote = ({ id, quote }: PendingQuote): FileContextMenuQuote => ({
-      id,
-      path: quote.path,
-      startLine: quote.startLine,
-      endLine: quote.endLine,
-      text: quote.text,
-    });
     const cancelExplorers = () => {
       for (const explorer of activeExplorers) {
         explorer.controller.abort(new DOMException("File Context explorer closed", "AbortError"));
@@ -205,13 +197,14 @@ export async function registerFileContext(
                     signal: signal ? AbortSignal.any([signal, interactionSignal]) : interactionSignal,
                   }),
                 ),
+              isProjectTrusted: () => ctx.isProjectTrusted(),
               editFile: (path, signal) =>
                 track(
                   editProjectFileInExternalEditor({
                     root: ctx.cwd,
                     projectPath: path,
                     tui,
-                    projectTrusted: ctx.isProjectTrusted(),
+                    isProjectTrusted: () => ctx.isProjectTrusted(),
                     signal: signal ? AbortSignal.any([signal, interactionSignal]) : interactionSignal,
                     isCurrent: () => isCurrentSession(owner, generation) && !interactionSignal.aborted,
                   }),
@@ -219,16 +212,14 @@ export async function registerFileContext(
               gitContext,
               getSelectedContextState: () => ({
                 count: pendingQuotes.length,
-                totalBytes: pendingQuotes.reduce(
-                  (total, item) => total + Buffer.byteLength(item.quote.text, "utf8"),
-                  0,
-                ),
+                requiresConfirmation: pendingQuotes.some((quote) => quote.requiresConfirmation),
+                totalBytes: pendingQuotes.reduce((total, item) => total + Buffer.byteLength(item.text, "utf8"), 0),
                 maximumCount: MAX_PENDING_QUOTES,
                 maximumBytes: MAX_PENDING_QUOTE_BYTES,
                 maximumSnippetLines: MAX_QUOTE_LINES,
                 maximumSnippetBytes: MAX_QUOTE_BYTES,
               }),
-              validateQuote: validatePending,
+              validateQuote: (quote) => validatePending(quote, ctx),
               onAddAndContinue: (quote) => {
                 if (!isCurrentSession(owner, generation) || interactionSignal.aborted) {
                   throw new DOMException("File Context session replaced", "AbortError");
@@ -236,7 +227,7 @@ export async function registerFileContext(
                 appendPending(quote, ctx);
                 try {
                   ctx.ui.notify(
-                    `Added to next prompt context: ${escapeTerminalControls(quote.path)} · lines ${quote.startLine}-${quote.endLine}.`,
+                    `Queued file context: ${escapeTerminalControls(quote.path)} · lines ${quote.startLine}-${quote.endLine}.`,
                     "info",
                   );
                 } catch {
@@ -305,7 +296,7 @@ export async function registerFileContext(
             isCurrent,
             getState: () => {
               if (!isCurrent()) throw new DOMException("File Context session replaced", "AbortError");
-              return { quotes: pendingQuotes.map(menuQuote) };
+              return { quotes: pendingQuotes };
             },
             removeQuote: (id, signal) => {
               if (!isCurrent() || signal.aborted) return { kind: "missing" };
@@ -316,7 +307,7 @@ export async function registerFileContext(
               updatePendingWidget(ctx);
               return {
                 kind: "removed",
-                quote: menuQuote(selected),
+                quote: selected,
                 remaining: pendingQuotes.length,
               };
             },
@@ -337,12 +328,12 @@ export async function registerFileContext(
       review,
       browse: openExplorer,
       getState: () => ({
-        quotes: pendingQuotes.map(menuQuote),
+        quotes: pendingQuotes,
         shortcut: loadedSettings.settings.openShortcut,
         focusShortcut: loadedSettings.settings.focusShortcut ?? null,
         maximumQuotes: MAX_PENDING_QUOTES,
         maximumBytes: MAX_PENDING_QUOTE_BYTES,
-        totalBytes: pendingQuotes.reduce((total, item) => total + Buffer.byteLength(item.quote.text, "utf8"), 0),
+        totalBytes: pendingQuotes.reduce((total, item) => total + Buffer.byteLength(item.text, "utf8"), 0),
         settingsPath,
         settingsInvalidReason: loadedSettings.invalidReason,
       }),
@@ -361,10 +352,37 @@ export async function registerFileContext(
         loadedSettings = refreshed;
         if (refreshed.warning && ctx.hasUI) ctx.ui.notify(escapeTerminalControls(refreshed.warning), "warning");
       },
-      consume: (ctx) => {
-        const quotes = pendingQuotes.map((item) => item.quote);
+      interrupt: (ctx) => {
+        if (!pendingQuotes.length) return;
+        pendingQuotes = pendingQuotes.map((quote) => ({ ...quote, requiresConfirmation: true }));
+        updatePendingWidget(ctx);
+        if (ctx.hasUI)
+          ctx.ui.notify(
+            "Sending without queued file context. Pi will ask before attaching it to a later prompt.",
+            "warning",
+          );
+      },
+      consume: async (ctx) => {
+        const quotes = pendingQuotes;
+        if (!quotes.length || ctx.signal?.aborted) return;
+        if (quotes.some((quote) => quote.requiresConfirmation)) {
+          if (ctx.mode !== "tui" || !ctx.hasUI || !ctx.ui.confirm) return;
+          const signal = AbortSignal.any([sessionController.signal, ...(ctx.signal ? [ctx.signal] : [])]);
+          const confirmed = await ctx.ui.confirm(
+            "Attach queued file context?",
+            `A message skipped this context. Attach ${quotes.length} queued snippet${quotes.length === 1 ? "" : "s"} to this prompt? Choose No to keep the selection for later.`,
+            { signal },
+          );
+          if (
+            confirmed !== true ||
+            signal.aborted ||
+            !isCurrentSession(activeSessionManager, sessionGeneration) ||
+            pendingQuotes !== quotes
+          )
+            return;
+        }
         clearPending(ctx);
-        return quotes;
+        return { message: { customType: "file-context-quotes", content: formatQuoteContext(quotes), display: false } };
       },
       release: async (ctx) => {
         // A menu can be waiting for reload, which itself waits for this shutdown hook.
@@ -407,13 +425,15 @@ export async function registerFileContext(
     (dependencies.onChange ?? publishFilesWidget)(ctx, []);
     await owner.refresh(ctx);
   });
+  pi.on("input", (event, ctx) => {
+    if (!event.streamingBehavior) return;
+    const owner = owners.get(ctx.sessionManager);
+    if (owner && !owner.controller.signal.aborted) owner.interrupt(ctx);
+  });
   pi.on("before_agent_start", (event, ctx) => {
     const owner = owners.get(ctx.sessionManager);
-    if (event.messageType === "custom" || !owner || owner.controller.signal.aborted || !owner.getState().quotes.length)
-      return;
-    return {
-      message: { customType: "file-context-quotes", content: formatQuoteContext(owner.consume(ctx)), display: false },
-    };
+    if (event.messageType === "custom" || !owner || owner.controller.signal.aborted) return;
+    return owner.consume(ctx);
   });
   pi.on("session_shutdown", async (_event, ctx) => {
     const key = ctx.sessionManager;

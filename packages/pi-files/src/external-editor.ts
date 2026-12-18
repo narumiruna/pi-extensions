@@ -17,7 +17,7 @@ export interface EditProjectFileInExternalEditorOptions {
   root: string;
   projectPath: string;
   tui: TUI;
-  projectTrusted: boolean;
+  isProjectTrusted(): boolean;
   signal?: AbortSignal;
   isCurrent?: () => boolean;
   agentDir?: string;
@@ -26,20 +26,24 @@ export interface EditProjectFileInExternalEditorOptions {
 }
 
 export async function editProjectFileInExternalEditor(options: EditProjectFileInExternalEditorOptions): Promise<void> {
-  options.signal?.throwIfAborted();
+  const checkTrust = () => {
+    options.signal?.throwIfAborted();
+    if (!options.isProjectTrusted()) throw new Error("External editing requires project trust");
+  };
+  checkTrust();
   const target = await resolveEditableProjectFile(options.root, options.projectPath, options.signal);
-  options.signal?.throwIfAborted();
+  checkTrust();
   const command =
     options.command ??
     SettingsManager.create(options.root, options.agentDir ?? getAgentDir(), {
-      projectTrusted: options.projectTrusted,
+      projectTrusted: true,
     }).getExternalEditorCommand();
   const [editor, ...editorArgs] = command.trim().split(/\s+/u);
   if (!editor) throw new Error("External editor command is empty");
   assertEditorTargetSafeForPlatform(target);
 
   await withFileMutationQueue(target, async () => {
-    options.signal?.throwIfAborted();
+    checkTrust();
     let stopped = false;
     try {
       options.tui.stop();

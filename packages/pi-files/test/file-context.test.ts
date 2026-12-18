@@ -861,7 +861,9 @@ test("the browser queues exact snapshots and injects all pending quotes only onc
       "2. test/example.test.ts · lines 2-3 · ~8 tokens",
     ]);
 
-    assert.equal(mock.events.get("input"), undefined);
+    const input = { source: "interactive", text: "/skill:explain Explain this", images: [] };
+    for (const hook of mock.events.get("input") ?? []) assert.equal(await hook(input, context.ctx), undefined);
+    assert.deepEqual(input, { source: "interactive", text: "/skill:explain Explain this", images: [] });
     const beforeStart = mock.events.get("before_agent_start")?.[0];
     const injection = await beforeStart?.(
       { prompt: "/skill:explain Explain this", images: [], systemPrompt: "base" },

@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { createTuiHarness } from "@narumitw/pi-tui-kit/testing";
-import { afterAll, afterEach, expect, test } from "vitest";
+import { afterAll, afterEach, expect, test, vi } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
 import type { ScopeMenuOptions } from "../src/scope/menu.js";
 
@@ -289,6 +289,166 @@ test.each(["isIdle", "hasPendingMessages"] as const)(
   },
 );
 
+test.each(["isIdle", "hasPendingMessages"] as const)(
+  "keeps the preview editable when %s prevents adding",
+  async (check) => {
+    const f = await fixture();
+    await writeFile(f.allowed, "first line\nexact snapshot\n");
+    const browsing = f.command("browse");
+    await waitText(f.tui, "File Context · files");
+    f.tui.press("tui.select.confirm");
+    await waitText(f.tui, "Enter add");
+    f.tui.send(" ");
+    f.tui.press("tui.select.down");
+    const original = f.ctx[check];
+    f.ctx[check] = () => check === "hasPendingMessages";
+    f.tui.send("a");
+    expect(f.tui.render().join("\n")).toContain("Wait until Pi is idle");
+    f.tui.press("tui.select.confirm");
+    expect(f.tui.render().join("\n")).toContain("Wait until Pi is idle");
+    expect(f.base.widgets.get("files")).toBeUndefined();
+    f.ctx[check] = original;
+    f.tui.send("a");
+    await waitText(f.tui, "File Context · files");
+    f.tui.press("tui.select.down");
+    f.tui.press("tui.select.confirm");
+    await waitText(f.tui, "Enter add");
+    f.tui.press("tui.select.confirm");
+    await browsing;
+    await writeFile(f.allowed, "replacement\n");
+    expect(await f.emit("before_agent_start", { messageType: "user" })).toMatchObject({
+      message: {
+        content: expect.stringMatching(/first line\nexact snapshot[\s\S]+path="other.txt"[\s\S]+other\n/u),
+      },
+    });
+    expect(await f.emit("before_agent_start", { messageType: "user" })).toBeUndefined();
+  },
+);
+
+test("still inserts a Tab reference while busy without queuing a snapshot", async () => {
+  const f = await fixture();
+  f.ctx.isIdle = () => false;
+  const running = f.command("browse");
+  await waitText(f.tui, "File Context · files");
+  f.tui.press("tui.input.tab");
+  await running;
+  expect(f.base.pastedEditorTexts).toEqual(["@allowed.txt "]);
+  expect(await f.emit("before_agent_start", { messageType: "user" })).toBeUndefined();
+});
+
+test("does not append if a run starts after the preview closes", async () => {
+  const f = await fixture();
+  const browsing = f.command("browse");
+  await waitText(f.tui, "File Context · files");
+  f.tui.press("tui.select.confirm");
+  await waitText(f.tui, "Enter add");
+  f.tui.press("tui.select.confirm");
+  f.ctx.isIdle = () => false;
+  await browsing;
+  expect(f.base.notifications.at(-1)?.message).toContain("Wait until Pi is idle");
+  expect(await f.emit("before_agent_start", { messageType: "user" })).toBeUndefined();
+});
+
+test("requires confirmation only for interrupted selections and never rewrites streaming input", async () => {
+  const f = await fixture();
+  await quote(f);
+  const input = {
+    source: "interactive",
+    text: "explain",
+    images: [{ type: "image", data: "abc" }],
+    streamingBehavior: "followUp",
+  };
+  const original = structuredClone(input);
+  expect(await f.emit("input", input)).toBeUndefined();
+  expect(input).toEqual(original);
+  expect(f.base.notifications.at(-1)?.message).toContain("without");
+  expect(createPendingWidget(f.base.widgets.get("files")).render(120).join("\n")).toContain("confirmation");
+  const confirm = vi.fn(async () => false);
+  f.ctx.ui.confirm = confirm;
+  expect(await f.emit("before_agent_start", { messageType: "custom" })).toBeUndefined();
+  expect(confirm).not.toHaveBeenCalled();
+  expect(
+    await f.emit("before_agent_start", { messageType: "user" }, { ...f.ctx, mode: "json", hasUI: false }),
+  ).toBeUndefined();
+  expect(await f.emit("before_agent_start", { messageType: "user" })).toBeUndefined();
+  expect(confirm).toHaveBeenCalledOnce();
+  confirm.mockResolvedValue(true);
+  expect(JSON.stringify(await f.emit("before_agent_start", { messageType: "user" }))).toContain("exact snapshot");
+  await quote(f);
+  expect(JSON.stringify(await f.emit("before_agent_start", { messageType: "user" }))).toContain("exact snapshot");
+  expect(confirm).toHaveBeenCalledTimes(2);
+});
+
+test.each(["shutdown", "replacement", "abort", "selection"])(
+  "discards a late confirmation after %s",
+  async (change) => {
+    const f = await fixture();
+    await quote(f);
+    await f.emit("input", { source: "interactive", streamingBehavior: "steer" });
+    const answer = Promise.withResolvers<boolean>();
+    const controller = new AbortController();
+    let signal: AbortSignal | undefined;
+    f.ctx.ui.confirm = async (_title, _text, options) => {
+      signal = options?.signal;
+      return answer.promise;
+    };
+    const pending = f.emit("before_agent_start", { messageType: "user" }, { ...f.ctx, signal: controller.signal });
+    expect(signal).toBeDefined();
+    if (change === "shutdown") await f.emit("session_shutdown");
+    else if (change === "replacement") await f.emit("session_start");
+    else if (change === "abort") controller.abort();
+    else await quote(f);
+    if (change !== "selection") expect(signal?.aborted).toBe(true);
+    answer.resolve(true);
+    expect(await pending).toBeUndefined();
+    if (change === "replacement") expect(await f.emit("before_agent_start", { messageType: "user" })).toBeUndefined();
+    if (change === "selection" || change === "abort") {
+      f.ctx.ui.confirm = async () => true;
+      const retry = JSON.stringify(await f.emit("before_agent_start", { messageType: "user" }));
+      expect(retry.match(/exact snapshot/g)).toHaveLength(change === "selection" ? 2 : 1);
+    }
+  },
+);
+
+test("removing interrupted snippets does not require confirmation for newer additions", async () => {
+  const f = await fixture();
+  await quote(f);
+  await f.emit("input", { source: "interactive", streamingBehavior: "steer" });
+  await writeFile(f.allowed, "newer snapshot\n");
+  await quote(f);
+  f.ctx.isIdle = () => false;
+  const review = f.command();
+  await waitText(f.tui, "Manage edit scope");
+  expect(f.tui.render().join("\n")).toContain("Context awaiting confirmation");
+  select(f.tui, "Review queued context");
+  await waitText(f.tui, "Selected context");
+  f.tui.press("tui.select.confirm");
+  await waitText(f.tui, "Review context snippet");
+  f.tui.press("tui.select.confirm");
+  await waitText(f.tui, "Selected context");
+  f.tui.press("ctrl+c");
+  await review;
+  f.ctx.isIdle = () => true;
+  const confirm = vi.fn(async () => false);
+  f.ctx.ui.confirm = confirm;
+  const next = JSON.stringify(await f.emit("before_agent_start", { messageType: "user" }));
+  expect(next).toContain("newer snapshot");
+  expect(next).not.toContain("exact snapshot");
+  expect(confirm).not.toHaveBeenCalled();
+});
+
+test("untrusted preview help distinguishes project trust from historical read-only files", async () => {
+  const f = await fixture();
+  const browsing = f.command("browse");
+  await waitText(f.tui, "File Context · files");
+  f.tui.press("tui.select.confirm");
+  await waitText(f.tui, "Enter add");
+  f.tui.send("?");
+  expect(f.tui.render().join("\n")).toContain("requires project trust");
+  f.tui.press("ctrl+c");
+  await browsing;
+});
+
 test("direct viewing preserves the quote queue and edit scope, including across tree cancellation", async () => {
   const f = await fixture();
   await quote(f);
@@ -439,6 +599,10 @@ test("shows current state, Status, and Help without changing scope or queued con
   const help = f.tui.render().join("\n");
   expect(help).toContain("Context snapshots attach once");
   expect(help).toContain("/files open <path>");
+  expect(help).toContain("Pi's normal link handler");
+  expect(help).toContain("Pi Inline");
+  expect(help).toContain("📄 → Open in window");
+  expect(help).not.toContain("click a project file link");
   expect(help).not.toMatch(/\/(?:file-context|edit-scope|scope)\b/u);
   f.tui.press("tui.select.cancel");
   await waitText(f.tui, "Manage edit scope");
