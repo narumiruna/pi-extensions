@@ -1,5 +1,13 @@
 # @narumitw/pi-files
 
+## 0.5.1
+
+### Patch Changes
+
+- Add snapshots only when Pi is idle with no pending messages. If a steering or follow-up message skips queued context, Pi Files asks before attaching it to a later prompt. External editing now requires project trust. ([#2302](https://github.com/narumiruna/pi-extensions/pull/2302) by [@narumiruna](https://github.com/narumiruna))
+
+  Keep literal filenames and nested Git history aligned with the selected file. Fix navigation in large hunks and additions beginning with `++`. Clarify how to open a file from a fullscreen link.
+
 ## 0.5.0
 
 ### Minor Changes

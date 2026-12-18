@@ -1,5 +1,11 @@
 # @narumitw/pi-inline
 
+## 0.13.1
+
+### Patch Changes
+
+- Restore fullscreen selection highlighting for quotes that end in a zero-width space. A single empty table cell no longer blocks Pi's normal copy command. Copied rectangles still include empty cells. ([#2306](https://github.com/narumiruna/pi-extensions/pull/2306) by [@narumiruna](https://github.com/narumiruna))
+
 ## 0.13.0
 
 ### Minor Changes
