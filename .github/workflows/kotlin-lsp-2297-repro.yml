@@ -19,3 +19,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & "$env:JAVA_HOME_17_X64\bin\java.exe" tools/repros/kotlin-lsp-2297/KotlinLspSeparatorRepro.java
           exit $LASTEXITCODE
+  android-classpath:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Run the original and patched fwcd init scripts
+        shell: pwsh
+        run: ./tools/repros/kotlin-lsp-2297/verify-android.ps1

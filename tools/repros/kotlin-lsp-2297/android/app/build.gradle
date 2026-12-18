@@ -1,0 +1,16 @@
+plugins { id 'com.android.application' version '9.2.1' }
+android {
+    namespace 'example.klsrepro'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'example.klsrepro'
+        minSdk 23
+        targetSdk 36
+    }
+    flavorDimensions += 'edition'
+    productFlavors { demo { dimension 'edition' } }
+}
+dependencies {
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2'
+}
