@@ -26,7 +26,6 @@ export const batteryModule = defineModule({
     if (raw === undefined) return undefined;
     const percentage = Number(raw);
     if (!Number.isFinite(percentage)) return undefined;
-    // Battery thresholds are upper bounds, unlike context-usage display rules.
     const selected = display.reduce<(typeof display)[number] | undefined>(
       (best, rule) =>
         percentage <= rule.threshold && (best === undefined || rule.threshold < best.threshold) ? rule : best,

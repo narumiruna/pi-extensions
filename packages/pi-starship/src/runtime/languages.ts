@@ -70,7 +70,6 @@ export async function collectLanguages(context: CollectorContext): Promise<Mutab
     }
     if (name === "golang" && (context.needs(name, "mod_version") || checkRequirement)) {
       requirement = await readGoRequirement(context);
-      // Pi keeps requirement variables visible, even when the runtime satisfies them.
       if (requirement && context.needs(name, "mod_version")) values.mod_version = requirement;
     }
     if (context.input.signal?.aborted) return {};
@@ -118,7 +117,6 @@ function addEnvironmentValues(context: CollectorContext, name: LanguageName, val
     const pyenv = optionBoolean(context, name, "pyenv_version_name")
       ? optionString(context, name, "pyenv_prefix")
       : safeMetadata(env.PYENV_VERSION);
-    // The false branch retains Pi's existing PYENV_VERSION prefix value.
     if (pyenv !== undefined && context.needs(name, "pyenv_prefix")) values.pyenv_prefix = pyenv;
   }
   if (name === "rust") {
@@ -171,7 +169,6 @@ async function runtimeVersion(context: CollectorContext, name: LanguageName): Pr
         const argv = typeof alternative === "string" ? [alternative] : alternative;
         if (!Array.isArray(argv) || typeof argv[0] !== "string") return undefined;
         const output = await runBounded(context, argv[0], [...argv.slice(1), "--version"]);
-        // Like upstream, the first successful command owns parsing, even when its output is malformed.
         if (output !== undefined) return parseRuntimeVersion(name, output);
       }
       return undefined;
@@ -179,7 +176,6 @@ async function runtimeVersion(context: CollectorContext, name: LanguageName): Pr
   }
   const command = await versionCommand(context, name);
   if (!command || context.input.signal?.aborted) return undefined;
-  // Go otherwise may download a toolchain selected by go.mod before printing its version.
   const commandContext =
     name === "golang"
       ? { ...context, input: { ...context.input, environment: { ...context.input.environment, GOTOOLCHAIN: "local" } } }

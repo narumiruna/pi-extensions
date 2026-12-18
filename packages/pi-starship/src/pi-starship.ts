@@ -256,7 +256,6 @@ export default function piStarship(pi: ExtensionAPI, options: PiStarshipOptions 
       releaseFooter();
       return;
     }
-    // A preview can replace the visible footer, but only applied settings own collectors.
     const collect = Boolean(loaded && !isNativeFooter(loaded));
     if (activeTarget && footerCollecting === collect) return;
     if (activeTarget) releaseFooter();
@@ -326,8 +325,6 @@ export default function piStarship(pi: ExtensionAPI, options: PiStarshipOptions 
             if (!isActiveTarget(target)) return;
             clearDebounce();
             requestRefresh(target, "periodic");
-            // Collectors publish only changed snapshots. The clock is the sole value
-            // that changes without publication; reuse the last render's session data.
             if (!lastRender) return;
             const clock = reachableModuleRequirements(lastRender.config).get("time");
             const range = lastRender.config.modules.time.options.time_range;
@@ -469,8 +466,6 @@ export default function piStarship(pi: ExtensionAPI, options: PiStarshipOptions 
     renderPreview(preview, width, ctx) {
       if (isNativeFooter(preview)) return ["Pi built-in footer"];
       if (runtime.renderPreview) return runtime.renderPreview(preview, width);
-      // Native mode has no custom footer provider. Render the candidate with
-      // session data only; collectors start when a custom footer is installed.
       return wrapFormattedStatusline(
         renderStatusline(
           preview.config,

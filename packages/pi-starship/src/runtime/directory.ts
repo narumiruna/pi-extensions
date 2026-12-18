@@ -4,7 +4,6 @@ import type { CollectorContext, MutableModuleSnapshot } from "./types.js";
 
 const PATH_VARIABLES = ["path", "full_path", "before_root_path", "repo_root"] as const;
 
-/** Collect only requested metadata. Rendering and previews consume this cache. */
 export async function collectDirectory(context: CollectorContext): Promise<MutableModuleSnapshot> {
   const { input } = context;
   if (input.signal?.aborted || !context.needs("directory")) return {};
@@ -23,8 +22,6 @@ export async function collectDirectory(context: CollectorContext): Promise<Mutab
     if (typeof path === "string" && isAbsolute(path)) values.physical_path = path;
   }
   if (needsPermission) {
-    // fs access follows symlinks, so a permission-only format does not need a
-    // physical-path probe. Unknown permissions do not imply read-only status.
     const writable = await context.fs.isWritable?.(input.cwd).catch(() => undefined);
     if (input.signal?.aborted) return {};
     if (typeof writable === "boolean") values.read_only = writable ? "false" : "true";

@@ -6,8 +6,6 @@ const MAX_OUTPUT = 8_192;
 const CACHE_SIZE = 64;
 const patterns = new Map<string, RE2JS | null>();
 
-// RE2 rejects backreferences and lookaround and matches without backtracking.
-// Bound compilation, input, replacement, output, and retained compiled patterns.
 function compile(pattern: string): RE2JS | undefined {
   const sourceLength = pattern.startsWith("^(?:") && pattern.endsWith(")$") ? pattern.length - 6 : pattern.length;
   if (sourceLength > MAX_PATTERN) return undefined;
@@ -38,7 +36,6 @@ export function matchPattern(pattern: string, value: string, full = true): boole
   return full ? matcher.matches() : matcher.find();
 }
 
-/** Rust-style replacement fields: $1, $name, ${name}, and $$ for a literal $. */
 export function replacePattern(pattern: string, value: string, replacement: string, all = false): string | undefined {
   if (value.length > MAX_VALUE || replacement.length > MAX_VALUE) return undefined;
   const compiled = compile(pattern);

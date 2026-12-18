@@ -142,7 +142,6 @@ export function settingsFilePath(agentDir: string): string {
   return join(agentDir, CONFIG_FILE_NAME);
 }
 
-/** No active Starship document: Pi owns the footer. Module defaults remain available for new drafts. */
 export function nativeFooterConfig(settingsPath: string): LoadedStarshipConfig {
   return { config: cloneBuiltInConfig(), source: "built-in", settingsPath, diagnostics: [] };
 }
@@ -693,9 +692,7 @@ export function removeConfigDocumentIfMatches(
   if (quarantinedSavedFile && !pathEntryExists(settingsPath)) {
     try {
       renameSync(quarantinePath, settingsPath);
-    } catch {
-      // Keep the quarantine for recovery when its atomic restoration fails.
-    }
+    } catch {}
   }
   throw new Error(
     `Starship settings changed concurrently; the newer file was preserved. Recovery path: ${quarantinePath}`,
@@ -738,9 +735,7 @@ function atomicWriteConfigDocument(
   } finally {
     try {
       fs.rmSync(tempPath, { force: true });
-    } catch {
-      // Best-effort cleanup must not replace the publication result.
-    }
+    } catch {}
   }
 }
 

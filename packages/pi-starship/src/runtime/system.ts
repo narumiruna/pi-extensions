@@ -39,8 +39,6 @@ async function collectMemory(context: CollectorContext): Promise<Record<string, 
   let stats: MemoryStats | undefined;
   const injected = context.input.systemMemory;
   try {
-    // The injection is a test seam, not an extension setting. No sample is taken
-    // before reachability and cancellation checks in collectSystem().
     stats = injected ? injected() : { total: totalmem(), free: freemem() };
   } catch {
     return undefined;
@@ -51,8 +49,6 @@ async function collectMemory(context: CollectorContext): Promise<Record<string, 
   if (percentage < (optionNumber(context, "memory_usage", "threshold") ?? 75)) return undefined;
   const values: Record<string, string> = { ram: formatUsage(stats.total, stats.free), ram_pct: `${percentage}%` };
   if (context.needs("memory_usage", "swap") || context.needs("memory_usage", "swap_pct")) {
-    // Node's native os API has no swap data. Linux can supply it through this
-    // bounded read; other platforms (or missing/malformed sources) omit swap.
     const swap =
       stats.swap ??
       (injected === undefined && context.input.platform === "linux"
@@ -99,7 +95,6 @@ function parseSwap(source: string | undefined): MemoryStats["swap"] {
 }
 
 async function collectBattery(context: CollectorContext): Promise<Record<string, string> | undefined> {
-  // Linux sysfs only. Do not probe another platform with external commands.
   if (context.input.platform !== "linux" || context.input.signal?.aborted) return undefined;
   let entries: Awaited<ReturnType<CollectorContext["fs"]["readDirectory"]>>;
   try {
@@ -114,7 +109,6 @@ async function collectBattery(context: CollectorContext): Promise<Record<string,
   for (const entry of [...entries].sort((left, right) =>
     left.name < right.name ? -1 : left.name > right.name ? 1 : 0,
   )) {
-    // Reject names rather than normalize them into another filesystem path.
     if (!/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/u.test(entry.name)) continue;
     const source = await readBounded(context, join(POWER_SUPPLY_ROOT, entry.name, "uevent"), MAX_UEVENT_BYTES);
     if (context.input.signal?.aborted) return undefined;
@@ -159,7 +153,6 @@ function parseBattery(source: string | undefined): BatteryStats | undefined {
     const chargeFull = number("CHARGE_FULL");
     const voltage = number("VOLTAGE_MIN_DESIGN") ?? number("VOLTAGE_NOW");
     if (charge === undefined || chargeFull === undefined || voltage === undefined || voltage <= 0) return undefined;
-    // Both branches use micro-watt-hours so different battery types can be weighted together.
     energy = charge * (voltage / 1_000_000);
     full = chargeFull * (voltage / 1_000_000);
   }
@@ -181,8 +174,6 @@ function parseBattery(source: string | undefined): BatteryStats | undefined {
 function mergeBatteryStates(states: ReadonlySet<BatteryState>): BatteryState {
   if (states.has("charging")) return "charging";
   if (states.has("discharging")) return "discharging";
-  // An ambiguous full/empty combination must remain unknown even when a later
-  // battery is full; aggregation must not depend on power-supply naming order.
   if (states.has("full") && states.has("empty")) return "unknown";
   if (states.has("full")) return "full";
   if (states.has("empty")) return "empty";

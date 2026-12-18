@@ -127,9 +127,7 @@ async function collectOpenstack(context: CollectorContext): Promise<Record<strin
         const selected = clouds && Object.hasOwn(clouds, cloud) && isRecord(clouds[cloud]) ? clouds[cloud] : undefined;
         const auth = isRecord(selected?.auth) ? selected.auth : undefined;
         project = safeMetadata(auth?.project_name);
-      } catch {
-        // Malformed YAML is ignored.
-      }
+      } catch {}
     }
   }
   const values: Record<string, string> = {

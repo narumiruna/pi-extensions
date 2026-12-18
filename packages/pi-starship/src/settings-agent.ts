@@ -6,16 +6,13 @@ import { Agent } from "@earendil-works/pi-agent-core";
 import { type ExtensionCommandContext, truncateHead } from "@earendil-works/pi-coding-agent";
 import type { SettingsDraft } from "./settings-draft.js";
 
-/** Source modules and generated dist/chunks modules resolve the same installed resources. */
 export function starshipPackageRoot(moduleUrl = import.meta.url): string {
   let directory = dirname(fileURLToPath(moduleUrl));
   while (true) {
     try {
       if (JSON.parse(readFileSync(join(directory, "package.json"), "utf8")).name === "@narumitw/pi-starship")
         return directory;
-    } catch {
-      /* Continue to the owning package, never to a guessed user path. */
-    }
+    } catch {}
     const parent = dirname(directory);
     if (parent === directory) throw new Error("The installed pi-starship configuration skill could not be located");
     directory = parent;
@@ -27,8 +24,6 @@ export function createSettingsAgent(ctx: ExtensionCommandContext, draft: Setting
   const skillDirectory = join(packageRoot, "skills/configure-pi-starship");
   const skill = readFileSync(join(skillDirectory, "SKILL.md"), "utf8");
   const streamSimple = ctx.modelRegistry.streamSimple.bind(ctx.modelRegistry);
-  // Agent owns only this in-memory transcript. Parent registry streaming preserves request-time
-  // credentials, custom providers, and header transforms without a second credential store.
   return new Agent({
     initialState: {
       model: ctx.model,

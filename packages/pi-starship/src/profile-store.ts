@@ -141,7 +141,6 @@ function checkedDirectory(path: string, create = false): boolean {
     }
     if (!stat) return false;
     if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error(`Not a safe directory: ${current}`);
-    // Persist each new ancestor's directory entry, including a previously absent agent directory.
     if (created) flushDirectory(dirname(current));
   }
   return true;
@@ -213,7 +212,6 @@ export function readProfile(settingsPath: string, name: string): ProfileDocument
   });
 }
 
-/** Reject a removed, replaced, or edited profile before applying its reviewed snapshot. */
 export function assertProfileUnchanged(settingsPath: string, expected: ProfileDocument): void {
   assertExpected(readProfile(settingsPath, expected.name), expected);
 }
@@ -283,9 +281,7 @@ function mutate<T>(settingsPath: string, operation: () => T): T {
   return result;
 }
 
-/** Conservative Unicode caseless key, including expansions such as ß -> ss and final sigma. */
 function collisionKey(name: string): string {
-  // A second pass includes uppercase sharp S (ẞ -> ß -> ss).
   return name.normalize("NFC").toUpperCase().toLowerCase().toUpperCase().toLowerCase().normalize("NFC");
 }
 
@@ -331,8 +327,6 @@ function assertExpected<T extends Document>(current: T, expected: T): void {
 }
 
 function flushDirectory(path: string): void {
-  // Windows does not support opening/fsyncing directories through this API.
-  // File flushing still applies; directory-entry crash durability is POSIX-only.
   if (process.platform === "win32") return;
   checkedDirectory(path);
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_DIRECTORY);
@@ -351,7 +345,6 @@ function flushMutation(directory: string, path: string): void {
   }
 }
 
-/** Published files are never removed on a subsequent flush/read failure. */
 function publish(directory: string, filename: string, bytes: Buffer, beforeRename: () => void): void {
   const temporary = join(directory, `.tmp-${randomUUID()}`);
   const fd = openSync(
@@ -451,7 +444,6 @@ export function renameProfile(
     const current = readProfile(settingsPath, name);
     assertExpected(current, expected);
     if (current.name === normalized) return current;
-    // Explicitly reject case-only renames rather than depending on filesystem case behavior.
     if (collisionKey(current.name) === collisionKey(normalized))
       throw new Error("Case-only profile rename is not supported");
     const directory = profileDirectory(settingsPath);
@@ -534,7 +526,6 @@ export function listHistory(settingsPath: string): HistoryDocument[] {
   );
 }
 
-/** Return only after file AND directory fsync. Keep recovery bytes even if a later operation fails. */
 export function archiveConfigDocument(settingsPath: string, rawDocument: string | Buffer): ArchiveReference {
   const bytes = typeof rawDocument === "string" ? encodeDocument(rawDocument) : Buffer.from(rawDocument);
   return mutate(settingsPath, () => {

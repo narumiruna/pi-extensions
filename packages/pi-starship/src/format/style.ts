@@ -184,8 +184,6 @@ function applyModifier(style: TextStyle, token: string): boolean {
 }
 
 export function parseColor(token: string, palette: ColorPalette = {}): ColorSpec | undefined {
-  // Legacy style lookups lowercase palette names, including names that now look
-  // like Pi references. Palette values remain direct colors, never aliases.
   const paletteKey = token.toLowerCase();
   const paletteValue = Object.hasOwn(palette, paletteKey) ? palette[paletteKey] : undefined;
   if (paletteValue !== undefined) return parseColor(normalizeColorToken(paletteValue), {});
@@ -291,8 +289,6 @@ function themeColorAnsi(
   trueColor: boolean,
   themeColors: ThemeColors | undefined,
 ): string {
-  // Non-UI callers (for example, plain module inspection and width measurement)
-  // need no active theme. Keep the renderer pure and omit unresolved colors.
   if (color?.kind !== "theme" || !themeColors) return "";
   const mode = trueColor ? "truecolor" : "256color";
   return (background ? backgroundAnsi : foregroundAnsi)(themeColors[color.role], mode);

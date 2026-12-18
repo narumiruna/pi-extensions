@@ -28,7 +28,6 @@ function languageModule<const Name extends string>(definition: {
     },
     ...(definition.requirementStyle
       ? {
-          // Opt in to requirement styling without changing existing output or symbol-only work.
           styleDefaults: { not_capable_style: "none" },
           fallbackStyle: true,
           resolveStyleVariables: ({ runtime, style, styles }: ModuleStyleContext) => ({

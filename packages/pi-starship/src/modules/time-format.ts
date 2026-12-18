@@ -20,18 +20,10 @@ interface TimeOptions {
   time_range?: unknown;
 }
 
-// Only the latest configured zone is retained. The default local clock does not
-// construct an Intl formatter, and no timer or filesystem operation is used here.
 let cachedZone: { name: string; formatter: Intl.DateTimeFormat } | undefined;
 
-/**
- * Supported strftime tokens: %% %H %I %M %S %p %P %R %T %r %Y %m %d %F %z %:z.
- * Other directives, flags, and formats over 256 characters fall back to the
- * minutes-only Pi default. An empty format selects that default as well.
- */
 export function formatClockTime(now: Date, options: TimeOptions): string | undefined {
   if (!Number.isFinite(now.getTime())) return undefined;
-  // Starship gates visibility against local wall time, not the output zone.
   if (!isInsideTimeRange(now, options.time_range)) return undefined;
   const fallback = options.use_12hr === true ? "%I:%M %p" : "%H:%M";
   const format = validTimeFormat(options.time_format) ? options.time_format : fallback;
@@ -52,7 +44,6 @@ export function formatClockTime(now: Date, options: TimeOptions): string | undef
     "%P": period.toLowerCase(),
     "%R": `${hours}:${minutes}`,
     "%T": `${hours}:${minutes}:${seconds}`,
-    // Jiff's %r uses an unpadded 12-hour value.
     "%r": `${hour12}:${minutes}:${seconds} ${period}`,
     "%Y": parts.year.toString().padStart(4, "0"),
     "%m": pad(parts.month),
@@ -73,13 +64,6 @@ export function validTimeFormat(format: unknown): format is string {
   );
 }
 
-/**
- * Range endpoints use HH:MM, HH:MM:SS, or HH:MM:SS.sss (1–3 fractional
- * digits). Each endpoint is optional. Invalid endpoints are ignored separately;
- * a missing or repeated hyphen disables the gate. Endpoints are exclusive,
- * including equal endpoints, which exclude only that exact local wall time.
- * Inputs over 64 characters disable the gate.
- */
 export function isInsideTimeRange(now: Date, range: unknown): boolean {
   if (typeof range !== "string" || range.length > MAX_TIME_RANGE_LENGTH) return true;
   const endpoints = range.split("-");
@@ -103,10 +87,6 @@ function parseRangeEndpoint(value: string): number | undefined {
   return ((hour * 60 + minute) * 60 + second) * 1_000 + Number((match[4] ?? "").padEnd(3, "0"));
 }
 
-// Zones are local, UTC, or an Intl-supported Area/Zone identifier. Numeric
-// offsets allow an optional sign, 1–2 integer digits, and an optional 1–6 digit
-// fraction, strictly between -24 and 24, truncated to seconds. Inputs over 128 characters
-// and all other syntax fall back to local time.
 function clockParts(now: Date, zone: unknown): ClockParts {
   if (typeof zone !== "string" || zone === "local" || zone.length > MAX_TIME_ZONE_LENGTH) return localParts(now);
   if (/^[+-]?\d{1,2}(?:\.\d{1,6})?$/u.test(zone)) {

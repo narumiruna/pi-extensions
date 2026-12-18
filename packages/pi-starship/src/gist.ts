@@ -24,9 +24,7 @@ export function gistId(value: string): string {
       match?.[1]
     )
       return match[1];
-  } catch {
-    // Report one fixed error without echoing untrusted input.
-  }
+  } catch {}
   throw new Error("Enter a github.com Gist ID or https://gist.github.com/<owner>/<id> URL.");
 }
 

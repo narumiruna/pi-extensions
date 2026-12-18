@@ -14,7 +14,6 @@ import type {
 } from "../types.js";
 
 const GIT_TIMEOUT_MS = 3_000;
-// Bound complete porcelain records and repository metadata; omit larger footer replies in full.
 const MAX_GIT_OUTPUT_BYTES = 64 * 1024;
 
 export interface ReadGitSnapshotOptions {
@@ -43,7 +42,6 @@ export async function readGitSnapshot(
     "--show-stash",
     "--untracked-files=normal",
   ];
-  // Upstream's status control ignores dirt inside submodules, not changed gitlinks.
   if (options.statusIgnoreSubmodules) statusArgs.push("--ignore-submodules=dirty");
   const statusPromise = run(statusArgs);
   const metadataPromise = run([

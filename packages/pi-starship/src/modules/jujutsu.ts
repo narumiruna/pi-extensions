@@ -191,8 +191,6 @@ function parseBookmark(raw: unknown): { name: string; remote?: string; diverged:
     typeof raw.diverged !== "boolean"
   )
     return undefined;
-  // Transport raw fields, not JJ revset display labels: @, quotes and trailing *
-  // can be literal name characters. Sanitize before filtering and truncation.
   const remote = sanitizeTerminalText(raw.remote);
   return { name: sanitizeTerminalText(raw.name), remote: remote || undefined, diverged: raw.diverged };
 }

@@ -51,7 +51,6 @@ export async function showSettingsAgentChat(
     const pendingChat = activeChat;
     closing = (async () => {
       try {
-        // Shutdown must join terminal teardown, not only the model request.
         await Promise.all([agent?.waitForIdle(), pendingChat]);
       } finally {
         agent?.reset();
@@ -137,8 +136,6 @@ export async function showSettingsAgentChat(
       await cleanup();
     } finally {
       unregister?.();
-      // Hard cancellation ends the command owner, not its session. Clear the owned
-      // preview even after Ctrl+C, but never redraw a replaced or shut-down session.
       if (base.isSessionCurrent?.() ?? base.isCurrent()) options.preview?.(undefined, ctx);
     }
   }

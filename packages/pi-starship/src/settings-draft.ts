@@ -33,7 +33,6 @@ export interface SettingsDraftOptions {
   onPreview(loaded: LoadedStarshipConfig): void;
 }
 
-/** Private file tools; the active settings path is only an immutable read snapshot. */
 export function createSettingsDraft(options: SettingsDraftOptions) {
   if (options.baseline && options.baseline.length > MAX_DRAFT_BYTES)
     throw new Error("The settings draft exceeds 64 KiB");
@@ -143,7 +142,6 @@ export function createSettingsDraft(options: SettingsDraftOptions) {
     try {
       const stat = fstatSync(fd);
       if (!stat.isFile() || stat.nlink !== 1) throw new Error("The owned draft is not a private regular file");
-      // Keep validation and preview in the core tool's mutation queue, without an await boundary.
       valid = undefined;
       ftruncateSync(fd, 0);
       writeFileSync(fd, text);
@@ -193,8 +191,6 @@ export function createSettingsDraft(options: SettingsDraftOptions) {
     "Replace only the owned pi-starship TOML draft, up to 64 KiB. The host validates and previews it. Invalid text stays in the draft and returns an error for repair. Never writes the active settings file.";
   edit.description +=
     " Only the owned pi-starship TOML draft is editable. The host validates and previews the result; invalid text stays in the draft for repair. Never changes active settings.";
-  // The outer queue includes reads and result diagnostics. Core mutators retain their
-  // own file-path queue; a distinct directory key avoids recursive queue admission.
   const ordered = <T>(operation: () => Promise<T>) =>
     withFileMutationQueue(directory, async () => {
       assertCurrent();
