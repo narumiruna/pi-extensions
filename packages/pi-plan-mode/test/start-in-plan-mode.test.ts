@@ -111,6 +111,36 @@ test.each(["rpc", "print"])("%s blocks prompts and tools after failed activation
   assert.equal((await session.edit())?.block, mode === "rpc" ? true : undefined);
 });
 
+test.each(["start", "exit"])("losing a helper before the first prompt blocks input until /plan %s", async (command) => {
+  vi.stubEnv("PI_PLAN_MODE", "1");
+  const session = setup();
+  const tools = session.mock.rawPi.getActiveTools();
+  await session.start("new");
+  assert.equal(session.context.statuses.get("plan-mode"), "plan active");
+  session.mock.rawPi.setActiveTools(tools.filter((name) => name !== "plan_mode_question"));
+
+  assert.deepEqual(await session.input(), { action: "handled" });
+  assert.equal((await session.edit())?.block, true);
+  assert.equal(restorePlanModeState(session.manager.getBranch(), STATE_TYPE).startupPending, true);
+  session.mock.rawPi.setActiveTools(tools);
+  assert.deepEqual(await session.input(), { action: "handled" });
+  await session.command(command);
+  assert.equal(await session.input(), undefined);
+  assert.equal((await session.edit())?.block, command === "start" ? true : undefined);
+});
+
+test("failed first-prompt restoration still blocks input if the pending state cannot be saved", async () => {
+  vi.stubEnv("PI_PLAN_MODE", "1");
+  const session = setup();
+  await session.start("new");
+  session.mock.rawPi.setActiveTools(["edit"]);
+  session.mock.rawPi.appendEntry = () => {
+    throw new Error("Cannot save session");
+  };
+  assert.deepEqual(await session.input(), { action: "handled" });
+  assert.equal((await session.edit())?.block, true);
+});
+
 test("failed persistence and notifications cannot admit a prompt after a failed start", async () => {
   vi.stubEnv("PI_PLAN_MODE", "1");
   const session = setup();
@@ -140,6 +170,7 @@ test("a clear-on-start handoff without runtime overrides cancels automatic Plan 
       withSession: (ctx: unknown) => Promise<void>;
     }) => {
       await session.start("new");
+      session.mock.rawPi.setActiveTools(["read", "edit", "write"]);
       await options.setup(session.manager);
       await options.withSession({ ...(session.context.ctx as object), sendUserMessage: session.input });
       return { cancelled: false };

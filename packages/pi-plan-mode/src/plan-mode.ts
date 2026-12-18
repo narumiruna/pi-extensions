@@ -1051,15 +1051,13 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
   else pi.on("context", transformPlanContext);
 
   pi.on("input", async (event, ctx) => {
-    refreshStateForFirstPrompt(ctx);
-    if (state.startupPending) {
-      try {
-        ctx.ui.notify(STARTUP_BLOCKED_MESSAGE, "error");
-      } catch {
-        return { action: "handled" };
-      }
-      return { action: "handled" };
+    try {
+      refreshStateForFirstPrompt(ctx);
+      if (state.startupPending) ctx.ui.notify(STARTUP_BLOCKED_MESSAGE, "error");
+    } catch (error) {
+      if (!state.startupPending) throw error;
     }
+    if (state.startupPending) return { action: "handled" };
     const waitsForRuntimeAdmission =
       activeImplementationRuntimeApplication?.sessionManager === ctx.sessionManager ||
       pendingRuntimeAdmissionSession === ctx.sessionManager;
@@ -2147,7 +2145,17 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
     const restoredState = restorePlanModeState(branch, STATE_ENTRY_TYPE);
     statePersistence.restore(restoredState);
     restoreModeContractTracking(branch, restoredState);
-    if (!installRestoredState(restoredState, ctx)) return;
+    const previousState = state;
+    let installed = false;
+    try {
+      installed = installRestoredState(restoredState, ctx);
+    } finally {
+      if (!installed && previousState.enabled && restoredState.enabled) {
+        state = previousState;
+        rollbackNewActivation({ enabled: false, awaitingAction: false, startupPending: true }, ctx);
+      }
+    }
+    if (!installed) return;
     implementationRetention.restore(state.activeImplementation);
     updateUi(ctx);
   }

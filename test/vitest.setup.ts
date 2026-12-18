@@ -7,6 +7,7 @@ const testRoot = process.env.PI_CODING_AGENT_DIR;
 if (!testRoot) throw new Error("Vitest global setup did not provide PI_CODING_AGENT_DIR");
 const testAgentDir = mkdtempSync(path.join(testRoot, "agent-"));
 process.env.PI_CODING_AGENT_DIR = testAgentDir;
+delete process.env.PI_PLAN_MODE;
 
 afterAll(() => {
   process.env.PI_CODING_AGENT_DIR = testRoot;

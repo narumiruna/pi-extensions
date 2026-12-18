@@ -56,7 +56,7 @@ Pi accepts `1`, `true`, `yes`, and `on`, ignoring case and surrounding spaces.
 This applies to new sessions, including the first session in a process. Resuming, forking, or reloading keeps the saved mode.
 **Start fresh and implement** still runs in Normal mode.
 
-If automatic startup fails, Pi blocks prompts instead of running them in Normal mode.
+If Plan mode fails to start or loses a required helper during the first prompt check, Pi blocks the prompt instead of running it in Normal mode.
 Fix the reported problem and run `/plan start`, or cancel with `/plan exit`. Then resend the prompt.
 
 ## 💬 Commands
