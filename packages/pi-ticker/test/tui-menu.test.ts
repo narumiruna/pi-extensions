@@ -6,13 +6,13 @@ import {
   Key,
   KeybindingsManager,
   matchesKey,
-  type OverlayHandle,
   setKeybindings,
   TUI_KEYBINDINGS,
   TuiAltScreen,
   visibleWidth,
 } from "@earendil-works/pi-tui";
-import { createTuiHarness, FullscreenTerminal, fullscreenMounted } from "@narumitw/pi-tui-kit/testing";
+import type { CustomInteractionComponent } from "@narumitw/pi-tui-kit";
+import { createTuiHarness, FullscreenTerminal } from "@narumitw/pi-tui-kit/testing";
 import { test, vi } from "vitest";
 import type { TickerMenuOptions } from "../src/menu.js";
 import { showTickerTuiMenu } from "../src/tui-menu.js";
@@ -605,40 +605,38 @@ test.each([
   setKeybindings(keybindings);
   const terminal = new FullscreenTerminal();
   const host = new TuiAltScreen(terminal);
-  let component: (Component & { waitForPending?(): Promise<void> }) | undefined;
-  let close: (() => void) | undefined;
+  const mounted = Promise.withResolvers<CustomInteractionComponent>();
   const ctx = {
     mode: "tui",
     hasUI: true,
     ui: {
       notify() {},
-      custom: (factory: (...args: unknown[]) => Promise<Component>) =>
-        new Promise((resolve) => {
-          close = () => resolve(undefined);
-          void factory(host, { fg: (_color: string, text: string) => text }, keybindings, (value: unknown) => {
-            handle?.hide();
-            resolve(value);
-          }).then((created) => {
-            component = created;
-            handle = host.showOverlay(created);
-          });
-          let handle: OverlayHandle | undefined;
-        }),
+      custom: async (factory: (...args: unknown[]) => Promise<CustomInteractionComponent>) => {
+        const closed = Promise.withResolvers<unknown>();
+        const theme = { fg: (_color: string, text: string) => text };
+        const component = await factory(host, theme, keybindings, closed.resolve);
+        const handle = host.showOverlay(component);
+        mounted.resolve(component);
+        return closed.promise.finally(() => handle.hide());
+      },
     },
   } as unknown as ExtensionCommandContext;
   host.start();
   const state = createOptions(["NVDA", "AAPL"]);
   const running = showTickerTuiMenu(ctx, state.options);
   try {
-    await fullscreenMounted();
-    const hints = component?.render(100).at(-1) ?? "";
+    const component = await Promise.race([mounted.promise, running]);
+    assert.ok(component, "Ticker menu closed before mounting");
+    assert.equal(host.getFocusedComponent(), component);
+    const hints = component.render(100).at(-1);
+    assert.ok(hints);
     assert.equal(hints.includes("shift+down move down"), reorders);
     terminal.input(SHIFT_DOWN);
-    await component?.waitForPending?.();
+    assert.equal(host.getFocusedComponent() === component, reorders);
+    await component.waitForPending?.();
     assert.deepEqual(state.symbols, reorders ? ["AAPL", "NVDA"] : ["NVDA", "AAPL"]);
   } finally {
     state.controller.abort();
-    close?.();
     await running;
     host.stop({ preserveScreen: true });
     setKeybindings(previous);
