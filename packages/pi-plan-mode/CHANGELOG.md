@@ -1,5 +1,11 @@
 # @narumitw/pi-plan-mode
 
+## 0.67.0
+
+### Minor Changes
+
+- Start a new session in Plan mode when the host exports `PI_PLAN_MODE=1`, so the first turn already runs under the read-only Plan contract. ([#2299](https://github.com/narumiruna/pi-extensions/pull/2299) by [@narumiruna](https://github.com/narumiruna))
+
 ## 0.66.3
 
 ### Patch Changes

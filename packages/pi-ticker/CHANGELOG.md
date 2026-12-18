@@ -1,5 +1,11 @@
 # @narumitw/pi-ticker
 
+## 0.1.18
+
+### Patch Changes
+
+- Stop advertising or handling a reorder shortcut that fullscreen Pi consumes for host search. ([#2298](https://github.com/narumiruna/pi-extensions/pull/2298) by [@chiliec](https://github.com/chiliec))
+
 ## 0.1.17
 
 ### Patch Changes
