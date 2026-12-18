@@ -118,15 +118,12 @@ export async function startFreshImplementationSession(
         startedAt: Date.now(),
         retention: request.retention,
       };
-  const destinationState: PlanModeState | undefined =
-    activeImplementation || pendingImplementationRuntime
-      ? {
-          enabled: false,
-          awaitingAction: false,
-          ...(activeImplementation ? { activeImplementation } : {}),
-          ...(pendingImplementationRuntime ? { pendingImplementationRuntime } : {}),
-        }
-      : undefined;
+  const destinationState: PlanModeState = {
+    enabled: false,
+    awaitingAction: false,
+    ...(activeImplementation ? { activeImplementation } : {}),
+    ...(pendingImplementationRuntime ? { pendingImplementationRuntime } : {}),
+  };
   const handoff = usesConversationHistory
     ? formatTransferredPlanPrompt(request.plan, true)
     : formatImplementationHandoff(request.plan);
@@ -149,9 +146,7 @@ export async function startFreshImplementationSession(
             contract.display,
             contract.details,
           );
-          if (destinationState) {
-            sessionManager.appendCustomEntry(request.stateEntryType, destinationState);
-          }
+          sessionManager.appendCustomEntry(request.stateEntryType, destinationState);
         } catch (error: unknown) {
           setupError = safeErrorDetail(error);
         }

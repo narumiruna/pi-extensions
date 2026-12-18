@@ -7,7 +7,7 @@
 `/plan start` activates Plan mode without sending a model message.
 `/plan <prompt>` starts with an initial planning message, or sends an ordinary follow-up when already active.
 Only the exact argument `start` selects direct activation; `/plan start a migration` is a planning prompt.
-There is no startup flag; run `/plan start` after Pi launches.
+To start a new session in Plan mode before the first prompt, set [`PI_PLAN_MODE`](../README.md#starting-in-plan-mode) when you launch Pi. There is no startup flag.
 
 Before starting, `/plan tools` or **Choose tools, then start…** stages a session-specific tool policy.
 **Done — start with this policy** stores the selection and starts Plan mode.

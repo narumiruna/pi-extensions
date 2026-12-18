@@ -46,17 +46,18 @@ Answer the planner's questions, then review the whole plan before choosing how t
 
 ### Starting in Plan mode
 
-`/plan start` and `/plan <prompt>` switch an already running session. A host that launches one Pi process
-per session — Paseo, for example — can decide Plan mode up front instead: export `PI_PLAN_MODE=1` when it
-starts Pi, and the new session begins in Plan mode, so even the first turn runs read-only.
+To protect project files before the first prompt, set `PI_PLAN_MODE` when you launch Pi:
 
 ```bash
 PI_PLAN_MODE=1 pi
 ```
 
-`1`, `true`, `yes`, and `on` all enable it. The variable only affects a **new** session: resuming,
-forking, and reloading keep the state saved in the session, and once the session exists the usual
-`/plan` commands take over.
+Pi accepts `1`, `true`, `yes`, and `on`, ignoring case and surrounding spaces.
+This applies to new sessions, including the first session in a process. Resuming, forking, or reloading keeps the saved mode.
+**Start fresh and implement** still runs in Normal mode.
+
+If automatic startup fails, Pi blocks prompts instead of running them in Normal mode.
+Fix the reported problem and run `/plan start`, or cancel with `/plan exit`. Then resend the prompt.
 
 ## 💬 Commands
 

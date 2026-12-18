@@ -1,59 +1,159 @@
 import assert from "node:assert/strict";
-import { afterEach, test } from "vitest";
+import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { afterEach, test, vi } from "vitest";
+import { startFreshImplementationSession } from "../src/fresh-implementation.js";
+import { latestModeContract } from "../src/mode-contract.js";
 import planMode from "../src/plan-mode.js";
+import { restorePlanModeState } from "../src/state.js";
 import { createMockContext, createMockPi } from "./support.js";
 
-function setup() {
+const STATE_TYPE = "plan-mode-state";
+
+function setup(mode = "rpc") {
+  const manager = SessionManager.inMemory();
+  manager.appendModelChange("fixture", "test");
+  manager.appendThinkingLevelChange("low");
   const mock = createMockPi({ activeTools: ["read", "bash", "edit", "write"] });
+  mock.rawPi.appendEntry = (type, data) => manager.appendCustomEntry(type, data);
   planMode(mock.pi, { readSettings: async () => ({ kind: "missing" as const }) });
-  const context = createMockContext();
+  const abort = vi.fn();
+  const context = createMockContext({ sessionManager: manager, mode, abort });
+  const emit = async (name: string, event: unknown) => mock.events.get(name)?.[0]?.(event, context.ctx);
   return {
     mock,
     context,
-    start: (reason: string) => mock.events.get("session_start")?.[0]?.({ reason }, context.ctx),
+    manager,
+    abort,
+    emit,
+    start: (reason: string) => emit("session_start", { reason }),
+    command: (args: string) => mock.commands.get("plan")?.handler(args, context.ctx),
+    input: (text = "hello") => emit("input", { text, source: "extension" }),
+    edit: async () =>
+      (await emit("tool_call", { toolName: "edit", input: { path: "notes.md" } })) as { block: boolean } | undefined,
   };
 }
 
 afterEach(() => {
-  delete process.env.PI_PLAN_MODE;
+  vi.unstubAllEnvs();
 });
 
-test("PI_PLAN_MODE starts a new session in Plan mode", async () => {
-  process.env.PI_PLAN_MODE = "1";
-  const { mock, context, start } = setup();
-
-  await start("new");
-
-  assert.ok(
-    context.notifications.some((notification) => notification.message.startsWith("Plan mode enabled")),
-    "the session should announce that Plan mode is active",
-  );
-  const blocked = (await mock.events.get("tool_call")?.[0]?.(
-    { toolName: "edit", input: { path: "notes.md", content: "hi" } },
-    context.ctx,
-  )) as { block?: boolean } | undefined;
-  assert.equal(blocked?.block, true, "the first turn must already be read-only");
+test.each([
+  ["startup", "1"],
+  ["startup", "  TrUe "],
+  ["new", "yes"],
+  ["new", "ON"],
+])("%s with PI_PLAN_MODE=%s protects the first turn", async (reason, value) => {
+  vi.stubEnv("PI_PLAN_MODE", value);
+  const session = setup();
+  await session.start(reason);
+  assert.ok(session.context.notifications.some(({ message }) => message.startsWith("Plan mode enabled")));
+  assert.equal(await session.input(), undefined);
+  assert.equal((await session.edit())?.block, true);
+  await session.command("exit");
+  assert.equal(await session.edit(), undefined);
 });
 
-test("PI_PLAN_MODE leaves resumed sessions to their saved state", async () => {
-  process.env.PI_PLAN_MODE = "1";
-  const { context, start } = setup();
-
-  await start("startup");
-
-  assert.equal(
-    context.notifications.some((notification) => notification.message.startsWith("Plan mode enabled")),
-    false,
-  );
+test.each([undefined, "0", "false", "unknown"])("PI_PLAN_MODE=%s leaves a new session unchanged", async (value) => {
+  vi.stubEnv("PI_PLAN_MODE", value);
+  const session = setup();
+  await session.start("new");
+  assert.equal(await session.edit(), undefined);
+  assert.deepEqual(session.mock.sentMessages, []);
 });
 
-test("Plan mode does not start without PI_PLAN_MODE", async () => {
-  const { context, start } = setup();
+test.each(["resume", "fork", "reload"])("PI_PLAN_MODE does not override %s", async (reason) => {
+  vi.stubEnv("PI_PLAN_MODE", "1");
+  const session = setup();
+  await session.start(reason);
+  assert.equal(await session.edit(), undefined);
+});
 
-  await start("new");
+test("startup preserves existing conversations and explicit Plan state even before the first message", async () => {
+  vi.stubEnv("PI_PLAN_MODE", "1");
+  for (const existing of ["conversation", "saved plan"]) {
+    const session = setup();
+    if (existing === "conversation") {
+      session.manager.appendMessage({ role: "user", content: "existing", timestamp: 1 });
+    } else {
+      session.manager.appendCustomEntry(STATE_TYPE, {
+        enabled: false,
+        savedPlan: { plan: "Saved plan", source: "plan_mode_complete" },
+      });
+    }
+    const before = session.manager.getBranch();
+    await session.start("startup");
+    assert.equal(await session.edit(), undefined);
+    assert.deepEqual(session.manager.getBranch(), before);
+  }
+});
 
-  assert.equal(
-    context.notifications.some((notification) => notification.message.startsWith("Plan mode enabled")),
-    false,
-  );
+test.each(["rpc", "print"])("%s blocks prompts and tools after failed activation until retry or exit", async (mode) => {
+  vi.stubEnv("PI_PLAN_MODE", "1");
+  const session = setup(mode);
+  const tools = session.mock.rawPi.getActiveTools();
+  session.mock.rawPi.setActiveTools(["read", "edit", "write"]);
+  const start = session.start("new");
+  if (mode === "print") await assert.rejects(start, /plan_mode_question/);
+  else await start;
+  assert.deepEqual(await session.input(), { action: "handled" });
+  assert.equal((await session.edit())?.block, true);
+  await session.emit("agent_start", {});
+  assert.equal(session.abort.mock.calls.length, 1);
+  await session.start("reload");
+  assert.deepEqual(await session.input(), { action: "handled" });
+  if (mode === "rpc") {
+    session.mock.rawPi.setActiveTools(tools);
+    await session.command("start");
+  } else {
+    await session.command("exit");
+  }
+  assert.equal(await session.input(), undefined);
+  assert.equal((await session.edit())?.block, mode === "rpc" ? true : undefined);
+});
+
+test("failed persistence and notifications cannot admit a prompt after a failed start", async () => {
+  vi.stubEnv("PI_PLAN_MODE", "1");
+  const session = setup();
+  session.mock.rawPi.setActiveTools(["edit"]);
+  session.mock.rawPi.appendEntry = () => {
+    throw new Error("Cannot save session");
+  };
+  await assert.rejects(session.start("new"), /Cannot save session/);
+  const { ui } = session.context.ctx as { ui: { notify: () => void } };
+  ui.notify = () => {
+    throw new Error("Cannot notify");
+  };
+  assert.deepEqual(await session.input(), { action: "handled" });
+  assert.equal((await session.edit())?.block, true);
+});
+
+test("a clear-on-start handoff without runtime overrides cancels automatic Plan mode before input", async () => {
+  vi.stubEnv("PI_PLAN_MODE", "1");
+  const session = setup();
+  const source = createMockContext({
+    mode: "rpc",
+    model: { provider: "fixture", id: "test" },
+    modelRegistry: { getApiKeyAndHeaders: async () => ({ ok: true }) },
+    sessionManager: SessionManager.inMemory(),
+    newSession: async (options: {
+      setup: (manager: SessionManager) => Promise<void>;
+      withSession: (ctx: unknown) => Promise<void>;
+    }) => {
+      await session.start("new");
+      await options.setup(session.manager);
+      await options.withSession({ ...(session.context.ctx as object), sendUserMessage: session.input });
+      return { cancelled: false };
+    },
+  });
+  const result = await startFreshImplementationSession(source.ctx, {
+    plan: "Implement this plan",
+    source: "plan_mode_complete",
+    retention: "clear-on-start",
+    stateEntryType: STATE_TYPE,
+    isCurrent: () => true,
+  });
+  assert.equal(result.kind, "started");
+  assert.equal(latestModeContract(session.manager.getBranch())?.mode, "normal");
+  assert.equal(restorePlanModeState(session.manager.getBranch(), STATE_TYPE).enabled, false);
+  assert.equal(await session.edit(), undefined);
 });

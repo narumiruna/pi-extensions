@@ -140,11 +140,21 @@ const RECOVERED_RUNTIME_ADMISSION_INPUT_MESSAGE_TYPE = "plan-mode-recovered-inpu
 const PLAN_ENABLED_NOTIFICATION =
   "Plan mode enabled. Project files remain read-only; a managed draft may be available.";
 
-const START_IN_PLAN_MODE_ENV = "PI_PLAN_MODE";
+const STARTUP_BLOCKED_MESSAGE =
+  "Plan mode could not start. The prompt was not sent. Retry with /plan start or use /plan exit to continue in Normal mode.";
 
-function startsInPlanMode(): boolean {
-  const value = process.env[START_IN_PLAN_MODE_ENV]?.trim().toLowerCase();
-  return value === "1" || value === "true" || value === "yes" || value === "on";
+function startsInPlanMode(ctx: ExtensionContext): boolean {
+  const value = process.env.PI_PLAN_MODE?.trim().toLowerCase();
+  if (value !== "1" && value !== "true" && value !== "yes" && value !== "on") return false;
+  return ctx.sessionManager
+    .getEntries()
+    .every(
+      (entry) =>
+        entry.type === "model_change" ||
+        entry.type === "thinking_level_change" ||
+        entry.type === "session_info" ||
+        (entry.type === "custom" && entry.customType !== STATE_ENTRY_TYPE),
+    );
 }
 
 const BLOCKED_MUTATING_TOOLS = new Set(["edit", "write", "update_plan"]);
@@ -663,8 +673,13 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
     paneShortcut.startSession(ctx, startupToggleShortcut);
     startPlanModeSettingsWatch(generation);
     if (!installRestoredState(restoredState, ctx)) return;
-    if (event.reason === "new" && !state.enabled && startsInPlanMode()) {
-      if (enterPlanMode(ctx)) ctx.ui.notify(PLAN_ENABLED_NOTIFICATION, "info");
+    if ((event.reason === "startup" || event.reason === "new") && !state.enabled && startsInPlanMode(ctx)) {
+      state = { ...state, startupPending: true };
+      try {
+        if (enterPlanMode(ctx)) ctx.ui.notify(PLAN_ENABLED_NOTIFICATION, "info");
+      } finally {
+        if (state.startupPending) persistState();
+      }
     }
     implementationRetention.restore(state.activeImplementation);
     updateUi(ctx);
@@ -820,6 +835,7 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
   }
 
   pi.on("tool_call", async (event, ctx) => {
+    if (state.startupPending) return { block: true, reason: STARTUP_BLOCKED_MESSAGE };
     const requiredHelper =
       event.toolName === PLAN_MODE_QUESTION_TOOL_NAME || event.toolName === PLAN_MODE_COMPLETE_TOOL_NAME;
     if (!state.enabled) {
@@ -1036,6 +1052,14 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
 
   pi.on("input", async (event, ctx) => {
     refreshStateForFirstPrompt(ctx);
+    if (state.startupPending) {
+      try {
+        ctx.ui.notify(STARTUP_BLOCKED_MESSAGE, "error");
+      } catch {
+        return { action: "handled" };
+      }
+      return { action: "handled" };
+    }
     const waitsForRuntimeAdmission =
       activeImplementationRuntimeApplication?.sessionManager === ctx.sessionManager ||
       pendingRuntimeAdmissionSession === ctx.sessionManager;
@@ -1058,6 +1082,10 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
 
   pi.on("agent_start", (_event, ctx) => {
     if (currentSession !== ctx.sessionManager) return;
+    if (state.startupPending) {
+      ctx.abort();
+      return;
+    }
     if (pendingRuntimeAdmissionSession === ctx.sessionManager) {
       pendingRuntimeAdmissionSession = undefined;
     }
@@ -1202,6 +1230,7 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
       state = {
         ...state,
         enabled: true,
+        startupPending: undefined,
         draft:
           !toolPolicySelectionIsExplicit(candidate) && ctx.sessionManager.getSessionId?.()
             ? { version: 1, workflowId: randomUUID(), sessionId: ctx.sessionManager.getSessionId(), status: "pending" }
@@ -1251,6 +1280,7 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
     state = {
       ...state,
       enabled: false,
+      startupPending: undefined,
       interactionMode: undefined,
       latestPlan: undefined,
       latestPlanSource: undefined,
@@ -2108,6 +2138,12 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
     refreshStateBeforeFirstAgentStart = false;
     implementationRetention.reset();
     const branch = ctx.sessionManager.getBranch();
+    if (
+      state.startupPending &&
+      !branch.some((entry) => entry.type === "custom" && entry.customType === STATE_ENTRY_TYPE)
+    ) {
+      return;
+    }
     const restoredState = restorePlanModeState(branch, STATE_ENTRY_TYPE);
     statePersistence.restore(restoredState);
     restoreModeContractTracking(branch, restoredState);
