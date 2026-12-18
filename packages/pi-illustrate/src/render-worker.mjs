@@ -55,7 +55,6 @@ process.once(
         });
       }
     } catch (error) {
-      // The parent strips terminal controls at the display boundary and bounds this diagnostic again.
       send({
         type: "error",
         error: (error instanceof Error ? error.message : String(error)).slice(0, 2_000),
@@ -63,5 +62,4 @@ process.once(
     }
   },
 );
-// Work deadlines begin only after all runtime imports have completed.
 send({ type: "ready" });

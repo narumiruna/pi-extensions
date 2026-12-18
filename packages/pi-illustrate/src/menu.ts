@@ -86,7 +86,6 @@ export async function showIllustrateMenu(ctx: ExtensionCommandContext, owner: Il
       },
     });
     if (owner.signal.aborted || !owner.isCurrent() || result.kind !== "closed" || !settingsRequested) return;
-    // Finish the menu owner before starting a separate native settings flow.
     const settingsResult = await showIllustrateSettings(ctx, owner);
     if (owner.signal.aborted || !owner.isCurrent() || settingsResult !== "back") return;
   }

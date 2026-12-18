@@ -4,7 +4,6 @@ import { EntryIndex } from "./entry-index.js";
 import { structuralIssue } from "./identity.js";
 import { nativeProjection } from "./native-projection.js";
 
-// Pi's native projection walks parent links without cycle detection; validate before invoking it.
 export function ancestry(
   manager: ExtensionContext["sessionManager"],
   id: string,

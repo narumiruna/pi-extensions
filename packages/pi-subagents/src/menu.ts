@@ -154,7 +154,6 @@ export async function showSubagentsMenu(ctx: ExtensionCommandContext, options: S
         }
         if (confirmation.kind === "error") throw confirmation.error;
         if (confirmation.kind !== "confirmed") return { kind: "close" };
-        // The runtime can finish or remove a job while its confirmation is open.
         const latest = options.getState().jobs.find((candidate) => candidate.jobId === jobId);
         if (selectedJobId !== jobId || !latest || !isActive(latest)) return { kind: "stay" };
         const result = await runTask(ctx, {

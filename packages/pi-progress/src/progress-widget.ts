@@ -106,11 +106,8 @@ export default function progressWidgetExtension(pi: ExtensionAPI, dependencies: 
   const syncActiveCycle = (ctx: ExtensionContext): void => {
     if (!ownsSession(ctx)) return;
     if (ctx.isIdle()) {
-      // Preparation and maintenance can end without agent_settled.
       if (cyclePhase !== "idle" && cyclePhase !== "running") finishCycle(false);
     } else if (cyclePhase === "idle" || cyclePhase === "maintenance") {
-      // An earlier extension can still hold before_agent_start. Keep this
-      // provisional exclusion until a public run or maintenance hook identifies it.
       startCycle(ctx.signal === undefined ? "unconfirmed" : "running");
     }
   };
@@ -329,7 +326,6 @@ export default function progressWidgetExtension(pi: ExtensionAPI, dependencies: 
     const ownerGeneration = generation;
     steps = reconstructProgress(ctx.sessionManager.getBranch());
     activeSession = ctx.sessionManager;
-    // Clear leftovers at owner acquisition, not on ordinary publications.
     if (ctx.hasUI && (ctx.mode === "tui" || ctx.mode === "rpc")) ctx.ui.setWidget(WIDGET_KEY, undefined);
     cyclePhase = ctx.signal === undefined ? "idle" : "running";
     cycleFailed = false;
@@ -342,7 +338,6 @@ export default function progressWidgetExtension(pi: ExtensionAPI, dependencies: 
       setTimeout: scheduleTimeout,
       clearTimeout: cancelTimeout,
     });
-    // Do not publish defaults before the settings read completes.
     presentation.reset(steps, true, false);
     if (cyclePhase !== "idle") presentation.view.agentStarted();
 
@@ -359,8 +354,6 @@ export default function progressWidgetExtension(pi: ExtensionAPI, dependencies: 
       };
     }
     if (ownerController.signal.aborted || ownerGeneration !== generation || !ownsSession(ctx)) return;
-    // Startup can attach after agent_start, or a run can begin while settings
-    // load. Seed the current cycle before a user can arm a "future cycle" rule.
     syncActiveCycle(ctx);
     settings = cloneSettings(loaded.settings);
     settingsReady = true;
@@ -382,12 +375,8 @@ export default function progressWidgetExtension(pi: ExtensionAPI, dependencies: 
     publish(ctx);
   });
 
-  // A cycle spans retries and queued continuations until agent_settled. Input
-  // submission is not consumption; custom messages are not user-role messages.
   pi.on("before_agent_start", (_event, ctx) => {
     if (!ownsSession(ctx)) return;
-    // This hook starts a new high-level run. Only its earlier automatic
-    // compaction belongs to the same preparation; an unfinished prior run does not.
     if (cyclePhase !== "auto-preparing" && cyclePhase !== "unconfirmed") finishCycle(false);
     startCycle("preparing");
   });
@@ -408,7 +397,6 @@ export default function progressWidgetExtension(pi: ExtensionAPI, dependencies: 
     cyclePhase = "maintenance";
   });
   pi.on("input", (_event, ctx) => {
-    // Observe idle recovery only. Input is not accepted-message evidence.
     if (ownsSession(ctx) && ctx.isIdle()) finishCycle(false);
   });
   pi.on("agent_start", (_event, ctx) => {
@@ -432,7 +420,6 @@ export default function progressWidgetExtension(pi: ExtensionAPI, dependencies: 
     steps = reconstructProgress(ctx.sessionManager.getBranch());
     if (cyclePhase === "unconfirmed" && ctx.isIdle()) finishCycle(false);
     const reply = presentation?.view.navigationReply();
-    // Abort menus before resetting handles and the branch presentation generation.
     controlsController.abort();
     try {
       disposePresentation();

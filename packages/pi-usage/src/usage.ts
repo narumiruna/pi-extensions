@@ -1,5 +1,3 @@
-// This orchestrator intentionally remains over 1,000 lines because its menu, query generations,
-// account cache, cancellation, and session lifecycle share one consistency boundary.
 import { randomUUID } from "node:crypto";
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { UnsupportedAnthropicUsageAuthError } from "./anthropic-auth.js";
@@ -316,7 +314,6 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       outcome.state.report.providerId === "openai-codex" && settings.codexStatusResetCountdown;
     const isCompanionReport = outcome.state.report.source === "openai-chatgpt-companion";
     const now = Date.now();
-    // Fast belongs to the provider placeholder even when a template moves it after the windows.
     const status = formatUsageStatuslineWithCountdown(
       outcome.state.report,
       model.provider === outcome.state.providerId ? model : { ...model, provider: outcome.state.providerId },
@@ -346,7 +343,6 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     ) {
       const generation = statusGeneration;
       statusCountdownTimer = setTimeout(() => {
-        // A queued obsolete callback must not detach its successor's owned timer.
         if (!sessionActive || generation !== statusGeneration) return;
         statusCountdownTimer = undefined;
         publishStatus(ctx, outcome, model, false);
@@ -437,8 +433,6 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     const aliasRegistration = alias ? snapshotAliasRegistration(ctx, identityProviderId) : undefined;
     const queryId = ++querySequence;
     setBoundedMap(providerQueries, identityProviderId, queryId, MAX_ACCOUNT_STATES);
-    // Ownership starts before auth or discovery, not when transport finally starts. An old
-    // preflight must never clear a successor's identity, report, or failure backoff.
     const checkOwnership = () => {
       apiRequest?.checkCurrent();
       if (signal.aborted) throw abortError();
@@ -873,8 +867,6 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         anthropic: usagePolicy("anthropic"),
       }),
     refresh: async (ctx, providerId, signal, deadlineAt, checkCurrent): Promise<UsageQueryResultV1> => {
-      // A read must not race a queued user settings publication. Cancelling this waiter must
-      // not cancel the settings transaction owned by the menu.
       await awaitWithDeadline(
         settingsRuntime.flush(),
         signal,
@@ -884,8 +876,6 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       checkCurrent();
       const adapter = resolveUsageAdapter(ctx, providerId);
       if (!adapter) return { status: "unavailable", providerId, reason: "unsupported" };
-      // API work must not take ownership from a status or menu read. Waiting observes its
-      // completion, not its result, and cancellation belongs only to this API waiter.
       while (true) {
         const presentations = presentationQueries.get(providerId);
         if (!presentations?.size) break;
@@ -1115,9 +1105,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         }
         startStatusRefresh(current, current.model, true);
       });
-    } catch {
-      // Ignore malformed notifications from the shared extension event bus.
-    }
+    } catch {}
   });
 
   const runMenuOperation = async <T>(
@@ -1181,8 +1169,6 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     } catch (error) {
       if (error instanceof UsageAliasRegistrationChangedError && stillCurrent()) return false;
       if (isAbortError(error) || isStaleExtensionContextError(error)) throw error;
-      // Stable failures are still useful. A recovered credential or changed reason must
-      // retry, but confirming the same native failure must not create a refresh loop.
       const unchangedFailure =
         (authState === "unsupported" && isUnsupportedUsageAuthError(error)) ||
         (authState === "failed" &&
@@ -1222,8 +1208,6 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     const query = () =>
       queryAdapterState(ctx, adapter, displayState, force, signal, 0, undefined, undefined, providerId);
     if (!usagePolicy(adapter.id)) return query();
-    // Configured/all-provider views must confirm gated auth failures too, independently
-    // of the selected provider's subsequent revalidation.
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const model = ctx.model;
       const generation = statusGeneration;
@@ -1652,15 +1636,11 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
               () => statusGeneration === menuGeneration && !controller.signal.aborted,
               (id, uiClosed) => {
                 if (id === "openaiUseCodexUsage" || id === "anthropicExtraUsage") {
-                  // A completed rename can outlive UI cancellation. Invalidate owned work
-                  // after durable publication, but never touch a replacement session's UI.
                   if (menuSessionGeneration !== sessionGeneration) return;
                   const providerId = id === "openaiUseCodexUsage" ? "openai" : "anthropic";
                   usageGenerations[providerId] += 1;
                   cancelPolicyQueries(providerId);
                   invalidateAdapterState(providerId);
-                  // Clear menu-owned reports at the durability boundary too. Cancelling the
-                  // following refresh must not reveal a report from the previous policy.
                   clearVisibleReports(
                     (state) => state.providerId === providerId,
                     "Usage settings changed. Refresh usage to load the current report.",
@@ -1671,7 +1651,6 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
                     statusController?.abort();
                     clearStatusTimers();
                     safeSetStatus(ctx, undefined);
-                    // A stale or closed menu cannot restore the session refresh loop.
                     if (
                       sessionActive &&
                       (uiClosed || statusGeneration !== menuGeneration || controller.signal.aborted)
@@ -1885,8 +1864,6 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
             }
             const revalidated = await queryStableCurrent(ctx, false, controller, "Revalidating current usage…");
             if (!revalidated) return { kind: "back" };
-            // Current-provider revalidation can await unrelated work after the configured
-            // gated report was checked. Refresh its identity at the publication boundary.
             if (usagePolicy(adapter.id)) {
               outcome = await runMenuOperation(
                 ctx,
@@ -1944,9 +1921,6 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
             });
             const revalidated = await queryStableCurrent(ctx, false, controller, "Revalidating current usage…");
             if (!revalidated) return { kind: "stay" };
-            // Revalidate gated reports together after unrelated provider work. Keep the
-            // current gated provider in the same final batch and check all local policies
-            // after it settles, rather than holding one report across another serial query.
             const gatedAccounts = adapters
               .filter((adapter) => usagePolicy(adapter.id))
               .map((adapter) => ({
@@ -2081,7 +2055,6 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
   pi.on("session_start", async (_event, ctx) => {
     activeContext = ctx;
     publishedAlias = undefined;
-    // Clear old cache state before the API invalidates the old session scope.
     failureBackoff.clear();
     latestQueries.clear();
     providerQueries.clear();

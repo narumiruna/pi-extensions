@@ -13,7 +13,6 @@ export function isUserActivity(data: string): boolean {
     const button = data.charCodeAt(3) - 32;
     return (button & 32) === 0 && (button & 3) !== 3;
   }
-  // Keys, modified keys, Escape and control keys use Pi's authoritative parser.
   if (parseKey(data) !== undefined) return true;
   // Plain Unicode/pasted characters without an escape/control envelope.
   // biome-ignore lint/suspicious/noControlCharactersInRegex: Capability reports are not user activity.

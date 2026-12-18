@@ -32,8 +32,6 @@ interface Mount {
  * Dispose before transferring the key to another owner; there is no shared registry.
  */
 export function createEditorStatusPublisher<T>(options: EditorStatusPublisherOptions<T>): EditorStatusPublisher<T> {
-  // Read context properties only while this owner is valid. Headless publishers
-  // do not retain a UI object (headless sessions can share the same no-op UI).
   const { key, isCurrent, render } = options;
   if (!isCurrent()) return { publish() {}, setCollapsed: () => false, dispose() {} };
   const { mode, hasUI } = options.context;
@@ -136,8 +134,6 @@ export function createEditorStatusPublisher<T>(options: EditorStatusPublisherOpt
                     frame?.invalidate();
                     return [];
                   }
-                  // Render the latest snapshot even while collapsed so the owner's
-                  // visibility and row-budget decisions remain authoritative.
                   const snapshot = latest;
                   const rows = tui.terminal.rows;
                   const ownsSnapshot = () => current() && mount === token && Object.is(latest, snapshot);
@@ -177,7 +173,6 @@ export function createEditorStatusPublisher<T>(options: EditorStatusPublisherOpt
               },
               dispose() {
                 frame?.dispose();
-                // Host disposal must never clear a newer mount or call back into UI.
                 if (mount === token) {
                   mount = undefined;
                   needsClear = false;

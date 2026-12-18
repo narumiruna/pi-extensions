@@ -28,7 +28,6 @@ export async function showImagegenPrompt(
         },
         () => complete({ kind: "back" }),
       );
-      // Inspect the public Container children, not the native editor's private state.
       // Keep native editing, paste expansion, focus, and mouse handling. The owned frame
       // replaces native hints because external-editor launch is deliberately unavailable:
       // Pi's external-editor handoff cannot honor dialog disposal or abort.
@@ -51,7 +50,6 @@ export async function showImagegenPrompt(
           native.focused = value;
         },
         render(availableWidth) {
-          // Editing and wrapping remain Pi-owned; sanitize its display, not its draft.
           // Pi Editor recurses when a wide grapheme cannot fit its layout.
           // Reserve two native content cells plus its cursor cell, then let Kit
           // clip the safe result to the actual (including zero) screen width.

@@ -33,7 +33,6 @@ async function readImage(cwd: string, path: string, signal: AbortSignal): Promis
     const bytes = await source.file.readFile({ signal });
     if (!signal.aborted && bytes.length === source.size) return bytes;
   } catch {
-    // An unreadable or cancelled preview is not shown.
   } finally {
     await source.file.close().catch(() => undefined);
   }
@@ -100,8 +99,6 @@ export async function prepareImagePreview(
   const columns = Math.ceil(thumbnail.widthPx / currentCell.widthPx);
   const rows = Math.ceil(thumbnail.heightPx / currentCell.heightPx);
   if (columns > maxWidth || rows > height) return undefined;
-  // Register the occupied cells with Pi for redraw and cleanup. Remove the
-  // Kitty sizing controls so the terminal displays the PNG at its pixel size.
   const image = renderImage(
     thumbnail.data,
     { widthPx: columns * currentCell.widthPx, heightPx: rows * currentCell.heightPx },
@@ -114,8 +111,6 @@ export async function prepareImagePreview(
     width: columns + 1,
     render(column) {
       if (getCapabilities().images !== "kitty") return [];
-      // Clear the covered cells, place the image, and restore the cursor for
-      // the compositor's padding and trailing text. Pi preserves CSI G.
       const start = column + 1;
       const firstLine = `${" ".repeat(columns)}\x1b[${start}G${sequence}\x1b[${start + columns}G`;
       return [firstLine, ...Array<string>(rows - 1).fill("")];

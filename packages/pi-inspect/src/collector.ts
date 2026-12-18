@@ -102,7 +102,7 @@ export class Collector {
           if (child.parentOccurrenceId && this.calls.get(child.parentOccurrenceId)?.correlationUnavailable)
             child.correlationUnavailable = true;
     }
-    this.active(event.toolCallId); // Explicitly mark overlapping reused IDs as ambiguous, never misroute their results.
+    this.active(event.toolCallId);
   }
   update(event: ToolExecutionUpdateEvent, anchor: string | null): boolean {
     if (!this.admit(event)) return true; // Publish the new unavailable-event counter.

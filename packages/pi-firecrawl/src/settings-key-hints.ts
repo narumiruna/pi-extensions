@@ -77,7 +77,6 @@ const codepoints: Record<string, number> = {
   insert: 57425,
   delete: 57426,
 };
-// Cover ASCII/Ctrl/Alt legacy identities, arrows, functional keys, and xterm modifiers.
 // Lock bits and keypad/shifted identities have the same normalized action as these probes.
 const legacyInputs = [
   ...Array.from({ length: 128 }, (_, code) => String.fromCharCode(code)),

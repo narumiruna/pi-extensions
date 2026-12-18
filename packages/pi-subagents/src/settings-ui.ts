@@ -103,7 +103,6 @@ export async function showSubagentSettings(
       };
       const rule = new HorizontalRule({ ruleStyle: (text) => theme.fg("border", text) });
       const previewRule = new HorizontalRule({ ruleStyle: (text) => theme.fg("borderMuted", text) });
-      // Keep native SettingsList semantics, but use this screen's callback theme.
       const listTheme = {
         ...getSettingsListTheme(),
         label: (text: string, selected: boolean) => (selected ? theme.fg("accent", text) : text),
@@ -255,15 +254,12 @@ export async function showSubagentSettings(
               }
               if (!current()) return;
               if (pending.get(id) === revision) pending.delete(id);
-              // Saving rereads the full document, including unrelated manual edits. Keep newer
-              // optimistic choices, but refresh every row with no outstanding user change.
               for (const settingKey of SAVED_SETTING_KEYS) {
                 if (!pending.has(settingKey)) list.updateValue(settingKey, String(effective[settingKey]));
               }
               tui.requestRender();
             })
             .catch((error: unknown) => {
-              // A failed action must not prevent later requests from entering the queue.
               reportFailure(error instanceof Error ? error.message : String(error));
             });
         },
@@ -370,7 +366,6 @@ export async function showSubagentSettings(
           mousePressed = false;
           if (matchesKey(data, Key.ctrl("c"))) complete("close");
           else {
-            // SettingsList uses Pi's effective native keybindings for standard actions.
             list.handleInput(data);
           }
           tui.requestRender();

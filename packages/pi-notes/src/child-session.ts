@@ -343,9 +343,7 @@ function abortReason(signal: AbortSignal): Error {
 function notifyNoteChanged(callback: ((snapshot: NoteSnapshot) => void) | undefined, note: NoteSnapshot): void {
   try {
     callback?.(note);
-  } catch {
-    // The note is already published; a rendering callback must not turn success into a tool failure.
-  }
+  } catch {}
 }
 
 function mutationResult(note: NoteSnapshot) {

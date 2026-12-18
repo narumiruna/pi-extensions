@@ -135,7 +135,6 @@ export function createSubagentWidgetController(runtime: SubagentRuntime): Subage
     if (!view || !collection) return;
     const next = runtime.activeJobsForDisplay().map((job) => ({ ...job, tools: [...job.tools] }));
     const entries = next.map((job) => ({ id: job.jobId, value: job, revision: semanticRevision(job) }));
-    // Capacity validation is atomic; do not change the published owner snapshot on failure.
     collection.replace(entries);
     jobs = next;
     revision = JSON.stringify(entries.map(({ id, revision }) => [id, revision]));
@@ -176,7 +175,6 @@ export function createSubagentWidgetController(runtime: SubagentRuntime): Subage
           ? view?.navigationReply()
           : undefined;
       const outcome = lastOutcome;
-      // Dispose while the old publisher still owns its key, then transfer ownership.
       stop();
       const token = generation;
       const isCurrent = () => token === generation && ownsSession(ctx);
@@ -294,7 +292,6 @@ export function createSubagentWidgetController(runtime: SubagentRuntime): Subage
     },
     settled(ctx, aborted) {
       if (!ownsSession(ctx) || !view) return;
-      // A non-aborted idle boundary alone does not establish a successful response.
       const eligible = !aborted && lastOutcome !== undefined && lastOutcome !== "error" && lastOutcome !== "aborted";
       finishCycle(eligible);
     },

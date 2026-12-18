@@ -2,10 +2,6 @@ import { getKeybindings, type TUI } from "@earendil-works/pi-tui";
 import type { RenderHost } from "./contracts.js";
 import { canonicalKeyId, keysOverlap, usesDisambiguatedKeyProtocol } from "./key-matching.js";
 
-// TuiAltScreen's input listener runs before replacement-component dispatch.
-// Capturing list screens receive viewport actions, but never native search activation.
-// Search next/previous/close are reserved only while the native search overlay
-// has focus, when the replacement component does not own input at all.
 const HOST_VIEWPORT_ACTIONS = [
   "tui.altScreen.pageUp",
   "tui.altScreen.pageDown",

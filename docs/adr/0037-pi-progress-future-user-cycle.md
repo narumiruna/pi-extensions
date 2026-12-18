@@ -1,0 +1,34 @@
+# ADR: Count future Progress replies by consumed user messages and settlement
+
+## Status
+
+Accepted.
+
+## Context
+
+A user can arm automatic widget compaction while Pi is already preparing a
+reply. Pi can start a run before Progress loads its settings, or another
+extension can delay the start hook. Counting the next start event would let
+the current reply consume a rule intended for a future reply.
+
+## Decision
+
+Check for an active cycle after settings load and when arming the rule. If
+Pi is busy without a run signal, provisionally exclude that work until a run,
+maintenance event or return to idle identifies it. At `before_agent_start`,
+carry forward automatic pre-run compaction or provisional preparation, not
+an unfinished earlier run. Keep retries and queued continuations in the
+same cycle until `agent_settled`.
+
+Count only a user-role `message_start` as consumption. Input submission can
+reveal a return to idle after preparation or maintenance without settlement,
+but neither submission nor a custom message proves a user message ran.
+
+## Consequences
+
+Only a successful eligible future cycle can satisfy the reply rule. Manual
+compaction, navigation and failed preparation do not count as replies.
+If the host reports idle late, Progress can wait one extra reply.
+
+See [cycle tracking](../../packages/pi-progress/src/progress-widget.ts)
+and [event tests](../../packages/pi-progress/test/progress-event-compaction.test.ts).

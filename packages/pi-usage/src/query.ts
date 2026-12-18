@@ -1,5 +1,3 @@
-// This module intentionally keeps adapter transport beside resolved-auth and origin validation;
-// separating that security boundary would duplicate request and redaction policy across providers.
 import { randomBytes } from "node:crypto";
 import { type ExtensionContext, readStoredCredential } from "@earendil-works/pi-coding-agent";
 import { resolveAnthropicUsageAuth } from "./anthropic-auth.js";
@@ -297,7 +295,6 @@ export const SUPPORTED_ADAPTERS: readonly UsageProviderAdapter[] = [
       );
       await guard();
       if (signal.aborted) throw abortError();
-      // The account response is mandatory; the credits, plan, and period payloads degrade to notes.
       const bundle: CommandCodeUsageBundle = {
         account,
         ...(credits ? { credits: credits as CommandCodeCreditsPayload } : {}),
@@ -423,16 +420,6 @@ export const SUPPORTED_ADAPTERS: readonly UsageProviderAdapter[] = [
   },
 ];
 
-// Reviewed contract pins:
-// - Pi xAI provider at https://api.x.ai and OAuth scope
-//   "openid profile email offline_access grok-cli:access api:access" at
-//   e86823096c5bad39e1ca282ec24bc5eb9bec745b, unchanged at
-//   ccfe79ed238674f760c986e3a61493aab794000a.
-// - Grok Build identity, credits routes/structs, required token-auth and version headers, and
-//   client-mode telemetry at 9684fa3cdbf2995e30ea8b9b637f1db008f144fc (client version 1.0.10).
-// - xAI Management API's separate team billing boundary at
-//   723dd2aa22d17be35617463837dc47cda008d90e.
-// x-userid remains attached only to billing to bind the proxy-canonical identity as Grok Build does.
 export const XAI_ADAPTER: UsageProviderAdapter = {
   id: "xai",
   displayName: "xAI",
@@ -617,8 +604,6 @@ export async function resolveUsageAuth(
     if (!providerBaseUrl || !hasOfficialUrlOrigin(providerBaseUrl, adapter.id)) {
       throw new Error(`${adapter.displayName} virtual-model usage requires a verified official provider origin.`);
     }
-    // Query the listing provider's account, not a guessed or executable router target.
-    // This usage-local clone supplies the monitor URL without changing Pi's selection.
     model = { ...virtualModel, baseUrl: providerBaseUrl };
   }
   if (provider?.baseUrl && !hasOfficialUrlOrigin(provider.baseUrl, adapter.id)) {
@@ -661,8 +646,6 @@ export async function resolveUsageAuth(
       );
     }
   };
-  // Virtual model auth can contain unrelated model-specific Authorization overrides.
-  // Only provider auth is meaningful for this provider-scoped quota request.
   const currentModel = isAlias ? selectedModel : !virtualModel && ctx.model?.provider === pid ? ctx.model : undefined;
   const resolveCurrentModelAuth = async (): Promise<RequestAuth | undefined> => {
     if (!currentModel || typeof registry.getApiKeyAndHeaders !== "function") return undefined;
@@ -675,8 +658,6 @@ export async function resolveUsageAuth(
           : redactUsageError(result.error),
       );
     if (isAlias) checkModelAuthOrigin(result);
-    // Native plan status must inspect explicit empty/null Authorization overrides, not fall
-    // back to provider OAuth when the selected model removes or replaces its authorization.
     return adapter.id === "openai" || adapter.id === "anthropic" || authorizationFrom(result) ? result : undefined;
   };
   const resolveSelectedAuthLast =
@@ -694,8 +675,6 @@ export async function resolveUsageAuth(
   if (!moonshotProviderAuthIsAllowed(ctx, pid)) return undefined;
   checkProviderAuthOrigin(providerResult?.auth);
   if (virtualModel && providerResult?.auth.baseUrl) model = { ...model, baseUrl: providerResult.auth.baseUrl };
-  // Providers with credential-change retries read selected-model auth last so a rotation during
-  // provider-origin validation cannot leave the earlier credential queued for the usage request.
   if (resolveSelectedAuthLast) modelAuth = await guard.wait(resolveCurrentModelAuth);
   checkModelAuthOrigin(modelAuth);
   const auth = modelAuth ?? providerResult?.auth;
@@ -1133,9 +1112,7 @@ function resolveXaiUsageAuth(
         continue;
       }
       matches.push({ access: credential.access, refresh: credential.refresh });
-    } catch {
-      // Malformed candidates never authorize a consumer-proxy request.
-    }
+    } catch {}
   }
   if (sawIncompleteMatch) throw new Error("The matching xAI OAuth credential was incomplete.");
   if (matches.length > 1) {
@@ -1202,9 +1179,7 @@ function resolveGitHubCopilotUsageAuth(
         continue;
       }
       matches.set(`${storedAccess.length}:${storedAccess}${refresh}`, { refresh, storedAccess });
-    } catch {
-      // Malformed candidates never authorize a provider request.
-    }
+    } catch {}
   }
   if (sawEnterpriseMatch) {
     throw new Error("GitHub Copilot usage does not yet support GitHub Enterprise accounts.");
@@ -1448,9 +1423,6 @@ async function queryZaiUsage(
   return normalizeZaiQuotaPayload(providerId, providerName, payload, Date.now(), plan);
 }
 
-// The subscription endpoint is undocumented and may not exist on every official origin. It only
-// contributes the plan name and renewal date, so any non-abort failure is swallowed instead of
-// blanking the required quota report.
 async function fetchZaiPlan(
   providerName: string,
   auth: ResolvedUsageAuth,
@@ -1486,7 +1458,6 @@ async function fetchCommandCodeOptional(
   description: string,
 ): Promise<Record<string, unknown> | undefined> {
   if (signal.aborted) throw abortError();
-  // Optional sections must not discard collected data when an earlier request used the budget.
   if (timeoutMs <= 0) return undefined;
   try {
     const payload = await fetchProviderJson(url, auth, signal, timeoutMs, description, { redirect: "error" });

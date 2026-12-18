@@ -49,10 +49,6 @@ const SPECIAL: Record<string, number> = {
   down: 57420,
 };
 const FUNCTION_INPUTS = ["OP", "OQ", "OR", "OS", "[15~", "[17~", "[18~", "[19~", "[20~", "[21~", "[23~", "[24~"];
-// All cross-identity legacy collisions in Pi's matchesKey(): raw Ctrl bytes,
-// ESC-prefixed bytes (including Alt+arrows), BS/DEL, Enter and Shift+Tab.
-// Keypad, lock bits and shifted letters preserve identities; enhanced
-// physical/logical symbols and printable layout alternatives are probed below.
 const LEGACY_INPUTS = [
   ...Array.from({ length: 128 }, (_, code) => String.fromCharCode(code)),
   ...Array.from({ length: 128 }, (_, code) => `\u001b${String.fromCharCode(code)}`),
@@ -131,8 +127,6 @@ function protocolInputs(first: string, second: string): string[] {
   if (!identity || alternate === undefined) return [];
   const { codepoint, modifier } = identity;
   return [
-    // Alternate layout fields describe printable keys, not invented functional
-    // key mappings such as Ctrl+Up with a Latin base-layout key.
     ...(codepoint >= 33 && codepoint <= 126 && alternate >= 33 && alternate <= 126
       ? [`\u001b[${codepoint}:${alternate};${modifier + 1}u`, `\u001b[${codepoint}::${alternate};${modifier + 1}u`]
       : []),
@@ -156,14 +150,11 @@ export interface BtwShortcuts {
 }
 
 function reservedKeys(keybindings: KeybindingsManager, copyOnSelect: boolean): string[] {
-  // Editor has no autocomplete provider here. Select bindings are still reserved
-  // because exit also applies to BTW-owned nested review/menu components.
   return [
     "ctrl+c",
     "shift+backspace",
     "shift+delete",
     "shift+space",
-    // Exact-range review uses these fixed selection actions even if Editor is remapped.
     "shift+left",
     "shift+right",
     "shift+up",
@@ -214,8 +205,6 @@ export function resolveBtwShortcuts(
     }
     return snapshot;
   };
-  // ProcessTerminal negotiates Kitty asynchronously after the dedicated TUI starts.
-  // Hints and matching must use the same policy after that mode transition.
   return {
     get keys() {
       return current().keys;
@@ -282,8 +271,6 @@ function resolveShortcutSnapshot(
     if (candidate !== undefined) return [candidate];
     return action === "importMainUpdates" ? [] : availableDefaults[action];
   };
-  // Compare the complete proposal, not only actions visited earlier. Reject conflicts
-  // together, then repeat because a rejected override restores its default bindings.
   for (;;) {
     const rejected = actions.filter((action) => {
       const candidate = candidates[action];
@@ -333,14 +320,12 @@ export function validateBtwShortcutEdit(
   copyOnSelect: boolean,
   floatingBlockers?: readonly string[],
 ): string | undefined {
-  // Reset must remain available even when several existing overrides conflict.
   if (value === undefined) return undefined;
   const key = normalizeBtwKey(value);
   if (!key) return "Invalid key combination. Use a Pi key name such as ctrl+q or f6.";
   const next = { ...overrides, [action]: key };
   const resolved = resolveBtwShortcuts(next, keybindings, copyOnSelect, floatingBlockers);
   const previous = resolveBtwShortcuts(overrides, keybindings, copyOnSelect, floatingBlockers);
-  // Reject edits that disable another binding as well as the edited binding.
   for (const item of BTW_SHORTCUT_ACTIONS) {
     if (
       (item === action && !resolved.keys[item].includes(key)) ||

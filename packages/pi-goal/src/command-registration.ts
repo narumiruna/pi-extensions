@@ -82,9 +82,6 @@ export function registerGoalCommand(
             return;
         }
       } catch (error) {
-        // Pi invalidates command ctx when the session is replaced while a
-        // confirmation or menu await is still in flight. The dead session's
-        // command result is discarded, so a stale context is not an error.
         if (isStaleContextError(error)) return;
         throw error;
       }

@@ -55,7 +55,6 @@ export function displayColumns(width: number, cols: Cols): number {
   return cols === "auto" ? available : Math.min(available, cols);
 }
 
-/** Session-owned work, not component-owned work: Pi does not dispose ordinary tool-row components. */
 export class PreviewSession {
   readonly controller = new AbortController();
   readonly service: RenderService;
@@ -100,7 +99,6 @@ export class PreviewSession {
 
   seed(id: string, record: IllustrateRecord, artifact: RasterResult, appearance: Appearance): void {
     this.allowed?.add(id);
-    // A cache limit must not discard a completed tool result or its model snapshot.
     if (!this.slots.has(id) && this.slots.size >= MAX_PREVIEWS) return;
     const slot = this.slot(id, record);
     this.cancel(slot);
@@ -203,7 +201,6 @@ export class PreviewSession {
       } catch (error) {
         if (this.signal.aborted || controller.signal.aborted || slot.generation !== generation) return;
         if (error instanceof RenderQueueFullError) {
-          // Keep current demand and retry only capacity failures. cancel() owns this timer too.
           slot.timer = setTimeout(() => void run(), RESIZE_DELAY_MS);
           return;
         }
@@ -215,12 +212,10 @@ export class PreviewSession {
         this.signal.removeEventListener("abort", abort);
         if (slot.generation === generation) {
           slot.controller = undefined;
-          // A capacity retry changes no visible state.
           if (!this.signal.aborted && slot.timer === undefined) slot.invalidate?.deref()?.();
         }
       }
     };
-    // Delayed work belongs to this session and record. The component only publishes render demand.
     const delay =
       slot.artifact && (slot.record.layout.kind === "svg" || slot.appearance === appearance) ? RESIZE_DELAY_MS : 0;
     slot.timer = setTimeout(() => void run(), delay);
@@ -273,7 +268,6 @@ export class PreviewSession {
     if (!artifact) return lines.length ? lines : [line("Preparing preview…")];
     const imageKey = `${width}:${cols}:${heightRows}:${cell.widthPx}:${cell.heightPx}`;
     if (slot.image?.key !== imageKey) {
-      // Preserve Pi's Kitty transmission generation so moving a preview does not upload its PNG again.
       const image = new Image(
         artifact.png,
         "image/png",
@@ -292,7 +286,6 @@ export class PreviewSession {
   }
 
   component(id: string, record: IllustrateRecord, theme: Theme, invalidate: () => void): Component {
-    // No timer, listener, worker, cached bitmap, or strong session-to-component reference is owned here.
     return {
       render: (width) => this.draw(id, record, width, theme, invalidate),
       invalidate() {},

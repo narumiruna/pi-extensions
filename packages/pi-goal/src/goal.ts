@@ -15,8 +15,6 @@ function registerGoalRuntime(pi: ExtensionAPI, options: GoalOptions = {}) {
   const commands = new GoalCommandController(runtime);
   const runController = new GoalRunController(runtime, commands);
 
-  // Keep registration order explicit: managed-run bus listeners exist before tools,
-  // command routing, and session lifecycle bind the per-factory runtime.
   runController.register(pi);
   registerGoalTools(pi, runtime);
   registerGoalCommand(pi, runtime, commands, options);

@@ -5,7 +5,6 @@ import { convertToLlm, type SessionEntry } from "@earendil-works/pi-coding-agent
 import { displayPath } from "./display.js";
 import { parseSnapshot, type ScopeState, STATE_TYPE } from "./state.js";
 
-// Keep legacy identities and notice text stable: saved anchors hash the model-visible prefix.
 export const NOTICE_TYPE = "scope-contract";
 export const ANCHOR_TYPE = "scope-context-anchor";
 export const MAX_NOTICE_BYTES = 48_000;
@@ -165,9 +164,7 @@ function readAnchors(branch: readonly SessionEntry[]): PlacedAnchor[] {
         anchor.recovery ?? 0,
       ]);
       if (!found.has(key)) found.set(key, { anchor, notice: anchoredNotice(notice, anchor) });
-    } catch {
-      // An invalid historical anchor cannot become model instructions.
-    }
+    } catch {}
   }
   return [...found.values()];
 }
@@ -197,8 +194,6 @@ function project(
       ({ anchor }) => anchor.count < firstSlot || hashes.get(anchor.count) !== anchor.digest,
     );
     if (stale < 0) break;
-    // Removing an older anchor restores its native notice to the base. A newer recovery
-    // digest can include that notice, so recompute before rejecting the next candidate.
     anchors.splice(stale, 1);
   }
   const at = new Map<number, ScopeNotice[]>();
@@ -243,8 +238,6 @@ export function reconcileScopeContext(
   if (hasCurrentScopeNotice(placed.messages, state)) return { messages: placed.messages };
   const notice = createScopeNotice(state, sentAt);
   if (!notice || !state.entryId) return { messages: placed.messages };
-  // A repeated contract starts a new instance. Removing its earlier native notice can
-  // invalidate historical anchors whose digests include it, for example after blocked -> active.
   const repeated = placed.messages.some((message) => contractKey(message) === contractKey(notice));
   const prepared = project(messages, placed.anchors, repeated ? [] : [notice]);
   const count = prepared.base.length;

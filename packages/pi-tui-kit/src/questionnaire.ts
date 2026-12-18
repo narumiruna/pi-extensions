@@ -304,9 +304,7 @@ async function reportQuestionnaireError<QuestionId extends string, Context exten
     try {
       await reporting.completion;
       reported = true;
-    } catch {
-      // Fall through to Pi's notifier when the custom reporter rejects.
-    }
+    } catch {}
   }
   if (reported || !ctx.hasUI || !isCurrent(options) || options.signal?.aborted) return;
   notifyInteractionError(ctx, error, "Questionnaire failed: ", sanitizeTerminalText);

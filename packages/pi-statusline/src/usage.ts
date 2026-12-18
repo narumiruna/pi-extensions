@@ -80,7 +80,6 @@ export function summarizeFooterUsage(entries: readonly SessionEntry[]): FooterUs
       cost.total >= 0;
   }
 
-  // Empty or incomplete accounting cannot establish a provider-reported total.
   totals.costTotalFromProvider = hasUsage && allTotalsFromProvider && Number.isFinite(totals.cost);
   return totals;
 }

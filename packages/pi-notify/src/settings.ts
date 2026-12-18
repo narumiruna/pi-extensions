@@ -76,7 +76,6 @@ export function resolveSettings(
   }
   if (effective.targetIds.some((id) => !Object.hasOwn(effective.destinations, id)))
     diagnostics.push("Selected destination is missing or unsupported; update targetIds.");
-  // Fail closed rather than sending with partial or invalid routing settings.
   if (diagnostics.length) effective.enabled = false;
   return { user, project, effective, diagnostics };
 }

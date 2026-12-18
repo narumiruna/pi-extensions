@@ -176,9 +176,7 @@ async function canAccessExecutable(
   try {
     await access(path, process.platform === "win32" ? constants.F_OK : constants.X_OK);
     accessible = true;
-  } catch {
-    // An absent or inaccessible executable is not a browser candidate.
-  }
+  } catch {}
   throwIfCancelled();
   return accessible;
 }

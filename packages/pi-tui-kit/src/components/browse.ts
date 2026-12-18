@@ -372,7 +372,6 @@ export function createBrowseComponent<ScreenId extends string, ActionId extends 
       } else if (options.keybindings.matches(data, "tui.select.confirm")) {
         openDetail();
       } else {
-        // Compact layouts hide the field, not its native query editing behavior.
         handleSearchInput(searchInput, data);
         applyFilter();
       }
@@ -473,7 +472,6 @@ function listRows<ScreenId extends string, ActionId extends string>(
     const index = viewportStart + offset;
     const prefix = index === selectedIndex ? "› " : "  ";
     const contentWidth = Math.max(0, width - visibleWidth(prefix));
-    // Reserve at least half the content cells for the label, unless it needs less.
     const reservedLabelWidth = Math.min(visibleWidth(candidate.label), Math.ceil(contentWidth / 2));
     const statusWidth = Math.max(0, contentWidth - reservedLabelWidth - 4);
     const suffix =

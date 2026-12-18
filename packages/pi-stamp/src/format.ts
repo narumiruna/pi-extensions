@@ -197,7 +197,6 @@ function formatResponseTimingLabel(
 export function formatTimeSinceUser(elapsedMilliseconds: number): string | undefined {
   if (!Number.isFinite(elapsedMilliseconds) || elapsedMilliseconds < 0) return undefined;
   if (elapsedMilliseconds < 60_000) {
-    // Carry rounded seconds into minutes without changing truncation for longer durations.
     return Math.round(elapsedMilliseconds / 100) === 600 ? "1m 0s" : formatElapsedSeconds(elapsedMilliseconds);
   }
   const seconds = Math.floor(elapsedMilliseconds / 1_000);

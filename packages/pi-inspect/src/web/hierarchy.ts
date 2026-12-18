@@ -24,7 +24,6 @@ export function hierarchy<T extends ParentNode>(items: T[]): Hierarchy<T> {
       children.set(node.parentId, siblings);
     }
   }
-  // Malformed rootless cycles remain inspectable; original parent IDs are never rewritten.
   const reached = new Set<string>();
   const stack = roots.slice();
   const visit = () => {

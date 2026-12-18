@@ -108,7 +108,6 @@ export function showScopePicker(ctx: ExtensionCommandContext, options: ScopePick
       };
       const rebuild = (selectedId = list?.getSelectedItem()?.value) => {
         cancelPress();
-        // Escape display identities before fuzzy matching; raw absolute IDs stay payloads.
         const query = displayPath(search.input.getValue()).slice(1, -1);
         rows = fuzzyFilter(paths, query, (path) => displayPath(relativePath(path)).slice(1, -1)).map((path) => ({
           value: path,
@@ -273,7 +272,6 @@ export function showScopePicker(ctx: ExtensionCommandContext, options: ScopePick
           notice = "";
           if (activeInput === search && !loading) rebuild("");
         }
-        // Publish the pasted query before dispatching list actions from its tail.
         if (remaining) handleInput(remaining);
         if (current()) tui.requestRender();
       };

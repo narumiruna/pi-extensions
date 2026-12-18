@@ -109,11 +109,8 @@ async function transactSelectedToolsNow(
   expectedActiveTools?: readonly ChromeDevToolsToolName[],
 ): Promise<ToolSelectionSaveResult> {
   if (expectedGeneration !== state.sessionGeneration) {
-    // Accepted durable intents outlive their UI/session; never apply to a replacement runtime.
     try {
       if (expectedActiveTools) {
-        // Earlier accepted intents can be durable without publishing to this
-        // retired API. Compare the policy the replacement will actually load.
         const settings = await loadSettings();
         if (settings.userFile.kind !== "invalid") {
           const catalog = new Set(
@@ -128,9 +125,7 @@ async function transactSelectedToolsNow(
         }
       }
       await persistSettings(selectedTools);
-    } catch {
-      // No live owner remains to notify; storage stays unchanged on failure.
-    }
+    } catch {}
     return "failed";
   }
   if (expectedActiveTools && !arraysEqual(availableChromeDevtoolsTools(pi), expectedActiveTools)) {
@@ -143,8 +138,6 @@ async function transactSelectedToolsNow(
   try {
     await persistSettings(selectedTools, () => {
       if (expectedGeneration !== state.sessionGeneration) return;
-      // Capture at publication, not before I/O: host edits during the save are
-      // current intent. A persistence failure never touches runtime policy.
       const previousActiveTools = pi.getActiveTools();
       const previousAvailableTools = availableChromeDevtoolsTools(pi);
       const previousConfiguredTools = configuredChromeDevtoolsTools(pi);
@@ -152,8 +145,6 @@ async function transactSelectedToolsNow(
         const previousWebMcpTools = previousAvailableTools.filter(isWebMcpToolName);
         applyChromeDevtoolsTools(pi, selectedTools);
         const publishedWebMcpTools = availableChromeDevtoolsTools(pi).filter(isWebMcpToolName);
-        // Abort is irreversible: rejected publication must leave current work
-        // alive, and gated configured names are not an effective policy change.
         if (!arraysEqual(previousWebMcpTools, publishedWebMcpTools)) {
           invalidateWebMcpOperations(ctx.sessionManager, "Chrome DevTools WebMCP gateway availability changed");
         }
@@ -167,8 +158,6 @@ async function transactSelectedToolsNow(
             });
           }
         }
-        // The storage queue restores only the tool-owned durable fields before
-        // it releases dependent settings reads or replacement session starts.
         throw error;
       }
     });
@@ -221,10 +210,7 @@ export async function buildToolStatusMessage(pi: ExtensionAPI, owner: object) {
   await waitForChromeDevtoolsSettings();
   if (generation !== state.sessionGeneration) return "";
   const settings = await loadSettings();
-  // Command callers discard replaced-session output; avoid retired API reads.
   if (generation !== state.sessionGeneration) return "";
-  // Do not combine a pre-save runtime summary with a post-save document.
-  // All saved labels use this one snapshot; no I/O follows the runtime read.
   const summary = getToolStatusSummary(pi, owner);
   const persistedSetting = persistedSettingLabel(settings);
   const savedMode =

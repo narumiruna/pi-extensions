@@ -2,8 +2,6 @@ import { createHash } from "node:crypto";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { CompactionRoute } from "./model-api.js";
 
-// Public routing fields and the endpoint observed at the injected fetch boundary.
-// Exclude URL credentials/query secrets; only Azure's routing api-version is retained.
 export function rejectionRouteKey(
   model: Model<Api>,
   route: Extract<CompactionRoute, { kind: "remote" }>,
@@ -58,8 +56,6 @@ export class RejectedRoutes {
   }
 
   add(key: string): void {
-    // Retain the first 128 rejected identities until reset. At capacity further
-    // identities follow ordinary failure handling, never suppressing unrelated routes.
     if (this.keys.size < 128) this.keys.add(key);
   }
 }

@@ -20,7 +20,6 @@ export function createStampDisplaySettings(getSettings: () => Readonly<StampSett
       return active?.preset === undefined ? settings : { ...settings, ...METADATA_PRESETS[active.preset] };
     },
     begin(signal: AbortSignal): StampPresetPreview {
-      // A cancelled caller cannot acquire ownership or clear a newer live preview.
       if (signal.aborted) return { set() {}, dispose() {} };
       active?.dispose();
       const preview: ActivePreview = {

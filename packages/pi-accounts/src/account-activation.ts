@@ -9,8 +9,6 @@ import type {
 import type { AccountProviderId } from "./oauth.js";
 import type { EnsureActiveProviderAuthResult } from "./runtime-auth.js";
 
-// A replacement sync belongs to the session, not the requesting consumer. Stop waiting on
-// cancellation without aborting that shared work, and release the listener on settlement.
 export async function waitForActivation<T>(task: Promise<T>, signal: AbortSignal): Promise<T | undefined> {
   if (signal.aborted) return undefined;
   let onAbort!: () => void;
@@ -34,7 +32,6 @@ export async function prepareAccountRequest(
 ): Promise<void> {
   if (!isOwnerCurrent(owner)) return;
   const signal = ctx.signal ?? owner.signal;
-  // Pi awaits turn_start before preparing a request, although ctx.isIdle() is false.
   while (isOwnerCurrent(owner) && !signal.aborted) {
     const providerId = ctx.model?.provider as AccountProviderId | undefined;
     if (!providerId || !owner.coordinators.has(providerId)) return;
@@ -70,14 +67,12 @@ export function createAccountActivation(
     const owner = getOwner(request.session);
     if (!owner || !isOwnerCurrent(owner)) return error("session_unavailable");
     if (request.signal?.aborted) return error("cancelled");
-    // A process override owns every managed provider; protocol selection must not bypass it.
     if (owner.environmentAccount !== undefined || owner.environmentError !== undefined)
       return error("activation_failed");
     if (request.account !== null) {
       const parsed = parseAccountName(request.account);
       if (!parsed.ok || parsed.name !== request.account) return error("account_not_found");
     }
-    // Reads can wait behind refreshes; only the newest explicit request may publish its selection.
     const generation = (owner.activationRequests.get(providerId) ?? 0) + 1;
     owner.activationRequests.set(providerId, generation);
     let selectionRevision = owner.selectionRevisions.get(providerId) ?? 0;
@@ -117,7 +112,6 @@ export function createAccountActivation(
     let task = syncProvider(providerId, owner.context, owner, request.signal);
     let result: EnsureActiveProviderAuthResult;
     try {
-      // Routine model/turn syncs may replace this task without changing the selection.
       while (true) {
         const settled = await waitForActivation(task, activationSignal);
         const staleAfterSync = unavailable();

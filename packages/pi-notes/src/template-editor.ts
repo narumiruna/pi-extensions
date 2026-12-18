@@ -23,8 +23,6 @@ const PASTE_TAIL_GUARD_MS = 50;
 // biome-ignore lint/complexity/useRegexLiterals: A literal ESC pattern violates noControlCharactersInRegex.
 const TMUX_PASTE_CONTROL_PATTERN = new RegExp("\\x1b\\[(\\d+);5u", "gu");
 
-// Pi 0.86 Editor checks these actions before newline and submit. Autocomplete-only
-// selection actions are omitted because this editor has no autocomplete provider.
 const EDITOR_ACTIONS_BEFORE_NEWLINE = [
   "tui.input.copy",
   "tui.editor.undo",

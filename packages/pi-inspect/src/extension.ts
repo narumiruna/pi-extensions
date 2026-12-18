@@ -21,7 +21,6 @@ export interface Dependencies {
   start: typeof startServer;
   launch(pi: ExtensionAPI, url: string, signal: AbortSignal): Promise<boolean>;
 }
-// Browser launchers return no data; retain only a small diagnostic budget.
 const BROWSER_LAUNCH_MAX_BUFFER = 16 * 1024;
 const launchBrowser: Dependencies["launch"] = async (pi, url, signal) => {
   const command = process.platform === "darwin" ? "open" : process.platform === "win32" ? "explorer.exe" : "xdg-open";
@@ -82,7 +81,6 @@ export function registerInspector(pi: ExtensionAPI, deps?: Dependencies): void {
     epochs.delete(ctx.sessionManager);
     await stop(ctx);
   });
-  // Observation only: never return or mutate messages/payload; later hooks may still transform them.
   pi.on("context_with_system", (event, ctx) => {
     const owner = owners.get(ctx.sessionManager);
     if (owner?.collector && alive(owner)) {
@@ -263,5 +261,5 @@ export function registerInspector(pi: ExtensionAPI, deps?: Dependencies): void {
     },
   };
   pi.registerCommand("inspect", command);
-  pi.registerCommand("session-inspector", command); // Compatibility route, same ownership and mode guards.
+  pi.registerCommand("session-inspector", command);
 }

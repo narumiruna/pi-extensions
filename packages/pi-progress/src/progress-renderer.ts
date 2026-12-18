@@ -194,7 +194,6 @@ export function renderCompletionSummary(
 }
 
 export function sanitizeProgressText(value: string): string {
-  // Document sanitization preserves Progress's control-to-space policy; whitespace is local.
   return sanitizeTerminalDocument(value).replace(/\s+/gu, " ").trim();
 }
 

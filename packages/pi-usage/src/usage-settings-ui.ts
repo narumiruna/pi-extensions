@@ -113,8 +113,6 @@ export async function showUsageSettings(
             tui.requestRender();
             return;
           }
-          // A rename can win a cancellation race. Apply owned lifecycle cleanup after a
-          // durable save, but let the owner guard its session before touching UI.
           if (previous !== requested) {
             changed = true;
             onApplied(id, signal.aborted);

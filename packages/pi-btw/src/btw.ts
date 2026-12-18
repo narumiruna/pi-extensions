@@ -187,9 +187,7 @@ function notifySafely(
   if (ctx.signal?.aborted) return;
   try {
     ctx.ui.notify(sanitizeSingleLine(message), level);
-  } catch {
-    // Async command continuations may finish after their ExtensionContext is replaced.
-  }
+  } catch {}
 }
 
 // Keep the command coordinator intact: its injectable menu, request, resume, and

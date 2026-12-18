@@ -122,9 +122,7 @@ export async function enableWebMcp(client: CdpClient, signal: AbortSignal) {
 export async function disableWebMcp(client: CdpClient) {
   try {
     await client.send("WebMCP.disable", {}, { timeoutMs: 1_000 });
-  } catch {
-    // Best-effort cleanup: the target may already be detached or the domain may be unavailable.
-  }
+  } catch {}
 }
 
 export async function readWebMcpFrames(client: CdpClient, signal: AbortSignal) {

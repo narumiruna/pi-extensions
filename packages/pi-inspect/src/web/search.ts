@@ -1,4 +1,3 @@
-// Display-only browser ingestion. Strip complete terminal sequences before bounding the query.
 export function boundedSearch(value: string): string {
   return (
     value

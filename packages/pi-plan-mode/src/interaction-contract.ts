@@ -46,19 +46,16 @@ export function latestInteractionContract(
     const message = messages[index];
     const mode = interactionContractFromMessage(message);
     if (mode) return { index, mode };
-    // Both transitions start a new boundary. Never inherit another workflow's interaction.
     if (modeContractFromMessage(customMessage(message))) return undefined;
   }
   return undefined;
 }
 
-// The caller owns enabled-state checks and durable publication of this fallback.
 export function reconcileInteractionContract(messages: unknown[], expected: PlanInteractionMode): unknown[] {
   if (latestInteractionContract(messages)?.mode === expected) return messages;
   return [...messages, createInteractionContractMessage(expected, 0)];
 }
 
-// Match Pi's context-producing custom messages, not state entries or user/tool text.
 function customMessage(value: unknown): Record<string, unknown> | undefined {
   if (!isRecord(value)) return undefined;
   if (value.type === "custom_message") return value;

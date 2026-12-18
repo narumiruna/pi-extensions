@@ -121,9 +121,7 @@ export async function runBtwFullscreen<T>(
             }
             liveEditorText = ctx.ui.getEditorText();
             restoreEditor = true;
-          } catch {
-            // A replaced session owns a different editor and must not receive stale text.
-          }
+          } catch {}
           done(value);
         },
         createTui,
@@ -140,9 +138,7 @@ export async function runBtwFullscreen<T>(
   if (restoreEditor && options.canRestoreParent?.() !== false) {
     try {
       if (ctx.ui.getEditorText() !== liveEditorText) ctx.ui.setEditorText(liveEditorText);
-    } catch {
-      // A replaced session owns a different editor and must not receive stale restoration.
-    }
+    } catch {}
   }
   if (outcome.kind === "failed") throw outcome.error;
   return outcome.value;
@@ -252,8 +248,6 @@ class BtwFullscreenHost<T> implements Component {
         this.fullscreen,
         this.options.copyOnSelect === false ? this.keybindings.getKeys("app.message.copy") : [],
       );
-      // Negotiate before warning when possible: the first dispatched user input uses
-      // the current mode. Recheck each input, including later mode transitions.
       let previousWarnings: readonly string[] = [];
       const reportWarnings = () => {
         const warnings = shortcuts.warnings;
@@ -261,9 +255,7 @@ class BtwFullscreenHost<T> implements Component {
           if (previousWarnings.includes(warning)) continue;
           try {
             this.ctx.ui.notify(`Pi BTW: ${warning}`, "warning");
-          } catch {
-            /* A replaced context must not prevent terminal cleanup. */
-          }
+          } catch {}
         }
         previousWarnings = warnings;
       };
@@ -695,9 +687,7 @@ class BtwFullscreenHost<T> implements Component {
           );
           try {
             this.ctx.ui.notify(message, "error");
-          } catch {
-            // A replaced command context must not prevent rollback or cleanup.
-          }
+          } catch {}
           this.fullscreen?.flash?.(message);
         }
         throw error;
@@ -714,7 +704,6 @@ class BtwFullscreenHost<T> implements Component {
   }
 }
 
-// Keep an existing aggregate intact unless it overlaps causes already collected.
 function combineErrors(errors: readonly unknown[], message: string): unknown {
   const causes: unknown[] = [];
   const seen = new Set<unknown>();

@@ -49,13 +49,6 @@ export function createSlackProvider(fetcher: typeof fetch = fetch): Notification
       const timer = setTimeout(() => timeout.abort(), TIMEOUT_MS);
       const combined = AbortSignal.any([signal, timeout.signal]);
       try {
-        // Plain text disables Slack formatting. Keep untrusted metadata out of the
-        // fallback, which Slack also uses for notifications and screen readers.
-        // https://docs.slack.dev/messaging/formatting-message-text/#disabling-formatting
-        // Escape Slack control characters exactly once, including existing entity-like text.
-        // https://docs.slack.dev/messaging/formatting-message-text/#escaping
-        // Section text is limited to 3,000 characters; UTF-16 length is conservative.
-        // https://docs.slack.dev/reference/block-kit/blocks/section-block/
         const response = await fetcher(valid.webhookUrl, {
           method: "POST",
           redirect: "error",
@@ -117,7 +110,6 @@ export function createSlackProvider(fetcher: typeof fetch = fetch): Notification
           reader.releaseLock();
         }
         combined.throwIfAborted();
-        // Only the documented HTTP 200 and exact plain-text `ok` is acceptance.
         return length <= MAX_RESPONSE_BYTES && Buffer.concat(chunks).equals(Buffer.from("ok"))
           ? { state: "accepted" }
           : { state: "failed", code: "response" };

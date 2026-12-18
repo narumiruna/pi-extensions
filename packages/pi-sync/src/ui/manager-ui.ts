@@ -150,7 +150,6 @@ export async function showSyncManager(
       activate: async (invocation) => {
         const item = menuItems(invocation.state.manager).find((candidate) => candidate.id === invocation.itemId);
         if (!item || item.disabled || !("action" in item) || !item.action) return { kind: "stay" };
-        // Forward through the handlers below after their setup-ownership guards are installed.
         return menu.actions[item.action](invocation);
       },
       "review-attention": async ({ state }) => {
@@ -159,8 +158,6 @@ export async function showSyncManager(
         if (!attention) {
           const observation = state.manager.observation;
           if (!observation) return { kind: "stay" };
-          // A head-only observation is not an authoritative decision. Load a fresh
-          // snapshot only after the user activates the existing review flow.
           const { showRemoteSelectionReview } = await import("./remote-selection-ui.js");
           if (sessionSignal?.aborted) return { kind: "close" };
           const config = await loadConfig();
@@ -169,8 +166,6 @@ export async function showSyncManager(
             options.onObservationInvalidated?.();
             return { kind: "stay" };
           }
-          // Keep the check-time hint on cancellation or failure. Route commits and
-          // the manager's config/baseline reconciliation own invalidation.
           const result = await showRemoteSelectionReview(ctx, observation.setupName, sessionSignal, undefined, {
             origin: "sync",
             runRoute,
@@ -284,8 +279,6 @@ export async function showSyncManager(
     );
     return false;
   }
-  // Setup-specific actions must use the configuration shown by this screen, not
-  // an active setup selected by another process while the menu was open.
   for (const action of [
     "review-attention",
     "sync",
@@ -328,7 +321,6 @@ export async function showSyncManager(
     const observation = options.getObservation?.();
     const manager = await describeManagerState(signal, pendingAttention, undefined, observation);
     if (signal.aborted || !isCurrent()) return manager;
-    // A busy operation suppresses baseline reads, not the stored check-time hint.
     if (
       observation &&
       options.getObservation?.() === observation &&

@@ -632,8 +632,6 @@ export function createCodexCompactExtension(
       }
     });
 
-    // before_agent_start follows pre-prompt compaction and runs once per user run,
-    // unlike agent_start, which also fires for Pi retries and our continuation.
     pi.on("before_agent_start", (event, ctx) => {
       const owner = ownerFor(ctx);
       if (owner.controller.signal.aborted) return;
@@ -714,8 +712,6 @@ export function createCodexCompactExtension(
             key &&
             details?.protocol === "context-management"
           ) {
-            // A returned result is not yet a committed checkpoint. Only the matching
-            // session_compact event can arm it for the settlement boundary.
             run.pending = { checkpointId: details.checkpointId, routeKey: key, settingsKey: JSON.stringify(settings) };
           }
           return result;
@@ -752,8 +748,6 @@ export function createCodexCompactExtension(
       const run = owner?.run;
       const pending = run?.pending;
       if (!owner || !run || !pending?.entryId) return;
-      // Consume the candidate even when another participant already continues.
-      // Repeated events cannot replay it at a later or unrelated boundary.
       run.pending = undefined;
       const settings = settingsRuntime.get().settings;
       const route = resolveCompactionRoute(ctx.model, settings);
@@ -773,8 +767,6 @@ export function createCodexCompactExtension(
         checkpoint.details.checkpointId !== pending.checkpointId ||
         !isCheckpointCompatible(checkpoint.details, ctx.model, settings) ||
         (event.continue && event.context.canContinue) ||
-        // Boundary pendingMessages also includes context-only custom messages.
-        // They can make canContinue true without scheduling any provider request.
         (ctx.hasPendingMessages() && event.context.canContinue) ||
         !projectSessionCheckpointContext(event.context.contextMessages, ctx.sessionManager.getBranch(), checkpoint)
       ) {
@@ -928,8 +920,6 @@ export function createCodexCompactExtension(
     });
 
     pi.on("before_provider_request", (event, ctx) => {
-      // This hook is for normal session requests, not the separate maintenance
-      // call. Mid-turn compaction and queued work already satisfy continuation.
       const owner = owners.get(ctx.sessionManager);
       if (owner?.run?.pending?.entryId) owner.run.pending = undefined;
       if (owner?.projectedHead && !owner.projectedHead.layout) {

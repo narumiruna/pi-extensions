@@ -41,9 +41,7 @@ export async function handleCommand(
         const options = parseOptions(args);
         validateCommandOptions("sync", options);
         onExplicitSync?.(target ?? options.setup);
-      } catch {
-        /* Invalid routes do not request an automatic retry. */
-      }
+      } catch {}
     }
     return executeCommand(
       route,
@@ -114,8 +112,6 @@ function observationCommitCallback(
 ) {
   const observed = attention.observation();
   return () => {
-    // Opening or cancelling a review changes nothing. A commit may change data
-    // even if later publication/baseline cleanup fails; never restore old hints.
     if (!sessionSignal.aborted && attention.observation() === observed) attention.clearObservation();
     onCommit?.();
   };

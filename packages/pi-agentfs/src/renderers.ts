@@ -4,7 +4,6 @@ import type { Component } from "@earendil-works/pi-tui";
 import { hardWrapTerminalDocument } from "@narumitw/pi-tui-kit";
 
 function displayText(text: string): string {
-  // Preserve raw tool payloads; strip terminal controls only at the display boundary.
   // biome-ignore lint/suspicious/noControlCharactersInRegex: intentionally remove controls, except line feeds and tabs.
   const controls = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
   return stripVTControlCharacters(text).replace(controls, "").replaceAll("\t", "   ");
@@ -21,8 +20,6 @@ function boundedComponent(text: string, style: (line: string, offset: number) =>
       const marginWidth = Math.min(padding, Math.max(0, Math.floor((safeWidth - 1) / 2)));
       const margin = " ".repeat(marginWidth);
       let offset = 0;
-      // Word wrapping trims spaces and hides whitespace-only documents. Wrap sanitized text
-      // by display cells first, then apply trusted theme styles to each complete output row.
       cachedLines = hardWrapTerminalDocument(text, safeWidth - marginWidth * 2).map((line) => {
         const rendered = margin + style(line, offset) + margin;
         offset += line.length;

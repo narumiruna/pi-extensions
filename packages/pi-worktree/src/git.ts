@@ -5,10 +5,8 @@ import type { ExecResult, ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 const GIT_TIMEOUT_MS = 15_000;
 const GIT_MUTATION_TIMEOUT_MS = 60_000;
-// Metadata is a path, ref, OID, or boolean; record queries need room for large repositories.
 const GIT_METADATA_MAX_BUFFER = 64 * 1024;
 const GIT_RECORDS_MAX_BUFFER = 8 * 1024 * 1024;
-// Mutations can emit progress and hook diagnostics, but their output is not parsed as records.
 const GIT_MUTATION_MAX_BUFFER = 1024 * 1024;
 const LOCAL_BRANCH_PREFIX = "refs/heads/";
 
@@ -607,7 +605,6 @@ async function runGitAllowFailure(
     }
     throw new GitWorktreeError(`Could not start git ${args.slice(0, 2).join(" ")}: ${message}`, args);
   }
-  // Even injected executors must not let incomplete data reach parsing or nonzero-exit fallbacks.
   if (result.truncated) throw outputLimitError(args, maxBuffer);
   return result;
 }

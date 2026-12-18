@@ -252,9 +252,7 @@ export async function registerFileContext(
             `File Context failed: ${escapeTerminalControls(formatError(error))}. Use /files browse to retry.`,
             "error",
           );
-        } catch {
-          // The session may have been replaced while the picker was open.
-        }
+        } catch {}
       } finally {
         activeExplorers.delete(activeExplorer);
         if (explorerGit) {

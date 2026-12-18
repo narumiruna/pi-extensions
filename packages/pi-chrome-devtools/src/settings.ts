@@ -614,8 +614,6 @@ async function saveSettingsMutationNow(
   }
   if (!applyToolCatalog) return;
   try {
-    // Synchronous runtime publication and its compensating write remain inside
-    // this queue, so dependent reads/replacements cannot see a rejected catalog.
     applyToolCatalog();
   } catch (error) {
     let rollbackError: unknown;

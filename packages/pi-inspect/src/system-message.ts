@@ -1,4 +1,3 @@
-// Native historical replay is allowed only within this cumulative input budget.
 export const SYSTEM_REPLAY_CHARACTERS = 1_048_576;
 export const SYSTEM_REPLAY_TOOL_DELTAS = 2048;
 
@@ -7,7 +6,6 @@ export function systemReplayIssue(messages: readonly unknown[]): string | undefi
   let deltas = SYSTEM_REPLAY_TOOL_DELTAS;
   let nodes = 16_384;
   const seen = new WeakSet<object>();
-  // Count raw lengths without serializing, sanitizing, or materializing large metadata.
   function declaration(value: unknown, depth = 0): boolean {
     if (--nodes < 0 || depth > 32) return false;
     if (typeof value === "string") {
@@ -48,10 +46,10 @@ export function systemReplayIssue(messages: readonly unknown[]): string | undefi
           return "system tool replay exceeds metadata character/node/depth budget";
       }
     }
-    remaining -= 2; // Bound join separators even for empty fragments.
+    remaining -= 2;
     if (typeof m.content === "string") remaining -= m.content.length;
     else if (Array.isArray(m.content)) {
-      remaining -= m.content.length; // Also bound native filter/map work and block separators.
+      remaining -= m.content.length;
       if (remaining < 0) return "system replay exceeds 1,048,576-character input budget";
       for (const block of m.content) {
         if (block?.type === "text" && typeof block.text === "string") remaining -= block.text.length;
@@ -69,8 +67,6 @@ export function systemReplayIssue(messages: readonly unknown[]): string | undefi
   return undefined;
 }
 
-// Validate the fields consumed by Pi AI's system-prompt/tool replay. Checkpoints
-// are injected directly; ordinary session messages are normalized by the caller.
 export function systemMessageIssue(value: unknown): string | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return "malformed system-message envelope";
   const m = value as Record<string, unknown>;

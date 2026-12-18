@@ -38,7 +38,6 @@ function checkDimensions(width: number, height: number): void {
   }
 }
 
-// CRC checks also detect damaged ancillary chunks without changing original bytes.
 const CRC_TABLE = Array.from({ length: 256 }, (_, value) => {
   for (let bit = 0; bit < 8; bit++) value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
   return value >>> 0;
@@ -131,8 +130,6 @@ function validatePng(bytes: Buffer, width: number, height: number): void {
   invalidImage();
 }
 
-// Validate complete JPEG framing, not only the SOF dimensions. Entropy decoding is
-// left to the image renderer; this is not a general-purpose JPEG codec validator.
 function validateJpeg(bytes: Buffer): void {
   let offset = 2;
   let frame = false;
@@ -249,7 +246,6 @@ function validateJpeg(bytes: Buffer): void {
   invalidImage();
 }
 
-// RIFF and bitstream headers are validated; VP8/VP8L entropy decoding is not done here.
 function validateWebp(bytes: Buffer, width: number, height: number): void {
   if (bytes.readUInt32LE(4) + 8 !== bytes.length) invalidImage();
   let offset = 12;
@@ -391,8 +387,6 @@ async function atOutput(options: OutputOptions, action: (destination: string) =>
       },
     },
   });
-  // The public factory owns normalization and its mutation queue. Our guards also
-  // cover queued ownership changes; await operations to drain all in-flight I/O.
   await tool.execute("codex-imagegen-output", { path: options.path, content: "" });
   checkCurrent(options);
   if (destination === undefined) throw new Error("Output destination was not resolved.");
@@ -409,7 +403,6 @@ async function checkWritable(destination: string, options: OutputOptions): Promi
       if (stat.isDirectory()) {
         throw Object.assign(new Error("Image destination is a directory."), { code: "EISDIR", path: target });
       }
-      // Overwriting an existing file needs its write permission, not parent write permission.
       await fs.access(target, constants.W_OK);
       checkCurrent(options);
       return;
@@ -429,7 +422,6 @@ async function checkWritable(destination: string, options: OutputOptions): Promi
       if (target.endsWith("/") || (sep === "\\" && target.endsWith("\\"))) {
         throw Object.assign(new Error("Image destination is a directory."), { code: "EISDIR", path: target });
       }
-      // A missing target requires write and search access in its actual parent.
       // X_OK is ignored by Node on Windows. This check does not reserve the path.
       await fs.access(dirname(target), constants.W_OK | constants.X_OK);
       checkCurrent(options);
@@ -471,7 +463,6 @@ export async function publishImage(image: DecodedImage, options: OutputOptions):
   const path = await atOutput(options, async (destination) => {
     // Native WRITE can leave truncated/partial output on failure or cancellation.
     // Never unlink, roll back, or rename over the target or its symlinks.
-    // Unlike native text WRITE, binary writes also pass the signal to Node.
     await fs.writeFile(destination, image.bytes, { signal: options.signal });
     checkCurrent(options);
   });

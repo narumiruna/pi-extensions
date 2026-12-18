@@ -21,7 +21,6 @@ const PLACEHOLDERS = {
   separator: [],
 } as const;
 
-// Status text is one terminal line. Do not normalize spacing in user templates.
 // biome-ignore lint/suspicious/noControlCharactersInRegex: These bytes must be rejected before terminal display.
 const CONTROLS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u;
 
@@ -60,7 +59,6 @@ export function resolveStatuslineDisplay(value: Partial<StatuslineDisplay> = {})
 }
 
 export function renderStatuslineTemplate(template: string, values: Record<string, string>): string {
-  // One replacement pass: braces in replacement values are always literal text.
   return template.replace(/\{([^{}]*)\}/gu, (_match, name: string) => safeStatuslineText(values[name] ?? ""));
 }
 

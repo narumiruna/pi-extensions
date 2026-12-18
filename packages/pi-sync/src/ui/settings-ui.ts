@@ -66,7 +66,6 @@ export async function showSyncSettings(
     }
   };
   if (ctx.mode === "rpc") {
-    // Preserve RPC catalog management; preference/credential editing stays TUI-only.
     const document = await readActiveLocalConfigDocumentForRepair().catch(() => null);
     if (!isCurrent()) return disposition;
     const settingsPath = document?.path ?? localConfigPath();

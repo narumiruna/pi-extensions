@@ -63,7 +63,6 @@ function costs(usage: Usage, model: Model<Api> | undefined, input: number, read:
   const inputCost = component(input, usage.cost?.input, fallback?.input);
   const readCost = component(read, usage.cost?.cacheRead, fallback?.cacheRead);
   const writeCost = component(write, usage.cost?.cacheWrite, fallback?.cacheWrite);
-  // Shift one token between buckets without changing the tier's prompt-token total.
   const inputRate =
     input > 0
       ? inputCost === null
@@ -178,7 +177,6 @@ export function cacheHistory(
     const startedAt = number(message?.timestamp);
     if (valid) {
       Object.assign(record, { input, cacheRead: read, cacheWrite: write, promptTokens });
-      // Only prior conversational evidence establishes support for all-zero cache fields.
       const known = promptTokens > 0 && (read + write > 0 || (message && providers.has(provider ?? "")));
       if (message && read + write > 0 && typeof provider === "string") providers.add(provider);
       record.hitRatePercent = known ? (read / promptTokens) * 100 : null;

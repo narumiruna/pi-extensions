@@ -95,8 +95,6 @@ export class EditorStatusWidget implements Component {
     ];
     if (this.disposed || this.invalidation !== version) return [];
     this.layout = { width: renderWidth, lines };
-    // Native selection redraws after a passive press. Keep that press only when
-    // the frame is unchanged and no owner callback invalidated it during render.
     if (
       press &&
       this.invalidation === renderVersion &&

@@ -328,9 +328,7 @@ function discoveryLines(result: DiscoveryResult, noun: string): string[] | undef
 function safeNotify(ctx: ExtensionCommandContext, message: string, level: "info" | "warning" | "error"): void {
   try {
     ctx.ui.notify(sanitizeTerminalText(message), level);
-  } catch {
-    // A replaced parent session must not keep an obsolete command continuation alive.
-  }
+  } catch {}
 }
 
 function safeErrorMessage(error: unknown): string {

@@ -121,8 +121,6 @@ export function createAnalyticsExtension(
     });
 
     pi.on("before_agent_start", async (event, ctx) => {
-      // A cache warm has provider hooks but no assistant lifecycle. Drop any unclaimed
-      // warm metadata when the next real agent run begins instead of classifying by timing.
       pendingProviderGeneration = undefined;
       const generation = sessionGeneration;
       const tracker = skillTracker;
@@ -400,9 +398,7 @@ function unavailableMessage(): string {
 function safeNotify(ctx: ExtensionContext, message: string, level: "info" | "warning"): void {
   try {
     ctx.ui.notify(message, level);
-  } catch {
-    // A replaced Pi context cannot receive lifecycle feedback.
-  }
+  } catch {}
 }
 
 export default createAnalyticsExtension();

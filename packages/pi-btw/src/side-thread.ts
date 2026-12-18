@@ -281,7 +281,6 @@ function mergeSessionHeaders(
   sessionHeaders: ProviderHeaders | undefined,
 ): ProviderHeaders | undefined {
   if (!sessionHeaders && !authHeaders) return undefined;
-  // Bug-compatible with core mergeProviderAttributionHeaders: case-sensitive assign.
   return { ...sessionHeaders, ...authHeaders };
 }
 

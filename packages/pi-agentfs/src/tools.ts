@@ -48,8 +48,6 @@ export const SHELL_LIMITS = {
 } as const;
 
 function fileOperations(fs: IFileSystem, path: string) {
-  // Pin operations to the virtual path. Pi may normalize Unicode spaces, file URLs, or Windows
-  // paths internally; those host-oriented transformations must not select a different file.
   return {
     access: async () => {
       const stat = await fs.stat(path);

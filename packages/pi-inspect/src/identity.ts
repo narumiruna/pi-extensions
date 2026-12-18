@@ -32,7 +32,6 @@ export function identityIssue(entry: SessionEntry | undefined): string | undefin
   )
     return "message content exceeds 2,048-block budget";
   if (entry.type === "message" && entry.message.role === "system") {
-    // Native sessionEntryToContextMessages restores legacy missing/null content.
     const m = entry.message;
     const issue = systemMessageIssue(m.content == null ? { ...m, content: "" } : m);
     if (issue) return issue;

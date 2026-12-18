@@ -463,7 +463,6 @@ function resolveChildModel(
   overrides: Pick<SpawnArguments, "provider" | "model">,
   hasAttachedExtensions: boolean,
 ): { provider: string; model: string; modelOverrides: SubagentModelOverrides } {
-  // Read the effective parent pair once, after asynchronous attachment preflight.
   const parent = ctx.model;
   if (!parent && (overrides.provider === undefined || overrides.model === undefined)) {
     throw new Error("Subagent model is unavailable because no main-agent model is selected.");

@@ -8,15 +8,9 @@ import { directoryUri } from "./files.js";
 import { positionAt } from "./text-edits.js";
 import type { CodeAction, JsonRpcMessage, LspDiagnostic, LspServerAdapter, ServerCommand } from "./types.js";
 
-// Quiet period (ms) after each publish before treating push diagnostics as settled.
 const PUBLISHED_DIAGNOSTICS_SETTLE_MS = 800;
 const PROCESS_EXIT_GRACE_MS = 500;
 
-// Key diagnostics by a canonical path: a server may answer using a different but
-// equivalent encoding of the URI the client sent. marksman, like VS Code, sends
-// `file:///c%3A/dir/a.md` where pathToFileURL produces `file:///C:/dir/a.md`.
-// normalize() also collapses the doubled separators a URI may carry.
-// Non-file URIs such as untitled: and jdt: keep their original text.
 function documentKey(uri: string) {
   try {
     const filePath = path.normalize(fileURLToPath(uri));
@@ -141,12 +135,8 @@ export class LspClient {
       initializationOptions: this.#adapter.initialization ?? {},
       capabilities: {
         textDocument: {
-          // This spawn-per-call client can't track dynamic registrations, so
-          // capabilities must be advertised statically.
           codeAction: {
             dynamicRegistration: false,
-            // Some servers only advertise resolveProvider when the client
-            // supports literal CodeAction objects as well as resolve.
             codeActionLiteralSupport: {
               codeActionKind: {
                 valueSet: [
@@ -198,7 +188,6 @@ export class LspClient {
   }
 
   async diagnostics(uri: string) {
-    // Only pull if the server advertised it; otherwise use push diagnostics.
     if (!this.#serverCapabilities.diagnosticProvider) {
       return this.#waitForPublishedDiagnostics(
         uri,
@@ -212,7 +201,6 @@ export class LspClient {
       );
     }
     const published = this.#publishedDiagnostics.get(documentKey(uri));
-    // Ignore a provisional empty publish, but preserve diagnostics that arrived before the pull.
     const afterVersion = published?.diagnostics.length ? published.version - 1 : (published?.version ?? 0);
     const response = await this.request("textDocument/diagnostic", {
       textDocument: { uri },
@@ -237,8 +225,6 @@ export class LspClient {
   }
 
   async resolveActions(actions: CodeAction[]) {
-    // Only resolve when the server advertised resolveProvider; otherwise use the
-    // action as-is. Any error from an advertised resolve is real and propagates.
     const codeActionProvider = this.#serverCapabilities.codeActionProvider;
     const canResolve =
       typeof codeActionProvider === "object" &&
@@ -269,9 +255,7 @@ export class LspClient {
         await this.request("shutdown", null);
         this.notify("exit", undefined);
         if (await settlesWithin(processExit, PROCESS_EXIT_GRACE_MS)) return;
-      } catch {
-        // The process may already be gone; terminate it below if needed.
-      }
+      } catch {}
     }
 
     this.close();
@@ -407,7 +391,6 @@ export class LspClient {
     uri: string,
     fallback?: { afterVersion: number; diagnostics: LspDiagnostic[]; waitMs: number },
   ) {
-    // See PUBLISHED_DIAGNOSTICS_SETTLE_MS. Bounded by #timeoutMs.
     const key = documentKey(uri);
     return new Promise<LspDiagnostic[]>((resolve, reject) => {
       let settleTimer: NodeJS.Timeout | undefined;

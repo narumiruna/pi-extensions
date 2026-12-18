@@ -104,7 +104,6 @@ export async function runCustomInteraction<Value, Context extends MenuContext = 
             keybindings,
             signal,
             complete: (value) => {
-              // A host-owned unmount must not restore an obsolete editor later.
               if (externallyDisposed) return;
               if (signal.aborted || !isCurrent(options)) {
                 finishStale();
@@ -124,9 +123,6 @@ export async function runCustomInteraction<Value, Context extends MenuContext = 
             if (!completionRequested) externallyDisposed = true;
             controller.abort(new DOMException("Custom interaction disposed", "AbortError"));
             removeAbortListener();
-            // Pi can dispose dialogs during reset without resolving custom(). Settle
-            // locally: calling done() here would mutate its live reset iteration
-            // and could restore an old editor draft after session replacement.
             if (!completionRequested) resolveDisposal({ kind: "stale" });
           },
           (error) => {
@@ -149,17 +145,12 @@ export async function runCustomInteraction<Value, Context extends MenuContext = 
     externallyDisposed = true;
     controller.abort(new DOMException("Custom interaction closed", "AbortError"));
   }
-  // Completion cancels all interaction-owned work. Match its exact reason so
-  // unrelated initialization, disposal, and pending-work failures still report.
   const isCompletionAbort = (error: unknown) =>
     customResult?.kind === "completed" &&
     completionRequested &&
     signal.aborted &&
     (error === signal.reason ||
       (error instanceof Error && error.name === "AbortError" && error.cause === signal.reason));
-  // Pi can resolve done() before the async factory returns, then discard its
-  // late component. Retain ownership until creation settles so cleanup cannot
-  // miss that component or its pending work.
   try {
     if (creation) component = await creation;
   } catch (error) {
@@ -211,8 +202,6 @@ function wrapComponent(
       try {
         component.dispose?.();
       } catch (error) {
-        // Do not interrupt Pi's reset loop before it clears inline blocked state.
-        // The runner reports current-owner failures after draining pending work.
         onDisposalError(error);
       }
     },
@@ -246,9 +235,7 @@ async function reportInteractionError<Value, Context extends MenuContext>(
     try {
       await reporting.completion;
       reported = true;
-    } catch {
-      // Fall through to Pi's notifier when the custom reporter rejects.
-    }
+    } catch {}
   }
   if (!isCurrent(options) || options.signal?.aborted) return { kind: "stale" };
   if (!reported && ctx.hasUI) {

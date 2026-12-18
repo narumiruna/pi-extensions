@@ -1,6 +1,5 @@
 import type { Call } from "./model.js";
 
-// Occurrence IDs form the captured execution graph. Raw IDs are only used with an owning assistant anchor.
 export function correlatedCalls(rawIds: Set<string>, anchor: string | undefined, all: Call[]): Call[] {
   if (!anchor) return [];
   const multiplicity = new Map<string, number>();

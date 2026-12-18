@@ -20,8 +20,6 @@ import type {
 export type { UsageApi, UsageApiCallbacks, UsageQueryResultV1 } from "./usage-api-types.js";
 
 const DEADLINE_MS = 15_000;
-// Potential normalized fields, not entitlement or the current auth mode. Native OpenAI can
-// optionally use companion app/plan quota windows, but does not expose Codex credit balance.
 const measurements: Readonly<Record<string, readonly UsageMeasurementV1[]>> = {
   anthropic: ["quota", "spend"],
   baseten: ["spend"],
@@ -84,7 +82,6 @@ function parseRequest(value: unknown, query: boolean): Request | undefined {
   try {
     if (!value || typeof value !== "object" || Array.isArray(value)) return;
     const input = value as Record<string, unknown>;
-    // Capture all request fields once: the sender can mutate its payload after dispatch.
     const { session, sessionId, providerId, signal, respond } = input;
     const refresh = query ? input.refresh : undefined;
     if (
@@ -104,7 +101,6 @@ function parseRequest(value: unknown, query: boolean): Request | undefined {
       respond: (result) => Reflect.apply(respond, value, [result]) === true,
     };
   } catch {
-    // Accessors and proxies are not trusted protocol input.
     return;
   }
 }
@@ -145,7 +141,6 @@ export function registerUsageApi(pi: Pick<ExtensionAPI, "events">, callbacks: Us
   }
 
   function invalidate(state: SessionState): void {
-    // Invalidate ownership and clear exposure before notifying reentrant subscribers.
     state.generation = ++generation;
     const exposed = [...state.exposed.keys()];
     state.exposed.clear();
@@ -203,16 +198,12 @@ export function registerUsageApi(pi: Pick<ExtensionAPI, "events">, callbacks: Us
       let accepted = false;
       try {
         accepted = request.respond(pending);
-      } catch {
-        /* A throwing offer owns no work. */
-      }
+      } catch {}
       if (!accepted) {
         resolve(failure("cancelled", providerId));
         return;
       }
       const deadlineAt = Date.now() + DEADLINE_MS;
-      // Observe current local state only after acceptance. A rejected offer must not even
-      // trigger policy reads or invalidation hints. Capture updated ownership before work.
       try {
         if (active === state) observe(state.ctx);
       } catch {
@@ -309,8 +300,6 @@ export function registerUsageApi(pi: Pick<ExtensionAPI, "events">, callbacks: Us
             });
           }
           if (!adapter) return finish(failure("unsupported", providerId));
-          // Pi has no public network-free proof of effective auth overrides/custom headers.
-          // Do not resolve auth, credential sources, or targets, even for an existing cache entry.
           if (!request.refresh) return finish(failure("cache-miss", providerId));
           const result = await callbacks.refresh(ctx, providerId, controller.signal, deadlineAt, checkCurrent);
           checkCurrent();
@@ -331,8 +320,6 @@ export function registerUsageApi(pi: Pick<ExtensionAPI, "events">, callbacks: Us
           task.cancel(reason);
         }
       };
-      // The promise is offered before this function starts any owned work. This continuation
-      // catches late backend rejection even after cancellation has settled the public result.
       void execute();
     } catch {
       // A malformed/stale context must not throw raw diagnostics through the event bus.
@@ -393,8 +380,6 @@ export function registerUsageApi(pi: Pick<ExtensionAPI, "events">, callbacks: Us
         !matches(state, state.ctx)
       )
         return;
-      // Cache publication/eviction is not refresh supersession. The runtime owns cache state;
-      // cancelling here would abort a query on its own publication or native invalidation.
       emit(state, providerId, reason);
     },
   };

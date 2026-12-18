@@ -5,7 +5,6 @@ type NativeInput = { focused: boolean; render(width: number): string[] };
 const SAMPLE = "__imagegen_cursor_cell__";
 const [FAKE_START, FAKE_END] = renderFakeCursor(SAMPLE).split(SAMPLE);
 
-/** Find only the marker added by native focus, not marker-shaped draft text. */
 function cursorInsertion(focused: string, unfocused: string): number | undefined {
   if (!FAKE_START || focused.length !== unfocused.length + CURSOR_MARKER.length) return undefined;
   let prefix = 0;
@@ -13,11 +12,7 @@ function cursorInsertion(focused: string, unfocused: string): number | undefined
   let suffix = 0;
   while (suffix < unfocused.length && focused[focused.length - 1 - suffix] === unfocused[unfocused.length - 1 - suffix])
     suffix++;
-  // Prefix/suffix bounds prove removal restores the unfocused rendering. Keep
-  // this linear even when a pasted draft contains many marker-shaped strings.
   const first = unfocused.length - suffix;
-  // Adjacent draft markers can also satisfy the insertion proof. The native
-  // marker is the one immediately before its fake cursor, not an earlier copy.
   const index = focused.indexOf(CURSOR_MARKER + FAKE_START, first);
   return index >= first && index <= prefix ? index : undefined;
 }
@@ -28,9 +23,6 @@ export function renderSafeInput(input: NativeInput, width: number): string[] {
   let withoutCursor: string[];
   let withCursor: string[];
   try {
-    // Public focus changes only cursor metadata in Pi Input/Editor. Rendering both
-    // states proves provenance without reading private cursor/draft fields or
-    // changing editing, undo, paste, mouse geometry, or submission state.
     input.focused = false;
     withoutCursor = input.render(width);
     input.focused = true;
@@ -44,7 +36,6 @@ export function renderSafeInput(input: NativeInput, width: number): string[] {
     if (cursor === undefined || !FAKE_START || !FAKE_END) return sanitizeTerminalText(line);
     const afterMarker = line.slice(cursor + CURSOR_MARKER.length);
     const end = afterMarker.indexOf(FAKE_END, FAKE_START.length);
-    // Fail closed if a future native renderer changes its cursor protocol.
     if (!afterMarker.startsWith(FAKE_START) || end < 0) return sanitizeTerminalText(line);
     const before = sanitizeTerminalText(line.slice(0, cursor));
     const cell = sanitizeTerminalText(afterMarker.slice(FAKE_START.length, end));

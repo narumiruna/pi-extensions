@@ -2,8 +2,6 @@ import { type DeliveryResult, isObject, type NotificationProvider } from "../pro
 import { clipText } from "../text.js";
 import { postJson } from "./http.js";
 
-// https://pushover.net/api: Messages API, response format, and limitations.
-// Tokens and user/group keys are exactly 30 case-sensitive ASCII alphanumeric characters.
 export function createPushoverProvider(fetcher: typeof fetch = fetch): NotificationProvider {
   return {
     id: "pushover",
@@ -30,7 +28,6 @@ export function createPushoverProvider(fetcher: typeof fetch = fetch): Notificat
         {
           token: valid.appToken,
           user: valid.userKey,
-          // UTF-16 budgets are conservative for the documented character limits.
           title: clipText(notification.title, 250),
           message: clipText(notification.body, 1024),
           priority: 0,

@@ -25,8 +25,6 @@ import {
   transitionGoal,
 } from "./runtime.js";
 
-// User-command mutations are kept separate from Pi event wiring. Every controller
-// receives exactly one per-factory GoalRuntime, preserving session isolation.
 export class GoalCommandController {
   private readonly runtime: GoalRuntime;
 

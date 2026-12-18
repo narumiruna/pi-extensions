@@ -125,7 +125,6 @@ export class SettingsStore {
   }
 
   save(patch: Partial<ImagegenSettings>, options: SaveOptions = {}): Promise<ImagegenSettings> {
-    // Capture user action values, not a mutable object referenced by a queued task.
     const captured = { ...patch };
     return this.enqueue(async () => {
       check(options);

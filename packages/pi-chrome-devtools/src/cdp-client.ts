@@ -327,9 +327,7 @@ export class CdpClient {
     this.#eventBuffers.clear();
     try {
       this.#socket.close();
-    } catch {
-      // The transport is already unusable; pending work has still been rejected.
-    }
+    } catch {}
   }
 
   private readonly onClose = () => {

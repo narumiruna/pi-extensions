@@ -45,7 +45,6 @@ export interface PullRequestStatus {
 const STATUS_KEY = "github-pr";
 const GH_TIMEOUT_MS = 10_000;
 const GIT_TIMEOUT_MS = 5_000;
-// Bound combined stdout/stderr: PR reviews/checks need more space than two counts or one HEAD path.
 const GH_PR_MAX_BUFFER = 1024 * 1024;
 const GH_COUNTS_MAX_BUFFER = 64 * 1024;
 const GIT_HEAD_MAX_BUFFER = 16 * 1024;

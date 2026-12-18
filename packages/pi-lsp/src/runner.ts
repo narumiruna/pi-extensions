@@ -155,7 +155,6 @@ async function withLspClient<T>(
       signal?.removeEventListener("abort", abort);
     }
   }
-  // An operation rejection already propagates through finally and remains primary.
   if (cleanupFailure) throw cleanupFailure.error;
   throwIfAborted(signal, adapter);
   return result;
@@ -164,9 +163,7 @@ async function withLspClient<T>(
 export function clearStatus(ctx: StatusContext, statusKey: string) {
   try {
     ctx.ui.setStatus(statusKey, undefined);
-  } catch {
-    // UI may be unavailable during teardown; it must never bypass resource cleanup.
-  }
+  } catch {}
 }
 
 function selectCodeActions(actions: CodeAction[], requestedKind: string) {

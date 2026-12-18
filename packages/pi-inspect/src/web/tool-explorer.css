@@ -1,4 +1,3 @@
-/* Tool inventory owns its scroll panes; drawers use the same bounded content styles. */
 .environment-surface #resource-panel-tools {
   display: flex;
   flex-direction: column;

@@ -94,7 +94,6 @@ export async function showImagegenMenu(ctx: ExtensionCommandContext, owner: Imag
       },
     });
     if (!current() || navigation.kind !== "closed" || !route) return;
-    // Standalone interactions start only after the root navigator releases the terminal.
     if (route === "settings") {
       const settings = await showImagegenSettings(ctx, owner);
       if (!current() || settings !== "back") return;

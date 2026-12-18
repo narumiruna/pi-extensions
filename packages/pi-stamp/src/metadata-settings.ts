@@ -128,7 +128,6 @@ export function legacyMetadataSettings(
     ...METADATA_PRESETS[mode === "off" ? "none" : mode === "expanded" ? "detailed" : "compact"],
     showPiThinkingLevel: mode !== "off" && showThinkingLevel,
     stopReason: mode === "expanded" ? "all" : mode === "compact" && showCompactAbnormalOutcome ? "abnormal" : "hidden",
-    // Legacy metadata opt-in also captured these expansion-only debug fields.
     showResponseId: mode !== "off",
     showDiagnostics: mode !== "off",
   };

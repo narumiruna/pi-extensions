@@ -1,6 +1,5 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-// Variable-height virtualization. The top visible source ID anchors measurements and tail appends.
 export function useVirtualContext(ids: string[]) {
   const scroller = useRef<HTMLElement>(null);
   const elements = useRef(new Map<string, HTMLDivElement>());

@@ -112,7 +112,6 @@ export function buildPiArgs(request: ChildCommandRequest): string[] {
   for (const extension of request.extensions) args.push("-e", extension.path);
   args.push("-e", childReadinessProbePath());
   for (const skill of request.skills) args.push("--skill", skill);
-  // CLI model flags use pattern matching. The readiness probe binds the private exact selection.
   args.push("--thinking", request.thinkingLevel, request.projectTrusted ? "--approve" : "--no-approve");
   const tools = selectedChildTools(request);
   if (request.mcpServers?.length) tools.push(...MCP_TOOL_PATTERNS);
@@ -541,8 +540,6 @@ async function executeProcess(
           if (settled || terminating || request.signal.aborted) return;
           if (attachmentStartupError) throw new Error(attachmentStartupError);
           if (!request.projectTrusted) {
-            // Pi's RPC get_commands includes effective skills and prompts after resources_discover.
-            // RPC themes have no UI or model-visible representation.
             await sendCommand(
               { type: "get_commands" },
               (response) => assertTrustedChildResources(response.data, request.cwd),
@@ -775,9 +772,7 @@ function signalPosixProcess(process: ChildProcess, signal: NodeJS.Signals): void
     try {
       globalThis.process.kill(-process.pid, signal);
       return;
-    } catch {
-      // Fall back to the immediate child.
-    }
+    } catch {}
   }
   try {
     process.kill(signal);

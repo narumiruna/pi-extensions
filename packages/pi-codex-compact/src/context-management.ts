@@ -7,8 +7,6 @@ import {
 } from "./protocol.js";
 
 export const CONTEXT_MANAGEMENT_THRESHOLD = 1024;
-// The checkpoint can retain this message. Maintenance limits are request-local;
-// the handoff prepares later work rather than asking for a fixed acknowledgment.
 export const COMPACTION_MAINTENANCE_MESSAGE =
   "[PI_CONTEXT_COMPACTION_V1] This request is conversation maintenance only. " +
   "Preserve the original conversation goals, instructions, progress, and unfinished work for later continuation. " +

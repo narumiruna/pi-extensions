@@ -14,7 +14,6 @@ export function callErrorReporter<Context extends MenuContext>(
   try {
     return { completion: options.onError(ctx, error) };
   } catch {
-    // Keep synchronous reporter failures synchronous, just like an absent reporter.
     return false;
   }
 }
@@ -29,7 +28,5 @@ export function notifyInteractionError(
   const message = error instanceof Error ? error.message : String(error);
   try {
     (ctx.ui as ExtensionCommandContext["ui"]).notify(`${prefix}${sanitize(message)}`, "error");
-  } catch {
-    // Error reporting must not change the runner's typed result.
-  }
+  } catch {}
 }

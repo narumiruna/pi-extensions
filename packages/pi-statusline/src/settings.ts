@@ -621,9 +621,7 @@ function temporarySettingsPath(settingsPath: string): string {
 function removeTemporaryFile(remove: typeof rmSync, temporaryPath: string) {
   try {
     remove(temporaryPath, { force: true });
-  } catch {
-    // Best-effort cleanup must not replace the original operation result.
-  }
+  } catch {}
 }
 
 function pathExists(path: string): boolean {

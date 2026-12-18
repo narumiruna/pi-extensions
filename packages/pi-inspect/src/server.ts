@@ -20,7 +20,6 @@ export interface ServerOptions {
   assetBase?: URL;
 }
 export function sendRevision(response: { write(frame: string): boolean; destroy(): void }, frame: string): void {
-  // No extension-owned queue: close a backpressured client; reconnect fetches a fresh snapshot.
   if (!response.write(frame)) response.destroy();
 }
 export async function startServer(options: ServerOptions): Promise<ViewerServer> {

@@ -40,8 +40,7 @@ export function renderSettingsRows<ScreenId extends string, ActionId extends str
   };
   const widestLabel = Math.max(...allItems.map(({ label }) => visibleWidth(label)));
   const widestValue = Math.max(...allItems.map(({ item }) => visibleWidth(valueFor(item))));
-  // Reserve up to half the available cells for values. Short values leave more room for labels.
-  const available = Math.max(0, width - 4); // Two cells each for cursor and column gap.
+  const available = Math.max(0, width - 4);
   const reservedValue = Math.min(widestValue, Math.ceil(available / 2));
   const labelWidth = width < 6 ? Math.max(0, width - 2) : Math.min(widestLabel, available - reservedValue);
   const valueWidth = width < 6 ? 0 : available - labelWidth;

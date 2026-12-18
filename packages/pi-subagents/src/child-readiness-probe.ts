@@ -115,8 +115,6 @@ export function createChildReadinessProbe(
             throw new ReadinessError("Subagent child context changed during model readiness.");
           }
         };
-        // The public setter checks the configured-auth snapshot before checking fresh auth.
-        // Refresh it without network access; refresh can recompose registered model objects.
         await registry.refresh({ providers: [pair.provider], allowNetwork: false, signal });
         if (settled) return;
         assertInitialModel();
@@ -130,7 +128,6 @@ export function createChildReadinessProbe(
             throw new ReadinessError("Subagent child registration changed during model readiness.");
           }
         };
-        // Use a fresh provider-scoped availability check, not the cached chat snapshot.
         const available = await registry.getAvailableOfType("chat", pair.provider, { signal });
         if (settled) return;
         assertInitialModel();
@@ -140,8 +137,6 @@ export function createChildReadinessProbe(
             "Subagent child model is unavailable as an exact chat model with current credentials.",
           );
         }
-        // CLI matching is not literal. Bind only the exact available registration before any task.
-        // setModel has no signal; the parent startup deadline terminates the isolated child.
         let selectedModel = ctx.model;
         if (
           !isChildModelPair(selectedModel) ||
@@ -171,12 +166,8 @@ export function createChildReadinessProbe(
           return currentTools;
         };
         assertSelected();
-        // setModel applies model/global defaults and awaits model_select hooks. Restore the request
-        // only after verifying their result; Pi clamps it to this exact model's capabilities.
         pi.setThinkingLevel(readiness.selection.thinkingLevel);
         assertSelected();
-        // Selection hooks can change credentials or filters without replacing registration. Include
-        // synchronous thinking hooks; Pi does not await their later asynchronous continuations.
         const availableAfterSelection = await registry.getAvailableOfType("chat", pair.provider, { signal });
         if (settled) return;
         const selectedTools = assertSelected();

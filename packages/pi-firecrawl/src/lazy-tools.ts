@@ -24,7 +24,6 @@ const availableToolsBySession = existingSessionAvailableToolsStore ?? new WeakMa
 if (!existingSessionAvailableToolsStore) {
   sharedGlobal[SESSION_AVAILABLE_TOOLS_STORE] = availableToolsBySession;
 }
-// Reload rebuilds the extension API, but keeps its public sessionManager identity.
 const activationOwnershipBySession =
   sharedGlobal[ACTIVATION_OWNERSHIP_STORE] ?? new WeakMap<object, ActivationOwnership>();
 sharedGlobal[ACTIVATION_OWNERSHIP_STORE] = activationOwnershipBySession;
@@ -36,8 +35,6 @@ function observeActivationOwnership(pi: ExtensionAPI, active: readonly string[],
       explicit: new Set<string>(),
       owned: new Set<string>(),
     };
-  // A redundant host selection of an already-owned active name has no public signal.
-  // Keep known ownership rather than reclassifying carryover as explicit intent.
   for (const name of active) {
     if (FIRECRAWL_TOOL_NAMES.includes(name as FirecrawlToolName) && !ownership.owned.has(name))
       ownership.explicit.add(name);
@@ -65,7 +62,6 @@ export function firecrawlToolMode(pi: ExtensionAPI): FirecrawlToolMode {
   return modeByApi.get(pi) ?? DEFAULT_TOOL_MODE;
 }
 
-// Factory registration is action-free. Startup applies persisted availability and mode.
 export function registerFirecrawlTools(pi: ExtensionAPI) {
   registerExposure(pi, FIRECRAWL_TOOL_NAMES, DEFAULT_TOOL_MODE);
 }
@@ -85,7 +81,6 @@ function registerExposure(pi: ExtensionAPI, availableTools: readonly FirecrawlTo
       pi.registerTool({ ...tool, exposure, defaultActive: false });
       exposures.set(tool.name, exposure);
     } catch (error) {
-      // Refresh may throw after replacing the registration; rollback must re-register it.
       exposures.delete(tool.name);
       throw error;
     }
@@ -187,7 +182,6 @@ export function applyAvailableFirecrawlTools(
   sessionOwner?: object,
 ) {
   const mode = firecrawlToolMode(pi);
-  // Host allowlists can activate direct tools during registration despite defaultActive:false.
   const previouslyActive = new Set(pi.getActiveTools());
   observeActivationOwnership(pi, [...previouslyActive], sessionOwner);
   registerExposure(pi, availableTools, mode);
@@ -236,8 +230,6 @@ export function supportsNativeDeferredToolLoading(model: ExtensionContext["model
   return false;
 }
 
-// Restore an uncommitted policy without touching a replaced session's active tools.
-// Session startup waits for the settings transaction queue before reading this store.
 export function restoreAvailableFirecrawlPolicy(
   pi: ExtensionAPI,
   tools: readonly FirecrawlToolName[],

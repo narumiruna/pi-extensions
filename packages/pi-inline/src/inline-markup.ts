@@ -152,7 +152,6 @@ export function renderInlineMarkup(
       parts.length === 2 && marker?.type === "text" && marker.text === start.marker && span?.type === "codespan"
         ? span.text
         : undefined;
-    // Leave other rich labels to Pi.
     if (code === undefined && parts.some(({ type }) => type !== "text" && type !== "escape")) return;
     const label =
       code ??

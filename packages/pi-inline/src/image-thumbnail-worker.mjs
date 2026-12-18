@@ -16,7 +16,6 @@ function matchesFormat(bytes, format) {
 
 const { bytes, format, maxWidth, maxHeight } = workerData;
 const input = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-// Only pass the advertised image format to the decoder.
 if (matchesFormat(input, format)) {
   const { data, info } = await sharp(input)
     .autoOrient()

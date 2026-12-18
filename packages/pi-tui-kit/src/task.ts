@@ -167,9 +167,7 @@ async function reportTaskError<Value, Context extends MenuContext>(
     try {
       await reporting.completion;
       return;
-    } catch {
-      // Fall through to Pi's notifier when the custom reporter rejects.
-    }
+    } catch {}
   }
   if (!ctx.hasUI || !isCurrent(options) || options.signal?.aborted || signal?.aborted) return;
   notifyInteractionError(ctx, error, "Task failed: ", safeMenuText);

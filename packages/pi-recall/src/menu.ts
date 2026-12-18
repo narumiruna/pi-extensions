@@ -439,9 +439,7 @@ function isCurrent(ownership: { isCurrent?: () => boolean }): boolean {
 function safeNotify(ctx: ExtensionCommandContext, message: string, level: "info" | "warning" | "error"): void {
   try {
     ctx.ui.notify(sanitizeTerminalText(message), level);
-  } catch {
-    // A replaced session can invalidate its UI after a committed storage operation.
-  }
+  } catch {}
 }
 
 function safeErrorMessage(error: unknown): string {

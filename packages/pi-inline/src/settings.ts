@@ -63,7 +63,6 @@ async function readDocument(path: string, signal: AbortSignal): Promise<Document
   const stat = await statFile(path);
   signal.throwIfAborted();
   if (!stat) return { document: {} };
-  // Reject symlinks, streams and directories before reading from a verified handle.
   if (!stat.isFile()) throw new Error(repair);
   const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {

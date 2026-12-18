@@ -70,7 +70,6 @@ export function projectToolCatalog(tools: readonly ToolInfo[], active: readonly 
         : undefined,
       exposure: tool.exposure,
       active: isActive,
-      // Pi's generic nested-call predicate, not a claim about a particular runner's availability.
       callable:
         tool.exposure === "codemode" || tool.exposure === "deferred" || (tool.exposure === "direct" && isActive),
       namespace: namespace !== undefined ? displayText(namespace).slice(0, 512) : undefined,

@@ -105,15 +105,12 @@ export class UsageCache {
     if (updated !== undefined) enqueue(updated, "updated");
     if (this.notificationBatch) return;
 
-    // Coalesce each provider/reason across synchronous reentry to prevent notification loops.
     this.notificationBatch = batch;
     try {
       for (const { providerId, reason } of batch.changes) {
         try {
           this.onChange(providerId, reason);
-        } catch {
-          // An observer failure must not interrupt cache operations or other notifications.
-        }
+        } catch {}
       }
     } finally {
       this.notificationBatch = undefined;

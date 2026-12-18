@@ -6,9 +6,6 @@ const USAGE_URL = "https://chatgpt.com/backend-api/wham/usage";
 const MAX_APPS = 128;
 const MAX_WINDOWS = 32;
 
-// Evidence: pinned Specode openai.ts at 1015f9f419dfef9ac27c9845ec2318394928fa38
-// and OpenAI's Help Center article 20001542. Backend shapes remain undocumented.
-// Accept only a complete list; unknown list envelope fields fail closed, including pagination.
 export function matchingOpenAIAppBuckets(
   payload: unknown,
   clientId: string,
@@ -78,7 +75,6 @@ export async function queryOpenAICompanionUsage(
   };
   const appPayload = await read(`${USAGE_URL}/chatpass/apps`, "ChatGPT companion app usage endpoint");
   const app = matchingOpenAIAppBuckets(appPayload, auth.openaiClientId);
-  // Match and validate the app before reading plan data; never substitute Codex-only quotas.
   const planPayload = await read(USAGE_URL, "ChatGPT companion plan usage endpoint");
   const rateLimit = object(planPayload.rate_limit);
   const planBuckets: UsageBucket[] = [];

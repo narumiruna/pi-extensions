@@ -38,7 +38,6 @@ export function createGotifyProvider(fetcher: typeof fetch = fetch): Notificatio
     },
     async send(destination, notification, signal): Promise<DeliveryResult> {
       if (signal.aborted) return { state: "cancelled", code: "cancelled" };
-      // Validate again for direct callers and use the normalized reverse-proxy base path.
       const valid = this.validate(destination);
       if (valid?.provider !== "gotify") return { state: "failed", code: "invalid-destination" };
       const timeout = new AbortController();
@@ -99,7 +98,6 @@ export function createGotifyProvider(fetcher: typeof fetch = fetch): Notificatio
         } catch {
           return { state: "failed", code: "response" };
         }
-        // The documented success is a Message, not merely any HTTP 2xx response.
         return isObject(body) &&
           Number.isSafeInteger(body.id) &&
           Number(body.id) > 0 &&

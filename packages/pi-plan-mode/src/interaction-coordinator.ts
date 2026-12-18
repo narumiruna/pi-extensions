@@ -285,8 +285,6 @@ export function createInteractionCoordinator(pi: ExtensionAPI, dependencies: Int
       locate: LocateContextBoundary = locateRawBoundary,
       fullTranscript = false,
     ): unknown[] {
-      // Previously visible contracts remain part of the prefix after later mode
-      // changes and exits, even when their fire-and-forget publication was lost.
       const anchored = restoreInteractionHistory(
         messages,
         dependencies.getState().interactionRestorations ?? [],
@@ -300,9 +298,6 @@ export function createInteractionCoordinator(pi: ExtensionAPI, dependencies: Int
       const message = { ...canonical, details: { ...canonical.details, contextBoundary: boundary } };
       const previousState = dependencies.getState();
       try {
-        // sendMessage is fire-and-forget: Pi reports asynchronous failures separately.
-        // The synchronous state entry, not that void call, owns this required contract
-        // and its first model-visible boundary, including after reload.
         dependencies.setState({
           ...previousState,
           interactionRestorations: [
@@ -354,8 +349,6 @@ function restoreInteractionHistory(
       const candidate = restorationFromMessage(message);
       return !candidate || restorationKey(candidate) !== key;
     });
-    // Compaction establishes a new prefix epoch. Do not recreate a historical
-    // contract whose original retained boundary no longer exists.
     const index = locate(remaining, restored.boundary);
     if (index === undefined) continue;
     const canonical = createInteractionContractMessage(restored.mode, 0);

@@ -229,7 +229,6 @@ export function ToolExplorer({ tools, active }: { tools: ToolView[]; active: boo
   const rows = useMemo(() => inventoryRows(tools, grouping), [tools, grouping]);
   const groups = useMemo(() => inventoryGroups(rows), [rows]);
   const selectedSource = groups.find(({ group }) => group.id === source)?.group;
-  // A disappearing source returns to All; a disappearing tool never selects a replacement by position.
   const effectiveSource = selectedSource ? source : "all";
   const current = rows.find((row) => row.id === selected);
   useEffect(() => {

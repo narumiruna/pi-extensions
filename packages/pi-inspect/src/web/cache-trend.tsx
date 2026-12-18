@@ -13,7 +13,6 @@ export function hitRateBand(value: number | null): HitRateBand {
 export function formatHitRate(value: number | null): string {
   if (hitRateBand(value) === "Unavailable" || value === null) return "unavailable";
   const rounded = Number(value.toFixed(2));
-  // Rounding must not make a low/moderate sample appear to meet the next target.
   if (value > 0 && rounded === 0) return "<0.01%";
   for (const boundary of [50, 90, 100]) {
     if (value < boundary && rounded >= boundary) return `<${boundary}%`;
@@ -53,7 +52,6 @@ function epochBoundary(points: readonly Point[], index: number): boolean {
 export function CacheTrend({ points, select }: { points: CacheHistory["trend"]; select(id: string): void }) {
   const [inspectedId, setInspectedId] = useState<string>();
   const summary = summarizeTrend(points);
-  // Selection belongs to the current snapshot, never to a replaced branch's data.
   const matchedIndex = points.findIndex((point) => point.entryId === inspectedId);
   const inspectedIndex = matchedIndex < 0 ? points.length - 1 : matchedIndex;
   const inspected = points[inspectedIndex];

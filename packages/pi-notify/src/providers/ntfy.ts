@@ -1,10 +1,7 @@
 import { type DeliveryResult, isObject, type NotificationProvider } from "../provider.js";
 import { normalizeHttpUrl, postJson, truncateUtf8 } from "./http.js";
 
-// Official contract: https://docs.ntfy.sh/publish/#publish-as-json
-// Topics: https://docs.ntfy.sh/publish/#picking-a-topic
 // Reserved names: https://github.com/binwiederhier/ntfy/blob/main/server/config.go (DefaultDisallowedTopics).
-// These names are case-sensitive; self-hosted servers can forbid additional topics.
 const RESERVED_TOPICS = new Set([
   "docs",
   "static",
@@ -27,12 +24,10 @@ export function createNtfyProvider(fetcher: typeof fetch = fetch): NotificationP
       if (!isObject(value) || value.provider !== "ntfy") return undefined;
       if (typeof value.label !== "string" || !value.label.trim() || value.label.length > 128) return undefined;
       if (!normalizeHttpUrl(value.serverUrl)) return undefined;
-      // Publishing targets the base itself; preserve its trailing slash for exact proxy mounts.
       const serverUrl = new URL(String(value.serverUrl)).href;
       if (serverUrl.length > 2048 || typeof value.topic !== "string" || !/^[-_A-Za-z0-9]{1,64}$/.test(value.topic))
         return undefined;
       if (RESERVED_TOPICS.has(value.topic)) return undefined;
-      // Local header-safety limit, not a claim that the server accepts any such token.
       if (
         value.accessToken !== undefined &&
         (typeof value.accessToken !== "string" || !/^[\x21-\x7e]{1,512}$/.test(value.accessToken))
@@ -56,7 +51,6 @@ export function createNtfyProvider(fetcher: typeof fetch = fetch): NotificationP
       if (signal.aborted) return { state: "cancelled", code: "cancelled" };
       const valid = this.validate(destination);
       if (valid?.provider !== "ntfy") return { state: "failed", code: "invalid-destination" };
-      // https://docs.ntfy.sh/publish/#limitations: title 1 KiB, message 4096 UTF-8 bytes.
       const payload = {
         topic: valid.topic,
         title: truncateUtf8(notification.title, 1024),
@@ -64,7 +58,6 @@ export function createNtfyProvider(fetcher: typeof fetch = fetch): NotificationP
         ...(valid.priority === undefined ? {} : { priority: valid.priority }),
       };
       // The server's transformBodyJSON also caps the complete JSON envelope at 2 * message-size-limit.
-      // Escaped controls can exceed that limit even when the decoded strings fit their byte limits.
       const excess = Buffer.byteLength(JSON.stringify(payload), "utf8") - 8192;
       if (excess > 0)
         payload.message = truncateUtf8(payload.message, Math.max(0, Buffer.byteLength(payload.message) - excess));

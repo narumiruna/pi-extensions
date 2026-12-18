@@ -3,7 +3,6 @@ import type { ExecResult, ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { pathsEqual, stripTerminalControls, type WorktreeRecord } from "./git.js";
 
 const GIT_STATUS_TIMEOUT_MS = 15_000;
-// Status can contain every repository path; the last-commit query returns only a date and subject.
 const GIT_STATUS_MAX_BUFFER = 8 * 1024 * 1024;
 const GIT_LAST_COMMIT_MAX_BUFFER = 64 * 1024;
 const DEFAULT_STATUS_CONCURRENCY = 4;

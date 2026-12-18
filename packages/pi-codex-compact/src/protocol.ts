@@ -61,7 +61,6 @@ function compactionItemsFromEvent(event: JsonObject): unknown[] {
   return items.filter((item) => isObject(item) && item.type === "compaction");
 }
 
-// Normalize only identity keys; keep received items and array order unchanged.
 function compactionItemKey(item: JsonObject): string {
   return JSON.stringify(item, (_key, value: unknown) => {
     if (!isObject(value)) return value;

@@ -108,14 +108,12 @@ function parseUsageRow(value: unknown, windowMinutes: number, label: string): Us
   if (limit === undefined || limit === 0) return undefined;
   const usedRaw = asNonnegativeInteger(row.used);
   const remainingRaw = asNonnegativeInteger(row.remaining);
-  // Counters that are present but malformed reject the row instead of silently inventing a count.
   if (
     (row.used !== undefined && usedRaw === undefined) ||
     (row.remaining !== undefined && remainingRaw === undefined)
   ) {
     return undefined;
   }
-  // Live responses omit both counters on untouched rows, so a bare `limit` means zero usage.
   const used = usedRaw ?? (remainingRaw === undefined ? 0 : Math.max(0, limit - remainingRaw));
   const remaining = remainingRaw ?? Math.max(0, limit - used);
   const resetsAt = asIsoEpochSeconds(row.resetTime);

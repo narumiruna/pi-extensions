@@ -176,14 +176,12 @@ export type ObservationClassification = "none" | "guidance" | "status" | "review
 /** Presentation only: never discard an observation or authorize a transfer here. */
 export function classifyObservation(observation: StartupObservation): ObservationClassification {
   const result = observation.inspection;
-  // Sync now exits before reading remote content when nothing is selected.
   if (result.emptyInclude) return "guidance";
   if (result.selectionState?.kind === "different") return "review";
   if (result.firstSync) return result.head ? "review" : "guidance";
   if (!result.head || (result.localChanged && result.remoteChanged)) return "review";
   if (observation.automaticTransfer && result.selectionState?.kind === "legacy") return "review";
   if (result.localChanged || result.remoteChanged) return "status";
-  // Legacy metadata alone requires no scope confirmation in transfer operations.
   return "none";
 }
 

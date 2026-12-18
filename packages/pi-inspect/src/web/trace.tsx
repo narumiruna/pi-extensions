@@ -77,7 +77,7 @@ export function Trace({
   const visibleFocused = pageRows.some((row) => row.node.id === focused) ? focused : (pageRows[0]?.node.id ?? "");
   const baseDepth = pageRows.length ? Math.min(...pageRows.map((row) => row.depth)) : 0;
   const relativeDepth = Math.max(1, ...pageRows.map((row) => row.depth - baseDepth));
-  const indent = Math.min(14, 140 / relativeDepth); // Scale the visual rail, never cap hierarchy depth.
+  const indent = Math.min(14, 140 / relativeDepth);
   const range = useMemo(() => axis(entries, calls), [entries, calls]);
   useEffect(() => {
     if (!tree.nodes.has(selected) || serial === lastReveal.current) return;

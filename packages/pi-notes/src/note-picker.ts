@@ -49,7 +49,6 @@ const PICKER_BINDINGS = [
   "tui.select.confirm",
   "tui.select.cancel",
 ] as const;
-// These are the configurable actions Pi Input consumes before printable insertion.
 const SEARCH_INPUT_BINDINGS = [
   "tui.editor.undo",
   "tui.input.submit",
@@ -573,7 +572,6 @@ function decodeModifyOtherKeysPrintable(data: string): string | undefined {
 
 function initializeSearchInput(input: Input, value: string): void {
   input.setValue(value);
-  // Input.setValue() preserves its cursor, so use its public mouse contract to place a fresh cursor at the end.
   const x = visibleWidth(value) + 2;
   input.handleMouse({
     type: "press",
@@ -609,7 +607,6 @@ function resolveNotePickerHintKeys(
     return available;
   };
 
-  // Match handleNonPasteInput() branch order so every displayed key reaches its labeled action.
   const back = claim([...keybindings.getKeys("tui.select.cancel"), "escape"]);
   const up = claim(keybindings.getKeys("tui.select.up"));
   const down = claim(keybindings.getKeys("tui.select.down"));
@@ -659,8 +656,6 @@ export function resolveNoteDeleteKey(
 }
 
 function normalizeKey(value: unknown): string | undefined {
-  // Retain the picker's existing admission and protocol-lookup spelling. Kit
-  // also accepts literal '+', which this picker has never admitted.
   if (typeof value !== "string" || value.length > 80 || value.endsWith("+")) return undefined;
   const canonical = canonicalizeConfiguredKey(value);
   if (!canonical) return undefined;

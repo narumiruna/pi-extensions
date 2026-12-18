@@ -102,9 +102,7 @@ export function createSyncStatusPublisher(events: ExtensionAPI["events"] | undef
   const emit = (payload: object) => {
     try {
       events?.emit("extension-status:v1:update", payload);
-    } catch {
-      // Optional delivery must not interrupt sync, including on minimal test buses.
-    }
+    } catch {}
   };
   const bind = (ctx: SyncStatusContext): (() => void) => {
     if (!ctx.hasUI || (!active && used) || (active && active.sessionManager !== ctx.sessionManager)) return () => {};
@@ -155,9 +153,7 @@ export function createSyncStatusPublisher(events: ExtensionAPI["events"] | undef
         unsubscribe = undefined;
         try {
           stop?.();
-        } catch {
-          // A failing optional unsubscribe cannot stop lifecycle cleanup.
-        }
+        } catch {}
         if (owned && !publishersBySession.has(sessionManager)) publish();
       },
     };
@@ -186,9 +182,7 @@ export function createSyncStatusPublisher(events: ExtensionAPI["events"] | undef
           )
             return;
           publish(requestId);
-        } catch {
-          // Malformed requests and optional delivery cannot affect sync.
-        }
+        } catch {}
       });
     } catch {
       // Raw status remains available when optional subscription fails.

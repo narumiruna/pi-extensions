@@ -119,7 +119,6 @@ class BtwTuiAltScreen extends TuiAltScreen {
   }
 }
 
-// TuiAltScreen evaluates these actions before bottom, so shared keys cannot jump to latest.
 const ALT_SCREEN_ACTIONS_BEFORE_BOTTOM = [
   "tui.altScreen.search",
   "tui.altScreen.searchNext",
@@ -212,7 +211,6 @@ function legacyRawInput(key: string): string | undefined {
   return undefined;
 }
 
-// Mirror matchesKey(), using parseKey() to canonicalize IDs that share legacy raw input.
 function keyInputIdentity(key: string): string {
   const identity = normalizedKeyId(key);
   const input = legacyRawInput(identity);

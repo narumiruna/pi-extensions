@@ -398,7 +398,6 @@ export function bakeCss(elements, rules, defaults, ids) {
       }
     }
     environments.set(element, variables);
-    // Font shorthand is expanded before longhands at the same cascade position.
     const properties = [...selected]
       .filter(([p]) => !p.startsWith("--"))
       .sort((a, b) => a[1].score - b[1].score || a[1].order - b[1].order);

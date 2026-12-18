@@ -53,9 +53,7 @@ export function collectOAuthCredentialCandidates(
   try {
     const fallback = cloneOAuthCredential(credentialReader(providerId));
     if (fallback) candidates.push(fallback);
-  } catch {
-    // A malformed or unavailable standalone credential is equivalent to no fallback.
-  }
+  } catch {}
   return { ok: true, candidates, offeredCount };
 }
 
