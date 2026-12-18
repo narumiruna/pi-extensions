@@ -597,8 +597,8 @@ function shiftedNavigationKeybindings(): Pick<KeybindingsManager, "matches" | "g
 }
 
 test.each([
-  { search: "shift+down", reorders: false },
-  { search: "ctrl+f", reorders: true },
+  { search: "shift+down" as const, reorders: false },
+  { search: "ctrl+f" as const, reorders: true },
 ])("fullscreen host search on $search decides whether shift+down reorders", async ({ search, reorders }) => {
   const previous = getKeybindings();
   const keybindings = new KeybindingsManager(TUI_KEYBINDINGS, { "tui.altScreen.search": search });
