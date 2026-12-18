@@ -1,5 +1,5 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { fuzzyFilter, Input, Key, matchesKey, truncateToWidth } from "@earendil-works/pi-tui";
+import { fuzzyFilter, getKeybindings, Input, Key, matchesKey, truncateToWidth } from "@earendil-works/pi-tui";
 import type { TickerMenuOptions } from "./menu.js";
 import { parseSymbols } from "./settings.js";
 
@@ -70,8 +70,8 @@ export async function showTickerTuiMenu(ctx: ExtensionCommandContext, options: T
         let pasteActive = false;
         let errorMessage: string | undefined;
         let pending = Promise.resolve();
-        const shortcutUp = shortcutAvailable(keybindings, "shift+up", canonicalizeConfiguredKey);
-        const shortcutDown = shortcutAvailable(keybindings, "shift+down", canonicalizeConfiguredKey);
+        const shortcutUp = shortcutAvailable(keybindings, "shift+up", canonicalizeConfiguredKey, tui.mode);
+        const shortcutDown = shortcutAvailable(keybindings, "shift+down", canonicalizeConfiguredKey, tui.mode);
         const activationHint = (label: string) =>
           formatInteractionHints(keybindings, [{ bindings: ["tui.select.confirm"], keys: ["space"], label }]);
         const reorderKeys = [shortcutUp, shortcutDown].filter(
@@ -438,6 +438,7 @@ function shortcutAvailable(
   },
   shortcut: "shift+up" | "shift+down",
   canonicalKey: (value: unknown) => string | undefined,
+  mode?: string,
 ): typeof shortcut | undefined {
   const unavailable = new Set(
     [
@@ -446,6 +447,7 @@ function shortcutAvailable(
       "end",
       "space",
       ...RESERVED_INPUT_BINDINGS.flatMap((binding) => keybindings.getKeys(binding)),
+      ...(mode === "fullscreen" ? getKeybindings().getKeys("tui.altScreen.search") : []),
     ].map(canonicalKey),
   );
   return unavailable.has(canonicalKey(shortcut)) ? undefined : shortcut;
