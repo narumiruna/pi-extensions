@@ -153,7 +153,8 @@ function startsInPlanMode(ctx: ExtensionContext): boolean {
         entry.type === "model_change" ||
         entry.type === "thinking_level_change" ||
         entry.type === "session_info" ||
-        (entry.type === "custom" && entry.customType !== STATE_ENTRY_TYPE),
+        (entry.type === "custom" && entry.customType !== STATE_ENTRY_TYPE) ||
+        (entry.type === "custom_message" && !entry.display && entry.customType !== MODE_CONTRACT_MESSAGE_TYPE),
     );
 }
 
@@ -676,7 +677,10 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
     if ((event.reason === "startup" || event.reason === "new") && !state.enabled && startsInPlanMode(ctx)) {
       state = { ...state, startupPending: true };
       try {
-        if (enterPlanMode(ctx)) ctx.ui.notify(PLAN_ENABLED_NOTIFICATION, "info");
+        if (enterPlanMode(ctx)) {
+          refreshStateBeforeFirstAgentStart = true;
+          ctx.ui.notify(PLAN_ENABLED_NOTIFICATION, "info");
+        }
       } finally {
         if (state.startupPending) persistState();
       }

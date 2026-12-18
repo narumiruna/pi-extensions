@@ -68,6 +68,26 @@ test.each(["resume", "fork", "reload"])("PI_PLAN_MODE does not override %s", asy
   assert.equal(await session.edit(), undefined);
 });
 
+test("hidden extension setup contracts do not prevent Plan mode on launch", async () => {
+  vi.stubEnv("PI_PLAN_MODE", "1");
+  const session = setup();
+  session.manager.appendCustomEntry("pi-context-management-state", {});
+  session.manager.appendCustomMessageEntry("pi-context-management-contract", "Context setup", false);
+  await session.start("startup");
+  assert.equal(await session.input(), undefined);
+  assert.equal((await session.edit())?.block, true);
+});
+
+test("visible messages and Plan transitions still count as existing history", async () => {
+  vi.stubEnv("PI_PLAN_MODE", "1");
+  for (const customType of ["visible-note", "plan-mode-transition"]) {
+    const session = setup();
+    session.manager.appendCustomMessageEntry(customType, "Earlier message", customType === "visible-note");
+    await session.start("startup");
+    assert.equal(await session.edit(), undefined);
+  }
+});
+
 test("startup preserves existing conversations and explicit Plan state even before the first message", async () => {
   vi.stubEnv("PI_PLAN_MODE", "1");
   for (const existing of ["conversation", "saved plan"]) {
@@ -111,11 +131,16 @@ test.each(["rpc", "print"])("%s blocks prompts and tools after failed activation
   assert.equal((await session.edit())?.block, mode === "rpc" ? true : undefined);
 });
 
-test.each(["start", "exit"])("losing a helper before the first prompt blocks input until /plan %s", async (command) => {
+test.each([
+  ["startup", "start"],
+  ["startup", "exit"],
+  ["new", "start"],
+  ["new", "exit"],
+])("%s: losing a helper before the first prompt blocks input until /plan %s", async (reason, command) => {
   vi.stubEnv("PI_PLAN_MODE", "1");
   const session = setup();
   const tools = session.mock.rawPi.getActiveTools();
-  await session.start("new");
+  await session.start(reason);
   assert.equal(session.context.statuses.get("plan-mode"), "plan active");
   session.mock.rawPi.setActiveTools(tools.filter((name) => name !== "plan_mode_question"));
 
