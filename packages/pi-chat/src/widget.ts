@@ -28,7 +28,6 @@ export function createChatWidget(options: ChatWidgetOptions) {
   });
   return {
     render(width: number): string[] {
-      // Summary and body must use one snapshot, including renders while collapsed.
       snapshot = options.getSnapshot();
       mode = options.getMode();
       if (!snapshot || snapshot.state === "disconnected" || mode === "off") {

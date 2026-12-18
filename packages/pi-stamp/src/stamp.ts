@@ -589,7 +589,6 @@ export default function stampExtension(pi: ExtensionAPI, options: StampExtension
     if (!tuiSessionActive) return;
     if (event.message.role === "user") {
       costSinceUser = emptyCostSinceUserAccumulator();
-      // Pi appends the user entry after this hook, so start at the current branch tail.
       nextUsageEntryIndex = ctx.sessionManager.getBranch().length;
       if (isValidTimestamp(event.message.timestamp)) {
         pendingUserStamps.push({ role: "user", timestamp: event.message.timestamp });
@@ -610,8 +609,6 @@ export default function stampExtension(pi: ExtensionAPI, options: StampExtension
       activeAssistantTiming.firstContentAt <= completedAt
         ? activeAssistantTiming.firstContentAt
         : undefined;
-    // Read the raw active branch, not compacted model context or an abandoned tree path.
-    // Pi has already persisted prior user messages by this assistant completion boundary.
     const timeSinceUserMs = settingsRuntime.get().settings.showTimeSinceUser
       ? elapsedSinceUser(ctx.sessionManager.getBranch(), completedAt)
       : undefined;
@@ -750,7 +747,6 @@ function elapsedSinceUser(entries: readonly unknown[], completedAt: number): num
     if (!isRecord(entry) || entry.type !== "message" || !isRecord(entry.message) || entry.message.role !== "user")
       continue;
     const timestamp = entry.message.timestamp;
-    // An invalid latest user is still a reset boundary; never fall back to an older user.
     return isValidTimestamp(timestamp) && timestamp <= completedAt ? completedAt - timestamp : undefined;
   }
   return undefined;

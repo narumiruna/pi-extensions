@@ -83,7 +83,6 @@ export function createCodexFastCatalog(options: CatalogOptions = {}) {
       return undefined;
     }
     try {
-      // Reuse the existing active-runtime OAuth/account validation, without any reset request.
       const auth = await awaitWithDeadline(
         resolveCodexResetAuth(ctx, undefined, options.credentialReader, options.candidateReader),
         signal,

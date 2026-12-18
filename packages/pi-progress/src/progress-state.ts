@@ -5,7 +5,6 @@ import { Type } from "typebox";
 export const TOOL_NAME = "update_progress";
 export const PROGRESS_DETAILS_VERSION = 5;
 export const MAX_PROGRESS_STEPS = 50;
-// Losslessly accommodates the old text, separator, and reason.
 export const MAX_PROGRESS_TEXT_LENGTH = 503;
 const LEGACY_TEXT_LENGTH = 300;
 const LEGACY_REASON_LENGTH = 200;
@@ -51,8 +50,6 @@ interface LegacyTodoItem {
   status: PreviousTodoStatus;
 }
 
-// JSON Schema maxLength counts code points, not the historical grapheme clusters.
-// Enforce the grapheme limit in prepareArguments so migrated Unicode can be resubmitted.
 const progressTextSchema = Type.String({
   minLength: 1,
   description: "A concise, action-oriented step (at most 503 grapheme clusters)",
@@ -327,7 +324,6 @@ function migrateLegacyItems(items: readonly LegacyTodoItem[]): ProgressStep[] {
   return items.map((item) => ({ text: item.text, status: item.status }));
 }
 
-// Preserve the historical cluster-counting rules for both legacy decoding and current input.
 export function progressTextLength(value: string): number {
   let count = 0;
   for (let index = 0; index < value.length; count++) index = nextGraphemeClusterIndex(value, index);

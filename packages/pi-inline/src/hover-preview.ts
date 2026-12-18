@@ -116,8 +116,6 @@ export function createHoverPreview(
     const height = imageMime ? availableRows : Math.min(availableRows, MAX_HEIGHT);
     if (width < (imageMime ? 2 : preview ? 20 : 16) || height < (imageMime ? 1 : MIN_HEIGHT)) return;
 
-    // The image moves its terminal cursor to an absolute column, so use the
-    // same column for rendering and placement even if the pointer moves.
     let imageColumn: number | undefined;
     let draw: () => { width: number; lines: string[] } | undefined;
     if (path && imageMime) {

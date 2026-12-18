@@ -91,9 +91,7 @@ export async function createPiLangfuseDurableConversation(
     else {
       try {
         Promise.resolve(options.onError?.(stage)).catch(() => undefined);
-      } catch {
-        /* Fail open. */
-      }
+      } catch {}
     }
   }
 
@@ -108,7 +106,7 @@ export async function createPiLangfuseDurableConversation(
     try {
       const submission = await options.harness.submission(id, context);
       if (disposed || !submission) return;
-      const record = await submission.status(context); // wait() would resume paused recovery.
+      const record = await submission.status(context);
       if (disposed) return;
       await recorder?.submission(record, readEntry, correlation, true);
     } catch {
@@ -124,7 +122,6 @@ export async function createPiLangfuseDurableConversation(
   function schedule(): void {
     if (disposed || scheduled) return;
     scheduled = true;
-    // Source callbacks only record. Every exporter, callback and Session call runs after their stack unwinds.
     delivery = Promise.resolve()
       .then(drain)
       .catch(() => {
@@ -142,8 +139,6 @@ export async function createPiLangfuseDurableConversation(
       return;
     }
     if (item.kind !== "submission" && pendingPublications >= MAX_PENDING_PUBLICATIONS) {
-      // Overflow drops source history, never explicit host requests. Keep those requests in their original order;
-      // callers retain their pending promises as backpressure until reconciliation or cancellation joins them.
       let retained = 0;
       for (const queued of pending) if (queued.kind === "submission") pending[retained++] = queued;
       pending.length = retained;
@@ -152,7 +147,6 @@ export async function createPiLangfuseDurableConversation(
         pending.push({ kind: "snapshot", snapshot: committed });
         pendingPublications += 1;
       }
-      // The overflowing commit is already in the replacement baseline. Do not replay its entries.
       if (item.kind === "commit") {
         schedule();
         return;
@@ -326,9 +320,6 @@ export async function createPiLangfuseDurableConversation(
         return;
       }
       const initial = durableSnapshot(attached.value);
-      // The OUTER read-only commit promise joins earlier outcomes/publications; a table read alone does not.
-      // No await separates choosing this baseline and enabling stored delivery. Work before it is snapshot history,
-      // including callbacks made before observeConversation's attaching promise resolved.
       await options.harness.commit((tx) => tx.conversation(options.conversationId), context);
       if (disposed || runtime.closed) {
         void dispose();
@@ -347,7 +338,6 @@ export async function createPiLangfuseDurableConversation(
       recorder.snapshot(baseline, true);
       latestView = undefined;
       const ids = new Set([...(baseline.live.run?.inputs ?? []), ...baseline.inbox]);
-      // No asynchronous publication can interleave with this synchronous trace acquisition.
       const baselineReads = [...ids].map((id) => observeSubmission(id));
       schedule();
       await Promise.all(baselineReads);

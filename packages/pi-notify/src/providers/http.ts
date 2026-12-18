@@ -8,7 +8,6 @@ export function normalizeHttpUrl(value: unknown): string | undefined {
   if (typeof value !== "string" || value.length > 2048 || /[\s\\?#\p{Cc}]/u.test(value)) return undefined;
   if (!/^https?:\/\/[^/@]+(?:\/|$)/i.test(value)) return undefined;
   try {
-    // Reject encoded controls, backslashes, and malformed percent escapes before URL parsing.
     if (/[\\\p{Cc}]/u.test(decodeURIComponent(value))) return undefined;
     const raw = /^https?:\/\/([^/]+)(\/.*)?$/i.exec(value);
     if (
@@ -20,8 +19,6 @@ export function normalizeHttpUrl(value: unknown): string | undefined {
       return undefined;
     const url = new URL(value);
     if (url.username || url.password || !url.hostname) return undefined;
-    // WHATWG rewrites numeric IPv4 aliases (hex, octal, shortened, or integer) to a different host spelling.
-    // Accept explicit private addresses, but require canonical dotted-decimal IPv4 input.
     const rawHost = raw[1]?.split(":")[0];
     if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(url.hostname) && rawHost !== url.hostname) return undefined;
     const normalized = url.href.replace(/\/+$/, "");
@@ -106,7 +103,6 @@ export async function postJson(
     try {
       body = JSON.parse(Buffer.concat(chunks, length).toString("utf8"));
     } catch {
-      // Empty/non-JSON success is valid for some endpoints, but not for service-specific JSON APIs.
       body = undefined;
     }
     return { state: "response", body, status: response.status };

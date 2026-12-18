@@ -76,9 +76,7 @@ class PiTextComponent implements RenderComponent {
     this.text = text;
   }
 
-  invalidate() {
-    // Stateless renderer: no cached layout to invalidate.
-  }
+  invalidate() {}
 
   render(width: number) {
     const sanitizedText = sanitizeChromeDevtoolsDisplay(this.text);

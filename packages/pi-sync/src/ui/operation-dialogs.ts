@@ -19,8 +19,6 @@ export function trackOperationDialogs<Context extends ExtensionContext>(
     confirm: (...args) => runDialog(() => ctx.ui.confirm(...args)),
     custom: (factory, options) => runDialog(() => ctx.ui.custom(factory, options)),
   };
-  // Forward live context properties: copying the context would hide session
-  // replacement from mutation-owner revalidation after a dialog settles.
   return new Proxy(ctx, {
     get(target, key, receiver) {
       return key === "ui" ? ui : Reflect.get(target, key, receiver);

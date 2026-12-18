@@ -37,4 +37,14 @@ baseline.
 | Ticker | 4 | Dropped the stale parity claim, moved the UI choice to [its ADR](./adr/0006-pi-ticker-mode-specific-reorder.md), and filed [#1983](https://github.com/narumiruna/pi-extensions/issues/1983) for the shortcut workaround. |
 | Tool | 3 | Moved exposure, keyboard access, and width rationale to [its ADR](./adr/0007-pi-tool-available-tools-widget.md). |
 
-The other baseline entries are inventoried, not semantically classified.
+## Package-wide review
+
+The review covered all 2,104 comments under `packages/*/src/`.
+[Starship](https://github.com/narumiruna/pi-extensions/pull/2304) accounted
+for 184 removals and the other packages for 773. The 1,147 retained comments
+include API contracts, tool directives, safety warnings, and compatibility
+notes without a verified replacement.
+
+[ADRs 0014–0044](./adr/) record the design decisions. [#2305](https://github.com/narumiruna/pi-extensions/issues/2305)
+tracks why Kit and Notes still position the cursor explicitly on older Pi TUI
+versions. The baseline records which comments remain, not why they remain.

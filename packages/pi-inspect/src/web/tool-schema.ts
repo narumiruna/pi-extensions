@@ -90,8 +90,6 @@ function requiredProperties(value: Json, depth = 0, budget = { remaining: 2000 }
   return { names, unresolved };
 }
 
-// Limit documentation work, never the stored declaration. Keep references and
-// composition branches explicit rather than rewriting or flattening the schema.
 export function parseSchema(value: Json): SchemaNode {
   let remaining = 2000;
   function parse(
@@ -172,8 +170,6 @@ function documentedReturn(codemode: string): string | undefined {
     type = type.slice(1, -1);
   } else type = type?.replace(/`$/, "");
   if (!type || /[|&,:]$/.test(type)) return undefined;
-  // A wrapped/incomplete type is still readable in Codemode documentation, but
-  // must not be presented as a complete return declaration.
   for (const [open, close] of [
     ["{", "}"],
     ["[", "]"],

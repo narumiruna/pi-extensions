@@ -287,7 +287,6 @@ function displayOptions(
       return sanitized;
     }
     if (!/[^\s\p{Default_Ignorable_Code_Point}]/u.test(label)) return sanitized;
-    // Measure without whitespace, but keep the original label text.
     if (visibleWidth(label.replace(/\s/gu, "")) === 0) return sanitized;
     marker = match[2];
     unnumbered.push({ ...option, label });

@@ -3,8 +3,6 @@ import { type DeliveryResult, isObject, type NotificationProvider } from "../pro
 import { clipText } from "../text.js";
 import { postJson } from "./http.js";
 
-// https://discord.com/developers/docs/resources/webhook#execute-webhook
-// https://discord.com/developers/docs/resources/message#allowed-mentions-object
 // Official OpenAPI: discord/discord-api-spec@ed014089afa986f2b532ae081c456a85de074d0c.
 function isSnowflake(value: unknown): value is string {
   return (
@@ -41,7 +39,6 @@ export function createDiscordProvider(fetcher: typeof fetch = fetch): Notificati
         `${valid.webhookUrl}?wait=true`,
         {
           content: clipText(text.trim() ? text : "Pi notification", 2000),
-          // Enforce this for direct callers, not only for metadata produced by the coordinator.
           allowed_mentions: { parse: [] },
           flags: 4, // SUPPRESS_EMBEDS, not SUPPRESS_NOTIFICATIONS (4096).
         },

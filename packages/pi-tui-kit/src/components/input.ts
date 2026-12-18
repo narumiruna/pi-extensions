@@ -145,7 +145,6 @@ function initializeInputValue(input: Input, value: string) {
   const initialized = initializer.getValue();
   input.setValue(initialized);
 
-  // Input.setValue() preserves its cursor, so use its public mouse contract to place a fresh cursor at the end.
   const x = visibleWidth(initialized) + 2;
   input.handleMouse({
     type: "press",

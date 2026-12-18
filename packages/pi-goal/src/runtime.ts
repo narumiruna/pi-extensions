@@ -211,14 +211,6 @@ const CONTRADICTORY_COMPLETION_PATTERNS = [
   /\bstill\s+(?:incomplete|failing|failing\s+tests?|fails?)\b/i,
   /\btests?\s+(?:still\s+)?fail(?:ing)?\b/i,
 ] as const;
-// One instance belongs to one extension factory. It owns all mutable session state
-// and the cross-cutting invariants used by command and lifecycle orchestration.
-// Keep this state machine cohesive despite its size: prompt ownership, continuation,
-// budget, safety, and external-wait transitions share ordering-sensitive invariants.
-// Tool availability and generic wait-timer mechanics are delegated to focused collaborators.
-// Cohesion justification: Goal transitions, continuation and wait ownership, and budget/retry
-// recovery share one generation-guarded runtime; separating them further would
-// duplicate stale-turn, timer, and persistence invariants across modules.
 export class GoalRuntime {
   settings: GoalSettings = DEFAULT_GOAL_SETTINGS;
   settingsLoadIssue?: GoalSettingsLoadIssue;
@@ -243,8 +235,6 @@ export class GoalRuntime {
   continuationIntent?: ContinuationTicket;
   continuationDelivery?: ContinuationTicket;
   goalRecovery?: GoalRecovery;
-  // Unconfirmed length recovery is invalidated by the same runtime transitions
-  // as provider errors, including a later accepted goal_wait.
   pendingLengthRecovery?: GoalRecovery;
   budgetWrapUp?: BudgetWrapUp;
   /** `null` marks a run that must not be charged to the active goal. */
@@ -345,9 +335,7 @@ export class GoalRuntime {
     }
     try {
       this.goalStateSink?.(snapshot);
-    } catch {
-      // Protocol publication must not interrupt canonical Goal persistence.
-    }
+    } catch {}
   }
 
   /** Publish managed-run transitions only after the settings transaction commits. */
@@ -1417,10 +1405,7 @@ export class GoalRuntime {
       this.completionStatusTimer = undefined;
       try {
         ctx.ui.setStatus(STATUS_KEY, undefined);
-      } catch {
-        // The completion status is best-effort; the captured ctx may be stale after
-        // session replacement or reload before this timer fires.
-      }
+      } catch {}
     }, 8_000);
     this.completionStatusTimer.unref?.();
   }
@@ -1674,10 +1659,6 @@ async function sendPrompt(
   }
 }
 
-// A delayed callback can outlive its session: after replacement or reload Pi
-// throws a stale-context error from every ctx getter, so reporting through the
-// dead session's UI must not turn into another throw inside a timer or a catch
-// block.
 function notifyWhenSessionAlive(ctx: StatusContext, message: string, level?: "info" | "warning" | "error") {
   try {
     notifyTerminal(ctx.ui, message, level);

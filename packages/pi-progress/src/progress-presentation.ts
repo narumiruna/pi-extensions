@@ -34,8 +34,6 @@ export function progressDisplayItems(steps: readonly ProgressStep[]) {
 function newCollection() {
   return createEditorStatusCollection<ProgressStep>({
     maxItems: MAX_PROGRESS_STEPS,
-    // The schema bounds grapheme clusters, not bytes or UTF-16 code units. Count
-    // the same clusters here; a long combining sequence remains valid model data.
     maxContentSize: MAX_PROGRESS_TEXT_LENGTH,
     measure: (step) => progressTextLength(step.text),
   });
@@ -182,7 +180,6 @@ export function createProgressPresentation(options: {
       const nextRevision = JSON.stringify(next);
       const changed = revision !== nextRevision;
       const enabledChanged = settings.enabled !== nextSettings.enabled;
-      // Validate the complete collection before changing any effective state.
       if (changed) collection.replace(progressDisplayItems(cloneProgressSteps(next)));
       settings = cloneProgressSettings(nextSettings);
       if (changed) {
@@ -197,8 +194,6 @@ export function createProgressPresentation(options: {
       }
       publish();
     },
-    // Compatibility clear is transient; unlike manual view hide, a tool update
-    // (including an identical snapshot) can show the saved data again.
     showOnUpdate() {
       if (!current()) return;
       if (hidden) completion = false;
@@ -245,7 +240,6 @@ export function createProgressPresentation(options: {
         // Dispose the publisher while its owner generation still owns the key.
         publisher.dispose();
       } finally {
-        // A failed UI clear must not leave callbacks or public methods live.
         disposed = true;
       }
     },

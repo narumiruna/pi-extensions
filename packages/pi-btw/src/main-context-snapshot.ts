@@ -45,8 +45,6 @@ export function buildMainContextSnapshot(manager: Manager, source: MainContextAn
       reason: "Main context crossed a compaction, branch summary, or context edit. Start a new side thread.",
     };
 
-  // Results may arrive in parallel. Do not advance past a call until all its
-  // results exist. A cursor created between call and result is also supported.
   const pending = new Set<string>();
   for (const entry of branch.slice(0, index + 1)) {
     if (boundaries.has(entry.type)) pending.clear();
@@ -63,8 +61,6 @@ export function buildMainContextSnapshot(manager: Manager, source: MainContextAn
   for (let i = 0; i < entries.length; i++) {
     const entry = entries[i];
     if (entry?.type === "message") {
-      // Normal streaming deltas are not persisted. Also fail closed for restored
-      // partial entries and provider-deferred handles, which are not answers.
       if (
         entry.message.role === "assistant" &&
         (entry.message.stopReason === "pending" || entry.message.stopReason === "deferred")

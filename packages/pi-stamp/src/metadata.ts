@@ -289,7 +289,6 @@ function formatSelectedMetadata(
     stopReason === undefined ? undefined : `stop ${stopReason}`,
   ]);
   const usage = metadata.usage;
-  // Cost since user retains its independently enabled final-call cost display.
   const cost =
     settings.showCallCost || costSinceUserData !== undefined
       ? (costSinceUserData?.estimatedCost ?? usage?.estimatedCost)

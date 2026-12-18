@@ -140,7 +140,6 @@ export async function promptAvailableSetupStorage<T extends SyncSetupSettings["s
 }
 
 function setupPublicationIdentity(storage: SyncSetupSettings["storage"], connection: StorageConnectionSettings) {
-  // Git publications own a complete branch tree; changing only its directory is not isolation.
   return effectiveSyncSetupRemoteIdentity(
     {
       storage: connection.type === "git" ? { ...storage, path: "./" } : storage,

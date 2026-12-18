@@ -109,8 +109,6 @@ export async function showFirecrawlSettings(pi: ExtensionAPI, ctx: ExtensionComm
         (id, value) => {
           if (!live()) return;
           pending += 1;
-          // Register persistence at acceptance so replacement/shutdown can await it, even
-          // before this screen's observer queue runs. Only runtime/UI work is session-owned.
           const modeEdit = id === "toolMode" && isFirecrawlToolMode(value);
           const save = modeEdit
             ? setFirecrawlToolMode(pi, ctx, value, sessionSignal)
@@ -140,9 +138,6 @@ export async function showFirecrawlSettings(pi: ExtensionAPI, ctx: ExtensionComm
         },
         close,
       );
-      // Six bounded rows need no search input; SettingsList owns navigation and value cycling.
-      // Submitted settings changes drain in order even after close; disposal releases UI ownership.
-      // Session replacement suppresses stale runtime/UI work, not accepted persistence.
       sessionSignal.addEventListener("abort", close, { once: true });
       return {
         render(width: number) {
@@ -179,7 +174,6 @@ export async function showFirecrawlSettings(pi: ExtensionAPI, ctx: ExtensionComm
       };
     });
   } finally {
-    // Release UI ownership even when the custom host fails; submitted saves still drain.
     disposeComponent();
     await drain;
   }

@@ -213,9 +213,7 @@ export async function reportMenuError<Context extends MenuContext>(
     try {
       await runtime.onError(ctx, error);
       return;
-    } catch {
-      // Fall back to Pi's notifier when a custom reporter is no longer available.
-    }
+    } catch {}
   }
   if (ctx.hasUI) {
     const message = error instanceof Error ? error.message : String(error);

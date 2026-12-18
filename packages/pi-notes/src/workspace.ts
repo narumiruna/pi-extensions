@@ -26,7 +26,6 @@ import type { NoteSnapshot, NotesStorage } from "./storage.js";
 type CreateChildSession = typeof createNotesChildSession;
 type Pane = "chat" | "preview";
 
-// Tab remains workspace navigation unless another focused-editor action shares its input.
 const EDITOR_PRIORITY_ACTIONS = [
   "tui.editor.cursorUp",
   "tui.editor.cursorDown",
@@ -631,7 +630,6 @@ export class NotesWorkspace {
 }
 
 function isEditorNewLineAlias(data: string): boolean {
-  // Mirror Pi Editor's unconditional compatibility inputs so workspace shortcuts cannot preempt them.
   return (
     (data.charCodeAt(0) === 10 && data.length > 1) ||
     data === "\u001b\r" ||
@@ -732,7 +730,5 @@ function isAbortError(error: unknown): boolean {
 function safeNotify(ctx: ExtensionCommandContext, message: string, level: "info" | "warning" | "error"): void {
   try {
     ctx.ui.notify(sanitizeTerminalText(message), level);
-  } catch {
-    // Session replacement can invalidate the parent UI during workspace cleanup.
-  }
+  } catch {}
 }

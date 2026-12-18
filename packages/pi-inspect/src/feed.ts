@@ -25,7 +25,6 @@ export class SessionFeed {
   }
   observePayload(payload: unknown): void {
     if (this.closed || this.options.signal.aborted) return;
-    // No public request identity associates this callback with a turn; warming/retries use it too.
     this.providerObservation = { observedAt: Date.now(), data: capture(payload, 65536) };
     this.changed(false);
   }
@@ -83,7 +82,7 @@ export class SessionFeed {
         }
       } catch {
         this.changed(true);
-      } // Context failures must not escape a timer callback.
+      }
     }, 1000);
     this.poll.unref();
     this.options.signal.addEventListener("abort", this.close, { once: true });

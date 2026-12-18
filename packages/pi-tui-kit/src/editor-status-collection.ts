@@ -99,7 +99,6 @@ export function createEditorStatusCollection<T>(options: EditorStatusCollectionO
             revision: item.revision,
             token: previous && previous.revision === item.revision ? previous.token : {},
             mode: previous?.mode ?? "expanded",
-            // A removed ID stays hidden until it is absent from an authoritative snapshot.
             removed: previous?.removed ?? false,
           });
         }

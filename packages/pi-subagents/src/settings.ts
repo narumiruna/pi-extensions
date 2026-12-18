@@ -95,7 +95,6 @@ export class SubagentSettingsStore {
       if (!loaded.document) {
         throw new Error(`Cannot save subagent settings: ${loaded.diagnostics.join("; ")}`);
       }
-      // Read again for each save and patch only the requested key, including after a failed save.
       const document = { ...loaded.document, [key]: value };
       const settings = normalizeSettings(document, []);
       const parent = dirname(this.userPath);

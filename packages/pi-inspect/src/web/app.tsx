@@ -45,7 +45,6 @@ function App() {
   const [selection, setSelection] = useState<Selection>();
   const [view, setView] = useState("list");
   const [surface, setSurface] = useState<Surface>("context");
-  // Mount resource catalogs on first visit, then retain their independent reading state.
   const [visitedResources, setVisitedResources] = useState<ReadonlySet<ResourceTab>>(() => new Set());
   const [sessionView, setSessionView] = useState<SessionView>("history");
   const [historyLeaf, setHistoryLeaf] = useState<string | null>(null);
@@ -183,9 +182,7 @@ function App() {
           await reader.cancel().catch(() => {});
           reader.releaseLock();
         }
-      } catch {
-        /* Offline state is visible; reconnect uses a fresh snapshot, not stale replay. */
-      }
+      } catch {}
       if (!controller.signal.aborted) {
         setConnected(false);
         retry = setTimeout(() => void connect(), 1000);

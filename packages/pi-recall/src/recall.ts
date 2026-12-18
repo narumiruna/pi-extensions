@@ -87,9 +87,7 @@ function rejectCommand(ctx: ExtensionContext, message: string): void {
 function safeNotify(ctx: ExtensionContext, message: string, level: "info" | "warning" | "error"): void {
   try {
     ctx.ui.notify(message, level);
-  } catch {
-    // Session replacement can invalidate an old UI immediately.
-  }
+  } catch {}
 }
 
 export default createRecallExtension();

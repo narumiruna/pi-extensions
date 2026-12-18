@@ -105,15 +105,11 @@ function entryAssistantTokens(entry: SessionEntry): number {
 
 type UsageSessionManager = Partial<Pick<ExtensionContext["sessionManager"], "getBranch" | "getLeafId" | "getEntry">>;
 
-// Pi entries are append-only: retain just the last leaf and its cumulative total.
-// Object identity detects reloads with reused IDs; divergent branches recount.
-// Weak manager keys release checkpoints when their sessions are discarded.
 const tokenTotals = new WeakMap<UsageSessionManager, { entry: SessionEntry; total: number }>();
 
 export function currentTokenTotal(ctx: UsageContext): number {
   const sessionManager = ctx.sessionManager as UsageSessionManager | undefined;
   if (typeof sessionManager?.getLeafId !== "function" || typeof sessionManager.getEntry !== "function") {
-    // Compatibility with branch-only contexts; never cache their mutable arrays.
     return cumulativeAssistantTokens(sessionManager?.getBranch?.() ?? []);
   }
 
@@ -138,7 +134,6 @@ export function currentTokenTotal(ctx: UsageContext): number {
     entry = entry.parentId ? sessionManager.getEntry(entry.parentId) : undefined;
   }
 
-  // Sum root-to-leaf to preserve full-recount rounding and saturation semantics.
   for (let index = pending.length - 1; index >= 0; index--) {
     total = Math.min(Number.MAX_SAFE_INTEGER, total + entryAssistantTokens(pending[index]));
   }

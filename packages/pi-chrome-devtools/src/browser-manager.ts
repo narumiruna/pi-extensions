@@ -151,7 +151,6 @@ function latestLaunchPromiseForOwner(owner?: object) {
 function setLaunchPromise(owner: object | undefined, launchPromise: Promise<void> | undefined) {
   const scope = owner ? managedBrowserScope(owner) : state;
   scope.launchPromise = launchPromise;
-  // Retain one settled result so attach probes can observe a launch after cleanup.
   if (launchPromise) scope.latestLaunchPromise = launchPromise;
 }
 
@@ -621,9 +620,7 @@ async function cleanupManagedBrowser(managedBrowser: ManagedBrowser, owner?: obj
 function killManagedBrowserProcess(managedBrowser: ManagedBrowser, signal?: NodeJS.Signals) {
   try {
     managedBrowser.process.kill(signal);
-  } catch {
-    // Best-effort shutdown: the browser may have already exited or failed to spawn.
-  }
+  } catch {}
 }
 
 function waitForManagedBrowserExit(managedBrowser: ManagedBrowser, waitMs: number) {
@@ -716,8 +713,6 @@ function shouldAutoLaunchAfterEndpointError(error: unknown, owner?: object) {
   if (!canAutoLaunchBrowser(owner)) return false;
   if (isLaunchableEndpointError(error)) return true;
 
-  // After the attach-first attempt (including its retry window, when applicable) fails, treat any
-  // DevTools endpoint error on an unpinned port as a conflict we can avoid with an automatically selected port.
   return !managedBrowserPortConfigured(owner) && error instanceof DevToolsEndpointError;
 }
 
@@ -934,8 +929,6 @@ async function isPortAvailable(host: string, port: number) {
   return (await probeBrowserPort(host, port)) !== undefined;
 }
 
-// The probe always closes before publication. Chrome's startup identity check handles the
-// unavoidable bind-close-spawn race without attaching to a competing CDP browser.
 function probeBrowserPort(host: string, port: number) {
   return new Promise<number | undefined>((resolvePort, reject) => {
     const server = createServer();

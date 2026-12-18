@@ -132,7 +132,6 @@ export function createAnalyticsMenu(
           cancelLabel: "Keep data",
           signal,
           isCurrent: options.isCurrent,
-          // Keep the dashboard's existing domain-level error route as the only notifier.
           onError: () => undefined,
         });
         if (signal.aborted || !options.isCurrent()) return { kind: "close" };
@@ -157,9 +156,7 @@ export function createAnalyticsMenu(
                 "warning",
               );
             }
-          } catch {
-            // The host can dispose the current UI after the ownership check.
-          }
+          } catch {}
         }
         return signal.aborted || !isCurrent ? { kind: "close" } : { kind: "to", screen: "main" };
       },

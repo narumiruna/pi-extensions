@@ -82,8 +82,6 @@ export function createSyncConfirmation(options: {
       }
       const rows = terminalRows();
       if (cells !== lastWidth || rows !== lastRows) {
-        // Reflow can expose previously unseen rows or hide the selected action.
-        // Reset proof and selection rather than carry approval across a resize.
         summary = options.lines.flatMap((line) => hardWrapTerminalDocument(line, cells)).filter((line) => line.trim());
         seen = new Set();
         offset = 0;
@@ -98,11 +96,7 @@ export function createSyncConfirmation(options: {
       offset = Math.min(offset, maximumOffset);
       const visible = summary.slice(offset, offset + pageSize);
       if (expose) for (let index = offset; index < offset + visible.length; index++) seen.add(index);
-      // Very small terminals cannot display the summary and all choices together.
-      // Keep cancellation available, but never approve a zero-row summary viewport.
       reviewed = pageSize > 0 && seen.size === summary.length;
-      // Describe actions without advertising configured keys that can be invalid,
-      // aliased, or shadowed by an earlier cancellation/navigation binding.
       const status = theme.fg(
         "muted",
         `Summary ${visible.length ? offset + 1 : 0}-${offset + visible.length}/${summary.length}${reviewed ? "" : " — page before Yes"}`,
@@ -130,7 +124,6 @@ export function createSyncConfirmation(options: {
         finish("cancel");
         return;
       }
-      // Refresh height/width proof before handling an input racing with terminal resize.
       component.render(tui.terminal.columns ?? lastWidth, false);
       if (keybindings.matches(data, "tui.select.up")) {
         select(selected - 1);

@@ -57,7 +57,6 @@ export function registerScope(pi: ExtensionAPI, options: ScopeOptions = {}): Sco
   const starts = new WeakMap<object, object>();
 
   function current(owner: Owner, _ctx?: ExtensionContext): boolean {
-    // Do not touch a captured context after its session has been replaced.
     return !owner.controller.signal.aborted && owners.get(owner.key) === owner;
   }
   function check(owner: Owner, ctx: ExtensionContext, flow?: Flow): void {
@@ -146,8 +145,6 @@ export function registerScope(pi: ExtensionAPI, options: ScopeOptions = {}): Sco
     const notice = createScopeNotice(owner.scope);
     if (!notice) return;
     try {
-      // sendMessage has no persistence acknowledgement. Context verifies retention and stores
-      // a fixed restoration anchor if delivery is deferred or the handoff was compacted away.
       pi.sendMessage(notice, { triggerTurn: false });
     } catch (error) {
       notify(ctx, `Scope is applied, but its model notice needs recovery: ${displayError(error)}`, "warning");
@@ -174,8 +171,6 @@ export function registerScope(pi: ExtensionAPI, options: ScopeOptions = {}): Sco
       }
       owner.scope = restored;
     } catch (error) {
-      // SessionManager can update memory before a disk failure. Do not claim rollback or
-      // silently fall back to unrestricted editing when publication is uncertain.
       if (current(owner, ctx)) {
         owner.scope = {
           state: "blocked",
@@ -285,8 +280,6 @@ export function registerScope(pi: ExtensionAPI, options: ScopeOptions = {}): Sco
     }
   });
 
-  // Legacy context folds native prompt/tool deltas into the leading system message
-  // after an insertion. Keep the full transcript so anchored recovery stays additive.
   pi.on("context_with_system", (event, ctx) => {
     const owner = owners.get(ctx.sessionManager);
     if (!owner || !current(owner, ctx) || ctx.signal?.aborted) return;

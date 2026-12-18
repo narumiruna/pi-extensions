@@ -237,9 +237,7 @@ function selectCodexResetCredential(
         continue;
       }
       matches.set(refresh, { accountId, storedAccess });
-    } catch {
-      // Malformed candidates never authorize a reset request.
-    }
+    } catch {}
   }
   if (sawInvalidAccountId) {
     throw new Error("The OpenAI Codex OAuth credential did not include a valid account ID.");

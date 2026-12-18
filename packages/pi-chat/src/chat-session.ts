@@ -586,9 +586,7 @@ export class ChatSession {
       if (state.authenticated) {
         try {
           state.peer.send({ v: 2, type: "goodbye" });
-        } catch {
-          // Best-effort departure notice.
-        }
+        } catch {}
       }
       state.peer.close();
     }

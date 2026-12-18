@@ -1,6 +1,5 @@
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 
-// Rebuilt only at structural boundaries, never once per inline request.
 export class EntryIndex {
   readonly byId = new Map<string, SessionEntry>();
   readonly duplicates = new Set<string>();

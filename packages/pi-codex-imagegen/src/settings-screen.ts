@@ -57,7 +57,6 @@ export async function showImagegenSettings(
           description: "Request a transparent background by default. The provider determines actual output support.",
         },
       ];
-      // Retain the native control and theme contract, but use the callback theme.
       // Hide native hard-coded key hints: they are not valid for remapped bindings.
       const list = new SettingsList(
         items,
@@ -80,7 +79,6 @@ export async function showImagegenSettings(
         const patch: Partial<ImagegenSettings> = { [id]: value === "true" };
         list.updateValue(id, sanitizeTerminalText(value));
         counts.set(id, (counts.get(id) ?? 0) + 1);
-        // Register in action order, and recover the queue after each rejected save.
         pending = pending
           .then(async () => {
             if (!current() || (disposed && !closing)) return;

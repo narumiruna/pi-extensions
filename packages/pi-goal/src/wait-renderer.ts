@@ -79,7 +79,6 @@ export function renderGoalWaitResult(
       }
       return lines;
     },
-    // Theme roles are evaluated on every render; there is no themed cache to clear.
     invalidate() {},
   };
 }

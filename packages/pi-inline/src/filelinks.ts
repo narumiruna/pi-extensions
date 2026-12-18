@@ -123,7 +123,6 @@ export async function openPreviewFile(root: string, path: string, signal: AbortS
       if (!keepOpen) await file.close();
     }
   } catch {
-    // A file can be missing or unreadable.
     return undefined;
   }
 }
@@ -155,7 +154,7 @@ export async function readExcerpt(
       .replace(/(?![\n\t])[\p{Cc}\p{Bidi_Control}]/gu, "");
     return { filename, text: clean, clipped, lineRange };
   } catch {
-    return undefined; // Unreadable file or invalid UTF-8.
+    return undefined;
   } finally {
     await file.close().catch(() => undefined);
   }

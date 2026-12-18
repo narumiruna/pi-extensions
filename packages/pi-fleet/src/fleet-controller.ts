@@ -940,9 +940,7 @@ export class FleetController {
     const token = { ctx, text };
     try {
       ctx.ui.setStatus(STATUS_KEY, text);
-    } catch {
-      // A replaced UI is allowed to reject best-effort cleanup.
-    }
+    } catch {}
     return token;
   }
 
@@ -950,34 +948,26 @@ export class FleetController {
     token.text = text;
     try {
       token.ctx.ui.setStatus(STATUS_KEY, text);
-    } catch {
-      // A replaced UI is allowed to reject best-effort updates.
-    }
+    } catch {}
   }
 
   private endStatus(token: { ctx: ExtensionContext; text: string }): void {
     try {
       token.ctx.ui.setStatus(STATUS_KEY, undefined);
-    } catch {
-      // A replaced UI is allowed to reject best-effort cleanup.
-    }
+    } catch {}
   }
 
   private clearStatus(ctx: ExtensionContext): void {
     try {
       ctx.ui.setStatus(STATUS_KEY, undefined);
-    } catch {
-      // A replaced UI is allowed to reject best-effort cleanup.
-    }
+    } catch {}
   }
 
   private notify(ctx: ExtensionContext, message: string, level: "info" | "warning" | "error"): void {
     if (!ctx.hasUI) return;
     try {
       ctx.ui.notify(message, level);
-    } catch {
-      // Notification is best-effort during replacement.
-    }
+    } catch {}
   }
 }
 

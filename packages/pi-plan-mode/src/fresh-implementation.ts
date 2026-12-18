@@ -338,7 +338,6 @@ function safeSetEditorText(ctx: Pick<ExtensionContext, "ui">, text: string) {
     ctx.ui.setEditorText(text);
     return true;
   } catch {
-    // A replacement context can become stale while Pi reports a partial handoff.
     return false;
   }
 }
@@ -346,9 +345,7 @@ function safeSetEditorText(ctx: Pick<ExtensionContext, "ui">, text: string) {
 function safeNotify(ctx: Pick<ExtensionContext, "ui">, message: string, level: "info" | "warning" | "error") {
   try {
     ctx.ui.notify(message, level);
-  } catch {
-    // A source or replacement context can become stale during session replacement.
-  }
+  } catch {}
 }
 
 function isCommandContext(ctx: ExtensionContext): ctx is ExtensionCommandContext {

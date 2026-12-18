@@ -66,7 +66,6 @@ export function createFullscreenHandoff<Child extends TUI>(
         }
       }
       if (drainedEntry && !parentStopped) {
-        // Entry drain changes keyboard protocols even when no child is created.
         parentStopped = true;
         attempt(() => parent.stop({ preserveScreen: true }));
       }
@@ -90,8 +89,6 @@ export function createFullscreenHandoff<Child extends TUI>(
     enter(createChild) {
       if (restoring) return restore().then(() => undefined);
       if (entering) return entering;
-      // Defer physical transfer until the active input callback has unwound,
-      // including on hosts without a native drain API.
       entry = Promise.resolve().then(async () => {
         if (!current()) return undefined;
         drainedEntry = parent.terminal.drainInput !== undefined;

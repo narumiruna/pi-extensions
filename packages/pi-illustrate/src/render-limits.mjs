@@ -1,4 +1,3 @@
-// Fixed safety budgets; these are not user settings.
 export const LIMITS = Object.freeze({
   sourceChars: 50_000,
   svgBytes: 4 * 1024 * 1024,

@@ -10,10 +10,8 @@ export function createWebhookProvider(fetcher: typeof fetch = fetch): Notificati
       if (!isObject(value) || value.provider !== "webhook") return undefined;
       if (typeof value.label !== "string" || !value.label.trim() || value.label.length > 128) return undefined;
       if (!normalizeHttpUrl(value.webhookUrl)) return undefined;
-      // This is an exact endpoint, not a server base: trailing slashes can select a different route.
       const webhookUrl = new URL(String(value.webhookUrl)).href;
       if (webhookUrl.length > 2048) return undefined;
-      // Local printable-ASCII header-safety limit (no spaces), not an endpoint token-format claim.
       if (
         value.bearerToken !== undefined &&
         (typeof value.bearerToken !== "string" || !/^[\x21-\x7e]{1,512}$/.test(value.bearerToken))

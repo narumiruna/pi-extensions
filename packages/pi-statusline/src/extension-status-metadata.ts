@@ -46,7 +46,6 @@ function parseMetadata(data: Record<string, unknown>): {
   withdrawal: boolean;
 } {
   if (Array.isArray(data)) return { withdrawal: false };
-  // Capture fields once: accessors and proxy traps can synchronously replace the current state.
   const { version, value, activity, reason } = data;
   const hasValue = Object.hasOwn(data, "value");
   const hasActivity = "activity" in data;
@@ -61,7 +60,6 @@ function parseMetadata(data: Record<string, unknown>): {
   )
     return { withdrawal };
   if (activity === "retry" || activity === "blocked") {
-    // JavaScript's $ also matches before a final newline; require the complete safe label.
     if (typeof reason !== "string" || /^[a-z][a-z0-9-]{0,31}$/.exec(reason)?.[0] !== reason) return { withdrawal };
     return { presentation: Object.freeze({ value, activity, reason }), withdrawal };
   }
@@ -82,9 +80,7 @@ export function subscribeExtensionStatusMetadata(
   let observedStatuses = new Map<string, string>();
   try {
     observedStatuses = new Map(getStatuses());
-  } catch {
-    // A raw-map read failure must leave the ordinary footer available.
-  }
+  } catch {}
   let disposed = false;
   let revision = 0;
   const keyRevisions = new Map<string, number>();
@@ -99,7 +95,6 @@ export function subscribeExtensionStatusMetadata(
     for (const [key, value] of observedStatuses) {
       if (snapshot.get(key) === value) continue;
       records.delete(key);
-      // An observed raw replacement must also fence off a delayed same-value snapshot.
       liveKeys.add(key);
       if (key !== ownerKey) keyRevisions.set(key, ++revision);
     }
@@ -129,9 +124,7 @@ export function subscribeExtensionStatusMetadata(
       observedStatuses.clear();
       try {
         unsubscribe?.();
-      } catch {
-        // Optional metadata cleanup must not prevent footer disposal.
-      }
+      } catch {}
       unsubscribe = undefined;
     },
   };
@@ -155,7 +148,6 @@ export function subscribeExtensionStatusMetadata(
       return;
     }
 
-    // Only an accepted envelope for this key can supersede its in-flight update.
     const owner = ++revision;
     keyRevisions.set(key, owner);
     if (!snapshot) liveKeys.add(key);
@@ -163,12 +155,10 @@ export function subscribeExtensionStatusMetadata(
     try {
       const { presentation, withdrawal } = parseMetadata(data);
       if (!isCurrent(key, owner)) return;
-      // Read after payload accessors, and copy before touching the cache: either operation can reenter.
       const reading = revision;
       const statuses = new Map(getStatuses());
       if (!isCurrent(key, owner)) return;
       if (revision !== reading) {
-        // An unstable read must not retain old hidden state or erase a newer sibling record.
         records.delete(key);
       } else {
         reconcile(statuses, key);
@@ -176,7 +166,6 @@ export function subscribeExtensionStatusMetadata(
         if (presentation && statuses.get(key) === presentation.value) {
           records.set(key, presentation);
         } else if (!snapshot || withdrawal) {
-          // Invalid live data and explicit withdrawals restore the existing raw-text path.
           records.delete(key);
         }
       }
@@ -187,22 +176,17 @@ export function subscribeExtensionStatusMetadata(
     if (isCurrent(key, owner) && previous !== records.get(key)) {
       try {
         requestRender();
-      } catch {
-        // A closed UI must not turn optional metadata delivery into an event-bus error.
-      }
+      } catch {}
     }
   };
 
   try {
     unsubscribe = events.on(UPDATE_CHANNEL, receive);
   } catch {
-    // Metadata support must not prevent the footer from loading.
     return metadata;
   }
   try {
     events.emit(REQUEST_CHANNEL, { version: 1, sessionManager, requestId });
-  } catch {
-    // Keep the live subscription usable when a snapshot request fails.
-  }
+  } catch {}
   return metadata;
 }

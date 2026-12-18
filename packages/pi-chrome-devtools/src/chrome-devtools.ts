@@ -81,8 +81,6 @@ export default function chromeDevtools(pi: ExtensionAPI) {
   pi.on("session_start", async (_event, ctx) => {
     const generation = ++state.sessionGeneration;
     setChromeDevtoolsSessionOwner(pi, ctx.sessionManager, ctx.sessionManager.getBranch());
-    // Capture before default initialization: unknown invalid files must not
-    // broaden availability, while a restored/current policy survives reload.
     const previousAvailableTools = previousChromeDevtoolsTools(pi);
     const previousMode = chromeDevtoolsToolMode(pi);
     initializeAvailableChromeDevtoolsTools(pi);
@@ -119,8 +117,6 @@ export default function chromeDevtools(pi: ExtensionAPI) {
         "warning",
       );
     }
-    // Tool mode/catalog are user-owned; a valid project browser section can
-    // make the aggregate result loaded even when its user source is invalid.
     const preserveToolPolicy = settings.userFile.kind === "invalid";
     const availableTools = preserveToolPolicy
       ? previousAvailableTools

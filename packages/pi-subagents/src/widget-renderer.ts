@@ -113,7 +113,6 @@ function renderJob(job: ActiveJobDisplay, theme: Theme, settings: SubagentSettin
     ...(visibleWidth(task) > 0 ? [theme.fg("text", task)] : []),
   ];
   const hasLabel = labels.length > 0;
-  // Keep a readable label when the task has no visible text and IDs are hidden.
   if (!hasLabel) labels.push(state);
   if (compact) return `${symbol}${labels.join(" · ")}${!running && hasLabel ? ` · ${state}` : ""}`;
   const tools = job.tools.length > 0 ? job.tools.map(sanitizeLabel).join(", ") : "none";

@@ -1,5 +1,3 @@
-// Cohesion justification: runtime activation, provider overlays, API-key ownership, and
-// verification helpers share generation-checked fail-closed invariants that are reviewed together.
 import type { ModelAuth, OAuthCredential, ProviderHeaders } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { StoredCredential } from "./account-store.js";
@@ -391,9 +389,7 @@ export class RuntimeAuthCoordinator {
     if (!credential) return;
     try {
       request.offer(credential);
-    } catch {
-      // Credential requests are advisory and must not interrupt runtime authentication.
-    }
+    } catch {}
   }
 
   private clearCredentialOffer(): void {

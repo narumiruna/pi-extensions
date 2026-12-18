@@ -186,9 +186,7 @@ export function createNotesExtension(
 function safeNotify(ctx: ExtensionContext, message: string, level: "info" | "warning" | "error"): void {
   try {
     ctx.ui.notify(sanitizeTerminalText(message), level);
-  } catch {
-    // A replaced session can invalidate the old UI immediately.
-  }
+  } catch {}
 }
 
 function safeErrorMessage(error: unknown): string {
@@ -199,9 +197,7 @@ function rejectCommand(ctx: ExtensionContext, message: string): void {
   if (ctx.hasUI) {
     try {
       ctx.ui.notify(message, "warning");
-    } catch {
-      // A replaced session can invalidate the old UI immediately.
-    }
+    } catch {}
     return;
   }
   throw new Error(message);

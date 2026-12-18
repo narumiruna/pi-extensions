@@ -157,8 +157,6 @@ export default function subagents(pi: ExtensionAPI, dependencies: SubagentsDepen
     } catch (error) {
       errors.push(error);
     }
-    // A failed UI handoff must still stop old children, menus, and pending saves.
-    // Do not initialize another runtime or widget after that failure.
     const failedHandoff = errors.length > 0;
     await joinCleanup(
       [
@@ -203,7 +201,6 @@ export default function subagents(pi: ExtensionAPI, dependencies: SubagentsDepen
   });
   pi.on("input", (_event, ctx) => {
     // Discard a canceled maintenance/preparation guard before a new idle prompt.
-    // Do not count input as a consumed user message.
     if (!ownsSession(ctx) || !ctx.isIdle()) return;
     cyclePhase = "idle";
     widget.clearCycle(ctx);

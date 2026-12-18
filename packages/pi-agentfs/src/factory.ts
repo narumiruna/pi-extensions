@@ -105,7 +105,6 @@ export function installAgentfsLifecycle(
   pi.on("session_shutdown", async (_event, ctx) => {
     const state = states.get(ctx.sessionManager);
     if (!state) return;
-    // Also drain a pending open, including its cleanup, before shutdown returns.
     await closeState(state);
   });
 }

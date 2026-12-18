@@ -6,8 +6,6 @@ import { openAIAuthAccessToken } from "./providers/openai-chatgpt.js";
 import { adapterForProvider, resolveUsageAuth } from "./query.js";
 import type { ResolvedUsageAuth } from "./types.js";
 
-// A native app registration is routing metadata, not cryptographic same-account proof.
-// Keep this read-only boundary separate from legacy Codex querying and reset mutation policy.
 export async function resolveOpenAICompanionAuth(
   ctx: ExtensionContext,
   native: ResolvedUsageAuth,

@@ -611,7 +611,6 @@ function selectMiniMaxGroup(report: UsageReport, model?: UsageModel): string | u
     );
     if (wildcard) return wildcard.group;
   }
-  // Prefer the Coding Plan catch-all over hiding the chip.
   return groups.find((group) => group === "general");
 }
 

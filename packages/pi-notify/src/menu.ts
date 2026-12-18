@@ -240,7 +240,6 @@ export async function showNotifyMenu(ctx: ExtensionCommandContext, options: Menu
         title: "Destinations · User",
         items: [
           ...Object.entries(state.snapshot.effective.destinations).map(([id, value]) => ({
-            // Stored IDs cannot contain ':', so rows cannot shadow the add actions.
             id: `destination:${id}`,
             label: safeText(value.label),
             description: destinationDescription(value),

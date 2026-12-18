@@ -176,7 +176,6 @@ export function createStartupCheck(
           });
         await attention.publish(ctx, sessionSignal);
       }
-      // Handle every detached rejection here; Pi's awaited event runner cannot catch it.
       task.promise = Promise.resolve()
         .then(async () => {
           try {
@@ -339,7 +338,6 @@ export function createStartupCheck(
           }
         })
         .catch(() => {
-          // UI teardown can itself throw. No unhandled rejection or retained timer.
           clearTimeout(timer);
           if (active === task) active = undefined;
         });

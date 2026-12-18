@@ -265,7 +265,6 @@ export class DurableRecorder {
       if (record.status === "done" && record.type !== "write") {
         const entry = await readEntry(record.answer);
         if (this.disposed || state.terminal) return;
-        // The answer ID is authoritative; no streamed fragments or last intermediate assistant inference.
         output = durableContent(entry?.model, this.options.captureContent ?? true);
       }
       const reason =
@@ -308,14 +307,12 @@ export class DurableRecorder {
     this.live = snapshot.live;
     if (snapshot.live.run) {
       this.beginRun(snapshot.live.run, true);
-      // A snapshot never turns transcript, partial messages or running slots into historical starts.
       if (this.run) this.update(this.run.span, { metadata: { "pi.durable.observation_incomplete": true } });
     }
   }
 
   private sameRun(run: DurableLive["run"]): boolean {
     if (!run || !this.run) return false;
-    // afterRun settles the inputs before its tasks finish; an empty inputs list is not a run boundary.
     return (
       (this.run.primary !== undefined && run.inputs[0] === this.run.primary) ||
       (run.afterRun && this.live.run?.taskId === run.taskId)

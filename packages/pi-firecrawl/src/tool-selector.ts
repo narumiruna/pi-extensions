@@ -203,7 +203,6 @@ export function setFirecrawlCapabilityEnabled(
   const fallbackTools = availableFirecrawlTools(pi);
   const operation = toolTransactionQueue.then(async () => {
     const current = isCurrentFirecrawlSession(pi, generation);
-    // A stale owner may read persisted state, but must not read or mutate runtime state.
     const settings = current ? undefined : await loadSettings();
     const base = current
       ? availableFirecrawlTools(pi)
@@ -265,7 +264,6 @@ async function transactSelectedToolsNow(
   notificationSignal?: AbortSignal,
 ): Promise<ToolSelectionSaveResult> {
   if (!isCurrentFirecrawlSession(pi, expectedGeneration)) {
-    // Lifecycle waits include accepted writes even when their runtime owner has gone away.
     try {
       await persistSettings(selectedTools);
       return "saved";
@@ -288,8 +286,6 @@ async function transactSelectedToolsNow(
     await persistSettings(selectedTools);
     return isCurrentFirecrawlSession(pi, expectedGeneration) ? "saved" : "failed";
   } catch (error) {
-    // Restore only the uncommitted policy. Replacement startup waits for this queue;
-    // old work must never re-register tools, change its active set, or publish old UI.
     if (!isCurrentFirecrawlSession(pi, expectedGeneration)) {
       restoreAvailableFirecrawlPolicy(pi, previousAvailableTools, sessionOwner);
       return "failed";
@@ -316,7 +312,6 @@ async function transactSelectedToolsNow(
         ...restoredFirecrawlTools,
       ]);
       const restoredOrder = [...currentOtherTools];
-      // Keep current unrelated order and restore owned tools at their previous anchors.
       for (const [index, name] of previousActiveTools.entries()) {
         if (!desired.has(name)) continue;
         const nextOther = previousActiveTools
@@ -352,7 +347,6 @@ export function setFirecrawlToolMode(
   const generation = currentFirecrawlSessionGeneration(pi);
   const fallbackTools = availableFirecrawlTools(pi);
   const operation = toolTransactionQueue.then(async () => {
-    // Accepted mode writes are global persistence, not work owned by the old session.
     try {
       await saveToolMode(mode, fallbackTools);
       return true;
@@ -387,7 +381,6 @@ function getToolStatusSummary(pi: ExtensionAPI): ToolStatusSummary {
   const activeToolNames = new Set(pi.getActiveTools());
   const loadedFirecrawlToolCount = FIRECRAWL_TOOL_NAMES.filter((name) => activeToolNames.has(name)).length;
   const availableFirecrawlToolCount = availableFirecrawlTools(pi).length;
-  // getAllTools reflects host allowlists/exclusions; callability is distinct from declaration.
   const callableFirecrawlToolCount = new Set(
     pi
       .getAllTools()

@@ -82,7 +82,6 @@ function createPlanModeWidget(
   state?: EditorStatusWidgetState,
   summary?: string,
 ): EditorStatusWidget {
-  // Kit normalizes fractional and invalid widths before clipping sanitized body rows.
   return new EditorStatusWidget({
     theme,
     name: "Plan mode",

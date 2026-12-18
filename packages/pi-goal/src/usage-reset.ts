@@ -233,7 +233,6 @@ function selectReset(
     if (!bucket.modelKeys.includes(modelId) && !bucket.modelKeys.includes(modelName)) continue;
 
     const { used, remaining, limit } = bucket;
-    // Zero/negative limits and negative usage do not prove meaningful quota bounds.
     if ((used !== undefined && used < 0) || (limit !== undefined && limit <= 0)) return undefined;
     const byRemaining = remaining === undefined ? undefined : remaining <= 0;
     const byUsage = used === undefined || limit === undefined ? undefined : used >= limit;

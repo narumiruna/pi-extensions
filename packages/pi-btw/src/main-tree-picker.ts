@@ -356,7 +356,6 @@ function captureRawCopySource(entry: SessionEntry): RawCopySource | undefined {
 function captureRawText(content: unknown): RawCopySource {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
-  // Retain immutable strings, not live blocks or joined copies of every message.
   const parts: string[] = [];
   for (const block of content) {
     if (
@@ -391,9 +390,7 @@ function notifySafely(
 ): void {
   try {
     ctx.ui.notify(sanitizeSingleLine(message), level);
-  } catch {
-    // The command context may have been replaced while the selector was open.
-  }
+  } catch {}
 }
 
 function formatError(error: unknown): string {

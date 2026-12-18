@@ -233,9 +233,7 @@ async function reportMultiSelectError<Item extends MultiSelectItem, Context exte
     try {
       await reporting.completion;
       reported = true;
-    } catch {
-      // Fall through to Pi's notifier when the custom reporter rejects.
-    }
+    } catch {}
   }
   if (reported || !ctx.hasUI || !isCurrent(options) || options.signal?.aborted) return;
   notifyInteractionError(ctx, error, "Multi-select failed: ", safeMenuText);

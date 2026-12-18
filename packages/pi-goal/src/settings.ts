@@ -187,9 +187,7 @@ export function saveGoalSettings(
   } finally {
     try {
       fs.rmSync(temporaryPath, { force: true });
-    } catch {
-      // Best-effort cleanup must not replace the save result.
-    }
+    } catch {}
   }
 }
 

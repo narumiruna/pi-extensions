@@ -12,9 +12,7 @@ export function normalizeCodexBackendPayload(payload: CodexBackendPayload, captu
     if (!value || !id) continue;
     try {
       normalizeRateLimitGroup(buckets, id, asString(value.limit_name) ?? id, value.rate_limit, true);
-    } catch {
-      // Optional provider-specific buckets must not hide otherwise useful primary data.
-    }
+    } catch {}
   }
 
   const metrics: UsageMetric[] = [];

@@ -16,10 +16,6 @@ export class UnsupportedOpenAIUsageAuthError extends Error {
   }
 }
 
-// Native Sign in with ChatGPT grants access to api.openai.com, not the legacy wham contract.
-// Report only verified authentication, never invented quotas or backend endpoint compatibility.
-// https://developers.openai.com/siwc/token-sharing-open-source/token-reference
-// https://developers.openai.com/siwc/ui-ux-guidelines
 export const OPENAI_CHATGPT_ADAPTER: UsageProviderAdapter = {
   id: "openai",
   displayName: "OpenAI",
@@ -62,8 +58,6 @@ export function resolveOpenAIChatGPTAuth(
   model: PiModel,
   candidates: readonly unknown[],
 ): ResolvedUsageAuth {
-  // isUsingOAuth() is a cached snapshot; source alone is also insufficient when a model header
-  // overrides Authorization. Match both freshly resolved credentials and the exact native grant.
   if (source !== "OAuth") throw new UnsupportedOpenAIUsageAuthError();
   const access = openAIAuthAccessToken(auth);
   if (!access || access !== openAIAuthAccessToken(providerAuth)) {
@@ -114,7 +108,6 @@ export function openAIAuthAccessToken(auth: RequestAuth | undefined): string | u
   if (!auth) return undefined;
   const authorization = Object.entries(auth.headers ?? {}).filter(([name]) => name.toLowerCase() === "authorization");
   if (authorization.length > 1) throw new Error("OpenAI runtime authorization headers are ambiguous.");
-  // Explicit null or non-Bearer overrides must not fall back to the underlying OAuth apiKey.
   if (authorization.length === 1) return /^Bearer\s+(.+)$/iu.exec(authorization[0]?.[1] ?? "")?.[1];
   return auth.apiKey;
 }

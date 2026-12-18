@@ -125,7 +125,6 @@ export class ScopeSettingsStore {
         }
         throw error;
       }
-      // Publish runtime state only after the complete file was renamed successfully.
       this.#current = { showHiddenFiles: value };
       return this.current;
     });

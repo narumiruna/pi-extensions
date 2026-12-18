@@ -126,7 +126,6 @@ export function durableCommit(publication: CommitPublication, conversationId: Co
 
 export function advanceDurableSnapshot(snapshot: DurableSnapshot, commit: DurableCommit): DurableSnapshot {
   return {
-    // This is only the bounded overflow baseline, not a second transcript or a historical replay buffer.
     entries: [...snapshot.entries, ...commit.entries].slice(-100),
     live: commit.live ?? snapshot.live,
     inbox: commit.inbox ?? snapshot.inbox,

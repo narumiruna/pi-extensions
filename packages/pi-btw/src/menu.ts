@@ -653,9 +653,7 @@ export async function showBtwCustomPreservingEditor<T>(
         if (ctx.signal?.aborted) return;
         try {
           liveEditorText = ctx.ui.getEditorText();
-        } catch {
-          // Keep completion finite if session replacement invalidates the editor context.
-        }
+        } catch {}
         completed = true;
         complete(value);
       }),
@@ -664,9 +662,7 @@ export async function showBtwCustomPreservingEditor<T>(
   if (!ctx.signal?.aborted && completed) {
     try {
       if (ctx.ui.getEditorText() !== liveEditorText) ctx.ui.setEditorText(liveEditorText);
-    } catch {
-      // A replaced context owns a different editor and must not receive stale restoration.
-    }
+    } catch {}
   }
   return result.kind === "completed" ? result.value : undefined;
 }
@@ -694,9 +690,7 @@ export async function runBtwMenuPreservingEditor(
                       return;
                     }
                     liveEditorText = target.getEditorText();
-                  } catch {
-                    // Keep completion finite if session replacement invalidates the editor context.
-                  }
+                  } catch {}
                   completed = true;
                   done(value);
                 });
@@ -710,9 +704,7 @@ export async function runBtwMenuPreservingEditor(
   if (!ctx.signal?.aborted && result.kind !== "stale" && completed) {
     try {
       if (ctx.ui.getEditorText() !== liveEditorText) ctx.ui.setEditorText(liveEditorText);
-    } catch {
-      // A replaced context owns a different editor and must not receive stale restoration.
-    }
+    } catch {}
   }
   return result;
 }
@@ -771,9 +763,7 @@ function notifySafely(
   if (ctx.signal?.aborted) return;
   try {
     ctx.ui.notify(sanitizeSingleLine(message), level);
-  } catch {
-    // A completed save remains valid if its command context was replaced before notification.
-  }
+  } catch {}
 }
 
 function formatError(error: unknown): string {

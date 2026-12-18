@@ -19,8 +19,6 @@ export function resolveAnthropicUsageAuth(
   candidates: readonly unknown[],
   modelHeaders?: Record<string, string | null>,
 ): ResolvedUsageAuth {
-  // The SDK reads these headers outside Pi's auth resolver. Deliberately reject auth-bearing
-  // entries even when an explicit header would override them, rather than infer SDK precedence.
   for (const line of (process.env.ANTHROPIC_CUSTOM_HEADERS ?? "").split("\n")) {
     const colon = line.indexOf(":");
     if (colon < 0) continue;

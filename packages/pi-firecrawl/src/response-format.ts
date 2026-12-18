@@ -173,7 +173,5 @@ export async function cleanupResponseArtifacts(artifactOwner: object) {
   await Promise.allSettled([...store.pendingWrites]);
   try {
     await rm(await store.directoryPromise, { recursive: true, force: true });
-  } catch {
-    // Best-effort cleanup must not make session shutdown fail.
-  }
+  } catch {}
 }

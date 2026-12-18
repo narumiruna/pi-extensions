@@ -50,8 +50,6 @@ const OSC133_MARKERS = ["\u001b]133;A\u0007", "\u001b]133;B\u0007", "\u001b]133;
 // Pi renders a spacer above the custom component and a two-line built-in footer below it.
 const RESERVED_APP_LINES = 3;
 
-// Native mouse focus can land directly on this Editor. Route keyboard input
-// through its logical BTW owner without replacing native mouse/cursor handling.
 class BtwComposer extends Editor {
   constructor(
     tui: TUI,
@@ -100,7 +98,6 @@ const VIEWPORT_ACTIONS = [
   "tui.altScreen.top",
   "tui.altScreen.bottom",
 ] as const;
-// Editor's actual order before submit, with no autocomplete provider installed.
 const BEFORE_SUBMIT = [
   "tui.input.copy",
   "tui.editor.undo",
@@ -206,7 +203,6 @@ function thinkingBorder(theme: Theme, level: BtwThinkingLevel | undefined, text:
     : theme.fg("borderMuted", text);
 }
 
-// A temporary fit after manual scrolling must not silently resume following new output.
 class PreservingScrollView extends ScrollView {
   override updateLayout(contentHeight: number, viewportHeight: number, requestRender: () => void): void {
     const preserveManualPosition = !this.isFollowingEnd;
@@ -823,8 +819,6 @@ function buildTranscriptComponents(
   markdownTransformers: readonly MarkdownTransformer[] = [],
 ): Component[] {
   const components = turns.flatMap((turn, index): Component[] => {
-    // Pi inserts a spacer before a later user message, outside that message's
-    // own Markdown padding. Keep the same separation between side exchanges.
     const preceding = index > 0 ? [new Spacer(1)] : [];
     if (turn.kind === "mainContext") {
       const update: Component = {
@@ -899,8 +893,6 @@ function fitComposerLayout(
   { statusLines = [], dockAtBottom = false }: { statusLines?: string[]; dockAtBottom?: boolean } = {},
 ): string[] {
   if (availableRows <= 0) return [];
-  // Keep the active input first in the row budget, while retaining native
-  // conversation order: transcript, pending questions, editor, then footer.
   const editorBudget = Math.min(editorLines.length, availableRows);
   const footerBudget = Math.min(footerLines.length, availableRows - editorBudget);
   const statusBudget = Math.min(statusLines.length, availableRows - editorBudget - footerBudget);

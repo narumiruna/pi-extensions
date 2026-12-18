@@ -14,8 +14,6 @@ export interface BtwWorkspaceFocus {
   shortcutLabel: string | undefined;
 }
 
-// Pi's status classes are not root exports. Use the public Loader extension
-// points to supply the same border text without importing app-owned handlers.
 export class BtwWorkingIndicator extends Loader {
   renderInBorder(width: number): string {
     const line = super.render(width + 2)[1] ?? "";

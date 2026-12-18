@@ -49,7 +49,6 @@ export function normalizeProgressSettings(value: unknown, warnings: string[] = [
   if (!isRecord(value)) return undefined;
   const widgetValue = Object.hasOwn(value, "widget") ? value.widget : undefined;
   if (widgetValue !== undefined && !isRecord(widgetValue)) return undefined;
-  // Retain nested pi-progress.json settings; top-level fields take precedence.
   const settings = { ...widgetValue, ...value };
 
   const enabled = booleanSetting(settings, "enabled", DEFAULT_PROGRESS_SETTINGS.enabled);
@@ -177,7 +176,6 @@ export async function saveProgressSettings(
       // A rename can complete while cancellation fires; the next queued read sees it.
       return settings;
     } finally {
-      // Cleanup failure must not report a successful publication as a failed save.
       await rm(temporary, { recursive: true, force: true }).catch(() => {});
     }
   });

@@ -518,7 +518,6 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
           "The interactive /plan menu is unavailable in print and JSON modes. Use /plan start or /plan <prompt>.",
         );
       }
-      // Opening the existing manager restores the summary without changing Plan mode.
       if (ctx.mode === "tui" && widgetState.collapsed) {
         widgetState.collapsed = false;
         updateUi(ctx);
@@ -541,8 +540,6 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
 
   const initializePlanModeShortcut = () => {
     if (shortcutInitialized) return;
-    // Pi snapshots registrations when binding the editor. Keep even an unset shortcut stable
-    // for this runtime; settings saves and file watches take effect after /reload or restart.
     const shortcut = configuredPlanModeToggleShortcut(settings);
     if (shortcut) {
       pi.registerShortcut(shortcut, {
@@ -1549,9 +1546,7 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
             `Unable to start the deferred fresh implementation: ${terminalErrorDetail(error)}`,
             "error",
           );
-        } catch {
-          // The source context can become stale while a detached failure is reported.
-        }
+        } catch {}
       },
     );
   }
@@ -2194,9 +2189,7 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
       if (!isCurrent()) return;
       try {
         ctx.ui.notify(message, "warning");
-      } catch {
-        // The session can become stale while an asynchronous runtime application settles.
-      }
+      } catch {}
     };
     let application!: ActiveImplementationRuntimeApplication;
     const completion = Promise.resolve()

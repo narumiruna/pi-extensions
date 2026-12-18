@@ -1,8 +1,6 @@
 import { buildContextEntries, buildSessionProjection, type SessionEntry } from "@earendil-works/pi-coding-agent";
 import { identityIssue } from "./identity.js";
 
-// Parent/role structure has already been validated. Native selection drops old
-// summaries/checkpoints and applies edits before content-envelope validation.
 export function nativeProjection(path: SessionEntry[], leaf: string | null) {
   const contextEntries = buildContextEntries(path, leaf);
   if (contextEntries[0]?.type === "compaction") {

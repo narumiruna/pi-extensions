@@ -147,7 +147,6 @@ export function normalizeStampSettingsDocument(value: unknown): NormalizedStampS
     return undefined;
   }
   Object.assign(settings, legacyMetadataSettings(legacyMode as LegacyMetadataMode, legacyThinking, legacyAbnormal));
-  // Without an explicit mode, legacy toggles are inactive because metadata defaults to off.
   if (Object.hasOwn(value, "assistantMetadata")) {
     for (const field of METADATA_SETTING_FIELDS) sources[field] = "user";
   }
@@ -274,7 +273,6 @@ export function createStampSettingsRuntime(options: StampSettingsRuntimeOptions 
         }
         const document = { ...latest.document };
         if (LEGACY_SETTING_FIELDS.some((field) => Object.hasOwn(document, field))) {
-          // Materialize the latest effective metadata before removing its legacy dependencies.
           for (const field of METADATA_SETTING_FIELDS) document[field] = latest.settings[field];
           for (const field of LEGACY_SETTING_FIELDS) delete document[field];
         }

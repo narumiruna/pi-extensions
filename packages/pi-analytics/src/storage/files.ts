@@ -257,8 +257,6 @@ async function* readFrames(filePath: string, signal?: AbortSignal): AsyncIterabl
       throw new AnalyticsStorageFormatError("Analytics record is too large to read safely.");
     }
   }
-  // A writer always terminates complete frames with a newline. An unterminated tail is a
-  // crash residue and is ignored; this writer file will not be reused after its process exits.
 }
 
 async function readGenerationMarker(markerPath: string, signal?: AbortSignal): Promise<string> {

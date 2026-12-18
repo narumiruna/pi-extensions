@@ -244,7 +244,6 @@ export class QuestionnaireComponent<QuestionId extends string> implements Compon
 
   private handleEditorInput(data: string): void {
     if (this.options.editorFactory) {
-      // Custom editors own their editing and submission semantics; only hard Close is intercepted.
       const key = editorKeyIdentity(data);
       if (this.editor.wantsKeyRelease && key !== undefined) this.editorOwnedKeys.set(key, this.editor);
       this.editor.handleInput(data);

@@ -264,7 +264,6 @@ export function branch(
       const path = callPaths.get(m.toolCallId);
       const skill = path ? byPath.get(path) : undefined;
       if (skill) evidence.push({ name: skill.name, state: "successfully read", entryId: entry.id });
-      // Public bounded nested metadata provides names/arguments/status, never child results.
       for (const call of Array.isArray(m.nestedCalls?.calls) ? m.nestedCalls.calls : []) {
         if (!spend()) break evidenceLoop;
         if (!call || typeof call !== "object" || call.name !== "read" || call.status !== "ok") continue;

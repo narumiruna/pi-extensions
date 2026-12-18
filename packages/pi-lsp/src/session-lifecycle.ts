@@ -10,7 +10,6 @@ export class LspSessionScope {
   }
 
   context<T extends ExtensionContext>(ctx: T): T {
-    // Keep Pi's lazy context getters. Never reach an old UI getter once shutdown starts.
     return Object.create(ctx, {
       ui: {
         get: () => {
@@ -48,7 +47,6 @@ export class LspSessionScope {
 
   close(): Promise<void> {
     if (!this.#closing) {
-      // Publish the closing state before abort callbacks can reenter this scope.
       this.#closing = Promise.allSettled(this.#operations.values()).then(() => {});
       for (const controller of this.#operations.keys()) {
         controller.abort(new Error("LSP session is closing; request aborted."));

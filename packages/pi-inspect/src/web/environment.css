@@ -1,4 +1,3 @@
-/* Keep resource presentation local; other surfaces retain the original inspector styles. */
 .environment-surface {
   --focus-ring: #2563ad;
   display: flex;

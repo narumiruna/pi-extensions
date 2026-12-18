@@ -70,8 +70,6 @@ export async function showRemoteSelectionReview(
       validateOwner();
       const inspected = inspection.value;
       if (!inspected) return { kind: "stale" };
-      // A successful fresh read can supersede an old explicit mismatch without
-      // changing local settings. This is not user cancellation or proof of file equality.
       if (inspected.kind === "empty" || inspected.state.kind !== "different") {
         options.onSelectionResolved?.();
       }

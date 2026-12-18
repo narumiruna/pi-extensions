@@ -128,7 +128,6 @@ export class Rasterizer {
     }
     checkGeometry(layout.width, layout.height);
     checkPixels(widthPx, Math.max(1, Math.round((widthPx * layout.height) / layout.width)));
-    // Snapshot caller-owned mutable data before queueing or awaiting.
     return (await this.submit(
       { operation: "raster", layout: { ...layout }, appearance, widthPx },
       signal,
@@ -183,8 +182,6 @@ export class Rasterizer {
     this.current = job;
     let worker: ChildProcess;
     try {
-      // A child process, not a V8 thread: SIGKILL also stops synchronous native resvg work.
-      // Native ESM stays beside this module in the source package and in tsc's test output.
       worker = fork(new URL("./render-worker.mjs", import.meta.url), [], {
         execPath: process.execPath,
         execArgv: [`--max-old-space-size=${LIMITS.heapMb}`, "--stack_size=4096"],
@@ -222,7 +219,6 @@ export class Rasterizer {
         } catch (killError) {
           failure ??= renderError(killError);
         }
-        // A false kill result can race with exit. Only exit/close (or failed spawn) releases the slot.
       }
     };
     const settle = (): void => {
@@ -264,7 +260,7 @@ export class Rasterizer {
       else finish(new Error("Invalid diagram worker response."));
     });
     worker.once("error", (error) => {
-      if (!worker.pid) stopped = true; // Failed spawn can emit error without exit.
+      if (!worker.pid) stopped = true;
       if (!finished) finish(renderError(error));
       else if (stopped) settle();
     });

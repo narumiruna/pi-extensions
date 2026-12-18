@@ -72,7 +72,6 @@ export function displayText(value: string): string {
   return stripVTControlCharacters(value).replace(/[\p{Cc}\p{Cf}\p{Cs}]/gu, "");
 }
 
-// Bound model-visible text separately from terminal display sanitization.
 function modelText(value: string, fallback: string): string {
   const result = truncateHead(value, { maxBytes: DEFAULT_MAX_BYTES - 128, maxLines: DEFAULT_MAX_LINES - 2 });
   return result.truncated ? `${result.content || fallback}\n[Text truncated.]` : result.content;
@@ -249,7 +248,6 @@ export function createImagegenExtension(overrides: Partial<Dependencies> = {}) {
     };
     const setExposure = (enabled: boolean, force = false) => {
       if (!force && exposure === enabled) return;
-      // Explicit user setting transitions are new prefix epochs. Ordinary turns never change the loadout.
       pi.registerTool({ ...definition, exposure: enabled ? "direct" : "hidden" });
       exposure = enabled;
     };
@@ -380,7 +378,6 @@ export function createImagegenExtension(overrides: Partial<Dependencies> = {}) {
                 if (resized) image = { type: "image", data: resized.data, mimeType: resized.mimeType };
               }
               if (pi.getSettings().images?.blockImages) image = undefined;
-              // Append at the tail without starting a model turn. Original image bytes stay on disk.
               pi.sendMessage(
                 {
                   customType: MESSAGE_TYPE,

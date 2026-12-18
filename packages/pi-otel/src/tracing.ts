@@ -302,9 +302,7 @@ export class TraceRecorder {
     if (traceId && this.context.onTraceId) {
       try {
         void Promise.resolve(this.context.onTraceId(traceId)).catch(() => undefined);
-      } catch {
-        // Host callbacks must not corrupt observation lifecycle state.
-      }
+      } catch {}
     }
   }
 

@@ -2,7 +2,6 @@ import { isAbsolute, resolve } from "node:path";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import type { ScopeTarget } from "./paths.js";
 
-// Persisted session identity must survive package renames or active guards would be lost.
 export const STATE_TYPE = "scope-state";
 export const MAX_TARGETS = 100;
 export const MAX_STATE_BYTES = 24_000;

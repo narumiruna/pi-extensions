@@ -86,7 +86,6 @@ export async function requestContextManagement(request: RemoteCompactionRequest)
         }
         const prepared = {
           ...expanded,
-          // Request stateless reasoning without changing the provider's thinking effort.
           reasoning: isJsonObject(expanded.reasoning)
             ? { ...expanded.reasoning, summary: undefined }
             : expanded.reasoning,
@@ -102,7 +101,6 @@ export async function requestContextManagement(request: RemoteCompactionRequest)
           stream: true,
           tool_choice: "none",
         };
-        // Array replay never depends on server-side response state.
         delete (prepared as Record<string, unknown>).previous_response_id;
         return prepared;
       },

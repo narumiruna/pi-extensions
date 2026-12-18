@@ -582,7 +582,6 @@ export function registerGoalLifecycle(
         runtime.pauseGoalForUnavailableTools(ctx);
         return;
       }
-      // Waiting does not grant retry eligibility. Pi still owns every attempt.
       runtime.goalRecovery = {
         goalId,
         kind: isGoalContextOverflow(finalAssistant)
@@ -612,8 +611,6 @@ export function registerGoalLifecycle(
       return;
     }
     if (finalAssistant?.stopReason === "length") {
-      // Reserve before either progress or final-state publication: a reentrant
-      // goal_wait invalidates old work, while a later length response is fresh.
       runtime.pendingLengthRecovery = {
         goalId,
         kind: "compaction_retry",
@@ -664,7 +661,6 @@ export function registerGoalLifecycle(
     if (lengthRecovery) runtime.pendingLengthRecovery = undefined;
     const recovery = lengthRecovery ?? (runtime.goalRecovery?.goalId === goalId ? runtime.goalRecovery : undefined);
     if (!recovery) return;
-    // Pi's public compaction events confirm recovery for this matching run.
     runtime.goalRecovery = { ...recovery, kind: "compaction_retry" };
     runtime.cancelContinuationWork();
   }

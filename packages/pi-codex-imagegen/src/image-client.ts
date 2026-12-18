@@ -3,8 +3,6 @@ import type { ModelRegistry } from "@earendil-works/pi-coding-agent";
 export const IMAGE_ENDPOINT = "https://chatgpt.com/backend-api/codex/images/generations";
 export const AUTH_TIMEOUT_MS = 30_000;
 export const REQUEST_TIMEOUT_MS = 300_000;
-// Image endpoints can finish generation before sending headers. Allow the full
-// request budget rather than applying an ordinary short metadata-request limit.
 export const HEADERS_TIMEOUT_MS = REQUEST_TIMEOUT_MS;
 export const MAX_PROMPT_CHARS = 32_000;
 const MAX_IMAGE_BYTES = 32 * 1024 * 1024;
@@ -37,7 +35,6 @@ function fail(message: string): never {
 }
 
 function isCanonicalBaseUrl(value: unknown): boolean {
-  // Accept Pi's provider root and Codex's API root, not URL-normalized aliases.
   return (
     value === "https://chatgpt.com/backend-api" ||
     value === "https://chatgpt.com/backend-api/" ||
@@ -101,7 +98,6 @@ function accountIdFromToken(token: unknown): { token: string; accountId: string 
     const claim = isObject(payload) ? payload["https://api.openai.com/auth"] : undefined;
     const accountId = isObject(claim) ? claim.chatgpt_account_id : undefined;
     if (typeof accountId !== "string" || !/^[A-Za-z0-9_-]{1,256}$/.test(accountId)) fail(AUTH_ERROR);
-    // Pi owns token refresh. This parses the account claim, not a signature verification.
     return { token, accountId };
   } catch {
     return fail(AUTH_ERROR);
@@ -185,7 +181,6 @@ export async function generateImageRequest(
     compatibleMetadata(registry);
     let resolved: Awaited<ReturnType<ImageAuthRegistry["getProviderAuth"]>>;
     try {
-      // The public facade has no signal argument. Only this wait can be cancelled.
       resolved = await deadline(
         registry.getProviderAuth(PROVIDER),
         AUTH_TIMEOUT_MS,
@@ -244,10 +239,8 @@ export async function generateImageRequest(
       fail("The image response exceeds the size limit.");
     if (!response.body) fail(INVALID_RESPONSE);
     reader = response.body.getReader();
-    // A growing buffer also bounds allocation overhead for one-byte chunks.
     let body = Buffer.allocUnsafe(64 * 1024);
     let bytes = 0;
-    // The total deadline also bounds every body read, including stalled streams.
     for (;;) {
       const chunk = await wait(reader.read());
       checkCurrent();

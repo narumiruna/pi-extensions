@@ -87,7 +87,6 @@ export async function confirmMergeReview(
       throw new Error("Sync review requires observable TUI or RPC; review the plan before using --yes.");
     if (result.kind === "completed") choice.value = result.value;
     else if (result.kind !== "closed") return false;
-    // Keep authorization separate from UI termination in both adapters.
     const approved = choice.value === "approve" && allowApproval;
     if (!approved && choice.value !== "details") return false;
     if (content === undefined && typeof details === "function") {
@@ -120,8 +119,6 @@ export async function confirmMergeReview(
     if (!isCurrent() || signal?.aborted) return false;
     if (detail.kind === "error") throw new Error("Sync review failed; no transfer was performed.");
     if (detail.kind !== "cancelled" || detail.reason !== "back") return false;
-    // A fresh menu discards remembered selection: returning from details always selects No.
-    // Unlike Pi's native Yes-first dialog, approval requires moving off the safe default.
   }
   return false;
 }

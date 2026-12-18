@@ -335,9 +335,6 @@ export class GoalRunController {
     run.closed = true;
     this.run = undefined;
     const generation = run.generation;
-    // Active stays synchronous so a listener can cancel before kickoff. Terminal
-    // publication waits until the transition finishes, preventing listener work
-    // from being overwritten by the old transition's remaining UI or cleanup.
     queueMicrotask(() => {
       if (this.generation !== generation) return;
       this.runtime.pi.events.emit(goalRunEventChannel(run.runId), event);

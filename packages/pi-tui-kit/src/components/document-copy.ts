@@ -107,8 +107,6 @@ export function createDocumentCopy(options: DocumentCopyOptions) {
       const document = options.document();
       if (!document || !safeMenuText(document.action.label)) return;
       if (!keys().some((key) => matchesKey(data, key as KeyId)) || running) return;
-      // Snapshot raw strings and identity before the first await. Rendering and
-      // search sanitize display data only; they never change this payload.
       snapshot = { ...document, label: document.action.label, onCopy: document.action.onCopy };
       const accepted = snapshot;
       controller = new AbortController();

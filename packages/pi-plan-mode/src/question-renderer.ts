@@ -168,7 +168,6 @@ function documentLines(value: string, width: number, style: Style, prefix = "", 
 function boundedComponent(render: (width: number) => string[]): Component {
   return {
     render: (width) => (Number.isFinite(width) && width >= 1 ? render(Math.floor(width)) : []),
-    // Theme styles are evaluated on every render, so there is no cache to clear.
     invalidate() {},
   };
 }

@@ -78,7 +78,6 @@ function formatCompactExtensionStatus(
   aliases: ExtensionStatusIconAliasMap,
 ): string {
   if (presentation.activity === "idle") return "";
-  // Only the compact path strips terminal controls; raw statuses retain their existing PR links.
   const status = splitExtensionStatusIcon(
     stripExtensionStatusPrefix(sanitizeTerminalText(key), sanitizeTerminalText(value)),
   );

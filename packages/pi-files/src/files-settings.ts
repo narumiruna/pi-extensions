@@ -56,7 +56,6 @@ export async function showFilesSettings(
     if (shortcutSaving) return "Saving the shortcut…";
     return undefined;
   };
-  // Every action joins one queue. A rejected store write cannot poison later actions.
   const enqueue = (save: () => Promise<void>) => {
     pending = pending.then(async () => {
       if (!live()) return;
@@ -77,7 +76,6 @@ export async function showFilesSettings(
       let submenuDone: (() => void) | undefined;
       let mouseRows = new Map<number, number>();
       const rule = new HorizontalRule({ ruleStyle: (text) => theme.fg("border", text) });
-      // Keep native SettingsList styling and use the callback theme, including after invalidation.
       const listTheme = getSettingsListTheme();
       listTheme.label = (text, selected) => (selected ? theme.fg("accent", text) : text);
       listTheme.value = (text, selected) => theme.fg(selected ? "accent" : "muted", text);
@@ -163,7 +161,6 @@ export async function showFilesSettings(
               }
               shortcut = normalized;
               accepting = false;
-              // Drain all already accepted saves before closing and reloading Pi.
               void pending.then(() => {
                 if (live()) finish(true);
               });

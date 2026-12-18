@@ -22,9 +22,6 @@ const availableToolsByApi = existingAvailableToolsStore ?? new WeakMap<Extension
 if (!existingAvailableToolsStore) sharedGlobal[AVAILABLE_TOOLS_STORE] = availableToolsByApi;
 const lazyExposureByApi = new WeakMap<ExtensionAPI, boolean>();
 const sessionOwnerByApi = new WeakMap<ExtensionAPI, object>();
-// Public sessionManager identity survives factory/API rebuilds during /reload.
-// A redundant host selection of an already-owned active name has no public
-// provenance signal; keep known ownership rather than treating carryover as intent.
 const PROVENANCE_STORE = Symbol.for("@narumitw/pi-chrome-devtools.activation-provenance");
 const PROVENANCE_ENTRY = "chrome-devtools.activation-provenance";
 type ActivationOwnership = {
@@ -47,7 +44,6 @@ function retainedExplicitTools(pi: ExtensionAPI, before: readonly string[]) {
   const owner = sessionOwnerByApi.get(pi);
   const ownership = owner ? ownedBySession.get(owner) : undefined;
   const observed = new Set(before);
-  // Only our own last publication can prove suppression rather than withdrawal.
   return CHROME_DEVTOOLS_TOOL_NAMES.filter(
     (name) => ownership?.explicit.has(name) && (observed.has(name) || ownership.published?.has(name) === false),
   );
@@ -68,8 +64,6 @@ function recordOwnership(pi: ExtensionAPI, before: readonly string[]) {
   };
   const observed = new Set(before);
   for (const name of ownership.explicit) {
-    // Absence after our own suppression is not a host withdrawal. Only a
-    // previously published activation disappearing is observable withdrawal.
     if (!observed.has(name) && (ownership.published?.has(name as ChromeDevToolsToolName) ?? true))
       ownership.explicit.delete(name);
   }
@@ -120,8 +114,6 @@ function publishLifecycleTools(pi: ExtensionAPI, names: string[], before: readon
     publishActiveTools(pi, names, before);
   } catch (error) {
     if (!(error instanceof ActivationProvenanceError)) throw error;
-    // Exposure has already succeeded. Lifecycle events are not rejected saves;
-    // keep the accepted policy and let callers warn without stopping setup.
     return formatProvenanceWarning(error);
   }
 }
@@ -136,8 +128,6 @@ function persistOwnership(pi: ExtensionAPI, ownership: ActivationOwnership) {
     pi.appendEntry(PROVENANCE_ENTRY, data);
     ownership.serialized = serialized;
   } catch (error) {
-    // Pi can advance its in-memory branch before disk persistence throws. Force
-    // recovery to append its policy even when it matches the last saved record.
     ownership.serialized = undefined;
     throw new ActivationProvenanceError(error);
   }
@@ -182,8 +172,6 @@ const definitionsByApi = new WeakMap<ExtensionAPI, ToolDefinition[]>();
 export function registerChromeDevtoolsCapabilities(pi: ExtensionAPI, tools: ToolDefinition[]) {
   definitionsByApi.set(pi, tools);
   for (const tool of tools) pi.registerTool({ ...tool, exposure: "codemode", defaultActive: false });
-  // Keep a carried-over predecessor loader observable until session_start.
-  // Pi drops unregistered/hidden active names while rebuilding on /reload.
   pi.registerTool({
     ...createChromeDevtoolsLoadTool(pi),
     exposure: "codemode",
@@ -245,8 +233,6 @@ export function setChromeDevtoolsSessionOwner(
     const ownership = restoredOwnership(entries);
     if (ownership) {
       const pending = ownedBySession.get(owner);
-      // An append can advance this branch before persistence fails. Restoring
-      // that same validated policy must not erase its pending retry marker.
       if (
         pending &&
         pending.serialized === undefined &&
@@ -255,8 +241,6 @@ export function setChromeDevtoolsSessionOwner(
         ownership.serialized = undefined;
       ownedBySession.set(owner, ownership);
     } else {
-      // Tree navigation can reuse a manager while replacing its active branch.
-      // Never lend another branch's activation or policy provenance to it.
       ownedBySession.delete(owner);
       availableToolsByApi.delete(pi);
       modeByApi.delete(pi);
@@ -269,8 +253,6 @@ export function setChromeDevtoolsSessionOwner(
 
 export function initializeAvailableChromeDevtoolsTools(pi: ExtensionAPI) {
   if (availableToolsByApi.has(pi)) return;
-  // Availability is configuration, not the provider-visible declaration list.
-  // In particular, codemode starts with no active capability names.
   setAvailableTools(pi, CHROME_DEVTOOLS_TOOL_NAMES);
 }
 
@@ -289,9 +271,6 @@ export function configureChromeDevtoolsToolExposure(
   const owner = sessionOwnerByApi.get(pi);
   let ownership = owner ? ownedBySession.get(owner) : undefined;
   if (owner && !ownership && before.includes(CHROME_DEVTOOLS_LOAD_TOOL_NAME)) {
-    // The predecessor always activated its loader but had no provenance store.
-    // With no public activation-origin API, this loader cohort is migrated as
-    // extension-owned; capability-only host selections remain explicit.
     ownership = {
       explicit: new Set(),
       owned: new Set(before.filter((name) => CHROME_DEVTOOLS_TOOL_NAMES.includes(name as ChromeDevToolsToolName))),
@@ -395,8 +374,6 @@ export function availableChromeDevtoolsTools(pi: ExtensionAPI) {
 
 export function previousChromeDevtoolsTools(pi: ExtensionAPI) {
   if (availableToolsByApi.has(pi)) return configuredChromeDevtoolsTools(pi);
-  // An unknown catalog cannot authorize new capabilities. Preserve only names
-  // already explicitly active; this fallback is used for invalid settings only.
   const active = new Set(pi.getActiveTools());
   return CHROME_DEVTOOLS_TOOL_NAMES.filter((name) => active.has(name));
 }
@@ -447,8 +424,6 @@ export function createChromeDevtoolsLoadTool(pi: ExtensionAPI) {
         }
       } catch (error) {
         if (!(error instanceof ActivationProvenanceError)) throw error;
-        // Native loading must remain additive. Activation succeeded; do not
-        // remove tools or claim it failed because its bookkeeping could not save.
         provenanceWarning = formatProvenanceWarning(error);
       }
 
@@ -505,8 +480,6 @@ function compatBoolean(value: unknown, key: string) {
   return typeof record[key] === "boolean" ? record[key] : undefined;
 }
 
-// Rollback may reinsert capabilities, but must not undo unrelated additions,
-// removals, or ordering changes made while persistence was awaiting I/O.
 function restoreCapabilityPositions(
   current: readonly string[],
   previous: readonly string[],

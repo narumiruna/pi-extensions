@@ -440,7 +440,6 @@ async function showStampPresets(
         ),
     });
     if (signal.aborted || !isCurrent() || saving.kind !== "completed") return { kind: "close" } as const;
-    // Reload the latest canonical state after each accepted or failed save.
   }
   return { kind: "close" } as const;
 }
@@ -457,7 +456,6 @@ async function savePatch(
   if (signal.aborted || !isCurrent()) return { kind: "rejected" as const };
   try {
     if (!runtime.get().canSave) throw new Error("The settings file is read-only; fix it and run /reload.");
-    // An accepted save finishes through the runtime queue; closing only cancels its UI continuation.
     await runtime.update(patch);
     if (signal.aborted || !isCurrent()) return { kind: "rejected" as const };
     ctx.ui.notify(successMessage, "info");

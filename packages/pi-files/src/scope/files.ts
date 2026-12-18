@@ -54,7 +54,6 @@ export async function discoverScopeFiles(
   let entryCount = 0;
   const directories = [{ directory: resolve(cwd), depth: 0 }];
 
-  // Appended directories are visited after every directory already in the queue.
   for (const { directory, depth } of directories) {
     signal?.throwIfAborted();
     if (depth > MAX_SCOPE_DEPTH) {

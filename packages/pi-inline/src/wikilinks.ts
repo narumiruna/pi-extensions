@@ -51,7 +51,7 @@ function renderWikiBody(excerpt: PreviewExcerpt, theme: Theme, width: number): s
       heading: (text) => theme.fg("text", text),
       underline: (text) => text,
       bold: (text) => theme.style(text, { bold: true }),
-      linkUrl: () => "", // Keep link text, but do not show URLs in the card.
+      linkUrl: () => "",
       highlightCode: undefined,
     },
     { color: (text) => theme.fg("text", text) },

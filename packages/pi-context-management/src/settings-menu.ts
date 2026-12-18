@@ -48,7 +48,6 @@ async function updateEnabled(
       return { kind: "rejected" as const };
     }
     try {
-      // A completed save remains committed even if menu cancellation races with reconciliation.
       await onSettingsChanged();
     } catch (error) {
       let rollbackError: unknown;

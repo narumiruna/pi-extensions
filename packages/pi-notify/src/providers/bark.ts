@@ -1,10 +1,6 @@
 import { type DeliveryResult, isObject, type NotificationProvider } from "../provider.js";
 import { normalizeHttpUrl, postJson, truncateUtf8 } from "./http.js";
 
-// Official contract: https://bark.day.app/#/tutorial and Finb/bark-server at
-// 640deaa151ddf79193202927b35ca2f14f65ee1d: docs/API_V2.md, route_push.go,
-// router.go, and route_auth.go. POST /push accepts JSON; numeric code 200 means acceptance.
-// Native Basic authentication is not supported. Keys and messages stay in the JSON body.
 export function createBarkProvider(fetcher: typeof fetch = fetch): NotificationProvider {
   return {
     id: "bark",
@@ -13,7 +9,6 @@ export function createBarkProvider(fetcher: typeof fetch = fetch): NotificationP
       if (!isObject(value) || value.provider !== "bark") return undefined;
       if (typeof value.label !== "string" || !value.label.trim() || value.label.length > 128) return undefined;
       const serverUrl = normalizeHttpUrl(value.serverUrl);
-      // Local printable-ASCII safety limit (no spaces), not an upstream device-key format claim.
       if (!serverUrl || typeof value.deviceKey !== "string" || !/^[\x21-\x7e]{1,512}$/.test(value.deviceKey))
         return undefined;
       return { provider: "bark", label: value.label, serverUrl, deviceKey: value.deviceKey };
@@ -22,9 +17,6 @@ export function createBarkProvider(fetcher: typeof fetch = fetch): NotificationP
       if (signal.aborted) return { state: "cancelled", code: "cancelled" };
       const valid = this.validate(destination);
       if (valid?.provider !== "bark") return { state: "failed", code: "invalid-destination" };
-      // Local limits, not upstream limits: title 256 and body 2048 UTF-8 bytes.
-      // Keep encoded {title,body} within 3000 bytes to leave room in APNs' default
-      // 4096-byte envelope. Count JSON escapes, not only decoded text bytes.
       const title = truncateUtf8(notification.title, 256);
       let remaining = 3000 - Buffer.byteLength(JSON.stringify({ title, body: "" }), "utf8");
       let body = "";

@@ -4,7 +4,6 @@ import type { Capture, Json } from "./model.js";
 const secretKey =
   /^(authorization|proxy.authorization|cookie|set.cookie|password|passwd|secret|client[_-]?secret|secret[_-]?key|private[_-]?key|token|api[_-]?key|access[_-]?token|refresh[_-]?token|session[_-]?token|credentials|env|headers)$|(?:^|[_-])(?:api[_-]?key|(?:access|refresh|session)[_-]?token|token|client[_-]?secret|secret[_-]?key|private[_-]?key|password|passwd|secret)$/i;
 
-// Display-only: original session entries and event objects are never modified.
 export function displayText(text: string): string {
   return (
     stripVTControlCharacters(text)
@@ -41,7 +40,6 @@ export function readSessionId(manager: { getSessionId(): string }): string {
   }
 }
 
-// Bound traversal before serialization: huge strings, arrays, cycles and deep objects are safe.
 export function capture(input: unknown, maxChars = 32768): Capture {
   let budget = maxChars;
   let nodes = 0;
@@ -107,7 +105,6 @@ export function capture(input: unknown, maxChars = 32768): Capture {
         truncated = true;
         break;
       }
-      // Image bytes and opaque provider replay signatures are not useful as raw JSON.
       const cleanKey = displayText(key);
       const name = text(cleanKey.slice(0, 256));
       if (cleanKey.length > 256) truncated = true;

@@ -126,9 +126,7 @@ export function createPiChatExtension(dependencies: Partial<PiChatDependencies> 
       try {
         ctx.ui.setWidget(CHAT_UI_KEY, undefined);
         ctx.ui.setStatus(CHAT_UI_KEY, undefined);
-      } catch {
-        // Session replacement may invalidate an old UI immediately.
-      }
+      } catch {}
       if (ctx.sessionManager !== activeSessionManager || generation !== ownerGeneration) return;
       createChatWidget = undefined;
       widgetRender = undefined;
@@ -189,9 +187,7 @@ export function createPiChatExtension(dependencies: Partial<PiChatDependencies> 
           widgetInstalled = true;
         }
         widgetRender?.();
-      } catch {
-        // UI updates are best-effort after replacement.
-      }
+      } catch {}
     };
 
     const disconnectRoom = async (): Promise<void> => {
@@ -744,9 +740,7 @@ export function createPiChatExtension(dependencies: Partial<PiChatDependencies> 
 function notifySafely(ctx: ExtensionContext, message: string, level: "info" | "warning" | "error"): void {
   try {
     ctx.ui.notify(sanitizeSingleLine(message), level);
-  } catch {
-    // Stale UI errors must not escape lifecycle cleanup.
-  }
+  } catch {}
 }
 
 async function loadOwnedModule<Module>(

@@ -1,6 +1,5 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
-// Structural protocol types, not extension entrypoint exports.
 export type UsageScopeV1 = {
   session: ExtensionContext["sessionManager"];
   sessionId: string;

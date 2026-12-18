@@ -43,8 +43,6 @@ export function durableContent(
       return { role: message.role, content: "[tool error content omitted]" };
     if (message.role === "assistant" && message.stopReason === "error")
       return { role: message.role, content: "[assistant error content omitted]" };
-    // The public ToolResultEntry shape appends rendered diagnostics as its last text block.
-    // That block can contain raw errors, headers or credentials even when the tool succeeds.
     const omitDiagnosticBlock =
       message.role === "toolResult" && diagnosticCount > 0 && message.content.at(-1)?.type === "text";
     const blockCount = message.content.length - (omitDiagnosticBlock ? 1 : 0);

@@ -276,9 +276,7 @@ export default function accountsExtension(pi: ExtensionAPI, dependencies: Accoun
           sessionId: owner.sessionId,
           providerId,
         });
-      } catch {
-        // A notification consumer must not interrupt the selected account's activation.
-      }
+      } catch {}
     });
     return true;
   };
@@ -325,7 +323,6 @@ export default function accountsExtension(pi: ExtensionAPI, dependencies: Accoun
         const shouldInvalidate =
           previousIdentity !== identity && !(previousIdentity === undefined && identity === "default");
         if (shouldInvalidate) owner.pendingInvalidations.add(providerId);
-        // Pi cleanup is session-wide: background auth must not close another provider's live socket.
         if (
           owner.pendingInvalidations.has(providerId) &&
           ctx.model?.provider === providerId &&
@@ -344,7 +341,6 @@ export default function accountsExtension(pi: ExtensionAPI, dependencies: Accoun
           !owner.preparingRun &&
           !ctx.signal?.aborted
         ) {
-          // A later hook can change auth after turn_start. Abort instead of reusing an old thread.
           ctx.abort();
         }
         owner.appliedIdentities.set(providerId, identity);
@@ -429,9 +425,7 @@ export default function accountsExtension(pi: ExtensionAPI, dependencies: Accoun
       if (!isOwnerCurrent(owner)) return;
       try {
         ctx.ui.notify(`Account startup activation failed: ${redactTokenText(errorMessage(error))}`, "error");
-      } catch {
-        // Detached startup must stay handled if the UI disappears during replacement or reload.
-      }
+      } catch {}
     }
   };
 
