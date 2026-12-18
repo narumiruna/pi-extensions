@@ -56,8 +56,10 @@ Pi accepts `1`, `true`, `yes`, and `on`, ignoring case and surrounding spaces.
 This applies to new sessions, including the first session in a process. Resuming, forking, or reloading keeps the saved mode.
 **Start fresh and implement** still runs in Normal mode.
 
-If Plan mode fails to start or loses a required helper during the first prompt check, Pi blocks the prompt instead of running it in Normal mode.
+If Plan mode fails to start or loses a required helper before the first prompt, Pi blocks the prompt instead of running it in Normal mode. This check also applies after a reload.
 Fix the reported problem and run `/plan start`, or cancel with `/plan exit`. Then resend the prompt.
+
+**Before downgrading:** Do not open a blocked session with a version that predates `PI_PLAN_MODE`. Older versions ignore the startup check and can allow edits. Resolve the block in the current version first, or keep the session closed.
 
 ## 💬 Commands
 
@@ -112,7 +114,7 @@ With **Until manually cleared**, use `/plan exit` when the plan no longer applie
 If fresh implementation is unavailable after resuming, reopen `/plan` to give Pi the command context it needs for session replacement.
 Resume the source session to inspect or hand off the plan again if you abandon the destination. This is why the handoff deliberately leaves the original plan intact. In-memory sessions have no parent file to link.
 
-If the first request fails, check the destination editor for the unsent request. Resolve session-save failures before retrying. If a guaranteed plan is already active, send a message to continue, use `/plan exit` to clear it, or resume the parent session.
+If setup cannot confirm Normal mode, resume the parent planning session and retry the handoff there. Otherwise, check the destination editor for the unsent request. Resolve session-save failures before retrying. If a guaranteed plan is already active, send a message to continue, use `/plan exit` to clear it, or resume the parent session.
 
 In print and JSON modes, use `/plan start` or `/plan <prompt>` instead of the interactive menu. Export to a file with `/plan export [path]`, or use `/plan save` and resume in TUI or RPC to show or implement the saved plan. Pi does not provide printable custom-message output or acknowledged extension-triggered turns in those modes.
 

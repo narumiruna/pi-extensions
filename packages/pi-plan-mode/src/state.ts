@@ -117,7 +117,7 @@ export function restorePlanModeState(entries: unknown[], stateEntryType: string)
     : normalizePendingImplementationRuntime(entry.data.pendingImplementationRuntime);
   return {
     enabled,
-    ...(!enabled && entry.data.startupPending === true ? { startupPending: true as const } : {}),
+    ...(entry.data.startupPending === true ? { startupPending: true as const } : {}),
     ...(enabled && entry.data.interactionMode !== undefined ? { interactionMode } : {}),
     ...(interactionRestorations.length ? { interactionRestorations } : {}),
     ...(enabled ? { draft: normalizePlanDraftIdentity(entry.data.draft) } : {}),

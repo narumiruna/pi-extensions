@@ -48,6 +48,7 @@ test.each([
   await session.start(reason);
   assert.ok(session.context.notifications.some(({ message }) => message.startsWith("Plan mode enabled")));
   assert.equal(await session.input(), undefined);
+  assert.equal(restorePlanModeState(session.manager.getBranch(), STATE_TYPE).startupPending, undefined);
   assert.equal((await session.edit())?.block, true);
   await session.command("exit");
   assert.equal(await session.edit(), undefined);
@@ -154,6 +155,46 @@ test.each([
   assert.equal((await session.edit())?.block, command === "start" ? true : undefined);
 });
 
+test.each(["rpc", "print"])("%s preserves automatic protection across reload before the first prompt", async (mode) => {
+  vi.stubEnv("PI_PLAN_MODE", "1");
+  const session = setup(mode);
+  await session.start("startup");
+  const tools = session.mock.rawPi.getActiveTools();
+  vi.stubEnv("PI_PLAN_MODE", undefined);
+  session.mock.rawPi.setActiveTools(["read", "edit"]);
+  await session.start("reload");
+
+  assert.deepEqual(await session.input(), { action: "handled" });
+  assert.equal((await session.edit())?.block, true);
+  session.mock.rawPi.setActiveTools(tools);
+  await session.command("start");
+  assert.equal(await session.input(), undefined);
+  assert.equal((await session.edit())?.block, true);
+});
+
+test("a custom first turn after reload runs under the restored Plan policy", async () => {
+  vi.stubEnv("PI_PLAN_MODE", "1");
+  const session = setup();
+  await session.start("startup");
+  await session.start("reload");
+  await session.emit("before_agent_start", { messageType: "custom" });
+  await session.emit("agent_start", {});
+  assert.equal(session.abort.mock.calls.length, 0);
+  assert.equal((await session.edit())?.block, true);
+});
+
+test("a successful reload still checks for helper loss before the first prompt", async () => {
+  vi.stubEnv("PI_PLAN_MODE", "1");
+  const session = setup();
+  await session.start("new");
+  await session.start("reload");
+  session.mock.rawPi.setActiveTools(["edit"]);
+  assert.deepEqual(await session.input(), { action: "handled" });
+  assert.equal((await session.edit())?.block, true);
+  await session.command("exit");
+  assert.equal(await session.edit(), undefined);
+});
+
 test("failed first-prompt restoration still blocks input if the pending state cannot be saved", async () => {
   vi.stubEnv("PI_PLAN_MODE", "1");
   const session = setup();
@@ -182,7 +223,7 @@ test("failed persistence and notifications cannot admit a prompt after a failed 
   assert.equal((await session.edit())?.block, true);
 });
 
-test("a clear-on-start handoff without runtime overrides cancels automatic Plan mode before input", async () => {
+test.each(["active", "pending", "normal"])("clear-on-start handoff with destination state: %s", async (destination) => {
   vi.stubEnv("PI_PLAN_MODE", "1");
   const session = setup();
   const source = createMockContext({
@@ -194,8 +235,14 @@ test("a clear-on-start handoff without runtime overrides cancels automatic Plan 
       setup: (manager: SessionManager) => Promise<void>;
       withSession: (ctx: unknown) => Promise<void>;
     }) => {
+      if (destination === "pending") session.mock.rawPi.setActiveTools(["read", "edit", "write"]);
       await session.start("new");
       session.mock.rawPi.setActiveTools(["read", "edit", "write"]);
+      if (destination !== "normal") {
+        vi.spyOn(session.manager, "appendCustomEntry").mockImplementation(() => {
+          throw new Error("Destination state write failed");
+        });
+      }
       await options.setup(session.manager);
       await options.withSession({ ...(session.context.ctx as object), sendUserMessage: session.input });
       return { cancelled: false };
@@ -208,8 +255,16 @@ test("a clear-on-start handoff without runtime overrides cancels automatic Plan 
     stateEntryType: STATE_TYPE,
     isCurrent: () => true,
   });
-  assert.equal(result.kind, "started");
   assert.equal(latestModeContract(session.manager.getBranch())?.mode, "normal");
+  if (destination !== "normal") {
+    assert.equal(result.kind, "partial");
+    assert.equal(session.context.editorText, "");
+    const message = session.context.notifications.at(-1)?.message ?? "";
+    assert.match(message, /resume the parent planning session/i);
+    assert.doesNotMatch(message, /submit it/i);
+    return;
+  }
+  assert.equal(result.kind, "started");
   assert.equal(restorePlanModeState(session.manager.getBranch(), STATE_TYPE).enabled, false);
   assert.equal(await session.edit(), undefined);
 });

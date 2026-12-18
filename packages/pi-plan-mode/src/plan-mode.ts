@@ -677,12 +677,9 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
     if ((event.reason === "startup" || event.reason === "new") && !state.enabled && startsInPlanMode(ctx)) {
       state = { ...state, startupPending: true };
       try {
-        if (enterPlanMode(ctx)) {
-          refreshStateBeforeFirstAgentStart = true;
-          ctx.ui.notify(PLAN_ENABLED_NOTIFICATION, "info");
-        }
+        if (enterPlanMode(ctx)) ctx.ui.notify(PLAN_ENABLED_NOTIFICATION, "info");
       } finally {
-        if (state.startupPending) persistState();
+        if (!state.enabled) persistState();
       }
     }
     implementationRetention.restore(state.activeImplementation);
@@ -1101,7 +1098,10 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
   });
 
   pi.on("before_agent_start", (event, ctx) => {
-    if (event.messageType === "custom") return;
+    if (event.messageType === "custom") {
+      if (state.enabled && state.startupPending) refreshStateForFirstPrompt(ctx);
+      return;
+    }
     refreshStateForFirstPrompt(ctx);
     if (!state.enabled || !workflowMutex.isOwner(workflowOwner)) return;
     if (state.latestPlan || state.awaitingAction) {
@@ -1232,7 +1232,6 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
       state = {
         ...state,
         enabled: true,
-        startupPending: undefined,
         draft:
           !toolPolicySelectionIsExplicit(candidate) && ctx.sessionManager.getSessionId?.()
             ? { version: 1, workflowId: randomUUID(), sessionId: ctx.sessionManager.getSessionId(), status: "pending" }
@@ -2136,7 +2135,7 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
   }
 
   function refreshStateForFirstPrompt(ctx: ExtensionContext) {
-    if (!refreshStateBeforeFirstAgentStart) return;
+    if (!refreshStateBeforeFirstAgentStart && !(state.enabled && state.startupPending)) return;
     refreshStateBeforeFirstAgentStart = false;
     implementationRetention.reset();
     const branch = ctx.sessionManager.getBranch();
@@ -2149,17 +2148,7 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
     const restoredState = restorePlanModeState(branch, STATE_ENTRY_TYPE);
     statePersistence.restore(restoredState);
     restoreModeContractTracking(branch, restoredState);
-    const previousState = state;
-    let installed = false;
-    try {
-      installed = installRestoredState(restoredState, ctx);
-    } finally {
-      if (!installed && previousState.enabled && restoredState.enabled) {
-        state = previousState;
-        rollbackNewActivation({ enabled: false, awaitingAction: false, startupPending: true }, ctx);
-      }
-    }
-    if (!installed) return;
+    if (!installRestoredState(restoredState, ctx, true)) return;
     implementationRetention.restore(state.activeImplementation);
     updateUi(ctx);
   }
@@ -2367,7 +2356,26 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
     }
   }
 
-  function installRestoredState(candidate: PlanModeState, ctx: ExtensionContext) {
+  function installRestoredState(candidate: PlanModeState, ctx: ExtensionContext, firstPrompt = false) {
+    const previousState = state;
+    let installed = false;
+    try {
+      if (!tryInstallRestoredState(candidate, ctx)) return false;
+      if (firstPrompt && state.enabled && state.startupPending) {
+        state = { ...state, startupPending: undefined };
+        persistState();
+      }
+      installed = true;
+      return true;
+    } finally {
+      if (!installed && candidate.enabled && (candidate.startupPending || (firstPrompt && previousState.enabled))) {
+        state = previousState;
+        rollbackNewActivation({ enabled: false, awaitingAction: false, startupPending: true }, ctx);
+      }
+    }
+  }
+
+  function tryInstallRestoredState(candidate: PlanModeState, ctx: ExtensionContext) {
     const previousState = state;
     const previousWorkflowAllowedToolNames = workflowAllowedToolNames;
     const previousPendingWorkflowToolPolicy = pendingWorkflowToolPolicy;
