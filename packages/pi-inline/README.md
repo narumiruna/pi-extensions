@@ -75,7 +75,9 @@ letter copies `> > Use WASD`. Drag vertically along the border to include both
 the first and last rows.
 
 Drag between cells in one table to copy a rectangle. Paste into a spreadsheet
-to use the tabs between columns and line breaks between rows.
+to use the tabs between columns and line breaks between rows. A single empty
+cell does not count as a selection. In a larger rectangle, empty cells keep
+their positions.
 
 Turn off Pi's **Copy on select** to keep the highlight and copy manually.
 

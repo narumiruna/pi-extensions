@@ -156,6 +156,8 @@ export function createTranscriptSelection(reference: TUI, theme: Theme, codeBloc
     const firstColumn = Math.min(hit.column, focus.column);
     const lastColumn = Math.max(hit.column, focus.column);
     const { grid, left, top } = hit;
+    if (firstRow === lastRow && firstColumn === lastColumn && grid.rows[firstRow].values[firstColumn] === "")
+      return { bounds: undefined };
     const firstLine = grid.rows[firstRow].first;
     const lastLine = grid.rows[lastRow].last;
     if (!tables.matchesLines(hit, read, firstLine, lastLine)) return { bounds: undefined };
@@ -207,7 +209,7 @@ export function createTranscriptSelection(reference: TUI, theme: Theme, codeBloc
         const offset = range.start.col - selection.originalColumn;
         const { start, end, line: expected, width } = selection.spans[row - range.start.row];
         const frame = sliceByColumn(line, selection.left + offset, width, true);
-        if (stripTerminalSequences(frame) !== expected) return { start: 0, end: 0 };
+        if (stripTerminalSequences(frame) !== sliceByColumn(expected, 0, width, true)) return { start: 0, end: 0 };
         return { start: Math.max(min, start + offset), end: Math.min(max, end + offset) };
       }
       const region = range.start[rectangle];
