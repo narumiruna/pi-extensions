@@ -214,6 +214,20 @@ test("distinguishes automatic wraps from explicit breaks and respects partial wi
   expect(f.copySelection.mock.lastCall).toEqual(["🏠 with first-person controls and a\nday/night toggle 🌗"]);
 });
 
+test("highlights quoted text when the line ends in a zero-width space", ({ onTestFinished }) => {
+  const f = fixture(onTestFinished, { source: "> ab\u200b" });
+  const start = f.point("ab");
+  const end = f.point("b");
+  f.mouse(0, start);
+  f.mouse(32, end);
+  expect(f.highlighted(start)).toBe(true);
+  f.mouse(0, end, true);
+  expect(f.highlighted(start)).toBe(true);
+  expect(f.copySelection.mock.calls).toEqual([["ab"]]);
+  f.drag(f.point("│"), end);
+  expect(f.copySelection.mock.lastCall).toEqual(["> ab"]);
+});
+
 test("joins adjacent wide characters across a wrap without inserting a space", ({ onTestFinished }) => {
   const f = fixture(onTestFinished, { source: "> 🌅🌞🌇🌙.", width: 10 });
   const start = f.point("🌞");
@@ -337,6 +351,23 @@ test("honors Pi's Copy on select setting and keeps the native manual copy path",
   f.tui.setCopyOnSelect(true);
   f.drag(from, to);
   expect(f.copySelection.mock.calls).toEqual([["NT$30\nNT$20"], ["NT$30\nNT$20"]]);
+});
+
+test("ignores a lone empty cell but preserves it when the selection expands", async ({ onTestFinished }) => {
+  const source = "| A | B |\n|---|---|\n|   | X |";
+  const f = fixture(onTestFinished, { source, copyOnSelect: false });
+  const border = f.point("│   │");
+  const empty = { ...border, x: border.x + 1 };
+  f.drag(empty, { ...empty, x: empty.x + 1 });
+  expect(f.tui.hasActiveSelection()).toBe(false);
+  expect(f.highlighted(empty)).toBe(false);
+  expect(await f.tui.copyActiveSelectionToClipboard()).toBe(false);
+  expect(f.copySelection).not.toHaveBeenCalled();
+
+  f.drag(empty, f.point("X"));
+  expect(f.highlighted(empty)).toBe(true);
+  expect(await f.tui.copyActiveSelectionToClipboard()).toBe(true);
+  expect(f.copySelection.mock.calls).toEqual([["\tX"]]);
 });
 
 test("keeps a table selection available for manual copy after an unchanged redraw", async ({ onTestFinished }) => {
