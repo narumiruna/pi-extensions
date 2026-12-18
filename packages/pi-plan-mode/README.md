@@ -54,9 +54,9 @@ PI_PLAN_MODE=1 pi
 
 Pi accepts `1`, `true`, `yes`, and `on`, ignoring case and surrounding spaces.
 This applies to new sessions, including the first session in a process. Resuming, forking, or reloading keeps the saved mode.
-**Start fresh and implement** still runs in Normal mode.
+**Start fresh and implement** still runs in Normal mode. After `/new`, protection starts immediately. Pi checks the new session's saved mode before it shows the activation notice on the first prompt.
 
-If Plan mode fails to start or loses a required helper before the first prompt, Pi blocks the prompt instead of running it in Normal mode. This check also applies after a reload.
+If Plan mode fails to start or loses a required helper before the first turn starts, Pi blocks the prompt instead of running it in Normal mode. The check stays active across reloads, even if Pi rejected a prompt because authentication failed.
 Fix the reported problem and run `/plan start`, or cancel with `/plan exit`. Then resend the prompt.
 
 **Before downgrading:** Do not open a blocked session with a version that predates `PI_PLAN_MODE`. Older versions ignore the startup check and can allow edits. Resolve the block in the current version first, or keep the session closed.

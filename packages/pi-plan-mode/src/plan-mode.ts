@@ -261,7 +261,7 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
   let nextReadyPresentationNonce = 0;
   let menuGeneration = 0;
   let workflowGeneration = 0;
-  let refreshStateBeforeFirstAgentStart = false;
+  let newSessionSetup: "refresh" | "announce-plan" | undefined;
   let activeImplementationRuntimeApplication: ActiveImplementationRuntimeApplication | undefined;
   let pendingRuntimeAdmissionSession: object | undefined;
   let queuedRuntimeAdmissionInputs: QueuedRuntimeAdmissionInput[] = [];
@@ -648,7 +648,7 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
     shutdownTask = undefined;
     workflowOwner = undefined;
     workflowMutex.bindSession(ctx.sessionManager);
-    refreshStateBeforeFirstAgentStart = event.reason === "new";
+    newSessionSetup = event.reason === "new" ? "refresh" : undefined;
     pendingRuntimeAdmissionSession = undefined;
     queuedRuntimeAdmissionInputs = [];
     menuController.abort(new DOMException("Plan-mode session replaced", "AbortError"));
@@ -677,7 +677,10 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
     if ((event.reason === "startup" || event.reason === "new") && !state.enabled && startsInPlanMode(ctx)) {
       state = { ...state, startupPending: true };
       try {
-        if (enterPlanMode(ctx)) ctx.ui.notify(PLAN_ENABLED_NOTIFICATION, "info");
+        if (enterPlanMode(ctx)) {
+          if (event.reason === "new") newSessionSetup = "announce-plan";
+          else ctx.ui.notify(PLAN_ENABLED_NOTIFICATION, "info");
+        }
       } finally {
         if (!state.enabled) persistState();
       }
@@ -687,9 +690,6 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
     const isCurrent = captureMenuLifecycle().isCurrent;
     await refreshDraftPreview(ctx);
     if (!isCurrent()) return;
-    // A new session receives its setup entries after session_start, so its input gate refreshes
-    // them. Resumed and forked sessions already have the intent and must apply it here because
-    // extension-triggered custom-message turns bypass the user-input gates.
     if (event.reason !== "new") await applyPendingImplementationRuntime(ctx);
   });
 
@@ -798,7 +798,7 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
     menuController.abort(new DOMException("Plan-mode session shut down", "AbortError"));
     readyPresentationIntent = undefined;
     latestCommandContext = undefined;
-    refreshStateBeforeFirstAgentStart = false;
+    newSessionSetup = undefined;
     pendingRuntimeAdmissionSession = undefined;
     queuedRuntimeAdmissionInputs = [];
     workflowAllowedToolNames = undefined;
@@ -1054,11 +1054,11 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
   pi.on("input", async (event, ctx) => {
     try {
       refreshStateForFirstPrompt(ctx);
-      if (state.startupPending) ctx.ui.notify(STARTUP_BLOCKED_MESSAGE, "error");
+      if (!startupReady(ctx)) return { action: "handled" };
     } catch (error) {
       if (!state.startupPending) throw error;
+      return { action: "handled" };
     }
-    if (state.startupPending) return { action: "handled" };
     const waitsForRuntimeAdmission =
       activeImplementationRuntimeApplication?.sessionManager === ctx.sessionManager ||
       pendingRuntimeAdmissionSession === ctx.sessionManager;
@@ -1082,8 +1082,17 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
   pi.on("agent_start", (_event, ctx) => {
     if (currentSession !== ctx.sessionManager) return;
     if (state.startupPending) {
-      ctx.abort();
-      return;
+      try {
+        if (!startupReady(ctx)) return;
+        const admitted = { ...state, startupPending: undefined };
+        statePersistence.persist(admitted, ctx.sessionManager.getBranch());
+        state = admitted;
+      } finally {
+        if (state.startupPending) {
+          ctx.abort();
+          persistState();
+        }
+      }
     }
     if (pendingRuntimeAdmissionSession === ctx.sessionManager) {
       pendingRuntimeAdmissionSession = undefined;
@@ -2134,9 +2143,20 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
     return queued.images?.length ? [{ type: "text" as const, text: queued.text }, ...queued.images] : queued.text;
   }
 
+  function startupReady(ctx: ExtensionContext) {
+    if (!state.startupPending) return true;
+    if (state.enabled) {
+      if (workflowMutex.isOwner(workflowOwner) && planModeHelperToolsAvailable(safeGetActiveTools())) return true;
+      rollbackNewActivation({ enabled: false, awaitingAction: false, startupPending: true }, ctx);
+    }
+    ctx.ui.notify(STARTUP_BLOCKED_MESSAGE, "error");
+    return false;
+  }
+
   function refreshStateForFirstPrompt(ctx: ExtensionContext) {
-    if (!refreshStateBeforeFirstAgentStart && !(state.enabled && state.startupPending)) return;
-    refreshStateBeforeFirstAgentStart = false;
+    if (!newSessionSetup) return;
+    const announcePlan = newSessionSetup === "announce-plan";
+    newSessionSetup = undefined;
     implementationRetention.reset();
     const branch = ctx.sessionManager.getBranch();
     if (
@@ -2151,6 +2171,7 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
     if (!installRestoredState(restoredState, ctx, true)) return;
     implementationRetention.restore(state.activeImplementation);
     updateUi(ctx);
+    if (announcePlan && state.enabled && state.startupPending) ctx.ui.notify(PLAN_ENABLED_NOTIFICATION, "info");
   }
 
   async function applyPendingImplementationRuntime(
@@ -2360,13 +2381,8 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
     const previousState = state;
     let installed = false;
     try {
-      if (!tryInstallRestoredState(candidate, ctx)) return false;
-      if (firstPrompt && state.enabled && state.startupPending) {
-        state = { ...state, startupPending: undefined };
-        persistState();
-      }
-      installed = true;
-      return true;
+      installed = tryInstallRestoredState(candidate, ctx);
+      return installed;
     } finally {
       if (!installed && candidate.enabled && (candidate.startupPending || (firstPrompt && previousState.enabled))) {
         state = previousState;

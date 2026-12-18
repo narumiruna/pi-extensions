@@ -46,8 +46,17 @@ test.each([
   vi.stubEnv("PI_PLAN_MODE", value);
   const session = setup();
   await session.start(reason);
-  assert.ok(session.context.notifications.some(({ message }) => message.startsWith("Plan mode enabled")));
+  assert.equal(session.context.statuses.get("plan-mode"), "plan active");
+  assert.equal((await session.edit())?.block, true);
   assert.equal(await session.input(), undefined);
+  await session.emit("before_agent_start", { messageType: "user" });
+  assert.equal(restorePlanModeState(session.manager.getBranch(), STATE_TYPE).startupPending, true);
+  await session.emit("agent_start", {});
+  assert.equal(session.abort.mock.calls.length, 0);
+  assert.equal(
+    session.context.notifications.filter(({ message }) => message.startsWith("Plan mode enabled")).length,
+    1,
+  );
   assert.equal(restorePlanModeState(session.manager.getBranch(), STATE_TYPE).startupPending, undefined);
   assert.equal((await session.edit())?.block, true);
   await session.command("exit");
@@ -172,6 +181,49 @@ test.each(["rpc", "print"])("%s preserves automatic protection across reload bef
   assert.equal((await session.edit())?.block, true);
 });
 
+test.each(["startup", "new"])("%s keeps protection if Pi rejects input before the first turn", async (reason) => {
+  vi.stubEnv("PI_PLAN_MODE", "1");
+  const session = setup();
+  await session.start(reason);
+  assert.equal(await session.input(), undefined);
+  session.mock.rawPi.setActiveTools(["edit"]);
+  await session.start("reload");
+  assert.deepEqual(await session.input(), { action: "handled" });
+  assert.equal((await session.edit())?.block, true);
+  await session.command("exit");
+  assert.equal(await session.edit(), undefined);
+});
+
+test("the first turn aborts if a helper is lost after input", async () => {
+  vi.stubEnv("PI_PLAN_MODE", "1");
+  const session = setup();
+  await session.start("startup");
+  assert.equal(await session.input(), undefined);
+  await session.emit("before_agent_start", { messageType: "user" });
+  session.mock.rawPi.setActiveTools(["edit"]);
+  await session.emit("agent_start", {});
+  assert.equal(session.abort.mock.calls.length, 1);
+  assert.deepEqual(await session.input(), { action: "handled" });
+  assert.equal((await session.edit())?.block, true);
+});
+
+test("failure to save admission aborts the turn and keeps the startup check", async () => {
+  vi.stubEnv("PI_PLAN_MODE", "1");
+  const session = setup();
+  await session.start("new");
+  assert.equal(await session.input(), undefined);
+  const append = session.mock.rawPi.appendEntry;
+  session.mock.rawPi.appendEntry = (type, data) => {
+    append(type, data);
+    session.mock.rawPi.appendEntry = append;
+    throw new Error("Cannot save admission");
+  };
+  await assert.rejects(session.emit("agent_start", {}), /Cannot save admission/);
+  assert.equal(session.abort.mock.calls.length, 1);
+  assert.equal(restorePlanModeState(session.manager.getBranch(), STATE_TYPE).startupPending, true);
+  assert.equal((await session.edit())?.block, true);
+});
+
 test("a custom first turn after reload runs under the restored Plan policy", async () => {
   vi.stubEnv("PI_PLAN_MODE", "1");
   const session = setup();
@@ -223,9 +275,10 @@ test("failed persistence and notifications cannot admit a prompt after a failed 
   assert.equal((await session.edit())?.block, true);
 });
 
-test.each(["active", "pending", "normal"])("clear-on-start handoff with destination state: %s", async (destination) => {
+test.each(["active", "pending", "normal", "setup-first"])("clear-on-start handoff: %s", async (destination) => {
   vi.stubEnv("PI_PLAN_MODE", "1");
   const session = setup();
+  const setupFails = destination === "active" || destination === "pending";
   const source = createMockContext({
     mode: "rpc",
     model: { provider: "fixture", id: "test" },
@@ -236,14 +289,17 @@ test.each(["active", "pending", "normal"])("clear-on-start handoff with destinat
       withSession: (ctx: unknown) => Promise<void>;
     }) => {
       if (destination === "pending") session.mock.rawPi.setActiveTools(["read", "edit", "write"]);
-      await session.start("new");
-      session.mock.rawPi.setActiveTools(["read", "edit", "write"]);
-      if (destination !== "normal") {
+      if (destination !== "setup-first") {
+        await session.start("new");
+        session.mock.rawPi.setActiveTools(["read", "edit", "write"]);
+      }
+      if (setupFails) {
         vi.spyOn(session.manager, "appendCustomEntry").mockImplementation(() => {
           throw new Error("Destination state write failed");
         });
       }
       await options.setup(session.manager);
+      if (destination === "setup-first") await session.start("new");
       await options.withSession({ ...(session.context.ctx as object), sendUserMessage: session.input });
       return { cancelled: false };
     },
@@ -256,7 +312,8 @@ test.each(["active", "pending", "normal"])("clear-on-start handoff with destinat
     isCurrent: () => true,
   });
   assert.equal(latestModeContract(session.manager.getBranch())?.mode, "normal");
-  if (destination !== "normal") {
+  assert.ok(!session.context.notifications.some(({ message }) => message.startsWith("Plan mode enabled")));
+  if (setupFails) {
     assert.equal(result.kind, "partial");
     assert.equal(session.context.editorText, "");
     const message = session.context.notifications.at(-1)?.message ?? "";
