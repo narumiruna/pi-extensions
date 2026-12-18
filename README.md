@@ -203,8 +203,8 @@ For an existing Husky checkout, run `git config --local --unset-all core.hooksPa
 before `prek install` if the local hook path is still `.husky/_`.
 Hook installation is explicit; `npm install` does not install Git hooks.
 
-See [`prek.toml`](./prek.toml) for the hook order and file filters. Use `/delete-comment`
-in a trusted Pi checkout to review a cleanup batch and shrink the
+See [`prek.toml`](./prek.toml) for the hook order and file filters. Use `/delete-comment [source path]`
+in a trusted Pi checkout to review every source comment in scope and shrink the
 [source comment baseline](./docs/source-comments.md).
 The source comment check runs in the local pre-commit hook, not in CI.
 CI still runs the README linter. For a local README check, run `uv run scripts/check_readmes.py`.

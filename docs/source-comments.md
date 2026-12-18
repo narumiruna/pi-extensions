@@ -16,9 +16,13 @@ Use `--list` to inspect comments before deleting them. Use `--prune` after
 removal and stage the baseline with the source changes. For a review against
 another commit, run `node scripts/check-source-comments.mjs --base <commit>`.
 
-Use `/delete-comment [source path]` in a trusted Pi checkout. Delete redundant
-and stale comments, track confirmed workarounds in issues, and move durable
-rationale into [ADRs](./adr/). Review notices,
+In a trusted Pi checkout, `/delete-comment [source path]` reviews the entire
+scope in one run. For example, `/delete-comment packages/pi-starship/` reviews
+all source comments in that package. Without a path, the command covers all
+`packages/*/src/` directories.
+
+Delete all verified redundant or stale comments. Track confirmed workarounds
+in issues and move durable rationale into [ADRs](./adr/). Review notices,
 compiler and bundler directives, and published API documentation before
 removing them; the check does not decide what is safe to delete. If code needs
 a new directive or notice to work or to meet a legal obligation, raise it for an
