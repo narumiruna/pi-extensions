@@ -43,6 +43,14 @@ export interface FileQuote {
   git?: FileQuoteGitProvenance;
 }
 
+export interface QueuedFileQuote extends FileQuote {
+  requiresConfirmation?: boolean;
+}
+
+export function queuedContextLabel(quotes: readonly QueuedFileQuote[]): string {
+  return quotes.some((quote) => quote.requiresConfirmation) ? "Context awaiting confirmation" : "Next prompt context";
+}
+
 export interface LoadedProjectTextFile {
   path: string;
   lines: string[];
@@ -150,7 +158,7 @@ export async function loadProjectTextFile(
     const contents = buffer.subarray(0, offset);
     if (contents.includes(0)) throw new Error(`${projectPath} appears to be binary`);
     return {
-      path: projectPath.replaceAll("\\", "/"),
+      path: projectPath.replaceAll(sep, "/"),
       lines: normalizeTextLines(contents.toString("utf8")),
     };
   } finally {

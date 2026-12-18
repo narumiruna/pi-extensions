@@ -2,14 +2,14 @@ import type { ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import { wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { EditorStatusWidget, type EditorStatusWidgetState } from "@narumitw/pi-tui-kit/editor-status-widget";
 import { sanitizeTerminalText } from "@narumitw/pi-tui-kit/terminal-text";
-import type { FileQuote } from "./file-context.js";
+import { type QueuedFileQuote, queuedContextLabel } from "./file-context.js";
 import { displayPath } from "./scope/display.js";
 import type { ScopeView } from "./scope/menu.js";
 
 /** One owned widget; context summaries never replace an active restriction. */
 export function publishFilesWidget(
   ctx: ExtensionContext,
-  quotes: readonly FileQuote[],
+  quotes: readonly QueuedFileQuote[],
   scope?: ScopeView,
   widgetState?: EditorStatusWidgetState,
 ): void {
@@ -36,7 +36,7 @@ export function publishFilesWidget(
   if (quotes.length) {
     lines.push({
       role: "accent",
-      text: `Next prompt context · ${quotes.length} ${quotes.length === 1 ? "snippet" : "snippets"} · ~${Math.max(1, Math.ceil(totalBytes / 4))} tokens · Review queued context in /files`,
+      text: `${queuedContextLabel(quotes)} · ${quotes.length} ${quotes.length === 1 ? "snippet" : "snippets"} · ~${Math.max(1, Math.ceil(totalBytes / 4))} tokens · Review queued context in /files`,
     });
     lines.push(
       ...quotes.map((quote, index) => ({

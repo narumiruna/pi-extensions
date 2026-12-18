@@ -1,6 +1,7 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { defineMenu, runMenu } from "@narumitw/pi-tui-kit";
 import type { ContextService } from "./context-service.js";
+import { queuedContextLabel } from "./file-context.js";
 import { displayPath } from "./scope/display.js";
 import type { ScopeService } from "./scope/edit-scope.js";
 
@@ -24,7 +25,7 @@ export async function showFilesMenu(
         kind: "actions",
         title: "Files",
         lines: [
-          `Next prompt context: ${state.context.quotes.length} snippets`,
+          `${queuedContextLabel(state.context.quotes)}: ${state.context.quotes.length} snippets`,
           state.scope.state === "inactive"
             ? "Edit scope: unrestricted"
             : state.scope.state === "blocked"
@@ -66,7 +67,7 @@ export async function showFilesMenu(
         kind: "detail",
         title: "Files Status",
         lines: [
-          `Next prompt context: ${state.context.quotes.length}/${state.context.maximumQuotes} snippets · ${state.context.totalBytes}/${state.context.maximumBytes} bytes`,
+          `${queuedContextLabel(state.context.quotes)}: ${state.context.quotes.length}/${state.context.maximumQuotes} snippets · ${state.context.totalBytes}/${state.context.maximumBytes} bytes`,
           `Browser shortcut: ${state.context.shortcut ?? "disabled"}`,
           `Viewer focus shortcut: ${state.context.focusShortcut ?? "unbound"}`,
           `Edit scope: ${state.scope.state}`,
@@ -84,11 +85,13 @@ export async function showFilesMenu(
         kind: "detail",
         title: "Files Help",
         lines: [
-          "Context snapshots attach once to the next ordinary prompt; selecting context never grants edit permission.",
+          "Context snapshots attach once to the next ordinary prompt. Selecting context never grants edit permission.",
+          "Add when idle with no pending messages. After steering or a follow-up, confirm before attaching.",
           "Edit scope lasts until explicitly ended and is restored from the active session branch; selecting a target never loads its content.",
           "An active restriction allows only stock readers and target-checked native write/edit. Shell, codemode, delegation, and custom tools are blocked.",
-          "This is an in-process guard, not an OS sandbox. The user-controlled external editor is outside native-tool enforcement.",
-          "Use /files open <path> or click a project file link in fullscreen to read a file without attaching it.",
+          "This is not an OS sandbox. External editing requires project trust and is outside the guard.",
+          "Use /files open <path> to read in Pi. Clicking a label uses Pi's normal link handler.",
+          "In fullscreen with compatible Pi Inline, choose 📄 → Open in window.",
           "Use /files browse or the configured shortcut to open the browser. Use /files off to end the restriction.",
           "Do not load predecessor extensions with Files. Remove or disable their user and project resources, then reload.",
           "Escape goes back. Ctrl+C closes transient UI without ending an active restriction.",

@@ -2,7 +2,7 @@ import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@e
 import type { EditorStatusWidgetState } from "@narumitw/pi-tui-kit/editor-status-widget";
 import { sanitizeTerminalText } from "@narumitw/pi-tui-kit/terminal-text";
 import { type ContextOptions, type ContextService, registerFileContext } from "./context-service.js";
-import type { FileQuote } from "./file-context.js";
+import type { QueuedFileQuote } from "./file-context.js";
 import { registerViewerOffers } from "./file-links.js";
 import { publishFilesWidget } from "./files-widget.js";
 import { registerScope, type ScopeOptions, type ScopeView } from "./scope/edit-scope.js";
@@ -14,7 +14,7 @@ interface Flow {
 }
 interface Display {
   widgetState: EditorStatusWidgetState;
-  quotes: readonly FileQuote[];
+  quotes: readonly QueuedFileQuote[];
   scope?: ScopeView;
 }
 export interface FilesOptions {

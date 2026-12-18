@@ -678,13 +678,11 @@ export class BtwAnsweringView implements BtwFullscreenLayoutComponent, Focusable
   showPartial(message: AssistantMessage): void {
     if (this.finished || !Array.isArray(message?.content)) return;
     this.pendingPartial = message;
-    // Coalesce snapshots so long Markdown replies aren't parsed once per token.
     if (this.previewTimer) return;
     this.previewTimer = setTimeout(() => {
       this.previewTimer = undefined;
       const partial = this.pendingPartial;
       this.pendingPartial = undefined;
-      // Pi shares a live message, so its content can change before the timer fires.
       if (!partial || this.finished || !Array.isArray(partial.content)) return;
       const text = extractAssistantText(partial);
       if (!this.preview) {

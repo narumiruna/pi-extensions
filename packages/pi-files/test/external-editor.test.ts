@@ -10,6 +10,7 @@ import {
   editProjectFileInExternalEditor,
   resolveEditableProjectFile,
 } from "../src/external-editor.js";
+import { loadProjectTextFile } from "../src/file-context.js";
 
 async function withTempProject(run: (root: string) => Promise<void>): Promise<void> {
   const root = await mkdtemp(join(tmpdir(), "pi-file-context-editor-test-"));
@@ -83,6 +84,99 @@ test("rejects Windows shell metacharacters in editor target paths", () => {
   assert.doesNotThrow(() => assertEditorTargetSafeForPlatform("/project/valid&literal.ts", "linux"));
 });
 
+test("refuses an untrusted project before stopping the terminal or starting any editor", async () => {
+  await withTempProject(async (root) => {
+    const agentDir = join(root, "agent");
+    await mkdir(agentDir);
+    await writeFile(join(agentDir, "settings.json"), '{"externalEditor":"code --wait"}');
+    await writeFile(join(root, "file.ts"), "before\n");
+    const events: string[] = [];
+    for (const command of [undefined, "explicit"]) {
+      await assert.rejects(
+        editProjectFileInExternalEditor({
+          root,
+          projectPath: "file.ts",
+          tui: createTui(events),
+          get agentDir() {
+            events.push("settings");
+            return agentDir;
+          },
+          command,
+          isProjectTrusted: () => false,
+          spawnProcess() {
+            events.push("spawn");
+            return createProcess(({ close }) => queueMicrotask(() => close(0)));
+          },
+        }),
+        /project trust/i,
+      );
+      assert.deepEqual(events, []);
+    }
+  });
+});
+
+test("rechecks trust after waiting for the file mutation queue", async () => {
+  await withTempProject(async (root) => {
+    const target = join(root, "file.ts");
+    await writeFile(target, "before\n");
+    const events: string[] = [];
+    const release = Promise.withResolvers<void>();
+    const ready = Promise.withResolvers<void>();
+    const blocker = withFileMutationQueue(target, async () => {
+      ready.resolve();
+      await release.promise;
+    });
+    await ready.promise;
+    let trusted = true;
+    const editing = editProjectFileInExternalEditor({
+      root,
+      projectPath: "file.ts",
+      tui: createTui(events),
+      isProjectTrusted: () => trusted,
+      get command() {
+        queueMicrotask(() => {
+          trusted = false;
+          release.resolve();
+        });
+        return "editor";
+      },
+      spawnProcess() {
+        events.push("spawn");
+        return createProcess(({ close }) => queueMicrotask(() => close(0)));
+      },
+    });
+    try {
+      await assert.rejects(editing, /project trust/i);
+      assert.deepEqual(events, []);
+    } finally {
+      release.resolve();
+      await blocker;
+    }
+  });
+});
+
+test.runIf(process.platform !== "win32")("passes the literal preview filename to the editor on POSIX", async () => {
+  await withTempProject(async (root) => {
+    await mkdir(join(root, "src"));
+    const paths = [String.raw`src\note.txt`, "src/note.txt"];
+    for (const path of paths) await writeFile(join(root, path), path);
+    for (const path of paths) {
+      const file = await loadProjectTextFile(root, path);
+      await editProjectFileInExternalEditor({
+        root,
+        projectPath: file.path,
+        tui: createTui([]),
+        isProjectTrusted: () => true,
+        command: "editor",
+        spawnProcess(_command, args) {
+          assert.deepEqual(args, [join(root, path)]);
+          return createProcess(({ close }) => queueMicrotask(() => close(0)));
+        },
+      });
+    }
+  });
+});
+
 test("uses Pi settings, serializes the mutation, and restores the current TUI", async () => {
   await withTempProject(async (root) => {
     const target = join(root, "file.ts");
@@ -109,7 +203,7 @@ test("uses Pi settings, serializes the mutation, and restores the current TUI", 
       root,
       projectPath: "file.ts",
       tui: createTui(events),
-      projectTrusted: false,
+      isProjectTrusted: () => true,
       agentDir,
       isCurrent: () => true,
       spawnProcess(command, args) {
@@ -134,7 +228,7 @@ test("restores the TUI after editor failure and reports the exit code", async ()
         root,
         projectPath: "file.ts",
         tui: createTui(events),
-        projectTrusted: false,
+        isProjectTrusted: () => true,
         command: "false",
         spawnProcess() {
           return createProcess(({ close }) => queueMicrotask(() => close(7)));
@@ -160,7 +254,7 @@ test("cancellation terminates the editor and does not restart a stale TUI", asyn
       root,
       projectPath: "file.ts",
       tui: createTui(events),
-      projectTrusted: false,
+      isProjectTrusted: () => true,
       command: "editor",
       signal: controller.signal,
       isCurrent: () => false,

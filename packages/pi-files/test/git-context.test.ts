@@ -4,7 +4,13 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { test } from "vitest";
+import { createTuiHarness } from "@narumitw/pi-tui-kit/testing";
+import { expect, test } from "vitest";
+import { createMockContext, createMockPi } from "../../../test/support.js";
+import { searchProjectContents } from "../src/content-search.js";
+import { registerFileContext } from "../src/context-service.js";
+import { createPreviewQuote, loadProjectTextFile } from "../src/file-context.js";
+import { FileQuoteExplorer, type FileQuoteExplorerResult } from "../src/file-context-explorer.js";
 import { createGitContext } from "../src/git-context.js";
 
 const execFileAsync = promisify(execFile);
@@ -29,6 +35,234 @@ async function git(cwd: string, ...args: string[]): Promise<string> {
   const { stdout } = await execFileAsync("git", args, { cwd, encoding: "utf8" });
   return stdout.trim();
 }
+
+async function preview(root: string, path: string) {
+  const gitContext = await createGitContext(root);
+  assert.ok(gitContext);
+  const ui = createTuiHarness({ width: 120, rows: 26 });
+  const result = ui.custom<FileQuoteExplorerResult | undefined>(
+    (tui, theme, keybindings, done) =>
+      new FileQuoteExplorer({
+        tui,
+        theme,
+        keybindings,
+        done,
+        gitContext,
+        files: [path],
+        loadFile: (path, signal) => loadProjectTextFile(root, path, { signal }),
+      }),
+  );
+  const see = (text: string) => expect.poll(() => ui.render().join("\n"), { interval: 5 }).toContain(text);
+  const enter = () => ui.press("tui.select.confirm");
+  await ui.waitForOpen();
+  ui.type(path);
+  enter();
+  await see("Enter add");
+  return { ui, see, enter, result };
+}
+
+test("treats bracketed filenames literally in status, history and the attached diff", async () => {
+  await withGitProject(async (root) => {
+    const path = "[id].ts";
+    await writeFile(join(root, path), "selected\n");
+    await writeFile(join(root, "i.ts"), "sibling\n");
+    await git(root, "add", ".");
+    await git(root, "commit", "-m", "add two files");
+    await writeFile(join(root, "i.ts"), "sibling commit\n");
+    await git(root, "commit", "-am", "only sibling");
+    await writeFile(join(root, "i.ts"), "unrelated\n");
+    const context = await createGitContext(root);
+    assert.ok(context);
+    assert.deepEqual((await context.getFileContext(path)).hunks, []);
+    assert.deepEqual(
+      (await context.getHistory(path)).map((entry) => entry.summary),
+      ["add two files"],
+    );
+    await writeFile(join(root, path), "changed\n");
+    const { ui, enter, result } = await preview(root, path);
+    ui.send("d");
+    enter();
+    expect(await result).toMatchObject({
+      kind: "quote",
+      quote: {
+        path,
+        text: "@@ -1 +1 @@\n-selected\n+changed",
+        git: { source: "git_diff", blob: await git(root, "rev-parse", `HEAD:${path}`) },
+      },
+    });
+  });
+});
+
+test("keeps the diff open while busy and queues its original text once on retry", async () => {
+  await withGitProject(async (root) => {
+    const path = join(root, "tracked.ts");
+    await writeFile(path, "first change\n");
+    const mock = createMockPi();
+    const service = await registerFileContext(mock.pi, {
+      settingsPath: join(root, "context.json"),
+      discoverFiles: async () => ["tracked.ts"],
+    });
+    const tui = createTuiHarness();
+    let idle = false;
+    const { ctx } = createMockContext({ mode: "tui", cwd: root, custom: tui.custom, isIdle: () => idle });
+    await mock.events.get("session_start")?.[0]({}, ctx);
+    try {
+      const running = service.browse(ctx);
+      const screen = () => (tui.isOpen ? tui.render().join("\n") : "");
+      await expect.poll(screen).toContain("File Context · files");
+      tui.press("tui.select.confirm");
+      await expect.poll(screen).toContain("Enter add");
+      tui.send("d");
+      tui.press("tui.select.confirm");
+      expect(screen()).toContain("Wait until Pi is idle");
+      expect(service.getState(ctx).quotes).toEqual([]);
+      await writeFile(path, "second change\n");
+      idle = true;
+      tui.press("tui.select.confirm");
+      await running;
+      expect(service.getState(ctx).quotes).toMatchObject([
+        { path: "tracked.ts", text: expect.stringContaining("+first change"), git: { source: "git_diff" } },
+      ]);
+    } finally {
+      tui.dispose();
+      await mock.events.get("session_shutdown")?.[0]({}, ctx);
+    }
+  });
+});
+
+test.runIf(process.platform !== "win32")(
+  "keeps POSIX backslashes distinct from directory separators throughout selection",
+  async () => {
+    await withGitProject(async (root) => {
+      await mkdir(join(root, "src"));
+      const paths = [String.raw`src\note.txt`, "src/note.txt"];
+      for (const path of paths) await writeFile(join(root, path), `original ${path}\n`);
+      await git(root, "add", ".");
+      await git(root, "commit", "-m", "different names");
+      await writeFile(join(root, paths[0]), "changed\n");
+      const context = await createGitContext(root);
+      assert.ok(context);
+      assert.deepEqual([...context.statuses.keys()], [paths[0]]);
+      const load = (path: string) => loadProjectTextFile(root, path);
+      const { matches } = await searchProjectContents(paths, load, "e");
+      assert.deepEqual(
+        matches.map((match) => match.path),
+        paths,
+      );
+      for (const match of matches) {
+        const file = await load(match.path);
+        const gitFile = await context.getFileContext(match.path);
+        const quote = createPreviewQuote(file, 0, 0, context.project, gitFile);
+        assert.equal(quote.path, match.path);
+        assert.equal(quote.text, match.line);
+        assert.equal(quote.git?.blob, await git(root, "rev-parse", `HEAD:${match.path}`));
+        assert.deepEqual((await context.loadRevision(match.path, "HEAD")).lines, [`original ${match.path}`]);
+      }
+    });
+  },
+);
+
+test("keeps nested history, blame and repeated revision lookups on the selected path across renames", async () => {
+  await withGitProject(async (root) => {
+    const cwd = join(root, "pkg");
+    await mkdir(join(cwd, "pkg"), { recursive: true });
+    await writeFile(join(cwd, "old.ts"), "original\n");
+    await git(root, "add", ".");
+    await git(root, "commit", "-m", "original author");
+    const first = await git(root, "rev-parse", "HEAD");
+    await git(root, "mv", "pkg/old.ts", "pkg/note.ts");
+    await writeFile(join(cwd, "pkg", "note.ts"), "decoy\n");
+    await git(root, "add", ".");
+    await git(root, "commit", "-m", "rename note");
+    await writeFile(join(cwd, "note.ts"), "worktree\n");
+    const { ui, see, enter, result } = await preview(cwd, "note.ts");
+    ui.send("h");
+    await see("rename note");
+    enter();
+    await see("historical");
+    assert.doesNotMatch(ui.render().join("\n"), /\+1 │ original/u);
+    ui.send("b");
+    await see("original author");
+    ui.send("r");
+    ui.type("HEAD");
+    enter();
+    await see("HEAD@");
+    assert.match(ui.render().join("\n"), /original/u);
+    ui.send("h");
+    await see("rename note");
+    ui.press("tui.select.down");
+    enter();
+    await see("historical");
+    enter();
+    expect(await result).toMatchObject({
+      kind: "quote",
+      quote: {
+        path: "old.ts",
+        text: "original",
+        git: { revision: first, source: "revision", blob: await git(root, "rev-parse", `${first}:pkg/old.ts`) },
+      },
+    });
+  });
+});
+
+test("keeps pre-move history outside a nested project separate from worktree paths", async () => {
+  await withGitProject(async (root) => {
+    const cwd = join(root, "pkg");
+    await mkdir(cwd);
+    await git(root, "mv", "tracked.ts", "pkg/note.ts");
+    await git(root, "commit", "-m", "move into project");
+    const context = await createGitContext(cwd);
+    assert.ok(context);
+    const [, old] = await context.getHistory("note.ts");
+    const file = await context.loadRevision("note.ts", old.commit, old.path);
+    assert.equal(file.path, "../tracked.ts");
+    assert.equal(file.repositoryPath, "tracked.ts");
+    assert.equal((await context.getBlame(file, 1))?.commit, old.commit);
+    assert.equal((await context.getHistory(file))[0].commit, old.commit);
+    assert.deepEqual(await context.loadRevision(file, old.commit), file);
+    await assert.rejects(context.getFileContext(file.path), /outside the project/);
+    await assert.rejects(context.loadRevision(file, old.commit, "../outside.ts"), /outside the repository/);
+  });
+});
+
+test("counts added increment expressions as content, not file headers", async () => {
+  await withGitProject(async (root) => {
+    await writeFile(join(root, "tracked.ts"), "one\n++counter;\nnext();\nthree\n");
+    const context = await createGitContext(root);
+    assert.ok(context);
+    assert.deepEqual((await context.getFileContext("tracked.ts")).hunks[0].changedLines, [2, 3]);
+    const { ui, enter, result } = await preview(root, "tracked.ts");
+    ui.send("]");
+    enter();
+    expect(await result).toMatchObject({ quote: { startLine: 2, endLine: 3, text: "++counter;\nnext();" } });
+  });
+});
+
+test("selects the hunk start for a deletion without additions", async () => {
+  await withGitProject(async (root) => {
+    await writeFile(join(root, "tracked.ts"), "one\nthree\n");
+    const { ui, enter, result } = await preview(root, "tracked.ts");
+    ui.send("]");
+    enter();
+    expect(await result).toMatchObject({ quote: { startLine: 1, endLine: 1, text: "one" } });
+  });
+});
+
+test("navigates a large hunk and lets the user shorten an over-limit selection", async () => {
+  await withGitProject(async (root) => {
+    await writeFile(join(root, "tracked.ts"), "x\n".repeat(150_000));
+    const { ui, see, enter, result } = await preview(root, "tracked.ts");
+    for (const key of ["]", "["]) {
+      ui.send(key);
+      await see("Lines 1-150000");
+    }
+    enter();
+    await see("exceeds 500 lines");
+    ui.send(" ");
+    enter();
+    expect(await result).toMatchObject({ quote: { startLine: 150_000, endLine: 150_000, text: "x" } });
+  });
+});
 
 test("captures deterministic repository identity and staged, unstaged, and untracked status", async () => {
   await withGitProject(async (root) => {
