@@ -7,8 +7,6 @@ import type { CollectorContext, MutableModuleSnapshot } from "./types.js";
 const MAX_ANCESTORS = 64;
 const MODULES = ["jj_bookmark", "jj_change", "jj_metrics", "jj_status"] as const;
 
-// Match Starship's selection: the current change, the latest mutable conflicted
-// ancestor head, and the latest bookmark ancestor. These can be the same change.
 const REVSET = "@ | latest(heads(mutable() & ::@ & conflicts()), 1) | latest(bookmarks() & ::@, 1)";
 const TEMPLATE = String.raw`if(
   current_working_copy,
@@ -41,8 +39,6 @@ export async function collectJujutsu(context: CollectorContext): Promise<Mutable
   if (context.input.signal?.aborted || !MODULES.some((name) => context.needs(name))) return {};
   const root = await discoverRoot(context);
   if (!root || context.input.signal?.aborted) return {};
-  // Unlike a shell prompt, a footer must not snapshot the working copy or write
-  // the repository. Values describe the last recorded working-copy change.
   const output = await runBounded(context, "jj", [
     "--color",
     "never",
@@ -132,8 +128,6 @@ export function parseJujutsuOutput(output: string): JujutsuChange | undefined {
     const current = document.current;
     const parents = document.parents ?? {};
     if (!isRecord(current) || !isRecord(parents)) return undefined;
-    // Unique ancestor tables prevent duplicate TOML keys when both selected
-    // ancestors have bookmarks or conflicts.
     const entries = Object.entries(parents);
     if (entries.length > 2 || entries.some(([key, value]) => !/^[a-fA-F0-9]{1,128}$/u.test(key) || !isRecord(value)))
       return undefined;

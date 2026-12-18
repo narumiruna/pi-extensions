@@ -3,7 +3,6 @@ import { gte, satisfies, valid, validRange } from "semver";
 const MAX_REQUIREMENT_LENGTH = 256;
 const MAX_VERSION_LENGTH = 80;
 
-/** Invalid or unavailable metadata is not evidence that a runtime is incapable. */
 export function nodeRequirementSatisfied(version: string | undefined, requirement: string | undefined): boolean {
   if (!version || !requirement || version.length > MAX_VERSION_LENGTH) return true;
   if (requirement.length > MAX_REQUIREMENT_LENGTH || !/^[0-9A-Za-z.+*|<>=^~ \t-]+$/u.test(requirement)) {
@@ -18,7 +17,6 @@ export function goRequirementSatisfied(version: string | undefined, requirement:
   if (!version || !requirement) return true;
   const installed = completeGoVersion(version);
   const minimum = completeGoVersion(requirement);
-  // Go's directive is a minimum, not Rust semver's implicit caret requirement.
   return !installed || !minimum || gte(installed, minimum);
 }
 

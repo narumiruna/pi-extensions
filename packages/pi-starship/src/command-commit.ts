@@ -49,7 +49,6 @@ export function commitOwnerCurrent(
   );
 }
 
-/** The queue has asynchronous admission; the owned file/runtime transaction has no await boundary. */
 export async function commitActiveDocument(
   ctx: ExtensionCommandContext,
   options: CommitOptions,
@@ -78,7 +77,6 @@ export async function commitActiveDocument(
     const invalid = expected.previous.diagnostics.some((item) => item.severity === "error");
     if (invalid && !allowInvalid)
       throw new Error("The active settings document is invalid. Use explicit repair or recovery before replacing it.");
-    // Always validate again at the publication boundary, not only in the preview layer.
     if (raw !== undefined) {
       validateConfigDocument(options.settingsPath, raw);
       if (previousBytes?.equals(Buffer.from(raw))) return "applied";
@@ -88,7 +86,6 @@ export async function commitActiveDocument(
     if (previousBytes !== undefined) {
       recoveryPath = (options.archive ?? archiveConfigDocument)(options.settingsPath, previousBytes).path;
     }
-    // A recovery publication can fail or observe an external edit. Never publish over that edit.
     try {
       assertConfigDocumentUnchanged(options.settingsPath, expected.disk);
       if (!commitOwnerCurrent(options, owner, expected)) return "cancel";

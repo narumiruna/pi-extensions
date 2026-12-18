@@ -4,7 +4,6 @@ import { optionalReviewTimestamp, TERMINAL_REVIEW_LIFETIME_MS } from "./review-e
 import type { WorkspaceExec } from "./types.js";
 
 const GH_TIMEOUT_MS = 10_000;
-// One PR's selected fields and check summaries; omit larger replies instead of parsing partial JSON.
 const MAX_GH_OUTPUT_BYTES = 128 * 1024;
 const MAX_URL_LENGTH = 4_096;
 const MAX_CHECKS = 1_000;

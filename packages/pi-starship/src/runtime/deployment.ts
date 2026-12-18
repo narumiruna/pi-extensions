@@ -72,9 +72,7 @@ async function collectDocker(context: CollectorContext): Promise<Record<string, 
       try {
         const document = JSON.parse(source) as unknown;
         active = isRecord(document) ? safeMetadata(document.currentContext) : undefined;
-      } catch {
-        // Malformed metadata degrades to an empty module.
-      }
+      } catch {}
     }
   }
   return active && active !== "default" ? { context: active } : undefined;
@@ -112,9 +110,7 @@ async function collectKubernetes(context: CollectorContext): Promise<Record<stri
         const name = safeMetadata(item.name);
         if (name) users.add(name);
       }
-    } catch {
-      // Ignore malformed files independently.
-    }
+    } catch {}
   }
   if (!currentContext) return undefined;
   const selectedContext = contexts.get(currentContext);
@@ -131,7 +127,6 @@ async function collectKubernetes(context: CollectorContext): Promise<Record<stri
   if (cluster && clusters.has(cluster)) {
     values.cluster = exactAlias(cluster, optionMap(context, "kubernetes", "cluster_aliases")) ?? cluster;
   }
-  // Preserve Pi's existing named-user requirement unless a rule supplies a label.
   if (displayUser !== undefined && ((user && users.has(user)) || matched?.rule.user_alias !== undefined)) {
     values.user = exactAlias(displayUser, optionMap(context, "kubernetes", "user_aliases")) ?? displayUser;
   }
@@ -144,7 +139,6 @@ async function kubernetesDetected(context: CollectorContext): Promise<boolean> {
   const files = optionStrings(context, "kubernetes", "detect_files");
   const extensions = optionStrings(context, "kubernetes", "detect_extensions");
   const folders = optionStrings(context, "kubernetes", "detect_folders");
-  // Upstream gives a configured directory scan precedence over environment checks.
   if (files.length + extensions.length + folders.length > 0) {
     const entries = await context.entries();
     return !context.input.signal?.aborted && kubernetesDirectoryMatch(entries, files, extensions, folders);
@@ -158,9 +152,6 @@ function kubernetesDirectoryMatch(
   extensions: readonly string[],
   folders: readonly string[],
 ): boolean {
-  // Unlike the shared legacy detector, upstream ignores hidden-file extensions
-  // and recognizes both the last suffix and a complete compound suffix.
-  // Use only regular entries from the bounded listing; do not follow symlinks.
   const foundFiles = new Set<string>();
   const foundFolders = new Set<string>();
   const foundExtensions = new Set<string>();
@@ -230,7 +221,6 @@ function kubernetesRuleAlias(
   }
   if (value === undefined || !matchPattern(pattern, value)) return undefined;
   if (alias === undefined) return value;
-  // Grouped anchors keep replacements whole-label even with alternation.
   const replaced = replacePattern(`^(?:${pattern})$`, value, alias);
   return replaced === undefined ? undefined : (safeMetadata(sanitizeTerminalText(replaced)) ?? "");
 }

@@ -46,11 +46,6 @@ class SettingsChatTui extends TuiAltScreen {
   }
 }
 
-/**
- * Pi recommends one renderer. This isolated chat intentionally transfers the
- * shared terminal to a native fullscreen viewport, then returns it before review.
- * The parent custom overlay owns only the handoff lifetime, never child layout.
- */
 export async function runSettingsChatFullscreen<Value>(
   ctx: ExtensionCommandContext,
   owner: WorkflowOwner,
@@ -95,7 +90,6 @@ export async function runSettingsChatFullscreen<Value>(
           if (closing) return cleanup;
           closing = true;
           result = next;
-          // Root work must stop synchronously, even when a nested overlay has focus.
           controller.abort();
           cleanup = Promise.resolve().then(async () => {
             await entry;
@@ -106,8 +100,6 @@ export async function runSettingsChatFullscreen<Value>(
             } catch (error) {
               errors.push(error);
             }
-            // Return input ownership promptly, then join cancelled root work.
-            // A late stream must settle before the owning command releases its draft.
             try {
               await component?.waitForPending?.();
             } catch (error) {
@@ -133,8 +125,6 @@ export async function runSettingsChatFullscreen<Value>(
             cancel();
             return { consume: true };
           }
-          // A terminal can deliver bracketed paste as one packet or separate
-          // packets. Ctrl+C in either form is text, not a screen shortcut.
           const wasPasting = pasting;
           for (const part of data.split("\x1b").slice(1)) {
             if (part.startsWith("[200~")) pasting = true;
@@ -142,8 +132,6 @@ export async function runSettingsChatFullscreen<Value>(
           }
           if (wasPasting || pasting || data.includes("\x1b[200~") || data.includes("\x1b[201~")) {
             try {
-              // Paste belongs to the focused editor or native search overlay,
-              // not necessarily to the root chat. Bypass viewport shortcuts only.
               child?.getFocusedComponent()?.handleInput?.(data);
               child?.requestRender();
             } catch (error) {
@@ -171,8 +159,6 @@ export async function runSettingsChatFullscreen<Value>(
         };
         mount = (handle) => {
           handoff.setOverlayHandle(handle);
-          // The custom factory and any active terminal callback must unwind before
-          // terminal ownership changes. onHandle runs only after Pi mounts host.
           queueMicrotask(() => {
             if (closing) return;
             entry = (async () => {

@@ -62,7 +62,6 @@ const MODULE_IMPLEMENTATIONS = [
   timeModule,
   turnModule,
   fillModule,
-  // Keep arbitrary third-party statuses after the native modules.
   extensionStatusModule,
 ] as const satisfies readonly ModuleDefinition<string>[];
 

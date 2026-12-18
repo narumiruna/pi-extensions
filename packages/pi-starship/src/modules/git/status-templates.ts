@@ -5,7 +5,6 @@ import { type ColorPalette, isFillChunk, type StyledChunk } from "../../format/s
 const MAX_TEMPLATE_LENGTH = 4_096;
 const MAX_TEMPLATE_DEPTH = 16;
 
-/** Status templates use the normal formatter, but cannot resolve other module data. */
 export function renderStatusTemplate(
   template: string,
   variables: Readonly<Record<string, string>>,

@@ -3,7 +3,6 @@ import type { LoadedStarshipConfig } from "./config.js";
 import { serializeEffectiveConfig } from "./effective-config.js";
 import type { StatuslineInspection } from "./modules/inspection.js";
 
-/** Serialize once at chat opening; neither draft previews nor later runtime changes update these documents. */
 export function settingsSnapshots(
   loaded: LoadedStarshipConfig,
   settingsPath: string,

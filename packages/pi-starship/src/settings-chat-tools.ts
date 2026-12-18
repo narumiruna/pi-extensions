@@ -24,7 +24,6 @@ interface ToolRow {
   expanded?: boolean;
 }
 
-/** Follow Pi's message and tool execution branches with native built-in renderers. */
 export function createSettingsChatTools(tui: TUI, cwd: string, initialExpanded: boolean, editablePath?: string) {
   const rows = new Map<string, ToolRow>();
   const pending = new Set<string>();
@@ -36,8 +35,6 @@ export function createSettingsChatTools(tui: TUI, cwd: string, initialExpanded: 
         typeof args?.path === "string" ? args.path : args && "file_path" in args ? args.file_path : undefined;
       const allowed =
         editablePath !== undefined && typeof path === "string" && resolve(cwd, path) === resolve(editablePath);
-      // Native previews read the target before tool execution. Do not let that
-      // display-only read bypass this chat's draft-only edit permission.
       return renderEditCall(args, theme, { ...context, argsComplete: context.argsComplete && allowed });
     };
   }
@@ -71,8 +68,6 @@ export function createSettingsChatTools(tui: TUI, cwd: string, initialExpanded: 
           return typeof value === "function" ? value.bind(target) : value;
         },
       });
-      // Native result clicks call setExpanded(). Keep that local preference
-      // when themed components are rebuilt, without reading private Pi state.
       const Component = class extends ToolExecutionComponent {
         override setExpanded(value: boolean) {
           ownedRow.expanded = value;
@@ -90,8 +85,6 @@ export function createSettingsChatTools(tui: TUI, cwd: string, initialExpanded: 
       );
       row.component = component;
       component.setExpanded(row.expanded ?? expanded);
-      // Historical final results already contain the authoritative edit diff.
-      // Do not reread a mutated file to compute another preview after a rebuild.
       if (row.complete && (!row.result || row.partial)) component.setArgsComplete();
       if (row.started) component.markExecutionStarted();
       if (row.result) component.updateResult(settingsChatDisplayValue(row.result), row.partial);
@@ -132,7 +125,6 @@ export function createSettingsChatTools(tui: TUI, cwd: string, initialExpanded: 
       }
       if (event.type === "message_end" && event.message.role === "assistant") {
         const failed = event.message.stopReason === "aborted" || event.message.stopReason === "error";
-        // A provider can finalize tool calls without an intermediate update.
         for (const call of event.message.content) {
           if (call.type !== "toolCall") continue;
           updateArgs(call);

@@ -35,7 +35,6 @@ export const directoryModule = defineModule({
     home_symbol: { kind: "string", default: "~" },
     use_os_path_sep: { kind: "boolean", default: true },
     use_logical_path: { kind: "boolean", default: true },
-    // Empty is an inheritance sentinel, not an implicit second active format.
     repo_root_format: { kind: "string", default: "", allowEmpty: true },
     read_only: { kind: "string", default: "🔒", allowEmpty: true },
     substitutions: { kind: "substitutions", default: {} },
@@ -45,7 +44,6 @@ export const directoryModule = defineModule({
   values: directoryValues,
 });
 
-/** A second format is reachable only after an explicit format or root style. */
 export function directoryAlternateFormat(
   options: Readonly<Record<string, unknown>>,
   styles: Readonly<Record<string, string>> = {},
@@ -57,8 +55,6 @@ export function directoryAlternateFormat(
 
 function directoryValues({ runtime, options, styles }: ModuleValueContext): Record<string, string> {
   const metadata = runtime.workspace?.modules.directory;
-  // Pi exposes one cwd. Logical mode preserves it; physical mode consumes only
-  // cached runtime metadata, with the original cwd as the failure fallback.
   const fullPath = sanitizeTerminalText(
     booleanOption(options, "use_logical_path", true) ? runtime.cwd : metadata?.physical_path || runtime.cwd,
   );
@@ -139,12 +135,8 @@ function substitutePath(path: string, substitutions: readonly Substitution[]): s
   if (path.length > MAX_SUBSTITUTED_PATH_LENGTH || substitutions.length > MAX_SUBSTITUTIONS) return path;
   let result = path;
   for (const { from, to, regex } of substitutions) {
-    // Preserve the existing Pi behavior for empty literal keys. Regex empty
-    // matches are handled by the bounded matcher instead.
     if (!from && !regex) continue;
     const next = regex ? replacePattern(from, result, to) : replaceLiteral(from, result, to);
-    // Like upstream's invalid-regex branch, a failed substitution discards the
-    // complete substitution sequence, not just its failing row.
     if (next === undefined || next.length > MAX_SUBSTITUTED_PATH_LENGTH) return path;
     result = next;
   }
@@ -182,8 +174,6 @@ function splitRepositoryPath(
   const before = substitutePath(contracted.slice(0, start), substitutions);
   const root = substitutePath(rootName, substitutions);
   const after = substitutePath(repoPath.slice(rootName.length), substitutions);
-  // A replacement spanning a style boundary has no unambiguous split. Preserve
-  // its exact path output through the normal format instead of dropping text.
   if (!root || before + root + after !== substituted) return undefined;
   const omitted = substituted.length - displayed.length;
   if (before.length < omitted) return undefined;

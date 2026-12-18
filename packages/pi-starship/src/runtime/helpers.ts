@@ -7,7 +7,6 @@ export { formatVersion } from "../format/version.js";
 
 export const MAX_METADATA_FILE_BYTES = 64 * 1024;
 export const COMMAND_TIMEOUT_MS = 2_000;
-// Footer probes need only version, health, or local metadata; omit larger replies in full.
 export const MAX_COMMAND_OUTPUT_BYTES = 64 * 1024;
 const MAX_DIRECTORY_ENTRIES = 2_048;
 const MAX_LABEL_LENGTH = 160;
@@ -21,8 +20,6 @@ export function createFileSystem(input: WorkspaceRefreshInput): WorkspaceFileSys
         handle = await open(path, "r");
         const info = await handle.stat();
         if (!info.isFile() || info.size > maxBytes) return undefined;
-        // procfs can report zero bytes and sysfs can report a nominal page size.
-        // Read through EOF, not stat.size, while keeping one overflow byte.
         const buffer = Buffer.alloc(maxBytes + 1);
         let offset = 0;
         while (offset < buffer.length) {
@@ -171,7 +168,6 @@ export function exactAlias(value: string | undefined, aliases: Readonly<Record<s
   return Object.hasOwn(aliases, value) ? safeMetadata(aliases[value]) : value;
 }
 
-/** Empty values count as present, as in Starship's Context::detect_env_vars. */
 export function detectEnvironment(
   environment: Readonly<Record<string, string | undefined>>,
   names: readonly string[],

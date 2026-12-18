@@ -16,7 +16,6 @@ export interface SettingsChatAnchor {
   text: string;
 }
 
-/** Reuse Pi's public message components, not another extension's renderer or private settings. */
 export function createSettingsChatTranscript(
   agent: Agent,
   tui: TUI,
@@ -26,8 +25,6 @@ export function createSettingsChatTranscript(
 ) {
   const messages = new Map<AgentMessage, Component>();
   const tools = createSettingsChatTools(tui, cwd, initialExpanded, editablePath);
-  // Agent emits a new object for each partial update and another at finalization.
-  // Keep one response identity across those events, including frames with no render.
   const identities = new WeakMap<AgentMessage, symbol>();
   let streamingIdentity: symbol | undefined;
   const initial = agent.state.streamingMessage;
@@ -77,7 +74,6 @@ export function createSettingsChatTranscript(
         let text = "";
         const offsets = lines.slice(start).map((line) => {
           const before = offset;
-          // Display-only offsets ignore padding and wrap-boundary whitespace.
           const content = stripVTControlCharacters(line).replace(/\s/gu, "");
           text += content;
           offset += content.length;
@@ -159,14 +155,10 @@ export function createSettingsChatTranscript(
     },
     rowAt(anchor: SettingsChatAnchor): number {
       const span = spans.find((item) => item.message === anchor.message);
-      // If the anchored message was evicted, show the oldest retained content.
       if (!span) return 0;
       let row = anchor.row;
       const currentText = span.text.slice(span.offsets[Math.max(0, row)], span.offsets[Math.max(0, row) + 1]);
       if (anchor.width !== renderedWidth || currentText !== anchor.text) {
-        // Restore retained content after reflow or tool expansion/collapse.
-        // Match the row's content, not the accumulated length of earlier rows:
-        // Markdown rules and other decoration can change width independently.
         let offset = anchor.offset;
         if (anchor.text) {
           let match = span.text.indexOf(anchor.text);
@@ -190,8 +182,6 @@ export function createSettingsChatTranscript(
     },
     invalidate() {
       if (disposed) return;
-      // Native Markdown themes can retain concrete colors. Recreate display components
-      // rather than retaining colors captured before a host theme change.
       messages.clear();
       tools.invalidate();
       streaming = undefined;

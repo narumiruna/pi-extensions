@@ -48,7 +48,6 @@ const SAVE_CURRENT = "save-current";
 const NEW_PROFILE = "new-profile";
 class FlowEnded extends Error {}
 
-/** Profiles are independent copies. Only applyCandidate may replace active settings. */
 export async function showProfiles(
   ctx: ExtensionCommandContext,
   options: StarshipCommandOptions,
@@ -67,7 +66,6 @@ export async function showHistory(
   return browseDocuments(ctx, options, owner, applyCandidate, "history");
 }
 
-/** Reusable by reviewed preset/Gist candidates; never writes the active file. */
 export async function saveAsProfile(
   ctx: ExtensionCommandContext,
   options: StarshipCommandOptions,
@@ -407,16 +405,12 @@ async function applyReviewedCandidate(
     loaded,
     {
       signal: flow.signal,
-      // The shared commit policy captures the active revision before applying.
-      // A successful apply changes it; session ownership must remain valid after it.
       isCurrent: () => !flow.signal.aborted && flow.sessionCurrent(),
       isSessionCurrent: flow.sessionCurrent,
     },
     () => flow.ensure(document),
     document.name,
   );
-  // Only this operation may advance the loaded revision. Other awaits must keep
-  // the reviewed active revision; failed or cancelled applies cannot adopt it.
   if (result === "applied") flow.adoptAppliedRevision();
   flow.ensure(document);
   flow.preview(undefined);
@@ -618,9 +612,6 @@ function createFlow(ctx: ExtensionCommandContext, options: StarshipCommandOption
   const clearPreview = () => {
     if (!previewOwned) return;
     previewOwned = false;
-    // The session owner, not a captured footer snapshot, decides whether cleanup
-    // can touch the UI, even after command cancellation. Runtime lifecycle
-    // cleanup owns a replaced session.
     if (owner.isSessionCurrent?.() ?? owner.isCurrent()) {
       try {
         options.preview?.(undefined, ctx);

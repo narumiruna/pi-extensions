@@ -16,7 +16,6 @@ interface ActiveRefresh<Input> {
   controller: AbortController;
 }
 
-/** Coalesces refreshes to one active read plus the latest pending request. */
 export class AsyncRefreshController<Input, Snapshot> {
   private generation: number | undefined;
   private requestId = 0;

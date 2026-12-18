@@ -54,7 +54,6 @@ function summarizeBranch(branch: readonly SessionEntry[]) {
   return { turnCount, tokensPerSecond: latestTokensPerSecond(branch) };
 }
 
-/** Use the latest assistant only: an untimed or incomplete response must not expose an older rate. */
 export function latestTokensPerSecond(branch: readonly SessionEntry[]): number | undefined {
   for (let index = branch.length - 1; index >= 0; index -= 1) {
     const entry = branch[index];
@@ -72,7 +71,6 @@ export function latestTokensPerSecond(branch: readonly SessionEntry[]): number |
     ) {
       return undefined;
     }
-    // Pi times the complete response, including request latency, not just streamed text.
     const rate = output / (durationMs / 1000);
     return Number.isFinite(rate) ? rate : undefined;
   }
@@ -121,7 +119,6 @@ export function summarizeFooterUsage(entries: readonly SessionEntry[]): FooterUs
       cost.total >= 0;
   }
 
-  // Empty or incomplete accounting cannot establish a provider-reported total.
   totals.costTotalFromProvider = hasUsage && allTotalsFromProvider && Number.isFinite(totals.cost);
   return totals;
 }

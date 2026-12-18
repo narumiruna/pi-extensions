@@ -85,7 +85,6 @@ export function renderStatusline(
   for (const name of MODULE_NAMES) rootVariables[name] = layoutModules[name];
   for (const [reference, rendered] of statusChunks) rootVariables[reference] = rendered;
   if (statusReferences.size > 0) {
-    // Inspection shows participating expansions once, not statuses absent from the layout.
     modules.extension_status = [...explicitModules].flatMap((reference) =>
       reference === "extension_status" || (reference === "all" && !explicitModules.has("extension_status"))
         ? modules.extension_status
@@ -172,7 +171,6 @@ function sanitizeOption(value: ModuleOptionValue): ModuleOptionValue {
   return value;
 }
 
-// Shallow presentation copies retain keys used for aliases and status policies.
 function sanitizeFields<T extends object>(value: T): T {
   return Object.fromEntries(
     Object.entries(value).map(([key, item]) => [key, typeof item === "string" ? sanitizeTerminalText(item) : item]),
@@ -180,9 +178,6 @@ function sanitizeFields<T extends object>(value: T): T {
 }
 
 function runtimeForDisplay(name: ModuleName, runtime: StarshipRuntimeSnapshot): StarshipRuntimeSnapshot {
-  // Only modules that transform text need sanitized inputs before their value
-  // function runs. Pass-through values are sanitized by the formatter, avoiding
-  // a full snapshot copy and preserving raw model/provider alias identities.
   switch (name) {
     case "directory":
       return {

@@ -104,7 +104,6 @@ export const nixShellModule = developmentModule({
   format: "via [$symbol$state( \\($name\\))]($style) ",
   symbol: " ",
   style: "bold blue",
-  // No unknown_msg: unknown shells require unsupported heuristic discovery from PATH.
   options: {
     pure_msg: { kind: "string", default: "pure" },
     impure_msg: { kind: "string", default: "impure" },

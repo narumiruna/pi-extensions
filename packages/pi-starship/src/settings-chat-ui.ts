@@ -35,7 +35,6 @@ const SAVE_SHORTCUTS = [
   { key: "f2", inputs: ["\x1bOQ", "\x1b[12~", "\x1b[[B"] },
 ] as const;
 
-/** Never replace native editing, cancellation, or registered message actions. */
 function saveKeyReserved(data: string, keybindings: Pick<KeybindingsManager, "matches">): boolean {
   const editorKeys = getKeybindings();
   return (
@@ -120,8 +119,6 @@ export class SettingsChatEditor extends CustomEditor {
   }
 }
 
-// Native fullscreen actions evaluated before the focused root component. Search
-// navigation/close are conditional on a focused search overlay, not this editor.
 const ROOT_VIEWPORT_ACTIONS = [
   "tui.altScreen.search",
   "tui.altScreen.pageUp",
@@ -194,7 +191,6 @@ export function createSettingsChatComponent(options: {
               ? "Warnings"
               : "Valid";
       const saveKey = !pending && !inPaste && draft.candidate ? settingsChatSaveShortcut(keybindings) : undefined;
-      // Match Pi core: sentence-case states and lowercase key + "to" action hints.
       const working = !inPaste && settingsChatStopInput("\x1b", keybindings) ? "Working · esc to interrupt" : "Working";
       return {
         top: queued.length > 0 ? `pi-starship · ${queued.length} queued` : "pi-starship",
@@ -207,7 +203,6 @@ export function createSettingsChatComponent(options: {
   const render = () => {
     if (!disposed && !signal.aborted) tui.requestRender();
   };
-  // Update transcript identities before this listener requests the next frame.
   const transcript = createSettingsChatTranscript(
     agent,
     tui,
@@ -248,7 +243,6 @@ export function createSettingsChatComponent(options: {
   const submit = (input: string, kind: "steer" | "followUp") => {
     if (signal.aborted || disposed) return;
     if (!input.trim()) return;
-    // Native submission clears the editor first. Retain input typed while an abort settles.
     if (pending && stopping) {
       editor.setText(input);
       return;
@@ -283,7 +277,6 @@ export function createSettingsChatComponent(options: {
     }
     render();
   };
-  // Native Editor expands paste markers and clears itself before calling onSubmit.
   editor.onSubmit = (input) => submit(input, "steer");
   editor.onAction("app.message.followUp", () => submit(editor.getExpandedText().trim(), "followUp"));
   editor.onAction("app.message.dequeue", restoreQueue);
@@ -305,9 +298,7 @@ export function createSettingsChatComponent(options: {
         .split("\n")
         .filter(Boolean)
         .slice(0, 3);
-      // Keep the draft preview outside the scrollable history.
       const details = diagnostics.map((line) => theme.fg("muted", line));
-      // Render the footer without extra rules, matching its saved position at the terminal bottom.
       if (input.length + preview.length > rows) {
         return renderBoundedFrame({
           width,
@@ -340,7 +331,6 @@ export function createSettingsChatComponent(options: {
   };
   const history: Component = {
     render(width) {
-      // Capture against the previous frame's spans before rebuilding identities.
       scroll.anchor = scroll.isFollowingEnd ? undefined : transcript.anchorAt(scroll.scrollTop);
       return transcript.render(width);
     },
@@ -382,7 +372,6 @@ export function createSettingsChatComponent(options: {
     handleInput(data: string) {
       if (disposed || signal.aborted || isKeyRelease(data)) return;
       const saveKey = !pending && draft.candidate ? settingsChatSaveShortcut(keybindings) : undefined;
-      // Forward entire paste packets and fragments without interpreting embedded shortcuts.
       if (inPaste || data.includes("\x1b[200~")) {
         inPaste = !data.includes("\x1b[201~");
         editor.handlePasteInput(data);
@@ -427,8 +416,6 @@ export async function showSettingsChat(
   owner: WorkflowOwner,
   preview: (width: number) => string[],
 ): Promise<SettingsChatAction> {
-  // Seed this side thread once from the public parent display preference. Its
-  // later Ctrl+O changes remain local, including across review/name cancellation.
   state.toolsExpanded ??= ctx.ui.getToolsExpanded?.() ?? false;
   return runSettingsChatFullscreen(
     ctx,

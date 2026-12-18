@@ -1,6 +1,5 @@
 import { sanitizeTerminalDocument } from "@narumitw/pi-tui-kit/terminal-document";
 
-/** Keep terminal controls out of native renderers without changing agent payloads. */
 export function settingsChatDisplayValue<T>(value: T): T {
   if (typeof value === "string") return sanitizeTerminalDocument(value) as T;
   if (Array.isArray(value)) return value.map(settingsChatDisplayValue) as T;

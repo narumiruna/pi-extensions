@@ -159,8 +159,6 @@ export function parseDirenvStatus(output: string, messages: DirenvMessages = {})
         loaded: loadedAllowed === "allowed" ? labels.loaded : labels.unloaded,
       };
     }
-    // Retain Pi's older top-level boolean/0-or-1 snapshot interpretation.
-    // Actual direnv JSON nests numeric 0/1/2 statuses under state (handled above).
     const values: Record<string, string> = {};
     const found = isRecord(document.foundRC) ? document.foundRC : undefined;
     const loaded = isRecord(document.loadedRC) ? document.loadedRC : undefined;

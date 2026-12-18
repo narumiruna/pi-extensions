@@ -83,8 +83,6 @@ export async function handleStarshipCommand(
     isSessionCurrent: () => base.isSessionCurrent?.() ?? base.isCurrent(),
     canRestoreTerminal: base.canRestoreTerminal,
   };
-  // Pi delivers bracketed paste as one framed packet. Exact key matching does
-  // not treat controls inside pasted text as cancellation or consume native input.
   const unsubscribe = ctx.ui.onTerminalInput((data) => {
     if (!isKeyRelease(data) && matchesKey(data, Key.ctrl("c"))) {
       // Let the current native dialog receive this input before abort restores

@@ -11,16 +11,12 @@ export const gitBranchModule = defineModule({
     disabled: false,
   },
   options: {
-    // Starship uses i64::MAX as its effective no-truncation default. Zero is the
-    // equivalent stable TOML representation in pi-starship's bounded integer schema.
     truncation_length: { kind: "integer", default: 0, minimum: 0, maximum: 1_000_000 },
     truncation_symbol: { kind: "string", default: "…" },
     only_attached: { kind: "boolean", default: false },
-    // Pi formats historically expose both remote fields even for equal branches.
     always_show_remote: { kind: "boolean", default: true },
     ignore_branches: { kind: "string-array", default: [] },
     ignore_remotes: { kind: "string-array", default: [] },
-    // The existing status collector does not expose bare repositories.
     ignore_bare_repo: { kind: "boolean", default: true },
   },
   values: ({ runtime, options }) => {

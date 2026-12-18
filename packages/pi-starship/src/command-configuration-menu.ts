@@ -112,7 +112,6 @@ export function showConfigurationMenu(
         },
         handleInput(data) {
           if (disposed || isKeyRelease(data)) return;
-          // Standard selection and cancellation take priority over summary scrolling.
           if (matchesKey(data, Key.ctrl("c"))) complete("close");
           else if (keybindings.matches(data, "tui.select.cancel")) complete("back");
           else if (keybindings.matches(data, "tui.select.up")) {
