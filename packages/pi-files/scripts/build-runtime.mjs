@@ -13,6 +13,7 @@ export const { buildRuntime, validateEagerGraph, validateGeneratedFiles, publish
   ].join("\n"),
   forbiddenEagerInputs: [
     "src/files-menu.ts",
+    "src/file-viewer.ts",
     "src/file-context-explorer.ts",
     "src/file-context-menu.ts",
     "src/scope/menu.ts",

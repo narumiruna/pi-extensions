@@ -25,7 +25,12 @@ for (const id of ["pi-tui-kit", "pi-btw", "pi-plan-mode"]) {
   assert.ok(artifact.integrity);
   const paths = new Set(artifact.files.map((file) => file.path));
   if (manifest.pi) assert.ok(paths.has("dist/index.ts"));
-  else for (const file of ["dist/floating-frame.js", "dist/floating-frame.d.ts"]) assert.ok(paths.has(file));
+  else {
+    for (const entry of ["floating-frame", "floating-focus", "input-guard"]) {
+      assert.ok(paths.has(`dist/${entry}.js`));
+      assert.ok(paths.has(`dist/${entry}.d.ts`));
+    }
+  }
   dependencies[manifest.name] = `file:${join(external, artifact.filename)}`;
   manifests.push({ name: manifest.name, version: manifest.version, integrity: artifact.integrity });
   for (const name of Object.keys(manifest.peerDependencies ?? {})) {
@@ -53,19 +58,39 @@ for (const { name, version } of manifests) {
   const source = await Promise.all(
     chunks.filter((name) => name.endsWith(".ts")).map((name) => readFile(join(installed, "dist/chunks", name), "utf8")),
   );
-  assert.ok(
-    source.some((code) => /["']@narumitw\/pi-tui-kit\/floating-frame["']/u.test(code)),
-    `${name} must load the published Kit boundary`,
-  );
+  for (const entry of ["floating-frame", "floating-focus", "input-guard"]) {
+    assert.ok(
+      source.some(
+        (code) => code.includes(`"@narumitw/pi-tui-kit/${entry}"`) || code.includes(`'@narumitw/pi-tui-kit/${entry}'`),
+      ),
+      `${name} must load the published Kit ${entry} boundary`,
+    );
+  }
 }
 await writeFile(
   join(project, "usage.ts"),
   `
 import { FloatingFrame as RootFrame } from '@narumitw/pi-tui-kit';
-import { FloatingFrame, type FloatingFrameOptions, type FloatingViewport } from '@narumitw/pi-tui-kit/floating-frame';
+import { FloatingFrame, floatingFocusStyles, matchFloatingAdjustment, type FloatingFrameOptions, type FloatingViewport } from '@narumitw/pi-tui-kit/floating-frame';
+import { createFloatingFocus, isMountedComponent } from '@narumitw/pi-tui-kit/floating-focus';
+import { createPasteGuard } from '@narumitw/pi-tui-kit/input-guard';
+import { matchesKey } from '@earendil-works/pi-tui';
+declare const theme: import('@earendil-works/pi-coding-agent').Theme;
+declare const tui: import('@earendil-works/pi-tui').TUI;
+declare const target: import('@earendil-works/pi-tui').Component;
+declare const handle: import('@earendil-works/pi-tui').OverlayHandle;
+if (isMountedComponent(tui, target)) {
+  const guard: (data: string) => "input" | "prefix" | "paste" = createPasteGuard();
+  const focus = createFloatingFocus(tui, target, { matchesShortcut: data => guard(data) === "input" && matchesKey(data, "f6") });
+  if (focus.mount(handle)) focus.focus("overlay");
+  focus.dispose();
+}
 declare const options: FloatingFrameOptions;
 const frame: RootFrame = new FloatingFrame(options);
 const viewport: FloatingViewport = frame.viewport;
+const styled: RootFrame = new FloatingFrame({ ...options, ...floatingFocusStyles(theme, () => styled.focused) });
+const step = matchFloatingAdjustment("a", matchesKey, ["a", "d", "w", "s"]);
+if (step) styled[step.kind](step.dx, step.dy);
 frame.move(1, 0);
 frame.resize(0, 1);
 void viewport;
@@ -98,19 +123,40 @@ async function runInstalled() {
   const agentDir = join(root, "agent");
   await mkdir(agentDir);
   process.env.PI_CODING_AGENT_DIR = agentDir;
+  const { createPasteGuard } = await import("@narumitw/pi-tui-kit/input-guard");
+  const guard = createPasteGuard();
+  assert.deepEqual(["\x1b[20", "0~", "\x03", "\x1b[201~", "\x03"].map(guard), [
+    "prefix",
+    "paste",
+    "paste",
+    "paste",
+    "input",
+  ]);
   const sdk = await import("@earendil-works/pi-coding-agent");
   const tui = await import("@earendil-works/pi-tui");
   const { FullscreenTerminal } = await import("@narumitw/pi-tui-kit/testing");
-  const { FloatingFrame } = await import("@narumitw/pi-tui-kit/floating-frame");
+  const { FloatingFrame, floatingFocusStyles, matchFloatingAdjustment } = await import(
+    "@narumitw/pi-tui-kit/floating-frame"
+  );
+  const { isMountedComponent } = await import("@narumitw/pi-tui-kit/floating-focus");
   assert.equal((await import("@narumitw/pi-tui-kit")).FloatingFrame, FloatingFrame);
   const theme = { fg: (_role, text) => text, bg: (_role, text) => text, bold: (text) => text };
   sdk.initTheme("dark");
+  const styles = floatingFocusStyles({ fg: (role, text) => role + text, bold: (text) => `*${text}` }, () => true);
+  assert.equal(styles.styleBorder("│"), "accent│");
+  assert.equal(styles.styleTitle("BTW"), "muted*BTW");
+  assert.deepEqual(matchFloatingAdjustment("\x1b[1;2D", tui.matchesKey), { kind: "resize", dx: -1, dy: 0 });
+  assert.deepEqual(matchFloatingAdjustment("w", tui.matchesKey, ["a", "d", "w", "s"]), { kind: "move", dx: 0, dy: -1 });
 
   for (const name of ["pi-btw", "pi-plan-mode"]) {
     const planning = name === "pi-plan-mode";
     await writeFile(
       join(agentDir, `${name}.json`),
-      JSON.stringify(planning ? { planPane: "floating", defaultPlanTools: ["read"] } : { layout: "floating" }),
+      JSON.stringify(
+        planning
+          ? { planPane: "floating", defaultPlanTools: ["read"] }
+          : { layout: "floating", keybindings: { switchPane: "f6" } },
+      ),
     );
     const loader = new sdk.DefaultResourceLoader({
       cwd: root,
@@ -179,8 +225,20 @@ async function runInstalled() {
     terminal.columns = 100;
     terminal.rows = 32;
     const parent = new tui.TuiMainScreen(terminal);
-    const main = { render: () => ["main editor"], invalidate() {}, handleInput() {} };
-    parent.addChild(main);
+    const main = {
+      render: () => ["main editor"],
+      invalidate() {},
+      handleInput() {},
+      getText: () => "main draft",
+      setText() {},
+      onSubmit() {},
+    };
+    const dock = new tui.Container();
+    const nested = new tui.Container();
+    nested.addChild(main);
+    dock.addChild(nested);
+    parent.addChild(dock);
+    assert.equal(isMountedComponent(parent, main), true);
     parent.setFocus(main);
     parent.start();
     let mounted;
@@ -248,6 +306,14 @@ async function runInstalled() {
       assert.deepEqual(errors, []);
       assert.match(output(), expected);
       assert.equal(mounted.handle.isFocused(), !planning);
+      if (!planning) {
+        terminal.input("\x1b[17~");
+        assert.equal(parent.getFocusedComponent(), main);
+        terminal.input("\x1b[17~");
+        assert.equal(mounted.handle.isFocused(), true);
+      } else {
+        assert.match(output(), /F1[012] adjust/u);
+      }
       await writeFile(join(root, `../${name}-wide.txt`), output());
       Object.assign(terminal, { columns: 45, rows: 17 });
       const narrow = output();

@@ -102,26 +102,26 @@ With Pi fullscreen mouse input enabled, click `−` to collapse the diff into a 
 
 In either TUI mode, `m` minimizes or restores and `z` maximizes or restores the normal size. If those keys conflict with a native action, the title uses `u` or `w` if available; if neither candidate is available for an action, that action is omitted. Pi regular mode does not send mouse clicks to the overlay. If the host consumes Ctrl+C first, the demo warns instead of opening.
 
-For a physical check in fullscreen mode, left-drag the title text to move the normal window. Drag each edge and corner to resize; on the top row, grab the horizontal rule, not the title text or a button. Check that the opposite edge or corner stays fixed and that minimized and maximized windows cannot be resized. Click each control; press a button, drag off it, and release to check that no action runs. Verify the saved position and size after maximizing and restoring. Scroll, minimize, then restore and check that the reading position remains. Resize to a narrow terminal and confirm that the last added line stays reachable. In regular mode, repeat with the title shortcuts, and check that Esc (or the configured cancel key) and Ctrl+C return to Showcase from each size. No provider or credentials are required.
+For a physical check in fullscreen mode, left-drag the title text to move the normal window. When the diff is taller than the window, check that a scrollbar thumb appears and dragging it scrolls the document. Drag each edge and corner to resize; on the top row, grab the horizontal rule, not the title text or a button. Check that the opposite edge or corner stays fixed and that minimized and maximized windows cannot be resized. Click each control; press a button, drag off it, and release to check that no action runs. Verify the saved position and size after maximizing and restoring. Scroll, minimize, then restore and check that the reading position remains. Resize to a narrow terminal and confirm that the last added line stays reachable. In regular mode, repeat with the title shortcuts, and check that Esc (or the configured cancel key) and Ctrl+C return to Showcase from each size. No provider or credentials are required.
 
-The following component frames came from Pi's fullscreen renderer harness, with ANSI color removed. The prototype also runs in the regular renderer harness and through the real Pi Jiti resource loader. These captures do not verify physical terminal color, key protocol negotiation, or visual acceptance.
+The following component frames came from Pi's fullscreen renderer harness, with ANSI color removed. On a document row, `┃` is the scrollbar thumb and `│` just inside the border is the track. The prototype also runs in the regular renderer harness and through the real Pi Jiti resource loader. These captures do not verify physical terminal color, key protocol negotiation, or visual acceptance.
 
 Wide, top of the diff (72 columns × 16 rows):
 
 ```text
 ╭╴ Floating diff · m minimize · z maximize ╶────────────────── −  □  × ╮
-│--- a/settings.toml                                                   │
-│+++ b/settings.toml                                                   │
-│@@ -1,6 +1,6 @@                                                       │
-│ # Synthetic settings                                                 │
-│-title = "Before"                                                     │
-│-preview = false                                                      │
-│+title = "After"                                                      │
-│+preview = true                                                       │
-│ option_1 = true                                                      │
-│ option_2 = true                                                      │
-│ option_3 = true                                                      │
-│@@ -19,5 +19,5 @@                                                     │
+│--- a/settings.toml                                                  ┃│
+│+++ b/settings.toml                                                  ┃│
+│@@ -1,6 +1,6 @@                                                      ┃│
+│ # Synthetic settings                                                ┃│
+│-title = "Before"                                                    ┃│
+│-preview = false                                                     ┃│
+│+title = "After"                                                     ┃│
+│+preview = true                                                      ││
+│ option_1 = true                                                     ││
+│ option_2 = true                                                     ││
+│ option_3 = true                                                     ││
+│@@ -19,5 +19,5 @@                                                    ││
 │1-12/20                                                               │
 │↑/↓ navigate • esc close                                              │
 ╰──────────────────────────────────────────────────────────────────────╯
@@ -133,19 +133,19 @@ In the same 80-column terminal, the minimized title (64 columns) and the top of 
 ╶ Floating diff · m restore · ctrl+c close                +  × ╴
 
 ╭╴ Floating diff · m minimize · z restore size ╶────────────────────── −  ❐  × ╮
-│--- a/settings.toml                                                           │
+│--- a/settings.toml                                                          ┃│
 ```
 
 Narrow end after restoring and resizing (32 columns × 9 rows):
 
 ```text
 ╭╴ Floating diff ╶──── −  □  × ╮
-│-theme = "light"              │
-│+message = "你好 🙂 — a long l│
-│ine that wraps inside the wind│
-│ow instead of being cut off"  │
-│+theme = "dark"               │
-│17-21/21                      │
+│+message = "你好 🙂 — a long ││
+│line that wraps inside the wi││
+│ndow instead of being cut off││
+│"                            ┃│
+│+theme = "dark"              ┃│
+│18-22/22                      │
 │↑/↓ navigate • esc close      │
 ╰──────────────────────────────╯
 ```

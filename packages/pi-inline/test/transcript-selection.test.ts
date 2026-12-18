@@ -8,9 +8,10 @@ import {
   stripTerminalSequences,
   type Terminal,
   TuiAltScreen,
+  visibleWidth,
 } from "@earendil-works/pi-tui";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
-import { createTableSelection } from "../src/table-selection.js";
+import { createTranscriptSelection } from "../src/transcript-selection.js";
 
 const table = `| 品項 | 數量 | 單價 |
 | --- | ---: | ---: |
@@ -70,7 +71,7 @@ function fixture(
   const openUrl = vi.fn();
   const tui = new TuiAltScreen(terminal, false, undefined, { copyOnSelect, copySelection, openUrl });
   const flash = vi.spyOn(tui, "flash");
-  const selection = enabled ? createTableSelection(tui, theme, undefined) : undefined;
+  const selection = enabled ? createTranscriptSelection(tui, theme, undefined) : undefined;
   if (enabled) expect(selection).toBeDefined();
   const userStyle = user
     ? {
@@ -95,10 +96,10 @@ function fixture(
   render();
   function point(needle: string, occurrence = 0) {
     for (const [y, line] of tui.getScreenLines().entries()) {
-      if (!stripTerminalSequences(line).includes(needle) || occurrence-- > 0) continue;
-      for (let x = 0; x < columns; x++) {
-        if (stripTerminalSequences(sliceByColumn(line, x, columns - x, true)).startsWith(needle)) return { x, y };
-      }
+      const plain = stripTerminalSequences(line);
+      const index = plain.indexOf(needle);
+      if (index < 0 || occurrence-- > 0) continue;
+      return { x: visibleWidth(plain.slice(0, index)), y };
     }
     throw new Error(`Could not find ${needle}`);
   }
@@ -136,6 +137,159 @@ function fixture(
     },
   };
 }
+
+const nested = "> First level.\n>\n> > Second level.\n> >\n> > > Third level.";
+
+test.for([false, true])("selects nested quote text without borders (reverse: %s)", (reverse, { onTestFinished }) => {
+  const f = fixture(onTestFinished, { source: nested });
+  const from = f.point("First");
+  const to = f.point(".", 2);
+  f.drag(reverse ? to : from, reverse ? from : to);
+  expect(f.highlighted(f.point("Second"))).toBe(true);
+  expect(f.highlighted(f.point("│", 2))).toBe(false);
+  expect(f.highlighted(f.point("│ Third"))).toBe(false);
+  expect(f.copySelection.mock.calls).toEqual([["First level.\n\nSecond level.\n\nThird level."]]);
+});
+
+test("uses the pressed border, not the sorted selection start, to keep Markdown levels", ({ onTestFinished }) => {
+  const f = fixture(onTestFinished, { source: nested });
+  const inner = f.point("│ Third");
+  f.drag(f.point("│"), f.point(".", 2));
+  expect(f.highlighted(inner)).toBe(true);
+  expect(f.copySelection.mock.calls).toEqual([[nested]]);
+  f.drag(inner, f.point("First"));
+  expect(f.copySelection.mock.lastCall).toEqual([nested]);
+  f.drag(f.point(".", 2), f.point("│"));
+  expect(f.copySelection.mock.lastCall).toEqual(["First level.\n\nSecond level.\n\nThird level."]);
+  f.drag(inner, f.point("d level", 1));
+  expect(f.copySelection.mock.lastCall).toEqual(["> > > Third"]);
+});
+
+test("includes both endpoint lines when dragging along a quote border", ({ onTestFinished }) => {
+  const f = fixture(onTestFinished, { source: nested });
+  const first = f.point("│");
+  const last = f.point("│", 4);
+  f.drag(first, last);
+  expect(f.highlighted(f.point("Third"))).toBe(true);
+  f.drag(last, first);
+  expect(f.copySelection.mock.calls).toEqual([[nested], [nested]]);
+});
+
+test.for([false, true])(
+  "preserves the quote display, links and literal bars (user: %s)",
+  (user, { onTestFinished }) => {
+    const source = "> [Docs](https://example.com)\n> │ **example**\n> > nested";
+    const f = fixture(onTestFinished, { source, user });
+    const baseline = fixture(onTestFinished, { source, user, enabled: false });
+    const id = /pi-inline-quote-[a-f0-9]{64}/.exec(f.tui.getScreenLines().join("\n"))?.[0];
+    expect(id).toBeDefined();
+    const marker = `\x1b]8;id=${id};\x07`;
+    expect(f.tui.getScreenLines().map((line) => line.replace(marker, ""))).toEqual(baseline.tui.getScreenLines());
+    const link = f.point("Docs");
+    f.mouse(0, link);
+    f.mouse(0, link, true);
+    expect(f.openUrl.mock.calls).toEqual([["https://example.com"]]);
+    f.drag(f.point("│ example"), f.point("nested"));
+    expect(f.copySelection.mock.calls).toEqual([["│ example\n\nn"]]);
+  },
+);
+
+test("distinguishes automatic wraps from explicit breaks and respects partial wide characters", ({
+  onTestFinished,
+}) => {
+  const line =
+    "Use Three.js to recreate this building 🏠 with first-person controls and a day/night toggle 🌗, matching the details in the photo.";
+  const f = fixture(onTestFinished, { source: `> ${line}`, width: 78 });
+  const start = f.point("🏠");
+  const end = f.point("🌗");
+  expect(end.y).toBe(start.y + 1);
+  f.drag({ ...start, x: start.x + 1 }, end);
+  expect(f.highlighted(f.point("│", 1))).toBe(false);
+  expect(f.copySelection.mock.calls).toEqual([["🏠 with first-person controls and a day/night toggle 🌗"]]);
+  f.drag(f.point("│"), f.point(".", 1));
+  expect(f.copySelection.mock.lastCall).toEqual([`> ${line}`]);
+  f.markdown.setText(`> ${line.replace("a day/night", "a\n> day/night")}`);
+  f.render();
+  f.drag(start, end);
+  expect(f.copySelection.mock.lastCall).toEqual(["🏠 with first-person controls and a\nday/night toggle 🌗"]);
+});
+
+test("joins adjacent wide characters across a wrap without inserting a space", ({ onTestFinished }) => {
+  const f = fixture(onTestFinished, { source: "> 🌅🌞🌇🌙.", width: 10 });
+  const start = f.point("🌞");
+  const end = f.point("🌙");
+  expect(end.y).toBe(start.y + 1);
+  f.drag(start, end);
+  expect(f.copySelection.mock.lastCall).toEqual(["🌞🌇🌙"]);
+});
+
+test("restores word spacing inside wrapped nested quotes on manual copy after a redraw", async ({ onTestFinished }) => {
+  const source = "> > Please help me restore the building in the photo.";
+  const f = fixture(onTestFinished, { source, width: 24, copyOnSelect: false });
+  f.drag(f.point("│ Please"), f.point("."));
+  expect(f.copySelection).not.toHaveBeenCalled();
+  f.tui.invalidate();
+  f.render();
+  expect(f.highlighted(f.point("│", 1))).toBe(true);
+  expect(await f.tui.copyActiveSelectionToClipboard()).toBe(true);
+  expect(f.copySelection.mock.calls).toEqual([[source]]);
+});
+
+test("keeps table selection independent and leaves cross-block drags native", ({ onTestFinished }) => {
+  const f = fixture(onTestFinished, { source: `${nested}\n\n${table}\n\n${nested}`, rows: 30 });
+  f.drag(f.point("Second", 1), f.point(".", 5));
+  expect(f.copySelection.mock.lastCall).toEqual(["Second level.\n\nThird level."]);
+  f.drag(f.point("NT$30"), f.point("NT$20"));
+  expect(f.copySelection.mock.lastCall).toEqual(["NT$30\nNT$20"]);
+  f.drag(f.point("First"), f.point("First", 1));
+  expect(f.copySelection.mock.lastCall?.[0]).toContain("│ │ Second level.");
+  expect(f.copySelection.mock.lastCall?.[0]).toContain("NT$30");
+});
+
+test("does not decorate streaming text, quoted code, or quote lookalikes", ({ onTestFinished }) => {
+  for (const options of [
+    { source: nested, isStreaming: true },
+    { source: "> ```\n> sample\n> ```" },
+    { source: "```\n> example\n```\n\n│ text\n│ text" },
+  ]) {
+    const f = fixture(onTestFinished, options);
+    expect(f.tui.getScreenLines().join("\n")).not.toContain("pi-inline-quote-");
+  }
+});
+
+test("leaves selection native when message-wide link definitions change the quote layout", ({ onTestFinished }) => {
+  const source = "> [Docs][ref]\n> Details\n\n[ref]: https://example.com";
+  const f = fixture(onTestFinished, { source });
+  f.drag(f.point("Docs"), f.point("Details"));
+  expect(f.copySelection.mock.lastCall).toEqual(["Docs\n │ D"]);
+});
+
+test("handles a scrolled nested quote when its first line is offscreen", ({ onTestFinished }) => {
+  const f = fixture(onTestFinished, { source: `${nested}\n\nAfter`, rows: 4 });
+  f.tui.scrollBy(2);
+  f.render();
+  expect(f.tui.getScreenLines().join("\n")).not.toContain("pi-inline-quote-");
+  f.drag(f.point("Second"), f.point(".", 1));
+  expect(f.copySelection.mock.lastCall).toEqual(["Second level.\n\nThird level."]);
+});
+
+test("does not copy a stale quote after replacement or resize", ({ onTestFinished }) => {
+  const f = fixture(onTestFinished, { source: nested });
+  const from = f.point("│");
+  const to = f.point("Third");
+  f.mouse(0, from);
+  f.mouse(32, to);
+  f.markdown.setText(nested.replace("Third", "Fourth"));
+  f.render();
+  expect(f.highlighted(to)).toBe(false);
+  f.mouse(0, to, true);
+  f.mouse(0, from);
+  f.mouse(32, to);
+  f.resize(40);
+  f.mouse(0, to, true);
+  expect(f.tui.hasActiveSelection()).toBe(false);
+  expect(f.copySelection).not.toHaveBeenCalled();
+});
 
 test("Pi without Inline selects through the neighboring columns", async ({ onTestFinished }) => {
   const f = fixture(onTestFinished, { enabled: false });
@@ -357,6 +511,6 @@ test("does not copy a table that was replaced during a drag", ({ onTestFinished 
 test("leaves a fullscreen host without the required capability untouched", ({ onTestFinished }) => {
   const f = fixture(onTestFinished, { enabled: false });
   Object.defineProperty(f.tui, "getSelectionSourceLine", { value: undefined, configurable: true });
-  expect(createTableSelection(f.tui, theme, undefined)).toBeUndefined();
+  expect(createTranscriptSelection(f.tui, theme, undefined)).toBeUndefined();
   expect(Object.hasOwn(f.tui, "getSelectionBounds")).toBe(false);
 });

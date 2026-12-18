@@ -10,6 +10,7 @@ import {
   defaultSettingsResult,
   loadedSettings,
   setProgress,
+  toolResultEntry,
 } from "./progress-harness.js";
 
 const pending: ProgressStep[] = [{ text: "work", status: "pending" }];
@@ -382,7 +383,32 @@ for (const guard of ["pin", "blocked", "disabled", "hidden", "manual-expanded"] 
   });
 }
 
-test("tree and same-manager session reset invalidate armed rules and manual choices", async () => {
+for (const changed of [false, true]) {
+  test(`navigation preserves only a pending reply rule for identical progress, changed=${changed}`, async () => {
+    const harness = createHarness();
+    const current = createContext({ mode: "rpc" });
+    const { ctx } = current;
+    await harness.emit("session_start", ctx);
+    const result = await setProgress(harness, ctx, pending);
+    await arm(harness, ctx, "settled-cycle");
+    await view(harness, ctx, "Pin widget");
+    current.branch.push(
+      toolResultEntry(changed ? { ...result.details, steps: [{ text: "other", status: "pending" }] } : result.details),
+    );
+    await harness.emit("session_tree", ctx);
+    const status = await menu(harness, ctx, ["Status", "Back", "Close"]);
+    assert.ok(
+      status.dialogs[1]?.title.includes(`default · unpinned · trigger: ${changed ? "manual" : "settled-cycle"}`),
+    );
+    await harness.emit("agent_start", ctx);
+    await user(harness, ctx);
+    await settle(harness, ctx);
+    assert.equal(compact(current), !changed);
+    await harness.emit("session_shutdown", ctx);
+  });
+}
+
+test("tree and same-manager session reset invalidate next-message rules and manual choices", async () => {
   const harness = createHarness();
   const current = createContext({ mode: "rpc" });
   await harness.emit("session_start", current.ctx);

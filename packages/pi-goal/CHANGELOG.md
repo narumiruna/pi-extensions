@@ -1,5 +1,56 @@
 # @narumitw/pi-goal
 
+## 0.58.3
+
+### Patch Changes
+
+- Updated dependencies ([#2292](https://github.com/narumiruna/pi-extensions/pull/2292) by [@mvanhorn](https://github.com/mvanhorn); [#2296](https://github.com/narumiruna/pi-extensions/pull/2296) by [@narumiruna](https://github.com/narumiruna))
+  - @narumitw/pi-tui-kit@0.79.0
+
+## 0.58.2
+
+### Patch Changes
+
+- Show tokens left or over budget in the Goal footer and distinguish safety pauses from ordinary pauses. Keep routine automatic response counts in `/goal`. ([#2285](https://github.com/narumiruna/pi-extensions/pull/2285) by [@narumiruna](https://github.com/narumiruna))
+
+## 0.58.1
+
+### Patch Changes
+
+- Updated dependencies [ac1b1ba]
+  - @narumitw/pi-tui-kit@0.78.0
+
+## 0.58.0
+
+### Minor Changes
+
+- 7397207: Send automatic continuations and wait-deadline wake-ups as hidden custom messages. The model still receives the full Goal instructions, but session history and input hooks no longer report automatic work as user input.
+
+## 0.57.0
+
+### Minor Changes
+
+- 53bb4da: After a Goal completes, request a separate assistant report by default. This can incur an extra model charge outside the Goal budget. Turn off **Completion summary** or choose a custom Markdown template in Goal settings.
+
+### Patch Changes
+
+- 474f3af: Count unattended model responses in tool loops, retries, and external wake-ups toward the automatic-work limit. Keep Goal controls directly available in Codemode, reject mixed `goal_wait` batches before execution, and block tools while waiting.
+- Updated dependencies [08f5831]
+- Updated dependencies [d8cb72e]
+- Updated dependencies [328daff]
+- Updated dependencies [2e8e72e]
+  - @narumitw/pi-tui-kit@0.77.0
+
+## 0.56.0
+
+### Minor Changes
+
+- c78c306: Treat former queue commands as objective text in all sessions. For example, `/goal add docs` can now start a paid model turn instead of showing a migration warning. Saved queues still do not run automatically.
+
+### Patch Changes
+
+- df4b403: Use natural wording in model prompts and tool descriptions to avoid triggering the `/goal` command in bridged agents. The user command is unchanged.
+
 ## 0.55.13
 
 ### Patch Changes

@@ -35,8 +35,9 @@ export function createSettingsAgent(ctx: ExtensionCommandContext, draft: Setting
       thinkingLevel: ctx.thinkingLevel ?? "off",
       tools: draft.tools,
       systemPrompt: [
-        "You are the pi-starship configuration assistant. Work only on the user's requested footer settings.",
-        "This is the hosted preview-only workflow. The host validates each write/edit and updates the live preview.",
+        "You are the pi-starship configuration assistant. Work only on the user's requested footer or main editor border settings.",
+        "This is the hosted preview-only workflow. The host validates each write/edit and updates the live footer preview.",
+        "Main editor borders change only after the user saves and applies the draft.",
         "Never publish settings or request shell access. Only the user can save through the host UI.",
         "Use read to examine files, edit for precise replacements, and write for complete draft rewrites.",
         "Preserve comments, unknown fields, and unrelated settings. Repair invalid drafts from returned diagnostics.",

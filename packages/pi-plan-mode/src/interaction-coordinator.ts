@@ -1,5 +1,6 @@
 import type { ExtensionAPI, ExtensionContext, TerminalInputHandler } from "@earendil-works/pi-coding-agent";
 import { getKeybindings, isKeyRelease, isKeyRepeat, type KeyId, matchesKey } from "@earendil-works/pi-tui";
+import { createPasteGuard } from "@narumitw/pi-tui-kit/input-guard";
 import { configuredKeysOverlap } from "@narumitw/pi-tui-kit/key-overlap";
 import {
   type ContextBoundary,
@@ -17,9 +18,6 @@ import {
 import { DEFAULT_INTERACTION_SHORTCUT, PLAN_PANE_ADJUST_KEYS, PLAN_PANE_TOGGLE_KEY } from "./interaction-shortcut.js";
 import { answerPlanModeQuestions, type PlanModeQuestion, planModeQuestionCancelled } from "./question-tool.js";
 import type { PlanInteractionRestoration, PlanModeState } from "./state.js";
-
-const PASTE_START = "\u001b[200~";
-const PASTE_END = "\u001b[201~";
 
 interface InteractionDependencies {
   getState(): PlanModeState;
@@ -60,35 +58,12 @@ export function interactionShortcutAvailable(
   );
 }
 
-/** Track paste markers across raw input fragments without modifying any editor input. */
 export function createInteractionInputGuard(allowEscape = false) {
-  let pasting = false;
-  let suffix = "";
+  const classify = createPasteGuard();
   return (data: string) => {
-    const text = suffix + data;
-    const wasPasting = pasting;
-    let markerSeen = false;
-    for (let index = 0; index < text.length; index += 1) {
-      if (text.startsWith(PASTE_START, index)) {
-        pasting = true;
-        markerSeen = true;
-        index += PASTE_START.length - 1;
-      } else if (text.startsWith(PASTE_END, index)) {
-        pasting = false;
-        markerSeen = true;
-        index += PASTE_END.length - 1;
-      }
-    }
-    suffix = "";
-    for (let length = 1; length < PASTE_START.length && length <= text.length; length += 1) {
-      const candidate = text.slice(-length);
-      if (PASTE_START.startsWith(candidate) || PASTE_END.startsWith(candidate)) suffix = candidate;
-    }
+    const kind = classify(data);
     return (
-      !wasPasting &&
-      !pasting &&
-      !markerSeen &&
-      (!suffix || (allowEscape && matchesKey(data, "escape"))) &&
+      (kind === "input" || (kind === "prefix" && allowEscape && matchesKey(data, "escape"))) &&
       !isKeyRelease(data) &&
       !isKeyRepeat(data)
     );

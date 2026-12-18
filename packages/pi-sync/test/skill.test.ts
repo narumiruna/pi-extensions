@@ -10,7 +10,10 @@ import {
   SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import { test } from "vitest";
+import { lifecycleActions } from "../src/settings/lifecycle.js";
 import { validateSettingsDocument } from "../src/settings/settings-validation.js";
+import { SHUTDOWN_LABELS, STARTUP_LABELS } from "../src/ui/sync-behavior.js";
+import { v3S3Settings } from "./data-fixtures.js";
 
 const packageDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const rootDirectory = path.resolve(packageDirectory, "../..");
@@ -54,14 +57,18 @@ function fragmentIds(markdown: string): Set<string> {
   return new Set([...headings(markdown).map(headingId), ...explicitAnchors(markdown)]);
 }
 
-function configurationExample(): Record<string, unknown> {
-  const examples = [...reference.matchAll(/```json\n([\s\S]*?)\n```/gu)]
-    .map((match) => JSON.parse(match[1] ?? "") as Record<string, unknown>)
-    .filter((example) => Object.hasOwn(example, "storageConnections"));
-  assert.equal(examples.length, 1, "keep one authoritative complete example");
+function documentedExamples(markdown: string) {
+  return [...markdown.matchAll(/```json\n([\s\S]*?)\n```/gu)].map(
+    (match) => JSON.parse(match[1] ?? "") as Record<string, unknown>,
+  );
+}
+
+function configurationExample(markdown: string) {
+  const examples = documentedExamples(markdown).filter((value) => Object.hasOwn(value, "storageConnections"));
+  assert.equal(examples.length, 1, "keep one complete example per document");
   const example = examples[0];
   assert.ok(example);
-  return example;
+  return validateSettingsDocument(example);
 }
 
 test("manifest publishes one model-invocable skill without changing the extension entrypoint", () => {
@@ -126,6 +133,9 @@ for (const source of ["package", "root"] as const) {
 test("skill directs writes to Settings and limits troubleshooting to approved reads", () => {
   for (const contract of [
     "start with read-only local checks",
+    "**On startup** and **On shutdown**",
+    "selecting an action saves immediately",
+    "version 10 compatibility warning",
     "name the exact row in **/sync → Settings**",
     "Do not edit `pi-sync.json` with a file tool or script, import internal writers, or call an old daemon",
     "Do not start, stop, replace, or authorize any owner on the user's behalf",
@@ -211,6 +221,7 @@ test("the authoritative settings reference retains original fragments and curren
     "⚙️ Settings",
     "Editing in the manager",
     "Complete version 3 example",
+    "Automatic sync controls",
     "Required backend shapes",
     "Status display",
     "Debug mode",
@@ -231,6 +242,9 @@ test("the authoritative settings reference retains original fragments and curren
     "Unsupported old settings and recovery",
   ];
   const renamedHeadings = new Map([
+    ["Complete version 3 example", "Complete version 10 example"],
+    ["Automatic sync controls", "Startup and shutdown actions"],
+    ["Automatic startup transfer", "Waiting, skipped transfers and recovery"],
     ["Experimental Agent mode", "Autonomous sync"],
     ["Experimental Continuous sync", "Continuous sync"],
   ]);
@@ -266,9 +280,36 @@ test("all settings documents expose current headings and invisible legacy fragme
   assert.doesNotMatch(skillText, /experimental|agent[ -]mode/iu);
 });
 
-test("the published example validates Git, WebDAV, and R2/S3 with required per-setup policy", () => {
-  const example = configurationExample();
-  const settings = validateSettingsDocument(example);
+test("the settings reference lists the same actions and values as the TUI", () => {
+  for (const [row, labels] of [
+    ["On startup", STARTUP_LABELS],
+    ["On shutdown", SHUTDOWN_LABELS],
+  ] as const) {
+    const rows = reference.split("\n").filter((line) => line.startsWith(`| ${row} |`));
+    assert.equal(rows.length, Object.keys(labels).length);
+    for (const [value, label] of Object.entries(labels)) {
+      const prefix = `| ${row} | ${label} | \`"${value}"\` |`;
+      assert.ok(
+        rows.some((line) => line.startsWith(prefix)),
+        prefix,
+      );
+    }
+  }
+});
+
+test("README and skill defaults disable both actions without allowing a version downgrade", () => {
+  for (const document of [readme, reference]) {
+    const settings = configurationExample(document);
+    assert.equal(settings.version, 10);
+    const home = settings.syncSetups.home;
+    assert.ok(home);
+    assert.deepEqual(lifecycleActions(home.sync), { onStartup: "off", onShutdown: "off", legacy: false });
+    assert.throws(() => validateSettingsDocument({ ...settings, version: 9 }), /settings version 10/u);
+  }
+});
+
+test("the published mixed setup example preserves the legacy push condition until conversion", () => {
+  const settings = configurationExample(reference);
   assert.deepEqual(
     Object.values(settings.storageConnections)
       .map(({ type }) => type)
@@ -277,10 +318,26 @@ test("the published example validates Git, WebDAV, and R2/S3 with required per-s
   );
   for (const setup of Object.values(settings.syncSetups)) {
     assert.ok(Array.isArray(setup.sync.include));
-    assert.equal(typeof setup.sync.automatic, "boolean");
     assert.ok(setup.storage.path);
   }
-  assert.equal(example.version, 3);
+  const git = settings.syncSetups["git-backup"];
+  const webdav = settings.syncSetups["webdav-backup"];
+  assert.ok(git && webdav);
+  assert.deepEqual(lifecycleActions(git.sync), { onStartup: "pull", onShutdown: "sync", legacy: false });
+  assert.deepEqual(lifecycleActions(webdav.sync), { onStartup: "check", onShutdown: "push", legacy: true });
+  assert.equal(lifecycleActions({ ...webdav.sync, include: ["settings.json"] }).onShutdown, "off");
+
+  const fragments = documentedExamples(reference).filter((value) => Object.hasOwn(value, "onStartup"));
+  assert.equal(fragments.length, 1);
+  const converted = fragments[0];
+  assert.ok(converted);
+  assert.deepEqual(converted.include, webdav.sync.include);
+  Object.assign(webdav.sync, converted);
+  assert.throws(() => validateSettingsDocument(settings), /cannot combine/u);
+  Object.assign(webdav, { sync: converted });
+  validateSettingsDocument(settings);
+  assert.deepEqual(lifecycleActions(webdav.sync), { onStartup: "check", onShutdown: "push", legacy: false });
+  assert.equal(lifecycleActions({ ...webdav.sync, include: ["settings.json"] }).onShutdown, "push");
 });
 
 for (const [version, policy] of [
@@ -290,7 +347,7 @@ for (const [version, policy] of [
   [6, { exclude: ["skills/private"] }],
 ] as const) {
   test(`documented version ${version} accepts ${JSON.stringify(policy)} without accepting a downgrade`, () => {
-    const settings = validateSettingsDocument(configurationExample());
+    const settings = validateSettingsDocument(v3S3Settings());
     settings.version = version;
     assert.ok(settings.syncSetups.home);
     Object.assign(settings.syncSetups.home.sync, policy);
@@ -300,18 +357,12 @@ for (const [version, policy] of [
   });
 }
 
-function documentedPolicyFragments() {
-  return [...reference.matchAll(/```json\n([\s\S]*?)\n```/gu)].map(
-    (match) => JSON.parse(match[1] ?? "") as Record<string, unknown>,
-  );
-}
-
 test("the exclusion policy fragment validates inside a version-6 allowlist setup", () => {
-  const fragments = documentedPolicyFragments().filter(
+  const fragments = documentedExamples(reference).filter(
     (value) => value.scope === undefined && Object.hasOwn(value, "exclude"),
   );
   assert.equal(fragments.length, 1);
-  const settings = validateSettingsDocument(configurationExample());
+  const settings = validateSettingsDocument(v3S3Settings());
   settings.version = 6;
   const setup = settings.syncSetups.home;
   assert.ok(setup);
@@ -320,11 +371,11 @@ test("the exclusion policy fragment validates inside a version-6 allowlist setup
 });
 
 test("the directory policy fragment validates inside a version-7 setup without include", () => {
-  const fragments = documentedPolicyFragments().filter(
+  const fragments = documentedExamples(reference).filter(
     (value) => value.scope === "agent-directory" && value.pathPolicy === undefined,
   );
   assert.equal(fragments.length, 1);
-  const settings = validateSettingsDocument(configurationExample());
+  const settings = validateSettingsDocument(v3S3Settings());
   settings.version = 7;
   const setup = settings.syncSetups.home;
   assert.ok(setup);

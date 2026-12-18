@@ -1,29 +1,19 @@
 import type { ExtensionCommandContext, KeybindingsManager, Theme } from "@earendil-works/pi-coding-agent";
-import {
-  type Component,
-  Container,
-  isKeyRepeat,
-  type OverlayHandle,
-  type TUI,
-  type TuiMainScreen,
-} from "@earendil-works/pi-tui";
+import type { Component, OverlayHandle, TUI, TuiMainScreen } from "@earendil-works/pi-tui";
+import { createFloatingFocus, isMountedComponent } from "@narumitw/pi-tui-kit/floating-focus";
 import { BtwFloatingFrame, type FloatingPage } from "./floating-frame.js";
-import { type BtwKeybindingOverrides, BtwPasteGuard, getBtwShortcuts } from "./keybindings.js";
+import { type BtwKeybindingOverrides, getBtwShortcuts } from "./keybindings.js";
 import type { BtwFloatingPosition } from "./settings.js";
 
 function focusedComponent(tui: TUI): Component | null | undefined {
   return (tui as TUI & Partial<Pick<TuiMainScreen, "getFocusedComponent">>).getFocusedComponent?.();
 }
 
-function isMounted(tui: Pick<TUI, "children">, target: Component): boolean {
-  return tui.children.some((child) => child === target || (child instanceof Container && isMounted(child, target)));
-}
-
 function nativeEditor(tui: TUI): Component | undefined {
   const component = focusedComponent(tui);
   if (
     component &&
-    isMounted(tui, component) &&
+    isMountedComponent(tui, component) &&
     "getText" in component &&
     typeof component.getText === "function" &&
     "setText" in component &&
@@ -60,7 +50,7 @@ export const runBtwFloating: RunBtwFloating = async (ctx, run, overrides, onRead
   let frame: BtwFloatingFrame | undefined;
   let mount: ((handle: OverlayHandle) => void) | undefined;
   let workspaceTask: Promise<void> | undefined;
-  let removeFocusListener: (() => void) | undefined;
+  let disposeFocus: (() => void) | undefined;
   let cancelPage: (() => void) | undefined;
   let closeHost: ((outcome: Outcome) => void) | undefined;
   let finished = false;
@@ -68,7 +58,7 @@ export const runBtwFloating: RunBtwFloating = async (ctx, run, overrides, onRead
   function finish(outcome: Outcome, disposed = false): void {
     if (finished) return;
     finished = true;
-    removeFocusListener?.();
+    disposeFocus?.();
     controller.abort(abortError);
     cancelPage?.();
     try {
@@ -91,7 +81,13 @@ export const runBtwFloating: RunBtwFloating = async (ctx, run, overrides, onRead
         }
         closeHost = done;
         const main = nativeEditor(parent);
-        let handle: OverlayHandle | undefined;
+        const focus =
+          main &&
+          createFloatingFocus(parent, main, {
+            matchesShortcut: (data) =>
+              !window.observePaste(data) && getBtwShortcuts(window.tui).matches(data, "switchPane"),
+          });
+        disposeFocus = focus?.dispose;
         let ready = false;
         const window = new BtwFloatingFrame(
           parent,
@@ -99,28 +95,14 @@ export const runBtwFloating: RunBtwFloating = async (ctx, run, overrides, onRead
           keys,
           closeWindow,
           overrides,
-          main && {
-            isMainFocused: () => canTransfer() && focusedComponent(parent) === main,
-            canActivate: () =>
-              canTransfer() && (focusedComponent(parent) === main || focusedComponent(parent) === window),
-            blurred: () => queueMicrotask(reconcileMainFocus),
+          focus && {
+            isMainFocused: () => focus.owner() === "target",
+            canActivate: () => focus.owner() !== undefined,
+            blurred: () => queueMicrotask(focus.reconcile),
           },
           initialPosition,
         );
         frame = window;
-
-        function canTransfer(): boolean {
-          return !finished && handle !== undefined && main !== undefined && isMounted(parent, main);
-        }
-
-        function reconcileMainFocus(): void {
-          if (!canTransfer() || !main || focusedComponent(parent) !== main) return;
-          handle?.unfocus({ target: main });
-        }
-
-        function focusBtw(): void {
-          if (canTransfer() && focusedComponent(parent) === main) handle?.focus();
-        }
 
         const showPage = <T>(factory: PageFactory<T>): Promise<T> => {
           if (signal.aborted) return Promise.reject(abortError);
@@ -151,7 +133,7 @@ export const runBtwFloating: RunBtwFloating = async (ctx, run, overrides, onRead
                 }
                 page = component;
                 window.setPage(page);
-                if (!ready && canTransfer()) {
+                if (!ready && focus?.available()) {
                   ready = true;
                   onReady?.();
                 }
@@ -180,32 +162,11 @@ export const runBtwFloating: RunBtwFloating = async (ctx, run, overrides, onRead
         }) as ExtensionCommandContext;
         mount = (nativeHandle) => {
           if (finished) return;
-          if (
-            window.canTransferFocus &&
-            typeof nativeHandle.focus === "function" &&
-            typeof nativeHandle.unfocus === "function" &&
-            main &&
-            isMounted(parent, main)
-          ) {
-            handle = nativeHandle;
-            focusBtw();
-            const paste = new BtwPasteGuard();
-            removeFocusListener = parent.addInputListener((data) => {
-              const pasted = paste.consume(data);
-              if (!canTransfer()) return;
-              const focused = focusedComponent(parent);
-              if (focused === main) reconcileMainFocus();
-              if (pasted || (focused !== main && focused !== window)) return;
-              if (!getBtwShortcuts(window.tui).matches(data, "switchPane")) return;
-              if (!isKeyRepeat(data)) {
-                if (focused === main) focusBtw();
-                else handle?.unfocus({ target: main });
-              }
-              return { consume: true };
-            });
+          if (window.canTransferFocus && focus?.mount(nativeHandle)) {
+            focus.focus("overlay");
           } else {
             window.disableTransfer();
-            if (main && focusedComponent(parent) === main) parent.setFocus(window);
+            if (main && focusedComponent(parent) === main && isMountedComponent(parent, main)) parent.setFocus(window);
           }
           workspaceTask = Promise.resolve()
             .then(() => (signal.aborted ? undefined : run(workspaceCtx)))

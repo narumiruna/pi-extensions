@@ -17,6 +17,7 @@ export const { buildRuntime, validateEagerGraph, validateGeneratedFiles, publish
     "src/floating-ui.ts",
     "src/fullscreen-ui.ts",
     "src/fullscreen-renderer.ts",
+    "src/paste-guard.ts",
     "src/workspace-layout.ts",
     "src/transcript-pager.ts",
     "src/menu.ts",

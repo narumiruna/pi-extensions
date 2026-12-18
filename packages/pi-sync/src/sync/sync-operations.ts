@@ -1,15 +1,17 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { CommandOptions } from "../commands/command-types.js";
 import { type EngineContext, engineHost } from "../engine/host.js";
+import { captureStartupReviewLock } from "../engine/state/lock.js";
 import { captureMutationOwner } from "../engine/sync/mutation-owner.js";
 import { engineContext } from "../runtime/local-host.js";
-import { loadConfigForCheck, syncCheckConfigFingerprint } from "../settings/config.js";
+import { loadConfigForCheck } from "../settings/config.js";
+import { lifecycleActions } from "../settings/lifecycle.js";
 import type { AnySyncConfig } from "../settings/settings-types.js";
-import { snapshotOptionsForContext } from "../snapshot/session-paths.js";
 import { withLock } from "../state/lock.js";
 import { withStateDirectoryAccess } from "../state/state-directory.js";
-import { startupTransferEnabled } from "./agent-policy.js";
+import { authorizeAutomatic, requireSyncWriter } from "./agent-policy.js";
 import {
+  assertAutomaticRecoveryCleared,
   assertLocalRecoveryCleared,
   LOCAL_RECOVERED_NOTICE,
   reconcileInterruptedTransfer,
@@ -18,7 +20,7 @@ import {
 
 const engine = () => import("../engine/sync/sync-operations.js");
 type Operations = Awaited<ReturnType<typeof engine>>;
-type Transfer = "pull" | "push" | "sync" | "rollback" | "shutdown";
+type Transfer = "pull" | "push" | "sync" | "rollback";
 
 export async function withTransfer<T>(
   ctx: ExtensionContext,
@@ -28,6 +30,7 @@ export async function withTransfer<T>(
 ): Promise<T | "cancelled" | "applied"> {
   const signal = options.signal ?? new AbortController().signal;
   signal.throwIfAborted();
+  if (!options.auto && options.automaticAction) throw new Error("Automatic actions cannot run as manual transfers.");
   const owned = await engineContext(ctx, options.reload);
   const validate = captureMutationOwner(owned, signal);
   const writable = () => {
@@ -36,27 +39,54 @@ export async function withTransfer<T>(
   };
   return withStateDirectoryAccess(async () => {
     writable();
-    if (await recoverLocalTransactions(owned, signal)) {
+    if (!options.auto && (await recoverLocalTransactions(owned, signal))) {
       if (!signal.aborted) ctx.ui.notify(LOCAL_RECOVERED_NOTICE, "warning");
       return "cancelled";
     }
     const locked = async () => {
       writable();
-      await assertLocalRecoveryCleared();
+      if (!options.auto) await assertLocalRecoveryCleared();
       const operations = await engine();
       writable();
       const onCommit = () => {
         writable();
         options.onCommit?.();
       };
-      const input = { ...options, signal, onCommit };
+      const input: CommandOptions = { ...options, signal, onCommit };
+      if (options.auto) {
+        if (kind === "rollback") throw new Error("Rollback requires manual review.");
+        const ownsLock = captureStartupReviewLock();
+        const config = await loadConfigForCheck(undefined, signal);
+        const validate = (latest: AnySyncConfig = config) => {
+          writable();
+          if (!ownsLock?.()) throw new Error("Pi Sync lost its operation lock.");
+          authorizeAutomatic(owned, options, latest, kind);
+        };
+        validate();
+        if (options.automaticAction === "startup-sync" && !options.startupRetry && lifecycleActions(config).legacy)
+          await assertLocalRecoveryCleared();
+        else await assertAutomaticRecoveryCleared(config);
+        if (options.automaticAction === "shutdown-sync") await requireSyncWriter("write");
+        validate(await loadConfigForCheck(undefined, signal));
+        input.background = { validate };
+        input.onCommit = () => {
+          validate();
+          options.onCommit?.();
+        };
+        try {
+          return await run(owned, input, operations);
+        } catch (error) {
+          if (!signal.aborted) await assertAutomaticRecoveryCleared(config, error);
+          throw error;
+        }
+      }
       if (kind === "pull" && !options.force && options.directionalAction?.intent !== "review-force") {
         const result = await reconcileInterruptedTransfer(owned, input, operations.syncBoth);
         if (result === "applied" || result === "cancelled") return result;
       }
       return run(owned, input, operations);
     };
-    return kind === "shutdown" ? locked() : withLock(kind, locked);
+    return withLock(kind, locked);
   });
 }
 
@@ -66,39 +96,15 @@ export const push = (ctx: ExtensionContext, options: CommandOptions) =>
 export const pull = (ctx: ExtensionContext, options: CommandOptions) =>
   withTransfer(ctx, "pull", options, (owned, input, operations) => operations.pull(owned, input));
 
-export async function syncBoth(ctx: ExtensionContext, options: CommandOptions) {
-  return withTransfer(ctx, "sync", options, async (owned, input, operations) => {
-    if (!options.auto) return operations.syncBoth(owned, input);
-    const validate = (config?: AnySyncConfig) => {
-      input.signal?.throwIfAborted();
-      engineHost().validateWrite?.();
-      if (
-        !ctx.isIdle() ||
-        (config &&
-          (!startupTransferEnabled(config) || syncCheckConfigFingerprint(config) !== options.automaticFingerprint))
-      )
-        throw new Error("Startup transfer is no longer authorized or idle.");
-    };
-    const config = await loadConfigForCheck(undefined, input.signal);
-    validate(config);
-    const { inspectSync } = await import("../engine/sync/sync-inspection.js");
-    validate();
-    const inspection = await inspectSync(config, snapshotOptionsForContext(owned, config), input.signal);
-    validate(await loadConfigForCheck(undefined, input.signal));
-    if (inspection.firstSync || !inspection.head || inspection.selectionState?.kind !== "same")
-      throw new Error(
-        "Startup transfer requires a fresh initialized baseline and matching selection; use reviewed sync.",
-      );
-    return operations.syncBoth(owned, { ...input, yes: true, silent: true, reload: false, background: { validate } });
-  });
-}
+export const syncBoth = (ctx: ExtensionContext, options: CommandOptions) =>
+  withTransfer(ctx, "sync", options, (owned, input, operations) => operations.syncBoth(owned, input));
 
 export async function rollback(ctx: ExtensionContext, options: CommandOptions) {
   await withTransfer(ctx, "rollback", options, (owned, input, operations) => operations.rollback(owned, input));
 }
 
 export async function shutdownPush(ctx: ExtensionContext, options: CommandOptions) {
-  await withTransfer(ctx, "shutdown", options, async (owned, input, operations) => {
+  await withTransfer(ctx, "push", options, async (owned, input, operations) => {
     const { pushSessionsOnShutdown } = await import("../engine/sync/session-push.js");
     input.signal?.throwIfAborted();
     await pushSessionsOnShutdown(owned, input, { operations: async () => operations });

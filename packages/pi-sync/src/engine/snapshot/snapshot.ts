@@ -32,6 +32,7 @@ import {
   MAX_AGENT_DIRECTORY_FILES,
   normalizeExtraFiles,
   normalizeSyncFiles,
+  normalizeSyncInclude,
   requireLegacyTransferPolicy,
   type SyncSelectionConfig,
   sameSnapshotSelection,
@@ -243,7 +244,7 @@ async function collectSelectedFiles<T extends { path: string }>(
   const results: T[] = [];
   const entries = await (limits ? limits.readEntries(root, signal) : fs.readdir(root, { withFileTypes: true }));
   signal?.throwIfAborted();
-  const selection = syncIncludeSelection(effectiveInclude(options));
+  const selection = syncIncludeSelection(effectiveInclude(options), "transfer");
   const selectedFiles = new Set<string>(selection.builtIns);
   for (const entry of entries) {
     if (
@@ -261,7 +262,7 @@ async function collectSelectedFiles<T extends { path: string }>(
     if (entry) await addFile(results, root, entry.name, fileName, collection);
   }
   for (const relativePath of selection.custom) {
-    if (!excluded(relativePath)) await collectIncludedPath(results, root, relativePath, collection);
+    await collectIncludedPath(results, root, relativePath, collection);
   }
   if (selection.sessions && !excluded("sessions")) {
     const sessionRoot = sessionStorageRoot(root, options.sessionDir);
@@ -545,14 +546,19 @@ async function collectIncludedPath<T>(
 ) {
   const { signal } = options;
   signal?.throwIfAborted();
-  const absolutePath = safeJoin(root, relativePath);
+  const directoryOnly = relativePath.endsWith("/");
+  const target = directoryOnly ? relativePath.slice(0, -1) : relativePath;
+  if (options.excluded(target)) return;
+  const absolutePath = safeJoin(root, target);
   let discovered = false;
   try {
     const stat = await fs.lstat(absolutePath);
     discovered = true;
     signal?.throwIfAborted();
-    if (stat.isFile()) await addFile(results, root, relativePath, relativePath, options);
-    else if (stat.isDirectory()) await collectDirectory(results, root, relativePath, options);
+    if (stat.isFile()) {
+      if (directoryOnly) throw new Error(`sync.include item ${relativePath} requires a directory, but found a file.`);
+      await addFile(results, root, relativePath, relativePath, options);
+    } else if (stat.isDirectory()) await collectDirectory(results, root, target, options);
   } catch (error) {
     if ((options.limits && discovered) || (error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     if (!relativePath.includes("/")) {
@@ -644,12 +650,19 @@ export function snapshotIncludesSessions(snapshot: Snapshot) {
   );
 }
 
+function requireTransferableSnapshot(snapshot: Snapshot) {
+  requireLegacyTransferPolicy(snapshot);
+  if (snapshot.selection) normalizeSyncInclude(snapshot.selection.include, "transfer");
+  if (snapshot.files.some((file) => file.path.endsWith("/") || file.path.endsWith("\\")))
+    throw new Error("Unsafe path in snapshot: a file name cannot end in a separator.");
+}
+
 export function filterSnapshotForConfigPolicy(
   snapshot: Snapshot,
   config: SyncSelectionConfig,
   options: { regenerateId?: boolean; sessionDir?: string } = {},
 ) {
-  requireLegacyTransferPolicy(snapshot);
+  requireTransferableSnapshot(snapshot);
   const include = includeFromSelectionConfig(config);
   const wholeDirectory = config.scope === "agent-directory";
   const exclude = config.exclude ?? (snapshot.version >= 4 ? [] : undefined);
@@ -726,6 +739,7 @@ function isPreferredExtraCandidate(
 }
 
 export function snapshotWithoutSessions(snapshot: Snapshot) {
+  requireTransferableSnapshot(snapshot);
   const files = snapshot.files.filter((file) => !isSessionPath(file.path));
   const include = snapshotSelectionInclude(snapshot)?.filter((item) => item !== "sessions");
   if (
@@ -777,7 +791,7 @@ export function mergeRemotePreservedFiles(
   options: { sessionDir?: string } = {},
 ) {
   requireLegacyTransferPolicy(local);
-  requireLegacyTransferPolicy(remote);
+  requireTransferableSnapshot(remote);
   if (config.scope === "agent-directory")
     return filterSnapshotForConfigPolicy(local, config, { ...options, regenerateId: true });
   const localPathNames = new Set(local.files.map((file) => file.path.toLowerCase()));
@@ -813,7 +827,7 @@ export function mergeRemotePreservedFiles(
 
 export function mergeRemoteSessionFiles(local: Snapshot, remote: Snapshot) {
   requireLegacyTransferPolicy(local);
-  requireLegacyTransferPolicy(remote);
+  requireTransferableSnapshot(remote);
   const directory = local.selection?.version === 3 ? local.selection : undefined;
   const excluded = directory
     ? compileSyncPolicyExclude(directory)

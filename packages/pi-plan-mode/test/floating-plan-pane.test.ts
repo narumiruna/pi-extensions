@@ -122,6 +122,13 @@ test.each(["regular", "fullscreen"] as const)(
       handle = f.host.overlays[1];
       assert.equal(handle.isFocused(), true);
       const transcriptTop = f.host.transcript.scrollTop;
+      for (const key of ["a", "D", "w", "S", "?", "\x1b[1;1:2D", "\x1b[1;2:2D"]) {
+        f.host.send(key);
+        assert.deepEqual(handle.getBounds(), before, "adjustment ignores WASD, unknown keys and repeats");
+      }
+      for (const key of ["\x1b[20", "0~", LEFT, F4, "\x03", "\x1b", "\x1b[201", "~"]) f.host.send(key);
+      assert.equal(handle.isFocused(), true);
+      assert.deepEqual(handle.getBounds(), before);
       f.host.send(LEFT);
       f.host.send(DOWN);
       f.host.send(SHIFT_LEFT);
@@ -152,6 +159,29 @@ test.each(["regular", "fullscreen"] as const)(
     }
   },
 );
+
+test("arrow adjustments leave four rows free and do not carry geometry into the next workflow", async () => {
+  const f = fixture("fullscreen");
+  try {
+    f.draft();
+    await f.mounted();
+    const handle = f.host.overlays[0];
+    const initial = handle.getBounds();
+    assert.ok(initial);
+    f.host.send(F10);
+    for (let i = 0; i < 4; i++) f.host.send("\x1b[1;2B");
+    const resized = handle.getBounds();
+    assert.ok(resized);
+    assert.equal(resized.row + resized.height, f.host.host.terminal.rows - 4);
+    assert.ok(resized.height > initial.height);
+    f.pane.reset();
+    f.draft();
+    await f.mounted(2);
+    assert.deepEqual(f.host.overlays[1].getBounds(), initial);
+  } finally {
+    f.close();
+  }
+});
 
 test("fullscreen search keeps native precedence when remapped to F10", async () => {
   const f = fixture("fullscreen", new KeybindingsManager(bindings, { "tui.altScreen.search": "f10" }));

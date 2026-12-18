@@ -6,7 +6,7 @@ import type { AnySyncConfig } from "../settings/settings-types.js";
 import { sameSyncExclude } from "../sync/exclude-policy.js";
 import type { StartupObservation } from "../sync/sync-inspection.js";
 import { type RemoteSelectionDecision, sameSyncInclude, syncDirectoryPolicyKey } from "../sync/sync-policy.js";
-import { setSyncStatus } from "./sync-status.js";
+import { setSyncStatus, showSyncWaitingStatus } from "./sync-status.js";
 import { safeTerminalText } from "./terminal-text.js";
 
 const WIDGET_KEY = "sync:attention";
@@ -142,6 +142,13 @@ export function createSyncAttentionController(): SyncAttentionController {
       );
     },
   };
+}
+
+export function showStartupDeferral(ctx: ExtensionContext) {
+  const message = "Sync deferred · another Pi is using this agent directory";
+  const withdraw = showSyncWaitingStatus(ctx, ctx.mode === "tui" ? message : "sync waiting");
+  if (ctx.mode === "rpc") ctx.ui.notify(message, "info");
+  return withdraw;
 }
 
 export function observationMatchesConfig(observation: StartupObservation, config: AnySyncConfig) {

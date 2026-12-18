@@ -10,7 +10,6 @@ import { localConfigPath } from "../src/settings/config-file.js";
 import { showSyncManager } from "../src/ui/manager-ui.js";
 import { boundedSettingsUI } from "../src/ui/settings-frame.js";
 import { showSyncSettings } from "../src/ui/settings-ui.js";
-import { startupTransferSummary } from "../src/ui/sync-behavior.js";
 import { v3S3Settings, withTempHome } from "./helpers.js";
 
 initTheme("dark", false);
@@ -124,8 +123,8 @@ const settingLabels = [
   "Storage location",
   "Manage sync setups",
   "Manage storage connections",
-  "Automatic sync",
-  "Startup transfer",
+  "On startup",
+  "On shutdown",
   "On setup switch",
   "Merge settings fields",
   "Content merge / partial progress",
@@ -344,14 +343,154 @@ test("Settings search handles paste and Backspace, retains saved scope and mouse
     }
   }));
 
-test("startup preference reports capability requirements without claiming current eligibility", async () =>
+for (const [row, labels, values] of [
+  ["On startup", ["Off", "Check only", "Pull only", "Sync"], ["off", "check", "pull", "sync"]],
+  ["On shutdown", ["Off", "Push only", "Sync"], ["off", "push", "sync"]],
+] as const) {
+  for (const [index, label] of labels.entries()) {
+    test(`${row} saves ${label} directly from the action picker`, async () =>
+      withTempHome(async (root) => {
+        mkdirSync(root, { recursive: true });
+        const settings = v3S3Settings();
+        const startup = row === "On startup";
+        const sync = {
+          include: ["settings.json"],
+          onStartup: startup && index === 0 ? "pull" : startup ? "off" : "check",
+          onShutdown: !startup && index === 0 ? "sync" : startup ? "push" : "off",
+          future: true,
+        };
+        const home = { ...settings.syncSetups.home, sync };
+        const before = JSON.stringify({ ...settings, version: 10, syncSetups: { home } });
+        writeFileSync(localConfigPath(), before);
+        const choices = [row, label, undefined];
+        const frames: Array<{ title: string; options: string[] }> = [];
+        const context = createMockContext({
+          mode: "tui",
+          select: async (title: string, options: string[]) => {
+            frames.push({ title, options });
+            return choices.shift();
+          },
+          confirm: async () => assert.fail("Selecting an action must not require confirmation"),
+        });
+        const routes: string[] = [];
+        await showSyncSettings(context.ctx, async (route) => {
+          routes.push(route);
+        });
+        assert.deepEqual(frames[1]?.options, labels);
+        assert.ok(frames[1]?.title.startsWith(`${row} for “home”`));
+        assert.doesNotMatch(frames[1]?.title ?? "", /[Ll]egacy|access-key|secret-key|review|v10/u);
+        for (const frame of frames.slice(2)) assert.match(frame.title, /Pi Sync Settings/u);
+        const expected = { ...sync, [startup ? "onStartup" : "onShutdown"]: values[index] };
+        assert.deepEqual(JSON.parse(readFileSync(localConfigPath(), "utf8")).syncSetups.home.sync, expected);
+        assert.match(context.notifications.at(-1)?.message ?? "", /No transfer started/u);
+        assert.deepEqual(routes, []);
+      }));
+  }
+}
+
+for (const sessions of [true, false]) {
+  for (const save of [true, false]) {
+    test(`legacy action picker explains conversion before saving (sessions=${sessions}, save=${save})`, async () =>
+      withTempHome(async (root) => {
+        mkdirSync(root, { recursive: true });
+        const settings = v3S3Settings({ automatic: true, include: ["settings.json", "sessions"] });
+        const work = v3S3Settings({ path: "work", automatic: true }).syncSetups.home;
+        const exclude = sessions ? ["cache"] : ["sessions/**"];
+        const home = settings.syncSetups.home;
+        Object.assign(home.sync, { automaticTransfer: false, exclude });
+        const before = JSON.stringify({ ...settings, version: sessions ? 9 : 10, syncSetups: { home, work } });
+        writeFileSync(localConfigPath(), before);
+        const frames: string[] = [];
+        const choice = sessions ? "Sync + Push only on quit" : "Sync";
+        const choices = ["On startup", save ? choice : undefined, undefined];
+        const context = createMockContext({
+          mode: "tui",
+          select: async (title: string, options: string[]) => {
+            frames.push(title);
+            if (frames.length === 2) {
+              assert.ok(options.includes(choice));
+              if (sessions) assert.ok(options.every((option) => option.endsWith(" + Push only on quit")));
+            }
+            return choices.shift();
+          },
+          confirm: async () => assert.fail("Legacy conversion must not open a separate confirmation"),
+        });
+        await showSyncSettings(context.ctx, async () => assert.fail("must not transfer"));
+        const picker = frames[1] ?? "";
+        assert.match(picker, /On startup for “home” · Current: Check only/u);
+        if (sessions) {
+          assert.match(picker, /Push only will no longer require sessions/u);
+          assert.match(picker, /whole file to v10.*Older clients cannot read/u);
+        } else {
+          assert.match(picker, /On shutdown stays Off/u);
+          assert.doesNotMatch(picker, /v10/u);
+        }
+        for (const frame of frames.slice(2)) assert.match(frame, /Pi Sync Settings/u);
+        if (!save) {
+          assert.equal(readFileSync(localConfigPath(), "utf8"), before);
+          assert.deepEqual(context.notifications, []);
+          return;
+        }
+        const saved = JSON.parse(readFileSync(localConfigPath(), "utf8"));
+        assert.equal(saved.version, 10);
+        assert.deepEqual(saved.syncSetups.work, work);
+        assert.deepEqual(saved.syncSetups.home.sync, {
+          include: home.sync.include,
+          exclude,
+          onStartup: "sync",
+          onShutdown: sessions ? "push" : "off",
+        });
+      }));
+  }
+}
+
+test("selecting the current shutdown action converts a legacy setup only once", async () =>
   withTempHome(async (root) => {
     mkdirSync(root, { recursive: true });
-    writeFileSync(localConfigPath(), JSON.stringify(v3S3Settings()));
-    const config = await loadConfig();
-    assert.equal(startupTransferSummary(config), "Off");
-    assert.match(
-      startupTransferSummary({ ...config, automaticTransfer: true }),
-      /conditional-write verification required/,
-    );
+    const settings = v3S3Settings({ automatic: true, include: ["settings.json", "sessions"] });
+    writeFileSync(localConfigPath(), JSON.stringify(settings));
+    for (const legacy of [true, false]) {
+      const choices = ["On shutdown", "Push only", undefined];
+      const context = createMockContext({ mode: "tui", select: async () => choices.shift() });
+      await showSyncSettings(context.ctx, async () => assert.fail("must not transfer"));
+      const config = await loadConfig();
+      assert.equal(config.onStartup, "check");
+      assert.equal(config.onShutdown, "push");
+      if (legacy) assert.match(context.notifications.at(-1)?.message ?? "", /No transfer started/u);
+      else assert.deepEqual(context.notifications, []);
+    }
   }));
+
+for (const change of ["active setup", "selection", "source", "action"] as const) {
+  test(`shutdown selection cannot overwrite a newer ${change}`, async () =>
+    withTempHome(async (root) => {
+      mkdirSync(root, { recursive: true });
+      const settings = v3S3Settings();
+      const work = v3S3Settings({ path: "work" }).syncSetups.home;
+      const home = settings.syncSetups.home;
+      const paired = { include: ["settings.json"], onStartup: "off", onShutdown: "off" };
+      const initial = change === "source" ? home : { ...home, sync: paired };
+      const document = { ...settings, version: 10, syncSetups: { home: initial, work } };
+      writeFileSync(localConfigPath(), JSON.stringify(document));
+      const choices = ["On shutdown", "Push only", undefined];
+      let external: string | undefined;
+      const context = createMockContext({
+        mode: "tui",
+        select: async (title: string) => {
+          if (title.startsWith("On shutdown for")) {
+            if (change === "active setup") document.activeSyncSetup = "work";
+            if (change === "selection") paired.include = ["AGENTS.md"];
+            if (change === "source") document.syncSetups.home = { ...home, sync: paired };
+            if (change === "action") paired.onStartup = "sync";
+            external = JSON.stringify(document);
+            writeFileSync(localConfigPath(), external);
+          }
+          return choices.shift();
+        },
+      });
+      await showSyncSettings(context.ctx, async () => assert.fail("must not transfer"));
+      assert.ok(external);
+      assert.equal(readFileSync(localConfigPath(), "utf8"), external);
+      assert.match(context.notifications.at(-1)?.message ?? "", /changed.*reopen/iu);
+    }));
+}

@@ -194,42 +194,40 @@ test("canonical persistence restores ordinary single goals", () => {
   const loaded = loadGoalStateFromSession(branch({ customType: "goal-state", data: serializeGoalState(active) }));
 
   assert.equal(loaded.goal?.text, "active");
-  assert.equal(loaded.legacyQueueState, undefined);
 });
 
-test("canonical queue metadata is inert legacy state", () => {
-  const pendingAction = {
-    kind: "prioritize" as const,
-    objective: "urgent",
-    tokenBudget: 2_000,
-    displacedUsageFinalized: true,
-  };
-  const loaded = loadGoalStateFromSession(
-    branch({
-      customType: "goal-state",
-      data: { goal: active, queue: [queued], pendingAction },
-    }),
+test("the latest canonical checkpoint blocks fallback to any earlier goal", () => {
+  for (const data of [
+    { goal: null },
+    { goal: { ...active, status: "complete" } },
+    { goal: queued },
+    { goal: active, queue: [queued] },
+    { goal: active, queue: [] },
+    { goal: active, queue: null },
+    { goal: active, queue: undefined },
+    { goal: active, goals: [queued] },
+    { goal: active, pendingUnshift: { objective: "later" } },
+    { goal: active, pendingAction: { kind: "prioritize", objective: "urgent" } },
+    { goal: active, pendingAction: null },
+    { goal: active, pendingAction: undefined },
+    { goal: "invalid" },
+  ]) {
+    const legacy = { customType: "goals-state", data: { goals: [active] } };
+    const earlier = { customType: "goal-state", data: { goal: active } };
+    const latest = { customType: "goal-state", data };
+    assert.equal(loadGoalStateFromSession(branch(earlier, latest)).goal, undefined);
+    assert.equal(loadGoalStateFromSession(branch(legacy, latest)).goal, undefined);
+  }
+});
+
+test("a canonical goal takes precedence over an older plural entry", () => {
+  const state = loadGoalStateFromSession(
+    branch(
+      { customType: "goals-state", data: { goals: [active, queued] } },
+      { customType: "goal-state", data: { goal: active } },
+    ),
   );
-
-  assert.equal(loaded.goal, undefined);
-  assert.deepEqual(loaded.legacyQueueState, { retainedGoals: 3 });
-});
-
-test("queued canonical heads are inert legacy queue state", () => {
-  const loaded = loadGoalStateFromSession(branch({ customType: "goal-state", data: { goal: queued } }));
-
-  assert.equal(loaded.goal, undefined);
-  assert.deepEqual(loaded.legacyQueueState, { retainedGoals: 1 });
-});
-
-test("canonical entries take precedence over older plural state, including explicit clear", () => {
-  const plural = { goals: [storedGoal("legacy", "active"), queued] };
-  const loaded = loadGoalStateFromSession(
-    branch({ customType: "goals-state", data: plural }, { customType: "goal-state", data: { goal: null } }),
-  );
-
-  assert.equal(loaded.goal, undefined);
-  assert.equal(loaded.legacyQueueState, undefined);
+  assert.equal(state.goal?.id, active.id);
 });
 
 test("canonical clear takes precedence over a newer legacy entry", () => {
@@ -240,7 +238,6 @@ test("canonical clear takes precedence over a newer legacy entry", () => {
     ),
   );
   assert.equal(state.goal, undefined);
-  assert.equal(state.legacyQueueState, undefined);
 });
 
 test("only the latest legacy entry is authoritative, even if malformed", () => {
@@ -251,20 +248,27 @@ test("only the latest legacy entry is authoritative, even if malformed", () => {
 
   const malformed = loadGoalStateFromSession(branch(older, { customType: "goals-state", data: "invalid" }));
   assert.equal(malformed.goal, undefined);
-  assert.equal(malformed.legacyQueueState, undefined);
 });
 
-test("legacy plural state is inert unless it contains exactly one ordinary goal", () => {
-  const pendingUnshift = { objective: "urgent", tokenBudget: 3_000 };
-  const loaded = loadGoalStateFromSession(
-    branch({
-      customType: "goals-state",
-      data: { goals: [active, queued], pendingUnshift },
-    }),
-  );
-
-  assert.equal(loaded.goal, undefined);
-  assert.deepEqual(loaded.legacyQueueState, { retainedGoals: 3 });
+test("legacy state restores only one unambiguous unfinished goal", () => {
+  const complete = { ...active, id: "done", status: "complete" };
+  for (const data of [{ goal: active }, { goals: [complete, active] }]) {
+    assert.equal(loadGoalStateFromSession(branch({ customType: "goals-state", data })).goal?.id, active.id);
+  }
+  for (const data of [
+    { goals: [active, queued] },
+    { goals: [active, { ...active, id: "second" }] },
+    { goals: [queued] },
+    { goals: [complete] },
+    { goals: [active], pendingUnshift: { objective: "urgent" } },
+    { goals: [active], pendingUnshift: {} },
+    { goals: [active], pendingAction: null },
+    { goal: active, queue: [] },
+    { goal: active, goals: "malformed" },
+    { goal: active, goals: [{ ...active, id: "conflicting" }] },
+  ]) {
+    assert.equal(loadGoalStateFromSession(branch({ customType: "goals-state", data })).goal, undefined);
+  }
 });
 
 test("a legacy single goal becomes ordinary singular state", () => {
@@ -282,7 +286,6 @@ test("a legacy single goal becomes ordinary singular state", () => {
   assert.equal(loaded.goal?.toolFreeRepeatCount, 0);
   assert.equal(loaded.goal?.lastToolFreeOutputFingerprint, undefined);
   assert.equal(loaded.goal?.safetyPauseCause, undefined);
-  assert.equal(loaded.legacyQueueState, undefined);
 });
 
 test("a pending active reactivation retains its safety cause until prompt start", () => {
@@ -377,7 +380,6 @@ test("malformed canonical or plural state fails closed", () => {
   ] as const) {
     const loaded = loadGoalStateFromSession(branch({ customType, data }));
     assert.equal(loaded.goal, undefined);
-    assert.equal(loaded.legacyQueueState, undefined);
   }
 });
 

@@ -79,6 +79,44 @@ test("reads only the user document and ignores project settings", async () => {
   assert.deepEqual(await fs.readdir(directory), ["project"]);
 });
 
+test("selects only the current platform's Pi executable and preserves the map on preference saves", async () => {
+  const piExecutablePath = {
+    linux: "/opt/pi/bin/pi",
+    darwin: "/Applications/Pi CLI/bin/pi",
+    win32: "C:\\Program Files\\Pi\\pi.exe",
+  };
+  await writeDocument({ piExecutablePath });
+  await store.load();
+  for (const platform of ["linux", "darwin", "win32"] as const) {
+    assert.equal(store.getPiExecutablePath(platform), piExecutablePath[platform]);
+  }
+  assert.equal(store.getPiExecutablePath("freebsd"), undefined);
+  await store.save("showTools", true, signal());
+  assert.deepEqual(await diskDocument(), { piExecutablePath, showTools: true });
+  await writeDocument({ piExecutablePath: { darwin: "invalid" } });
+  await store.save("showJobId", true, signal());
+  assert.equal(store.getPiExecutablePath("linux"), undefined);
+  assert.throws(() => store.getPiExecutablePath("darwin"), /piExecutablePath\.darwin/u);
+});
+
+test("invalid Pi executable settings cannot select automatic resolution", async () => {
+  for (const piExecutablePath of [null, [], "pi", true]) {
+    await writeDocument({ piExecutablePath });
+    await store.load();
+    assert.throws(() => store.getPiExecutablePath("linux"), /piExecutablePath.*object/u);
+  }
+  for (const invalid of ["", "pi", "./pi", "~/bin/pi", "/bin/pi\0", false, null, {}]) {
+    await writeDocument({ piExecutablePath: { linux: invalid } });
+    await store.load();
+    assert.throws(() => store.getPiExecutablePath("linux"), /piExecutablePath\.linux.*absolute/u);
+  }
+  for (const invalid of ["C:pi.exe", "\\bin\\pi.exe", "/pi.exe"]) {
+    await writeDocument({ piExecutablePath: { win32: invalid } });
+    await store.load();
+    assert.throws(() => store.getPiExecutablePath("win32"), /piExecutablePath\.win32.*absolute/u);
+  }
+});
+
 test("first explicit save creates only the requested override and reloads it", async () => {
   const saved = await store.save("showWidget", false, signal());
   assert.deepEqual(saved, { ...DEFAULT_SUBAGENT_SETTINGS, showWidget: false });

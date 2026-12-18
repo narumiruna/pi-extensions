@@ -1,6 +1,6 @@
 # Configured sync performance
 
-This compares the local runtime with the review base `f7e94a48`. Counts are more portable than timings. The host was Linux x86-64 under WSL2, Node 26.11.1, Git 2.53, with temporary agent roots on tmpfs. No live provider was used. Do not use these timings as test thresholds.
+This compares the daemon-era runtime at `bbcc9e92a` with the review base `f7e94a48`. Counts are more portable than timings. The host was Linux x86-64 under WSL2, Node 26.11.1, Git 2.53, with temporary agent roots on tmpfs. No live provider was used. Do not use these timings as test thresholds.
 
 | Fixture | Review base | Updated |
 | --- | --- | --- |
@@ -17,6 +17,6 @@ This compares the local runtime with the review base `f7e94a48`. Counts are more
 | Manager refresh, ten legacy setups | 12 settings jobs | 1 settings job at the authority boundary |
 | Cancel a paged review from its summary | 3 pages (164,544 detail bytes) | 0 pages with two compatible peers |
 
-The 8,192-file changed cycle timed out at 30 seconds on the base and completed in 24.54 seconds with the changes **only in a benchmark that isolated the periodic authorization timer**. With the timer enabled, both versions can abort a large directory scan: a settings read can create and remove its lock inside the scanned root, changing the root metadata. The scanner rejects that observation. No production guard or deadline was disabled. The benchmark does not establish that a normal 8,192-file automatic cycle always completes. The loopback backend tests retain serial conditional checks, including cleanup, and verify that no snapshot stages or publishes before they succeed.
+The 8,192-file changed cycle timed out at 30 seconds on the base and completed in 24.54 seconds with the changes **only in a benchmark that isolated the periodic authorization timer**. With the timer enabled, both versions can abort a large directory scan: a settings read can create and remove its lock inside the scanned root, changing the root metadata. The scanner rejects that observation. No production guard or deadline was disabled. The benchmark does not establish that a normal 8,192-file automatic cycle always completes.
 
-The [daemon tests](../../pi-sync-daemon/test) cover write/scan counts (`directional-identical-apply`, `hash-only-sync-performance`), local sockets (`state-wait-performance`, `paged-merge-review-performance`), configured bootstrap (`configured-startup-evidence`, `configured-startup-readiness`), and real bare Git/loopback providers (`git-current-head-performance`, `object-store-publication-performance`, `snapshot-wire-v6`). Pi fixtures cover [manager settings reads](../test/manager-refresh-snapshot.test.ts) and [configured two-client startup](../test/configured-startup-rpc.test.ts). Run the repository build before exercising fixtures that load the generated package. Native macOS/Windows behavior, external providers, and production end-to-end timing are not measured here.
+Run the repository build before exercising fixtures that load the generated package. See [manager settings reads](../test/manager-refresh-snapshot.test.ts) and [two-client startup](../test/configured-startup-rpc.test.ts). Native macOS/Windows behavior, external providers, and production end-to-end timing are not measured here.

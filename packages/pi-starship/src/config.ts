@@ -13,10 +13,18 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
+import { visibleWidth } from "@earendil-works/pi-tui";
 import { parse as parseToml, type TomlTable } from "smol-toml";
 import { normalizeModuleOption } from "./config/module-options.js";
-import { type FormatNode, formatVariables, parseFormat, styleVariables } from "./format/formatter.js";
-import { type ColorPalette, isValidStyle, parseColor } from "./format/style.js";
+import {
+  type FormatNode,
+  formatStyleString,
+  formatVariables,
+  parseFormat,
+  styleVariables,
+} from "./format/formatter.js";
+import { type ColorPalette, isValidStyle, parseColor, parseStyleResult } from "./format/style.js";
+import { isSingleLineText } from "./format/terminal-safety.js";
 import { MODULE_DEFINITIONS, MODULE_NAMES, type ModuleName } from "./modules/catalog.js";
 import type { ModuleDisplayConfig, ModuleOptionSchema, ModuleOptionValue, ModuleStyleRule } from "./modules/types.js";
 import { extensionStatusKey } from "./root-references.js";
@@ -47,7 +55,25 @@ export interface ExtensionStatusConfig {
   styles: Record<string, string>;
 }
 
+interface BorderFormat {
+  source: string;
+  ast: FormatNode[];
+}
+
+export interface EditorBorderConfig {
+  symbol?: string;
+  style?: string;
+  format?: BorderFormat;
+  workingFormat?: BorderFormat;
+}
+
+export interface EditorConfig {
+  top?: EditorBorderConfig;
+  bottom?: EditorBorderConfig;
+}
+
 export interface StarshipConfig {
+  editor?: EditorConfig;
   format: string;
   formatAst: FormatNode[];
   palette?: string;
@@ -213,7 +239,7 @@ export function normalizeConfig(value: unknown): {
     };
   }
 
-  const knownRoot = new Set(["format", "palette", "palettes", ...MODULE_NAMES]);
+  const knownRoot = new Set(["format", "palette", "palettes", "editor", ...MODULE_NAMES]);
   for (const key of Object.keys(value)) {
     if (!knownRoot.has(key)) diagnostics.push(unknownDiagnostic(key));
   }
@@ -282,6 +308,8 @@ export function normalizeConfig(value: unknown): {
   validateFormatVariables(config.formatAst, new Set([...MODULE_NAMES, "all"]), "format", diagnostics);
   validateStyleVariables(config.formatAst, new Set(), "format", diagnostics);
   const palette = activePalette(config);
+  const editor = normalizeEditor(value.editor, palette, diagnostics);
+  if (editor) config.editor = editor;
   validateLiteralStyles(config.formatAst, palette, "format", diagnostics);
   for (const definition of MODULE_DEFINITIONS) {
     const name = definition.name;
@@ -307,6 +335,115 @@ export function normalizeConfig(value: unknown): {
   }
 
   return { config, diagnostics };
+}
+
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+function normalizeEditor(
+  value: unknown,
+  palette: ColorPalette,
+  diagnostics: ConfigDiagnostic[],
+): EditorConfig | undefined {
+  if (value === undefined) return undefined;
+  if (!isRecord(value)) {
+    diagnostics.push(typeDiagnostic("editor", "table"));
+    return undefined;
+  }
+  const editor: EditorConfig = {};
+  for (const [key, table] of Object.entries(value)) {
+    const path = `editor.${key}`;
+    if (key !== "top_border" && key !== "bottom_border") {
+      diagnostics.push(unknownDiagnostic(path));
+      continue;
+    }
+    if (!isRecord(table)) {
+      diagnostics.push(typeDiagnostic(path, "table"));
+      continue;
+    }
+    const top = key === "top_border";
+    const border: EditorBorderConfig = {};
+    for (const field of Object.keys(table)) {
+      if (field !== "symbol" && field !== "style" && field !== "format" && !(top && field === "working_format")) {
+        diagnostics.push(unknownDiagnostic(`${path}.${field}`));
+      }
+    }
+    const symbol = table.symbol;
+    if (symbol !== undefined) {
+      if (typeof symbol !== "string") diagnostics.push(typeDiagnostic(`${path}.symbol`, "string"));
+      else if (
+        !isSingleLineText(symbol) ||
+        graphemes.segment(symbol).containing(0)?.segment !== symbol ||
+        visibleWidth(symbol) !== 1
+      ) {
+        diagnostics.push(diagnostic("warning", `${path}.symbol`, "Expected one printable, one-cell grapheme"));
+      } else border.symbol = symbol;
+    }
+    const style = table.style;
+    if (style !== undefined) {
+      if (typeof style !== "string") diagnostics.push(typeDiagnostic(`${path}.style`, "string"));
+      else if (!isSingleLineText(style) || !isValidStyle(style, palette)) {
+        diagnostics.push(diagnostic("warning", `${path}.style`, "Invalid border style; using the native border color"));
+      } else border.style = style;
+    }
+    const format = normalizeBorderFormat(table.format, `${path}.format`, border.style, palette, diagnostics);
+    if (format) border.format = format;
+    if (top) {
+      const working = normalizeBorderFormat(
+        table.working_format,
+        `${path}.working_format`,
+        border.style,
+        palette,
+        diagnostics,
+        true,
+      );
+      if (working) border.workingFormat = working;
+    }
+    if (Object.keys(border).length > 0) editor[top ? "top" : "bottom"] = border;
+  }
+  return editor.top || editor.bottom ? editor : undefined;
+}
+
+function normalizeBorderFormat(
+  value: unknown,
+  path: string,
+  style: string | undefined,
+  palette: ColorPalette,
+  diagnostics: ConfigDiagnostic[],
+  working = false,
+): BorderFormat | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string") {
+    diagnostics.push(typeDiagnostic(path, "string"));
+    return undefined;
+  }
+  const initialDiagnostics = diagnostics.length;
+  try {
+    if (!isSingleLineText(value)) throw new Error("Expected one line with no terminal control characters");
+    const ast = parseFormat(value);
+    validateFormatVariables(ast, new Set(working ? ["fill", "working"] : ["fill"]), path, diagnostics);
+    validateStyleVariables(ast, new Set(["style"]), path, diagnostics);
+    if (initialDiagnostics !== diagnostics.length) return undefined;
+    let workingReferences = 0;
+    const checkStyle = (expression: string) => {
+      const parsed = parseStyleResult(expression, palette);
+      if (!parsed.valid) throw new Error(`Invalid style ${JSON.stringify(expression)}`);
+      if (working && parsed.style?.hidden) throw new Error("Working format cannot use hidden styles");
+    };
+    const visit = (nodes: readonly FormatNode[]) => {
+      for (const node of nodes) {
+        if (node.type === "variable" && node.name === "working") workingReferences += 1;
+        if (working && node.type === "variable" && node.name === "fill" && style !== undefined) checkStyle(style);
+        if (node.type === "group") checkStyle(formatStyleString(node.style, { style }));
+        if (node.type === "group" || node.type === "conditional") visit(node.children);
+      }
+    };
+    visit(ast);
+    if (working && workingReferences !== 1) throw new Error("Expected exactly one $working reference");
+    return { source: value, ast };
+  } catch (error) {
+    diagnostics.push(diagnostic("warning", path, `Invalid border format; using the default: ${formatError(error)}`));
+    return undefined;
+  }
 }
 
 function normalizeModule(

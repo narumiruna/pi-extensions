@@ -11,7 +11,8 @@ import {
   truncateToWidth,
   visibleWidth,
 } from "@earendil-works/pi-tui";
-import { BtwPasteGuard, type BtwShortcuts } from "./keybindings.js";
+import type { BtwShortcuts } from "./keybindings.js";
+import { BtwPasteGuard } from "./paste-guard.js";
 import {
   type BtwSplitLayout,
   DEFAULT_BTW_SIDE_PANE_RATIO,

@@ -1,5 +1,51 @@
 # @narumitw/pi-inline
 
+## 0.13.0
+
+### Minor Changes
+
+- **Pi Files 0.x behavior change:** Clicking a file link now uses Pi's normal link handler instead of opening the Pi Files viewer. Use `/files open <path>` to read a project file inside Pi without Pi Inline. ([#2294](https://github.com/narumiruna/pi-extensions/pull/2294) by [@narumiruna](https://github.com/narumiruna))
+
+  With both extensions updated, click 📄 next to a project file in fullscreen mode and choose **Copy path** or **Open in window**. Pi Inline still copies the original Markdown destination immediately when no viewer is available.
+
+### Patch Changes
+
+- Updated dependencies ([#2292](https://github.com/narumiruna/pi-extensions/pull/2292) by [@mvanhorn](https://github.com/mvanhorn); [#2296](https://github.com/narumiruna/pi-extensions/pull/2296) by [@narumiruna](https://github.com/narumiruna))
+  - @narumitw/pi-tui-kit@0.79.0
+
+## 0.12.0
+
+### Minor Changes
+
+- Preview local `file:///` and `file://localhost/` URLs in Markdown links and linked badges. Hovering respects line anchors such as `#L12-L20`, and the copy button keeps the original URL. ([#2277](https://github.com/narumiruna/pi-extensions/pull/2277) by [@narumiruna](https://github.com/narumiruna))
+
+## 0.11.1
+
+### Patch Changes
+
+- Updated dependencies [ac1b1ba]
+  - @narumitw/pi-tui-kit@0.78.0
+
+## 0.11.0
+
+### Minor Changes
+
+- e8f8184: Drag from text in a fullscreen blockquote to copy plain text, or from a quote border to keep Markdown quote levels. Both modes remove display wrapping and preserve paragraph breaks.
+
+### Patch Changes
+
+- Updated dependencies [08f5831]
+- Updated dependencies [d8cb72e]
+- Updated dependencies [328daff]
+- Updated dependencies [2e8e72e]
+  - @narumitw/pi-tui-kit@0.77.0
+
+## 0.10.1
+
+### Patch Changes
+
+- a3aa2ae: Fix Markdown table selection in Pi fullscreen mode. Dragging across table cells now copies only the selected rows and columns, without table borders or text from other cells.
+
 ## 0.10.0
 
 ### Minor Changes

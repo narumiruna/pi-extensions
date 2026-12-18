@@ -44,6 +44,25 @@ test("settings normalize a custom shortcut and allow disabling it", async () => 
   });
 });
 
+test("focus and browser shortcuts round-trip independently", async () => {
+  await withTempSettings(async (settingsPath) => {
+    await writeFile(settingsPath, JSON.stringify({ focusShortcut: " F6 " }));
+    assert.deepEqual(await loadFileContextSettings(settingsPath), {
+      settings: { openShortcut: "ctrl+shift+x", focusShortcut: "f6" },
+    });
+    await updateFileContextSettings(null, { settingsPath });
+    assert.deepEqual((await loadFileContextSettings(settingsPath)).settings, {
+      openShortcut: null,
+      focusShortcut: "f6",
+    });
+    await updateFileContextSettings(null, { settingsPath, field: "focusShortcut" });
+    assert.deepEqual((await loadFileContextSettings(settingsPath)).settings, {
+      openShortcut: null,
+      focusShortcut: null,
+    });
+  });
+});
+
 test("accepts a UTF-8 BOM without weakening strict decoding", async () => {
   await withTempSettings(async (settingsPath) => {
     await writeFile(
@@ -58,7 +77,11 @@ test("accepts a UTF-8 BOM without weakening strict decoding", async () => {
 
 test("malformed or invalid settings keep the default and block writes", async () => {
   await withTempSettings(async (settingsPath) => {
-    for (const contents of ["{broken", JSON.stringify({ openShortcut: "ctrl+not-a-key" })]) {
+    for (const contents of [
+      "{broken",
+      JSON.stringify({ openShortcut: "ctrl+not-a-key" }),
+      JSON.stringify({ focusShortcut: 6 }),
+    ]) {
       await writeFile(settingsPath, contents);
       const invalid = await loadFileContextSettings(settingsPath);
       assert.deepEqual(invalid.settings, DEFAULT_FILE_CONTEXT_SETTINGS);

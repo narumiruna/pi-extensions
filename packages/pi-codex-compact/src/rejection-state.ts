@@ -49,9 +49,8 @@ export class RejectedRoutes {
       this.observed.set(route, backend);
   }
 
-  hasObserved(route: string): boolean {
-    const backend = this.observed.get(route);
-    return backend !== undefined && this.has(backend);
+  isPaused(route: string, backend = this.observed.get(route)): boolean {
+    return this.has(route) || (backend !== undefined && this.has(backend));
   }
 
   has(key: string): boolean {

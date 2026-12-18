@@ -25,6 +25,7 @@ import { mergeSync } from "../src/sync/merged-sync.js";
 import { push } from "../src/sync/sync-mutations.js";
 import { fileHashMap } from "../src/sync/sync-state.js";
 import { withTempHome } from "./helpers.js";
+import { startupSyncOptions } from "./merge-options.js";
 import { fixture, options, publish } from "./partial-sync-fixture.js";
 
 test("verified text ancestor merges independent edits end to end", async () =>
@@ -143,6 +144,45 @@ test("unresolved dependency group defers otherwise clean members without deletin
     assert.ok(state.unresolved?.[0]?.paths.includes("prompts/new.md"));
     assert.equal(state.lastFileHashes["prompts/new.md"], undefined);
     assert.equal(await fs.readFile(path.join(root, "AGENTS.md"), "utf8"), "a\nb\nC\n");
+  }));
+
+test("partial sync withholds both notes/ edits but publishes an independent edit", async () =>
+  withTempHome(async (root) => {
+    const f = await fixture(root);
+    const settings = JSON.parse(await fs.readFile(localConfigPath(), "utf8"));
+    settings.syncSetups.home.sync.include.push("notes/");
+    await fs.writeFile(localConfigPath(), JSON.stringify(settings));
+    await fs.mkdir(path.join(root, "notes"));
+    await fs.writeFile(path.join(root, "notes/a"), "base a\n");
+    await fs.writeFile(path.join(root, "notes/b"), "base b\n");
+    await push(f.context.ctx, { ...options, force: true }, undefined, () => f.backend);
+    const config = await loadConfig();
+    const baseline = await readStateForConfig(config);
+
+    await fs.writeFile(path.join(root, "notes/a"), "local a\n");
+    await fs.writeFile(path.join(root, "notes/b"), "local b\n");
+    await fs.writeFile(path.join(root, "AGENTS.md"), "independent\n");
+    await publish(f, { "notes/a": "remote a\n" });
+    await mergeSync(f.context.ctx, options, () => f.backend);
+
+    const state = await readStateForConfig(config);
+    assert.deepEqual(
+      state.unresolved?.map((group) => group.paths),
+      [["notes/a", "notes/b"]],
+    );
+    assert.ok(state.include?.includes("notes/"));
+    for (const name of ["a", "b"]) {
+      assert.equal(state.lastFileHashes[`notes/${name}`], baseline.lastFileHashes[`notes/${name}`]);
+      assert.equal(await fs.readFile(path.join(root, `notes/${name}`), "utf8"), `local ${name}\n`);
+    }
+    const head = await f.backend.readHead();
+    assert.ok(head);
+    const remote = await f.backend.readSnapshot(head.snapshotRef);
+    assert.ok(remote.selection?.include.includes("notes/"));
+    const hashes = fileHashMap(remote);
+    assert.equal(hashes["notes/a"], snapshotFile("notes/a", Buffer.from("remote a\n")).sha256);
+    assert.equal(hashes["notes/b"], baseline.lastFileHashes["notes/b"]);
+    assert.equal(hashes["AGENTS.md"], snapshotFile("AGENTS.md", Buffer.from("independent\n")).sha256);
   }));
 
 test("partial accepted-state failure rolls forward once without republishing or losing the withheld base", async () =>
@@ -730,7 +770,7 @@ test("automatic transfer refuses partial conflicts without publication, apply, s
     const head = await f.backend.readHead();
     const publication = vi.spyOn(f.backend, "publishSnapshot");
     await assert.rejects(
-      mergeSync(f.context.ctx, { ...options, auto: true }, () => f.backend),
+      mergeSync(f.context.ctx, await startupSyncOptions(), () => f.backend),
       /require review/,
     );
     assert.equal(publication.mock.calls.length, 0);

@@ -8,6 +8,20 @@ Merging a Version PR consumes its versioned changesets and updates manifests, ch
 
 Versioning uses `PAT_TOKEN` so the generated PR triggers CI. Keep npm trusted-publisher bindings pointed at this repository's `publish.yml`. See the [publish workflow](../.github/workflows/publish.yml) for job permissions and the [pack job guidance](publish-workflow.md#jobs) for the build rationale.
 
+## Changelog credits
+
+The [Changesets formatter](../.github/scripts/changelog.mjs) uses the `GITHUB_TOKEN` supplied by the
+version action to find the merged PR for each commit that added a changeset. GitHub Releases use
+the same entries as the package changelogs. Existing versions are not rewritten.
+
+- Each summary links to its PR and the GitHub accounts of its non-merge commit authors, including
+  `Co-authored-by` contributors. Reviews alone do not count. The formatter skips unlinked identities,
+  accounts ending in `[bot]`, `Copilot`, and `claude`.
+- Within an update, PRs share a byline only when the contributor lists match, regardless of order.
+  For example: `Updated dependencies (#10, #12 by @alice; #11 by @alice & @bob)`.
+- With no token, a failed query, or no unique merged PR targeting `main`, the formatter links to
+  the commit instead. Uncommitted changesets have no link. A PR without a known contributor has no byline.
+
 ## Failures and recovery
 
 The [packed guard](coordinated-releases.md#publication) stops on artifact-verification or native-publication failure. The Changesets Action processes publication events even if the native command fails. If tag pushes or GitHub Release creation fail, inspect the Action logs: the summary may be empty even when packages reached npm.

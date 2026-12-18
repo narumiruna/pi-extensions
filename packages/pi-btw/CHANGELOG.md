@@ -1,5 +1,36 @@
 # @narumitw/pi-btw
 
+## 0.68.0
+
+### Minor Changes
+
+- Show side-thread replies as streaming Markdown while waiting for the final answer. ([#2293](https://github.com/narumiruna/pi-extensions/pull/2293) by [@Labyrinth0419](https://github.com/Labyrinth0419) & [@narumiruna](https://github.com/narumiruna))
+
+### Patch Changes
+
+- Updated dependencies ([#2292](https://github.com/narumiruna/pi-extensions/pull/2292) by [@mvanhorn](https://github.com/mvanhorn); [#2296](https://github.com/narumiruna/pi-extensions/pull/2296) by [@narumiruna](https://github.com/narumiruna))
+  - @narumitw/pi-tui-kit@0.79.0
+
+## 0.67.2
+
+### Patch Changes
+
+- Updated dependencies [ac1b1ba]
+  - @narumitw/pi-tui-kit@0.78.0
+
+## 0.67.1
+
+### Patch Changes
+
+- 08f5831: Add optional focus styles and keyboard adjustment matching to the Kit floating frame entry. BTW and floating document reviews share the same focus styling. BTW and Plan Mode share move and resize directions while keeping their existing shortcuts and position rules.
+- 328daff: Share focus switching between floating BTW and document reviews through `@narumitw/pi-tui-kit/floating-focus`. Check mounted components by identity across nested containers and Pi runtime copies, including when Plan Mode returns focus after adjustment. Each window keeps its own shortcuts and sizing behavior.
+- 2e8e72e: Add `createPasteGuard()` at `@narumitw/pi-tui-kit/input-guard`. Floating document reviews, BTW, and Plan Mode now ignore shortcut sequences inside bracketed paste even when the markers arrive in fragments. The next key after a paste works normally.
+- Updated dependencies [08f5831]
+- Updated dependencies [d8cb72e]
+- Updated dependencies [328daff]
+- Updated dependencies [2e8e72e]
+  - @narumitw/pi-tui-kit@0.77.0
+
 ## 0.67.0
 
 ### Minor Changes

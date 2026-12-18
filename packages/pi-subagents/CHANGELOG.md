@@ -1,5 +1,36 @@
 # @narumitw/pi-subagents
 
+## 4.3.2
+
+### Patch Changes
+
+- Updated dependencies ([#2292](https://github.com/narumiruna/pi-extensions/pull/2292) by [@mvanhorn](https://github.com/mvanhorn); [#2296](https://github.com/narumiruna/pi-extensions/pull/2296) by [@narumiruna](https://github.com/narumiruna))
+  - @narumitw/pi-tui-kit@0.79.0
+
+## 4.3.1
+
+### Patch Changes
+
+- ac1b1ba: Let editor status views observe the command's idle transition when a run is unconfirmed. Progress and Subagents now count the first successful reply to a queued user message after manual compaction or tree navigation, while excluding runs already in preparation. When widget content is unchanged, replies on the new branch count even if they start or finish before navigation handlers return.
+- Updated dependencies [ac1b1ba]
+  - @narumitw/pi-tui-kit@0.78.0
+
+## 4.3.0
+
+### Minor Changes
+
+- 9474638: Set `piExecutablePath` per platform in your user `pi-subagents.json` to run a Pi-compatible executable such as pi-rust without a core `package.json`. Unconfigured platforms still use the loaded Pi core.
+
+## 4.2.1
+
+### Patch Changes
+
+- Updated dependencies [08f5831]
+- Updated dependencies [d8cb72e]
+- Updated dependencies [328daff]
+- Updated dependencies [2e8e72e]
+  - @narumitw/pi-tui-kit@0.77.0
+
 ## 4.2.0
 
 ### Minor Changes

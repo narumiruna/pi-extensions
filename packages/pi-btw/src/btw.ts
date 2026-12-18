@@ -1,4 +1,10 @@
-import { type Api, clampThinkingLevel, getSupportedThinkingLevels, type Model } from "@earendil-works/pi-ai";
+import {
+  type Api,
+  type AssistantMessage,
+  clampThinkingLevel,
+  getSupportedThinkingLevels,
+  type Model,
+} from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import type { MenuContext, RunMenuResult } from "@narumitw/pi-tui-kit";
 import type {
@@ -69,9 +75,19 @@ type BtwModelRegistry = Pick<ExtensionCommandContext["modelRegistry"], "find" | 
 
 type BtwCompletionRegistry = Pick<ExtensionCommandContext["modelRegistry"], "streamSimple">;
 
-export function createModelRegistryCompleteSimple(modelRegistry: BtwCompletionRegistry): CompleteSimpleFunction {
-  const completeSimple: CompleteSimpleFunction = async (model, context, options) =>
-    modelRegistry.streamSimple(model, context, options).result();
+export function createModelRegistryCompleteSimple(
+  modelRegistry: BtwCompletionRegistry,
+  onPartial?: (message: AssistantMessage) => void,
+): CompleteSimpleFunction {
+  const completeSimple: CompleteSimpleFunction = async (model, context, options) => {
+    const stream = modelRegistry.streamSimple(model, context, options);
+    if (onPartial) {
+      for await (const event of stream) {
+        if (event.type === "text_delta" || event.type === "text_end") onPartial(event.partial);
+      }
+    }
+    return stream.result();
+  };
   completeSimple.appliesRequestHeaderTransforms = true;
   return completeSimple;
 }
@@ -942,7 +958,7 @@ async function askThreadQuestion(
       model: selected.model,
       thinkingLevel,
       signal: view.signal,
-      completeSimple: createModelRegistryCompleteSimple(ctx.modelRegistry),
+      completeSimple: createModelRegistryCompleteSimple(ctx.modelRegistry, (partial) => view.showPartial(partial)),
       sessionId: readBtwSessionId(ctx),
     }).then((result) => {
       if (settled) return;

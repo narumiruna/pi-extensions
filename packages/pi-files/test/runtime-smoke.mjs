@@ -14,10 +14,12 @@ const cli = fileURLToPath(new URL("./bundle/cli.js", import.meta.resolve("@earen
 const root = await mkdtemp(join(tmpdir(), "pi-files-cli-"));
 const commandPath = "command:files";
 const modeError = "/files requires Pi TUI mode";
-const usageError = "Usage: /files [browse|off]";
+const usageError = "Usage: /files [browse|open <path>|off]";
 const rejections = [
   ["/files", modeError],
   ["/files browse", modeError],
+  ["/files open README.md", modeError],
+  ["/files open", usageError],
   ["/files off", modeError],
   ["/files status", usageError],
   ["/files browse trailing", usageError],

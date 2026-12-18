@@ -1,0 +1,245 @@
+import { join } from "node:path";
+import { fauxAssistantMessage, fauxProvider, InMemoryCredentialStore } from "@earendil-works/pi-ai";
+import { type Container, stripTerminalSequences, type TuiAltScreen, visibleWidth } from "@earendil-works/pi-tui";
+import { FullscreenTerminal } from "@narumitw/pi-tui-kit/testing";
+import { expect, test, vi } from "vitest";
+
+const pi: typeof import("@earendil-works/pi-coding-agent") = await import(
+  new URL("./bundle/index.js", import.meta.resolve("@earendil-works/pi-coding-agent")).href
+);
+
+const modes = ["regular", "fullscreen"] as const;
+
+async function createApp(tuiMode: (typeof modes)[number]) {
+  const cwd = process.env.PI_CODING_AGENT_DIR;
+  if (!cwd) throw new Error("Expected the Vitest temporary agent directory");
+  vi.stubEnv("PI_OFFLINE", "1");
+  const terminal = new FullscreenTerminal();
+  const messageGate = Promise.withResolvers<void>();
+  const commandGate = Promise.withResolvers<void>();
+  const faux = fauxProvider({ tokensPerSecond: Infinity });
+  faux.setResponses([fauxAssistantMessage("later message\n\n".repeat(35))]);
+  const modelRuntime = await pi.ModelRuntime.create({
+    credentials: new InMemoryCredentialStore(),
+    modelsPath: null,
+    modelsStorePath: join(cwd, "models-store.json"),
+  });
+  modelRuntime.registerNativeProvider(faux.provider);
+  const history = pi.SessionManager.inMemory(cwd);
+  history.appendMessage({
+    role: "bashExecution",
+    command: "old command",
+    output: "earlier output\n".repeat(25),
+    exitCode: 0,
+    cancelled: false,
+    truncated: false,
+    timestamp: 1,
+  });
+  const runtime = await pi.createAgentSessionRuntime(
+    async ({ sessionManager }) => {
+      const services = await pi.createAgentSessionServices({
+        cwd,
+        agentDir: cwd,
+        modelRuntime,
+        settingsManager: pi.SettingsManager.inMemory({ quietStartup: true, cacheWarming: "off" }),
+        resourceLoaderOptions: {
+          noExtensions: true,
+          noSkills: true,
+          noPromptTemplates: true,
+          noContextFiles: true,
+          noThemes: true,
+          additionalExtensionPaths: [join(import.meta.dirname, "index.ts")],
+          extensionFactories: [
+            (api) => {
+              api.on("message_update", () => messageGate.promise);
+              api.on("user_bash", ({ command }) => {
+                if (command !== "pwd") {
+                  return { result: { output: "short result\n", exitCode: 1, cancelled: false, truncated: false } };
+                }
+                return {
+                  operations: {
+                    async exec(_command, _cwd, { onData }) {
+                      onData(Buffer.from("short result\n"));
+                      await commandGate.promise;
+                      return { exitCode: 0 };
+                    },
+                  },
+                };
+              });
+            },
+          ],
+        },
+      });
+      const session = await pi.createAgentSessionFromServices({
+        services,
+        sessionManager,
+        model: faux.getModel(),
+        noTools: "all",
+      });
+      return { ...session, services, diagnostics: services.diagnostics };
+    },
+    { cwd, agentDir: cwd, sessionManager: history },
+  );
+  const app = new pi.InteractiveMode(runtime, { tuiMode, terminal, initialThemeSetting: "dark" });
+  const chat: Container = Reflect.get(app, "chatContainer");
+  const pending: Container = Reflect.get(app, "pendingMessagesContainer");
+  const transcript = () => stripTerminalSequences(chat.render(80).join("\n"));
+  return { app, runtime, terminal, history, chat, pending, transcript, messageGate, commandGate };
+}
+
+test.each(modes)("folds native Bash rows in the %s transcript", async (tuiMode) => {
+  const { app, runtime, terminal, history, chat, pending, transcript, messageGate, commandGate } =
+    await createApp(tuiMode);
+  let prompt: Promise<void> | undefined;
+  try {
+    await app.init();
+    const border = "─".repeat(80);
+    expect(transcript()).toContain(`${border}\n ▸ $ old command  (ctrl+o to expand)\n${border}`);
+    expect(transcript()).not.toContain("earlier output");
+
+    terminal.input("!wt switch");
+    terminal.input("\r");
+    await vi.waitFor(() => expect(transcript()).toContain("$ wt switch (exit 1)"));
+    expect(transcript()).not.toContain("short result");
+    expect(transcript()).toContain("ctrl+o to expand");
+    const row = chat.children.at(-1);
+    if (tuiMode === "fullscreen") {
+      const renderer: TuiAltScreen = Reflect.get(app, "renderer");
+      const click = (label: string) => {
+        renderer.renderNow();
+        const screen = renderer.getScreenLines().map(stripTerminalSequences);
+        const y = screen.findIndex((line) => line.includes(label));
+        expect(y, `Expected ${label} on screen`).toBeGreaterThanOrEqual(0);
+        const x = visibleWidth(screen[y].slice(0, screen[y].indexOf(label)));
+        terminal.input(`\x1b[<0;${x + 1};${y + 1}M`);
+        terminal.input(`\x1b[<0;${x + 1};${y + 1}m`);
+      };
+      click("$ wt switch");
+      expect(transcript()).not.toContain("short result");
+      click("▸ $ wt switch");
+      expect(transcript()).toContain("short result");
+      expect(transcript()).toContain("▾ $ wt switch  (ctrl+o to collapse)");
+      expect(transcript()).not.toContain("earlier output");
+      click("short result");
+      click("▾ $ wt switch");
+      expect(transcript()).not.toContain("short result");
+      expect(transcript()).toContain("▸ $ wt switch");
+    }
+    expect(row?.render(0)).toEqual([]);
+    for (const width of [1, 12, 80]) {
+      const lines = row?.render(width) ?? [];
+      expect(lines).toHaveLength(3);
+      expect(stripTerminalSequences(lines[0])).toBe("─".repeat(width));
+      expect(visibleWidth(lines[1])).toBeLessThanOrEqual(width);
+      expect(lines[2]).toBe(lines[0]);
+    }
+    terminal.input("\x0f");
+    expect(transcript()).toContain("earlier output");
+    expect(transcript()).toContain("short result");
+    expect(transcript()).toContain("$ wt switch  (ctrl+o to collapse)");
+    expect(transcript().match(/ctrl\+o to collapse/g)).toHaveLength(2);
+    expect(stripTerminalSequences(row?.render(14).join("\n") ?? "")).toContain("ctrl+o");
+    terminal.input("\x0f");
+    expect(transcript()).not.toContain("short result");
+    expect(transcript()).not.toContain("to collapse");
+
+    prompt = runtime.session.prompt("start");
+    await vi.waitFor(() => expect(Reflect.get(app, "streamingComponent")).toBeDefined());
+    terminal.input("!!pwd");
+    terminal.input("\r");
+    await vi.waitFor(() => expect(transcript()).toContain("$ pwd (running)"));
+    expect(pending.render(80)).toEqual([]);
+    terminal.input("\x0f");
+    expect(transcript().match(/short result/g)).toHaveLength(2);
+    expect(transcript()).toContain("$ pwd  (ctrl+o to collapse)");
+    expect(pending.render(80)).toEqual([]);
+    terminal.input("\x0f");
+    commandGate.resolve();
+    await vi.waitFor(() => expect(runtime.session.hasPendingBashMessages).toBe(true));
+    expect(transcript()).not.toContain("(running)");
+    expect(transcript()).not.toContain("short result");
+    messageGate.resolve();
+    await prompt;
+    expect(transcript().match(/\$ pwd/g)).toHaveLength(1);
+    expect(transcript().indexOf("$ pwd")).toBeLessThan(transcript().indexOf("later message"));
+    if (tuiMode === "fullscreen") {
+      const renderer: TuiAltScreen = Reflect.get(app, "renderer");
+      renderer.renderNow();
+      expect(renderer.getScreenLines().join("\n")).not.toContain("$ pwd");
+    }
+    expect(
+      history.getBranch().filter((item) => item.type === "message" && item.message.role === "bashExecution"),
+    ).toMatchObject([
+      { message: { command: "old command" } },
+      { message: { command: "wt switch", excludeFromContext: false } },
+      { message: { command: "pwd", excludeFromContext: true, output: "short result\n" } },
+    ]);
+    terminal.input("/reload");
+    terminal.input("\r");
+    await vi.waitFor(() => expect(transcript()).toContain("Reloaded keybindings"));
+    expect(transcript().match(/\$ pwd/g)).toHaveLength(1);
+    expect(transcript()).not.toContain("short result");
+    terminal.input("\x0f");
+    expect(transcript().match(/short result/g)).toHaveLength(2);
+  } finally {
+    commandGate.resolve();
+    messageGate.resolve();
+    await prompt;
+    app.stop("resume-hint");
+    await runtime.dispose();
+    vi.unstubAllEnvs();
+  }
+});
+
+test.each(modes)("keeps pending Bash rows through both %s compaction rebuilds", async (tuiMode) => {
+  const { app, runtime, terminal, history, chat, pending, transcript } = await createApp(tuiMode);
+  try {
+    await app.init();
+    const ui = Reflect.get(app, "ui");
+    const earlier = new pi.BashExecutionComponent("earlier", ui);
+    earlier.setComplete(1, false);
+    pending.addChild(earlier);
+    // Reload migrates a component that is already in Pi's pending container.
+    await Reflect.get(app, "handleReloadCommand").call(app);
+    expect(transcript()).toContain("$ earlier (exit 1)");
+
+    const running = new pi.BashExecutionComponent("live", ui);
+    try {
+      running.appendOutput("live output");
+      pending.addChild(running);
+      const id = history.appendCompaction("summary", null, 100);
+      const entry = history.getEntry(id);
+      const handleEvent = Reflect.get(app, "handleEvent").bind(app);
+      await handleEvent({ type: "entry_appended", entry });
+      expect(transcript()).toMatch(/\[compaction\].*\$ earlier \(exit 1\).*\$ live \(running\)/s);
+      terminal.input("\x0f");
+      expect(transcript()).toContain("live output");
+      await handleEvent({
+        type: "compaction_end",
+        result: entry,
+        reason: "threshold",
+        aborted: false,
+        willRetry: false,
+      });
+      expect(transcript()).toContain("live output");
+      expect(pending.render(80)).toEqual([]);
+      terminal.input("\x0f");
+      expect(transcript()).toContain("$ live (running)");
+    } finally {
+      running.setComplete(0, false);
+    }
+    expect(transcript()).toContain("$ earlier (exit 1)");
+    expect(transcript()).toContain("▸ $ live  (ctrl+o to expand)");
+    chat.addChild(earlier);
+    chat.addChild(running);
+    expect(transcript().match(/\$ earlier/g)).toHaveLength(1);
+    expect(transcript().match(/\$ live/g)).toHaveLength(1);
+    await Reflect.get(app, "rebuildChatFromMessages").call(app);
+    expect(transcript()).not.toContain("$ earlier");
+    expect(transcript()).not.toContain("$ live");
+  } finally {
+    app.stop("resume-hint");
+    await runtime.dispose();
+    vi.unstubAllEnvs();
+  }
+});

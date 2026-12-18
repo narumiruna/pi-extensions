@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { createFauxCore, fauxAssistantMessage, fauxToolCall, InMemoryCredentialStore } from "@earendil-works/pi-ai";
 import {
   createAgentSession,
+  createCodemodeExtension,
   DefaultResourceLoader,
   ModelRegistry,
   ModelRuntime,
@@ -14,6 +15,7 @@ import {
 import { Type } from "typebox";
 
 const extensionPath = resolve(import.meta.dirname, "../../src/goal.ts");
+const generatedPath = resolve(import.meta.dirname, "../../dist/index.ts");
 
 export async function createHarness(
   responses,
@@ -22,6 +24,38 @@ export async function createHarness(
   goalSettings,
   piSettings = {},
   managedRun,
+  registerObserver,
+  { observerFirst = false } = {},
+) {
+  // Keep existing recovery and budget probes on the immediate-stop path so
+  // their exact request counts exclude the separate report.
+  return createRuntime(
+    extensionPath,
+    responses,
+    fauxOptions,
+    prepareSession,
+    { completionSummary: { enabled: false }, ...goalSettings },
+    piSettings,
+    managedRun,
+    registerObserver,
+    observerFirst,
+  );
+}
+
+export function createSummaryHarness(responses, goalSettings, registerObserver) {
+  return createRuntime(generatedPath, responses, {}, undefined, goalSettings, {}, undefined, registerObserver);
+}
+
+async function createRuntime(
+  entry,
+  responses,
+  fauxOptions,
+  prepareSession,
+  goalSettings,
+  piSettings,
+  managedRun,
+  registerObserver,
+  observerFirst,
 ) {
   const root = await mkdtemp(join(tmpdir(), "pi-goal-runtime-"));
   const agentDir = join(root, "agent");
@@ -71,11 +105,16 @@ export async function createHarness(
       ...fauxOptions,
     });
     const provider = faux.getModel().provider;
+    const requests = [];
     modelRegistry.registerProvider(provider, {
       api: faux.api,
       apiKey: "runtime-smoke",
       baseUrl: "http://localhost",
-      streamSimple: faux.streamSimple,
+      streamSimple(model, context, options) {
+        // Capture the real adapter boundary, including any already-aborted cleanup request.
+        requests.push({ messages: context.messages.map(modelMessageText), aborted: options?.signal?.aborted === true });
+        return faux.streamSimple(model, context, options);
+      },
       models: faux.models.map((model) => ({
         id: model.id,
         name: model.name,
@@ -105,11 +144,15 @@ export async function createHarness(
       cwd,
       agentDir,
       settingsManager,
-      additionalExtensionPaths: [extensionPath],
+      additionalExtensionPaths: [entry],
+      // Pi normally loads the on-disk Goal extension before the inline observer.
+      extensionsOverride: observerFirst ? (base) => ({ ...base, extensions: base.extensions.toReversed() }) : undefined,
       extensionFactories: [
+        ...(piSettings.codemode ? [{ name: "codemode", factory: createCodemodeExtension() }] : []),
         {
           name: "runtime-smoke-observer",
           factory: (pi) => {
+            registerObserver?.(pi);
             if (managedRun) {
               cancelManagedRun = (reason) => pi.events.emit("pi-goal:cancel", { runId: managedRun.runId, reason });
               pi.events.on(`pi-goal:event:${managedRun.runId}`, (event) => {
@@ -177,6 +220,9 @@ export async function createHarness(
       });
     });
     await result.session.bindExtensions({});
+    if (piSettings.codemode) {
+      result.session.setActiveToolsByName([...result.session.getActiveToolNames(), "codemode"]);
+    }
     return {
       agentDir,
       cancelManagedRun,
@@ -188,6 +234,7 @@ export async function createHarness(
       faux,
       lifecycleEvents,
       managedRunEvents,
+      requests,
       sdkEvents,
       session: result.session,
       cleanup: cleanupResources,
@@ -227,13 +274,76 @@ export function userMessageText(message) {
   return message.role === "user" ? modelMessageText(message) : "";
 }
 
-export function continuationMessages(session) {
-  // Raw history also includes continuation prompts omitted by native compaction.
+export function assertUserHistory(session, expectedCount) {
+  // Inspect the raw branch, including messages omitted from the live context by compaction.
+  const users = session.sessionManager
+    .getBranch()
+    .filter((entry) => entry.type === "message" && entry.message.role === "user")
+    .map((entry) => userMessageText(entry.message));
+  assert.equal(users.length, expectedCount, "automatic work must not add user entries");
+  for (const text of users) assert.doesNotMatch(text, /pi-goal-continuation:/u);
+  return users;
+}
+
+function continuationMessages(session) {
   return session.sessionManager
     .getBranch()
-    .filter((entry) => entry.type === "message")
-    .map((entry) => userMessageText(entry.message))
-    .filter((text) => text.includes("pi-goal-continuation:"));
+    .filter((entry) => entry.type === "custom_message" && entry.customType === "pi-goal-continuation");
+}
+
+export function continuationStarts(harness) {
+  return harness.sdkEvents.filter(
+    (event) => event.type === "message_start" && event.message.customType === "pi-goal-continuation",
+  );
+}
+
+// Request numbers are one-based and include native retries and compaction summaries.
+export function assertContinuations(harness, requestNumbers, userCount = 1) {
+  const { session, requests } = harness;
+  assertUserHistory(session, userCount);
+  const entries = continuationMessages(session);
+  assert.equal(entries.length, requestNumbers.length, "hidden continuation count in raw history");
+  const starts = continuationStarts(harness);
+  assert.equal(starts.length, entries.length, "every continuation must be persisted exactly once");
+  const markers = new Set();
+  for (const [index, entry] of entries.entries()) {
+    assert.equal(entry.display, false);
+    const { goalId, iteration, marker } = entry.details;
+    const { goal } = starts[index];
+    assert.equal(goal.status, "active");
+    assert.equal(goalId, goal.id);
+    assert.equal(iteration, goal.iteration);
+    assert.ok(marker.startsWith(`${goalId}:${iteration}:`));
+    assert.ok(!markers.has(marker), "each delivery needs a fresh marker");
+    markers.add(marker);
+    assert.ok(entry.content.startsWith("Continue the active goal until it is complete:"));
+    assert.ok(entry.content.includes(`<goal_objective>\n${goal.text}\n</goal_objective>`));
+    assert.ok(entry.content.includes(`<goal_id>\n${goalId}\n</goal_id>`));
+    assert.ok(entry.content.includes(`This is automatic continuation #${iteration}.`));
+    assert.match(entry.content, /Goal-mode rules:[\s\S]*goal_complete[\s\S]*goal_blocked[\s\S]*goal_wait/u);
+    assert.ok(entry.content.endsWith(`<!-- pi-goal-continuation:${marker} -->`));
+    const first = requests.findIndex(({ messages }) => messages.some((text) => text.includes(marker)));
+    assert.equal(first + 1, requestNumbers[index], "first provider request with this continuation");
+    assert.equal(requests[first].aborted, false);
+    assert.deepEqual(
+      requests[first].messages.filter((text) => text.includes(marker)),
+      [entry.content],
+    );
+  }
+  const firstPrompt = requests.findIndex(({ messages }) =>
+    messages.some((text) => text.includes("pi-goal-continuation:")),
+  );
+  assert.equal(firstPrompt + 1, requestNumbers[0] ?? 0, "no premature or unsolicited continuation prompt");
+  return entries;
+}
+
+export function assertRequestsWithOptionalCleanup(harness, expected) {
+  const signals = harness.requests.map(({ aborted }) => aborted);
+  assert.equal(harness.faux.state.callCount, signals.length);
+  assert.deepEqual(signals.slice(0, expected), Array(expected).fill(false), "live provider requests");
+  if (signals.length > expected) {
+    assert.deepEqual(signals.slice(expected), [true], "only one already-aborted cleanup request is allowed");
+  }
 }
 
 export function providerError(errorMessage) {
@@ -302,14 +412,14 @@ export function assertActiveGoalContract(session, goalId) {
   );
 }
 
-export function assertQuietErrorWait(harness, expectedCalls, reasonPattern) {
+export function assertQuietErrorWait(harness, expectedCalls, reasonPattern, userCount = 1) {
   const goal = persistedGoalState(harness.session)?.goal;
   assert.equal(goal?.status, "active");
   assert.match(goal.waiting?.reason ?? "", reasonPattern);
   assert.equal(goal.waiting.resumeAt, undefined, "provider wait must not have a deadline");
   assert.equal(harness.faux.state.callCount, expectedCalls, "quiet waiting must not request provider work");
   assert.equal(harness.faux.getPendingResponseCount(), 1, "the completion response must remain unused");
-  assert.equal(continuationMessages(harness.session).length, 0, "quiet waiting must not add a Goal continuation");
+  assertContinuations(harness, [], userCount);
   assert.equal(harness.session.pendingMessageCount, 0);
   assertActiveGoalContract(harness.session, goal.id);
   const ends = harness.sdkEvents.filter((event) => event.type === "agent_end");

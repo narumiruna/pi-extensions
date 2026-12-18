@@ -43,10 +43,11 @@ export function validateSettingsDocument(value: Record<string, unknown>): PiSync
     version !== 6 &&
     version !== 7 &&
     version !== 8 &&
-    version !== 9
+    version !== 9 &&
+    version !== 10
   ) {
     throw new Error(
-      `Unsupported pi-sync settings: version 3 through 9 is required. Keep the existing ${CONFIG_FILE_NAME} for recovery and use a compatible Pi Sync client and daemon; do not downgrade settings. Pi Sync will not migrate or overwrite unsupported settings.`,
+      `Unsupported pi-sync settings: version 3 through 10 is required. Keep the existing ${CONFIG_FILE_NAME} for recovery and use a compatible Pi Sync client and daemon; do not downgrade settings. Pi Sync will not migrate or overwrite unsupported settings.`,
     );
   }
   rejectLegacyFields(
@@ -265,6 +266,33 @@ function validateSyncSetup(
     if (sync[key] !== undefined && typeof sync[key] !== "boolean") throw new Error(`${key} must be boolean.`);
   if (sync.mergeSettings !== undefined && typeof sync.mergeSettings !== "boolean")
     throw new Error("mergeSettings must be boolean.");
+  const hasStartup = Object.hasOwn(sync, "onStartup");
+  const hasShutdown = Object.hasOwn(sync, "onShutdown");
+  if (hasStartup || hasShutdown) {
+    if (version < 10) throw new Error("sync.onStartup and sync.onShutdown require explicit settings version 10.");
+    if (!hasStartup || !hasShutdown) {
+      throw new Error(
+        `Invalid pi-sync settings: sync setup “${name}” requires both sync.onStartup and sync.onShutdown.`,
+      );
+    }
+    if (Object.hasOwn(sync, "automatic") || Object.hasOwn(sync, "automaticTransfer")) {
+      throw new Error(
+        `Invalid pi-sync settings: sync setup “${name}” cannot combine onStartup and onShutdown with automatic or automaticTransfer.`,
+      );
+    }
+    const { onStartup, onShutdown } = sync;
+    if (onStartup !== "off" && onStartup !== "check" && onStartup !== "pull" && onStartup !== "sync") {
+      throw new Error(
+        `Invalid pi-sync settings: sync setup “${name}” sync.onStartup must be "off", "check", "pull", or "sync".`,
+      );
+    }
+    if (onShutdown !== "off" && onShutdown !== "push" && onShutdown !== "sync") {
+      throw new Error(
+        `Invalid pi-sync settings: sync setup “${name}” sync.onShutdown must be "off", "push", or "sync".`,
+      );
+    }
+    return;
+  }
   if (sync.automaticTransfer !== undefined && typeof sync.automaticTransfer !== "boolean") {
     throw new Error(`Invalid pi-sync settings: sync setup “${name}” sync.automaticTransfer must be boolean.`);
   }

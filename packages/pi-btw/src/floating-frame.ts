@@ -14,10 +14,9 @@ import {
   type TuiMouseEvent,
   type TuiMouseEventResult,
 } from "@earendil-works/pi-tui";
-import { FloatingFrame } from "@narumitw/pi-tui-kit/floating-frame";
+import { FloatingFrame, floatingFocusStyles, matchFloatingAdjustment } from "@narumitw/pi-tui-kit/floating-frame";
 import {
   type BtwKeybindingOverrides,
-  BtwPasteGuard,
   btwKeyHasReachableInput,
   getBtwFloatingShortcutBlockers,
   getBtwShortcuts,
@@ -26,9 +25,14 @@ import {
   setBtwKeybindings,
   setBtwShortcuts,
 } from "./keybindings.js";
+import { BtwPasteGuard } from "./paste-guard.js";
 import type { BtwFloatingPosition } from "./settings.js";
 
-export type FloatingPage = Component & { dispose?(): void; getPrimaryScrollView?(): ScrollView };
+export type FloatingPage = Component & {
+  handleInput?(data: string, pasted?: boolean): void;
+  dispose?(): void;
+  getPrimaryScrollView?(): ScrollView;
+};
 
 type FocusTransfer = { isMainFocused(): boolean; canActivate(): boolean; blurred(): void };
 const MIN_WIDTH = 32;
@@ -38,12 +42,6 @@ const MAXIMIZE_KEYS = ["f5", "f3", "f2"] as const;
 const DIRECTION_SETS = [
   ["left", "right", "up", "down"],
   ["a", "d", "w", "s"],
-] as const;
-const DELTAS = [
-  [-1, 0],
-  [1, 0],
-  [0, -1],
-  [0, 1],
 ] as const;
 const floatingTuis = new WeakSet<TUI>();
 
@@ -59,6 +57,7 @@ export class BtwFloatingFrame implements Component, Focusable {
   private moved: BtwFloatingPosition | undefined;
   private adjusting = false;
   private readonly pasteGuard = new BtwPasteGuard();
+  private observedPaste: boolean | undefined;
   private readonly shortcutBlockers: string[];
   private readonly directionBlockers: string[];
   private chosenKeys: { kitty: boolean; directions?: (typeof DIRECTION_SETS)[number]; maximize?: KeyId } | undefined;
@@ -85,8 +84,7 @@ export class BtwFloatingFrame implements Component, Focusable {
       },
       minSize: { columns: MIN_WIDTH, rows: MIN_HEIGHT },
       requestRender: () => parent.requestRender(),
-      styleBorder: (line) => theme.fg(this.focused ? "accent" : "border", line),
-      styleTitle: (line) => theme.fg("muted", this.focused ? theme.bold(line) : line),
+      ...floatingFocusStyles(theme, () => this.focused),
       title: () => " BTW",
       focusOnDrag: true,
       controls: {
@@ -180,10 +178,17 @@ export class BtwFloatingFrame implements Component, Focusable {
     return this.frame.render(width);
   }
 
+  observePaste(data: string): boolean {
+    this.observedPaste = this.pasteGuard.consume(data);
+    return this.observedPaste;
+  }
+
   handleInput(data: string): void {
     const mode = this.frame.mode;
-    if (this.pasteGuard.consume(data)) {
-      if (mode !== "minimized" && !this.adjusting) this.page?.handleInput?.(data);
+    const pasted = this.observedPaste ?? this.pasteGuard.consume(data);
+    this.observedPaste = undefined;
+    if (pasted) {
+      if (mode !== "minimized" && !this.adjusting) this.page?.handleInput?.(data, true);
       return;
     }
     const shortcuts = getBtwShortcuts(this.tui);
@@ -219,22 +224,17 @@ export class BtwFloatingFrame implements Component, Focusable {
         this.setAdjusting(false);
         return;
       }
-      for (const [index, direction] of directions.entries()) {
-        const resize = matchesKey(data, `shift+${direction}`);
-        const delta = DELTAS[index];
-        if (delta && (resize || matchesKey(data, direction))) {
-          if (resize) {
-            this.frame.resize(delta[0], delta[1]);
-          } else {
-            const before = this.frame.bounds;
-            this.frame.move(delta[0], delta[1]);
-            this.recordMove(before);
-          }
-          return;
-        }
+      const adjustment = matchFloatingAdjustment(data, matchesKey, directions);
+      if (!adjustment) return;
+      const { kind, dx, dy } = adjustment;
+      if (kind === "resize") this.frame.resize(dx, dy);
+      else {
+        const before = this.frame.bounds;
+        this.frame.move(dx, dy);
+        this.recordMove(before);
       }
     } else {
-      this.page?.handleInput?.(data);
+      this.page?.handleInput?.(data, false);
     }
   }
 

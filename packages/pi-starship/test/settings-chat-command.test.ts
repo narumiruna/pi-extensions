@@ -95,7 +95,7 @@ function fixture(
   async function openSaveReview() {
     const previous = tui.openCount;
     tui.send("\x13");
-    await vi.waitFor(() => assert.ok(tui.openCount > previous));
+    await vi.waitFor(() => assert.ok(tui.openCount > previous), { interval: 5 });
     await tui.waitForOpen();
     assert.match(tui.render().join("\n"), /Review draft before saving/u);
   }

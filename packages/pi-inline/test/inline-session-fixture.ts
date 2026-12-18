@@ -28,9 +28,10 @@ export async function startInlineSession(
   tui: TUI = new TuiMainScreen(new ProcessTerminal()),
 ) {
   const on = vi.fn<(event: string, handler: unknown) => void>();
+  const emit = vi.fn<ExtensionAPI["events"]["emit"]>();
   const registerMarkdownTransformer = vi.fn<(transform: MarkdownTransformer) => void>();
   const registerCommand = vi.fn<ExtensionAPI["registerCommand"]>();
-  extension({ on, registerCommand, registerMarkdownTransformer } as unknown as ExtensionAPI);
+  extension({ on, registerCommand, registerMarkdownTransformer, events: { emit } } as unknown as ExtensionAPI);
   const start = on.mock.calls.find(([event]) => event === "session_start")?.[1] as ExtensionHandler<SessionStartEvent>;
   const shutdown = on.mock.calls.find(
     ([event]) => event === "session_shutdown",
@@ -64,6 +65,8 @@ export async function startInlineSession(
 
   return {
     invalidate,
+    emit,
+    sessionManager: ctx.sessionManager,
     requestRender,
     settings,
     setWidget,

@@ -1,6 +1,6 @@
 ---
 name: configure-pi-starship
-description: Configure @narumitw/pi-starship and answer questions about its pi-starship.toml settings. Use when the user asks to create, edit, repair, migrate, or understand pi-starship.toml, or asks which pi-starship module, variable, option, style, palette, preset, or runtime behavior to use. Do not use for generic TOML, shell Starship configuration, pi-starship source-code development, or unrelated footer work.
+description: Configure @narumitw/pi-starship and answer questions about its pi-starship.toml settings. Use when the user asks to create, edit, repair, migrate, or understand pi-starship.toml, or asks which pi-starship module, variable, option, style, palette, preset, main editor border, or runtime behavior to use. Do not use for generic TOML, shell Starship configuration, pi-starship source-code development, or unrelated footer work.
 license: MIT
 disable-model-invocation: true
 ---
@@ -14,6 +14,7 @@ Answer pi-starship configuration questions or make the requested `pi-starship.to
 When the host explicitly supplies an owned draft path and identifies this as the hosted preview-only workflow, use this section instead of the standalone path-resolution and publication steps below.
 Read and edit only that draft for configuration changes; never write or edit the active settings file.
 The host provides `read`, `write`, and `edit`, validates each completed mutation, and updates the footer preview without `/reload`.
+Do not tell the user to look for border changes in the preview; the main editor changes only when the user applies the document.
 Read the relevant bundled references using their paths relative to this skill directory.
 Use `read` before `edit`, preserve comments and unknown fields, and repair errors reported by the host.
 A rejected preview can leave invalid text in the draft; fix that text rather than assuming the write was rolled back.
@@ -97,6 +98,8 @@ Do not infer status-key aliases or convert `:` to `.` in raw keys.
 
 Keep each module's `format` limited to that module's documented variables and style variables.
 
+For the main editor, use the [border tables and example](references/configuration.md#main-editor-borders). Keep `$working` in `editor.top_border.working_format` only, and do not use footer modules in the border formats. To restore the native borders, remove these tables and reload the settings without replacing the rest of the document.
+
 When adding a module, make it reachable from the root `format` or `$all`, and set `disabled = false` when the module is disabled by default.
 
 Use pi-starship's documented format grammar and supported module options.
@@ -147,6 +150,7 @@ If configuration publication fails after the backup is durable, it reports the r
 This comparison does not lock out other processes after the re-read, so do not claim cross-process synchronization.
 
 Fix every TOML syntax error and rerun the validator unless the user explicitly requested an invalid test fixture, which must not replace the active document.
+When the built package and Pi dependencies are available, the validator also reports ignored editor fields with the same rules as the hosted chat. Fix warnings for fields you changed; the warnings do not change the apply script's syntax-only publication guard.
 
 Remove the separate draft and temporary baseline after a successful publication, but keep the durable timestamped backup.
 
@@ -158,6 +162,6 @@ External edits do not update an active footer immediately.
 
 When the pi-starship extension and `/starship status` command are available, tell the user to run `/reload` and inspect `/starship status` for semantic warnings.
 
-When the extension or command is unavailable, report that only standalone TOML syntax and atomic publication were verified.
+When the extension or command is unavailable, report only what the standalone validator and apply script verified.
 
-Do not claim semantic validation or an active-footer update unless that runtime verification actually occurred.
+Do not claim semantic validation or an active-footer update beyond what you verified. Standalone editor warnings do not verify other settings or confirm that the active UI changed.

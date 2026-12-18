@@ -8,8 +8,8 @@ import {
   type Provider,
   type TranscriptContext,
 } from "@earendil-works/pi-ai";
-import type { SessionBeforeCompactEvent, SessionEntry } from "@earendil-works/pi-coding-agent";
-import { test } from "vitest";
+import { type SessionBeforeCompactEvent, type SessionEntry, SessionManager } from "@earendil-works/pi-coding-agent";
+import { onTestFinished, test, vi } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
 import { createCheckpointDetails, fallbackSummary, parseCheckpointDetails } from "../src/checkpoint.js";
 import { createCodexCompactExtension } from "../src/codex-compact.js";
@@ -277,6 +277,8 @@ test("configured custom Codex Responses APIs compact and replay only while curre
       }),
       getProvider: () =>
         fakeProvider((options) => {
+          assert.equal(options.sessionId, undefined);
+          assert.equal(options.cacheRetention, "none");
           forwardedHeaders = options.headers;
         }, customModel),
     },
@@ -329,8 +331,8 @@ test("configured custom Codex Responses APIs compact and replay only while curre
     content: [{ type: "text" as const, text: "later" }],
     timestamp: 4,
   };
-  const contextHandler = mock.events.get("context")?.[0];
-  const contextEvent = { type: "context" as const, messages: [summaryMessage, kept, later] };
+  const contextHandler = mock.events.get("context_with_system")?.[0];
+  const contextEvent = { type: "context_with_system" as const, messages: [summaryMessage, kept, later] };
   const projected = (await contextHandler?.(contextEvent, replayContext)) as {
     messages: Array<{ content: Array<{ text: string }> }>;
   };
@@ -466,6 +468,166 @@ test("manual, threshold, and overflow compaction publish reordered items at Pi p
   }
 });
 
+test("Codex Remote V2 reuses Pi's session and transcript prefix across compactions", async () => {
+  const manager = SessionManager.inMemory();
+  const tool = { name: "read", description: "Read the archive", parameters: { type: "object" } };
+  const mock = createMockPi({ activeTools: ["read"], allTools: [tool] });
+  const requests: TranscriptContext[] = [];
+  const provider = fakeProvider(
+    (options) => {
+      assert.equal(options.sessionId, manager.getSessionId());
+      assert.notEqual(options.cacheRetention, "none");
+    },
+    model,
+    undefined,
+    "remote-v2",
+    (context) => requests.push(context),
+  );
+  createCodexCompactExtension({ settingsRuntime: settingsRuntime(), fetch: async () => sseResponse() })(mock.pi);
+  const handler = mock.events.get("session_before_compact")?.[0];
+  const { ctx } = createMockContext({
+    model,
+    getSystemPrompt: () => "Current prompt",
+    sessionManager: manager,
+    modelRegistry: { getApiKeyAndHeaders: async () => ({ ok: true }), getProvider: () => provider },
+  });
+  async function compact(firstKeptEntryId: string) {
+    const input = event(undefined, manager.getBranch());
+    input.preparation.firstKeptEntryId = firstKeptEntryId;
+    const result = (await handler?.(input, ctx)) as { compaction: { summary: string; details: unknown } };
+    assert.ok(result?.compaction);
+    manager.appendCompaction(result.compaction.summary, firstKeptEntryId, 123, result.compaction.details, true);
+  }
+
+  manager.appendMessage({ role: "system", content: "Initial prompt", toolsAdded: [tool], timestamp: 1 });
+  manager.appendMessage({ role: "user", content: "Start", timestamp: 2 });
+  manager.appendMessage({ role: "system", content: "Update", timestamp: 3 });
+  const tail = manager.appendMessage({ role: "user", content: "Continue", timestamp: 4 });
+  const ordinary = manager.buildSessionContext().messages;
+  await compact(tail);
+  assert.deepEqual(requests[0].messages, ordinary);
+
+  manager.appendMessage({ role: "system", content: "Later", timestamp: 5 });
+  const next = manager.appendMessage({ role: "user", content: "Next", timestamp: 6 });
+  const replay = (await mock.events.get("context_with_system")?.[0]?.(
+    { type: "context_with_system", messages: manager.buildSessionContext().messages },
+    ctx,
+  )) as TranscriptContext;
+  assert.deepEqual(
+    replay.messages.map((message) => message.role),
+    ["system", "user", "system", "user"],
+  );
+  assert.equal(replay.messages[0].content, "Initial prompt\n\nUpdate");
+  assert.equal(replay.messages[2].content, "Later");
+  await compact(next);
+  assert.deepEqual(requests[1].messages, replay.messages);
+  assert.deepEqual(getCurrentTools(requests[1].messages), [tool]);
+});
+
+function codexImageFixture(socketResponse = sseResponse) {
+  const http = vi.spyOn(globalThis, "fetch").mockImplementation(async () => sseResponse());
+  onTestFinished(() => {
+    http.mockRestore();
+  });
+  const mock = createMockPi();
+  const manager = SessionManager.inMemory();
+  const selected = { ...model, baseUrl: "https://chatgpt.com/backend-api" };
+  const transports: unknown[] = [];
+  const provider = fakeProvider((options) => {
+    transports.push(options.transport);
+    // Deliver parsed provider events without going through the extension's HTTP fetch.
+    if (options.transport === "websocket") options.fetch = async () => socketResponse();
+  }, selected);
+  createCodexCompactExtension({ settingsRuntime: settingsRuntime() })(mock.pi);
+  let menu = "";
+  const { ctx, notifications } = createMockContext({
+    model: selected,
+    mode: "tui",
+    select: async (title: string) => {
+      menu = title;
+    },
+    sessionManager: manager,
+    getSystemPrompt: () => "system",
+    modelRegistry: { getApiKeyAndHeaders: async () => ({ ok: true }), getProvider: () => provider },
+  });
+  const report = async (mode: string, id = model.id) => {
+    const data = { type: "response.completed", response: { image: { context_compression: mode } } };
+    await mock.events.get("provider_stream_event")?.[0]?.(
+      { type: "provider_stream_event", provider: model.provider, api: model.api, model: id, data },
+      ctx,
+    );
+  };
+  const tail = manager.appendMessage({ role: "user", content: "Check the chart", timestamp: 1 });
+  const compact = async () => {
+    const input = event(undefined, manager.getBranch());
+    input.preparation.firstKeptEntryId = tail;
+    return mock.events.get("session_before_compact")?.[0]?.(input, ctx);
+  };
+  const addImage = () =>
+    manager.appendMessage({
+      role: "toolResult",
+      toolCallId: "call",
+      toolName: "read",
+      timestamp: 2,
+      isError: false,
+      content: [
+        { type: "text", text: "chart" },
+        { type: "image", data: "AQ==", mimeType: "image/png" },
+      ],
+    });
+  const navigate = () => mock.events.get("session_tree")?.[0]?.({ type: "session_tree" }, ctx);
+  const reload = () => mock.events.get("session_start")?.[0]?.({ type: "session_start", reason: "reload" }, ctx);
+  const readMenu = async () => {
+    await mock.commands.get("codex-compact")?.handler("", ctx);
+    return menu;
+  };
+  return { http, notifications, transports, report, compact, addImage, navigate, reload, readMenu };
+}
+
+test("uses WebSocket only for compressed Codex tool images on the matching model and branch", async () => {
+  const { http, transports, report, compact: request, addImage, navigate } = codexImageFixture();
+  const compact = async () => {
+    const result = (await request()) as { compaction: { details: unknown } };
+    assert.equal(parseCheckpointDetails(result.compaction.details)?.protocol, "remote-v2");
+  };
+  await report("enabled");
+  await compact(); // no tool images
+  addImage();
+  await report("disabled");
+  await compact();
+  await report("enabled", "other-model");
+  await compact();
+  await report("enabled");
+  await compact();
+  await navigate();
+  await compact();
+  assert.deepEqual(transports, ["sse", "sse", "sse", "websocket", "sse"]);
+  assert.equal(http.mock.calls.length, 4);
+});
+
+test("a socket rejection stays paused across a blocked SSE attempt until reload", async () => {
+  const error = { code: "hardened_oauth_rule_missing", type: "rejected_by_hardened_oauth_boundary" };
+  const { http, notifications, transports, report, compact, addImage, navigate, reload, readMenu } = codexImageFixture(
+    () => new Response(`data: ${JSON.stringify({ type: "error", error })}\n\n`),
+  );
+  addImage();
+  await report("enabled");
+  await compact();
+  assert.match(notifications[0].message, /route is paused/);
+  await navigate();
+  await compact();
+  await report("enabled");
+  await compact();
+  assert.deepEqual(transports, ["websocket", "sse"]);
+  assert.equal(http.mock.calls.length, 0);
+  assert.match(await readMenu(), /paused after OAuth rejection/);
+  await reload();
+  assert.doesNotMatch(await readMenu(), /paused after OAuth rejection/);
+  await report("enabled");
+  await compact();
+  assert.deepEqual(transports, ["websocket", "sse", "websocket"]);
+});
+
 test("remote requests preserve ordered active tool fields exposed by Pi", async () => {
   const constrainedSampling = { type: "json_schema" as const, strict: "require" as const };
   const mock = createMockPi({
@@ -562,7 +724,7 @@ for (const protocol of ["remote-v2", "context-management"] as const) {
         getBranch: () => [...entries, checkpointEntry],
       },
     });
-    const contextHandler = mock.events.get("context")?.[0];
+    const contextHandler = mock.events.get("context_with_system")?.[0];
     const payloadHandler = mock.events.get("before_provider_request")?.[0];
     const summaryMessage = {
       role: "compactionSummary" as const,
@@ -576,7 +738,7 @@ for (const protocol of ["remote-v2", "context-management"] as const) {
       timestamp: 4,
     };
     const contextEvent = {
-      type: "context" as const,
+      type: "context_with_system" as const,
       messages: [summaryMessage, kept, later],
     };
     const firstProjection = (await contextHandler?.(contextEvent, ctx)) as {

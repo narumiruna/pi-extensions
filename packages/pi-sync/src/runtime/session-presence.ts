@@ -13,6 +13,7 @@ import {
   readPrivateRecord,
   readProcessBirth,
   runtimePaths,
+  UnverifiedProcessError,
   validBirth,
 } from "./identity.js";
 import { withCleanup } from "./lifecycle.js";
@@ -117,7 +118,7 @@ export async function createSessionPresence(root: string): Promise<SessionPresen
   const paths = await runtimePaths(root);
   await privateDirectory(paths.directory);
   const assertLocation = directoryGuard(paths);
-  await readPresence(paths);
+  await readPresence(paths, "observe");
   assertLocation();
   const identity = await newOwner(paths);
   const file = path.join(paths.directory, `presence-${identity.id}.json`);
@@ -161,7 +162,7 @@ export function sessionPathsOverlap(left: string, right: string) {
   );
 }
 
-async function readPresence(paths: RuntimePaths) {
+async function readPresence(paths: RuntimePaths, purpose: "observe" | "write") {
   const records = (await fs.readdir(paths.directory)).filter((name) => name.startsWith("presence-"));
   if (records.some((name) => !recordName.test(name))) throw invalid();
   let live = 0;
@@ -183,7 +184,11 @@ async function readPresence(paths: RuntimePaths) {
       (value.pending !== undefined && !validPath(value.pending))
     )
       throw invalid();
-    if (await processExited(value)) {
+    const exited = await processExited(value).catch((error: unknown) => {
+      if (purpose === "observe" && error instanceof UnverifiedProcessError) return false;
+      throw error;
+    });
+    if (exited) {
       await fs.rm(file, { force: true });
       continue;
     }
@@ -207,18 +212,22 @@ export function sessionPresenceReader(root: string) {
   };
   let location: ReturnType<typeof initialize> | undefined;
   const locate = () => (location ??= initialize());
+  async function hasOtherProcess() {
+    const { paths, assertLocation } = await locate();
+    assertLocation();
+    const { otherProcess } = await readPresence(paths, "write");
+    assertLocation();
+    return otherProcess;
+  }
   return {
+    hasOtherProcess,
     async requireExclusiveWriter() {
-      const { paths, assertLocation } = await locate();
-      assertLocation();
-      const { otherProcess } = await readPresence(paths);
-      assertLocation();
-      assertNoPeer(otherProcess);
+      assertNoPeer(await hasOtherProcess());
     },
     async files() {
       const { paths, assertLocation } = await locate();
       assertLocation();
-      const { files } = await readPresence(paths);
+      const { files } = await readPresence(paths, "observe");
       assertLocation();
       return files;
     },
@@ -236,7 +245,7 @@ export function sessionPresenceReader(root: string) {
         return withCleanup(
           async () => {
             assertLocation();
-            const { files, pending, otherProcess } = await readPresence(paths);
+            const { files, pending, otherProcess } = await readPresence(paths, "write");
             assertNoPeer(otherProcess);
             if (
               targets.some(

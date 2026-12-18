@@ -10,13 +10,16 @@ import { createGoal, GoalRuntime } from "../src/runtime.js";
 import { AGENT_WORKFLOW_GROUP, WORKFLOW_MUTEX_CHANNEL } from "../src/workflow-mutex.js";
 import {
   assistantUsageEntry,
+  continuationMessages,
   DEFAULT_SETTINGS_PATH,
+  goalPromptCount,
   lastGoalStatus,
   ONE_TURN_LIMIT_SETTINGS_PATH,
   requireGoalTool,
   requireLastGoal,
   restoreStoredGoalForTest,
   STALE_GOAL_TOOL_REASON,
+  startContinuation,
   startGoalForTest,
   WAIT_DEADLINE_OFF_SETTINGS_PATH,
 } from "./support/goal-fixture.js";
@@ -71,9 +74,8 @@ async function beginAutomaticRun(fixture: Fixture) {
     fixture.ctx,
   );
   await settle(fixture);
-  const prompt = fixture.mock.sentUserMessages.at(-1)?.text ?? "";
-  assert.match(prompt, /pi-goal-continuation:/);
-  fixture.mock.events.get("before_agent_start")?.[0]?.({ prompt, systemPrompt: "base" }, fixture.ctx);
+  const continuation = startContinuation(fixture.mock, fixture.ctx);
+  assert.match(continuation.content, /pi-goal-continuation:/);
 }
 
 function assertNoTerminalControls(value: string) {
@@ -161,7 +163,7 @@ test.each([
     assert.match(notification, /follow-up.*\/goal resume/i);
     assert.doesNotMatch(notification, /retries.*exhausted|blocked|usage limit/i);
     assert.doesNotMatch(waiting.waiting?.reason ?? "", /retries.*exhausted/i);
-    assert.equal(fixture.mock.sentUserMessages.length, 1);
+    assert.equal(goalPromptCount(fixture.mock), 1);
     assert.equal(aborts, 0);
     assert.equal(workflowBusy(fixture), true);
 
@@ -174,7 +176,7 @@ test.each([
     assert.equal(fixture.mock.entries.length, entries);
     assert.equal(fixture.notifications.length, notices);
     assert.deepEqual(requireLastGoal(fixture.mock), waiting);
-    assert.equal(fixture.mock.sentUserMessages.length, 1, "waiting cannot dispatch another model turn");
+    assert.equal(goalPromptCount(fixture.mock), 1, "waiting cannot dispatch another model turn");
     assert.equal(
       fixture.mock.sentMessages.length,
       sentMessages,
@@ -256,7 +258,7 @@ test("the exact published #1821 envelope preserves the active contract, prefix, 
     false,
   );
   assert.equal(workflowBusy(fixture), true);
-  assert.equal(fixture.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(fixture.mock), 1);
 
   const followUp = "The proxy recovered; finish and verify the original objective";
   fixture.mock.events.get("input")?.[0]?.({ source: "interactive", text: followUp }, fixture.ctx);
@@ -290,7 +292,7 @@ test("the exact published #1821 envelope preserves the active contract, prefix, 
   assert.equal(workflowBusy(fixture), false);
   await settle(fixture);
   assert.equal(lastGoalStatus(fixture.mock), null);
-  assert.equal(fixture.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(fixture.mock), 1);
 });
 
 test.each(["extension", "rpc", "custom", "resume"] as const)(
@@ -327,6 +329,7 @@ test.each(["extension", "rpc", "custom", "resume"] as const)(
     await settle(fixture);
     assert.equal(lastGoalStatus(fixture.mock), null);
     assert.equal(fixture.mock.sentUserMessages.length, source === "resume" ? 2 : 1);
+    assert.equal(continuationMessages(fixture.mock).length, 0);
   },
 );
 
@@ -399,7 +402,7 @@ test.each(["budget", "automatic cap", "missing helpers"] as const)(
     assert.equal(goal.status, guard === "budget" ? "budget_limited" : "paused");
     assert.equal(goal.waiting, undefined);
     if (guard === "automatic cap") assert.equal(goal.safetyPauseCause, "continuation_limit");
-    assert.equal(fixture.mock.sentUserMessages.length, guard === "automatic cap" ? 2 : 1);
+    assert.equal(goalPromptCount(fixture.mock), guard === "automatic cap" ? 2 : 1);
     assert.doesNotMatch(fixture.notifications.at(-1)?.message ?? "", /Goal waiting/i);
   },
 );
@@ -419,7 +422,7 @@ test.each([UNKNOWN_ERROR, "HTTP 503: temporary failure"])(
     assert.equal(stopped.safetyPauseCause, "no_progress");
     assert.equal(stopped.toolFreeRepeatCount, 3);
     assert.equal(stopped.waiting, undefined);
-    assert.equal(fixture.mock.sentUserMessages.length, 0);
+    assert.equal(goalPromptCount(fixture.mock), 0);
   },
 );
 
@@ -447,7 +450,7 @@ test("full aborted settlement pauses pending unknown error exactly once and rele
   await settle(fixture, true);
   assert.equal(fixture.mock.entries.length, entries);
   assert.equal(fixture.notifications.length, notices);
-  assert.equal(fixture.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(fixture.mock), 1);
 });
 
 test.each(["interactive steer", "extension input", "custom follow-up", "started interactive follow-up"] as const)(
@@ -483,7 +486,7 @@ test.each(["interactive steer", "extension input", "custom follow-up", "started 
     assert.equal(lastGoalStatus(fixture.mock), "active");
     assert.equal(requireLastGoal(fixture.mock).waiting, undefined);
     assert.equal(fixture.notifications.length, notices);
-    assert.equal(fixture.mock.sentUserMessages.length, 1);
+    assert.equal(goalPromptCount(fixture.mock), 1);
   },
 );
 
@@ -508,7 +511,7 @@ test.each(["pause", "clear", "replacement", "edit", "session replacement", "shut
     }
     const expected = structuredClone(fixture.mock.entries.at(-1));
     const entries = fixture.mock.entries.length;
-    const messages = fixture.mock.sentUserMessages.length;
+    const messages = goalPromptCount(fixture.mock);
     const notices = fixture.notifications.length;
     const context =
       transition === "shutdown"
@@ -525,7 +528,7 @@ test.each(["pause", "clear", "replacement", "edit", "session replacement", "shut
     await vi.advanceTimersByTimeAsync(60_000);
     assert.deepEqual(fixture.mock.entries.at(-1), expected);
     assert.equal(fixture.mock.entries.length, entries);
-    assert.equal(fixture.mock.sentUserMessages.length, messages);
+    assert.equal(goalPromptCount(fixture.mock), messages);
     assert.equal(fixture.notifications.length, notices);
   },
 );
@@ -542,7 +545,7 @@ test("workflow loss clears pending unknown-error ownership without stale waiting
   assert.deepEqual(requireLastGoal(fixture.mock), expected);
   assert.equal(fixture.mock.entries.length, entries);
   assert.equal(fixture.notifications.length, notices);
-  assert.equal(fixture.mock.sentUserMessages.length, 0);
+  assert.equal(goalPromptCount(fixture.mock), 0);
   assert.equal(workflowBusy(fixture), false);
 });
 
@@ -568,11 +571,10 @@ test.each(["goal_wait", "goal_blocked"] as const)("explicit %s supersedes pendin
   assert.equal(lastGoalStatus(fixture.mock), toolName === "goal_wait" ? "active" : "blocked");
   assert.equal(requireLastGoal(fixture.mock).waiting?.reason, toolName === "goal_wait" ? reason : undefined);
   assert.equal(fixture.notifications.length, notices);
-  assert.equal(fixture.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(fixture.mock), 1);
 });
 
-// A parallel sibling tool can keep Pi running after goal_wait has been accepted.
-// An error from that continued run must not replace the accepted wait contract.
+// Late provider work must not replace an accepted wait contract.
 test.each(
   [UNKNOWN_ERROR, "HTTP 503: temporary failure"].flatMap((errorMessage) =>
     (
@@ -605,14 +607,14 @@ test.each(
   assert.equal(requireLastGoal(fixture.mock).id, goalId);
   assert.deepEqual(requireLastGoal(fixture.mock).waiting, accepted);
   assert.equal(fixture.notifications.length, notices, "do not replace the accepted wait with a provider warning");
-  assert.equal(fixture.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(fixture.mock), 1);
   assert.equal(vi.getTimerCount(), deadline === undefined ? 0 : 1);
   if (deadline !== undefined) {
     await vi.advanceTimersByTimeAsync(deadline);
-    assert.equal(fixture.mock.sentUserMessages.length, 2, "the original deadline still wakes exactly once");
+    assert.equal(continuationMessages(fixture.mock).length, 1, "the original deadline still wakes exactly once");
     assert.equal(requireLastGoal(fixture.mock).waiting, undefined);
     await vi.advanceTimersByTimeAsync(deadline);
-    assert.equal(fixture.mock.sentUserMessages.length, 2);
+    assert.equal(goalPromptCount(fixture.mock), 2);
   }
 });
 
@@ -640,7 +642,7 @@ test.each([UNKNOWN_ERROR, "HTTP 503: temporary failure"])(
     assert.equal(lastGoalStatus(fixture.mock), "blocked");
     assert.equal(requireLastGoal(fixture.mock).waiting, undefined);
     assert.equal(vi.getTimerCount(), 0);
-    assert.equal(fixture.mock.sentUserMessages.length, 1);
+    assert.equal(goalPromptCount(fixture.mock), 1);
   },
 );
 
@@ -655,12 +657,12 @@ test.each([UNKNOWN_ERROR, "HTTP 503: temporary failure"])(
     );
     await fixture.mock.events.get("session_compact")?.[0]?.({ reason: "threshold", willRetry: false }, fixture.ctx);
     assert.equal(requireLastGoal(fixture.mock).waiting, undefined);
-    assert.equal(fixture.mock.sentUserMessages.length, 1);
+    assert.equal(goalPromptCount(fixture.mock), 1);
     await vi.runOnlyPendingTimersAsync();
-    assert.equal(fixture.mock.sentUserMessages.length, 1, "threshold compaction must not dispatch a continuation");
+    assert.equal(goalPromptCount(fixture.mock), 1, "threshold compaction must not dispatch a continuation");
     await settle(fixture);
     assert.ok(requireLastGoal(fixture.mock).waiting);
-    assert.equal(fixture.mock.sentUserMessages.length, 1);
+    assert.equal(goalPromptCount(fixture.mock), 1);
   },
 );
 
@@ -689,7 +691,7 @@ test.each(
   await settle(fixture);
   assert.equal(lastGoalStatus(fixture.mock), "blocked");
   assert.equal(requireLastGoal(fixture.mock).waiting, undefined);
-  assert.equal(fixture.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(fixture.mock), 1);
 });
 
 test("matching automatic compaction cancellation pauses pending unknown error", async () => {
@@ -706,7 +708,7 @@ test("matching automatic compaction cancellation pauses pending unknown error", 
   await settle(fixture);
   assert.equal(lastGoalStatus(fixture.mock), "paused");
   assert.equal(requireLastGoal(fixture.mock).waiting, undefined);
-  assert.equal(fixture.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(fixture.mock), 1);
 });
 
 test.each(["no recovery", "success", "failure", "cancel"] as const)(
@@ -748,7 +750,7 @@ test.each(["no recovery", "success", "failure", "cancel"] as const)(
     assert.equal(lastGoalStatus(fixture.mock), stopped ? (outcome === "cancel" ? "paused" : "blocked") : "active");
     assert.deepEqual(requireLastGoal(fixture.mock).waiting, stopped ? undefined : accepted);
     assert.equal(vi.getTimerCount(), stopped ? 0 : 1);
-    assert.equal(fixture.mock.sentUserMessages.length, 1);
+    assert.equal(goalPromptCount(fixture.mock), 1);
   },
 );
 
@@ -777,7 +779,7 @@ test.each(
   assert.equal(stopped.status, guard === "budget" ? "budget_limited" : "paused");
   assert.equal(stopped.waiting, undefined);
   assert.equal(fixture.runtime.goalRecovery, undefined);
-  assert.equal(fixture.mock.sentUserMessages.length, 0);
+  assert.equal(goalPromptCount(fixture.mock), 0);
 });
 
 test.each(["manual", "automatic"] as const)(
@@ -813,7 +815,7 @@ test.each(["manual", "automatic"] as const)(
     await settle(fixture);
     assert.equal(lastGoalStatus(fixture.mock), "active");
     assert.deepEqual(requireLastGoal(fixture.mock).waiting, accepted);
-    assert.equal(fixture.mock.sentUserMessages.length, 0);
+    assert.equal(goalPromptCount(fixture.mock), 0);
   },
 );
 
@@ -843,7 +845,7 @@ test("automatic progress publication cannot persist or pause a reentrant replace
   assert.equal(requireLastGoal(fixture.mock).id, replacement.id);
   assert.equal(requireLastGoal(fixture.mock).status, "active");
   assert.equal(fixture.runtime.pendingLengthRecovery, undefined);
-  assert.equal(fixture.mock.sentUserMessages.length, 0);
+  assert.equal(goalPromptCount(fixture.mock), 0);
 });
 
 test("settings rollback preserves an owned unconfirmed length candidate", async () => {
@@ -854,7 +856,7 @@ test("settings rollback preserves an owned unconfirmed length candidate", async 
   const snapshot = fixture.runtime.snapshotSettingsApplicationState();
   fixture.runtime.clearGoalRecovery();
   assert.equal(fixture.runtime.pendingLengthRecovery, undefined);
-  fixture.runtime.restoreSettingsApplicationState(snapshot);
+  fixture.runtime.restoreSettingsApplicationState(snapshot, fixture.ctx);
   assert.deepEqual(fixture.runtime.pendingLengthRecovery, snapshot.pendingLengthRecovery);
   assert.notEqual(fixture.runtime.pendingLengthRecovery, snapshot.pendingLengthRecovery);
 });
@@ -873,11 +875,11 @@ test("persisted unknown-error waiting survives reload without a deadline and res
   assert.equal(requireLastGoal(restored.mock).id, stored.id);
   assert.deepEqual(requireLastGoal(restored.mock).waiting, stored.waiting);
   assert.equal(restored.statuses.get("goal"), "waiting");
-  assert.equal(restored.mock.sentUserMessages.length, 0);
+  assert.equal(goalPromptCount(restored.mock), 0);
   assert.equal(workflowBusy(restored), true);
   await vi.advanceTimersByTimeAsync(86_400_000);
   await settle(restored);
-  assert.equal(restored.mock.sentUserMessages.length, 0);
+  assert.equal(goalPromptCount(restored.mock), 0);
   assert.equal(requireLastGoal(restored.mock).timeUsedSeconds, 5);
   await restored.mock.commands.get("goal")?.handler("resume", restored.ctx);
   const resumed = requireLastGoal(restored.mock);
@@ -913,5 +915,6 @@ test("an ordinary tool-result error does not independently enter provider waitin
   await settle(fixture);
   assert.equal(lastGoalStatus(fixture.mock), "active");
   assert.equal(requireLastGoal(fixture.mock).waiting, undefined);
-  assert.equal(fixture.mock.sentUserMessages.length, 2, "ordinary continuation remains unchanged");
+  assert.equal(continuationMessages(fixture.mock).length, 1, "ordinary continuation remains unchanged");
+  assert.equal(fixture.mock.sentUserMessages.length, 1);
 });

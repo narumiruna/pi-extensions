@@ -216,7 +216,9 @@ function setupSettingsVersion(
   setup: SyncSetupSettings,
   upgradeExclude?: boolean,
 ): PiSyncSettingsV3["version"] {
-  if (setup.sync.maxFileSizeMiB !== undefined || setup.sync.maxDirectorySizeMiB !== undefined) return 9;
+  if (setup.sync.onStartup !== undefined || setup.sync.onShutdown !== undefined) return 10;
+  if (current < 9 && (setup.sync.maxFileSizeMiB !== undefined || setup.sync.maxDirectorySizeMiB !== undefined))
+    return 9;
   if (current < 7 && setup.sync.scope === "agent-directory") return 7;
   if (current < 6 && upgradeExclude) return 6;
   return current;

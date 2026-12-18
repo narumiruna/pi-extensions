@@ -16,6 +16,7 @@ import { appearanceTheme } from "./native-appearance-support.js";
 const { packageRoot, loadBuilder } = registerRuntimeBuilderContract({
   packageId: "pi-btw",
   forbiddenEagerInputs: [
+    "src/paste-guard.ts",
     "src/bring-to-main.ts",
     "src/floating-frame.ts",
     "src/floating-ui.ts",
@@ -37,6 +38,12 @@ test("generated markdown loading remains lazy and abort-aware", async () => {
     const output = join(root, "dist");
     const metadata = await builder.buildRuntime({ outputDirectory: output });
     assertSourceStartupBoundary(metadata);
+    const eager = builder.validateEagerGraph(metadata);
+    const guard = Object.entries(metadata.outputs ?? {}).filter(([, chunk]) =>
+      chunk.imports?.some((entry) => entry.external && entry.path === "@narumitw/pi-tui-kit/input-guard"),
+    );
+    assert.ok(guard.length > 0);
+    for (const [output] of guard) assert.equal(eager.eagerOutputs.has(output), false);
     const entrySource = (
       await Promise.all(
         (
@@ -66,6 +73,7 @@ function assertSourceStartupBoundary(metadata: BuildMetadata) {
   };
   visit("src/index.ts");
   for (const source of [
+    "src/paste-guard.ts",
     "src/bring-to-main.ts",
     "src/floating-frame.ts",
     "src/floating-ui.ts",

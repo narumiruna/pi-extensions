@@ -146,17 +146,29 @@ async function readStableFile(
   await recheck(target, original, guards);
 }
 
-export async function verifyUnchangedFile(target: string, content: Buffer, guards: Guards) {
+type PreimageKind = "Skipped file" | "Selected deletion";
+
+export async function verifyUnchangedFile(
+  target: string,
+  content: Buffer,
+  guards: Guards,
+  kind: PreimageKind = "Skipped file",
+) {
   const stat = await lstat(target, guards);
-  if (!stat?.isFile() || stat.nlink !== 1n || stat.size !== BigInt(content.length)) skippedPreimageChanged();
-  await recheckUnchangedFile(target, stat, guards);
+  if (!stat?.isFile() || stat.nlink !== 1n || stat.size !== BigInt(content.length)) preimageChanged(kind);
+  await recheckUnchangedFile(target, stat, guards, kind);
   await readStableFile(target, stat, guards, (chunk, offset) => {
-    if (!chunk.equals(content.subarray(offset, offset + chunk.length))) skippedPreimageChanged();
+    if (!chunk.equals(content.subarray(offset, offset + chunk.length))) preimageChanged(kind);
   });
   return stat;
 }
 
-export async function recheckUnchangedFile(target: string, stat: BigIntStats, guards: Guards) {
+export async function recheckUnchangedFile(
+  target: string,
+  stat: BigIntStats,
+  guards: Guards,
+  kind: PreimageKind = "Skipped file",
+) {
   validate(guards);
   let canonical: string;
   try {
@@ -164,17 +176,17 @@ export async function recheckUnchangedFile(target: string, stat: BigIntStats, gu
   } catch (error) {
     validate(guards);
     const code = (error as NodeJS.ErrnoException).code;
-    if (code === "ENOENT" || code === "ENOTDIR") skippedPreimageChanged();
+    if (code === "ENOENT" || code === "ENOTDIR") preimageChanged(kind);
     throw error;
   }
   validate(guards);
-  if (canonical !== target) skippedPreimageChanged();
+  if (canonical !== target) preimageChanged(kind);
   const current = await lstat(target, guards);
-  if (!current || !sameObservation(stat, current)) skippedPreimageChanged();
+  if (!current || !sameObservation(stat, current)) preimageChanged(kind);
 }
 
-function skippedPreimageChanged(): never {
-  throw new Error("Skipped file preimage changed before apply; snapshot installation refused.");
+function preimageChanged(kind: PreimageKind): never {
+  throw new Error(`${kind} preimage changed before apply; snapshot installation refused.`);
 }
 
 export async function readTransactionJournal(file: string, guards: Guards, maxBytes = MAX_TRANSACTION_JOURNAL_BYTES) {

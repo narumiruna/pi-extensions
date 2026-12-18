@@ -194,9 +194,10 @@ function harness(options: { branch?: SessionEntry[]; cancelRecovery?: boolean } 
   });
   const replay = async () => {
     const messages = buildSessionContext(entries).messages;
-    const projected = (await mock.events.get("context")?.[0]?.({ type: "context", messages }, ctx)) as
-      | { messages: AgentMessage[] }
-      | undefined;
+    const projected = (await mock.events.get("context_with_system")?.[0]?.(
+      { type: "context_with_system", messages },
+      ctx,
+    )) as { messages: AgentMessage[] } | undefined;
     const input = (projected?.messages ?? messages).map((message) => ({
       role: "user",
       content: [

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import type { JsonValue } from "@earendil-works/pi-ai";
+import type { AssistantMessage, JsonValue, ToolResultMessage } from "@earendil-works/pi-ai";
 import type {
   ContextEvent,
   ExtensionAPI,
@@ -21,7 +21,7 @@ type Handler = (event: never, ctx: ExtensionContext) => unknown;
 type WidgetFactory = (tui: TUI, theme: Theme) => Component;
 
 export interface RegisteredTool {
-  name: string;
+  name: typeof TOOL_NAME;
   label: string;
   description: string;
   promptSnippet: string;
@@ -35,6 +35,18 @@ export interface RegisteredTool {
     onUpdate: undefined,
     ctx: ExtensionContext,
   ): Promise<{ content: Array<{ type: "text"; text: string }>; details: ProgressDetails }>;
+}
+
+interface ReadTool {
+  name: "get_progress";
+  parameters: unknown;
+  execute(
+    toolCallId: string,
+    params: Record<string, never>,
+    signal: AbortSignal | undefined,
+    onUpdate: undefined,
+    ctx: ExtensionContext,
+  ): Promise<{ content: Array<{ type: "text"; text: string }>; details: undefined }>;
 }
 
 export function defaultSettingsResult(): ProgressSettingsLoadResult {
@@ -56,13 +68,13 @@ export function loadedSettings(settings: Partial<ProgressSettings>): ProgressSet
 export function createHarness(options: ProgressWidgetDependencies = {}) {
   const handlers = new Map<string, Handler[]>();
   const entries: Array<{ customType: string; data: unknown }> = [];
-  const tools: RegisteredTool[] = [];
+  const tools: (RegisteredTool | ReadTool)[] = [];
   const commands = new Map<string, Omit<RegisteredCommand, "name" | "sourceInfo">>();
   const pi = {
     on(event: string, handler: Handler) {
       handlers.set(event, [...(handlers.get(event) ?? []), handler]);
     },
-    registerTool(definition: RegisteredTool) {
+    registerTool(definition: RegisteredTool | ReadTool) {
       tools.push(definition);
     },
     registerCommand(name: string, command: Omit<RegisteredCommand, "name" | "sourceInfo">) {
@@ -82,10 +94,19 @@ export function createHarness(options: ProgressWidgetDependencies = {}) {
     tools,
     commands,
     get tool(): RegisteredTool {
-      assert.equal(tools.length, 1);
-      const tool = tools[0];
+      const tool = tools.find((entry) => entry.name === TOOL_NAME);
       assert.ok(tool);
       return tool;
+    },
+    async getProgress(ctx: ExtensionContext, signal?: AbortSignal) {
+      const read = tools.find((entry) => entry.name === "get_progress");
+      assert.ok(read);
+      const result = await read.execute("read-progress", {}, signal, undefined, ctx);
+      assert.equal(result.details, undefined);
+      assert.equal(result.content.length, 1);
+      const block = result.content[0];
+      assert.ok(block?.type === "text");
+      return JSON.parse(block.text) as unknown;
     },
     async emit(event: string, ctx: ExtensionContext, payload: unknown = {}) {
       for (const handler of handlers.get(event) ?? []) await handler(payload as never, ctx);
@@ -215,7 +236,7 @@ export function progressToolResultMessage(
   toolName = TOOL_NAME,
   isError = false,
   toolCallId = "progress-call",
-): ContextEvent["messages"][number] {
+): ToolResultMessage {
   return {
     role: "toolResult",
     toolCallId,
@@ -232,7 +253,7 @@ export function progressToolCallMessage(
   toolName = TOOL_NAME,
   argumentName: "steps" | "todos" | "items" = "steps",
   toolCallId = "progress-call",
-): ContextEvent["messages"][number] {
+): AssistantMessage {
   return {
     role: "assistant",
     content: [

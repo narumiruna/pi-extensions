@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { setImmediate } from "node:timers/promises";
 import { stripVTControlCharacters } from "node:util";
 import { type ExtensionCommandContext, initTheme, type KeybindingsManager } from "@earendil-works/pi-coding-agent";
-import { visibleWidth } from "@earendil-works/pi-tui";
+import { getKeybindings, visibleWidth } from "@earendil-works/pi-tui";
 import { createTuiHarness } from "@narumitw/pi-tui-kit/testing";
 import { test } from "vitest";
 import { createMockContext } from "../../../test/support.js";
@@ -145,6 +145,28 @@ for (const [width, rows] of [
     assert.deepEqual(f.notifications, []);
   });
 }
+
+test("fragmented paste preserves floating diff review, search and Back", async (t) => {
+  const f = fixture(80, 24, getKeybindings());
+  t.onTestFinished(() => f.dispose());
+  await f.openList();
+  f.tui.press("tui.select.confirm");
+  await f.tui.waitForOpen();
+  f.pendingReads[0].reply.resolve({ kind: "diff", content: "+hello world" });
+  await f.waitForFrame(/\+hello world/u, t.signal);
+  for (const data of ["\x1b[20", "0~", "\x03", "\x1b", "\x1b[201", "~"]) f.tui.send(data);
+  f.tui.send(" ");
+  for (const data of ["\x1b[20", "0~hello", "\x1b[201", "~"]) f.tui.send(data);
+  assert.match(f.render(), /Find: > hello.*1\/1/u);
+  f.tui.send("\x1b");
+  assert.doesNotMatch(f.render(), /Find:/u);
+  assert.match(f.render(), /\+hello world/u);
+  f.tui.send("\x1b");
+  await f.waitForFrame(/View differences/u, t.signal);
+  f.tui.press("ctrl+c");
+  assert.equal(await f.running, "close");
+  assert.equal(f.releases, 1);
+});
 
 test("paths that differ by whitespace stay distinguishable and open the corresponding raw IDs", async (t) => {
   const f = fixture(80, 28, undefined, [

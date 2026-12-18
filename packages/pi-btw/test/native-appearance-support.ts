@@ -19,7 +19,7 @@ import {
   truncateToWidth,
   visibleWidth,
 } from "@earendil-works/pi-tui";
-import { setBtwKeybindings } from "../src/keybindings.js";
+import { type BtwShortcuts, setBtwKeybindings, setBtwShortcuts } from "../src/keybindings.js";
 import type { SideThreadTurn } from "../src/side-thread.js";
 import { BtwAnsweringView, BtwTranscriptPager, type TranscriptPagerAction } from "../src/transcript-pager.js";
 
@@ -209,6 +209,7 @@ export function appearanceHarness(
   options: {
     native?: boolean;
     bindings?: KeybindingsManager;
+    shortcuts?: BtwShortcuts;
     turns?: SideThreadTurn[];
     model?: { id: string; provider: string };
     draft?: string;
@@ -221,6 +222,7 @@ export function appearanceHarness(
   const regularTui = { mode: "regular", terminal, requestRender() {} } as unknown as TUI;
   const tui = options.native ? nativeTui : regularTui;
   setBtwKeybindings(tui, bindings);
+  if (options.shortcuts) setBtwShortcuts(tui, options.shortcuts);
   const actions: TranscriptPagerAction[] = [];
   const submitted: string[] = [];
   const levels: string[] = [];

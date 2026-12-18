@@ -8,6 +8,8 @@ import {
 } from "../src/goal.js";
 import {
   assistantUsageEntry,
+  continuationMessages,
+  goalPromptCount,
   LOW_LIMITS_SETTINGS_PATH,
   lastGoalStatus,
   nonGoalContractSentMessages,
@@ -15,6 +17,7 @@ import {
   requireLastGoal,
   restoreStoredGoalForTest,
   STALE_GOAL_TOOL_REASON,
+  startContinuation,
   startGoalForTest,
 } from "./support/goal-fixture.js";
 
@@ -100,7 +103,7 @@ test("native-ineligible premature-close wording waits until a same-ID follow-up"
   assert.equal(requireLastGoal(fixture.mock).id, originalId);
   assert.ok(requireLastGoal(fixture.mock).waiting);
   assert.equal(requireLastGoal(fixture.mock).waiting?.resumeAt, undefined);
-  assert.equal(fixture.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(fixture.mock), 1);
   startInteractiveFollowUp(fixture);
   assert.equal(requireLastGoal(fixture.mock).id, originalId);
   assert.equal(lastGoalStatus(fixture.mock), "active");
@@ -128,7 +131,7 @@ test("agent_end maps abort and recognized quota failure to distinct stopped stat
     assert.equal(aborts, 1);
     assert.match(stopped.notifications.at(-1)?.message ?? "", notification);
     await stopped.mock.events.get("agent_settled")?.[0]?.({}, stopped.ctx);
-    assert.equal(stopped.mock.sentUserMessages.length, 1);
+    assert.equal(goalPromptCount(stopped.mock), 1);
     const staleToolCall = stopped.mock.events.get("tool_call")?.[0];
     assert.deepEqual(staleToolCall?.({ toolName: "bash", toolCallId: `stale-${status}`, input: {} }, stopped.ctx), {
       block: true,
@@ -206,7 +209,7 @@ test("usage limits stop while unknown errors pause when goal tools are missing",
     );
 
     assert.equal(lastGoalStatus(stopped.mock), expectedStatus);
-    assert.equal(stopped.mock.sentUserMessages.length, 1);
+    assert.equal(goalPromptCount(stopped.mock), 1);
   }
 });
 
@@ -292,7 +295,7 @@ test("agent_end keeps native-retryable interruptions recoverable and stops on re
     undefined,
   );
   await retryable.mock.events.get("agent_settled")?.[0]?.({}, retryable.ctx);
-  assert.equal(retryable.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(retryable.mock), 1);
   const waitingGoal = requireLastGoal(retryable.mock);
   assert.equal(waitingGoal.status, "active");
   assert.match(waitingGoal.waiting?.reason ?? "", /provider retries exhausted/i);
@@ -302,12 +305,12 @@ test("agent_end keeps native-retryable interruptions recoverable and stops on re
     retryable.notifications.at(-1)?.message ?? "",
     /Goal waiting after provider retries were exhausted.*follow-up.*\/goal resume/is,
   );
-  assert.equal(
+  assert.deepEqual(
     retryable.mock.events.get("tool_call")?.[0]?.(
       { toolName: "bash", toolCallId: "retry-exhausted-tool", input: {} },
       retryable.ctx,
     ),
-    undefined,
+    { block: true, terminate: true, reason: "Goal is waiting for an external wake-up." },
   );
   const entryCountAfterWait = retryable.mock.entries.length;
   await retryable.mock.events.get("agent_settled")?.[0]?.({}, retryable.ctx);
@@ -332,7 +335,7 @@ test("agent_end keeps native-retryable interruptions recoverable and stops on re
   assert.equal(aborts, 1);
   assert.equal(lastGoalStatus(nonRetryable.mock), "usage_limited");
   await nonRetryable.mock.events.get("agent_settled")?.[0]?.({}, nonRetryable.ctx);
-  assert.equal(nonRetryable.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(nonRetryable.mock), 1);
   assert.deepEqual(
     nonRetryable.mock.events.get("tool_call")?.[0]?.(
       { toolName: "bash", toolCallId: "t1", input: {} },
@@ -392,13 +395,13 @@ test("a native-classified connection interruption keeps the same goal active thr
     assert.equal(waiting.waiting?.resumeAt, undefined);
     assert.equal(waiting.activeStartedAt, undefined);
     assert.equal(aborts, 0);
-    assert.equal(fixture.mock.sentUserMessages.length, 1);
-    assert.equal(
+    assert.equal(goalPromptCount(fixture.mock), 1);
+    assert.deepEqual(
       fixture.mock.events.get("tool_call")?.[0]?.(
         { toolName: "bash", toolCallId: "premature-close-recovery", input: {} },
         fixture.ctx,
       ),
-      undefined,
+      { block: true, terminate: true, reason: "Goal is waiting for an external wake-up." },
     );
     assert.equal(
       fixture.mock.sentMessages.some(({ message }) => {
@@ -415,7 +418,7 @@ test("a native-classified connection interruption keeps the same goal active thr
     const entryCount = fixture.mock.entries.length;
     await fixture.mock.events.get("agent_settled")?.[0]?.({}, fixture.ctx);
     assert.equal(fixture.mock.entries.length, entryCount);
-    assert.equal(fixture.mock.sentUserMessages.length, 1);
+    assert.equal(goalPromptCount(fixture.mock), 1);
 
     startInteractiveFollowUp(fixture);
     const awakened = requireLastGoal(fixture.mock);
@@ -446,7 +449,7 @@ test("provider retry waiting state restores without dispatching work", async () 
   assert.equal(restoredGoal.id, persisted.id);
   assert.equal(restoredGoal.status, "active");
   assert.deepEqual(restoredGoal.waiting, persisted.waiting);
-  assert.equal(restored.mock.sentUserMessages.length, 0);
+  assert.equal(goalPromptCount(restored.mock), 0);
   assert.equal(restored.statuses.get("goal"), "waiting");
 });
 
@@ -529,7 +532,7 @@ test("a follow-up wakes exhausted provider recovery and can enter a new wait", a
   const waitingAgain = requireLastGoal(recovered.mock);
   assert.equal(waitingAgain.status, "active");
   assert.equal(waitingAgain.waiting?.reason, "Waiting for the external deployment result");
-  assert.equal(recovered.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(recovered.mock), 1);
 });
 
 test("automatic ownership survives agent_start retry without before_agent_start", async () => {
@@ -539,8 +542,7 @@ test("automatic ownership survives agent_start retry without before_agent_start"
     retried.ctx,
   );
   await retried.mock.events.get("agent_settled")?.[0]?.({}, retried.ctx);
-  const continuation = retried.mock.sentUserMessages.at(-1)?.text ?? "";
-  retried.mock.events.get("before_agent_start")?.[0]?.({ prompt: continuation, systemPrompt: "base" }, retried.ctx);
+  startContinuation(retried.mock, retried.ctx);
   retried.mock.events.get("turn_end")?.[0]?.(
     {
       message: {
@@ -631,7 +633,7 @@ test("an exhausted goal does not remain active for a retryable provider error", 
     { cancel: true },
   );
   await budgeted.mock.events.get("agent_settled")?.[0]?.({}, budgeted.ctx);
-  assert.equal(budgeted.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(budgeted.mock), 1);
 });
 
 test("agent_end keeps Codex retry-hinted errors active without stale tool blocking", async () => {
@@ -676,7 +678,7 @@ test("overflow compaction retry keeps the goal active and does not block retry t
 
   assert.equal(aborts, 0);
   assert.equal(lastGoalStatus(overflow.mock), "active");
-  assert.equal(overflow.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(overflow.mock), 1);
   assert.equal(
     overflow.mock.events.get("tool_call")?.[0]?.(
       { toolName: "read", toolCallId: "retry-tool", input: {} },
@@ -700,7 +702,8 @@ test("overflow compaction retry keeps the goal active and does not block retry t
   await overflow.mock.events.get("agent_settled")?.[0]?.({}, overflow.ctx);
 
   assert.equal(lastGoalStatus(overflow.mock), "active");
-  assert.equal(overflow.mock.sentUserMessages.length, 2);
+  assert.equal(overflow.mock.sentUserMessages.length, 1);
+  assert.equal(continuationMessages(overflow.mock).length, 1);
   assert.equal(
     overflow.mock.events.get("tool_call")?.[0]?.(
       { toolName: "bash", toolCallId: "post-compact-retry-tool", input: {} },
@@ -718,54 +721,54 @@ test("compaction with willRetry true does not enqueue a goal continuation", asyn
   await retrying.mock.events.get("agent_settled")?.[0]?.({}, retrying.ctx);
 
   assert.equal(lastGoalStatus(retrying.mock), "active");
-  assert.equal(retrying.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(retrying.mock), 1);
 });
 
 test("manual compaction cancels stale continuation and sends one fresh continuation", async () => {
   let idle = true;
-  const compacted = await startGoalForTest({ isIdle: () => idle });
+  let aborts = 0;
+  const compacted = await startGoalForTest({ isIdle: () => idle, abort: () => aborts++ });
   await compacted.mock.events.get("agent_end")?.[0]?.(
     { messages: [{ role: "assistant", stopReason: "stop" }] },
     compacted.ctx,
   );
   await compacted.mock.events.get("agent_settled")?.[0]?.({}, compacted.ctx);
-  const staleContinuation = compacted.mock.sentUserMessages.at(-1)?.text ?? "";
-  assert.match(staleContinuation, /pi-goal-continuation/);
-
-  compacted.mock.events.get("session_before_compact")?.[0]?.({ reason: "threshold", willRetry: false }, compacted.ctx);
-  assert.deepEqual(
-    compacted.mock.events.get("input")?.[0]?.({ source: "extension", text: staleContinuation }, compacted.ctx),
-    { action: "handled" },
-  );
+  assert.equal(continuationMessages(compacted.mock).length, 1);
 
   idle = false;
+  compacted.mock.events.get("session_before_compact")?.[0]?.({ reason: "threshold", willRetry: false }, compacted.ctx);
   await compacted.mock.events.get("session_compact")?.[0]?.({ reason: "threshold", willRetry: false }, compacted.ctx);
-  assert.equal(compacted.mock.sentUserMessages.length, 2);
+  assert.equal(goalPromptCount(compacted.mock), 2);
 
+  assert.equal(aborts, 0);
+  const staleContinuation = startContinuation(compacted.mock, compacted.ctx);
+  assert.match(staleContinuation.content, /pi-goal-continuation/);
+  assert.equal(aborts, 1, "reject the cancelled delivery");
+  await compacted.mock.events.get("agent_end")?.[0]?.({ messages: [staleContinuation] }, compacted.ctx);
   idle = true;
-  await compacted.mock.events.get("agent_settled")?.[0]?.({}, compacted.ctx);
-  const freshContinuation = compacted.mock.sentUserMessages.at(-1)?.text ?? "";
-  assert.equal(compacted.mock.sentUserMessages.length, 3);
-  assert.match(freshContinuation, /pi-goal-continuation/);
-  assert.notEqual(freshContinuation, staleContinuation);
-  assert.equal(
-    compacted.mock.events.get("input")?.[0]?.({ source: "extension", text: freshContinuation }, compacted.ctx),
-    undefined,
-  );
+  await compacted.mock.events.get("agent_settled")?.[0]?.({ aborted: true }, compacted.ctx);
+  assert.equal(lastGoalStatus(compacted.mock), "active");
+  assert.equal(continuationMessages(compacted.mock).length, 2);
+  const freshContinuation = startContinuation(compacted.mock, compacted.ctx);
+  assert.match(freshContinuation.content, /pi-goal-continuation/);
+  assert.notEqual(freshContinuation.details.marker, staleContinuation.details.marker);
+  assert.equal(aborts, 1, "accept the new delivery");
 
   await compacted.mock.events.get("session_compact")?.[0]?.({ reason: "threshold", willRetry: false }, compacted.ctx);
-  assert.equal(compacted.mock.sentUserMessages.length, 3);
+  assert.equal(goalPromptCount(compacted.mock), 3);
 });
 
 test("idle manual compaction defers continuation until Pi clears compaction", async () => {
   const compacted = await startGoalForTest({ isIdle: () => true });
 
   await compacted.mock.events.get("session_compact")?.[0]?.({ reason: "manual", willRetry: false }, compacted.ctx);
-  assert.equal(compacted.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(compacted.mock), 1);
 
   await new Promise((resolve) => setTimeout(resolve, 10));
-  assert.equal(compacted.mock.sentUserMessages.length, 2);
-  assert.match(compacted.mock.sentUserMessages.at(-1)?.text ?? "", /pi-goal-continuation/);
+  assert.equal(compacted.mock.sentUserMessages.length, 1);
+  const continuations = continuationMessages(compacted.mock);
+  assert.equal(continuations.length, 1);
+  assert.match(continuations[0]?.content ?? "", /pi-goal-continuation/);
 });
 
 test("session shutdown cancels a deferred manual-compaction continuation", async () => {
@@ -775,7 +778,7 @@ test("session shutdown cancels a deferred manual-compaction continuation", async
   compacted.mock.events.get("session_shutdown")?.[0]?.({}, compacted.ctx);
   await new Promise((resolve) => setTimeout(resolve, 10));
 
-  assert.equal(compacted.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(compacted.mock), 1);
 });
 
 test("session replacement cancels a deferred manual-compaction continuation", async () => {
@@ -785,7 +788,7 @@ test("session replacement cancels a deferred manual-compaction continuation", as
   await compacted.mock.events.get("session_start")?.[0]?.({}, compacted.ctx);
   await new Promise((resolve) => setTimeout(resolve, 10));
 
-  assert.equal(compacted.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(compacted.mock), 1);
 });
 
 test("explicit pause cancels a deferred manual-compaction continuation", async () => {
@@ -795,7 +798,7 @@ test("explicit pause cancels a deferred manual-compaction continuation", async (
   await compacted.mock.commands.get("goal")?.handler("pause", compacted.ctx);
   await new Promise((resolve) => setTimeout(resolve, 10));
 
-  assert.equal(compacted.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(compacted.mock), 1);
   assert.equal(lastGoalStatus(compacted.mock), "paused");
 });
 

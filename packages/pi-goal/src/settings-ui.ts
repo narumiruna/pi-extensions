@@ -40,7 +40,24 @@ export async function showGoalSettings(
   if (!isMenuCurrent()) return;
   const invalid = runtime.settingsLoadIssue?.kind === "invalid";
   const previewGoalIds = new Map<LimitField, string | null>();
-  type Screen = "settings" | "automatic" | "no-progress" | "wait-deadline" | "invalid";
+  const summaryTemplate = () =>
+    safeTerminalText(runtime.settings.completionSummary.template ?? "Default").replaceAll("\n", " ");
+
+  function saveCompletionSummary(completionSummary: GoalSettings["completionSummary"], message: string) {
+    try {
+      applyGoalSettings(runtime, { ...runtime.settings, completionSummary }, ctx, {
+        save: (settings) => (options.save ?? saveGoalSettings)(settings, settingsPath),
+        applyToActiveGoal: false,
+      });
+      notifyTerminal(ctx.ui, message, "info");
+      return true;
+    } catch (error) {
+      notifySettingsFailure(ctx, settingsPath, error);
+      return false;
+    }
+  }
+
+  type Screen = "settings" | "automatic" | "no-progress" | "wait-deadline" | "summary-template" | "invalid";
   type Action =
     | "open-automatic"
     | "open-no-progress"
@@ -49,7 +66,10 @@ export async function showGoalSettings(
     | "choose-no-progress"
     | "choose-wait-deadline"
     | "set-retry-usage-limits"
-    | "set-rpc";
+    | "set-rpc"
+    | "set-completion-summary"
+    | "open-summary-template"
+    | "choose-summary-template";
   const menu = defineMenu<undefined, Screen, Action, ExtensionCommandContext>({
     start: invalid ? "invalid" : (options.initialScreen ?? "settings"),
     screens: {
@@ -98,6 +118,22 @@ export async function showGoalSettings(
             currentValue: formatWaitDeadline(runtime.settings.defaultWaitDelayMs),
             action: "open-wait-deadline",
           },
+          {
+            id: "completionSummary",
+            label: "Completion summary",
+            description:
+              "Summarize a completed Goal in a separate model run. This can incur charges outside the Goal budget.",
+            currentValue: runtime.settings.completionSummary.enabled ? "On" : "Off",
+            values: ["Off", "On"],
+            action: "set-completion-summary",
+          },
+          {
+            id: "summaryTemplate",
+            label: "Summary template",
+            description: "Use the built-in completion summary template or choose a Markdown file.",
+            currentValue: summaryTemplate(),
+            action: "open-summary-template",
+          },
         ],
       }),
       automatic: () => limitChoiceScreen(runtime, "automaticTurns", "choose-automatic"),
@@ -121,6 +157,19 @@ export async function showGoalSettings(
         ],
         hint: "back",
       }),
+      "summary-template": () => ({
+        kind: "actions",
+        title: "Summary template",
+        lines: [
+          `Current: ${summaryTemplate()}`,
+          "Use an absolute path, a path starting with ~/, or a path relative to the settings file.",
+        ],
+        items: [
+          { id: "custom", label: "Set path…", action: "choose-summary-template" },
+          { id: "default", label: "Reset to default", action: "choose-summary-template" },
+        ],
+        hint: "back",
+      }),
       invalid: () => ({
         kind: "detail",
         title: "Pi Goal Settings · Read only",
@@ -131,6 +180,8 @@ export async function showGoalSettings(
           `Retry usage limits: ${runtime.settings.retryUsageLimits ? "On" : "Off"}`,
           `Managed run RPC: ${runtime.settings.rpc.enabled ? "On" : "Off"}`,
           `Default wait deadline: ${formatWaitDeadline(runtime.settings.defaultWaitDelayMs)}`,
+          `Completion summary: ${runtime.settings.completionSummary.enabled ? "On" : "Off"}`,
+          `Summary template: ${summaryTemplate()}`,
         ],
         hint: "back",
       }),
@@ -200,6 +251,33 @@ export async function showGoalSettings(
           notifySettingsFailure(ctx, settingsPath, error);
           return { kind: "rejected" };
         }
+      },
+      "set-completion-summary": async ({ value }) => {
+        const enabled = value === "On";
+        if (enabled === runtime.settings.completionSummary.enabled) return { kind: "stay" };
+        const saved = saveCompletionSummary(
+          { ...runtime.settings.completionSummary, enabled },
+          `Completion summary: ${value}.`,
+        );
+        return { kind: saved ? "stay" : "rejected" };
+      },
+      "open-summary-template": async () => ({ kind: "to", screen: "summary-template" }),
+      "choose-summary-template": async ({ itemId }) => {
+        if (!isMenuCurrent()) return { kind: "rejected" };
+        let template: string | undefined;
+        if (itemId === "custom") {
+          const raw = await ctx.ui.input("Summary template path (blank for default)", summaryTemplate());
+          if (!isMenuCurrent()) return { kind: "rejected" };
+          if (raw === undefined) return { kind: "back" };
+          template = raw.trim() || undefined;
+        } else if (itemId !== "default") return { kind: "rejected" };
+        const { enabled, template: previous } = runtime.settings.completionSummary;
+        if (template === previous) return { kind: "back" };
+        const saved = saveCompletionSummary(
+          template ? { enabled, template } : { enabled },
+          `Summary template: ${template ?? "Default"}.`,
+        );
+        return { kind: saved ? "back" : "rejected" };
       },
       "set-retry-usage-limits": async ({ value }) => {
         const enabled = value === "On";
@@ -404,7 +482,7 @@ function applyGoalSettingsTransaction(
   } catch (error) {
     const rollbackErrors: unknown[] = [];
     try {
-      if (applyingRuntime) runtime.restoreSettingsApplicationState(snapshot);
+      if (applyingRuntime) runtime.restoreSettingsApplicationState(snapshot, ctx);
       else runtime.settings = structuredClone(snapshot.settings);
     } catch (rollbackError) {
       rollbackErrors.push(rollbackError);

@@ -72,6 +72,47 @@ test("normalizeGoalSettings applies defaults and ignores retired tool visibility
   }
 });
 
+test("completionSummary defaults on for older documents and trims optional template paths", () => {
+  assert.deepEqual(DEFAULT_GOAL_SETTINGS.completionSummary, { enabled: true });
+  assert.deepEqual(normalizeGoalSettings({ retryUsageLimits: true })?.completionSummary, { enabled: true });
+  for (const completionSummary of [{}, { template: "" }, { template: " \t\n" }]) {
+    assert.deepEqual(normalizeGoalSettings({ completionSummary }), DEFAULT_GOAL_SETTINGS);
+  }
+  for (const template of ["~/report.md", "/tmp/report.md", "templates/my report.md"]) {
+    assert.deepEqual(normalizeGoalSettings({ completionSummary: { template: ` ${template} ` } })?.completionSummary, {
+      enabled: true,
+      template,
+    });
+  }
+  assert.deepEqual(normalizeGoalSettings({ completionSummary: { enabled: false, template: " " } })?.completionSummary, {
+    enabled: false,
+  });
+});
+
+test("invalid completionSummary settings block loads and saves without overwriting the file", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "pi-goal-settings-summary-"));
+  t.onTestFinished(() => rm(directory, { recursive: true, force: true }));
+  const settingsPath = join(directory, "pi-goal.json");
+  for (const completionSummary of [
+    null,
+    true,
+    [],
+    { enabled: null },
+    { enabled: "false" },
+    { enabled: 1 },
+    { template: null },
+    { template: false },
+    { template: [] },
+    { template: {} },
+  ]) {
+    const document = JSON.stringify({ completionSummary });
+    writeFileSync(settingsPath, document);
+    assert.equal(readGoalSettings(settingsPath).kind, "invalid");
+    assert.throws(() => saveGoalSettings(DEFAULT_GOAL_SETTINGS, settingsPath), /invalid settings/i);
+    assert.equal(readFileSync(settingsPath, "utf8"), document);
+  }
+});
+
 test("retryUsageLimits accepts only booleans and defaults off for older documents", () => {
   assert.equal(normalizeGoalSettings({})?.retryUsageLimits, false);
   for (const retryUsageLimits of [false, true]) {
@@ -112,17 +153,13 @@ test("default wait deadline round-trips without losing unknown settings", async 
   const settingsPath = join(directory, "pi-goal.json");
   const original = '{"future":"preserve"}\n';
   writeFileSync(settingsPath, original);
-  assert.deepEqual(readGoalSettings(settingsPath), {
-    kind: "loaded",
-    settings: DEFAULT_GOAL_SETTINGS,
-    legacyExperimentalGoals: false,
-  });
+  assert.deepEqual(readGoalSettings(settingsPath), { kind: "loaded", settings: DEFAULT_GOAL_SETTINGS });
   assert.equal(readFileSync(settingsPath, "utf8"), original);
 
   for (const defaultWaitDelayMs of [600_000, null]) {
     const settings = { ...DEFAULT_GOAL_SETTINGS, defaultWaitDelayMs };
     saveGoalSettings(settings, settingsPath);
-    assert.deepEqual(readGoalSettings(settingsPath), { kind: "loaded", settings, legacyExperimentalGoals: false });
+    assert.deepEqual(readGoalSettings(settingsPath), { kind: "loaded", settings });
     assert.deepEqual(JSON.parse(readFileSync(settingsPath, "utf8")), { ...settings, future: "preserve" });
   }
 
@@ -156,10 +193,7 @@ test("saveGoalSettings creates a complete document only on explicit save", async
   const parent = join(directory, "nested");
   const settingsPath = join(parent, "pi-goal.json");
 
-  assert.deepEqual(readGoalSettings(settingsPath), {
-    kind: "missing",
-    legacyExperimentalGoals: false,
-  });
+  assert.deepEqual(readGoalSettings(settingsPath), { kind: "missing" });
   assert.equal(existsSync(parent), false);
 
   saveGoalSettings(DEFAULT_GOAL_SETTINGS, settingsPath);
@@ -179,6 +213,7 @@ test("saveGoalSettings atomically preserves unknown top-level and nested fields"
       toolVisibility: "after-first-goal",
       experimental: { goals: true, futureQueue: "keep" },
       rpc: { enabled: true, futureRpc: "keep" },
+      completionSummary: { futureSummary: { keep: true } },
       retryUsageLimits: false,
       continuationLimits: { automaticTurns: 25, noProgressTurns: 3, futureLimit: 9 },
     }),
@@ -187,6 +222,7 @@ test("saveGoalSettings atomically preserves unknown top-level and nested fields"
   saveGoalSettings(
     {
       rpc: { enabled: false },
+      completionSummary: { enabled: false, template: "  report.md  " },
       retryUsageLimits: true,
       defaultWaitDelayMs: 600_000,
       continuationLimits: { automaticTurns: 40, noProgressTurns: null },
@@ -199,9 +235,20 @@ test("saveGoalSettings atomically preserves unknown top-level and nested fields"
     toolVisibility: "after-first-goal",
     experimental: { goals: true, futureQueue: "keep" },
     rpc: { enabled: false, futureRpc: "keep" },
+    completionSummary: { enabled: false, template: "report.md", futureSummary: { keep: true } },
     retryUsageLimits: true,
     defaultWaitDelayMs: 600_000,
     continuationLimits: { automaticTurns: 40, noProgressTurns: null, futureLimit: 9 },
+  });
+  const loaded = readGoalSettings(settingsPath);
+  assert.equal(loaded.kind, "loaded");
+  assert.deepEqual(loaded.settings.completionSummary, { enabled: false, template: "report.md" });
+  const reset = { ...loaded.settings, completionSummary: { enabled: false } };
+  saveGoalSettings(reset, settingsPath);
+  assert.deepEqual(readGoalSettings(settingsPath), { kind: "loaded", settings: reset });
+  assert.deepEqual(JSON.parse(readFileSync(settingsPath, "utf8")).completionSummary, {
+    enabled: false,
+    futureSummary: { keep: true },
   });
   assert.deepEqual(readdirSync(directory), ["pi-goal.json"]);
 });
@@ -251,7 +298,6 @@ test("retryUsageLimits atomic failures preserve the previous file and allow the 
     assert.deepEqual(readGoalSettings(settingsPath), {
       kind: "loaded",
       settings: { ...DEFAULT_GOAL_SETTINGS, retryUsageLimits: true },
-      legacyExperimentalGoals: false,
     });
     assert.deepEqual(readdirSync(directory), ["pi-goal.json"]);
     saveGoalSettings(next, settingsPath);
@@ -279,22 +325,15 @@ test("invalid retryUsageLimits blocks loads and saves without replacing the docu
   assert.equal(readFileSync(settingsPath, "utf8"), DEFAULT_GOAL_SETTINGS_DOCUMENT);
 });
 
-test("readGoalSettings distinguishes missing, loaded, legacy, malformed, and unreadable files", async (t) => {
+test("readGoalSettings distinguishes missing, loaded, malformed, and unreadable files", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "pi-goal-settings-"));
   t.onTestFinished(() => rm(directory, { recursive: true, force: true }));
   const settingsPath = join(directory, "pi-goal.json");
 
-  assert.deepEqual(readGoalSettings(settingsPath), {
-    kind: "missing",
-    legacyExperimentalGoals: false,
-  });
+  assert.deepEqual(readGoalSettings(settingsPath), { kind: "missing" });
 
   await writeFile(settingsPath, '{"toolVisibility":"after-first-goal","experimental":{"goals":true}}\n', "utf8");
-  assert.deepEqual(readGoalSettings(settingsPath), {
-    kind: "loaded",
-    settings: DEFAULT_GOAL_SETTINGS,
-    legacyExperimentalGoals: true,
-  });
+  assert.deepEqual(readGoalSettings(settingsPath), { kind: "loaded", settings: DEFAULT_GOAL_SETTINGS });
 
   await writeFile(settingsPath, "{invalid", "utf8");
   const malformed = readGoalSettings(settingsPath);

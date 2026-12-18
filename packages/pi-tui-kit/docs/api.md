@@ -6,6 +6,7 @@
 - [Editor status widgets](#-editor-status-widgets)
 - [Bounded frames](#bounded-frames)
 - [Configured keys](#configured-keys)
+- [Bracketed paste](#bracketed-paste)
 - [Complete menu example](#-complete-menu-example)
 - [Standalone interactions](#standalone-tasks)
 - [Full-source document copy](#full-source-document-copy)
@@ -185,6 +186,32 @@ This is configured-key syntax, not raw terminal-event decoding. Use Pi's `matche
 
 Protocol-overlap and global availability helpers remain deferred: arbitrary byte strings accepted by the native matcher are not the same contract as keys a terminal can produce. Each caller retains its blockers, action priority, fallback selection, paste exclusions, and host integration policy. Kit's internal hint filtering is not a public dispatch contract.
 
+## Bracketed paste
+
+Use `createPasteGuard()` from `@narumitw/pi-tui-kit/input-guard` to keep pasted key sequences out of shortcut handling. The entry has no runtime imports. Create one guard per input stream. Call it once for **every** chunk in order, not just candidate shortcuts. Discard it when you remove the listener or replace its owner, even if a paste never ended.
+
+If focus can move between a window and the main editor, classify input in the listener that sees both destinations, even when no focus shortcut is set. Reuse that result in the focused component. A guard that sees only window input can miss a paste marker sent to the editor.
+
+```ts
+import { matchesKey } from "@earendil-works/pi-tui";
+import { createPasteGuard } from "@narumitw/pi-tui-kit/input-guard";
+
+const guard = createPasteGuard();
+const matchesShortcut = (data: string) => guard(data) === "input" && matchesKey(data, "f6");
+```
+
+| Result | Meaning |
+| --- | --- |
+| `"paste"` | The chunk started inside a paste or contained a complete start or end marker, including one completed across chunks. Do not run a shortcut, even for mixed text. |
+| `"prefix"` | The stream ends in a possible marker prefix outside a paste. Defer shortcut matching unless a standalone key takes priority. |
+| `"input"` | Apply the usual key, repeat, release, and focus rules. |
+
+Pi normally delivers one complete bracketed paste. For fragmented input the guard remembers only whether a paste is open and up to five characters of a possible `ESC[200~` or `ESC[201~` marker. The last complete marker sets the state for the next chunk. An unmatched end leaves the guard outside a paste. A lone Escape is indistinguishable from the first byte of a split marker. Callers that use Escape for immediate cancellation can honor it on `"prefix"`, never on `"paste"`.
+
+The guard does not consume, buffer, or replay editor text. Forward the original chunk through the normal input path. For controls such as document search that need text on both sides of a paste, keep the segment-aware parser.
+
+To check a physical terminal, use a disposable session and synthetic text. Paste several lines of Chinese and spaces into the active editor with a floating window open. Check for duplicate or missing text and unexpected focus changes. Press the configured focus key immediately after pasting. In a file review, press Space, paste a search term, then press Escape to leave search. Also try IME input and a standalone Escape in window adjustment mode. Tests inject raw fragments and separately check Pi's `StdinBuffer`; they cannot establish how a particular terminal encodes input. See [coordinated releases](../../../docs/coordinated-releases.md) for the Kit dependency floor and required publication approval.
+
 ## 🧭 Complete menu example
 
 ```ts
@@ -276,7 +303,7 @@ For abort-aware work outside a menu, use `runTask()`.
 TUI mode shows the Kit's Pi-styled cancellable bordered loader; RPC, print, and JSON execute the same task directly.
 The effective cancellation bindings are shown in the loader, and Ctrl+C remains a hard-cancel input when those bindings are remapped.
 The loader rebuilds hint colors after theme invalidation and bounds each line after resize; widths below one cell or non-finite widths produce no rows.
-User cancellation, owner replacement, external component disposal, errors, and successful completion remain distinct typed results.
+User cancellation returns `cancelled`. Owner replacement or host disposal of an active task returns `stale`, even if Pi leaves the dialog promise pending.
 
 ```ts
 import { runTask } from "@narumitw/pi-tui-kit";
@@ -351,11 +378,18 @@ The API uses the same text, code, diff, and Markdown formatter as declarative `r
 Before opening a TUI Markdown review with an enabled top-level Mermaid fence, it awaits Kit's lazy renderer preparation and revalidates the owner signal and generation.
 Mermaid preparation remains internal; callers receive no renderer or component factory.
 
-Set `presentation: "floating"` to open the same review in a centered `FloatingFrame` in TUI mode. The window takes keyboard focus without replacing the editor. In fullscreen, drag the title to move the window or drag its edges to resize it. In regular mode, review with the keyboard; Pi does not route mouse events there. The open window adapts to terminal resize without remounting or clearing a search query. A terminal smaller than 24 columns or 5 rows at opening uses the inline view instead.
+Set `presentation: "floating"` to open the same review in a `FloatingFrame` in TUI mode. The window takes keyboard focus without replacing the editor. When focus can switch to the editor, the initial layout reserves six rows below the window for the editor and footer if space permits. The open window adapts to terminal resize without remounting or clearing a search query. A terminal smaller than 24 columns or 5 rows at opening uses the inline view instead.
+
+- The focused window uses the theme's `accent` border and a bold title. When focus leaves, the border uses `border` and the title returns to regular weight. The title color stays `muted`.
+- There is no default focus shortcut. To opt in, pass a free Pi key identifier such as `focusShortcut: "f6"`. Kit shows the key only if the previous editor is mounted and the key does not conflict with Pi or review controls. The shortcut switches focus between the review and that editor. Switching to the editor restores a maximized window to its normal size. Returning to a minimized review expands it. Inline views ignore `focusShortcut`.
+- In fullscreen, click the editor or review to focus it. Drag the title to move the window or its edges to resize it. Click `−` to minimize, `+` to expand, `□` to maximize, `❐` to restore, or `×` to close with reason `close`. In regular mode, Pi does not route mouse events to the review.
+- When no full-source `copy` action is configured and search is inactive, the Copy binding (normally Ctrl+X) copies Pi's active fullscreen text selection. Pi Files also clips selections to the file window.
 
 The opt-in review accepts viewport keys while focused, including in the inline fallback. Native fullscreen transcript-search activation runs before both presentations. If it conflicts with Ctrl+C, Kit refuses to mount and returns `error`. Change the native search binding or exit fullscreen to open the review.
 
-**Admission exception:** Pi Sync is the only production consumer of `presentation: "floating"`. This is a narrow exception to Kit's default two-consumer rule. The option changes where `runDocumentReview()` displays the document; it keeps the same renderer, typed results, and cancellation and cleanup contract. A Sync-owned wrapper would duplicate those controls or need access to private Kit components. The exception does not admit a separate `DiffViewer` or a general overlay lifecycle API.
+Pi Sync uses `presentation: "floating"` for diffs and Pi Files uses it for project files. Both use the same document renderer, typed results, and cancellation and cleanup contract as inline reviews.
+
+Floating search keeps its query when focus changes. If the host delivers a paste in fragments, switching focus discards unfinished search text. The editor keeps only the text it received before losing focus. Neither view runs the remaining paste fragments as commands. If the host sends the end of an interrupted editor paste and a new paste together, search adds only the new text to the query.
 
 The configured cancel key (Escape by default) and Ctrl+C return typed `cancelled` results with Back and Close reasons, respectively. In active search, the configured search-close key closes only search; Ctrl+C still closes the review. `hint: "close"` also maps the ordinary cancel action to Close. Keyboard input belongs to the focused overlay; closing or aborting the review does not dismiss any other overlay.
 When `confirmation` is omitted, no action can confirm the document; optional Copy stays in the same view.
@@ -516,7 +550,8 @@ const result = await runSecretInput(ctx, {
 if (result.kind === "submitted") await saveCredential(result.value);
 ```
 
-TUI renders one masked, horizontally scrolling draft and supports callback-provided submit, cancel, cursor, deletion, kill/yank, undo, and line-editing bindings, bracketed paste, Kitty printable input, IME focus, and mouse cursor placement.
+TUI renders one masked, horizontally scrolling draft and supports callback-provided submit, cancel, cursor, deletion, kill/yank, undo, and line-editing bindings, bracketed paste, Kitty and xterm `modifyOtherKeys` printable input, IME focus, and mouse cursor placement.
+Each mask represents one grapheme, even when a base letter and its accent arrive separately. Backspace removes the same grapheme before and after cutting and restoring text.
 `required` defaults to `true`; required-empty and pasted-control validation retries in the same component without exposing the value.
 Back and Ctrl+C return distinct `closed` reasons, while owner abort, stale ownership, external disposal, unsupported modes, and failures retain typed results.
 Completion and every exit clear the component's internal references, but the API does not promise secure erasure from the JavaScript runtime.
@@ -567,9 +602,9 @@ The custom editor owns editing and submission keys, including Escape; Ctrl+C rem
 Its `onSubmit` value is authoritative, including intentional whitespace normalization; raw marker decoding still preserves unsafe characters without restoring the pre-submit draft.
 Editing hints defer to the custom editor's keybindings instead of advertising selector cancellation or standard submission keys it may consume.
 The questionnaire does not replace the main editor, alter its draft, or copy its application action handlers.
-Without a custom factory, the existing Editor and cancellation behavior remain unchanged; selector and Review cancellation also remain unchanged.
+Without a custom factory, Pi's `Editor` preserves pasted text, including tabs, when you undo an edit after a validation error.
 Questionnaire-owned editor instances receive focus and optional mouse/key-release input.
-Each later answer or note edit gets a fresh custom editor instance so earlier asynchronous submissions cannot affect it.
+Each new answer or note edit gets a fresh editor so undo history and late submissions cannot cross drafts.
 Retired instances receive any pending owned key releases before their optional `dispose()` method runs; interaction cleanup disposes every remaining instance.
 For release-aware editors, key cycles stay with the editor that received the press across answer/note submission; selector-owned opening releases and repeats are not forwarded.
 RPC preserves the existing sequential `select()` and `editor()` fallback for choices and free-form answers, but does not collect TUI-only notes or show the final review.
@@ -969,7 +1004,7 @@ const markdownReviewScreen = {
 
 Rich Markdown rendering is TUI-only.
 RPC keeps sanitized, bounded source pages, and a host without Pi's public rich-Markdown capability safely displays readable source for unsupported rich elements.
-Omitted `viewportSize` keeps the fixed 14-row TUI viewport, and numeric values remain fixed integers from 1 through 50.
+Omitting `viewportSize` limits the TUI to 14 document rows. A numeric value from 1 through 50 caps the page size even in a compact floating window.
 Set `viewportSize: "adaptive"` to recompute from the live terminal height on every TUI render.
 Adaptive review reserves three terminal rows for Pi-owned UI.
 It keeps the complete frame within `max(1, floor(terminal rows) - 3)` rows and is not capped at the numeric 50-row maximum.
@@ -992,6 +1027,8 @@ Action handlers return one of these results:
 { kind: "rejected", error?: unknown }
 ```
 
+In TUI settings and multi-select screens, Kit saves changes in order. After an accepted save, Kit reloads state and checks the next queued item against the updated screen before calling its handler. If a setting no longer offers the queued value, Kit rejects that change without calling the handler.
+After the queue drains, the first accepted navigation takes precedence over `stay`. Back, Close, or a multi-select action takes precedence over save transitions only if Kit receives it before the first accepted save settles. After that, the screen ignores new input while the remaining saves finish.
 A rejected settings or multi-select action restores the last accepted value.
 Throwing has the same recovery behavior and is routed through `onError`.
 
@@ -1114,11 +1151,72 @@ Import `FloatingFrame` from `@narumitw/pi-tui-kit/floating-frame` (also availabl
 - In Pi fullscreen mode, left-drag any edge or corner to resize the normal window while keeping the opposite edge or corner fixed. On the top row, drag the title text to move and the horizontal border to resize. The bottom-right corner and the cell immediately to its left both resize width and height.
 - A drag captures the pointer sequence but does not request keyboard focus unless `focusOnDrag` is set. Body mouse events use coordinates relative to the frame’s interior. If the body handles a press, its drag and release can arrive outside the interior and have negative or out-of-range coordinates. Pi regular mode leaves mouse handling to the terminal, so interactive consumers need a keyboard path.
 
+To show a vertical scrollbar, return `{ trackRow, trackRows, offset, total, viewport }` from `body.scrollMetrics()` after rendering. `trackRow` is the zero-based first document row in the body and `trackRows` counts the document rows painted. `offset` is the zero-based first visible wrapped line, `total` counts all wrapped lines, and `viewport` is the number of lines that fit. Return `undefined` to omit the bar.
+
+The bar replaces the last inner cell on document rows only when `total > viewport`, `trackRows > 0`, and the interior is at least two columns wide. `styleScrollbarTrack(text)` and `styleScrollbarThumb(text)` default to `styleBorder` and `styleTitle`, respectively. Implement `body.scrollTo(offset)` to let fullscreen users click the track or drag the thumb. The frame consumes scrollbar clicks instead of forwarding them to the body. A vertical drag keeps the grabbed part of the thumb under the pointer until it reaches an end of the track. Dragging horizontally or returning to the starting row preserves the original scroll offset. The right border still resizes the window. Floating reviews retain their line range and keyboard scrolling in both modes.
+
 Pass `controls: { close }` to add minimize, maximize, and close buttons to the title row. The frame calls `close()` on a completed click and leaves overlay cleanup to the caller. Use `controls.styleButton(text)` to style the icons and `controls.enabled(action)` to disable `"minimize"` or `"maximize"` when the consumer cannot offer an input path. Narrow frames give the close button first use of the available cells. With controls enabled, `title(columns)` receives the space left for the title after the buttons.
 
 Use `frame.toggleMinimized()` and `frame.toggleMaximized()` for consumer-owned keyboard shortcuts. Read `frame.mode` to adjust hints for `"normal"`, `"minimized"`, or `"maximized"`. The minimized bar stays at the bottom, retains overlay focus, and gives the hidden body no render or input and a zero-sized viewport. Restore returns to the previous mode without remounting the body. Maximizing fills the available area and preserves the normal window's rectangle for restoration, clamped to the current terminal size. Moving and resizing are limited to normal mode.
 
-BTW and the Kit Showcase use the controls; Plan Mode uses the frame without them for a passive read-only preview. Each consumer owns its visibility and data lifecycle. After building all three packages, run `node test/floating-frame-artifact-smoke.mjs` from the repository root to verify the installed export and both generated floating paths in an isolated test terminal.
+BTW, floating document reviews and the Kit Showcase use the controls. Plan Mode uses the frame without them for a passive read-only preview. Each consumer owns its visibility and data lifecycle.
+
+#### Optional focus styles and keyboard adjustment
+
+The `@narumitw/pi-tui-kit/floating-frame` entry also exports two independent helpers. Neither changes the defaults of `FloatingFrame`.
+
+```ts
+import type { Theme } from "@earendil-works/pi-coding-agent";
+import { matchesKey } from "@earendil-works/pi-tui";
+import {
+  FloatingFrame, floatingFocusStyles, matchFloatingAdjustment, type FloatingFrameOptions,
+} from "@narumitw/pi-tui-kit/floating-frame";
+
+function createWindow(theme: Theme, options: Omit<FloatingFrameOptions, "styleBorder" | "styleTitle">) {
+  const frame: FloatingFrame = new FloatingFrame({
+    ...options,
+    ...floatingFocusStyles(theme, () => frame.focused),
+  });
+  return frame;
+}
+
+// Call only for input that the window owns in adjustment mode.
+function adjust(frame: FloatingFrame, data: string) {
+  const step = matchFloatingAdjustment(data, matchesKey);
+  if (step) frame[step.kind](step.dx, step.dy);
+}
+```
+
+- `floatingFocusStyles(theme, isFocused)` returns only `styleBorder` and `styleTitle`. Each call reads the current focus and theme methods. The border uses `accent` when focused and `border` otherwise. The title uses `muted` and is bold only when focused. BTW and floating document reviews share these styles, not their titles or controls. Plan Mode keeps its own status and adjustment hints.
+- `matchFloatingAdjustment(data, matchesKey, keys?)` uses the caller's Pi TUI matcher. The default keys are `["left", "right", "up", "down"]`. To use WASD instead, pass `["a", "d", "w", "s"]` in that order. The first match wins, checking Shift before the plain key for each direction. The result is `{ kind: "resize" | "move", dx, dy }` for one cell, or `undefined`. The helper does not consume input or change the frame.
+- The caller owns conflicts, repeat and paste handling, adjustment mode, and position storage. [BTW](../../pi-btw/docs/workflows.md) can fall back to WASD; [Plan Mode](../../pi-plan-mode/docs/settings.md) uses arrows only. Files and Sync do not enable keyboard adjustment.
+
+For a physical terminal check, switch between light and dark themes, transfer focus, and narrow the window. Check the border, title weight and buttons, then try Shift+arrow in adjustment mode. Simulated terminals cannot verify local fonts, palettes or key encoding. Follow [coordinated releases](../../../docs/coordinated-releases.md) for dependency floors and Kit-first publication after explicit approval.
+
+After building Kit, BTW and Plan Mode, run `node test/floating-frame-artifact-smoke.mjs` from the repository root to verify the installed exports and both generated floating paths in an isolated test terminal.
+
+### Floating focus
+
+Use `@narumitw/pi-tui-kit/floating-focus` when an overlay and a component underneath it must both accept input. The helper uses Pi TUI, not a second agent runtime. It does not show, hide, or close overlays.
+
+- `isMountedComponent(tui, target)` looks for the exact object under `tui.children`. It follows nested child arrays once per component, including containers from other copies of Pi TUI. It does not test whether the component is an editor or whether it is visible. Plan Mode uses this check alone so its preview stays passive.
+- Call `createFloatingFocus(tui, target, options)` once per window. Capture the return target before opening the window. `options.matchesShortcut(data)` observes each input chunk, including paste markers; use a [paste guard](#bracketed-paste) and reject reserved keys here. Return false for mouse-only switching. A matched shortcut switches only between this pair, not from a third component. Repeats and releases never switch. Use `beforeSwitch(to)` for local size changes.
+- Call `mount(handle)` once from `onHandle`. A successful mount registers one listener without changing the current focus or the overlay options. A missing target or unsupported focus controls return false. Keep the modal fallback in that case. Do not signal that the main editor is ready just because a handle exists.
+- `available()` requires a mounted target and a handle that is not hidden. `owner()` returns `"target"`, `"overlay"`, or `undefined` if neither side can switch. `focus("target")` and `focus("overlay")` only switch from the opposite side. If Pi moves focus directly to the target, `reconcile()` cancels pending overlay focus restoration. The listener does this on input; a component can also queue it after blur.
+- Call `dispose()` on every exit, including cancellation before mount. Repeated disposal is safe. The caller still finishes `ctx.ui.custom()` with `done()`.
+
+BTW sets `nonCapturing` before showing a switchable window and calls `focus("overlay")` after mount. It releases its command when the first page is ready. Document Review starts focused and sets `nonCapturing` on the original live options only after a successful mount. Files can then release the command while the viewer remains open. Sync still awaits the review result to choose Back or Close. Only Review restores a maximized window when switching to the target and expands a minimized window when returning.
+
+#### Checking two floating windows
+
+Use a fresh Pi process after rebuilding Kit. In a disposable agent directory, enable BTW's floating layout and test both opening orders with `/btw side question` (using a local test provider) and `/files open README.md`. Switch to the editor before opening the second window. These shortcuts are examples, not defaults.
+
+| Configuration | Check from the main editor |
+| --- | --- |
+| BTW F6, Files F7 | Each key returns to its own window. Press it again to return to the editor. |
+| Both F6 | One press makes at most one transfer. Close the selected window and check that F6 still reaches the other. |
+
+With identical bindings, listener order can determine which window wins. There is no shared most-recent-window registry across Kit instances. Use different keys for deterministic routing. The bundled runtime test covers both orders with a simulated terminal. On a physical terminal, also click the exposed editor, type with an IME, submit, and verify both windows retain their state. Physical input is not established by the automated checks. Follow [coordinated releases](../../../docs/coordinated-releases.md) for Kit-first publication after explicit approval.
 
 ### Fullscreen terminal handoff
 
@@ -1254,6 +1352,7 @@ Consumer fixtures continue to own domain state, persistence, generation checks, 
 - `createEditorStatusView` — applies session-local manual modes and explicitly armed one-shot compaction; its focused subpath is `editor-status-view`.
 - `createEditorStatusCollection` — holds bounded whole-snapshot items with independent presentation controls; its focused subpath is `editor-status-collection`.
 - `createEditorStatusPublisher`, `createEditorStatusView`, and `createEditorStatusCollection` — optional [owner-local presentation helpers](./editor-status-presentation.md); each has a focused subpath with the corresponding `editor-status-*` name; publication uses only the shared display helpers and Pi TUI at runtime.
+- `floatingFocusStyles()` and `matchFloatingAdjustment()` — optional [floating frame helpers](#optional-focus-styles-and-keyboard-adjustment) exported by `@narumitw/pi-tui-kit/floating-frame` only.
 - `HorizontalRule` — renders a full-width or inset horizontal divider with an optional sanitized and aligned label plus render-time style callbacks.
 - `renderBoundedFrame()` and `BoundedFrameOptions` — frame preformatted rows within explicit width and height budgets, with caller-owned content priorities and no input or lifecycle ownership.
 - `renderBoundedFrameLayout()`, `BoundedFrameLayout`, and `BoundedFrameContentRow` — provide the same frame with original content indexes for caller-owned coordinate mapping.

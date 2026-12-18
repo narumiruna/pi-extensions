@@ -141,6 +141,78 @@ test("selecting or reselecting a settled rule never consumes the current cycle",
   assert.equal(h.view.mode, "compact");
 });
 
+test("a pending idle waiter can separate a provisional start from the first real preparation", async () => {
+  const { view } = harness();
+  const idle = Promise.withResolvers<void>();
+  view.agentStarted();
+  view.setTrigger("settled-cycle", () => idle.promise);
+  idle.resolve();
+  await idle.promise;
+  view.agentStarted();
+  cycle(view);
+  assert.equal(view.mode, "compact");
+  assert.equal(view.trigger, "manual");
+});
+
+for (const timing of ["stub", "throws", "rejects", "after-preparation", "revision", "rearmed", "reset"] as const) {
+  test(`an idle waiter cannot release the current cycle: ${timing}`, async () => {
+    const { view } = harness();
+    const idle = Promise.withResolvers<void>();
+    view.agentStarted();
+    view.setTrigger("settled-cycle", () => {
+      if (timing === "stub") return Promise.resolve();
+      if (timing === "throws") throw new Error("Command no longer active");
+      if (timing === "rejects") return Promise.reject(new Error("Unavailable"));
+      return idle.promise;
+    });
+    if (timing === "after-preparation") view.agentStarted();
+    if (timing === "revision") view.revision("changed");
+    if (timing === "rearmed") {
+      view.setMode("expanded");
+      view.setTrigger("settled-cycle");
+    }
+    if (timing === "reset") {
+      view.reset();
+      view.agentStarted();
+      view.setTrigger("settled-cycle");
+    }
+    idle.resolve();
+    await idle.promise;
+    cycle(view);
+    assert.equal(view.trigger, "settled-cycle");
+    cycle(view);
+    assert.equal(view.mode, "compact");
+  });
+}
+
+test("navigation transfers only reply state for unchanged content, not earlier compaction or idle callbacks", async () => {
+  const { view } = harness();
+  view.revision("one");
+  view.setTrigger("settled-cycle");
+  cycle(view);
+  view.beginNavigation();
+  assert.equal(view.navigationReply(), undefined);
+  const idle = Promise.withResolvers<void>();
+  view.agentStarted();
+  view.setTrigger("settled-cycle", () => idle.promise);
+  const reply = view.navigationReply();
+  assert.ok(reply);
+  view.dispose();
+  const changed = harness().view;
+  changed.revision("two");
+  changed.restoreReply(reply);
+  assert.equal(changed.trigger, "manual");
+  const next = harness().view;
+  next.revision("one");
+  next.restoreReply(reply);
+  idle.resolve();
+  await idle.promise;
+  cycle(next);
+  assert.equal(next.trigger, "settled-cycle");
+  cycle(next);
+  assert.equal(next.mode, "compact");
+});
+
 test("queued consumed messages and retry starts remain one cycle until settlement", () => {
   const h = harness();
   h.view.setTrigger("settled-cycle");

@@ -11,7 +11,9 @@ export interface CommandOptions {
   reload: boolean;
   auto: boolean;
   setup?: string;
+  automaticAction?: "startup-pull" | "startup-sync" | "shutdown-push" | "shutdown-sync";
   automaticFingerprint?: string;
+  startupRetry?: boolean;
   recoveryOnly?: boolean;
   signal?: AbortSignal;
   onCommit?: () => void;

@@ -8,12 +8,15 @@ import type { ActiveGoal } from "../src/persistence.js";
 import { createGoal } from "../src/runtime.js";
 import {
   assistantUsageEntry,
+  continuationMessages,
   DEFAULT_SETTINGS_PATH,
+  goalPromptCount,
   lastGoal,
   registerGoalWithSettingsPath,
   requireGoalTool,
   requireLastGoal,
   settingsPath,
+  startContinuation,
 } from "./support/goal-fixture.js";
 
 const RETRY_MS = 15 * 60 * 1000;
@@ -231,12 +234,12 @@ test.each(cancellationActions)(
       assert.equal(lastGoal(fixture.mock)?.waiting, undefined);
     }
     const entries = fixture.mock.entries.length;
-    const messages = fixture.mock.sentUserMessages.length;
+    const messages = goalPromptCount(fixture.mock);
     usage.resolve(readyUsage(Date.now() + 30_000));
     await vi.advanceTimersByTimeAsync(RETRY_MS * 2);
     await emit(fixture, "agent_settled");
     assert.equal(fixture.mock.entries.length, entries, "late usage completion must not publish stale state");
-    assert.equal(fixture.mock.sentUserMessages.length, messages, "old deadline must not send another prompt");
+    assert.equal(goalPromptCount(fixture.mock), messages, "old deadline must not send another prompt");
   },
 );
 
@@ -249,7 +252,7 @@ test("full abort after agent_end takes precedence over entering quota recovery",
   assert.equal(stored(fixture).status, "paused");
   assert.equal(usage.requests.length, 0);
   await vi.advanceTimersByTimeAsync(RETRY_MS);
-  assert.equal(fixture.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(fixture.mock), 1);
 });
 
 test("late hooks after shutdown do not touch an invalidated context or revive quota recovery", async () => {
@@ -272,7 +275,7 @@ test("late hooks after shutdown do not touch an invalidated context or revive qu
   usage.resolve(readyUsage(Date.now() + 30_000));
   await vi.advanceTimersByTimeAsync(RETRY_MS);
   assert.equal(fixture.mock.entries.length, entries);
-  assert.equal(fixture.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(fixture.mock), 1);
 });
 
 test.each(["pause", "clear", "session replacement", "model change"] as const)(
@@ -288,11 +291,11 @@ test.each(["pause", "clear", "session replacement", "model change"] as const)(
     await cancellation;
     assert.equal(usage.requests[0]?.signal.aborted, true);
     const entries = fixture.mock.entries.length;
-    const messages = fixture.mock.sentUserMessages.length;
+    const messages = goalPromptCount(fixture.mock);
     usage.resolve(readyUsage(Date.now() + 30_000));
     await vi.advanceTimersByTimeAsync(RETRY_MS);
     assert.equal(fixture.mock.entries.length, entries);
-    assert.equal(fixture.mock.sentUserMessages.length, messages);
+    assert.equal(goalPromptCount(fixture.mock), messages);
   },
 );
 
@@ -308,9 +311,10 @@ test("a usage query timeout releases service work but preserves the original fal
   assert.deepEqual(stored(fixture).waiting, waiting.waiting);
   usage.resolve(readyUsage(Date.now() + 30_000));
   await vi.advanceTimersByTimeAsync(RETRY_MS - 15_001);
-  assert.equal(fixture.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(fixture.mock), 1);
   await vi.advanceTimersByTimeAsync(1);
-  assert.equal(fixture.mock.sentUserMessages.length, 2);
+  assert.equal(continuationMessages(fixture.mock).length, 1);
+  assert.equal(fixture.mock.sentUserMessages.length, 1);
 });
 
 test("changing session ID on the same manager rejects an in-flight reset result", async () => {
@@ -344,11 +348,12 @@ test("a usable reset hint updates only the persisted deadline and dispatches exa
     "raw reports must not be persisted",
   );
   await vi.advanceTimersByTimeAsync(44_999);
-  assert.equal(fixture.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(fixture.mock), 1);
   await vi.advanceTimersByTimeAsync(1);
   await emit(fixture, "agent_settled");
   await emit(fixture, "agent_settled");
-  assert.equal(fixture.mock.sentUserMessages.length, 2);
+  assert.equal(continuationMessages(fixture.mock).length, 1);
+  assert.equal(fixture.mock.sentUserMessages.length, 1);
   assert.equal(stored(fixture).id, id);
 });
 
@@ -370,9 +375,10 @@ test("reload retains the exact hinted deadline, safety counters, tokens, and qui
   assert.equal(stored(restored).automaticModelTurns, snapshot.automaticModelTurns);
   assert.equal(stored(restored).tokensUsed, snapshot.tokensUsed);
   await vi.advanceTimersByTimeAsync(RETRY_MS * 2 - 1);
-  assert.equal(restored.mock.sentUserMessages.length, 0);
+  assert.equal(goalPromptCount(restored.mock), 0);
   await vi.advanceTimersByTimeAsync(1);
-  assert.equal(restored.mock.sentUserMessages.length, 1);
+  assert.equal(continuationMessages(restored.mock).length, 1);
+  assert.equal(restored.mock.sentUserMessages.length, 0);
   assert.equal(stored(restored).id, snapshot.id);
   assert.equal(stored(restored).timeUsedSeconds, snapshot.timeUsedSeconds);
 });
@@ -404,14 +410,15 @@ test.each(["idle", "busy", "pending"] as const)(
       snapshot.waiting.resumeAt,
       "restore must not clamp overdue deadlines",
     );
-    assert.equal(fixture.mock.sentUserMessages.length, 0, "restore must not dispatch synchronously");
+    assert.equal(goalPromptCount(fixture.mock), 0, "restore must not dispatch synchronously");
     await vi.advanceTimersByTimeAsync(0);
-    assert.equal(fixture.mock.sentUserMessages.length, mode === "idle" ? 1 : 0);
+    assert.equal(goalPromptCount(fixture.mock), mode === "idle" ? 1 : 0);
     idle = true;
     pending = false;
     await emit(fixture, "agent_settled");
     await emit(fixture, "agent_settled");
-    assert.equal(fixture.mock.sentUserMessages.length, 1);
+    assert.equal(continuationMessages(fixture.mock).length, 1);
+    assert.equal(fixture.mock.sentUserMessages.length, 0);
     assert.equal(stored(fixture).id, snapshot.id);
   },
 );
@@ -442,8 +449,10 @@ test("fork reconstruction uses the active branch, not a later wait from another 
   assert.equal(stored(fixture).toolFreeRepeatCount, 2);
   assert.equal(stored(fixture).tokensUsed, 7);
   await vi.advanceTimersByTimeAsync(RETRY_MS);
-  assert.equal(fixture.mock.sentUserMessages.length, 1);
-  assert.match(fixture.mock.sentUserMessages[0]?.text ?? "", /chosen-goal/);
+  assert.equal(fixture.mock.sentUserMessages.length, 0);
+  const continuations = continuationMessages(fixture.mock);
+  assert.equal(continuations.length, 1);
+  assert.match(continuations[0]?.content ?? "", /chosen-goal/);
 });
 
 test.each(["model", "provider", "api"] as const)(
@@ -456,7 +465,7 @@ test.each(["model", "provider", "api"] as const)(
     assert.equal(stored(fixture).id, snapshot.id);
     assert.equal(stored(fixture).waiting, undefined);
     await vi.advanceTimersByTimeAsync(RETRY_MS);
-    assert.equal(fixture.mock.sentUserMessages.length, 0);
+    assert.equal(goalPromptCount(fixture.mock), 0);
   },
 );
 
@@ -477,7 +486,7 @@ test.each([
     assert.equal(stored(fixture).id, snapshot.id);
     assert.equal(stored(fixture).waiting, undefined);
     await vi.advanceTimersByTimeAsync(RETRY_MS);
-    assert.equal(fixture.mock.sentUserMessages.length, 0);
+    assert.equal(goalPromptCount(fixture.mock), 0);
   },
 );
 
@@ -488,7 +497,7 @@ test("removing a required Goal helper before the deadline pauses instead of retr
   await vi.advanceTimersByTimeAsync(RETRY_MS);
   assert.equal(stored(fixture).status, "paused");
   assert.equal(stored(fixture).waiting, undefined);
-  assert.equal(fixture.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(fixture.mock), 1);
 });
 
 test("newly recorded usage exhausts the budget during a wait and cancels the pending read", async () => {
@@ -505,10 +514,10 @@ test("newly recorded usage exhausts the budget during a wait and cancels the pen
   assert.equal(stored(fixture).status, "budget_limited");
   assert.equal(stored(fixture).tokensUsed, 10);
   assert.equal(usage.requests[0]?.signal.aborted, true);
-  const messages = fixture.mock.sentUserMessages.length;
+  const messages = goalPromptCount(fixture.mock);
   usage.resolve(readyUsage(Date.now() + 30_000));
   await vi.advanceTimersByTimeAsync(RETRY_MS);
-  assert.equal(fixture.mock.sentUserMessages.length, messages);
+  assert.equal(goalPromptCount(fixture.mock), messages);
 });
 
 test.each(["text", "tool attempted", "earlier response"] as const)(
@@ -517,7 +526,7 @@ test.each(["text", "tool attempted", "earlier response"] as const)(
     const fixture = await start();
     await finish(fixture);
     await vi.advanceTimersByTimeAsync(RETRY_MS);
-    await begin(fixture);
+    startContinuation(fixture.mock, fixture.ctx);
     const before = stored(fixture).automaticModelTurns;
     if (work === "tool attempted")
       await emit(fixture, "tool_call", { toolName: "read", toolCallId: "partial-read", input: {} });
@@ -541,8 +550,9 @@ test.each(["text", "tool attempted", "earlier response"] as const)(
 test("a quota error on an ordinary automatic request still consumes its work allowance", async () => {
   const fixture = await start();
   await finish(fixture, response(null, [{ type: "text", text: "Initial progress" }]));
-  assert.equal(fixture.mock.sentUserMessages.length, 2);
-  await begin(fixture);
+  assert.equal(continuationMessages(fixture.mock).length, 1);
+  assert.equal(fixture.mock.sentUserMessages.length, 1);
+  startContinuation(fixture.mock, fixture.ctx);
   await finish(fixture);
   assert.equal(stored(fixture).automaticModelTurns, 1);
   assert.ok(stored(fixture).waiting?.usageLimit);
@@ -552,7 +562,7 @@ test("native retry responses retain ordinary accounting after a scheduled recove
   const fixture = await start();
   await finish(fixture);
   await vi.advanceTimersByTimeAsync(RETRY_MS);
-  await begin(fixture);
+  startContinuation(fixture.mock, fixture.ctx);
   await finish(fixture, response("HTTP 524: upstream timeout"), false);
   assert.equal(stored(fixture).automaticModelTurns, 1);
   assert.equal(stored(fixture).waiting, undefined);
@@ -574,7 +584,7 @@ test("default-off restore stops tagged recovery without sending a prompt or rota
   assert.equal(stored(fixture).id, snapshot.id);
   assert.equal(stored(fixture).waiting, undefined);
   await vi.advanceTimersByTimeAsync(RETRY_MS);
-  assert.equal(fixture.mock.sentUserMessages.length, 0);
+  assert.equal(goalPromptCount(fixture.mock), 0);
 });
 
 test("a managed run stays active across repeated quota waits and emits only one cancellation terminal", async () => {
@@ -593,7 +603,7 @@ test("a managed run stays active across repeated quota waits and emits only one 
       ["active"],
     );
     await vi.advanceTimersByTimeAsync(RETRY_MS);
-    await begin(fixture);
+    startContinuation(fixture.mock, fixture.ctx);
   }
   await finish(fixture);
   fixture.mock.eventBus.emit("pi-goal:cancel", { runId: "quota-run" });
@@ -604,7 +614,8 @@ test("a managed run stays active across repeated quota waits and emits only one 
     ["active", "paused"],
   );
   assert.equal(stored(fixture).status, "paused");
-  assert.equal(fixture.mock.sentUserMessages.length, 3);
+  assert.equal(continuationMessages(fixture.mock).length, 2);
+  assert.equal(fixture.mock.sentUserMessages.length, 1);
 });
 
 test("a changed session ID on the same manager invalidates its old quota timer without session_start", async () => {
@@ -615,13 +626,9 @@ test("a changed session ID on the same manager invalidates its old quota timer w
   await finish(fixture);
   sessionId = "timer-replacement-session";
   await vi.advanceTimersByTimeAsync(RETRY_MS);
-  assert.equal(
-    fixture.mock.sentUserMessages.length,
-    1,
-    "old session timer must not deliver into the replacement session",
-  );
+  assert.equal(goalPromptCount(fixture.mock), 1, "old session timer must not deliver into the replacement session");
   await emit(fixture, "agent_settled");
-  assert.equal(fixture.mock.sentUserMessages.length, 1, "settlement must enforce the same session boundary as timers");
+  assert.equal(goalPromptCount(fixture.mock), 1, "settlement must enforce the same session boundary as timers");
 });
 
 test.each([false, true])(
@@ -630,12 +637,14 @@ test.each([false, true])(
     const fixture = await start();
     await finish(fixture);
     const before = structuredClone(stored(fixture));
-    const send = fixture.mock.rawPi.sendUserMessage.bind(fixture.mock.rawPi);
+    const send = fixture.mock.rawPi.sendMessage.bind(fixture.mock.rawPi);
     let attempts = 0;
-    fixture.mock.rawPi.sendUserMessage = (...args) => {
-      attempts++;
-      if (attempts === 1 || bothFail) throw new Error("recovery delivery failed");
-      send(...args);
+    fixture.mock.rawPi.sendMessage = (message, options) => {
+      if ((message as { customType?: string }).customType === "pi-goal-continuation") {
+        attempts++;
+        if (attempts === 1 || bothFail) throw new Error("recovery delivery failed");
+      }
+      send(message, options);
     };
     await vi.advanceTimersByTimeAsync(RETRY_MS);
     assert.equal(attempts, 1);
@@ -649,8 +658,10 @@ test.each([false, true])(
       await emit(fixture, "agent_settled");
       await vi.advanceTimersByTimeAsync(RETRY_MS);
       assert.equal(attempts, 2, "delivery failure must not create an unbounded retry loop");
+      assert.equal(goalPromptCount(fixture.mock), 1);
     } else {
-      await begin(fixture);
+      assert.equal(fixture.mock.sentUserMessages.length, 1);
+      startContinuation(fixture.mock, fixture.ctx);
       await finish(fixture);
       assert.equal(
         stored(fixture).automaticModelTurns,
@@ -665,7 +676,9 @@ test.each([false, true])(
 test("a failed recovery delivery cannot resurrect a synchronously cleared Goal", async () => {
   const fixture = await start();
   await finish(fixture);
-  fixture.mock.rawPi.sendUserMessage = () => {
+  const send = fixture.mock.rawPi.sendMessage.bind(fixture.mock.rawPi);
+  fixture.mock.rawPi.sendMessage = (message, options) => {
+    if ((message as { customType?: string }).customType !== "pi-goal-continuation") return send(message, options);
     void fixture.mock.commands.get("goal")?.handler("clear", fixture.ctx);
     throw new Error("obsolete delivery failed");
   };
@@ -675,7 +688,7 @@ test("a failed recovery delivery cannot resurrect a synchronously cleared Goal",
   await vi.advanceTimersByTimeAsync(RETRY_MS);
   await emit(fixture, "agent_settled");
   assert.equal(fixture.mock.entries.length, entries);
-  assert.equal(fixture.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(fixture.mock), 1);
 });
 
 test("quota recovery preserves a preexisting no-progress epoch and successful empty work still reaches its guard", async () => {
@@ -687,13 +700,13 @@ test("quota recovery preserves a preexisting no-progress epoch and successful em
   });
   const fixture = await initialize({}, [stateEntry(snapshot)]);
   await vi.advanceTimersByTimeAsync(RETRY_MS);
-  await begin(fixture);
+  startContinuation(fixture.mock, fixture.ctx);
   await finish(fixture);
   assert.equal(stored(fixture).automaticModelTurns, 4);
   assert.equal(stored(fixture).toolFreeRepeatCount, 2);
   assert.equal(stored(fixture).lastToolFreeOutputFingerprint, fingerprint);
   await vi.advanceTimersByTimeAsync(RETRY_MS);
-  await begin(fixture);
+  startContinuation(fixture.mock, fixture.ctx);
   await finish(fixture, response(null));
   assert.equal(stored(fixture).status, "paused");
   assert.equal(stored(fixture).automaticModelTurns, 5);
@@ -710,7 +723,7 @@ test("completion after a managed quota recovery emits complete without an interm
   await begin(fixture);
   await finish(fixture);
   await vi.advanceTimersByTimeAsync(RETRY_MS);
-  await begin(fixture);
+  startContinuation(fixture.mock, fixture.ctx);
   await requireGoalTool(fixture.mock, "goal_complete").execute(
     "complete-after-quota-reset",
     { goal_id: stored(fixture).id, summary: "All objective requirements are complete and verified." },
@@ -725,7 +738,7 @@ test("completion after a managed quota recovery emits complete without an interm
     events.filter((event) => event.type === "state").map((event) => event.status),
     ["active", "complete"],
   );
-  assert.equal(fixture.mock.sentUserMessages.length, 2);
+  assert.equal(goalPromptCount(fixture.mock), 2);
 });
 
 test("a cancellation event listener can start a successor without an obsolete recovery callback modifying it", async () => {
@@ -747,12 +760,12 @@ test("a cancellation event listener can start a successor without an obsolete re
   assert.equal(successor, true);
   assert.equal(stored(fixture).text, "successor objective");
   const successorId = stored(fixture).id;
-  const messages = fixture.mock.sentUserMessages.length;
+  const messages = goalPromptCount(fixture.mock);
   usage.resolve(readyUsage(Date.now() + 30_000));
   await vi.advanceTimersByTimeAsync(RETRY_MS);
   assert.equal(stored(fixture).id, successorId);
   assert.equal(stored(fixture).waiting, undefined);
-  assert.equal(fixture.mock.sentUserMessages.length, messages);
+  assert.equal(goalPromptCount(fixture.mock), messages);
 });
 
 test("failed reset-hint publication keeps the original fallback deadline and owned timer", async () => {
@@ -776,7 +789,8 @@ test("failed reset-hint publication keeps the original fallback deadline and own
   assert.equal(failed, true);
   assert.deepEqual(stored(fixture).waiting, original);
   await vi.advanceTimersByTimeAsync(RETRY_MS);
-  assert.equal(fixture.mock.sentUserMessages.length, 2);
+  assert.equal(continuationMessages(fixture.mock).length, 1);
+  assert.equal(fixture.mock.sentUserMessages.length, 1);
 });
 
 test.each(["queued", "running"] as const)("model changes cancel a %s recovery request", async (phase) => {
@@ -784,28 +798,23 @@ test.each(["queued", "running"] as const)("model changes cancel a %s recovery re
   await finish(fixture);
   const id = stored(fixture).id;
   await vi.advanceTimersByTimeAsync(RETRY_MS);
-  if (phase === "running") await begin(fixture);
   let aborts = 0;
   fixture.ctx.abort = () => {
     aborts++;
   };
+  if (phase === "running") startContinuation(fixture.mock, fixture.ctx);
+  assert.equal(aborts, 0);
   Object.assign(fixture.ctx, { model: { ...MODEL, id: "replacement-model" } });
   await emit(fixture, "model_select");
   assert.equal(stored(fixture).status, "usage_limited");
   assert.equal(stored(fixture).id, id);
   assert.equal(aborts, phase === "running" ? 1 : 0);
   if (phase === "queued") {
-    assert.deepEqual(
-      await emit(fixture, "input", {
-        source: "extension",
-        text: fixture.mock.sentUserMessages.at(-1)?.text,
-        streamingBehavior: "followUp",
-      }),
-      { action: "handled" },
-    );
+    startContinuation(fixture.mock, fixture.ctx);
+    assert.equal(aborts, 1, "the old model's queued recovery must be rejected on delivery");
   }
   await vi.advanceTimersByTimeAsync(RETRY_MS);
-  assert.equal(fixture.mock.sentUserMessages.length, 2);
+  assert.equal(goalPromptCount(fixture.mock), 2);
 });
 
 test.each(["initial", "scheduled", "native"] as const)(
@@ -815,7 +824,7 @@ test.each(["initial", "scheduled", "native"] as const)(
     if (phase === "scheduled") {
       await finish(fixture);
       await vi.advanceTimersByTimeAsync(RETRY_MS);
-      await begin(fixture);
+      startContinuation(fixture.mock, fixture.ctx);
     }
     await finish(fixture, response(phase === "native" ? "Usage limit reached: HTTP 429" : QUOTA_ERROR), false);
     if (phase === "native") await emit(fixture, "agent_start");

@@ -16,6 +16,7 @@ import type { FileQuoteExplorer, FileQuoteExplorerResult } from "./file-context-
 import type { FileContextMenuQuote, FileContextMenuState } from "./file-context-menu.js";
 import {
   awaitFileContextSettingsWrites,
+  type FileContextSettings,
   fileContextSettingsPath,
   type LoadedFileContextSettings,
   loadFileContextSettings,
@@ -46,7 +47,12 @@ export interface ContextService {
   review(ctx: ExtensionCommandContext): Promise<void>;
   browse(ctx: ExtensionContext): Promise<void>;
   getState(ctx: ExtensionContext): FileContextMenuState;
-  saveShortcut(ctx: ExtensionContext, shortcut: KeyId | null, signal: AbortSignal): Promise<void>;
+  saveShortcut(
+    ctx: ExtensionContext,
+    shortcut: KeyId | null,
+    signal: AbortSignal,
+    field?: keyof FileContextSettings,
+  ): Promise<void>;
   signal(ctx: ExtensionContext): AbortSignal;
 }
 interface ContextOwner {
@@ -333,17 +339,19 @@ export async function registerFileContext(
       getState: () => ({
         quotes: pendingQuotes.map(menuQuote),
         shortcut: loadedSettings.settings.openShortcut,
+        focusShortcut: loadedSettings.settings.focusShortcut ?? null,
         maximumQuotes: MAX_PENDING_QUOTES,
         maximumBytes: MAX_PENDING_QUOTE_BYTES,
         totalBytes: pendingQuotes.reduce((total, item) => total + Buffer.byteLength(item.quote.text, "utf8"), 0),
         settingsPath,
         settingsInvalidReason: loadedSettings.invalidReason,
       }),
-      saveShortcut: async (ctx, shortcut, signal) => {
-        if (pendingQuotes.length) throw new Error("Submit or remove selected context before changing the shortcut");
+      saveShortcut: async (ctx, shortcut, signal, field = "openShortcut") => {
+        if (field === "openShortcut" && pendingQuotes.length)
+          throw new Error("Submit or remove selected context before changing the shortcut");
         const operation = AbortSignal.any([signal, sessionController.signal, ...(ctx.signal ? [ctx.signal] : [])]);
         operation.throwIfAborted();
-        const saved = await updateSettings(shortcut, { settingsPath, signal: operation });
+        const saved = await updateSettings(shortcut, { field, settingsPath, signal: operation });
         if (!isCurrentSession(activeSessionManager, sessionGeneration) || operation.aborted) return;
         loadedSettings = { settings: saved };
       },
@@ -380,7 +388,7 @@ export async function registerFileContext(
     review: (ctx) => requireOwner(ctx).review(ctx),
     browse: (ctx) => requireOwner(ctx).browse(ctx),
     getState: (ctx) => requireOwner(ctx).getState(),
-    saveShortcut: (ctx, shortcut, signal) => requireOwner(ctx).saveShortcut(ctx, shortcut, signal),
+    saveShortcut: (ctx, shortcut, signal, field) => requireOwner(ctx).saveShortcut(ctx, shortcut, signal, field),
     signal: (ctx) => requireOwner(ctx).controller.signal,
   };
   if (initialSettings.settings.openShortcut) {

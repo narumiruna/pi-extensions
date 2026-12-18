@@ -14,13 +14,15 @@ import {
   setupSwitchActionLabel,
 } from "../sync/setup-switch.js";
 import { captureMutationOwner } from "../sync/sync-local.js";
+import { lifecycleDetails } from "./automatic-sync-summary.js";
 import type { RunRoute } from "./cancellable-operation.js";
 import { directoryScopeSummary, showExcludedPaths } from "./excluded-paths-ui.js";
+import { editLifecycleAction, lifecycleRows } from "./lifecycle-settings.js";
 import { dispatchManagerResult } from "./manager-result-dispatcher.js";
 import { boundedSettingsUI } from "./settings-frame.js";
 import { showEditSyncSetupStorage, showSyncSetupManager } from "./setup/setup-actions.js";
 import { showStorageConnections } from "./storage-connections-ui.js";
-import { AUTOMATIC_SYNC_DESCRIPTION, STARTUP_TRANSFER_DESCRIPTION, startupTransferSummary } from "./sync-behavior.js";
+import { LIFECYCLE_COMPATIBILITY } from "./sync-behavior.js";
 import { configureSyncStatus } from "./sync-status.js";
 import { safeTerminalText } from "./terminal-text.js";
 
@@ -82,8 +84,11 @@ export async function showSyncSettings(
           : `Edit pi-sync settings manually: ${safeTerminalText(settingsPath)}`,
         ...(config
           ? [
+              ...lifecycleDetails(config),
+              "Choose an action in /sync → Settings in TUI mode to save it immediately. For manual setup, set sync.onStartup (off, check, pull, sync) and sync.onShutdown (off, push, sync) together. Remove sync.automatic and sync.automaticTransfer from this setup. Shutdown then applies only on quit, even without sessions.",
+              LIFECYCLE_COMPATIBILITY,
               "In the active entry in syncSetups, set sync.maxFileSizeMiB or sync.maxDirectorySizeMiB to a positive whole number of MiB with a safe byte count. Remove a field to turn that limit Off.",
-              "A limit requires settings version 9. Upgrade all Pi Sync clients and daemons that share this agent directory before enabling a limit. Keep version 9 even if both limits are later Off.",
+              "A limit requires settings version 9 or later. Upgrade all Pi Sync clients and daemons that share this agent directory before enabling a limit. Do not downgrade when both limits are Off.",
             ]
           : []),
         ...(config?.scope === "agent-directory" ? directoryScopeSummary(config) : []),
@@ -123,8 +128,8 @@ export async function showSyncSettings(
   const setupName = initial.setupName;
   type Action =
     | TransferSizeLimit["field"]
-    | "automatic"
-    | "automatic-transfer"
+    | "onStartup"
+    | "onShutdown"
     | "merge-settings"
     | "local-fields"
     | "content-policy"
@@ -231,22 +236,7 @@ export async function showSyncSettings(
             currentValue: "Open",
             action: "connections",
           },
-          {
-            id: "automatic",
-            label: "Automatic sync",
-            description: AUTOMATIC_SYNC_DESCRIPTION,
-            currentValue: state.automatic ? "On" : "Off",
-            values: ["On", "Off"],
-            action: "automatic",
-          },
-          {
-            id: "automaticTransfer",
-            label: "Startup transfer",
-            description: `${STARTUP_TRANSFER_DESCRIPTION} Saved preference and requirements: ${startupTransferSummary(state)}.`,
-            currentValue: state.automaticTransfer ? "On" : "Off",
-            values: ["On", "Off"],
-            action: "automatic-transfer",
-          },
+          ...lifecycleRows(state),
           {
             id: "onSwitch",
             label: "On setup switch",
@@ -448,37 +438,8 @@ export async function showSyncSettings(
           return { kind: "rejected" };
         }
       },
-      automatic: async ({ value, signal: actionSignal }) => {
-        const automatic = value === "On";
-        const mutationSignal = signal ? AbortSignal.any([signal, actionSignal]) : actionSignal;
-        try {
-          const latest = await loadSettingsConfig(setupName);
-          if (mutationSignal.aborted) return { kind: "rejected" };
-          if (latest.automatic === automatic) return { kind: "stay" };
-          await updateSyncSetup(setupName, (setup) => ({ ...setup, sync: { ...setup.sync, automatic } }), {
-            signal: mutationSignal,
-          });
-          if (mutationSignal.aborted) return { kind: "rejected" };
-          return { kind: "stay" };
-        } catch (error) {
-          if (!mutationSignal.aborted) notifySaveFailure(ctx, error);
-          return { kind: "rejected" };
-        }
-      },
-      "automatic-transfer": async ({ value, signal: actionSignal }) => {
-        const automaticTransfer = value === "On";
-        const mutationSignal = signal ? AbortSignal.any([signal, actionSignal]) : actionSignal;
-        try {
-          await updateSyncSetup(setupName, (setup) => ({ ...setup, sync: { ...setup.sync, automaticTransfer } }), {
-            signal: mutationSignal,
-          });
-          if (mutationSignal.aborted) return { kind: "rejected" };
-          return { kind: "stay" };
-        } catch (error) {
-          if (!mutationSignal.aborted) notifySaveFailure(ctx, error);
-          return { kind: "rejected" };
-        }
-      },
+      onStartup: lifecycleAction("onStartup"),
+      onShutdown: lifecycleAction("onShutdown"),
       "skip-secret-scan": async ({ value, signal: actionSignal }) => {
         const skipSecretScan = value === "On";
         const mutationSignal = signal ? AbortSignal.any([signal, actionSignal]) : actionSignal;
@@ -565,15 +526,7 @@ export async function showSyncSettings(
       },
     },
   });
-  for (const id of [
-    "automatic",
-    "automatic-transfer",
-    "merge-settings",
-    "skip-secret-scan",
-    "show-status",
-    "debug",
-    "on-switch",
-  ] as const) {
+  for (const id of ["merge-settings", "skip-secret-scan", "show-status", "debug", "on-switch"] as const) {
     const save = menu.actions[id];
     menu.actions[id] = async (action) => {
       const validate = captureMutationOwner(ctx, action.signal);
@@ -587,8 +540,6 @@ export async function showSyncSettings(
         const enabled = value === "On";
         const setup = safeTerminalText(setupName);
         const message = {
-          automatic: `Automatic sync for “${setup}”: ${value}.${enabled ? " New startup checks begin next session." : ""}`,
-          "automatic-transfer": `Startup transfer for “${setup}”: ${value}.${enabled ? " Applies at the next session start." : ""}`,
           "merge-settings": `Merge settings fields for “${setup}”: ${value}. Applies to subsequent sync operations.`,
           "skip-secret-scan": `Secret scan ${enabled ? "disabled" : "enabled"} for subsequent pushes in all setups.`,
           "show-status": `Show sync status: ${value}. Applies immediately to all setups.`,
@@ -598,6 +549,17 @@ export async function showSyncSettings(
         ctx.ui.notify(`Saved. ${message}`, "info");
       }
       return result;
+    };
+  }
+  function lifecycleAction(field: "onStartup" | "onShutdown") {
+    return async ({ state, signal: actionSignal }: { state: SettingsState; signal: AbortSignal }) => {
+      const editorSignal = signal ? AbortSignal.any([signal, actionSignal]) : actionSignal;
+      try {
+        await editLifecycleAction(ctx, state, field, editorSignal);
+      } catch (error) {
+        if (!editorSignal.aborted && isCurrent()) notifySaveFailure(ctx, error);
+      }
+      return resumeSettings(editorSignal);
     };
   }
   function transferSizeLimitAction({ field, label }: TransferSizeLimit) {

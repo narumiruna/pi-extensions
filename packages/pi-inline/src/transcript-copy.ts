@@ -9,6 +9,7 @@ import {
   type TuiAltScreen,
   visibleWidth,
 } from "@earendil-works/pi-tui";
+import { showFileActionMenu } from "./file-action-menu.js";
 import {
   type CodeBlockCopyButtonPosition,
   type CodeBlockCopyMode,
@@ -97,7 +98,9 @@ export function createTranscriptCopy(
   codeBlockIndent: string | undefined,
   write: (text: string) => Promise<void>,
   notify: (success: boolean, kind: CopyKind) => void,
+  getViewer?: (href: string) => (() => void) | undefined,
 ) {
+  let menu: ReturnType<typeof showFileActionMenu>;
   const key = randomBytes(32);
   const sources = new Map<string, string>();
   const paths = new Map<string, { href: string; icon: string }>();
@@ -117,9 +120,14 @@ export function createTranscriptCopy(
     pending = undefined;
   }
 
+  function dismissMenu() {
+    clearGesture();
+    menu?.dismiss();
+  }
+
   function resetLayout(): void {
     generation++;
-    clearGesture();
+    dismissMenu();
     sources.clear();
     paths.clear();
     if (!disposed && fullscreen(tui)) {
@@ -234,11 +242,11 @@ export function createTranscriptCopy(
     return output;
   }
 
-  function target(x: number, y: number) {
+  function target(x: number, y: number, allowOverlay = false) {
     const viewport = fullscreen(tui);
     if (
       !viewport ||
-      viewport.hasOverlay() ||
+      (!allowOverlay && viewport.hasOverlay()) ||
       x < 0 ||
       y < 0 ||
       x >= viewport.terminal.columns ||
@@ -256,7 +264,15 @@ export function createTranscriptCopy(
         x < start + visibleWidth(path.icon) &&
         stripTerminalSequences(line.slice(match.index + match[0].length)).startsWith(path.icon)
       )
-        return { text: path.href, viewport, id: `path:${match[1]}:${location}`, kind: "path" as const, delayed: false };
+        return {
+          text: path.href,
+          icon: path.icon,
+          col: start,
+          viewport,
+          id: `path:${match[1]}:${start}:${location}`,
+          kind: "path" as const,
+          delayed: false,
+        };
     }
     if (mode === "off") return;
     const match = MARKER.exec(line);
@@ -297,6 +313,10 @@ export function createTranscriptCopy(
   function observe(input: string): void {
     if (disposed) return;
     const mouse = input.startsWith(SGR) ? input.slice(SGR.length) : "";
+    if (menu) {
+      menu.observe(mouse);
+      return;
+    }
     if (pending !== undefined && POINTER_MOTION.test(mouse)) return;
     const report = PRIMARY.exec(mouse);
     if (!report || (report[1] === "3" && report[4] !== "m")) {
@@ -317,8 +337,20 @@ export function createTranscriptCopy(
     const activate = () => {
       pending = undefined;
       const fresh = target(x, y);
-      if (!disposed && fresh?.id === original && !fresh.viewport.hasActiveSelection())
-        void copy(fresh.text, fresh.kind);
+      if (disposed || !fresh || fresh.id !== original || fresh.viewport.hasActiveSelection()) return;
+      const open = fresh.kind === "path" && fresh.icon === "📄" && getViewer?.(fresh.text);
+      if (!open) return void copy(fresh.text, fresh.kind);
+      const renderer = fresh.viewport.valueOf();
+      menu = showFileActionMenu(fresh.viewport, theme, {
+        col: fresh.col,
+        row: y,
+        copy: () => void copy(fresh.text, "path"),
+        open,
+        isCurrent: () => !disposed && tui.valueOf() === renderer && target(x, y, true)?.id === original,
+        onClose: () => {
+          menu = undefined;
+        },
+      });
     };
     if (!current.delayed) {
       const action = gesture;
@@ -337,10 +369,14 @@ export function createTranscriptCopy(
     transform,
     observe,
     clearGesture,
+    dismissMenu,
+    validateMenu() {
+      if (menu) queueMicrotask(menu.validate);
+    },
     dispose() {
       disposed = true;
       generation++;
-      clearGesture();
+      dismissMenu();
       sources.clear();
       paths.clear();
     },

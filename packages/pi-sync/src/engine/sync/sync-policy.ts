@@ -22,8 +22,11 @@ const MAX_SYNC_INCLUDE_ITEMS = 1_024;
 const MAX_SYNC_INCLUDE_PATH_BYTES = 4_096;
 const MAX_SYNC_INCLUDE_TOTAL_BYTES = 256 * 1_024;
 
+type IncludeUsage = "metadata" | "transfer";
+
 interface IncludePathNode {
   selected?: string;
+  descendant?: string;
   children: Map<string, IncludePathNode>;
 }
 
@@ -39,7 +42,7 @@ const TOP_LEVEL_FILE_PATHS = new Map<string, string>(
 const TOP_LEVEL_DIRS = new Set<string>(BUILT_IN_SYNC_ROOTS.filter((fileName) => !fileName.includes(".")));
 const RESERVED_TOP_LEVEL_NAMES = new Set<string>([...BUILT_IN_BY_LOWER.keys(), "sessions"]);
 
-export function normalizeSyncInclude(value: unknown): string[] {
+export function normalizeSyncInclude(value: unknown, usage: IncludeUsage = "metadata"): string[] {
   if (!Array.isArray(value)) {
     throw new Error("Invalid pi-sync settings: sync.include must be an array.");
   }
@@ -47,7 +50,6 @@ export function normalizeSyncInclude(value: unknown): string[] {
     throw new Error(`Invalid pi-sync settings: sync.include has too many items; limit: ${MAX_SYNC_INCLUDE_ITEMS}.`);
   }
   const result: string[] = [];
-  const seen = new Set<string>();
   const pathRoot: IncludePathNode = { children: new Map() };
   let totalBytes = 0;
   for (const item of value) {
@@ -70,21 +72,21 @@ export function normalizeSyncInclude(value: unknown): string[] {
     const builtIn = BUILT_IN_BY_LOWER.get(trimmed.toLowerCase());
     const normalized = builtIn ?? (trimmed.toLowerCase() === "sessions" ? "sessions" : trimmed);
     if (!builtIn && normalized !== "sessions") validateAgentRelativeInclude(normalized);
-    const identity = normalized.toLowerCase();
-    if (seen.has(identity)) {
-      throw new Error(`Invalid pi-sync settings: duplicate sync.include item: ${item}`);
-    }
-    addIncludePath(pathRoot, identity, item);
-    seen.add(identity);
+    addIncludePath(pathRoot, normalized, usage);
     result.push(normalized);
   }
   return result;
 }
 
-function addIncludePath(root: IncludePathNode, identity: string, source: string) {
+function addIncludePath(root: IncludePathNode, source: string, usage: IncludeUsage) {
+  const key = source.endsWith("/") ? source.slice(0, -1) : source;
+  if (usage === "transfer" && key === ".")
+    throw new Error(`Invalid pi-sync settings: sync.include item must be a safe agent-relative path: ${source}`);
+  const conflicts = (parent: string) => usage === "transfer" || !parent.endsWith("/");
   let node = root;
-  for (const segment of identity.split("/")) {
-    if (node.selected !== undefined) throwOverlappingInclude(source);
+  for (const segment of key.toLowerCase().split("/")) {
+    if (node.selected && conflicts(node.selected)) throwOverlappingInclude(node.selected, source);
+    node.descendant ??= source;
     let child = node.children.get(segment);
     if (!child) {
       child = { children: new Map() };
@@ -92,12 +94,17 @@ function addIncludePath(root: IncludePathNode, identity: string, source: string)
     }
     node = child;
   }
-  if (node.children.size > 0) throwOverlappingInclude(source);
-  node.selected = identity;
+  if (node.selected) {
+    if (node.selected.endsWith("/") === source.endsWith("/"))
+      throw new Error(`Invalid pi-sync settings: duplicate sync.include item: ${source}`);
+    throwOverlappingInclude(node.selected, source);
+  }
+  if (node.descendant && conflicts(source)) throwOverlappingInclude(source, node.descendant);
+  node.selected = source;
 }
 
-function throwOverlappingInclude(item: string): never {
-  throw new Error(`Invalid pi-sync settings: overlapping sync.include items are ambiguous: ${item}`);
+function throwOverlappingInclude(parent: string, child: string): never {
+  throw new Error(`Invalid pi-sync settings: overlapping sync.include items are ambiguous: ${parent} and ${child}`);
 }
 
 function validateAgentRelativeInclude(value: string) {
@@ -339,7 +346,7 @@ export class RemoteSelectionMismatchError extends Error {
     remoteDirectory?: DirectoryScope,
   ) {
     const local = normalizeSyncInclude(localInclude);
-    const remote = normalizeSyncInclude(remoteInclude);
+    const remote = normalizeSyncInclude(remoteInclude, "transfer");
     super(
       formatRemoteSelectionMismatch(
         setupName,
@@ -476,8 +483,8 @@ export function discoverLegacySnapshotInclude(snapshot: Pick<Snapshot, "files">)
   ];
 }
 
-export function syncIncludeSelection(value: unknown) {
-  const include = normalizeSyncInclude(value);
+export function syncIncludeSelection(value: unknown, usage: IncludeUsage = "metadata") {
+  const include = normalizeSyncInclude(value, usage);
   const builtIns = include.filter((item): item is BuiltInSyncFile => BUILT_IN_BY_LOWER.has(item.toLowerCase()));
   const custom = include.filter((item) => item !== "sessions" && !BUILT_IN_BY_LOWER.has(item.toLowerCase()));
   return { include, builtIns, custom, sessions: include.includes("sessions") };
@@ -625,23 +632,25 @@ export function configuredSnapshotPathMatcher(config: SyncSelectionConfig) {
       relativePath !== "sessions" &&
       (!relativePath.startsWith("sessions/") || relativePath.endsWith(".jsonl"));
   }
-  const selection = syncIncludeSelection(includeFromSelectionConfig(config));
+  const selection = syncIncludeSelection(includeFromSelectionConfig(config), "transfer");
+  const custom = selection.custom.map((item) => item.toLowerCase());
   const excluded = compileSyncExclude(config.exclude);
   return (relativePath: string) => {
     const normalized = toPosix(relativePath);
-    if (excluded(normalized)) return false;
+    if (normalized.endsWith("/") || excluded(normalized)) return false;
     if (normalized.startsWith("sessions/")) return selection.sessions;
     const lower = normalized.toLowerCase();
-    if (!normalized.includes("/")) {
+    const slash = normalized.indexOf("/");
+    if (slash === -1) {
       const builtIn = BUILT_IN_BY_LOWER.get(lower);
       if (builtIn) return selection.builtIns.includes(builtIn) && !TOP_LEVEL_DIRS.has(builtIn);
+    } else {
+      const topLevel = normalized.slice(0, slash);
+      if (selection.builtIns.includes(topLevel as BuiltInSyncFile) && TOP_LEVEL_DIRS.has(topLevel)) return true;
     }
-    const topLevel = normalized.slice(0, normalized.indexOf("/"));
-    if (selection.builtIns.includes(topLevel as BuiltInSyncFile) && TOP_LEVEL_DIRS.has(topLevel)) return true;
-    return selection.custom.some((candidate) => {
-      const key = candidate.toLowerCase();
-      return lower === key || lower.startsWith(`${key}/`);
-    });
+    return custom.some((key) =>
+      key.endsWith("/") ? lower.startsWith(key) : lower === key || lower.startsWith(`${key}/`),
+    );
   };
 }
 

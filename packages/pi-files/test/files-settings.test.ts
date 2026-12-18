@@ -187,7 +187,7 @@ function fixture(bindings: KeybindingsConfig = {}) {
   };
 }
 
-it("uses native SettingsList with two rows and callback-themed shared framing", async () => {
+it("uses native SettingsList with three rows and callback-themed shared framing", async () => {
   const native = vi.spyOn(SettingsList.prototype, "render");
   const f = fixture();
   const running = f.start();
@@ -200,6 +200,7 @@ it("uses native SettingsList with two rows and callback-themed shared framing", 
   expect(native).toHaveBeenCalled();
   expect(text).toContain("Files Settings");
   expect(text).toMatch(/Open shortcut\s+f8/u);
+  expect(text).toMatch(/Viewer focus shortcut\s+Unbound/u);
   expect(text).toMatch(/Show hidden files\s+false/u);
   expect(lines[0]).toBe("─".repeat(80));
   expect(lines.at(-1)).toBe("─".repeat(80));
@@ -324,6 +325,31 @@ it.each(["queued", "invalid"] as const)("blocks only the shortcut for %s context
   expect(f.reload).not.toHaveBeenCalled();
   expect(f.settings.showHiddenFiles).toBe(true);
   expect(f.state.quotes).toBe(quotes);
+});
+
+it.each(["x", "ctrl+c", "f8", "f9"])("rejects typing and shortcut conflicts for viewer focus: %s", async (key) => {
+  const f = fixture({ "tui.select.cancel": "f9" });
+  const running = f.start();
+  await f.opened;
+  f.send("\x1b[A");
+  f.shortcut(key);
+  expect(f.notify).toHaveBeenCalledWith(expect.stringMatching(/typing|conflicts/u), "warning");
+  expect(f.context.saveShortcut).not.toHaveBeenCalled();
+  f.send("\x03");
+  await running;
+});
+
+it("does not let the browser shortcut claim the configured viewer focus key", async () => {
+  const f = fixture();
+  f.state.focusShortcut = "f6";
+  const running = f.start();
+  await f.opened;
+  f.shortcut("F6");
+  expect(f.notify).toHaveBeenCalledWith(expect.stringContaining("already uses this key"), "warning");
+  expect(f.context.saveShortcut).not.toHaveBeenCalled();
+  f.send("\x03");
+  await running;
+  expect(f.reload).not.toHaveBeenCalled();
 });
 
 it("leaves malformed context settings bytes unchanged while saving hidden files", async () => {
@@ -802,9 +828,9 @@ it("retains the submenu input row at constrained heights and maps visible mouse 
 
 it.each([
   { name: "confirm", bindings: { "tui.select.confirm": "escape" }, expected: "> " },
-  { name: "up", bindings: { "tui.select.up": "escape" }, expected: "→ Show hidden files" },
+  { name: "up", bindings: { "tui.select.up": "escape" }, expected: "→ Viewer focus shortcut" },
   { name: "down", bindings: { "tui.select.down": "escape" }, expected: "→ Show hidden files" },
-  { name: "page", bindings: { "tui.select.pageDown": "escape" }, expected: "→ Show hidden files" },
+  { name: "page", bindings: { "tui.select.pageDown": "escape" }, expected: "→ Viewer focus shortcut" },
   {
     name: "confirm before cancel",
     bindings: { "tui.select.confirm": "escape", "tui.select.cancel": "escape" },

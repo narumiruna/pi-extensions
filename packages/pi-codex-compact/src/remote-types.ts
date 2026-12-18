@@ -21,6 +21,8 @@ export interface RemoteCompactionRequest {
   model: Model<Api>;
   profile: ResponsesCompactionProfile;
   context: Context;
+  sessionId?: string;
+  transport?: "sse" | "websocket";
   protocol: RemoteCompactionProtocol;
   thinkingLevel?: ThinkingLevel;
   apiKey?: string;

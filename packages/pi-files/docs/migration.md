@@ -89,12 +89,12 @@ Choose one intended registration rather than loading the same checkout by severa
 | Context | Exact snapshots, order, limits, Git provenance, whole-file references, and one-time attachment retain their format. The `file-context-quotes` identity remains unchanged. Custom-triggered turns do not consume the queue. |
 | Scope state | `scope-state`, `scope-contract`, and `scope-context-anchor` keep their identities. Scope snapshots stay at version 1; original entry IDs, state references, and version-1 notice and anchor bytes are preserved. |
 | Recovery | The active branch restores after reload, resume, fork, tree navigation, and compaction as applicable. Invalid or uncertain state stays blocked until repaired or explicitly ended. |
-| Settings | `openShortcut` remains in `<getAgentDir()>/pi-file-context.json`; `showHiddenFiles` remains in `<getAgentDir()>/pi-scope.json`. Unknown fields and existing values are preserved. |
-| Defaults | Browser shortcut is `ctrl+shift+x`; hidden scope discovery defaults to `false`. Settings remain user-only. |
+| Settings | `openShortcut` and the optional `focusShortcut` use `<getAgentDir()>/pi-file-context.json`; `showHiddenFiles` remains in `<getAgentDir()>/pi-scope.json`. Unknown fields and existing values are preserved. |
+| Defaults | The browser shortcut is `ctrl+shift+x`, the viewer focus shortcut is unbound, and hidden scope discovery defaults to `false`. Settings remain user-only. |
 
 The settings basenames are deliberate compatibility exceptions. There is no `pi-files.json`, project settings migration, file renaming, or automatic legacy-file deletion. Do not copy values into Pi's core settings file. See [context settings](file-context-reference.md#settings) and [scope settings](edit-scope-reference.md#settings-and-persistence).
 
-The common Settings screen still blocks only the reload-requiring shortcut action while context is queued; the hidden-file preference applies immediately. A successful shortcut save remains saved if automatic reload fails; repair the reload problem and run `/reload` manually.
+Queued context blocks only **Open shortcut**. The viewer focus shortcut applies to the next viewer and the hidden-file preference applies immediately. A successful **Open shortcut** save remains saved if automatic reload fails; repair the reload problem and run `/reload` manually.
 
 Historical version-1 notices can still mention `/scope`; those bytes are not live instructions. Pi Files does not rewrite them. Live active and blocked notices use version 2 and point to `/files` and `/files off`. When a retained version-1 notice is still current for an active or blocked restriction, Pi Files appends one version-2 correction at the conversation tail, leaving the earlier notice in place. An unchanged inactive notice needs no correction. See [model notice compatibility](edit-scope-reference.md#session-and-model-contract-compatibility).
 

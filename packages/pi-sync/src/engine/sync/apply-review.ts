@@ -2,10 +2,37 @@ import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { agentDir } from "../snapshot/session-paths.js";
-import { addTopLevelCaseVariantDeletes } from "../snapshot/snapshot-apply.js";
+import { agentDir, configuredSessionDir } from "../snapshot/session-paths.js";
+import { createSnapshot, sessionStorageRoot } from "../snapshot/snapshot.js";
+import { addTopLevelCaseVariantDeletes, resolveSelectedDeletions } from "../snapshot/snapshot-apply.js";
 import type { Snapshot, SnapshotOptions } from "../snapshot/snapshot-types.js";
 import { throwIfAborted } from "./signals.js";
+import { configuredSnapshotPathMatcher, syncSessionsSelected } from "./sync-policy.js";
+
+export async function captureApplySource(profile: string, options: SnapshotOptions) {
+  const reviewedSessionDir =
+    !options.scope && syncSessionsSelected(options) && configuredSnapshotPathMatcher(options)("settings.json")
+      ? sessionStorageRoot(agentDir(), options.sessionDir ?? (await configuredSessionDir()))
+      : undefined;
+  const local = await createSnapshot(profile, { ...options, sessionDir: reviewedSessionDir ?? options.sessionDir });
+  return { local, reviewedSessionDir };
+}
+
+export async function reviewSelectedDeletions(
+  local: Snapshot,
+  incoming: Snapshot,
+  options: SnapshotOptions,
+  protectedPaths: ReadonlySet<string>,
+) {
+  const reviewedDeletions = await resolveSelectedDeletions(local, incoming, options, protectedPaths);
+  if (!reviewedDeletions.size) return { reviewedDeletions, preview: local };
+  const root = agentDir();
+  const files = local.files.map((file) => {
+    const deletion = reviewedDeletions.get(path.join(root, file.path));
+    return deletion ? { ...file, path: path.basename(deletion.target) } : file;
+  });
+  return { reviewedDeletions, preview: { ...local, files } };
+}
 
 export interface CaseCleanupReview {
   path: string;

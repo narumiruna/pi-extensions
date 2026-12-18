@@ -9,6 +9,7 @@ import { pushSessionsOnShutdown } from "../src/engine/sync/session-push.js";
 import { localConfigPath } from "../src/settings/config-file.js";
 import sync from "../src/sync.js";
 import { v3S3Settings, v3WebDavSettings, withTempHome } from "./helpers.js";
+import { shutdownPushOptions } from "./merge-options.js";
 import { S3ProbeHarness } from "./s3-probe-harness.js";
 import { deferred, observeCheckCompletion } from "./startup-check-helpers.js";
 
@@ -106,7 +107,6 @@ test("WebDAV lifecycle ignores deprecated S3 auto-sync environment overrides", (
     }
   }));
 
-const shutdownOptions = { args: [], yes: true, force: false, stale: false, silent: true, reload: false, auto: true };
 function prepareSessions(agentDir: string) {
   mkdirSync(path.join(agentDir, "sessions", "--project--"), { recursive: true });
   writeFileSync(path.join(agentDir, "settings.json"), "{}\n");
@@ -122,6 +122,8 @@ test("replacement cancellation drains an engine-owned still-preparing shutdown p
     const entered = deferred();
     let aborted = false;
     const owner = new AbortController();
+    const options = await shutdownPushOptions();
+    const context = createMockContext({ mode: "rpc" });
     const original = globalThis.fetch;
     globalThis.fetch = ((_input, init) => {
       entered.resolve();
@@ -136,9 +138,8 @@ test("replacement cancellation drains an engine-owned still-preparing shutdown p
         ),
       );
     }) as typeof fetch;
-    const context = createMockContext({ mode: "rpc" });
     const shutdown = pushSessionsOnShutdown(context.ctx, {
-      ...shutdownOptions,
+      ...options,
       signal: AbortSignal.any([owner.signal, AbortSignal.timeout(30_000)]),
     });
     void shutdown.catch(() => {});
@@ -185,7 +186,10 @@ test("engine shutdown owns an opt-in session publication with a bounded signal",
     }) as typeof fetch;
     try {
       const context = createMockContext({ mode: "rpc" });
-      await pushSessionsOnShutdown(context.ctx, { ...shutdownOptions, signal: AbortSignal.timeout(30_000) });
+      await pushSessionsOnShutdown(context.ctx, {
+        ...(await shutdownPushOptions()),
+        signal: AbortSignal.timeout(30_000),
+      });
       assert.equal(latestPuts, 1);
       assert.ok(snapshotSignal);
       assert.equal(snapshotSignal.aborted, false);

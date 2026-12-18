@@ -7,11 +7,6 @@ import { localConfigPath } from "../src/settings/config-file.js";
 import { createSyncLoaders } from "../src/sync/sync-loaders.js";
 import { describeManagerState } from "../src/ui/manager-state.js";
 import { showSetupSwitcher } from "../src/ui/setup/setup-switcher.js";
-import {
-  AUTOMATIC_SYNC_DESCRIPTION,
-  STARTUP_TRANSFER_DESCRIPTION,
-  startupTransferSummary,
-} from "../src/ui/sync-behavior.js";
 import { showSyncSetups } from "../src/ui/sync-setups-ui.js";
 import { v3S3Settings, withTempHome } from "./helpers.js";
 
@@ -59,13 +54,21 @@ for (const agentMode of [false, true])
       const help = context.notifications.find((entry) => entry.message.startsWith("Usage:"))?.message ?? "";
       const detail = frames.find((frame) => frame.includes("Sync setup “home”")) ?? "";
       for (const review of [detail, switchReview]) {
-        assert.match(review, /Automatic sync:/u);
+        assert.match(review, /On startup: Off/u);
+        assert.match(review, /On shutdown: Off \(legacy: push disabled\)/u);
         assert.doesNotMatch(review, /Autonomous sync|Continuous sync/u);
       }
       assert.doesNotMatch(manager.title, /Auto-apply:|Background sync:|Scheduler|Automatic requests|Accounting:/u);
       assert.ok(!manager.actions.includes("Retry refused model result…"));
       assert.match(help, /Autonomous sync and Continuous sync are retired/u);
-      assert.match(help, /Use Sync now to review a transfer or enable Startup transfer/u);
+      assert.match(help, /On startup: Off.*Check only.*Pull only.*never uploads.*Sync.*idle/u);
+      assert.match(help, /On shutdown: Off.*Push only.*without replacing local files.*Sync.*registered Pi/u);
+      assert.match(help, /only on quit, with or without sessions/u);
+      assert.match(help, /Both default to Off/u);
+      assert.match(help, /retry once at an idle event within 30 seconds of deferral/u);
+      assert.match(help, /Manual Sync never queues approval.*\/sync diff/u);
+      assert.match(help, /Older clients cannot read any setup.*version 10/u);
+      assert.doesNotMatch(help, /Automatic sync:|Startup transfer:/u);
       assert.doesNotMatch([manager.title, help, detail, switchReview].join("\n"), /experimental|agent[ -]mode/i);
       assert.equal(switched, false);
       assert.equal(customCalls, 0);
@@ -81,20 +84,9 @@ for (const automatic of [false, true]) {
         Object.assign(settings.syncSetups.home.sync, { automaticTransfer });
         await fs.writeFile(localConfigPath(), JSON.stringify(settings));
         const state = await describeManagerState();
-        assert.equal(state.title.includes("Automatic transfer permission: On"), automaticTransfer);
+        const startup = automaticTransfer ? "Sync" : automatic ? "Check only" : "Off";
+        assert.ok(state.title.includes(`On startup: ${startup} · On shutdown: Off`));
         assert.doesNotMatch(state.title, /Auto-apply: On/);
-        for (const type of ["s3", "git", "webdav"] as const) {
-          const text = startupTransferSummary({ automaticTransfer, backend: { type } });
-          assert.equal(text === "Off", !automaticTransfer);
-          if (automaticTransfer) assert.match(text, /next idle startup/);
-        }
-        assert.match(AUTOMATIC_SYNC_DESCRIPTION, /all selected content/);
-        assert.match(AUTOMATIC_SYNC_DESCRIPTION, /reload skips/);
-        assert.match(AUTOMATIC_SYNC_DESCRIPTION, /next session start/);
-        assert.match(STARTUP_TRANSFER_DESCRIPTION, /separate opt-in/);
-        assert.match(STARTUP_TRANSFER_DESCRIPTION, /accepted baseline/);
-        assert.match(STARTUP_TRANSFER_DESCRIPTION, /matching remote included paths/);
-        assert.match(STARTUP_TRANSFER_DESCRIPTION, /Completed transfers are not undone/);
       });
     });
   }
@@ -114,13 +106,8 @@ for (const automatic of [false, true]) {
         });
         const bytes = JSON.stringify(settings);
         await fs.writeFile(localConfigPath(), bytes);
-        const expected = automatic
-          ? "On (startup check; shutdown pushes selected content if sessions included)"
-          : "Off";
-        assert.equal(
-          (await describeManagerState()).title.includes("Automatic transfer permission: On"),
-          automatic && sessions,
-        );
+        const expected = `On shutdown: ${automatic && sessions ? "Push only" : "Off"} (legacy: ${automatic ? "push requires sessions" : "push disabled"})`;
+        assert.ok((await describeManagerState()).title.includes(expected));
         let confirmation = "";
         const context = createMockContext({
           mode: "rpc",
@@ -139,9 +126,54 @@ for (const automatic of [false, true]) {
           ),
           false,
         );
-        assert.ok(confirmation.includes(`Automatic sync: ${expected}`));
+        assert.ok(confirmation.includes(expected));
         assert.equal(await fs.readFile(localConfigPath(), "utf8"), bytes);
       });
     });
   }
+}
+
+for (const stale of [false, true]) {
+  test(`switch review shows explicit actions without sessions and checks the reviewed policy (stale=${stale})`, async () =>
+    withTempHome(async (root) => {
+      await fs.mkdir(root, { recursive: true });
+      const settings = v3S3Settings();
+      const work = {
+        storage: { ...settings.syncSetups.home.storage, path: "work" },
+        sync: { include: ["AGENTS.md"], onStartup: "pull", onShutdown: "push" },
+      };
+      const document = {
+        ...settings,
+        version: 10,
+        onSwitch: "switch-only",
+        syncSetups: { ...settings.syncSetups, work },
+      };
+      await fs.writeFile(localConfigPath(), JSON.stringify(document));
+      const context = createMockContext({
+        mode: "rpc",
+        confirm: async (_title: string, body: string) => {
+          assert.match(body, /Sessions: Off\s+On startup: Pull only\s+On shutdown: Push only/u);
+          assert.doesNotMatch(body, /legacy|requires sessions/u);
+          if (stale) {
+            work.sync.onShutdown = "sync";
+            await fs.writeFile(localConfigPath(), JSON.stringify(document));
+          }
+          return true;
+        },
+      });
+      const routes: string[] = [];
+      const result = await showSetupSwitcher(
+        context.ctx,
+        async (route) => {
+          routes.push(route);
+        },
+        "work",
+      );
+      assert.equal(result, stale ? false : "switched");
+      const manager = await describeManagerState();
+      assert.equal(manager.configReview?.setupName, stale ? "home" : "work");
+      if (stale) assert.match(context.notifications.at(-1)?.message ?? "", /changed.*reopen/u);
+      else assert.match(manager.title, /On startup: Pull only · On shutdown: Push only/u);
+      assert.deepEqual(routes, []);
+    }));
 }

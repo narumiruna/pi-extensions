@@ -1,6 +1,6 @@
 {
   "name": "@narumitw/pi-tui-kit",
-  "version": "0.76.0",
+  "version": "0.79.0",
   "description": "Declarative UI flows and navigation helpers built on Pi TUI.",
   "type": "module",
   "license": "MIT",
@@ -54,6 +54,10 @@
       "types": "./dist/editor-status-widget.d.ts",
       "import": "./dist/editor-status-widget.js"
     },
+    "./floating-focus": {
+      "types": "./dist/floating-focus.d.ts",
+      "import": "./dist/floating-focus.js"
+    },
     "./floating-frame": {
       "types": "./dist/floating-frame.d.ts",
       "import": "./dist/floating-frame.js"
@@ -65,6 +69,10 @@
     "./interaction-hints": {
       "types": "./dist/interaction-hints.d.ts",
       "import": "./dist/interaction-hints.js"
+    },
+    "./input-guard": {
+      "types": "./dist/input-guard.d.ts",
+      "import": "./dist/input-guard.js"
     },
     "./key-overlap": {
       "types": "./dist/key-overlap.d.ts",

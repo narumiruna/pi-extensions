@@ -173,7 +173,7 @@ for (const boundary of ["failed initialization", "reload", "shutdown", "aborted 
           if (boundary === "failed initialization" && initializations++ === 0) throw new Error("local recovery failed");
           return { debug: false };
         },
-        autoPushSessions: async () => {
+        runShutdownAction: async () => {
           if (boundary === "aborted shutdown") {
             enteredShutdown.resolve();
             await pausedShutdown.promise;

@@ -19,7 +19,7 @@ import {
 import { FullscreenTerminal } from "@narumitw/pi-tui-kit/testing";
 import { test, vi } from "vitest";
 import { runBtwThread } from "../src/btw.js";
-import { BtwFloatingFrame } from "../src/floating-frame.js";
+import { BtwFloatingFrame, type FloatingPage } from "../src/floating-frame.js";
 import { runBtwFloating } from "../src/floating-ui.js";
 import { BtwAnsweringView, BtwTranscriptPager, type TranscriptPagerAction } from "../src/transcript-pager.js";
 import { appearanceTheme, editorTheme, response } from "./native-appearance-support.js";
@@ -501,6 +501,54 @@ test("fullscreen floating body preserves native links and text selection", async
   }
 });
 
+test.for([
+  { action: "close", key: CTRL_C },
+  { action: "bring to main", key: "\x12" },
+])("floating BTW tracks paste across editor focus before $action", async ({ key }) => {
+  const h = harness("fullscreen", undefined, true);
+  const { running, ready } = runSwitchable(h);
+  const click = (col: number, row: number) => {
+    h.mouse(0, col, row);
+    h.mouse(0, col, row, "m");
+  };
+  try {
+    await ready;
+    const tui = h.parent;
+    assert.ok(tui instanceof TuiAltScreen);
+    const rect = h.bounds();
+    const mainRow = tui.getScreenLines().findIndex((line) => line.includes("main draft"));
+    assert.ok(mainRow >= 0);
+    const main = () => click(2, mainRow);
+    const side = () => click(rect.col + 3, rect.row);
+    const start = () => {
+      h.terminal.input(`${ESC}[20`);
+      h.terminal.input("0~");
+    };
+    main();
+    assert.equal(tui.getFocusedComponent(), h.main);
+    start();
+    side();
+    assert.equal(tui.getFocusedComponent(), h.host);
+    h.terminal.input(key);
+    await setImmediate();
+    assert.equal(h.closes, 0, "an opener in Main also protects the side page");
+    h.terminal.input(`${ESC}[201~`);
+
+    start();
+    main();
+    assert.equal(tui.getFocusedComponent(), h.main);
+    h.terminal.input(`${ESC}[201~`);
+    side();
+    assert.equal(tui.getFocusedComponent(), h.host);
+    h.terminal.input(key);
+    await setImmediate();
+    assert.equal(h.closes, 1);
+  } finally {
+    h.dispose();
+    await running;
+  }
+});
+
 test("fullscreen clicks place the main cursor without changing BTW bounds", async () => {
   const h = harness("fullscreen", undefined, true);
   const tui = h.parent;
@@ -609,11 +657,19 @@ test("an in-flight side answer finishes while the main editor has focus", async 
     h.terminal.input("x");
     assert.equal(h.ctx.ui.getEditorText(), "main draftx");
     assert.equal(signal?.aborted, false);
+    const partial = response("**Preview**");
+    partial.content.unshift({ type: "thinking", thinking: "Private reasoning" });
+    answer.push({ type: "text_delta", contentIndex: 1, delta: "**Preview**", partial });
+    const frame = () => stripVTControlCharacters(h.host.render(h.bounds().width).join("\n"));
+    await vi.waitFor(() => assert.match(frame(), /Preview/));
+    assert.doesNotMatch(frame(), /Private reasoning|\*\*Preview\*\*/);
+    assert.equal(h.parent.getFocusedComponent(), h.main);
     answer.end(response("Completed side answer"));
     await setImmediate();
     assert.equal(h.parent.getFocusedComponent(), h.main);
     h.terminal.input(F6);
-    await vi.waitFor(() => assert.match(h.host.render(h.bounds().width).join("\n"), /Completed side answer/));
+    await vi.waitFor(() => assert.match(frame(), /Completed side answer/));
+    assert.doesNotMatch(frame(), /Preview/);
     assert.equal(h.closes, 0);
   } finally {
     h.dispose();
@@ -637,7 +693,13 @@ test("BTW does not intercept paste, repeat, key release, or a replacement editor
     h.terminal.input(repeated);
     h.terminal.input(released);
     assert.equal(h.parent.getFocusedComponent(), h.main);
-    for (const chunk of [`${ESC}[200~`, F6, `${ESC}[201~`]) h.terminal.input(chunk);
+    const input = vi.spyOn(h.main, "handleInput");
+    const chunks = [`${ESC}[200~`, F6, `${ESC}[201~`, `${ESC}[2`, "00~", F6, `${ESC}[201`, "~"];
+    for (const chunk of chunks) h.terminal.input(chunk);
+    assert.deepEqual(
+      input.mock.calls.map(([data]) => data),
+      chunks,
+    );
     assert.equal(h.parent.getFocusedComponent(), h.main);
     h.terminal.input(F6);
     const replacement = new Editor(h.parent, editorTheme(theme));
@@ -971,6 +1033,34 @@ test.for([
   },
 );
 
+test("floating BTW releases Main only after the first page is mounted", async () => {
+  const h = harness("fullscreen", undefined, true);
+  const page = Promise.withResolvers<FloatingPage>();
+  const entered = Promise.withResolvers<void>();
+  const ready = vi.fn();
+  const running = runBtwFloating(
+    h.ctx,
+    async (ctx) =>
+      ctx.ui.custom(() => {
+        entered.resolve();
+        return page.promise;
+      }),
+    undefined,
+    ready,
+  );
+  try {
+    await entered.promise;
+    assert.equal(ready.mock.calls.length, 0);
+    page.resolve({ render: () => ["First page"], invalidate() {} });
+    await setImmediate();
+    assert.equal(ready.mock.calls.length, 1);
+    assert.equal(h.parent.getFocusedComponent(), h.host);
+  } finally {
+    h.dispose();
+    await running;
+  }
+});
+
 test("floating shutdown removes the focus listener and drains the workspace task", async () => {
   const h = harness("regular", undefined, true);
   const ready = Promise.withResolvers<void>();
@@ -1094,6 +1184,47 @@ for (const answering of [false, true]) {
   });
 }
 
+test.for([
+  { blocked: ["shift+left"], ignored: `${ESC}[C`, resize: "D", move: "w", width: 71, moved: { col: 15, row: 3 } },
+  { blocked: [], ignored: "d", resize: `${ESC}[1;2:2D`, move: `${ESC}[1;1:2D`, width: 69, moved: { col: 14, row: 4 } },
+] as const)(
+  "BTW adjusts with the reachable direction set when $blocked is reserved",
+  ({ blocked, ignored, resize, move, width, moved }) => {
+    const bindings = new KeybindingsManager(TUI_KEYBINDINGS, { "tui.select.confirm": [...blocked] });
+    const h = harness("regular", bindings);
+    try {
+      const frame = new BtwFloatingFrame(h.parent, theme, bindings, () => {}, { moveResizeWindow: "f10" });
+      const received: string[] = [];
+      frame.setPage({ render: () => [], invalidate() {}, handleInput: (data) => received.push(data) });
+      for (const key of [F10, `${ESC}[21;1:2~`, ignored, resize]) frame.handleInput(key);
+      assert.equal(frame.overlayOptions.width, width);
+      assert.equal(frame.movedPosition, undefined);
+      frame.handleInput(move);
+      assert.deepEqual(frame.movedPosition, moved);
+      frame.handleInput(ESC);
+      frame.handleInput("w");
+      assert.deepEqual(received, ["w"]);
+    } finally {
+      h.dispose();
+    }
+  },
+);
+
+test("BTW leaves adjustment disabled when neither direction set is reachable", () => {
+  const keys = new KeybindingsManager(TUI_KEYBINDINGS, { "tui.select.confirm": ["left", "w"] });
+  const h = harness("regular", keys);
+  try {
+    const frame = new BtwFloatingFrame(h.parent, theme, keys, () => {}, { moveResizeWindow: "f10" });
+    const received: string[] = [];
+    frame.setPage({ render: () => [], invalidate() {}, handleInput: (data) => received.push(data) });
+    for (const key of [F10, "s", `${ESC}[C`]) frame.handleInput(key);
+    assert.deepEqual(received, [F10, "s", `${ESC}[C`]);
+    assert.equal(frame.movedPosition, undefined);
+  } finally {
+    h.dispose();
+  }
+});
+
 test("floating geometry has no implicit move or minimize keys", () => {
   const h = harness("regular");
   try {
@@ -1121,10 +1252,27 @@ test("floating geometry shortcuts do not consume pasted input", () => {
     });
     const passed: string[] = [];
     frame.setPage({ render: () => [], invalidate() {}, handleInput: (data) => passed.push(data) });
-    const paste = [`${ESC}[200~`, F10, F4, F5, CTRL_C, `${ESC}[201~`];
+    const paste = [
+      `${ESC}[200~`,
+      F10,
+      F4,
+      F5,
+      CTRL_C,
+      `${ESC}[201~`,
+      `${ESC}[20`,
+      "0~",
+      F10,
+      CTRL_C,
+      `${ESC}[201`,
+      "~",
+    ];
     for (const part of paste) frame.handleInput(part);
     assert.deepEqual(passed, paste);
     assert.equal(frame.overlayOptions.maxHeight, 21);
+    for (const key of [F10, `${ESC}[20`, "0~", `${ESC}[C`, ESC, `${ESC}[201`, "~"]) frame.handleInput(key);
+    assert.equal(frame.movedPosition, undefined);
+    frame.handleInput(`${ESC}[C`);
+    assert.deepEqual(frame.movedPosition, { col: 16, row: 4 });
   } finally {
     h.dispose();
   }

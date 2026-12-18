@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createFauxCore, fauxAssistantMessage } from "@earendil-works/pi-ai";
 import {
+  assertContinuations,
   completionResponse,
   createHarness,
   persistedGoalHistory,
@@ -22,6 +23,7 @@ export async function usageLimitRecoveryScenario() {
     assert.ok(goal.waiting?.usageLimit);
     assert.ok(goal.waiting.resumeAt > Date.now());
     assert.equal(original.faux.state.callCount, 1);
+    assertContinuations(original, []);
     assert.equal(original.sdkEvents.filter((event) => event.type === "auto_retry_start").length, 0);
   } finally {
     await original.cleanup();
@@ -76,6 +78,8 @@ export async function usageLimitRecoveryScenario() {
         assert.ok(persistedGoalHistory(harness.session).some((goal) => goal.automaticModelTurns === 8));
         assert.ok(persistedGoalHistory(harness.session).every((goal) => goal.id === id));
       }
+      const [wake] = assertContinuations(harness, rejected ? [1] : [1, 2], 0);
+      assert.equal(wake.details.iteration, 3);
     } finally {
       await harness.cleanup();
     }

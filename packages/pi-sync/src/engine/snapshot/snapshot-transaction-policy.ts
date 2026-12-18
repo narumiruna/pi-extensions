@@ -1,3 +1,4 @@
+import type { BigIntStats } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { assertWithinRoot, isDeniedPath, isPathInside } from "../paths.js";
@@ -48,7 +49,9 @@ export type TransactionOptions = SyncSelectionConfig &
     onApplyStart?: () => void;
     protectedTargets?: readonly string[];
     expectedPreimages?: ReadonlyMap<string, string>;
+    selectedDeletions?: ReadonlyMap<string, BigIntStats>;
     resolveConfiguredSessionDir?: boolean;
+    rejectPendingRecovery?: boolean;
   };
 
 export function validateJournalPolicy(journal: TransactionJournalPolicy) {

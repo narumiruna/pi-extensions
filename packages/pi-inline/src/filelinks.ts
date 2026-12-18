@@ -1,6 +1,7 @@
 import { type BigIntStats, constants } from "node:fs";
 import { lstat, open, realpath } from "node:fs/promises";
 import { basename, isAbsolute, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import { getMarkdownTheme, type Theme } from "@earendil-works/pi-coding-agent";
 import { Markdown, stripTerminalSequences, truncateToWidth } from "@earendil-works/pi-tui";
 
@@ -28,19 +29,20 @@ function relativePreviewPath(root: string, path: string): string | undefined {
   return local;
 }
 
+export const LOCAL_FILE_URL = /^file:\/\/(?:localhost)?\/(?!\/)/i;
+
 function localLinkPath(root: string, href: string): string | undefined {
-  // Interpret Markdown destinations as filesystem paths, not as URLs to fetch.
-  // Leave URI schemes (including file:) and protocol-relative links to Pi.
   const invalid = /[\\\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]/u;
   if (invalid.test(href)) return undefined;
   const [encoded] = href.split(/[?#]/, 1);
   try {
-    const path = decodeURIComponent(encoded);
-    if (!path || path.startsWith("//") || invalid.test(path)) return undefined;
-    if (/^[a-z][a-z\d+.-]*:/i.test(path) && !isAbsolute(path)) return undefined;
-    return resolve(root, path);
+    const decoded = decodeURIComponent(encoded);
+    if (!decoded || decoded.startsWith("//") || invalid.test(decoded)) return undefined;
+    if (LOCAL_FILE_URL.test(href)) return href.isWellFormed() ? resolve(fileURLToPath(href)) : undefined;
+    if (/^[a-z][a-z\d+.-]*:/i.test(decoded) && !isAbsolute(decoded)) return undefined;
+    return resolve(root, decoded);
   } catch {
-    return undefined; // Malformed percent escape.
+    return undefined;
   }
 }
 

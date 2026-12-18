@@ -98,6 +98,8 @@ export async function applySnapshotTransaction(
       options.validateMutation?.();
       options.signal?.throwIfAborted();
     }
+    for (const [target, stat] of options.selectedDeletions ?? [])
+      await recheckUnchangedFile(target, stat, options, "Selected deletion");
     const originalTargets = new Map([...coalesced.replacements].map(([before, after]) => [after, before]));
     const scoped = options.scope === "agent-directory";
     const expectedPreimages = new Map(
@@ -106,7 +108,7 @@ export async function applySnapshotTransaction(
         .map(([target, expected]) => [originalTargets.get(target) ?? target, expected]),
     );
     for (const [target, expected] of scoped ? [] : (options.expectedPreimages ?? [])) {
-      if (originalTargets.has(target)) continue;
+      if (originalTargets.has(target) || options.selectedDeletions?.has(target)) continue;
       const variants = coalesced.plan.deletes.filter(
         (candidate) =>
           candidate !== target &&
@@ -186,6 +188,7 @@ export async function applySnapshotTransaction(
     );
     try {
       if (options.validateApplyReview) await options.validateApplyReview();
+      await checkDeletionSpellings(root, options, "before");
       if (scoped && transaction.deletes.length) await recheckAgentDirectoryBudget(root, plan, options, stateDir(root));
       for (const target of transaction.deletes.sort((a, b) => a.length - b.length)) {
         options.signal?.throwIfAborted();
@@ -204,6 +207,7 @@ export async function applySnapshotTransaction(
           if (options.validateApplyReview && transaction.journal.entries.some((entry) => entry.removalPending))
             await options.validateApplyReview();
 
+          await checkDeletionSpellings(root, options, "removed");
           if (scoped && plan.writes.length)
             await recheckAgentDirectoryBudget(root, { deletes: [], writes: plan.writes }, options);
 
@@ -303,6 +307,22 @@ export async function applySnapshotTransaction(
   });
 }
 
+async function checkDeletionSpellings(root: string, options: TransactionOptions, phase: "before" | "removed") {
+  if (!options.selectedDeletions?.size) return;
+  const names = new Map<string, string>();
+  for (const target of options.selectedDeletions.keys()) {
+    const name = path.basename(target);
+    names.set(name.toLowerCase(), name);
+  }
+  for (const name of await fs.readdir(root)) {
+    const expected = names.get(name.toLowerCase());
+    if (expected !== undefined && (phase === "removed" || expected !== name))
+      throw new Error("Selected deletion spelling changed during apply; review required.");
+  }
+  options.validateMutation?.();
+  options.signal?.throwIfAborted();
+}
+
 async function verifySkippedWrites(
   root: string,
   skipped: readonly SkippedSnapshotWrite[],
@@ -341,7 +361,10 @@ export async function recoverSnapshotTransactionsOnStartup(options: TransactionO
 }
 
 export async function recoverPendingSnapshotTransactions(options: TransactionOptions = {}) {
-  for (const entry of (await pendingTransactionEntries()).sort((a, b) => a.name.localeCompare(b.name))) {
+  const entries = await pendingTransactionEntries();
+  if (options.rejectPendingRecovery && entries.length)
+    throw new Error("A pending local transaction must be reconciled separately. Preserve recovery evidence.");
+  for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
     if (!entry.isDirectory()) continue;
     const directory = path.join(transactionRoot(), entry.name);
     let journal: TransactionJournal;
@@ -888,8 +911,10 @@ async function removeOwnedTarget(
       } else {
         options.validateMutation?.();
         options.signal?.throwIfAborted();
+        const selected = apply && options.selectedDeletions?.get(entry.target);
+        if (selected) await recheckUnchangedFile(entry.target, selected, options, "Selected deletion");
         if (apply) options.onApplyStart?.();
-        await fs.rm(entry.target, { recursive: true, force: true });
+        await fs.rm(entry.target, selected ? {} : { recursive: true, force: true });
       }
       await syncDirectory(path.dirname(entry.target));
       return true;

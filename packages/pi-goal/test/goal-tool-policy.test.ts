@@ -6,6 +6,7 @@ import { createMockContext, createMockPi } from "../../../test/support.js";
 import {
   assistantUsageEntry,
   GOAL_SETTINGS_DIRECTORY,
+  goalPromptCount,
   INVALID_SETTINGS_PATH,
   lastGoalStatus,
   MISSING_SETTINGS_PATH,
@@ -15,8 +16,43 @@ import {
   requireLastGoal,
   restoreGoalForTest,
   type StoredGoal,
+  startContinuation,
   startGoalForTest,
 } from "./support/goal-fixture.js";
+
+test.each([
+  ["goal_wait", "bash"],
+  ["bash", "goal_wait"],
+  ["goal_wait", "goal_wait"],
+  ["goal_complete", "goal_wait"],
+])("rejects both calls in a mixed %s + %s batch before execution", async (first, second) => {
+  const content = [first, second].map((name, i) => ({ type: "toolCall", name, id: String(i), arguments: {} }));
+  const message = { role: "assistant", content, stopReason: "toolUse" };
+  const assistant = { type: "message", id: "batch", message };
+  let leaf: unknown = { type: "custom", parentId: assistant.id };
+  const { mock, ctx } = await startGoalForTest({
+    sessionManager: {
+      getLeafEntry: () => leaf,
+      getEntry: (id: string) => (id === assistant.id ? assistant : undefined),
+      getBranch: () => [],
+      getEntries: () => [],
+    },
+  });
+  const emit = (name: string, event: unknown) => mock.events.get(name)?.[0]?.(event, ctx);
+  for (const call of content) {
+    const result = emit("tool_call", { toolName: call.name, toolCallId: call.id }) as {
+      block?: boolean;
+      reason?: string;
+    };
+    assert.equal(result?.block, true);
+    assert.match(result.reason ?? "", /goal_wait alone/);
+    leaf = { type: "message", message: { role: "toolResult", toolCallId: call.id } };
+  }
+  assert.equal(requireLastGoal(mock).waiting, undefined);
+  emit("turn_end", { message });
+  leaf = { type: "message", message: { ...message, content: [content[0]] } };
+  assert.equal(emit("tool_call", { toolName: first, toolCallId: "0" }), undefined);
+});
 
 test("goal registers command, status tools, and lifecycle hooks", () => {
   // Production leaves extension tools active until session_start; factory registration
@@ -37,7 +73,10 @@ test("goal registers command, status tools, and lifecycle hooks", () => {
   mock.events.get("session_start")?.[0]?.({}, context.ctx);
   assert.deepEqual(mock.rawPi.getActiveTools(), ["read", "bash", "goal_complete", "goal_blocked", "goal_wait"]);
   for (const tool of mock.tools.filter((candidate) => candidate.name?.startsWith("goal_"))) {
+    assert.equal(tool.exposure, "model-only");
     assert.match(String(tool.description), /visibility alone does not activate Goal mode/i);
+    assert.doesNotMatch(String(tool.description), /\/goal\b/u);
+    assert.doesNotMatch(JSON.stringify(tool.parameters), /\/goal\b/u);
     assert.equal(tool.promptSnippet, undefined);
     assert.equal(tool.promptGuidelines, undefined);
   }
@@ -360,11 +399,10 @@ test("missing goal tools abort an automatic continuation turn", async () => {
     active.ctx,
   );
   await active.mock.events.get("agent_settled")?.[0]?.({}, active.ctx);
-  const continuationPrompt = active.mock.sentUserMessages.at(-1)?.text ?? "";
-  assert.match(continuationPrompt, /pi-goal-continuation:/);
   active.mock.rawPi.setActiveTools(["read", "bash"]);
 
-  active.mock.events.get("before_agent_start")?.[0]?.({ prompt: continuationPrompt, systemPrompt: "base" }, active.ctx);
+  const continuation = startContinuation(active.mock, active.ctx);
+  assert.match(continuation.content, /pi-goal-continuation:/);
 
   assert.equal(lastGoalStatus(active.mock), "paused");
   assert.equal(aborts, 1);
@@ -436,7 +474,7 @@ test("a later restrictive tool policy pauses the goal at agent_end without conti
   mock.events.get("agent_settled")?.[0]?.({}, context.ctx);
 
   assert.equal(lastGoalStatus(mock), "paused");
-  assert.equal(mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(mock), 1);
   assert.deepEqual(mock.rawPi.getActiveTools(), ["read", "bash"]);
 });
 
@@ -475,7 +513,7 @@ test("restored active goal applies budget limits before unavailable-tool pauses"
     mock.events.get("session_start")?.[0]?.({}, context.ctx);
 
     assert.equal(lastGoalStatus(mock), expectedStatus);
-    assert.equal(mock.sentUserMessages.length, 0);
+    assert.equal(goalPromptCount(mock), 0);
     assert.match(context.notifications.at(-1)?.message ?? "", expectedNotice);
   }
 });
@@ -490,7 +528,7 @@ test("stable Goal tools respect a restrictive policy when starting a goal", asyn
   await mock.commands.get("goal")?.handler("finish the work", context.ctx);
 
   assert.equal(lastGoalStatus(mock), null);
-  assert.equal(mock.sentUserMessages.length, 0);
+  assert.equal(goalPromptCount(mock), 0);
   assert.deepEqual(mock.rawPi.getActiveTools(), ["read", "bash"]);
   assert.match(context.notifications.at(-1)?.message ?? "", /Cannot start \/goal/i);
 });
@@ -504,7 +542,7 @@ test("failed replacement activation pauses an existing active goal without termi
   const restored = requireLastGoal(existing.mock);
   assert.equal(restored.status, "paused");
   assert.equal(restored.text, "finish");
-  assert.equal(existing.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(existing.mock), 1);
   assert.match(existing.notifications.at(-1)?.message ?? "", /goal tools.*paused/i);
 });
 
@@ -523,7 +561,7 @@ test("start fails without committing a goal when a required tool is inactive", a
 
   await mock.commands.get("goal")?.handler("finish the work", context.ctx);
   assert.equal(lastGoalStatus(mock), null);
-  assert.equal(mock.sentUserMessages.length, 0);
+  assert.equal(goalPromptCount(mock), 0);
   assert.match(context.notifications.at(-1)?.message ?? "", /Cannot start \/goal/i);
   assert.equal(activeToolWrites, 0);
   assert.deepEqual(mock.rawPi.getActiveTools(), ["read", "bash", "goal_complete"]);

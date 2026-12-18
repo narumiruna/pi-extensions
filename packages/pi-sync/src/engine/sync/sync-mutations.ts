@@ -13,6 +13,7 @@ import {
   engineHost,
 } from "../host.js";
 import { loadConfig, loadConfigForCheck, syncCheckConfigFingerprint } from "../settings/config.js";
+import { lifecycleActions } from "../settings/lifecycle.js";
 import type { AnySyncConfig } from "../settings/settings-types.js";
 import {
   effectiveSessionRoot,
@@ -35,8 +36,13 @@ import { readStateForConfig, syncStateFingerprint, writeStateForConfig } from ".
 import { formatPullSummary } from "../ui/sync-format.js";
 import { setSyncStatus } from "../ui/sync-status.js";
 import { confirmTransferReview } from "../ui/transfer-review.js";
-import { startupTransferEnabled } from "./agent-policy.js";
-import { inspectCaseCleanup, revalidateCaseCleanup } from "./apply-review.js";
+import { authorizeAutomatic, requireSyncWriter } from "./agent-policy.js";
+import {
+  captureApplySource,
+  inspectCaseCleanup,
+  revalidateCaseCleanup,
+  reviewSelectedDeletions,
+} from "./apply-review.js";
 import {
   checkpointDirectionalAction,
   foregroundDirectionalAction,
@@ -79,7 +85,7 @@ import {
   maybeReload,
   protectedSessionPaths,
 } from "./sync-local.js";
-import { syncSelectionHasContent, syncSessionsSelected } from "./sync-policy.js";
+import { inspectRemoteSelection, syncSelectionHasContent, syncSessionsSelected } from "./sync-policy.js";
 import {
   acceptedSelection,
   canPullRemoteSessionsOnFirstSync,
@@ -143,15 +149,19 @@ export async function push(
   const state = input?.state ?? (await readStateForConfig(config));
   validateMutation();
   requireResolvedDirectionalProgress(state, options);
+  authorizeAutomatic(ctx, options, config, "push");
+  const explicitPush = options.auto && !lifecycleActions(config).legacy;
   if (
     options.auto &&
-    (config.scope === "agent-directory" || state.scope !== undefined) &&
+    (explicitPush || config.scope === "agent-directory" || state.scope !== undefined) &&
     (options.force || !state.lastAppliedSnapshot || syncPolicyChanged(state, config))
   ) {
     throw new Error("Automatic push requires an accepted baseline with matching content policy.");
   }
   setSyncStatus(ctx, `pushing ${config.setupName}`, { activity: "pushing" });
   const backend = input?.backend ?? (await factory(config));
+  if (options.auto && backend.capability === "read-check-write-verify")
+    throw new Error("Automatic push requires conditional publication or a lease. Review /sync.");
   validateMutation();
   const snapshotOptions = await resolvedSnapshotOptionsForContext(ctx, config, options.signal);
   if (action) snapshotOptions.sessionDir = await effectiveSessionRoot(ctx, config, options.signal);
@@ -164,17 +174,24 @@ export async function push(
 
   let head = await backend.readHead(options.signal);
   let remoteForUpload =
-    action && head
+    (action || explicitPush) && head
       ? await readSnapshotForHead(backend, head, options.signal)
       : await readRemoteSnapshotForUpload(backend, config, head, state, options);
   validateMutation();
+  if (
+    explicitPush &&
+    (!remoteForUpload ||
+      inspectRemoteSelection(config.include, remoteForUpload, config.exclude, config).kind !== "same")
+  )
+    throw new Error("Push only requires an established remote with matching content policy. Review /sync.");
   if (action) requireDirectionalSelection(config, state, localRaw, remoteForUpload, snapshotOptions.sessionDir);
   if (!action && remoteForUpload && !options.force) {
     requireCompatibleRemoteSelection(config, remoteForUpload);
   }
   if (
     !action &&
-    remoteChangedSinceState(head, state, config, (left, right) => backend.sameRevision(left, right)) &&
+    (explicitPush ||
+      remoteChangedSinceState(head, state, config, (left, right) => backend.sameRevision(left, right))) &&
     !options.force
   ) {
     const remoteForConflict = remoteForUpload
@@ -325,7 +342,8 @@ export async function push(
   await validateSettings();
   if (
     !action &&
-    (config.scope === "agent-directory" ||
+    (options.auto ||
+      config.scope === "agent-directory" ||
       !options.yes ||
       config.localFields !== undefined ||
       (await readMergeJournal(config)))
@@ -335,7 +353,7 @@ export async function push(
       throw new Error("Local content changed during push review; retry from current bytes.");
   }
   const currentState = await readStateForConfig(config);
-  if (!options.yes && syncStateFingerprint(currentState) !== syncStateFingerprint(state))
+  if ((options.auto || !options.yes) && syncStateFingerprint(currentState) !== syncStateFingerprint(state))
     throw new Error("Baseline changed during push review.");
   requireResolvedDirectionalProgress(currentState, options);
   if (
@@ -346,7 +364,7 @@ export async function push(
   validateMutation();
   await validateSettings();
   const validatePublication =
-    options.background || action
+    options.auto || options.background || action
       ? async () => {
           if (action && !sameRemoteHead(backend, head, await backend.readHead(options.signal)))
             throw new Error("Remote changed before Push could publish.");
@@ -369,7 +387,7 @@ export async function push(
         }
       : validateSettings;
 
-  if (action) await validatePublication?.();
+  if (action || options.auto) await validatePublication?.();
   const accepted = action ? filterSnapshotForConfigPolicy(upload, config, snapshotOptions) : local;
   const restore =
     action && head && remoteForUpload
@@ -418,7 +436,7 @@ export async function push(
     throw restore ? new Error(`${persistence.message} ${restore}`, { cause: persistence }) : persistence;
   }
   try {
-    if (!action) await retireMergeJournal(config);
+    if (!action && !options.auto) await retireMergeJournal(config);
     await pruneMergeBaselines(config, await readStateForConfig(config), validateCommittedOwner);
     validateCommittedOwner();
   } catch (error) {
@@ -468,9 +486,12 @@ export async function pull(
   if (action && initial) throw new Error("Single-action Pull cannot be used for initial-source selection.");
   const validateOwner = captureMutationOwner(ctx, options.signal);
   const validateCommittedOwner = captureMutationOwner(ctx);
-  const config = action ? await loadConfigForCheck(undefined, options.signal) : await loadConfig(options.setup);
+  const strict = Boolean(action || options.auto);
+  const config = strict ? await loadConfigForCheck(undefined, options.signal) : await loadConfig(options.setup);
+  authorizeAutomatic(ctx, options, config, "pull");
   const validateMutation = () => {
     validateOwner();
+    options.background?.validate(config);
     action?.validate(config);
   };
   validateMutation();
@@ -478,7 +499,7 @@ export async function pull(
   if (initial && initial.configIdentity !== configIdentity)
     throw new Error("Settings changed before initial pull; run sync again.");
   await requireNoMergeJournal(config, options);
-  if (action && (await pendingTransactionEntries()).length)
+  if (strict && (await pendingTransactionEntries()).length)
     throw new Error("A pending local transaction must be reconciled before Pull; its evidence was retained.");
   validateMutation();
   setSyncStatus(ctx, `pulling ${config.setupName}`, { activity: "pulling" });
@@ -488,17 +509,28 @@ export async function pull(
   if (initial && initial.stateIdentity !== syncStateFingerprint(state))
     throw new Error("Baseline changed before initial pull; run sync again.");
   requireResolvedDirectionalProgress(state, options);
+  if (
+    options.auto &&
+    (!state.lastAppliedSnapshot || syncPolicyChanged(state, config) || !syncSelectionHasContent(config))
+  )
+    throw new Error("Pull only requires an accepted baseline and matching content policy. Review /sync.");
   const snapshotOptions = await resolvedSnapshotOptionsForContext(ctx, config, options.signal);
-  if (action) snapshotOptions.sessionDir = await effectiveSessionRoot(ctx, config, options.signal);
+  if (strict) snapshotOptions.sessionDir = await effectiveSessionRoot(ctx, config, options.signal);
   validateMutation();
   if (initial && initial.sessionDir !== snapshotOptions.sessionDir)
     throw new Error("Pi session storage changed before initial pull; run sync again.");
-  const local = await createSnapshot(config.snapshotIdentity, snapshotOptions);
+  const { local, reviewedSessionDir } = await captureApplySource(config.snapshotIdentity, snapshotOptions);
   validateMutation();
   if (initial && !sameHashes(initial.localHashes, fileHashMap(local)))
     throw new Error("Local bytes changed before initial pull; run sync again.");
+  if (options.auto && hasLocalChanges(local, state, config))
+    throw new Error("Local content changed. Pull only will not replace unsynced files. Review /sync.");
   let preimageRemote: Snapshot | undefined;
-  const { head, snapshot: remote } = await readRemoteSnapshot(backend, config, options.signal, {
+  const {
+    head,
+    snapshot: remote,
+    selectionState,
+  } = await readRemoteSnapshot(backend, config, options.signal, {
     ...snapshotOptions,
     ...(action
       ? {
@@ -510,6 +542,8 @@ export async function pull(
       : {}),
   });
   validateMutation();
+  if (options.auto && selectionState?.kind !== "same")
+    throw new Error("Pull only requires matching remote selection metadata. Review /sync.");
   if (initial && !matchesInitialHead(initial, backend, head))
     throw new Error("Remote changed before initial pull; run sync again.");
   const localChanged = hasLocalChanges(local, state, config);
@@ -537,11 +571,15 @@ export async function pull(
   }
   const logical = portableSnapshot(remote, config.localFields);
   const physical = overlayLocalFields(logical, local, config.localFields);
-  if (action || config.scope === "agent-directory") requireStableMergeSessionRoot(local, physical, config.scope);
+  if (strict || config.scope === "agent-directory") requireStableMergeSessionRoot(local, physical, config.scope);
   const reviewedProtectedPaths = protectedSessionPaths(ctx, snapshotOptions.sessionDir);
   const sizeLimited = transferSizeLimitsEnabled(config);
   if (sizeLimited) requireTransferSize(config, selectedPullImage(logical, local, reviewedProtectedPaths));
   const remoteChanged = hasRemoteChanges(remote, state, config, reviewedProtectedPaths);
+  if (options.auto && !remoteChanged) {
+    setSyncStatus(ctx, undefined);
+    return "unchanged" as const;
+  }
   if (!action && localChanged && remoteChanged && state.lastAppliedSnapshot && !options.force) {
     throw createSyncDecision({
       kind: "both-changed",
@@ -556,7 +594,7 @@ export async function pull(
     });
   }
 
-  const validateActionBoundary = action
+  const validateActionBoundary = strict
     ? () =>
         requireDirectionalPullBoundary(
           ctx,
@@ -584,6 +622,12 @@ export async function pull(
       throw new DirectionalDestinationConflict();
     }
   }
+  const { reviewedDeletions, preview } = await reviewSelectedDeletions(
+    local,
+    physical,
+    snapshotOptions,
+    reviewedProtectedPaths,
+  );
   const caseCleanup = action || options.yes ? [] : await inspectCaseCleanup(physical, snapshotOptions);
   validateMutation();
   if (
@@ -598,7 +642,7 @@ export async function pull(
       formatPullSummary(
         config,
         backend.destination,
-        local,
+        preview,
         physical,
         reviewedProtectedPaths,
         caseCleanup.map((item) => item.path),
@@ -644,6 +688,7 @@ export async function pull(
       throw new Error("Local or remote content changed during recovery review; retry from a fresh diff.");
     }
   };
+  if (options.auto && recoveringMerge) throw new Error("Pending merge requires reviewed recovery.");
   if (recoveringMerge) await requireFreshRecovery();
   if (!action && configIdentity !== syncCheckConfigFingerprint(await loadConfig(options.setup)))
     throw new Error("Settings changed during pull review.");
@@ -654,21 +699,27 @@ export async function pull(
   if (!sameRemoteHead(backend, head, await backend.readHead(options.signal)))
     throw new Error("Remote changed during pull review.");
   validateMutation();
-  await engineHost().requireExclusiveLocalWriter?.();
+  if (options.auto) {
+    await validateActionBoundary?.();
+    if (syncStateFingerprint(await readStateForConfig(config)) !== syncStateFingerprint(state))
+      throw new Error("Baseline changed before automatic Pull.");
+    await requireSyncWriter("startup-preflight", validateMutation);
+  } else await engineHost().requireExclusiveLocalWriter?.();
   validateMutation();
-  const restorePoint = action ? await backupDirectionalSnapshot(local, options.signal) : undefined;
+  const restorePoint =
+    strict || reviewedDeletions.size ? await backupDirectionalSnapshot(local, options.signal) : undefined;
   const backup =
     restorePoint?.backupPath ?? (await backupLocal(config.snapshotIdentity, snapshotOptions, options.signal));
   let mayHaveApplied = false;
   let installed = false;
   try {
-    const applySessionDir = action
+    const applySessionDir = strict
       ? snapshotOptions.sessionDir
       : await sessionDirForApply(ctx, physical, snapshotOptions);
     if (recoveringMerge) await requireFreshRecovery();
     const currentState = await readStateForConfig(config);
     validateMutation();
-    if ((initial || !options.yes) && syncStateFingerprint(currentState) !== syncStateFingerprint(state))
+    if ((initial || options.auto || !options.yes) && syncStateFingerprint(currentState) !== syncStateFingerprint(state))
       throw new Error("Baseline changed during pull review.");
     requireResolvedDirectionalProgress(currentState, options);
     if (!action && !options.yes) await revalidateCaseCleanup(caseCleanup, physical, snapshotOptions);
@@ -684,11 +735,13 @@ export async function pull(
 
     const protectedPaths = protectedSessionPaths(ctx, snapshotOptions.sessionDir);
     const validateApplySettings = async () => {
+      await restorePoint?.validate();
       if (configIdentity !== syncCheckConfigFingerprint(await loadConfig(options.setup, options.signal)))
         throw new Error("Settings changed before pull apply.");
       validateMutation();
       if (sizeLimited) checkLiveProtection(ctx, snapshotOptions.sessionDir, reviewedProtectedPaths);
     };
+    let verifyLocal = options.auto;
     const applyGuards = directionalApplyGuards({
       ctx,
       config,
@@ -700,25 +753,34 @@ export async function pull(
       signal: options.signal,
       onCommit: options.onCommit,
       validateMutation,
-      validateSettings: action
+      validateSettings: strict
         ? async () => {
             await restorePoint?.validate();
+            if (verifyLocal) {
+              const current = await createSnapshot(config.snapshotIdentity, snapshotOptions);
+              if (!sameHashes(fileHashMap(current), fileHashMap(local)))
+                throw new Error("Local bytes changed before automatic Pull; review /sync.");
+              verifyLocal = false;
+            }
             await validateActionBoundary?.();
           }
         : validateApplySettings,
-      strictReview: Boolean(action),
-      effectiveRoot: Boolean(action),
+      strictReview: strict,
+      effectiveRoot: strict,
     });
     applyGuards.validateMutation();
-    if (!action) options.onCommit?.();
+    if (!strict) options.onCommit?.();
     const lastFileHashes = await applySnapshot(physical, protectedPaths, {
       ...snapshotOptions,
       sessionDir: applySessionDir,
       ...applyGuards,
+      reviewedDeletions,
+      reviewedSessionDir,
+      rejectPendingRecovery: options.auto,
       onApplyStart: () => {
         mayHaveApplied = true;
       },
-      ...(action || config.scope === "agent-directory" || sizeLimited ? { reviewedLocal: local } : {}),
+      ...(restorePoint || config.scope === "agent-directory" || sizeLimited ? { reviewedLocal: local } : {}),
       expectedFileHashes: config.localFields?.length
         ? { "settings.json": fileHashMap(local)["settings.json"] ?? null }
         : undefined,
@@ -741,7 +803,7 @@ export async function pull(
       logical,
       validateCommittedOwner,
     );
-    if (!action) await retireMergeJournal(config);
+    if (!action && !options.auto) await retireMergeJournal(config);
     await pruneMergeBaselines(config, await readStateForConfig(config), validateCommittedOwner);
     validateCommittedOwner();
   } catch (error) {
@@ -791,8 +853,8 @@ export async function syncBoth(
       throw new Error("Retry requires an accepted baseline and no pending journal. Use Sync now or reviewed recovery.");
     return mergeSync(ctx, options, factory);
   }
-  if (syncSelectionHasContent(config) && options.auto && startupTransferEnabled(config))
-    return mergeSync(ctx, options, factory);
+  authorizeAutomatic(ctx, options, config, "sync");
+  if (syncSelectionHasContent(config) && options.auto) return mergeSync(ctx, options, factory);
   if (options.recoveryOnly) return mergeSync(ctx, options, factory);
   if (!options.auto && syncSelectionHasContent(config) && (await readMergeJournal(config)))
     return mergeSync(ctx, options, factory);
@@ -821,7 +883,6 @@ export async function syncBoth(
   const remoteChanged = remote
     ? hasRemoteChanges(remote, state, config, protectedSessionPaths(ctx, snapshotOptions.sessionDir))
     : false;
-  if (options.auto) throw new Error("Automatic transfer is not authorized by the current settings.");
 
   const portableLocal = portableSnapshot(local, config.localFields);
   const configIdentity = syncCheckConfigFingerprint(config);

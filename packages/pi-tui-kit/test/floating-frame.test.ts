@@ -1,8 +1,76 @@
 import assert from "node:assert/strict";
-import { CURSOR_MARKER, TuiAltScreen, TuiMainScreen, type TuiMouseEvent, visibleWidth } from "@earendil-works/pi-tui";
-import { test } from "vitest";
-import { FloatingFrame } from "../src/floating-frame.js";
+import {
+  CURSOR_MARKER,
+  matchesKey,
+  TuiAltScreen,
+  TuiMainScreen,
+  type TuiMouseEvent,
+  visibleWidth,
+} from "@earendil-works/pi-tui";
+import { type TestContext, test } from "vitest";
+import { FloatingFrame, floatingFocusStyles, matchFloatingAdjustment } from "../src/floating-frame.js";
 import { FullscreenTerminal } from "../src/testing/fullscreen-harness.js";
+import { rendererTheme } from "./fixtures/renderer-theme.js";
+
+test("floating focus styles read the current theme and focus on every render", () => {
+  const theme = rendererTheme("dark");
+  theme.bold = (text) => `\x1b[1m${text}\x1b[22m`;
+  theme.fg = (role, text) => `\x1b[${role === "accent" ? 36 : role === "border" ? 37 : 35}m${text}\x1b[39m`;
+  const frame: FloatingFrame = new FloatingFrame({
+    getTerminalSize: () => ({ columns: 32, rows: 12 }),
+    initialBounds: () => ({ col: 0, row: 0, width: 28, height: 8 }),
+    minSize: { columns: 24, rows: 5 },
+    requestRender() {},
+    ...floatingFocusStyles(theme, () => frame.focused),
+    title: () => " README.md",
+    controls: { close() {} },
+    body: { render: () => [], invalidate() {} },
+  });
+  const header = () => {
+    const line = frame.render(frame.bounds.width)[0];
+    assert.equal(visibleWidth(line), frame.bounds.width);
+    return line;
+  };
+  frame.focused = true;
+  const focused = header();
+  assert.ok(focused.includes(theme.fg("accent", "╭╴") + theme.fg("muted", theme.bold(" README.md"))));
+  frame.focused = false;
+  assert.ok(header().includes(theme.fg("border", "╭╴") + theme.fg("muted", " README.md")));
+  frame.focused = true;
+  frame.toggleMinimized();
+  assert.ok(header().includes(theme.fg("accent", "╶")));
+  frame.toggleMinimized();
+  assert.equal(header(), focused);
+  const light = rendererTheme("light");
+  theme.fg = light.fg.bind(light);
+  frame.invalidate();
+  assert.ok(header().includes(light.fg("accent", "╭╴") + light.fg("muted", theme.bold(" README.md"))));
+});
+
+const WASD = ["a", "d", "w", "s"] as const;
+
+test.for([
+  { arrow: "D", letter: "a", dx: -1, dy: 0 },
+  { arrow: "C", letter: "d", dx: 1, dy: 0 },
+  { arrow: "A", letter: "w", dx: 0, dy: -1 },
+  { arrow: "B", letter: "s", dx: 0, dy: 1 },
+])("floating adjustments move and resize by ($dx, $dy) with only the selected keys", ({ arrow, letter, dx, dy }) => {
+  const move = { kind: "move", dx, dy };
+  const resize = { kind: "resize", dx, dy };
+  assert.deepEqual(matchFloatingAdjustment(`\x1b[${arrow}`, matchesKey), move);
+  assert.deepEqual(matchFloatingAdjustment(`\x1b[1;2${arrow}`, matchesKey), resize);
+  assert.deepEqual(matchFloatingAdjustment(letter, matchesKey, WASD), move);
+  assert.deepEqual(matchFloatingAdjustment(letter.toUpperCase(), matchesKey, WASD), resize);
+  assert.equal(matchFloatingAdjustment(letter, matchesKey), undefined);
+  assert.equal(matchFloatingAdjustment(`\x1b[1;2${arrow}`, matchesKey, WASD), undefined);
+});
+
+test("floating adjustment uses the caller's matcher and checks Shift before the plain key in each direction", () => {
+  const match = (data: string, key: string) => data === "custom" && ["left", "shift+left", "right"].includes(key);
+  assert.deepEqual(matchFloatingAdjustment("custom", match), { kind: "resize", dx: -1, dy: 0 });
+  assert.equal(matchFloatingAdjustment("\x1b[D", match), undefined);
+  assert.equal(matchFloatingAdjustment("?", matchesKey), undefined);
+});
 
 for (const Renderer of [TuiMainScreen, TuiAltScreen]) {
   test(`${Renderer.name}: passive and capturing frames share native focus and restore only owned input`, () => {
@@ -255,4 +323,281 @@ test("floating frame reports bounded viewports, preserves cursor cells, and does
   assert.deepEqual(frame.render(0), []);
   Object.assign(size, { columns: 100, rows: 30 });
   assert.deepEqual(frame.bounds, { col: 66, row: 14, width: 29, height: 13 });
+});
+
+test("floating scrollbars follow overflowing document rows and capture drags independently of resize", () => {
+  let total = 6;
+  let offset = 0;
+  let trackRows = 0;
+  const inputs: string[] = [];
+  const frame = new FloatingFrame({
+    getTerminalSize: () => ({ columns: 60, rows: 24 }),
+    initialBounds: () => ({ col: 4, row: 3, width: 20, height: 10 }),
+    minSize: { columns: 10, rows: 5 },
+    requestRender() {},
+    styleBorder: (text) => text,
+    styleTitle: (text) => text,
+    styleScrollbarTrack: (text) => `\x1b[34m${text}\x1b[39m`,
+    styleScrollbarThumb: (text) => `\x1b[35m${text}\x1b[39m`,
+    title: () => "Review",
+    controls: { close() {} },
+    body: {
+      invalidate() {},
+      render({ rows, columns }) {
+        trackRows = rows - 2;
+        return Array<string>(rows).fill("x".repeat(columns));
+      },
+      scrollMetrics: () => ({ trackRow: 1, trackRows, offset, total, viewport: trackRows }),
+      scrollTo(value) {
+        offset = value;
+      },
+      handleInput: (data) => inputs.push(data),
+    },
+  });
+  const render = () => frame.render(frame.bounds.width);
+  const markers = () =>
+    render()
+      .map((line) => {
+        assert.equal(visibleWidth(line), frame.bounds.width);
+        if (line.endsWith("\x1b[34m│\x1b[39m│")) return "│";
+        if (line.endsWith("\x1b[35m┃\x1b[39m│")) return "┃";
+        if (line.endsWith("\x1b[35m█\x1b[39m│")) return "█";
+        return ".";
+      })
+      .join("");
+  assert.equal(render()[2], `│${"x".repeat(18)}│`);
+  assert.equal(markers(), "..........");
+  total = 30;
+  assert.equal(markers(), "..┃┃││││..");
+  offset = 24;
+  assert.equal(markers(), "..││││┃┃..");
+  frame.resize(0, 4);
+  offset = 20;
+  assert.equal(markers(), "..│││││││┃┃┃..");
+  const bounds = frame.bounds;
+  const mouse = (type: TuiMouseEvent["type"], x: number, y: number) =>
+    frame.handleMouse({
+      type,
+      button: "left",
+      x,
+      y,
+      screenX: bounds.col + x,
+      screenY: bounds.row + y,
+      width: bounds.width,
+      height: bounds.height,
+      shift: false,
+      alt: false,
+      ctrl: false,
+    });
+  assert.deepEqual(mouse("press", 18, 6), { capture: true });
+  assert.equal(offset, 9);
+  assert.equal(markers(), "..│││███││││..");
+  mouse("drag", 19, -4);
+  assert.equal(offset, 0);
+  mouse("drag", 25, 20);
+  assert.equal(offset, 20);
+  mouse("release", 25, 20);
+  assert.equal(markers(), "..│││││││┃┃┃..");
+  assert.deepEqual(frame.bounds, bounds);
+  mouse("press", 19, 6);
+  mouse("drag", 18, 6);
+  mouse("release", 17, 6);
+  assert.equal(frame.bounds.width, 18);
+  assert.equal(offset, 20);
+  frame.handleInput("\x1b[6~");
+  assert.deepEqual(inputs, ["\x1b[6~"]);
+  frame.toggleMinimized();
+  assert.equal(markers(), ".");
+});
+
+function nativeScrollbar(t: TestContext, offset: number, trackRows = 12) {
+  const terminal = new FullscreenTerminal();
+  const tui = new TuiAltScreen(terminal);
+  const bounds = { col: 4, row: 3, width: 20, height: trackRows + 2 };
+  const bodyMouse: TuiMouseEvent["type"][] = [];
+  const frame = new FloatingFrame({
+    getTerminalSize: () => terminal,
+    initialBounds: () => bounds,
+    minSize: { columns: 10, rows: 3 },
+    requestRender: () => tui.requestRender(),
+    styleBorder: (text) => text,
+    styleTitle: (text) => text,
+    title: () => "Review",
+    body: {
+      render: () => [],
+      invalidate() {},
+      scrollMetrics: () => ({ trackRow: 0, trackRows, offset, total: 1000, viewport: trackRows }),
+      scrollTo(value) {
+        offset = value;
+      },
+      handleMouse(event) {
+        bodyMouse.push(event.type);
+        return { handled: true };
+      },
+    },
+  });
+  tui.start();
+  const handle = tui.showOverlay(frame, frame.overlayOptions);
+  t.onTestFinished(() => {
+    handle.hide();
+    tui.stop();
+  });
+  tui.renderNow();
+  return {
+    bodyMouse,
+    mouse(type: "press" | "drag" | "release", row: number, dx = 0) {
+      const x = bounds.col + bounds.width - 1 + dx;
+      const y = bounds.row + 2 + row;
+      terminal.input(`\x1b[<${type === "drag" ? 32 : 0};${x};${y}${type === "release" ? "m" : "M"}`);
+      tui.renderNow();
+      return offset;
+    },
+  };
+}
+
+test("native fullscreen consumes thumb and track clicks but delivers the next body click", (t) => {
+  const { mouse, bodyMouse } = nativeScrollbar(t, 30);
+  mouse("press", 0);
+  assert.equal(mouse("release", 0), 30);
+  mouse("press", 6);
+  assert.equal(mouse("release", 6), 494);
+  assert.deepEqual(bodyMouse, []);
+  mouse("press", 6, -1);
+  mouse("release", 6, -1);
+  assert.deepEqual(bodyMouse, ["press", "release", "click"]);
+});
+
+test.for([
+  { trackRows: 12, next: 129 },
+  { trackRows: 1, next: 31 },
+])("a $trackRows-row scrollbar anchors the drag to the grabbed document offset", ({ trackRows, next }, t) => {
+  const { mouse, bodyMouse } = nativeScrollbar(t, 30, trackRows);
+  mouse("press", 0);
+  assert.equal(mouse("drag", 0, -2), 30);
+  assert.equal(mouse("drag", 1, -2), next);
+  assert.equal(mouse("drag", 0, -2), 30);
+  assert.equal(mouse("release", 0, -2), 30);
+  assert.deepEqual(bodyMouse, []);
+});
+
+test.for([464, 524])("a thumb grabbed at offset %i reaches both ends of the track", (offset, t) => {
+  const { mouse } = nativeScrollbar(t, offset);
+  mouse("press", 6);
+  assert.equal(mouse("drag", 1), 0);
+  assert.equal(mouse("drag", 11), 988);
+  assert.equal(mouse("drag", 6), offset);
+  mouse("release", 6);
+});
+
+test("active scrollbar drag cancels on mid-drag resize or geometry change", () => {
+  const size = { columns: 60, rows: 24 };
+  let total = 30;
+  let offset = 0;
+  let trackRows = 0;
+  let scrollCalls = 0;
+  let renderRequests = 0;
+  const bodyMouse: TuiMouseEvent["type"][] = [];
+  const frame = new FloatingFrame({
+    getTerminalSize: () => size,
+    initialBounds: () => ({ col: 4, row: 3, width: 20, height: 12 }),
+    minSize: { columns: 10, rows: 5 },
+    requestRender: () => renderRequests++,
+    styleBorder: (text) => text,
+    styleTitle: (text) => text,
+    styleScrollbarTrack: (text) => `\x1b[34m${text}\x1b[39m`,
+    styleScrollbarThumb: (text) => `\x1b[35m${text}\x1b[39m`,
+    title: () => "Review",
+    body: {
+      invalidate() {},
+      render({ rows, columns }) {
+        trackRows = rows - 2;
+        return Array<string>(rows).fill("x".repeat(columns));
+      },
+      scrollMetrics: () => ({ trackRow: 1, trackRows, offset, total, viewport: trackRows }),
+      scrollTo(value) {
+        scrollCalls++;
+        offset = value;
+      },
+      handleMouse(event) {
+        bodyMouse.push(event.type);
+        return { handled: true };
+      },
+    },
+  });
+  const render = () => frame.render(frame.bounds.width);
+  const markers = () =>
+    render()
+      .map((line) => {
+        assert.equal(visibleWidth(line), frame.bounds.width);
+        if (line.endsWith("\x1b[34m│\x1b[39m│")) return "│";
+        if (line.endsWith("\x1b[35m┃\x1b[39m│")) return "┃";
+        if (line.endsWith("\x1b[35m█\x1b[39m│")) return "█";
+        return ".";
+      })
+      .join("");
+  const mouse = (type: TuiMouseEvent["type"], x: number, y: number, rect = frame.bounds) =>
+    frame.handleMouse({
+      type,
+      button: "left",
+      x,
+      y,
+      screenX: rect.col + x,
+      screenY: rect.row + y,
+      width: rect.width,
+      height: rect.height,
+      shift: false,
+      alt: false,
+      ctrl: false,
+    });
+
+  // 1. Programmatic resize mid-drag cancels the drag and ignores follow-up drag/release.
+  assert.ok(markers().includes("┃"));
+  const beforeResize = frame.bounds;
+  assert.deepEqual(mouse("press", beforeResize.width - 2, 2, beforeResize), { capture: true });
+  assert.ok(markers().includes("█"));
+  frame.resize(0, -3);
+  assert.ok(!markers().includes("█"));
+  assert.ok(markers().includes("┃"));
+  const callsBeforeDrag = scrollCalls;
+  const offsetBeforeDrag = offset;
+  assert.deepEqual(mouse("drag", 5, 10, beforeResize), { handled: true });
+  assert.deepEqual(mouse("release", 5, 10, beforeResize), { handled: true });
+  assert.equal(scrollCalls, callsBeforeDrag);
+  assert.equal(offset, offsetBeforeDrag);
+  assert.deepEqual(bodyMouse, []);
+
+  // 2. A fresh drag on the resized scrollbar uses the updated geometry.
+  const resized = frame.bounds;
+  assert.deepEqual(mouse("press", resized.width - 2, 2, resized), { capture: true });
+  assert.ok(markers().includes("█"));
+  assert.deepEqual(mouse("drag", resized.width - 2, 20, resized), { handled: true });
+  assert.equal(offset, total - trackRows);
+
+  // 3. Terminal resize mid-drag before render cancels on the next drag event.
+  const preTerminalResize = frame.bounds;
+  const callsBeforeTerminalResize = scrollCalls;
+  const requestsBefore = renderRequests;
+  size.rows = 7;
+  assert.deepEqual(mouse("drag", preTerminalResize.width - 2, 0, preTerminalResize), { handled: true });
+  assert.equal(scrollCalls, callsBeforeTerminalResize);
+  assert.equal(offset, total - trackRows);
+  assert.ok(renderRequests > requestsBefore);
+  assert.ok(!markers().includes("█"));
+  assert.deepEqual(mouse("release", preTerminalResize.width - 2, 0, preTerminalResize), { handled: true });
+  assert.deepEqual(bodyMouse, []);
+
+  // 4. Content shrinking below overflow mid-drag cancels the active drag on render.
+  size.rows = 24;
+  offset = 0;
+  assert.ok(markers().includes("┃"));
+  const restored = frame.bounds;
+  assert.deepEqual(mouse("press", restored.width - 2, 2, restored), { capture: true });
+  assert.ok(markers().includes("█"));
+  total = 2;
+  assert.equal(markers(), ".".repeat(restored.height));
+  const callsAfterShrink = scrollCalls;
+  assert.deepEqual(mouse("drag", restored.width - 2, 10, restored), { handled: true });
+  assert.deepEqual(mouse("release", restored.width - 2, 10, restored), { handled: true });
+  assert.equal(scrollCalls, callsAfterShrink);
+  assert.deepEqual(bodyMouse, []);
 });

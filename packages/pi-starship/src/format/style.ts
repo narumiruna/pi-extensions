@@ -49,6 +49,7 @@ export type StyleParseResult = { valid: true; style: TextStyle | undefined } | {
 export interface StyledChunk {
   text: string;
   style?: TextStyle;
+  styleUncolored?: (text: string) => string;
 }
 
 export interface FillChunk {
@@ -221,19 +222,21 @@ export function renderChunksToAnsi(
   trueColor = true,
   themeColors?: ThemeColors,
 ): string {
-  const runs: Array<{ text: string; style: ResolvedStyle }> = [];
+  const runs: Array<{ text: string; style: ResolvedStyle; styleUncolored?: StyledChunk["styleUncolored"] }> = [];
   let previous: ResolvedStyle | undefined;
   for (const chunk of chunks) {
     if (isFillChunk(chunk)) continue;
     const style = resolveStyle(chunk.style, previous);
+    const styleUncolored = chunk.style === undefined ? chunk.styleUncolored : undefined;
     const text = sanitizeFormatText(chunk.text);
     const last = runs.at(-1);
-    if (text && last && stylesEqual(last.style, style)) last.text += text;
-    else if (text) runs.push({ text, style });
+    if (text && last && last.styleUncolored === styleUncolored && stylesEqual(last.style, style)) last.text += text;
+    else if (text) runs.push({ text, style, styleUncolored });
     previous = style;
   }
   return runs
-    .map(({ text, style }) => {
+    .map(({ text, style, styleUncolored }) => {
+      if (styleUncolored) return styleUncolored(text);
       const codes = ansiCodes(style, trueColor);
       const prefix =
         themeColorAnsi(style.foreground, false, trueColor, themeColors) +

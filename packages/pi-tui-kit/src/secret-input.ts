@@ -1,7 +1,7 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import {
   CURSOR_MARKER,
-  decodeKittyPrintable,
+  decodePrintableKey,
   type Focusable,
   Key,
   type KeybindingsManager,
@@ -164,7 +164,7 @@ class MaskedInput implements Focusable {
   private pasting = false;
   private renderedStart = 0;
   private renderedCount = 0;
-  private lastAction: "kill" | "type-word" | "yank" | null = null;
+  private lastAction: "kill" | "type-word" | { yankStart: number } | null = null;
   private killRing: string[] = [];
   private undoStack: Array<{ value: string[]; cursor: number }> = [];
 
@@ -208,7 +208,7 @@ class MaskedInput implements Focusable {
       this.lastAction = null;
       if (this.cursor > 0) {
         this.pushUndo();
-        this.value.splice(--this.cursor, 1);
+        this.remove(this.cursor - 1, this.cursor);
       }
       return;
     }
@@ -216,7 +216,7 @@ class MaskedInput implements Focusable {
       this.lastAction = null;
       if (this.cursor < this.value.length) {
         this.pushUndo();
-        this.value.splice(this.cursor, 1);
+        this.remove(this.cursor, this.cursor + 1);
       }
       return;
     }
@@ -272,7 +272,7 @@ class MaskedInput implements Focusable {
       this.moveWordForward();
       return;
     }
-    const printable = decodeKittyPrintable(data) ?? data;
+    const printable = decodePrintableKey(data) ?? data;
     if (!hasControlCharacter(printable) && printable.length > 0) {
       if (isSecretWhitespace(printable) || this.lastAction !== "type-word") this.pushUndo();
       this.lastAction = "type-word";
@@ -330,10 +330,20 @@ class MaskedInput implements Focusable {
     this.lastAction = null;
   }
 
+  private replaceText(start: number, end: number, text: string) {
+    const value = this.getValue();
+    this.value = secretGraphemes(value.slice(0, start) + text + value.slice(end));
+    this.cursor = graphemeIndexAtCodeUnit(this.value, start + text.length);
+    return value.slice(start, end);
+  }
+
   private insert(value: string) {
-    const graphemes = secretGraphemes(value);
-    this.value.splice(this.cursor, 0, ...graphemes);
-    this.cursor += graphemes.length;
+    const start = this.codeUnitsAt(this.cursor);
+    this.replaceText(start, start, value);
+  }
+
+  private remove(start: number, end: number) {
+    return this.replaceText(this.codeUnitsAt(start), this.codeUnitsAt(end), "");
   }
 
   private deleteWordBackward() {
@@ -342,8 +352,7 @@ class MaskedInput implements Focusable {
     this.pushUndo();
     const end = this.cursor;
     this.moveWordBackward();
-    const deleted = this.value.slice(this.cursor, end).join("");
-    this.value.splice(this.cursor, end - this.cursor);
+    const deleted = this.remove(this.cursor, end);
     this.pushKill(deleted, true, wasKill);
     this.lastAction = "kill";
   }
@@ -354,9 +363,7 @@ class MaskedInput implements Focusable {
     this.pushUndo();
     const start = this.cursor;
     this.moveWordForward();
-    const deleted = this.value.slice(start, this.cursor).join("");
-    this.value.splice(start, this.cursor - start);
-    this.cursor = start;
+    const deleted = this.remove(start, this.cursor);
     this.pushKill(deleted, false, wasKill);
     this.lastAction = "kill";
   }
@@ -365,9 +372,7 @@ class MaskedInput implements Focusable {
     if (this.cursor === 0) return;
     const wasKill = this.lastAction === "kill";
     this.pushUndo();
-    const deleted = this.value.slice(0, this.cursor).join("");
-    this.value.splice(0, this.cursor);
-    this.cursor = 0;
+    const deleted = this.remove(0, this.cursor);
     this.pushKill(deleted, true, wasKill);
     this.lastAction = "kill";
   }
@@ -376,8 +381,7 @@ class MaskedInput implements Focusable {
     if (this.cursor >= this.value.length) return;
     const wasKill = this.lastAction === "kill";
     this.pushUndo();
-    const deleted = this.value.slice(this.cursor).join("");
-    this.value.splice(this.cursor);
+    const deleted = this.remove(this.cursor, this.value.length);
     this.pushKill(deleted, false, wasKill);
     this.lastAction = "kill";
   }
@@ -386,21 +390,19 @@ class MaskedInput implements Focusable {
     const text = this.killRing.at(-1);
     if (!text) return;
     this.pushUndo();
-    this.insert(text);
-    this.lastAction = "yank";
+    const yankStart = this.codeUnitsAt(this.cursor);
+    this.replaceText(yankStart, yankStart, text);
+    this.lastAction = { yankStart };
   }
 
   private yankPop() {
-    if (this.lastAction !== "yank" || this.killRing.length <= 1) return;
-    this.pushUndo();
-    const previousLength = secretGraphemes(this.killRing.at(-1) ?? "").length;
-    const start = Math.max(0, this.cursor - previousLength);
-    this.value.splice(start, this.cursor - start);
-    this.cursor = start;
+    if (!this.lastAction || typeof this.lastAction !== "object" || this.killRing.length <= 1) return;
+    const { yankStart } = this.lastAction;
     const latest = this.killRing.pop();
-    if (latest !== undefined) this.killRing.unshift(latest);
-    this.insert(this.killRing.at(-1) ?? "");
-    this.lastAction = "yank";
+    if (latest === undefined) return;
+    this.pushUndo();
+    this.killRing.unshift(latest);
+    this.replaceText(yankStart, yankStart + latest.length, this.killRing.at(-1) ?? "");
   }
 
   private pushKill(text: string, prepend: boolean, accumulate: boolean) {
@@ -415,14 +417,14 @@ class MaskedInput implements Focusable {
   private moveWordBackward() {
     if (this.cursor === 0) return;
     this.lastAction = null;
-    const target = findSecretWordBackward(this.getValue(), this.cursorCodeUnits());
+    const target = findSecretWordBackward(this.getValue(), this.codeUnitsAt(this.cursor));
     this.cursor = graphemeIndexAtCodeUnit(this.value, target);
   }
 
   private moveWordForward() {
     if (this.cursor >= this.value.length) return;
     this.lastAction = null;
-    const target = findSecretWordForward(this.getValue(), this.cursorCodeUnits());
+    const target = findSecretWordForward(this.getValue(), this.codeUnitsAt(this.cursor));
     this.cursor = graphemeIndexAtCodeUnit(this.value, target);
   }
 
@@ -439,13 +441,13 @@ class MaskedInput implements Focusable {
     this.lastAction = null;
   }
 
-  private cursorCodeUnits() {
-    return this.value.slice(0, this.cursor).join("").length;
+  private codeUnitsAt(index: number) {
+    return this.value.slice(0, index).join("").length;
   }
 }
 
 const secretGraphemeSegmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-const secretGraphemes = (value: string) => [...secretGraphemeSegmenter.segment(value)].map(({ segment }) => segment);
+const secretGraphemes = (value: string) => Array.from(secretGraphemeSegmenter.segment(value), ({ segment }) => segment);
 const secretWordSegmenter = new Intl.Segmenter(undefined, { granularity: "word" });
 const SECRET_WORD_PUNCTUATION = new Set("(){}[]<>.,;:'\"!?+-=*/\\|&%^$#@~`");
 

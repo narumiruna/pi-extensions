@@ -10,6 +10,7 @@ const MAX_SETTINGS_BYTES = 64 * 1024;
 
 export interface FileContextSettings {
   openShortcut: KeyId | null;
+  focusShortcut?: KeyId | null;
 }
 
 export interface LoadedFileContextSettings {
@@ -19,6 +20,7 @@ export interface LoadedFileContextSettings {
 }
 
 export interface UpdateFileContextSettingsOptions {
+  field?: keyof FileContextSettings;
   settingsPath?: string;
   signal?: AbortSignal;
   beforeRename?: (temporaryPath: string, settingsPath: string) => Promise<void>;
@@ -112,7 +114,7 @@ export async function loadFileContextSettings(
 }
 
 export function updateFileContextSettings(
-  openShortcut: KeyId | null,
+  shortcut: KeyId | null,
   options: UpdateFileContextSettingsOptions = {},
 ): Promise<FileContextSettings> {
   const settingsPath = options.settingsPath ?? fileContextSettingsPath();
@@ -124,10 +126,10 @@ export function updateFileContextSettings(
     }
     const updated: SettingsDocument = {
       ...(snapshot.kind === "loaded" ? snapshot.document : {}),
-      openShortcut,
+      [options.field ?? "openShortcut"]: shortcut,
     };
     const settings = normalizeFileContextSettings(updated);
-    if (!settings) throw new Error("File Context settings update is invalid");
+    if (typeof settings === "string") throw new Error(`File Context settings update is invalid: ${settings}`);
     await publishSettings(settingsPath, updated, options);
     return settings;
   });
@@ -158,15 +160,16 @@ export function normalizeKeyId(value: unknown): KeyId | undefined {
   return normalized as KeyId;
 }
 
-function normalizeFileContextSettings(value: unknown): FileContextSettings | undefined {
-  if (!isSettingsDocument(value)) return undefined;
-  if (!Object.hasOwn(value, "openShortcut")) {
-    return { ...DEFAULT_FILE_CONTEXT_SETTINGS };
+function normalizeFileContextSettings(document: SettingsDocument): FileContextSettings | string {
+  const settings = { ...DEFAULT_FILE_CONTEXT_SETTINGS };
+  for (const field of ["openShortcut", "focusShortcut"] as const) {
+    if (!Object.hasOwn(document, field)) continue;
+    const value = document[field];
+    const key = value === null ? null : normalizeKeyId(value);
+    if (key === undefined) return `setting "${field}" must be a valid Pi key string or null`;
+    settings[field] = key;
   }
-  const openShortcut = Reflect.get(value, "openShortcut");
-  if (openShortcut === null) return { openShortcut: null };
-  const normalized = normalizeKeyId(openShortcut);
-  return normalized ? { openShortcut: normalized } : undefined;
+  return settings;
 }
 
 function enqueueMutation<T>(settingsPath: string, mutation: () => Promise<T>): Promise<T> {
@@ -215,12 +218,8 @@ async function readSettingsSnapshot(settingsPath: string): Promise<SettingsSnaps
     };
   }
   const settings = normalizeFileContextSettings(document);
-  if (!settings) {
-    return {
-      kind: "invalid",
-      reason: 'setting "openShortcut" must be a valid Pi key string or null',
-      warning: 'File Context setting "openShortcut" must be a valid Pi key string or null.',
-    };
+  if (typeof settings === "string") {
+    return { kind: "invalid", reason: settings, warning: `File Context ${settings}.` };
   }
   return { kind: "loaded", document, settings };
 }

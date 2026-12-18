@@ -416,6 +416,24 @@ test("busy start excludes the pre-existing cycle even when agent_start was misse
   assert.equal(f.render().length, 1);
 });
 
+for (const changed of [false, true]) {
+  test(`navigation compares active job content, not elapsed time, changed=${changed}`, () => {
+    const f = fixture();
+    f.controls.setTrigger("settled-cycle");
+    f.controls.setPinned(true);
+    const revision = f.controller.pendingReplyRevision(f.ctx);
+    f.replace([{ ...job, elapsedMs: 1_000, task: changed ? "Other work" : job.task }]);
+    f.controller.start(f.ctx, undefined, "maintenance", revision);
+    assert.deepEqual(f.controller.controls(f.ctx)?.state(), {
+      mode: "default",
+      pinned: false,
+      trigger: changed ? "manual" : "settled-cycle",
+    });
+    f.cycle();
+    assert.equal(f.render().length, changed ? 2 : 1);
+  });
+}
+
 test("positive idle discards provisional maintenance tracking without consuming the rule", () => {
   const f = fixture([job], false);
   f.controller.maintenance(f.ctx);

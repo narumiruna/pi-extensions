@@ -144,7 +144,7 @@ function setupPublicationIdentity(storage: SyncSetupSettings["storage"], connect
   return effectiveSyncSetupRemoteIdentity(
     {
       storage: connection.type === "git" ? { ...storage, path: "./" } : storage,
-      sync: { include: [], automatic: false },
+      sync: { include: [], onStartup: "off", onShutdown: "off" },
     },
     connection,
   );

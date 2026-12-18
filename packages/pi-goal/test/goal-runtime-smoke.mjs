@@ -5,12 +5,19 @@ import {
   isContextOverflow,
   isRetryableAssistantError,
 } from "@earendil-works/pi-ai";
-import { explicitWaitErrorScenario } from "./support/goal-explicit-wait-runtime.mjs";
+import { completionSummaryScenario } from "./support/goal-completion-runtime.mjs";
+import { continuationRaceScenarios } from "./support/goal-continuation-runtime.mjs";
 import {
+  lateWorkAfterWaitScenario,
+  standaloneWaitScenario,
+  unattendedRunScenario,
+} from "./support/goal-explicit-wait-runtime.mjs";
+import {
+  assertContinuations,
   assertNativeRetries,
   assertQuietErrorWait,
+  assertRequestsWithOptionalCleanup,
   completionResponse,
-  continuationMessages,
   createHarness,
   goalIdFromContext,
   managedRunStatuses,
@@ -41,17 +48,17 @@ async function normalContinuationScenario() {
     fauxAssistantMessage("First pass stopped without completion."),
     completionResponse,
   ]);
-  const events = [];
-  const unsubscribe = harness.session.subscribe((event) => events.push(event.type));
   try {
     await harness.session.prompt("/goal runtime continuation smoke");
-    await waitFor(() => harness.faux.state.callCount === 2, "settled continuation");
-    await harness.session.agent.waitForIdle();
-    assert.equal(events.filter((type) => type === "agent_settled").length, 2);
+    await waitForSettlement(harness, "settled continuation");
+    assert.deepEqual(
+      harness.sdkEvents.filter((event) => event.type === "agent_settled").map((event) => event.providerCalls),
+      [1, 2],
+    );
     assert.equal(persistedGoalStatus(harness.session), null);
-    assert.ok(harness.session.messages.map(userMessageText).some((text) => text.includes("pi-goal-continuation:")));
+    const [continuation] = assertContinuations(harness, [2]);
+    assert.equal(continuation.details.iteration, 1);
   } finally {
-    unsubscribe();
     await harness.cleanup();
   }
 }
@@ -72,32 +79,21 @@ async function runawayNoProgressScenario() {
     assert.equal(persistedGoalStatus(harness.session), "paused");
     assert.equal(persistedGoalState(harness.session)?.goal?.safetyPauseCause, "no_progress");
     assert.equal(persistedGoalState(harness.session)?.goal?.toolFreeRepeatCount, 3);
-    assert.equal(
-      harness.session.messages.map(userMessageText).filter((text) => text.includes("pi-goal-continuation:")).length,
-      3,
-    );
+    assertContinuations(harness, [2, 3, 4]);
   } finally {
     await harness.cleanup();
   }
 }
 
 async function automaticToolLoopLimitScenario() {
-  const observedSignals = [];
-  const toolResponse = (_context, options) => {
-    observedSignals.push(options?.signal?.aborted === true);
-    return fauxAssistantMessage(fauxToolCall("budget_probe", {}));
-  };
+  const toolResponse = () => fauxAssistantMessage(fauxToolCall("budget_probe", {}));
   const harness = await createHarness(
     [
       fauxAssistantMessage("Start automatic work."),
       toolResponse,
       toolResponse,
       toolResponse,
-      (_context, options) => {
-        observedSignals.push(options?.signal?.aborted === true);
-        assert.equal(options?.signal?.aborted, true);
-        return fauxAssistantMessage("Synthetic aborted cleanup.");
-      },
+      fauxAssistantMessage("Synthetic aborted cleanup."),
     ],
     {},
     undefined,
@@ -111,32 +107,19 @@ async function automaticToolLoopLimitScenario() {
     assert.equal(persistedGoalState(harness.session)?.goal?.safetyPauseCause, "continuation_limit");
     assert.equal(persistedGoalState(harness.session)?.goal?.automaticModelTurns, 3);
     assert.equal(harness.lifecycleEvents.filter((event) => event === "budget_probe_execute").length, 3);
-    assert.deepEqual(observedSignals.slice(0, 3), [false, false, false]);
-    assert.ok(observedSignals.length <= 4);
-    if (observedSignals.length === 4) assert.equal(observedSignals[3], true);
-    assert.ok(harness.faux.state.callCount <= 5);
+    assertRequestsWithOptionalCleanup(harness, 4);
+    assertContinuations(harness, [2]);
   } finally {
     await harness.cleanup();
   }
 }
 
 async function retryAtHardLimitScenario() {
-  const observedSignals = [];
   const harness = await createHarness(
     [
       fauxAssistantMessage("Initial unfinished result."),
-      (_context, options) => {
-        observedSignals.push(options?.signal?.aborted === true);
-        return fauxAssistantMessage("", {
-          stopReason: "error",
-          errorMessage: "HTTP 524: transient upstream timeout",
-        });
-      },
-      (_context, options) => {
-        observedSignals.push(options?.signal?.aborted === true);
-        assert.equal(options?.signal?.aborted, true);
-        return fauxAssistantMessage("Guard-owned aborted retry cleanup.");
-      },
+      providerError("HTTP 524: transient upstream timeout"),
+      fauxAssistantMessage("Guard-owned aborted retry cleanup."),
     ],
     {},
     undefined,
@@ -153,10 +136,8 @@ async function retryAtHardLimitScenario() {
     assert.equal(persistedGoalStatus(harness.session), "paused");
     assert.equal(persistedGoalState(harness.session)?.goal?.safetyPauseCause, "continuation_limit");
     assert.equal(persistedGoalState(harness.session)?.goal?.automaticModelTurns, 1);
-    assert.deepEqual(observedSignals.slice(0, 1), [false]);
-    assert.ok(observedSignals.length <= 2, "hard limit allows at most one cleanup provider call");
-    if (observedSignals.length === 2) assert.equal(observedSignals[1], true);
-    assert.equal(harness.faux.state.callCount, observedSignals.length + 1);
+    assertRequestsWithOptionalCleanup(harness, 2);
+    assertContinuations(harness, [2]);
   } finally {
     await harness.cleanup();
   }
@@ -196,7 +177,8 @@ async function automaticRetryOwnershipScenario() {
       [1, 3, 4],
       "Goal continuation must wait for the native recovery run to settle",
     );
-    assert.equal(continuationMessages(harness.session).length, 2, "native retry must not add a continuation");
+    const [first] = assertContinuations(harness, [2, 4]);
+    assert.ok(harness.requests[2].messages.includes(first.content), "native retry must reuse the same prompt");
     assert.equal(harness.lifecycleEvents.filter((event) => event === "agent_start").length, 4);
   } finally {
     await harness.cleanup();
@@ -223,7 +205,7 @@ async function nativeRetryExhaustionScenario() {
       assertNativeRetries(harness, attempts, false);
       assert.equal(harness.faux.state.callCount, expectedCalls, `${name}: no Goal-owned retry loop`);
       assert.equal(harness.faux.getPendingResponseCount(), 1);
-      assert.equal(continuationMessages(harness.session).length, 0);
+      assertContinuations(harness, []);
       assert.equal(harness.session.pendingMessageCount, 0);
       assert.equal(harness.sdkEvents.filter((event) => event.type === "agent_settled").length, 1);
       const waitingGoal = persistedGoalState(harness.session)?.goal;
@@ -238,7 +220,7 @@ async function nativeRetryExhaustionScenario() {
         new Set(persistedGoalHistory(harness.session).map((goal) => goal.id)),
         new Set([waitingGoal.id]),
       );
-      assert.equal(continuationMessages(harness.session).length, 0);
+      assertContinuations(harness, [], 2);
       assertNativeRetries(harness, attempts, false);
     } finally {
       await harness.cleanup();
@@ -289,7 +271,7 @@ async function nativeRetryClassificationScenario() {
       } else {
         assert.equal(persistedGoalState(harness.session)?.goal?.waiting, undefined, name);
       }
-      assert.equal(continuationMessages(harness.session).length, 0, name);
+      assertContinuations(harness, [], status === "active" ? 2 : 1);
     } finally {
       await harness.cleanup();
     }
@@ -356,7 +338,7 @@ async function unknownAssistantErrorWaitScenario() {
         harness.sdkEvents.filter((event) => event.type === "agent_settled").map((event) => event.providerCalls),
         [1, 2],
       );
-      assert.equal(continuationMessages(harness.session).length, 0);
+      assertContinuations(harness, [], 2);
       assertNativeRetries(harness, [], false);
     } finally {
       await harness.cleanup();
@@ -395,7 +377,7 @@ async function managedUnknownErrorWaitScenario() {
       assert.equal(harness.faux.state.callCount, outcome === "complete" ? 2 : 1);
       assert.equal(harness.faux.getPendingResponseCount(), outcome === "complete" ? 0 : 1);
       assert.equal(persistedGoalStatus(harness.session), outcome === "complete" ? null : "paused");
-      assert.equal(continuationMessages(harness.session).length, 0);
+      assertContinuations(harness, [], outcome === "complete" ? 2 : 1);
     } finally {
       await harness.cleanup();
     }
@@ -419,7 +401,7 @@ async function unknownErrorFullAbortScenario() {
     assert.equal(persistedGoalState(harness.session)?.goal?.waiting, undefined);
     assert.equal(harness.faux.state.callCount, 1);
     assert.equal(harness.faux.getPendingResponseCount(), 1);
-    assert.equal(continuationMessages(harness.session).length, 0);
+    assertContinuations(harness, []);
     assertNativeRetries(harness, [], false);
     assert.deepEqual(
       harness.sdkEvents.filter((event) => event.type === "agent_settled").map((event) => event.aborted),
@@ -457,7 +439,7 @@ async function unknownErrorSafetyScenario() {
       assert.equal(goal.waiting, undefined, "unknown-error waiting must not bypass safety stops");
       assert.equal(harness.faux.state.callCount, hardCap ? 2 : 1);
       assert.equal(harness.faux.getPendingResponseCount(), 1);
-      assert.equal(continuationMessages(harness.session).length, hardCap ? 1 : 0);
+      assertContinuations(harness, hardCap ? [2] : []);
       assertNativeRetries(harness, [], false);
       if (hardCap) {
         assert.equal(goal.safetyPauseCause, "continuation_limit");
@@ -507,14 +489,14 @@ async function unknownErrorThresholdCompactionScenario() {
       if (outcome === "abort") {
         assert.equal(goal?.status, "paused");
         assert.equal(goal.waiting, undefined);
-      } else assertQuietErrorWait(harness, 2, /\S/u);
+      } else assertQuietErrorWait(harness, 2, /\S/u, 3);
       assert.equal(harness.faux.state.callCount, 2, "threshold compaction must not trigger another provider turn");
       assert.deepEqual(
         harness.sdkEvents.filter((event) => event.type === "agent_settled").map((event) => event.providerCalls),
         [2],
       );
       assert.equal(harness.faux.getPendingResponseCount(), 1);
-      assert.equal(continuationMessages(harness.session).length, 0);
+      assertContinuations(harness, [], 3);
       assert.deepEqual(new Set(persistedGoalHistory(harness.session).map((entry) => entry.id)), new Set([goal.id]));
       assert.deepEqual(
         harness.compactionEvents.map((event) => [event.type, event.reason, event.willRetry]),
@@ -581,7 +563,7 @@ async function nativeBackoffAbortScenario(cancellation) {
       harness.sdkEvents.filter((event) => event.type === "agent_settled").map((event) => event.aborted),
       [false, !retryOnly],
     );
-    assert.equal(continuationMessages(harness.session).length, 1);
+    assertContinuations(harness, [2]);
     assert.deepEqual(managedRunStatuses(harness), retryOnly ? ["active"] : ["active", "paused"]);
     assert.equal(harness.session.isRetrying, false);
     assert.equal(harness.session.pendingMessageCount, 0);
@@ -612,7 +594,7 @@ async function managedNativeRetryWaitScenario() {
     assert.equal(waitingGoal.automaticModelTurns, 3, "every native attempt retains automatic ownership");
     assert.equal(waitingGoal.waiting.resumeAt, undefined);
     assert.equal(harness.faux.state.callCount, 4);
-    assert.equal(continuationMessages(harness.session).length, 1);
+    assertContinuations(harness, [2]);
     assert.deepEqual(managedRunStatuses(harness), ["active"]);
     harness.cancelManagedRun("Cancel the waiting managed run.");
     await waitFor(() => harness.managedRunEvents.length === 2, "one managed cancellation terminal");
@@ -622,42 +604,44 @@ async function managedNativeRetryWaitScenario() {
     assert.ok(harness.managedRunEvents.every((event) => event.goalId === waitingGoal.id));
     assert.equal(harness.faux.state.callCount, 4, "managed cancellation must not wake provider work");
     assert.equal(harness.faux.getPendingResponseCount(), 1);
-    assert.equal(continuationMessages(harness.session).length, 1);
+    assertContinuations(harness, [2]);
   } finally {
     await harness.cleanup();
   }
 }
 
-async function queuedInputScenario() {
-  const observedPrompts = [];
+async function queuedInputScenario(streamingBehavior) {
+  // Hold the real provider response until Pi has accepted the queued input.
+  const queued = Promise.withResolvers();
   const harness = await createHarness(
     [
-      (context) => {
-        observedPrompts.push(context.messages.map(userMessageText).filter(Boolean).at(-1) ?? "");
-        return fauxAssistantMessage("x".repeat(120));
+      async () => {
+        await queued.promise;
+        return fauxAssistantMessage("Unfinished kickoff.");
       },
-      (context) => {
-        observedPrompts.push(context.messages.map(userMessageText).filter(Boolean).at(-1) ?? "");
-        return fauxAssistantMessage("Queued request handled.");
-      },
-      (context) => {
-        observedPrompts.push(context.messages.map(userMessageText).filter(Boolean).at(-1) ?? "");
-        return completionResponse(context);
-      },
+      fauxAssistantMessage("Queued request handled."),
+      completionResponse,
     ],
-    { tokensPerSecond: 200, tokenSize: { min: 1, max: 1 } },
+    {},
+    undefined,
+    { continuationLimits: { automaticTurns: 1, noProgressTurns: null } },
   );
   try {
     await harness.session.prompt("/goal queued work smoke");
-    await waitFor(() => harness.session.isStreaming, "initial turn streaming");
-    await harness.session.prompt("queued user work", { streamingBehavior: "followUp" });
-    await waitFor(() => harness.faux.state.callCount === 3, "continuation after queued input");
-    await harness.session.agent.waitForIdle();
-    const queuedIndex = observedPrompts.findIndex((text) => text.includes("queued user work"));
-    const continuationIndex = observedPrompts.findIndex((text) => text.includes("pi-goal-continuation:"));
-    assert.ok(queuedIndex >= 0, "expected queued work to reach the model");
-    assert.ok(continuationIndex > queuedIndex, "continuation must yield to queued work");
+    await waitFor(() => harness.requests.length === 1, "initial request in progress");
+    await harness.session.prompt("queued user work", { streamingBehavior });
+    assert.equal(harness.session.pendingMessageCount, 1);
+    queued.resolve();
+    await waitForSettlement(harness, `continuation after queued ${streamingBehavior}`);
+    assert.equal(harness.faux.state.callCount, 3);
+    assert.deepEqual(
+      harness.requests.map(({ messages }) => messages.includes("queued user work")),
+      [false, true, true],
+    );
+    assertContinuations(harness, [3], 2);
+    assert.equal(persistedGoalStatus(harness.session), null);
   } finally {
+    queued.resolve();
     await harness.cleanup();
   }
 }
@@ -681,6 +665,7 @@ async function busyEditOwnershipScenario() {
     assert.ok(
       harness.session.messages.map(userMessageText).some((text) => text.includes("updated objective supersedes")),
     );
+    assertContinuations(harness, [3], 2);
   } finally {
     await harness.cleanup();
   }
@@ -702,10 +687,7 @@ async function pauseScenario() {
       "an interrupted stream may stop before Faux records its completed call",
     );
     assert.equal(persistedGoalStatus(harness.session), "paused");
-    assert.equal(
-      harness.session.messages.map(userMessageText).filter((text) => text.includes("pi-goal-continuation:")).length,
-      0,
-    );
+    assertContinuations(harness, []);
   } finally {
     await harness.cleanup();
   }
@@ -901,7 +883,7 @@ async function nativeLengthCompactionScenario() {
           [succeeded ? "session_compact" : "session_compact_failed", "overflow", succeeded],
         ],
       );
-      assert.equal(continuationMessages(harness.session).length, succeeded ? 2 : 1);
+      assertContinuations(harness, succeeded ? [2, 5] : [2], 3);
       assert.deepEqual(
         harness.sdkEvents.filter((event) => event.type === "agent_settled").map((event) => event.providerCalls),
         succeeded ? [1, 4, 5] : [1, 3],
@@ -955,7 +937,7 @@ async function manualCompactionScenario() {
     );
     await harness.session.agent.waitForIdle();
     assert.equal(persistedGoalStatus(harness.session), null);
-    assert.ok(harness.session.messages.map(userMessageText).some((text) => text.includes("pi-goal-continuation:")));
+    assertContinuations(harness, [2], 2);
   } finally {
     unsubscribe();
     await harness.cleanup();
@@ -963,7 +945,9 @@ async function manualCompactionScenario() {
 }
 
 await agentDirectoryIsolationScenario();
+await completionSummaryScenario();
 await normalContinuationScenario();
+await continuationRaceScenarios();
 await runawayNoProgressScenario();
 await automaticToolLoopLimitScenario();
 await retryAtHardLimitScenario();
@@ -975,12 +959,15 @@ await managedUnknownErrorWaitScenario();
 await unknownErrorFullAbortScenario();
 await unknownErrorSafetyScenario();
 await unknownErrorThresholdCompactionScenario();
-await explicitWaitErrorScenario();
+await unattendedRunScenario();
+await standaloneWaitScenario();
+await lateWorkAfterWaitScenario();
 await usageLimitRecoveryScenario();
 await nativeBackoffAbortScenario("session");
 await nativeBackoffAbortScenario("retry");
 await managedNativeRetryWaitScenario();
-await queuedInputScenario();
+await queuedInputScenario("followUp");
+await queuedInputScenario("steer");
 await busyEditOwnershipScenario();
 await pauseScenario();
 await staleBlockedToolAbortScenario();

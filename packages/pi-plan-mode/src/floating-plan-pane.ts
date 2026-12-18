@@ -1,26 +1,20 @@
 import { type ExtensionContext, getMarkdownTheme } from "@earendil-works/pi-coding-agent";
 import {
   type Component,
-  type KeyId,
   Markdown,
   matchesKey,
   type OverlayHandle,
   type TUI,
   type TuiMainScreen,
 } from "@earendil-works/pi-tui";
-import { type FloatingBounds, FloatingFrame } from "@narumitw/pi-tui-kit/floating-frame";
+import { isMountedComponent } from "@narumitw/pi-tui-kit/floating-focus";
+import { type FloatingBounds, FloatingFrame, matchFloatingAdjustment } from "@narumitw/pi-tui-kit/floating-frame";
 import { createInteractionInputGuard } from "./interaction-coordinator.js";
 import type { PaneDocument } from "./plan-pane.js";
 import { floatingAdjustmentKey } from "./plan-pane-shortcut.js";
 
 const MIN_SIZE = { columns: 28, rows: 6 };
 const MAIN_INPUT_ROWS = 4;
-const DIRECTIONS = [
-  ["left", -1, 0],
-  ["right", 1, 0],
-  ["up", 0, -1],
-  ["down", 0, 1],
-] as const;
 
 export interface FloatingReadingPosition {
   bounds?: FloatingBounds;
@@ -37,18 +31,11 @@ function focusedComponent(tui: TUI) {
   if (typeof screen.getFocusedComponent === "function") return screen.getFocusedComponent();
 }
 
-function mounted(tui: TUI, component: Component) {
-  return tui.children.some(
-    (root) =>
-      root === component || ("children" in root && Array.isArray(root.children) && root.children.includes(component)),
-  );
-}
-
 function mainEditor(tui: TUI) {
   const focused = focusedComponent(tui);
   if (
     focused &&
-    mounted(tui, focused) &&
+    isMountedComponent(tui, focused) &&
     "getText" in focused &&
     typeof focused.getText === "function" &&
     "setText" in focused &&
@@ -104,7 +91,7 @@ export function createFloatingPlanPane(
     const target = returnFocus;
     returnFocus = undefined;
     if (!target || !handle || !host || host.children !== renderer) return;
-    if (mounted(host, target)) handle.unfocus({ target });
+    if (isMountedComponent(host, target)) handle.unfocus({ target });
     else if (handle.isFocused()) handle.unfocus({ target: null });
   }
 
@@ -222,12 +209,8 @@ export function createFloatingPlanPane(
                       tui.requestRender();
                     return;
                   }
-                  for (const [key, dx, dy] of DIRECTIONS) {
-                    if (matchesKey(data, key)) window.move(dx, dy);
-                    else if (matchesKey(data, `shift+${key}` as KeyId)) window.resize(dx, dy);
-                    else continue;
-                    break;
-                  }
+                  const adjustment = matchFloatingAdjustment(data, matchesKey);
+                  if (adjustment) window[adjustment.kind](adjustment.dx, adjustment.dy);
                 },
                 handleMouse(event) {
                   if (event.type === "wheel") return { handled: true, render: scrollBy(event.wheelDelta ?? 0) };

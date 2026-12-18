@@ -5,6 +5,10 @@ const PREFIX = "\u001b]8;;";
 const BEL = "\u0007";
 const ST = "\u001b\\";
 
+export function isSingleLineText(value: string): boolean {
+  return !/[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/u.test(value);
+}
+
 export function formatTerminalHyperlink(value: unknown, label: string): string {
   const url = typeof value === "string" && getCapabilities().hyperlinks ? safeHyperlinkUrl(value) : undefined;
   return url ? `${PREFIX}${url}${BEL}${label}${PREFIX}${BEL}` : label;

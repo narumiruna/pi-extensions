@@ -7,7 +7,7 @@ import { createMockContext, createMockPi } from "../../../../test/support.js";
 import goal from "../../src/goal.js";
 import { createGoal } from "../../src/runtime.js";
 
-export const STALE_GOAL_TOOL_REASON = "Blocked stale /goal tool call after the goal stopped or was interrupted.";
+export const STALE_GOAL_TOOL_REASON = "Blocked stale goal tool call after the goal stopped or was interrupted.";
 export const GOAL_SETTINGS_DIRECTORY = mkdtempSync(join(tmpdir(), "pi-goal-test-settings-"));
 export const DEFAULT_SETTINGS_PATH = join(GOAL_SETTINGS_DIRECTORY, "default.json");
 export const WAIT_DEADLINE_OFF_SETTINGS_PATH = join(GOAL_SETTINGS_DIRECTORY, "wait-deadline-off.json");
@@ -105,7 +105,8 @@ export function assertHardenedGoalPrompt(prompt: string) {
   assert.match(prompt, /prefer longer goal_wait deadlines.*minutes.*busy polling/is);
   assert.match(prompt, /below 10000ms.*clamped.*omitting resume_after_ms.*configured default.*five minutes/is);
   assert.match(prompt, /default is Off.*waits for external input or explicit resume/i);
-  assert.match(prompt, /goal_wait alone.*parallel sibling tools/is);
+  assert.match(prompt, /do not.*sleep.*poll.*status.*logs/i);
+  assert.match(prompt, /goal_wait alone.*reject.*entire batch/i);
   assert.match(prompt, /goal_blocked.*recoverable external wait/is);
 }
 
@@ -121,6 +122,37 @@ export function assertPromptHasGoalId(prompt: string, goalId: string) {
 
 export function escapeRegExp(value: string) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+type ContinuationMessage = {
+  customType: "pi-goal-continuation";
+  display: false;
+  content: string;
+  details: { goalId: string; iteration: number; marker: string };
+};
+
+export function continuationMessages(mock: ReturnType<typeof createMockPi>) {
+  return mock.sentMessages
+    .map(({ message }) => message)
+    .filter(
+      (message): message is ContinuationMessage =>
+        (message as { customType?: string }).customType === "pi-goal-continuation",
+    );
+}
+
+export function goalPromptCount(mock: ReturnType<typeof createMockPi>) {
+  return mock.sentUserMessages.length + continuationMessages(mock).length;
+}
+
+export function startContinuation(mock: ReturnType<typeof createMockPi>, ctx: unknown) {
+  const sent = continuationMessages(mock).at(-1);
+  assert.ok(sent, "expected a hidden continuation");
+  const message = { ...sent, role: "custom" as const, timestamp: Date.now() };
+  mock.events.get("before_agent_start")?.[0]?.({ messageType: "custom", message, systemPrompt: "base" }, ctx);
+  mock.events.get("agent_start")?.[0]?.({}, ctx);
+  mock.events.get("message_start")?.[0]?.({ message }, ctx);
+  mock.events.get("context")?.[0]?.({ messages: [message] }, ctx);
+  return message;
 }
 
 export function nonGoalContractSentMessages(mock: ReturnType<typeof createMockPi>) {

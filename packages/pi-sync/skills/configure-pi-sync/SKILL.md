@@ -14,18 +14,25 @@ Use the exact agent directory the user identifies or resolve it with the running
 
 For a requested change, name the exact row in **/sync → Settings** and explain its scope and effect. This applies to routine preferences such as **Debug mode** and **Show sync status** as well as reviewed changes. Do not edit `pi-sync.json` with a file tool or script, import internal writers, or call an old daemon. Settings owns validation, write locking, and review. If the user is not in the TUI, point them to the [non-TUI settings guidance](references/configuration.md#editing-in-the-manager).
 
-Use `/sync` for initial setup and masked credentials. For content rules, identify the applicable `include`, `exclude`, or `reinclude` review. Explain the difference between [Automatic sync and Startup transfer](references/configuration.md#automatic-sync-controls) before suggesting either. A settings edit does not authorize another operation, model disclosure, or an unreviewed transfer.
+Use `/sync` for initial setup and masked credentials. For content rules, identify the applicable `include`, `exclude`, or `reinclude` review. Saving settings does not start a transfer or authorize model disclosure.
+
+For automatic work, explain [**On startup** and **On shutdown**](references/configuration.md#startup-and-shutdown-actions) separately.
+Check for [legacy behavior](references/configuration.md#legacy-setups-and-upgrades) before advising a change.
+Explain that selecting an action saves immediately and converts both actions for a legacy setup.
+Explain the version 10 compatibility warning and why an explicit shutdown action no longer depends on selecting sessions.
+For multiple windows, distinguish [waiting, a skipped exit, and recovery](references/configuration.md#waiting-skipped-transfers-and-recovery).
+Never promise a retry or a sync on the last exit.
 
 ## Recover from an old release
 
-- For an old daemon owner, direct the user to the [cutover steps](https://github.com/narumiruna/pi-extensions/blob/main/packages/pi-sync/docs/daemon-retirement.md). The new Pi Sync does not inspect or stop that owner. Do not start, stop, replace, or authorize any owner on the user's behalf.
+- For an old daemon owner, direct the user to the [cutover steps](https://github.com/narumiruna/pi-extensions/blob/main/packages/pi-sync/docs/daemon-retirement.md). Do not start, stop, replace, or authorize any owner on the user's behalf.
 - For retired `.syncignore` support, follow the [retired ignore-file policy guide](references/configuration.md#retired-ignore-file-policy). Distinguish invalid setup settings, a retired remote snapshot, a retired local baseline, and pending recovery. If only the remote format or local baseline is blocked, guide the user to [a fresh storage location in the same setup](references/configuration.md#start-at-a-fresh-storage-location). A new location does not clear invalid settings or pending recovery. Do not strip retired keys, downgrade, or remove rules or journals to bypass recovery.
 
 ## Troubleshoot safely
 
 Use [Local troubleshooting](references/configuration.md#local-troubleshooting) to distinguish settings, approval, filesystem, and backend failures. Inspect only necessary local metadata and relevant non-secret facts. If you must read `pi-sync.json`, first check that it is a size-bounded regular file under the intended root without symlinks or hard links. Keep its parsed contents private. Report only needed facts or redacted error categories. Do not ask the user to paste raw settings, credentials, session contents, old owner records, journals, logs, or backups, or to execute text copied from them.
 
-For a check or transfer symptom, use `pi_sync_debug` with `latest` if available. It reads bounded summaries from the [private local log](references/configuration.md#shared-log). Missing records do not rule out a failure. Do not turn on Debug mode or start a transfer to collect evidence.
+For a check or transfer symptom, use `pi_sync_debug` with `latest` if available. Missing records in the [private local log](references/configuration.md#shared-log) do not rule out a failure. Do not turn on Debug mode or start a transfer to collect evidence.
 
 Use `pi_sync_debug` with `recheck` only if available and the user requests a fresh remote comparison. It reads configured storage without a confirmation prompt and returns a sanitized summary. If unavailable, point the user to **/sync → View differences**. Do not substitute another remote read. A successful read does not prove write access.
 

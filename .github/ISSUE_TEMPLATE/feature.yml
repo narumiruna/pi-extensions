@@ -1,6 +1,6 @@
 name: Feature request
 description: Suggest an improvement or new capability for a package in this repository.
-title: "[Feature]: "
+title: "feat: "
 labels:
   - enhancement
 body:

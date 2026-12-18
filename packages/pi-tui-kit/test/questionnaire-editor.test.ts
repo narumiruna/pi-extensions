@@ -227,11 +227,52 @@ test("questionnaire keeps selector cancellation outside custom editing", async (
   assert.deepEqual(await running, { kind: "closed", reason: "back" });
 });
 
+for (const raw of ["a\tb", `a${"\t".repeat(1_100)}\u202eb`]) {
+  test(`native undo preserves raw paste after questionnaire validation (${raw.length} characters)`, async () => {
+    const tui = createTuiHarness();
+    const { ctx } = createMockContext({ mode: "tui", hasUI: true, custom: tui.custom });
+    const running = runQuestionnaire(ctx, { questions, maxTextLength: raw.length });
+    await tui.waitForOpen();
+    openAnswer(tui);
+    tui.send(`\u001b[200~${raw}\u001b[201~`);
+    tui.type("x");
+    tui.press("tui.input.submit");
+    assert.match(tui.render().join("\n"), /characters or fewer/u);
+    tui.send("\u001f");
+    tui.send("\u001f");
+    assert.doesNotMatch(tui.render().join("\n"), /[\p{Co}\u202e]/u);
+    tui.press("tui.input.submit");
+    assert.equal(tui.isOpen, false);
+    assert.deepEqual(await running, {
+      kind: "submitted",
+      answers: [{ questionId: "scope", answer: raw, wasCustom: true }],
+    });
+  });
+}
+
+test("native undo in a new answer cannot restore the previous note", async () => {
+  const tui = createTuiHarness();
+  const { ctx } = createMockContext({ mode: "tui", hasUI: true, custom: tui.custom });
+  const running = runQuestionnaire(ctx, { questions, allowNotes: true });
+  await tui.waitForOpen();
+  tui.type("n");
+  tui.send("\u001b[200~private\tnote\u001b[201~");
+  tui.press("tui.input.submit");
+  openAnswer(tui);
+  tui.send("\u001f");
+  tui.type("answer");
+  tui.press("tui.input.submit");
+  assert.deepEqual(await running, {
+    kind: "submitted",
+    answers: [{ questionId: "scope", answer: "answer", wasCustom: true }],
+  });
+});
+
 test("questionnaire preserves fragmented raw paste, expanded text, and limits with a custom editor", async () => {
-  const { tui, running } = run({}, { maxTextLength: 4_000 });
+  const raw = `\rraw\u001b]8;;https://example.invalid\u0007\u202e ${"\t".repeat(140_000)}\r`;
+  const { tui, running } = run({}, { maxTextLength: raw.length });
   await tui.waitForOpen();
   openAnswer(tui);
-  const raw = `\rraw\u001b]8;;https://example.invalid\u0007\u202e ${"a".repeat(1_100)}\r`;
   tui.send("\u001b[200~");
   tui.send(raw.slice(0, 10));
   tui.send(raw.slice(10));
@@ -261,6 +302,26 @@ test("questionnaire preserves fragmented raw paste, expanded text, and limits wi
 });
 
 for (const custom of [false, true]) {
+  test(`private-use literals in undo history survive later pastes (${custom ? "custom" : "default"} editor)`, async () => {
+    const tui = createTuiHarness();
+    const ctx = createMockContext({ mode: "tui", hasUI: true, custom: tui.custom }).ctx as ExtensionContext;
+    ctx.ui.getEditorComponent = () => (custom ? (host, theme, keys) => new ModalEditor(host, theme, keys) : undefined);
+    const running = runQuestionnaire(ctx, { questions });
+    await tui.waitForOpen();
+    openAnswer(tui);
+    tui.type("a\ue000");
+    tui.send("\u007f");
+    tui.send("\u001b[200~\t\u001b[201~");
+    tui.send("\u001f");
+    tui.send("\u001f");
+    tui.send(`\u001b[27;2;${0xe001}~`);
+    tui.press("tui.input.submit");
+    assert.deepEqual(await running, {
+      kind: "submitted",
+      answers: [{ questionId: "scope", answer: "a\ue000\ue001", wasCustom: true }],
+    });
+  });
+
   test(`questionnaire treats key-like fragmented paste chunks as text (${custom ? "custom" : "default"} editor)`, async () => {
     const tui = createTuiHarness();
     const ctx = createMockContext({ mode: "tui", hasUI: true, custom: tui.custom }).ctx as ExtensionContext;

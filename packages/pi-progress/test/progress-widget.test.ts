@@ -1,52 +1,35 @@
 import assert from "node:assert/strict";
-import type { ContextEvent, SessionEntry } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { test } from "vitest";
 import {
-  LEGACY_TODO_CONTEXT_MESSAGE_TYPE,
-  LEGACY_TODO_RESTORED_BOUNDARY_ENTRY_TYPE,
-  PROGRESS_CONTEXT_MESSAGE_TYPE,
-  PROGRESS_CONTEXT_VERSION,
-  PROGRESS_DETAILS_VERSION,
-  PROGRESS_RESTORED_BOUNDARY_ENTRY_TYPE,
   type ProgressStep,
-  reconcileProgressContext,
   renderProgressWidget,
   sanitizeProgressStep,
   TOOL_NAME,
   validateProgressArguments,
   WIDGET_KEY,
 } from "../src/progress-widget.js";
-import {
-  createContext,
-  createHarness,
-  customEntry,
-  identityTheme,
-  progressToolCallMessage,
-  progressToolResultMessage,
-  setProgress,
-  toolResultEntry,
-} from "./progress-harness.js";
-
-const summary = (text = "Earlier work was compacted."): ContextEvent["messages"][number] => ({
-  role: "compactionSummary",
-  summary: text,
-  tokensBefore: 100,
-  timestamp: 0,
-});
+import { createContext, createHarness, identityTheme, setProgress, toolResultEntry } from "./progress-harness.js";
 
 function renderedBody(current: ReturnType<typeof createContext>): readonly string[] | undefined {
   return current.widgets.at(-1)?.content?.(current.tui, identityTheme().theme).render(80);
 }
 
-test("registers only the canonical progress tool and strict steps-by-text schema", () => {
+test("registers the read and update tools with a strict steps-by-text update schema", () => {
   const harness = createHarness();
   const { tool } = harness;
 
   assert.deepEqual(
     harness.tools.map(({ name }) => name),
-    ["update_progress"],
+    ["update_progress", "get_progress"],
   );
+  const read = harness.tools.find((entry) => entry.name === "get_progress");
+  assert.ok(read);
+  assert.deepEqual(JSON.parse(JSON.stringify(read.parameters)), {
+    type: "object",
+    properties: {},
+    additionalProperties: false,
+  });
   assert.equal(tool.name, "update_progress");
   assert.equal(tool.label, "Progress");
   assert.equal(
@@ -350,231 +333,43 @@ test("ignores malformed, unrelated, errored, and unsupported historical snapshot
   }
 });
 
-test("restores canonical Progress context only after summaries remove matching evidence", () => {
+test("get_progress returns the full snapshot without changing progress, history or widget visibility", async () => {
+  const harness = createHarness();
+  const current = createContext();
+  await harness.emit("session_start", current.ctx);
+  assert.deepEqual(await harness.getProgress(current.ctx), { steps: [] });
   const steps: ProgressStep[] = [
-    { text: "inspect", status: "completed" },
-    { text: "implement", status: "in_progress" },
+    { text: "already done", status: "completed" },
+    { text: 'check "CSV"\n輸出', status: "in_progress" },
+    { text: "waiting for approval", status: "blocked" },
+    { text: "next", status: "pending" },
   ];
-  const base = [
-    summary(),
-    { role: "user", content: [{ type: "text", text: "continue" }], timestamp: 0 },
-  ] as ContextEvent["messages"];
-  const restored = reconcileProgressContext(base, steps);
-  const message = restored[1];
-  assert.equal(message?.role === "custom" ? message.customType : undefined, PROGRESS_CONTEXT_MESSAGE_TYPE);
-  assert.equal(
-    message?.role === "custom" ? message.content : undefined,
-    `[PI PROGRESS STATUS v5]\nCurrent progress steps as JSON data:\n${JSON.stringify({ steps })}`,
-  );
-  assert.deepEqual(message?.role === "custom" ? message.details : undefined, { version: PROGRESS_CONTEXT_VERSION });
-  assert.equal(reconcileProgressContext(restored, steps), restored);
-
-  const visible = [
-    ...base,
-    progressToolCallMessage(steps),
-    progressToolResultMessage({ version: PROGRESS_DETAILS_VERSION, steps }),
-  ];
-  assert.equal(reconcileProgressContext(visible, steps), visible);
-
-  const mismatches = [
-    [...base, progressToolCallMessage(steps, "update_todo_list", "steps")],
-    [...base, progressToolCallMessage(steps), progressToolResultMessage({ version: 3, todos: steps }, TOOL_NAME)],
-    [...base, progressToolCallMessage(steps), progressToolResultMessage({ version: 4, steps }, TOOL_NAME, true)],
-  ];
-  for (const mismatch of mismatches) {
-    assert.equal(
-      reconcileProgressContext(mismatch, steps).filter(
-        (candidate) => candidate.role === "custom" && candidate.customType === PROGRESS_CONTEXT_MESSAGE_TYPE,
-      ).length,
-      1,
-    );
-  }
+  const saved = await setProgress(harness, current.ctx, steps);
+  current.branch.push(toolResultEntry(saved.details));
+  const widgetCount = current.widgets.length;
+  const renders = current.renderRequests;
+  assert.deepEqual(await harness.getProgress(current.ctx), { steps });
+  assert.deepEqual(await harness.getProgress(current.ctx), { steps });
+  assert.equal(current.widgets.length, widgetCount);
+  assert.equal(current.renderRequests, renders);
+  const cleared = await setProgress(harness, current.ctx, []);
+  current.branch.push(toolResultEntry(cleared.details, undefined, "clear", "tool-result"));
+  assert.deepEqual(await harness.getProgress(current.ctx), { steps: [] });
+  assert.deepEqual(harness.entries, []);
+  await harness.emit("session_shutdown", current.ctx);
 });
 
-test("accepts matching historical call-result pairs without registering historical tools", () => {
-  const cases = [
-    { toolName: "update_todo_list", version: 3, key: "todos" as const, value: [{ step: "v3", status: "pending" }] },
-    { toolName: "update_todo_list", version: 2, key: "todos" as const, value: [{ step: "v2", status: "pending" }] },
-    { toolName: "todo_widget", version: 2, key: "todos" as const, value: [{ step: "widget v2", status: "pending" }] },
-    { toolName: "update_todo_list", version: 1, key: "items" as const, value: [{ text: "v1", status: "pending" }] },
-    { toolName: "todo_widget", version: 1, key: "items" as const, value: [{ text: "widget v1", status: "pending" }] },
-  ];
-  for (const fixture of cases) {
-    const expected: ProgressStep[] = [
-      {
-        text:
-          (fixture.value[0] as { text?: string; step?: string }).text ?? (fixture.value[0] as { step: string }).step,
-        status: "pending",
-      },
-    ];
-    const messages = [
-      summary(),
-      progressToolCallMessage(fixture.value, fixture.toolName, fixture.key),
-      progressToolResultMessage(
-        fixture.version === 1
-          ? { version: fixture.version, items: fixture.value }
-          : { version: fixture.version, todos: fixture.value },
-        fixture.toolName,
-      ),
-    ] as ContextEvent["messages"];
-    assert.equal(reconcileProgressContext(messages, expected), messages, `${fixture.toolName} v${fixture.version}`);
-  }
-});
-
-test("requires exact historical tool-call arguments before treating state as model-visible", () => {
-  const fixtures = [
-    {
-      name: "v3 blocked reason mismatch",
-      toolName: "update_todo_list",
-      argumentName: "todos" as const,
-      arguments: [{ step: "wait", status: "blocked" }],
-      details: { version: 3, todos: [{ step: "wait", status: "blocked", reason: "approval" }] },
-      expected: [{ text: "wait — approval", status: "blocked" }] as ProgressStep[],
-    },
-    {
-      name: "v2 wrong argument key",
-      toolName: "todo_widget",
-      argumentName: "items" as const,
-      arguments: [{ text: "work", status: "pending" }],
-      details: { version: 2, todos: [{ step: "work", status: "pending" }] },
-      expected: [{ text: "work", status: "pending" }] as ProgressStep[],
-    },
-    {
-      name: "v1 extra item field",
-      toolName: "todo_widget",
-      argumentName: "items" as const,
-      arguments: [{ text: "work", status: "pending", extra: true }],
-      details: { version: 1, items: [{ text: "work", status: "pending" }] },
-      expected: [{ text: "work", status: "pending" }] as ProgressStep[],
-    },
-  ];
-
-  for (const fixture of fixtures) {
-    const messages = [
-      summary(),
-      progressToolCallMessage(fixture.arguments, fixture.toolName, fixture.argumentName),
-      progressToolResultMessage(fixture.details, fixture.toolName),
-    ] as ContextEvent["messages"];
-    const reconciled = reconcileProgressContext(messages, fixture.expected);
-    assert.equal(
-      reconciled.filter((message) => message.role === "custom" && message.customType === PROGRESS_CONTEXT_MESSAGE_TYPE)
-        .length,
-      1,
-      fixture.name,
-    );
-  }
-});
-
-test("preserves an old Todo boundary byte-for-byte for its summary epoch", async () => {
-  const legacyItems = [{ text: "before migration", status: "in_progress" as const }];
-  const branch: SessionEntry[] = [
-    toolResultEntry({ version: 1, items: legacyItems }, "todo_widget", "initial", null),
-    {
-      type: "compaction",
-      id: "compaction",
-      parentId: "initial",
-      timestamp: new Date(0).toISOString(),
-      summary: "Earlier work was compacted.",
-      firstKeptEntryId: "kept",
-      tokensBefore: 100,
-    } as SessionEntry,
-  ];
-  const messages = [summary()] as ContextEvent["messages"];
-  const firstHarness = createHarness();
-  const current = createContext({ branch });
-  await firstHarness.emit("session_start", current.ctx);
-  await firstHarness.context(messages, current.ctx);
-  const generated = firstHarness.entries[0];
-  assert.ok(generated);
-  const oldContent = `[PI TODO STATUS v1]\nCurrent todo list as JSON data:\n${JSON.stringify(legacyItems)}`;
-  branch.push(
-    customEntry(
-      LEGACY_TODO_RESTORED_BOUNDARY_ENTRY_TYPE,
-      { ...(generated.data as Record<string, unknown>), content: oldContent },
-      "old-boundary",
-      "compaction",
-    ),
-  );
-  branch.push(
-    toolResultEntry(
-      { version: 4, steps: [{ text: "after migration", status: "completed" }] },
-      TOOL_NAME,
-      "update",
-      "old-boundary",
-    ),
-  );
-
-  const reloaded = createHarness();
-  await reloaded.emit("session_start", current.ctx);
-  const sameEpoch = await reloaded.context(messages, current.ctx);
-  const oldMessage = sameEpoch[1];
-  assert.equal(oldMessage?.role === "custom" ? oldMessage.customType : undefined, LEGACY_TODO_CONTEXT_MESSAGE_TYPE);
-  assert.equal(oldMessage?.role === "custom" ? oldMessage.content : undefined, oldContent);
-  assert.equal(reloaded.entries.length, 0);
-
-  await setProgress(reloaded, current.ctx, []);
-  const afterClear = await reloaded.context(sameEpoch, current.ctx);
-  assert.equal(afterClear[1]?.role === "custom" ? afterClear[1].content : undefined, oldContent);
-  assert.equal(reconcileProgressContext(afterClear, [], oldContent), afterClear);
-
-  const laterEpoch = [summary("Later work was compacted.")] as ContextEvent["messages"];
-  assert.equal(await reloaded.context(laterEpoch, current.ctx), laterEpoch);
-
-  branch.splice(
-    0,
-    branch.length,
-    {
-      type: "compaction",
-      id: "sibling-compaction",
-      parentId: null,
-      timestamp: new Date(0).toISOString(),
-      summary: "Earlier work was compacted.",
-      firstKeptEntryId: "sibling-result",
-      tokensBefore: 100,
-    } as SessionEntry,
-    toolResultEntry(
-      { version: 4, steps: [{ text: "sibling state", status: "pending" }] },
-      TOOL_NAME,
-      "sibling-result",
-      "sibling-compaction",
-    ),
-  );
-  await reloaded.emit("session_tree", current.ctx);
-  const sibling = await reloaded.context(messages, current.ctx);
-  assert.equal(sibling[1]?.role === "custom" ? sibling[1].customType : undefined, PROGRESS_CONTEXT_MESSAGE_TYPE);
-  assert.match(sibling[1]?.role === "custom" ? String(sibling[1].content) : "", /sibling state/u);
-  assert.doesNotMatch(sibling[1]?.role === "custom" ? String(sibling[1].content) : "", /PI TODO STATUS/u);
-});
-
-test("deduplicates old and new owned context messages and canonicalizes a new epoch", () => {
-  const steps: ProgressStep[] = [{ text: "current", status: "pending" }];
-  const oldContent = `[PI TODO STATUS v3]\nCurrent todo list as JSON data:\n${JSON.stringify({ todos: [{ step: "old", status: "pending" }] })}`;
-  const oldMessage = {
-    role: "custom",
-    customType: LEGACY_TODO_CONTEXT_MESSAGE_TYPE,
-    content: oldContent,
-    display: false,
-    details: { version: 3 },
-    timestamp: 0,
-  } as ContextEvent["messages"][number];
-  const canonical = reconcileProgressContext([summary(), oldMessage], steps);
-  assert.equal(canonical[1], oldMessage, "an established old boundary must remain unchanged");
-
-  const duplicated = [summary(), oldMessage, oldMessage] as ContextEvent["messages"];
-  const deduplicated = reconcileProgressContext(duplicated, steps, oldContent);
-  assert.equal(
-    deduplicated.filter(
-      (message) =>
-        message.role === "custom" &&
-        (message.customType === LEGACY_TODO_CONTEXT_MESSAGE_TYPE ||
-          message.customType === PROGRESS_CONTEXT_MESSAGE_TYPE),
-    ).length,
-    1,
-  );
-
-  const newEpoch = reconcileProgressContext([summary("new epoch")], steps);
-  assert.equal(newEpoch[1]?.role === "custom" ? newEpoch[1].customType : undefined, PROGRESS_CONTEXT_MESSAGE_TYPE);
-  assert.match(newEpoch[1]?.role === "custom" ? String(newEpoch[1].content) : "", /PI PROGRESS STATUS v5/u);
+test("get_progress rejects cancelled calls and cannot read a replacement session", async () => {
+  const harness = createHarness();
+  const previous = createContext();
+  const current = createContext();
+  await harness.emit("session_start", previous.ctx);
+  await harness.emit("session_start", current.ctx);
+  await setProgress(harness, current.ctx, [{ text: "private", status: "pending" }]);
+  await assert.rejects(harness.getProgress(previous.ctx), /session changed/u);
+  await assert.rejects(harness.getProgress(current.ctx, AbortSignal.abort()), { name: "AbortError" });
+  await harness.emit("session_shutdown", current.ctx);
+  await assert.rejects(harness.getProgress(current.ctx), /session changed/u);
 });
 
 test("renders Progress terminology, sanitizes hostile text, and bounds every line", () => {
@@ -632,15 +427,4 @@ test("clears the exact widget key on replacement and shutdown and avoids headles
     assert.equal(headless.widgets.length, 0);
     assert.equal(headless.notifications.length, 0);
   }
-});
-
-test("restored boundary metadata uses the Progress-owned entry type", async () => {
-  const branch = [toolResultEntry({ version: 4, steps: [{ text: "restore", status: "pending" }] })];
-  const harness = createHarness();
-  const current = createContext({ branch });
-  await harness.emit("session_start", current.ctx);
-  await harness.context([summary()], current.ctx);
-  assert.equal(harness.entries.length, 1);
-  assert.equal(harness.entries[0]?.customType, PROGRESS_RESTORED_BOUNDARY_ENTRY_TYPE);
-  assert.match(JSON.stringify(harness.entries[0]?.data), /PI PROGRESS STATUS v5/u);
 });

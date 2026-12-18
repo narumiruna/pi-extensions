@@ -12,7 +12,6 @@ import {
   updateSyncSetup,
 } from "../../settings/settings-management.js";
 import type { PartialConfig } from "../../settings/settings-types.js";
-import { automaticSyncSummary } from "../automatic-sync-summary.js";
 import { promptSecret } from "../secret-input.js";
 import { safeTerminalText as safe } from "../terminal-text.js";
 import { promptAvailableSetupStorage } from "./setup-location-ui.js";
@@ -42,7 +41,6 @@ export async function showWebDavSetup(ctx: ExtensionCommandContext, targetName: 
       `Storage location: ${safe(remotePath)}`,
       "Username and password: stored privately (values hidden)",
       ...policy.lines,
-      `Automatic sync: ${automaticSyncSummary(policy.sync.automatic)}`,
       "Before publishing a snapshot, Pi Sync checks WebDAV conditional writes with a temporary probe.",
       "Saving does not contact remote storage or start syncing.",
     ],
@@ -89,7 +87,6 @@ export async function showAddWebDavTarget(
       `URL: ${safe(connection.url)}`,
       `Storage location: ${safe(storage.path)}`,
       ...policy.lines,
-      `Automatic sync: ${automaticSyncSummary(policy.sync.automatic)}`,
       "Adding this setup does not sync or modify remote data.",
     ],
     "Add sync setup",

@@ -1,5 +1,41 @@
 # @narumitw/pi-codex-compact
 
+## 0.56.17
+
+### Patch Changes
+
+- Updated dependencies ([#2292](https://github.com/narumiruna/pi-extensions/pull/2292) by [@mvanhorn](https://github.com/mvanhorn); [#2296](https://github.com/narumiruna/pi-extensions/pull/2296) by [@narumiruna](https://github.com/narumiruna))
+  - @narumitw/pi-tui-kit@0.79.0
+
+## 0.56.16
+
+### Patch Changes
+
+- d5c96ea: Reuse the leading prompt from an earlier `context_with_system` hook during Codex Remote V2 threshold compaction, including after a model switch. Fall back to the saved transcript when replaying a merged prompt could duplicate system updates.
+
+## 0.56.15
+
+### Patch Changes
+
+- Updated dependencies [ac1b1ba]
+  - @narumitw/pi-tui-kit@0.78.0
+
+## 0.56.14
+
+### Patch Changes
+
+- e0779a2: Reuse Pi's session cache key and transcript prefix for Codex Remote V2 compaction. Keep compressed tool images on WebSocket when using the built-in ChatGPT Codex route. Keep later prompt and tool updates in place when replaying checkpoints. Respect run-only prompt overrides during automatic compaction and keep rejected routes paused across transport changes.
+
+## 0.56.13
+
+### Patch Changes
+
+- Updated dependencies [08f5831]
+- Updated dependencies [d8cb72e]
+- Updated dependencies [328daff]
+- Updated dependencies [2e8e72e]
+  - @narumitw/pi-tui-kit@0.77.0
+
 ## 0.56.12
 
 ### Patch Changes

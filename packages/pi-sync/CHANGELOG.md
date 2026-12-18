@@ -1,5 +1,51 @@
 # @narumitw/pi-sync
 
+## 0.72.3
+
+### Patch Changes
+
+- Updated dependencies ([#2292](https://github.com/narumiruna/pi-extensions/pull/2292) by [@mvanhorn](https://github.com/mvanhorn); [#2296](https://github.com/narumiruna/pi-extensions/pull/2296) by [@narumiruna](https://github.com/narumiruna))
+  - @narumitw/pi-tui-kit@0.79.0
+
+## 0.72.2
+
+### Patch Changes
+
+- Keep unselected siblings untouched and preserve files selected with a trailing directory slash across Push and Pull. Partial sync keeps conflicts in these directories together. Read existing Git snapshots containing Unicode line or paragraph separators. Pull and rollback now remove the verified on-disk spelling of a selected file and stop if that spelling is ambiguous. When a transfer also changes session storage, Pi Sync checks the original sessions separately from the destination. ([#2283](https://github.com/narumiruna/pi-extensions/pull/2283) by [@narumiruna](https://github.com/narumiruna))
+
+## 0.72.1
+
+### Patch Changes
+
+- Save **On startup** and **On shutdown** directly from the action picker without a separate review screen. For legacy setups, the picker shows the conversion notice before you select an action. ([#2281](https://github.com/narumiruna/pi-extensions/pull/2281) by [@narumiruna](https://github.com/narumiruna))
+- On Windows, allow writes when the recorded daemon has exited and its unchanged, empty owner lock predates the current boot. Keep the lock and recovery records. Identify remaining ownership blocks without suggesting `/sync diff`. ([#2279](https://github.com/narumiruna/pi-extensions/pull/2279) by [@narumiruna](https://github.com/narumiruna))
+
+## 0.72.0
+
+### Minor Changes
+
+- Choose **On startup** (Off, Check only, Pull only, Sync) and **On shutdown** (Off, Push only, Sync) independently for each setup. Both default to Off for new setups. Shutdown Sync skips the transfer if another registered Pi uses the same agent directory or Pi Sync cannot verify exclusive access. ([#2273](https://github.com/narumiruna/pi-extensions/pull/2273) by [@narumiruna](https://github.com/narumiruna))
+
+  Existing setups keep their previous behavior until you confirm conversion. Adding or converting a setup requires settings version 10. Older clients cannot read any setup in the upgraded file. Remote snapshots are unchanged.
+- Defer startup transfers that need local writes while another Pi uses the agent directory. Allow one fresh attempt at an eligible idle event within 30 seconds of deferral. Refuse blocked manual two-way sync before publishing, without queuing approval. ([#2276](https://github.com/narumiruna/pi-extensions/pull/2276) by [@narumiruna](https://github.com/narumiruna))
+
+## 0.71.6
+
+### Patch Changes
+
+- Updated dependencies [ac1b1ba]
+  - @narumitw/pi-tui-kit@0.78.0
+
+## 0.71.5
+
+### Patch Changes
+
+- Updated dependencies [08f5831]
+- Updated dependencies [d8cb72e]
+- Updated dependencies [328daff]
+- Updated dependencies [2e8e72e]
+  - @narumitw/pi-tui-kit@0.77.0
+
 ## 0.71.4
 
 ### Patch Changes

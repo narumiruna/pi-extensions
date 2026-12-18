@@ -1,6 +1,14 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import type { Api, Context, Model, Tool } from "@earendil-works/pi-ai";
 import {
+  type Api,
+  type Context,
+  getCurrentTools,
+  getSystemMessageText,
+  type Model,
+  type Tool,
+} from "@earendil-works/pi-ai";
+import {
+  type BeforeAgentStartEvent,
   buildSessionContext,
   convertToLlm,
   type ExtensionAPI,
@@ -41,6 +49,7 @@ import { type CompactionRoute, resolveCompactionRoute } from "./model-api.js";
 import { hasCheckpointMarker, rewriteCheckpointMarker } from "./protocol.js";
 import { RejectedRoutes, rejectionRouteKey } from "./rejection-state.js";
 import { type RemoteCompactionRequest, requestRemoteCompaction } from "./remote.js";
+import { isJsonObject } from "./remote-types.js";
 import {
   type CodexCompactSettings,
   type CodexCompactSettingsRuntime,
@@ -147,6 +156,48 @@ function sessionStillOwned(ctx: ExtensionContext, sessionId: string, signal: Abo
   return !signal.aborted && ctx.sessionManager.getSessionId() === sessionId;
 }
 
+type ProjectedHead = {
+  route: string;
+  leafId: string;
+  text: string;
+  layout?: "head-only" | "inline";
+};
+
+function observedPromptLayout(payload: unknown, text: string, model: Model<Api> | undefined): ProjectedHead["layout"] {
+  if (!isJsonObject(payload) || !Array.isArray(payload.input)) return;
+  const input: unknown[] = payload.input;
+  const index = input.findIndex((item) => isJsonObject(item) && item.type !== "additional_tools");
+  const first = input[index];
+  if (!isJsonObject(first) || first.role !== "developer" || first.content !== text) return;
+  const compat = model?.compat;
+  if (compat && "supportsMidConvoSystemMessages" in compat && compat.supportsMidConvoSystemMessages) {
+    const inline = input.some(
+      (item, i) => i > index && isJsonObject(item) && item.type !== "additional_tools" && item.role === "developer",
+    );
+    if (inline) return "inline";
+  }
+  return "head-only";
+}
+
+function sampledOnBranch(event: SessionBeforeCompactEvent, head: ProjectedHead, model: Model<Api>): boolean {
+  const anchor = event.branchEntries.findIndex((entry) => entry.id === head.leafId);
+  if (anchor < 0) return false;
+  const next = event.branchEntries.slice(anchor + 1).find((entry) => entry.type === "message");
+  return (
+    next?.message.role === "assistant" &&
+    next.message.provider === model.provider &&
+    next.message.model === model.id &&
+    next.message.stopReason !== "error" &&
+    next.message.stopReason !== "aborted"
+  );
+}
+
+type CodexRequestState = {
+  projectedHead?: ProjectedHead;
+  compressedImageModel?: string;
+  forcePrompt?: boolean;
+};
+
 async function compactRemotely(
   pi: ExtensionAPI,
   event: SessionBeforeCompactEvent,
@@ -156,6 +207,7 @@ async function compactRemotely(
   rejected: RejectedRoutes,
   isCurrent: () => boolean,
   ownsStatus: () => boolean,
+  { compressedImageModel, forcePrompt, projectedHead }: CodexRequestState,
   fetch?: typeof globalThis.fetch,
 ) {
   const model = ctx.model;
@@ -227,15 +279,55 @@ async function compactRemotely(
       if (!stillCurrent()) return { cancel: true };
       return { compaction };
     }
-    const context: Context = {
-      systemPrompt: ctx.getSystemPrompt(),
-      messages: convertToLlm(current.messages),
-      tools: activeTools(pi),
-    };
+    const codexV2 = route.protocol === "remote-v2" && model.api === "openai-codex-responses";
+    const messages = convertToLlm(current.messages);
+    let context: Context;
+    if (!codexV2 || messages[0]?.role !== "system") {
+      context = { systemPrompt, messages, tools: activeTools(pi) };
+    } else if (forcePrompt && systemPrompt !== undefined) {
+      const toolsAdded = getCurrentTools(messages);
+      context = {
+        messages: [
+          {
+            role: "system",
+            content: systemPrompt,
+            timestamp: messages[0].timestamp,
+            ...(toolsAdded.length ? { toolsAdded } : {}),
+          },
+          ...messages.filter((message) => message.role !== "system"),
+        ],
+      };
+    } else if (
+      projectedHead?.route === publicRouteKey &&
+      projectedHead.text !== getSystemMessageText(messages[0]) &&
+      sampledOnBranch(event, projectedHead, model) &&
+      (projectedHead.layout === "inline" || !messages.some((message, i) => i > 0 && message.role === "system"))
+    ) {
+      const [head, ...tail] = messages;
+      context = { messages: [{ ...head, content: projectedHead.text, sections: undefined }, ...tail] };
+    } else {
+      context = { messages };
+    }
+    const useSocket =
+      codexV2 &&
+      !fetch &&
+      model.provider === "openai-codex" &&
+      model.baseUrl === "https://chatgpt.com/backend-api" &&
+      model.id === compressedImageModel &&
+      messages.some(
+        (message) => message.role === "toolResult" && message.content.some((part) => part.type === "image"),
+      );
+    if (useSocket) {
+      paused = rejected.isPaused(publicRouteKey);
+      if (paused) throw new Error("Remote compaction route is paused after an OAuth operation rejection");
+      remoteAttempted = true;
+    }
     const request: RemoteCompactionRequest = {
       provider,
       model,
       context,
+      sessionId: codexV2 ? sessionId : undefined,
+      transport: useSocket ? "websocket" : "sse",
       protocol: route.protocol,
       profile: route.profile,
       thinkingLevel: ctx.thinkingLevel,
@@ -261,7 +353,7 @@ async function compactRemotely(
         routeKey = rejectionRouteKey(model, route, endpoint);
         endpointObserved = true;
         rejected.observe(publicRouteKey, routeKey);
-        paused = rejected.has(routeKey);
+        paused = rejected.isPaused(publicRouteKey, routeKey);
         if (paused) {
           // Cancel only the remote subrequest, including adapter-owned retries.
           // Keep the parent compaction signal available for checkpoint recovery.
@@ -426,12 +518,19 @@ export function createCodexCompactExtension(
         entryId?: string;
       };
     };
-    type Owner = {
+    type Owner = CodexRequestState & {
       controller: AbortController;
       rejected: RejectedRoutes;
       sessionId: string;
+      pendingPrompt?: WeakRef<BeforeAgentStartEvent["systemPromptOptions"]>;
       operation?: AbortController;
       run?: ContinuationRun;
+    };
+    const clearRun = (owner: Owner) => {
+      owner.run = undefined;
+      owner.pendingPrompt = undefined;
+      owner.forcePrompt = undefined;
+      owner.projectedHead = undefined;
     };
     const owners = new WeakMap<object, Owner>();
     const ownerFor = (ctx: ExtensionContext): Owner => {
@@ -475,7 +574,7 @@ export function createCodexCompactExtension(
           isPaused: () => {
             const route = resolveCompactionRoute(ctx.model, settingsRuntime.get().settings);
             return (
-              !!ctx.model && route.kind === "remote" && owner.rejected.hasObserved(rejectionRouteKey(ctx.model, route))
+              !!ctx.model && route.kind === "remote" && owner.rejected.isPaused(rejectionRouteKey(ctx.model, route))
             );
           },
           hasCheckpoint: () => hasActiveCheckpointClaim(ctx.sessionManager.getBranch()),
@@ -535,14 +634,38 @@ export function createCodexCompactExtension(
 
     // before_agent_start follows pre-prompt compaction and runs once per user run,
     // unlike agent_start, which also fires for Pi retries and our continuation.
-    pi.on("before_agent_start", (_event, ctx) => {
+    pi.on("before_agent_start", (event, ctx) => {
       const owner = ownerFor(ctx);
-      if (!owner.controller.signal.aborted) owner.run = { used: false };
+      if (owner.controller.signal.aborted) return;
+      owner.run = { used: false };
+      owner.projectedHead = undefined;
+      owner.pendingPrompt = event.systemPromptOptions && new WeakRef(event.systemPromptOptions);
+      owner.forcePrompt = false;
+    });
+
+    pi.on("agent_start", (_event, ctx) => {
+      const owner = owners.get(ctx.sessionManager);
+      if (!owner?.pendingPrompt) return;
+      owner.forcePrompt = owner.pendingPrompt.deref()?.forceSystemPrompt !== undefined;
+      owner.pendingPrompt = undefined;
+    });
+
+    pi.on("provider_stream_event", (event, ctx) => {
+      if (event.provider !== "openai-codex" || event.api !== "openai-codex-responses") return;
+      const data = event.data;
+      if (!isJsonObject(data) || (data.type !== "response.completed" && data.type !== "response.done")) return;
+      const image = isJsonObject(data.response) ? data.response.image : undefined;
+      ownerFor(ctx).compressedImageModel =
+        isJsonObject(image) && image.context_compression === "enabled" ? event.model : undefined;
     });
 
     pi.on("session_before_compact", (event, ctx) => {
       const owner = ownerFor(ctx);
       const run = owner.run;
+      const forcePrompt = owner.forcePrompt;
+      const projectedHead =
+        event.reason === "threshold" && owner.projectedHead?.layout ? owner.projectedHead : undefined;
+      owner.projectedHead = undefined;
       if (run) run.pending = undefined;
       cancelOperation(ctx);
       const operation = new AbortController();
@@ -557,6 +680,7 @@ export function createCodexCompactExtension(
         const currentSettings = settingsRuntime.get().settings;
         const currentRoute = resolveCompactionRoute(ctx.model, currentSettings);
         return (
+          owner.forcePrompt === forcePrompt &&
           JSON.stringify(currentSettings) === JSON.stringify(settings) &&
           (key === undefined ||
             (!!ctx.model && currentRoute.kind === "remote" && rejectionRouteKey(ctx.model, currentRoute) === key))
@@ -571,6 +695,7 @@ export function createCodexCompactExtension(
         owner.rejected,
         isCurrent,
         () => owners.get(ctx.sessionManager) === owner && owner.operation === operation,
+        { compressedImageModel: owner.compressedImageModel, forcePrompt, projectedHead },
         options.fetch,
       )
         .then((result) => {
@@ -678,12 +803,33 @@ export function createCodexCompactExtension(
 
     pi.on("agent_settled", (_event, ctx) => {
       const owner = owners.get(ctx.sessionManager);
-      if (owner) owner.run = undefined;
+      if (owner) clearRun(owner);
     });
 
-    pi.on("context", async (event, ctx) => {
-      if (!settingsRuntime.get().settings.enabled) return undefined;
+    pi.on("context_with_system", async (event, ctx) => {
       const settings = settingsRuntime.get().settings;
+      const state = owners.get(ctx.sessionManager);
+      if (state?.forcePrompt === false) {
+        state.projectedHead = undefined;
+        const head = event.messages[0];
+        const model = ctx.model;
+        const route = resolveCompactionRoute(model, settings);
+        if (
+          model?.api === "openai-codex-responses" &&
+          route.kind === "remote" &&
+          route.protocol === "remote-v2" &&
+          head?.role === "system"
+        ) {
+          const leafId = ctx.sessionManager.getLeafId?.();
+          if (leafId)
+            state.projectedHead = {
+              route: rejectionRouteKey(model, route),
+              leafId,
+              text: getSystemMessageText(head),
+            };
+        }
+      }
+      if (!settings.enabled) return undefined;
       const checkpoint = activeCheckpoint(ctx);
       if (!checkpoint) return undefined;
       const route = resolveCompactionRoute(ctx.model, settings);
@@ -784,8 +930,13 @@ export function createCodexCompactExtension(
     pi.on("before_provider_request", (event, ctx) => {
       // This hook is for normal session requests, not the separate maintenance
       // call. Mid-turn compaction and queued work already satisfy continuation.
-      const run = owners.get(ctx.sessionManager)?.run;
-      if (run?.pending?.entryId) run.pending = undefined;
+      const owner = owners.get(ctx.sessionManager);
+      if (owner?.run?.pending?.entryId) owner.run.pending = undefined;
+      if (owner?.projectedHead && !owner.projectedHead.layout) {
+        const head = owner.projectedHead;
+        head.layout = observedPromptLayout(event.payload, head.text, ctx.model);
+        if (!head.layout) owner.projectedHead = undefined;
+      }
       if (!settingsRuntime.get().settings.enabled) return undefined;
       const settings = settingsRuntime.get().settings;
       const checkpoint = activeCheckpoint(ctx);
@@ -802,13 +953,20 @@ export function createCodexCompactExtension(
     pi.on("session_tree", (_event, ctx) => {
       cancelOperation(ctx);
       const owner = owners.get(ctx.sessionManager);
-      if (owner) owner.run = undefined;
+      if (owner) {
+        clearRun(owner);
+        owner.compressedImageModel = undefined;
+      }
     });
 
     pi.on("model_select", (event, ctx) => {
       cancelOperation(ctx);
       const owner = owners.get(ctx.sessionManager);
-      if (owner) owner.run = undefined;
+      if (owner) {
+        owner.run = undefined;
+        owner.projectedHead = undefined;
+        owner.compressedImageModel = undefined;
+      }
       if (!settingsRuntime.get().settings.enabled) return;
       const settings = settingsRuntime.get().settings;
       const checkpoint = activeCheckpoint(ctx);
@@ -829,7 +987,7 @@ export function createCodexCompactExtension(
       owner.controller.abort();
       owner.rejected = new RejectedRoutes();
       owner.operation = undefined;
-      owner.run = undefined;
+      clearRun(owner);
       // Keep an aborted tombstone until session_start so queued old-context
       // events cannot recreate an active controller after shutdown.
       providerWarnings.clear();

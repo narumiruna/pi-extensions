@@ -20,6 +20,7 @@ import { createStartupTimings } from "../src/sync/startup-timings.js";
 import { syncBoth } from "../src/sync/sync-mutations.js";
 import { withEngineFixtureHost } from "./engine-host.js";
 import { withTempHome } from "./helpers.js";
+import { startupSyncOptions } from "./merge-options.js";
 import { createMergeFixture, mergeOptions } from "./merged-sync-fixture.js";
 import { contextUi, deferred } from "./startup-check-helpers.js";
 
@@ -72,7 +73,7 @@ test("unchanged automatic sync reads one fresh head, downloads nothing, and writ
     const timings = createStartupTimings();
     try {
       assert.equal(
-        await syncBoth(f.ctx, { ...mergeOptions, auto: true, startupTimings: timings }, () => f.backend),
+        await syncBoth(f.ctx, { ...(await startupSyncOptions()), startupTimings: timings }, () => f.backend),
         "applied",
       );
       assert.equal(calls.reads.mock.calls.length, 1);
@@ -140,7 +141,9 @@ test("failed publication retains its journal and reports the interrupted stage w
     await fs.writeFile(path.join(root, "AGENTS.md"), "local instructions\n");
     f.backend.failNextPublicationAfterCommit = true;
     const timings = createStartupTimings();
-    await assert.rejects(syncBoth(f.ctx, { ...mergeOptions, auto: true, startupTimings: timings }, () => f.backend));
+    await assert.rejects(
+      syncBoth(f.ctx, { ...(await startupSyncOptions()), startupTimings: timings }, () => f.backend),
+    );
     await fs.access(mergeJournalPath(f.config));
     const report = diagnostics(timings);
     assert.match(report, /transfer remote publication: [^\n]+\(interrupted\)/u);
@@ -199,7 +202,11 @@ for (const mode of [
       }
       const timings = createStartupTimings();
       try {
-        await syncBoth(f.ctx, { ...mergeOptions, auto: mode !== "manual", startupTimings: timings }, () => f.backend);
+        await syncBoth(
+          f.ctx,
+          { ...(mode === "manual" ? mergeOptions : await startupSyncOptions()), startupTimings: timings },
+          () => f.backend,
+        );
         assert.ok(calls.downloads.mock.calls.length > 0, mode);
         const report = diagnostics(timings);
         assert.doesNotMatch(report, /transfer result: unchanged/u);
@@ -252,7 +259,7 @@ test("an unchanged baseline does not bypass a valid pending journal", async () =
     const calls = observed(f);
     const timings = createStartupTimings();
     try {
-      await syncBoth(f.ctx, { ...mergeOptions, auto: true, startupTimings: timings }, () => f.backend);
+      await syncBoth(f.ctx, { ...(await startupSyncOptions()), startupTimings: timings }, () => f.backend);
       assert.ok(calls.downloads.mock.calls.length > 0);
       await assert.rejects(fs.access(mergeJournalPath(f.config)), { code: "ENOENT" });
       assert.doesNotMatch(diagnostics(timings), /transfer result: unchanged/u);
@@ -281,7 +288,7 @@ for (const boundary of ["malformed-journal", "unresolved", "policy-change"] as c
       const timings = createStartupTimings();
       try {
         await assert.rejects(
-          syncBoth(f.ctx, { ...mergeOptions, auto: true, startupTimings: timings }, () => f.backend),
+          syncBoth(f.ctx, { ...(await startupSyncOptions()), startupTimings: timings }, () => f.backend),
         );
         assert.equal(calls.publishes.mock.calls.length, 0);
         assert.doesNotMatch(diagnostics(timings), /transfer result: unchanged/u);
@@ -326,7 +333,7 @@ for (const race of ["local", "state", "settings", "cancel", "owner", "busy"] as 
         await assert.rejects(
           syncBoth(
             f.ctx,
-            { ...mergeOptions, auto: true, signal: signal.signal, startupTimings: timings },
+            { ...(await startupSyncOptions()), signal: signal.signal, startupTimings: timings },
             () => f.backend,
           ),
         );

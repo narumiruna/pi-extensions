@@ -160,6 +160,36 @@ test("bounds the combined Windows child command line", () => {
   );
 });
 
+test.skipIf(process.platform === "win32")("runs a configured Pi binary without a manifest", async () => {
+  installFakePi(
+    `
+async function handle(command) {
+  if (command.type !== "prompt") return;
+  respond(command);
+  event(message(process.argv.slice(2, 5).join(" ")));
+  event({ type: "agent_settled" });
+}
+`,
+    { bundled: true },
+  );
+  const piExecutablePath = path.join(directory, "custom pi");
+  symlinkSync(process.execPath, piExecutablePath);
+  process.execPath = previousExecPath;
+  rmSync(path.join(directory, "pi-core", "package.json"));
+
+  const result = await runChild(childRequest({ piExecutablePath }));
+  assert.equal(result.state, "completed");
+  assert.equal(result.result, "--mode rpc --no-session");
+});
+
+test("a missing configured executable fails instead of running the loaded Pi core", async () => {
+  installFakePi("throw new Error('unexpected fallback');");
+  const piExecutablePath = path.join(directory, "missing-pi");
+  const result = await runChild(childRequest({ piExecutablePath }));
+  assert.equal(result.state, "failed");
+  assert.match(result.error ?? "", /ENOENT/u);
+});
+
 test("runChild uses a bundled Pi executable when its manifest CLI is absent", async () => {
   installFakePi(
     `

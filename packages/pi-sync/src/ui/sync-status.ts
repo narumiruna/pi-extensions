@@ -286,6 +286,10 @@ export function showSyncConnectionStatus(ctx: SyncStatusContext, value: string, 
   return showOwnedStatus(connectionStatusBySession, ctx, value, presentation);
 }
 
+export function showSyncWaitingStatus(ctx: SyncStatusContext, value: string) {
+  return showOwnedStatus(statusesBySession, ctx, value, { activity: "retry", reason: "busy" });
+}
+
 export function showSyncQueueReleaseRecovery(ctx: SyncStatusContext) {
   return showOwnedStatus(recoveryStatusBySession, ctx, "sync recovering", { activity: "retry", reason: "temp" });
 }

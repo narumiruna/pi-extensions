@@ -8,7 +8,6 @@ import {
   updateSyncSetup,
 } from "../../settings/settings-management.js";
 import type { PartialConfig } from "../../settings/settings-types.js";
-import { automaticSyncSummary } from "../automatic-sync-summary.js";
 import { safeTerminalText } from "../terminal-text.js";
 import { promptAvailableSetupStorage } from "./setup-location-ui.js";
 import { chooseSetupPolicy, finishSetup, promptResourceName, readSetupConnection } from "./setup-prompts.js";
@@ -32,7 +31,6 @@ export async function showGitSetup(ctx: ExtensionCommandContext, targetName: str
       `Sync branch: ${safeTerminalText(destination.branch)}`,
       `Storage location: ${safeTerminalText(destination.directory)}`,
       ...policy.lines,
-      `Automatic sync: ${automaticSyncSummary(policy.sync.automatic)}`,
       "Authentication: existing Git credential helper or SSH configuration (not stored by pi-sync).",
       "pi-sync manages the entire branch. The repository must already exist; a new branch is created on first push.",
       "Saving does not contact remote storage or start syncing.",
@@ -149,7 +147,6 @@ export async function showAddGitTarget(
       `Sync branch: ${safeTerminalText(storage.branch)}`,
       `Storage location: ${safeTerminalText(storage.path)}`,
       ...policy.lines,
-      `Automatic sync: ${automaticSyncSummary(policy.sync.automatic)}`,
       "pi-sync manages the entire branch. Adding this setup does not sync or modify remote data.",
     ],
     "Add sync setup",

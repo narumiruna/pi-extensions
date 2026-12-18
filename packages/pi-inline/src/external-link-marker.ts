@@ -1,7 +1,7 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { getOsc8LinkAtColumn } from "@earendil-works/pi-tui";
-import type { classifyLinkPath } from "./filelinks.js";
+import { type classifyLinkPath, LOCAL_FILE_URL } from "./filelinks.js";
 
 // Match Pi's OSC 8 parameters, URL, and terminator without changing cell widths.
 // biome-ignore lint/suspicious/noControlCharactersInRegex: OSC 8 uses ESC and BEL.
@@ -21,17 +21,18 @@ export function createLinkMarker() {
     mark(text: string, href: string, target: LocalTarget): string {
       if (!text.startsWith(OPEN)) return text;
       const hash = href.indexOf("#");
-      if (
+      const stripFragment =
         hash >= 0 &&
         hash < href.length - 1 &&
         !href.slice(0, hash).includes("?") &&
         href.isWellFormed() &&
-        target.path.isWellFormed()
-      ) {
+        target.path.isWellFormed();
+      if (stripFragment || LOCAL_FILE_URL.test(href)) {
         const params = FILE_ID + id(href);
         let file = files.get(params);
         if (!file) {
-          file = { ...target, originalHref: href, clickUrl: pathToFileURL(target.path).href };
+          const clickUrl = stripFragment ? pathToFileURL(target.path).href : href;
+          file = { ...target, originalHref: href, clickUrl };
           files.set(params, file);
         }
         return `\x1b]8;${params};${file.clickUrl}${text.slice(OPEN.length + href.length)}`;

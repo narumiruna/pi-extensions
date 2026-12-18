@@ -1,6 +1,8 @@
 import type { ResolvedS3Backend, ResolvedSyncBackend } from "../backends/backend-types.js";
 export type StorageConnectionType = "s3" | "git" | "webdav";
 export type OnSwitchAction = "ask-before-pull" | "pull-after-switch" | "switch-only";
+export type StartupAction = "off" | "check" | "pull" | "sync";
+export type ShutdownAction = "off" | "push" | "sync";
 
 export interface S3CredentialsSettings {
   accessKeyId: string;
@@ -76,10 +78,15 @@ export type SyncSetupStorageSettings =
   | GitSyncSetupStorageSettings
   | WebDavSyncSetupStorageSettings;
 
-interface CommonSyncPolicySettings {
-  exclude?: string[];
-  automatic: boolean;
+export interface LifecycleSettings {
+  onStartup?: StartupAction;
+  onShutdown?: ShutdownAction;
+  automatic?: boolean;
   automaticTransfer?: boolean;
+}
+
+interface CommonSyncPolicySettings extends LifecycleSettings {
+  exclude?: string[];
   agentMode?: boolean;
   continuous?: boolean;
   localFields?: string[];
@@ -104,7 +111,7 @@ export interface SyncSetupSettings {
 }
 
 export interface PiSyncSettingsV3 {
-  version: 3 | 4 | 5 | 6 | 7 | 8 | 9;
+  version: 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
   activeSyncSetup?: string;
   onSwitch: OnSwitchAction;
   skipSecretScan?: boolean;
@@ -115,7 +122,7 @@ export interface PiSyncSettingsV3 {
   [key: string]: unknown;
 }
 
-export interface SyncConfig<Backend extends ResolvedSyncBackend = ResolvedS3Backend> {
+export interface SyncConfig<Backend extends ResolvedSyncBackend = ResolvedS3Backend> extends LifecycleSettings {
   setupName: string;
   connectionName: string;
   storagePath: string;
@@ -124,8 +131,6 @@ export interface SyncConfig<Backend extends ResolvedSyncBackend = ResolvedS3Back
   scope?: "agent-directory";
   exclude?: string[];
   reinclude?: string[];
-  automatic: boolean;
-  automaticTransfer?: boolean;
   agentMode?: boolean;
   continuous?: boolean;
   localFields?: string[];
@@ -144,7 +149,7 @@ export interface SyncConfig<Backend extends ResolvedSyncBackend = ResolvedS3Back
 export type AnySyncConfig = SyncConfig<ResolvedSyncBackend>;
 export type CommonSyncConfig = Omit<AnySyncConfig, "backend">;
 
-export interface PartialConfig {
+export interface PartialConfig extends LifecycleSettings {
   setupName: string;
   connectionName: string;
   storageKind: StorageConnectionType;
@@ -153,8 +158,6 @@ export interface PartialConfig {
   scope?: "agent-directory";
   exclude?: string[];
   reinclude?: string[];
-  automatic: boolean;
-  automaticTransfer?: boolean;
   agentMode?: boolean;
   continuous?: boolean;
   onSwitch: OnSwitchAction;

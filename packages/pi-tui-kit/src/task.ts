@@ -56,9 +56,10 @@ async function runTuiTask<Value, Context extends MenuContext>(
   let componentDisposed = false;
   let customResult: RunTaskResult<Value> | undefined;
   let customError: unknown;
+  const unmounted = Promise.withResolvers<undefined>();
 
   try {
-    customResult = await uiFor(ctx).custom<RunTaskResult<Value> | undefined>((tui, theme, keybindings, done) => {
+    const interaction = uiFor(ctx).custom<RunTaskResult<Value> | undefined>((tui, theme, keybindings, done) => {
       const loader = new TaskLoader(tui, theme, keybindings, safeMenuText(options.label), {
         cancellable: options.cancellable ?? true,
       });
@@ -86,14 +87,16 @@ async function runTuiTask<Value, Context extends MenuContext>(
         dispose() {
           if (componentDisposed) return;
           componentDisposed = true;
-          if (!taskSettled && !ownership.userCancelled && !options.signal?.aborted) {
-            ownership.externallyDisposed = true;
+          if (!taskSettled) {
+            ownership.externallyDisposed = !ownership.userCancelled && !options.signal?.aborted;
+            unmounted.resolve(undefined);
           }
           controller.abort(new DOMException("Task UI disposed", "AbortError"));
           disposeLoader();
         },
       };
     });
+    customResult = await Promise.race([interaction, unmounted.promise]);
   } catch (error) {
     customError = error;
     controller.abort(new DOMException("Task UI failed", "AbortError"));

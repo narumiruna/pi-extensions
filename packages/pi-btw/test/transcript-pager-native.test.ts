@@ -217,6 +217,27 @@ for (const answering of [false, true]) {
     if (answering) assert.match(h.queued[0] ?? "", /large 中文 🙂/u);
     else assert.equal(h.actions[0]?.kind, "submit");
   });
+  test(`fragmented paste reaches the editor once without dispatching commands (answering=${answering})`, () => {
+    const h = nativeHarness(bindings(), turns(), answering);
+    h.clickComposer();
+    const input = vi.spyOn(Editor.prototype, "handleInput");
+    const chunks = ["\x1b[20", "0~", " 中文\n", "\x1b[Z", "\x03", "\x1b[20", "1~"];
+    try {
+      for (const chunk of chunks) h.send(chunk);
+      assert.deepEqual(
+        input.mock.calls.map(([data]) => data),
+        chunks,
+      );
+      assert.deepEqual(h.levels, []);
+      assert.equal(h.actions.length, 0);
+      assert.equal(h.cancellations, 0);
+      h.send("\x03");
+      assert.equal(answering ? h.cancellations : h.actions.filter((action) => action.kind === "close").length, 1);
+    } finally {
+      input.mockRestore();
+    }
+  });
+
   test(`native composer click hard cancel settles once (answering=${answering})`, () => {
     const h = nativeHarness(bindings(), turns(), answering);
     h.clickComposer();
@@ -532,6 +553,61 @@ test("theme invalidation rebuilds transcript colours without changing draft or e
   assert.notEqual(dark, light);
   assert.equal(stripVTControlCharacters(dark), stripVTControlCharacters(light));
   assert.match(light, /draft 中文 🙂/u);
+});
+
+function previewHarness() {
+  vi.useFakeTimers();
+  const view = new BtwAnsweringView(regularHarness(), plainTheme, [], "pending", () => {});
+  cleanup.push(() => view.dispose());
+  const frame = () => stripVTControlCharacters(view.render(80).join("\n"));
+  return { view, frame };
+}
+
+test("answer previews replace snapshots and stop refreshing when finished", () => {
+  const { view, frame } = previewHarness();
+  view.showPartial(response("first"));
+  vi.advanceTimersByTime(40);
+  assert.match(frame(), /first/);
+  view.showPartial(response("first second"));
+  view.showPartial(response("first second third"));
+  vi.advanceTimersByTime(40);
+  assert.match(frame(), /first second third/);
+  assert.equal(frame().match(/first/g)?.length, 1);
+  view.showPartial(response("late"));
+  view.finish();
+  vi.advanceTimersByTime(100);
+  assert.doesNotMatch(frame(), /late/);
+});
+
+test("malformed partials do not replace a valid preview or interrupt later updates", () => {
+  const { view, frame } = previewHarness();
+  view.showPartial(response("valid"));
+  view.showPartial({ ...response(""), content: undefined } as never);
+  vi.advanceTimersByTime(40);
+  assert.match(frame(), /valid/);
+
+  const partial = response("temporary");
+  view.showPartial(partial);
+  Object.assign(partial, { content: null });
+  vi.advanceTimersByTime(40);
+  assert.match(frame(), /valid/);
+  view.showPartial(response("recovered"));
+  vi.advanceTimersByTime(40);
+  assert.match(frame(), /recovered/);
+});
+
+test("an empty text snapshot clears the preview while the answer is pending", () => {
+  const { view, frame } = previewHarness();
+  view.showPartial(response("withdrawn"));
+  vi.advanceTimersByTime(40);
+  assert.match(frame(), /withdrawn/);
+  view.showPartial(response(""));
+  vi.advanceTimersByTime(40);
+  assert.doesNotMatch(frame(), /withdrawn/);
+  assert.match(frame(), /Answering…/);
+  view.showPartial(response("replacement"));
+  vi.advanceTimersByTime(40);
+  assert.match(frame(), /replacement/);
 });
 
 test("answering status uses Editor border; queue remains bounded, ordered, and timing-labelled", () => {

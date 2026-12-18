@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { type Api, type Model, normalizeContext, type StreamFunction, type Tool } from "@earendil-works/pi-ai";
 import { Compile } from "typebox/compile";
 import { test } from "vitest";
-import { ProgressParameters } from "../src/progress-state.js";
+import { GetProgressParameters, ProgressParameters } from "../src/progress-state.js";
 
 // These conversion helpers/implementations have no Pi AI root exports. Variable
 // specifiers avoid Pi's static api-subpath resolution problem.
@@ -34,7 +34,7 @@ const tool: Tool<typeof ProgressParameters> = {
 };
 const context = normalizeContext({
   systemPrompt: "Use progress for multi-step work.",
-  tools: [tool],
+  tools: [tool, { name: "get_progress", description: "Read progress", parameters: GetProgressParameters }],
   messages: [{ role: "user", content: [{ type: "text", text: "start" }], timestamp: 0 }],
 });
 
@@ -112,31 +112,31 @@ for (const fixture of fixtures) {
       .result();
     assert.ok(captured, result.errorMessage ?? "provider did not construct a payload");
     assert.match(result.errorMessage ?? "", /payload captured without network/u);
-    let parameters: unknown;
-    switch (fixture.api) {
-      case "google-generative-ai":
-      case "google-vertex":
-        parameters = captured.config?.tools?.[0]?.functionDeclarations[0]?.parametersJsonSchema;
-        break;
-      case "anthropic-messages":
-        parameters = captured.tools?.[0]?.input_schema;
-        break;
-      case "openai-completions":
-      case "mistral-conversations":
-        parameters = captured.tools?.[0]?.function?.parameters;
-        break;
-      case "bedrock-converse-stream":
-        parameters = captured.toolConfig?.tools[0]?.toolSpec.inputSchema.json;
-        break;
-      case "pi-messages":
-        parameters = captured.context?.messages.find((message) => message.role === "system")?.toolsAdded?.[0]
-          ?.parameters;
-        break;
-      default:
-        parameters = captured.tools?.[0]?.parameters;
-    }
+    const parametersAt = (index: number) => {
+      switch (fixture.api) {
+        case "google-generative-ai":
+        case "google-vertex":
+          return captured?.config?.tools?.[0]?.functionDeclarations[index]?.parametersJsonSchema;
+        case "anthropic-messages":
+          return captured?.tools?.[index]?.input_schema;
+        case "openai-completions":
+        case "mistral-conversations":
+          return captured?.tools?.[index]?.function?.parameters;
+        case "bedrock-converse-stream":
+          return captured?.toolConfig?.tools[index]?.toolSpec.inputSchema.json;
+        case "pi-messages":
+          return captured?.context?.messages.find((message) => message.role === "system")?.toolsAdded?.[index]
+            ?.parameters;
+        default:
+          return captured?.tools?.[index]?.parameters;
+      }
+    };
+    const parameters = parametersAt(0);
     assert.ok(parameters, JSON.stringify(captured));
     assertStepContract(parameters);
+    const read = parametersAt(1) as typeof GetProgressParameters;
+    assert.ok(read, JSON.stringify(captured));
+    assert.equal(Compile(read).Check({}), true);
   });
 }
 

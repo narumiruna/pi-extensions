@@ -1,5 +1,41 @@
 # @narumitw/pi-files
 
+## 0.5.0
+
+### Minor Changes
+
+- **Pi Files 0.x behavior change:** Clicking a file link now uses Pi's normal link handler instead of opening the Pi Files viewer. Use `/files open <path>` to read a project file inside Pi without Pi Inline. ([#2294](https://github.com/narumiruna/pi-extensions/pull/2294) by [@narumiruna](https://github.com/narumiruna))
+
+  With both extensions updated, click 📄 next to a project file in fullscreen mode and choose **Copy path** or **Open in window**. Pi Inline still copies the original Markdown destination immediately when no viewer is available.
+
+### Patch Changes
+
+- Updated dependencies ([#2292](https://github.com/narumiruna/pi-extensions/pull/2292) by [@mvanhorn](https://github.com/mvanhorn); [#2296](https://github.com/narumiruna/pi-extensions/pull/2296) by [@narumiruna](https://github.com/narumiruna))
+  - @narumitw/pi-tui-kit@0.79.0
+
+## 0.4.1
+
+### Patch Changes
+
+- Updated dependencies [ac1b1ba]
+  - @narumitw/pi-tui-kit@0.78.0
+
+## 0.4.0
+
+### Minor Changes
+
+- d8cb72e: Read a project text file in a searchable, read-only floating window with `/files open <path>` or by clicking a local Markdown link in a fullscreen message. Viewing a file does not queue context or change edit permissions. Dragging from inside a file window keeps selection and copying inside its borders.
+  
+  Floating document reviews leave space for the standard editor and footer when possible. In fullscreen mode, click a floating document review or the editor to switch focus. You can type and send prompts without closing the file viewer. Use the title bar to minimize, maximize, restore, or close the review. An accent-colored border and bold title show when the review has focus, as in Pi BTW. The optional `focusShortcut` is unbound by default. Set or clear it for file viewers under `/files` → Settings → Viewer focus shortcut.
+
+### Patch Changes
+
+- Updated dependencies [08f5831]
+- Updated dependencies [d8cb72e]
+- Updated dependencies [328daff]
+- Updated dependencies [2e8e72e]
+  - @narumitw/pi-tui-kit@0.77.0
+
 ## 0.3.6
 
 ### Patch Changes

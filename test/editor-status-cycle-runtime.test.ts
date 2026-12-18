@@ -73,6 +73,8 @@ async function createRuntime(consumer: Consumer, observerFirst = false) {
   const state = {
     starts: 0,
     settled: 0,
+    aborted: false,
+    users: 0,
     trees: [] as Evidence[],
     treePreparations: [] as Evidence[],
     preparations: [] as Evidence[],
@@ -81,6 +83,8 @@ async function createRuntime(consumer: Consumer, observerFirst = false) {
     beforeTreeHold: undefined as Hold | undefined,
     preparationHold: undefined as Hold | undefined,
     compactionHold: undefined as Hold | undefined,
+    savedHold: undefined as Hold | undefined,
+    responseHold: undefined as Hold | undefined,
     cancelTree: false,
     cancelCompaction: false,
   };
@@ -95,8 +99,17 @@ async function createRuntime(consumer: Consumer, observerFirst = false) {
     pi.on("agent_start", () => {
       state.starts++;
     });
-    pi.on("agent_settled", () => {
+    pi.on("message_start", (event) => {
+      if (event.message.role === "user") state.users++;
+    });
+    pi.on("agent_settled", (event) => {
       state.settled++;
+      state.aborted = event.aborted;
+    });
+    pi.on("session_compact", async () => {
+      const gate = state.savedHold;
+      gate?.entered.resolve();
+      await gate?.release.promise;
     });
     pi.on("session_before_tree", async (event, ctx) => {
       state.treePreparations.push(evidence(ctx));
@@ -240,6 +253,8 @@ async function createRuntime(consumer: Consumer, observerFirst = false) {
     state.beforeTreeHold?.release.resolve();
     state.preparationHold?.release.resolve();
     state.compactionHold?.release.resolve();
+    state.savedHold?.release.resolve();
+    state.responseHold?.release.resolve();
     tui.dispose();
     try {
       await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
@@ -270,9 +285,21 @@ async function createRuntime(consumer: Consumer, observerFirst = false) {
         )
       : undefined;
   if (rpc) Object.assign(ui, rpc.ui);
+  const unsupported = async (): Promise<never> => {
+    throw new Error("Unexpected session command");
+  };
   await session.bindExtensions({
     mode: consumer === "progress" ? "rpc" : "tui",
     uiContext: ui,
+    // TUI and RPC bind the real session waiter. An unbound SDK command gets a no-op.
+    commandContextActions: {
+      waitForIdle: () => session.waitForIdle(),
+      newSession: unsupported,
+      fork: unsupported,
+      navigateTree: unsupported,
+      switchSession: unsupported,
+      reload: unsupported,
+    },
     onError: (error) => errors.push(error),
   });
   const text = () => (mounted?.render(100) ?? lines ?? []).map(stripVTControlCharacters);
@@ -414,6 +441,82 @@ for (const consumer of ["progress", "subagents"] as const) {
     }
   }
 
+  test(`${consumer}: a reply stays compact when nested navigation handlers finish`, async () => {
+    const runtime = await createRuntime(consumer, true);
+    const target = await seed(runtime);
+    const { manager, session, state } = runtime;
+    const original = manager.getLeafId();
+    assert.ok(original && original !== target);
+    await runtime.arm();
+    const outer = hold();
+    const inner = hold();
+    state.treeHold = outer;
+    const navigating = runtime.track(session.navigateTree(target, { summarize: false }));
+    try {
+      await outer.entered.promise;
+      state.treeHold = inner;
+      const nested = runtime.track(session.navigateTree(original, { summarize: false }));
+      await inner.entered.promise;
+      await successfulCycle(runtime);
+      runtime.assertCompact();
+      inner.release.resolve();
+      await nested;
+      runtime.assertCompact();
+    } finally {
+      inner.release.resolve();
+      outer.release.resolve();
+      await navigating;
+    }
+    runtime.assertCompact();
+    state.treeHold = undefined;
+    await session.navigateTree(target, { summarize: false });
+    runtime.assertExpanded();
+  });
+
+  for (const timing of ["before-reset", "after-reset", "already-active"] as const) {
+    test(`${consumer}: reply started by an earlier session_tree handler, ${timing}`, async () => {
+      const runtime = await createRuntime(consumer, true);
+      const target = await seed(runtime);
+      const { state, session } = runtime;
+      if (timing !== "already-active") await runtime.arm();
+      const tree = hold();
+      const response = hold();
+      state.treeHold = tree;
+      state.responseHold = response;
+      const navigating = runtime.track(session.navigateTree(target, { summarize: false }));
+      await tree.entered.promise;
+      assert.equal(session.isIdle, true);
+      const { users, settled } = state;
+      runtime.provider.setResponses([
+        async () => {
+          response.entered.resolve();
+          await response.release.promise;
+          return fauxAssistantMessage("Successful reply.");
+        },
+      ]);
+      const replying = runtime.track(session.prompt("Work on the new branch."));
+      await response.entered.promise;
+      assert.equal(state.users, users + 1);
+      if (timing === "already-active") await runtime.arm();
+      if (timing === "before-reset") {
+        response.release.resolve();
+        await replying;
+        runtime.assertCompact();
+      }
+      tree.release.resolve();
+      await navigating;
+      if (timing !== "before-reset") runtime.assertExpanded();
+      response.release.resolve();
+      await replying;
+      assert.equal(state.settled, settled + 1);
+      if (timing === "already-active") {
+        runtime.assertExpanded();
+        await successfulCycle(runtime);
+      }
+      runtime.assertCompact();
+    });
+  }
+
   test(`${consumer}: arming during held manual compaction permits the first actual user cycle`, async () => {
     const runtime = await createRuntime(consumer);
     await seed(runtime);
@@ -466,6 +569,93 @@ for (const consumer of ["progress", "subagents"] as const) {
       assert.deepEqual(runtime.state.trees, []);
       // Native input observes the idle boundary. It clears only provisional
       // tracking, not the armed rule or any domain state.
+      await successfulCycle(runtime);
+      runtime.assertCompact();
+    });
+  }
+
+  for (const operation of ["navigation", "cancelled-navigation", "manual-compaction", "saved-compaction"] as const) {
+    test(`${consumer}: armed during ${operation}, the first custom run consuming a queued user compacts`, async () => {
+      const cancelled = operation === "cancelled-navigation";
+      const runtime = await createRuntime(consumer, cancelled);
+      const target = await seed(runtime);
+      const { state, session } = runtime;
+      const { settled, users } = state;
+      const gate = hold();
+      const navigating = operation === "navigation" || cancelled;
+      if (navigating) {
+        state.cancelTree = cancelled;
+        state.beforeTreeHold = gate;
+      } else if (operation === "manual-compaction") state.compactionHold = gate;
+      else state.savedHold = gate;
+      const work = navigating
+        ? runtime.track(session.navigateTree(target, { summarize: false }))
+        : runtime.track(session.compact());
+      await gate.entered.promise;
+      assert.equal(session.isIdle, false);
+      await runtime.arm();
+      const prep = hold();
+      state.preparationHold = prep;
+      runtime.provider.setResponses([fauxAssistantMessage("Custom response."), fauxAssistantMessage("User response.")]);
+      gate.release.resolve();
+      const result = await work;
+      if ("cancelled" in result) assert.equal(result.cancelled, cancelled);
+      runtime.startCustom();
+      const done = runtime.track(session.waitForIdle());
+      await prep.entered.promise;
+      assert.equal(state.settled, settled);
+      runtime.assertExpanded();
+      await session.prompt("Queued user work.", { streamingBehavior: "followUp" });
+      prep.release.resolve();
+      await done;
+      assert.equal(state.users, users + 1);
+      assert.equal(state.settled, settled + 1);
+      assert.equal(state.aborted, false);
+      const last = session.messages.at(-1);
+      assert.ok(last?.role === "assistant" && last.stopReason === "stop");
+      runtime.assertCompact();
+    });
+  }
+
+  for (const outcome of ["custom-only", "error", "aborted"] as const) {
+    test(`${consumer}: ${outcome} leaves the next-reply rule pending`, async () => {
+      const runtime = await createRuntime(consumer);
+      await seed(runtime);
+      const { session, state } = runtime;
+      const { users, settled } = state;
+      await runtime.arm();
+      const prep = hold();
+      const response = hold();
+      state.preparationHold = prep;
+      state.responseHold = response;
+      runtime.provider.setResponses([
+        fauxAssistantMessage("Custom response."),
+        async () => {
+          if (outcome === "error") return fauxAssistantMessage("", { stopReason: "error", errorMessage: "Failed" });
+          response.entered.resolve();
+          await response.release.promise;
+          return fauxAssistantMessage("Interrupted");
+        },
+      ]);
+      runtime.startCustom();
+      const done = runtime.track(session.waitForIdle());
+      await prep.entered.promise;
+      if (outcome !== "custom-only") await session.prompt("Queued user work.", { streamingBehavior: "followUp" });
+      prep.release.resolve();
+      if (outcome === "aborted") {
+        await response.entered.promise;
+        const aborting = runtime.track(session.abort());
+        response.release.resolve();
+        await aborting;
+      }
+      await done;
+      assert.equal(state.users, users + Number(outcome !== "custom-only"));
+      assert.equal(state.settled, settled + 1);
+      assert.equal(state.aborted, outcome === "aborted");
+      const last = session.messages.at(-1);
+      assert.ok(last?.role === "assistant");
+      assert.equal(last.stopReason, outcome === "custom-only" ? "stop" : outcome);
+      runtime.assertExpanded();
       await successfulCycle(runtime);
       runtime.assertCompact();
     });

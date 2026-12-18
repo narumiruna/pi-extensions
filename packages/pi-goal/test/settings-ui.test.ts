@@ -9,7 +9,13 @@ import { GoalCommandController } from "../src/commands.js";
 import { createGoal, GoalRuntime } from "../src/runtime.js";
 import { DEFAULT_GOAL_SETTINGS, type GoalSettings, readGoalSettings } from "../src/settings.js";
 import { applyGoalSettings, parseGoalLimit, showGoalSettings } from "../src/settings-ui.js";
-import { requireGoalTool, requireLastGoal, settingsPath, startGoalForTest } from "./support/goal-fixture.js";
+import {
+  continuationMessages,
+  requireGoalTool,
+  requireLastGoal,
+  settingsPath,
+  startGoalForTest,
+} from "./support/goal-fixture.js";
 
 initTheme("dark", false);
 
@@ -72,6 +78,47 @@ test("applyGoalSettings restores runtime settings when persistence fails", () =>
   );
   assert.deepEqual(state.settings, DEFAULT_GOAL_SETTINGS);
 });
+
+test.for(["keep", "pause", "replace", "cancel", "no timer"] as const)(
+  "settings rollback preserves only the original post-compaction dispatch: %s",
+  (action, t) => {
+    vi.useFakeTimers();
+    t.onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const mock = createMockPi({ activeTools: ["goal_complete", "goal_blocked", "goal_wait"] });
+    const state = new GoalRuntime(mock.pi);
+    const sessionManager = { getBranch: () => [] };
+    const { ctx } = createMockContext({ sessionManager });
+    const goal = createGoal("finish", undefined, 0);
+    goal.automaticModelTurns = 2;
+    state.activeGoal = goal;
+    assert.ok(state.acquireWorkflow(sessionManager));
+    assert.ok(state.requestContinuation(goal));
+    const marker = state.continuationIntent?.marker;
+    if (action !== "no timer") state.scheduleContinuationDispatch(ctx, goal.id);
+
+    const next = structuredClone(state.settings);
+    next.continuationLimits.automaticTurns = action === "pause" ? 1 : 10;
+    vi.spyOn(state, "updateStatus").mockImplementationOnce(() => {
+      throw new Error("status failed");
+    });
+    assert.throws(() => applyGoalSettings(state, next, ctx), /status failed/);
+    assert.equal(state.activeGoal?.status, "active");
+    assert.equal(state.continuationIntent?.marker, marker);
+    if (action === "cancel" || action === "replace") state.cancelContinuationWork();
+    if (action === "replace") {
+      assert.ok(state.requestContinuation(state.activeGoal));
+      assert.notEqual(state.continuationIntent?.marker, marker);
+    }
+    assert.equal(continuationMessages(mock).length, 0);
+    vi.runOnlyPendingTimers();
+    assert.deepEqual(
+      continuationMessages(mock).map((message) => message.details.marker),
+      action === "keep" || action === "pause" ? [marker] : [],
+    );
+  },
+);
 
 test("lowering the no-progress limit pauses and aborts in-flight Goal work", () => {
   const mock = createMockPi({ activeTools: ["goal_complete", "goal_blocked", "goal_wait"] });
@@ -199,7 +246,117 @@ test("standard settings show all controls on one level", async () => {
     "Retry usage limits",
     "Managed run RPC",
     "Default wait deadline",
+    "Completion summary",
+    "Summary template",
   ]);
+});
+
+test("Completion summary warns about cost, rolls back a failed toggle and keeps the template", async () => {
+  const state = runtime();
+  state.settings.completionSummary.template = "custom.md";
+  const tui = createTuiHarness({ width: 80, rows: 30 });
+  const context = createMockContext({ mode: "tui", hasUI: true, custom: tui.custom });
+  const attempts: GoalSettings["completionSummary"][] = [];
+  try {
+    const running = showGoalSettings(state, context.ctx, {
+      settingsPath: settingsPath("summary-toggle.json"),
+      save(settings) {
+        attempts.push(settings.completionSummary);
+        if (attempts.length === 1) throw new Error("disk full");
+      },
+    });
+    await tui.waitForOpen();
+    tui.type("Completion summary");
+    const frame = tui.render().join(" ").replace(/\s+/gu, " ");
+    assert.match(frame, /Completion summary On/);
+    assert.match(frame, /separate model run.*charges outside the Goal budget/i);
+    for (const enabled of [true, false, true]) {
+      tui.press("tui.select.confirm");
+      await tui.waitForPending();
+      await tui.waitForOpen();
+      assert.deepEqual(state.settings.completionSummary, { enabled, template: "custom.md" });
+      assert.match(tui.render().join(" "), enabled ? /Completion summary\s+On/ : /Completion summary\s+Off/);
+    }
+    assert.deepEqual(attempts, [
+      { enabled: false, template: "custom.md" },
+      { enabled: false, template: "custom.md" },
+      { enabled: true, template: "custom.md" },
+    ]);
+    assert.match(context.notifications[0]?.message ?? "", /previous value remains/i);
+    tui.press("ctrl+c");
+    await running;
+  } finally {
+    tui.dispose();
+  }
+});
+
+test("Summary template shows the default, edits a path and resets it without enabling summaries", async () => {
+  const state = runtime();
+  state.settings.completionSummary.enabled = false;
+  const path = settingsPath("summary-template.json");
+  const tui = createTuiHarness({ width: 80, rows: 30 });
+  const context = createMockContext({
+    mode: "tui",
+    hasUI: true,
+    custom: tui.custom,
+    input: async () => "  ~/my report.md  ",
+  });
+  const confirm = async () => {
+    tui.press("tui.select.confirm");
+    await tui.waitForPending();
+    await tui.waitForOpen();
+  };
+  try {
+    const running = showGoalSettings(state, context.ctx, { settingsPath: path });
+    await tui.waitForOpen();
+    tui.type("Summary template");
+    assert.match(tui.render().join(" "), /Summary template\s+Default/);
+    await confirm();
+    assert.match(tui.render().join(" "), /Set path….*Reset to default/);
+    await confirm();
+    assert.deepEqual(state.settings.completionSummary, { enabled: false, template: "~/my report.md" });
+    assert.deepEqual(readGoalSettings(path), { kind: "loaded", settings: state.settings });
+    assert.match(tui.render().join(" "), /Summary template\s+~\/my report.md/);
+    await confirm();
+    tui.press("tui.select.down");
+    await confirm();
+    assert.deepEqual(state.settings.completionSummary, { enabled: false });
+    assert.deepEqual(readGoalSettings(path), { kind: "loaded", settings: state.settings });
+    assert.match(tui.render().join(" "), /Summary template\s+Default/);
+    tui.press("ctrl+c");
+    await running;
+  } finally {
+    tui.dispose();
+  }
+});
+
+test.each(["cancel", "stale", "unchanged", "blank", "failure"])("Summary template input: %s", async (scenario) => {
+  const state = runtime();
+  state.settings.completionSummary.template = "current.md";
+  const selections = ["Summary template", "Set path…", undefined, undefined];
+  const context = createMockContext({
+    mode: "tui",
+    hasUI: true,
+    select: async () => selections.shift(),
+    input: async () => {
+      if (scenario === "cancel") return undefined;
+      if (scenario === "stale") state.closeMenuSession();
+      if (scenario === "unchanged") return " current.md ";
+      if (scenario === "blank") return "   ";
+      return "other.md";
+    },
+  });
+  let attempts = 0;
+  await showGoalSettings(state, context.ctx, {
+    settingsPath: settingsPath("summary-input.json"),
+    save() {
+      attempts++;
+      if (scenario === "failure") throw new Error("disk full");
+    },
+  });
+  assert.equal(attempts, scenario === "failure" || scenario === "blank" ? 1 : 0);
+  assert.equal(state.settings.completionSummary.template, scenario === "blank" ? undefined : "current.md");
+  if (scenario === "failure") assert.match(context.notifications.at(-1)?.message ?? "", /previous value remains/i);
 });
 
 test("Default wait deadline shows the effective value and can be changed with the keyboard", async () => {
@@ -234,7 +391,6 @@ test("Default wait deadline shows the effective value and can be changed with th
     assert.deepEqual(readGoalSettings(path), {
       kind: "loaded",
       settings: state.settings,
-      legacyExperimentalGoals: false,
     });
     tui.press("ctrl+c");
     await running;
@@ -259,7 +415,6 @@ test.each([
   assert.deepEqual(readGoalSettings(path), {
     kind: "loaded",
     settings: state.settings,
-    legacyExperimentalGoals: false,
   });
 });
 
@@ -322,9 +477,10 @@ test("/goal Settings applies the new default to the next wait without moving the
   const loaded = readGoalSettings(path);
   assert.equal(loaded.kind === "loaded" && loaded.settings.defaultWaitDelayMs, 600_000);
   await vi.advanceTimersByTimeAsync(298_999);
-  assert.equal(mock.sentUserMessages.length, 1);
+  assert.equal(continuationMessages(mock).length, 0);
   await vi.advanceTimersByTimeAsync(1);
-  assert.equal(mock.sentUserMessages.length, 2);
+  assert.equal(continuationMessages(mock).length, 1);
+  assert.equal(mock.sentUserMessages.length, 1);
 
   const result = await wait("next");
   assert.equal(result.details?.resume_after_ms, 600_000);
@@ -902,6 +1058,8 @@ test("invalid settings use a standard read-only detail screen", async () => {
   assert.match(title, /Invalid settings file/i);
   assert.match(title, /Automatic-work limit: Up to 25 responses/i);
   assert.match(title, /Managed run RPC: Off/i);
+  assert.match(title, /Completion summary: On/i);
+  assert.match(title, /Summary template: Default/i);
 });
 
 test("showGoalSettings never opens or saves settings outside TUI and gives RPC a manual path", async () => {

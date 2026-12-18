@@ -67,7 +67,25 @@ test("a real Pi session keeps the full effective prompt and provider prefix stab
     },
     (context) => {
       capture(context);
+      return fauxAssistantMessage(fauxToolCall("get_progress", {}, { id: "progress-read" }), { stopReason: "toolUse" });
+    },
+    (context) => {
+      capture(context);
       return fauxAssistantMessage("still working");
+    },
+    (context) => {
+      capture(context);
+      return fauxAssistantMessage(fauxToolCall("update_progress", { steps: [] }, { id: "progress-clear" }), {
+        stopReason: "toolUse",
+      });
+    },
+    (context) => {
+      capture(context);
+      return fauxAssistantMessage("cleared");
+    },
+    (context) => {
+      capture(context);
+      return fauxAssistantMessage("finished");
     },
   ]);
   let session: Awaited<ReturnType<typeof createAgentSession>>["session"] | undefined;
@@ -103,13 +121,16 @@ test("a real Pi session keeps the full effective prompt and provider prefix stab
       resourceLoader,
       settingsManager,
       sessionManager: SessionManager.inMemory(root),
-      tools: ["update_progress"],
+      tools: ["update_progress", "get_progress"],
       thinkingLevel: "off",
     }));
     await session.bindExtensions({ mode: "print" });
     await session.prompt("start");
     await session.prompt("continue");
-    assert.equal(requests.length, 3);
+    await session.prompt("clear");
+    await session.reload();
+    await session.prompt("finish");
+    assert.equal(requests.length, 7);
     const baseline = requests[0];
     assert.ok(baseline);
     assert.match(baseline.systemPrompt, /Use update_progress for multi-step work when meaningful progress changes/u);
@@ -118,7 +139,9 @@ test("a real Pi session keeps the full effective prompt and provider prefix stab
       /Progress reporting does not prescribe the workflow or require tool calls before work or replies/u,
     );
     assert.doesNotMatch(baseline.systemPrompt, /Before a progress report or final response/u);
-    assert.deepEqual(baseline.names, ["update_progress"]);
+    assert.match(baseline.systemPrompt, /Use get_progress when you need the current steps/u);
+    assert.doesNotMatch(baseline.systemPrompt, /update_todo_list/u);
+    assert.deepEqual(baseline.names, ["update_progress", "get_progress"]);
     assert.equal(session.systemPrompt, baseline.systemPrompt);
     for (const [index, request] of requests.entries()) {
       assert.equal(request.systemPrompt, baseline.systemPrompt);
@@ -137,6 +160,15 @@ test("a real Pi session keeps the full effective prompt and provider prefix stab
         { text: "deploy — approval", status: "blocked" },
       ],
     });
+    assert.doesNotMatch(JSON.stringify(requests), /PI (PROGRESS|TODO) STATUS/u);
+    const read = session.messages.find(
+      (message) => message.role === "toolResult" && message.toolName === "get_progress",
+    );
+    assert.ok(read?.role === "toolResult");
+    assert.deepEqual(read.content, [{ type: "text", text: JSON.stringify({ steps: result.details.steps }) }]);
+    const clear = session.messages.findLast((message) => message.role === "toolResult");
+    assert.ok(clear?.role === "toolResult" && clear.toolName === "update_progress" && !clear.isError);
+    assert.deepEqual(clear.details, { version: 5, steps: [] });
   } finally {
     session?.dispose();
     if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;

@@ -9,7 +9,13 @@ import { GoalRunController } from "../src/run-protocol.js";
 import { GoalRuntime } from "../src/runtime.js";
 import { type GoalSettings, saveGoalSettings } from "../src/settings.js";
 import { applyGoalSettings } from "../src/settings-ui.js";
-import { requireLastGoal, settingsPath } from "./support/goal-fixture.js";
+import {
+  continuationMessages,
+  goalPromptCount,
+  requireLastGoal,
+  settingsPath,
+  startContinuation,
+} from "./support/goal-fixture.js";
 
 const RETRY_MS = 15 * 60 * 1000;
 const MODEL = { provider: "openai-codex", id: "quota-test", name: "Quota test", api: "openai-codex-responses" };
@@ -60,16 +66,12 @@ async function start() {
   await emit(fixture, "session_start");
   mock.eventBus.emit("pi-goal:start", { runId: "settings-quota-run", objective: "finish settings recovery objective" });
   await vi.advanceTimersByTimeAsync(0);
-  await begin(fixture);
-  return fixture;
-}
-
-async function begin(fixture: Fixture) {
   await emit(fixture, "before_agent_start", {
     prompt: fixture.mock.sentUserMessages.at(-1)?.text ?? "",
     systemPrompt: "base",
   });
   await emit(fixture, "agent_start");
+  return fixture;
 }
 
 async function rejectQuota(fixture: Fixture) {
@@ -142,7 +144,7 @@ test("disabling a real quota wait commits settings before its one managed termin
   usage.resolve({ status: "unavailable", reason: "cancelled" });
   await vi.advanceTimersByTimeAsync(RETRY_MS);
   await emit(fixture, "agent_settled");
-  assert.equal(fixture.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(fixture.mock), 1);
   assert.deepEqual(statuses(fixture), ["active", "usage_limited"]);
 });
 
@@ -165,9 +167,10 @@ test("failed settings persistence keeps the exact live deadline and publishes no
   assert.deepEqual(statuses(fixture), ["active"]);
   usage.resolve({ status: "unavailable", reason: "query-failed" });
   await vi.advanceTimersByTimeAsync(RETRY_MS - 1);
-  assert.equal(fixture.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(fixture.mock), 1);
   await vi.advanceTimersByTimeAsync(1);
-  assert.equal(fixture.mock.sentUserMessages.length, 2);
+  assert.equal(continuationMessages(fixture.mock).length, 1);
+  assert.equal(fixture.mock.sentUserMessages.length, 1);
   assert.deepEqual(statuses(fixture), ["active"]);
 });
 
@@ -192,7 +195,8 @@ test("a runtime publication failure rolls back disk and the exact wait without i
   assert.deepEqual(requireLastGoal(fixture.mock).waiting, before?.waiting);
   usage.resolve({ status: "unavailable", reason: "cancelled" });
   await vi.advanceTimersByTimeAsync(RETRY_MS);
-  assert.equal(fixture.mock.sentUserMessages.length, 2, "rollback must restore the original timer");
+  assert.equal(continuationMessages(fixture.mock).length, 1, "rollback must restore the original timer");
+  assert.equal(fixture.mock.sentUserMessages.length, 1);
   fixture.mock.eventBus.emit("pi-goal:cancel", { runId: "settings-quota-run" });
   await Promise.resolve();
   assert.deepEqual(statuses(fixture), ["active", "paused"], "managed controller must still own the restored run");
@@ -213,7 +217,7 @@ test("a failed settings transaction does not prevent a later successful disable"
   assert.equal(fixture.runtime.activeGoal?.status, "usage_limited");
   assert.deepEqual(statuses(fixture), ["active", "usage_limited"]);
   await vi.advanceTimersByTimeAsync(RETRY_MS);
-  assert.equal(fixture.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(fixture.mock), 1);
 });
 
 test("an invalid existing file cannot disable a live recovery wait", async () => {
@@ -227,7 +231,8 @@ test("an invalid existing file cannot disable a live recovery wait", async () =>
   assert.equal(fixture.runtime.settings.retryUsageLimits, true);
   assert.deepEqual(statuses(fixture), ["active"]);
   await vi.advanceTimersByTimeAsync(RETRY_MS);
-  assert.equal(fixture.mock.sentUserMessages.length, 2);
+  assert.equal(continuationMessages(fixture.mock).length, 1);
+  assert.equal(fixture.mock.sentUserMessages.length, 1);
 });
 
 test("reenabling recovery does not restart a previously stopped Goal or reopen its managed terminal", async () => {
@@ -240,7 +245,7 @@ test("reenabling recovery does not restart a previously stopped Goal or reopen i
   assert.deepEqual(fixture.runtime.activeGoal, before);
   assert.deepEqual(statuses(fixture), ["active", "usage_limited"]);
   await vi.advanceTimersByTimeAsync(RETRY_MS * 2);
-  assert.equal(fixture.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(fixture.mock), 1);
 });
 
 test.each(["automaticTurns", "noProgressTurns"] as const)(
@@ -252,12 +257,12 @@ test.each(["automaticTurns", "noProgressTurns"] as const)(
     await vi.advanceTimersByTimeAsync(RETRY_MS);
     const success = { role: "assistant", stopReason: "stop", content: [{ type: "text", text: "Unchanged work." }] };
     for (let index = 0; index < (field === "automaticTurns" ? 1 : 2); index++) {
-      await begin(fixture);
+      startContinuation(fixture.mock, fixture.ctx);
       await emit(fixture, "turn_end", { message: success, toolResults: [] });
       await emit(fixture, "agent_end", { messages: [success] });
       await emit(fixture, "agent_settled", { aborted: false });
     }
-    await begin(fixture);
+    startContinuation(fixture.mock, fixture.ctx);
     await rejectQuota(fixture);
     const before = structuredClone(fixture.runtime.activeGoal);
     assert.ok(before?.waiting?.usageLimit);
@@ -278,10 +283,10 @@ test.each(["automaticTurns", "noProgressTurns"] as const)(
     assert.equal(fixture.runtime.activeGoal?.toolFreeRepeatCount, before.toolFreeRepeatCount);
     assert.equal(usage.request?.signal.aborted, true);
     assert.deepEqual(statuses(fixture), ["active", "paused"]);
-    const messages = fixture.mock.sentUserMessages.length;
+    const messages = goalPromptCount(fixture.mock);
     usage.resolve({ status: "unavailable", reason: "cancelled" });
     await vi.advanceTimersByTimeAsync(RETRY_MS);
-    assert.equal(fixture.mock.sentUserMessages.length, messages);
+    assert.equal(goalPromptCount(fixture.mock), messages);
   },
 );
 
@@ -292,12 +297,13 @@ test.each(["queued", "running"] as const)(
     await rejectQuota(fixture);
     const before = structuredClone(fixture.runtime.activeGoal);
     await vi.advanceTimersByTimeAsync(RETRY_MS);
-    assert.equal(fixture.mock.sentUserMessages.length, 2);
-    if (phase === "running") await begin(fixture);
+    assert.equal(continuationMessages(fixture.mock).length, 1);
     let aborts = 0;
     fixture.ctx.abort = () => {
       aborts++;
     };
+    if (phase === "running") startContinuation(fixture.mock, fixture.ctx);
+    assert.equal(aborts, 0);
     setRetry(fixture, false);
     await Promise.resolve();
     assert.equal(fixture.runtime.activeGoal?.status, "usage_limited");
@@ -306,18 +312,15 @@ test.each(["queued", "running"] as const)(
     assert.equal(fixture.runtime.activeGoal?.tokensUsed, before?.tokensUsed);
     assert.deepEqual(statuses(fixture), ["active", "usage_limited"]);
     if (phase === "queued") {
-      const result = await emit(fixture, "input", {
-        source: "extension",
-        text: fixture.mock.sentUserMessages.at(-1)?.text,
-        streamingBehavior: "followUp",
-      });
-      assert.deepEqual(result, { action: "handled" }, "queued recovery prompt must become stale after disabling");
+      assert.equal(aborts, 0);
+      startContinuation(fixture.mock, fixture.ctx);
+      assert.equal(aborts, 1, "queued recovery must be rejected on delivery after disabling");
     } else {
       assert.equal(aborts, 1, "an owned running recovery must be aborted");
     }
-    await emit(fixture, "agent_settled", { aborted: phase === "running" });
+    await emit(fixture, "agent_settled", { aborted: true });
     await vi.advanceTimersByTimeAsync(RETRY_MS);
-    assert.equal(fixture.mock.sentUserMessages.length, 2);
+    assert.equal(goalPromptCount(fixture.mock), 2);
     assert.deepEqual(statuses(fixture), ["active", "usage_limited"]);
   },
 );
@@ -326,7 +329,7 @@ test("disabling quota recovery after actual work does not abort the recovered or
   const fixture = await start();
   await rejectQuota(fixture);
   await vi.advanceTimersByTimeAsync(RETRY_MS);
-  await begin(fixture);
+  startContinuation(fixture.mock, fixture.ctx);
   const message = { role: "assistant", stopReason: "stop", content: [{ type: "text", text: "Verified progress." }] };
   await emit(fixture, "turn_end", { message, toolResults: [] });
   let aborts = 0;
@@ -340,7 +343,8 @@ test("disabling quota recovery after actual work does not abort the recovered or
   assert.deepEqual(statuses(fixture), ["active"]);
   await emit(fixture, "agent_end", { messages: [message] });
   await emit(fixture, "agent_settled");
-  assert.equal(fixture.mock.sentUserMessages.length, 3);
+  assert.equal(continuationMessages(fixture.mock).length, 2);
+  assert.equal(fixture.mock.sentUserMessages.length, 1);
 });
 
 test("failed save preserves the owner of a pending successful reset query", async () => {
@@ -381,7 +385,7 @@ test("failed running-disable application does not abort work or publish an inact
   const fixture = await start();
   await rejectQuota(fixture);
   await vi.advanceTimersByTimeAsync(RETRY_MS);
-  await begin(fixture);
+  startContinuation(fixture.mock, fixture.ctx);
   let aborts = 0;
   fixture.ctx.abort = () => {
     aborts++;
@@ -408,7 +412,7 @@ test("disabling recovery after quota agent_end cancels retained recovery before 
   const fixture = await start();
   await rejectQuota(fixture);
   await vi.advanceTimersByTimeAsync(RETRY_MS);
-  await begin(fixture);
+  startContinuation(fixture.mock, fixture.ctx);
   const message = {
     role: "assistant",
     stopReason: "error",
@@ -443,7 +447,7 @@ test.each([
       await emit(fixture, "turn_end", { message: initial, toolResults: [] });
       await emit(fixture, "agent_end", { messages: [initial] });
       await emit(fixture, "agent_settled");
-      await begin(fixture);
+      startContinuation(fixture.mock, fixture.ctx);
     }
     const quota = {
       role: "assistant",
@@ -473,7 +477,7 @@ test.each([
     assert.equal(aborts, 0);
     assert.equal(fixture.runtime.goalRecovery?.kind, "provider_retry", "native run ownership must remain intact");
     assert.equal(fixture.runtime.goalRecovery?.usageLimitScope, undefined);
-    assert.equal(fixture.runtime.activeGoal?.automaticModelTurns, origin === "manual" ? 0 : 2);
+    assert.equal(fixture.runtime.activeGoal?.automaticModelTurns, origin === "manual" ? 1 : 2);
     assert.deepEqual(statuses(fixture), ["active"]);
   },
 );

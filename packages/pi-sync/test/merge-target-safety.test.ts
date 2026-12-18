@@ -19,6 +19,7 @@ import {
 import { push, syncBoth } from "../src/sync/sync-mutations.js";
 import { snapshot, v3S3Settings, withTempHome } from "./helpers.js";
 import { MemorySyncBackend } from "./memory-sync-backend.js";
+import { startupSyncOptions } from "./merge-options.js";
 
 const options: CommandOptions = {
   args: [],
@@ -43,7 +44,7 @@ async function fixture(agentDir: string, sessionRoot: string, include: string[],
     assert.equal(manager.usesDefaultSessionDir(), true);
     assert.equal(manager.getSessionFile(), activeFile);
   }
-  const { ctx } = createMockContext(manager ? { sessionManager: manager } : {});
+  const { ctx } = createMockContext(manager ? { mode: "rpc", sessionManager: manager } : {});
   const backend = new MemorySyncBackend();
   await push(ctx, options, undefined, () => backend);
   const config = await loadConfig();
@@ -136,7 +137,7 @@ for (const layout of ["session", "ordinary", "symlink-session"] as const) {
           const publish = vi.spyOn(f.backend, "publishSnapshot");
           try {
             await assert.rejects(
-              syncBoth(f.ctx, { ...options, auto }, () => f.backend),
+              syncBoth(f.ctx, auto ? await startupSyncOptions() : options, () => f.backend),
               /Conflicting or protected|current session/,
             );
             assert.equal(publish.mock.calls.length, 0);

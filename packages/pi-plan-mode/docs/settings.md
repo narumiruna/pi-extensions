@@ -208,6 +208,7 @@ Other settings retain their existing watched reload behavior, and `/plan` comman
 
 Avoid conflicts with Pi or other extension shortcuts; the startup value is a registration preference, not a guarantee that Pi accepts it or the terminal sends that key combination.
 Tree navigation and compaction do not apply pending shortcut changes.
+Bracketed paste does not trigger the mode toggle, interaction shortcut, or pane controls, even if a marker spans input chunks. After the end marker, the next key works normally. A standalone Escape still exits pane adjustment.
 
 ### Interaction shortcut
 

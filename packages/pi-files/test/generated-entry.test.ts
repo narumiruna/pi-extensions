@@ -2,7 +2,13 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { DefaultResourceLoader, initTheme, SettingsManager } from "@earendil-works/pi-coding-agent";
+import {
+  createEventBus,
+  DefaultResourceLoader,
+  type ExtensionContext,
+  initTheme,
+  SettingsManager,
+} from "@earendil-works/pi-coding-agent";
 import { createTuiHarness } from "@narumitw/pi-tui-kit/testing";
 import { test } from "vitest";
 import { createMockContext } from "../../../test/support.js";
@@ -25,7 +31,9 @@ test("declared merged runtime loads once through Pi Jiti, opens the lazy browser
     initTheme("dark", false);
     const manifest = JSON.parse(await readFile(resolve("packages/pi-files/package.json"), "utf8"));
     assert.deepEqual(manifest.pi.extensions, ["./dist/index.ts"]);
+    const eventBus = createEventBus();
     const loader = new DefaultResourceLoader({
+      eventBus,
       cwd: root,
       agentDir,
       settingsManager: SettingsManager.inMemory({}),
@@ -54,7 +62,7 @@ test("declared merged runtime loads once through Pi Jiti, opens the lazy browser
       mode: "tui",
       cwd: root,
       custom: async (factory: Parameters<typeof tui.custom>[0], options: Parameters<typeof tui.custom>[1]) => {
-        const running = tui.custom(factory, options);
+        const running = tui.custom(factory, options?.overlay ? undefined : options);
         await tui.waitForOpen();
         const frame = tui.render().join("\n");
         if (frame.includes("File Context · files")) showBrowser(frame);
@@ -66,10 +74,22 @@ test("declared merged runtime loads once through Pi Jiti, opens the lazy browser
         await handler({ type, reason: "quit" } as never, context.ctx);
       }
     };
+    const viewerOffers = () => {
+      const offers: Array<() => void> = [];
+      eventBus.emit("files:viewer-offer:v1", {
+        session: (context.ctx as ExtensionContext).sessionManager,
+        href: "./example.ts#L1",
+        offer: (open: () => void) => offers.push(open),
+      });
+      return offers;
+    };
     let running: Promise<unknown> | undefined;
     try {
       await emit("session_shutdown");
+      assert.equal(viewerOffers().length, 0);
       await emit("session_start");
+      assert.equal(context.widgets.has("files.links"), false);
+      assert.equal(viewerOffers().length, 1);
       const command = extension.commands.get("files");
       assert.ok(command);
       running = Promise.resolve(command.handler("browse", context.ctx));
@@ -80,9 +100,20 @@ test("declared merged runtime loads once through Pi Jiti, opens the lazy browser
         }),
       ]);
       assert.match(frame, /example\.ts/u);
+      assert.equal(viewerOffers().length, 0);
       tui.press("ctrl+c");
       await running;
       assert.equal(tui.isOpen, false);
+      running = Promise.resolve(command.handler("open example.ts", context.ctx));
+      await Promise.race([
+        tui.waitForOpen(),
+        running.then(() => {
+          throw new Error(`Viewer did not open: ${JSON.stringify(context.notifications)}`);
+        }),
+      ]);
+      assert.match(tui.render().join("\n"), /export const example = true;/u);
+      tui.press("ctrl+c");
+      await running;
       assert.deepEqual(context.notifications, []);
     } finally {
       tui.dispose();
@@ -90,6 +121,8 @@ test("declared merged runtime loads once through Pi Jiti, opens the lazy browser
       await emit("session_shutdown");
       await running?.catch(() => undefined);
     }
+    assert.equal(viewerOffers().length, 0);
+    assert.equal(context.widgets.has("files.links"), false);
     for (const key of ["files", "file-context", "edit-scope"]) assert.equal(context.widgets.get(key), undefined, key);
     for (const [name, content] of Object.entries(settings)) {
       assert.equal(await readFile(join(agentDir, name), "utf8"), content, `${name} must not be migrated or rewritten`);

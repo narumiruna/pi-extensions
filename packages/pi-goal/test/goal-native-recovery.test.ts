@@ -2,12 +2,15 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "vitest";
 import {
   assistantUsageEntry,
+  continuationMessages,
+  goalPromptCount,
   LOW_LIMITS_SETTINGS_PATH,
   lastGoalStatus,
   ONE_TURN_LIMIT_SETTINGS_PATH,
   requireGoalTool,
   requireLastGoal,
   STALE_GOAL_TOOL_REASON,
+  startContinuation,
   startGoalForTest,
 } from "./support/goal-fixture.js";
 
@@ -38,9 +41,8 @@ async function settle(fixture: Fixture, aborted = false) {
 async function beginAutomaticRun(fixture: Fixture) {
   await end(fixture, { role: "assistant", stopReason: "stop", content: [] });
   await settle(fixture);
-  const prompt = fixture.mock.sentUserMessages.at(-1)?.text ?? "";
-  assert.match(prompt, /pi-goal-continuation:/);
-  fixture.mock.events.get("before_agent_start")?.[0]?.({ prompt, systemPrompt: "base" }, fixture.ctx);
+  const continuation = startContinuation(fixture.mock, fixture.ctx);
+  assert.match(continuation.content, /pi-goal-continuation:/);
 }
 
 test.each([
@@ -58,7 +60,7 @@ test.each([
   assert.equal(lastGoalStatus(fixture.mock), "active");
   assert.equal(requireLastGoal(fixture.mock).waiting, undefined);
   assert.equal(aborts, 0);
-  assert.equal(fixture.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(fixture.mock), 1);
 
   await settle(fixture);
   const goal = requireLastGoal(fixture.mock);
@@ -66,7 +68,7 @@ test.each([
   assert.equal(goal.status, status);
   assert.equal(Boolean(goal.waiting), status === "active");
   assert.equal(goal.waiting?.resumeAt, undefined);
-  assert.equal(fixture.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(fixture.mock), 1);
   const notifications = fixture.notifications.length;
   await settle(fixture);
   assert.equal(fixture.notifications.length, notifications, "finalize recovery exactly once");
@@ -81,14 +83,14 @@ test.each(["Usage limit reached: HTTP 429", "Unauthorized: network error"])(
     await end(fixture, { role: "assistant", stopReason: "error", errorMessage });
     fixture.mock.events.get("agent_start")?.[0]?.({}, fixture.ctx);
     await end(fixture, { role: "assistant", stopReason: "stop", content: [{ type: "text", text: "Recovered" }] });
-    assert.equal(fixture.mock.sentUserMessages.length, 2, "do not dispatch before native settlement");
+    assert.equal(goalPromptCount(fixture.mock), 2, "do not dispatch before native settlement");
     assert.equal(requireLastGoal(fixture.mock).automaticModelTurns, 2);
     await settle(fixture);
     assert.equal(requireLastGoal(fixture.mock).id, id);
     assert.equal(requireLastGoal(fixture.mock).waiting, undefined);
-    assert.equal(fixture.mock.sentUserMessages.length, 3);
+    assert.equal(continuationMessages(fixture.mock).length, 2);
     await settle(fixture);
-    assert.equal(fixture.mock.sentUserMessages.length, 3);
+    assert.equal(goalPromptCount(fixture.mock), 3);
   },
 );
 
@@ -104,7 +106,7 @@ test.each(["HTTP 503: temporary failure", "Usage limit reached: HTTP 429", "prom
     assert.equal(requireLastGoal(fixture.mock).waiting, undefined);
     assert.match(fixture.notifications.at(-1)?.message ?? "", /paused.*interruption/i);
     assert.doesNotMatch(fixture.notifications.at(-1)?.message ?? "", /temporary failure|usage limit|prompt too long/i);
-    assert.equal(fixture.mock.sentUserMessages.length, 1);
+    assert.equal(goalPromptCount(fixture.mock), 1);
     assert.deepEqual(
       fixture.mock.events.get("tool_call")?.[0]?.(
         { toolName: "bash", toolCallId: "cancelled", input: {} },
@@ -126,7 +128,7 @@ test.each(["stop", "length", "toolUse"] as const)(
     await settle(fixture, true);
     assert.equal(lastGoalStatus(fixture.mock), "paused");
     assert.equal(requireLastGoal(fixture.mock).waiting, undefined);
-    assert.equal(fixture.mock.sentUserMessages.length, 1);
+    assert.equal(goalPromptCount(fixture.mock), 1);
   },
 );
 
@@ -142,7 +144,7 @@ test("cancellation after an explicit wait pauses the same Goal without dispatch"
   await end(fixture, { role: "assistant", stopReason: "stop", content: [] });
   await settle(fixture, true);
   assert.equal(lastGoalStatus(fixture.mock), "paused");
-  assert.equal(fixture.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(fixture.mock), 1);
 });
 
 test("final usage-limit notifications sanitize and bound untrusted provider text", async () => {
@@ -184,7 +186,7 @@ test.each(
   }
   const expected = requireLastGoal(fixture.mock);
   const entries = fixture.mock.entries.length;
-  const messages = fixture.mock.sentUserMessages.length;
+  const messages = goalPromptCount(fixture.mock);
   const context =
     transition === "shutdown"
       ? new Proxy(
@@ -203,7 +205,7 @@ test.each(
   await fixture.mock.events.get("agent_settled")?.[0]?.({ aborted: true }, context);
   assert.deepEqual(requireLastGoal(fixture.mock), expected);
   assert.equal(fixture.mock.entries.length, entries);
-  assert.equal(fixture.mock.sentUserMessages.length, messages);
+  assert.equal(goalPromptCount(fixture.mock), messages);
 });
 
 test.each(["success", "failure", "cancelled"])(
@@ -216,7 +218,7 @@ test.each(["success", "failure", "cancelled"])(
     fixture.mock.events.get("session_before_compact")?.[0]?.({ reason: "overflow", willRetry: true }, fixture.ctx);
     if (outcome === "success") {
       await fixture.mock.events.get("session_compact")?.[0]?.({ reason: "overflow", willRetry: true }, fixture.ctx);
-      assert.equal(fixture.mock.sentUserMessages.length, 2);
+      assert.equal(goalPromptCount(fixture.mock), 2);
       fixture.mock.events.get("agent_start")?.[0]?.({}, fixture.ctx);
       await end(fixture, { role: "assistant", stopReason: "stop", content: [{ type: "text", text: "Recovered" }] });
       assert.equal(requireLastGoal(fixture.mock).automaticModelTurns, 2);
@@ -232,7 +234,8 @@ test.each(["success", "failure", "cancelled"])(
       outcome === "success" ? "active" : outcome === "failure" ? "blocked" : "paused",
     );
     assert.equal(requireLastGoal(fixture.mock).waiting, undefined);
-    assert.equal(fixture.mock.sentUserMessages.length, outcome === "success" ? 3 : 2);
+    assert.equal(continuationMessages(fixture.mock).length, outcome === "success" ? 2 : 1);
+    assert.equal(fixture.mock.sentUserMessages.length, 1);
   },
 );
 
@@ -264,7 +267,7 @@ test.each(["interactive steer", "extension input", "custom follow-up", "interact
         );
       }
     }
-    const beforeRetry = requireLastGoal(fixture.mock).automaticModelTurns;
+    const beforeRetry = requireLastGoal(fixture.mock).automaticModelTurns ?? 0;
     fixture.mock.events.get("session_before_compact")?.[0]?.({ reason: "overflow", willRetry: true }, fixture.ctx);
     await fixture.mock.events.get("session_compact")?.[0]?.({ reason: "overflow", willRetry: true }, fixture.ctx);
     fixture.mock.events.get("agent_start")?.[0]?.({}, fixture.ctx);
@@ -275,8 +278,8 @@ test.each(["interactive steer", "extension input", "custom follow-up", "interact
     });
     assert.equal(
       requireLastGoal(fixture.mock).automaticModelTurns,
-      beforeRetry,
-      "new manual work must not inherit old automatic recovery",
+      beforeRetry + (boundary === "custom follow-up" ? 1 : 0),
+      "a fresh custom response counts without restoring the old recovery",
     );
   },
 );
@@ -334,7 +337,7 @@ test.each(["goal_wait", "goal_blocked"] as const)(
       requireLastGoal(fixture.mock).waiting?.reason,
       toolName === "goal_wait" ? "Waiting for external access" : undefined,
     );
-    assert.equal(fixture.mock.sentUserMessages.length, 1);
+    assert.equal(goalPromptCount(fixture.mock), 1);
   },
 );
 
@@ -355,7 +358,7 @@ test.each(["threshold", "overflow"] as const)(
     );
     await settle(fixture);
     assert.equal(lastGoalStatus(fixture.mock), "paused");
-    assert.equal(fixture.mock.sentUserMessages.length, 1);
+    assert.equal(goalPromptCount(fixture.mock), 1);
   },
 );
 
@@ -367,7 +370,7 @@ test("independent manual compaction cancellation does not pause an idle Goal", a
   );
   await settle(fixture);
   assert.equal(lastGoalStatus(fixture.mock), "active");
-  assert.equal(fixture.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(fixture.mock), 1);
 });
 
 test("a repeated native length failure blocks without another before_compact event", async () => {
@@ -384,7 +387,7 @@ test("a repeated native length failure blocks without another before_compact eve
   );
   await settle(fixture);
   assert.equal(lastGoalStatus(fixture.mock), "blocked");
-  assert.equal(fixture.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(fixture.mock), 1);
 });
 
 test.each([false, undefined])(
@@ -398,7 +401,8 @@ test.each([false, undefined])(
     }
     await settle(fixture);
     assert.equal(lastGoalStatus(fixture.mock), "active");
-    assert.equal(fixture.mock.sentUserMessages.length, 2);
+    assert.equal(continuationMessages(fixture.mock).length, 1);
+    assert.equal(fixture.mock.sentUserMessages.length, 1);
   },
 );
 
@@ -409,7 +413,7 @@ test("native retry eligibility still obeys the automatic response cap", async ()
   await settle(fixture);
   assert.equal(lastGoalStatus(fixture.mock), "paused");
   assert.equal(requireLastGoal(fixture.mock).safetyPauseCause, "continuation_limit");
-  assert.equal(fixture.mock.sentUserMessages.length, 2);
+  assert.equal(goalPromptCount(fixture.mock), 2);
 });
 
 test("native retry eligibility still obeys the token budget", async () => {
@@ -422,5 +426,5 @@ test("native retry eligibility still obeys the token budget", async () => {
   await end(fixture, { role: "assistant", stopReason: "error", errorMessage: "Quota exhausted: ResourceExhausted" });
   await settle(fixture);
   assert.equal(lastGoalStatus(fixture.mock), "budget_limited");
-  assert.equal(fixture.mock.sentUserMessages.length, 1);
+  assert.equal(goalPromptCount(fixture.mock), 1);
 });
