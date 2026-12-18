@@ -1,0 +1,21 @@
+name: Kotlin LSP Windows separator repro
+on:
+  push:
+    branches: [diagnose/pi-lsp-2297-windows]
+permissions:
+  contents: read
+jobs:
+  reproduce:
+    runs-on: windows-2022
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify original and literal replacement using JDK 17
+        shell: pwsh
+        run: |
+          & "$env:JAVA_HOME_17_X64\bin\java.exe" -version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$env:JAVA_HOME_17_X64\bin\java.exe" tools/repros/kotlin-lsp-2297/KotlinLspSeparatorRepro.java
+          exit $LASTEXITCODE
