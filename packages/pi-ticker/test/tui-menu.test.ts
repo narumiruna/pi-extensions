@@ -2,14 +2,17 @@ import assert from "node:assert/strict";
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import {
   type Component,
+  getKeybindings,
   Key,
   KeybindingsManager,
   matchesKey,
+  type OverlayHandle,
   setKeybindings,
   TUI_KEYBINDINGS,
+  TuiAltScreen,
   visibleWidth,
 } from "@earendil-works/pi-tui";
-import { createTuiHarness } from "@narumitw/pi-tui-kit/testing";
+import { createTuiHarness, FullscreenTerminal, fullscreenMounted } from "@narumitw/pi-tui-kit/testing";
 import { test, vi } from "vitest";
 import type { TickerMenuOptions } from "../src/menu.js";
 import { showTickerTuiMenu } from "../src/tui-menu.js";
@@ -592,3 +595,52 @@ function shiftedNavigationKeybindings(): Pick<KeybindingsManager, "matches" | "g
     },
   };
 }
+
+test.each([
+  { search: "shift+down" as const, reorders: false },
+  { search: "ctrl+f" as const, reorders: true },
+])("fullscreen host search on $search decides whether shift+down reorders", async ({ search, reorders }) => {
+  const previous = getKeybindings();
+  const keybindings = new KeybindingsManager(TUI_KEYBINDINGS, { "tui.altScreen.search": search });
+  setKeybindings(keybindings);
+  const terminal = new FullscreenTerminal();
+  const host = new TuiAltScreen(terminal);
+  let component: (Component & { waitForPending?(): Promise<void> }) | undefined;
+  let close: (() => void) | undefined;
+  const ctx = {
+    mode: "tui",
+    hasUI: true,
+    ui: {
+      notify() {},
+      custom: (factory: (...args: unknown[]) => Promise<Component>) =>
+        new Promise((resolve) => {
+          close = () => resolve(undefined);
+          void factory(host, { fg: (_color: string, text: string) => text }, keybindings, (value: unknown) => {
+            handle?.hide();
+            resolve(value);
+          }).then((created) => {
+            component = created;
+            handle = host.showOverlay(created);
+          });
+          let handle: OverlayHandle | undefined;
+        }),
+    },
+  } as unknown as ExtensionCommandContext;
+  host.start();
+  const state = createOptions(["NVDA", "AAPL"]);
+  const running = showTickerTuiMenu(ctx, state.options);
+  try {
+    await fullscreenMounted();
+    const hints = component?.render(100).at(-1) ?? "";
+    assert.equal(hints.includes("shift+down move down"), reorders);
+    terminal.input(SHIFT_DOWN);
+    await component?.waitForPending?.();
+    assert.deepEqual(state.symbols, reorders ? ["AAPL", "NVDA"] : ["NVDA", "AAPL"]);
+  } finally {
+    state.controller.abort();
+    close?.();
+    await running;
+    host.stop({ preserveScreen: true });
+    setKeybindings(previous);
+  }
+});
