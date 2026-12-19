@@ -22,12 +22,10 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { type Component, ProcessTerminal, TuiMainScreen } from "@earendil-works/pi-tui";
 import { expect, test, vi } from "vitest";
-import { INLINE_FORMATTING_PROMPT } from "../src/prompt.js";
 
 type Session = Awaited<ReturnType<typeof createAgentSession>>["session"];
 type Request = ReturnType<typeof captureRequest>;
 const CUSTOM_HINT = "Use the runtime fixture format.\n  Keep this line indented.";
-const promptSection = (text: string) => `<inline_formatting>\n${text}\n</inline_formatting>`;
 const question = (turn: number) => `Fixture question ${turn}`;
 const answer = (turn: number) => `Fixture answer ${turn}`;
 
@@ -54,19 +52,17 @@ function captureRequest({ messages }: TranscriptContext) {
   };
 }
 
-function expectNextTurn(previous: Request, next: Request, turn: number, patch?: string | null) {
+function expectNextTurn(previous: Request, next: Request, turn: number) {
+  expect(next.prompt).toBe(previous.prompt);
   expect(JSON.stringify(next.tools)).toBe(JSON.stringify(previous.tools));
   expect(next.messages.slice(0, previous.messages.length)).toEqual(previous.messages);
   expect(next.messages.slice(previous.messages.length)).toEqual([
     JSON.stringify({ role: "assistant", content: [{ type: "text", text: answer(turn - 1) }] }),
-    ...(patch === undefined
-      ? []
-      : [JSON.stringify({ role: "system", content: "", sections: { inline_formatting: patch } })]),
     JSON.stringify({ role: "user", content: [{ type: "text", text: question(turn) }] }),
   ]);
 }
 
-test("keeps real Pi request prefixes stable and patches the hint on reload and resume", async () => {
+test("keeps Pi requests free of formatting hints on startup, reload and resume", async () => {
   const root = await mkdtemp(join(tmpdir(), "pi-inline-runtime-"));
   const agentDir = join(root, "agent");
   const cwd = join(root, "workspace");
@@ -167,13 +163,11 @@ test("keeps real Pi request prefixes stable and patches the hint on reload and r
 
     const original = await startSession(SessionManager.create(cwd, join(root, "sessions")));
     const first = await request(original, 1);
-    expect(first.prompt).toContain(promptSection(INLINE_FORMATTING_PROMPT));
+    expect(first.prompt).not.toContain("<inline_formatting>");
     expect(first.tools.map(({ name }) => name)).toEqual(tools);
 
-    // Saving alone does not change the active session's hint.
-    await writeFile(settingsPath, JSON.stringify({ promptHintText: CUSTOM_HINT }));
+    await writeFile(settingsPath, JSON.stringify({ promptHintEnabled: true, promptHintText: CUSTOM_HINT }));
     const second = await request(original, 2);
-    expect(second.prompt).toBe(first.prompt);
     expectNextTurn(first, second, 2);
 
     const sessionPath = original.sessionFile;
@@ -182,37 +176,20 @@ test("keeps real Pi request prefixes stable and patches the hint on reload and r
     const beforeReload = await readFile(sessionPath, "utf8");
     await original.reload();
     expect(await readFile(sessionPath, "utf8")).toBe(beforeReload);
-    const edited = await request(original, 3);
-    expect(edited.prompt).toBe(
-      first.prompt.replace(promptSection(INLINE_FORMATTING_PROMPT), promptSection(CUSTOM_HINT)),
-    );
-    expectNextTurn(second, edited, 3, promptSection(CUSTOM_HINT));
-    const editedNext = await request(original, 4);
-    expect(editedNext.prompt).toBe(edited.prompt);
-    expectNextTurn(edited, editedNext, 4);
+    const reloaded = await request(original, 3);
+    expect(reloaded.prompt).not.toContain(CUSTOM_HINT);
+    expectNextTurn(second, reloaded, 3);
 
     const beforeResume = await readFile(sessionPath, "utf8");
     expect(beforeResume.startsWith(beforeReload)).toBe(true);
     await closeSession();
-    await writeFile(settingsPath, JSON.stringify({ promptHintEnabled: false, promptHintText: CUSTOM_HINT }));
     const resumed = await startSession(SessionManager.open(sessionPath));
     expect(resumed.sessionId).toBe(sessionId);
     expect(await readFile(sessionPath, "utf8")).toBe(beforeResume);
 
-    const disabled = await request(resumed, 5);
-    expect(disabled.prompt).toBe(edited.prompt.replace(`\n\n${promptSection(CUSTOM_HINT)}`, ""));
-    expectNextTurn(editedNext, disabled, 5, null);
-    const disabledNext = await request(resumed, 6);
-    expect(disabledNext.prompt).toBe(disabled.prompt);
-    expectNextTurn(disabled, disabledNext, 6);
+    const next = await request(resumed, 4);
+    expectNextTurn(reloaded, next, 4);
     expect((await readFile(sessionPath, "utf8")).startsWith(beforeResume)).toBe(true);
-    expect(
-      resumed.sessionManager.getBranch().flatMap((entry) => {
-        if (entry.type !== "message" || entry.message.role !== "system") return [];
-        const patch = entry.message.sections?.inline_formatting;
-        return patch === undefined ? [] : [patch];
-      }),
-    ).toEqual([promptSection(INLINE_FORMATTING_PROMPT), promptSection(CUSTOM_HINT), null]);
   } finally {
     try {
       await closeSession();

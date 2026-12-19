@@ -1,5 +1,4 @@
 import type {
-  BeforeAgentStartEvent,
   ExtensionAPI,
   ExtensionCommandContext,
   ExtensionContext,
@@ -36,9 +35,6 @@ export async function startInlineSession(
   const shutdown = on.mock.calls.find(
     ([event]) => event === "session_shutdown",
   )?.[1] as ExtensionHandler<SessionShutdownEvent>;
-  const beforeAgentStart = on.mock.calls.find(
-    ([event]) => event === "before_agent_start",
-  )?.[1] as ExtensionHandler<BeforeAgentStartEvent>;
   const invalidate = vi.spyOn(tui, "invalidate");
   const requestRender = vi.spyOn(tui, "requestRender").mockImplementation(() => {});
   let widget: (Component & { dispose?(): void }) | undefined;
@@ -46,7 +42,7 @@ export async function startInlineSession(
     widget?.dispose?.();
     widget = typeof content === "function" ? content(tui, previewTheme) : undefined;
   });
-  const settings = vi.mocked(showInlineSettings).mockReset().mockResolvedValue(false);
+  const settings = vi.mocked(showInlineSettings).mockReset().mockResolvedValue(undefined);
   const ctx = {
     cwd,
     mode: "tui",
@@ -77,7 +73,6 @@ export async function startInlineSession(
     setWikilinks(enabled: boolean) {
       settings.mockImplementationOnce(async (_ctx, { setWikilinks }) => {
         setWikilinks(enabled);
-        return false;
       });
       return commands.get("inline")?.handler("", ctx);
     },
@@ -88,25 +83,6 @@ export async function startInlineSession(
       isStreaming = false,
     ) {
       return transform(markdown, { messageType, isStreaming, availableWidth });
-    },
-    async promptSections(mode: ExtensionContext["mode"] = "tui") {
-      const systemPromptOptions: BeforeAgentStartEvent["systemPromptOptions"] = {
-        cwd: ctx.cwd,
-        selectedTools: [],
-        hiddenTools: [],
-        toolSnippets: {},
-        toolGuidelines: {},
-        promptGuidelines: [],
-        appendSystemPrompt: "",
-        sections: { other: "Keep this section." },
-        contextFiles: [],
-        skills: [],
-      };
-      await beforeAgentStart(
-        { type: "before_agent_start", messageType: "user", prompt: "test", systemPrompt: "", systemPromptOptions },
-        { ...ctx, mode },
-      );
-      return systemPromptOptions.sections;
     },
     stop: () => shutdown({ type: "session_shutdown", reason: "quit" }, ctx),
   };

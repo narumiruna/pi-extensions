@@ -145,14 +145,12 @@ test("shows left copy buttons on unlisted Pi releases and applies and restores s
   const saveMode = async (mode: "click" | "button" | "off") => {
     session.settings.mockImplementationOnce(async (_ctx, options) => {
       expect(await options.saveCodeBlockCopyMode(mode, options.signal)).toBe(true);
-      return false;
     });
     await session.runCommand();
   };
   const savePosition = async (position: "left" | "right") => {
     session.settings.mockImplementationOnce(async (_ctx, options) => {
       expect(await options.saveCodeBlockCopyButtonPosition(position, options.signal)).toBe(true);
-      return false;
     });
     await session.runCommand();
   };
@@ -504,7 +502,6 @@ test("opens one README while hovering adjacent, wrapped, and restored links to d
   const twentieth = "[Twentieth](./README.md#L20)";
   const heading = "[Heading](./README.md#快速開始)";
   const history = Object.freeze({ role: "assistant", content: `${fifth}${twentieth}${heading}` });
-  const prompt = await session.promptSections();
   await session.setWikilinks(true);
   const indexed = Promise.withResolvers<void>();
   session.requestRender.mockImplementationOnce(() => indexed.resolve());
@@ -550,7 +547,6 @@ test("opens one README while hovering adjacent, wrapped, and restored links to d
   await session.hover(fileLabelColumn);
   expect(await restoredCard).toContain("Source line 5");
   expect(history.content).toBe(`${fifth}${twentieth}${heading}`);
-  expect(await session.promptSections()).toEqual(prompt);
 });
 
 test.for(["pointer move", "screen change", "shutdown", "replacement", "invalidate failure", "mount failure"] as const)(
@@ -636,6 +632,5 @@ test("rejects unmarked or mismatched file URLs and leaves non-TUI Markdown alone
   for (const mode of ["rpc", "print", "json"] as const) {
     await session.startWidget(mode);
     expect(session.render(source)).toBe(source);
-    expect(await session.promptSections(mode)).toEqual({ other: "Keep this section." });
   }
 });

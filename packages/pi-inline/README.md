@@ -81,6 +81,23 @@ their positions.
 
 Turn off Pi's **Copy on select** to keep the highlight and copy manually.
 
+### Ask your agent to use `[[badges]]` (optional)
+
+`pi-inline` displays `[[label]]` as a badge without changing the system prompt.
+You can type badges yourself. If you want your agent to use them in replies,
+send it a request like this:
+
+```text
+Add this rule to APPEND_SYSTEM.md in my Pi agent directory if it isn't already there.
+Create the file if needed and keep my existing instructions.
+
+Use [[label]] for short status badges in replies, such as [[Done]] or [[Blocked]].
+```
+
+Run `/reload` after the edit. The default file is `~/.pi/agent/APPEND_SYSTEM.md`.
+If a trusted project has its own `.pi/APPEND_SYSTEM.md`, Pi uses that file
+instead of your personal one.
+
 ## 💬 Commands
 
 Run `/inline` with no arguments in the terminal UI to open the settings menu.
@@ -88,9 +105,6 @@ If you used `/inline-markup`, switch to `/inline`; the old command was removed.
 
 Enable **Wikilinks** for filename lookup in this session. For code blocks,
 choose **Click block** if you prefer a single click instead of a copy button.
-
-After editing or disabling **Prompt Hint**, accept the reload prompt to apply
-the change now. Choose No to defer it until `/reload` or a new session.
 
 ## 🔗 Link and badge syntax
 
@@ -126,11 +140,9 @@ invalid settings before saving through the menu.
 Run `/reload` after manual edits. Opening `/inline` alone does not apply
 changes to `codeBlockCopyMode`.
 
-To restore the original prompt hint, remove `promptHintEnabled` and
-`promptHintText`, then run `/reload`. Do not include terminal or bidirectional
-controls in custom text.
-
-The former `externalPreviewRoots` and `copyButtonStyle` fields are ignored.
+The extension ignores the former `promptHintEnabled`, `promptHintText`,
+`externalPreviewRoots`, and `copyButtonStyle` fields. Saving other settings
+leaves these fields unchanged.
 
 ## 🔒 Security and privacy
 
@@ -141,9 +153,8 @@ exclude `node_modules` and symbolic links. External PNG, JPEG, GIF, and WebP
 links can be opened but not previewed. The extension does not add preview
 contents to model context or stored messages.
 
-In the terminal UI, Pi sends the enabled prompt hint to the model provider and
-can retain it in session history. Do not put secrets in the hint. Editing or
-turning it off does not remove text from earlier requests or stored history.
+Updating the extension does not remove formatting hints from earlier requests
+or stored session history.
 
 ## 🚧 Limitations
 

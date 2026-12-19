@@ -4,12 +4,7 @@ import { lstat, mkdir, open, readFile, rename, rm, writeFile } from "node:fs/pro
 import { dirname, join, resolve } from "node:path";
 import { getAgentDir, withFileMutationQueue } from "@earendil-works/pi-coding-agent";
 import { parseTree } from "jsonc-parser";
-import { INLINE_FORMATTING_PROMPT } from "./prompt.js";
 
-export type PromptHintSettings = { enabled: boolean; text: string };
-export type PromptHintChange = { key: "promptHintEnabled"; value: boolean } | { key: "promptHintText"; value: string };
-
-export const DEFAULT_PROMPT_HINT: PromptHintSettings = Object.freeze({ enabled: true, text: INLINE_FORMATTING_PROMPT });
 export const CODE_BLOCK_COPY_MODES = ["click", "button", "off"] as const;
 export type CodeBlockCopyMode = (typeof CODE_BLOCK_COPY_MODES)[number];
 export const DEFAULT_CODE_BLOCK_COPY_MODE = "button";
@@ -17,13 +12,12 @@ export const CODE_BLOCK_COPY_BUTTON_POSITIONS = ["left", "right"] as const;
 export type CodeBlockCopyButtonPosition = (typeof CODE_BLOCK_COPY_BUTTON_POSITIONS)[number];
 export const DEFAULT_CODE_BLOCK_COPY_BUTTON_POSITION = "left";
 
-type InlineSettings = {
-  prompt: PromptHintSettings;
+export type InlineSettings = {
   codeBlockCopyMode: CodeBlockCopyMode;
   codeBlockCopyButtonPosition: CodeBlockCopyButtonPosition;
   saveBlocked?: true;
 };
-type SettingsKey = PromptHintChange["key"] | "codeBlockCopyMode" | "codeBlockCopyButtonPosition";
+type SettingsKey = "codeBlockCopyMode" | "codeBlockCopyButtonPosition";
 type SettingsDocument = Record<string, unknown>;
 
 type DocumentSnapshot = { document: SettingsDocument; source?: string; stat?: BigIntStats };
@@ -81,23 +75,6 @@ async function readDocument(path: string, signal: AbortSignal): Promise<Document
   }
 }
 
-function normalizePromptText(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
-  const text = value.replaceAll("\r\n", "\n");
-  if (!text.trim() || /(?![\n\t])[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]/u.test(text)) return undefined;
-  return text;
-}
-
-function readPromptHint(document: SettingsDocument): PromptHintSettings | undefined {
-  const enabled = Object.hasOwn(document, "promptHintEnabled")
-    ? document.promptHintEnabled
-    : DEFAULT_PROMPT_HINT.enabled;
-  const text = Object.hasOwn(document, "promptHintText")
-    ? normalizePromptText(document.promptHintText)
-    : DEFAULT_PROMPT_HINT.text;
-  return typeof enabled === "boolean" && text !== undefined ? { enabled, text } : undefined;
-}
-
 export function isCodeBlockCopyMode(value: unknown): value is CodeBlockCopyMode {
   return CODE_BLOCK_COPY_MODES.includes(value as CodeBlockCopyMode);
 }
@@ -107,7 +84,6 @@ function isCodeBlockCopyButtonPosition(value: unknown): value is CodeBlockCopyBu
 }
 
 function resolveSettings(document: SettingsDocument | undefined): InlineSettings {
-  const prompt = document && readPromptHint(document);
   const mode =
     document &&
     (Object.hasOwn(document, "codeBlockCopyMode") ? document.codeBlockCopyMode : DEFAULT_CODE_BLOCK_COPY_MODE);
@@ -119,11 +95,10 @@ function resolveSettings(document: SettingsDocument | undefined): InlineSettings
   const validMode = isCodeBlockCopyMode(mode);
   const validPosition = isCodeBlockCopyButtonPosition(position);
   const settings: InlineSettings = {
-    prompt: prompt ?? { ...DEFAULT_PROMPT_HINT },
-    codeBlockCopyMode: prompt && validMode ? mode : "off",
+    codeBlockCopyMode: validMode ? mode : "off",
     codeBlockCopyButtonPosition: validPosition ? position : DEFAULT_CODE_BLOCK_COPY_BUTTON_POSITION,
   };
-  if (!prompt || !validMode || !validPosition) settings.saveBlocked = true;
+  if (!validMode || !validPosition) settings.saveBlocked = true;
   return settings;
 }
 
@@ -138,11 +113,10 @@ async function readSettings(signal: AbortSignal): Promise<SettingsDocument | und
   }
 }
 
-export async function loadPromptSettings(signal: AbortSignal): Promise<InlineSettings> {
+export async function loadInlineSettings(signal: AbortSignal): Promise<InlineSettings> {
   const document = await readSettings(signal);
   if (signal.aborted) {
     return {
-      prompt: { ...DEFAULT_PROMPT_HINT },
       codeBlockCopyMode: "off",
       codeBlockCopyButtonPosition: DEFAULT_CODE_BLOCK_COPY_BUTTON_POSITION,
     };
@@ -150,7 +124,7 @@ export async function loadPromptSettings(signal: AbortSignal): Promise<InlineSet
   return resolveSettings(document);
 }
 
-function editSetting(source: string | undefined, key: SettingsKey, value: boolean | string): string {
+function editSetting(source: string | undefined, key: SettingsKey, value: string): string {
   if (source === undefined) return `${JSON.stringify({ [key]: value }, null, 2)}\n`;
 
   // The source already passed strict JSON validation. Edit the last matching property
@@ -219,24 +193,6 @@ async function publishDocument(
   }
 }
 
-export async function savePromptHint(
-  expected: PromptHintSettings,
-  change: PromptHintChange,
-  signal: AbortSignal,
-): Promise<boolean> {
-  if (signal.aborted) return false;
-  const { key } = change;
-  if (key === "promptHintEnabled") {
-    if (typeof change.value !== "boolean") throw new Error("Select On or Off for the prompt hint.");
-    return saveSetting(key, expected.enabled, change.value, signal);
-  }
-  const value = normalizePromptText(change.value);
-  if (key !== "promptHintText" || value === undefined) {
-    throw new Error("Enter a nonblank prompt hint without terminal or bidirectional controls.");
-  }
-  return saveSetting(key, expected.text, value, signal);
-}
-
 export async function saveCodeBlockCopyMode(
   expected: CodeBlockCopyMode,
   value: CodeBlockCopyMode,
@@ -259,12 +215,7 @@ export async function saveCodeBlockCopyButtonPosition(
   return saveSetting("codeBlockCopyButtonPosition", expected, value, signal);
 }
 
-async function saveSetting(
-  key: SettingsKey,
-  baseline: boolean | string,
-  value: boolean | string,
-  signal: AbortSignal,
-): Promise<boolean> {
+async function saveSetting(key: SettingsKey, baseline: string, value: string, signal: AbortSignal): Promise<boolean> {
   const path = settingsPath();
   let fail = repair;
   try {
@@ -273,12 +224,7 @@ async function saveSetting(
       if (signal.aborted) return false;
       const settings = resolveSettings(snapshot.document);
       if (settings.saveBlocked) throw new Error();
-      const current = {
-        promptHintEnabled: settings.prompt.enabled,
-        promptHintText: settings.prompt.text,
-        codeBlockCopyMode: settings.codeBlockCopyMode,
-        codeBlockCopyButtonPosition: settings.codeBlockCopyButtonPosition,
-      }[key];
+      const current = settings[key];
       if (current !== baseline) {
         fail = stale;
         throw new Error();

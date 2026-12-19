@@ -56,22 +56,7 @@ afterAll(async () => {
 
 const startSession = (tui?: TUI) => startInlineSession(extension, fixtureRoot, tui);
 
-test("adds generic formatting guidance only while the TUI widget is active", async ({ onTestFinished }) => {
-  const session = await startSession();
-  onTestFinished(session.stop);
-  const first = await session.promptSections();
-  expect(first).toEqual({
-    other: "Keep this section.",
-    inline_formatting: `Use [[label]] for badges.
-Use Markdown links with workspace-relative paths for file citations, for example [file](./path/to/file#L12-L20).`,
-  });
-  expect(await session.promptSections()).toEqual(first);
-  expect(await session.promptSections("rpc")).toEqual({ other: "Keep this section." });
-  await session.stop();
-  expect(await session.promptSections()).toEqual({ other: "Keep this section." });
-});
-
-test("resolves wikilinks in the session workspace and leaves the prompt unchanged", async ({ onTestFinished }) => {
+test("resolves wikilinks in the session workspace", async ({ onTestFinished }) => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   const session = await startSession();
   onTestFinished(session.stop);
@@ -80,7 +65,6 @@ test("resolves wikilinks in the session workspace and leaves the prompt unchange
   const plain = "[[./README.md|Guide]]";
   const baseline = session.render(plain);
   const explicit = session.render(normalBadge);
-  const prompt = await session.promptSections();
   expect(scan).not.toHaveBeenCalled();
 
   await session.runCommand();
@@ -99,7 +83,6 @@ test("resolves wikilinks in the session workspace and leaves the prompt unchange
   expect(getOsc8LinkAtColumn(linked, 0)).toBe(pathToFileURL(join(fixtureRoot, "README.md")).href);
   expect(stripTerminalSequences(linked).trimEnd()).toBe("\uE0B6\u00a0Guide\u00a0\uE0B4");
   expect(session.render(normalBadge)).toBe(explicit);
-  expect(await session.promptSections()).toEqual(prompt);
   expect(vi.getTimerCount()).toBe(1);
 
   await session.runCommand();
@@ -109,7 +92,6 @@ test("resolves wikilinks in the session workspace and leaves the prompt unchange
   expect(session.render(plain)).toBe(baseline);
   expect(session.render(normalBadge)).toBe(explicit);
   expect(vi.getTimerCount()).toBe(0);
-  expect(await session.promptSections()).toEqual(prompt);
 });
 
 test.for(["show", "cancel"] as const)(
@@ -192,7 +174,6 @@ test("dismisses a pending menu on replacement and ignores its late answer", asyn
     entered.resolve(options);
     await pending.promise;
     options.setWikilinks(true);
-    return true;
   });
   const command = session.runCommand();
   const options = await entered.promise;

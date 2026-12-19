@@ -223,7 +223,7 @@ test("only loads the user settings file, without writing missing defaults or loa
   const session = fixture(onTestFinished);
   const projectDir = join(cwd, CONFIG_DIR_NAME);
   await mkdir(projectDir);
-  await writeFile(join(projectDir, "pi-inline.json"), JSON.stringify({ promptHintEnabled: "invalid" }));
+  await writeFile(join(projectDir, "pi-inline.json"), JSON.stringify({ codeBlockCopyMode: "invalid" }));
   clearIo();
   await session.start("rpc");
   for (const fn of io) expect(fn).not.toHaveBeenCalled();
@@ -251,7 +251,7 @@ test.for(["replacement", "shutdown"] as const)(
   "discards delayed settings on %s",
   async (action, { onTestFinished }) => {
     const session = fixture(onTestFinished);
-    await writeSettings({ promptHintText: "Old prompt" });
+    await writeSettings({ codeBlockCopyMode: "off" });
     const pending = Promise.withResolvers<Buffer<ArrayBuffer>>();
     const entered = Promise.withResolvers<AbortSignal | undefined>();
     vi.mocked(readFile).mockImplementationOnce((_file, options) => {
@@ -260,7 +260,7 @@ test.for(["replacement", "shutdown"] as const)(
     });
     const old = session.start();
     const signal = await entered.promise;
-    if (action === "replacement") await writeSettings({ promptHintText: "New prompt" });
+    if (action === "replacement") await writeSettings({ codeBlockCopyMode: "click" });
     const next = action === "replacement" ? session.start() : session.stop();
     expect(signal?.aborted).toBe(true);
     pending.resolve(Buffer.from("invalid JSON"));
@@ -273,8 +273,8 @@ test.for([
   { format: "absolute", anchor: "", settings: undefined },
   { format: "relative", anchor: "#L2-L3", settings: { externalPreviewRoots: [] } },
   { format: "absolute", anchor: "#L2-L3", settings: { externalPreviewRoots: "invalid" } },
-  { format: "url", anchor: "", settings: { promptHintEnabled: false } },
-  { format: "url", anchor: "#L2-L3", settings: { promptHintEnabled: false } },
+  { format: "url", anchor: "", settings: { codeBlockCopyMode: "off" } },
+  { format: "url", anchor: "#L2-L3", settings: { codeBlockCopyMode: "off" } },
 ])(
   "shows a bounded external Markdown excerpt without approval (%j)",
   async ({ format, anchor, settings }, { onTestFinished }) => {
