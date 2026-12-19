@@ -29,6 +29,12 @@ test("tmux adapter requires a current pane and per-pane environment support", as
   assert.equal(await adapter(async () => result("tmux 3.4\n")).assertAvailable(), "3.4");
 });
 
+test("tmux accepts next builds and preserves the reported version", async () => {
+  assert.equal(await adapter(async () => result("tmux next-3.9\n")).assertAvailable(), "next-3.9");
+  await assert.rejects(adapter(async () => result("tmux next-3.1\n")).assertAvailable(), /3\.2/u);
+  await assert.rejects(adapter(async () => result("tmux next-\n")).assertAvailable(), /invalid version/u);
+});
+
 test("tmux split targets the current pane and passes positional data for every direction", async () => {
   const directionFlags = {
     right: ["-h"],

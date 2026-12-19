@@ -38,6 +38,7 @@ test("Ghostty checks its context but does not probe Automation", async () => {
 
 test.for([
   { stdout: "tmux 3.4-canary-output", expected: { status: "available", version: "3.4" } },
+  { stdout: "tmux next-3.9", expected: { status: "available", version: "3.9" } },
   { stdout: "tmux 3.1", expected: { status: "unavailable", reason: "version_too_old" } },
   { stdout: "canary-output", expected: { status: "unavailable", reason: "invalid_version" } },
   { stdout: "canary-output", code: 1, expected: { status: "unavailable", reason: "command_failed" } },

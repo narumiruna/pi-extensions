@@ -88,7 +88,7 @@ Pin the intended backend in **Settings**. Pi Fleet does not try another backend 
 
 The tmux backend requires:
 
-- tmux 3.2 or newer.
+- tmux 3.2 or newer, including development builds such as `next-3.9`.
 - Pi running inside the target tmux pane with `TMUX` and `TMUX_PANE` available.
 
 ### Ghostty
