@@ -48,7 +48,7 @@
   "devDependencies": {
     "@earendil-works/pi-agent-core": "1.9.0",
     "@earendil-works/pi-coding-agent": "1.9.0",
-    "@earendil-works/pi-tui": "1.9.0",
+    "@earendil-works/pi-tui": "1.10.0",
     "esbuild": "0.28.2",
     "typescript": "7.0.2"
   },
