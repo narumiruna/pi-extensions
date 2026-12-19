@@ -22,16 +22,7 @@ export type SyncStatusPresentation =
   | { activity: "retry" | "blocked"; reason: SyncStatusReason };
 
 type SyncStatusReason =
-  | "temp"
-  | "busy"
-  | "stale"
-  | "auth"
-  | "storage"
-  | "review"
-  | "model"
-  | "limit"
-  | "unknown"
-  | "repair";
+  "temp" | "busy" | "stale" | "auth" | "storage" | "review" | "model" | "limit" | "unknown" | "repair";
 
 const failureReasons: Record<ContinuousErrorKind, SyncStatusReason> = {
   transient: "temp",

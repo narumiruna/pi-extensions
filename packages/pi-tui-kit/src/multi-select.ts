@@ -147,8 +147,7 @@ function completedResult<Item extends MultiSelectItem>(
 }
 
 type RpcRow<Item extends MultiSelectItem> =
-  | { kind: "item"; label: string; item: Item }
-  | { kind: "complete"; label: string };
+  { kind: "item"; label: string; item: Item } | { kind: "complete"; label: string };
 
 function rpcRows<Item extends MultiSelectItem, Context extends MenuContext>(
   options: RunMultiSelectOptions<Item, Context>,

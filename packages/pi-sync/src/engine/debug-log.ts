@@ -67,9 +67,7 @@ export type DebugEvent =
 
 type RecordedCheck = Pick<DebugCheckEvent, "origin" | "summary" | "operationId"> & { time: string };
 export type DebugCheckRead =
-  | { kind: "recorded"; check: RecordedCheck }
-  | { kind: "no-record" }
-  | { kind: "unavailable" };
+  { kind: "recorded"; check: RecordedCheck } | { kind: "no-record" } | { kind: "unavailable" };
 
 export function debugOperation(operation: string): DebugOperation | undefined {
   return OPERATIONS.find((known) => known === operation);

@@ -180,8 +180,7 @@ export interface GoalSettingsRuntimeSnapshot {
 }
 
 type GoalContextContract =
-  | ReturnType<typeof createGoalContextContract>
-  | ReturnType<typeof createInactiveGoalContextContract>;
+  ReturnType<typeof createGoalContextContract> | ReturnType<typeof createInactiveGoalContextContract>;
 
 interface PendingGoalContract {
   content: string;

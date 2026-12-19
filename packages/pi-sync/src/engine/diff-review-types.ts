@@ -11,6 +11,4 @@ export type DiffReviewInventory =
   | { kind: "unavailable"; message: string };
 
 export type DiffReviewPreview =
-  | { kind: "diff"; content: string }
-  | { kind: "notice"; message: string }
-  | { kind: "stale" };
+  { kind: "diff"; content: string } | { kind: "notice"; message: string } | { kind: "stale" };

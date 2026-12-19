@@ -68,8 +68,7 @@ export type UsageQueryResultV1 =
   | UsageUnavailableV1;
 
 export type UsageClientResult =
-  | UsageQueryResultV1
-  | { status: "unavailable"; providerId?: string; reason: "no-service" | "protocol-error" };
+  UsageQueryResultV1 | { status: "unavailable"; providerId?: string; reason: "no-service" | "protocol-error" };
 
 export type UsageQueryRequestV1 = {
   session: ExtensionContext["sessionManager"];

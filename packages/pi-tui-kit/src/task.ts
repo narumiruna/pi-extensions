@@ -5,10 +5,7 @@ import { callErrorReporter, notifyInteractionError } from "./interaction-error.j
 import type { MenuContext } from "./types.js";
 
 export type RunTaskResult<Value> =
-  | { kind: "completed"; value: Value }
-  | { kind: "cancelled" }
-  | { kind: "stale" }
-  | { kind: "error"; error: unknown };
+  { kind: "completed"; value: Value } | { kind: "cancelled" } | { kind: "stale" } | { kind: "error"; error: unknown };
 
 export interface RunTaskOptions<Value, Context extends MenuContext = ExtensionCommandContext> {
   label: string;

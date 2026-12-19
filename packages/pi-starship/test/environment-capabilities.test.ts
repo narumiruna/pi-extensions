@@ -15,15 +15,7 @@ import { collectWorkspaceSnapshot } from "../src/runtime/workspace.js";
 const success = (stdout: string) => ({ stdout, stderr: "", code: 0, killed: false, truncated: false });
 
 type EnvironmentModule =
-  | "conda"
-  | "direnv"
-  | "gcloud"
-  | "hostname"
-  | "mise"
-  | "nix_shell"
-  | "package"
-  | "pixi"
-  | "terraform";
+  "conda" | "direnv" | "gcloud" | "hostname" | "mise" | "nix_shell" | "package" | "pixi" | "terraform";
 
 async function collect(
   name: EnvironmentModule,

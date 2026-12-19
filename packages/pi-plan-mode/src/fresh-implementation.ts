@@ -35,11 +35,7 @@ interface FreshImplementationFromStateOptions {
 }
 
 export type FreshImplementationResult =
-  | { kind: "started" }
-  | { kind: "cancelled" }
-  | { kind: "partial" }
-  | { kind: "rejected" }
-  | { kind: "stale" };
+  { kind: "started" } | { kind: "cancelled" } | { kind: "partial" } | { kind: "rejected" } | { kind: "stale" };
 
 export function formatImplementationHandoff(plan: string) {
   return `Plan mode is now disabled. Full tool access is restored. Implement this proposed plan now:\n\n${plan}`;

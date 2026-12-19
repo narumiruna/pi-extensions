@@ -11,8 +11,7 @@ const MAX_SETTINGS_BYTES = 64 * 1024;
 export type WidgetMode = "dock" | "count" | "latest" | "off";
 
 export type RememberedRoom =
-  | { id: string; kind: "public"; slug: string }
-  | { id: string; kind: "private"; invite: string };
+  { id: string; kind: "public"; slug: string } | { id: string; kind: "private"; invite: string };
 
 export interface ChatResumeSettings {
   rooms: RememberedRoom[];
@@ -32,9 +31,7 @@ export type ChatSettingsPatch = Partial<Omit<ChatSettings, "resume">> & {
 };
 
 export type ChatSettingsLoadResult =
-  | { kind: "missing" }
-  | { kind: "invalid"; reason: string }
-  | { kind: "loaded"; settings: ChatSettings };
+  { kind: "missing" } | { kind: "invalid"; reason: string } | { kind: "loaded"; settings: ChatSettings };
 
 export interface UpdateChatSettingsOptions {
   settingsPath?: string;

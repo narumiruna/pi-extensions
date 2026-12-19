@@ -62,9 +62,7 @@ export async function runCancellableOperation(
 }
 
 export type CancellableTaskResult<Value> =
-  | { kind: "completed"; value: Value }
-  | { kind: "closed" }
-  | { kind: "cancelled" };
+  { kind: "completed"; value: Value } | { kind: "closed" } | { kind: "cancelled" };
 
 type TaskInteraction = { cancelled?: "back" | "close"; error?: unknown };
 

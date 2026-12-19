@@ -15,8 +15,7 @@ import path from "node:path";
 import { record } from "../engine/record.js";
 
 export type LegacyOwnerStatus =
-  | { allowed: true; state: "absent" | "exited" }
-  | { allowed: false; state: "live" | "uncertain"; reason: string };
+  { allowed: true; state: "absent" | "exited" } | { allowed: false; state: "live" | "uncertain"; reason: string };
 
 const HASH = /^[a-f0-9]{64}$/u;
 const RECORD_LIMIT = 8192;

@@ -33,9 +33,7 @@ export const DEFAULT_GOAL_SETTINGS: GoalSettings = {
 };
 
 export type GoalSettingsLoadResult =
-  | { kind: "missing" }
-  | { kind: "invalid"; reason: string }
-  | { kind: "loaded"; settings: GoalSettings };
+  { kind: "missing" } | { kind: "invalid"; reason: string } | { kind: "loaded"; settings: GoalSettings };
 
 export type GoalSettingsLoadIssue = Extract<GoalSettingsLoadResult, { kind: "invalid" }>;
 

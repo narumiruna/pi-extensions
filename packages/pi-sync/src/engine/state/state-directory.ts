@@ -13,9 +13,7 @@ const MIGRATION_LOCK_STALE_MS = 30_000;
 const MIGRATION_LOCK_UPDATE_MS = 10_000;
 
 export type StateDirectoryPreparation =
-  | { status: "ready" }
-  | { status: "migrated"; message: string }
-  | { status: "deferred"; message: string };
+  { status: "ready" } | { status: "migrated"; message: string } | { status: "deferred"; message: string };
 
 interface StateDirectoryGuard {
   release: () => Promise<void>;

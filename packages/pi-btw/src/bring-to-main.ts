@@ -36,14 +36,10 @@ export interface BtwTextRangeSelectorState {
 }
 
 export type BtwQuickBringToMainScope =
-  | { kind: "latest" }
-  | { kind: "from"; answeredTurnIndex: number }
-  | { kind: "entire" };
+  { kind: "latest" } | { kind: "from"; answeredTurnIndex: number } | { kind: "entire" };
 
 export type BtwTextRangeSelectorAction =
-  | { kind: "confirm"; segments: BtwBringToMainSegment[] }
-  | { kind: "back" }
-  | { kind: "close" };
+  { kind: "confirm"; segments: BtwBringToMainSegment[] } | { kind: "back" } | { kind: "close" };
 
 export function getAnsweredTurns(turns: readonly SideThreadTurn[]): Extract<SideThreadTurn, { kind: "answered" }>[] {
   return turns.filter((turn): turn is Extract<SideThreadTurn, { kind: "answered" }> => turn.kind === "answered");

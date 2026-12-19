@@ -190,14 +190,7 @@ interface ReadyPlanMenuOptions extends MenuLifecycle {
 export async function showReadyPlanMenu(ctx: ExtensionContext, options: ReadyPlanMenuOptions) {
   type Screen = "ready" | "fresh" | "models" | "thinking" | "export";
   type Action =
-    | "implement-here"
-    | "select-model"
-    | "select-thinking"
-    | "start-fresh"
-    | "export"
-    | "save"
-    | "stay"
-    | "exit";
+    "implement-here" | "select-model" | "select-thinking" | "start-fresh" | "export" | "save" | "stay" | "exit";
   const freshFlow = createFreshImplementationFlow(
     ctx,
     options.planThinkingLevel,
