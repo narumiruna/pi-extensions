@@ -4,7 +4,6 @@ import path from "node:path";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { test } from "vitest";
 import { createMockContext } from "../../../test/support.js";
-import { parseOptions } from "../src/commands/command.js";
 import { executeCommand } from "../src/commands/command-execution.js";
 import { configureEngineHost, engineHost } from "../src/engine/host.js";
 import { pull } from "../src/engine/sync/sync-mutations.js";
@@ -119,23 +118,38 @@ for (const mode of ["tui", "rpc"] as const) {
   }
 }
 
-test("Force pull cannot start a review when process presence is unknown", () =>
-  configured(async () => {
-    configureEngineHost({ ...engineHost(), hasOtherProcess: undefined });
-    const { ctx } = createMockContext({ mode: "rpc" });
-    await assert.rejects(
-      pull(
-        ctx,
-        {
-          ...parseOptions([]),
-          reload: false,
-          directionalAction: { intent: "review-force", validate() {} },
-        },
-        () => assert.fail("Unknown presence must stop Pull before storage access."),
-      ),
-      /Cannot verify exclusive access/u,
-    );
-  }));
+for (const mode of ["tui", "rpc"] as const) {
+  for (const route of ["direct", "review-force"] as const) {
+    test(`${mode} ${route} Pull reports unverifiable access once before reading storage`, () =>
+      configured(async () => {
+        const failedProbe = async () => {
+          throw new Error("private probe failure");
+        };
+        configureEngineHost({ ...engineHost(), hasOtherProcess: route === "direct" ? failedProbe : undefined });
+        const { ctx, notifications } = createMockContext({ mode });
+        const loaders = createSyncLoaders({
+          loadSyncOperations: async () => ({
+            ...(await import("../src/sync/sync-operations.js")),
+            pull: (owned, options) => pull(owned, options, () => assert.fail("Unexpected storage access.")),
+          }),
+        });
+        const fingerprint = syncCheckConfigFingerprint(await loadConfig("home"));
+        const result =
+          route === "direct"
+            ? await executeCommand("pull", ctx, undefined, loaders)
+            : await executeCommand("pull", ctx, undefined, loaders, undefined, "home", undefined, false, {
+                intent: route,
+                fingerprint,
+              });
+        assert.equal(result.kind, "failed");
+        assert.equal(notifications.length, 1);
+        assert.equal(notifications[0]?.level, mode === "tui" ? "warning" : "error");
+        const message = notifications[0]?.message ?? "";
+        assert.match(message, /Cannot verify exclusive access.*retry/u);
+        assert.doesNotMatch(message, /Another Pi process|Settings|\/sync diff|private probe failure/u);
+      }));
+  }
+}
 
 test("a non-conflicting manager Pull still requires exclusive access before writing", () =>
   configured(async () => {

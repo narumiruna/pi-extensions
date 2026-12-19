@@ -504,7 +504,7 @@ export async function pull(
     throw new Error("A pending local transaction must be reconciled before Pull; its evidence was retained.");
   validateMutation();
   if (intent) {
-    await hasSyncPeer();
+    await hasSyncPeer("manual");
     validateMutation();
   } else if (!options.auto) await requireSyncWriter("manual", validateMutation);
   setSyncStatus(ctx, `pulling ${config.setupName}`, { activity: "pulling" });
@@ -711,7 +711,7 @@ export async function pull(
       throw new Error("Baseline changed before automatic Pull.");
   }
   if (forceReview && engineHost().protectSessionWrite) {
-    await hasSyncPeer();
+    await hasSyncPeer("manual");
     validateMutation();
   } else await requireSyncWriter(options.auto ? "startup-preflight" : "manual", validateMutation);
   const restorePoint =

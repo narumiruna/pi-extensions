@@ -48,7 +48,7 @@ test("a read-only comparison points to merge review only for differences with ma
     [undefined, "legacy", false],
   ] as const) {
     const result = prepareDiffReview(
-      { local, remote: other, selectionState: { kind: selection }, lines: [], warnings: [] },
+      { local, remote: other, selectionState: { kind: selection }, hasMergeBaseline: true, lines: [], warnings: [] },
       async () => false,
     );
     assert.ok("prepared" in result);
@@ -70,7 +70,10 @@ test("classification keeps session and conflicting field policy contents out of 
     localFields: ["machine"],
   };
   const remote = snapshot([file("change.txt", "after"), file("other.txt", "remote"), file("settings.json", "{}")]);
-  const result = prepareDiffReview({ local, remote, lines: [], warnings: [] }, async () => false);
+  const result = prepareDiffReview(
+    { local, remote, hasMergeBaseline: false, lines: [], warnings: [] },
+    async () => false,
+  );
   assert.ok("prepared" in result);
   const { inventory, rows } = result.prepared;
   assert.deepEqual(
@@ -95,7 +98,10 @@ test("classification keeps session and conflicting field policy contents out of 
 test("catalog and retained payload limits permit only a bounded summary", () => {
   const normal = file("one.txt", "private body");
   const assertLimited = (files: Parameters<typeof snapshot>[0], lines: string[] = []) => {
-    const result = prepareDiffReview({ local: snapshot(files), lines, warnings: ["session risk"] }, async () => false);
+    const result = prepareDiffReview(
+      { local: snapshot(files), hasMergeBaseline: false, lines, warnings: ["session risk"] },
+      async () => false,
+    );
     assert.ok("unavailable" in result);
     assert.match(result.unavailable.message, /Summary only.*Remote is empty.*session risk/su);
     assert.ok(Buffer.byteLength(JSON.stringify(result.unavailable)) <= 256 * 1024);
