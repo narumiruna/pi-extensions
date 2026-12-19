@@ -6,8 +6,8 @@ import { build } from "esbuild";
 import { expect, test } from "vitest";
 import { registerRuntimeBuilderContract } from "../../../test/runtime-builder-contract.js";
 
-const lazyInputs = ["src/settings-menu.ts", "src/prompt-hint-editor.ts"];
-const lazyExternals = ["@narumitw/pi-tui-kit", "diff", "sharp"];
+const lazyInputs = ["src/settings-menu.ts"];
+const lazyExternals = ["@narumitw/pi-tui-kit", "sharp"];
 const { packageRoot, loadBuilder } = registerRuntimeBuilderContract({
   packageId: "pi-inline",
   forbiddenEagerInputs: lazyInputs,

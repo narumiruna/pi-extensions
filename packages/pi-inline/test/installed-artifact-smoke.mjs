@@ -26,7 +26,7 @@ try {
   await writeFile(join(cwd, "fixture.png"), Buffer.from(PNG, "base64"));
   await writeFile(
     join(agentDir, "pi-inline.json"),
-    JSON.stringify({ promptHintText: "Fixture hint", copyButtonStyle: "text" }),
+    JSON.stringify({ promptHintEnabled: true, promptHintText: "Fixture hint", copyButtonStyle: "text" }),
   );
   const codingAgent = sdkEntry("@earendil-works/pi-coding-agent", host);
   const {
@@ -135,11 +135,7 @@ try {
   try {
     for (const handler of handlers.get("session_start") ?? []) await handler({ type: "session_start" }, ctx);
     assert.ok(widget, "no startup widget mounted");
-    const options = { sections: { other: "Unchanged" } };
-    for (const handler of handlers.get("before_agent_start") ?? []) {
-      await handler({ type: "before_agent_start", systemPromptOptions: options }, ctx);
-    }
-    assert.deepEqual(options.sections, { other: "Unchanged", inline_formatting: "Fixture hint" });
+    assert.equal(handlers.has("before_agent_start"), false);
     const markdown = extension.markdownTransformer.transformer("[Fixture](./fixture.png)\n\n~~~\nbody\n~~~", {
       messageType: "assistant",
       isStreaming: false,
@@ -154,7 +150,7 @@ try {
 
     await extension.commands.get("inline").handler("", ctx);
     assert.match(menu ?? "", /Inline Settings/u);
-    assert.doesNotMatch(menu, /Copy Button Style/u);
+    assert.doesNotMatch(menu, /Copy Button Style|Prompt Hint/u);
     assert.deepEqual(notices, []);
 
     const table = "| A | B | C | D | E |\n|---|---|---|---|---|\n| 1 | 2 | 3 | 4 | 5 |\n| 6 | 7 | 8 | 9 | 10 |";

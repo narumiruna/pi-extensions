@@ -12,14 +12,10 @@ import { requestViewer } from "./file-action-menu.js";
 import { createHoverPreview } from "./hover-preview.js";
 import { renderInlineMarkup } from "./inline-markup.js";
 import {
-  type CodeBlockCopyButtonPosition,
-  type CodeBlockCopyMode,
-  DEFAULT_CODE_BLOCK_COPY_BUTTON_POSITION,
-  loadPromptSettings,
-  type PromptHintSettings,
+  type InlineSettings,
+  loadInlineSettings,
   saveCodeBlockCopyButtonPosition,
   saveCodeBlockCopyMode,
-  savePromptHint,
 } from "./settings.js";
 import { createTranscriptCopy } from "./transcript-copy.js";
 import { createTranscriptSelection } from "./transcript-selection.js";
@@ -47,13 +43,11 @@ interface Session {
   marker: ReturnType<typeof createLinkMarker>;
   copy: ReturnType<typeof createTranscriptCopy>;
   selection: ReturnType<typeof createTranscriptSelection>;
-  codeBlockCopyMode: CodeBlockCopyMode;
-  codeBlockCopyButtonPosition: CodeBlockCopyButtonPosition;
+  settings?: InlineSettings;
   clearWidget(): void;
   dismissPreview(): void;
   wiki?: ReturnType<typeof createWikilinks>;
   menu?: AbortController;
-  prompt?: PromptHintSettings;
 }
 
 function setWikilinks(session: Session, enabled: boolean): void {
@@ -115,8 +109,6 @@ export function inlineMarkupExtension(
             marker,
             copy,
             selection,
-            codeBlockCopyMode: "off",
-            codeBlockCopyButtonPosition: DEFAULT_CODE_BLOCK_COPY_BUTTON_POSITION,
             clearWidget: () => ui.setWidget(WIDGET_KEY, undefined),
             dismissPreview: preview.dismiss,
           };
@@ -139,11 +131,9 @@ export function inlineMarkupExtension(
         },
         { placement: "belowEditor" },
       );
-      const snapshot = await loadPromptSettings(settings.signal);
+      const snapshot = await loadInlineSettings(settings.signal);
       if (settings.signal.aborted || session?.marker !== marker) return;
-      session.prompt = snapshot.prompt;
-      session.codeBlockCopyMode = snapshot.codeBlockCopyMode;
-      session.codeBlockCopyButtonPosition = snapshot.codeBlockCopyButtonPosition;
+      session.settings = snapshot;
       session.copy.setButtonPosition(snapshot.codeBlockCopyButtonPosition);
       session.copy.setMode(snapshot.codeBlockCopyMode);
       if (snapshot.saveBlocked && hasUI)
@@ -173,7 +163,7 @@ export function inlineMarkupExtension(
     if (args.trim()) throw new Error("Usage: /inline (no arguments)");
     if (ctx.mode !== "tui" || !ctx.hasUI) throw new Error("/inline is available only in the terminal UI.");
     const current = session;
-    const active = current?.prompt;
+    const active = current?.settings;
     if (!current || !active || current.owner !== ctx.sessionManager || current.menu) return;
     const menu = new AbortController();
     current.menu = menu;
@@ -200,80 +190,45 @@ export function inlineMarkupExtension(
         return;
       }
       if (!loaded || !live()) return;
-      const saved = await loadPromptSettings(menu.signal);
+      const saved = await loadInlineSettings(menu.signal);
       if (!live()) return;
-      let savedCopyMode = saved.codeBlockCopyMode;
-      let savedButtonPosition = saved.codeBlockCopyButtonPosition;
-      const changed = await loaded.showInlineSettings(ctx, {
+      await loaded.showInlineSettings(ctx, {
         signal: menu.signal,
         wikilinks: Boolean(current.wiki),
         setWikilinks: (enabled) => {
           if (live()) setWikilinks(current, enabled);
         },
-        saved: saved.prompt,
-        active,
         saveBlocked: Boolean(saved.saveBlocked),
-        codeBlockCopyMode: current.codeBlockCopyMode,
-        codeBlockCopyButtonPosition: current.codeBlockCopyButtonPosition,
+        codeBlockCopyMode: active.codeBlockCopyMode,
+        codeBlockCopyButtonPosition: active.codeBlockCopyButtonPosition,
         saveCodeBlockCopyMode: (mode, signal) =>
           applyCopySetting(
             signal,
-            () => saveCodeBlockCopyMode(savedCopyMode, mode, signal),
+            () => saveCodeBlockCopyMode(saved.codeBlockCopyMode, mode, signal),
             () => {
-              savedCopyMode = mode;
-              current.codeBlockCopyMode = mode;
+              saved.codeBlockCopyMode = mode;
+              active.codeBlockCopyMode = mode;
               current.copy.setMode(mode);
             },
           ),
         saveCodeBlockCopyButtonPosition: (position, signal) =>
           applyCopySetting(
             signal,
-            () => saveCodeBlockCopyButtonPosition(savedButtonPosition, position, signal),
+            () => saveCodeBlockCopyButtonPosition(saved.codeBlockCopyButtonPosition, position, signal),
             () => {
-              savedButtonPosition = position;
-              current.codeBlockCopyButtonPosition = position;
+              saved.codeBlockCopyButtonPosition = position;
+              active.codeBlockCopyButtonPosition = position;
               current.copy.setButtonPosition(position);
             },
           ),
-        async save(change, signal) {
-          if (!live() || signal.aborted) return false;
-          const pending = savePromptHint(saved.prompt, change, signal);
-          writes.add(pending);
-          try {
-            return await pending;
-          } finally {
-            writes.delete(pending);
-          }
-        },
       });
-      if (!changed || !live()) return;
-      if (changed === "saved-after-cancel") {
-        ctx.ui.notify("The prompt hint was saved. Run /reload to apply it.", "info");
-        return;
-      }
-      const reload = await ctx.ui.confirm("Reload Pi now?", "The prompt hint setting was saved.", {
-        signal: menu.signal,
-      });
-      if (!reload || !live()) return;
-      try {
-        await ctx.reload();
-        return;
-      } catch {
-        if (live())
-          ctx.ui.notify("The prompt hint was saved, but Pi could not reload. Run /reload to apply it.", "error");
-      }
     } finally {
       if (current.menu === menu) current.menu = undefined;
       menu.abort();
     }
   }
 
-  pi.registerCommand("inline", { description: "Configure inline markup and the prompt hint", handler });
-
-  pi.on("before_agent_start", (event, ctx) => {
-    if (ctx.mode !== "tui" || !session || session.owner !== ctx.sessionManager || !session.prompt?.enabled) return;
-    event.systemPromptOptions.sections.inline_formatting = session.prompt.text;
-  });
+  pi.registerCommand("inline", { description: "Configure inline markup and code block copying", handler });
 
   // Pi 1.5.0 does not accept messageTypes registration options.
   pi.registerMarkdownTransformer((markdown, context) => {

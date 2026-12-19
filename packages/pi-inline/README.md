@@ -89,9 +89,6 @@ If you used `/inline-markup`, switch to `/inline`; the old command was removed.
 Enable **Wikilinks** for filename lookup in this session. For code blocks,
 choose **Click block** if you prefer a single click instead of a copy button.
 
-After editing or disabling **Prompt Hint**, accept the reload prompt to apply
-the change now. Choose No to defer it until `/reload` or a new session.
-
 ## 🔗 Link and badge syntax
 
 ```markdown
@@ -126,11 +123,9 @@ invalid settings before saving through the menu.
 Run `/reload` after manual edits. Opening `/inline` alone does not apply
 changes to `codeBlockCopyMode`.
 
-To restore the original prompt hint, remove `promptHintEnabled` and
-`promptHintText`, then run `/reload`. Do not include terminal or bidirectional
-controls in custom text.
-
-The former `externalPreviewRoots` and `copyButtonStyle` fields are ignored.
+The extension ignores the former `promptHintEnabled`, `promptHintText`,
+`externalPreviewRoots`, and `copyButtonStyle` fields. Saving other settings
+leaves these fields unchanged.
 
 ## 🔒 Security and privacy
 
@@ -141,9 +136,8 @@ exclude `node_modules` and symbolic links. External PNG, JPEG, GIF, and WebP
 links can be opened but not previewed. The extension does not add preview
 contents to model context or stored messages.
 
-In the terminal UI, Pi sends the enabled prompt hint to the model provider and
-can retain it in session history. Do not put secrets in the hint. Editing or
-turning it off does not remove text from earlier requests or stored history.
+`pi-inline` does not change the system prompt. Updating the extension does not
+remove hints from earlier requests or stored session history.
 
 ## 🚧 Limitations
 

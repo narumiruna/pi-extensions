@@ -534,15 +534,7 @@
 "packages/pi-inline/src/inline-markup.ts"	4bf452cd36c88bd09b86d7b7a1be86958947f392d14c32948d325cfcda5973c9
 "packages/pi-inline/src/inline-markup.ts"	61aaf00e288e3b43e6f95743b51d6843a63fda53c55eea98b6bbf03a861968df
 "packages/pi-inline/src/inline-markup.ts"	fde15c1941b89662a609a0a20578031f6e58a24fc439d950898958efcc3645b0
-"packages/pi-inline/src/prompt-hint-editor.ts"	02f5111f9670e02525746c362c984bf479369e45883fccc1154f0d9bd38b1dce
-"packages/pi-inline/src/prompt-hint-editor.ts"	181fd3958b424d7548c86ab2de164f0c1f0dc5e22c98ac6801bb82c984bf2a8e
-"packages/pi-inline/src/prompt-hint-editor.ts"	2011fa4a3b7cd4145e3cd0d9658228deebd22a6ef8ed503d227e31d7c16148b7
-"packages/pi-inline/src/prompt-hint-editor.ts"	292d7c2b21ab9958e3cc232fdbd7d7e6a176424243704a89a61afb6a5f000dd1
-"packages/pi-inline/src/prompt-hint-editor.ts"	5647b1851ca72fada273a48a24f2dd5f2f3eec6a309660a0f3fd21463a988fd7
-"packages/pi-inline/src/prompt-hint-editor.ts"	bd8e705addc56c9f5931d684238f24c70ea450a5b398a0f671989487d36b58e4
-"packages/pi-inline/src/prompt-hint-editor.ts"	e540d262aa3e46367d4d01cc44ff5a7bbd3f9d1f7b95bdbc325433fc2dc33e5b
 "packages/pi-inline/src/settings-menu.ts"	2201eb39ea2ed6c9592b74581b49545e84e894787454435414cef4f4dbfc9398
-"packages/pi-inline/src/settings-menu.ts"	b34378aa7ca7c9b1ac0a858810e2154eca876ac5e2206589ddeeb77e0494e66e
 "packages/pi-inline/src/settings-menu.ts"	c87807637b375c04b1c07842c85b2f83fca76f00f94e7e8e16395c7ef6f9016e
 "packages/pi-inline/src/settings-menu.ts"	ea6dff38efb047da57fb09b1c86f495b58531176fd648f3f36f55611ad0d776a
 "packages/pi-inline/src/settings.ts"	1784257656e00cb89125dda802a9216c1e7b717333c4c30bf70e60dad10ac3fb
