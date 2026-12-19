@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { lstat, mkdir, mkdtemp, readdir, realpath, rm } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join } from "node:path";
@@ -191,6 +191,7 @@ async function coordinate(scratch: string, binary: string) {
   const childName = "Pi Fleet Rex smoke child";
   const launchId = randomUUID();
   const kickoffCapability = randomUUID();
+  const shutdownKey = randomBytes(32);
   const group = createGroup();
   const invite = formatInvite(group.secret);
   const parent = new FleetTransport({
@@ -224,6 +225,7 @@ async function coordinate(scratch: string, binary: string) {
           parentSessionId,
           launchId,
           kickoffCapability,
+          shutdownKey,
           childName,
           acceptsRequests: true,
         }),
@@ -269,7 +271,7 @@ async function coordinate(scratch: string, binary: string) {
     const events = await capture<
       | { type: "ready"; cwd: string; launchId: string; environmentConsumed: boolean }
       | { type: "message"; message: unknown }
-    >(rex, terminalId, [invite, kickoffCapability]);
+    >(rex, terminalId, [invite, kickoffCapability, shutdownKey.toString("base64url")]);
     const [ready, receipt] = events;
     assert(
       events.length === 2 && ready?.type === "ready" && receipt?.type === "message",

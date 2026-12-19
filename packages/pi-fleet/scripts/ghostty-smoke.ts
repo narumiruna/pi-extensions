@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { readdir, realpath } from "node:fs/promises";
 import { GhosttyAdapter } from "../src/ghostty.js";
 import { launchEnvelopeEnvironment } from "../src/launch-envelope.js";
@@ -60,6 +61,7 @@ try {
       parentSessionId,
       launchId,
       kickoffCapability,
+      shutdownKey: randomBytes(32),
       childName: "Pi Fleet Ghostty smoke child",
       acceptsRequests: true,
       ...(process.env.PI_PROVIDER && process.env.PI_MODEL
@@ -103,7 +105,7 @@ try {
     fromCwd: packageDirectory,
     toSessionId: child.sessionId,
     mode: "kickoff",
-    text: `Use session_bus action reply with targetSessionId ${parentSessionId}, replyTo ${kickoffId}, and message smoke-reply. Do not perform any other work.`,
+    text: `Use fleet_send with mode reply, sessionId ${parentSessionId}, replyTo ${kickoffId}, and message smoke-reply. Do not perform any other work.`,
     issuedAt: kickoffIssuedAt,
     expiresAt: kickoffIssuedAt + DEFAULT_MESSAGE_TTL_MS,
     launchId,

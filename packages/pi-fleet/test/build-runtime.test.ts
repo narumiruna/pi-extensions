@@ -72,7 +72,7 @@ for (const terminal of ["tmux", "rex"] as const) {
           vi.stubEnv("REX_SERVER", undefined);
         }
         await withGeneratedRuntime(packageRoot, await loadBuilder(), async (extension) => {
-          const spawn = extension.tools.get("session_spawn")?.definition;
+          const spawn = extension.tools.get("fleet_new")?.definition;
           assert.ok(spawn);
           const confirmations: string[] = [];
           const { ctx } = createMockContext({

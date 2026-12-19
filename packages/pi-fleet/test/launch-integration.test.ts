@@ -12,7 +12,7 @@ import { FleetTransport } from "../src/transport.js";
 
 const posixTest = process.platform === "win32" ? test.skip : test;
 
-posixTest("fake tmux launches a real child endpoint, propagates cwd and launch id, and delivers kickoff", async () => {
+posixTest("fake tmux launches a real child, delivers kickoff, waits for idle, and requests shutdown", async () => {
   const scratch = tmpdir();
   const sampleSocket = join(scratch, "fleet-XXXXXX", "x".repeat(32), `${"x".repeat(24)}.sock`);
   const shortScratch = Buffer.byteLength(sampleSocket) <= MAX_UNIX_SOCKET_PATH_BYTES ? scratch : "/tmp";
@@ -124,6 +124,22 @@ posixTest("fake tmux launches a real child endpoint, propagates cwd and launch i
     );
     assert.equal(JSON.stringify(childEvents).includes("pifleet:v1"), false);
     assert.equal(JSON.stringify(childEvents).includes("kickoff_integration1234"), false);
+    assert.equal((await controller.snapshot()).peers[0]?.idle, false);
+    await assert.rejects(controller.wait(context.ctx, result.sessionId, 100), /timed out/u);
+    const cancel = new AbortController();
+    const cancelled = controller.wait(context.ctx, result.sessionId, 5_000, cancel.signal);
+    cancel.abort();
+    await assert.rejects(cancelled, { name: "AbortError" });
+
+    assert.ok(child);
+    const waiting = controller.wait(context.ctx, result.sessionId, 3_000);
+    child.stdin.write("idle\n");
+    await waiting;
+    assert.equal((await controller.snapshot()).peers[0]?.idle, true);
+    const closed = new Promise((resolve) => child?.once("close", resolve));
+    await controller.kill(context.ctx, result.sessionId);
+    assert.equal(await closed, 0);
+    await assert.rejects(controller.wait(context.ctx, result.sessionId), /unavailable/u);
   } finally {
     await controller.sessionShutdown({ reason: "quit" }, context.ctx);
     if (child && child.exitCode === null) {

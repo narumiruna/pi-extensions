@@ -46,6 +46,10 @@ class SpawnTransport implements FleetTransportPort {
     this.beforeList?.();
     return [...this.peers];
   }
+  async waitForIdle() {
+    assert.fail("unexpected wait");
+  }
+  requestShutdown = vi.fn<FleetTransportPort["requestShutdown"]>(async () => undefined);
   async send(
     _targetSessionId: string,
     message: FleetMessage,
@@ -60,7 +64,7 @@ class SpawnTransport implements FleetTransportPort {
     this.options.peer.acceptsRequests = value;
   }
   get peerDescription() {
-    return { ...this.options.peer, endpointId: "a".repeat(24) };
+    return { ...this.options.peer, idle: true, endpointId: "a".repeat(24) };
   }
 }
 
@@ -94,7 +98,8 @@ function harness(options: { ready?: boolean; launchError?: Error } = {}) {
           ? spawnOptions.environment
           : (launcherEnvironments.at(-1) ?? {});
       pendingPeer = {
-        protocolVersion: 2,
+        protocolVersion: 3,
+        idle: true,
         sessionId: "child-session",
         endpointId: "b".repeat(24),
         name: childEnvironment.PI_FLEET_CHILD_NAME,
@@ -273,6 +278,46 @@ test("spawn auto-creates a group, preserves parent, inherits model, and sends ki
   assert.equal(runtime.launcherCleaned, true);
   assert.equal(mock.sentMessages.length, 0);
   await controller.sessionShutdown({ reason: "quit" }, context.ctx);
+});
+
+test("only a direct child can be stopped, including after a same-session reload without a kickoff", async () => {
+  const { mock, deps, splitCalls, transports } = harness();
+  const parent = new FleetController(mock.pi, deps);
+  const { ctx } = createMockContext({ mode: "tui" });
+  await parent.sessionStart({ reason: "startup" }, ctx);
+  const result = await parent.spawn(ctx, {});
+  const key = splitCalls[0]?.environment.PI_FLEET_SHUTDOWN_KEY;
+  assert.ok(key);
+  assert.ok(!JSON.stringify(result).includes(key));
+  assert.ok(!JSON.stringify(await parent.snapshot()).includes(key));
+  await assert.rejects(parent.kill(ctx, "unrelated"), /only stop a child/u);
+  await assert.rejects(parent.kill(ctx, "test-session"), /only stop a child/u);
+  assert.equal(transports[0]?.requestShutdown.mock.calls.length, 0);
+  await parent.sessionShutdown({ reason: "reload" }, ctx);
+
+  const reloaded = new FleetController(mock.pi, deps);
+  await reloaded.sessionStart({ reason: "reload" }, ctx);
+  await reloaded.kill(ctx, result.sessionId);
+  const [id, control] = transports[1].requestShutdown.mock.calls[0];
+  assert.equal(id, result.sessionId);
+  assert.equal(control.launchId, splitCalls[0]?.environment.PI_FLEET_LAUNCH_ID);
+  assert.equal(control.shutdownKey.toString("base64url"), key);
+  await assert.rejects(reloaded.kill(ctx, result.sessionId), /only stop a child/u);
+  await reloaded.sessionShutdown({ reason: "quit" }, ctx);
+});
+
+test("leaving a group revokes child control even after joining with the same invite", async () => {
+  const { mock, deps } = harness();
+  const parent = new FleetController(mock.pi, deps);
+  const { ctx } = createMockContext({ mode: "tui" });
+  await parent.sessionStart({ reason: "startup" }, ctx);
+  const child = await parent.spawn(ctx, {});
+  const { invite } = await parent.snapshot();
+  assert.ok(invite);
+  await parent.leave(ctx);
+  await parent.joinInvite(ctx, invite, false);
+  await assert.rejects(parent.kill(ctx, child.sessionId), /only stop a child/u);
+  await parent.sessionShutdown({ reason: "quit" }, ctx);
 });
 
 test("spawn reuses an existing group and supports all split directions", async () => {
@@ -574,7 +619,8 @@ test("a concurrent launch failure cannot roll back another launch's automatic gr
         const transport = runtime.transports[0];
         assert.ok(transport);
         transport.peers.push({
-          protocolVersion: 2,
+          protocolVersion: 3,
+          idle: true,
           sessionId: "successful-child",
           endpointId: "c".repeat(24),
           cwd: options.cwd,

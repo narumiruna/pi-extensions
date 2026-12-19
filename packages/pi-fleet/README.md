@@ -9,6 +9,7 @@ Launch another Pi process in a terminal split without replacing the current sess
 - Start a child session with your working directory, model, thinking level, and an optional first task.
 - Invite other sessions running under the same OS user to a private group.
 - Send a notification without starting a model turn, or request one turn with the recipient's permission.
+- Wait for a peer to become idle or stop a child session you started.
 
 ## 📦 Install
 
@@ -56,28 +57,56 @@ It leaves the visible split open instead of closing a potentially useful pane.
 
 ## 🛠️ Tools
 
-### `session_spawn`
+### `fleet_new`
 
-Use `session_spawn` in TUI or RPC mode so Pi can ask for launch confirmation.
+Use `fleet_new` in TUI or RPC mode so Pi can ask for launch confirmation.
 For example, `{ "terminal": "ghostty", "direction": "down", "task": "Review the staged changes" }` pins Ghostty for this launch only.
 
+The result includes the child's `sessionId` and whether it accepted the first task (`kickoffAccepted`).
 Ghostty results retain `ghosttyVersion` for compatibility.
 
-### `session_bus`
+### `fleet_list`
 
-Use `list` to find a live peer, then `send` a notification or a permitted `request`.
-To reply without starting another automatic turn, use `reply` with the original message ID as `replyTo`.
+Call `fleet_list` with `{}` to find live peers in the current group.
+Each peer reports its `sessionId`, whether it is idle (`idle`), and whether it allows incoming requests (`acceptsRequests`).
 
-An accepted acknowledgement means the recipient extension accepted or deduplicated the message, not that the remote agent completed the work.
-If the recipient is busy or rate-limited, wait before retrying.
+### `fleet_send`
 
-### `pi_fleet_debug`
+Pass `sessionId` and `message`. Choose a `mode`:
+
+- `notify` (default): deliver a message without starting a model turn.
+- `request`: start a model turn if the recipient allows requests. New sessions block requests by default.
+- `reply`: include the original message ID as `replyTo`. A reply does not start a model turn. If you supply `replyTo` without a mode, Fleet selects `reply`.
+
+An acknowledgement means the recipient extension accepted or deduplicated the message, not that the remote agent completed the work.
+
+### `fleet_wait`
+
+Pass `sessionId` to wait until the peer is idle with no queued messages. If it is already idle, the call returns immediately.
+The optional `timeoutMs` defaults to 300,000 (five minutes) and accepts integers from 1 to 3,600,000.
+A timeout or loss of the peer connection is an error. Cancelling the wait does not cancel the peer's work.
+
+Idle does not mean the task succeeded. Check the reply or the work itself.
+For example, in codemode:
+
+```js
+const child = await tools.fleet_new({ task: "Review the staged changes and reply with findings." });
+await tools.fleet_wait({ sessionId: child.sessionId });
+```
+
+### `fleet_kill`
+
+Pass `sessionId` to request shutdown of a direct child you launched in this group.
+The child cancels active work and asks Pi to shut down. The result confirms the request, not process exit or terminal pane closure.
+A group invite does not grant shutdown permission. Leaving the group or switching sessions drops this permission, even if you rejoin.
+
+### `fleet_debug`
 
 Start or reload a TUI or RPC session with [Debug mode](#debug-mode) on and allow the tool in Pi's tool list.
-In codemode, call `tools.pi_fleet_debug({})` to check the configured backend, or pass a specific backend such as `{ "terminal": "rex" }`.
+In codemode, call `tools.fleet_debug({})` to check the configured backend, or pass a specific backend such as `{ "terminal": "rex" }`.
 
 The check does not contact Fleet peers or open a split. Ghostty Automation is deliberately left unchecked to avoid a macOS permission prompt.
-A passed check does not guarantee split creation or child readiness. Use `session_bus list` for a live peer list.
+A passed check does not guarantee split creation or child readiness. Use `fleet_list` for a live peer list.
 
 ## 🖥️ Terminal backends
 
@@ -156,7 +185,8 @@ To stop logging, turn **Debug mode** off and reload or close every session that 
 
 - Pi Fleet requires local POSIX Unix sockets. The private runtime directory is the portable access boundary; socket and manifest permissions provide additional protection where supported.
 - The shared group MAC proves possession of the bearer invite, not an individual identity. A trusted invite holder can claim another session ID. Treat session and endpoint labels as collaboration hints, not proof of identity.
-- A copied invite remains reusable. Start a new group to rotate access. The `pifleet:v1` prefix versions the invite separately from the socket protocol. Version 2 rejects version-1 manifests and frames.
+- A copied invite remains reusable. Start a new group to rotate access. The `pifleet:v1` prefix versions the invite separately from the socket protocol. Socket protocol version 3 rejects earlier manifests and frames. Upgrade and reload all collaborating sessions together.
+- Each launch has a separate shutdown key. Fleet uses it to authenticate shutdown requests and responses. It never sends a process signal to a peer-reported PID.
 - Launch variables are for the child only, not supported settings overrides. For Zellij, Herdr, and Rex, they briefly exist in a private self-deleting launcher. Later Pi processes in the Herdr pane do not automatically rejoin. Rex does not receive secrets through `--env`, which it can save with the terminal.
 - A same-user process or another privileged Pi extension is outside the security boundary and may inspect process arguments, private runtime files, memory, or environment. Pi Fleet separates groups but does not sandbox them from the operating-system user.
 

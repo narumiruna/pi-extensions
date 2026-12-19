@@ -187,6 +187,94 @@ posixTest("launch kickoff is accepted once only for the matching launch id", asy
   });
 });
 
+posixTest("shutdown requires the private key, parent session, and matching launch", async () => {
+  await fixture(async (baseDirectory) => {
+    const group = createGroup();
+    const parent = createTransport(group, baseDirectory, "parent");
+    const other = createTransport(group, baseDirectory, "other");
+    const control = { launchId: "launch_child", shutdownKey: Buffer.alloc(32, 19) };
+    let shutdowns = 0;
+    const child = new FleetTransport({
+      group,
+      baseDirectory,
+      peer: {
+        protocolVersion: FLEET_PROTOCOL_VERSION,
+        sessionId: "child",
+        cwd: baseDirectory,
+        pid: process.pid,
+        acceptsRequests: false,
+        launchId: control.launchId,
+      },
+      kickoffCapability: "kickoff",
+      parent: {
+        sessionId: "parent",
+        shutdownKey: control.shutdownKey,
+        onShutdown: () => shutdowns++,
+      },
+      onMessage: () => assert.fail("shutdown is not an agent message"),
+    });
+    const peers = [child, parent, other];
+    try {
+      await Promise.all(peers.map((peer) => peer.start()));
+      const listed = await other.listPeers();
+      assert.ok(!JSON.stringify(listed).includes("shutdownKey"));
+      await assert.rejects(parent.requestShutdown("child", { ...control, shutdownKey: group.secret }));
+      await assert.rejects(other.requestShutdown("child", control));
+      await assert.rejects(parent.requestShutdown("child", { ...control, launchId: "another_launch" }));
+      await assert.rejects(parent.requestShutdown("other", { ...control, shutdownKey: group.secret }));
+      assert.equal(shutdowns, 0);
+      await parent.requestShutdown("child", control);
+      assert.equal(shutdowns, 1);
+    } finally {
+      await Promise.all(peers.map((peer) => peer.stop()));
+    }
+  });
+});
+
+posixTest("waiting polls only the selected live endpoint and cancels on group leave", async () => {
+  await fixture(async (baseDirectory) => {
+    const group = createGroup();
+    const source = createTransport(group, baseDirectory, "source");
+    let idle = false;
+    let probes = 0;
+    const firstProbe = Promise.withResolvers<void>();
+    const nextProbe = Promise.withResolvers<void>();
+    const target = new FleetTransport({
+      group,
+      baseDirectory,
+      peer: {
+        protocolVersion: FLEET_PROTOCOL_VERSION,
+        sessionId: "target",
+        cwd: baseDirectory,
+        pid: process.pid,
+        acceptsRequests: false,
+      },
+      isIdle: () => {
+        probes++;
+        if (probes === 1) firstProbe.resolve();
+        if (probes === 3) nextProbe.resolve();
+        return idle;
+      },
+      onMessage: () => assert.fail("waiting must not initiate a turn"),
+    });
+    try {
+      await Promise.all([source.start(), target.start()]);
+      const waiting = source.waitForIdle("target");
+      await firstProbe.promise;
+      idle = true;
+      await waiting;
+      assert.equal(probes, 2);
+      idle = false;
+      const cancelled = assert.rejects(source.waitForIdle("target"), { name: "AbortError" });
+      await nextProbe.promise;
+      await source.stop();
+      await cancelled;
+    } finally {
+      await Promise.all([source.stop(), target.stop()]);
+    }
+  });
+});
+
 posixTest("failed delivery can be retried without becoming a false duplicate", async () => {
   await fixture(async (baseDirectory) => {
     const group = createGroup(Buffer.alloc(32, 12));

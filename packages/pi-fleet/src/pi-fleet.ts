@@ -31,6 +31,7 @@ export function createPiFleetExtension(dependencies: PiFleetDependencies = {}): 
       await controller.sessionStart(event, ctx);
       if (controller.isDebugEnabled(ctx)) registerFleetDebugTool(pi, controller);
     });
+    pi.on("agent_start", (_event, ctx) => controller.agentStart(ctx));
     pi.on("session_shutdown", async (event, ctx) => {
       await controller.sessionShutdown(event, ctx);
     });

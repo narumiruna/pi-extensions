@@ -65,7 +65,7 @@ test("invite round-trips a 32-byte secret and rejects malformed input", () => {
   assert.throws(() => createGroup(Buffer.alloc(31)), /32 bytes/u);
 });
 
-test("version-2 frames authenticate group, session, endpoint, time, and replay identity", () => {
+test("version-3 frames authenticate group, session, endpoint, time, and replay identity", () => {
   const { group, frame } = signedFrame();
   const replay = new ReplayWindow(8, 60_000);
   assert.deepEqual(
@@ -91,7 +91,7 @@ test("version-2 frames authenticate group, session, endpoint, time, and replay i
   );
   assert.throws(
     () =>
-      verifySignedFrame({ ...frame, version: 1 }, group.secret, {
+      verifySignedFrame({ ...frame, version: 2 }, group.secret, {
         expectedGroupId: group.id,
         expectedTargetSessionId: "receiver",
         expectedTargetEndpointId: RECEIVER_ENDPOINT,

@@ -5,6 +5,7 @@ export const FLEET_LAUNCH_ENV_KEYS = [
   "PI_FLEET_PARENT_SESSION_ID",
   "PI_FLEET_LAUNCH_ID",
   "PI_FLEET_KICKOFF_CAPABILITY",
+  "PI_FLEET_SHUTDOWN_KEY",
   "PI_FLEET_CHILD_NAME",
   "PI_FLEET_ACCEPT_REQUESTS",
   "PI_FLEET_MODEL_PROVIDER",
@@ -12,11 +13,18 @@ export const FLEET_LAUNCH_ENV_KEYS = [
   "PI_FLEET_THINKING",
 ] as const;
 
-export interface FleetLaunchEnvelope {
-  invite: string;
-  parentSessionId: string;
+export interface FleetChildControl {
   launchId: string;
+  shutdownKey: Buffer;
+}
+
+export interface FleetLaunchAuthorization extends FleetChildControl {
+  parentSessionId: string;
   kickoffCapability: string;
+}
+
+export interface FleetLaunchEnvelope extends FleetLaunchAuthorization {
+  invite: string;
   childName?: string;
   acceptsRequests: boolean;
   model?: { provider: string; id: string; thinkingLevel?: FleetThinkingLevel };
@@ -38,6 +46,9 @@ export function consumeLaunchEnvelope(environment: NodeJS.ProcessEnv = process.e
   const parentSessionId = safeId(values.PI_FLEET_PARENT_SESSION_ID, "parent session id");
   const launchId = safeId(values.PI_FLEET_LAUNCH_ID, "launch id");
   const kickoffCapability = safeId(values.PI_FLEET_KICKOFF_CAPABILITY, "kickoff capability");
+  const encoded = values.PI_FLEET_SHUTDOWN_KEY;
+  if (!encoded || !/^[A-Za-z0-9_-]{43}$/u.test(encoded)) throw new Error("Pi Fleet launch shutdown key is invalid");
+  const shutdownKey = Buffer.from(encoded, "base64url");
   const childName = optionalBounded(values.PI_FLEET_CHILD_NAME, "child name", 200);
   const acceptsRequests = parseBoolean(values.PI_FLEET_ACCEPT_REQUESTS);
   const provider = optionalBounded(values.PI_FLEET_MODEL_PROVIDER, "model provider", 200);
@@ -57,6 +68,7 @@ export function consumeLaunchEnvelope(environment: NodeJS.ProcessEnv = process.e
     parentSessionId,
     launchId,
     kickoffCapability,
+    shutdownKey,
     ...(childName ? { childName } : {}),
     acceptsRequests,
     ...(provider && id
@@ -77,6 +89,7 @@ export function launchEnvelopeEnvironment(envelope: FleetLaunchEnvelope): Record
     PI_FLEET_PARENT_SESSION_ID: envelope.parentSessionId,
     PI_FLEET_LAUNCH_ID: envelope.launchId,
     PI_FLEET_KICKOFF_CAPABILITY: envelope.kickoffCapability,
+    PI_FLEET_SHUTDOWN_KEY: envelope.shutdownKey.toString("base64url"),
     PI_FLEET_ACCEPT_REQUESTS: envelope.acceptsRequests ? "1" : "0",
     ...(envelope.childName ? { PI_FLEET_CHILD_NAME: envelope.childName } : {}),
     ...(envelope.model

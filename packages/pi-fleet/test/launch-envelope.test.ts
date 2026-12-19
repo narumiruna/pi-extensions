@@ -9,6 +9,7 @@ function baseEnvironment(): NodeJS.ProcessEnv {
     PI_FLEET_PARENT_SESSION_ID: "parent",
     PI_FLEET_LAUNCH_ID: "launch_12345678",
     PI_FLEET_KICKOFF_CAPABILITY: "kickoff_1234567890abcdef",
+    PI_FLEET_SHUTDOWN_KEY: Buffer.alloc(32, 3).toString("base64url"),
     PI_FLEET_ACCEPT_REQUESTS: "0",
   };
 }
@@ -17,6 +18,12 @@ test("launch envelope requires a parent-only kickoff capability and consumes eve
   const environment = baseEnvironment();
   delete environment.PI_FLEET_KICKOFF_CAPABILITY;
   assert.throws(() => consumeLaunchEnvelope(environment), /kickoff capability/u);
+  assert.deepEqual(environment, {});
+});
+
+test("a malformed shutdown key rejects the launch and consumes the environment", () => {
+  const environment = { ...baseEnvironment(), PI_FLEET_SHUTDOWN_KEY: "invalid" };
+  assert.throws(() => consumeLaunchEnvelope(environment), /shutdown key/u);
   assert.deepEqual(environment, {});
 });
 

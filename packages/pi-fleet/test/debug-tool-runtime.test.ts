@@ -16,7 +16,7 @@ import { test } from "vitest";
 import { createMockContext } from "../../../test/support.js";
 import { fleetDebugFixture } from "./debug-fixture.js";
 
-const name = "pi_fleet_debug";
+const name = "fleet_debug";
 const fauxSpecifier = "@earendil-works/pi-ai/providers/faux";
 
 test.for([
@@ -105,7 +105,7 @@ test.for([
         route === "direct"
           ? fauxToolCall(name, {})
           : fauxToolCall("codemode", {
-              code: 'const result = await tools.pi_fleet_debug({}); text(result.terminal.source + ":" + result.terminal.backend);',
+              code: 'const result = await tools.fleet_debug({}); text(result.terminal.source + ":" + result.terminal.backend);',
             });
       faux.setResponses([fauxAssistantMessage(call), fauxAssistantMessage("done")]);
       await session.prompt("Inspect the local Fleet state");
