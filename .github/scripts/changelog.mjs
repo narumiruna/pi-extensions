@@ -48,7 +48,7 @@ async function sourcePull(source) {
   }
 }
 
-// Changesets requests lines for all packages together. Share each lookup across consumers.
+// Changesets requests lines for all packages together. Share lookups across package summaries.
 const lookups = new Map();
 const pending = [];
 
@@ -88,40 +88,29 @@ function warnLookupFailure() {
   console.warn("Could not load GitHub changelog credits. Using commit links for unresolved changesets.");
 }
 
-async function credits(changesets) {
-  const commits = [...new Set(changesets.map(({ commit }) => commit).filter(Boolean))];
-  const pulls = await Promise.all(commits.map(lookup));
-  const groups = new Map();
-  const fallbacks = [];
-  for (const [index, pull] of pulls.entries()) {
-    if (!pull) {
-      const sha = commits[index];
-      fallbacks.push(`[\`${sha.slice(0, 7)}\`](${repositoryUrl}/commit/${sha})`);
-      continue;
-    }
-    const key = pull.authors.toSorted().join(",");
-    if (!groups.has(key)) groups.set(key, { authors: pull.authors, numbers: new Set() });
-    groups.get(key).numbers.add(pull.number);
-  }
-  const parts = [];
-  for (const { authors, numbers } of groups.values()) {
-    const links = [...numbers].sort((a, b) => a - b).map((n) => `[#${n}](${repositoryUrl}/pull/${n})`);
-    const people = authors.map((login) => `[@${login}](https://github.com/${login})`);
-    parts.push(links.join(", ") + (people.length ? ` by ${people.join(" & ")}` : ""));
-  }
-  if (fallbacks.length) parts.push(fallbacks.join(", "));
-  return parts.length ? ` (${parts.join("; ")})` : "";
+async function credits(commit) {
+  if (!commit) return "";
+  const pull = await lookup(commit);
+  if (!pull) return ` ([\`${commit.slice(0, 7)}\`](${repositoryUrl}/commit/${commit}))`;
+  const link = `[#${pull.number}](${repositoryUrl}/pull/${pull.number})`;
+  const people = pull.authors.map((login) => `[@${login}](https://github.com/${login})`);
+  return ` (${link}${people.length ? ` by ${people.join(" & ")}` : ""})`;
 }
 
 export default {
   async getReleaseLine(changeset) {
     const [first, ...rest] = changeset.summary.split("\n").map((line) => line.trimEnd());
-    return [`- ${first}${await credits([changeset])}`, ...rest.map((line) => (line ? `  ${line}` : ""))].join("\n");
+    const credit = await credits(changeset.commit);
+    return [`- ${first}${credit}`, ...rest.map((line) => (line ? `  ${line}` : ""))].join("\n");
   },
 
-  async getDependencyReleaseLine(changesets, dependencies) {
+  getDependencyReleaseLine(_changesets, dependencies) {
     if (!dependencies.length) return "";
-    const versions = dependencies.map((dep) => `  - ${dep.name}@${dep.newVersion}`);
-    return [`- Updated dependencies${await credits(changesets)}`, ...versions].join("\n");
+    const versions = dependencies.map(({ name, newVersion }) => {
+      const directory = name.split("/").at(-1);
+      const anchor = newVersion.toLowerCase().replace(/[.+]/gu, "");
+      return `  - [${name}@${newVersion}](${repositoryUrl}/blob/main/packages/${directory}/CHANGELOG.md#${anchor})`;
+    });
+    return ["- Updated dependencies", ...versions].join("\n");
   },
 };

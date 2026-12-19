@@ -12,15 +12,15 @@ Versioning uses `PAT_TOKEN` so the generated PR triggers CI. Keep npm trusted-pu
 
 The [Changesets formatter](../.github/scripts/changelog.mjs) uses the `GITHUB_TOKEN` supplied by the
 version action to find the merged PR for each commit that added a changeset. GitHub Releases use
-the same entries as the package changelogs. Existing versions are not rewritten.
+the same entries as the package changelogs. Versioning does not rewrite existing entries.
 
 - Each summary links to its PR and the GitHub accounts of its non-merge commit authors, including
   `Co-authored-by` contributors. Reviews alone do not count. The formatter skips unlinked identities,
   accounts ending in `[bot]`, `Copilot`, and `claude`.
-- Within an update, PRs share a byline only when the contributor lists match, regardless of order.
-  For example: `Updated dependencies (#10, #12 by @alice; #11 by @alice & @bob)`.
-- With no token, a failed query, or no unique merged PR targeting `main`, the formatter links to
-  the commit instead. Uncommitted changesets have no link. A PR without a known contributor has no byline.
+  - With no token, a failed query, or no unique merged PR targeting `main`, the formatter links to
+    the commit instead. Uncommitted changesets have no link. A PR without a known contributor has no byline.
+- An `Updated dependencies` entry links to each internal dependency's new version in that dependency's
+  changelog. Its PR links and bylines stay with the changes they describe.
 
 ## Failures and recovery
 
