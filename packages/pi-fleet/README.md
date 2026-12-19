@@ -84,6 +84,7 @@ An acknowledgement means the recipient extension accepted or deduplicated the me
 
 Pass `sessionId` to wait until the peer is idle with no queued messages. If it is already idle, the call returns immediately.
 The optional `timeoutMs` defaults to 300,000 (five minutes) and accepts integers from 1 to 3,600,000.
+If the peer rate-limits a status check, Fleet retries after the requested delay. The delay counts toward the original timeout.
 A timeout or loss of the peer connection is an error. Cancelling the wait does not cancel the peer's work.
 
 Idle does not mean the task succeeded. Check the reply or the work itself.

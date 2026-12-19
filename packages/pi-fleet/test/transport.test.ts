@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import { chmod, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createConnection, createServer, type Server, type Socket } from "node:net";
 import { join } from "node:path";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 import {
   createGroup,
   createSignedEndpointManifest,
   DEFAULT_MESSAGE_TTL_MS,
+  FixedWindowRateLimiter,
   FLEET_PROTOCOL_VERSION,
   type FleetGroup,
   type FleetMessage,
@@ -270,6 +271,34 @@ posixTest("waiting polls only the selected live endpoint and cancels on group le
       await source.stop();
       await cancelled;
     } finally {
+      await Promise.all([source.stop(), target.stop()]);
+    }
+  });
+});
+
+posixTest("idle probes respect the peer's retry delay and the caller's deadline", async () => {
+  await fixture(async (baseDirectory) => {
+    const group = createGroup();
+    const source = createTransport(group, baseDirectory, "source");
+    const target = createTransport(group, baseDirectory, "target");
+    const accept = vi.spyOn(FixedWindowRateLimiter.prototype, "accept");
+    const retryAfter = vi.spyOn(FixedWindowRateLimiter.prototype, "retryAfterMs");
+    try {
+      await Promise.all([source.start(), target.start()]);
+      accept.mockReturnValueOnce(false);
+      retryAfter.mockReturnValueOnce(150);
+      const started = performance.now();
+      await source.waitForIdle("target", AbortSignal.timeout(2_000));
+      assert.ok(performance.now() - started >= 145);
+      assert.equal(retryAfter.mock.calls.length, 1);
+
+      accept.mockReturnValueOnce(false);
+      retryAfter.mockReturnValueOnce(60_000);
+      await assert.rejects(source.waitForIdle("target", AbortSignal.timeout(100)), { name: "AbortError" });
+      assert.equal(retryAfter.mock.calls.length, 2);
+    } finally {
+      accept.mockRestore();
+      retryAfter.mockRestore();
       await Promise.all([source.stop(), target.stop()]);
     }
   });

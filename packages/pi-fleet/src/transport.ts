@@ -325,10 +325,16 @@ export class FleetTransport {
     let interval = 100;
     while (true) {
       const { payload } = await this.request(record, { kind: "describe" }, operation);
-      if (payload.kind !== "description") throw new Error("Pi Fleet peer could not report its idle state");
-      assertDescriptionMatchesManifest(payload.peer, record);
-      if (payload.peer.idle) return;
-      await sleep(interval, undefined, { signal: operation });
+      let delay = interval;
+      if (payload.kind === "description") {
+        assertDescriptionMatchesManifest(payload.peer, record);
+        if (payload.peer.idle) return;
+      } else if (payload.kind === "ack" && payload.status === "busy" && payload.code === "rate_limited") {
+        delay = payload.retryAfterMs ?? interval;
+      } else {
+        throw new Error("Pi Fleet peer could not report its idle state");
+      }
+      await sleep(delay, undefined, { signal: operation });
       interval = Math.min(MAX_WAIT_POLL_MS, interval * 2);
     }
   }
