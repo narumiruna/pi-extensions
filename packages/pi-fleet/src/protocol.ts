@@ -63,12 +63,7 @@ export type FleetLocalPeerDescription = Omit<FleetPeerDescription, "endpointId">
 export type FleetAckStatus = "accepted" | "duplicate" | "rejected" | "busy";
 
 export type FleetAckCode =
-  | "delivery_failed"
-  | "kickoff_consumed"
-  | "launch_mismatch"
-  | "rate_limited"
-  | "requests_disabled"
-  | "target_busy";
+  "delivery_failed" | "kickoff_consumed" | "launch_mismatch" | "rate_limited" | "requests_disabled" | "target_busy";
 
 export interface FleetAckPayload {
   kind: "ack";

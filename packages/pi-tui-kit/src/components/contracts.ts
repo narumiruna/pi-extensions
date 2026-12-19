@@ -54,8 +54,7 @@ export interface MenuScreenComponent extends Component {
 }
 
 export type MenuChangeResponse<ScreenId extends string> =
-  | boolean
-  | { accepted: boolean; transition: MenuTransition<ScreenId> };
+  boolean | { accepted: boolean; transition: MenuTransition<ScreenId> };
 
 export interface MenuScreenComponentOptions<ScreenId extends string, ActionId extends string> {
   screen: MenuScreen<ScreenId, ActionId>;

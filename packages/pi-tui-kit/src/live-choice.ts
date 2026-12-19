@@ -444,8 +444,7 @@ function lowercaseInitial(value: string | undefined): string | undefined {
 }
 
 type RpcRow<Item extends LiveChoiceItem> =
-  | { kind: "item"; label: string; item: Item }
-  | { kind: "exit"; label: string };
+  { kind: "item"; label: string; item: Item } | { kind: "exit"; label: string };
 
 function rpcRows<Item extends LiveChoiceItem, ShortcutId extends string, Context extends MenuContext>(
   options: RunLiveChoiceOptions<Item, ShortcutId, Context>,

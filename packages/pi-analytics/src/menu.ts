@@ -6,8 +6,7 @@ import type { AnalyticsSnapshot, SkillStats, TimeRange, TimeRangeId, ToolStats }
 import { resolveTimeRange } from "./storage/queries.js";
 
 export type AnalyticsLoadResult =
-  | { kind: "ready"; snapshot: AnalyticsSnapshot }
-  | { kind: "unavailable"; message: string };
+  { kind: "ready"; snapshot: AnalyticsSnapshot } | { kind: "unavailable"; message: string };
 
 export interface AnalyticsMenuDataSource {
   path: string;

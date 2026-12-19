@@ -11,9 +11,7 @@ export interface PreviewMenuItem<Value extends string> {
 }
 
 export type PreviewMenuResult<Value extends string> =
-  | { kind: "selected"; value: Value }
-  | { kind: "cancelled" }
-  | { kind: "closed" };
+  { kind: "selected"; value: Value } | { kind: "cancelled" } | { kind: "closed" };
 
 export async function showPreviewActionMenu<Value extends string>(
   ctx: ExtensionCommandContext,

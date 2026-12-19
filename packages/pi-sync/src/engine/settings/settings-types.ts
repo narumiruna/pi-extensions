@@ -48,9 +48,7 @@ export interface WebDavStorageConnectionSettings {
 }
 
 export type StorageConnectionSettings =
-  | S3StorageConnectionSettings
-  | GitStorageConnectionSettings
-  | WebDavStorageConnectionSettings;
+  S3StorageConnectionSettings | GitStorageConnectionSettings | WebDavStorageConnectionSettings;
 
 export interface CommonSyncSetupStorageSettings {
   connection: string;
@@ -74,9 +72,7 @@ export interface WebDavSyncSetupStorageSettings extends CommonSyncSetupStorageSe
 }
 
 export type SyncSetupStorageSettings =
-  | S3SyncSetupStorageSettings
-  | GitSyncSetupStorageSettings
-  | WebDavSyncSetupStorageSettings;
+  S3SyncSetupStorageSettings | GitSyncSetupStorageSettings | WebDavSyncSetupStorageSettings;
 
 export interface LifecycleSettings {
   onStartup?: StartupAction;

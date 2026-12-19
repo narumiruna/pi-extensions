@@ -183,8 +183,7 @@ const SendParameters = Type.Object(
 type SendArguments = Static<typeof SendParameters>;
 
 type MainSendSelection =
-  | { kind: "request"; recipient: string; message: string }
-  | { kind: "response"; requestId: string; message: string };
+  { kind: "request"; recipient: string; message: string } | { kind: "response"; requestId: string; message: string };
 
 export interface SubagentToolsDependencies extends RuntimeDependencies {
   createBroker?: (onMessage: (message: BrokerInboundMessage) => void) => MessageBroker;

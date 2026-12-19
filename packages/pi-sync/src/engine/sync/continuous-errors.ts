@@ -1,15 +1,7 @@
 import { SyncBackendConflictError } from "../backends/sync-backend.js";
 
 export type ContinuousErrorKind =
-  | "transient"
-  | "contention"
-  | "stale"
-  | "authentication"
-  | "storage"
-  | "unsafe"
-  | "model"
-  | "budget"
-  | "unknown";
+  "transient" | "contention" | "stale" | "authentication" | "storage" | "unsafe" | "model" | "budget" | "unknown";
 
 export class ContinuousError extends Error {
   constructor(

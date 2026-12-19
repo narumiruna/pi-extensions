@@ -89,27 +89,30 @@
     "esbuild": "0.28.2"
   },
   "devDependencies": {
-    "@babel/parser": "8.1.5",
-    "@biomejs/biome": "2.6.10",
-    "@changesets/cli": "3.1.0",
+    "@babel/parser": "8.1.8",
+    "@biomejs/biome": "2.6.11",
+    "@changesets/cli": "3.2.0",
     "@csstools/css-tokenizer": "4.0.3",
-    "@earendil-works/chord": "1.9.0",
-    "@earendil-works/pi-agent-core": "1.9.0",
-    "@earendil-works/pi-ai": "1.9.0",
-    "@earendil-works/pi-coding-agent": "1.9.0",
-    "@earendil-works/pi-durable": "1.9.0",
-    "@earendil-works/pi-tui": "1.9.0",
-    "@types/node": "^26.6.11",
+    "@earendil-works/chord": "1.10.0",
+    "@earendil-works/pi-agent-core": "1.10.0",
+    "@earendil-works/pi-ai": "1.10.0",
+    "@earendil-works/pi-coding-agent": "1.10.0",
+    "@earendil-works/pi-durable": "1.10.0",
+    "@earendil-works/pi-tui": "1.10.0",
+    "@types/node": "^26.6.12",
     "@types/semver": "^7.8.0",
     "concurrently": "^10.1.0",
     "npm-check-updates": "23.1.1",
     "semver": "7.8.6",
     "tsc-rs": "0.8.0",
-    "typebox": "^1.4.8",
+    "typebox": "^1.4.9",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
   },
   "overrides": {
+    "@earendil-works/pi-coding-agent": {
+      "semver@7.8.5": "$semver"
+    },
     "agentfs-sdk": {
       "@tursodatabase/database": "0.8.4",
       "@tursodatabase/database-common": "0.8.4"

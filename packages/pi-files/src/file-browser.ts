@@ -5,8 +5,7 @@ interface IndexedProjectFile {
 }
 
 export type ProjectBrowserItem =
-  | { kind: "directory"; path: string; label: string }
-  | { kind: "file"; path: string; label: string };
+  { kind: "directory"; path: string; label: string } | { kind: "file"; path: string; label: string };
 
 export class ProjectFileBrowser {
   private readonly files: readonly IndexedProjectFile[];

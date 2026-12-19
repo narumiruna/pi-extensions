@@ -7,8 +7,7 @@ export const OAUTH_CREDENTIAL_READINESS_CHANNEL = "oauth:credential-readiness:v1
 export type StoredCredentialReader = (providerId: string) => unknown;
 
 export type OAuthCredentialCandidates =
-  | { ok: true; candidates: readonly OAuthCredential[]; offeredCount?: number }
-  | { ok: false };
+  { ok: true; candidates: readonly OAuthCredential[]; offeredCount?: number } | { ok: false };
 
 export type OAuthCredentialCandidateReader = {
   (ctx: ExtensionContext, providerId: string): OAuthCredentialCandidates | Promise<OAuthCredentialCandidates>;

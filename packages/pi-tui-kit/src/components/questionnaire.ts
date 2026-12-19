@@ -27,8 +27,7 @@ type EditorFactory = NonNullable<ReturnType<ExtensionUIContext["getEditorCompone
 const BRACKETED_PASTE_START = "\u001b[200~";
 
 export type QuestionnaireInteractionValue<QuestionId extends string> =
-  | { kind: "submitted"; answers: QuestionnaireAnswer<QuestionId>[] }
-  | { kind: "closed"; reason: MenuCloseReason };
+  { kind: "submitted"; answers: QuestionnaireAnswer<QuestionId>[] } | { kind: "closed"; reason: MenuCloseReason };
 
 export interface QuestionnaireComponentOptions<QuestionId extends string> {
   questions: readonly QuestionnaireQuestion<QuestionId>[];

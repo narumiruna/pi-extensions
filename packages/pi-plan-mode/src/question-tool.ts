@@ -28,12 +28,7 @@ export type PlanModeQuestionAnswer = {
 };
 
 type PlanModeQuestionReason =
-  | "cancelled"
-  | "ui_unavailable"
-  | "plan_mode_inactive"
-  | "invalid_input"
-  | "discussion_requested"
-  | "questions_paused";
+  "cancelled" | "ui_unavailable" | "plan_mode_inactive" | "invalid_input" | "discussion_requested" | "questions_paused";
 
 type PlanModeQuestionDetails = {
   cancelled: boolean;

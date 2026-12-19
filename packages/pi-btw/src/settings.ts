@@ -36,9 +36,7 @@ export interface BtwSettings {
 }
 
 export type BtwSettingsLoadResult =
-  | { kind: "missing" }
-  | { kind: "invalid"; reason: string }
-  | { kind: "loaded"; settings: BtwSettings };
+  { kind: "missing" } | { kind: "invalid"; reason: string } | { kind: "loaded"; settings: BtwSettings };
 
 export interface BtwSettingsPatch {
   keybindings?: BtwKeybindingOverrides;

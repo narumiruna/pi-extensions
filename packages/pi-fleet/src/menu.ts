@@ -38,15 +38,7 @@ type Screen =
   | "help"
   | "leave";
 type Action =
-  | "spawn"
-  | "start"
-  | "join"
-  | "send"
-  | "setTerminal"
-  | "setConfirmation"
-  | "setDebug"
-  | "setPolicy"
-  | "leave";
+  "spawn" | "start" | "join" | "send" | "setTerminal" | "setConfirmation" | "setDebug" | "setPolicy" | "leave";
 
 const DIRECTION_OPTIONS = ["Right", "Down", "Left", "Up"] as const;
 

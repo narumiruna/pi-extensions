@@ -21,8 +21,7 @@ export interface FileContextMenuState {
 type ReviewState = Pick<FileContextMenuState, "quotes">;
 
 export type FileContextMenuRemovalResult =
-  | { kind: "removed"; quote: FileContextMenuQuote; remaining: number }
-  | { kind: "missing" };
+  { kind: "removed"; quote: FileContextMenuQuote; remaining: number } | { kind: "missing" };
 
 export interface FileContextMenuOptions {
   signal: AbortSignal;

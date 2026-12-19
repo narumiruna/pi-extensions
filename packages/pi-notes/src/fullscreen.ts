@@ -13,9 +13,7 @@ interface FullscreenInteractionDependencies {
 }
 
 type FullscreenOutcome<Value> =
-  | { kind: "completed"; value: Value }
-  | { kind: "stale" }
-  | { kind: "error"; error: unknown };
+  { kind: "completed"; value: Value } | { kind: "stale" } | { kind: "error"; error: unknown };
 
 export async function runFullscreenInteraction<Value>(
   ctx: ExtensionCommandContext,

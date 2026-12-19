@@ -2,13 +2,7 @@ export type TriggerSource = "interactive" | "rpc" | "extension" | "unknown";
 export type RunOutcome = "success" | "recovered_success" | "error" | "aborted" | "length" | "interrupted";
 export type GenerationOutcome = "pending" | "stop" | "tool_use" | "error" | "aborted" | "length" | "interrupted";
 export type ProviderErrorCategory =
-  | "dns"
-  | "timeout"
-  | "connection_refused"
-  | "connection_reset"
-  | "tls"
-  | "network_other"
-  | "provider_other";
+  "dns" | "timeout" | "connection_refused" | "connection_reset" | "tls" | "network_other" | "provider_other";
 
 export interface ModelIdentity {
   provider: string;

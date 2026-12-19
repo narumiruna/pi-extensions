@@ -5,10 +5,7 @@ import { sameSnapshotSelection } from "../sync/sync-policy.js";
 export const HISTORY_PREVIEW_LIMIT = 20;
 
 export type PublicationCapability =
-  | "read-check-write-verify"
-  | "conditional-required"
-  | "atomic-conditional"
-  | "lease-protected";
+  "read-check-write-verify" | "conditional-required" | "atomic-conditional" | "lease-protected";
 
 export interface RemoteHead {
   snapshotRef: string;

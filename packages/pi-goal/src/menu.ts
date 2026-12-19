@@ -41,13 +41,7 @@ export interface GoalMenuState {
 
 type ShowSettings = (ctx: ExtensionCommandContext, target?: "automatic") => Promise<void>;
 type GoalMenuScreen =
-  | "main"
-  | "start-budget"
-  | "start-custom-budget"
-  | "increase-budget"
-  | "safety"
-  | "status"
-  | "help";
+  "main" | "start-budget" | "start-custom-budget" | "increase-budget" | "safety" | "status" | "help";
 type GoalMenuAction =
   | "start"
   | "start-with-budget"

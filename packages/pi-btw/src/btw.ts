@@ -442,9 +442,7 @@ async function loadSettingsForCommand(ctx: ExtensionCommandContext): Promise<Btw
 }
 
 type ModelResolutionOutcome =
-  | { kind: "cancelled" }
-  | { kind: "unavailable" }
-  | { kind: "selected"; selected: ResolvedBtwModel };
+  { kind: "cancelled" } | { kind: "unavailable" } | { kind: "selected"; selected: ResolvedBtwModel };
 
 async function resolveBtwModelForCommand(
   settings: BtwSettings,
