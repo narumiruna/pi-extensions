@@ -245,7 +245,7 @@ export function usage() {
     "Startup includes reload and session replacement. New shutdown actions run only on quit, with or without sessions. They do not add sessions.",
     "New automatic transfers require an accepted baseline and matching selection. Publishing requires verified conditional writes or a lease. Sync may upload, replace or delete selected files. No automatic resource reload.",
     "If another Pi blocks local writes, startup can retry once at an idle event within 30 seconds of deferral. Closing a window alone does not trigger a retry. Opening /sync cancels the wait.",
-    "Manual Sync never queues approval. Close other Pi windows and review /sync diff before retrying. Keep journals and backups after interrupted writes. Off does not disable file protection or required recovery.",
+    "Manual Sync never queues approval. Close the other Pi windows, then retry Sync in /sync to review a fresh plan. Keep journals and backups after interrupted writes. Off does not disable file protection or required recovery.",
     "Selecting a startup or shutdown action saves immediately and converts both actions for a legacy setup. A legacy shutdown push requires sessions and can also run on new, resume or fork, but not reload. Older clients cannot read any setup after the settings file upgrades to version 10.",
     "Autonomous sync and Continuous sync are retired. Saved flags no longer transfer files or call a model. Use Sync now to review a transfer.",
     "Settings: open /sync → Settings to review sync setups and storage connections. Use /sync init or edit pi-sync.json in the Pi agent directory for manual setup. Version 1 and version 2 settings are unsupported and are never rewritten.",

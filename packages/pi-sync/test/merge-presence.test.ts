@@ -59,7 +59,7 @@ for (const auto of [false, true])
             if (apply && peer) {
               await assert.rejects(f.run(auto), (error: unknown) => {
                 if (auto) assert.ok(error instanceof AutomaticStop && error.kind === "waiting");
-                else assert.match(String(error), /Another Pi process.*Close.*\/sync diff/u);
+                else assert.match(String(error), /Another Pi process.*Close.*retry.*in \/sync/u);
                 return true;
               });
               await f.untouched();
@@ -90,7 +90,7 @@ for (const alreadyOpen of [false, true])
       configureEngineHost({ ...engineHost(), hasOtherProcess: async () => busy, review });
       await assert.rejects(
         syncBoth(f.ctx, { ...mergeOptions, yes: false, onCommit: f.commits }, () => f.backend),
-        /Another Pi process.*Close.*\/sync diff/u,
+        /Another Pi process.*Close.*retry.*in \/sync/u,
       );
       assert.equal(review.mock.calls.length, alreadyOpen ? 0 : 1);
       await f.untouched();
@@ -176,7 +176,7 @@ for (const auto of [false, true])
       const probe = vi.fn(async () => f.publication.mock.calls.length > 0);
       configureEngineHost({ ...engineHost(), hasOtherProcess: probe });
       f.publication.mockRejectedValueOnce(new SyncBackendConflictError("head advanced"));
-      await assert.rejects(f.run(auto), auto ? /Remote changed before commit/ : /Another Pi process.*\/sync diff/u);
+      await assert.rejects(f.run(auto), auto ? /Remote changed before commit/ : /Another Pi process.*retry/u);
       assert.equal(probe.mock.calls.length, auto ? 1 : 2);
       assert.equal(f.publication.mock.calls.length, 1);
       assert.equal(f.commits.mock.calls.length, 0);

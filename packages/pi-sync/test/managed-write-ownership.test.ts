@@ -33,8 +33,8 @@ test("a peer blocks Pull before a backup or transaction is created", async () =>
   assert.equal(refusals.length, 1);
   assert.equal(refusals[0]?.notifyType, "error");
   const message = String(refusals[0]?.message);
-  assert.match(message, /Another Pi process uses this agent directory.*Close.*\/sync diff/u);
-  assert.doesNotMatch(message, /Settings|outcome is not verified|Local backup:/u);
+  assert.match(message, /Another Pi process uses this agent directory.*Close.*retry.*in \/sync/u);
+  assert.doesNotMatch(message, /Settings|\/sync diff|outcome is not verified|Local backup:/u);
   assert.equal(fixture.storage.requests.length, requests);
   await assert.rejects(fs.access(path.join(state, "backups")), { code: "ENOENT" });
   await assert.rejects(fs.access(path.join(state, "transactions")), { code: "ENOENT" });

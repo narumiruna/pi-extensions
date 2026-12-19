@@ -32,7 +32,7 @@ export class SyncPeerError extends Error {
   constructor(readonly stage: "preflight" | "write") {
     const next =
       stage === "preflight"
-        ? "Close the other Pi windows, then review /sync diff before retrying."
+        ? "Close the other Pi windows, then retry the same action in /sync."
         : "Close the other Pi windows and keep any journals and backups for recovery.";
     super(`Another Pi process uses this agent directory. ${next}`);
   }

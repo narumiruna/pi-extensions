@@ -210,6 +210,11 @@ test("pull and Sync now report structured both-changed decisions without mutatio
         (error: unknown) => {
           assert.ok(error instanceof SyncDecisionRequiredError);
           assert.equal(error.decision.kind, "both-changed");
+          assert.doesNotMatch(error.message, /\/sync diff|--force/u);
+          assert.match(
+            error.message,
+            operation === pull ? /choose Sync to review a merge/u : /combine the edits manually/u,
+          );
           assert.deepEqual(error.decision.directions, ["push", "pull"]);
           assert.match(error.decision.review, /Different: settings\.json/u);
           return true;

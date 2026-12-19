@@ -587,7 +587,7 @@ export async function pull(
       localChanged,
       remoteChanged,
       directMessage:
-        "Both local and remote changed since last sync. Run /sync diff, then choose /sync pull --force or /sync push --force.",
+        "Both local and remote changed since last sync. To keep changes from both sides, open /sync and choose Sync to review a merge. A forced Pull replaces local changes; a forced Push replaces remote changes.",
     });
   }
 
