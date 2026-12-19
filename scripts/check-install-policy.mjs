@@ -4,7 +4,7 @@ import path from "node:path";
 import { npmInvocation } from "./npm-invocation.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
-const expectedNpm = "11.20.0";
+const expectedNpm = "11.21.3";
 const expectedConfig = {
   "strict-allow-scripts": "true",
   "min-release-age": "3",
