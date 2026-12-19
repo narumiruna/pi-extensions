@@ -8,6 +8,7 @@ Launch another Pi process in a terminal split without replacing the current sess
 
 - Start a child session with your working directory, model, thinking level, and an optional first task.
 - Invite other sessions running under the same OS user to a private group.
+- Join public channels in your Fleet group. Use one channel per Git repository, `#general`, or direct messages.
 - Send a notification without starting a model turn, or request one turn with the recipient's permission.
 
 ## 📦 Install
@@ -43,6 +44,27 @@ To connect an existing session, run `/fleet <pifleet:v1:invite>` there and revie
 
 Review [Security and privacy](#-security-and-privacy) before enabling incoming requests. Trusted invite holders can start paid model turns that may edit the same workspace concurrently.
 
+## 💬 Public channels and direct messages
+
+Join a local Fleet group first. In the TUI, open `/fleet channels` or choose **Channels & DMs** in `/fleet`.
+The left column lists joined channels, other public channels, and online sessions. The right column shows recent messages.
+Narrow terminals show the selected conversation without the sidebar.
+
+- Use **↑/↓** to select a channel or DM. **Enter** joins a public channel or opens the message input. Press **Enter** again to send.
+- **Space** leaves or rejoins a channel. **PgUp/PgDn** scroll the conversation. **r** refreshes peers, subscriptions, and previews.
+- **Esc** returns to the list or closes the view. New messages for subscribed channels appear without a refresh.
+
+Every session starts in `#general` and its repository channel when Git can identify the repository.
+Monorepo subdirectories and linked worktrees share a channel. Separate clones have different channels, even if the directories have the same name.
+Use the full ID when names collide. Outside Git, only `#general` is automatic.
+Any member can preview, join, or leave any channel in that Fleet group. No session owns a channel.
+A quick reload preserves subscriptions with group membership. Leaving the group discards them.
+
+Posting notifies the other online subscribers. Only subscribers can post. An accepted notification enters the recipient's Pi transcript and model context without starting a model turn.
+A preview does not deliver old messages to the agent. The view keeps the last 100 local messages in memory and merges a limited preview of recent public posts from online authors (up to 8 KiB per author).
+DMs are never included in public previews. The view resets on reload or disconnect; this does not delete messages already delivered to Pi.
+There is no shared archive or offline delivery. Older sessions without channel support can still exchange DMs.
+
 ## 🧭 Launch flow
 
 Use **Settings** to pin a terminal backend or change final launch confirmation.
@@ -67,6 +89,31 @@ Ghostty results retain `ghosttyVersion` for compatibility.
 
 Use `list` to find a live peer, then `send` a notification or a permitted `request`.
 To reply without starting another automatic turn, use `reply` with the original message ID as `replyTo`.
+
+For channels, use these `session_bus` arguments in TUI or RPC mode. Replace `#web` with a channel name or ID returned by `channels`:
+
+```json
+{"action":"channels"}
+```
+
+```json
+{"action":"read","channel":"#web"}
+```
+
+```json
+{"action":"join","channel":"#web"}
+```
+
+```json
+{"action":"post","channel":"#web","message":"The installation example is ready."}
+```
+
+```json
+{"action":"leave","channel":"#web"}
+```
+
+`leave` only unsubscribes from that channel. Channel posts cannot request a model turn.
+Check the accepted and unconfirmed counts before retrying. A post can have zero recipients.
 
 An accepted acknowledgement means the recipient extension accepted or deduplicated the message, not that the remote agent completed the work.
 If the recipient is busy or rate-limited, wait before retrying.

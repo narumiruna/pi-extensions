@@ -6,6 +6,7 @@ import { test } from "vitest";
 import {
   createGroup,
   createSignedEndpointManifest,
+  createSignedFrame,
   DEFAULT_MESSAGE_TTL_MS,
   FLEET_PROTOCOL_VERSION,
   type FleetGroup,
@@ -551,6 +552,65 @@ posixTest("global and per-sender limits return structured retry information", as
     assert.equal(globallyLimited?.code, "rate_limited");
     assert.equal((globallyLimited?.retryAfterMs ?? 0) > 0, true);
     await Promise.all([receiver.stop(), ...senders.map((sender) => sender.stop())]);
+  });
+});
+
+posixTest("channel discovery retries a strict v2 endpoint without removing its manifest", async () => {
+  await fixture(async (baseDirectory) => {
+    const group = createGroup();
+    const source = createTransport(group, baseDirectory, "new");
+    await source.start();
+    const directory = source.endpointManifest?.directory;
+    assert.ok(directory);
+    const endpointId = "e".repeat(24);
+    const server = await createBlackhole(directory, group, endpointId, "legacy");
+    const probes: boolean[] = [];
+    server.on("connection", (socket) =>
+      socket.once("data", (data) => {
+        const request = JSON.parse(String(data));
+        probes.push(!!request.payload.channels);
+        if (request.payload.channels) {
+          socket.destroy();
+          return;
+        }
+        const response = createSignedFrame(
+          {
+            groupId: group.id,
+            requestId: request.requestId,
+            targetSessionId: request.senderSessionId,
+            targetEndpointId: request.senderEndpointId,
+            senderSessionId: "legacy",
+            senderEndpointId: endpointId,
+            issuedAt: Date.now(),
+            nonce: "legacy_reply",
+            payload: {
+              kind: "description",
+              peer: {
+                protocolVersion: 2,
+                sessionId: "legacy",
+                endpointId,
+                pid: process.pid,
+                cwd: "/tmp/legacy",
+                acceptsRequests: false,
+              },
+            },
+          },
+          group.secret,
+        );
+        socket.end(`${JSON.stringify(response)}\n`);
+      }),
+    );
+    try {
+      const report = await source.discover(undefined, undefined, true);
+      assert.deepEqual(probes, [true, false]);
+      assert.deepEqual(report.issues, []);
+      assert.equal(report.peers[0]?.sessionId, "legacy");
+      assert.equal(report.peers[0]?.channels, undefined);
+      await stat(createEndpointPaths(directory, endpointId).manifestPath);
+    } finally {
+      await source.stop();
+      await closeServer(server);
+    }
   });
 });
 

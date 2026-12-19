@@ -12,6 +12,7 @@ export interface FleetMenuState extends FleetSnapshot, FleetSettingsState {
 }
 
 export interface FleetMenuSource {
+  openChannels?(signal: AbortSignal): Promise<void>;
   snapshot(signal?: AbortSignal): Promise<FleetMenuState>;
   spawn(ctx: ExtensionCommandContext, input: SpawnSessionInput, signal?: AbortSignal): Promise<void>;
   start(ctx: ExtensionCommandContext, signal?: AbortSignal): Promise<void>;
@@ -38,7 +39,16 @@ type Screen =
   | "help"
   | "leave";
 type Action =
-  "spawn" | "start" | "join" | "send" | "setTerminal" | "setConfirmation" | "setDebug" | "setPolicy" | "leave";
+  | "spawn"
+  | "start"
+  | "join"
+  | "channels"
+  | "send"
+  | "setTerminal"
+  | "setConfirmation"
+  | "setDebug"
+  | "setPolicy"
+  | "leave";
 
 const DIRECTION_OPTIONS = ["Right", "Down", "Left", "Up"] as const;
 
@@ -47,7 +57,7 @@ export function createFleetMenu(source: FleetMenuSource) {
   const menu: MenuDefinition<FleetMenuState, Screen, Action> = {
     start: "main",
     screens: {
-      main: ({ state }) => mainScreen(state),
+      main: ({ state }) => mainScreen(state, !!source.openChannels),
       join: () => ({
         kind: "input",
         title: "Join Pi Fleet",
@@ -240,6 +250,10 @@ export function createFleetMenu(source: FleetMenuSource) {
         await source.join(ctx, value, signal);
         return { kind: "to", screen: "main" };
       },
+      channels: async ({ signal }) => {
+        await source.openChannels?.(signal);
+        return { kind: "stay" };
+      },
       send: async ({ ctx, signal, state }) => {
         if (state.peers.length === 0) {
           return { kind: "rejected", error: new Error("No other live Pi Fleet sessions") };
@@ -377,7 +391,7 @@ function settingsMenuItem(state: FleetMenuState) {
     : { id: "settings", label: "Settings", to: "settings" as const };
 }
 
-function mainScreen(state: FleetMenuState) {
+function mainScreen(state: FleetMenuState, channels: boolean) {
   if (!state.connected) {
     return {
       kind: "actions" as const,
@@ -413,6 +427,7 @@ function mainScreen(state: FleetMenuState) {
         action: "spawn" as const,
         busyLabel: "Launching",
       },
+      ...(channels ? [{ id: "channels", label: "Channels & DMs", action: "channels" as const }] : []),
       { id: "send", label: "Send message", action: "send" as const },
       { id: "sessions", label: "Sessions", to: "sessions" as const },
       { id: "invite", label: "Invite another session", to: "invite" as const },
