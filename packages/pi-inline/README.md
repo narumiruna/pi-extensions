@@ -81,6 +81,23 @@ their positions.
 
 Turn off Pi's **Copy on select** to keep the highlight and copy manually.
 
+### Ask your agent to use `[[badges]]` (optional)
+
+`pi-inline` displays `[[label]]` as a badge without changing the system prompt.
+You can type badges yourself. If you want your agent to use them in replies,
+send it a request like this:
+
+```text
+Add this rule to APPEND_SYSTEM.md in my Pi agent directory if it isn't already there.
+Create the file if needed and keep my existing instructions.
+
+Use [[label]] for short status badges in replies, such as [[Done]] or [[Blocked]].
+```
+
+Run `/reload` after the edit. The default file is `~/.pi/agent/APPEND_SYSTEM.md`.
+If a trusted project has its own `.pi/APPEND_SYSTEM.md`, Pi uses that file
+instead of your personal one.
+
 ## 💬 Commands
 
 Run `/inline` with no arguments in the terminal UI to open the settings menu.
@@ -136,8 +153,8 @@ exclude `node_modules` and symbolic links. External PNG, JPEG, GIF, and WebP
 links can be opened but not previewed. The extension does not add preview
 contents to model context or stored messages.
 
-`pi-inline` does not change the system prompt. Updating the extension does not
-remove hints from earlier requests or stored session history.
+Updating the extension does not remove formatting hints from earlier requests
+or stored session history.
 
 ## 🚧 Limitations
 
