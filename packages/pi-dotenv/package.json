@@ -32,8 +32,8 @@
     "@earendil-works/pi-coding-agent": "*"
   },
   "devDependencies": {
-    "@earendil-works/pi-coding-agent": "1.9.0",
-    "@types/node": "26.6.11",
+    "@earendil-works/pi-coding-agent": "1.10.0",
+    "@types/node": "26.6.12",
     "typescript": "7.0.2"
   },
   "repository": {

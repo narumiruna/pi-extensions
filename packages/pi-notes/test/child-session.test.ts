@@ -95,7 +95,10 @@ test("embedded AgentSession streams, invokes scoped current-note tools, persists
   try {
     assert.equal(child.resumed, false);
     assert.deepEqual(child.session.getActiveToolNames(), CHILD_TOOL_NAMES);
-    assert.equal(child.session.systemPrompt, expectedSystemPrompt(storage.paths.notes));
+    assert.equal(
+      child.session.systemPrompt,
+      expectedSystemPrompt(storage.paths.notes, `${model.name} (id: ${model.id}, provider: ${model.provider})`),
+    );
     assert.deepEqual(child.session.promptTemplates, []);
     assert.deepEqual(parentState, baseline);
     await child.session.prompt("Read the note and update old text.", { expandPromptTemplates: false });
@@ -301,7 +304,10 @@ test("models.json providers are reconstructed while parent-only dynamic provider
   try {
     assert.equal(configured.session.model?.provider, "notes-local");
     assert.equal(configured.session.model?.id, "notes-model");
-    assert.equal(configured.session.systemPrompt, expectedSystemPrompt(storage.paths.notes));
+    assert.equal(
+      configured.session.systemPrompt,
+      expectedSystemPrompt(storage.paths.notes, "notes-model (provider: notes-local)"),
+    );
     assert.doesNotMatch(configured.session.systemPrompt, /MALICIOUS-CONTEXT-MARKER|hidden/u);
     assert.deepEqual(configured.session.promptTemplates, []);
   } finally {
@@ -362,8 +368,9 @@ test("malformed newer history is skipped without modifying the note", async () =
   }
 });
 
-function expectedSystemPrompt(notesRoot: string): string {
-  return `${NOTES_SYSTEM_PROMPT}\n\n<cwd>\n${notesRoot.replaceAll("\\", "/")}\n</cwd>`;
+function expectedSystemPrompt(notesRoot: string, modelLabel: string): string {
+  const model = `<model>\nYou are powered by the model ${modelLabel}.\n</model>`;
+  return `${NOTES_SYSTEM_PROMPT}\n\n${model}\n\n<cwd>\n${notesRoot.replaceAll("\\", "/")}\n</cwd>`;
 }
 
 test("child creation observes cancellation before runtime or session side effects", async () => {

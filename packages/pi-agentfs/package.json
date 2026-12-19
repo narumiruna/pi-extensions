@@ -43,7 +43,7 @@
     "@narumitw/pi-tui-kit": "^0.79.0",
     "@tursodatabase/database": "0.8.4",
     "agentfs-sdk": "0.6.4",
-    "just-bash": "3.6.2"
+    "just-bash": "3.6.4"
   },
   "peerDependencies": {
     "@earendil-works/pi-ai": "*",
