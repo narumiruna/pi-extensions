@@ -158,8 +158,8 @@ test("a peer arriving after opening the TUI stops Pull with a single warning, no
     assert.equal(result.kind, "failed");
     assert.equal(notifications.length, 1);
     assert.equal(notifications[0]?.level, "warning");
-    assert.match(notifications[0]?.message ?? "", /Another Pi process.*Close.*\/sync diff/u);
-    assert.doesNotMatch(notifications[0]?.message ?? "", /Settings/u);
+    assert.match(notifications[0]?.message ?? "", /Another Pi process.*Close.*retry.*in \/sync/u);
+    assert.doesNotMatch(notifications[0]?.message ?? "", /Settings|\/sync diff/u);
   }));
 
 for (const [label, route] of setupActions) {

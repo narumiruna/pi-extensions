@@ -36,6 +36,28 @@ test("file previews preserve exact Local-minus and Remote-plus lines without ret
 
 const file = (path: string, text: string) => ({ path, content: Buffer.from(text) });
 
+test("a read-only comparison points to merge review only for differences with matching policies", () => {
+  const local = snapshot([file("notes.txt", "local")]);
+  const remote = snapshot([file("notes.txt", "remote")]);
+  const differentFields = { ...remote, localFields: ["machine"] };
+  for (const [other, selection, expected] of [
+    [remote, "same", true],
+    [local, "same", false],
+    [remote, "different", false],
+    [differentFields, "same", false],
+    [undefined, "legacy", false],
+  ] as const) {
+    const result = prepareDiffReview(
+      { local, remote: other, selectionState: { kind: selection }, lines: [], warnings: [] },
+      async () => false,
+    );
+    assert.ok("prepared" in result);
+    const lines = result.prepared.inventory.lines.join("\n");
+    assert.match(lines, /Read-only/u);
+    assert.equal(lines.includes("/sync → Sync…"), expected);
+  }
+});
+
 test("classification keeps session and conflicting field policy contents out of retained rows", () => {
   const local = {
     ...snapshot([

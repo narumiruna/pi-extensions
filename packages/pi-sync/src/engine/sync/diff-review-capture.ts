@@ -140,11 +140,14 @@ export function prepareDiffReview(
   const changes = snapshotDifferences(local.files, remote?.files);
   const fallback = (reason: string) => boundedSummary(reason, comparison, counts, changes);
   if (changes.length > DIFF_REVIEW_CATALOG_FILES) return { unavailable: fallback(CAPTURE_LIMIT) };
+  const fieldPoliciesMatch = !remote || sameLocalFields(local.localFields ?? [], remote.localFields ?? []);
   const lines = [
     ...comparison.lines.map(safeTerminalText),
     ...counts,
     ...(changes.length ? [] : ["No file differences."]),
-    "Read-only comparison. − Local, + Remote. Neither side is a proposed transfer.",
+    changes.length && remote && comparison.selectionState?.kind === "same" && fieldPoliciesMatch
+      ? "Read-only. − Local, + Remote. Review a merge for this setup in /sync → Sync…"
+      : "Read-only comparison. − Local, + Remote. Neither side is a proposed transfer.",
   ].map(copyText);
   const files: PreparedDiffReview["inventory"]["files"][number][] = [];
   const inventory = { kind: "review", lines, files } as const;
@@ -152,7 +155,6 @@ export function prepareDiffReview(
   let catalogBytes = Buffer.byteLength(JSON.stringify(inventory));
   if (catalogBytes > DIFF_REVIEW_CATALOG_BYTES) return { unavailable: fallback(CAPTURE_LIMIT) };
   let retainedBytes = 0;
-  const fieldPoliciesMatch = !remote || sameLocalFields(local.localFields ?? [], remote.localFields ?? []);
   for (const change of changes) {
     const { path, status } = change;
     if (!isDiffReviewPath(path)) return { unavailable: fallback(CAPTURE_LIMIT) };
