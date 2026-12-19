@@ -75,7 +75,46 @@ beforeEach(async (context) => {
   prepared = await fixture.prepare(() => prepare(fixture));
 });
 
-test("forced Pull cannot change session files while another Pi uses the agent directory", async () => {
+for (const approve of [false, true]) {
+  test(`manager Force pull ${approve ? "applies" : "cancels"} with another Pi open and preserves its active session`, async () => {
+    const { pulling, other, activeFile, activeLocal, inactiveFile, inactiveRemote } = prepared;
+    const inactiveLocal = await fs.readFile(inactiveFile, "utf8");
+    const localOnly = path.join(path.dirname(activeFile), "local-only.jsonl");
+    await fs.writeFile(localOnly, session(fixture.cwd, "local-only"));
+    const choices = ["Pull from remote", "Force pull…", approve ? "Yes, apply reviewed transfer" : "No, cancel"];
+    const dialogs: string[][] = [];
+    const stop = pulling.onRecord(({ method, id, options }) => {
+      if (method !== "select" || !Array.isArray(options)) return;
+      const value = choices[dialogs.length];
+      dialogs.push(options);
+      const response = value && options.includes(value) ? { value } : { cancelled: true };
+      pulling.child.stdin?.write(`${JSON.stringify({ type: "extension_ui_response", id, ...response })}\n`);
+    });
+    try {
+      await pulling.command("/sync", () => assert.fail("Unexpected additional confirmation."));
+    } finally {
+      stop();
+    }
+    for (const [index, label] of choices.entries()) assert.ok(dialogs[index]?.includes(label), label);
+    assert.equal((await other.call({ type: "get_state" })).sessionFile, activeFile);
+    assert.equal(await fs.readFile(activeFile, "utf8"), activeLocal);
+    const backups = path.join(fixture.agent, "pi-sync", "backups");
+    if (approve) {
+      assertApplied(pulling);
+      assert.equal(dialogs.length, choices.length);
+      assert.equal(await fs.readFile(inactiveFile, "utf8"), inactiveRemote);
+      await assert.rejects(fs.access(localOnly), { code: "ENOENT" });
+      assert.equal((await fs.readdir(backups)).length, 1);
+    } else {
+      assert.equal(await fs.readFile(inactiveFile, "utf8"), inactiveLocal);
+      assert.equal(await fs.readFile(localOnly, "utf8"), session(fixture.cwd, "local-only"));
+      await assert.rejects(fs.access(backups), { code: "ENOENT" });
+    }
+    assert.deepEqual(fixture.requests, []);
+  });
+}
+
+test("direct forced Pull cannot change session files while another Pi uses the agent directory", async () => {
   const { pulling, other, activeFile, activeLocal, inactiveFile } = prepared;
   const inactiveLocal = await fs.readFile(inactiveFile, "utf8");
   assert.equal((await pulling.command("/sync pull --force --yes", () => false)).disposition, "handled");

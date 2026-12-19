@@ -27,12 +27,15 @@ beforeEach(async (context) => {
 test("a peer blocks Pull before a backup or transaction is created", async () => {
   const state = path.join(fixture.agent, "pi-sync");
   const recordStart = writer.records.length;
+  const requests = fixture.storage.requests.length;
   await writer.command("/sync pull --force --yes", () => false);
-  const refusal = writer.records
-    .slice(recordStart)
-    .find(({ method, notifyType }) => method === "notify" && notifyType === "error");
-  assert.match(String(refusal?.message), /Another Pi process uses this agent directory/u);
-  assert.doesNotMatch(String(refusal?.message), /outcome is not verified|Local backup:/u);
+  const refusals = writer.records.slice(recordStart).filter(({ method }) => method === "notify");
+  assert.equal(refusals.length, 1);
+  assert.equal(refusals[0]?.notifyType, "error");
+  const message = String(refusals[0]?.message);
+  assert.match(message, /Another Pi process uses this agent directory.*Close.*retry.*in \/sync/u);
+  assert.doesNotMatch(message, /Settings|\/sync diff|outcome is not verified|Local backup:/u);
+  assert.equal(fixture.storage.requests.length, requests);
   await assert.rejects(fs.access(path.join(state, "backups")), { code: "ENOENT" });
   await assert.rejects(fs.access(path.join(state, "transactions")), { code: "ENOENT" });
   assert.equal(await fs.readFile(target, "utf8"), "new local edit\n");

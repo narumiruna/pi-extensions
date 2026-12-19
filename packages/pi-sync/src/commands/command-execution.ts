@@ -14,7 +14,12 @@ import {
 } from "../state/state-directory.js";
 import { throwIfAborted } from "../sync/signals.js";
 import { syncErrorGuidance } from "../sync/sync-error-guidance.js";
-import { errorMessage, isSyncDecisionRequiredError, SetupPullRequiresUiError } from "../sync/sync-errors.js";
+import {
+  errorMessage,
+  isSyncDecisionRequiredError,
+  SetupPullRequiresUiError,
+  SyncPeerError,
+} from "../sync/sync-errors.js";
 import type { SyncLoaders } from "../sync/sync-loaders.js";
 import { RemoteSelectionMismatchError } from "../sync/sync-policy.js";
 import type { DirectionalIntent, RunRouteIntent, RunRouteResult } from "../ui/cancellable-operation.js";
@@ -72,8 +77,7 @@ export async function executeRecoveryCommand(
     if (isSyncDecisionRequiredError(error)) {
       return { kind: "decision-required", decision: error.decision };
     }
-    ctx.ui.notify(syncErrorGuidance(error), "error");
-    return { kind: "failed" };
+    return reportFailure(ctx, error);
   }
 }
 
@@ -201,10 +205,7 @@ export async function executeCommand(
   } catch (error) {
     if (signal?.aborted) return { kind: "failed" };
     setSyncStatus(ctx, undefined);
-    if (directional) {
-      ctx.ui.notify(safeTerminalText(errorMessage(error)).slice(0, 1200), "error");
-      return { kind: "failed" };
-    }
+    if (directional) return reportFailure(ctx, error, true);
     if (error instanceof SetupPullRequiresUiError) throw error;
     if (error instanceof RemoteSelectionMismatchError) {
       return { kind: "remote-selection-required", decision: error.decision };
@@ -212,9 +213,15 @@ export async function executeCommand(
     if (isSyncDecisionRequiredError(error)) {
       return { kind: "decision-required", decision: error.decision };
     }
-    ctx.ui.notify(syncErrorGuidance(error), "error");
-    return { kind: "failed" };
+    return reportFailure(ctx, error);
   }
+}
+
+function reportFailure(ctx: ExtensionContext, error: unknown, directional = false): RunRouteResult {
+  const message = directional ? safeTerminalText(errorMessage(error)).slice(0, 1200) : syncErrorGuidance(error);
+  const blocked = error instanceof SyncPeerError && error.stage === "preflight";
+  ctx.ui.notify(message, blocked && ctx.mode === "tui" ? "warning" : "error");
+  return { kind: "failed" };
 }
 
 async function runDirectionalAction(

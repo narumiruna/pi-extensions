@@ -4,6 +4,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { record } from "../engine/record.js";
+import { SyncPeerError } from "../engine/sync/sync-errors.js";
 import {
   canonicalRootGuard,
   privateDirectory,
@@ -35,10 +36,6 @@ const invalid = () =>
   new Error(
     "Cannot verify Pi session presence; keep the private records and retry after closing or reloading the other Pi sessions.",
   );
-function assertNoPeer(otherProcess: boolean) {
-  if (otherProcess)
-    throw new Error("Another Pi process uses this agent directory. Close it before writing local sync files.");
-}
 
 const recordName = /^presence-[\da-f-]{36}\.json$/u;
 const markerName = "session-write.json";
@@ -221,9 +218,6 @@ export function sessionPresenceReader(root: string) {
   }
   return {
     hasOtherProcess,
-    async requireExclusiveWriter() {
-      assertNoPeer(await hasOtherProcess());
-    },
     async files() {
       const { paths, assertLocation } = await locate();
       assertLocation();
@@ -231,7 +225,12 @@ export function sessionPresenceReader(root: string) {
       assertLocation();
       return files;
     },
-    protect<T>(targets: readonly string[], action: () => Promise<T>, validate: () => void): Promise<T> {
+    protect<T>(
+      targets: readonly string[],
+      action: () => Promise<T>,
+      validate: () => void,
+      reviewedForcePull = false,
+    ): Promise<T> {
       const protectedWrite = tail.then(async () => {
         const { paths, assertLocation, owner } = await locate();
         assertLocation();
@@ -246,7 +245,7 @@ export function sessionPresenceReader(root: string) {
           async () => {
             assertLocation();
             const { files, pending, otherProcess } = await readPresence(paths, "write");
-            assertNoPeer(otherProcess);
+            if (otherProcess && !reviewedForcePull) throw new SyncPeerError("write");
             if (
               targets.some(
                 (target) =>

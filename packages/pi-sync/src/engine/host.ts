@@ -65,10 +65,13 @@ export interface EngineHost {
   allowConfigMigration?(): boolean;
   validateWrite?(): void;
   hasOtherProcess?(): Promise<boolean>;
-  requireExclusiveLocalWriter?(): Promise<void>;
   mutate<T>(target: string, action: () => Promise<T>): Promise<T>;
   reserveTargets?<T>(targets: readonly string[], action: () => Promise<T>): Promise<T>;
-  protectSessionWrite?<T>(targets: readonly string[], action: () => Promise<T>): Promise<T>;
+  protectSessionWrite?<T>(
+    targets: readonly string[],
+    action: () => Promise<T>,
+    reviewedForcePull?: boolean,
+  ): Promise<T>;
   review(
     ctx: EngineContext,
     request: ReviewRequest,
@@ -91,7 +94,11 @@ export function getEngineRoot() {
 export function withEngineMutationQueue<T>(target: string, action: () => Promise<T>) {
   return engineHost().mutate(target, action);
 }
-export function withSessionWriteProtection<T>(targets: readonly string[], action: () => Promise<T>) {
+export function withSessionWriteProtection<T>(
+  targets: readonly string[],
+  action: () => Promise<T>,
+  reviewedForcePull = false,
+) {
   const protect = engineHost().protectSessionWrite;
-  return protect && targets.length ? protect(targets, action) : action();
+  return protect && targets.length ? protect(targets, action, reviewedForcePull) : action();
 }

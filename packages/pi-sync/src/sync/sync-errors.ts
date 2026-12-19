@@ -4,4 +4,5 @@ export {
   isSyncDecisionRequiredError,
   SetupPullRequiresUiError,
   SyncDecisionRequiredError,
+  SyncPeerError,
 } from "../engine/sync/sync-errors.js";

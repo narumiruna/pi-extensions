@@ -67,6 +67,10 @@ import type { SnapshotApplyPlan } from "./snapshot-types.js";
 const JOURNAL_VERSION = 4;
 class ScopedRemovalError extends Error {}
 
+function protectTransactionWrite<T>(options: TransactionOptions, targets: readonly string[], action: () => Promise<T>) {
+  return withSessionWriteProtection(targets, action, options.reviewedForcePull);
+}
+
 export type SkippedSnapshotWrite = SnapshotApplyPlan["writes"][number] & { preimage: string };
 
 export async function applySnapshotTransaction(
@@ -211,7 +215,8 @@ export async function applySnapshotTransaction(
           if (scoped && plan.writes.length)
             await recheckAgentDirectoryBudget(root, { deletes: [], writes: plan.writes }, options);
 
-          await withSessionWriteProtection(
+          await protectTransactionWrite(
+            options,
             writes.map(({ target }) => target),
             async () => {
               if (writes.length) {
@@ -645,7 +650,7 @@ async function restoreQueuedTransaction(
       try {
         options.validateMutation?.();
         options.signal?.throwIfAborted();
-        await withSessionWriteProtection([entry.target], () => createMutationParents(entry.target, options));
+        await protectTransactionWrite(options, [entry.target], () => createMutationParents(entry.target, options));
         await fs.copyFile(path.join(directory, "before", entry.backupName), temporary);
         const handle = await fs.open(temporary, process.platform === "win32" ? "r+" : "r");
         try {
@@ -680,7 +685,7 @@ async function restoreQueuedTransaction(
             options.validateMutation?.();
             options.signal?.throwIfAborted();
             if (atRename === before && (await spellingMatches())) return;
-            await withSessionWriteProtection([entry.target], async () => {
+            await protectTransactionWrite(options, [entry.target], async () => {
               const { value: atInstall } = await verifyTarget(
                 directory,
                 entry,
@@ -707,7 +712,7 @@ async function restoreQueuedTransaction(
     try {
       options.validateMutation?.();
       options.signal?.throwIfAborted();
-      await withSessionWriteProtection([entry.target], () => createMutationParents(entry.target, options));
+      await protectTransactionWrite(options, [entry.target], () => createMutationParents(entry.target, options));
       await assertSafeParents(journal.root, journal.sessionRoot, entry.target);
       if (entry.kind === "directory") {
         await fs.cp(path.join(directory, "before", entry.backupName), temporary, {
@@ -732,7 +737,7 @@ async function restoreQueuedTransaction(
         options.validateMutation?.();
         options.signal?.throwIfAborted();
         if (atRename === before) return;
-        await withSessionWriteProtection([entry.target], async () => {
+        await protectTransactionWrite(options, [entry.target], async () => {
           const { value: atInstall } = await verifyTarget(directory, entry, journal, options, atRename === "missing");
           if (atInstall === before) return;
           await retireRestorationIntent(directory, journal, entry, options);
@@ -771,7 +776,7 @@ async function restoreScopedEntry(
   options.validateMutation?.();
   options.signal?.throwIfAborted();
 
-  await withSessionWriteProtection([entry.target], () => createMutationParents(entry.target, options));
+  await protectTransactionWrite(options, [entry.target], () => createMutationParents(entry.target, options));
   await assertSafeParents(journal.root, journal.sessionRoot, entry.target);
   if (!entry.vacantInstall) {
     await buildScopedRecoveryStage(directory, entry, options, () => persistJournal(directory, journal));
@@ -823,7 +828,7 @@ async function restoreScopedEntry(
           await persistJournal(directory, journal);
           await verifyStage();
         }
-        await withSessionWriteProtection([entry.target], async () => {
+        await protectTransactionWrite(options, [entry.target], async () => {
           if ((await scopedPathIdentity(stage.payload, options)) !== stage.identity)
             throw new Error("Staged recovery image changed before restoration; preserve evidence for review.");
           const atInstall = await verifyTarget(directory, entry, journal, options);
@@ -898,7 +903,7 @@ async function removeOwnedTarget(
     options.signal?.throwIfAborted();
     await persistJournal(directory, journal);
     const targets = [entry.target, ...(entry.afterTarget ? [entry.afterTarget] : [])];
-    return await withSessionWriteProtection(targets, async () => {
+    return await protectTransactionWrite(options, targets, async () => {
       const verified = await verifyTarget(directory, entry, journal, options);
       options.validateMutation?.();
       options.signal?.throwIfAborted();

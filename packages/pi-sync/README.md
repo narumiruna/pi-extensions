@@ -65,9 +65,13 @@ Use **Sync…** (**Sync now** in RPC) to merge both ways. **Push to remote** use
 
 If either action would discard destination changes, including on first sync, choose **Review differences** to compare without transferring, or **Force pull…** / **Force push…** to review the exact changes and confirm replacement. Pull backs up local files before applying. Push preserves the previous remote version in **History**; see [Recover excluded files from History](#recover-excluded-files-from-history) for files the current rules no longer select.
 
+You can keep other Pi windows open during a reviewed **Force pull…**. Choose **Pull from remote**. If Pull would discard local changes, choose **Force pull…**, review the changes, then select **Yes, apply reviewed transfer**. Pi Sync backs up the local files and applies the reviewed changes without a separate retry. It skips active sessions. If the reviewed files change, Pi Sync requires a fresh review.
+
 Selecting a direction does not authorize background transfers or model use. For a pending journal from the retired ignore-file policy, follow the [manual recovery guide](./skills/configure-pi-sync/references/configuration.md#retired-ignore-file-policy).
 
 Use **View differences** (`/sync diff`) for a read-only comparison, even with Debug mode off. In TUI, search and press Enter to open a file. The `−` lines are local and the `+` lines are remote, not a proposed transfer or changes since the last sync. Escape returns to the list; Ctrl+C closes the review. RPC shows a file summary.
+
+To keep changes from both sides, choose **Sync…** for the same setup. Pi Sync checks the files again and proposes a merge when possible. If a conflict forces you to choose one side and you need both, cancel instead of overwriting either copy. You do not have to run `/sync diff` first.
 
 Make the setup current before editing its preferences in **Settings**. **Storage location** changes only that setup's destination. Before editing a shared connection, review every affected setup. Back does not undo saved changes. If the setup changes while the manager is open, review the refreshed values before continuing.
 
@@ -135,7 +139,7 @@ Before enabling automatic transfers, review a manual sync to establish a baselin
 
 If another Pi uses the same agent directory, startup defers any transfer that needs local writes **before** publishing or backing up. Upload-only plans can still run. For 30 seconds after deferral, the first eligible idle event in the same session can start one fresh attempt. Closing a window does not trigger a retry by itself.
 
-Opening `/sync` cancels the wait. Manual two-way sync never queues your approval. Close the other Pi windows and review `/sync diff` before trying again. If a transfer stopped after writing, keep the journal and backups. See [waiting, skipped transfers, and recovery](./skills/configure-pi-sync/references/configuration.md#waiting-skipped-transfers-and-recovery).
+Opening `/sync` cancels the wait. Manual two-way sync never queues your approval. If another Pi blocked the transfer before it started, close the other Pi windows and choose **Sync…** again. If a transfer stopped after writing, keep the journal and backups. See [waiting, skipped transfers, and recovery](./skills/configure-pi-sync/references/configuration.md#waiting-skipped-transfers-and-recovery).
 
 **Upgrading:** Existing setups keep their [legacy behavior](./skills/configure-pi-sync/references/configuration.md#legacy-setups-and-upgrades) until you select either action. This saves both actions for that setup. A legacy push requires sessions and can also run on new, resume, or fork. Startup choices marked **+ Push only on quit** also authorize uploads after you deselect sessions. To avoid this, set **On shutdown** to **Off** first. Before adding a setup or converting one, close or upgrade older clients using this agent directory. They cannot read any setup in a version 10 settings file. The upgrade does not change remote snapshots.
 
@@ -275,7 +279,7 @@ For a selected top-level file, Pull and rollback show the name on disk before de
 
 Use canonical agent and session paths in directories you control. Pi's file queue uses different keys for existing and missing aliases. Old journals recorded under an alias require manual review; changing the agent path alone does not authorize recovery or rewriting those journals.
 
-Before applying a transfer, close other Pi processes that use this directory and review `/sync diff`. Pi Sync blocks managed local writes while another registered Pi uses the same agent directory and protects known active sessions. Protection starts at registration, not when Pi core opens a session. If you usually keep several Pi windows open, use **On startup → Check only** and run a reviewed transfer from the only open Pi.
+Except for **Force pull…** confirmed in the manager, local writes require exclusive access to the agent directory. This includes ordinary Pull, two-way sync that writes locally, and direct commands such as `/sync pull --force --yes`. Pi Sync protects known active sessions from registration, not from the time Pi core opens them. If Pi Sync cannot verify a registered process or a write would affect an active session or session transition, it stops the write.
 
 Pause other writers, especially tools that move or replace directories. Pi Sync cannot detect every Pi process or exclude arbitrary editors. Node's path-based operations cannot prevent parent replacement after a check. Hash-based journals cannot distinguish later writes of identical bytes or provide atomic check-and-write against external writers.
 

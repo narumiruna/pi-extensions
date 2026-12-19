@@ -384,7 +384,7 @@ export async function mergeSync(
       if (plan.kind !== "planned" || (plan.conflicts.length && (!config.partialSync || options.auto))) {
         const decision = review(
           selectionCompatible
-            ? `Conflicting or protected paths require review; no merged transfer was performed. Use /sync diff and an explicit direction.${resolved.fields.length ? ` Settings fields: ${resolved.fields.map(safeTerminalText).join(", ")}` : ""}`
+            ? `Conflicting or protected paths require review; no merged transfer was performed. If you need both versions, combine the edits manually before retrying. In /sync, Push replaces remote changes and Pull replaces local changes.${resolved.fields.length ? ` Settings fields: ${resolved.fields.map(safeTerminalText).join(", ")}` : ""}`
             : "Remote selection metadata is unavailable; review the included content and choose an explicit direction before merging.",
           selectionCompatible ? "both-changed" : "remote-or-policy-changed",
         );
@@ -567,6 +567,7 @@ export async function mergeSync(
           "Refusing to merge possible secrets. Review managed content before syncing.",
         );
       if (!options.yes && !config.agentMode) {
+        if (apply) await requireSyncWriter("manual", validateOwner);
         const summary = mergedSyncSummary({
           setupName: config.setupName,
           destination: backend.destination,

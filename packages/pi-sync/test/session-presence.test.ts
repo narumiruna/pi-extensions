@@ -33,7 +33,7 @@ for (const type of ["session_before_switch", "session_before_fork"] as const)
         assert.deepEqual(notifications, []);
         const reader = sessionPresenceReader(root);
         assert.deepEqual((await reader.files()).sort(), [file, target].sort());
-        await assert.rejects(reader.requireExclusiveWriter(), /Cannot verify/);
+        await assert.rejects(reader.hasOtherProcess(), /Cannot verify/);
         assert.deepEqual(JSON.parse(await fs.readFile(record, "utf8")), value);
       } finally {
         await mock.events.get("session_shutdown")?.[0]?.({ reason: "reload" }, ctx);
@@ -52,17 +52,19 @@ test("same-process sessions are not peers but active and transitioning paths rem
       await session.publish([file], pending);
       const reader = sessionPresenceReader(root);
       assert.equal(await reader.hasOtherProcess(), false);
-      await reader.requireExclusiveWriter();
       let writes = 0;
-      for (const target of [file, path.join(pending, "next.jsonl")])
-        await assert.rejects(
-          reader.protect(
-            [target],
-            async () => writes++,
-            () => {},
-          ),
-          /session transition/,
-        );
+      for (const reviewedForcePull of [false, true]) {
+        for (const target of [file, path.join(pending, "next.jsonl")])
+          await assert.rejects(
+            reader.protect(
+              [target],
+              async () => writes++,
+              () => {},
+              reviewedForcePull,
+            ),
+            /session transition/,
+          );
+      }
       assert.equal(writes, 0);
       await reader.protect(
         [path.join(root, "other.jsonl")],
@@ -78,15 +80,16 @@ test("same-process sessions are not peers but active and transitioning paths rem
       value.birth = "00000000-0000-0000-0000-000000000000:1.1:0";
       await fs.writeFile(record, JSON.stringify(value));
       await assert.rejects(reader.hasOtherProcess(), /Cannot verify/);
-      await assert.rejects(reader.requireExclusiveWriter(), /Cannot verify/);
-      await assert.rejects(
-        reader.protect(
-          [file],
-          async () => writes++,
-          () => {},
-        ),
-        /Cannot verify/,
-      );
+      for (const reviewedForcePull of [false, true])
+        await assert.rejects(
+          reader.protect(
+            [path.join(root, "other.jsonl")],
+            async () => writes++,
+            () => {},
+            reviewedForcePull,
+          ),
+          /Cannot verify/,
+        );
       assert.equal(writes, 1);
       assert.deepEqual(JSON.parse(await fs.readFile(record, "utf8")), value);
 

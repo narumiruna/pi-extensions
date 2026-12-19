@@ -52,6 +52,7 @@ export type TransactionOptions = SyncSelectionConfig &
     selectedDeletions?: ReadonlyMap<string, BigIntStats>;
     resolveConfiguredSessionDir?: boolean;
     rejectPendingRecovery?: boolean;
+    reviewedForcePull?: boolean;
   };
 
 export function validateJournalPolicy(journal: TransactionJournalPolicy) {

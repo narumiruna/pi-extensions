@@ -256,11 +256,15 @@ test("a manual mixed Sync with a second RPC process refuses before publication a
   const notice = f.writer.records
     .slice(start)
     .find(({ method, notifyType }) => method === "notify" && notifyType === "error");
-  assert.match(String(notice?.message), /Another Pi process.*Close.*\/sync diff/u);
+  assert.match(String(notice?.message), /Another Pi process.*Close.*retry.*in \/sync/u);
+  assert.doesNotMatch(String(notice?.message), /Settings|\/sync diff/u);
   await peer.close();
   await f.writer.call({ type: "get_state" });
   assert.deepEqual(await f.backend.readHead(), head);
   await assertUntouched();
+
+  await f.writer.command("/sync sync --yes", () => false);
+  await assertSynced(merged);
 });
 
 test("a startup Pull waits before backup and rereads local changes at the next eligible event", async () => {
