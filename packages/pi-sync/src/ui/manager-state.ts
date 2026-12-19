@@ -11,7 +11,6 @@ import {
   operationCanRecover,
 } from "../state/operation-availability.js";
 import { readStateForConfig, syncStateFingerprint } from "../state/sync-state-store.js";
-import { hasSyncPeer } from "../sync/agent-policy.js";
 import { sameSyncExclude } from "../sync/exclude-policy.js";
 import { errorMessage } from "../sync/sync-errors.js";
 import type { StartupObservation } from "../sync/sync-inspection.js";
@@ -140,17 +139,12 @@ export async function describeManagerState(
         : "Unavailable";
     const canSwitch = !changesBlocked && (alternateUsable || (await hasAnotherSwitchableSetup(view, signal)));
     signal?.throwIfAborted();
-    const writeNotice = changesBlocked || noSyncedContent ? undefined : await localWriteNotice();
-    signal?.throwIfAborted();
-    const mainActions: string[] = MAIN_MENU_ACTIONS.map((label) =>
-      writeNotice && label === "Pull from remote" ? "Recheck Pull access" : label,
-    );
+    const mainActions: string[] = [...MAIN_MENU_ACTIONS];
     if (canSwitch) mainActions.push("Switch sync setup");
     if (syncState?.unresolved?.length) mainActions.unshift("Review unresolved conflicts");
     const ordinaryTitle = [
       "Manage sync",
       `Current sync setup: ${safeTerminalText(config.setupName)}`,
-      ...(writeNotice ? [writeNotice] : []),
       `Storage: ${backendStorageDescription(config)}`,
       ...(config.scope ? ["Sync scope: Pi agent directory, with exclusions"] : []),
       ...(syncState?.unresolved?.length
@@ -207,14 +201,6 @@ export async function describeManagerState(
       ].join("\n"),
       actions: ["Sync setups…", "Storage connections…", "History", "Help"],
     };
-  }
-}
-
-async function localWriteNotice() {
-  try {
-    if (await hasSyncPeer()) return "Another Pi shares this agent directory. Close it to allow local writes.";
-  } catch {
-    return "Cannot verify exclusive access to the agent directory. Local writes are blocked.";
   }
 }
 

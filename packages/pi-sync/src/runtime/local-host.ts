@@ -58,15 +58,16 @@ export function installLocalHost() {
         return withCleanup(action, release);
       });
     },
-    protectSessionWrite: (targets, action) => {
+    protectSessionWrite: (targets, action, reviewedForcePull) => {
       const owner = requireOwner();
-      return owner.presence.protect(targets, action, () => {
+      const validate = () => {
         owner.assertRoot();
         assertLegacyOwnerAllowsWrite(owner.root);
         const active = owner.manager.getSessionFile?.();
         if (active && targets.some((target) => sessionPathsOverlap(active, target)))
           throw new Error("A live Pi session protects this path.");
-      });
+      };
+      return owner.presence.protect(targets, action, validate, reviewedForcePull);
     },
     review: async (ctx, request, signal, isCurrent) => {
       const { confirmMergeReview } = await import("../ui/merge-review.js");

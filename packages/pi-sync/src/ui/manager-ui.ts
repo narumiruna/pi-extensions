@@ -418,7 +418,6 @@ function syncMainMenuItem(
     "Review unresolved conflicts": "conflicts",
     "Restore sync access… (recommended)": "recover",
     "Refresh operation status": "refresh",
-    "Recheck Pull access": "refresh",
     "Sync setups…": "setups",
     "Storage connections…": "connections",
     Help: "help",
@@ -441,10 +440,7 @@ function syncMainMenuItem(
       switch: "Choose another sync setup.",
       conflicts: "Review unresolved file groups.",
       recover: "Review local lock recovery.",
-      refresh:
-        label === "Recheck Pull access"
-          ? "Check for other Pi windows without pulling files."
-          : "Recheck the operation lock.",
+      refresh: "Recheck the operation lock.",
       setups: "Manage sync setups.",
       connections: "Manage storage connections.",
       help: "Read sync commands and safety.",

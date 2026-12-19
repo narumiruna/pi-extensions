@@ -225,7 +225,12 @@ export function sessionPresenceReader(root: string) {
       assertLocation();
       return files;
     },
-    protect<T>(targets: readonly string[], action: () => Promise<T>, validate: () => void): Promise<T> {
+    protect<T>(
+      targets: readonly string[],
+      action: () => Promise<T>,
+      validate: () => void,
+      reviewedForcePull = false,
+    ): Promise<T> {
       const protectedWrite = tail.then(async () => {
         const { paths, assertLocation, owner } = await locate();
         assertLocation();
@@ -240,7 +245,7 @@ export function sessionPresenceReader(root: string) {
           async () => {
             assertLocation();
             const { files, pending, otherProcess } = await readPresence(paths, "write");
-            if (otherProcess) throw new SyncPeerError("write");
+            if (otherProcess && !reviewedForcePull) throw new SyncPeerError("write");
             if (
               targets.some(
                 (target) =>

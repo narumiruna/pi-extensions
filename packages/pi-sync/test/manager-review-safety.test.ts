@@ -4,6 +4,7 @@ import path from "node:path";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { test } from "vitest";
 import { createMockContext } from "../../../test/support.js";
+import { parseOptions } from "../src/commands/command.js";
 import { executeCommand } from "../src/commands/command-execution.js";
 import { configureEngineHost, engineHost } from "../src/engine/host.js";
 import { pull } from "../src/engine/sync/sync-mutations.js";
@@ -16,7 +17,7 @@ import { writeStateForConfig } from "../src/state/sync-state-store.js";
 import { createSyncLoaders } from "../src/sync/sync-loaders.js";
 import type { RunRouteIntent } from "../src/ui/cancellable-operation.js";
 import { showSyncManager } from "../src/ui/manager-ui.js";
-import { v3S3Settings, withTempHome } from "./helpers.js";
+import { snapshot, v3S3Settings, withTempHome } from "./helpers.js";
 import { MemorySyncBackend } from "./memory-sync-backend.js";
 
 initTheme("dark", false);
@@ -55,29 +56,24 @@ async function exposeAction(label: string) {
 }
 
 for (const mode of ["tui", "rpc"] as const) {
-  test(`${mode} manager rechecks a shared directory without starting a transfer`, () =>
+  test(`${mode} manager keeps Pull from remote available with another Pi open`, () =>
     configured(async () => {
-      let busy = true;
-      configureEngineHost({ ...engineHost(), hasOtherProcess: async () => busy });
-      const screens: string[] = [];
+      configureEngineHost({ ...engineHost(), hasOtherProcess: async () => true });
+      const screens: string[][] = [];
       const context = createMockContext({
         mode,
-        select: async (title: string, choices: string[]) => {
-          screens.push([title, ...choices].join("\n"));
-          if (!busy) return undefined;
-          busy = false;
-          return "Recheck Pull access";
+        select: async (_title: string, choices: string[]) => {
+          screens.push(choices);
+          return undefined;
         },
       });
-      await showSyncManager(context.ctx, async () => assert.fail("Rechecking must not start a transfer."));
-      assert.equal(screens.length, 2);
-      assert.match(screens[0], /Another Pi.*local writes/u);
-      assert.match(screens[0], /Recheck Pull access/u);
-      assert.doesNotMatch(screens[0], /Pull from remote/u);
-      for (const label of [mode === "tui" ? "Sync…" : "Sync now", "Push to remote", "View differences"])
-        assert.ok(screens[0].includes(label));
-      assert.match(screens[1], /Pull from remote/u);
-      assert.doesNotMatch(screens[1], /Another Pi|Recheck Pull access/u);
+      await showSyncManager(context.ctx, async () => assert.fail("No transfer was requested."));
+      assert.deepEqual(screens[0]?.slice(0, 4), [
+        mode === "tui" ? "Sync…" : "Sync now",
+        "Pull from remote",
+        "Push to remote",
+        "View differences",
+      ]);
       assert.deepEqual(context.notifications, []);
     }));
 
@@ -123,32 +119,37 @@ for (const mode of ["tui", "rpc"] as const) {
   }
 }
 
-test("unknown directory access does not look like a peer or invalid settings", () =>
+test("Force pull cannot start a review when process presence is unknown", () =>
   configured(async () => {
     configureEngineHost({ ...engineHost(), hasOtherProcess: undefined });
-    const context = createMockContext({
-      mode: "rpc",
-      select: async (title: string, choices: string[]) => {
-        assert.match(title, /Cannot verify exclusive access/u);
-        assert.doesNotMatch(title, /Another Pi|Settings need attention/u);
-        assert.ok(choices.includes("Recheck Pull access"));
-        assert.ok(choices.includes("View differences"));
-        assert.ok(!choices.includes("Pull from remote"));
-        return undefined;
-      },
-    });
-    await showSyncManager(context.ctx, async () => assert.fail("No transfer was requested."));
+    const { ctx } = createMockContext({ mode: "rpc" });
+    await assert.rejects(
+      pull(
+        ctx,
+        {
+          ...parseOptions([]),
+          reload: false,
+          directionalAction: { intent: "review-force", validate() {} },
+        },
+        () => assert.fail("Unknown presence must stop Pull before storage access."),
+      ),
+      /Cannot verify exclusive access/u,
+    );
   }));
 
-test("a peer arriving after opening the TUI stops Pull with a single warning, not a settings error", () =>
+test("a non-conflicting manager Pull still requires exclusive access before writing", () =>
   configured(async () => {
     configureEngineHost({ ...engineHost(), hasOtherProcess: async () => true });
+    const backend = new MemorySyncBackend();
+    await backend.publishSnapshot(snapshot([{ path: "settings.json", content: Buffer.from("{}") }]), {
+      kind: "missing",
+    });
     const { ctx, notifications } = createMockContext({ mode: "tui" });
     const fingerprint = syncCheckConfigFingerprint(await loadConfig("home"));
     const loaders = createSyncLoaders({
       loadSyncOperations: async () => ({
         ...(await import("../src/sync/sync-operations.js")),
-        pull: (owned, options) => pull(owned, options, () => new MemorySyncBackend()),
+        pull: (owned, options) => pull(owned, options, () => backend),
       }),
     });
     const result = await executeCommand("pull", ctx, undefined, loaders, undefined, "home", undefined, false, {

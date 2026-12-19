@@ -65,7 +65,7 @@ Use **Sync…** (**Sync now** in RPC) to merge both ways. **Push to remote** use
 
 If either action would discard destination changes, including on first sync, choose **Review differences** to compare without transferring, or **Force pull…** / **Force push…** to review the exact changes and confirm replacement. Pull backs up local files before applying. Push preserves the previous remote version in **History**; see [Recover excluded files from History](#recover-excluded-files-from-history) for files the current rules no longer select.
 
-If another Pi uses the same agent directory, **Recheck Pull access** replaces **Pull from remote**. Close the other Pi windows and select **Recheck Pull access**. This refreshes the menu without starting a transfer. Retry the action you wanted. Upload-only sync can still run while the other windows are open.
+You can keep other Pi windows open during a reviewed **Force pull…**. Choose **Pull from remote**. If Pull would discard local changes, choose **Force pull…**, review the changes, then select **Yes, apply reviewed transfer**. Pi Sync backs up the local files and applies the reviewed changes without a separate retry. It skips active sessions. If the reviewed files change, Pi Sync requires a fresh review.
 
 Selecting a direction does not authorize background transfers or model use. For a pending journal from the retired ignore-file policy, follow the [manual recovery guide](./skills/configure-pi-sync/references/configuration.md#retired-ignore-file-policy).
 
@@ -279,7 +279,7 @@ For a selected top-level file, Pull and rollback show the name on disk before de
 
 Use canonical agent and session paths in directories you control. Pi's file queue uses different keys for existing and missing aliases. Old journals recorded under an alias require manual review; changing the agent path alone does not authorize recovery or rewriting those journals.
 
-Before applying local changes, close other Pi processes that use this directory. Pi Sync blocks managed local writes while another registered Pi uses the same agent directory and protects known active sessions. Protection starts at registration, not when Pi core opens a session. If you usually keep several Pi windows open, use **On startup → Check only** and run a reviewed transfer from the only open Pi.
+Except for **Force pull…** confirmed in the manager, local writes require exclusive access to the agent directory. This includes ordinary Pull, two-way sync that writes locally, and direct commands such as `/sync pull --force --yes`. Pi Sync protects known active sessions from registration, not from the time Pi core opens them. If Pi Sync cannot verify a registered process or a write would affect an active session or session transition, it stops the write.
 
 Pause other writers, especially tools that move or replace directories. Pi Sync cannot detect every Pi process or exclude arbitrary editors. Node's path-based operations cannot prevent parent replacement after a check. Hash-based journals cannot distinguish later writes of identical bytes or provide atomic check-and-write against external writers.
 
