@@ -13,8 +13,11 @@ import {
 import { createTuiHarness } from "@narumitw/pi-tui-kit/testing";
 import { test, vi } from "vitest";
 import { bindMockToolLoadout, createMockContext } from "../../../test/support.js";
+import { WebDavSyncBackend } from "../src/backends/webdav/webdav-backend.js";
+import { loadConfig } from "../src/settings/config.js";
+import { statePathForConfig, writeStateForConfig } from "../src/state/sync-state-store.js";
 import { openDiffReview } from "../src/sync/local-diff-review.js";
-import { v3WebDavSettings, withTempHome } from "./helpers.js";
+import { snapshot, v3WebDavSettings, withTempHome } from "./helpers.js";
 import { MockWebDavServer } from "./mock-webdav-server.js";
 
 initTheme("dark", false);
@@ -136,6 +139,48 @@ async function comparisonFixture(agentDir: string, url: string) {
   await writeConfig();
   return { settings, writeConfig, file };
 }
+
+test("diff suggests a merge only with an accepted baseline for the current policy", async () => {
+  const server = await new MockWebDavServer().start();
+  try {
+    await withTempHome(async (agentDir) => {
+      await comparisonFixture(agentDir, server.url);
+      const config = await loadConfig();
+      assert.equal(config.backend.type, "webdav");
+      const remote = snapshot([{ path: "settings.json", content: Buffer.from("{}") }]);
+      await new WebDavSyncBackend(config.backend).publishSnapshot(
+        { ...remote, profile: config.snapshotIdentity, selection: { version: 1, include: ["settings.json"] } },
+        { kind: "missing" },
+      );
+      const { ctx } = createMockContext({ mode: "tui" });
+      const check = async (expected: boolean) => {
+        const review = await openDiffReview(ctx, undefined, undefined);
+        assert.equal(review.kind, "review");
+        try {
+          assert.equal(review.files[0]?.path, "settings.json");
+          assert.equal(review.lines.join("\n").includes("/sync → Sync…"), expected);
+        } finally {
+          await review.close();
+        }
+      };
+      await check(false);
+      const state = {
+        version: 2,
+        profile: config.snapshotIdentity,
+        lastAppliedSnapshot: remote.id,
+        lastFileHashes: {},
+      };
+      await writeStateForConfig(config, { ...state, include: ["AGENTS.md"] });
+      await check(false);
+      await writeStateForConfig(config, { ...state, include: ["settings.json"] });
+      await check(true);
+      await writeFile(statePathForConfig(config), "invalid JSON");
+      await check(false);
+    });
+  } finally {
+    await server.close();
+  }
+});
 
 test("local review keeps the captured bytes, and rejects changed setup and session bindings", async () => {
   const server = await new MockWebDavServer().start();

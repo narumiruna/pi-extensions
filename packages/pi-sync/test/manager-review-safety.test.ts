@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { initTheme } from "@earendil-works/pi-coding-agent";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 import { createMockContext } from "../../../test/support.js";
 import { executeCommand } from "../src/commands/command-execution.js";
+import { configureEngineHost, engineHost } from "../src/engine/host.js";
+import { pull } from "../src/engine/sync/sync-mutations.js";
 import { syncBoth } from "../src/engine/sync/sync-operations.js";
 import { loadConfig, syncCheckConfigFingerprint } from "../src/settings/config.js";
 import { localConfigPath } from "../src/settings/config-file.js";
@@ -14,7 +16,7 @@ import { writeStateForConfig } from "../src/state/sync-state-store.js";
 import { createSyncLoaders } from "../src/sync/sync-loaders.js";
 import type { RunRouteIntent } from "../src/ui/cancellable-operation.js";
 import { showSyncManager } from "../src/ui/manager-ui.js";
-import { v3S3Settings, withTempHome } from "./helpers.js";
+import { snapshot, v3S3Settings, withTempHome } from "./helpers.js";
 import { MemorySyncBackend } from "./memory-sync-backend.js";
 
 initTheme("dark", false);
@@ -53,6 +55,27 @@ async function exposeAction(label: string) {
 }
 
 for (const mode of ["tui", "rpc"] as const) {
+  test(`${mode} manager keeps Pull from remote available with another Pi open`, () =>
+    configured(async () => {
+      configureEngineHost({ ...engineHost(), hasOtherProcess: async () => true });
+      const screens: string[][] = [];
+      const context = createMockContext({
+        mode,
+        select: async (_title: string, choices: string[]) => {
+          screens.push(choices);
+          return undefined;
+        },
+      });
+      await showSyncManager(context.ctx, async () => assert.fail("No transfer was requested."));
+      assert.deepEqual(screens[0]?.slice(0, 4), [
+        mode === "tui" ? "Sync…" : "Sync now",
+        "Pull from remote",
+        "Push to remote",
+        "View differences",
+      ]);
+      assert.deepEqual(context.notifications, []);
+    }));
+
   for (const [label] of setupActions) {
     test(`${mode} manager refuses stale ${label} after active setup A becomes B`, async () => {
       await configured(async () => {
@@ -94,6 +117,67 @@ for (const mode of ["tui", "rpc"] as const) {
     });
   }
 }
+
+for (const mode of ["tui", "rpc"] as const) {
+  for (const route of ["direct", "review-force"] as const) {
+    test(`${mode} ${route} Pull reports unverifiable access once before reading storage`, () =>
+      configured(async () => {
+        const failedProbe = async () => {
+          throw new Error("private probe failure");
+        };
+        configureEngineHost({ ...engineHost(), hasOtherProcess: route === "direct" ? failedProbe : undefined });
+        const { ctx, notifications } = createMockContext({ mode });
+        const loaders = createSyncLoaders({
+          loadSyncOperations: async () => ({
+            ...(await import("../src/sync/sync-operations.js")),
+            pull: (owned, options) => pull(owned, options, () => assert.fail("Unexpected storage access.")),
+          }),
+        });
+        const fingerprint = syncCheckConfigFingerprint(await loadConfig("home"));
+        const result =
+          route === "direct"
+            ? await executeCommand("pull", ctx, undefined, loaders)
+            : await executeCommand("pull", ctx, undefined, loaders, undefined, "home", undefined, false, {
+                intent: route,
+                fingerprint,
+              });
+        assert.equal(result.kind, "failed");
+        assert.equal(notifications.length, 1);
+        assert.equal(notifications[0]?.level, mode === "tui" ? "warning" : "error");
+        const message = notifications[0]?.message ?? "";
+        assert.match(message, /Cannot verify exclusive access.*retry/u);
+        assert.doesNotMatch(message, /Another Pi process|Settings|\/sync diff|private probe failure/u);
+      }));
+  }
+}
+
+test("a busy peer stops an ordinary manager Pull after comparison without rereading storage", () =>
+  configured(async () => {
+    configureEngineHost({ ...engineHost(), hasOtherProcess: async () => true });
+    const backend = new MemorySyncBackend();
+    await backend.publishSnapshot(snapshot([{ path: "settings.json", content: Buffer.from("{}") }]), {
+      kind: "missing",
+    });
+    const readHead = vi.spyOn(backend, "readHead");
+    const { ctx, notifications } = createMockContext({ mode: "tui" });
+    const fingerprint = syncCheckConfigFingerprint(await loadConfig("home"));
+    const loaders = createSyncLoaders({
+      loadSyncOperations: async () => ({
+        ...(await import("../src/sync/sync-operations.js")),
+        pull: (owned, options) => pull(owned, options, () => backend),
+      }),
+    });
+    const result = await executeCommand("pull", ctx, undefined, loaders, undefined, "home", undefined, false, {
+      intent: "reject-conflicts",
+      fingerprint,
+    });
+    assert.equal(result.kind, "failed");
+    assert.equal(readHead.mock.calls.length, 1);
+    assert.equal(notifications.length, 1);
+    assert.equal(notifications[0]?.level, "warning");
+    assert.match(notifications[0]?.message ?? "", /Another Pi process.*Close.*retry.*in \/sync/u);
+    assert.doesNotMatch(notifications[0]?.message ?? "", /Settings|\/sync diff/u);
+  }));
 
 for (const [label, route] of setupActions) {
   if (!route) continue;

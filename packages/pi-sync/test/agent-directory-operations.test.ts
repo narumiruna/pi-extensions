@@ -15,6 +15,8 @@ import type { Snapshot, SnapshotFile } from "../src/engine/snapshot/snapshot-typ
 import { readStateForConfig } from "../src/engine/state/sync-state-store.js";
 import { ContinuousError } from "../src/engine/sync/continuous-errors.js";
 import { applyMergedSnapshot, preflightMergedTargets } from "../src/engine/sync/merge-apply.js";
+import { syncErrorGuidance } from "../src/engine/sync/sync-error-guidance.js";
+import { SyncPeerError } from "../src/engine/sync/sync-errors.js";
 import { inspectSync } from "../src/engine/sync/sync-inspection.js";
 import { pull, push, rollback, syncBoth } from "../src/engine/sync/sync-mutations.js";
 
@@ -184,29 +186,32 @@ for (const admitted of [false, true]) {
       await syncBoth(ctx, options, remote.factory);
       const baseline = await readStateForConfig(config);
       await fs.writeFile(target, "local version");
-      let preflightChecked = false;
+      let checks = 0;
       let first = true;
       configureEngineHost({
         ...engineHost(),
-        async requireExclusiveLocalWriter() {
-          preflightChecked = true;
+        async hasOtherProcess() {
+          checks++;
+          return false;
         },
         async protectSessionWrite(targets, action) {
           if (!first || !targets.includes(target)) return action();
           first = false;
-          assert.equal(preflightChecked, true);
-          if (!admitted) throw new Error("Another Pi process uses this agent directory.");
+          assert.equal(checks, 2);
+          if (!admitted) throw new SyncPeerError("write");
           await action();
           assert.equal(await fs.readFile(target, "utf8"), "remote version");
           throw new Error("Test: write guard cleanup failed.");
         },
       });
-      await assert.rejects(
-        pull(ctx, { ...options, force: true }, remote.factory),
-        admitted
-          ? /outcome is not verified.*Test: write guard cleanup failed/u
-          : /Pull stopped before applying local files\. Another Pi process/u,
-      );
+      await assert.rejects(pull(ctx, { ...options, force: true }, remote.factory), (error: Error) => {
+        if (admitted) assert.match(error.message, /outcome is not verified.*Test: write guard cleanup failed/u);
+        else {
+          assert.match(error.message, /Pull stopped before applying local files\. Another Pi process.*recovery/u);
+          assert.equal(syncErrorGuidance(error), error.message);
+        }
+        return true;
+      });
       assert.equal(first, false);
       assert.equal(await fs.readFile(target, "utf8"), "local version");
       assert.deepEqual(await readStateForConfig(config), baseline);

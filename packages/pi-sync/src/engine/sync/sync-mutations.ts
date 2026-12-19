@@ -36,7 +36,7 @@ import { readStateForConfig, syncStateFingerprint, writeStateForConfig } from ".
 import { formatPullSummary } from "../ui/sync-format.js";
 import { setSyncStatus } from "../ui/sync-status.js";
 import { confirmTransferReview } from "../ui/transfer-review.js";
-import { authorizeAutomatic, requireSyncWriter } from "./agent-policy.js";
+import { authorizeAutomatic, hasSyncPeer, requireSyncWriter } from "./agent-policy.js";
 import {
   captureApplySource,
   inspectCaseCleanup,
@@ -483,6 +483,7 @@ export async function pull(
   initial?: InitialPullEvidence,
 ) {
   const action = foregroundDirectionalAction(ctx, options);
+  const intent = action?.intent;
   if (action && initial) throw new Error("Single-action Pull cannot be used for initial-source selection.");
   const validateOwner = captureMutationOwner(ctx, options.signal);
   const validateCommittedOwner = captureMutationOwner(ctx);
@@ -502,6 +503,11 @@ export async function pull(
   if (strict && (await pendingTransactionEntries()).length)
     throw new Error("A pending local transaction must be reconciled before Pull; its evidence was retained.");
   validateMutation();
+  let peerAtStart = false;
+  if (intent) {
+    peerAtStart = await hasSyncPeer("manual");
+    validateMutation();
+  } else if (!options.auto) await requireSyncWriter("manual", validateMutation);
   setSyncStatus(ctx, `pulling ${config.setupName}`, { activity: "pulling" });
   const backend = await factory(config);
   const state = await readStateForConfig(config);
@@ -590,7 +596,7 @@ export async function pull(
       localChanged,
       remoteChanged,
       directMessage:
-        "Both local and remote changed since last sync. Run /sync diff, then choose /sync pull --force or /sync push --force.",
+        "Both local and remote changed since last sync. To keep changes from both sides, open /sync and choose Sync to review a merge. A forced Pull replaces local changes; a forced Push replaces remote changes.",
     });
   }
 
@@ -606,20 +612,23 @@ export async function pull(
           validateMutation,
         )
     : undefined;
-  if (action?.intent) {
+  if (intent) {
     await validateActionBoundary?.();
     validateMutation();
     const conflict = needsDirectionalForce(
-      action.intent,
+      intent,
       config,
       state,
       portableSnapshot(local, config.localFields),
       logical,
       reviewedProtectedPaths,
     );
-    if (action.intent === "reject-conflicts" && conflict) {
-      setSyncStatus(ctx, undefined);
-      throw new DirectionalDestinationConflict();
+    if (intent === "reject-conflicts") {
+      if (conflict) {
+        setSyncStatus(ctx, undefined);
+        throw new DirectionalDestinationConflict();
+      }
+      if (peerAtStart) await requireSyncWriter("manual", validateMutation);
     }
   }
   const { reviewedDeletions, preview } = await reviewSelectedDeletions(
@@ -630,11 +639,12 @@ export async function pull(
   );
   const caseCleanup = action || options.yes ? [] : await inspectCaseCleanup(physical, snapshotOptions);
   validateMutation();
+  const forceReview = intent === "review-force";
   if (
-    ((!action && !options.yes) || action?.intent === "review-force") &&
+    ((!action && !options.yes) || forceReview) &&
     !(await confirmTransferReview(
       ctx,
-      action?.intent === "review-force"
+      forceReview
         ? "Force pull?"
         : snapshotIncludesSessions(remote)
           ? "Pull pi settings and sessions?"
@@ -649,7 +659,7 @@ export async function pull(
       ),
       options.signal,
       validateMutation,
-      action?.intent === "review-force",
+      forceReview,
     ))
   ) {
     setSyncStatus(ctx, undefined);
@@ -657,7 +667,7 @@ export async function pull(
     return "cancelled" as const;
   }
 
-  if (action?.intent === "review-force") {
+  if (forceReview) {
     await validateActionBoundary?.();
     await recheckDirectionalReview(backend, head, local, snapshotOptions, validateMutation);
   }
@@ -703,9 +713,11 @@ export async function pull(
     await validateActionBoundary?.();
     if (syncStateFingerprint(await readStateForConfig(config)) !== syncStateFingerprint(state))
       throw new Error("Baseline changed before automatic Pull.");
-    await requireSyncWriter("startup-preflight", validateMutation);
-  } else await engineHost().requireExclusiveLocalWriter?.();
-  validateMutation();
+  }
+  if (forceReview && engineHost().protectSessionWrite) {
+    await hasSyncPeer("manual");
+    validateMutation();
+  } else await requireSyncWriter(options.auto ? "startup-preflight" : "manual", validateMutation);
   const restorePoint =
     strict || reviewedDeletions.size ? await backupDirectionalSnapshot(local, options.signal) : undefined;
   const backup =
@@ -776,7 +788,8 @@ export async function pull(
       ...applyGuards,
       reviewedDeletions,
       reviewedSessionDir,
-      rejectPendingRecovery: options.auto,
+      rejectPendingRecovery: options.auto || forceReview,
+      reviewedForcePull: forceReview,
       onApplyStart: () => {
         mayHaveApplied = true;
       },

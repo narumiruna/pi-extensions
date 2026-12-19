@@ -59,7 +59,7 @@ for (const auto of [false, true])
             if (apply && peer) {
               await assert.rejects(f.run(auto), (error: unknown) => {
                 if (auto) assert.ok(error instanceof AutomaticStop && error.kind === "waiting");
-                else assert.match(String(error), /Another Pi process.*Close.*\/sync diff/u);
+                else assert.match(String(error), /Another Pi process.*Close.*retry.*in \/sync/u);
                 return true;
               });
               await f.untouched();
@@ -77,6 +77,24 @@ for (const auto of [false, true])
             }
             assert.equal(probe.mock.calls.length, Number(apply));
           }));
+
+for (const alreadyOpen of [false, true])
+  test(`manual mixed Sync checks for a peer ${alreadyOpen ? "before" : "after"} confirmation`, () =>
+    withTempHome(async (root) => {
+      const f = await prepare(root, true, true);
+      let busy = alreadyOpen;
+      const review = vi.fn(async () => {
+        busy = true;
+        return true;
+      });
+      configureEngineHost({ ...engineHost(), hasOtherProcess: async () => busy, review });
+      await assert.rejects(
+        syncBoth(f.ctx, { ...mergeOptions, yes: false, onCommit: f.commits }, () => f.backend),
+        /Another Pi process.*Close.*retry.*in \/sync/u,
+      );
+      assert.equal(review.mock.calls.length, alreadyOpen ? 0 : 1);
+      await f.untouched();
+    }));
 
 test("a blocked partial merge cannot persist withheld groups before preflight", () =>
   withTempHome(async (root) => {
@@ -158,7 +176,7 @@ for (const auto of [false, true])
       const probe = vi.fn(async () => f.publication.mock.calls.length > 0);
       configureEngineHost({ ...engineHost(), hasOtherProcess: probe });
       f.publication.mockRejectedValueOnce(new SyncBackendConflictError("head advanced"));
-      await assert.rejects(f.run(auto), auto ? /Remote changed before commit/ : /Another Pi process.*\/sync diff/u);
+      await assert.rejects(f.run(auto), auto ? /Remote changed before commit/ : /Another Pi process.*retry/u);
       assert.equal(probe.mock.calls.length, auto ? 1 : 2);
       assert.equal(f.publication.mock.calls.length, 1);
       assert.equal(f.commits.mock.calls.length, 0);

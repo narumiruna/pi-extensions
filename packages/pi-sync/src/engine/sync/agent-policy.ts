@@ -3,6 +3,7 @@ import { type EngineContext, engineHost } from "../host.js";
 import { syncCheckConfigFingerprint } from "../settings/config.js";
 import { lifecycleActions } from "../settings/lifecycle.js";
 import type { AnySyncConfig } from "../settings/settings-types.js";
+import { SyncPeerError } from "./sync-errors.js";
 
 export function startupTransferEnabled(config: AnySyncConfig) {
   const { onStartup } = lifecycleActions(config);
@@ -19,7 +20,9 @@ export class AutomaticStop extends Error {
   }
 }
 
-export async function hasSyncPeer() {
+type WriterStage = "startup-preflight" | "manual" | "write";
+
+export async function hasSyncPeer(stage: WriterStage = "startup-preflight") {
   const probe = engineHost().hasOtherProcess;
   try {
     if (!probe) throw new Error("Pi session presence is unavailable.");
@@ -27,17 +30,15 @@ export async function hasSyncPeer() {
     if (typeof busy !== "boolean") throw new Error("Unknown Pi session presence.");
     return busy;
   } catch (cause) {
+    if (stage === "manual") throw new SyncPeerError("preflight", { cause });
     throw new AutomaticStop("unverified", "Cannot verify exclusive access to the Pi agent directory.", { cause });
   }
 }
 
-export async function requireSyncWriter(stage: "startup-preflight" | "manual" | "write", validate?: () => void) {
-  const busy = await hasSyncPeer();
+export async function requireSyncWriter(stage: WriterStage, validate?: () => void) {
+  const busy = await hasSyncPeer(stage);
   validate?.();
-  if (busy && stage === "manual")
-    throw new Error(
-      "Another Pi process uses this agent directory. Close the other Pi processes, then review /sync diff before syncing again.",
-    );
+  if (busy && stage === "manual") throw new SyncPeerError("preflight");
   if (busy)
     throw new AutomaticStop(
       stage === "startup-preflight" ? "waiting" : "skipped",

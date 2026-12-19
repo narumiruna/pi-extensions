@@ -122,6 +122,7 @@ export async function applySnapshot(
     reviewedDeletions?: ReadonlyMap<string, SelectedDeletion>;
     onApplyStart?: () => void;
     rejectPendingRecovery?: boolean;
+    reviewedForcePull?: boolean;
   } = {},
 ) {
   requireLegacyTransferPolicy(snapshot);

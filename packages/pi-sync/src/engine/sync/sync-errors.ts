@@ -28,6 +28,24 @@ export class RollbackPublicationError extends Error {
   }
 }
 
+export class SyncPeerError extends Error {
+  constructor(
+    readonly stage: "preflight" | "write",
+    probeFailure?: { cause: unknown },
+  ) {
+    const next =
+      stage === "preflight"
+        ? "Close the other Pi windows, then retry the same action in /sync."
+        : "Close the other Pi windows and keep any journals and backups for recovery.";
+    super(
+      probeFailure
+        ? "Cannot verify exclusive access to the Pi agent directory. Reload Pi, then retry the action in /sync."
+        : `Another Pi process uses this agent directory. ${next}`,
+      probeFailure,
+    );
+  }
+}
+
 export class SetupPullRequiresUiError extends Error {}
 
 export class SyncDecisionRequiredError extends Error {
