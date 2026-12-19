@@ -257,6 +257,7 @@ test("a manual mixed Sync with a second RPC process refuses before publication a
     .slice(start)
     .find(({ method, notifyType }) => method === "notify" && notifyType === "error");
   assert.match(String(notice?.message), /Another Pi process.*Close.*\/sync diff/u);
+  assert.doesNotMatch(String(notice?.message), /Settings|\/sync diff.*\/sync diff/su);
   await peer.close();
   await f.writer.call({ type: "get_state" });
   assert.deepEqual(await f.backend.readHead(), head);

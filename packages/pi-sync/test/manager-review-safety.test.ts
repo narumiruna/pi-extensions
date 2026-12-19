@@ -5,6 +5,8 @@ import { initTheme } from "@earendil-works/pi-coding-agent";
 import { test } from "vitest";
 import { createMockContext } from "../../../test/support.js";
 import { executeCommand } from "../src/commands/command-execution.js";
+import { configureEngineHost, engineHost } from "../src/engine/host.js";
+import { pull } from "../src/engine/sync/sync-mutations.js";
 import { syncBoth } from "../src/engine/sync/sync-operations.js";
 import { loadConfig, syncCheckConfigFingerprint } from "../src/settings/config.js";
 import { localConfigPath } from "../src/settings/config-file.js";
@@ -53,6 +55,32 @@ async function exposeAction(label: string) {
 }
 
 for (const mode of ["tui", "rpc"] as const) {
+  test(`${mode} manager rechecks a shared directory without starting a transfer`, () =>
+    configured(async () => {
+      let busy = true;
+      configureEngineHost({ ...engineHost(), hasOtherProcess: async () => busy });
+      const screens: string[] = [];
+      const context = createMockContext({
+        mode,
+        select: async (title: string, choices: string[]) => {
+          screens.push([title, ...choices].join("\n"));
+          if (!busy) return undefined;
+          busy = false;
+          return "Recheck Pull access";
+        },
+      });
+      await showSyncManager(context.ctx, async () => assert.fail("Rechecking must not start a transfer."));
+      assert.equal(screens.length, 2);
+      assert.match(screens[0], /Another Pi.*local writes/u);
+      assert.match(screens[0], /Recheck Pull access/u);
+      assert.doesNotMatch(screens[0], /Pull from remote/u);
+      for (const label of [mode === "tui" ? "Sync…" : "Sync now", "Push to remote", "View differences"])
+        assert.ok(screens[0].includes(label));
+      assert.match(screens[1], /Pull from remote/u);
+      assert.doesNotMatch(screens[1], /Another Pi|Recheck Pull access/u);
+      assert.deepEqual(context.notifications, []);
+    }));
+
   for (const [label] of setupActions) {
     test(`${mode} manager refuses stale ${label} after active setup A becomes B`, async () => {
       await configured(async () => {
@@ -94,6 +122,45 @@ for (const mode of ["tui", "rpc"] as const) {
     });
   }
 }
+
+test("unknown directory access does not look like a peer or invalid settings", () =>
+  configured(async () => {
+    configureEngineHost({ ...engineHost(), hasOtherProcess: undefined });
+    const context = createMockContext({
+      mode: "rpc",
+      select: async (title: string, choices: string[]) => {
+        assert.match(title, /Cannot verify exclusive access/u);
+        assert.doesNotMatch(title, /Another Pi|Settings need attention/u);
+        assert.ok(choices.includes("Recheck Pull access"));
+        assert.ok(choices.includes("View differences"));
+        assert.ok(!choices.includes("Pull from remote"));
+        return undefined;
+      },
+    });
+    await showSyncManager(context.ctx, async () => assert.fail("No transfer was requested."));
+  }));
+
+test("a peer arriving after opening the TUI stops Pull with a single warning, not a settings error", () =>
+  configured(async () => {
+    configureEngineHost({ ...engineHost(), hasOtherProcess: async () => true });
+    const { ctx, notifications } = createMockContext({ mode: "tui" });
+    const fingerprint = syncCheckConfigFingerprint(await loadConfig("home"));
+    const loaders = createSyncLoaders({
+      loadSyncOperations: async () => ({
+        ...(await import("../src/sync/sync-operations.js")),
+        pull: (owned, options) => pull(owned, options, () => new MemorySyncBackend()),
+      }),
+    });
+    const result = await executeCommand("pull", ctx, undefined, loaders, undefined, "home", undefined, false, {
+      intent: "reject-conflicts",
+      fingerprint,
+    });
+    assert.equal(result.kind, "failed");
+    assert.equal(notifications.length, 1);
+    assert.equal(notifications[0]?.level, "warning");
+    assert.match(notifications[0]?.message ?? "", /Another Pi process.*Close.*\/sync diff/u);
+    assert.doesNotMatch(notifications[0]?.message ?? "", /Settings/u);
+  }));
 
 for (const [label, route] of setupActions) {
   if (!route) continue;

@@ -78,6 +78,24 @@ for (const auto of [false, true])
             assert.equal(probe.mock.calls.length, Number(apply));
           }));
 
+for (const alreadyOpen of [false, true])
+  test(`manual mixed Sync checks for a peer ${alreadyOpen ? "before" : "after"} confirmation`, () =>
+    withTempHome(async (root) => {
+      const f = await prepare(root, true, true);
+      let busy = alreadyOpen;
+      const review = vi.fn(async () => {
+        busy = true;
+        return true;
+      });
+      configureEngineHost({ ...engineHost(), hasOtherProcess: async () => busy, review });
+      await assert.rejects(
+        syncBoth(f.ctx, { ...mergeOptions, yes: false, onCommit: f.commits }, () => f.backend),
+        /Another Pi process.*Close.*\/sync diff/u,
+      );
+      assert.equal(review.mock.calls.length, alreadyOpen ? 0 : 1);
+      await f.untouched();
+    }));
+
 test("a blocked partial merge cannot persist withheld groups before preflight", () =>
   withTempHome(async (root) => {
     const f = await fixture(root);

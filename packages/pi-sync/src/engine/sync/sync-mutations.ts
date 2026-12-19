@@ -7,11 +7,7 @@ import {
   SyncBackendConflictError,
 } from "../backends/sync-backend.js";
 import type { CommandOptions } from "../commands/command-types.js";
-import {
-  type EngineContext as ExtensionCommandContext,
-  type EngineContext as ExtensionContext,
-  engineHost,
-} from "../host.js";
+import type { EngineContext as ExtensionCommandContext, EngineContext as ExtensionContext } from "../host.js";
 import { loadConfig, loadConfigForCheck, syncCheckConfigFingerprint } from "../settings/config.js";
 import { lifecycleActions } from "../settings/lifecycle.js";
 import type { AnySyncConfig } from "../settings/settings-types.js";
@@ -502,6 +498,7 @@ export async function pull(
   if (strict && (await pendingTransactionEntries()).length)
     throw new Error("A pending local transaction must be reconciled before Pull; its evidence was retained.");
   validateMutation();
+  if (!options.auto) await requireSyncWriter("manual", validateMutation);
   setSyncStatus(ctx, `pulling ${config.setupName}`, { activity: "pulling" });
   const backend = await factory(config);
   const state = await readStateForConfig(config);
@@ -703,9 +700,8 @@ export async function pull(
     await validateActionBoundary?.();
     if (syncStateFingerprint(await readStateForConfig(config)) !== syncStateFingerprint(state))
       throw new Error("Baseline changed before automatic Pull.");
-    await requireSyncWriter("startup-preflight", validateMutation);
-  } else await engineHost().requireExclusiveLocalWriter?.();
-  validateMutation();
+  }
+  await requireSyncWriter(options.auto ? "startup-preflight" : "manual", validateMutation);
   const restorePoint =
     strict || reviewedDeletions.size ? await backupDirectionalSnapshot(local, options.signal) : undefined;
   const backup =

@@ -567,6 +567,7 @@ export async function mergeSync(
           "Refusing to merge possible secrets. Review managed content before syncing.",
         );
       if (!options.yes && !config.agentMode) {
+        if (apply) await requireSyncWriter("manual", validateOwner);
         const summary = mergedSyncSummary({
           setupName: config.setupName,
           destination: backend.destination,

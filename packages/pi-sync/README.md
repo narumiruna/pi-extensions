@@ -65,6 +65,8 @@ Use **Sync…** (**Sync now** in RPC) to merge both ways. **Push to remote** use
 
 If either action would discard destination changes, including on first sync, choose **Review differences** to compare without transferring, or **Force pull…** / **Force push…** to review the exact changes and confirm replacement. Pull backs up local files before applying. Push preserves the previous remote version in **History**; see [Recover excluded files from History](#recover-excluded-files-from-history) for files the current rules no longer select.
 
+If another Pi uses the same agent directory, **Recheck Pull access** replaces **Pull from remote**. Close the other Pi windows and select **Recheck Pull access**. This refreshes the menu without starting a transfer. Select **View differences** before retrying. Upload-only sync can still run while the other windows are open.
+
 Selecting a direction does not authorize background transfers or model use. For a pending journal from the retired ignore-file policy, follow the [manual recovery guide](./skills/configure-pi-sync/references/configuration.md#retired-ignore-file-policy).
 
 Use **View differences** (`/sync diff`) for a read-only comparison, even with Debug mode off. In TUI, search and press Enter to open a file. The `−` lines are local and the `+` lines are remote, not a proposed transfer or changes since the last sync. Escape returns to the list; Ctrl+C closes the review. RPC shows a file summary.

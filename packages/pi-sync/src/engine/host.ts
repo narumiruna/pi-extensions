@@ -65,7 +65,6 @@ export interface EngineHost {
   allowConfigMigration?(): boolean;
   validateWrite?(): void;
   hasOtherProcess?(): Promise<boolean>;
-  requireExclusiveLocalWriter?(): Promise<void>;
   mutate<T>(target: string, action: () => Promise<T>): Promise<T>;
   reserveTargets?<T>(targets: readonly string[], action: () => Promise<T>): Promise<T>;
   protectSessionWrite?<T>(targets: readonly string[], action: () => Promise<T>): Promise<T>;
