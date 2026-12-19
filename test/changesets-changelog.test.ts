@@ -3,7 +3,6 @@ import { afterEach, beforeEach, test, vi } from "vitest";
 import formatter from "../.github/scripts/changelog.mjs";
 
 const repo = "https://github.com/narumiruna/pi-extensions";
-const dependencies = [{ name: "@narumitw/pi-tui-kit", newVersion: "0.77.0" }];
 const alice = "[@alice](https://github.com/alice)";
 const bob = "[@bob](https://github.com/bob)";
 const fetchMock = vi.fn<typeof fetch>();
@@ -45,36 +44,47 @@ function reply(repository: object) {
   fetchMock.mockResolvedValueOnce(Response.json({ data: { repository } }));
 }
 
-test("groups only identical contributor sets, shares lookups and preserves multiline summaries", async () => {
-  const [a, b, c, d] = ["a", "b", "c", "d"].map((letter) => letter.repeat(40));
+test("batches and shares PR lookups for direct changes and preserves multiline summaries", async () => {
+  const [a, b] = ["a", "b"].map((letter) => letter.repeat(40));
   const merge = commit("merger");
   merge.commit.parents.totalCount = 2;
   const joint = source(pull(12, commit("alice", "bob"), commit("alice", null, "claude", "Copilot", "ci[bot]"), merge));
   reply({
     [`c${a}`]: joint,
     [`c${b}`]: source(pull(11, commit("alice"))),
-    [`c${c}`]: source(pull(10, commit("bob"), commit("alice"))),
-    [`c${d}`]: joint,
   });
-  const [line, updated] = await Promise.all([
+  const [line, shared, other] = await Promise.all([
     formatter.getReleaseLine({ commit: a, summary: "Add a setting.\n\nUse `true` to enable." }),
-    formatter.getDependencyReleaseLine(
-      [a, b, c, a, d].map((commit) => ({ commit })),
-      dependencies,
-    ),
+    formatter.getReleaseLine({ commit: a, summary: "Same changeset in another package." }),
+    formatter.getReleaseLine({ commit: b, summary: "Another change." }),
   ]);
   assert.equal(line, `- Add a setting. ([#12](${repo}/pull/12) by ${alice} & ${bob})\n\n  Use \`true\` to enable.`);
-  assert.equal(
-    updated,
-    `- Updated dependencies ([#10](${repo}/pull/10), [#12](${repo}/pull/12) by ${alice} & ${bob}; [#11](${repo}/pull/11) by ${alice})\n  - @narumitw/pi-tui-kit@0.77.0`,
-  );
-  await formatter.getReleaseLine({ commit: b, summary: "Another package." });
+  assert.equal(shared, `- Same changeset in another package. ([#12](${repo}/pull/12) by ${alice} & ${bob})`);
+  assert.equal(other, `- Another change. ([#11](${repo}/pull/11) by ${alice})`);
   assert.equal(fetchMock.mock.calls.length, 1);
   const [url, options] = fetchMock.mock.calls[0];
   assert.equal(url, "https://api.github.com/graphql");
   assert.equal(new Headers(options?.headers).get("authorization"), "Bearer fixture");
   const { query } = JSON.parse(String(options?.body));
-  for (const sha of [a, b, c, d]) assert.equal(query.split(`oid: "${sha}"`).length, 2);
+  for (const sha of [a, b]) assert.equal(query.split(`oid: "${sha}"`).length, 2);
+});
+
+test("links dependency versions to their changelogs without looking up PR credits", async () => {
+  const sources = [{ commit: "4".repeat(40) }, { commit: "5".repeat(40) }];
+  const dependencies = [
+    { name: "@narumitw/pi-tui-kit", newVersion: "0.79.0" },
+    { name: "@narumitw/pi-files", newVersion: "0.5.0-RC.1" },
+  ];
+  assert.equal(
+    await formatter.getDependencyReleaseLine(sources, dependencies),
+    [
+      "- Updated dependencies",
+      `  - [@narumitw/pi-tui-kit@0.79.0](${repo}/blob/main/packages/pi-tui-kit/CHANGELOG.md#0790)`,
+      `  - [@narumitw/pi-files@0.5.0-RC.1](${repo}/blob/main/packages/pi-files/CHANGELOG.md#050-rc1)`,
+    ].join("\n"),
+  );
+  assert.equal(await formatter.getDependencyReleaseLine(sources, []), "");
+  assert.equal(fetchMock.mock.calls.length, 0);
 });
 
 test("includes contributors on later pages of a PR", async () => {
@@ -95,16 +105,15 @@ test("does not guess PRs, authors or uncommitted changeset links", async () => {
     [`c${ambiguous}`]: source(pull(3), pull(4)),
     [`c${unlinked}`]: source(pull(5, commit(null))),
   });
-  const updated = await formatter.getDependencyReleaseLine(
-    [unknown, ambiguous, unlinked].map((commit) => ({ commit })),
-    dependencies,
+  const lines = await Promise.all(
+    [unknown, ambiguous, unlinked].map((commit) => formatter.getReleaseLine({ commit, summary: "Fix." })),
   );
-  assert.equal(
-    updated,
-    `- Updated dependencies ([#5](${repo}/pull/5); [\`1111111\`](${repo}/commit/${unknown}), [\`2222222\`](${repo}/commit/${ambiguous}))\n  - @narumitw/pi-tui-kit@0.77.0`,
-  );
+  assert.deepEqual(lines, [
+    `- Fix. ([\`1111111\`](${repo}/commit/${unknown}))`,
+    `- Fix. ([\`2222222\`](${repo}/commit/${ambiguous}))`,
+    `- Fix. ([#5](${repo}/pull/5))`,
+  ]);
   assert.equal(await formatter.getReleaseLine({ summary: "Local." }), "- Local.");
-  assert.equal(await formatter.getDependencyReleaseLine([], []), "");
 });
 
 test("keeps commit links without credentials or when the GitHub query fails", async () => {

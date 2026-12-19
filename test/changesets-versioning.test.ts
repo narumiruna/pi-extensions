@@ -128,6 +128,14 @@ describe("Version PR command with an unpublished npm workspace Kit", { concurren
       version: "1.2.4",
       dependencies: { [kitName]: "^0.9999.0" },
     });
+    const changelog = readFileSync(path.join(fixture, "packages/pi-consumer/CHANGELOG.md"), "utf8");
+    assert.ok(
+      changelog.includes(
+        "- Updated dependencies\n  - [@narumitw/pi-tui-kit@0.9999.0]" +
+          "(https://github.com/narumiruna/pi-extensions/blob/main/packages/pi-tui-kit/CHANGELOG.md#099990)",
+      ),
+      changelog,
+    );
     const lock = readLock();
     assert.equal(lock.packages["packages/pi-tui-kit"].version, "0.9999.0");
     assert.equal(lock.packages["packages/pi-consumer"].version, "1.2.4");
