@@ -214,8 +214,12 @@ function quoteShell(value: string): string {
   return `'${value.replaceAll("'", `'"'"'`)}'`;
 }
 
+export function stripTmuxNextPrefix(version: string): string {
+  return version.replace(/^next-/u, "");
+}
+
 function parseVersion(value: string): { major: number; minor: number } | undefined {
-  const match = /^(\d+)\.(\d+)(?:[a-z]|[-+].*)?$/u.exec(value);
+  const match = /^(\d+)\.(\d+)(?:[a-z]|[-+].*)?$/u.exec(stripTmuxNextPrefix(value));
   if (!match) return undefined;
   return { major: Number(match[1]), minor: Number(match[2]) };
 }

@@ -13,7 +13,7 @@ import {
   type TerminalCheckFailure,
   terminalCheckFailure,
 } from "./terminal.js";
-import { TmuxAdapter, TmuxLaunchError } from "./tmux.js";
+import { stripTmuxNextPrefix, TmuxAdapter, TmuxLaunchError } from "./tmux.js";
 import { ZellijAdapter, ZellijLaunchError } from "./zellij.js";
 
 const TERMINAL_MAX_BUFFER = 16 * 1024;
@@ -100,7 +100,8 @@ export async function diagnoseTerminal(
     }
     const version = await createPort(backend).assertAvailable(signal);
     signal.throwIfAborted();
-    const numeric = /^\d{1,10}\.\d{1,10}(?:\.\d{1,10})?(?=$|[a-z+-])/u.exec(version)?.[0];
+    const normalized = backend === "tmux" ? stripTmuxNextPrefix(version) : version;
+    const numeric = /^\d{1,10}\.\d{1,10}(?:\.\d{1,10})?(?=$|[a-z+-])/u.exec(normalized)?.[0];
     return numeric
       ? { source, backend, status: "available", version: numeric }
       : { source, backend, status: "unavailable", reason: "invalid_version" };
