@@ -33,7 +33,24 @@ export interface FleetGroup {
 
 export type FleetMessageMode = "notify" | "request" | "reply" | "kickoff";
 
+export const MAX_SUBSCRIPTIONS = 64;
+export const PREVIEW_BYTES = 8_192;
+
+export interface PublicPost {
+  id: string;
+  issuedAt: number;
+  channel: string;
+  text: string;
+}
+
+export interface ChannelDescription {
+  repo?: string;
+  joined: string[];
+  recent: PublicPost[];
+}
+
 export interface FleetMessage {
+  channel?: string;
   id: string;
   fromSessionId: string;
   fromName?: string;
@@ -48,6 +65,7 @@ export interface FleetMessage {
 }
 
 export interface FleetPeerDescription {
+  channels?: ChannelDescription;
   protocolVersion: number;
   sessionId: string;
   endpointId: string;
@@ -74,7 +92,7 @@ export interface FleetAckPayload {
 }
 
 export type FleetPayload =
-  | { kind: "describe" }
+  | { kind: "describe"; channels?: true }
   | { kind: "description"; peer: FleetPeerDescription }
   | { kind: "message"; message: FleetMessage; kickoffCapability?: string }
   | FleetAckPayload;
@@ -227,6 +245,7 @@ export function validateMessage(value: unknown): FleetMessage {
   assertExactKeys(
     value,
     [
+      "channel",
       "expiresAt",
       "fromCwd",
       "fromName",
@@ -261,6 +280,10 @@ export function validateMessage(value: unknown): FleetMessage {
   }
   const replyTo = optionalId(value.replyTo, "reply message id");
   const launchId = optionalId(value.launchId, "launch id");
+  const channel = value.channel === undefined ? undefined : channelId(value.channel);
+  if (channel && (mode !== "notify" || replyTo || launchId)) {
+    throw new Error("Pi Fleet channels only accept notifications");
+  }
   if (mode === "reply" && !replyTo) throw new Error("Pi Fleet reply requires a reply message id");
   if (mode === "kickoff" && !launchId) throw new Error("Pi Fleet kickoff requires a launch id");
   return {
@@ -269,6 +292,7 @@ export function validateMessage(value: unknown): FleetMessage {
     ...(fromName ? { fromName } : {}),
     ...(fromCwd ? { fromCwd } : {}),
     toSessionId,
+    ...(channel ? { channel } : {}),
     mode,
     text: value.text,
     issuedAt,
@@ -445,11 +469,46 @@ export class JsonLineDecoder {
   }
 }
 
+function channelId(value: unknown): string {
+  if (typeof value !== "string" || !/^(?:general|[A-Za-z0-9_.-]{1,64}~[a-f0-9]{16})$/u.test(value)) {
+    throw new Error("Pi Fleet channel id is invalid");
+  }
+  return value;
+}
+
+function validateChannels(value: unknown): ChannelDescription {
+  if (!isRecord(value)) throw new Error("Pi Fleet channel description is invalid");
+  assertExactKeys(value, ["repo", "joined", "recent"], "channel description");
+  if (
+    !Array.isArray(value.joined) ||
+    value.joined.length > MAX_SUBSCRIPTIONS ||
+    !Array.isArray(value.recent) ||
+    Buffer.byteLength(JSON.stringify(value.recent)) > PREVIEW_BYTES ||
+    value.repo === "general"
+  ) {
+    throw new Error("Pi Fleet channel description is invalid");
+  }
+  return {
+    ...(value.repo !== undefined ? { repo: channelId(value.repo) } : {}),
+    joined: value.joined.map(channelId),
+    recent: value.recent.map((post) => {
+      if (!isRecord(post) || typeof post.text !== "string") throw new Error("Pi Fleet post is invalid");
+      assertExactKeys(post, ["channel", "id", "issuedAt", "text"], "channel post");
+      return {
+        channel: channelId(post.channel),
+        id: requiredId(post.id, "post id"),
+        issuedAt: finiteInteger(post.issuedAt, "post time"),
+        text: post.text,
+      };
+    }),
+  };
+}
+
 export function validatePeerDescription(value: unknown): FleetPeerDescription {
   if (!isRecord(value)) throw new Error("Pi Fleet peer description is invalid");
   assertExactKeys(
     value,
-    ["acceptsRequests", "cwd", "endpointId", "launchId", "name", "pid", "protocolVersion", "sessionId"],
+    ["acceptsRequests", "channels", "cwd", "endpointId", "launchId", "name", "pid", "protocolVersion", "sessionId"],
     "peer description",
   );
   if (value.protocolVersion !== FLEET_PROTOCOL_VERSION) {
@@ -475,6 +534,7 @@ export function validatePeerDescription(value: unknown): FleetPeerDescription {
     pid,
     ...(launchId ? { launchId } : {}),
     acceptsRequests: value.acceptsRequests,
+    ...(value.channels !== undefined ? { channels: validateChannels(value.channels) } : {}),
   };
 }
 
@@ -550,7 +610,9 @@ function validatePayload(value: unknown): FleetPayload {
     throw new Error("Pi Fleet frame payload is invalid");
   }
   if (value.kind === "describe") {
-    assertExactKeys(value, ["kind"], "describe payload");
+    assertExactKeys(value, ["kind", "channels"], "describe payload");
+    if (value.channels === true) return { kind: "describe", channels: true };
+    if (value.channels !== undefined) throw new Error("Pi Fleet discovery option is invalid");
     return { kind: "describe" };
   }
   if (value.kind === "description") {

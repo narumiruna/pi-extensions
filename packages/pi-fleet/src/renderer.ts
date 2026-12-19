@@ -1,5 +1,6 @@
 import type { MessageRenderer } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
+import { channelName } from "./channels/session.js";
 import type { FleetMessage } from "./protocol.js";
 import { safeTerminalLine, safeTerminalText } from "./text.js";
 
@@ -15,7 +16,13 @@ export const renderFleetMessage: MessageRenderer<FleetMessageDetails> = (message
   const value = details.message;
   const sender = safeTerminalLine(value.fromName ?? value.fromSessionId) || "unknown session";
   const mode = value.mode === "request" || value.mode === "kickoff" ? "request" : value.mode;
-  const lines = [theme.fg("accent", theme.bold(`Pi Fleet ${mode} · ${sender}`)), safeTerminalText(value.text)];
+  const lines = [
+    theme.fg(
+      "accent",
+      theme.bold(`Pi Fleet ${value.channel ? safeTerminalLine(channelName(value.channel)) : mode} · ${sender}`),
+    ),
+    safeTerminalText(value.text),
+  ];
   if (options.expanded) {
     lines.push(
       theme.fg("dim", `Session: ${safeTerminalLine(value.fromSessionId)}`),

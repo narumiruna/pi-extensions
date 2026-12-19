@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { join } from "node:path";
 import { test } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
 import { FleetController, type FleetControllerDependencies } from "../src/fleet-controller.js";
 import { createGroup, type FleetMessage, type FleetPeerDescription, formatInvite } from "../src/protocol.js";
-import type { FleetDeliveryAck, FleetTransportOptions } from "../src/transport.js";
+import { registerFleetTools } from "../src/tools.js";
+import { type FleetDeliveryAck, FleetTransport, type FleetTransportOptions } from "../src/transport.js";
 
 class FakeTransport {
   started = false;
@@ -174,12 +179,14 @@ test("reload hands membership only to the same session manager", async () => {
   await first.sessionStart({ reason: "startup" }, context.ctx);
   await first.startNewGroup(context.ctx, false);
   const groupId = firstDeps.transports[0]?.options.group.id;
+  first.channels(context.ctx).subscribe("general", false);
   await first.sessionShutdown({ reason: "reload" }, context.ctx);
 
   const secondDeps = dependencies();
   const second = new FleetController(mock.pi, secondDeps);
   await second.sessionStart({ reason: "reload" }, context.ctx);
   assert.equal(secondDeps.transports[0]?.options.group.id, groupId);
+  assert.equal(second.channels(context.ctx).accepts("general"), false);
   assert.equal(context.notifications.length, 0);
 
   const otherDeps = dependencies();
@@ -194,6 +201,99 @@ test("reload hands membership only to the same session manager", async () => {
   await second.sessionShutdown({ reason: "quit" }, context.ctx);
   await other.sessionShutdown({ reason: "quit" }, otherContext.ctx);
 });
+
+test.skipIf(process.platform === "win32")(
+  "public channels route among real group sockets, not all sessions or DMs",
+  async () => {
+    const base = await mkdtemp("/tmp/fleet-chat-");
+    const create = (id: string, cwd: string) => {
+      const mock = createMockPi();
+      const { ctx } = createMockContext({
+        cwd,
+        mode: "tui",
+        sessionManager: { getSessionId: () => id, getBranch: () => [] },
+      });
+      const controller = new FleetController(
+        mock.pi,
+        dependencies({
+          runtimeBaseDirectory: base,
+          createTransport: (options) => new FleetTransport(options),
+          now: Date.now,
+          randomId: () => randomUUID(),
+        }),
+      );
+      registerFleetTools(mock.pi, controller);
+      const bus = mock.tools.find((tool) => tool.name === "session_bus") as {
+        execute(...args: unknown[]): Promise<{ content: { text: string }[]; details: unknown }>;
+      };
+      const call = (action: string, channel?: string, message?: string) =>
+        bus.execute("test", { action, channel, message }, undefined, undefined, ctx);
+      return { mock, controller, ctx, call };
+    };
+    const mono = join(base, "shop");
+    const nested = join(mono, "packages", "api");
+    const web = join(base, "web");
+    const a = create("a", mono);
+    const b = create("b", nested);
+    const c = create("c", web);
+    const outside = create("outside", mono);
+    const sessions = [a, b, c, outside];
+    try {
+      execFileSync("git", ["init", "-q", mono]);
+      execFileSync("git", ["init", "-q", web]);
+      await mkdir(nested, { recursive: true });
+      for (const { controller, ctx } of sessions) await controller.sessionStart({ reason: "startup" }, ctx);
+      const { invite } = await a.controller.startNewGroup(a.ctx, false);
+      assert.ok(invite);
+      await b.controller.joinInvite(b.ctx, invite, false);
+      await c.controller.joinInvite(c.ctx, invite, false);
+      await outside.controller.startNewGroup(outside.ctx, false);
+      const listing = await a.call("channels");
+      assert.match(listing.content[0].text, /#general · joined · 3 members/u);
+      assert.match(listing.content[0].text, /#shop · joined · 2 members/u);
+      assert.match(listing.content[0].text, /#web · public · 1 members/u);
+      assert.doesNotMatch(JSON.stringify(listing), /pifleet:v1/u);
+      await assert.rejects(c.call("post", "shop", "before joining"), /Join the channel/u);
+      await a.call("post", "#shop", "public update");
+      assert.deepEqual(b.mock.sentMessages[0]?.options, { deliverAs: "followUp", triggerTurn: false });
+      assert.match(JSON.stringify(b.mock.sentMessages), /public update/u);
+      assert.equal(c.mock.sentMessages.length, 0);
+      assert.match((await c.call("read", "shop")).content[0].text, /public update/u);
+      assert.equal(c.mock.sentMessages.length, 0);
+      const history = await b.call("read", "shop");
+      assert.equal(history.content[0].text.match(/public update/gu)?.length, 1);
+      await c.call("join", "#shop");
+      await c.call("post", "shop", "cross repo");
+      assert.equal(a.mock.sentMessages.length, 1);
+      assert.equal(b.mock.sentMessages.length, 2);
+      await c.call("leave", "shop");
+      const channel = a.controller.channels(a.ctx);
+      await channel.refresh();
+      await b.call("leave", "shop");
+      const race = await channel.post(channel.resolve("shop"), "after leave");
+      assert.deepEqual(race.failed, ["b"]);
+      assert.equal(b.mock.sentMessages.length, 2);
+      assert.equal(c.mock.sentMessages.length, 0);
+      await a.controller.send(a.ctx, { targetSessionId: "b", text: "private DM", mode: "notify" });
+      assert.equal(b.controller.channels(b.ctx).history("@a").at(-1)?.text, "private DM");
+      assert.equal(channel.history("@b").at(-1)?.text, "private DM");
+      await c.call("channels");
+      assert.doesNotMatch(JSON.stringify(c.controller.channels(c.ctx).peers), /private DM/u);
+      assert.ok((await a.controller.snapshot()).peers.every((peer) => !peer.channels));
+      await a.call("post", "general", "to everyone");
+      assert.equal(c.mock.sentMessages.length, 1);
+      assert.equal(outside.mock.sentMessages.length, 0);
+      await a.controller.leave(a.ctx);
+      assert.equal(channel.signal.aborted, true);
+      await c.call("post", "general", "still connected");
+      assert.match(JSON.stringify(b.mock.sentMessages), /still connected/u);
+      await assert.rejects(a.call("channels"), /not connected/u);
+    } finally {
+      for (const { controller, ctx } of sessions) await controller.sessionShutdown({ reason: "quit" }, ctx);
+      await rm(base, { recursive: true, force: true });
+    }
+  },
+);
 
 test("partial group startup stops its transport and leaves disconnected state", async () => {
   const mock = createMockPi();

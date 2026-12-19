@@ -31,6 +31,7 @@ function stubController(overrides: Partial<FleetToolController> = {}) {
     kickoffAccepted: true,
   };
   const controller: FleetToolController = {
+    channels: () => assert.fail("unexpected channel access"),
     spawn: async (_ctx, input) => {
       calls.push({ kind: "spawn", input });
       return spawnResult;
@@ -80,6 +81,7 @@ test("registers separate spawn and bus tools with focused schemas", () => {
   assert.deepEqual(spawn.parameters.properties?.terminal?.enum, ["tmux", "ghostty", "zellij", "herdr", "rex"]);
   assert.deepEqual(Object.keys(bus.parameters.properties ?? {}).sort(), [
     "action",
+    "channel",
     "message",
     "mode",
     "replyTo",

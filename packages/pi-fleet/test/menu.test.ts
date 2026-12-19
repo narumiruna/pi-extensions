@@ -93,7 +93,7 @@ test("main menu exposes New Pi session first plus Settings, Status, and Help", (
     ).items.map(({ label }) => label),
     ["New Pi session…", "Join with invite", "Start local group", "Settings", "Status", "Help"],
   );
-  const second = source({ snapshot: async () => connected });
+  const second = source({ snapshot: async () => connected, openChannels: async () => undefined });
   const secondMenu = createFleetMenu(second.source);
   assert.deepEqual(
     (
@@ -103,6 +103,7 @@ test("main menu exposes New Pi session first plus Settings, Status, and Help", (
     ).items.map(({ label }) => label),
     [
       "New Pi session…",
+      "Channels & DMs",
       "Send message",
       "Sessions",
       "Invite another session",

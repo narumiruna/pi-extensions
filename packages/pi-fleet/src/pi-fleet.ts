@@ -8,7 +8,7 @@ import { terminalLabel } from "./terminal.js";
 import { safeError, safeTerminalLine } from "./text.js";
 import { registerFleetDebugTool, registerFleetTools } from "./tools.js";
 
-const USAGE = "Usage: /fleet or /fleet <pifleet:v1:invite>";
+const USAGE = "Usage: /fleet, /fleet channels, or /fleet <pifleet:v1:invite>";
 
 type FleetMenuModule = Pick<typeof import("./menu.js"), "showFleetMenu">;
 
@@ -36,11 +36,19 @@ export function createPiFleetExtension(dependencies: PiFleetDependencies = {}): 
     });
 
     pi.registerCommand("fleet", {
-      description: "Spawn and connect local Pi sessions",
+      description: "Spawn and connect local Pi sessions, browse channels and DMs",
+      getArgumentCompletions: (prefix) =>
+        "channels".startsWith(prefix)
+          ? [{ value: "channels", label: "channels", description: "Browse public channels and DMs (TUI)" }]
+          : null,
       handler: async (rawArgs, ctx) => {
         const args = rawArgs.trim();
         if (ctx.mode !== "tui" && ctx.mode !== "rpc") {
           throw new Error(`Pi Fleet is unavailable in ${ctx.mode} mode. ${USAGE}`);
+        }
+        if (args === "channels") {
+          await openChannels(ctx, controller, controller.sessionSignal);
+          return;
         }
         if (args) {
           await joinDirectInvite(controller, args, ctx);
@@ -56,6 +64,12 @@ export function createPiFleetExtension(dependencies: PiFleetDependencies = {}): 
       },
     });
   };
+}
+
+async function openChannels(ctx: ExtensionCommandContext, controller: FleetController, signal: AbortSignal) {
+  const { showChannels } = await import("./channels/view.js");
+  if (signal.aborted || !controller.isCurrent(ctx)) return;
+  await showChannels(ctx, controller, signal);
 }
 
 async function joinDirectInvite(
@@ -88,6 +102,7 @@ function menuSource(
   ctx: ExtensionCommandContext,
 ): FleetMenuSource {
   return {
+    openChannels: ctx.mode === "tui" ? (signal) => openChannels(ctx, controller, signal) : undefined,
     snapshot: async (signal) => ({
       ...(await controller.snapshot(signal)),
       ...settings.get(),

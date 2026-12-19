@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { chmodSync, writeFileSync } from "node:fs";
+import { createTuiHarness } from "@narumitw/pi-tui-kit/testing";
 import { test, vi } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
 import { FleetController, type FleetControllerDependencies } from "../src/fleet-controller.js";
@@ -91,6 +92,28 @@ test("extension registers its command, tools, renderer, and lifecycle without fa
   assert.equal(settings.calls.flush, 1);
 });
 
+test("the connected /fleet channels command opens the live channel view and exits on shutdown", async () => {
+  const mock = createMockPi();
+  createPiFleetExtension({ controllerDependencies: dependencies(), settingsRuntime: memorySettingsRuntime() })(mock.pi);
+  const tui = createTuiHarness({ width: 92, rows: 24 });
+  const context = createMockContext({ mode: "tui", hasUI: true, custom: tui.custom });
+  await emit(mock, "session_start", { reason: "startup" }, context.ctx);
+  const command = mock.commands.get("fleet");
+  assert.ok(command);
+  assert.deepEqual(command.getArgumentCompletions?.("ch"), [
+    { value: "channels", label: "channels", description: "Browse public channels and DMs (TUI)" },
+  ]);
+  assert.equal(command.getArgumentCompletions?.("channels extra"), null);
+  await assert.rejects(Promise.resolve(command.handler("channels extra", context.ctx)), /Usage/u);
+  await assert.rejects(Promise.resolve(command.handler("channels", context.ctx)), /not connected/u);
+  await command.handler(formatInvite(createGroup().secret), context.ctx);
+  const open = command.handler("channels", context.ctx);
+  await tui.waitForOpen();
+  assert.match(tui.render().join("\n"), /#general/u);
+  await emit(mock, "session_shutdown", { reason: "quit" }, context.ctx);
+  await open;
+});
+
 test("fleet menu loads on demand, caches success, retries failure, and suppresses stale loads", async () => {
   const mock = createMockPi();
   let loads = 0;
@@ -148,6 +171,8 @@ test("direct invite joins in TUI and RPC but rejects unknown, trailing, JSON, an
     const invite = formatInvite(createGroup(Buffer.alloc(32, 12)).secret);
     await command.handler(invite, context.ctx);
     assert.match(context.notifications.at(-1)?.message ?? "", /joined/iu);
+    if (mode === "rpc")
+      await assert.rejects(Promise.resolve(command.handler("channels", context.ctx)), /requires the TUI/u);
     assert.equal(JSON.stringify(context.notifications).includes(invite), false);
     await assert.rejects(Promise.resolve(command.handler(`${invite} trailing`, context.ctx)), /Usage/u);
     await assert.rejects(Promise.resolve(command.handler("unknown", context.ctx)), /Usage/u);

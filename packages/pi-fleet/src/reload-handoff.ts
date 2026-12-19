@@ -6,6 +6,7 @@ export interface FleetReloadHandoff {
   launchId?: string;
   kickoffCapability?: string;
   kickoffConsumed: boolean;
+  joinedChannels?: string[];
   expiresAt: number;
 }
 

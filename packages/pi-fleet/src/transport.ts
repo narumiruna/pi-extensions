@@ -4,6 +4,7 @@ import { chmod, lstat, open, opendir, rm } from "node:fs/promises";
 import { createServer, type Server, type Socket } from "node:net";
 import { basename, dirname, join, resolve } from "node:path";
 import {
+  type ChannelDescription,
   createSignedEndpointManifest,
   createSignedFrame,
   FixedWindowRateLimiter,
@@ -39,6 +40,7 @@ import {
 } from "./runtime-directory.js";
 import {
   closeSocketServer,
+  FleetEndpointError,
   isDeadEndpointError,
   listenSocketServer,
   readBoundedHandleUtf8,
@@ -73,6 +75,7 @@ export interface FleetTransportOptions {
   discoveryDeadlineMs?: number;
   discoveryProbeTimeoutMs?: number;
   kickoffCapability?: string;
+  channels?(): ChannelDescription;
   onMessage(message: FleetMessage, signal: AbortSignal): Promise<void> | void;
   seenMessageIds?: readonly string[];
   kickoffConsumed?: boolean;
@@ -216,6 +219,7 @@ export class FleetTransport {
   async discover(
     signal?: AbortSignal,
     deadlineMs = this.options.discoveryDeadlineMs ?? DEFAULT_DISCOVERY_DEADLINE_MS,
+    channels = false,
   ): Promise<FleetDiscoveryResult> {
     this.assertStarted();
     throwIfAborted(signal, "Pi Fleet peer discovery aborted");
@@ -234,12 +238,17 @@ export class FleetTransport {
           const record = manifestResult.records[index];
           if (!record || record.manifest.endpointId === this.peer.endpointId) continue;
           try {
-            const response = await this.request(
-              record,
-              { kind: "describe" },
-              operationSignal,
-              this.options.discoveryProbeTimeoutMs ?? DEFAULT_DISCOVERY_PROBE_TIMEOUT_MS,
-            );
+            const probe = (extended: boolean) =>
+              this.request(
+                record,
+                extended ? { kind: "describe", channels: true } : { kind: "describe" },
+                operationSignal,
+                this.options.discoveryProbeTimeoutMs ?? DEFAULT_DISCOVERY_PROBE_TIMEOUT_MS,
+              );
+            const response = await probe(channels).catch((error) => {
+              if (channels && error instanceof FleetEndpointError && error.code === "ECONNRESET") return probe(false);
+              throw error;
+            });
             if (response.payload.kind !== "description") {
               throw new Error("Pi Fleet peer returned an invalid description response");
             }
@@ -484,7 +493,11 @@ export class FleetTransport {
         return;
       }
       if (frame.payload.kind === "describe") {
-        await this.respond(socket, frame, { kind: "description", peer: this.peer });
+        const channels = frame.payload.channels && this.options.channels?.();
+        await this.respond(socket, frame, {
+          kind: "description",
+          peer: channels ? { ...this.peer, channels } : this.peer,
+        });
         return;
       }
       if (frame.payload.kind !== "message") throw new Error("Unsupported Pi Fleet request payload");
