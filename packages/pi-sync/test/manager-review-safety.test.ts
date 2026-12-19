@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { initTheme } from "@earendil-works/pi-coding-agent";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 import { createMockContext } from "../../../test/support.js";
 import { executeCommand } from "../src/commands/command-execution.js";
 import { configureEngineHost, engineHost } from "../src/engine/host.js";
@@ -151,13 +151,14 @@ for (const mode of ["tui", "rpc"] as const) {
   }
 }
 
-test("a non-conflicting manager Pull still requires exclusive access before writing", () =>
+test("a busy peer stops an ordinary manager Pull after comparison without rereading storage", () =>
   configured(async () => {
     configureEngineHost({ ...engineHost(), hasOtherProcess: async () => true });
     const backend = new MemorySyncBackend();
     await backend.publishSnapshot(snapshot([{ path: "settings.json", content: Buffer.from("{}") }]), {
       kind: "missing",
     });
+    const readHead = vi.spyOn(backend, "readHead");
     const { ctx, notifications } = createMockContext({ mode: "tui" });
     const fingerprint = syncCheckConfigFingerprint(await loadConfig("home"));
     const loaders = createSyncLoaders({
@@ -171,6 +172,7 @@ test("a non-conflicting manager Pull still requires exclusive access before writ
       fingerprint,
     });
     assert.equal(result.kind, "failed");
+    assert.equal(readHead.mock.calls.length, 1);
     assert.equal(notifications.length, 1);
     assert.equal(notifications[0]?.level, "warning");
     assert.match(notifications[0]?.message ?? "", /Another Pi process.*Close.*retry.*in \/sync/u);

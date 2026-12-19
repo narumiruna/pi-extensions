@@ -503,8 +503,9 @@ export async function pull(
   if (strict && (await pendingTransactionEntries()).length)
     throw new Error("A pending local transaction must be reconciled before Pull; its evidence was retained.");
   validateMutation();
+  let peerAtStart = false;
   if (intent) {
-    await hasSyncPeer("manual");
+    peerAtStart = await hasSyncPeer("manual");
     validateMutation();
   } else if (!options.auto) await requireSyncWriter("manual", validateMutation);
   setSyncStatus(ctx, `pulling ${config.setupName}`, { activity: "pulling" });
@@ -622,9 +623,12 @@ export async function pull(
       logical,
       reviewedProtectedPaths,
     );
-    if (intent === "reject-conflicts" && conflict) {
-      setSyncStatus(ctx, undefined);
-      throw new DirectionalDestinationConflict();
+    if (intent === "reject-conflicts") {
+      if (conflict) {
+        setSyncStatus(ctx, undefined);
+        throw new DirectionalDestinationConflict();
+      }
+      if (peerAtStart) await requireSyncWriter("manual", validateMutation);
     }
   }
   const { reviewedDeletions, preview } = await reviewSelectedDeletions(

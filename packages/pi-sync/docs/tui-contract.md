@@ -12,6 +12,8 @@ The homepage shows the setup, destination, cached observation, last applied stat
 
 Keep **Pull from remote** in the same position when other Pi windows are open. In TUI and RPC, the manager verifies process identity and compares files before deciding whether to offer **Force pull…**. Only **Yes, apply reviewed transfer** authorizes that Force pull to proceed with other windows open. Revalidate the review, back up local files, and apply without a separate retry. Skip known active sessions. At each write, reject unverified processes and paths that overlap an active session or a session transition.
 
+If the manager finds no conflict and another Pi was open at the start, check access again after the comparison. If that Pi still blocks Pull, stop without reading storage again. Close the other Pi windows and choose **Pull from remote** again. If Pi Sync cannot verify process identity, reload Pi before retrying.
+
 Ordinary Pull still requires exclusive access before backup. A direct Pull checks before reading storage, even with `--force --yes`. A manual merge that needs local writes checks before confirmation. Both check again before backup. If another Pi blocks a manual preflight check or Pi Sync cannot verify process identity, report one warning in the TUI or an error in RPC. Do not suggest changing Settings. A failure during a write remains an error.
 
 The attention widget retains its labeled muted separator and one body row: **Open /sync to review** with the setup name. It remains passive, preserves collapse state and observation classification, and exposes detailed reasons through the manager and existing notifications. Session replacement, shutdown and stale asynchronous publication retain their existing cleanup guards.
