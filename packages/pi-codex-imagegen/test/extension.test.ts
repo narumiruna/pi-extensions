@@ -428,6 +428,47 @@ it("aborts a running request on session shutdown, releases busy state, and clear
   await h.emit("session_shutdown");
 });
 
+it.each(["shutdown", "reload", "replacement", "disposed SDK"])(
+  "settles the mounted prompt and its watcher on %s",
+  async (end) => {
+    const { createTuiHarness } = await import("@narumitw/pi-tui-kit/testing");
+    const { showImagegenMenu } = await import("../src/menu.js");
+    const tui = createTuiHarness();
+    const h = await setup({ overrides: { menu: showImagegenMenu } });
+    h.ctx.ui.custom = tui.custom;
+    const next = createMockContext({ cwd: h.root, mode: "tui" }).ctx as ExtensionContext;
+    const clear = vi.spyOn(globalThis, "clearInterval");
+    const interval = vi.spyOn(globalThis, "setInterval");
+    await h.emit("session_start");
+    const running = h.command();
+    await tui.waitForOpen();
+    tui.send("\r");
+    await tui.waitForOpen();
+    expect(tui.render().join("\n")).toContain("quota");
+    tui.type("do not publish");
+    const index = interval.mock.calls.findIndex(([, ms]) => ms === 100);
+    expect(index).toBeGreaterThanOrEqual(0);
+    if (end === "disposed SDK") {
+      Object.defineProperty(h.ctx, "sessionManager", {
+        get() {
+          throw new Error("retired");
+        },
+      });
+    } else if (end === "replacement") await h.emit("session_start", next);
+    else if (end === "reload") await h.emit("session_start");
+    else await h.emit("session_shutdown");
+    await running;
+    expect(clear).toHaveBeenCalledWith(interval.mock.results[index].value);
+    tui.send("\r");
+    expect(tui.openCount).toBe(2);
+    expect(h.request).not.toHaveBeenCalled();
+    expect(h.notifications).toEqual([]);
+    expect(h.sentMessages).toEqual([]);
+    if (end === "reload") await h.emit("session_shutdown");
+    if (end === "replacement") await h.emit("session_shutdown", next);
+  },
+);
+
 it("replaces headless sessions by manager identity even when they share the no-op UI", async () => {
   const h = await setup({ document: { toolEnabled: true }, mode: "print" });
   await h.emit("session_start");

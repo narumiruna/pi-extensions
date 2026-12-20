@@ -265,6 +265,9 @@ export default function statusline(pi: ExtensionAPI) {
   const configPath = settingsFilePath(agentDir);
   const commandOptions: StatuslineCommandOptions = {
     settingsPath: configPath,
+    get externalEditorCommand() {
+      return pi.getSettings().externalEditor;
+    },
     getLoaded: () => loaded ?? loadStatuslineSettings(configPath),
     getMenuOwner: () => {
       const generation = sessionGeneration;
@@ -289,8 +292,9 @@ export default function statusline(pi: ExtensionAPI) {
     description: "Open or inspect the statusline settings",
     getArgumentCompletions: completeStatuslineArguments,
     handler: async (args, ctx) => {
+      const generation = sessionGeneration;
       const commands = await loadStatuslineCommands();
-      if (ctx.sessionManager !== activeSessionManager) return;
+      if (generation !== sessionGeneration || !ownsRuntime(ctx)) return;
       await commands.handleStatuslineCommand(args, ctx, commandOptions);
     },
   });

@@ -124,14 +124,15 @@ export default function codexVoice(pi: ExtensionAPI) {
           await store.save(next);
           if (!signal.aborted) settings = next;
         };
+        const externalEditorCommand = pi.getSettings().externalEditor;
         if (route === "settings") {
           const { showVoiceSettings } = await import("./ui/settings-screen.js");
-          if (!signal.aborted) await showVoiceSettings(ctx, settings, save, signal);
+          if (!signal.aborted) await showVoiceSettings(ctx, settings, save, signal, "command", externalEditorCommand);
           return;
         }
         const { showVoiceMenu } = await import("./ui/menu.js");
         if (signal.aborted) return;
-        const record = await showVoiceMenu(ctx, () => settings, save, signal);
+        const record = await showVoiceMenu(ctx, () => settings, save, signal, externalEditorCommand);
         if (record && !signal.aborted) await start(ctx, controller);
       });
     },

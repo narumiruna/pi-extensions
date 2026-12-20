@@ -42,6 +42,8 @@ Review extension source before installing it.
 In TUI or RPC mode, run `/fleet`, choose **New Pi session…**, select a split direction, and optionally enter a first task.
 To connect an existing session, run `/fleet <pifleet:v1:invite>` there and review the join confirmation.
 
+In the TUI, **Optional first task** and **Message** accept multiple lines (up to 16 KiB in UTF-8). Use **Shift+Enter** or **Ctrl+J** for a new line. **Ctrl+G** opens your external editor. Returning only updates the draft. Press **Enter** to submit, or **Esc** or **Ctrl+C** to cancel. Submit an empty first task for an idle session. A blank message is never sent. RPC keeps its single input dialog.
+
 Review [Security and privacy](#-security-and-privacy) before enabling incoming requests. Trusted invite holders can start paid model turns that may edit the same workspace concurrently.
 
 ## 🧭 Launch flow

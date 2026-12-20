@@ -64,7 +64,9 @@ Remote generation cancellation and quota refunds are not guaranteed even after a
 
 Responsible role: terminal user. Prerequisites: the built Kit dependency, intended terminal/input mode, and synthetic prompts for editor checks. Review menu navigation, the required destination input and overwrite/symlink warning, remapped cancellation, hard Ctrl+C, IME, Backspace/newlines, large and multiline paste, mouse press/release/click, narrow/short terminal layouts, theme changes, and resizing.
 
-Review inline preview with the intended image protocol only after a live image has been separately authorized or with an existing safe fixture. Confirm a readable file path when inline rendering is disabled or unavailable. The external-editor shortcut is intentionally unavailable in this owned prompt dialog.
+In regular and fullscreen modes, paste 30 lines, open the external editor with Ctrl+G and check the full text. Return without changes, then repeat with an edit. Check the hardware cursor and IME candidate position after resizing. Returning must not submit. Press Enter to advance to the output path and cancel there. Do not submit a path during this check. No login or live generation is required.
+
+Review inline preview with the intended image protocol only after a live image has been separately authorized or with an existing safe fixture. Confirm a readable file path when inline rendering is disabled or unavailable.
 
 Expected result: Pi-native input behavior and bounded screens. Mocked frames do not prove physical terminal behavior. Keep untested terminal/input modes listed as unverified rather than claim general visual compatibility.
 

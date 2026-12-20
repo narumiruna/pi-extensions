@@ -56,6 +56,7 @@ export function createPiFleetExtension(dependencies: PiFleetDependencies = {}): 
         if (ownerSignal.aborted || !controller.isCurrent(ctx)) return;
         await menuModule.showFleetMenu(ctx, menuSource(controller, settings, ctx), {
           signal: ownerSignal,
+          externalEditorCommand: ctx.mode === "tui" ? pi.getSettings?.().externalEditor : undefined,
           isCurrent: () => controller.isCurrent(ctx) && !ownerSignal.aborted,
         });
       },

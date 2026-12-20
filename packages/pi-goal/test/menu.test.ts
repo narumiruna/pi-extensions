@@ -1,11 +1,13 @@
+import "../../../test/mock-run-editor.js";
 import assert from "node:assert/strict";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { createTuiHarness } from "@narumitw/pi-tui-kit/testing";
 import { test } from "vitest";
-import { createMockContext } from "../../../test/support.js";
+import { createMockContext, createMockPi } from "../../../test/support.js";
+import { GoalCommandController } from "../src/commands.js";
 import { buildGoalMenuState, GOAL_MENU_ACTIONS, safeGoalMenuText, showGoalManager } from "../src/menu.js";
 import type { ActiveGoal } from "../src/persistence.js";
-import { createGoal, transitionGoal } from "../src/runtime.js";
+import { createGoal, GoalRuntime, transitionGoal } from "../src/runtime.js";
 import { DEFAULT_GOAL_SETTINGS } from "../src/settings.js";
 
 function runtime(goal?: ActiveGoal) {
@@ -674,6 +676,150 @@ test("budget dialogs do not mutate a replacement active goal", async () => {
 
   assert.equal(tracked.calls.length, 0);
   assert.match(context.notifications.at(-1)?.message ?? "", /goal changed.*reopen/i);
+});
+
+test("plain objective cancellation, blank submission and unchanged edits close without taking action", async () => {
+  for (const action of [GOAL_MENU_ACTIONS.start, GOAL_MENU_ACTIONS.replace, GOAL_MENU_ACTIONS.edit]) {
+    const editing = action === GOAL_MENU_ACTIONS.edit;
+    for (const draft of [undefined, "  ", ...(editing ? ["  original  "] : [])]) {
+      const state = runtime(action === GOAL_MENU_ACTIONS.start ? undefined : createGoal("original", undefined, 0));
+      const tracked = commands();
+      const titles: string[] = [];
+      let selects = 0;
+      let confirmations = 0;
+      const context = createMockContext({
+        mode: "tui",
+        select: async () => (++selects === 1 ? action : undefined),
+        editor: async (title: string, prefill: string) => {
+          titles.push(title, prefill);
+          return draft;
+        },
+        confirm: async () => ++confirmations > 0,
+      });
+      await showGoalManager(state, tracked.controller as never, context.ctx, async () => undefined);
+      assert.deepEqual(titles, editing ? ["Edit goal objective", "original"] : ["Goal objective", ""]);
+      assert.equal(selects, 1);
+      assert.equal(confirmations, 0);
+      assert.deepEqual(tracked.calls, []);
+    }
+  }
+});
+
+test("a new goal during objective entry invalidates start, replace and budget drafts", async () => {
+  for (const action of [GOAL_MENU_ACTIONS.start, GOAL_MENU_ACTIONS.replace, GOAL_MENU_ACTIONS.startBudget]) {
+    const state = runtime(action === GOAL_MENU_ACTIONS.replace ? createGoal("original", undefined, 0) : undefined);
+    const tracked = commands();
+    const selections = [action, "100k — Suggested"];
+    const replacement = createGoal("replacement", undefined, 0);
+    const context = createMockContext({
+      mode: "tui",
+      select: async () => selections.shift(),
+      editor: async () => {
+        state.activeGoal = replacement;
+        return "stale";
+      },
+    });
+    await showGoalManager(state, tracked.controller as never, context.ctx, async () => undefined);
+    assert.deepEqual(tracked.calls, []);
+    assert.equal(state.activeGoal, replacement);
+  }
+});
+
+test.for(["edit", "replace"] as const)("%s requires a current confirmation before sending a prompt", async (action) => {
+  for (const scenario of ["confirm", "decline", "shutdown", "session-id", "new-goal"]) {
+    const mock = createMockPi({ activeTools: ["goal_complete", "goal_wait", "goal_blocked"] });
+    const state = new GoalRuntime(mock.pi);
+    const original = createGoal("original", undefined, 0);
+    state.activeGoal = original;
+    const replacement = createGoal("replacement", undefined, 0);
+    let session = "original-session";
+    const selections = [GOAL_MENU_ACTIONS[action]];
+    const confirmations: string[] = [];
+    const context = createMockContext({
+      mode: "tui",
+      sessionManager: { getSessionId: () => session, getBranch: () => [] },
+      select: async () => selections.shift(),
+      editor: async () => "new\nobjective",
+      confirm: async (title: string) => {
+        confirmations.push(title);
+        if (scenario === "shutdown") state.closeMenuSession();
+        if (scenario === "session-id") session = "other-session";
+        if (scenario === "new-goal") state.activeGoal = replacement;
+        return scenario !== "decline";
+      },
+    });
+    await showGoalManager(state, new GoalCommandController(state), context.ctx, async () => undefined);
+    assert.deepEqual(confirmations, [action === "edit" ? "Apply goal edit?" : "Replace goal?"]);
+    assert.equal(mock.sentUserMessages.length, scenario === "confirm" ? 1 : 0, scenario);
+    if (scenario === "confirm") assert.equal(state.activeGoal?.text, "new\nobjective");
+    else assert.equal(state.activeGoal, scenario === "new-goal" ? replacement : original, scenario);
+  }
+});
+
+test.for(["start", "edit"] as const)("%s cannot send or roll back another owner's goal", async (action) => {
+  for (const scenario of ["acquire", "persist", "session", "failed-delivery"]) {
+    const mock = createMockPi({ activeTools: ["goal_complete", "goal_wait", "goal_blocked"] });
+    const state = new GoalRuntime(mock.pi);
+    if (action === "edit") state.activeGoal = createGoal("original", undefined, 0);
+    const replacement = createGoal("replacement", undefined, 0);
+    const selections = [GOAL_MENU_ACTIONS[action]];
+    const context = createMockContext({
+      mode: "tui",
+      select: async () => selections.shift(),
+      editor: async () => "submitted",
+    });
+    mock.eventBus.on("workflow:mutex:v1", () => {
+      if (scenario === "acquire") state.activeGoal = replacement;
+    });
+    state.setGoalStateSink(() => {
+      if (state.activeGoal?.text !== "submitted") return;
+      if (scenario === "persist") state.activeGoal = replacement;
+      if (scenario === "session") state.replaceMenuSession();
+    });
+    let sends = 0;
+    mock.rawPi.sendUserMessage = () => {
+      sends++;
+      if (scenario === "failed-delivery") {
+        state.activeGoal = replacement;
+        throw new Error("obsolete delivery");
+      }
+    };
+    await showGoalManager(state, new GoalCommandController(state), context.ctx, async () => undefined);
+    assert.equal(sends, scenario === "failed-delivery" ? 1 : 0, scenario);
+    if (scenario !== "session") assert.equal(state.activeGoal, replacement, scenario);
+    assert.deepEqual(context.notifications, [], scenario);
+  }
+});
+
+test.for(["start", "edit"] as const)("late %s delivery failure cannot roll back a restored session", async (action) => {
+  const mock = createMockPi({ activeTools: ["goal_complete", "goal_wait", "goal_blocked"] });
+  const state = new GoalRuntime(mock.pi);
+  if (action === "edit") state.activeGoal = createGoal("original", undefined, 0);
+  const selections = [GOAL_MENU_ACTIONS[action]];
+  const context = createMockContext({
+    mode: "tui",
+    select: async () => selections.shift(),
+    editor: async () => "submitted",
+  });
+  const started = Promise.withResolvers<void>();
+  const delivery = Promise.withResolvers<void>();
+  let attempts = 0;
+  mock.rawPi.sendUserMessage = () => {
+    attempts++;
+    started.resolve();
+    return delivery.promise;
+  };
+  const running = showGoalManager(state, new GoalCommandController(state), context.ctx, async () => undefined);
+  await started.promise;
+  assert.ok(state.activeGoal);
+  const restored = structuredClone(state.activeGoal);
+  state.replaceMenuSession();
+  state.activeGoal = restored;
+  delivery.reject(new Error("retired session"));
+  await running;
+  assert.equal(state.activeGoal, restored);
+  assert.equal(attempts, 1);
+  assert.deepEqual(context.notifications, []);
 });
 
 test("menu start and edit delegate raw objective data only after explicit input", async () => {

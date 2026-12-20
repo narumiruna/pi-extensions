@@ -9,6 +9,7 @@
 - [Bracketed paste](#bracketed-paste)
 - [Complete menu example](#-complete-menu-example)
 - [Standalone interactions](#standalone-tasks)
+- [Multiline editor](#multiline-editor)
 - [Full-source document copy](#full-source-document-copy)
 - [Searchable default-aware selectors](#searchable-default-aware-selectors)
 - [Mermaid Markdown transformers](#mermaid-markdown-transformers)
@@ -532,6 +533,38 @@ It ignores `enableSearch` and `searchText`, keeps the deterministic unfiltered l
 Disabled and confirmation-disabled rows remain explanatory and inert, and cancellation follows the requested Back or Close hint.
 Print and JSON return `unsupported`.
 Results distinguish `selected`, `shortcut`, `closed`, `stale`, `unsupported`, and `error`.
+
+### Multiline editor
+
+Use `runEditor()` for one multiline TUI draft. It opens an inline dialog, not an overlay or a replacement for the chat editor. Pass the effective external editor command from the extension API, not from the draft.
+
+```ts
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { runEditor, type RunEditorOptions, type RunEditorResult } from "@narumitw/pi-tui-kit";
+
+export async function editPrompt(pi: ExtensionAPI, ctx: ExtensionContext, prompt: string, signal: AbortSignal) {
+  const options: RunEditorOptions = {
+    title: "Edit prompt",
+    prefill: prompt,
+    signal,
+    externalEditorCommand: pi.getSettings().externalEditor,
+  };
+  const result: RunEditorResult = await runEditor(ctx, options);
+  return result.kind === "submitted" ? result.value : undefined;
+}
+```
+
+Only `title` is required. Supply an owner `signal` to cancel pending work and an optional `isCurrent()` to recheck session ownership. The title is also the inline blocked message. Do not put sensitive draft text in it.
+
+- `submitted` contains `value`. Pi expands pasted text and trims the ends on submission. An empty string is a submission, not a cancellation. Do not use this dialog for lossless file editing or secrets.
+- `closed` has reason `back` for the configured cancel key (normally Esc) or `close` for Ctrl+C.
+- `stale` means the owner expired or the component was disposed. `unsupported` includes `mode` for non-TUI or missing UI; there is no automatic fallback. `error` includes the underlying `error`; do not display it verbatim.
+
+The default layout and hints match Pi 1.10.0's `ctx.ui.editor()`. The public Pi `Editor` handles multiline input, mouse placement, undo and the native height limit. Kit clips rows when space is insufficient, reserves space for wide graphemes, and filters unsafe display controls without rewriting the submitted text.
+
+Ctrl+G (or the configured shortcut) sends the expanded draft to a private temporary file. Kit uses `externalEditorCommand`, then `VISUAL`, `EDITOR`, or the platform default (`notepad` on Windows, `nano` elsewhere). Quote paths with spaces. Kit passes arguments directly, without a shell. Use a command that waits for the file to close. A successful edit only updates the draft. Failure shows a warning and keeps the draft. Only explicit submission can start the caller's next step.
+
+For a physical check, use synthetic text in regular and fullscreen terminals. Switch themes, move the cursor with the mouse and an IME, resize to one column and back, then round-trip a 30-line paste through an external editor. Verify cursor and candidate placement and confirm that returning does not submit. Automated render comparisons do not verify physical input or terminal behavior.
 
 ### Masked secret input
 
@@ -1342,6 +1375,7 @@ Consumer fixtures continue to own domain state, persistence, generation checks, 
 - `prepareMermaidMarkdownRenderer()` and `createMermaidMarkdownTransformer()` — lazily prepare and synchronously transform finalized Pi message Markdown; the root and `@narumitw/pi-tui-kit/markdown` both export them plus `MermaidMarkdownTheme`.
 - `runModelSelector()` and `runThinkingSelector()` — provide searchable TUI selectors with current/default markers and typed save-default intent.
 - `runQuestionnaire()` — adapts choices, free-form answers, optional TUI notes, direct single-question submission, multi-question review, and sequential RPC.
+- `runEditor()` — edits one multiline TUI draft with `RunEditorOptions` and `RunEditorResult`.
 - `runSecretInput()` — collects one masked TUI secret with typed cancellation and lifecycle outcomes and explicit unsupported results elsewhere.
 - `formatInteractionHints()` — formats sanitized, normalized, de-duplicated bindings and literal keys; `@narumitw/pi-tui-kit/interaction-hints` also exports it and its types.
 - `sanitizeTerminalDocument()` — normalizes and sanitizes untrusted multiline display text while retaining LF and tabs; `@narumitw/pi-tui-kit/terminal-document` also exports it.
@@ -1364,7 +1398,8 @@ Consumer fixtures continue to own domain state, persistence, generation checks, 
 - exported screen, item, action, transition, runtime option, `BrowseDetailDocument`, `DocumentCopyAction`, `DocumentCopyContext`, `MenuCloseReason`, and result types; the `/document-review` subpath also exports the copy types.
 - Focused interaction subpaths — `confirmation`, `custom-interaction`, `document-review`, `live-choice`, `multi-select`, `questionnaire`, `selectors`, and `task` export the matching runtime functions and types without requiring the package root.
 - `@narumitw/pi-tui-kit/testing` — test-only subpath for `createTuiHarness()`, `createRpcHarness()`, strict scripts, and their types; the production root does not re-export it.
-- `PI_EXTENSION_MENU_API_VERSION` — current API version (`23`).
+- `PI_EXTENSION_MENU_API_VERSION` — current API version (`24`).
+Version 24 adds the standalone `runEditor()` interaction without changing existing definitions or results.
 Version 23 adds consumer-owned inline blocked metadata to custom interactions and questionnaires; existing definitions and defaults remain valid.
 Version 22 adds opt-in in-place full-source document copy while version-21 definitions and completion results remain valid.
 Version 21 adds frame row metadata and configured-key canonicalization while version-20 definitions remain valid.

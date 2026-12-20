@@ -115,7 +115,7 @@ export interface StatusContext {
   cwd: string;
   mode?: "tui" | "rpc" | "json" | "print";
   ui: {
-    confirm: (title: string, message: string) => Promise<boolean>;
+    confirm: ExtensionContext["ui"]["confirm"];
     notify: (message: string, level?: "info" | "warning" | "error") => void;
     setStatus: (key: string, value: string | undefined) => void;
   };
@@ -1603,6 +1603,26 @@ export function goalIdRejectionReason(goal: ActiveGoal, requestedGoalId: string)
   if (requestedGoalId.length > MAX_GOAL_ID_LENGTH) return "goal_id is too long";
   if (requestedGoalId !== goal.id) return "goal_id does not match the active goal";
   return undefined;
+}
+
+export function captureMenuOwnership(
+  runtime: Partial<Pick<GoalRuntime, "menuGeneration" | "menuController">>,
+  ctx: ExtensionContext,
+) {
+  const generation = runtime.menuGeneration;
+  const controller = runtime.menuController;
+  const session = ctx.sessionManager;
+  const sessionId = goalWaitSessionId(session);
+  return () => {
+    if (runtime.menuGeneration !== generation || runtime.menuController !== controller || controller?.signal.aborted) {
+      return false;
+    }
+    try {
+      return ctx.sessionManager === session && goalWaitSessionId(session) === sessionId;
+    } catch {
+      return false;
+    }
+  };
 }
 
 function goalWaitSessionId(session: unknown): unknown {

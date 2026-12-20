@@ -25,6 +25,11 @@ import {
   transitionGoal,
 } from "./runtime.js";
 
+interface MenuRequest {
+  signal: AbortSignal;
+  isCurrent(): boolean;
+}
+
 export class GoalCommandController {
   private readonly runtime: GoalRuntime;
 
@@ -38,37 +43,44 @@ export class GoalCommandController {
     ctx: StatusContext,
     onActivated?: (goal: ActiveGoal) => void,
     isActivationCurrent?: (goal: ActiveGoal) => boolean,
-    isRequestCurrent?: () => boolean,
+    request?: MenuRequest,
   ) {
-    if (isRequestCurrent && !isRequestCurrent()) return;
+    const isCurrent = () => !request || (!request.signal.aborted && request.isCurrent());
+    if (!isCurrent()) return;
     const validationError = validateObjective(objective);
     if (validationError) {
       notifyTerminal(ctx.ui, validationError, "warning");
       return;
     }
 
+    const previousId = this.runtime.activeGoal?.id;
     const existingGoal = this.runtime.activeGoal?.status !== "complete" ? this.runtime.activeGoal : undefined;
     if (existingGoal) {
       const shouldReplace = await ctx.ui.confirm(
         "Replace goal?",
         `Current goal: ${safeGoalMenuText(existingGoal.text, 4_000)}\n\nNew goal: ${safeGoalMenuText(objective, 4_000)}`,
+        request && { signal: request.signal },
       );
-      if (!shouldReplace) {
-        notifyTerminal(ctx.ui, `Goal kept: ${existingGoal.text}`, "info");
-        return;
-      }
-      if (isRequestCurrent && !isRequestCurrent()) return;
+      if (!isCurrent()) return;
       if (this.runtime.activeGoal?.id !== existingGoal.id) {
         notifyTerminal(ctx.ui, "The active goal changed while confirmation was open. Try again.", "warning");
+        return;
+      }
+      if (!shouldReplace) {
+        notifyTerminal(ctx.ui, `Goal kept: ${existingGoal.text}`, "info");
         return;
       }
     }
 
     // Tool registration keeps the Goal schema stable. A missing tool means another
     // policy or allowlist intentionally removed it, so activation must not widen it.
-    if (isRequestCurrent && !isRequestCurrent()) return;
     const retainedOwner = this.runtime.ownsWorkflow(existingGoal);
-    if (!this.runtime.acquireWorkflow(ctx.sessionManager)) return this.reportWorkflowBusy(ctx);
+    const acquired = this.runtime.acquireWorkflow(ctx.sessionManager);
+    if (!isCurrent() || this.runtime.activeGoal?.id !== previousId) {
+      if (acquired && !retainedOwner) this.runtime.releaseWorkflow();
+      return;
+    }
+    if (!acquired) return this.reportWorkflowBusy(ctx);
     const acquiredForRequest = !retainedOwner;
     try {
       this.runtime.assertGoalToolsAvailable();
@@ -86,63 +98,37 @@ export class GoalCommandController {
     this.runtime.clearStaleGoalToolCallBlock();
     this.runtime.activeGoal = createGoal(objective, tokenBudget, currentTokenTotal(ctx));
     const startedGoal = this.runtime.activeGoal;
+    const ownsActivation = () =>
+      isCurrent() &&
+      this.runtime.activeGoal?.id === startedGoal.id &&
+      this.runtime.activeGoal.status === "active" &&
+      (isActivationCurrent?.(startedGoal) ?? true);
     onActivated?.(startedGoal);
+    if (!ownsActivation()) return;
     this.runtime.persistGoal(startedGoal);
-    if (this.runtime.activeGoal?.id !== startedGoal.id || !this.runtime.ownsWorkflow(this.runtime.activeGoal)) {
-      return;
-    }
+    if (!ownsActivation() || !this.runtime.ownsWorkflow(this.runtime.activeGoal)) return;
     this.runtime.updateStatus(ctx, startedGoal);
+    if (!ownsActivation()) return;
     const sent = await this.runtime.sendOwnedGoalPrompt(
       ctx,
       startedGoal.id,
       buildGoalPrompt(startedGoal),
       true,
-      () => (isRequestCurrent?.() ?? true) && (isActivationCurrent?.(startedGoal) ?? true),
+      ownsActivation,
     );
-    if (isActivationCurrent && !isActivationCurrent(startedGoal)) return;
+    if (!ownsActivation()) return;
     if (!sent) {
-      let rolledBackStartedGoal = false;
-      if (this.runtime.activeGoal?.id === startedGoal.id) {
-        rolledBackStartedGoal = true;
-        if (existingGoal) {
-          this.runtime.recordGoalUsage(existingGoal, ctx);
-          if (existingGoal.status === "active" && existingGoal.waiting) {
-            this.runtime.activeGoal = existingGoal;
-            this.runtime.clearStaleGoalToolCallBlock();
-            this.runtime.persistGoal(existingGoal);
-            this.runtime.updateStatus(ctx, existingGoal);
-            this.runtime.restoreGoalWaitTimer(ctx);
-          } else if (existingGoal.status === "active") {
-            this.runtime.activeGoal = existingGoal;
-            this.runtime.clearStaleGoalToolCallBlock();
-            this.runtime.persistGoal(existingGoal);
-            if (this.runtime.activeGoal?.id === existingGoal.id) {
-              this.runtime.updateStatus(ctx, existingGoal);
-            }
-          } else {
-            this.runtime.activeGoal = existingGoal;
-            if (blocksStaleGoalToolCalls(this.runtime.activeGoal.status)) {
-              this.runtime.blockStaleGoalToolCalls();
-            } else {
-              this.runtime.clearStaleGoalToolCallBlock();
-            }
-            this.runtime.persistGoal(this.runtime.activeGoal);
-            this.runtime.updateStatus(ctx, this.runtime.activeGoal);
-          }
-        } else {
-          this.runtime.clearActiveGoal(ctx, "goal activation rolled back", false);
-        }
+      if (existingGoal) {
+        this.runtime.recordGoalUsage(existingGoal, ctx);
+        if (!this.restoreGoalAfterDeliveryFailure(existingGoal, ctx, isCurrent)) return;
+      } else {
+        this.runtime.clearActiveGoal(ctx, "goal activation rolled back", false);
+        if (!isCurrent() || this.runtime.activeGoal) return;
       }
-      if (rolledBackStartedGoal) {
-        if (acquiredForRequest && !this.runtime.ownsWorkflow(existingGoal)) {
-          this.runtime.releaseWorkflow();
-        }
-      }
+      if (acquiredForRequest && !this.runtime.ownsWorkflow(existingGoal)) this.runtime.releaseWorkflow();
       return;
     }
-    if (this.runtime.activeGoal?.id !== startedGoal.id || !this.runtime.ownsWorkflow(this.runtime.activeGoal)) {
-      return;
-    }
+    if (!this.runtime.ownsWorkflow(startedGoal)) return;
     const automaticLimit = this.runtime.settings.continuationLimits.automaticTurns;
     notifyTerminal(
       ctx.ui,
@@ -307,7 +293,9 @@ export class GoalCommandController {
     notifyTerminal(ctx.ui, `Goal cleared: ${stoppedGoal}`, "warning");
   }
 
-  async editGoal(objective: string, tokenBudget: number | undefined, ctx: StatusContext) {
+  async editGoal(objective: string, tokenBudget: number | undefined, ctx: StatusContext, request?: MenuRequest) {
+    const isCurrent = () => !request || (!request.signal.aborted && request.isCurrent());
+    if (!isCurrent()) return;
     const validationError = validateObjective(objective);
     if (validationError) {
       notifyTerminal(ctx.ui, validationError, "warning");
@@ -335,12 +323,14 @@ export class GoalCommandController {
     const previousStatus = currentGoal.status;
     const intendsActive = editedGoalStatus(previousStatus) === "active";
     const retainedOwner = this.runtime.ownsWorkflow(currentGoal);
-    if (intendsActive && !this.runtime.acquireWorkflow(ctx.sessionManager)) {
-      this.reportWorkflowBusy(ctx);
-      return;
-    }
     const acquiredForEdit = intendsActive && !retainedOwner;
     if (intendsActive) {
+      const acquired = this.runtime.acquireWorkflow(ctx.sessionManager);
+      if (!isCurrent() || this.runtime.activeGoal?.id !== currentGoal.id) {
+        if (acquired && acquiredForEdit) this.runtime.releaseWorkflow();
+        return;
+      }
+      if (!acquired) return this.reportWorkflowBusy(ctx);
       try {
         this.runtime.assertGoalToolsAvailable();
       } catch (error) {
@@ -369,43 +359,27 @@ export class GoalCommandController {
     );
     const nextGoal = transitionedGoal.status === "active" ? queueGoalSafetyReset(transitionedGoal) : transitionedGoal;
     this.runtime.activeGoal = nextGoal;
-    this.runtime.persistGoal(this.runtime.activeGoal);
-    this.runtime.updateStatus(ctx, this.runtime.activeGoal);
+    const ownsEdit = () =>
+      isCurrent() && this.runtime.activeGoal?.id === nextGoal.id && this.runtime.activeGoal.status === nextGoal.status;
+    this.runtime.persistGoal(nextGoal);
+    if (!ownsEdit()) return;
+    this.runtime.updateStatus(ctx, nextGoal);
+    if (!ownsEdit()) return;
     const editedGoal = this.runtime.activeGoal;
-    if (!editedGoal) return;
     if (editedGoal.status === "active") {
       if (!this.runtime.ownsWorkflow(editedGoal)) return;
       this.runtime.clearStaleGoalToolCallBlock();
-      const sent = await this.runtime.sendOwnedGoalPrompt(ctx, editedGoal.id, buildObjectiveUpdatedPrompt(editedGoal));
+      const sent = await this.runtime.sendOwnedGoalPrompt(
+        ctx,
+        editedGoal.id,
+        buildObjectiveUpdatedPrompt(editedGoal),
+        true,
+        ownsEdit,
+      );
+      if (!ownsEdit()) return;
       if (!sent) {
-        if (this.runtime.activeGoal?.id === editedGoal.id) {
-          if (previousStatus === "active" && previousGoal.waiting) {
-            this.runtime.activeGoal = previousGoal;
-            this.runtime.clearStaleGoalToolCallBlock();
-            this.runtime.persistGoal(previousGoal);
-            this.runtime.updateStatus(ctx, previousGoal);
-            this.runtime.restoreGoalWaitTimer(ctx);
-          } else if (previousStatus === "active") {
-            this.runtime.activeGoal = previousGoal;
-            this.runtime.clearStaleGoalToolCallBlock();
-            this.runtime.persistGoal(previousGoal);
-            if (this.runtime.activeGoal?.id === previousGoal.id) {
-              this.runtime.updateStatus(ctx, previousGoal);
-            }
-          } else {
-            this.runtime.activeGoal = previousGoal;
-            if (blocksStaleGoalToolCalls(this.runtime.activeGoal.status)) {
-              this.runtime.blockStaleGoalToolCalls();
-            } else {
-              this.runtime.clearStaleGoalToolCallBlock();
-            }
-            this.runtime.persistGoal(this.runtime.activeGoal);
-            this.runtime.updateStatus(ctx, this.runtime.activeGoal);
-          }
-          if (acquiredForEdit && previousStatus !== "active") {
-            this.runtime.releaseWorkflow();
-          }
-        }
+        if (!this.restoreGoalAfterDeliveryFailure(previousGoal, ctx, isCurrent)) return;
+        if (acquiredForEdit && previousStatus !== "active") this.runtime.releaseWorkflow();
         return;
       }
       if (!this.runtime.ownsWorkflow(editedGoal)) return;
@@ -418,6 +392,17 @@ export class GoalCommandController {
       this.runtime.releaseWorkflow();
     }
     notifyTerminal(ctx.ui, `Goal updated: ${objective}`, "info");
+  }
+
+  private restoreGoalAfterDeliveryFailure(goal: ActiveGoal, ctx: StatusContext, isCurrent: () => boolean) {
+    this.runtime.activeGoal = goal;
+    if (blocksStaleGoalToolCalls(goal.status)) this.runtime.blockStaleGoalToolCalls();
+    else this.runtime.clearStaleGoalToolCallBlock();
+    this.runtime.persistGoal(goal);
+    if (!isCurrent() || this.runtime.activeGoal?.id !== goal.id) return false;
+    this.runtime.updateStatus(ctx, goal);
+    if (goal.status === "active" && goal.waiting) this.runtime.restoreGoalWaitTimer(ctx);
+    return true;
   }
 
   private reportWorkflowBusy(ctx: StatusContext) {

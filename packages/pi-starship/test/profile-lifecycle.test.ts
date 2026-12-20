@@ -1,3 +1,4 @@
+import "../../../test/mock-run-editor.js";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

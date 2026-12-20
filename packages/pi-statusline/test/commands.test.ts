@@ -1,5 +1,6 @@
 // Cohesion justification: this command regression matrix shares settings and selector fixtures while
 // cross-checking standard navigation against specialized preview, layout, and editor workflows.
+import "../../../test/mock-run-editor.js";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -1352,6 +1353,34 @@ test("cancelled, invalid, and failed settings edits preserve file and runtime st
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("a submission returned after the settings owner retires has no side effects", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "pi-statusline-retired-editor-"));
+  t.onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  const path = settingsFilePath(root);
+  const owner = new AbortController();
+  const mock = createMockPi();
+  let applied = 0;
+  registerStatuslineCommand(mock.pi, {
+    settingsPath: path,
+    getLoaded: () => loadStatuslineSettings(path),
+    getMenuOwner: () => ({ signal: owner.signal, isCurrent: () => !owner.signal.aborted }),
+    apply() {
+      applied++;
+    },
+  });
+  const context = createMockContext({
+    mode: "tui",
+    editor: async () => {
+      owner.abort();
+      return '{"segments":["time"]}';
+    },
+  });
+  await mock.commands.get("statusline")?.handler("settings", context.ctx);
+  assert.equal(existsSync(path), false);
+  assert.equal(applied, 0);
+  assert.deepEqual(context.notifications, []);
 });
 
 test("status distinguishes the loaded legacy path from the canonical save target", async () => {

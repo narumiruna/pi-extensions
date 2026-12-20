@@ -8,7 +8,7 @@ import { notifyTerminal, safeGoalMenuText } from "./errors.js";
 export { safeGoalMenuText } from "./errors.js";
 
 import type { ActiveGoal } from "./persistence.js";
-import { type GoalRuntime, goalSummary } from "./runtime.js";
+import { captureMenuOwnership, type GoalRuntime, goalSummary } from "./runtime.js";
 
 export const GOAL_MENU_ACTIONS = {
   start: "Start a goal…",
@@ -26,7 +26,7 @@ export const GOAL_MENU_ACTIONS = {
   close: "Close",
 } as const;
 
-interface GoalMenuRuntimeView {
+interface GoalMenuRuntimeView extends Partial<Pick<GoalRuntime, "menuGeneration" | "menuController">> {
   activeGoal?: ActiveGoal;
   settings: GoalRuntime["settings"];
   recordGoalUsage?: GoalRuntime["recordGoalUsage"];
@@ -39,9 +39,8 @@ export interface GoalMenuState {
   actions: string[];
 }
 
-type ShowSettings = (ctx: ExtensionCommandContext, target?: "automatic") => Promise<void>;
-type GoalMenuScreen =
-  "main" | "start-budget" | "start-custom-budget" | "increase-budget" | "safety" | "status" | "help";
+type ShowSettings = (ctx: ExtensionCommandContext, target?: "automatic") => Promise<undefined | "stale">;
+type GoalMenuScreen = "main" | "start-budget" | "increase-budget" | "safety" | "status" | "help";
 type GoalMenuAction =
   | "start"
   | "start-with-budget"
@@ -123,28 +122,81 @@ export async function showGoalManager(
   commands: GoalCommandController,
   ctx: ExtensionCommandContext,
   showSettings: ShowSettings,
+  getExternalEditorCommand?: () => string | undefined,
 ): Promise<void> {
   if (ctx.mode !== "tui") {
     commands.showGoal(ctx);
     return;
   }
-  const owner = runtime as GoalRuntime;
-  const generation = owner.menuGeneration;
-  const ownerSignal = owner.menuController?.signal;
-  const isMenuCurrent = () =>
-    owner.menuController === undefined || (generation === owner.menuGeneration && !owner.menuController.signal.aborted);
-  const { defineMenu, runMenu } = await import("@narumitw/pi-tui-kit");
+  const isMenuCurrent = captureMenuOwnership(runtime, ctx);
+  const { defineMenu, runMenu, runEditor } = await import("@narumitw/pi-tui-kit");
   if (!isMenuCurrent()) return;
   let displayedGoal: ActiveGoal | undefined;
   let displayedBudgetGoal: ActiveGoal | undefined;
   let displayedBudgetValue: number | undefined;
   let displayedBudgetUsage: number | undefined;
   let displayedBudgetStatus: ActiveGoal["status"] | undefined;
+
+  async function startFromMenu(signal: AbortSignal, budget?: number) {
+    const isCurrent = () => !signal.aborted && isMenuCurrent();
+    const goalId = displayedGoal?.id;
+    const ownsDraft = () => isCurrent() && runtime.activeGoal?.id === goalId;
+    if (!ownsDraft()) return { kind: "close" } as const;
+    const automaticLimit = runtime.settings.continuationLimits.automaticTurns;
+    const title =
+      budget === undefined
+        ? "Goal objective"
+        : `Goal objective · Token budget ${formatCompactTokenCount(budget)} · ${automaticLimit === null ? "Automatic Unlimited" : `Automatic limit ${automaticLimit}`}`;
+    const result = await runEditor(ctx, {
+      title,
+      prefill: "",
+      externalEditorCommand: getExternalEditorCommand?.(),
+      signal,
+      isCurrent: ownsDraft,
+    });
+    if (!ownsDraft() || (result.kind !== "submitted" && result.kind !== "closed")) return { kind: "close" } as const;
+    const objective = result.kind === "submitted" ? result.value.trim() : "";
+    if (!objective) return { kind: budget === undefined ? "close" : "stay" } as const;
+    await commands.startGoal(objective, budget, ctx, undefined, undefined, { signal, isCurrent: isMenuCurrent });
+    return { kind: "close" } as const;
+  }
+
+  async function startWithCustomBudget(signal: AbortSignal) {
+    let budget: number | undefined;
+    const input = defineMenu<undefined, "budget", "submit">({
+      start: "budget",
+      screens: {
+        budget: () => ({
+          kind: "input",
+          title: "Custom token budget",
+          lines: customTokenBudgetGuidance(runtime.settings.continuationLimits.automaticTurns),
+          placeholder: "100k",
+          action: "submit",
+          hint: "back",
+        }),
+      },
+      actions: {
+        submit: ({ value }) => {
+          budget = parseTokenBudget(value ?? "");
+          if (budget === undefined) {
+            notifyTerminal(ctx.ui, "Enter a positive token amount, for example 25k, 300k, or 1.5m.", "warning");
+            return { kind: "rejected" };
+          }
+          return { kind: "back" };
+        },
+      },
+    });
+    const result = await runMenu(ctx, input, { getState: () => undefined, signal, isCurrent: isMenuCurrent });
+    if (result.kind !== "closed" || result.reason !== "back") return { kind: "close" } as const;
+    if (budget === undefined) return { kind: "stay" } as const;
+    return startFromMenu(signal, budget);
+  }
+
   const menu = defineMenu<undefined, GoalMenuScreen, GoalMenuAction, ExtensionCommandContext>({
     start: "main",
     screens: {
       main: () => {
-        refreshGoalMenuState(runtime, ctx);
+        refreshGoalMenuState(runtime, ctx, isMenuCurrent);
         const state = buildGoalMenuState(runtime);
         displayedGoal = runtime.activeGoal;
         return {
@@ -183,21 +235,13 @@ export async function showGoalManager(
               id: "custom",
               label: "Set a custom budget…",
               description: "Enter an exact cumulative token limit.",
-              to: "start-custom-budget",
+              action: "start-with-custom-budget",
             },
             { id: "back", label: "Back", action: "back" },
           ],
           hint: "back",
         };
       },
-      "start-custom-budget": () => ({
-        kind: "input",
-        title: "Custom token budget",
-        lines: customTokenBudgetGuidance(runtime.settings.continuationLimits.automaticTurns),
-        placeholder: "100k",
-        action: "start-with-custom-budget",
-        hint: "back",
-      }),
       "increase-budget": () => {
         const goal = runtime.activeGoal;
         displayedBudgetGoal = goal;
@@ -279,39 +323,14 @@ export async function showGoalManager(
       }),
     },
     actions: {
-      start: async () => {
-        await startFromMenu(commands, ctx);
-        return { kind: "close" };
-      },
+      start: ({ signal }) => startFromMenu(signal),
+      replace: ({ signal }) => startFromMenu(signal),
       "start-with-budget": async ({ itemId, signal }) => {
         const budget = parseTokenBudget(itemId);
         if (budget === undefined) return { kind: "rejected" };
-        return startBudgetedGoal(
-          commands,
-          ctx,
-          budget,
-          runtime.settings.continuationLimits.automaticTurns,
-          signal,
-          isMenuCurrent,
-          "stay",
-        );
+        return startFromMenu(signal, budget);
       },
-      "start-with-custom-budget": async ({ value, signal }) => {
-        const budget = parseTokenBudget(value ?? "");
-        if (budget === undefined) {
-          notifyTerminal(ctx.ui, "Enter a positive token amount, for example 25k, 300k, or 1.5m.", "warning");
-          return { kind: "rejected" };
-        }
-        return startBudgetedGoal(
-          commands,
-          ctx,
-          budget,
-          runtime.settings.continuationLimits.automaticTurns,
-          signal,
-          isMenuCurrent,
-          "back",
-        );
-      },
+      "start-with-custom-budget": ({ signal }) => startWithCustomBudget(signal),
       "submit-increase-budget": async ({ value, signal }) => {
         const goal = displayedBudgetGoal;
         const budget = parseTokenBudget(value ?? "");
@@ -387,26 +406,37 @@ export async function showGoalManager(
           return { kind: "stay" };
         }
         const expectedGoal = displayedGoal;
-        await showSettings(ctx, "automatic");
-        if (!isMenuCurrent()) return { kind: "close" };
+        const result = await showSettings(ctx, "automatic");
+        if (result === "stale" || !isMenuCurrent()) return { kind: "close" };
         if (!requireCurrentMenuGoal(runtime, expectedGoal, ctx)) return { kind: "stay" };
         return { kind: "stay" };
       },
-      edit: async () => {
-        if (!displayedGoal || !requireCurrentMenuGoal(runtime, displayedGoal, ctx)) {
-          return { kind: "stay" };
+      edit: async ({ signal }) => {
+        const goal = displayedGoal;
+        if (!goal || !requireCurrentMenuGoal(runtime, goal, ctx)) return { kind: "stay" };
+        const isCurrent = () => !signal.aborted && isMenuCurrent();
+        const result = await runEditor(ctx, {
+          title: "Edit goal objective",
+          prefill: goal.text,
+          externalEditorCommand: getExternalEditorCommand?.(),
+          signal,
+          isCurrent: () => isCurrent() && runtime.activeGoal?.id === goal.id,
+        });
+        if (!isCurrent() || !requireCurrentMenuGoal(runtime, goal, ctx)) return { kind: "close" };
+        const objective = result.kind === "submitted" ? result.value.trim() : "";
+        if (!objective || objective === goal.text) return { kind: "close" };
+        if (goal.status === "active") {
+          const confirmed = await ctx.ui.confirm(
+            "Apply goal edit?",
+            `Current goal:\n${safeGoalMenuText(goal.text, 4_000)}\n\nUpdated goal:\n${safeGoalMenuText(objective, 4_000)}\n\nApplying this edit starts a new guarded goal instance.`,
+            { signal },
+          );
+          if (!confirmed || !isCurrent() || !requireCurrentMenuGoal(runtime, goal, ctx)) return { kind: "close" };
         }
-        await editFromMenu(runtime, commands, ctx);
+        await commands.editGoal(objective, undefined, ctx, { signal, isCurrent: isMenuCurrent });
         return { kind: "close" };
       },
-      replace: async () => {
-        await startFromMenu(commands, ctx);
-        return { kind: "close" };
-      },
-      settings: async () => {
-        await showSettings(ctx);
-        return { kind: "stay" };
-      },
+      settings: async () => ({ kind: (await showSettings(ctx)) === "stale" ? "close" : "stay" }),
       clear: async () => {
         const previewedGoal = runtime.activeGoal;
         if (!(await confirmClear(runtime, ctx))) return { kind: "stay" };
@@ -421,7 +451,7 @@ export async function showGoalManager(
   });
   await runMenu(ctx, menu, {
     getState: () => undefined,
-    signal: ownerSignal,
+    signal: runtime.menuController?.signal,
     isCurrent: isMenuCurrent,
   });
 }
@@ -451,46 +481,12 @@ function goalMainMenuItem(label: string): ActionMenuItem<GoalMenuScreen, GoalMen
   return { id: actions.get(label) ?? label, label, action: actions.get(label) ?? "settings" };
 }
 
-function refreshGoalMenuState(runtime: GoalMenuRuntimeView, ctx: ExtensionCommandContext) {
+function refreshGoalMenuState(runtime: GoalMenuRuntimeView, ctx: ExtensionCommandContext, isCurrent: () => boolean) {
   const goal = runtime.activeGoal;
   if (!goal) return;
   runtime.recordGoalUsage?.(goal, ctx);
   runtime.persistGoal?.(goal);
-  runtime.updateStatus?.(ctx, goal);
-}
-
-async function startFromMenu(commands: GoalCommandController, ctx: ExtensionCommandContext) {
-  const objective = (await ctx.ui.editor("Goal objective", ""))?.trim();
-  if (!objective) return;
-  await commands.startGoal(objective, undefined, ctx);
-}
-
-async function startBudgetedGoal(
-  commands: GoalCommandController,
-  ctx: ExtensionCommandContext,
-  budget: number,
-  automaticLimit: number | null,
-  signal: AbortSignal,
-  isMenuCurrent: () => boolean,
-  cancelTransition: "stay" | "back",
-) {
-  const objective = (
-    await ctx.ui.editor(
-      `Goal objective · Token budget ${formatCompactTokenCount(budget)} · ${automaticLimit === null ? "Automatic Unlimited" : `Automatic limit ${automaticLimit}`}`,
-      "",
-    )
-  )?.trim();
-  if (signal.aborted || !isMenuCurrent()) return { kind: "close" as const };
-  if (!objective) return { kind: cancelTransition } as const;
-  await commands.startGoal(
-    objective,
-    budget,
-    ctx,
-    undefined,
-    () => !signal.aborted && isMenuCurrent(),
-    () => !signal.aborted && isMenuCurrent(),
-  );
-  return { kind: "close" as const };
+  if (isCurrent() && runtime.activeGoal?.id === goal.id) runtime.updateStatus?.(ctx, goal);
 }
 
 function tokenBudgetGuidance(automaticLimit: number | null) {
@@ -553,26 +549,6 @@ function increaseBudgetPreview(goal: ActiveGoal, budget: number, automaticLimit:
       : `Automatic work: up to ${automaticLimit} more responses after resume`,
     "The goal will resume immediately.",
   ].join("\n");
-}
-
-async function editFromMenu(
-  runtime: GoalMenuRuntimeView,
-  commands: GoalCommandController,
-  ctx: ExtensionCommandContext,
-) {
-  const goal = runtime.activeGoal;
-  if (!goal) return;
-  const objective = (await ctx.ui.editor("Edit goal objective", goal.text))?.trim();
-  if (!objective || objective === goal.text) return;
-  if (!requireCurrentMenuGoal(runtime, goal, ctx)) return;
-  if (goal.status === "active") {
-    const confirmed = await ctx.ui.confirm(
-      "Apply goal edit?",
-      `Current goal:\n${safeGoalMenuText(goal.text, 4_000)}\n\nUpdated goal:\n${safeGoalMenuText(objective, 4_000)}\n\nApplying this edit starts a new guarded goal instance.`,
-    );
-    if (!confirmed || !requireCurrentMenuGoal(runtime, goal, ctx)) return;
-  }
-  await commands.editGoal(objective, undefined, ctx);
 }
 
 async function confirmClear(runtime: GoalMenuRuntimeView, ctx: ExtensionCommandContext) {

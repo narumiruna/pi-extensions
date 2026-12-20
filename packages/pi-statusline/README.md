@@ -58,7 +58,12 @@ Choose **Information** for a preset layout, or **Advanced → Custom layout** to
 
 ## ⚙️ Settings
 
-Open **Advanced → Edit settings JSON** (`/statusline settings`) to customize the footer. For example:
+In the TUI, run `/statusline settings` or choose **Advanced → Edit settings JSON**.
+The dialog opens the current JSON, or the defaults if no file exists.
+By default, **Ctrl+G** opens Pi's configured external editor. Returning from it only updates the draft.
+Press **Enter** in the dialog to validate, save, and apply the settings. **Esc** or **Ctrl+C** discards the draft.
+
+For example:
 
 ```json
 {

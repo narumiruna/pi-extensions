@@ -417,6 +417,7 @@ export function createImagegenExtension(overrides: Partial<Dependencies> = {}) {
         try {
           const menuTask = dependencies.menu(ctx, {
             signal: state.controller.signal,
+            externalEditorCommand: pi.getSettings?.().externalEditor,
             isCurrent: () => isCurrent(state),
             getSettings: () => state.store.settings,
             settingsPath: state.store.path,

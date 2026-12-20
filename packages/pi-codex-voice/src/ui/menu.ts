@@ -8,6 +8,7 @@ export async function showVoiceMenu(
   getSettings: () => VoiceSettings,
   save: (settings: VoiceSettings) => Promise<void>,
   signal: AbortSignal,
+  externalEditorCommand?: string,
 ): Promise<boolean> {
   let record = false;
   const menu = defineMenu<VoiceSettings, "main", "record" | "settings">({
@@ -30,7 +31,7 @@ export async function showVoiceMenu(
         return { kind: "close" };
       },
       settings: async ({ state, signal }) => {
-        const result = await showVoiceSettings(ctx, state, save, signal, "menu");
+        const result = await showVoiceSettings(ctx, state, save, signal, "menu", externalEditorCommand);
         return { kind: result === "back" ? "stay" : "close" };
       },
     },

@@ -1,3 +1,4 @@
+import "../../../test/mock-run-editor.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -162,7 +163,7 @@ for (const kind of ["profile", "history"] as const) {
   }
 }
 
-test("hard cancellation clears a profile preview while its native editor still drains", async () => {
+test("hard cancellation clears a profile preview before a delayed editor result arrives", async () => {
   const ready = deferred<void>();
   const editor = deferred<string | undefined>();
   const f = fixture(false, async () => {

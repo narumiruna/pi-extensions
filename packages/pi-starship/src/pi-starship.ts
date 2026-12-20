@@ -418,6 +418,7 @@ export default function piStarship(pi: ExtensionAPI, options: PiStarshipOptions 
   const configPath = settingsFilePath(getAgentDir());
   const commandOptions: StarshipCommandOptions = {
     settingsPath: configPath,
+    getExternalEditorCommand: () => pi.getSettings?.().externalEditor,
     registerChatCleanup(cleanup) {
       chatCleanup = cleanup;
       return () => {

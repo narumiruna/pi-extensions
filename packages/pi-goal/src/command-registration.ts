@@ -2,7 +2,7 @@ import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-c
 import { completeGoalArguments, parseCommand } from "./command.js";
 import type { GoalCommandController } from "./commands.js";
 import { isStaleContextError, notifyTerminal, safeTerminalText } from "./errors.js";
-import type { GoalRuntime } from "./runtime.js";
+import { captureMenuOwnership, type GoalRuntime } from "./runtime.js";
 
 type GoalManagerModule = Pick<typeof import("./menu.js"), "showGoalManager">;
 type GoalSettingsModule = Pick<typeof import("./settings-ui.js"), "showGoalSettings">;
@@ -33,7 +33,7 @@ export function registerGoalCommand(
           return;
         }
         if (result.kind === "show" && args.trim() === "") {
-          const menuIsCurrent = captureMenuOwnership(runtime);
+          const menuIsCurrent = captureMenuOwnership(runtime, ctx);
           let managerModule: GoalManagerModule;
           try {
             managerModule = await loadGoalManager();
@@ -43,8 +43,10 @@ export function registerGoalCommand(
           }
           if (!menuIsCurrent()) return;
           const { showGoalManager } = managerModule;
-          await showGoalManager(runtime, commands, ctx, async (menuCtx, target) => {
-            const settingsAreCurrent = captureMenuOwnership(runtime);
+          const getExternalEditorCommand = () => pi.getSettings().externalEditor;
+          const showSettings = async (menuCtx: ExtensionCommandContext, target?: "automatic") => {
+            const settingsAreCurrent = captureMenuOwnership(runtime, menuCtx);
+            const previewGoalId = runtime.activeGoal?.id;
             let settingsModule: GoalSettingsModule;
             try {
               settingsModule = await loadGoalSettings();
@@ -52,13 +54,15 @@ export function registerGoalCommand(
               if (!settingsAreCurrent()) return;
               throw error;
             }
-            if (!settingsAreCurrent()) return;
+            if (!settingsAreCurrent() || runtime.activeGoal?.id !== previewGoalId) return "stale" as const;
             const { showGoalSettings } = settingsModule;
-            await showGoalSettings(runtime, menuCtx, {
+            return showGoalSettings(runtime, menuCtx, {
               settingsPath: options.settingsPath,
               initialScreen: target,
+              getExternalEditorCommand,
             });
-          });
+          };
+          await showGoalManager(runtime, commands, ctx, showSettings, getExternalEditorCommand);
           return;
         }
         switch (result.kind) {
@@ -93,13 +97,6 @@ function reportCommandError(message: string, ctx: ExtensionCommandContext) {
   const safeMessage = safeTerminalText(message);
   if (ctx.mode === "print" || ctx.mode === "json") throw new Error(safeMessage);
   notifyTerminal(ctx.ui, safeMessage, "warning");
-}
-
-function captureMenuOwnership(runtime: GoalRuntime): () => boolean {
-  const generation = runtime.menuGeneration;
-  const controller = runtime.menuController;
-  return () =>
-    runtime.menuGeneration === generation && runtime.menuController === controller && !controller.signal.aborted;
 }
 
 function cachedModuleLoader<Module>(load: () => Promise<Module>): () => Promise<Module> {

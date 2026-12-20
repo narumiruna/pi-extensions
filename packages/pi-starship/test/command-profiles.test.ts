@@ -1,3 +1,4 @@
+import "../../../test/mock-run-editor.js";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -701,7 +702,7 @@ test("apply source guard reports changed candidates without classifying the sess
   }
 });
 
-test("owner abort immediately releases the native editor observer while draining its unabortable promise", async () => {
+test("owner abort releases the dialog observer immediately even if the editor result is delayed", async () => {
   const entered = deferred<void>();
   const editor = deferred<string | undefined>();
   let released = 0;

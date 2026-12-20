@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { createRpcHarness, createTuiHarness } from "@narumitw/pi-tui-kit/testing";
 import { test } from "vitest";
 import { createMockContext } from "../../../test/support.js";
@@ -234,28 +235,42 @@ test("setting actions persist exact patches and reject failed saves", async () =
   assert.match(failedContext.notifications.at(-1)?.message ?? "", /previous value remains/u);
 });
 
+function editorContext(select: ExtensionCommandContext["ui"]["select"]) {
+  const tui = createTuiHarness();
+  const ctx = createMockContext({
+    mode: "tui",
+    custom: tui.custom,
+    input: async () => assert.fail("Unexpected single-line input"),
+    editor: async () => assert.fail("Unexpected native editor"),
+  }).ctx as ExtensionCommandContext;
+  ctx.ui.select = select;
+  return { ctx, tui };
+}
+
 test("spawn defers automatic backend resolution to the controller", async () => {
   const { source: menuSource, calls } = source({ snapshot: async () => disconnected });
   const { menu } = createFleetMenu(menuSource);
   const selectionTitles: string[] = [];
   const selectionOptions: string[][] = [];
-  const context = createMockContext({
-    mode: "tui",
-    hasUI: true,
-    select: async (title: string, options: string[]) => {
-      selectionTitles.push(title);
-      selectionOptions.push(options);
-      return "Down";
-    },
-    input: async () => "Investigate tests",
+  const { ctx, tui } = editorContext(async (title, options) => {
+    selectionTitles.push(title);
+    selectionOptions.push(options);
+    return "Down";
   });
-  const result = await menu.actions.spawn({
-    ctx: context.ctx,
+  const result = menu.actions.spawn({
+    ctx,
     state: disconnected,
     signal: new AbortController().signal,
     itemId: "spawn",
   });
-  assert.deepEqual(result, { kind: "close" });
+  await tui.waitForOpen();
+  assert.match(tui.render().join("\n"), /Optional first task.*idle/);
+  tui.type("Investigate tests");
+  tui.send("\n");
+  tui.type("Report back");
+  assert.deepEqual(calls, []);
+  tui.send("\r");
+  assert.deepEqual(await result, { kind: "close" });
   assert.deepEqual(selectionTitles, ["Terminal split direction"]);
   assert.deepEqual(selectionOptions, [["Right", "Down", "Left", "Up"]]);
   assert.deepEqual(calls, [
@@ -263,7 +278,7 @@ test("spawn defers automatic backend resolution to the controller", async () => 
       kind: "spawn",
       input: {
         direction: "down",
-        task: "Investigate tests",
+        task: "Investigate tests\nReport back",
       } satisfies SpawnSessionInput,
     },
   ]);
@@ -305,24 +320,19 @@ test("spawn uses Zellij after it is selected in Settings", async () => {
   const { source: menuSource, calls } = source({ snapshot: async () => zellijState });
   const { menu } = createFleetMenu(menuSource);
   const titles: string[] = [];
-  const context = createMockContext({
-    mode: "tui",
-    hasUI: true,
-    select: async (title: string) => {
-      titles.push(title);
-      return "Up";
-    },
-    input: async () => "",
+  const { ctx, tui } = editorContext(async (title) => {
+    titles.push(title);
+    return "Up";
   });
-  assert.deepEqual(
-    await menu.actions.spawn({
-      ctx: context.ctx,
-      state: zellijState,
-      signal: new AbortController().signal,
-      itemId: "spawn",
-    }),
-    { kind: "close" },
-  );
+  const running = menu.actions.spawn({
+    ctx,
+    state: zellijState,
+    signal: new AbortController().signal,
+    itemId: "spawn",
+  });
+  await tui.waitForOpen();
+  tui.send("\r");
+  assert.deepEqual(await running, { kind: "close" });
   assert.deepEqual(titles, ["Zellij split direction"]);
   assert.deepEqual(calls, [
     {
@@ -330,6 +340,120 @@ test("spawn uses Zellij after it is selected in Settings", async () => {
       input: { direction: "up" } satisfies SpawnSessionInput,
     },
   ]);
+});
+
+test("the Launching loader owns cancellation only after task submission", async () => {
+  const { ctx, tui } = editorContext(async (_title, options) => options[0]);
+  const calls: SpawnSessionInput[] = [];
+  let launch: AbortSignal | undefined;
+  const { source: menuSource } = source({
+    spawn: async (_ctx, input, signal) => {
+      calls.push(input);
+      assert.ok(signal);
+      launch = signal;
+      await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
+    },
+  });
+  const running = showFleetMenu(ctx, menuSource, { signal: new AbortController().signal, isCurrent: () => true });
+  await tui.waitForOpen();
+  tui.send("\r");
+  await tui.waitForOpen();
+  assert.match(tui.render().join("\n"), /Optional first task/);
+  assert.deepEqual(calls, []);
+  tui.send("\r");
+  await tui.waitForOpen();
+  assert.match(tui.render().join("\n"), /Launching/);
+  assert.deepEqual(calls, [{ direction: "right" }]);
+  tui.press("tui.select.cancel");
+  await waitForOpenCount(tui, 4);
+  assert.equal(launch?.aborted, true);
+  assert.match(tui.render().join("\n"), /New Pi session/);
+  tui.press("ctrl+c");
+  await running;
+});
+
+for (const end of ["dispose", "stale"])
+  test(`the Fleet menu cannot reopen after editor ${end}`, async () => {
+    let current = true;
+    const { ctx, tui } = editorContext(async (_title, options) => options[0]);
+    const { source: menuSource, calls } = source();
+    const running = showFleetMenu(ctx, menuSource, { signal: new AbortController().signal, isCurrent: () => current });
+    await tui.waitForOpen();
+    tui.send("\r");
+    await tui.waitForOpen();
+    assert.match(tui.render().join("\n"), /Optional first task/);
+    if (end === "dispose") tui.dispose();
+    else {
+      current = false;
+      tui.send("\r");
+    }
+    await running;
+    assert.equal(tui.openCount, 2);
+    assert.deepEqual(calls, []);
+  });
+
+for (const action of ["spawn", "send"] as const) {
+  for (const exit of ["back", "close", "abort"])
+    test(`${action}: ${exit} while editing has no effect`, async () => {
+      const { source: menuSource, calls } = source();
+      const { ctx, tui } = editorContext(async (_title, options) => options[0]);
+      const controller = new AbortController();
+      const pending = createFleetMenu(menuSource).menu.actions[action]({
+        ctx,
+        state: connected,
+        signal: controller.signal,
+        itemId: action,
+      });
+      await tui.waitForOpen();
+      tui.type("unsent");
+      if (exit === "abort") controller.abort();
+      else tui.send(exit === "close" ? "\x03" : "\x1b");
+      await pending;
+      tui.send("\r");
+      assert.deepEqual(calls, []);
+    });
+}
+
+for (const mode of ["notify", "request", "blank"] as const)
+  test(`Message editor: ${mode}`, async () => {
+    const { source: menuSource, calls } = source();
+    const { ctx, tui } = editorContext(async (title, options) => {
+      if (title !== "Delivery mode") return options[0];
+      assert.match(options[1], /paid turn/);
+      return options[Number(mode === "request")];
+    });
+    const pending = createFleetMenu(menuSource).menu.actions.send({
+      ctx,
+      state: connected,
+      signal: new AbortController().signal,
+      itemId: "send",
+    });
+    await tui.waitForOpen();
+    assert.match(tui.render().join("\n"), /Message/);
+    const text = mode === "blank" ? "   " : "Check this\nThen reply";
+    tui.send(`\x1b[200~${text}\x1b[201~`);
+    tui.send("\r");
+    await pending;
+    assert.deepEqual(
+      calls,
+      mode === "blank" ? [] : [{ kind: "send", options: { targetSessionId: "peer", mode, text } }],
+    );
+  });
+
+test("RPC Message still requests one input with the caller signal", async () => {
+  const { source: menuSource, calls } = source();
+  const signal = new AbortController().signal;
+  const { ctx } = createMockContext({
+    mode: "rpc",
+    select: async (_: string, options: string[]) => options[0],
+    input: async (title: string, _: string, opts: { signal: AbortSignal }) => {
+      assert.equal(title, "Message");
+      assert.equal(opts.signal, signal);
+      return "sent";
+    },
+  });
+  await createFleetMenu(menuSource).menu.actions.send({ ctx, state: connected, signal, itemId: "send" });
+  assert.deepEqual(calls, [{ kind: "send", options: { targetSessionId: "peer", text: "sent", mode: "notify" } }]);
 });
 
 test("cancelled direction choice creates no spawn side effects", async () => {

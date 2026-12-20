@@ -1,3 +1,4 @@
+import "../../../test/mock-run-editor.js";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { initTheme } from "@earendil-works/pi-coding-agent";
@@ -555,6 +556,62 @@ test("automatic-work finite limit editor starts from the current value or built-
     assert.equal(saved?.continuationLimits.automaticTurns, scenario.expected);
     assert.equal(state.settings.continuationLimits.automaticTurns, scenario.expected);
   }
+});
+
+test("a paused goal can set a limit from safety recovery, retrying invalid drafts with the original prefill", async () => {
+  const state = runtime();
+  state.activeGoal = {
+    ...createGoal("paused", undefined, 0),
+    status: "paused",
+    safetyPauseCause: "continuation_limit",
+  };
+  const selections = ["Set response limit…"];
+  const drafts = ["", "0", "2.5", "40"];
+  const prefills: string[] = [];
+  const save = vi.fn();
+  const context = createMockContext({
+    mode: "tui",
+    select: async () => selections.shift(),
+    editor: async (_title: string, prefill: string) => {
+      prefills.push(prefill);
+      return drafts.shift();
+    },
+  });
+  await showGoalSettings(state, context.ctx, { initialScreen: "automatic", save });
+  assert.deepEqual(prefills, ["25", "25", "25", "25"]);
+  assert.equal(context.notifications.filter(({ level }) => level === "warning").length, 3);
+  assert.equal(save.mock.calls.length, 1);
+  assert.equal(state.settings.continuationLimits.automaticTurns, 40);
+  assert.equal(state.activeGoal.status, "paused");
+});
+
+test.for(["editor", "confirm"] as const)("a session change during the limit %s cannot save or pause", async (step) => {
+  const state = runtime();
+  state.activeGoal = createGoal("original", undefined, 0);
+  state.activeGoal.automaticModelTurns = 12;
+  let sessionId = "old";
+  const selections = ["Automatic-work limit", "Set response limit…"];
+  const save = vi.fn();
+  const confirm = vi.fn(async () => {
+    sessionId = "new";
+    return true;
+  });
+  const context = createMockContext({
+    mode: "tui",
+    sessionManager: { getSessionId: () => sessionId, getBranch: () => [] },
+    select: async () => selections.shift(),
+    editor: async () => {
+      if (step === "editor") sessionId = "new";
+      return "12";
+    },
+    confirm,
+  });
+  await showGoalSettings(state, context.ctx, { save });
+  assert.equal(confirm.mock.calls.length, step === "editor" ? 0 : 1);
+  assert.equal(save.mock.calls.length, 0);
+  assert.equal(state.settings.continuationLimits.automaticTurns, 25);
+  assert.equal(state.activeGoal.status, "active");
+  assert.deepEqual(context.notifications, []);
 });
 
 test("cancelling the automatic-work finite limit editor changes nothing", async () => {

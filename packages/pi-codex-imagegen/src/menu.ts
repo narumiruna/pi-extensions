@@ -7,6 +7,7 @@ import { showImagegenSettings } from "./settings-screen.js";
 
 export interface ImagegenMenuOwner {
   signal: AbortSignal;
+  externalEditorCommand?: string;
   isCurrent(): boolean;
   getSettings(): ImagegenSettings;
   settingsPath: string;
