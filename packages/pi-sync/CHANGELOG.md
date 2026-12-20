@@ -1,5 +1,13 @@
 # @narumitw/pi-sync
 
+## 0.72.5
+
+### Patch Changes
+
+- [#2319](https://github.com/narumiruna/pi-extensions/pull/2319) [`5b2e61c`](https://github.com/narumiruna/pi-extensions/commit/5b2e61cbab0c4501a5cc3d1fc1eaf32ba0f34b09) Thanks [@narumiruna](https://github.com/narumiruna)! - After another Pi blocks a transfer, explain how to retry without running `/sync diff` first. Report unverifiable access without suggesting Settings changes. In the TUI, suggest a merge only when the setup has an accepted baseline and matching policies.
+
+- [#2317](https://github.com/narumiruna/pi-extensions/pull/2317) [`ba466a8`](https://github.com/narumiruna/pi-extensions/commit/ba466a85e068746b28f2b04970dfa47480dbf2d0) Thanks [@narumiruna](https://github.com/narumiruna)! - Keep **Pull from remote** available when other Pi windows are open. After you confirm **Force pull…**, Pi Sync backs up local files and applies the reviewed changes without closing those windows. Active sessions stay protected. Check for other Pi processes before a direct Pull or merge confirmation.
+
 ## 0.72.4
 
 ### Patch Changes

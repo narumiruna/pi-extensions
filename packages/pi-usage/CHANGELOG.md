@@ -1,5 +1,11 @@
 # @narumitw/pi-usage
 
+## 0.71.5
+
+### Patch Changes
+
+- [#2328](https://github.com/narumiruna/pi-extensions/pull/2328) [`a33ac5b`](https://github.com/narumiruna/pi-extensions/commit/a33ac5b52a3915f175a56ddd73acfbcc689c77e8) Thanks [@narumiruna](https://github.com/narumiruna)! - Match Z.AI remaining percentages and short window labels in `/usage` and the statusline. Keep the active plan and quota when a renewal timestamp is out of range.
+
 ## 0.71.4
 
 ### Patch Changes
