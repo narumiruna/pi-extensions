@@ -5,7 +5,7 @@ import { queuedContextLabel } from "./file-context.js";
 import { displayPath } from "./scope/display.js";
 import type { ScopeService } from "./scope/edit-scope.js";
 
-type Screen = "main" | "status" | "help";
+type Screen = "main" | "status";
 type Action = "browse" | "review" | "scope" | "settings";
 
 export async function showFilesMenu(
@@ -59,7 +59,6 @@ export async function showFilesMenu(
             action: "settings",
           },
           { id: "status", label: "Status", description: "Review context and every allowed target", to: "status" },
-          { id: "help", label: "Help", description: "Read state lifetimes and the protection boundary", to: "help" },
         ],
         hint: "close",
       }),
@@ -78,23 +77,6 @@ export async function showFilesMenu(
           ),
           ...(state.scope.state === "inactive" ? [] : ["/files off explicitly ends the editing restriction."]),
           "Reserved new-file targets are created only by a normal write call.",
-        ],
-        hint: "back",
-      }),
-      help: () => ({
-        kind: "detail",
-        title: "Files Help",
-        lines: [
-          "Context snapshots attach once to the next ordinary prompt. Selecting context never grants edit permission.",
-          "Add when idle with no pending messages. After steering or a follow-up, confirm before attaching.",
-          "Edit scope lasts until explicitly ended and is restored from the active session branch; selecting a target never loads its content.",
-          "An active restriction allows only stock readers and target-checked native write/edit. Shell, codemode, delegation, and custom tools are blocked.",
-          "This is not an OS sandbox. External editing requires project trust and is outside the guard.",
-          "Use /files open <path> to read in Pi. Clicking a label uses Pi's normal link handler.",
-          "In fullscreen with compatible Pi Inline, choose 📄 → Open in window.",
-          "Use /files browse or the configured shortcut to open the browser. Use /files off to end the restriction.",
-          "Do not load predecessor extensions with Files. Remove or disable their user and project resources, then reload.",
-          "Escape goes back. Ctrl+C closes transient UI without ending an active restriction.",
         ],
         hint: "back",
       }),

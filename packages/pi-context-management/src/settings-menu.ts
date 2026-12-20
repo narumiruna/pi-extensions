@@ -3,7 +3,7 @@ import type { MenuDefinition } from "@narumitw/pi-tui-kit";
 import type { ContextManagementSettingsRuntime, ContextManagementSettingsState } from "./settings.js";
 import { terminalText as safeText } from "./terminal.js";
 
-type Screen = "main" | "settings" | "status" | "help" | "invalid";
+type Screen = "main" | "settings" | "status" | "invalid";
 type Action = "set-enabled";
 
 export interface ContextManagementMenuOwner {
@@ -98,7 +98,6 @@ export function createContextManagementMenu(
               }
             : { id: "settings", label: "Settings", to: "settings" as const },
           { id: "status", label: "Status", to: "status" as const },
-          { id: "help", label: "Help", to: "help" as const },
           { id: "close", label: "Close", close: true },
         ],
         hint: "close",
@@ -125,16 +124,6 @@ export function createContextManagementMenu(
           `Configured: ${state.settings.enabled ? "On" : "Off"}`,
           `Runtime: ${options.isActive?.() ? "Active" : state.settings.enabled ? "Unavailable" : "Inactive"}`,
           `Settings: ${safeText(state.path)}`,
-        ],
-        hint: "back",
-      }),
-      help: () => ({
-        kind: "detail",
-        title: "Context Management Help",
-        lines: [
-          "This experimental extension starts summary-free context windows and exposes bounded history and note tools.",
-          "Save important information in notes before starting a new context.",
-          "Disabling the extension restores Pi-native compaction after the active run settles.",
         ],
         hint: "back",
       }),

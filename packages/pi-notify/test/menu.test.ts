@@ -102,7 +102,9 @@ it("frames main/settings/detail screens, bounds sizes, and uses callback theme",
   const h = harness();
   const running = h.run();
   await h.tui.waitForOpen();
-  h.tui.render();
+  const main = h.tui.render().join("\n");
+  expect(main).toMatch(/Destinations[\s\S]*Send test…[\s\S]*Settings[\s\S]*Status/);
+  expect(main).not.toContain("Help");
   expect(h.theme.fg.mock.calls.some(([role]) => role === "border")).toBe(true);
   expect(h.tui.render()[0]).toMatch(/^─+$/);
   expect(h.tui.render().at(-1)).toMatch(/^─+$/);

@@ -32,7 +32,7 @@ interface RecallMenuState {
   selected?: RecallMessageRecord;
 }
 
-type Screen = "main" | "save" | "selected" | "preview" | "delete" | "status" | "help";
+type Screen = "main" | "save" | "selected" | "preview" | "delete" | "status";
 type Action = "saveMessage" | "chooseSaved" | "quote" | "deleteMessage";
 
 const SCOPE_LABELS: Record<RecallScope, string> = {
@@ -91,7 +91,6 @@ export function createRecallMenu(source: RecallMenuSource, ownership: { isCurren
             disabled: Boolean(state.error),
           },
           { id: "status", label: "Status", to: "status" },
-          { id: "help", label: "Help", to: "help" },
           { id: "close", label: "Close", close: true },
         ],
         hint: "close",
@@ -139,17 +138,6 @@ export function createRecallMenu(source: RecallMenuSource, ownership: { isCurren
           `Saved messages: ${state.records.length} / ${MAX_RECALL_RECORDS}`,
           `Storage bytes: ${state.bytes} / ${MAX_RECALL_FILE_BYTES}`,
           `State: ${state.error ? `read-only · ${state.error}` : "ready"}`,
-        ],
-        hint: "back",
-      }),
-      help: () => ({
-        kind: "detail",
-        title: "Pi Recall help",
-        lines: [
-          "Save captures one text user or assistant message from the active session branch.",
-          "Recall defaults to Current cwd. In TUI, Tab and Shift+Tab change scope.",
-          "Quote inserts an XML-marked excerpt into the draft and never submits it automatically.",
-          "Saved content stays local until you submit a quoted draft.",
         ],
         hint: "back",
       }),

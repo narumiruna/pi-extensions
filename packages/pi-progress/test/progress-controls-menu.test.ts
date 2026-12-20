@@ -55,7 +55,7 @@ test("TUI view controls use non-default keys, sticky hide/show, pin, and hard ca
   const evidence: string[] = [];
   try {
     await tui.waitForOpen();
-    for (let index = 0; index < 4; index++) tui.send("\u000e");
+    for (let index = 0; index < 3; index++) tui.send("\u000e");
     tui.send("\u0019");
     await tui.waitForOpen();
     evidence.push(frame(tui));

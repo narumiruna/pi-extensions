@@ -468,18 +468,24 @@ test.each([
       assert.ok(extension?.handlers.has("session_shutdown"));
       const command = extension?.commands.get("otel");
       assert.ok(command);
+      const menus: string[][] = [];
       const { ctx, notifications } = createMockContext({
         mode: "rpc",
-        select: async () => "Show setup and privacy help",
+        select: async (_title: string, options: string[]) => {
+          menus.push(options);
+          return undefined;
+        },
       });
-      await command?.handler("", ctx);
-      assert.match(notifications.at(-1)?.message ?? "", /Pi OTel setup and privacy/u);
+      await command.handler("", ctx);
+      assert.deepEqual(menus, [
+        ["Set up Langfuse for this Pi agent directory (restart required)", "Settings (edit private file)"],
+      ]);
+      assert.deepEqual(notifications, []);
 
       const start = extension?.handlers.get("session_start")?.[0];
       const shutdown = extension?.handlers.get("session_shutdown")?.[0];
       assert.ok(start);
       assert.ok(shutdown);
-      notifications.length = 0;
       try {
         await start({ type: "session_start", reason: "startup" }, ctx);
         assert.equal(Boolean(Reflect.get(globalThis, Symbol.for("@narumitw/pi-langfuse/runtime/v2"))), tracingEnabled);

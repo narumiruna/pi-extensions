@@ -443,6 +443,8 @@ test("/tool toggles and persists the active-tool widget in RPC mode", async () =
   assert.ok(command);
   const rpc = createRpcHarness([
     { kind: "select", response: "Active tool status: Off" },
+    { kind: "select", response: "Status" },
+    { kind: "select", response: "Back" },
     { kind: "select", response: "Close" },
   ]);
   const base = createMockContext({
@@ -455,6 +457,8 @@ test("/tool toggles and persists the active-tool widget in RPC mode", async () =
   };
   await command.handler("", { ...base, ui: { ...base.ui, ...rpc.ui } });
   rpc.assertConsumed();
+  assert.deepEqual(rpc.dialogs[0]?.options, ["Browse tools", "Active tool status: Off", "Status", "Close"]);
+  assert.match(rpc.dialogs[2]?.title ?? "", /Tool Status[\s\S]*Active tool status: on/u);
   assert.deepEqual(saved, [true]);
   assert.deepEqual(lifecycle.widgets.get("tool:active-tools"), ["Tools (1)", "Built-in (1): read"]);
   await mock.events.get("session_shutdown")?.[0]?.({}, lifecycle.ctx);

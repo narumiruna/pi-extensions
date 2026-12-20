@@ -45,7 +45,7 @@ Responsible role: a user or maintainer with a physical Kitty-capable terminal an
 pi -e ./packages/pi-illustrate
 ```
 
-Use `/illustrate` to check protocol detection, effective appearance, cached cell dimensions, Settings, Status, and Help. Check native navigation and a non-default keybinding set. Change a setting, close the menu, reopen it, and verify immediate persistence. Test Escape, Ctrl+C, and a pasted numeric width.
+Open `/illustrate` and verify that the only actions are **Settings** and **Status**. Check protocol detection, effective appearance, and cached cell dimensions in **Status**. Check native navigation and a non-default keybinding set. Change a setting, close the menu, reopen it, and verify immediate persistence. Test Escape, Ctrl+C, and a pasted numeric width.
 
 Use these inputs through the corresponding tools. Invoking a real agent to call the tools uses that agent's provider; choose whether to incur that separate usage.
 

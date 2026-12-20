@@ -30,12 +30,11 @@ type StampMenu = ReturnType<typeof createStampMenu>;
 type StampAction = keyof StampMenu["actions"];
 
 const PRESETS_DESCRIPTION = "Choose assistant metadata presets.";
-const MAIN_OPTIONS = ["Presets", "Settings", "Status", "Help", "Close"];
+const MAIN_OPTIONS = ["Presets", "Settings", "Status", "Close"];
 const MAIN_DESCRIPTIONS = [
   PRESETS_DESCRIPTION,
   "Edit individual settings.",
   "View effective settings and sources.",
-  "Read usage and behavior.",
   "Return to Pi.",
 ];
 const EXPECTED_SETTINGS = [
@@ -137,7 +136,7 @@ test("Status enumerates every effective setting and source, derived preset, and 
   });
   const menu = createStampMenu(runtime);
   const state = runtime.get();
-  const status = reviewScreen(menu, "status", state);
+  const status = statusScreen(menu, state);
   assert.match(status.content, /^Metadata preset: Compact · derived from effective fields; no stored selector/u);
   const items = settingsScreen(menu, state).items;
   assert.equal(status.content.split("\n").length, items.length + 2);
@@ -239,7 +238,7 @@ test("a field change derives Custom without retaining a preset selector", async 
     false,
   );
   rpc.assertConsumed();
-  assert.match(reviewScreen(menu, "status", runtime.get()).content, /^Metadata preset: Custom/u);
+  assert.match(statusScreen(menu, runtime.get()).content, /^Metadata preset: Custom/u);
   const main = resolveMenuScreen(menu, "main", runtime.get());
   assert.ok("lines" in main);
   assert.deepEqual(main.lines, ["12-hour · no seconds · Metadata: Custom"]);
@@ -311,38 +310,6 @@ test("invalid settings route both Presets and Settings to the read-only screen a
   assert.deepEqual(runtime.patches, []);
   assert.equal(notifications.length, 2);
   assert.ok(notifications.every(({ level, message }) => level === "error" && message.includes("read-only")));
-});
-
-test("Help explains scope, migration, capture privacy, and immediate save/cancel semantics", () => {
-  const runtime = memorySettingsRuntime();
-  const help = reviewScreen(createStampMenu(runtime), "help", runtime.get()).content;
-  for (const pattern of [
-    /assistant metadata patches only/u,
-    /Project and environment overrides are not used/u,
-    /Settings reload at session start and \/reload/u,
-    /Legacy assistantMetadata, showThinkingLevel, and showCompactAbnormalOutcome migrate/u,
-    /Explicit independent fields take priority/u,
-    /showPiThinkingLevel is the canonical/u,
-    /captured only while individually opted in.*only in the expanded transcript/u,
-    /Hiding them does not erase data already saved/u,
-    /Metadata layout changes arrangement, not capture permission/u,
-    /moving the preset cursor.*original Stamp rows.*transcript/u,
-    /no separate preview block/u,
-    /no saved metadata.*enabled ordinary fields.*matching earlier assistant response on the active branch/u,
-    /Saved Stamp metadata remains authoritative/u,
-    /Response content, IDs, diagnostics, and raw\/current Thinking are never recovered/u,
-    /Missing response fields are not invented/u,
-    /display only, not recording settings or session history/u,
-    /Each Settings change saves immediately/u,
-    /one confirmed preset saves all metadata fields together/u,
-    /Cancel before confirmation writes nothing/u,
-    /does not undo completed saves/u,
-    /failures retain previous values/u,
-    /Invalid files are read-only/u,
-    /Unknown fields are preserved/u,
-    /outside model context/u,
-  ])
-    assert.match(help, pattern);
 });
 
 test("custom locale and time-zone screens validate and save canonical raw input", async () => {
@@ -533,7 +500,7 @@ test("TUI custom input retains a rejected draft and Ctrl+C closes the menu", asy
   assert.deepEqual(runtime.patches, [{ locale: "en-US" }]);
 });
 
-test.each(["main", "presets", "settings", "status", "help", "invalid"] as const)(
+test.each(["main", "presets", "settings", "status", "invalid"] as const)(
   "%s uses bounded Kit frames at narrow/zero widths and constrained heights",
   async (screen) => {
     const runtime = memorySettingsRuntime({ invalid: screen === "invalid" });
@@ -560,7 +527,7 @@ test.each(["main", "presets", "settings", "status", "help", "invalid"] as const)
     const running = showStampMenu(ctx, runtime, currentOwner());
     await tui.waitForOpen();
     if (screen !== "main") {
-      const index = screen === "invalid" ? 0 : ["presets", "settings", "status", "help"].indexOf(screen);
+      const index = screen === "invalid" ? 0 : ["presets", "settings", "status"].indexOf(screen);
       for (let step = 0; step < index; step += 1) tui.press("tui.select.down");
       tui.press("tui.select.confirm");
       await tui.waitForOpen();
@@ -616,14 +583,13 @@ test.each(["main", "presets", "settings", "status", "help", "invalid"] as const)
           `${screen} at ${width}×${rows}: ${JSON.stringify(lines)}`,
         );
       }
-      if (screen === "status" || screen === "help")
+      if (screen === "status")
         assert.equal(
           lines.some((line) => line.startsWith("→")),
           false,
         );
     }
     if (screen === "status") assert.match(end, /Settings file: \/tmp\/pi-stamp.json/u);
-    if (screen === "help") assert.match(end.replaceAll("\n", ""), /network request or refresh timer/u);
     assert.deepEqual(runtime.patches, []);
   },
 );
@@ -810,7 +776,7 @@ test("RPC Presets applies once, shows its new derived state, and cancels without
   rpc.assertConsumed();
 });
 
-test("RPC Status and Help expose scrollable review content as deterministic pages", async () => {
+test("RPC Status exposes scrollable review content as deterministic pages", async () => {
   const runtime = memorySettingsRuntime({ settings: METADATA_PRESETS.detailed });
   const dialogs: { title: string; options: string[] }[] = [];
   let route = 0;
@@ -818,26 +784,24 @@ test("RPC Status and Help expose scrollable review content as deterministic page
     mode: "rpc",
     select: async (title: string, options: string[]) => {
       dialogs.push({ title, options });
-      if (options.includes("Status")) return ["Status", "Help", "Close"][route++];
+      if (options.includes("Status")) return ["Status", "Close"][route++];
       return options.includes("Next") ? "Next" : "Back";
     },
   });
   const result = await showStampMenu(ctx, runtime, currentOwner());
   assert.equal(result.kind, "closed");
-  for (const screen of ["status", "help"] as const) {
-    const content = reviewScreen(createStampMenu(runtime), screen, runtime.get()).content;
-    const prefix = `Stamp ${capitalize(screen)}`;
-    const pages = dialogs.filter(({ title }) => title.startsWith(prefix));
-    assert.ok(pages.length > 1);
-    const textRows = pages.flatMap(({ title }, index) => {
-      const rows = title.split("\n");
-      assert.equal(rows.shift(), prefix);
-      assert.equal(rows.pop(), `Page ${index + 1}/${pages.length}`);
-      return rows;
-    });
-    // Kit RPC text pages hard-wrap at 120 cells, including inside words or punctuation.
-    assert.deepEqual(textRows, hardWrapTerminalDocument(content, 120));
-  }
+  const content = statusScreen(createStampMenu(runtime), runtime.get()).content;
+  const prefix = "Stamp Status";
+  const pages = dialogs.filter(({ title }) => title.startsWith(prefix));
+  assert.ok(pages.length > 1);
+  const textRows = pages.flatMap(({ title }, index) => {
+    const rows = title.split("\n");
+    assert.equal(rows.shift(), prefix);
+    assert.equal(rows.pop(), `Page ${index + 1}/${pages.length}`);
+    return rows;
+  });
+  // Kit RPC text pages hard-wrap at 120 cells, including inside words or punctuation.
+  assert.deepEqual(textRows, hardWrapTerminalDocument(content, 120));
   assert.deepEqual(runtime.patches, []);
 });
 
@@ -924,8 +888,8 @@ function settingsScreen(menu: StampMenu, state: StampSettingsState) {
   return screen;
 }
 
-function reviewScreen(menu: StampMenu, id: "status" | "help", state: StampSettingsState) {
-  const screen = resolveMenuScreen(menu, id, state);
+function statusScreen(menu: StampMenu, state: StampSettingsState) {
+  const screen = resolveMenuScreen(menu, "status", state);
   if (screen.kind !== "review") assert.fail("Expected review screen");
   return screen;
 }

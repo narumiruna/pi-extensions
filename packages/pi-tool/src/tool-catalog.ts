@@ -76,7 +76,7 @@ export function createToolCatalog(
   return { title: `Tools · ${activeCount}/${tools.length} active`, items };
 }
 
-type ToolMenuScreen = "main" | "tools" | "status" | "help";
+type ToolMenuScreen = "main" | "tools" | "status";
 type ToolMenuAction = "toggleActiveToolStatus";
 
 export interface ToolMenuOptions {
@@ -105,7 +105,6 @@ export function createToolMenu(
             action: "toggleActiveToolStatus",
           },
           { id: "status", label: "Status", to: "status" },
-          { id: "help", label: "Help", to: "help" },
           { id: "close", label: "Close", close: true },
         ],
         hint: "close",
@@ -135,16 +134,6 @@ export function createToolMenu(
           catalog.title,
           `Active tool status: ${options.isActiveToolStatusEnabled() ? "on" : "off"}`,
           `Settings file: ${options.settingsPath}`,
-        ],
-        hint: "back",
-      }),
-      help: () => ({
-        kind: "detail",
-        title: "Tool Help",
-        lines: [
-          "Browse tools to inspect their metadata and schemas.",
-          "Toggle Active tool status from the main /tool menu.",
-          "Manual pi-tool.json changes apply after /reload or the next session start.",
         ],
         hint: "back",
       }),

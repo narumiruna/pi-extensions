@@ -28,7 +28,7 @@ export interface ScopeMenuOptions {
   off(): Promise<void>;
 }
 
-type Screen = "main" | "settings" | "status" | "help" | "new-review";
+type Screen = "main" | "settings" | "status" | "new-review";
 type Action = "select" | "new" | "apply-new" | "hidden" | "off";
 
 function stateLines(view: ScopeView): string[] {
@@ -69,7 +69,6 @@ export async function showScopeMenu(context: ExtensionCommandContext, options: S
           { id: "new", label: state.state === "inactive" ? "New file…" : "Use only a new file…", action: "new" },
           { id: "settings", label: "Settings", to: "settings" },
           { id: "status", label: "Status", to: "status" },
-          { id: "help", label: "Help", to: "help" },
           ...(state.state === "inactive" ? [] : [{ id: "off", label: "End restriction", action: "off" as const }]),
           { id: "close", label: "Close", close: true },
         ],
@@ -138,23 +137,6 @@ export async function showScopeMenu(context: ExtensionCommandContext, options: S
         ].join("\n"),
         format: { kind: "text" },
         viewportSize: "adaptive",
-        hint: "back",
-      }),
-      help: () => ({
-        kind: "detail",
-        title: "Edit Scope Help",
-        lines: [
-          "Select files to start a restriction or replace the complete allowed-file set.",
-          "Typing searches files, including spaces and directory fragments. By default, Tab toggles and moves down, Shift+Tab toggles and moves up, and Enter applies the checked files. Marking stops at the first or last match. The footer follows your configured keys.",
-          "Project paths are relative to cwd by default. Use Full paths to switch views without changing the search or selected files.",
-          "Use Add file for an existing full, ~/ or relative path, including files outside cwd. This separate field preserves the search and checked draft; adding does not apply the restriction.",
-          "New file reserves one target; it replaces all allowed files and creates no content here.",
-          "Cancelling a draft, closing this menu, and run completion do not release the restriction.",
-          "Use End restriction or /files off to release it explicitly.",
-          "Discovery starts at cwd, skips symlinks and fixed generated/dependency/version-control directories, and does not use .gitignore.",
-          "Settings controls only hidden-file discovery. Selected targets remain visible even when discovery would exclude them.",
-          "Status lists every selected path and the tool limitations.",
-        ],
         hint: "back",
       }),
     },

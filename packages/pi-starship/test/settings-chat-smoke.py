@@ -86,8 +86,8 @@ def run(action, mode):
             ready = True
             send(b"/starship\r")
             main_frame = wait_for("Configure with agent") + wait_for("esc close")
-            assert all(label in main_frame for label in ("Presets", "Profiles", "Configuration", "Restore built-in", "Help"))
-            assert all(label not in main_frame for label in ("Customize footer", "Explain footer", "Modules"))
+            assert all(label in main_frame for label in ("Presets", "Profiles", "Configuration", "Restore built-in"))
+            assert all(label not in main_frame for label in ("Customize footer", "Explain footer", "Modules", "Help"))
             send(b"\x1b[B" * 3 + b"\r")
             config_frame = wait_for("Source: User file") + wait_for("Reload from disk") + wait_for("ctrl+c close")
             assert all(label in config_frame for label in ("State:", "Path:", "Health:", "History"))

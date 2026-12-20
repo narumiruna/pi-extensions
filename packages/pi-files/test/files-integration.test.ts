@@ -566,7 +566,7 @@ test("rejects unknown files arguments and supplies only known completions", asyn
   for (const prefix of ["remove", "off extra", "browse ", "OFF"]) expect(complete?.(prefix)).toEqual([]);
 });
 
-test("shows current state, Status, and Help without changing scope or queued context", async () => {
+test("shows current state and Status without changing scope or queued context", async () => {
   const f = await fixture();
   const empty = f.command();
   await waitText(f.tui, "Manage edit scope");
@@ -585,25 +585,16 @@ test("shows current state, Status, and Help without changing scope or queued con
 
   const running = f.command();
   await waitText(f.tui, "Manage edit scope");
-  expect(f.tui.render().join("\n")).toContain("Edit scope: 1 allowed files");
+  const main = f.tui.render().join("\n");
+  expect(main).toContain("Edit scope: 1 allowed files");
+  expect(main).toMatch(/Browse files.*Review queued context \(1\).*Manage edit scope.*Settings.*Status/su);
+  expect(main).not.toContain("Help");
   select(f.tui, "Status");
   await waitText(f.tui, "Files Status");
   const status = f.tui.render().join("\n");
   expect(status).toContain("Next prompt context: 1/8 snippets");
   expect(status).toContain("Browser shortcut: f8");
   expect(status.replaceAll("\n", "")).toContain(f.allowed);
-  f.tui.press("tui.select.cancel");
-  await waitText(f.tui, "Manage edit scope");
-  select(f.tui, "Help");
-  await waitText(f.tui, "Files Help");
-  const help = f.tui.render().join("\n");
-  expect(help).toContain("Context snapshots attach once");
-  expect(help).toContain("/files open <path>");
-  expect(help).toContain("Pi's normal link handler");
-  expect(help).toContain("Pi Inline");
-  expect(help).toContain("📄 → Open in window");
-  expect(help).not.toContain("click a project file link");
-  expect(help).not.toMatch(/\/(?:file-context|edit-scope|scope)\b/u);
   f.tui.press("tui.select.cancel");
   await waitText(f.tui, "Manage edit scope");
   f.tui.press("ctrl+c");

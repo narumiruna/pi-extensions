@@ -558,6 +558,38 @@ test("firecrawl does not fall back to legacy settings when the new file is inval
   });
 });
 
+test("firecrawl menu offers status while help remains a direct command", async () => {
+  await withTempAgentDir(async () => {
+    const mock = createMockPi();
+    firecrawl(mock.pi);
+    const command = mock.commands.get("firecrawl");
+    assert.ok(command);
+    let choices: string[] = [];
+    const { ctx, notifications } = createMockContext({
+      hasUI: true,
+      mode: "tui",
+      select: async (_title: string, options: string[]) => {
+        choices = options;
+        return "Show tool status";
+      },
+    });
+
+    await command.handler("", ctx);
+    assert.deepEqual(choices, [
+      "Configuration quick start",
+      "Show tool status",
+      "Settings",
+      "Choose available Firecrawl tools",
+      "Make all Firecrawl tools available",
+      "Make all Firecrawl tools unavailable",
+    ]);
+    assert.match(notifications.at(-1)?.message ?? "", /Firecrawl tools available:/);
+    assert.equal(commandCompletions("hel")?.[0]?.value, "help");
+    await command.handler("help", ctx);
+    assert.match(notifications.at(-1)?.message ?? "", /\/firecrawl help/);
+  });
+});
+
 test("Firecrawl main menu dispatches declarative actions at narrow widths", async () => {
   const mock = createMockPi();
   firecrawl(mock.pi);

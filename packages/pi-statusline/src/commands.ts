@@ -122,7 +122,7 @@ async function showMainMenu(ctx: ExtensionCommandContext, options: StatuslineCom
   const { defineMenu, runMenu } = await import("@narumitw/pi-tui-kit");
   if (owner.signal.aborted || !owner.isCurrent()) return;
   type Screen = "main" | "advanced" | "information";
-  type Action = "appearance" | "setInformation" | "layout" | "edit" | "status" | "help" | "back";
+  type Action = "appearance" | "setInformation" | "layout" | "edit" | "status" | "back";
   const menu = defineMenu<undefined, Screen, Action, ExtensionCommandContext>({
     start: "main",
     screens: {
@@ -144,7 +144,6 @@ async function showMainMenu(ctx: ExtensionCommandContext, options: StatuslineCom
             },
             { id: "advanced", label: "Advanced", to: "advanced" },
             { id: "status", label: "Status", action: "status" },
-            { id: "help", label: "Help", action: "help" },
           ],
           hint: "close",
         };
@@ -209,10 +208,6 @@ async function showMainMenu(ctx: ExtensionCommandContext, options: StatuslineCom
       },
       status: async () => {
         showStatus(ctx, options);
-        return { kind: "close" };
-      },
-      help: async () => {
-        showHelp(ctx, options.settingsPath);
         return { kind: "close" };
       },
       back: async () => ({ kind: "back" }),
@@ -845,11 +840,11 @@ function showHelp(ctx: ExtensionCommandContext, settingsPath: string) {
   if (!canNotify(ctx)) return;
   ctx.ui.notify(
     [
-      "/statusline — open Appearance, Information, Advanced, Status, and Help",
+      "/statusline — open Appearance, Information, Advanced, and Status",
       "/statusline settings — edit and apply JSON",
       "/statusline status — show settings, session cost source, and warnings",
       "/statusline help — show this help",
-      "Menu actions: Appearance, Information, Advanced, Status, Help.",
+      "Menu actions: Appearance, Information, Advanced, Status.",
       "Information levels: minimal, balanced, detailed; any other segment array is custom.",
       "Advanced actions: Custom layout, Edit settings JSON, Back.",
       `Settings: ${settingsPath}`,

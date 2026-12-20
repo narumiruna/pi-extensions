@@ -70,13 +70,13 @@ export async function describeManagerState(
         "",
         "Resolve the settings error, then reopen /sync.",
       ].join("\n"),
-      actions: ["Help"],
+      actions: [],
     };
   }
   if (!view || !document) {
     return {
       title: ["Manage sync", "", "Not set up.", "", "What do you want to do?"].join("\n"),
-      actions: ["Set up sync", "Help"],
+      actions: ["Set up sync"],
     };
   }
   if (view.setupNames.length === 0) {
@@ -89,7 +89,7 @@ export async function describeManagerState(
         "",
         "What do you want to do?",
       ].join("\n"),
-      actions: ["Sync setups…", "Storage connections…", "Help"],
+      actions: ["Sync setups…", "Storage connections…"],
     };
   }
   try {
@@ -199,7 +199,7 @@ export async function describeManagerState(
         "",
         "What do you want to do?",
       ].join("\n"),
-      actions: ["Sync setups…", "Storage connections…", "History", "Help"],
+      actions: ["Sync setups…", "Storage connections…", "History"],
     };
   }
 }
@@ -211,10 +211,10 @@ function operationActions(
   mainActions: string[],
 ) {
   if (operationCanRecover(operation)) {
-    return ["Restore sync access… (recommended)", "History", "Help"];
+    return ["Restore sync access… (recommended)", "History"];
   }
   if (operation.kind !== "free") {
-    return ["Refresh operation status", "History", "Help"];
+    return ["Refresh operation status", "History"];
   }
   return noSyncedContent
     ? [

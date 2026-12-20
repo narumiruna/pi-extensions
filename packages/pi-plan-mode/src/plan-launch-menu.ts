@@ -24,7 +24,7 @@ interface PlanLaunchMenuOptions {
 }
 
 export async function showPlanLaunchMenu(ctx: ExtensionContext, options: PlanLaunchMenuOptions) {
-  type Screen = "main" | "tools" | "help";
+  type Screen = "main" | "tools";
   type Action = "start" | "toggle-tool" | "start-with-tools" | "settings";
   const selectedNames = new Set(options.getSelectedNames());
   const toolItems = options.tools.map((tool, index) => ({
@@ -44,7 +44,6 @@ export async function showPlanLaunchMenu(ctx: ExtensionContext, options: PlanLau
           { id: "start", label: "Start Plan mode", action: "start" },
           { id: "tools", label: "Choose tools, then start…", to: "tools" },
           { id: "settings", label: "Settings", action: "settings" },
-          { id: "help", label: "How Plan mode works", to: "help" },
         ],
         hint: "close",
       }),
@@ -75,16 +74,6 @@ export async function showPlanLaunchMenu(ctx: ExtensionContext, options: PlanLau
             label: "Done — start with this policy",
             action: "start-with-tools",
           },
-        ],
-        hint: "back",
-      }),
-      help: () => ({
-        kind: "detail",
-        title: "How Plan mode works",
-        lines: [
-          "Plan mode uses read-only exploration to understand the project before implementation.",
-          "The agent can ask important decision questions, then returns a complete implementation-ready plan.",
-          "Project files stay read-only until implementation. Eligible workflows can edit a private Markdown draft.",
         ],
         hint: "back",
       }),
