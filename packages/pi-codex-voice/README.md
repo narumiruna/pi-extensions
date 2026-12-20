@@ -40,7 +40,7 @@ If you used the project-local prototype in `.pi/extensions/codex-voice`, load th
 
 ## 💬 Commands
 
-If your terminal intercepts **F8**, run `/voice` without arguments to start recording.
+If your terminal intercepts **F8**, run `/codex-voice` without arguments to start recording.
 
 ## 🔒 Security and privacy
 

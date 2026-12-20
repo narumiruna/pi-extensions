@@ -196,11 +196,11 @@ export default function codexVoice(pi: ExtensionAPI) {
       if (!repeated) return start(ctx);
     },
   });
-  pi.registerCommand("voice", {
+  pi.registerCommand("codex-voice", {
     description,
     handler: async (args, ctx) => {
       if (!args.trim()) return start(ctx);
-      if (ctx.hasUI) ctx.ui.notify("Use /voice without arguments.", "warning");
+      if (ctx.hasUI) ctx.ui.notify("Use /codex-voice without arguments.", "warning");
     },
   });
   pi.on("session_shutdown", () => {
