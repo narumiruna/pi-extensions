@@ -164,6 +164,7 @@ interface Membership {
   acceptsRequests: boolean;
   launch?: FleetLaunchAuthorization;
   children: Map<string, FleetChildControl>;
+  pendingChildren: Map<string, FleetChildControl>;
   kickoffConsumed: boolean;
   transport: FleetTransportPort;
   rollbackLaunch?: object;
@@ -184,7 +185,7 @@ function defaultFleetSessionDependencies(): FleetSessionDependencies {
 
 export class FleetController {
   private generation = 0;
-  private deferredTurn = false;
+  private readonly deferredTurns = new Set<string>();
   private activeSessionManager: object | undefined;
   private activeContext: ExtensionContext | undefined;
   private controller = new AbortController();
@@ -208,7 +209,7 @@ export class FleetController {
     }
     this.generation += 1;
     this.controller = new AbortController();
-    this.deferredTurn = false;
+    this.deferredTurns.clear();
     this.activeSessionManager = ctx.sessionManager;
     this.activeContext = ctx;
     const owner = ctx.sessionManager;
@@ -270,6 +271,7 @@ export class FleetController {
           envelope ?? handoff?.launch,
           handoff?.kickoffConsumed ?? false,
           handoff?.children,
+          handoff?.pendingChildren,
         ),
       );
     } catch (error) {
@@ -284,8 +286,9 @@ export class FleetController {
     }
   }
 
-  agentStart(ctx: ExtensionContext): void {
-    if (this.isCurrent(ctx)) this.deferredTurn = false;
+  agentStart(ctx: ExtensionContext, details: unknown): void {
+    if (!this.isCurrent(ctx) || !isRecord(details) || !isRecord(details.message)) return;
+    if (typeof details.message.id === "string") this.deferredTurns.delete(details.message.id);
   }
 
   async sessionShutdown(event: Pick<SessionShutdownEvent, "reason">, ctx: ExtensionContext): Promise<void> {
@@ -296,6 +299,7 @@ export class FleetController {
         acceptsRequests: this.membership.acceptsRequests,
         launch: this.membership.launch,
         children: this.membership.children,
+        pendingChildren: this.membership.pendingChildren,
         kickoffConsumed: this.membership.kickoffConsumed,
         expiresAt: this.deps.now() + RELOAD_HANDOFF_TTL_MS,
       });
@@ -532,13 +536,20 @@ export class FleetController {
   async kill(ctx: ExtensionContext, sessionId: string, signal?: AbortSignal): Promise<void> {
     this.assertCurrentContext(ctx);
     const membership = this.membership;
-    const child = membership?.children.get(sessionId);
+    const operation = combineSignals(signal, this.controller.signal);
+    let child = membership?.children.get(sessionId);
+    if (membership && !child && membership.pendingChildren.size > 0) {
+      const peers = await this.track(membership.transport.listPeers(operation));
+      if (operation.aborted || this.membership !== membership) throw staleError();
+      const peer = peers.find((candidate) => candidate.sessionId === sessionId);
+      if (peer?.launchId) child = membership.pendingChildren.get(peer.launchId);
+    }
     if (!membership || !child || sessionId === ctx.sessionManager.getSessionId()) {
       throw new Error("fleet_kill can only stop a child launched by this session in the current group");
     }
-    const operation = combineSignals(signal, this.controller.signal);
     await this.track(membership.transport.requestShutdown(sessionId, child, operation));
     if (membership.children.get(sessionId) === child) membership.children.delete(sessionId);
+    if (membership.pendingChildren.get(child.launchId) === child) membership.pendingChildren.delete(child.launchId);
   }
 
   spawn(ctx: ExtensionContext, input: SpawnSessionInput, signal?: AbortSignal): Promise<SpawnSessionResult> {
@@ -605,6 +616,7 @@ export class FleetController {
     throwIfAborted(operationSignal, "Pi Fleet launch aborted");
     const rollbackOwner = {};
     let claimedMembership: Membership | undefined;
+    let pendingChild: FleetChildControl | undefined;
     let splitCreated = false;
     let terminalId: string | undefined;
     let actualTerminalVersion = terminalVersion;
@@ -648,6 +660,7 @@ export class FleetController {
       if (!this.isCurrent(owner, ownerGeneration)) throw staleError();
       throwIfAborted(operationSignal, "Pi Fleet launch aborted");
       trace.phase = "split";
+      pendingChild = { launchId, shutdownKey: envelope.shutdownKey };
       const split = await terminalAdapter.spawnSplit({
         direction,
         cwd,
@@ -668,7 +681,8 @@ export class FleetController {
         ownerGeneration,
         launchSettings.launchTimeoutMs,
       );
-      membership.children.set(child.sessionId, { launchId, shutdownKey: envelope.shutdownKey });
+      membership.children.set(child.sessionId, pendingChild);
+      pendingChild = undefined;
       let kickoffAccepted = false;
       if (task) {
         trace.phase = "kickoff";
@@ -717,7 +731,10 @@ export class FleetController {
       };
     } catch (error) {
       const partial = splitCreated || (isTerminalLaunchError(error) && error.splitCreated);
-      if (partial) trace.outcome = "partial";
+      if (partial) {
+        trace.outcome = "partial";
+        if (pendingChild) claimedMembership?.pendingChildren.set(launchId, pendingChild);
+      }
       if (error instanceof ReadinessTimeout) trace.reason = "readiness_timeout";
       if (!partial && claimedMembership?.rollbackLaunch === rollbackOwner && this.membership === claimedMembership) {
         await this.leaveGroupInternal();
@@ -784,6 +801,7 @@ export class FleetController {
     launch?: FleetLaunchAuthorization,
     kickoffConsumed = false,
     children = new Map<string, FleetChildControl>(),
+    pendingChildren = new Map<string, FleetChildControl>(),
   ): Promise<Membership> {
     this.assertCurrentContext(ctx);
     if (this.membership) {
@@ -810,16 +828,17 @@ export class FleetController {
       peer,
       ...(this.deps.runtimeBaseDirectory ? { baseDirectory: this.deps.runtimeBaseDirectory } : {}),
       seenMessageIds: recent.messageIds,
-      isIdle: () => !this.deferredTurn && ctx.isIdle() && !ctx.hasPendingMessages(),
+      isIdle: () => this.deferredTurns.size === 0 && ctx.isIdle() && !ctx.hasPendingMessages(),
       kickoffCapability: launch?.kickoffCapability,
       kickoffConsumed: acceptedKickoff,
       parent: launch && {
         sessionId: launch.parentSessionId,
         shutdownKey: launch.shutdownKey,
         onShutdown: () => {
-          if (!this.isCurrent(owner, ownerGeneration) || this.membership?.transport !== transport) return;
+          if (!this.isCurrent(owner, ownerGeneration) || this.membership?.transport !== transport) return false;
           if (!ctx.isIdle()) ctx.abort();
           ctx.shutdown();
+          return true;
         },
       },
       onMessage: async (message, deliverySignal) => {
@@ -847,6 +866,7 @@ export class FleetController {
         acceptsRequests,
         launch,
         children,
+        pendingChildren,
         kickoffConsumed: acceptedKickoff,
         transport,
       };
@@ -884,7 +904,7 @@ export class FleetController {
       },
       { deliverAs: "followUp", triggerTurn },
     );
-    if (triggerTurn && ctx.isIdle()) this.deferredTurn = true;
+    if (triggerTurn && ctx.isIdle()) this.deferredTurns.add(message.id);
   }
 
   private async waitForChild(

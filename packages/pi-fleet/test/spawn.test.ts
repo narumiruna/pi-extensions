@@ -789,6 +789,37 @@ test("pre-split failure rolls back an automatic group while readiness timeout ke
   await timeout.sessionShutdown({ reason: "quit" }, secondContext.ctx);
 });
 
+test("a late child retains shutdown control through reload and a rejected request", async () => {
+  const { mock, deps, splitCalls, transports } = harness({ ready: false });
+  const parent = new FleetController(mock.pi, deps);
+  const { ctx } = createMockContext({ mode: "tui" });
+  await parent.sessionStart({ reason: "startup" }, ctx);
+  await assert.rejects(parent.spawn(ctx, {}), /readiness timed out/u);
+  const environment = splitCalls[0].environment;
+  await parent.sessionShutdown({ reason: "reload" }, ctx);
+
+  const reloaded = new FleetController(mock.pi, deps);
+  await reloaded.sessionStart({ reason: "reload" }, ctx);
+  const transport = transports[1];
+  const late = {
+    ...transport.peerDescription,
+    sessionId: "late-child",
+    launchId: environment.PI_FLEET_LAUNCH_ID,
+  };
+  transport.peers.push(late, { ...late, sessionId: "other", launchId: "another_launch" });
+  await assert.rejects(reloaded.kill(ctx, "other"), /only stop a child/u);
+  assert.equal(transport.requestShutdown.mock.calls.length, 0);
+  transport.requestShutdown.mockRejectedValueOnce(new Error("not ready"));
+  await assert.rejects(reloaded.kill(ctx, late.sessionId), /not ready/u);
+  await reloaded.kill(ctx, late.sessionId);
+  const [id, control] = transport.requestShutdown.mock.calls[1];
+  assert.equal(id, late.sessionId);
+  assert.equal(control.launchId, late.launchId);
+  assert.equal(control.shutdownKey.toString("base64url"), environment.PI_FLEET_SHUTDOWN_KEY);
+  await assert.rejects(reloaded.kill(ctx, late.sessionId), /only stop a child/u);
+  await reloaded.sessionShutdown({ reason: "quit" }, ctx);
+});
+
 test("the child readiness deadline comes from settings, not only the built-in default", async () => {
   const runtime = harness({ ready: false });
   const settings = createInMemoryFleetSettingsRuntime();

@@ -27,7 +27,10 @@ const transport = new FleetTransport({
   parent: {
     sessionId: envelope.parentSessionId,
     shutdownKey: envelope.shutdownKey,
-    onShutdown: () => lines.close(),
+    onShutdown: () => {
+      lines.close();
+      return true;
+    },
   },
   onMessage: async (message) => {
     if (message.mode === "kickoff" || message.mode === "request") idle = false;

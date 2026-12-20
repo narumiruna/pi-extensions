@@ -139,6 +139,14 @@ test("fleet_new delegates launch input and reports the named child's ID without 
   assert.equal(JSON.stringify(result).includes("pifleet:v1"), false);
 });
 
+test("fleet_new keeps the exact child directory but sanitizes terminal text", async () => {
+  const { execute, spawnResult } = setup();
+  spawnResult.cwd = "/tmp/project\u0007 ";
+  const result = await execute("fleet_new", { cwd: spawnResult.cwd });
+  assert.deepEqual(result.details, spawnResult);
+  assert.match(result.content[0].text, /\(\/tmp\/project\)/u);
+});
+
 test.each([
   { terminal: "ghostty", direction: "right", version: "1.3.1", label: "Ghostty" },
   { terminal: "zellij", direction: "left", version: "0.44.3", label: "Zellij" },

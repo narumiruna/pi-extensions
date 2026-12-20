@@ -203,13 +203,23 @@ test("a launched session exposes live Pi state and only its active launch can ab
   await assert.rejects(child.wait(ctx, "peer", 0), /timeoutMs/u);
   await child.sessionShutdown({ reason: "reload" }, ctx);
 
+  let acceptedDuringStart: boolean | undefined;
+  deps.createTransport = (options) => {
+    const transport = new FakeTransport(options);
+    transport.startHook = async () => {
+      acceptedDuringStart = options.parent?.onShutdown();
+    };
+    deps.transports.push(transport);
+    return transport;
+  };
   const reloaded = new FleetController(mock.pi, deps);
   await reloaded.sessionStart({ reason: "reload" }, ctx);
-  first.parent?.onShutdown();
+  assert.equal(acceptedDuringStart, false);
+  assert.equal(first.parent?.onShutdown(), false);
   assert.deepEqual(actions, []);
   const current = deps.transports[1].options;
   assert.deepEqual(current.parent?.shutdownKey, Buffer.alloc(32, 7));
-  current.parent?.onShutdown();
+  assert.equal(current.parent?.onShutdown(), true);
   assert.deepEqual(actions, ["abort", "shutdown"]);
   await reloaded.sessionShutdown({ reason: "quit" }, ctx);
 });
@@ -332,7 +342,7 @@ test("snapshot rejects a result that completes after session shutdown", async ()
   await assert.rejects(snapshot, /stale/u);
 });
 
-test("a request deferred by agent_settled stays busy until Pi starts and finishes it", async () => {
+test("deferred requests stay busy between turns and reset with the session", async () => {
   const deps = dependencies();
   const controller = new FleetController(createMockPi().pi, deps);
   let idle = true;
@@ -350,13 +360,27 @@ test("a request deferred by agent_settled stays busy until Pi starts and finishe
   };
   await onMessage({ ...message, mode: "notify" }, controller.sessionSignal);
   assert.equal(isIdle?.(), true);
-  await onMessage({ ...message, mode: "request" }, controller.sessionSignal);
+  const first = { ...message, mode: "request" } as const;
+  const second = { ...first, id: "msg_second" };
+  await onMessage(first, controller.sessionSignal);
+  await onMessage(second, controller.sessionSignal);
   assert.equal(isIdle?.(), false);
   idle = false;
-  controller.agentStart(ctx);
+  controller.agentStart(ctx, { message: first });
+  idle = true;
+  assert.equal(isIdle?.(), false);
+  idle = false;
+  controller.agentStart(ctx, { message: second });
   assert.equal(isIdle?.(), false);
   idle = true;
   assert.equal(isIdle?.(), true);
+
+  await onMessage({ ...first, id: "msg_dropped" }, controller.sessionSignal);
+  assert.equal(isIdle?.(), false);
+  await controller.sessionShutdown({ reason: "quit" }, ctx);
+  await controller.sessionStart({ reason: "startup" }, ctx);
+  await controller.startNewGroup(ctx, true);
+  assert.equal(deps.transports[1].options.isIdle?.(), true);
   await controller.sessionShutdown({ reason: "quit" }, ctx);
 });
 

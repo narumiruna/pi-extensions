@@ -141,7 +141,7 @@ export function registerFleetTools(pi: ExtensionAPI, controller: FleetToolContro
       const details = {
         sessionId: result.sessionId,
         ...(result.name ? { name: safeTerminalLine(result.name) } : {}),
-        cwd: safeTerminalLine(result.cwd),
+        cwd: result.cwd,
         terminal: result.terminal,
         terminalId: result.terminalId,
         terminalVersion: result.terminalVersion,
@@ -152,7 +152,7 @@ export function registerFleetTools(pi: ExtensionAPI, controller: FleetToolContro
       const identity = details.name ? `${details.name} (session ID: ${id})` : id;
       const task = details.kickoffAccepted ? "Its first task was accepted." : "No first task was sent.";
       return toolResult(
-        `Pi session ${identity} is ready in ${terminalLabel(details.terminal)} (${details.cwd}). ${task}`,
+        `Pi session ${identity} is ready in ${terminalLabel(details.terminal)} (${safeTerminalLine(details.cwd)}). ${task}`,
         details,
       );
     },

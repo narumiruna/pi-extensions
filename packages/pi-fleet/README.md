@@ -54,6 +54,7 @@ Do not assume other parent flags carry over.
 
 If the terminal creates a split but the child does not become ready, Pi Fleet reports a partial launch.
 It leaves the visible split open instead of closing a potentially useful pane.
+If the child connects later, use `fleet_list` to find its session ID. The launching session can still use `fleet_kill` in the same group.
 
 ## 🛠️ Tools
 
@@ -100,6 +101,10 @@ await tools.fleet_wait({ sessionId: child.sessionId });
 Pass `sessionId` to request shutdown of a direct child you launched in this group.
 The child cancels active work and asks Pi to shut down. The result confirms the request, not process exit or terminal pane closure.
 A group invite does not grant shutdown permission. Leaving the group or switching sessions drops this permission, even if you rejoin.
+If the child cannot accept shutdown during a reload, wait for it to rejoin and retry.
+
+When upgrading from socket protocol v2 or rolling back to v2, close affected children before the change.
+A v2 reload cannot preserve v3 launch credentials. To restore `fleet_kill` control, launch new children with `fleet_new` after all sessions run v3.
 
 ### `fleet_debug`
 

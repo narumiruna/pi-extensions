@@ -7,6 +7,7 @@ export interface FleetReloadHandoff {
   acceptsRequests: boolean;
   launch?: FleetLaunchAuthorization;
   children: Map<string, FleetChildControl>;
+  pendingChildren: Map<string, FleetChildControl>;
   kickoffConsumed: boolean;
   expiresAt: number;
 }

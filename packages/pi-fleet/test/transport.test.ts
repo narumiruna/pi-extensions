@@ -194,6 +194,7 @@ posixTest("shutdown requires the private key, parent session, and matching launc
     const parent = createTransport(group, baseDirectory, "parent");
     const other = createTransport(group, baseDirectory, "other");
     const control = { launchId: "launch_child", shutdownKey: Buffer.alloc(32, 19) };
+    let ready = false;
     let shutdowns = 0;
     const child = new FleetTransport({
       group,
@@ -210,7 +211,11 @@ posixTest("shutdown requires the private key, parent session, and matching launc
       parent: {
         sessionId: "parent",
         shutdownKey: control.shutdownKey,
-        onShutdown: () => shutdowns++,
+        onShutdown: () => {
+          if (!ready) return false;
+          shutdowns++;
+          return true;
+        },
       },
       onMessage: () => assert.fail("shutdown is not an agent message"),
     });
@@ -223,7 +228,9 @@ posixTest("shutdown requires the private key, parent session, and matching launc
       await assert.rejects(other.requestShutdown("child", control));
       await assert.rejects(parent.requestShutdown("child", { ...control, launchId: "another_launch" }));
       await assert.rejects(parent.requestShutdown("other", { ...control, shutdownKey: group.secret }));
+      await assert.rejects(parent.requestShutdown("child", control), /did not accept shutdown/u);
       assert.equal(shutdowns, 0);
+      ready = true;
       await parent.requestShutdown("child", control);
       assert.equal(shutdowns, 1);
     } finally {
@@ -276,7 +283,7 @@ posixTest("waiting polls only the selected live endpoint and cancels on group le
   });
 });
 
-posixTest("idle probes respect the peer's retry delay and the caller's deadline", async () => {
+posixTest.each([false, true])("idle probes respect retry delay and deadline (stale manifest: %s)", async (stale) => {
   await fixture(async (baseDirectory) => {
     const group = createGroup();
     const source = createTransport(group, baseDirectory, "source");
@@ -285,6 +292,9 @@ posixTest("idle probes respect the peer's retry delay and the caller's deadline"
     const retryAfter = vi.spyOn(FixedWindowRateLimiter.prototype, "retryAfterMs");
     try {
       await Promise.all([source.start(), target.start()]);
+      const directory = source.endpointManifest?.directory;
+      assert.ok(directory);
+      if (stale) await publishStaleManifest(directory, group, "target");
       accept.mockReturnValueOnce(false);
       retryAfter.mockReturnValueOnce(150);
       const started = performance.now();
@@ -292,6 +302,7 @@ posixTest("idle probes respect the peer's retry delay and the caller's deadline"
       assert.ok(performance.now() - started >= 145);
       assert.equal(retryAfter.mock.calls.length, 1);
 
+      if (stale) await publishStaleManifest(directory, group, "target");
       accept.mockReturnValueOnce(false);
       retryAfter.mockReturnValueOnce(60_000);
       await assert.rejects(source.waitForIdle("target", AbortSignal.timeout(100)), { name: "AbortError" });
@@ -412,21 +423,7 @@ posixTest("a stale authenticated manifest is removed only after a failed probe",
     await transport.start();
     const endpoint = transport.endpointManifest;
     assert.ok(endpoint);
-    const stalePaths = createEndpointPaths(endpoint.directory, "a".repeat(24));
-    await publishManifest(
-      stalePaths.manifestPath,
-      createSignedEndpointManifest(
-        {
-          groupId: group.id,
-          endpointId: stalePaths.endpointId,
-          sessionId: "stale",
-          socketName: `${stalePaths.endpointId}.sock`,
-          pid: 999999,
-          publishedAt: Date.now(),
-        },
-        group.secret,
-      ),
-    );
+    const stalePaths = await publishStaleManifest(endpoint.directory, group, "stale");
     assert.deepEqual(await transport.listPeers(), []);
     await assert.rejects(readFile(stalePaths.manifestPath, "utf8"));
     await transport.stop();
@@ -562,7 +559,16 @@ posixTest("duplicate live session identities are omitted and cannot be targeted 
       source.send("same-session", fleetMessage("msg_conflict_12345", "conflict-source", "same-session")),
       /conflicting live endpoints/u,
     );
-    await Promise.all([source.stop(), first.stop(), second.stop()]);
+    const accept = vi.spyOn(FixedWindowRateLimiter.prototype, "accept").mockReturnValueOnce(false);
+    try {
+      await assert.rejects(
+        source.waitForIdle("same-session", AbortSignal.timeout(1_000)),
+        /conflicting live endpoints/u,
+      );
+    } finally {
+      accept.mockRestore();
+      await Promise.all([source.stop(), first.stop(), second.stop()]);
+    }
   });
 });
 
@@ -693,6 +699,25 @@ posixTest("aborted discovery and sends stop promptly", async () => {
     await transport.stop();
   });
 });
+
+async function publishStaleManifest(directory: string, group: FleetGroup, sessionId: string) {
+  const paths = createEndpointPaths(directory, "a".repeat(24));
+  await publishManifest(
+    paths.manifestPath,
+    createSignedEndpointManifest(
+      {
+        groupId: group.id,
+        endpointId: paths.endpointId,
+        sessionId,
+        socketName: `${paths.endpointId}.sock`,
+        pid: 999999,
+        publishedAt: Date.now(),
+      },
+      group.secret,
+    ),
+  );
+  return paths;
+}
 
 async function createBlackhole(
   directory: string,
