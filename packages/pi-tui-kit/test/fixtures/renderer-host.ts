@@ -63,6 +63,7 @@ export function createRendererHost(
   const keys = new KeybindingsManager(
     {
       ...TUI_KEYBINDINGS,
+      "app.editor.external": { defaultKeys: "ctrl+g", description: "Open external editor" },
       "app.message.copy": { defaultKeys: "ctrl+x", description: "Copy document" },
       "app.clipboard.pasteImage": { defaultKeys: "ctrl+v", description: "Paste clipboard" },
       "app.models.save": { defaultKeys: "ctrl+s", description: "Save default model" },
@@ -133,7 +134,9 @@ export function createRendererHost(
   let opened = deferred<void>();
   let stopped = false;
   const custom = (async (factory, customOptions) => {
-    if (customOptions !== undefined) throw new Error("Renderer fixture supports replacement dialogs only");
+    if (customOptions && Object.keys(customOptions).some((key) => key !== "blocked")) {
+      throw new Error("Renderer fixture supports replacement dialogs only");
+    }
     // Keep the initial readiness promise for factories reached after a lazy import.
     // Replacing it before the first mount strands a caller already waiting for open.
     if (component) opened = deferred<void>();

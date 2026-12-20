@@ -1,5 +1,6 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { isKeyRepeat } from "@earendil-works/pi-tui";
+import type { EditorHandoff } from "@narumitw/pi-tui-kit";
 import { microphonePicker } from "./audio/microphone.js";
 import { RecordingError } from "./audio/recorder.js";
 import { checkLogin, TranscriptionError } from "./audio/transcribe.js";
@@ -29,6 +30,7 @@ export default function codexVoice(pi: ExtensionAPI) {
   const microphones = microphonePicker();
   let settings = DEFAULT_SETTINGS;
   let active: AbortController | undefined;
+  let editorHandoff: EditorHandoff = {};
   let unsubscribe: (() => void) | undefined;
   let repeated = false;
 
@@ -45,6 +47,8 @@ export default function codexVoice(pi: ExtensionAPI) {
   }
 
   pi.on("session_start", async (_event, ctx) => {
+    editorHandoff.retired = true;
+    editorHandoff = {};
     reset();
     if (ctx.mode !== "tui") return;
     const release = ctx.ui.onTerminalInput((data) => {
@@ -57,9 +61,10 @@ export default function codexVoice(pi: ExtensionAPI) {
     settings = loaded.settings;
     if (loaded.warning) notify(ctx, loaded.warning, "warning");
   });
-  pi.on("session_shutdown", () => {
+  pi.on("session_shutdown", async (event) => {
+    if (event.reason === "quit") editorHandoff.retired = true;
     reset();
-    return store.flush();
+    await Promise.all([store.flush(), editorHandoff.pending]);
   });
 
   async function run(ctx: ExtensionContext, action: (controller: AbortController) => Promise<void>) {
@@ -124,14 +129,16 @@ export default function codexVoice(pi: ExtensionAPI) {
           await store.save(next);
           if (!signal.aborted) settings = next;
         };
+        const externalEditorCommand = pi.getSettings().externalEditor;
         if (route === "settings") {
           const { showVoiceSettings } = await import("./ui/settings-screen.js");
-          if (!signal.aborted) await showVoiceSettings(ctx, settings, save, signal);
+          if (!signal.aborted)
+            await showVoiceSettings(ctx, settings, save, signal, "command", externalEditorCommand, editorHandoff);
           return;
         }
         const { showVoiceMenu } = await import("./ui/menu.js");
         if (signal.aborted) return;
-        const record = await showVoiceMenu(ctx, () => settings, save, signal);
+        const record = await showVoiceMenu(ctx, () => settings, save, signal, externalEditorCommand, editorHandoff);
         if (record && !signal.aborted) await start(ctx, controller);
       });
     },

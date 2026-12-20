@@ -1,8 +1,9 @@
+import childProcess, { ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { type ExtensionAPI, type ExtensionContext, initTheme } from "@earendil-works/pi-coding-agent";
-import { visibleWidth } from "@earendil-works/pi-tui";
+import { KeybindingsManager, TUI_KEYBINDINGS, visibleWidth } from "@earendil-works/pi-tui";
 import { createTuiHarness } from "@narumitw/pi-tui-kit/testing";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import codexVoice from "../src/index.js";
@@ -120,17 +121,23 @@ async function setup(platform: NodeJS.Platform = "win32", values: Partial<VoiceS
     sessionManager,
     cwd: "/private/pi-extensions",
   };
-  const pi = { registerShortcut: vi.fn(), registerCommand: vi.fn(), on: vi.fn() };
+  const pi = {
+    registerShortcut: vi.fn(),
+    registerCommand: vi.fn(),
+    on: vi.fn(),
+    getSettings: () => ({ externalEditor: "test-editor" }),
+  };
   codexVoice(pi as unknown as ExtensionAPI);
   expect(pi.registerShortcut.mock.calls[0][0]).toBe("f8");
   expect(pi.registerCommand.mock.calls.map(([name]) => name)).toEqual(["codex-voice"]);
   const start = () => pi.registerShortcut.mock.calls[0][1].handler(ctx as unknown as ExtensionContext) as Promise<void>;
   const command = (args = "") => pi.registerCommand.mock.calls[0][1].handler(args, ctx) as Promise<void>;
-  const emit = (event: string) => pi.on.mock.calls.find(([name]) => name === event)?.[1]({}, ctx);
+  const emit = (event: string, reason?: string) =>
+    pi.on.mock.calls.find(([name]) => name === event)?.[1]({ reason }, ctx);
   const sessionStart = () => emit("session_start");
   await sessionStart();
   const complete = (prefix: string) => pi.registerCommand.mock.calls[0][1].getArgumentCompletions(prefix);
-  const shutdown = () => emit("session_shutdown");
+  const shutdown = (reason = "quit") => emit("session_shutdown", reason);
   async function recording(pcm = Buffer.alloc(48_000, 1), begin = start) {
     const finished = begin();
     await vi.waitFor(() => expect(spawn).toHaveBeenCalledOnce());
@@ -224,6 +231,73 @@ test("Esc returns to the refreshed menu from Settings and to the editor from /co
   await direct;
   expect(tui.isOpen).toBe(false);
   expect(execFile).not.toHaveBeenCalled();
+  expect(ui.notify).not.toHaveBeenCalled();
+});
+
+test.each(["", "settings"])("/codex-voice %s opens one Kit prompt and discards it on shutdown", async (args) => {
+  const { command, tui, store, shutdown, ui } = await setup("win32", { prompt: "First\nSecond" });
+  const running = command(args);
+  await tui.waitForOpen();
+  if (!args) {
+    tui.press("tui.select.down");
+    tui.press("tui.select.confirm");
+    await tui.waitForOpen();
+  }
+  tui.press("tui.select.up");
+  tui.press("tui.select.confirm");
+  await tui.waitForOpen();
+  expect(tui.render().join("\n")).toMatch(/Post-processing prompt[\s\S]*First[\s\S]*Second[\s\S]*external editor/);
+  expect(vi.mocked(showVoiceSettings).mock.calls.at(-1)?.[5]).toBe("test-editor");
+  tui.type("draft");
+  await shutdown();
+  await running;
+  tui.send("\r");
+  expect(tui.openCount).toBe(args ? 2 : 3);
+  expect(store.save).not.toHaveBeenCalled();
+  expect(ui.notify).not.toHaveBeenCalled();
+});
+
+test.for([
+  { code: 0, end: "replacement" },
+  { code: 1, end: "replacement" },
+  { code: 0, end: "quit" },
+  { code: 0, end: "reload" },
+])("a late external editor exit ($code) cannot save or reopen settings after $end", async ({ code, end }, t) => {
+  const { command, ui, store, sessionStart, shutdown } = await setup(hostPlatform);
+  const keybindings = new KeybindingsManager({
+    ...TUI_KEYBINDINGS,
+    "app.editor.external": { defaultKeys: "ctrl+g" },
+  });
+  const tui = createTuiHarness({ keybindings });
+  const start = vi.fn();
+  ui.custom.mockImplementation((factory, options) =>
+    tui.custom((host, ...args) => factory(Object.assign(host, { stop: vi.fn(), start }), ...args), options),
+  );
+  const editor = new ChildProcess();
+  const killed = vi.spyOn(editor, "kill").mockReturnValue(true);
+  const launched = vi.spyOn(childProcess, "spawn").mockReturnValue(editor);
+  t.onTestFinished(() => {
+    launched.mockRestore();
+  });
+  const running = command("settings");
+  await tui.waitForOpen();
+  tui.press("tui.select.up");
+  tui.send("\r");
+  await tui.waitForOpen();
+  tui.send("\x07");
+  await vi.waitFor(() =>
+    expect(launched).toHaveBeenCalledWith("test-editor", [expect.any(String)], expect.any(Object)),
+  );
+  const closing = end === "replacement" ? sessionStart() : shutdown(end);
+  expect(killed).toHaveBeenCalledWith("SIGTERM");
+  expect(start).not.toHaveBeenCalled();
+  editor.emit("close", code, null);
+  await closing;
+  expect(start).toHaveBeenCalledTimes(end === "reload" ? 1 : 0);
+  await running;
+  expect(start).toHaveBeenCalledTimes(end === "reload" ? 1 : 0);
+  expect(tui.openCount).toBe(2);
+  expect(store.save).not.toHaveBeenCalled();
   expect(ui.notify).not.toHaveBeenCalled();
 });
 

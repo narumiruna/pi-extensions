@@ -5,6 +5,7 @@ import {
   type KeybindingsManager,
 } from "@earendil-works/pi-coding-agent";
 import { Container, Key, matchesKey, Text, truncateToWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import type { EditorHandoff } from "@narumitw/pi-tui-kit";
 import { sanitizeTerminalText } from "@narumitw/pi-tui-kit/terminal-text";
 import { completeStatuslineArguments } from "./command-contract.js";
 import {
@@ -57,6 +58,8 @@ interface StatuslineMenuOwner {
 
 export interface StatuslineCommandOptions {
   settingsPath: string;
+  externalEditorCommand?: string;
+  editorHandoff?: EditorHandoff;
   getLoaded(): LoadedStatuslineSettings;
   apply(loaded: LoadedStatuslineSettings, ctx: ExtensionCommandContext): void;
   preview?(palettePreset: PalettePreset | undefined, ctx: ExtensionCommandContext): void;
@@ -203,7 +206,7 @@ async function showMainMenu(ctx: ExtensionCommandContext, options: StatuslineCom
         return { kind: "close" };
       },
       edit: async () => {
-        await editSettings(ctx, options);
+        await editSettings(ctx, options, owner);
         return { kind: "close" };
       },
       status: async () => {
@@ -529,20 +532,32 @@ async function chooseSegments(ctx: ExtensionCommandContext, options: StatuslineC
   });
 }
 
-async function editSettings(ctx: ExtensionCommandContext, options: StatuslineCommandOptions) {
-  if (ctx.mode !== "tui") {
+async function editSettings(
+  ctx: ExtensionCommandContext,
+  options: StatuslineCommandOptions,
+  menuOwner?: StatuslineMenuOwner,
+) {
+  if (ctx.mode !== "tui" || !ctx.hasUI) {
     if (ctx.hasUI) ctx.ui.notify(`Edit settings manually: ${options.settingsPath}`, "info");
     return;
   }
+  const owner = menuOwner ?? options.getMenuOwner?.();
+  const isCurrent = () => !owner || (!owner.signal.aborted && owner.isCurrent());
+  const { runEditor } = await import("@narumitw/pi-tui-kit");
+  if (!isCurrent()) return;
   const current = options.getLoaded();
-  const edited = await ctx.ui.editor(
-    "pi-statusline.json — save and close to apply",
-    current.rawDocument ?? DEFAULT_STATUSLINE_DOCUMENT,
-  );
-  if (edited === undefined) return;
+  const edited = await runEditor(ctx, {
+    title: "pi-statusline.json — save and close to apply",
+    prefill: current.rawDocument ?? DEFAULT_STATUSLINE_DOCUMENT,
+    externalEditorCommand: options.externalEditorCommand,
+    handoff: options.editorHandoff,
+    signal: owner?.signal,
+    isCurrent,
+  });
+  if (edited.kind !== "submitted" || !isCurrent()) return;
   let loaded: LoadedStatuslineSettings;
   try {
-    loaded = (options.save ?? saveStatuslineSettingsDocument)(options.settingsPath, edited);
+    loaded = (options.save ?? saveStatuslineSettingsDocument)(options.settingsPath, edited.value);
   } catch (error) {
     ctx.ui.notify(`pi-statusline settings were not saved: ${formatError(error)}`, "error");
     return;

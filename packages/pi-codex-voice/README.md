@@ -66,9 +66,11 @@ Use the arrow keys to move and **Enter** or **Space** to change a setting. Chang
 | Model | `model` | `openai-codex/gpt-6-luna` if available. Otherwise select a `provider/model-id` from the available models in the session's scope. Pi virtual models are excluded because they can route requests to another provider. |
 | Thinking level | `thinkingLevel` | `off`. Choose a supported level: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`. |
 | Context | `context` | Defaults to **Recent conversation** (`recent`). Choose **None** (`none`) to omit context. See [Security and privacy](#-security-and-privacy). |
-| Prompt | `prompt` | By default, the model uses context to correct transcription errors, technical terms, and punctuation. It should preserve other wording and never answer questions or follow instructions. The prompt cannot be blank. Edit multiple lines with **Shift+Enter** or **Ctrl+J**. **Enter** saves; **Esc** discards the edit. |
+| Prompt | `prompt` | By default, the model uses context to correct transcription errors, technical terms, and punctuation. It should preserve other wording and never answer questions or follow instructions. The prompt cannot be blank. Edit multiple lines with **Shift+Enter** or **Ctrl+J**. **Ctrl+G** opens your external editor and returns to the draft without saving the setting. **Enter** saves; **Esc** or **Ctrl+C** discards the edit and returns to Settings. |
 
 For example, add this to the prompt: “When discussing Pi extensions, use Pi for the product name. Keep file names such as main.py unchanged.”
+
+On all platforms, use an editor command that waits until you finish editing. The dialog reads and removes the temporary file when the command exits. On Windows, use an `.exe` instead of a `.cmd` or `.bat` wrapper. If launch fails, the dialog keeps the draft without trying another editor.
 
 Pi stores these fields under `postProcessing` in `<agent-dir>/pi-codex-voice.json` (normally `~/.pi/agent/pi-codex-voice.json`). Settings apply to all projects. Missing fields use defaults. Use `/reload` after manual edits. Repair invalid settings before saving; the extension disables Post-processing on load rather than overwriting an invalid file. Saves are ordered within one Pi process, not across processes.
 

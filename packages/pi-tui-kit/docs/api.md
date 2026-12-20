@@ -9,6 +9,7 @@
 - [Bracketed paste](#bracketed-paste)
 - [Complete menu example](#-complete-menu-example)
 - [Standalone interactions](#standalone-tasks)
+- [Multiline editor](#multiline-editor)
 - [Full-source document copy](#full-source-document-copy)
 - [Searchable default-aware selectors](#searchable-default-aware-selectors)
 - [Mermaid Markdown transformers](#mermaid-markdown-transformers)
@@ -532,6 +533,57 @@ It ignores `enableSearch` and `searchText`, keeps the deterministic unfiltered l
 Disabled and confirmation-disabled rows remain explanatory and inert, and cancellation follows the requested Back or Close hint.
 Print and JSON return `unsupported`.
 Results distinguish `selected`, `shortcut`, `closed`, `stale`, `unsupported`, and `error`.
+
+### Multiline editor
+
+Use `runEditor()` for one multiline TUI draft. It opens an inline dialog, not an overlay or a replacement for the chat editor. Pass the effective external editor command from the extension API, not from the draft.
+
+```ts
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { runEditor, type EditorHandoff, type RunEditorOptions, type RunEditorResult } from "@narumitw/pi-tui-kit";
+
+export async function editPrompt(
+  pi: ExtensionAPI,
+  ctx: ExtensionContext,
+  prompt: string,
+  signal: AbortSignal,
+  handoff: EditorHandoff,
+) {
+  const options: RunEditorOptions = {
+    title: "Edit prompt",
+    prefill: prompt,
+    signal,
+    handoff,
+    externalEditorCommand: pi.getSettings().externalEditor,
+  };
+  const result: RunEditorResult = await runEditor(ctx, options);
+  return result.kind === "submitted" ? result.value : undefined;
+}
+```
+
+Only `title` is required. Supply an owner `signal` to cancel pending work and an optional `isCurrent()` to recheck session ownership. The title is also the inline blocked message. Do not put sensitive draft text in it.
+
+- `submitted` contains `value`. Pi expands pasted text and trims the ends on submission. An empty string is a submission, not a cancellation. Do not use this dialog for lossless file editing or secrets.
+- `closed` has reason `back` for the configured cancel key (normally Esc) or `close` for Ctrl+C.
+- `stale` means the owner expired or the component was disposed. `unsupported` includes `mode` for non-TUI or missing UI; there is no automatic fallback. `error` includes the underlying `error`; do not display it verbatim.
+
+The default layout and hints match Pi 1.10.0's `ctx.ui.editor()`. The public Pi `Editor` handles multiline input, mouse placement, undo and the native height limit. Kit clips rows when space is insufficient, reserves space for wide graphemes, and filters unsafe display controls without rewriting the submitted text.
+
+Ctrl+G (or the configured shortcut) sends the expanded draft to a private temporary file. Kit selects the first nonblank command from `externalEditorCommand`, `VISUAL`, and `EDITOR`. If all are blank, Kit uses `notepad` on Windows or `nano` elsewhere. A successful edit only updates the draft. Only explicit submission starts the caller's next step.
+
+Use a trusted executable that waits for the file to close. Quote paths with spaces. Kit passes arguments directly, without a shell. On Windows, configure an `.exe` instead of a `.cmd` or `.bat` wrapper, even if the wrapper works in Pi's native editor. If the command fails, Kit shows a warning and keeps the draft. It does not try the next command.
+
+Cancellation discards the draft. Kit attempts to stop the editor and its children before removing the temporary file and restoring input to the same live TUI. Kit does not restart a replaced or invalid UI.
+
+Use a command that waits for its children. Cleanup has a time limit. On Windows, Kit uses `taskkill /T /F`. On Unix, Kit keeps the controlling terminal and uses the system `ps` command to find descendants. If a refresh fails, Kit retains the process IDs and start times it already recorded. Before each signal, Kit rechecks the start time (`/proc` on Linux, `ps` elsewhere). It skips a process if the start time changed or cannot be verified. The check and signal are not atomic, so PID reuse is still possible. Kit cannot discover descendants if `ps` is unavailable or a process already detached from the wrapper.
+
+If the host can quit while an external editor is open, pass one `const handoff: EditorHandoff = {}` per session. Kit sets `handoff.pending` during the external edit and clears it after cleanup. Do not assign this field.
+
+1. On `session_shutdown`, if `event.reason === "quit"`, set `handoff.retired = true` before aborting the owner signal. A reload or session switch keeps the terminal. Never clear `retired`, even if shutdown events overlap.
+2. Abort the owner and `await handoff.pending` before the shutdown handler returns. A quit during reload must still retire this handoff and wait for cleanup, even if the draft owner is already inactive. Do not retire a different session's handoff.
+3. If the host replaces a session without a shutdown event, set the old `handoff.retired = true` before aborting the old owner. Use a new object for the new session.
+
+For a physical check, use synthetic text in regular and fullscreen terminals. Switch themes, move the cursor with the mouse and an IME, resize to one column and back, then round-trip a 30-line paste through an external editor. Verify cursor and candidate placement and confirm that returning does not submit. Automated render comparisons do not verify physical input or terminal behavior.
 
 ### Masked secret input
 
@@ -1342,6 +1394,7 @@ Consumer fixtures continue to own domain state, persistence, generation checks, 
 - `prepareMermaidMarkdownRenderer()` and `createMermaidMarkdownTransformer()` — lazily prepare and synchronously transform finalized Pi message Markdown; the root and `@narumitw/pi-tui-kit/markdown` both export them plus `MermaidMarkdownTheme`.
 - `runModelSelector()` and `runThinkingSelector()` — provide searchable TUI selectors with current/default markers and typed save-default intent.
 - `runQuestionnaire()` — adapts choices, free-form answers, optional TUI notes, direct single-question submission, multi-question review, and sequential RPC.
+- `runEditor()` — edits one multiline TUI draft with `RunEditorOptions` and `RunEditorResult`.
 - `runSecretInput()` — collects one masked TUI secret with typed cancellation and lifecycle outcomes and explicit unsupported results elsewhere.
 - `formatInteractionHints()` — formats sanitized, normalized, de-duplicated bindings and literal keys; `@narumitw/pi-tui-kit/interaction-hints` also exports it and its types.
 - `sanitizeTerminalDocument()` — normalizes and sanitizes untrusted multiline display text while retaining LF and tabs; `@narumitw/pi-tui-kit/terminal-document` also exports it.
@@ -1364,7 +1417,8 @@ Consumer fixtures continue to own domain state, persistence, generation checks, 
 - exported screen, item, action, transition, runtime option, `BrowseDetailDocument`, `DocumentCopyAction`, `DocumentCopyContext`, `MenuCloseReason`, and result types; the `/document-review` subpath also exports the copy types.
 - Focused interaction subpaths — `confirmation`, `custom-interaction`, `document-review`, `live-choice`, `multi-select`, `questionnaire`, `selectors`, and `task` export the matching runtime functions and types without requiring the package root.
 - `@narumitw/pi-tui-kit/testing` — test-only subpath for `createTuiHarness()`, `createRpcHarness()`, strict scripts, and their types; the production root does not re-export it.
-- `PI_EXTENSION_MENU_API_VERSION` — current API version (`23`).
+- `PI_EXTENSION_MENU_API_VERSION` — current API version (`24`).
+Version 24 adds the standalone `runEditor()` interaction without changing existing definitions or results.
 Version 23 adds consumer-owned inline blocked metadata to custom interactions and questionnaires; existing definitions and defaults remain valid.
 Version 22 adds opt-in in-place full-source document copy while version-21 definitions and completion results remain valid.
 Version 21 adds frame row metadata and configured-key canonicalization while version-20 definitions remain valid.

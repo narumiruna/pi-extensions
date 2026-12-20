@@ -1,6 +1,6 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { isKeyRelease, Key, matchesKey } from "@earendil-works/pi-tui";
-import { defineMenu, runLiveChoice, runMenu } from "@narumitw/pi-tui-kit";
+import { defineMenu, runEditor, runLiveChoice, runMenu } from "@narumitw/pi-tui-kit";
 import { sanitizeTerminalText } from "@narumitw/pi-tui-kit/terminal-text";
 import type { WorkflowOwner } from "./command-configuration.js";
 import type { StarshipCommandOptions } from "./commands.js";
@@ -330,12 +330,19 @@ async function editProfile(
     if (!repair) return original;
   }
   while (flow.current()) {
-    // Pi's editor has no signal or public dismissal API. Drain it, then reject
-    // stale completion. The owner abort listener clears the footer immediately.
-    const edited = await flow.dialog(() => ctx.ui.editor(`Edit profile: ${safe(original.name)}`, draft));
+    const edited = await flow.dialog(() =>
+      runEditor(ctx, {
+        title: `Edit profile: ${safe(original.name)}`,
+        prefill: draft,
+        externalEditorCommand: options.getExternalEditorCommand?.(),
+        handoff: options.editorHandoff,
+        signal: flow.signal,
+        isCurrent: flow.current,
+      }),
+    );
+    if (edited.kind !== "submitted") return edited.kind === "closed" && edited.reason === "back" ? original : "close";
     flow.ensure(original);
-    if (edited === undefined) return original;
-    draft = edited;
+    draft = edited.value;
     const candidate = candidateFor(options, draft);
     flow.preview(candidate.loaded);
     const action = await actionScreen(ctx, flow, {
@@ -668,11 +675,8 @@ function createFlow(ctx: ExtensionCommandContext, options: StarshipCommandOption
     },
     async dialog<Value>(run: () => Promise<Value>): Promise<Value> {
       ensure();
-      // Native dialogs collapse Escape and Ctrl+C into one result. Observe only
-      // hard cancellation; never consume, rewrite, or forward editor content.
       const unsubscribe = ctx.ui.onTerminalInput((data) => {
         if (!isKeyRelease(data) && matchesKey(data, Key.ctrl("c"))) {
-          // Abort after native input dispatch, before its promise continuation.
           // Synchronous abort could restore focus and leak this key to Pi's editor.
           queueMicrotask(() => controller.abort());
         }

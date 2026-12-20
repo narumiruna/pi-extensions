@@ -23,6 +23,7 @@ export {
   type RunDocumentReviewResult,
   runDocumentReview,
 } from "./document-review.js";
+export { type EditorHandoff, type RunEditorOptions, type RunEditorResult, runEditor } from "./editor.js";
 export {
   createEditorStatusCollection,
   type EditorStatusCollection,
@@ -159,4 +160,4 @@ export type {
   SettingsScreen,
 } from "./types.js";
 
-export const PI_EXTENSION_MENU_API_VERSION = 23;
+export const PI_EXTENSION_MENU_API_VERSION = 24;

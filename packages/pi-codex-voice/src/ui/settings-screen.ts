@@ -1,27 +1,17 @@
 import { stripVTControlCharacters } from "node:util";
 import { getSupportedThinkingLevels, type ModelThinkingLevel } from "@earendil-works/pi-ai";
-import {
-  type ExtensionCommandContext,
-  getSelectListTheme,
-  getSettingsListTheme,
-} from "@earendil-works/pi-coding-agent";
-import {
-  CURSOR_MARKER,
-  Editor,
-  type Focusable,
-  isKeyRelease,
-  matchesKey,
-  type SettingItem,
-  SettingsList,
-} from "@earendil-works/pi-tui";
+import { type ExtensionCommandContext, getSettingsListTheme } from "@earendil-works/pi-coding-agent";
+import { isKeyRelease, matchesKey, type SettingItem, SettingsList } from "@earendil-works/pi-tui";
 import {
   type CustomInteractionComponent,
   type CustomInteractionContext,
   createFramedSettingsMouseRouter,
+  type EditorHandoff,
   formatInteractionHints,
   HorizontalRule,
   renderBoundedFrameLayout,
   runCustomInteraction,
+  runEditor,
   runModelSelector,
   sanitizeTerminalText,
 } from "@narumitw/pi-tui-kit";
@@ -32,38 +22,27 @@ type Field = keyof VoiceSettings;
 type Change = { id: Field; value: string };
 
 function framed<T>(
-  { tui, theme, keybindings, signal, complete }: CustomInteractionContext<T | undefined>,
-  control: SettingsList | Editor,
-): CustomInteractionComponent & Focusable {
-  const editor = control instanceof Editor ? control : undefined;
+  { tui, theme, signal, complete }: CustomInteractionContext<T | undefined>,
+  control: SettingsList,
+): CustomInteractionComponent {
   const rule = new HorizontalRule({ ruleStyle: (text) => theme.fg("border", text) });
   const mouse = createFramedSettingsMouseRouter((event) => control.handleMouse(event));
-  const help = editor
-    ? `${keybindings.getKeys("tui.input.submit").join("/")} to save · ${keybindings.getKeys("tui.input.newLine").join("/")} for a new line · ${keybindings.getKeys("tui.select.cancel").join("/")} to cancel`
-    : "Changes save immediately and apply to the next recording.";
+  const help = "Changes save immediately and apply to the next recording.";
   return {
     get capturesViewportInput() {
       return control.capturesViewportInput;
-    },
-    get focused() {
-      return editor?.focused ?? false;
-    },
-    set focused(value) {
-      if (editor) editor.focused = value;
     },
     render(width) {
       const content = control.render(Math.max(3, width));
       const focusedRow = Math.max(
         0,
-        content.findIndex((line) =>
-          editor ? line.includes(CURSOR_MARKER) : stripVTControlCharacters(line).startsWith("→"),
-        ),
+        content.findIndex((line) => stripVTControlCharacters(line).startsWith("→")),
       );
       const frame = renderBoundedFrameLayout({
         width,
         maxRows: Math.max(1, tui.terminal.rows - 3),
         rule: rule.render(width)[0] ?? "",
-        title: [theme.fg("accent", editor ? "Post-processing prompt" : "Codex Voice Settings")],
+        title: [theme.fg("accent", "Codex Voice Settings")],
         context: [theme.fg("muted", help)],
         content,
         focusedRow,
@@ -80,7 +59,7 @@ function framed<T>(
     handleInput(data) {
       if (signal.aborted || isKeyRelease(data)) return;
       mouse.clear();
-      if (matchesKey(data, "ctrl+c") || (editor && keybindings.matches(data, "tui.select.cancel"))) complete(undefined);
+      if (matchesKey(data, "ctrl+c")) complete(undefined);
       else control.handleInput(data);
       if (!signal.aborted) tui.requestRender();
     },
@@ -185,6 +164,8 @@ export async function showVoiceSettings(
   save: (settings: VoiceSettings) => Promise<void>,
   signal: AbortSignal,
   source: "menu" | "command" = "command",
+  externalEditorCommand?: string,
+  editorHandoff?: EditorHandoff,
 ): Promise<"back" | undefined> {
   if (signal.aborted || ctx.mode !== "tui" || !ctx.hasUI) return;
   let settings = initial;
@@ -214,21 +195,17 @@ export async function showVoiceSettings(
       next.thinkingLevel = level;
     }
     if (id === "prompt") {
-      const prompt = await runCustomInteraction<string | undefined>(ctx, {
+      const prompt = await runEditor(ctx, {
+        title: "Post-processing prompt",
+        prefill: settings.prompt.split(/\r?\n/).map(sanitizeTerminalText).join("\n"),
+        externalEditorCommand,
+        handoff: editorHandoff,
         signal,
-        blocked: { kind: "question", message: "Edit Post-processing prompt" },
-        create: (ui) => {
-          const editor = new Editor(ui.tui, {
-            borderColor: (text) => ui.theme.fg("borderMuted", text),
-            selectList: getSelectListTheme(),
-          });
-          editor.setText(settings.prompt.split(/\r?\n/).map(sanitizeTerminalText).join("\n"));
-          editor.onSubmit = ui.complete;
-          return framed(ui, editor);
-        },
       });
-      if (signal.aborted || prompt.kind !== "completed") return;
-      if (prompt.value === undefined || prompt.value === settings.prompt) continue;
+      if (signal.aborted) return;
+      if (prompt.kind === "closed") continue;
+      if (prompt.kind !== "submitted") return;
+      if (prompt.value === settings.prompt) continue;
       if (!prompt.value.trim()) {
         notify("The Post-processing prompt cannot be empty.");
         continue;

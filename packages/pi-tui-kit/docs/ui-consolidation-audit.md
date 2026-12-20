@@ -45,7 +45,7 @@ Keep BTW's implementation and dependency floor unchanged. A follow-up can adopt 
 
 ### Other deferred candidates
 
-Safe Input/Editor rendering lacks a proven second compatible consumer: Imagegen sanitizes displayed raw drafts while Progress rejects and hides unsafe drafts. Reorder, fullscreen handoff, tree/session pickers, transcript workflows, and commit-aware cancellation retain specialized contracts. Langfuse's plaintext RPC setup requires a separate compatibility decision before masked-input adoption.
+Standalone multiline drafts now use `runEditor()` in Codex Voice, Codex Imagegen, Fleet, Goal, Starship, and Statusline. Single-line input still differs: Imagegen sanitizes displayed output paths while Progress rejects and hides unsafe drafts. Reorder, fullscreen handoff, tree/session pickers, transcript workflows, and commit-aware cancellation retain specialized contracts. Langfuse's plaintext RPC setup requires a separate compatibility decision before masked-input adoption.
 
 ## Follow-up API admission
 

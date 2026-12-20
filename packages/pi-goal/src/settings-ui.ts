@@ -1,7 +1,8 @@
 import { join } from "node:path";
 import { type ExtensionCommandContext, getAgentDir } from "@earendil-works/pi-coding-agent";
+import type { RunEditorResult } from "@narumitw/pi-tui-kit";
 import { notifyTerminal, safeTerminalText } from "./errors.js";
-import type { GoalRuntime } from "./runtime.js";
+import { captureMenuOwnership, type GoalRuntime } from "./runtime.js";
 import {
   DEFAULT_GOAL_SETTINGS,
   GOAL_SETTINGS_FILE,
@@ -14,6 +15,7 @@ import { MAX_GOAL_WAIT_DELAY_MS, MIN_GOAL_WAIT_DELAY_MS } from "./wait.js";
 interface GoalSettingsUiOptions {
   settingsPath?: string;
   initialScreen?: "settings" | "automatic";
+  getExternalEditorCommand?: () => string | undefined;
   save?: (settings: GoalSettings, settingsPath: string) => void;
 }
 
@@ -34,14 +36,81 @@ export async function showGoalSettings(
     notifyTerminal(ctx.ui, `Edit pi-goal settings manually: ${safeTerminalText(settingsPath)}`, "info");
     return;
   }
-  const generation = runtime.menuGeneration;
-  const isMenuCurrent = () => generation === runtime.menuGeneration && !runtime.menuController.signal.aborted;
-  const { defineMenu, runMenu } = await import("@narumitw/pi-tui-kit");
+  const isMenuCurrent = captureMenuOwnership(runtime, ctx);
+  const previewGoalIds = new Map<LimitField, string | null>();
+  if (options.initialScreen === "automatic") previewGoalIds.set("automaticTurns", runtime.activeGoal?.id ?? null);
+  const { defineMenu, runMenu, runEditor } = await import("@narumitw/pi-tui-kit");
   if (!isMenuCurrent()) return;
   const invalid = runtime.settingsLoadIssue?.kind === "invalid";
-  const previewGoalIds = new Map<LimitField, string | null>();
   const summaryTemplate = () =>
     safeTerminalText(runtime.settings.completionSummary.template ?? "Default").replaceAll("\n", " ");
+
+  let retired = false;
+  function retireMenu() {
+    retired = true;
+    return { kind: "close" as const };
+  }
+
+  async function applyLimitChoice(field: LimitField, itemId: string, signal: AbortSignal) {
+    const activeGoalId = previewGoalIds.get(field);
+    const isCurrent = () => !signal.aborted && isMenuCurrent();
+    const sameGoal = () => (runtime.activeGoal?.id ?? null) === activeGoalId;
+    if (!isCurrent() || !isLimitSelection(itemId)) return { kind: "rejected" as const };
+    if (!sameGoal()) {
+      notifyTerminal(
+        ctx.ui,
+        "The active goal changed while the safety setting was open. No settings were changed.",
+        "warning",
+      );
+      return retireMenu();
+    }
+    const previous = runtime.settings.continuationLimits[field];
+    const ownsDraft = () => isCurrent() && sameGoal();
+    const limit = await resolveLimitSelection(field, itemId, previous, ctx, ownsDraft, () =>
+      runEditor(ctx, {
+        title: `Automatic-work response limit (whole number greater than 0) · Default: ${DEFAULT_GOAL_SETTINGS.continuationLimits.automaticTurns}`,
+        prefill: String(previous ?? DEFAULT_GOAL_SETTINGS.continuationLimits.automaticTurns),
+        externalEditorCommand: options.getExternalEditorCommand?.(),
+        handoff: runtime.editorHandoff,
+        signal,
+        isCurrent: ownsDraft,
+      }),
+    );
+    if (!isCurrent()) return retireMenu();
+    if (!sameGoal()) {
+      notifyTerminal(
+        ctx.ui,
+        "The active goal changed while editing the safety setting. No settings were changed.",
+        "warning",
+      );
+      return retireMenu();
+    }
+    if (limit === "stale") return retireMenu();
+    if (limit === undefined || limit === previous) return { kind: "back" as const };
+    const confirmed = await confirmLowerActiveLimit(runtime, ctx, field, limit, signal);
+    if (!isCurrent()) return retireMenu();
+    if (!confirmed) return { kind: "rejected" as const };
+    if (!sameGoal()) {
+      notifyTerminal(
+        ctx.ui,
+        "The active goal changed while confirming the limit. No settings were changed.",
+        "warning",
+      );
+      return retireMenu();
+    }
+    try {
+      applyGoalSettings(runtime, withLimit(runtime.settings, field, limit), ctx, {
+        save: (settings) => (options.save ?? saveGoalSettings)(settings, settingsPath),
+      });
+      if (!isCurrent() || !sameGoal()) return retireMenu();
+      notifyTerminal(ctx.ui, formatLimitSuccess(field, limit), "info");
+      return { kind: "back" as const };
+    } catch (error) {
+      if (!isCurrent() || !sameGoal()) return retireMenu();
+      notifySettingsFailure(ctx, settingsPath, error);
+      return { kind: "rejected" as const };
+    }
+  }
 
   function saveCompletionSummary(completionSummary: GoalSettings["completionSummary"], message: string) {
     try {
@@ -195,28 +264,8 @@ export async function showGoalSettings(
         previewGoalIds.set("noProgressTurns", runtime.activeGoal?.id ?? null);
         return { kind: "to", screen: "no-progress" };
       },
-      "choose-automatic": async ({ itemId }) =>
-        applyLimitChoice(
-          runtime,
-          ctx,
-          options,
-          settingsPath,
-          "automaticTurns",
-          itemId,
-          previewGoalIds.get("automaticTurns") ?? null,
-          isMenuCurrent,
-        ),
-      "choose-no-progress": async ({ itemId }) =>
-        applyLimitChoice(
-          runtime,
-          ctx,
-          options,
-          settingsPath,
-          "noProgressTurns",
-          itemId,
-          previewGoalIds.get("noProgressTurns") ?? null,
-          isMenuCurrent,
-        ),
+      "choose-automatic": ({ itemId, signal }) => applyLimitChoice("automaticTurns", itemId, signal),
+      "choose-no-progress": ({ itemId, signal }) => applyLimitChoice("noProgressTurns", itemId, signal),
       "open-wait-deadline": async () => ({ kind: "to", screen: "wait-deadline" }),
       "choose-wait-deadline": async ({ itemId }) => {
         if (!isMenuCurrent()) return { kind: "rejected" };
@@ -317,11 +366,12 @@ export async function showGoalSettings(
       },
     },
   });
-  await runMenu(ctx, menu, {
+  const result = await runMenu(ctx, menu, {
     getState: () => undefined,
     signal: runtime.menuController.signal,
     isCurrent: isMenuCurrent,
   });
+  if (retired || result.kind === "stale") return "stale" as const;
 }
 
 function limitChoiceScreen(runtime: GoalRuntime, field: LimitField, action: "choose-automatic" | "choose-no-progress") {
@@ -396,55 +446,6 @@ function limitChoices(
       description: "Do not pause based on repeated or empty tool-free runs.",
     },
   ];
-}
-
-async function applyLimitChoice(
-  runtime: GoalRuntime,
-  ctx: ExtensionCommandContext,
-  options: GoalSettingsUiOptions,
-  settingsPath: string,
-  field: LimitField,
-  itemId: string,
-  activeGoalId: string | null,
-  isCurrent: () => boolean,
-) {
-  if (!isCurrent() || !isLimitSelection(itemId)) return { kind: "rejected" as const };
-  if ((runtime.activeGoal?.id ?? null) !== activeGoalId) {
-    notifyTerminal(
-      ctx.ui,
-      "The active goal changed while the safety setting was open. No settings were changed.",
-      "warning",
-    );
-    return { kind: "rejected" as const };
-  }
-  const previous = runtime.settings.continuationLimits[field];
-  const limit = await resolveLimitSelection(field, itemId, previous, ctx, isCurrent);
-  if (!isCurrent()) return { kind: "rejected" as const };
-  if (limit === undefined || limit === previous) return { kind: "back" as const };
-  if ((runtime.activeGoal?.id ?? null) !== activeGoalId) {
-    notifyTerminal(
-      ctx.ui,
-      "The active goal changed while editing the safety setting. No settings were changed.",
-      "warning",
-    );
-    return { kind: "rejected" as const };
-  }
-  const confirmation = await confirmLowerActiveLimit(runtime, ctx, field, limit);
-  if (!isCurrent() || !confirmation.apply) return { kind: "rejected" as const };
-  if (confirmation.goalId !== undefined && runtime.activeGoal?.id !== confirmation.goalId) {
-    notifyTerminal(ctx.ui, "The active goal changed while confirming the limit. No settings were changed.", "warning");
-    return { kind: "rejected" as const };
-  }
-  try {
-    applyGoalSettings(runtime, withLimit(runtime.settings, field, limit), ctx, {
-      save: (settings) => (options.save ?? saveGoalSettings)(settings, settingsPath),
-    });
-    notifyTerminal(ctx.ui, formatLimitSuccess(field, limit), "info");
-    return { kind: "back" as const };
-  } catch (error) {
-    notifySettingsFailure(ctx, settingsPath, error);
-    return { kind: "rejected" as const };
-  }
 }
 
 export function applyGoalSettings(
@@ -524,7 +525,8 @@ async function resolveLimitSelection(
   previous: number | null,
   ctx: ExtensionCommandContext,
   isCurrent: () => boolean,
-): Promise<number | null | undefined> {
+  editAutomaticLimit: () => Promise<RunEditorResult>,
+): Promise<number | null | undefined | "stale"> {
   if (selection === "off") return null;
   if (selection === "unlimited") {
     if (previous === null) return null;
@@ -537,17 +539,19 @@ async function resolveLimitSelection(
   if (selection === "default") {
     return DEFAULT_GOAL_SETTINGS.continuationLimits[field];
   }
-  while (true) {
-    const raw =
-      field === "automaticTurns"
-        ? await ctx.ui.editor(
-            `Automatic-work response limit (whole number greater than 0) · Default: ${DEFAULT_GOAL_SETTINGS.continuationLimits.automaticTurns}`,
-            String(previous ?? DEFAULT_GOAL_SETTINGS.continuationLimits.automaticTurns),
-          )
-        : await ctx.ui.input(
-            "Repeated-run threshold (whole number greater than 0)",
-            previous === null ? "Positive whole number" : String(previous),
-          );
+  while (isCurrent()) {
+    let raw: string | undefined;
+    if (field === "automaticTurns") {
+      const result = await editAutomaticLimit();
+      if (result.kind === "closed") return undefined;
+      if (result.kind !== "submitted") return "stale";
+      raw = result.value;
+    } else {
+      raw = await ctx.ui.input(
+        "Repeated-run threshold (whole number greater than 0)",
+        previous === null ? "Positive whole number" : String(previous),
+      );
+    }
     if (!isCurrent() || raw === undefined) return undefined;
     const parsed = parseGoalLimit(raw);
     if (parsed !== undefined) return parsed;
@@ -572,18 +576,17 @@ async function confirmLowerActiveLimit(
   ctx: ExtensionCommandContext,
   field: LimitField,
   limit: number | null,
+  signal: AbortSignal,
 ) {
   const goal = runtime.activeGoal;
-  if (goal?.status !== "active" || limit === null) return { apply: true };
+  if (goal?.status !== "active" || limit === null) return true;
   const used = field === "automaticTurns" ? goal.automaticModelTurns : goal.toolFreeRepeatCount;
-  if (used < limit) return { apply: true };
-  return {
-    apply: await ctx.ui.confirm(
-      "Apply limit and pause now?",
-      `The active goal has already used ${used}. Setting this limit to ${limit} will pause it immediately without deleting progress.`,
-    ),
-    goalId: goal.id,
-  };
+  if (used < limit) return true;
+  return ctx.ui.confirm(
+    "Apply limit and pause now?",
+    `The active goal has already used ${used}. Setting this limit to ${limit} will pause it immediately without deleting progress.`,
+    { signal },
+  );
 }
 
 function withLimit(settings: GoalSettings, field: LimitField, value: number | null): GoalSettings {

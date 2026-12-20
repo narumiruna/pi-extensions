@@ -55,6 +55,8 @@ export function registerGoalLifecycle(
   let mixedWaitCalls: Set<string> | undefined;
   let endedGoalRun: { goalId: string; aborted: boolean } | undefined;
   pi.on("session_start", async (_event, ctx) => {
+    runtime.editorHandoff.retired = true;
+    runtime.editorHandoff = {};
     sessionActive = true;
     continuation.reset(ctx);
     report.reset();
@@ -139,7 +141,8 @@ export function registerGoalLifecycle(
     }
   });
 
-  pi.on("session_shutdown", (_event, ctx) => {
+  pi.on("session_shutdown", (event, ctx) => {
+    if (event.reason === "quit") runtime.editorHandoff.retired = true;
     sessionActive = false;
     report.reset();
     mixedWaitCalls = undefined;
@@ -168,6 +171,7 @@ export function registerGoalLifecycle(
     runtime.clearTerminalDetails();
     runtime.releaseWorkflow();
     runtime.unbindWorkflowSession(shutdownSession);
+    return runtime.editorHandoff.pending;
   });
 
   pi.on("model_select", (_event, ctx) => {

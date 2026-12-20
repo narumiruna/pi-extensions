@@ -9,6 +9,7 @@ Pi TUI Kit provides typed menus and interactions for independently installable [
 
 - Define a menu once for Pi TUI and RPC, or use standalone interactions without a menu.
 - Reuse navigation, rendering, and cancellation while keeping domain state in your extension.
+- Edit multiline text with [`runEditor()`](./docs/api.md#multiline-editor). The dialog looks like Pi's editor and keeps long pastes intact through external edits.
 - Use masked TUI input for secrets. Do not fall back to plaintext in RPC.
 
 ## 📦 Install
@@ -62,6 +63,8 @@ Declare Kit in that consumer so local hoisting cannot hide an incompatible or mi
 
 Kit normally requires two compatible consumers for a new screen or lifecycle API.
 The maintainer requested default-aware selectors, standalone document review, and multi-select before consumer migration. Selector migrations remain deferred, and consumers still own default-setting persistence.
+
+Codex Voice, Codex Imagegen, Fleet, Goal, Starship, and Statusline use `runEditor()` for standalone edits. Each extension validates the submitted text and decides whether to save, preview, send, or run it.
 
 Other pre-adoption decisions:
 

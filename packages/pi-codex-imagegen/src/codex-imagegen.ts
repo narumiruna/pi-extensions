@@ -11,6 +11,7 @@ import {
   truncateHead,
 } from "@earendil-works/pi-coding-agent";
 import { Container, Image, Text } from "@earendil-works/pi-tui";
+import type { EditorHandoff } from "@narumitw/pi-tui-kit";
 import { type Static, Type } from "typebox";
 import type { publishImage } from "./artifacts.js";
 import {
@@ -78,6 +79,7 @@ interface GeneratedImage extends ArtifactDetails {
   data: string;
 }
 interface SessionState {
+  editorHandoff: EditorHandoff;
   manager: ExtensionContext["sessionManager"];
   controller: AbortController;
   store: SettingsStore;
@@ -155,6 +157,7 @@ export function createImagegenExtension(overrides: Partial<Dependencies> = {}) {
         // emitting session_shutdown. Poll only while an owned flow is active.
         state.watcher = setInterval(() => {
           if (isCurrent(state)) return;
+          state.editorHandoff.retired = true;
           state.controller.abort(new DOMException("Image generation runtime disposed", "AbortError"));
           clearInterval(state.watcher);
           state.watcher = undefined;
@@ -341,7 +344,8 @@ export function createImagegenExtension(overrides: Partial<Dependencies> = {}) {
       return content;
     });
 
-    const dispose = async (state: SessionState) => {
+    const dispose = async (state: SessionState, retired: boolean) => {
+      if (retired) state.editorHandoff.retired = true;
       if (isCurrent(state)) state.ui?.setStatus(STATUS_KEY, undefined);
       state.controller.abort(new DOMException("Image generation session closed", "AbortError"));
       clearInterval(state.watcher);
@@ -353,9 +357,10 @@ export function createImagegenExtension(overrides: Partial<Dependencies> = {}) {
 
     pi.on("session_start", async (_event, ctx) => {
       const generation = ++lifecycleGeneration;
-      if (current) await dispose(current);
+      if (current) await dispose(current, true);
       if (generation !== lifecycleGeneration) return;
       const state: SessionState = {
+        editorHandoff: {},
         manager: ctx.sessionManager,
         controller: new AbortController(),
         store: new SettingsStore(getAgentDir()),
@@ -390,10 +395,10 @@ export function createImagegenExtension(overrides: Partial<Dependencies> = {}) {
         else throw new Error(message);
       }
     });
-    pi.on("session_shutdown", async (_event, ctx) => {
+    pi.on("session_shutdown", async (event, ctx) => {
       ++lifecycleGeneration;
       const state = sessions.get(ctx.sessionManager);
-      if (state) await dispose(state);
+      if (state) await dispose(state, event.reason === "quit");
     });
 
     pi.registerCommand("codex-imagegen", {
@@ -417,6 +422,8 @@ export function createImagegenExtension(overrides: Partial<Dependencies> = {}) {
         try {
           const menuTask = dependencies.menu(ctx, {
             signal: state.controller.signal,
+            externalEditorCommand: pi.getSettings?.().externalEditor,
+            editorHandoff: state.editorHandoff,
             isCurrent: () => isCurrent(state),
             getSettings: () => state.store.settings,
             settingsPath: state.store.path,

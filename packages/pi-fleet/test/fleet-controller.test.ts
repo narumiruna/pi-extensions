@@ -112,6 +112,20 @@ test("factory and ordinary session start create no resources or warning", async 
   assert.equal(context.statuses.get("fleet"), undefined);
 });
 
+test("a multiline task or message over 16 KiB in UTF-8 cannot launch or send", async () => {
+  const deps = dependencies({ createTmux: () => assert.fail("No launch expected") });
+  const controller = new FleetController(createMockPi().pi, deps);
+  const { ctx } = createMockContext({ mode: "tui" });
+  await controller.sessionStart({ reason: "startup" }, ctx);
+  const text = `a\n${"界".repeat(5461)}`;
+  assert.equal(Buffer.byteLength(text), 16 * 1024 + 1);
+  await assert.rejects(controller.spawn(ctx, { task: text, terminal: "tmux" }), /task is invalid or too large/);
+  assert.equal(deps.transports.length, 0);
+  await controller.startNewGroup(ctx, false);
+  await assert.rejects(controller.send(ctx, { targetSessionId: "peer", mode: "notify", text }), /message is too large/);
+  await controller.sessionShutdown({ reason: "quit" }, ctx);
+});
+
 test("child launch envelope is consumed, redacted, named, and joined quietly", async () => {
   const mock = createMockPi();
   const environment: NodeJS.ProcessEnv = {

@@ -1,6 +1,7 @@
 import { homedir } from "node:os";
 import { type ExtensionAPI, type ExtensionContext, getAgentDir } from "@earendil-works/pi-coding-agent";
 import { getCapabilities } from "@earendil-works/pi-tui";
+import type { EditorHandoff } from "@narumitw/pi-tui-kit";
 import { completeStatuslineArguments } from "./command-contract.js";
 import type { StatuslineCommandOptions } from "./commands.js";
 import {
@@ -56,6 +57,9 @@ export default function statusline(pi: ExtensionAPI) {
 
   let sessionGeneration = 0;
   let menuController = new AbortController();
+  let editorHandoff: EditorHandoff = {};
+  let editorOwner: ExtensionContext["sessionManager"] | undefined;
+  let priorEditorCleanup: Promise<void> | undefined;
   let gitStatusRequestId = 0;
   let activeGitStatusTarget: { cwd: string; generation: number } | undefined;
   let gitStatusRefreshInFlight = false;
@@ -144,6 +148,7 @@ export default function statusline(pi: ExtensionAPI) {
     menuController = new AbortController();
     const cwd = ctx.cwd;
     activeSessionManager = ctx.sessionManager;
+    editorOwner = activeSessionManager;
     runtime.homeDir = homedir();
     previewPalettePreset = undefined;
     abortGitStatusRefresh("Statusline session context replaced");
@@ -265,6 +270,12 @@ export default function statusline(pi: ExtensionAPI) {
   const configPath = settingsFilePath(agentDir);
   const commandOptions: StatuslineCommandOptions = {
     settingsPath: configPath,
+    get editorHandoff() {
+      return editorHandoff;
+    },
+    get externalEditorCommand() {
+      return pi.getSettings().externalEditor;
+    },
     getLoaded: () => loaded ?? loadStatuslineSettings(configPath),
     getMenuOwner: () => {
       const generation = sessionGeneration;
@@ -289,13 +300,19 @@ export default function statusline(pi: ExtensionAPI) {
     description: "Open or inspect the statusline settings",
     getArgumentCompletions: completeStatuslineArguments,
     handler: async (args, ctx) => {
+      const generation = sessionGeneration;
       const commands = await loadStatuslineCommands();
-      if (ctx.sessionManager !== activeSessionManager) return;
+      if (generation !== sessionGeneration || !ownsRuntime(ctx)) return;
       await commands.handleStatuslineCommand(args, ctx, commandOptions);
     },
   });
 
   pi.on("session_start", (_event, ctx) => {
+    editorHandoff.retired = true;
+    if (editorHandoff.pending) {
+      priorEditorCleanup = Promise.allSettled([priorEditorCleanup, editorHandoff.pending]).then(() => {});
+    }
+    editorHandoff = {};
     runtime.turnCount = 0;
     runtime.activeTools.clear();
     runtime.isStreaming = false;
@@ -320,8 +337,11 @@ export default function statusline(pi: ExtensionAPI) {
     refresh();
   });
 
-  pi.on("session_shutdown", (_event, ctx) => {
-    if (!ownsRuntime(ctx)) return;
+  pi.on("session_shutdown", (event, ctx) => {
+    if (editorOwner !== ctx.sessionManager) return;
+    if (event.reason === "quit") editorHandoff.retired = true;
+    const pending = Promise.all([priorEditorCleanup, editorHandoff.pending]).then(() => {});
+    if (activeSessionManager === undefined) return pending;
     disposeFooter?.();
     sessionGeneration += 1;
     menuController.abort(new DOMException("Statusline session shut down", "AbortError"));
@@ -340,6 +360,7 @@ export default function statusline(pi: ExtensionAPI) {
     if (ctx.mode === "tui") ctx.ui.setFooter(undefined);
     ctx.ui.setStatus(STATUSLINE_KEY, undefined);
     runtime.requestRender = undefined;
+    return pending;
   });
 
   pi.on("model_select", () => refresh());

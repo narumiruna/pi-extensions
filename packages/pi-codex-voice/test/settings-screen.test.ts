@@ -192,6 +192,35 @@ test("a session without models can still edit the prefilled multiline prompt or 
   await close();
 });
 
+test("submitting an unchanged, empty or cancelled prompt never saves, and failed writes restore selection", async () => {
+  const { tui, save, screen, notify, close } = setup({ prompt: "Old" }, []);
+  await tui.waitForOpen();
+  tui.press(up);
+  for (const data of ["\r", "\x03", "\x15"]) {
+    tui.press(enter);
+    await tui.waitForOpen();
+    tui.send(data);
+    if (data === "\x15") tui.press(enter);
+    await tui.waitForOpen();
+    expect(screen()).toMatch(/→ Prompt\s+Old/);
+    expect(save).not.toHaveBeenCalled();
+  }
+  expect(notify).toHaveBeenCalledWith(expect.stringContaining("cannot be empty"), "error");
+  save.mockRejectedValueOnce(new Error("private detail"));
+  for (const expected of ["Old", "Old New"]) {
+    tui.press(enter);
+    await tui.waitForOpen();
+    tui.send("\n");
+    tui.type("New");
+    tui.press(enter);
+    await tui.waitForOpen();
+    expect(screen()).toMatch(new RegExp(`→ Prompt\\s+${expected}\\s`));
+  }
+  expect(save).toHaveBeenCalledTimes(2);
+  expect(save).toHaveBeenLastCalledWith({ ...DEFAULT_SETTINGS, prompt: "Old\nNew" });
+  await close();
+});
+
 test("a narrow prompt editor retains the IME cursor and external disposal closes settings", async () => {
   const { tui, zeroWidth, done, save } = setup({ prompt: "First\nNext 🐈" });
   await tui.waitForOpen();

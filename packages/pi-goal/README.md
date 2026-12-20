@@ -44,6 +44,13 @@ Give Pi the objective and the checks you want it to run. For example:
 
 Review progress with `/goal` in the TUI. Check the evidence behind `goal_complete`: the summary alone cannot prove the work is done.
 
+The `/goal` menu uses Pi TUI Kit to edit objectives and the automatic-work response limit.
+By default, **Shift+Enter** adds a line and **Ctrl+G** opens Pi’s configured external editor.
+Returning from that editor only updates the draft. Press **Enter** in Pi to submit, or **Esc** or **Ctrl+C** to discard it.
+On all platforms, use an editor command that waits until you finish editing. The dialog reads and removes the temporary file when the command exits. On Windows, use an `.exe` instead of a `.cmd` or `.bat` wrapper. If launch fails, the dialog keeps the draft without trying another editor.
+Confirm before replacing a Goal, editing an active Goal, or lowering the limit enough to pause it immediately.
+If the opening prompt fails after you submit, Pi Goal restores the previous Goal or clears a new one, even if the menu has closed. It does not undo a newer Goal or a restored session.
+
 Automatic continuations and wait deadlines send the model a hidden Goal message.
 They do not add a user prompt to the session or trigger the `input` hook.
 Starting, editing, or explicitly resuming a Goal still uses the normal prompt path.

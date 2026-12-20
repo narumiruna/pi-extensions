@@ -42,12 +42,17 @@ Review extension source before installing it.
 In TUI or RPC mode, run `/fleet`, choose **New Pi session…**, select a split direction, and optionally enter a first task.
 To connect an existing session, run `/fleet <pifleet:v1:invite>` there and review the join confirmation.
 
+In the TUI, **Optional first task** and **Message** accept multiple lines (up to 16 KiB in UTF-8). Use **Shift+Enter** or **Ctrl+J** for a new line. **Ctrl+G** opens your external editor. Returning only updates the draft. Press **Enter** to submit, or **Esc** or **Ctrl+C** to cancel. Submit an empty first task for an idle session. A blank message is never sent. RPC keeps its single input dialog.
+
+Use an external editor command that waits until you finish editing. The dialog reads and removes the temporary file when the command exits.
+
 Review [Security and privacy](#-security-and-privacy) before enabling incoming requests. Trusted invite holders can start paid model turns that may edit the same workspace concurrently.
 
 ## 🧭 Launch flow
 
 Use **Settings** to pin a terminal backend or change final launch confirmation.
 The first task waits for the child to authenticate, not just for the split to appear.
+If you cancel **Launching** after the split opens, Fleet warns you to check the split before retrying. If the launch already succeeded, Fleet reports success and closes the menu. Canceling the wait does not close the split or retract a first task that the child has already received.
 
 If the parent uses a non-default Pi profile, the child reads settings and credentials from the same directory.
 Do not assume other parent flags carry over.

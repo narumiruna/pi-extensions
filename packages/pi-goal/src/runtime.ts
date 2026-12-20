@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { EditorHandoff } from "@narumitw/pi-tui-kit";
 import { checkpointGoalActiveTime, formatDuration, formatTokenCount, updateGoalUsage } from "./accounting.js";
 import { CompletionSummary } from "./completion-summary.js";
 import {
@@ -115,7 +116,7 @@ export interface StatusContext {
   cwd: string;
   mode?: "tui" | "rpc" | "json" | "print";
   ui: {
-    confirm: (title: string, message: string) => Promise<boolean>;
+    confirm: ExtensionContext["ui"]["confirm"];
     notify: (message: string, level?: "info" | "warning" | "error") => void;
     setStatus: (key: string, value: string | undefined) => void;
   };
@@ -256,6 +257,7 @@ export class GoalRuntime {
   pendingNonGoalInputs: PendingNonGoalInput[] = [];
   menuGeneration = 0;
   menuController = new AbortController();
+  editorHandoff: EditorHandoff = {};
 
   readonly pi: ExtensionAPI;
 
@@ -306,10 +308,19 @@ export class GoalRuntime {
   }
 
   ownsWorkflow(goal: ActiveGoal | undefined = this.activeGoal) {
+    return goal?.status === "active" && this.ownsWorkflowSession(this.workflowOwner);
+  }
+
+  captureWorkflowOwnership(ctx: StatusContext) {
+    const owner = this.workflowOwner;
+    return () => this.ownsWorkflowSession(owner, ctx);
+  }
+
+  private ownsWorkflowSession(owner: WorkflowMutexOwner | undefined, ctx?: StatusContext) {
     try {
       return (
-        goal?.status === "active" &&
-        this.workflowMutex.isOwner(this.workflowOwner) &&
+        this.workflowMutex.isOwner(owner) &&
+        (!ctx || ctx.sessionManager === this.workflowSession) &&
         this.workflowSessionId === goalWaitSessionId(this.workflowSession)
       );
     } catch {
@@ -1157,6 +1168,7 @@ export class GoalRuntime {
     prompt: string,
     resetSafetyEpoch = true,
     isCurrent?: () => boolean,
+    canNotify = isCurrent,
   ) {
     if (this.activeGoal?.id !== goalId || !this.ownsWorkflow(this.activeGoal)) return false;
     const pending = this.rememberPendingGoalPrompt(goalId, prompt, resetSafetyEpoch);
@@ -1164,7 +1176,7 @@ export class GoalRuntime {
       this.completionSummary.cancelPending() || (this.interruptedContinuation && ctx.isIdle?.() === false)
         ? "steer"
         : "followUp";
-    const sent = await sendPrompt(this.pi, ctx, pending.prompt, delivery, isCurrent);
+    const sent = await sendPrompt(this.pi, ctx, pending.prompt, delivery, canNotify);
     if (!sent || (isCurrent && !isCurrent()) || this.activeGoal?.id !== goalId || !this.ownsWorkflow(this.activeGoal)) {
       this.pendingGoalPromptMarkers.delete(pending.marker);
       return false;
@@ -1603,6 +1615,26 @@ export function goalIdRejectionReason(goal: ActiveGoal, requestedGoalId: string)
   if (requestedGoalId.length > MAX_GOAL_ID_LENGTH) return "goal_id is too long";
   if (requestedGoalId !== goal.id) return "goal_id does not match the active goal";
   return undefined;
+}
+
+export function captureMenuOwnership(
+  runtime: Partial<Pick<GoalRuntime, "menuGeneration" | "menuController">>,
+  ctx: ExtensionContext,
+) {
+  const generation = runtime.menuGeneration;
+  const controller = runtime.menuController;
+  const session = ctx.sessionManager;
+  const sessionId = goalWaitSessionId(session);
+  return () => {
+    if (runtime.menuGeneration !== generation || runtime.menuController !== controller || controller?.signal.aborted) {
+      return false;
+    }
+    try {
+      return ctx.sessionManager === session && goalWaitSessionId(session) === sessionId;
+    } catch {
+      return false;
+    }
+  };
 }
 
 function goalWaitSessionId(session: unknown): unknown {

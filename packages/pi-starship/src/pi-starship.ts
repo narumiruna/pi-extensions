@@ -6,6 +6,7 @@ import {
   type ReadonlyFooterDataProvider,
 } from "@earendil-works/pi-coding-agent";
 import { getCapabilities, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import type { EditorHandoff } from "@narumitw/pi-tui-kit";
 import { completeStarshipArguments } from "./command-contract.js";
 import type { StarshipCommandOptions } from "./commands.js";
 import { type LoadedStarshipConfig, loadStarshipConfig, type StarshipConfig, settingsFilePath } from "./config.js";
@@ -90,6 +91,8 @@ export default function piStarship(pi: ExtensionAPI, options: PiStarshipOptions 
   };
   let sessionGeneration = 0;
   let menuController = new AbortController();
+  let editorHandoff: EditorHandoff = {};
+  let editorOwner: ExtensionContext["sessionManager"] | undefined;
   let commandInFlight: object | undefined;
   let chatCleanup: (() => Promise<void>) | undefined;
   let sessionOwner: ExtensionContext["sessionManager"] | undefined;
@@ -408,6 +411,7 @@ export default function piStarship(pi: ExtensionAPI, options: PiStarshipOptions 
     sessionGeneration += 1;
     commandInFlight = undefined;
     sessionOwner = ctx.sessionManager;
+    editorOwner = sessionOwner;
     previewLoaded = undefined;
     menuController.abort(new DOMException("Starship session context replaced", "AbortError"));
     menuController = new AbortController();
@@ -418,6 +422,10 @@ export default function piStarship(pi: ExtensionAPI, options: PiStarshipOptions 
   const configPath = settingsFilePath(getAgentDir());
   const commandOptions: StarshipCommandOptions = {
     settingsPath: configPath,
+    getExternalEditorCommand: () => pi.getSettings?.().externalEditor,
+    get editorHandoff() {
+      return editorHandoff;
+    },
     registerChatCleanup(cleanup) {
       chatCleanup = cleanup;
       return () => {
@@ -509,6 +517,8 @@ export default function piStarship(pi: ExtensionAPI, options: PiStarshipOptions 
   });
 
   pi.on("session_start", (_event, ctx) => {
+    editorHandoff.retired = true;
+    editorHandoff = {};
     runtime.activeTools.clear();
     runtime.isStreaming = false;
     runtime.uiPrompt = undefined;
@@ -529,8 +539,11 @@ export default function piStarship(pi: ExtensionAPI, options: PiStarshipOptions 
     refresh();
   });
 
-  pi.on("session_shutdown", async (_event, ctx) => {
-    if (sessionOwner !== ctx.sessionManager) return;
+  pi.on("session_shutdown", async (event, ctx) => {
+    if (editorOwner !== ctx.sessionManager) return;
+    if (event.reason === "quit") editorHandoff.retired = true;
+    const pending = editorHandoff.pending;
+    if (sessionOwner === undefined) return pending;
     sessionOwner = undefined;
     commandInFlight = undefined;
     previewLoaded = undefined;
@@ -549,7 +562,7 @@ export default function piStarship(pi: ExtensionAPI, options: PiStarshipOptions 
     ctx.ui.setStatus("starship", undefined);
     const cleanup = chatCleanup;
     chatCleanup = undefined;
-    await cleanup?.();
+    await Promise.all([cleanup?.(), pending]);
   });
 
   pi.on("model_select", () => refresh());

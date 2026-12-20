@@ -164,7 +164,9 @@ test("built package entrypoints resolve their documented exports", async (t) => 
   const terminalDocument = await import(terminalDocumentSpecifier);
   const terminalText = await import(terminalTextSpecifier);
   const testing = await import(testingSpecifier);
-  assert.equal(production.PI_EXTENSION_MENU_API_VERSION, 23);
+  assert.equal(production.PI_EXTENSION_MENU_API_VERSION, 24);
+  assert.equal(typeof production.runEditor, "function");
+  assert.equal("EditorDialog" in production, false);
   assert.equal(typeof production.renderBoundedFrame, "function");
   assert.equal(typeof production.renderBoundedFrameLayout, "function");
   assert.equal(typeof production.createFramedSettingsMouseRouter, "function");
@@ -271,7 +273,11 @@ test("built package entrypoints resolve their documented exports", async (t) => 
       `import { hardWrapTerminalDocument, sanitizeTerminalDocument } from "@narumitw/pi-tui-kit/terminal-document";\n` +
       `import { sanitizeTerminalText } from "@narumitw/pi-tui-kit/terminal-text";\n` +
       `import { createRpcHarness, createTuiHarness } from "@narumitw/pi-tui-kit/testing";\n` +
-      `const version: 23 = PI_EXTENSION_MENU_API_VERSION;\n` +
+      `const version: 24 = PI_EXTENSION_MENU_API_VERSION;\n` +
+      `import { runEditor, type EditorHandoff, type RunEditorOptions, type RunEditorResult } from "@narumitw/pi-tui-kit";\n` +
+      `const editorHandoff: EditorHandoff = {};\n` +
+      `const editorOptions: RunEditorOptions = { title: "Prompt", prefill: "Draft", handoff: editorHandoff };\n` +
+      `const edit = (ctx: Parameters<typeof runEditor>[0]): Promise<RunEditorResult> => runEditor(ctx, editorOptions); void edit;\n` +
       `const frame: import("@narumitw/pi-tui-kit").BoundedFrameOptions = { width: 20, maxRows: 3, rule: "─", title: [], content: ["row"] };\n` +
       `void (await import("@narumitw/pi-tui-kit")).renderBoundedFrame(frame);\n` +
       `const layout: import("@narumitw/pi-tui-kit").BoundedFrameLayout = (await import("@narumitw/pi-tui-kit")).renderBoundedFrameLayout(frame);\n` +
