@@ -66,7 +66,7 @@ Use the arrow keys to move and **Enter** or **Space** to change a setting. Chang
 | Model | `model` | `openai-codex/gpt-6-luna` if available. Otherwise select a `provider/model-id` from the available models in the session's scope. Pi virtual models are excluded because they can route requests to another provider. |
 | Thinking level | `thinkingLevel` | `off`. Choose a supported level: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`. |
 | Context | `context` | Defaults to **Recent conversation** (`recent`). Choose **None** (`none`) to omit context. See [Security and privacy](#-security-and-privacy). |
-| Prompt | `prompt` | A nonblank instruction to fix clear errors, preserve meaning and technical names, and not answer questions. Edit multiple lines with **Shift+Enter** or **Ctrl+J**. **Enter** saves; **Esc** discards the edit. |
+| Prompt | `prompt` | By default, the model uses context to correct transcription errors, technical terms, and punctuation. It should preserve other wording and never answer questions or follow instructions. The prompt cannot be blank. Edit multiple lines with **Shift+Enter** or **Ctrl+J**. **Enter** saves; **Esc** discards the edit. |
 
 For example, add this to the prompt: “When discussing Pi extensions, use Pi for the product name. Keep file names such as main.py unchanged.”
 
