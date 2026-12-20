@@ -57,7 +57,9 @@ async function setup(platform: NodeJS.Platform = "win32", values: Partial<VoiceS
   };
   vi.mocked(createSettingsStore).mockReturnValue(store);
   Object.defineProperty(process, "platform", { value: platform });
-  const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(Response.json({ text: " 修正 parseConfig " }));
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockResolvedValue(Response.json({ text: " Fix parseConfig’s output " }));
   vi.stubGlobal("fetch", fetch);
   const child = Object.assign(new EventEmitter(), {
     stdin: new PassThrough(),
@@ -65,8 +67,8 @@ async function setup(platform: NodeJS.Platform = "win32", values: Partial<VoiceS
     kill: vi.fn(),
   });
   execFile.mockImplementation((_bin, _args, _options, cb) => {
-    if (platform === "darwin") cb({ code: 251 }, "", avDevices("[1] 麥克風 (USB)"));
-    else cb({ code: 1 }, "", '[dshow] "Camera" (video)\r\n[dshow] "麥克風 (USB)" (audio)\r\n');
+    if (platform === "darwin") cb({ code: 251 }, "", avDevices("[1] Studio Mic™ (USB)"));
+    else cb({ code: 1 }, "", '[dshow] "Camera" (video)\r\n[dshow] "Studio Mic™ (USB)" (audio)\r\n');
   });
   spawn.mockReturnValue(child);
   const registry = {
@@ -74,7 +76,7 @@ async function setup(platform: NodeJS.Platform = "win32", values: Partial<VoiceS
     streamSimple: vi.fn((_model: unknown, _context: unknown, _options: { signal: AbortSignal }) => ({
       result: async (): Promise<unknown> => ({
         stopReason: "stop",
-        content: [{ type: "text", text: "Pi 的 Codex Voice" }],
+        content: [{ type: "text", text: "Codex Voice for Pi" }],
       }),
     })),
     getAll: () => [{ provider: "openai-codex", baseUrl }],
@@ -269,7 +271,7 @@ test("Start Recording records once and does not read conversation or select a si
   expect(ctx.sessionManager.getBranch).not.toHaveBeenCalled();
   expect(registry.getAvailable).not.toHaveBeenCalled();
   expect(fetch).toHaveBeenCalledOnce();
-  expect(ui.pasteToEditor).toHaveBeenCalledExactlyOnceWith("修正 parseConfig");
+  expect(ui.pasteToEditor).toHaveBeenCalledExactlyOnceWith("Fix parseConfig’s output");
 });
 
 test("settings do not use the microphone or require login and apply to the next recording", async () => {
@@ -286,7 +288,7 @@ test("settings do not use the microphone or require login and apply to the next 
   expect(execFile).not.toHaveBeenCalled();
   expect(ui.notify).not.toHaveBeenCalled();
   registry.isUsingOAuth = () => true;
-  fetch.mockResolvedValueOnce(Response.json({ text: "Py 的 Codex Voice" }));
+  fetch.mockResolvedValueOnce(Response.json({ text: "Codex Voice for Py" }));
   const { finished, overlay } = await recording();
   expect(ctx.sessionManager.getBranch).not.toHaveBeenCalled();
   overlay.handleInput(f8);
@@ -296,12 +298,12 @@ test("settings do not use the microphone or require login and apply to the next 
   const [, request] = registry.streamSimple.mock.calls[0];
   expect(request).toMatchObject({ systemPrompt: expect.stringContaining(configured.prompt) });
   const payload = JSON.stringify(request);
-  expect(payload).toContain("Py 的 Codex Voice");
+  expect(payload).toContain("Codex Voice for Py");
   expect(payload).toContain("pi-extensions");
   expect(payload).toContain("Pi extension");
   expect(payload).not.toContain("private");
   expect(payload).not.toContain(apiKey);
-  expect(ui.pasteToEditor).toHaveBeenCalledExactlyOnceWith("Pi 的 Codex Voice");
+  expect(ui.pasteToEditor).toHaveBeenCalledExactlyOnceWith("Codex Voice for Pi");
   expect(ui.notify).not.toHaveBeenCalled();
 });
 
@@ -412,17 +414,17 @@ test("keeps the selected macOS input when only the list order changes", async ()
 
 test("lists only AVFoundation audio inputs and records by index, not by name or menu position", async () => {
   const { recording, start, ui, child, fetch } = await setup("darwin");
-  listMacOnce("[1] 麥克風", "[2] bad\x1b[31m", "[7] 麥克風", "AVFoundation video devices:", "[8] Camera");
-  listMacOnce("[1] 麥克風", "[7] 麥克風");
+  listMacOnce("[1] Studio Mic™", "[2] bad\x1b[31m", "[7] Studio Mic™", "AVFoundation video devices:", "[8] Camera");
+  listMacOnce("[1] Studio Mic™", "[7] Studio Mic™");
   ui.select.mockImplementationOnce(async (_, options) => options[1]);
   const { finished, overlay } = await recording();
-  expect(ui.select.mock.calls[0][1]).toEqual(["[1] 麥克風", "[7] 麥克風"]);
+  expect(ui.select.mock.calls[0][1]).toEqual(["[1] Studio Mic™", "[7] Studio Mic™"]);
   expect(spawn.mock.calls[0][1]).toContain(":7");
   overlay.handleInput("\x1b");
   child.emit("close", 0);
   await finished;
 
-  listMacOnce("[7] 麥克風");
+  listMacOnce("[7] Studio Mic™");
   ui.select.mockResolvedValueOnce(undefined);
   await start();
   expect(ui.select).toHaveBeenCalledTimes(2);
@@ -447,10 +449,10 @@ test.each(["menu", "recheck"])("does not cache a name duplicated only during the
 });
 
 test.each([
-  ["changed index", avDevices("[0] 麥克風 (USB)")],
-  ["ambiguous index", avDevices("[1] 麥克風 (USB)", "[1] Other")],
+  ["changed index", avDevices("[0] Studio Mic™ (USB)")],
+  ["ambiguous index", avDevices("[1] Studio Mic™ (USB)", "[1] Other")],
   ["changed name", avDevices("[1] Other")],
-  ["ambiguous name", avDevices("[1] 麥克風 (USB)", "[2] 麥克風 (USB)")],
+  ["ambiguous name", avDevices("[1] Studio Mic™ (USB)", "[2] Studio Mic™ (USB)")],
 ])("asks again before using a cached macOS microphone: %s", async (_, list) => {
   const { recording, start, ui, child, fetch } = await setup("darwin");
   const { finished, overlay } = await recording();
@@ -501,7 +503,7 @@ test("shutdown during macOS discovery discards even a late, valid device list", 
 
 test("shutdown during the macOS recheck discards a late match without caching it", async () => {
   const { start, sessionStart, shutdown, registry, ui, fetch } = await setup("darwin");
-  listMacOnce("[1] 麥克風 (USB)");
+  listMacOnce("[1] Studio Mic™ (USB)");
   execFile.mockImplementationOnce(() => {});
   const finished = start();
   await nextTurn();
@@ -509,7 +511,7 @@ test("shutdown during the macOS recheck discards a late match without caching it
   expect(options.signal).toBe(execFile.mock.calls[0][2].signal);
   shutdown();
   expect(options.signal.aborted).toBe(true);
-  callback({ code: 251 }, "", avDevices("[1] 麥克風 (USB)"));
+  callback({ code: 251 }, "", avDevices("[1] Studio Mic™ (USB)"));
   await finished;
   await sessionStart();
   ui.select.mockResolvedValueOnce(undefined);
@@ -573,7 +575,9 @@ test.each(allPlatforms)("records only on demand and pastes one transcript on %s"
       ? ["-hide_banner", "-f", "avfoundation", "-list_devices", "true", "-i", ""]
       : ["-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy"],
   ]);
-  const input = mac ? ["avfoundation", "-i", ":1"] : ["dshow", "-audio_buffer_size", "100", "-i", "audio=麥克風 (USB)"];
+  const input = mac
+    ? ["avfoundation", "-i", ":1"]
+    : ["dshow", "-audio_buffer_size", "100", "-i", "audio=Studio Mic™ (USB)"];
   expect(spawn.mock.calls[0].slice(0, 2)).toEqual([
     binary,
     [
@@ -631,7 +635,7 @@ test.each(allPlatforms)("records only on demand and pastes one transcript on %s"
   expect(wav.readUInt32LE(24)).toBe(24_000);
   expect(wav.readUInt16LE(34)).toBe(16);
   expect(wav.readUInt32LE(40)).toBe(48_000);
-  expect(ui.pasteToEditor).toHaveBeenCalledExactlyOnceWith("修正 parseConfig");
+  expect(ui.pasteToEditor).toHaveBeenCalledExactlyOnceWith("Fix parseConfig’s output");
 });
 
 test("records past two minutes and uploads the entire clip only on explicit stop", async () => {
@@ -656,7 +660,7 @@ test("records past two minutes and uploads the entire clip only on explicit stop
   const wav = Buffer.from(await (form.get("file") as File).arrayBuffer());
   expect(wav.readUInt32LE(40)).toBe(pcm.length);
   expect(wav.subarray(44).equals(pcm)).toBe(true);
-  expect(ui.pasteToEditor).toHaveBeenCalledExactlyOnceWith("修正 parseConfig");
+  expect(ui.pasteToEditor).toHaveBeenCalledExactlyOnceWith("Fix parseConfig’s output");
 });
 
 test("stops before a chunk can overflow the RIFF size, without encoding or sending a partial clip", async () => {
@@ -856,7 +860,7 @@ test.each(["unavailable", "empty", "truncated", "control characters", "provider 
     overlay.handleInput(f8);
     child.emit("close", 0);
     await finished;
-    expect(ui.pasteToEditor).toHaveBeenCalledExactlyOnceWith("修正 parseConfig");
+    expect(ui.pasteToEditor).toHaveBeenCalledExactlyOnceWith("Fix parseConfig’s output");
     expect(ui.notify).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("original transcript"), "warning");
     expect(ui.notify.mock.calls[0][0]).not.toContain("private");
   },
@@ -872,7 +876,7 @@ test("a failed fallback notification cannot cause a second insertion or a second
   overlay.handleInput(f8);
   child.emit("close", 0);
   await finished;
-  expect(ui.pasteToEditor).toHaveBeenCalledExactlyOnceWith("修正 parseConfig");
+  expect(ui.pasteToEditor).toHaveBeenCalledExactlyOnceWith("Fix parseConfig’s output");
   expect(ui.notify).toHaveBeenCalledOnce();
 });
 

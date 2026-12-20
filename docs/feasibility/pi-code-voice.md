@@ -38,7 +38,7 @@ While recording, Esc should stop the process and discard the clip. After upload 
 
 | Check | Observed result | What remains unverified |
 | --- | --- | --- |
-| Pi 1.10.0 editor | In a headless check, `pasteToEditor()` inserted `修正 parseConfig 的錯誤` between `請幫我` and `，謝謝。` with zero submit events. | Recognition accuracy and behavior in third-party editors. The inserted text was supplied directly. |
+| Pi 1.10.0 editor | In a headless check, `pasteToEditor()` inserted Chinese text containing `parseConfig` at the cursor, preserved the surrounding text, and triggered no submit events. | Recognition accuracy and behavior in third-party editors. The inserted text was supplied directly. |
 | Shortcut | Pi's `matchesKey()` recognized a simulated F8 sequence. | Whether F8 reaches the extension in the target terminal without a shortcut conflict. |
 | macOS device discovery | On macOS 26.6.2 (arm64), the extension matched the two audio inputs listed by FFmpeg 9.0.2. FFmpeg wrote the list to stderr and exited with status 251. | Microphone permission and recording from a physical device. |
 | macOS input selection | In a simulated device change from `[0] A` to `[0] B`, confirming A opened no recorder. Cancelling the new menu still opened none. Confirming B after a stable recheck opened one. | Physical device changes, microphone permission, and the macOS microphone indicator. |
@@ -61,7 +61,7 @@ This repository's [image client](../../packages/pi-codex-imagegen/src/image-clie
 
 1. **Check local capture before uploading.** Follow the [package setup](../../packages/pi-codex-voice/README.md#-install). With microphone permission, choose **Start Recording** from `/codex-voice` or press F8 (Fn + F8 on some Macs). Speak and check the meter and timer. Press Esc, not Enter. Confirm that the microphone indicator turns off, the draft stays unchanged, and you can record again.
 2. **Check macOS input changes without uploading.** With permission to use two local inputs, start a fresh session and press F8. While the menu is open, disconnect the selected input so the list changes and at least one other input remains. Confirm the old option. Verify that the updated menu appears and no recording starts. Choose the remaining input, wait for **● REC**, and press Esc. Check that the microphone indicator turns off and the editor stays unchanged.
-3. **Check recognition and the editor.** Only with the account holder's permission to upload audio and potentially consume quota, place the cursor inside a draft, dictate `請修正 parseConfig 的錯誤`, and press F8 or Enter to transcribe. Check the Chinese wording and identifier separately. Confirm that Pi inserts the text once, preserves surrounding text, and does not submit the prompt. In a separate authorized test, switch sessions during transcription and check that no text appears in the new session. Do not log credentials, audio, or response bodies.
+3. **Check recognition and the editor.** Get the account holder's permission to upload audio and potentially consume quota. Place the cursor inside a draft and start recording. In Chinese, dictate a request to fix the error in `parseConfig`. Press F8 or Enter to transcribe. Check the Chinese wording and identifier separately. Confirm that Pi inserts the text once, preserves surrounding text, and does not submit the prompt. In a separate authorized test, switch sessions during transcription and check that no text appears in the new session. Do not log credentials, audio, or response bodies.
 4. **Try Post-processing separately.** Only with permission to send text and optional conversation context to the selected provider, follow the trial below.
 5. **If access is denied, reassess the login requirement.** Do not retry automatically or send the clip elsewhere. The [former Codex client](https://github.com/openai/codex/blob/4e119a3b38e4a4decfccb003acecabc4614142b6/codex-rs/tui/src/voice.rs#L797-L833) also supported the OpenAI Audio API with a separate API key. Local transcription would avoid uploading audio but require a local model. Neither alternative was tested here.
 
@@ -80,11 +80,11 @@ Dictate each example first with Post-processing off, then with it on. Use **Rece
 
 | Example | Check |
 | --- | --- |
-| 幫我看一下 Pi 的 Codex Voice。 | The product is Pi, not Py. |
-| 把 Thinking level 設成 Off。 | Keep the English setting name and value. |
-| 請打開 `main.py`。 | Do not change the file extension to Pi. |
-| 先不要執行，等 15 秒再確認。 | Keep the negation, number, and order. |
-| 這個函式為什麼會失敗？ | Insert the question, not an answer. |
+| Take a look at Codex Voice for Pi. | The product is Pi, not Py. |
+| Set Thinking level to Off. | Keep the English setting name and value. |
+| Please open `main.py`. | Do not change the file extension to Pi. |
+| Don't run it yet. Wait 15 seconds, then check again. | Keep the negation, number, and order. |
+| Why does this function fail? | Insert the question, not an answer. |
 
 Record the example number, mode, time from stop to insertion, time in **Post-processing…**, fallback, and type of manual correction needed. Do not retain recordings, transcripts, or conversation contents. Include the first run. Compare the number of sentences needing edits. Report the median and longest Post-processing time and the fallback count. A median of one second or less for short sentences is a trial target, not a measured result. A fallback is not a successful correction. If the baseline needs no edits, repeat with known recognition errors before claiming improvement. Repeated dictation does not guarantee identical input.
 

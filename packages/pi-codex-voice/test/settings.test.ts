@@ -10,7 +10,7 @@ const custom: VoiceSettings = {
   model: "provider/team/model",
   thinkingLevel: "max",
   context: "none",
-  prompt: "  Keep names.\n保留原文。\n",
+  prompt: "  Keep names.\nKeep the speaker’s wording.\n",
 };
 
 let directory: string;

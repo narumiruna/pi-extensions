@@ -46,11 +46,11 @@ function setup(initial: Partial<VoiceSettings> = {}, models = [luna, other], sco
 }
 
 test("frames the native rows and retains the selected setting and mouse target across resizing", async () => {
-  const { tui, screen, zeroWidth, fg, close, save } = setup({ prompt: "Keep\n中文\x1b[2J" });
+  const { tui, screen, zeroWidth, fg, close, save } = setup({ prompt: "Keep\nemoji 🐈\x1b[2J" });
   await tui.waitForOpen();
   expect(zeroWidth().every((line) => visibleWidth(line) === 0)).toBe(true);
   expect(screen()).toMatch(
-    /→ Post-processing\s+Off[\s\S]*Model\s+openai-codex\/gpt-6-luna[\s\S]*Thinking level\s+off[\s\S]*Context\s+Recent conversation[\s\S]*Prompt\s+Keep 中文/,
+    /→ Post-processing\s+Off[\s\S]*Model\s+openai-codex\/gpt-6-luna[\s\S]*Thinking level\s+off[\s\S]*Context\s+Recent conversation[\s\S]*Prompt\s+Keep emoji 🐈/,
   );
   expect(tui.render().join("")).not.toContain("\x1b[2J");
   tui.press(down);
@@ -193,7 +193,7 @@ test("a session without models can still edit the prefilled multiline prompt or 
 });
 
 test("a narrow prompt editor retains the IME cursor and external disposal closes settings", async () => {
-  const { tui, zeroWidth, done, save } = setup({ prompt: "First\n第二行" });
+  const { tui, zeroWidth, done, save } = setup({ prompt: "First\nNext 🐈" });
   await tui.waitForOpen();
   tui.press(up);
   tui.press(enter);

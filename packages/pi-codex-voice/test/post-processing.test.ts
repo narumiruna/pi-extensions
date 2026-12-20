@@ -8,7 +8,7 @@ import { availableModels, createGenerator, modelRef } from "../src/post-processi
 const model = { provider: "chosen", id: "team/model", reasoning: true } as Model<Api>;
 const other = { ...model, provider: "other" };
 const ref = "chosen/team/model";
-const request = { text: "Py 的 Codex Voice", prompt: "Fix names.", signal: new AbortController().signal };
+const request = { text: "Codex Voice for Py", prompt: "Fix names.", signal: new AbortController().signal };
 
 function message(role: string, content: unknown) {
   return { type: "message", message: { role, content } };
@@ -21,7 +21,7 @@ function text(value: string) {
 function setup(branch: unknown[] = []) {
   const result = vi.fn<() => Promise<unknown>>().mockResolvedValue({
     stopReason: "stop",
-    content: [{ type: "thinking", thinking: "private" }, text("Pi 的 Codex Voice")],
+    content: [{ type: "thinking", thinking: "private" }, text("Codex Voice for Pi")],
   });
   const streamSimple = vi.fn((_model: Model<Api>, _context: Context, _options: SimpleStreamOptions) => ({ result }));
   const getAvailable = vi.fn(() => [other, model]);
@@ -39,7 +39,7 @@ function setup(branch: unknown[] = []) {
 test("sends only the current directory name and four visible branch messages in an isolated request", async () => {
   const { ctx, streamSimple, result } = setup([
     message("user", "too old"),
-    message("user", "專案叫 Pi"),
+    message("user", "The project is called Pi."),
     message("assistant", [{ type: "thinking", thinking: "secret" }, text("Codex Voice"), { type: "toolCall" }]),
     message("toolResult", [text("command output")]),
     message("user", [text("Thinking"), { type: "image", data: "image bytes" }, text("level")]),
@@ -52,7 +52,7 @@ test("sends only the current directory name and four visible branch messages in 
   ]);
   const context = getContext(ctx, "recent");
   const generate = createGenerator(ctx, ref, "off");
-  await expect(postProcess({ ...request, context }, generate)).resolves.toBe("Pi 的 Codex Voice");
+  await expect(postProcess({ ...request, context }, generate)).resolves.toBe("Codex Voice for Pi");
   expect(streamSimple).toHaveBeenCalledExactlyOnceWith(
     model,
     {
@@ -62,7 +62,7 @@ test("sends only the current directory name and four visible branch messages in 
           role: "user",
           content: JSON.stringify({
             context:
-              "Directory: example\nuser: 專案叫 Pi\nassistant: Codex Voice\nuser: Thinking\nlevel\nassistant: OK",
+              "Directory: example\nuser: The project is called Pi.\nassistant: Codex Voice\nuser: Thinking\nlevel\nassistant: OK",
             text: request.text,
           }),
           timestamp: expect.any(Number),
@@ -89,14 +89,14 @@ test("bounds all context to 2,000 code points, keeping the newest text and intac
   const { ctx, streamSimple } = setup([
     message("user", "discard me"),
     message("assistant", [text(`also old${"🐈".repeat(4_000)}`)]),
-    message("user", "最新 first.py"),
+    message("user", "Latest: first.py"),
   ]);
-  const context = getContext({ ...ctx, cwd: "C:\\private\\目錄" }, "recent");
+  const context = getContext({ ...ctx, cwd: "C:\\private\\project" }, "recent");
   await postProcess({ ...request, context }, createGenerator(ctx, ref, "high"));
   const [, call, options] = streamSimple.mock.calls[0];
   const sent = JSON.parse(String(call.messages[0].content)).context;
   expect(Array.from(sent)).toHaveLength(2_000);
-  expect(sent).toMatch(/^Directory: 目錄\nassistant: 🐈+\nuser: 最新 first\.py$/u);
+  expect(sent).toMatch(/^Directory: project\nassistant: 🐈+\nuser: Latest: first\.py$/u);
   expect(options).toEqual({ signal: request.signal, reasoning: "high" });
 });
 
