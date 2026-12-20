@@ -335,6 +335,7 @@ async function editProfile(
         title: `Edit profile: ${safe(original.name)}`,
         prefill: draft,
         externalEditorCommand: options.getExternalEditorCommand?.(),
+        handoff: options.editorHandoff,
         signal: flow.signal,
         isCurrent: flow.current,
       }),

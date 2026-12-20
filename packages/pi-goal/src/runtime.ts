@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { EditorHandoff } from "@narumitw/pi-tui-kit";
 import { checkpointGoalActiveTime, formatDuration, formatTokenCount, updateGoalUsage } from "./accounting.js";
 import { CompletionSummary } from "./completion-summary.js";
 import {
@@ -256,6 +257,7 @@ export class GoalRuntime {
   pendingNonGoalInputs: PendingNonGoalInput[] = [];
   menuGeneration = 0;
   menuController = new AbortController();
+  editorHandoff: EditorHandoff = {};
 
   readonly pi: ExtensionAPI;
 

@@ -44,7 +44,7 @@ const DIRECTION_OPTIONS = ["Right", "Down", "Left", "Up"] as const;
 
 export function createFleetMenu(
   source: FleetMenuSource,
-  editor: Pick<RunEditorOptions, "externalEditorCommand" | "isCurrent"> = {},
+  editor: Pick<RunEditorOptions, "externalEditorCommand" | "isCurrent" | "handoff"> = {},
 ) {
   async function edit(ctx: ExtensionCommandContext, signal: AbortSignal, title: string, hint: string) {
     if (ctx.mode === "rpc") return (await ctx.ui.input(title, hint, { signal })) ?? { kind: "stay" as const };
@@ -338,7 +338,10 @@ export function createFleetMenu(
 export async function showFleetMenu(
   ctx: ExtensionCommandContext,
   source: FleetMenuSource,
-  ownership: { signal: AbortSignal; isCurrent(): boolean; externalEditorCommand?: string },
+  ownership: { signal: AbortSignal; isCurrent(): boolean } & Pick<
+    RunEditorOptions,
+    "externalEditorCommand" | "handoff"
+  >,
 ): Promise<void> {
   const { runMenu } = await import("@narumitw/pi-tui-kit");
   if (ownership.signal.aborted || !ownership.isCurrent()) return;

@@ -46,8 +46,8 @@ Run `/starship` in the TUI. Choose **Presets** to preview a layout, **Configure 
 Check the Nerd Font requirement before choosing a [preset](./skills/configure-pi-starship/references/configuration.md#%EF%B8%8F-presets).
 Preset updates do not rewrite an already applied footer or saved profile.
 
-When editing TOML in `/starship settings`, **Presets**, or **Profiles** → **Edit TOML…**, use **Ctrl+G** to open Pi's configured external editor. Returning updates only the draft.
-Press **Enter** to validate and preview the draft, **Esc** to cancel the edit, or **Ctrl+C** to close the workflow.
+When editing TOML in `/starship settings`, **Presets**, or **Profiles** → **Edit TOML…**, follow the shortcuts shown in the dialog.
+By default, **Ctrl+G** opens Pi's configured external editor, **Enter** validates and previews the draft, and **Esc** cancels the edit. Returning from the external editor only updates the draft. **Ctrl+C** closes the workflow.
 Applying a footer or preset requires confirmation. **Save profile** updates only the saved copy. **Save profile and apply…** keeps that copy even if you cancel the apply step or it fails.
 
 The bundled configuration skill is manual-only and is not available for automatic model invocation.

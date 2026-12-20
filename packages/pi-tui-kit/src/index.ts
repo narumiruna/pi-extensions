@@ -23,7 +23,7 @@ export {
   type RunDocumentReviewResult,
   runDocumentReview,
 } from "./document-review.js";
-export { type RunEditorOptions, type RunEditorResult, runEditor } from "./editor.js";
+export { type EditorHandoff, type RunEditorOptions, type RunEditorResult, runEditor } from "./editor.js";
 export {
   createEditorStatusCollection,
   type EditorStatusCollection,

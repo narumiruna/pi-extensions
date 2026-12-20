@@ -1,6 +1,6 @@
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { isKeyRelease, Key, matchesKey } from "@earendil-works/pi-tui";
-import { defineMenu, runEditor, runMenu } from "@narumitw/pi-tui-kit";
+import { defineMenu, type EditorHandoff, runEditor, runMenu } from "@narumitw/pi-tui-kit";
 import {
   type CommitExpectation,
   type CommitOptions,
@@ -48,6 +48,7 @@ export interface StarshipCommandOptions extends ConfigurationCommandOptions, Com
   validate?: (settingsPath: string, rawDocument: string) => LoadedStarshipConfig;
   getMenuOwner?(): WorkflowOwner;
   getExternalEditorCommand?(): string | undefined;
+  editorHandoff?: EditorHandoff;
   gistApi?: GhApi;
   registerChatCleanup?(cleanup: () => Promise<void>): () => void;
 }
@@ -348,6 +349,7 @@ function editFooterDraft(
     title,
     prefill,
     externalEditorCommand: options.getExternalEditorCommand?.(),
+    handoff: options.editorHandoff,
     signal: owner.signal,
     isCurrent: () => commitOwnerCurrent(options, owner, expected),
   });

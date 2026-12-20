@@ -540,13 +540,20 @@ Use `runEditor()` for one multiline TUI draft. It opens an inline dialog, not an
 
 ```ts
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { runEditor, type RunEditorOptions, type RunEditorResult } from "@narumitw/pi-tui-kit";
+import { runEditor, type EditorHandoff, type RunEditorOptions, type RunEditorResult } from "@narumitw/pi-tui-kit";
 
-export async function editPrompt(pi: ExtensionAPI, ctx: ExtensionContext, prompt: string, signal: AbortSignal) {
+export async function editPrompt(
+  pi: ExtensionAPI,
+  ctx: ExtensionContext,
+  prompt: string,
+  signal: AbortSignal,
+  handoff: EditorHandoff,
+) {
   const options: RunEditorOptions = {
     title: "Edit prompt",
     prefill: prompt,
     signal,
+    handoff,
     externalEditorCommand: pi.getSettings().externalEditor,
   };
   const result: RunEditorResult = await runEditor(ctx, options);
@@ -563,6 +570,14 @@ Only `title` is required. Supply an owner `signal` to cancel pending work and an
 The default layout and hints match Pi 1.10.0's `ctx.ui.editor()`. The public Pi `Editor` handles multiline input, mouse placement, undo and the native height limit. Kit clips rows when space is insufficient, reserves space for wide graphemes, and filters unsafe display controls without rewriting the submitted text.
 
 Ctrl+G (or the configured shortcut) sends the expanded draft to a private temporary file. Kit uses `externalEditorCommand`, then `VISUAL`, `EDITOR`, or the platform default (`notepad` on Windows, `nano` elsewhere). Quote paths with spaces. Kit passes arguments directly, without a shell. Use a command that waits for the file to close. A successful edit only updates the draft. Failure shows a warning and keeps the draft. Only explicit submission can start the caller's next step.
+
+Canceling an edit discards the draft. After external editor cleanup, Kit restarts the same live parent TUI even if the draft is stale. Kit does not restart a replaced or invalid UI.
+
+If the host can quit while an external editor is open, pass one `const handoff: EditorHandoff = {}` per session. Kit sets `handoff.pending` during the external edit and clears it after cleanup. Do not assign this field.
+
+1. On `session_shutdown`, set `handoff.retired = event.reason === "quit"` before aborting the owner signal. For reloads and session switches, Pi keeps the terminal.
+2. Abort the owner and `await handoff.pending` before the shutdown handler returns. This lets Kit restore a live terminal before Pi invalidates the context.
+3. If the host replaces a session without a shutdown event, set the old `handoff.retired = true` before aborting the old owner. Use a new object for the new session.
 
 For a physical check, use synthetic text in regular and fullscreen terminals. Switch themes, move the cursor with the mouse and an IME, resize to one column and back, then round-trip a 30-line paste through an external editor. Verify cursor and candidate placement and confirm that returning does not submit. Automated render comparisons do not verify physical input or terminal behavior.
 

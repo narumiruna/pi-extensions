@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -11,7 +11,7 @@ import {
 import { CURSOR_MARKER, isFocusable, renderFakeCursor, visibleWidth } from "@earendil-works/pi-tui";
 import { expect, test, vi } from "vitest";
 import { createMockContext } from "../../../test/support.js";
-import { runEditor } from "../src/index.js";
+import { type EditorHandoff, runEditor } from "../src/index.js";
 import { createTuiHarness } from "../src/testing/index.js";
 import { createRendererHost } from "./fixtures/renderer-host.js";
 import { rendererTheme } from "./fixtures/renderer-theme.js";
@@ -168,6 +168,70 @@ test("a bracketed paste or key release cannot invoke dialog actions", async (t) 
   expect(await result).toMatchObject({ kind: "submitted", value: expect.stringMatching(/^start.*end$/) });
 });
 
+test.for(["abort", "stale", "dispose", "quit", "invalidated", "replaced"])(
+  "restore terminal ownership independently of a discarded external edit: %s",
+  async (scenario, t) => {
+    const f = createRendererHost("fullscreen", rendererTheme());
+    t.onTestFinished(f.stop);
+    const dir = mkdtempSync(join(tmpdir(), "kit-handoff-"));
+    t.onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+    const script = join(dir, "external.cjs");
+    const ready = join(dir, "ready");
+    writeFileSync(
+      script,
+      `const fs=require('node:fs');const file=process.argv[2];
+      fs.writeFileSync(file,'late draft');fs.writeFileSync(${JSON.stringify(ready)},file);
+      const timer=setInterval(()=>{if(fs.existsSync(${JSON.stringify(join(dir, "exit"))}))clearInterval(timer)},10);
+      setTimeout(()=>process.exit(1),5000).unref();`,
+    );
+    const owner = new AbortController();
+    const handoff: EditorHandoff = {};
+    let current = true;
+    const start = vi.spyOn(f.host, "start");
+    const result = runEditor(f.ctx, {
+      title: "Draft",
+      prefill: "original",
+      signal: owner.signal,
+      isCurrent: () => current,
+      handoff,
+      externalEditorCommand: `"${process.execPath}" "${script}"`,
+    });
+    await f.waitForOpen();
+    f.send("\x07");
+    await vi.waitFor(() => assert.ok(existsSync(ready)));
+    const file = readFileSync(ready, "utf8");
+    const pending = handoff.pending;
+    expect(pending).toBeInstanceOf(Promise);
+    expect(start).not.toHaveBeenCalled();
+    if (scenario === "abort" || scenario === "quit") {
+      handoff.retired = scenario === "quit";
+      owner.abort();
+    } else if (scenario === "dispose") f.close();
+    else {
+      if (scenario === "stale") current = false;
+      if (scenario === "invalidated")
+        Object.defineProperty(f.ctx, "hasUI", {
+          get() {
+            throw new Error("retired");
+          },
+        });
+      if (scenario === "replaced") Object.defineProperty(f.ctx, "ui", { value: {} });
+      writeFileSync(join(dir, "exit"), "");
+    }
+    await pending;
+    expect(existsSync(file)).toBe(false);
+    expect(handoff.pending).toBeUndefined();
+    expect(await result).toEqual({ kind: "stale" });
+    expect(f.editor.getValue()).toBe("main draft");
+    if (["quit", "invalidated", "replaced"].includes(scenario)) expect(start).not.toHaveBeenCalled();
+    else {
+      expect(start).toHaveBeenCalledOnce();
+      f.send("!");
+      expect(f.editor.getValue()).toBe("main draft!");
+    }
+  },
+);
+
 test.for(["accept", "unchanged", "cancel", "undo", "fail", "abort"])(
   "external edit of multiple pastes: %s",
   async (scenario, t) => {
@@ -213,7 +277,9 @@ test.for(["accept", "unchanged", "cancel", "undo", "fail", "abort"])(
     if (scenario === "abort") {
       controller.abort();
       expect(await result).toEqual({ kind: "stale" });
-      expect(start).not.toHaveBeenCalled();
+      expect(start).toHaveBeenCalledOnce();
+      f.send("!");
+      expect(f.editor.getValue()).toBe("main draft!");
       return;
     }
     await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(1));

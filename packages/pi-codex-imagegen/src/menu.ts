@@ -1,5 +1,5 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { defineMenu, runMenu, runTask, sanitizeTerminalText } from "@narumitw/pi-tui-kit";
+import { defineMenu, type EditorHandoff, runMenu, runTask, sanitizeTerminalText } from "@narumitw/pi-tui-kit";
 import { showImagegenOutputPath } from "./output-path-input.js";
 import { showImagegenPrompt } from "./prompt-editor.js";
 import type { ImagegenSettings } from "./settings.js";
@@ -8,6 +8,7 @@ import { showImagegenSettings } from "./settings-screen.js";
 export interface ImagegenMenuOwner {
   signal: AbortSignal;
   externalEditorCommand?: string;
+  editorHandoff?: EditorHandoff;
   isCurrent(): boolean;
   getSettings(): ImagegenSettings;
   settingsPath: string;

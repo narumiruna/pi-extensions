@@ -1,5 +1,5 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { defineMenu, runMenu, sanitizeTerminalText } from "@narumitw/pi-tui-kit";
+import { defineMenu, type EditorHandoff, runMenu, sanitizeTerminalText } from "@narumitw/pi-tui-kit";
 import type { VoiceSettings } from "../settings.js";
 import { showVoiceSettings } from "./settings-screen.js";
 
@@ -9,6 +9,7 @@ export async function showVoiceMenu(
   save: (settings: VoiceSettings) => Promise<void>,
   signal: AbortSignal,
   externalEditorCommand?: string,
+  editorHandoff?: EditorHandoff,
 ): Promise<boolean> {
   let record = false;
   const menu = defineMenu<VoiceSettings, "main", "record" | "settings">({
@@ -31,7 +32,7 @@ export async function showVoiceMenu(
         return { kind: "close" };
       },
       settings: async ({ state, signal }) => {
-        const result = await showVoiceSettings(ctx, state, save, signal, "menu", externalEditorCommand);
+        const result = await showVoiceSettings(ctx, state, save, signal, "menu", externalEditorCommand, editorHandoff);
         return { kind: result === "back" ? "stay" : "close" };
       },
     },

@@ -87,6 +87,7 @@ export class EditorDialog implements CustomInteractionComponent, Focusable {
   constructor(
     private readonly host: Host,
     private readonly options: RunEditorOptions,
+    private readonly canRestoreParent: () => boolean,
   ) {
     const { tui, theme, complete } = host;
     const accent = (text: string) => theme.fg("accent", text);
@@ -196,9 +197,13 @@ export class EditorDialog implements CustomInteractionComponent, Focusable {
       if (matchesKey(data, "ctrl+c")) return complete({ kind: "closed", reason: "close" });
       if (keybindings.matches(data, "tui.select.cancel")) return complete({ kind: "closed", reason: "back" });
       if (keybindings.matches(data, "app.editor.external")) {
+        const { handoff } = this.options;
+        if (handoff?.pending) return;
         this.pending = this.editExternally().finally(() => {
+          if (handoff) handoff.pending = undefined;
           this.pending = undefined;
         });
+        if (handoff) handoff.pending = this.pending;
         return;
       }
     }
@@ -223,12 +228,10 @@ export class EditorDialog implements CustomInteractionComponent, Focusable {
     } catch {
       this.failed = true;
     } finally {
-      if (!signal.aborted) {
-        if (this.options.isCurrent?.() === false) complete({ kind: "closed", reason: "close" });
-        else {
-          if (stopped) tui.start();
-          tui.requestRender(true);
-        }
+      if (!signal.aborted && this.options.isCurrent?.() === false) complete({ kind: "closed", reason: "close" });
+      if (this.canRestoreParent()) {
+        if (stopped) tui.start();
+        tui.requestRender(true);
       }
     }
   }

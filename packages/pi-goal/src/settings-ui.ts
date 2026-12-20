@@ -71,6 +71,7 @@ export async function showGoalSettings(
         title: `Automatic-work response limit (whole number greater than 0) · Default: ${DEFAULT_GOAL_SETTINGS.continuationLimits.automaticTurns}`,
         prefill: String(previous ?? DEFAULT_GOAL_SETTINGS.continuationLimits.automaticTurns),
         externalEditorCommand: options.getExternalEditorCommand?.(),
+        handoff: runtime.editorHandoff,
         signal,
         isCurrent: ownsDraft,
       }),

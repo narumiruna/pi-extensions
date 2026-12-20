@@ -5,6 +5,7 @@ import {
   type KeybindingsManager,
 } from "@earendil-works/pi-coding-agent";
 import { Container, Key, matchesKey, Text, truncateToWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import type { EditorHandoff } from "@narumitw/pi-tui-kit";
 import { sanitizeTerminalText } from "@narumitw/pi-tui-kit/terminal-text";
 import { completeStatuslineArguments } from "./command-contract.js";
 import {
@@ -58,6 +59,7 @@ interface StatuslineMenuOwner {
 export interface StatuslineCommandOptions {
   settingsPath: string;
   externalEditorCommand?: string;
+  editorHandoff?: EditorHandoff;
   getLoaded(): LoadedStatuslineSettings;
   apply(loaded: LoadedStatuslineSettings, ctx: ExtensionCommandContext): void;
   preview?(palettePreset: PalettePreset | undefined, ctx: ExtensionCommandContext): void;
@@ -553,6 +555,7 @@ async function editSettings(
     title: "pi-statusline.json — save and close to apply",
     prefill: current.rawDocument ?? DEFAULT_STATUSLINE_DOCUMENT,
     externalEditorCommand: options.externalEditorCommand,
+    handoff: options.editorHandoff,
     signal: owner?.signal,
     isCurrent,
   });

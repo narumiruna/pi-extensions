@@ -7,7 +7,7 @@ export type ImagegenPromptResult = { kind: "submitted"; prompt: string } | { kin
 
 export async function showImagegenPrompt(
   ctx: ExtensionCommandContext,
-  owner: Pick<ImagegenMenuOwner, "signal" | "isCurrent" | "externalEditorCommand">,
+  owner: Pick<ImagegenMenuOwner, "signal" | "isCurrent" | "externalEditorCommand" | "editorHandoff">,
 ): Promise<ImagegenPromptResult> {
   let prefill: string | undefined;
   while (!owner.signal.aborted && owner.isCurrent()) {
@@ -15,6 +15,7 @@ export async function showImagegenPrompt(
       title: "Generate Image · Your prompt is sent to ChatGPT. Provider quota applies.",
       prefill,
       externalEditorCommand: owner.externalEditorCommand,
+      handoff: owner.editorHandoff,
       signal: owner.signal,
       isCurrent: owner.isCurrent.bind(owner),
     });

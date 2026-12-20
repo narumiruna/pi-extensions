@@ -28,13 +28,14 @@ async function start(t: TestContext, args: string) {
   piStarship(mock.pi);
   const keybindings = new KeybindingsManager({ ...TUI_KEYBINDINGS, "app.editor.external": { defaultKeys: "ctrl+g" } });
   const tui = createTuiHarness({ rows: 36, keybindings });
+  const restart = vi.fn();
   const custom: ExtensionUIContext["custom"] = (factory, options) =>
-    tui.custom((host, ...rest) => factory(Object.assign(host, { start() {}, stop() {} }), ...rest), options);
+    tui.custom((host, ...rest) => factory(Object.assign(host, { start: restart, stop() {} }), ...rest), options);
   const editor = vi.fn(async () => undefined);
   const confirm = vi.fn(async () => true);
   const context = createMockContext({ mode: "tui", cwd: root, custom, editor, confirm });
-  const emit = async (name: string) => {
-    for (const handler of mock.events.get(name) ?? []) await handler({}, context.ctx);
+  const emit = async (name: string, reason?: string) => {
+    for (const handler of mock.events.get(name) ?? []) await handler({ reason }, context.ctx);
   };
   await emit("session_start");
   const command = mock.commands.get("starship");
@@ -52,7 +53,7 @@ async function start(t: TestContext, args: string) {
     assert.match(frame, title);
     return frame;
   }
-  return { tui, path, script, confirm, emit, screen, running, notifications: context.notifications };
+  return { tui, path, script, confirm, emit, restart, screen, running, notifications: context.notifications };
 }
 
 test("settings uses Pi's external editor command and waits for submit, preview and confirmation", async (t) => {
@@ -92,6 +93,27 @@ test("invalid footer TOML is prefilled on retry and Escape discards it", async (
   assert.equal(confirm.mock.calls.length, 0);
   assert.equal(readFileSync(path, "utf8"), active);
 });
+
+test.for(["tree", "reload", "quit"])(
+  "%s during an external footer edit restores only a live terminal",
+  async (reason, t) => {
+    const { tui, path, script, confirm, emit, restart, screen, running } = await start(t, "settings");
+    await screen(/Customize footer/u);
+    writeFileSync(script, "process.exit(1)");
+    tui.send("\x07");
+    assert.equal(restart.mock.calls.length, 0);
+    if (reason === "tree") await emit("session_tree");
+    else {
+      await emit("session_shutdown", reason);
+      assert.equal(restart.mock.calls.length, reason === "quit" ? 0 : 1);
+    }
+    await running;
+    assert.equal(restart.mock.calls.length, reason === "quit" ? 0 : 1);
+    assert.equal(tui.openCount, 1);
+    assert.equal(confirm.mock.calls.length, 0);
+    assert.equal(readFileSync(path, "utf8"), active);
+  },
+);
 
 test("a footer draft cannot overwrite a file changed while editing", async (t) => {
   const { tui, path, screen, running, notifications } = await start(t, "settings");

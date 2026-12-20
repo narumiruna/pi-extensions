@@ -1,4 +1,5 @@
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import type { EditorHandoff } from "@narumitw/pi-tui-kit";
 import { FleetController, type FleetControllerDependencies } from "./fleet-controller.js";
 import type { FleetMenuSource } from "./menu.js";
 import { parseInvite } from "./protocol.js";
@@ -21,6 +22,7 @@ export interface PiFleetDependencies {
 export function createPiFleetExtension(dependencies: PiFleetDependencies = {}): (pi: ExtensionAPI) => void {
   return function piFleetExtension(pi: ExtensionAPI): void {
     const settings = dependencies.settingsRuntime ?? createFleetSettingsRuntime();
+    let handoff: EditorHandoff = {};
     const controller = new FleetController(pi, dependencies.controllerDependencies, settings);
     const loadMenu = cachedModuleLoader(dependencies.loadMenu ?? (() => import("./menu.js")));
 
@@ -28,6 +30,8 @@ export function createPiFleetExtension(dependencies: PiFleetDependencies = {}): 
     registerFleetTools(pi, controller);
 
     pi.on("session_start", async (event, ctx) => {
+      handoff.retired = true;
+      handoff = {};
       await controller.sessionStart(event, ctx);
       if (controller.isDebugEnabled(ctx)) registerFleetDebugTool(pi, controller);
     });
@@ -37,7 +41,9 @@ export function createPiFleetExtension(dependencies: PiFleetDependencies = {}): 
     });
     pi.on("agent_start", (_event, ctx) => controller.agentStart(ctx));
     pi.on("session_shutdown", async (event, ctx) => {
-      await controller.sessionShutdown(event, ctx);
+      if (!controller.isCurrent(ctx)) return controller.sessionShutdown(event, ctx);
+      handoff.retired = event.reason === "quit";
+      await Promise.all([controller.sessionShutdown(event, ctx), handoff.pending]);
     });
 
     pi.registerCommand("fleet", {
@@ -56,6 +62,7 @@ export function createPiFleetExtension(dependencies: PiFleetDependencies = {}): 
         if (ownerSignal.aborted || !controller.isCurrent(ctx)) return;
         await menuModule.showFleetMenu(ctx, menuSource(controller, settings, ctx), {
           signal: ownerSignal,
+          handoff,
           externalEditorCommand: ctx.mode === "tui" ? pi.getSettings?.().externalEditor : undefined,
           isCurrent: () => controller.isCurrent(ctx) && !ownerSignal.aborted,
         });

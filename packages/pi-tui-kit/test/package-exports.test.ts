@@ -274,8 +274,9 @@ test("built package entrypoints resolve their documented exports", async (t) => 
       `import { sanitizeTerminalText } from "@narumitw/pi-tui-kit/terminal-text";\n` +
       `import { createRpcHarness, createTuiHarness } from "@narumitw/pi-tui-kit/testing";\n` +
       `const version: 24 = PI_EXTENSION_MENU_API_VERSION;\n` +
-      `import { runEditor, type RunEditorOptions, type RunEditorResult } from "@narumitw/pi-tui-kit";\n` +
-      `const editorOptions: RunEditorOptions = { title: "Prompt", prefill: "Draft" };\n` +
+      `import { runEditor, type EditorHandoff, type RunEditorOptions, type RunEditorResult } from "@narumitw/pi-tui-kit";\n` +
+      `const editorHandoff: EditorHandoff = {};\n` +
+      `const editorOptions: RunEditorOptions = { title: "Prompt", prefill: "Draft", handoff: editorHandoff };\n` +
       `const edit = (ctx: Parameters<typeof runEditor>[0]): Promise<RunEditorResult> => runEditor(ctx, editorOptions); void edit;\n` +
       `const frame: import("@narumitw/pi-tui-kit").BoundedFrameOptions = { width: 20, maxRows: 3, rule: "─", title: [], content: ["row"] };\n` +
       `void (await import("@narumitw/pi-tui-kit")).renderBoundedFrame(frame);\n` +

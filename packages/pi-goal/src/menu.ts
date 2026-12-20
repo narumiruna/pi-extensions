@@ -26,7 +26,8 @@ export const GOAL_MENU_ACTIONS = {
   close: "Close",
 } as const;
 
-interface GoalMenuRuntimeView extends Partial<Pick<GoalRuntime, "menuGeneration" | "menuController">> {
+interface GoalMenuRuntimeView
+  extends Partial<Pick<GoalRuntime, "menuGeneration" | "menuController" | "editorHandoff">> {
   activeGoal?: ActiveGoal;
   settings: GoalRuntime["settings"];
   recordGoalUsage?: GoalRuntime["recordGoalUsage"];
@@ -151,6 +152,7 @@ export async function showGoalManager(
       title,
       prefill: "",
       externalEditorCommand: getExternalEditorCommand?.(),
+      handoff: runtime.editorHandoff,
       signal,
       isCurrent: ownsDraft,
     });
@@ -419,6 +421,7 @@ export async function showGoalManager(
           title: "Edit goal objective",
           prefill: goal.text,
           externalEditorCommand: getExternalEditorCommand?.(),
+          handoff: runtime.editorHandoff,
           signal,
           isCurrent: () => isCurrent() && runtime.activeGoal?.id === goal.id,
         });

@@ -6,6 +6,7 @@ import {
   type CustomInteractionComponent,
   type CustomInteractionContext,
   createFramedSettingsMouseRouter,
+  type EditorHandoff,
   formatInteractionHints,
   HorizontalRule,
   renderBoundedFrameLayout,
@@ -164,6 +165,7 @@ export async function showVoiceSettings(
   signal: AbortSignal,
   source: "menu" | "command" = "command",
   externalEditorCommand?: string,
+  editorHandoff?: EditorHandoff,
 ): Promise<"back" | undefined> {
   if (signal.aborted || ctx.mode !== "tui" || !ctx.hasUI) return;
   let settings = initial;
@@ -197,6 +199,7 @@ export async function showVoiceSettings(
         title: "Post-processing prompt",
         prefill: settings.prompt.split(/\r?\n/).map(sanitizeTerminalText).join("\n"),
         externalEditorCommand,
+        handoff: editorHandoff,
         signal,
       });
       if (signal.aborted) return;
