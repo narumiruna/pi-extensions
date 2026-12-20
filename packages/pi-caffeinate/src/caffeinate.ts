@@ -34,7 +34,6 @@ const MENU_OPTIONS = {
   sleep: "Keep system awake; allow display sleep",
   status: "Show current status",
   stop: "Release inhibitor for now",
-  help: "Show command help",
 } as const;
 const MODE_OPTIONS = {
   display: "Keep system and display awake",
@@ -204,7 +203,7 @@ async function runCaffeinateMenu(ctx: CommandContext, generation: number, start:
   const { defineMenu, runMenu } = await import("@narumitw/pi-tui-kit");
   if (!isCurrent()) return;
   type Screen = "main" | "mode";
-  type Action = "display" | "sleep" | "status" | "stop" | "help";
+  type Action = "display" | "sleep" | "status" | "stop";
   const menu = defineMenu<undefined, Screen, Action>({
     start,
     screens: {
@@ -245,10 +244,6 @@ async function runCaffeinateMenu(ctx: CommandContext, generation: number, start:
       },
       stop: async () => {
         await stopCaffeinate(ctx, "manual stop", generation);
-        return { kind: "close" };
-      },
-      help: async () => {
-        ctx.ui.notify(buildCommandGuide(), "info");
         return { kind: "close" };
       },
     },

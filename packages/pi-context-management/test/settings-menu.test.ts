@@ -40,7 +40,7 @@ test("menu reports configuration and runtime status with one bounded setting", (
   if (main.kind !== "actions") assert.fail("Expected actions screen");
   assert.deepEqual(
     main.items.map((item) => item.label),
-    ["Settings", "Status", "Help", "Close"],
+    ["Settings", "Status", "Close"],
   );
   assert.match(main.lines?.join("\n") ?? "", /Configured: Off/);
 

@@ -19,7 +19,7 @@ function frame(tui: ReturnType<typeof createTuiHarness>) {
   return stripVTControlCharacters(tui.render().join("\n"));
 }
 
-test("TUI opens a Kit main menu and read-only Status and Help views", async () => {
+test("TUI opens a Kit main menu and read-only Status with safe navigation to Widget view and Close", async () => {
   const harness = createHarness();
   const current = createContext();
   const tui = createTuiHarness();
@@ -33,7 +33,7 @@ test("TUI opens a Kit main menu and read-only Status and Help views", async () =
   const running = openMenu(harness, current.ctx, "  ");
   await tui.waitForOpen();
   const main = frame(tui);
-  for (const label of ["Settings", "Status", "Help", "Clear widget"]) assert.match(main, new RegExp(label, "u"));
+  for (const label of ["Settings", "Status", "Widget view", "Clear widget"]) assert.match(main, new RegExp(label, "u"));
   assert.doesNotMatch(main, /Hide widget/u);
   assert.match(main, /^→ Clear widget\s+Keep saved progress unchanged/mu);
   assert.match(main, /Widget: visible · 1\/3 steps completed/u);
@@ -53,12 +53,14 @@ test("TUI opens a Kit main menu and read-only Status and Help views", async () =
   tui.press("tui.select.down");
   tui.press("tui.select.confirm");
   await tui.waitForOpen();
-  const help = frame(tui);
-  assert.match(help, /Progress Help/u);
-  assert.match(help, /\/progress settings/u);
-  assert.match(help, /show incomplete progress again/u);
-  assert.doesNotMatch(help, /^→/mu);
-  tui.press("ctrl+c");
+  assert.match(frame(tui), /Progress Widget View/u);
+  tui.press("tui.select.cancel");
+  await tui.waitForOpen();
+  tui.press("tui.select.down");
+  tui.press("tui.select.down");
+  assert.match(frame(tui), /^→ Close/mu);
+  assert.match(frame(tui), /Widget: visible/u);
+  tui.press("tui.select.confirm");
   await running;
   assert.deepEqual(harness.entries, []);
   assert.deepEqual(current.notifications, []);
@@ -133,14 +135,12 @@ test("Clear widget uses the clear operation and refreshes menu state without cha
   await harness.emit("session_shutdown", current.ctx);
 });
 
-test("RPC main menu adapts Settings, Status, Help, and Clear widget without custom UI", async () => {
+test("RPC main menu adapts Settings, Status, and Clear widget without custom UI", async () => {
   const harness = createHarness();
   const current = createContext({ mode: "rpc" });
   const rpc = createRpcHarness([
     { kind: "select", response: "Settings" },
     { kind: "select", response: "Status" },
-    { kind: "select", response: "Back" },
-    { kind: "select", response: "Help" },
     { kind: "select", response: "Back" },
     { kind: "select", response: "Clear widget" },
     { kind: "select", response: "Close" },
@@ -154,14 +154,12 @@ test("RPC main menu adapts Settings, Status, Help, and Clear widget without cust
     "Clear widget",
     "Settings",
     "Status",
-    "Help",
     "Widget view",
     "Task items",
     "Close",
   ]);
   assert.match(rpc.dialogs[2]?.title ?? "", /Progress Status/u);
-  assert.match(rpc.dialogs[4]?.title ?? "", /Progress Help/u);
-  assert.match(rpc.dialogs[6]?.title ?? "", /Widget: hidden/u);
+  assert.match(rpc.dialogs[4]?.title ?? "", /Widget: hidden/u);
   assert.match(current.notifications[0]?.message ?? "", /Edit settings manually: .*pi-progress.json/u);
   assert.deepEqual(harness.entries, []);
   await harness.emit("session_shutdown", current.ctx);
@@ -222,7 +220,7 @@ test("main menu uses injected non-default keys and preserves Ctrl+C hard cancell
   }
 });
 
-for (const action of ["Clear widget", "Settings", "Status", "Help", "Close"] as const) {
+for (const action of ["Clear widget", "Settings", "Status", "Close"] as const) {
   test(`mouse activates the ${action} main-menu action`, async () => {
     const harness = createHarness();
     const current = createContext();

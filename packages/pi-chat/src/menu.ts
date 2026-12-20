@@ -58,8 +58,7 @@ type Screen =
   | "resetIdentity"
   | "leave"
   | "forget"
-  | "status"
-  | "help";
+  | "status";
 type Action =
   | "createPrivate"
   | "joinPending"
@@ -360,19 +359,6 @@ export function createChatMenu(source: ChatMenuSource) {
             ],
         hint: "back",
       }),
-      help: () => ({
-        kind: "detail",
-        title: "Pi Chat help",
-        lines: [
-          "Pi Chat is TUI-only.",
-          "Chat stays outside Pi sessions, prompts, model context, and repository files.",
-          "Private invites are bearer secrets. Public rooms are guessable.",
-          "Noise encrypts direct streams, but peers and DHT infrastructure may observe network metadata.",
-          "Public-room discovery and participant counts are approximate P2P observations.",
-          "There is no offline delivery, global ordering, delivery receipt, or message withdrawal.",
-        ],
-        hint: "back",
-      }),
     },
     actions: {
       createPrivate: () => {
@@ -493,7 +479,6 @@ function mainScreen(state: ChatMenuState) {
           { id: "forget", label: `Forget ${remembered.label}…`, to: "forget" as const },
           { id: "settings", label: "Settings", to: "settings" as const },
           { id: "status", label: "Status", to: "status" as const },
-          { id: "help", label: "Help", to: "help" as const },
         ],
         hint: "close" as const,
       };
@@ -514,7 +499,6 @@ function mainScreen(state: ChatMenuState) {
         { id: "create", label: "Create private room", action: "createPrivate" as const },
         { id: "settings", label: "Settings", to: "settings" as const },
         { id: "status", label: "Status", to: "status" as const },
-        { id: "help", label: "Help", to: "help" as const },
       ],
       hint: "close" as const,
     };
@@ -541,7 +525,6 @@ function mainScreen(state: ChatMenuState) {
       ...(state.snapshot.room.invite ? [{ id: "invite", label: "Show room invite", to: "invite" as const }] : []),
       { id: "settings", label: "Settings", to: "settings" as const },
       { id: "status", label: "Status", to: "status" as const },
-      { id: "help", label: "Help", to: "help" as const },
       {
         id: "leave",
         label: restoresCurrent ? "Leave and forget room…" : "Leave room…",

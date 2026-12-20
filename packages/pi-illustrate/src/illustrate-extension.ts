@@ -222,7 +222,7 @@ export default function illustrateExtension(pi: ExtensionAPI): void {
   });
 
   pi.registerCommand("illustrate", {
-    description: "Open diagram settings, terminal status, and help",
+    description: "Open diagram settings and terminal status",
     handler: async (args, ctx) => {
       if (args.trim()) throw new Error("Usage: /illustrate (no arguments).");
       if (ctx.mode !== "tui") {

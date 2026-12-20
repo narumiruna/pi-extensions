@@ -116,7 +116,7 @@ async function waitForOpenCount(
   assert.equal(tui.openCount, count);
 }
 
-test("main menu keeps five primary rows and save choice marks duplicate source unavailable", async () => {
+test("main menu keeps four primary rows and save choice marks duplicate source unavailable", async () => {
   const controller = createRecallMenu(source());
   const current = await state(controller);
   const main = resolveMenuScreen(controller.menu, "main", current);
@@ -124,7 +124,7 @@ test("main menu keeps five primary rows and save choice marks duplicate source u
   if (main.kind !== "actions") return;
   assert.deepEqual(
     main.items.map(({ label }) => label),
-    ["Save a message", "Recall a saved message", "Status", "Help", "Close"],
+    ["Save a message", "Recall a saved message", "Status", "Close"],
   );
   const save = resolveMenuScreen(controller.menu, "save", current);
   assert.equal(save.kind, "choice");

@@ -45,7 +45,7 @@ If `codemode` is not already active, enable it in Pi's `settings.json`:
 
 Start Pi and ask the agent to inspect a browser page. Codemode can discover `chrome_devtools_*` with `searchTools`, inspect schemas with `describeTool`, and call them through `tools`.
 A CLI `--tools` list is an allowlist for extension tools too; prefer the additive `defaultTools` setting above.
-Run `/chrome-devtools` to review status, settings, help, and available tools.
+Run `/chrome-devtools` to review browser status, settings, and available tools.
 
 ## 🌐 Browser setup
 

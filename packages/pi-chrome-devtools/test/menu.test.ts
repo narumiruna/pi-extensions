@@ -2,10 +2,11 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { stripVTControlCharacters } from "node:util";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { test } from "vitest";
 import { createCustomSelectorHarness, createMockContext, createMockPi } from "../../../test/support.js";
-import chromeDevtools from "../src/chrome-devtools.js";
+import chromeDevtools, { commandCompletions } from "../src/chrome-devtools.js";
 import { applyAvailableChromeDevtoolsTools, setChromeDevtoolsSessionOwner } from "../src/lazy-tools.js";
 import { loadChromeDevtoolsMenuSnapshot } from "../src/menu.js";
 import { applyRuntimeWebMcpSetting, state } from "../src/runtime.js";
@@ -22,7 +23,7 @@ const CHROME_TOOLS = [
   "chrome_devtools_screenshot",
 ] as const;
 
-test("main menu presents consequential state and five goal-oriented actions without launching Chrome", async () => {
+test("main menu presents consequential state and four goal-oriented actions without launching Chrome", async () => {
   await withTempAgentDir(async () => {
     const mock = createMockPi({ activeTools: ["other_tool", CHROME_TOOLS[0], CHROME_TOOLS[4]] });
     chromeDevtools(mock.pi);
@@ -46,13 +47,21 @@ test("main menu presents consequential state and five goal-oriented actions with
     assert.match(rendered, /Browser: not started · attaches or\s+launches on first use/);
     assert.match(rendered, /Endpoint: http:\/\/127\.0\.0\.1:9222/);
     assert.match(rendered, /[→›] Choose available browser tools…/);
-    assert.match(rendered, /Make all browser tools unavailable…/);
-    assert.match(rendered, /Browser status/);
-    assert.match(rendered, /Browser settings/);
-    assert.match(rendered, /Help/);
+    const rows = stripVTControlCharacters(rendered)
+      .split("\n")
+      .filter((line) => /^(?:[→›] | {2})\S/u.test(line));
+    assert.deepEqual(
+      rows.map((line) => line.slice(2).trim()),
+      ["Choose available browser tools…", "Make all browser tools unavailable…", "Browser status", "Browser settings"],
+    );
     assert.equal(state.managedBrowser, undefined);
     assert.equal(state.launchPromise, undefined);
     assert.equal(state.lastLaunchAttempt, undefined);
+
+    const rpc = createMockContext({ mode: "rpc", hasUI: true });
+    assert.equal(commandCompletions("hel")?.[0]?.value, "help");
+    await mock.commands.get("chrome-devtools")?.handler("help", rpc.ctx);
+    assert.match(rpc.notifications.at(-1)?.message ?? "", /\/chrome-devtools help/);
   });
 });
 
@@ -291,8 +300,7 @@ test("bulk preview and nested detail navigation return without side effects", as
         }
         if (
           hasScreenTitle(rendered, "Browser status") ||
-          (rendered.includes("DevTools endpoint") && rendered.includes("Auto-launch")) ||
-          hasScreenTitle(rendered, "Chrome DevTools help")
+          (rendered.includes("DevTools endpoint") && rendered.includes("Auto-launch"))
         ) {
           details.push(rendered);
           harness.setTerminalRows(8);
@@ -303,10 +311,7 @@ test("bulk preview and nested detail navigation return without side effects", as
           return harness.result;
         }
         mainScreen += 1;
-        if (mainScreen === 1) {
-          harness.handleInput("tui.select.down");
-          harness.handleInput("tui.select.confirm");
-        } else if (mainScreen === 2 || mainScreen === 3 || mainScreen === 4) {
+        if (mainScreen <= 3) {
           harness.handleInput("tui.select.down");
           harness.handleInput("tui.select.confirm");
         } else harness.handleInput("\u0003");

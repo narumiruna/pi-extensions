@@ -68,7 +68,7 @@ export default function chromeDevtools(pi: ExtensionAPI) {
   ]);
 
   pi.registerCommand("chrome-devtools", {
-    description: "Open Chrome DevTools help and tool controls",
+    description: "Open Chrome DevTools controls",
     getArgumentCompletions: (prefix) => commandCompletions(prefix),
     handler: async (args, ctx) => {
       setChromeDevtoolsSessionOwner(pi, ctx.sessionManager);

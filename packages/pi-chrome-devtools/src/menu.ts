@@ -11,13 +11,12 @@ import {
 } from "./tool-names.js";
 import {
   buildBrowserStatusMessage,
-  buildCommandGuide,
   sanitizeChromeDevtoolsDisplay,
   setSelectedChromeDevtoolsTools,
 } from "./tool-selector.js";
 
 type CommandContext = ExtensionCommandContext;
-type MainScreen = "main" | "browserStatus" | "help";
+type MainScreen = "main" | "browserStatus";
 type MainAction = "tools" | "bulk" | "settings";
 type ToolScreen = "tools" | "review";
 type ToolAction = "toggle" | "selectAll" | "selectNone" | "review" | "apply" | "cancel";
@@ -115,12 +114,6 @@ export async function showChromeDevtoolsMenu(pi: ExtensionAPI, ctx: CommandConte
             description: "Edit endpoint, auto-launch, and browser executable settings.",
             action: "settings",
           },
-          {
-            id: "help",
-            label: "Help",
-            description: "Commands and usage.",
-            to: "help",
-          },
         ],
         hint: "close",
       }),
@@ -128,14 +121,6 @@ export async function showChromeDevtoolsMenu(pi: ExtensionAPI, ctx: CommandConte
         kind: "review",
         title: "Browser status",
         content: buildBrowserStatusMessage(ctx.sessionManager),
-        format: { kind: "text" },
-        viewportSize: "adaptive",
-        hint: "back",
-      }),
-      help: () => ({
-        kind: "review",
-        title: "Chrome DevTools help",
-        content: buildCommandGuide(ctx.sessionManager),
         format: { kind: "text" },
         viewportSize: "adaptive",
         hint: "back",

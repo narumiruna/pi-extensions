@@ -43,7 +43,6 @@ const COMMAND_COMPLETIONS = [
 ];
 const MENU_OPTIONS = {
   config: "Configuration quick start",
-  help: "Command usage guide",
   status: "Show tool status",
   settings: "Settings",
   tools: "Choose available Firecrawl tools",
@@ -56,7 +55,7 @@ export default function firecrawl(pi: ExtensionAPI) {
   registerFirecrawlTools(pi);
 
   pi.registerCommand("firecrawl", {
-    description: "Open Firecrawl help and tool controls",
+    description: "Open Firecrawl tool controls",
     getArgumentCompletions: (prefix) => commandCompletions(prefix),
     handler: async (args, ctx) => {
       initializeAvailableFirecrawlTools(pi, ctx.sessionManager);
@@ -188,10 +187,6 @@ async function showMenu(pi: ExtensionAPI, ctx: CommandContext, generation: numbe
       },
       config: async () => {
         ctx.ui.notify(buildConfigMessage(), hasApiKey() ? "info" : "warning");
-        return { kind: "close" };
-      },
-      help: async () => {
-        ctx.ui.notify(buildCommandGuide(), "info");
         return { kind: "close" };
       },
       status: async () => {

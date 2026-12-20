@@ -23,7 +23,7 @@ import { STARSHIP_PRESETS } from "../src/presets/catalog.js";
 
 initTheme("dark", false);
 
-test("main menu has exactly six ordered actions and no duplicate editor or inspection routes", async () => {
+test("main menu has exactly five ordered actions and no duplicate editor or inspection routes", async () => {
   const mock = createMockPi();
   const path = "/tmp/pi-starship-menu-absent.toml";
   registerStarshipCommand(mock.pi, { settingsPath: path, getLoaded: () => loadStarshipConfig(path), apply() {} });
@@ -33,7 +33,7 @@ test("main menu has exactly six ordered actions and no duplicate editor or inspe
     const running = mock.commands.get("starship")?.handler("", ctx.ctx);
     await tui.waitForOpen();
     const text = stripVTControlCharacters(tui.render().join("\n"));
-    const labels = ["Configure with agent", "Presets", "Profiles", "Configuration", "Restore built-in…", "Help"];
+    const labels = ["Configure with agent", "Presets", "Profiles", "Configuration", "Restore built-in…"];
     const actionRows = text.split("\n").filter((line) => /^(?:→ | {2})\S/u.test(line));
     assert.equal(actionRows.length, labels.length);
     const positions = labels.map((label) => text.indexOf(label));

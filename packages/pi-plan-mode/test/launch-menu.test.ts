@@ -286,7 +286,7 @@ test("launch tool choices remain draft-only until Done starts Plan mode", async 
   assert.equal(mock.sentUserMessages.length, 0);
 });
 
-test("launch tool drafts and help navigation cancel without side effects", async () => {
+test("cancelling the launch menu discards staged tool choices without starting Plan mode", async () => {
   const mock = launchFixture();
   const tui = createTuiHarness();
   const context = createMockContext({ mode: "tui", hasUI: true, custom: tui.custom });
@@ -307,13 +307,7 @@ test("launch tool drafts and help navigation cancel without side effects", async
   assert.deepEqual(mock.rawPi.getActiveTools(), STARTUP_TOOLS);
   assert.equal(mock.entries.length, 0);
 
-  tui.press("tui.select.down");
-  tui.press("tui.select.down");
-  tui.press("tui.select.confirm");
-  await waitForOpenCount(tui, 5, running);
-  assert.match(tui.render().join("\n"), /read-only exploration/i);
-  tui.press("tui.select.cancel");
-  await waitForOpenCount(tui, 6, running);
+  assert.match(tui.render().join("\n"), /Plan policy will allow: read, custom/);
   tui.press("tui.select.cancel");
   await running;
 
@@ -321,6 +315,13 @@ test("launch tool drafts and help navigation cancel without side effects", async
   assert.equal(mock.entries.length, 0);
   assert.equal(mock.thinkingLevels.length, 0);
   assert.equal(mock.sentUserMessages.length, 0);
+  assert.equal(context.statuses.get("plan-mode"), undefined);
+
+  const reopened = mock.commands.get("plan")?.handler("", context.ctx) as Promise<unknown>;
+  await waitForOpenCount(tui, 5, reopened);
+  assert.match(tui.render().join("\n"), /Plan policy will allow: read\./);
+  tui.press("tui.select.cancel");
+  await reopened;
 });
 
 test("inactive bare /plan adapts the launch menu to RPC", async () => {
@@ -341,12 +342,7 @@ test("inactive bare /plan adapts the launch menu to RPC", async () => {
     rpc.dialogs[0]?.title,
     "Plan mode\nStatus: Off — visible Plan helpers stay inactive until /plan starts.\nPlan policy will allow: read.",
   );
-  assert.deepEqual(rpc.dialogs[0]?.options, [
-    "Start Plan mode",
-    "Choose tools, then start…",
-    "Settings",
-    "How Plan mode works",
-  ]);
+  assert.deepEqual(rpc.dialogs[0]?.options, ["Start Plan mode", "Choose tools, then start…", "Settings"]);
   assert.deepEqual(mock.rawPi.getActiveTools(), STABLE_TOOLS);
   assert.equal(mock.sentUserMessages.length, 0);
 });

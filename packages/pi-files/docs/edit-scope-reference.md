@@ -4,7 +4,7 @@ Pi Files retains the checked-file picker and native-tool guard from Edit Scope. 
 
 ## Manager and command behavior
 
-Open `/files` → **Manage edit scope** to select or replace targets or reserve a new file. Use **End restriction** there, or run `/files off` directly. Neither consumes queued context. Use **Settings** in `/files` to change discovery preferences, or **Status** and **Help** to review the full target list and guard behavior.
+Open `/files` → **Manage edit scope** to select or replace targets or reserve a new file. Use **End restriction** there, or run `/files off` directly. Neither consumes queued context. Use **Settings** in `/files` to change discovery preferences. Open **Manage edit scope** → **Status** to review the full target list and guard behavior.
 
 Scope commands and permission changes require TUI mode, an idle agent, and no pending messages. Unknown or trailing arguments are rejected. RPC, print, and JSON commands fail before custom UI; restored tool enforcement works in all modes. Pi reports command errors through RPC `extension_error` events or CLI stderr. A handled command error does not imply a nonzero process exit code.
 

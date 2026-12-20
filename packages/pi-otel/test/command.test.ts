@@ -55,8 +55,8 @@ test.each(["tui", "rpc"])("/langfuse warns and opens the /otel menu in %s", asyn
     "Flush completed traces for this session",
     "Update Langfuse for this Pi agent directory (restart required)",
     "Settings (edit private file)",
-    "Show setup and privacy help",
   ]);
+  assert.equal(backend.flushes, 0);
   assert.doesNotMatch(selectCalls[0]?.title ?? "", /private-value/);
 });
 
@@ -212,7 +212,7 @@ test("/langfuse redacts configured keys from flush failures", async () => {
   assert.doesNotMatch(message, /pk-private-ui|sk-private-ui/);
 });
 
-test("/otel disabled state prioritizes agent-directory setup and routes privacy help", async () => {
+test("/otel disabled state prioritizes agent-directory setup and closes on cancel", async () => {
   const mock = createMockPi();
   createOtelExtension({
     loadConfig: async () => ({
@@ -228,7 +228,7 @@ test("/otel disabled state prioritizes agent-directory setup and routes privacy 
     hasUI: true,
     select: async (title: string, options: string[]) => {
       selectCalls.push({ title, options });
-      return "Show setup and privacy help";
+      return undefined;
     },
   });
   await mock.events.get("session_start")?.[0]?.({}, ctx);
@@ -240,10 +240,9 @@ test("/otel disabled state prioritizes agent-directory setup and routes privacy 
   assert.deepEqual(selectCalls[0]?.options, [
     "Set up Langfuse for this Pi agent directory (restart required)",
     "Settings (edit private file)",
-    "Show setup and privacy help",
   ]);
-  assert.match(notifications.at(-1)?.message ?? "", /trace content may contain/i);
-  assert.match(notifications.at(-1)?.message ?? "", /git branch.*remain in metadata/i);
+  assert.equal(notifications.length, 1);
+  assert.equal(notifications[0]?.level, "warning");
   assert.match(notifications.at(-1)?.message ?? "", /\/config\/pi-otel\.json/);
 });
 
@@ -371,7 +370,6 @@ test("/langfuse keeps an active session on its original connection after an upda
     "Flush completed traces for this session",
     "Update Langfuse for this Pi agent directory (restart required)",
     "Settings (edit private file)",
-    "Show setup and privacy help",
   ]);
 });
 
@@ -434,7 +432,7 @@ test("/langfuse ignores arguments but requires interactive UI", async () => {
   }
 });
 
-test.each(["tui", "rpc"])("/otel provides collector status, settings, help, and flush in %s", async (mode) => {
+test.each(["tui", "rpc"])("/otel provides collector status, settings, and flush in %s", async (mode) => {
   const backend = new FakeBackend();
   backend.forceFlush = async () => {
     throw new Error("Failure with private-token and x-private-key");
@@ -453,11 +451,7 @@ test.each(["tui", "rpc"])("/otel provides collector status, settings, help, and 
   })(mock.pi);
   const titles: string[] = [];
   const selections: string[][] = [];
-  const choices = [
-    "Settings (edit private file)",
-    "Show setup and privacy help",
-    "Flush completed traces for this session",
-  ];
+  const choices = ["Settings (edit private file)", "Flush completed traces for this session"];
   const { ctx, notifications } = createMockContext({
     hasUI: true,
     mode,
@@ -475,8 +469,6 @@ test.each(["tui", "rpc"])("/otel provides collector status, settings, help, and 
   await command.handler("", ctx);
   assert.match(notifications.at(-1)?.message ?? "", /Edit the private settings file:.*pi-otel\.json/u);
   await command.handler("", ctx);
-  assert.match(notifications.at(-1)?.message ?? "", /full traces endpoint/u);
-  await command.handler("", ctx);
   assert.match(
     notifications.at(-1)?.message ?? "",
     /OTLP flush failed: Failure with \[OTLP_SECRET_REDACTED\] and \[OTLP_SECRET_REDACTED\]/u,
@@ -486,9 +478,5 @@ test.each(["tui", "rpc"])("/otel provides collector status, settings, help, and 
     /Backend: OTLP[\s\S]*Endpoint origin: https:\/\/example\.test[\s\S]*Content capture: disabled/u,
   );
   assert.doesNotMatch(titles.join("\n"), /private-path|private-token|x-private-key/u);
-  assert.deepEqual(selections[0], [
-    "Flush completed traces for this session",
-    "Settings (edit private file)",
-    "Show setup and privacy help",
-  ]);
+  assert.deepEqual(selections[0], ["Flush completed traces for this session", "Settings (edit private file)"]);
 });

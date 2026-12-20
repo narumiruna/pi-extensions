@@ -21,7 +21,6 @@ export const GOAL_MENU_ACTIONS = {
   replace: "Replace goal…",
   status: "View full status",
   settings: "Settings…",
-  help: "Help",
   clear: "Clear goal…",
   close: "Close",
 } as const;
@@ -40,8 +39,7 @@ export interface GoalMenuState {
 }
 
 type ShowSettings = (ctx: ExtensionCommandContext, target?: "automatic") => Promise<void>;
-type GoalMenuScreen =
-  "main" | "start-budget" | "start-custom-budget" | "increase-budget" | "safety" | "status" | "help";
+type GoalMenuScreen = "main" | "start-budget" | "start-custom-budget" | "increase-budget" | "safety" | "status";
 type GoalMenuAction =
   | "start"
   | "start-with-budget"
@@ -112,7 +110,7 @@ export function buildGoalMenuState(runtime: GoalMenuRuntimeView): GoalMenuState 
     actions.push(GOAL_MENU_ACTIONS.edit, GOAL_MENU_ACTIONS.replace);
   }
   if (goal) actions.push(GOAL_MENU_ACTIONS.status);
-  actions.push(GOAL_MENU_ACTIONS.settings, GOAL_MENU_ACTIONS.help);
+  actions.push(GOAL_MENU_ACTIONS.settings);
   if (goal) actions.push(GOAL_MENU_ACTIONS.clear);
   actions.push(GOAL_MENU_ACTIONS.close);
   return { title, actions };
@@ -269,12 +267,6 @@ export async function showGoalManager(
         lines: runtime.activeGoal
           ? goalSummary(runtime.activeGoal, runtime.settings.continuationLimits.automaticTurns).split("\n")
           : ["No goal is currently set."],
-        hint: "back",
-      }),
-      help: () => ({
-        kind: "detail",
-        title: "Goal help",
-        lines: goalHelp().split("\n").slice(1),
         hint: "back",
       }),
     },
@@ -437,7 +429,6 @@ function goalMainMenuItem(label: string): ActionMenuItem<GoalMenuScreen, GoalMen
   if (label === GOAL_MENU_ACTIONS.reviewSafety) {
     return { id: "review-safety", label, to: "safety" as const };
   }
-  if (label === GOAL_MENU_ACTIONS.help) return { id: "help", label, to: "help" as const };
   if (label === GOAL_MENU_ACTIONS.close) return { id: "close", label, close: true as const };
   const actions = new Map<string, GoalMenuAction>([
     [GOAL_MENU_ACTIONS.start, "start"],
@@ -638,16 +629,4 @@ function automaticPauseSummary(used: number, limit: number | null) {
     return `Goal paused after ${used} responses at its previous safety limit. Current automatic-work limit: ${limit}.`;
   }
   return `Goal reached its ${used}-of-${limit} safety limit.`;
-}
-
-function goalHelp() {
-  return [
-    "Goal menu",
-    "Use the menu for guided status, edits, settings, and confirmations.",
-    "Direct routes remain available for deterministic workflows:",
-    "/goal <objective>",
-    "/goal status | pause | resume | edit | clear",
-    "/goal --tokens 100k <objective>",
-    "Escape cancels the current menu or input without changing goal state.",
-  ].join("\n");
 }

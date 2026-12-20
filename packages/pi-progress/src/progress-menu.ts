@@ -37,7 +37,7 @@ export async function showProgressMenu(ctx: ExtensionCommandContext, options: Pr
   let selected: { label: string; handle: EditorStatusItemHandle } | undefined;
   const menu = defineMenu<
     ProgressMenuState,
-    "main" | "status" | "help" | "view" | "trigger" | "items" | "item",
+    "main" | "status" | "view" | "trigger" | "items" | "item",
     "settings" | "hide" | "view" | "pin" | "trigger" | "select-item" | "item"
   >({
     start: "main",
@@ -50,7 +50,6 @@ export async function showProgressMenu(ctx: ExtensionCommandContext, options: Pr
           { id: "hide", label: "Clear widget", description: "Keep saved progress unchanged", action: "hide" },
           { id: "settings", label: "Settings", action: "settings" },
           { id: "status", label: "Status", to: "status" },
-          { id: "help", label: "Help", to: "help" },
           {
             id: "view",
             label: "Widget view",
@@ -145,21 +144,6 @@ export async function showProgressMenu(ctx: ExtensionCommandContext, options: Pr
           `Visible item limit: ${state.settings.maxVisibleItems ?? "none"}`,
           `Show completion count: ${state.settings.showProgress}`,
           `User settings: ${sanitizeProgressText(state.settingsPath)}`,
-        ],
-      }),
-      help: () => ({
-        kind: "detail",
-        title: "Progress Help",
-        lines: [
-          "/progress opens this menu.",
-          "Settings edits user display preferences in TUI mode; RPC reports the file path.",
-          "Successful settings saves apply immediately. Manual edits require /reload.",
-          "Clear widget keeps saved progress unchanged. Updates or branch navigation can show it again; reload can show incomplete progress again.",
-          "/progress settings opens the same settings screen directly.",
-          "/progress clear hides the widget directly.",
-          "Widget view controls detail, compact, sticky hide/show, pin, and opt-in automatic compaction.",
-          "Task items controls display only. Session start and branch navigation reset all view and item choices.",
-          "The model updates steps through update_progress; there is no manual progress editor.",
         ],
       }),
     },

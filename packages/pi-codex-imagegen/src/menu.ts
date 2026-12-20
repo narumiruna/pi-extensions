@@ -25,7 +25,7 @@ export async function showImagegenMenu(ctx: ExtensionCommandContext, owner: Imag
   const current = () => !owner.signal.aborted && owner.isCurrent();
   while (current()) {
     let route: "generate" | "settings" | undefined;
-    const menu = defineMenu<undefined, "main" | "status" | "help", "generate" | "settings">({
+    const menu = defineMenu<undefined, "main" | "status", "generate" | "settings">({
       start: "main",
       screens: {
         main: () => ({
@@ -43,7 +43,6 @@ export async function showImagegenMenu(ctx: ExtensionCommandContext, owner: Imag
             },
             { id: "settings", label: "Settings", action: "settings" },
             { id: "status", label: "Status", to: "status" },
-            { id: "help", label: "Help", to: "help" },
           ],
           hint: "close",
         }),
@@ -59,20 +58,6 @@ export async function showImagegenMenu(ctx: ExtensionCommandContext, owner: Imag
             "Each generation requires an output path.",
             `User settings: ${sanitizeTerminalText(owner.settingsPath)}`,
             `Activity: ${owner.isBusy() ? "Generating" : "Idle"}`,
-          ],
-        }),
-        help: () => ({
-          kind: "detail",
-          title: "Image Generation Help",
-          lines: [
-            "Generate Image sends your prompt to ChatGPT and saves one image at the exact path you enter. Provider quota and account restrictions apply.",
-            "Relative paths use the generation request's working directory. Existing files are overwritten and symlinks are followed.",
-            "Use Pi's compatible Codex OAuth login. A Codex CLI login alone is not imported. Status never refreshes credentials.",
-            "Settings save immediately in user scope. Closing Settings does not undo saved changes. Tool access does not control manual generation.",
-            "Tool access changes apply at an idle boundary and change the model-visible tool definitions.",
-            "Cancellation aborts the owned request, but cannot guarantee remote cancellation, a quota refund, or rollback of file writes. Partial or completed writes can remain.",
-            "Enable Image uploads to let the tool edit up to five local or recent conversation images through ChatGPT. The manual action only generates new images.",
-            "Requests are not retried automatically. Masks and batches are not supported.",
           ],
         }),
       },

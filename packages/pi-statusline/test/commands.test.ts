@@ -129,7 +129,7 @@ test("/statusline keeps compatibility subcommands and an argument-free interacti
 
   await command.handler("", context.ctx);
   assert.equal(selectCalls, 1);
-  assert.deepEqual(mainChoices, ["Appearance (tokyo-night)", "Information (balanced)", "Advanced", "Status", "Help"]);
+  assert.deepEqual(mainChoices, ["Appearance (tokyo-night)", "Information (balanced)", "Advanced", "Status"]);
 
   await command.handler("palette", context.ctx);
   assert.equal(selectCalls, 1);
@@ -449,7 +449,6 @@ test("segment menu toggles displayed segments and preserves JSON fields and layo
       "Information (custom)",
       "Advanced",
       "Status",
-      "Help",
     ]);
     assert.deepEqual(selections[1]?.choices, ["Custom layout (2/13 shown)", "Edit settings JSON", "Back"]);
     assert.match(initialScreen, /Statusline segments/u);
@@ -1170,13 +1169,7 @@ test("palette picker preserves custom colors and unknown fields while applying a
 
     await mock.commands.get("statusline")?.handler("", context.ctx);
 
-    assert.deepEqual(selections[0]?.choices, [
-      "Appearance (custom)",
-      "Information (balanced)",
-      "Advanced",
-      "Status",
-      "Help",
-    ]);
+    assert.deepEqual(selections[0]?.choices, ["Appearance (custom)", "Information (balanced)", "Advanced", "Status"]);
     assert.match(pickerText, /current: custom/u);
     for (const palettePreset of ["tokyo-night", "ocean", "sunset", "forest", "candy", "neon", "mono", "custom"]) {
       assert.match(pickerText, new RegExp(palettePreset, "u"));
@@ -1380,7 +1373,7 @@ test("status distinguishes the loaded legacy path from the canonical save target
   }
 });
 
-test("status and help remain available from the main menu", async () => {
+test("the menu shows status and direct help describes the current menu", async () => {
   const root = mkdtempSync(join(tmpdir(), "pi-statusline-command-"));
   const path = settingsFilePath(root);
   writeFileSync(path, DEFAULT_STATUSLINE_DOCUMENT);
@@ -1392,15 +1385,14 @@ test("status and help remain available from the main menu", async () => {
       getLoaded: () => loaded,
       apply() {},
     });
-    let selection = "Status";
-    const context = createMockContext({ mode: "tui", select: async () => selection });
+    const context = createMockContext({ mode: "tui", select: async () => "Status" });
 
     await mock.commands.get("statusline")?.handler("", context.ctx);
     assert.match(context.notifications.at(-1)?.message ?? "", /source: user/u);
     assert.match(context.notifications.at(-1)?.message ?? "", /palette preset: tokyo-night/u);
 
-    selection = "Help";
-    await mock.commands.get("statusline")?.handler("", context.ctx);
+    await mock.commands.get("statusline")?.handler("help", context.ctx);
+    assert.doesNotMatch(context.notifications.at(-1)?.message ?? "", /Status, (?:and )?Help/u);
     assert.match(context.notifications.at(-1)?.message ?? "", /segmentText/u);
     assert.match(context.notifications.at(-1)?.message ?? "", /truncationDirection/u);
     assert.match(context.notifications.at(-1)?.message ?? "", /palettePreset/u);

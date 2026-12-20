@@ -28,7 +28,6 @@ interface ExtensionDependencies {
 const FLUSH_ACTION = "Flush completed traces for this session";
 const SET_UP_ACTION = "Set up Langfuse for this Pi agent directory (restart required)";
 const UPDATE_ACTION = "Update Langfuse for this Pi agent directory (restart required)";
-const HELP_ACTION = "Show setup and privacy help";
 
 export function createOtelExtension(dependencies: Partial<ExtensionDependencies> = {}): (pi: ExtensionAPI) => void {
   const loadConfig = dependencies.loadConfig ?? loadSettings;
@@ -146,7 +145,7 @@ export function createOtelExtension(dependencies: Partial<ExtensionDependencies>
       const { defineMenu, runMenu } = await import("@narumitw/pi-tui-kit");
       if (!isCurrent()) return;
       type Screen = "main";
-      type Action = "flush" | "configure" | "settings" | "help";
+      type Action = "flush" | "configure" | "settings";
       const menu = defineMenu<undefined, Screen, Action>({
         start: "main",
         screens: {
@@ -166,7 +165,6 @@ export function createOtelExtension(dependencies: Partial<ExtensionDependencies>
                   ]
                 : []),
               { id: "settings", label: "Settings (edit private file)", action: "settings" },
-              { id: "help", label: HELP_ACTION, action: "help" },
             ],
             hint: "close",
           }),
@@ -223,10 +221,6 @@ export function createOtelExtension(dependencies: Partial<ExtensionDependencies>
           },
           settings: async () => {
             ctx.ui.notify(formatSettingsNotice(), "info");
-            return { kind: "close" };
-          },
-          help: async () => {
-            ctx.ui.notify(formatHelp(configPath), "info");
             return { kind: "close" };
           },
         },
@@ -357,19 +351,6 @@ function displaySettingsPath(path = otelSettingsPath()): string {
 
 function formatSettingsNotice(): string {
   return `Edit the private settings file: ${displaySettingsPath()}. Restart each Pi process to change its export connection.`;
-}
-
-function formatHelp(configPath: string | undefined): string {
-  return [
-    "Pi OTel setup and privacy:",
-    'For an OTLP collector, set backend to "otlp" and enter the full traces endpoint in the settings file.',
-    "For Langfuse, use the setup action in /otel or edit the settings file manually.",
-    `Configuration: ${displaySettingsPath(configPath)}`,
-    "The file belongs to this Pi agent directory; restart each Pi process after changing it.",
-    "Trace content may contain prompts, responses, tool arguments, tool results, and source code.",
-    "Git branch, commit, cwd, model, and usage remain in metadata when content capture is disabled.",
-    'Use "captureContent": false in the private config to export metadata only.',
-  ].join("\n");
 }
 
 function formatConfigError(result: Extract<SettingsResult, { ok: false }>): string {

@@ -56,7 +56,7 @@ async function opened(tui: ReturnType<typeof createTuiHarness>, count: number) {
   await vi.waitFor(() => expect(tui.openCount).toBe(count));
 }
 
-it("uses one Kit navigator for actions, status and help without resolving authentication", async () => {
+it("uses one Kit navigator for actions and status without resolving authentication", async () => {
   const tui = createTuiHarness();
   const { ctx } = createMockContext({
     mode: "tui",
@@ -74,7 +74,8 @@ it("uses one Kit navigator for actions, status and help without resolving authen
   const running = showImagegenMenu(ctx, owner);
   await tui.waitForOpen();
   const main = plain(tui.render());
-  expect(main).toMatch(/Generate Image[\s\S]*Settings[\s\S]*Status[\s\S]*Help/);
+  expect(main).toMatch(/Generate Image[\s\S]*Settings[\s\S]*Status/);
+  expect(main).not.toContain("Help");
   expect(main).toContain("Codex internal image endpoint");
   expect(main).not.toMatch(/experimental/i);
   expect(owner.getAuthStatus).not.toHaveBeenCalled();
@@ -95,11 +96,7 @@ it("uses one Kit navigator for actions, status and help without resolving authen
   expect(tui.render().join("")).not.toContain("\x1b[2J");
   tui.press("tui.select.cancel");
   await opened(tui, 3);
-  // Kit retains the Status selection on Back.
-  tui.press("tui.select.down");
-  tui.press("tui.select.confirm");
-  await opened(tui, 4);
-  expect(plain(tui.render())).toMatch(/quota refund/);
+  expect(plain(tui.render())).toContain("Generate Image");
   tui.press("ctrl+c");
   await running;
   expect(owner.generate).not.toHaveBeenCalled();
