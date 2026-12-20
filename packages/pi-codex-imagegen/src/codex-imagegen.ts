@@ -11,25 +11,54 @@ import {
   truncateHead,
 } from "@earendil-works/pi-coding-agent";
 import { Container, Image, Text } from "@earendil-works/pi-tui";
-import { Type } from "typebox";
+import { type Static, Type } from "typebox";
 import type { publishImage } from "./artifacts.js";
-import { generateImageRequest, getImageAuthStatus, MAX_PROMPT_CHARS } from "./image-client.js";
+import {
+  generateImageRequest,
+  getImageAuthStatus,
+  type ImageRequest,
+  MAX_INPUT_IMAGES,
+  MAX_PROMPT_CHARS,
+} from "./image-client.js";
 import type { showImagegenMenu } from "./menu.js";
 import { type ImagegenSettings, SettingsStore } from "./settings.js";
 
 const TOOL_NAME = "codex_imagegen";
 const MESSAGE_TYPE = "codex-imagegen:result";
 const STATUS_KEY = "codex-imagegen";
-const PARAMETERS = Type.Object({
-  prompt: Type.String({ minLength: 1, maxLength: MAX_PROMPT_CHARS, description: "Describe one image to generate." }),
-  path: Type.String({
-    description:
-      "Exact destination file path, relative to the session working directory or absolute. Uses write path handling, overwrites existing files, and follows symlinks. No extension is added or changed.",
-  }),
-  transparentBackground: Type.Optional(
-    Type.Boolean({ description: "Request a transparent background instead of the saved default." }),
-  ),
-});
+const PARAMETERS = Type.Object(
+  {
+    prompt: Type.String({
+      minLength: 1,
+      maxLength: MAX_PROMPT_CHARS,
+      description: "Describe one image to generate or the changes to make.",
+    }),
+    path: Type.String({
+      description:
+        "Exact destination file path, relative to the session working directory or absolute. Uses write path handling, overwrites existing files, and follows symlinks. No extension is added or changed.",
+    }),
+    referencedImagePaths: Type.Optional(
+      Type.Array(Type.String({ minLength: 1 }), {
+        minItems: 1,
+        maxItems: MAX_INPUT_IMAGES,
+        description:
+          "Local images to upload in order. Use absolute paths or paths relative to the session working directory.",
+      }),
+    ),
+    numLastImagesToInclude: Type.Optional(
+      Type.Integer({
+        minimum: 1,
+        maximum: MAX_INPUT_IMAGES,
+        description:
+          "Upload this many recent conversation images, oldest first. Include only the smallest necessary window.",
+      }),
+    ),
+    transparentBackground: Type.Optional(
+      Type.Boolean({ description: "Request a transparent background instead of the saved default." }),
+    ),
+  },
+  { additionalProperties: false },
+);
 const OUTPUT_SCHEMA = Type.Object({
   path: Type.String(),
   mimeType: Type.String(),
@@ -75,6 +104,27 @@ export function displayText(value: string): string {
 function modelText(value: string, fallback: string): string {
   const result = truncateHead(value, { maxBytes: DEFAULT_MAX_BYTES - 128, maxLines: DEFAULT_MAX_LINES - 2 });
   return result.truncated ? `${result.content || fallback}\n[Text truncated.]` : result.content;
+}
+
+function editSource({ referencedImagePaths: paths, numLastImagesToInclude: count }: Static<typeof PARAMETERS>) {
+  if (paths !== undefined && count !== undefined) {
+    throw new Error("Use only one of referencedImagePaths or numLastImagesToInclude.");
+  }
+  if (paths !== undefined) {
+    if (
+      !Array.isArray(paths) ||
+      !paths.length ||
+      paths.length > MAX_INPUT_IMAGES ||
+      paths.some((path) => typeof path !== "string" || !path.trim() || /^(?:https?|file|data):/i.test(path))
+    ) {
+      throw new Error("Provide 1 to 5 non-empty local image paths.");
+    }
+    return [...paths];
+  }
+  if (count !== undefined && (!Number.isInteger(count) || count < 1 || count > MAX_INPUT_IMAGES)) {
+    throw new Error("numLastImagesToInclude must be an integer from 1 to 5.");
+  }
+  return count;
 }
 
 export function createImagegenExtension(overrides: Partial<Dependencies> = {}) {
@@ -136,7 +186,7 @@ export function createImagegenExtension(overrides: Partial<Dependencies> = {}) {
     const generate = (
       ctx: ExtensionContext,
       state: SessionState,
-      params: { prompt: string; path: string; transparentBackground?: boolean },
+      params: Static<typeof PARAMETERS>,
       callerSignal: AbortSignal | undefined,
       tool: boolean,
     ): Promise<GeneratedImage> => {
@@ -147,13 +197,34 @@ export function createImagegenExtension(overrides: Partial<Dependencies> = {}) {
         throw new Error("Enter an image prompt of 1 to 32000 characters.");
       if (typeof path !== "string") throw new Error("Provide an output path for image generation.");
       const settings = state.store.settings;
+      const source = editSource(params);
+      const uploadsAllowed = () => state.store.settings.allowImageUploads && !pi.getSettings().images?.blockImages;
+      if (source !== undefined && !uploadsAllowed()) {
+        throw new Error(
+          "Image uploads are disabled. Ask the user to check /codex-imagegen Settings and Pi's images.blockImages. Do not change settings for them.",
+        );
+      }
       const cwd = ctx.cwd;
       const signal = callerSignal ? AbortSignal.any([state.controller.signal, callerSignal]) : state.controller.signal;
       const ownsRequest = () => isCurrent(state) && !signal.aborted && (!tool || state.store.settings.toolEnabled);
       state.busy = true;
       const releaseOwnership = retainOwnership(state);
-      if (ctx.hasUI) ctx.ui.setStatus(STATUS_KEY, "Generating image");
+      if (ctx.hasUI) ctx.ui.setStatus(STATUS_KEY, source === undefined ? "Generating image" : "Editing image");
       const task = (async () => {
+        const request: ImageRequest = {
+          prompt,
+          transparentBackground: transparentBackground ?? settings.transparentBackground,
+        };
+        if (source !== undefined) {
+          const inputs =
+            typeof source === "number"
+              ? { count: source, messages: state.manager.buildSessionProjection().messages }
+              : source;
+          const { loadInputImages } = await import("./input-images.js");
+          check(state, signal, tool);
+          request.images = await loadInputImages(inputs, cwd, signal);
+          check(state, signal, tool);
+        }
         const artifacts = await import("./artifacts.js");
         check(state, signal, tool);
         await artifacts.preflightOutput({
@@ -163,14 +234,11 @@ export function createImagegenExtension(overrides: Partial<Dependencies> = {}) {
           isCurrent: ownsRequest,
         });
         check(state, signal, tool);
-        const response = await dependencies.request(
-          ctx.modelRegistry,
-          {
-            prompt,
-            transparentBackground: transparentBackground ?? settings.transparentBackground,
-          },
-          { signal, isCurrent: ownsRequest },
-        );
+        const response = await dependencies.request(ctx.modelRegistry, request, {
+          signal,
+          isCurrent: ownsRequest,
+          uploadsAllowed,
+        });
         check(state, signal, tool);
         const image = artifacts.decodeImage(response.base64);
         const saved = await (dependencies.publish ?? artifacts.publishImage)(image, {
@@ -205,7 +273,11 @@ export function createImagegenExtension(overrides: Partial<Dependencies> = {}) {
       name: TOOL_NAME,
       label: "Codex Image Generation",
       description:
-        "Generate one image through the Codex image endpoint using Pi's OpenAI Codex OAuth login. Writes to the required exact path, overwrites existing files, and follows symlinks like write. Consumes account quota. No automatic retries. Image editing is unsupported.",
+        "Generate or edit one image through the Codex image endpoint using Pi's OpenAI Codex OAuth login. " +
+        "For new images omit both reference options. For edits use referencedImagePaths when all inputs are local; inspect unfamiliar images with read first. " +
+        "If any input has no path, use numLastImagesToInclude instead. Never combine them. If images are missing, ask the user to attach them again. " +
+        "Edits upload 1–5 images to ChatGPT and require the user's Image uploads setting. Preserve transparency unless asked otherwise. " +
+        "Writes to the required exact path, overwrites existing files, and follows symlinks like write. Consumes account quota. No automatic retries.",
       parameters: PARAMETERS,
       outputSchema: OUTPUT_SCHEMA,
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
@@ -231,11 +303,9 @@ export function createImagegenExtension(overrides: Partial<Dependencies> = {}) {
         }
       },
       renderCall(args, theme) {
-        return new Text(
-          `${theme.fg("toolTitle", theme.bold("Codex image"))} ${displayText(args.prompt).slice(0, 160)}`,
-          0,
-          0,
-        );
+        const references = args.referencedImagePaths?.length ?? args.numLastImagesToInclude;
+        const title = Number.isInteger(references) ? `Codex edit (inputs: ${references})` : "Codex image";
+        return new Text(`${theme.fg("toolTitle", theme.bold(title))} ${displayText(args.prompt).slice(0, 160)}`, 0, 0);
       },
       renderResult(result, _options, theme) {
         const path = result.details?.path;

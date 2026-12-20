@@ -5,12 +5,14 @@ import { withFileMutationQueue } from "@earendil-works/pi-coding-agent";
 
 export interface ImagegenSettings {
   toolEnabled: boolean;
+  allowImageUploads: boolean;
   transparentBackground: boolean;
 }
 
 export function defaultSettings(): ImagegenSettings {
   return {
     toolEnabled: true,
+    allowImageUploads: false,
     transparentBackground: false,
   };
 }
@@ -22,7 +24,7 @@ type SaveOptions = {
   apply?: (next: ImagegenSettings, previous: ImagegenSettings) => void;
 };
 type Document = Record<string, unknown>;
-const keys = ["toolEnabled", "transparentBackground"] as const;
+const keys = ["toolEnabled", "allowImageUploads", "transparentBackground"] as const;
 
 class SettingsError extends Error {}
 

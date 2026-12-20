@@ -123,7 +123,7 @@ it("keeps artifact validation and menu code out of the source startup graph", as
   ]);
   expect([...external].some((path) => path.startsWith("@narumitw/pi-tui-kit"))).toBe(false);
   expect(external).not.toContain("node:zlib");
-  for (const path of ["src/menu.ts", "src/artifacts.ts"]) {
+  for (const path of ["src/menu.ts", "src/artifacts.ts", "src/input-images.ts"]) {
     expect(metafile.inputs["src/codex-imagegen.ts"]?.imports).toContainEqual(
       expect.objectContaining({ path, kind: "dynamic-import" }),
     );

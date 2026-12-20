@@ -4,13 +4,14 @@
 [![Pi extension](https://img.shields.io/badge/Pi-extension-blue)](https://pi.dev)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 
-Generate images from Pi through the Codex image endpoint, without starting Codex CLI, an agent, or its plugins.
+Generate and edit images from Pi through the Codex image endpoints, without starting Codex CLI, an agent, or its plugins.
 
 > **Endpoint:** The request contract is confirmed against [OpenAI Codex source](./docs/protocol.md#source-mapping). This uses an internal ChatGPT endpoint, not the public OpenAI Images API. Real account access and transparent output have not been verified. The endpoint can change or reject third-party clients. See the [verification guide](./docs/verification.md) for the remaining live checks.
 
 ## ✨ Features
 
 - Generate an image manually or let the model generate one as part of a coding task.
+- Edit up to five local or recent conversation images together with the same tool after you enable uploads.
 - Save the original image to a path you choose, even when Pi resizes the preview.
 
 ## 📦 Install
@@ -57,7 +58,7 @@ The prompt dialog cannot launch an external editor because Pi cannot abort the h
 
 Model access is **enabled by default**. For manual generation only, disable the tool in `/codex-imagegen` → Settings. Existing `toolEnabled: false` settings remain disabled.
 
-Example `codex_imagegen` call:
+To generate a new image, call `codex_imagegen` without references:
 
 ```json
 {
@@ -65,6 +66,23 @@ Example `codex_imagegen` call:
   "path": "assets/fox.png"
 }
 ```
+
+To edit an image, enable **Image uploads** in `/codex-imagegen` → Settings (`"allowImageUploads": true` for headless use). This is **off by default**. Pi's `images.blockImages` also blocks edits. Only the tool can edit images; the manual action generates new ones.
+
+```json
+{
+  "prompt": "Add a red hat to the fox",
+  "referencedImagePaths": ["assets/fox.png"],
+  "path": "assets/fox-hat.png"
+}
+```
+
+Use exactly one reference option for edits:
+
+- `referencedImagePaths`: 1–5 local files in order. Use absolute paths or paths relative to the session working directory.
+- `numLastImagesToInclude`: 1–5 recent images from the current conversation, oldest first. For example, replace the paths above with `"numLastImagesToInclude": 1` to edit the latest attachment or image result. The selected range can include unrelated images. If in doubt, attach the intended images again.
+
+Inputs must be supported static PNG, JPEG or WebP images, at most 32 MiB combined. Missing or invalid inputs stop the edit rather than generating a new image.
 
 Choose a path as you would for Pi's `write`. The filename does not select or convert the image format. See [Security and privacy](#-security-and-privacy) before allowing model access.
 
@@ -86,7 +104,9 @@ Use `transparentBackground` to request transparency. Actual alpha support depend
 
 ## 🔒 Security and privacy
 
-Generation sends the prompt and generation options to `https://chatgpt.com/backend-api/codex/images/generations`, not your conversation history or input files. Pi OAuth supplies the token and account header. Provider denials are not a reason to bypass policy.
+Generation sends the prompt and options to `https://chatgpt.com/backend-api/codex/images/generations`. Edits send those fields and the selected image bytes, including any embedded metadata, to `https://chatgpt.com/backend-api/codex/images/edits`. Neither request adds local paths or conversation text. Pi OAuth supplies the token and account header. Provider denials are not a reason to bypass policy.
+
+Enabling uploads lets the model choose images without a per-call prompt. Local reads follow symlinks and can reach files outside the project. Recent images come from Pi's active session context, not the entire session file, and may be resized previews. Use a local path when original bytes matter.
 
 Output follows Pi's `write` behavior. Existing files are overwritten and symlinks can direct writes outside the project. Parent directories can be created even if generation fails.
 

@@ -24,7 +24,7 @@ afterEach(() => setKeybindings(originalKeys));
 const plain = (rows: readonly string[]) => rows.map(stripVTControlCharacters).join("\n");
 function fixture() {
   const controller = new AbortController();
-  let settings = { toolEnabled: false, transparentBackground: false };
+  let settings = { toolEnabled: false, allowImageUploads: false, transparentBackground: false };
   const owner: ImagegenMenuOwner = {
     signal: controller.signal,
     isCurrent: () => !controller.signal.aborted,
@@ -46,7 +46,7 @@ function fixture() {
   };
 }
 
-it("frames exactly two native settings, sanitizes paths and retains focused rows after resize/invalidation", async () => {
+it("frames all three native settings, sanitizes paths and retains focused rows after resize/invalidation", async () => {
   const roles: string[] = [];
   const tui = createTuiHarness({
     theme: {
@@ -73,7 +73,7 @@ it("frames exactly two native settings, sanitizes paths and retains focused rows
   expect(initial[0]).toBe("─".repeat(100));
   expect(initial.at(-1)).toBe(initial[0]);
   expect(plain(initial)).toMatch(/User scope: \/tmp\/settings.json/);
-  expect(plain(initial)).toMatch(/Tool access[\s\S]*Transparent background/);
+  expect(plain(initial)).toMatch(/Tool access[\s\S]*Transparent background[\s\S]*Image uploads\s+false/);
   expect(plain(initial)).not.toContain("Output directory");
   expect(initial.join("")).not.toContain("\x1b[2J");
   expect(plain(initial)).not.toMatch(/unsafe|Model {2}|Quality {2}|Size {2}|Count {2}|Format {2}/);
@@ -118,7 +118,7 @@ it.each([false, true])("outer list captures viewport input and pages (remapped: 
     await tui.waitForOpen();
     expect(component?.capturesViewportInput).toBe(true);
     tui.send(remapped ? "\u0016" : "\u001b[6~");
-    expect(plain(tui.render())).toContain("→ Transparent background");
+    expect(plain(tui.render())).toContain("→ Image uploads");
     tui.send(remapped ? "\u0002" : "\u001b[5~");
     expect(plain(tui.render())).toContain("→ Tool access");
     tui.press("ctrl+c");
@@ -220,6 +220,7 @@ it("drains accepted saves after Back and rolls back repeated same-field toggles 
 
 it.each([
   { label: "Tool access", patch: { toolEnabled: true }, rows: 24 },
+  { label: "Image uploads", patch: { allowImageUploads: true }, rows: 24 },
   { label: "Transparent background", patch: { transparentBackground: true }, rows: 24 },
   { label: "Transparent background", patch: { transparentBackground: true }, rows: 8 },
 ])("activates $label with native press/release/click before the next frame", async ({ label, patch, rows }) => {

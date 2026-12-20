@@ -41,6 +41,7 @@ afterEach(async () => {
 it("uses the supplied agent directory and loads missing defaults without filesystem changes", async () => {
   const expected = {
     toolEnabled: true,
+    allowImageUploads: false,
     transparentBackground: false,
   };
   expect(defaultSettings()).toEqual(expected);
@@ -102,6 +103,7 @@ it.each([
   "42",
   '{"toolEnabled":"raw-secret"}',
   '{"transparentBackground":1}',
+  '{"allowImageUploads":"true"}',
 ])("warns on invalid loads and protects existing invalid bytes: %s", async (bytes) => {
   await seed(bytes);
   const loaded = await store.load();
@@ -119,6 +121,7 @@ it.each([
 it.each([
   { toolEnabled: "raw-secret" },
   { transparentBackground: null },
+  { allowImageUploads: 1 },
   { toolEnabled: undefined },
   { unknown: "raw-secret" },
 ])("rejects invalid patches without writing or leaking values: %j", async (patch) => {
@@ -147,7 +150,7 @@ it("captures queued patches and orders saves and reloads across the same path", 
   const last = other.save({ transparentBackground: false });
   release.resolve();
   await Promise.all([blocker, first, second, third, last]);
-  expect((await reload).settings).toEqual({ toolEnabled: false, transparentBackground: true });
+  expect((await reload).settings).toEqual({ ...defaultSettings(), toolEnabled: false, transparentBackground: true });
   expect(seen).toEqual([true, false]);
   expect(await document()).toEqual({ toolEnabled: false, transparentBackground: false });
 });

@@ -1,6 +1,8 @@
 import type { ModelRegistry } from "@earendil-works/pi-coding-agent";
 
 export const IMAGE_ENDPOINT = "https://chatgpt.com/backend-api/codex/images/generations";
+export const EDIT_ENDPOINT = "https://chatgpt.com/backend-api/codex/images/edits";
+export const MAX_INPUT_IMAGES = 5;
 export const AUTH_TIMEOUT_MS = 30_000;
 export const REQUEST_TIMEOUT_MS = 300_000;
 export const HEADERS_TIMEOUT_MS = REQUEST_TIMEOUT_MS;
@@ -14,10 +16,15 @@ export type ImageAuthRegistry = Pick<
   "getAll" | "getProvider" | "isUsingOAuth" | "getProviderAuth" | "getProviderAuthStatus"
 >;
 
-type ImageRequest = { prompt: string; transparentBackground: boolean };
+export type ImageRequest = {
+  prompt: string;
+  transparentBackground: boolean;
+  images?: readonly { mimeType: string; data: string }[];
+};
 type RequestOptions = {
   signal: AbortSignal;
   isCurrent?: () => boolean;
+  uploadsAllowed?: () => boolean;
   fetch?: typeof globalThis.fetch;
 };
 
@@ -173,7 +180,11 @@ export async function generateImageRequest(
 
   try {
     checkCurrent();
-    const { prompt, transparentBackground } = request;
+    const { prompt, transparentBackground, images } = request;
+    if (images !== undefined && (!Array.isArray(images) || images.length < 1 || images.length > MAX_INPUT_IMAGES)) {
+      fail("An edit requires 1 to 5 images.");
+    }
+    const references = images?.map(({ mimeType, data }) => ({ image_url: `data:${mimeType};base64,${data}` }));
     if (typeof prompt !== "string" || !prompt.trim() || prompt.length > MAX_PROMPT_CHARS) {
       fail("The image prompt must contain 1 to 32,000 characters and cannot be blank.");
     }
@@ -196,9 +207,10 @@ export async function generateImageRequest(
       fail(AUTH_ERROR);
     const { token, accountId } = accountIdFromToken(resolved.auth.apiKey);
     checkCurrent();
+    if (references && !options.uploadsAllowed?.()) fail("Image uploads are disabled. No image was sent.");
     // There is no public Pi helper for arbitrary HTTP operations. Use runtime fetch;
     // proxy support is runtime-dependent, not Pi's provider/WebSocket proxy handling.
-    const pending = (options.fetch ?? globalThis.fetch)(IMAGE_ENDPOINT, {
+    const pending = (options.fetch ?? globalThis.fetch)(references ? EDIT_ENDPOINT : IMAGE_ENDPOINT, {
       method: "POST",
       redirect: "error",
       signal: controller.signal,
@@ -211,6 +223,7 @@ export async function generateImageRequest(
       },
       body: JSON.stringify({
         prompt,
+        images: references,
         background: transparentBackground ? "transparent" : "opaque",
         model: "gpt-image-2",
         quality: "auto",
