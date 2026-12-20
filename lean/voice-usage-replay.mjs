@@ -1,18 +1,34 @@
-// Node 26.15.1, run from lean/. No hardware, network, or account required.
+// Node 26.15.1, Git and tar. No hardware, network, or account required.
 import assert from "node:assert/strict";
 import cp from "node:child_process";
 import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempDisposableSync, readFileSync } from "node:fs";
 import { registerHooks, syncBuiltinESMExports } from "node:module";
 import { PassThrough } from "node:stream";
 import { mock } from "node:test";
 import { setImmediate as flush } from "node:timers/promises";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { transformSync } from "esbuild";
 
+const run = process.argv[2] ?? "all";
+assert.ok(["all", "voice", "usage"].includes(run));
+
+// The counterexamples predate both fixes. Keep the snapshot under lean/ so
+// Node resolves the same installed dependencies that the manifest checks.
 const repo = new URL("../", import.meta.url);
-const home = fileURLToPath(new URL("./.lake/voice-usage-isolated", import.meta.url));
+const revision = "d99712c8f5f1d1869d6208e3b0a47b35f6acbcf9";
+const archive = cp.execFileSync(
+  "git",
+  ["--no-lazy-fetch", "archive", "--format=tar.gz", revision, "packages/pi-codex-voice", "packages/pi-usage"],
+  { cwd: repo },
+);
+mkdirSync(new URL("./.lake/", import.meta.url), { recursive: true });
+using snapshot = mkdtempDisposableSync(new URL("./.lake/voice-usage-", import.meta.url));
+const sources = pathToFileURL(`${snapshot.path}/`);
+cp.execFileSync("tar", ["-xzf", "-"], { cwd: sources, input: archive });
+
+const home = fileURLToPath(new URL("home", sources));
 process.env.HOME = home;
 process.env.PI_CODING_AGENT_DIR = `${home}/agent`;
 process.env.PATH = "";
@@ -20,9 +36,10 @@ const manifest = readFileSync(new URL("voice-usage.sha256", import.meta.url), "u
 function checkSources() {
   for (const line of manifest.trim().split("\n")) {
     const [hash, file] = line.split("  ");
+    const root = file.startsWith("packages/") ? sources : repo;
     assert.equal(
       createHash("sha256")
-        .update(readFileSync(new URL(file, repo)))
+        .update(readFileSync(new URL(file, root)))
         .digest("hex"),
       hash,
       file,
@@ -30,7 +47,7 @@ function checkSources() {
   }
 }
 checkSources();
-const packages = new URL("packages/", repo);
+const packages = new URL("packages/", sources);
 const hook = registerHooks({
   // Node's strip-only loader cannot compile TypeScript constructor parameter properties.
   load(url, context, next) {
@@ -52,13 +69,11 @@ const hook = registerHooks({
 });
 const denyNetwork = () => assert.fail("Unexpected network request");
 globalThis.fetch = denyNetwork;
-const run = process.argv[2] ?? "all";
-assert.ok(["all", "voice", "usage"].includes(run));
 if (run !== "usage") await voice();
 if (run !== "voice") await usage();
 hook.deregister();
 checkSources();
-console.log("Unchanged source hashes verified before and after replay.");
+console.log(`Verified source hashes for ${revision} and installed Pi files before and after replay.`);
 
 async function voice() {
   assert.equal(process.platform, "darwin", "Use macOS for this replay");

@@ -1,6 +1,6 @@
 # Pi Extensions：四個經證明及重現的反例
 
-起始目錄：`/Users/narumi/src/pi-extensions`。原始碼：`d99712c8f5f1d1869d6208e3b0a47b35f6acbcf9`。所有路徑皆從此目錄算起。下列編號對應本次證明，不是之前 `Verifier.CodexVoice` 的四個案例。
+這四個反例對應修正前的版本 `d99712c8f5f1d1869d6208e3b0a47b35f6acbcf9`，不是目前分支的行為。檔案路徑從儲存庫根目錄算起。下列編號對應本次證明，不是之前 `Verifier.CodexVoice` 的四個案例。
 
 ## 1. 麥克風選單尚未確認時，索引可以已經換成另一個裝置
 
@@ -36,10 +36,10 @@
 
 ## 證據與重跑方式
 
-- 證明：`/Users/narumi/src/pi-extensions/lean/Verifier/VoiceAndUsage.lean`。由 `lean/Verifier.lean` 匯入。四個命題以 `decide +kernel` 檢查，不使用 `native_decide`、佔位證明或新增公理。第一個定理的 `#print axioms` 列出 `propext`、`Classical.choice`、`Quot.sound`；其餘三個無公理依賴。
+- 證明：`lean/Verifier/VoiceAndUsage.lean`。由 `lean/Verifier.lean` 匯入。四個命題以 `decide +kernel` 檢查，不使用 `native_decide`、佔位證明或新增公理。第一個定理的 `#print axioms` 列出 `propext`、`Classical.choice`、`Quot.sound`；其餘三個無公理依賴。
 - Lean 4.37.1（`6be762c4573d467cf3159beda61a8e74cc269a36`），Lake `5.0.0-src+6be762c`。只用工具鏈內建的 Std，`lake-manifest.json` 沒有外部套件。`lake build` 與直接檢查皆通過。
-- 重現：`/Users/narumi/src/pi-extensions/lean/voice-usage-replay.mjs`。macOS arm64、Node.js 26.15.1、Pi 1.10.0、esbuild 0.28.2。使用既有依賴和已建置的工作區前置套件。保留原始入口，以 Node 載入器對應 `.js` 至 `.ts`，用 esbuild 在記憶體轉譯 `pi-usage` 的 TypeScript 參數屬性。未替換選單邏輯、解析器、驗證、查詢流程或顯示計算。用量輸入是模擬的兩個 HTTP JSON 回應；沒有連線、使用真實憑證或改動真實設定。
-- 完整 SHA-256：`/Users/narumi/src/pi-extensions/lean/voice-usage.sha256`。在重現前後逐一檢查 17 個檔案，包括兩個套件的入口、上下游與使用的部分 Pi 執行檔。主要對照如下：
+- 重現：`lean/voice-usage-replay.mjs`。macOS arm64、Node.js 26.15.1、Pi 1.10.0、esbuild 0.28.2。使用既有依賴和已建置的工作區前置套件。保留原始入口，以 Node 載入器對應 `.js` 至 `.ts`，用 esbuild 在記憶體轉譯 `pi-usage` 的 TypeScript 參數屬性。未替換選單邏輯、解析器、驗證、查詢流程或顯示計算。用量輸入是模擬的兩個 HTTP JSON 回應；沒有連線、使用真實憑證或改動真實設定。
+- 完整 SHA-256：`lean/voice-usage.sha256`。腳本在重現前後各核對一次：13 個檔案來自修正前的兩個套件，另 4 個來自目前安裝的 Pi。主要對照如下：
 
 | 代號 | 路徑 | SHA-256 |
 |---|---|---|
@@ -49,16 +49,14 @@
 | F | `packages/pi-usage/src/format.ts` | `d6f2a242f8a8b6926d89691566a2f091d2ee121294002b4859f58207b6636945` |
 | Q | `packages/pi-usage/src/query.ts` | `a5ac5305b7bd24fd420c0e63d899a8239b6b919d5d1457e39e79daa0a821a048` |
 
+從已安裝依賴的儲存庫根目錄執行。重現腳本需要支援 `--no-lazy-fetch` 的 Git、`tar`，以及本機完整的上述版本。若是淺層複製，請先取得該版本。腳本用 `git archive` 將當時的 `pi-codex-voice` 和 `pi-usage` 解壓到 `lean/.lake/` 下的暫存目錄，從那裡載入原始碼，結束時移除該目錄。不需切換分支，也不要用目前分支的套件檔案核對歷史雜湊。
+
 ```sh
-cd /Users/narumi/src/pi-extensions
-shasum -a 256 -c lean/voice-usage.sha256
-cd lean
-lake build
-lake env lean Verifier/VoiceAndUsage.lean
-fnm exec --using=26.15.1 node voice-usage-replay.mjs
+(cd lean && lake build && lake env lean Verifier/VoiceAndUsage.lean)
+fnm exec --using=26.15.1 node lean/voice-usage-replay.mjs
 ```
 
-最後一行也可加 `voice` 或 `usage` 單獨重跑。`voice` 需要 macOS，不需要麥克風。
+最後一行預設重跑全部反例。加上 `voice` 或 `usage` 可單獨重跑。完整重現和 `voice` 需要 macOS，不需要麥克風。其他平台可執行 `fnm exec --using=26.15.1 node lean/voice-usage-replay.mjs usage`。
 
 ## 覆蓋範圍與限制
 
