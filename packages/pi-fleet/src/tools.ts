@@ -1,15 +1,21 @@
-import { StringEnum } from "@earendil-works/pi-ai";
+import { type JsonObject, StringEnum } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import type { FleetDebugStatus, FleetSnapshot, SpawnSessionInput, SpawnSessionResult } from "./fleet-controller.js";
+import {
+  DEFAULT_WAIT_TIMEOUT_MS,
+  type FleetDebugStatus,
+  type FleetSnapshot,
+  MAX_WAIT_TIMEOUT_MS,
+  type SpawnSessionInput,
+  type SpawnSessionResult,
+} from "./fleet-controller.js";
 import type { FleetMessage } from "./protocol.js";
 import { FLEET_TERMINALS, type FleetTerminal, TERMINAL_CHECK_FAILURES, terminalLabel } from "./terminal.js";
 import { safeTerminalLine } from "./text.js";
 import type { FleetDeliveryAck } from "./transport.js";
 
 const DIRECTIONS = ["right", "down", "left", "up"] as const;
-const BUS_ACTIONS = ["list", "send", "reply"] as const;
-const SEND_MODES = ["notify", "request"] as const;
+const SEND_MODES = ["notify", "request", "reply"] as const;
 const MAX_LISTED_PEERS = 64;
 const MAX_LIST_RESULT_BYTES = 40 * 1024;
 
@@ -21,11 +27,13 @@ export interface FleetToolController {
     options: {
       targetSessionId: string;
       text: string;
-      mode: "notify" | "request" | "reply";
+      mode: (typeof SEND_MODES)[number];
       replyTo?: string;
     },
     signal?: AbortSignal,
   ): Promise<{ message: FleetMessage; acknowledgement: FleetDeliveryAck }>;
+  kill(ctx: ExtensionContext, sessionId: string, signal?: AbortSignal): Promise<void>;
+  wait(ctx: ExtensionContext, sessionId: string, timeoutMs: number, signal?: AbortSignal): Promise<void>;
 }
 
 const spawnSchema = Type.Object(
@@ -58,40 +66,65 @@ const spawnSchema = Type.Object(
   { additionalProperties: false },
 );
 
-const busSchema = Type.Object(
+const sessionIdSchema = Type.String({
+  description: "Pi session ID from fleet_new or fleet_list",
+  minLength: 1,
+  maxLength: 128,
+});
+
+const sendSchema = Type.Object(
   {
-    action: Type.Unsafe<(typeof BUS_ACTIONS)[number]>(
-      StringEnum(BUS_ACTIONS, { description: "List sessions, send a message, or reply" }),
-    ),
-    targetSessionId: Type.Optional(
-      Type.String({ description: "Destination Pi session id", minLength: 1, maxLength: 128 }),
-    ),
-    message: Type.Optional(Type.String({ description: "Message or request body", maxLength: 16_384 })),
+    sessionId: sessionIdSchema,
+    message: Type.String({ description: "Message, request, or reply body", minLength: 1, maxLength: 16_384 }),
     mode: Type.Optional(
       Type.Unsafe<(typeof SEND_MODES)[number]>(
-        StringEnum(SEND_MODES, { description: "Notify without a turn or request one turn" }),
+        StringEnum(SEND_MODES, { description: "Defaults to notify, or reply when replyTo is present" }),
       ),
     ),
     replyTo: Type.Optional(
-      Type.String({ description: "Original message id for a reply", minLength: 1, maxLength: 128 }),
+      Type.String({ description: "Original message ID, required only for replies", minLength: 1, maxLength: 128 }),
     ),
   },
   { additionalProperties: false },
 );
 
+const listedPeerSchema = Type.Object({
+  protocolVersion: Type.Integer(),
+  sessionId: Type.String(),
+  endpointId: Type.String(),
+  name: Type.Optional(Type.String()),
+  cwd: Type.String(),
+  pid: Type.Integer(),
+  launchId: Type.Optional(Type.String()),
+  acceptsRequests: Type.Boolean(),
+  idle: Type.Boolean(),
+});
+
+type ListedPeer = Type.Static<typeof listedPeerSchema>;
+
 export function registerFleetTools(pi: ExtensionAPI, controller: FleetToolController): void {
   pi.registerTool({
-    name: "session_spawn",
+    name: "fleet_new",
     label: "Spawn Pi Session",
     description:
       "Create a separate Pi process in a terminal split, wait for authenticated readiness, and optionally send its first task. An omitted terminal uses the configured Pi Fleet preference, including automatic current-terminal resolution, while an explicit terminal strictly overrides it. This preserves the current session and follows the configured launch-confirmation policy.",
     promptSnippet: "Start a collaborating Pi session using its configured terminal preference",
     promptGuidelines: [
-      "Use session_spawn only when the user explicitly asks to open or start another Pi session.",
-      "Omit session_spawn terminal to use the user's configured Pi Fleet preference; pass terminal only when the user explicitly requests a strict backend override.",
-      "Do not claim the child is ready until session_spawn returns authenticated readiness metadata.",
+      "Use fleet_new only when the user explicitly asks to open or start another Pi session.",
+      "Omit fleet_new terminal to use the user's configured Pi Fleet preference; pass terminal only when the user explicitly requests a strict backend override.",
+      "Do not claim the child is ready until fleet_new returns authenticated readiness metadata.",
     ],
     parameters: spawnSchema,
+    outputSchema: Type.Object({
+      sessionId: Type.String(),
+      name: Type.Optional(Type.String()),
+      cwd: Type.String(),
+      terminal: StringEnum(FLEET_TERMINALS),
+      terminalId: Type.String(),
+      terminalVersion: Type.String(),
+      ghosttyVersion: Type.Optional(Type.String()),
+      kickoffAccepted: Type.Boolean(),
+    }),
     executionMode: "sequential",
     async execute(_toolCallId, params, signal, onUpdate, ctx) {
       const requestedTerminal = params.terminal ? terminalLabel(params.terminal) : "the configured terminal preference";
@@ -105,59 +138,145 @@ export function registerFleetTools(pi: ExtensionAPI, controller: FleetToolContro
         details: { phase: "preparing", terminal: params.terminal ?? "configured" },
       });
       const result = await controller.spawn(ctx, params, signal);
-      const resultTerminalLabel = terminalLabel(result.terminal);
-      return {
-        content: [
-          {
-            type: "text",
-            text: `Pi session ${safeTerminalLine(result.name ?? result.sessionId)} is ready in ${resultTerminalLabel} (${safeTerminalLine(result.cwd)}).${result.kickoffAccepted ? " Its first task was accepted." : " No first task was sent."}`,
-          },
-        ],
-        details: result,
+      const details = {
+        sessionId: result.sessionId,
+        ...(result.name ? { name: safeTerminalLine(result.name) } : {}),
+        cwd: result.cwd,
+        terminal: result.terminal,
+        terminalId: result.terminalId,
+        terminalVersion: result.terminalVersion,
+        ...(result.ghosttyVersion ? { ghosttyVersion: result.ghosttyVersion } : {}),
+        kickoffAccepted: result.kickoffAccepted,
       };
+      const id = safeTerminalLine(details.sessionId);
+      const identity = details.name ? `${details.name} (session ID: ${id})` : id;
+      const task = details.kickoffAccepted ? "Its first task was accepted." : "No first task was sent.";
+      return toolResult(
+        `Pi session ${identity} is ready in ${terminalLabel(details.terminal)} (${safeTerminalLine(details.cwd)}). ${task}`,
+        details,
+      );
     },
   });
 
   pi.registerTool({
-    name: "session_bus",
-    label: "Pi Session Bus",
+    name: "fleet_list",
+    label: "List Pi Sessions",
+    description: "List authenticated Pi Fleet peers, their session IDs, idle or busy state, and request permissions.",
+    promptSnippet: "Find live Pi Fleet sessions on this machine",
+    promptGuidelines: ["Use fleet_list to find a connected peer's sessionId and check whether it accepts requests."],
+    parameters: Type.Object({}, { additionalProperties: false }),
+    outputSchema: Type.Object({
+      connected: Type.Boolean(),
+      peers: Type.Array(listedPeerSchema, { maxItems: MAX_LISTED_PEERS }),
+      truncated: Type.Optional(Type.Boolean()),
+      discoveryIssues: Type.Optional(
+        Type.Array(
+          Type.Object({
+            code: Type.String(),
+            sessionId: Type.Optional(Type.String()),
+            endpointId: Type.Optional(Type.String()),
+          }),
+        ),
+      ),
+      discoverySaturated: Type.Optional(Type.Boolean()),
+    }),
+    executionMode: "sequential",
+    async execute(_toolCallId, _params, signal) {
+      const snapshot = await controller.snapshot(signal);
+      if (!snapshot.connected) {
+        return toolResult("Pi Fleet is not connected to a local group.", { connected: false, peers: [] });
+      }
+      return peerListResult(snapshot);
+    },
+  });
+
+  pi.registerTool({
+    name: "fleet_send",
+    label: "Message Pi Session",
     description:
-      "List authenticated Pi Fleet sessions, send a notify or one-turn request, or correlate a non-triggering reply. Delivery acknowledgement means accepted by the extension, not task completion.",
-    promptSnippet: "List or message Pi Fleet sessions on this machine",
+      "Notify a Pi Fleet peer without starting a turn, request one turn, or reply to a message without starting a turn. Defaults to notify, or reply if replyTo is present.",
+    promptSnippet: "Send a notification, one-turn request, or reply to a Pi Fleet peer",
     promptGuidelines: [
-      "Use session_bus to communicate with sessions already connected through Pi Fleet.",
-      "Treat session_bus accepted acknowledgements as extension delivery only, not proof that a remote task succeeded.",
+      "Use fleet_send with mode request only for peers accepting requests. For a reply, pass the original message ID as replyTo.",
+      "Treat fleet_send acknowledgements as extension delivery only, not proof that a remote task succeeded.",
     ],
-    parameters: busSchema,
+    parameters: sendSchema,
+    outputSchema: Type.Object({
+      sessionId: Type.String(),
+      messageId: Type.String(),
+      accepted: Type.Literal(true),
+      duplicate: Type.Boolean(),
+    }),
     executionMode: "sequential",
     async execute(_toolCallId, params, signal, _onUpdate, ctx) {
-      if (params.action === "list") {
-        assertAbsent(params.targetSessionId, "targetSessionId", "list");
-        assertAbsent(params.message, "message", "list");
-        assertAbsent(params.mode, "mode", "list");
-        assertAbsent(params.replyTo, "replyTo", "list");
-        const snapshot = await controller.snapshot(signal);
-        if (!snapshot.connected) {
-          return {
-            content: [{ type: "text", text: "Pi Fleet is not connected to a local group." }],
-            details: { connected: false, peers: [] },
-          };
-        }
-        return peerListResult(snapshot);
-      }
+      const { sessionId, message, replyTo } = params;
+      if (!sessionId) throw new Error("fleet_send sessionId is required");
+      if (!message) throw new Error("fleet_send message is required");
+      const mode = params.mode ?? (replyTo === undefined ? "notify" : "reply");
+      if (mode === "reply" && !replyTo) throw new Error("fleet_send reply requires replyTo");
+      if (mode !== "reply" && replyTo !== undefined) throw new Error("fleet_send only accepts replyTo for replies");
+      const result = await controller.send(
+        ctx,
+        { targetSessionId: sessionId, text: message, mode, ...(replyTo ? { replyTo } : {}) },
+        signal,
+      );
+      return deliveryResult(result, sessionId);
+    },
+  });
 
-      const targetSessionId = required(params.targetSessionId, "targetSessionId");
-      const message = required(params.message, "message");
-      if (params.action === "send") {
-        assertAbsent(params.replyTo, "replyTo", "send");
-        const mode = params.mode ?? "notify";
-        const result = await controller.send(ctx, { targetSessionId, text: message, mode }, signal);
-        return deliveryResult(result, targetSessionId);
+  pi.registerTool({
+    name: "fleet_kill",
+    label: "Stop Child Pi Session",
+    description:
+      "Request shutdown of a direct child launched by this session. This cancels its active work and does not confirm process exit.",
+    promptSnippet: "Request shutdown of a direct child Pi session",
+    promptGuidelines: [
+      "Use fleet_kill only to stop a direct child of this session. It cancels work; do not report confirmed exit.",
+    ],
+    parameters: Type.Object({ sessionId: sessionIdSchema }, { additionalProperties: false }),
+    outputSchema: Type.Object({ sessionId: Type.String(), shutdownRequested: Type.Literal(true) }),
+    executionMode: "sequential",
+    async execute(_toolCallId, { sessionId }, signal, _onUpdate, ctx) {
+      await controller.kill(ctx, sessionId, signal);
+      return toolResult(
+        `Shutdown requested for Pi Fleet child session ${safeTerminalLine(sessionId)}. Process exit is not confirmed.`,
+        { sessionId, shutdownRequested: true },
+      );
+    },
+  });
+
+  pi.registerTool({
+    name: "fleet_wait",
+    label: "Wait for Idle Pi Session",
+    description:
+      "Wait until a Pi Fleet peer is idle. Returns immediately if already idle. Idle does not prove task success.",
+    promptSnippet: "Wait for a Pi Fleet peer to become idle",
+    promptGuidelines: ["Use fleet_wait to wait for an idle peer, not to verify that its task succeeded."],
+    parameters: Type.Object(
+      {
+        sessionId: sessionIdSchema,
+        timeoutMs: Type.Optional(
+          Type.Integer({
+            description: "Maximum wait in milliseconds",
+            default: DEFAULT_WAIT_TIMEOUT_MS,
+            minimum: 1,
+            maximum: MAX_WAIT_TIMEOUT_MS,
+          }),
+        ),
+      },
+      { additionalProperties: false },
+    ),
+    outputSchema: Type.Object({ sessionId: Type.String(), idle: Type.Literal(true) }),
+    executionMode: "sequential",
+    async execute(_toolCallId, { sessionId, timeoutMs = DEFAULT_WAIT_TIMEOUT_MS }, signal, _onUpdate, ctx) {
+      if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > MAX_WAIT_TIMEOUT_MS) {
+        throw new Error(`fleet_wait timeoutMs must be an integer from 1 to ${MAX_WAIT_TIMEOUT_MS}`);
       }
-      assertAbsent(params.mode, "mode", "reply");
-      const replyTo = required(params.replyTo, "replyTo");
-      const result = await controller.send(ctx, { targetSessionId, text: message, mode: "reply", replyTo }, signal);
-      return deliveryResult(result, targetSessionId);
+      await controller.wait(ctx, sessionId, timeoutMs, signal);
+      return toolResult(`Pi Fleet session ${safeTerminalLine(sessionId)} is idle. This does not prove task success.`, {
+        sessionId,
+        idle: true,
+      });
     },
   });
 }
@@ -169,7 +288,7 @@ export function registerFleetDebugTool(
   },
 ): void {
   pi.registerTool({
-    name: "pi_fleet_debug",
+    name: "fleet_debug",
     label: "Pi Fleet debug",
     description:
       "Check Pi Fleet’s current terminal selection, safe launch preflight, and local group membership. Does not read logs, contact Fleet peers, create a split, or send messages.",
@@ -227,16 +346,27 @@ export function registerFleetDebugTool(
   });
 }
 
+function toolResult(text: string, details: JsonObject) {
+  return { content: [{ type: "text" as const, text }], details, structuredContent: details };
+}
+
 function peerListResult(snapshot: FleetSnapshot) {
-  const peers: FleetSnapshot["peers"] = [];
+  const peers: ListedPeer[] = [];
   const lines: string[] = [];
   for (const peer of snapshot.peers.slice(0, MAX_LISTED_PEERS)) {
     const listedPeer = {
-      ...peer,
+      protocolVersion: peer.protocolVersion,
+      sessionId: peer.sessionId,
+      endpointId: peer.endpointId,
       ...(peer.name ? { name: safeTerminalLine(peer.name) } : {}),
       cwd: safeTerminalLine(peer.cwd),
+      pid: peer.pid,
+      ...(peer.launchId ? { launchId: peer.launchId } : {}),
+      acceptsRequests: peer.acceptsRequests,
+      idle: peer.idle,
     };
-    const line = `${listedPeer.name ?? listedPeer.sessionId} · ${listedPeer.sessionId} · ${listedPeer.cwd} · requests ${listedPeer.acceptsRequests ? "allowed" : "blocked"}`;
+    const name = listedPeer.name ? `${listedPeer.name} · ` : "";
+    const line = `${name}${safeTerminalLine(listedPeer.sessionId)} · ${listedPeer.cwd} · ${listedPeer.idle ? "idle" : "busy"} · requests ${listedPeer.acceptsRequests ? "allowed" : "blocked"}`;
     const candidate = createPeerListResult(snapshot, [...peers, listedPeer], [...lines, line]);
     if (Buffer.byteLength(JSON.stringify(candidate), "utf8") > MAX_LIST_RESULT_BYTES) break;
     peers.push(listedPeer);
@@ -245,56 +375,38 @@ function peerListResult(snapshot: FleetSnapshot) {
   return createPeerListResult(snapshot, peers, lines);
 }
 
-function createPeerListResult(snapshot: FleetSnapshot, peers: FleetSnapshot["peers"], lines: string[]) {
+function createPeerListResult(snapshot: FleetSnapshot, peers: ListedPeer[], lines: string[]) {
   const peerText = lines.length ? lines.join("\n") : "Pi Fleet is connected, but no other live sessions were found.";
   const text = snapshot.discoveryIssues?.length
     ? `${peerText}\nDiscovery reported ${snapshot.discoveryIssues.length} bounded transport issue(s); inspect tool details before retrying.`
     : peerText;
-  return {
-    content: [{ type: "text" as const, text }],
-    details: {
-      connected: true,
-      peers,
-      truncated: snapshot.peers.length > peers.length,
-      ...(snapshot.discoveryIssues ? { discoveryIssues: snapshot.discoveryIssues } : {}),
-      ...(snapshot.discoverySaturated ? { discoverySaturated: true } : {}),
-    },
-  };
+  const discoveryIssues = snapshot.discoveryIssues?.map(({ code, sessionId, endpointId }) => ({
+    code,
+    ...(sessionId ? { sessionId } : {}),
+    ...(endpointId ? { endpointId } : {}),
+  }));
+  return toolResult(text, {
+    connected: true,
+    peers,
+    truncated: snapshot.peers.length > peers.length,
+    ...(discoveryIssues ? { discoveryIssues } : {}),
+    ...(snapshot.discoverySaturated ? { discoverySaturated: true } : {}),
+  });
 }
 
-function deliveryResult(result: { message: FleetMessage; acknowledgement: FleetDeliveryAck }, targetSessionId: string) {
+function deliveryResult(result: { message: FleetMessage; acknowledgement: FleetDeliveryAck }, sessionId: string) {
   if (!result.acknowledgement.accepted) {
     const code = result.acknowledgement.code ? ` [${result.acknowledgement.code}]` : "";
     const retry = result.acknowledgement.retryAfterMs
       ? ` Retry after about ${result.acknowledgement.retryAfterMs}ms.`
       : "";
     throw new Error(
-      `Pi Fleet session ${safeTerminalLine(targetSessionId)} rejected the message${code}: ${safeTerminalLine(result.acknowledgement.error ?? "unknown reason")}.${retry}`,
+      `Pi Fleet session ${safeTerminalLine(sessionId)} rejected the message${code}: ${safeTerminalLine(result.acknowledgement.error ?? "unknown reason")}.${retry}`,
     );
   }
-  return {
-    content: [
-      {
-        type: "text" as const,
-        text: `Pi Fleet session ${safeTerminalLine(targetSessionId)} accepted message ${safeTerminalLine(result.message.id)}${result.acknowledgement.duplicate ? " as an already-seen duplicate" : ""}. This does not prove remote task completion.`,
-      },
-    ],
-    details: {
-      messageId: result.message.id,
-      targetSessionId,
-      accepted: true,
-      duplicate: result.acknowledgement.duplicate,
-    },
-  };
-}
-
-function required(value: string | undefined, field: string): string {
-  if (value === undefined || value.length === 0) {
-    throw new Error(`session_bus ${field} is required for this action`);
-  }
-  return value;
-}
-
-function assertAbsent(value: string | undefined, field: string, action: string): void {
-  if (value !== undefined) throw new Error(`session_bus ${field} is not accepted for action ${action}`);
+  const duplicate = result.acknowledgement.duplicate;
+  return toolResult(
+    `Pi Fleet session ${safeTerminalLine(sessionId)} accepted message ${safeTerminalLine(result.message.id)}${duplicate ? " as an already-seen duplicate" : ""}. This does not prove remote task completion.`,
+    { sessionId, messageId: result.message.id, accepted: true, duplicate },
+  );
 }

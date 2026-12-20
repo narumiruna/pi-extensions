@@ -29,7 +29,8 @@ const connected: FleetMenuState = {
   invite: `pifleet:v1:${"A".repeat(43)}`,
   acceptsRequests: false,
   self: {
-    protocolVersion: 2,
+    protocolVersion: 3,
+    idle: true,
     sessionId: "self",
     endpointId: "a".repeat(24),
     name: "Main",
@@ -39,7 +40,8 @@ const connected: FleetMenuState = {
   },
   peers: [
     {
-      protocolVersion: 2,
+      protocolVersion: 3,
+      idle: true,
       sessionId: "peer",
       endpointId: "b".repeat(24),
       name: "Peer",

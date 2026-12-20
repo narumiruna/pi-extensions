@@ -14,12 +14,15 @@ function dependencies(): FleetControllerDependencies {
       start: async () => undefined,
       stop: async () => undefined,
       listPeers: async () => [],
+      getLaunchId: async () => assert.fail("unexpected launch lookup"),
+      waitForIdle: async () => assert.fail("unexpected wait"),
+      requestShutdown: async () => assert.fail("unexpected shutdown"),
       send: async () => ({ accepted: true, duplicate: false }),
       setAcceptsRequests: (value) => {
         options.peer.acceptsRequests = value;
       },
       get peerDescription() {
-        return { ...options.peer, endpointId: "a".repeat(24) };
+        return { ...options.peer, idle: true, endpointId: "a".repeat(24) };
       },
       endpointManifest: {
         directory: "/tmp/pi-fleet-test",
@@ -79,7 +82,7 @@ test("extension registers its command, tools, renderer, and lifecycle without fa
   assert.ok(mock.commands.get("fleet"));
   assert.deepEqual(
     mock.tools.map(({ name }) => name),
-    ["session_spawn", "session_bus"],
+    ["fleet_new", "fleet_list", "fleet_send", "fleet_kill", "fleet_wait"],
   );
   assert.ok(mock.messageRenderers.get("pi-fleet-message"));
   assert.equal(menuLoads, 0);
@@ -178,7 +181,7 @@ test.for(["json", "print"] as const)("saved Debug mode stays unavailable in %s m
   await emit(mock, "session_start", { reason: "startup" }, ctx);
   await emit(mock, "session_shutdown", { reason: "quit" }, ctx);
   assert.deepEqual(records(), []);
-  assert.ok(!mock.tools.some(({ name }) => name === "pi_fleet_debug"));
+  assert.ok(!mock.tools.some(({ name }) => name === "fleet_debug"));
 });
 
 test.skipIf(process.getuid === undefined)(

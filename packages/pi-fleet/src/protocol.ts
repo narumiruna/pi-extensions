@@ -1,7 +1,7 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { TextDecoder } from "node:util";
 
-export const FLEET_PROTOCOL_VERSION = 2;
+export const FLEET_PROTOCOL_VERSION = 3;
 export const INVITE_PREFIX = "pifleet:v1:";
 export const MAX_FRAME_BYTES = 32 * 1024;
 export const MAX_MESSAGE_BYTES = 16 * 1024;
@@ -10,8 +10,8 @@ export const DEFAULT_MESSAGE_TTL_MS = 2 * 60_000;
 export const MAX_MESSAGE_LIFETIME_MS = 5 * 60_000;
 
 const GROUP_DOMAIN = "pi-fleet/group/v1\0";
-const FRAME_MAC_DOMAIN = "pi-fleet/frame/v2\0";
-const MANIFEST_MAC_DOMAIN = "pi-fleet/manifest/v2\0";
+const FRAME_MAC_DOMAIN = "pi-fleet/frame/v3\0";
+const MANIFEST_MAC_DOMAIN = "pi-fleet/manifest/v3\0";
 const SAFE_ID = /^[A-Za-z0-9_-]{1,128}$/u;
 const GROUP_ID = /^[a-f0-9]{32}$/u;
 const ENDPOINT_ID = /^[a-f0-9]{24}$/u;
@@ -56,9 +56,10 @@ export interface FleetPeerDescription {
   pid: number;
   launchId?: string;
   acceptsRequests: boolean;
+  idle: boolean;
 }
 
-export type FleetLocalPeerDescription = Omit<FleetPeerDescription, "endpointId">;
+export type FleetLocalPeerDescription = Omit<FleetPeerDescription, "endpointId" | "idle">;
 
 export type FleetAckStatus = "accepted" | "duplicate" | "rejected" | "busy";
 
@@ -75,6 +76,7 @@ export interface FleetAckPayload {
 
 export type FleetPayload =
   | { kind: "describe" }
+  | { kind: "shutdown"; launchId: string }
   | { kind: "description"; peer: FleetPeerDescription }
   | { kind: "message"; message: FleetMessage; kickoffCapability?: string }
   | FleetAckPayload;
@@ -117,6 +119,7 @@ export interface VerifyFrameOptions {
   now?: number;
   maxClockSkewMs?: number;
   replay?: ReplayWindow;
+  shutdownKey?: Uint8Array;
 }
 
 export function createGroup(secret: Uint8Array = randomBytes(32)): FleetGroup {
@@ -176,7 +179,9 @@ export function verifySignedFrame(value: unknown, secret: Uint8Array, options: V
     throw new Error("Pi Fleet frame expired outside the accepted clock window");
   }
   const { mac, ...unsigned } = frame;
-  const expected = keyedMac(FRAME_MAC_DOMAIN, unsigned, secret);
+  const key = frame.payload.kind === "shutdown" ? options.shutdownKey : secret;
+  if (!key) throw new Error("Pi Fleet shutdown is not authorized");
+  const expected = keyedMac(FRAME_MAC_DOMAIN, unsigned, key);
   if (!safeMacEqual(mac, expected)) throw new Error("Pi Fleet frame authentication failed");
   const replayKey = [frame.senderSessionId, frame.senderEndpointId, frame.requestId, frame.nonce].join(":");
   if (options.replay && !options.replay.accept(replayKey, now)) {
@@ -449,7 +454,7 @@ export function validatePeerDescription(value: unknown): FleetPeerDescription {
   if (!isRecord(value)) throw new Error("Pi Fleet peer description is invalid");
   assertExactKeys(
     value,
-    ["acceptsRequests", "cwd", "endpointId", "launchId", "name", "pid", "protocolVersion", "sessionId"],
+    ["acceptsRequests", "cwd", "endpointId", "idle", "launchId", "name", "pid", "protocolVersion", "sessionId"],
     "peer description",
   );
   if (value.protocolVersion !== FLEET_PROTOCOL_VERSION) {
@@ -463,6 +468,7 @@ export function validatePeerDescription(value: unknown): FleetPeerDescription {
   const pid = finiteInteger(value.pid, "peer process id");
   if (pid < 1) throw new Error("Pi Fleet peer process id is invalid");
   const launchId = optionalId(value.launchId, "peer launch id");
+  if (typeof value.idle !== "boolean") throw new Error("Pi Fleet peer idle state is invalid");
   if (typeof value.acceptsRequests !== "boolean") {
     throw new Error("Pi Fleet peer request policy is invalid");
   }
@@ -475,6 +481,7 @@ export function validatePeerDescription(value: unknown): FleetPeerDescription {
     pid,
     ...(launchId ? { launchId } : {}),
     acceptsRequests: value.acceptsRequests,
+    idle: value.idle,
   };
 }
 
@@ -552,6 +559,10 @@ function validatePayload(value: unknown): FleetPayload {
   if (value.kind === "describe") {
     assertExactKeys(value, ["kind"], "describe payload");
     return { kind: "describe" };
+  }
+  if (value.kind === "shutdown") {
+    assertExactKeys(value, ["kind", "launchId"], "shutdown payload");
+    return { kind: "shutdown", launchId: requiredId(value.launchId, "launch id") };
   }
   if (value.kind === "description") {
     assertExactKeys(value, ["kind", "peer"], "description payload");

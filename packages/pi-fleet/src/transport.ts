@@ -3,6 +3,8 @@ import { constants } from "node:fs";
 import { chmod, lstat, open, opendir, rm } from "node:fs/promises";
 import { createServer, type Server, type Socket } from "node:net";
 import { basename, dirname, join, resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import type { FleetChildControl } from "./launch-envelope.js";
 import {
   createSignedEndpointManifest,
   createSignedFrame,
@@ -61,6 +63,8 @@ const FRAME_REPLAY_CAPACITY = 2_048;
 const FRAME_REPLAY_TTL_MS = 2 * 60_000;
 const MAX_REQUESTS_PER_MINUTE = 60;
 const MAX_TOTAL_REQUESTS_PER_MINUTE = 240;
+const INITIAL_WAIT_POLL_MS = 100;
+const MAX_WAIT_POLL_MS = 1_500;
 const RATE_WINDOW_MS = 60_000;
 const SAFE_SESSION_ID = /^[A-Za-z0-9_-]{1,128}$/u;
 
@@ -73,6 +77,8 @@ export interface FleetTransportOptions {
   discoveryDeadlineMs?: number;
   discoveryProbeTimeoutMs?: number;
   kickoffCapability?: string;
+  isIdle?(): boolean;
+  parent?: { sessionId: string; shutdownKey: Buffer; onShutdown(): boolean };
   onMessage(message: FleetMessage, signal: AbortSignal): Promise<void> | void;
   seenMessageIds?: readonly string[];
   kickoffConsumed?: boolean;
@@ -118,6 +124,10 @@ interface ManifestRecord {
   socketPath: string;
   raw: string;
   socketIdentity?: { dev: bigint; ino: bigint };
+}
+
+interface ResolvedTarget extends ManifestRecord {
+  retryAfterMs?: number;
 }
 
 interface ManifestReadResult {
@@ -174,7 +184,7 @@ export class FleetTransport {
       throw new Error("Pi Fleet local protocol version is invalid");
     }
     const endpointId = options.endpointId ?? randomEndpointId();
-    this.peer = validatePeerDescription({ ...options.peer, endpointId });
+    this.peer = validatePeerDescription({ ...options.peer, endpointId, idle: true });
     if (
       (options.kickoffCapability !== undefined && !SAFE_SESSION_ID.test(options.kickoffCapability)) ||
       Boolean(this.peer.launchId) !== Boolean(options.kickoffCapability)
@@ -193,11 +203,11 @@ export class FleetTransport {
   }
 
   get peerDescription(): FleetPeerDescription {
-    return { ...this.peer };
+    return { ...this.peer, idle: this.options.isIdle?.() ?? true };
   }
 
   get endpointManifest(): (EndpointPaths & { peer: FleetPeerDescription }) | undefined {
-    return this.paths ? { ...this.paths, peer: { ...this.peer } } : undefined;
+    return this.paths ? { ...this.paths, peer: this.peerDescription } : undefined;
   }
 
   async start(signal?: AbortSignal): Promise<void> {
@@ -314,17 +324,80 @@ export class FleetTransport {
     return (await this.discover(signal, deadlineMs)).peers;
   }
 
+  async waitForIdle(targetSessionId: string, signal?: AbortSignal): Promise<void> {
+    await this.pollPeer(targetSessionId, "idle", signal);
+  }
+
+  async getLaunchId(targetSessionId: string, signal?: AbortSignal): Promise<string | undefined> {
+    return (await this.pollPeer(targetSessionId, "launch", signal)).launchId;
+  }
+
+  private async pollPeer(
+    targetSessionId: string,
+    purpose: "idle" | "launch",
+    signal?: AbortSignal,
+  ): Promise<FleetPeerDescription> {
+    const operation = combineSignals(signal, this.lifecycle.signal);
+    const record = await this.resolveTarget(targetSessionId, operation);
+    let interval = INITIAL_WAIT_POLL_MS;
+    let delay = record.retryAfterMs;
+    let retried = false;
+    while (true) {
+      if (delay) {
+        if (purpose === "launch" && (retried || delay > RATE_WINDOW_MS)) {
+          throw new Error(`Pi Fleet child lookup is rate-limited. Retry in ${delay}ms.`);
+        }
+        await sleep(delay, undefined, { signal: operation });
+        retried = true;
+      }
+      const { payload } = await this.request(record, { kind: "describe" }, operation);
+      if (payload.kind === "description") {
+        assertDescriptionMatchesManifest(payload.peer, record);
+        if (purpose === "launch" || payload.peer.idle) return payload.peer;
+        delay = interval;
+      } else if (isRateLimited(payload)) {
+        delay = payload.retryAfterMs ?? interval;
+      } else {
+        throw new Error("Pi Fleet peer could not report its state");
+      }
+      interval = Math.min(MAX_WAIT_POLL_MS, interval * 2);
+    }
+  }
+
+  async requestShutdown(targetSessionId: string, child: FleetChildControl, signal?: AbortSignal): Promise<void> {
+    const operation = combineSignals(signal, this.lifecycle.signal);
+    const record = await this.resolveTarget(targetSessionId, operation);
+    const { payload } = await this.request(
+      record,
+      { kind: "shutdown", launchId: child.launchId },
+      operation,
+      undefined,
+      child.shutdownKey,
+    );
+    if (payload.kind !== "ack" || payload.status !== "accepted") {
+      throw new Error("Pi Fleet child did not accept shutdown");
+    }
+  }
+
+  private async resolveTarget(targetSessionId: string, signal?: AbortSignal): Promise<ResolvedTarget> {
+    this.assertStarted();
+    throwIfAborted(signal, "Pi Fleet request aborted");
+    if (!SAFE_SESSION_ID.test(targetSessionId)) throw new Error("Pi Fleet target session id is invalid");
+    const { records } = await this.readManifests(signal);
+    throwIfAborted(signal, "Pi Fleet request aborted");
+    const candidates = records.filter(({ manifest }) => manifest.sessionId === targetSessionId);
+    const record =
+      candidates.length <= 1 ? candidates[0] : await this.resolveUniqueTarget(targetSessionId, candidates, signal);
+    if (!record) throw new Error(`Pi Fleet session ${targetSessionId} is unavailable`);
+    return record;
+  }
+
   async send(
     targetSessionId: string,
     value: FleetMessage,
     signal?: AbortSignal,
     authorization?: FleetSendAuthorization,
   ): Promise<FleetDeliveryAck> {
-    this.assertStarted();
-    throwIfAborted(signal, "Pi Fleet message send aborted");
-    if (!SAFE_SESSION_ID.test(targetSessionId)) {
-      throw new Error("Pi Fleet target session id is invalid");
-    }
     const message = validateMessage(value);
     validateMessageTiming(message, this.now());
     if (message.fromSessionId !== this.peer.sessionId) {
@@ -339,15 +412,7 @@ export class FleetTransport {
     if (authorization && !SAFE_SESSION_ID.test(authorization.kickoffCapability)) {
       throw new Error("Pi Fleet kickoff authorization is invalid");
     }
-    const manifestResult = await this.readManifests(signal);
-    throwIfAborted(signal, "Pi Fleet message send aborted");
-    const candidates = manifestResult.records.filter(({ manifest }) => manifest.sessionId === targetSessionId);
-    if (candidates.length === 0) {
-      throw new Error(`Pi Fleet session ${targetSessionId} is unavailable`);
-    }
-    const record =
-      candidates.length === 1 ? candidates[0] : await this.resolveUniqueTarget(targetSessionId, candidates, signal);
-    if (!record) throw new Error(`Pi Fleet session ${targetSessionId} is unavailable`);
+    const record = await this.resolveTarget(targetSessionId, signal);
     let response: SignedFleetFrame;
     try {
       response = await this.request(
@@ -466,7 +531,22 @@ export class FleetTransport {
         expectedTargetEndpointId: this.peer.endpointId,
         now,
         replay: this.frameReplay,
+        shutdownKey: this.options.parent?.shutdownKey,
       });
+      if (frame.payload.kind === "shutdown") {
+        const parent = this.options.parent;
+        if (!parent || frame.senderSessionId !== parent.sessionId || frame.payload.launchId !== this.peer.launchId) {
+          throw new Error("Pi Fleet shutdown does not match this launch");
+        }
+        const accepted = parent.onShutdown();
+        await this.respond(
+          socket,
+          frame,
+          accepted ? { kind: "ack", status: "accepted" } : { kind: "ack", status: "busy", code: "target_busy" },
+          parent.shutdownKey,
+        );
+        return;
+      }
       const totalAccepted = this.totalRateLimiter.accept("all", now);
       const senderAccepted = this.senderRateLimiter.accept(frame.senderSessionId, now);
       if (!totalAccepted || !senderAccepted) {
@@ -484,7 +564,7 @@ export class FleetTransport {
         return;
       }
       if (frame.payload.kind === "describe") {
-        await this.respond(socket, frame, { kind: "description", peer: this.peer });
+        await this.respond(socket, frame, { kind: "description", peer: this.peerDescription });
         return;
       }
       if (frame.payload.kind !== "message") throw new Error("Unsupported Pi Fleet request payload");
@@ -583,6 +663,7 @@ export class FleetTransport {
     socket: Socket,
     request: SignedFleetFrame,
     payload: SignedFleetFrame["payload"],
+    secret = this.options.group.secret,
   ): Promise<void> {
     const response = createSignedFrame(
       {
@@ -596,7 +677,7 @@ export class FleetTransport {
         nonce: randomId("nonce"),
         payload,
       },
-      this.options.group.secret,
+      secret,
     );
     await writeFrame(socket, response);
     socket.end();
@@ -652,6 +733,7 @@ export class FleetTransport {
     payload: SignedFleetFrame["payload"],
     signal?: AbortSignal,
     timeoutMs = this.options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS,
+    secret = this.options.group.secret,
   ): Promise<SignedFleetFrame> {
     throwIfAborted(signal, "Pi Fleet request aborted");
     const requestId = randomId("req");
@@ -667,11 +749,11 @@ export class FleetTransport {
         nonce: randomId("nonce"),
         payload,
       },
-      this.options.group.secret,
+      secret,
     );
     const value = await requestFrame(record.socketPath, frame, signal, timeoutMs);
     throwIfAborted(signal, "Pi Fleet request aborted");
-    const response = verifySignedFrame(value, this.options.group.secret, {
+    const response = verifySignedFrame(value, secret, {
       expectedGroupId: this.options.group.id,
       expectedTargetSessionId: this.peer.sessionId,
       expectedTargetEndpointId: this.peer.endpointId,
@@ -692,8 +774,8 @@ export class FleetTransport {
     targetSessionId: string,
     candidates: ManifestRecord[],
     signal?: AbortSignal,
-  ): Promise<ManifestRecord | undefined> {
-    const live: ManifestRecord[] = [];
+  ): Promise<ResolvedTarget | undefined> {
+    const live: ResolvedTarget[] = [];
     await Promise.all(
       candidates.map(async (record) => {
         try {
@@ -703,9 +785,13 @@ export class FleetTransport {
             signal,
             this.options.discoveryProbeTimeoutMs ?? DEFAULT_DISCOVERY_PROBE_TIMEOUT_MS,
           );
-          if (response.payload.kind !== "description") return;
-          assertDescriptionMatchesManifest(response.payload.peer, record);
-          live.push(record);
+          const { payload } = response;
+          if (isRateLimited(payload)) {
+            live.push({ ...record, retryAfterMs: payload.retryAfterMs ?? INITIAL_WAIT_POLL_MS });
+          } else if (payload.kind === "description") {
+            assertDescriptionMatchesManifest(payload.peer, record);
+            live.push(record);
+          }
         } catch (error) {
           if (isAbortError(error)) throw error;
           if (isDeadEndpointError(error)) await this.removeStaleRecord(record);
@@ -756,6 +842,10 @@ export class FleetTransport {
     this.ownsEndpointFiles = false;
     this.paths = undefined;
   }
+}
+
+function isRateLimited(payload: SignedFleetFrame["payload"]): payload is FleetAckPayload & { code: "rate_limited" } {
+  return payload.kind === "ack" && payload.status === "busy" && payload.code === "rate_limited";
 }
 
 async function assertEndpointPathsAvailable(paths: EndpointPaths): Promise<void> {

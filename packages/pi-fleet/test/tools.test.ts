@@ -1,28 +1,52 @@
 import assert from "node:assert/strict";
+import type { TSchema } from "typebox";
+import { Value } from "typebox/value";
 import { test } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
 import type { FleetSnapshot, SpawnSessionResult } from "../src/fleet-controller.js";
 import { type FleetToolController, registerFleetTools } from "../src/tools.js";
+import type { FleetDeliveryAck } from "../src/transport.js";
 
-function stubController(overrides: Partial<FleetToolController> = {}) {
+type RegisteredTool = {
+  name: string;
+  parameters: {
+    properties: Record<string, { enum?: string[]; default?: number; minimum?: number; maximum?: number }>;
+    required?: string[];
+    additionalProperties: boolean;
+  };
+  outputSchema: TSchema;
+  execute(...args: unknown[]): Promise<{
+    content: Array<{ text: string }>;
+    details: unknown;
+    structuredContent: unknown;
+  }>;
+};
+
+function setup(overrides: Partial<FleetToolController> = {}, mode = "tui") {
+  const mock = createMockPi();
+  const { ctx } = createMockContext({ mode, hasUI: true });
+  const { signal } = new AbortController();
   const calls: unknown[] = [];
   const snapshot: FleetSnapshot = {
     connected: true,
+    invite: "pifleet:v1:secret",
+    groupId: "private-group",
     acceptsRequests: false,
     peers: [
       {
-        protocolVersion: 2,
+        protocolVersion: 3,
         sessionId: "peer-1",
         endpointId: "b".repeat(24),
         name: "Peer One",
         cwd: "/tmp/peer",
         pid: 123,
         acceptsRequests: true,
+        idle: true,
       },
     ],
   };
   const spawnResult: SpawnSessionResult = {
-    sessionId: "child",
+    sessionId: "child-42",
     name: "Child",
     cwd: "/tmp/child",
     terminal: "tmux",
@@ -30,13 +54,18 @@ function stubController(overrides: Partial<FleetToolController> = {}) {
     terminalVersion: "3.4",
     kickoffAccepted: true,
   };
+  const acknowledgement: FleetDeliveryAck = { accepted: true, duplicate: false };
   const controller: FleetToolController = {
     spawn: async (_ctx, input) => {
       calls.push({ kind: "spawn", input });
       return spawnResult;
     },
-    snapshot: async () => snapshot,
-    send: async (_ctx, input) => {
+    snapshot: async (requestSignal) => {
+      assert.equal(requestSignal, signal);
+      return snapshot;
+    },
+    send: async (_ctx, input, requestSignal) => {
+      assert.equal(requestSignal, signal);
       calls.push({ kind: "send", input });
       const issuedAt = Date.now();
       return {
@@ -50,276 +79,251 @@ function stubController(overrides: Partial<FleetToolController> = {}) {
           expiresAt: issuedAt + 120_000,
           ...(input.replyTo ? { replyTo: input.replyTo } : {}),
         },
-        acknowledgement: { accepted: true, duplicate: false },
+        acknowledgement,
       };
+    },
+    kill: async (ctx, sessionId, signal) => {
+      calls.push({ kind: "kill", ctx, sessionId, signal });
+    },
+    wait: async (ctx, sessionId, timeoutMs, signal) => {
+      calls.push({ kind: "wait", ctx, sessionId, timeoutMs, signal });
     },
     ...overrides,
   };
-  return { controller, calls, snapshot, spawnResult };
+  registerFleetTools(mock.pi, controller);
+  const tools = mock.tools as RegisteredTool[];
+  async function execute(name: string, params: object) {
+    const tool = tools.find((tool) => tool.name === name);
+    assert.ok(tool, `Missing tool: ${name}`);
+    const result = await tool.execute(`call-${name}`, params, signal, undefined, ctx);
+    assert.deepEqual(result.structuredContent, result.details);
+    assert.equal(Value.Check(tool.outputSchema, result.structuredContent), true, `${name} output schema`);
+    return result;
+  }
+  return { tools, execute, ctx, signal, calls, snapshot, spawnResult, acknowledgement };
 }
 
-test("registers separate spawn and bus tools with focused schemas", () => {
-  const mock = createMockPi();
-  const { controller } = stubController();
-  registerFleetTools(mock.pi, controller);
+test("registers the five fleet tools in order with focused input and output schemas", () => {
+  const { tools } = setup();
   assert.deepEqual(
-    mock.tools.map((tool) => tool.name),
-    ["session_spawn", "session_bus"],
+    tools.map((tool) => tool.name),
+    ["fleet_new", "fleet_list", "fleet_send", "fleet_kill", "fleet_wait"],
   );
-  const spawn = mock.tools[0] as {
-    parameters: { properties?: Record<string, { enum?: string[] }> };
-  };
-  const bus = mock.tools[1] as { parameters: { properties?: Record<string, unknown> } };
-  assert.deepEqual(Object.keys(spawn.parameters.properties ?? {}).sort(), [
-    "cwd",
-    "direction",
-    "name",
-    "task",
-    "terminal",
-  ]);
-  assert.deepEqual(spawn.parameters.properties?.terminal?.enum, ["tmux", "ghostty", "zellij", "herdr", "rex"]);
-  assert.deepEqual(Object.keys(bus.parameters.properties ?? {}).sort(), [
-    "action",
-    "message",
-    "mode",
-    "replyTo",
-    "targetSessionId",
-  ]);
+  for (const tool of tools) {
+    assert.equal(tool.parameters.additionalProperties, false);
+    assert.ok(tool.outputSchema);
+  }
+  const [spawn, list, send, kill, wait] = tools.map((tool) => tool.parameters);
+  assert.deepEqual(Object.keys(spawn.properties).sort(), ["cwd", "direction", "name", "task", "terminal"]);
+  assert.deepEqual(spawn.properties.terminal.enum, ["tmux", "ghostty", "zellij", "herdr", "rex"]);
+  assert.deepEqual(Object.keys(list.properties), []);
+  assert.deepEqual(Object.keys(send.properties).sort(), ["message", "mode", "replyTo", "sessionId"]);
+  assert.deepEqual(send.required, ["sessionId", "message"]);
+  assert.deepEqual(send.properties.mode.enum, ["notify", "request", "reply"]);
+  assert.deepEqual(Object.keys(kill.properties), ["sessionId"]);
+  assert.deepEqual(kill.required, ["sessionId"]);
+  assert.deepEqual(Object.keys(wait.properties), ["sessionId", "timeoutMs"]);
+  assert.deepEqual(wait.required, ["sessionId"]);
+  assert.equal(wait.properties.timeoutMs.default, 300_000);
+  assert.equal(wait.properties.timeoutMs.minimum, 1);
+  assert.equal(wait.properties.timeoutMs.maximum, 3_600_000);
 });
 
-test("session_spawn delegates launch input and returns readiness without secrets", async () => {
-  const mock = createMockPi();
-  const { controller, calls } = stubController();
-  registerFleetTools(mock.pi, controller);
-  const tool = mock.tools.find(({ name }) => name === "session_spawn") as {
-    execute(...args: unknown[]): Promise<{ content: Array<{ text: string }>; details: unknown }>;
-  };
-  const context = createMockContext({ mode: "tui", hasUI: true });
-  const result = await tool.execute(
-    "call-1",
-    { direction: "down", task: "check tests", name: "Child", cwd: "/tmp/child" },
-    undefined,
-    undefined,
-    context.ctx,
-  );
-  assert.deepEqual(calls, [
-    {
-      kind: "spawn",
-      input: { direction: "down", task: "check tests", name: "Child", cwd: "/tmp/child" },
-    },
-  ]);
-  assert.match(result.content[0]?.text ?? "", /child.*ready.*tmux/iu);
+test("fleet_new delegates launch input and reports the named child's ID without secrets", async () => {
+  const { execute, calls, spawnResult } = setup();
+  const input = { direction: "down", task: "check tests", name: "Child", cwd: "/tmp/child" };
+  const result = await execute("fleet_new", input);
+  assert.deepEqual(calls, [{ kind: "spawn", input }]);
+  assert.match(result.content[0].text, /Child.*child-42.*ready.*tmux.*first task was accepted/u);
+  assert.deepEqual(result.details, spawnResult);
   assert.equal(JSON.stringify(result).includes("pifleet:v1"), false);
 });
 
-test("session_spawn forwards an explicit Ghostty override", async () => {
-  const mock = createMockPi();
-  const ghosttyResult: SpawnSessionResult = {
-    sessionId: "ghostty-child",
-    cwd: "/tmp/child",
-    terminal: "ghostty",
-    terminalId: "terminal-child",
-    terminalVersion: "1.3.1",
-    ghosttyVersion: "1.3.1",
-    kickoffAccepted: false,
+test("fleet_new keeps the exact child directory but sanitizes terminal text", async () => {
+  const { execute, spawnResult } = setup();
+  spawnResult.cwd = "/tmp/project\u0007 ";
+  const result = await execute("fleet_new", { cwd: spawnResult.cwd });
+  assert.deepEqual(result.details, spawnResult);
+  assert.match(result.content[0].text, /\(\/tmp\/project\)/u);
+});
+
+test.each([
+  { terminal: "ghostty", direction: "right", version: "1.3.1", label: "Ghostty" },
+  { terminal: "zellij", direction: "left", version: "0.44.3", label: "Zellij" },
+] as const)(
+  "fleet_new forwards and labels an explicit $terminal override",
+  async ({ terminal, direction, version, label }) => {
+    const { execute, calls, spawnResult } = setup({}, "rpc");
+    delete spawnResult.name;
+    spawnResult.terminal = terminal;
+    spawnResult.terminalVersion = version;
+    if (terminal === "ghostty") spawnResult.ghosttyVersion = version;
+    spawnResult.kickoffAccepted = false;
+    const result = await execute("fleet_new", { terminal, direction });
+    assert.deepEqual(calls, [{ kind: "spawn", input: { terminal, direction } }]);
+    assert.ok(result.content[0].text.includes(`child-42 is ready in ${label}`));
+    assert.match(result.content[0].text, /No first task was sent/u);
+    assert.deepEqual(result.details, spawnResult);
+  },
+);
+
+test("fleet_list shows idle and busy peers, sanitizes display fields, and omits group secrets", async () => {
+  const { execute, snapshot } = setup();
+  const busy = {
+    ...snapshot.peers[0],
+    sessionId: "peer-2",
+    name: "Peer\nTwo\u001b",
+    cwd: "/tmp/second\u0007",
+    acceptsRequests: false,
+    idle: false,
   };
-  const { controller, calls } = stubController({
-    spawn: async (_ctx, input) => {
-      calls.push({ kind: "spawn", input });
-      return ghosttyResult;
-    },
+  snapshot.peers.push(busy);
+  const result = await execute("fleet_list", {});
+  assert.match(result.content[0].text, /Peer One.*peer-1.*idle.*requests allowed/u);
+  assert.match(result.content[0].text, /Peer Two.*peer-2.*busy.*requests blocked/u);
+  assert.deepEqual(result.details, {
+    connected: true,
+    peers: [snapshot.peers[0], { ...busy, name: "Peer Two", cwd: "/tmp/second" }],
+    truncated: false,
   });
-  registerFleetTools(mock.pi, controller);
-  const tool = mock.tools.find(({ name }) => name === "session_spawn") as {
-    execute(...args: unknown[]): Promise<{ content: Array<{ text: string }>; details: unknown }>;
-  };
-  const context = createMockContext({ mode: "rpc", hasUI: true });
-  const result = await tool.execute(
-    "call-ghostty",
-    { terminal: "ghostty", direction: "right" },
-    undefined,
-    undefined,
-    context.ctx,
-  );
-  assert.deepEqual(calls, [{ kind: "spawn", input: { terminal: "ghostty", direction: "right" } }]);
-  assert.match(result.content[0]?.text ?? "", /ready.*Ghostty/iu);
+  assert.doesNotMatch(JSON.stringify(result), /pifleet:v1|private-group/u);
 });
 
-test("session_spawn forwards and labels an explicit Zellij override", async () => {
-  const mock = createMockPi();
-  const zellijResult: SpawnSessionResult = {
-    sessionId: "zellij-child",
-    cwd: "/tmp/child",
-    terminal: "zellij",
-    terminalId: "terminal_42",
-    terminalVersion: "0.44.3",
-    kickoffAccepted: false,
-  };
-  const { controller, calls } = stubController({
-    spawn: async (_ctx, input) => {
-      calls.push({ kind: "spawn", input });
-      return zellijResult;
-    },
+test("fleet_list distinguishes a disconnected session from an empty group with discovery issues", async () => {
+  const { execute, snapshot } = setup();
+  snapshot.connected = false;
+  const disconnected = await execute("fleet_list", {});
+  assert.match(disconnected.content[0].text, /not connected/u);
+  assert.deepEqual(disconnected.details, { connected: false, peers: [] });
+
+  snapshot.connected = true;
+  snapshot.peers = [];
+  snapshot.discoveryIssues = [{ code: "peer_unreachable", sessionId: "peer-1", endpointId: "b".repeat(24) }];
+  snapshot.discoverySaturated = true;
+  const result = await execute("fleet_list", {});
+  assert.match(result.content[0].text, /no other live sessions/u);
+  assert.match(result.content[0].text, /transport issue/u);
+  assert.deepEqual(result.details, {
+    connected: true,
+    peers: [],
+    truncated: false,
+    discoveryIssues: snapshot.discoveryIssues,
+    discoverySaturated: true,
   });
-  registerFleetTools(mock.pi, controller);
-  const tool = mock.tools.find(({ name }) => name === "session_spawn") as {
-    execute(...args: unknown[]): Promise<{ content: Array<{ text: string }>; details: unknown }>;
-  };
-  const context = createMockContext({ mode: "rpc", hasUI: true });
-  const result = await tool.execute(
-    "call-zellij",
-    { terminal: "zellij", direction: "left" },
-    undefined,
-    undefined,
-    context.ctx,
-  );
-  assert.deepEqual(calls, [{ kind: "spawn", input: { terminal: "zellij", direction: "left" } }]);
-  assert.match(result.content[0]?.text ?? "", /ready.*Zellij/iu);
+  assert.doesNotMatch(JSON.stringify(result), /pifleet:v1|private-group/u);
 });
 
-test("session_bus lists peers, sends requests, and correlates replies", async () => {
-  const mock = createMockPi();
-  const { controller, calls } = stubController();
-  registerFleetTools(mock.pi, controller);
-  const tool = mock.tools.find(({ name }) => name === "session_bus") as {
-    execute(...args: unknown[]): Promise<{ content: Array<{ text: string }>; details: unknown }>;
-  };
-  const context = createMockContext({ mode: "tui", hasUI: true });
-  const listed = await tool.execute("call-list", { action: "list" }, undefined, undefined, context.ctx);
-  assert.match(listed.content[0]?.text ?? "", /Peer One/u);
-  await tool.execute(
-    "call-send",
-    { action: "send", targetSessionId: "peer-1", mode: "request", message: "review" },
-    undefined,
-    undefined,
-    context.ctx,
-  );
-  await tool.execute(
-    "call-reply",
-    {
-      action: "reply",
-      targetSessionId: "peer-1",
-      replyTo: "msg_original_1234",
-      message: "done",
-    },
-    undefined,
-    undefined,
-    context.ctx,
-  );
-  assert.deepEqual(calls.slice(0), [
-    {
-      kind: "send",
-      input: { targetSessionId: "peer-1", text: "review", mode: "request" },
-    },
-    {
-      kind: "send",
-      input: {
-        targetSessionId: "peer-1",
-        text: "done",
-        mode: "reply",
-        replyTo: "msg_original_1234",
-      },
-    },
-  ]);
-});
-
-test("session_bus bounds aggregate peer text and details by UTF-8 bytes", async () => {
-  const mock = createMockPi();
-  const peers: FleetSnapshot["peers"] = Array.from({ length: 64 }, (_, index) => ({
-    protocolVersion: 2,
+test("fleet_list bounds the combined text, details, and structured content by UTF-8 bytes", async () => {
+  const { execute, snapshot } = setup();
+  snapshot.peers = Array.from({ length: 64 }, (_, index) => ({
+    protocolVersion: 3,
     sessionId: `peer-${index}`,
     endpointId: index.toString(16).padStart(24, "0"),
     name: `Peer ${index} ${"名".repeat(60)}`,
     cwd: `/${"界".repeat(1_365)}`,
     pid: index + 1,
     acceptsRequests: false,
+    idle: false,
   }));
-  const { controller } = stubController({
-    snapshot: async () => ({ connected: true, acceptsRequests: false, peers }),
-  });
-  registerFleetTools(mock.pi, controller);
-  const tool = mock.tools.find(({ name }) => name === "session_bus") as {
-    execute(...args: unknown[]): Promise<{
-      content: Array<{ text: string }>;
-      details: { peers: FleetSnapshot["peers"]; truncated: boolean };
-    }>;
-  };
-  const context = createMockContext({ mode: "tui", hasUI: true });
-  const result = await tool.execute("call-list-bounded", { action: "list" }, undefined, undefined, context.ctx);
-  assert.equal(Buffer.byteLength(JSON.stringify(result), "utf8") <= 40 * 1024, true);
-  assert.equal(result.details.peers.length < peers.length, true);
-  assert.equal(result.details.truncated, true);
-  assert.equal(
-    result.details.peers.every((peer) => result.content[0]?.text.includes(peer.sessionId)),
-    true,
-  );
+  const result = await execute("fleet_list", {});
+  const { peers, truncated } = result.details as { peers: FleetSnapshot["peers"]; truncated: boolean };
+  assert.ok(Buffer.byteLength(JSON.stringify(result), "utf8") <= 40 * 1024);
+  assert.ok(peers.length > 0 && peers.length < snapshot.peers.length);
+  assert.equal(truncated, true);
+  assert.ok(peers.every((peer) => result.content[0].text.includes(peer.sessionId)));
 });
 
-test("session_bus exposes bounded discovery diagnostics without transport secrets", async () => {
-  const mock = createMockPi();
-  const { controller } = stubController({
-    snapshot: async () => ({
-      connected: true,
-      acceptsRequests: false,
-      peers: [],
-      discoveryIssues: [{ code: "peer_unreachable", sessionId: "peer-1", endpointId: "b".repeat(24) }],
-    }),
-  });
-  registerFleetTools(mock.pi, controller);
-  const tool = mock.tools.find(({ name }) => name === "session_bus") as {
-    execute(...args: unknown[]): Promise<{ content: Array<{ text: string }>; details: unknown }>;
-  };
-  const context = createMockContext({ mode: "tui", hasUI: true });
-  const result = await tool.execute("call-list-diagnostics", { action: "list" }, undefined, undefined, context.ctx);
-  assert.match(result.content[0]?.text ?? "", /transport issue/u);
-  assert.equal(JSON.stringify(result.details).includes("peer_unreachable"), true);
-  assert.equal(JSON.stringify(result).includes("pifleet:v1"), false);
+test("fleet_send defaults to notify, supports requests, and correlates implicit and explicit replies", async () => {
+  const { execute, calls, acknowledgement } = setup();
+  const sessionId = "peer-1";
+  const replyTo = "msg_original_1234";
+  const result = await execute("fleet_send", { sessionId, message: "status" });
+  assert.match(result.content[0].text, /accepted message.*does not prove remote task completion/u);
+  assert.deepEqual(result.details, { sessionId, messageId: "msg_1234567890", accepted: true, duplicate: false });
+  await execute("fleet_send", { sessionId, message: "review", mode: "request" });
+  await execute("fleet_send", { sessionId, message: "done", replyTo });
+  acknowledgement.duplicate = true;
+  const duplicate = await execute("fleet_send", { sessionId, message: "done", mode: "reply", replyTo });
+  assert.match(duplicate.content[0].text, /duplicate/u);
+  assert.deepEqual(duplicate.details, { sessionId, messageId: "msg_1234567890", accepted: true, duplicate: true });
+  assert.deepEqual(calls, [
+    { kind: "send", input: { targetSessionId: sessionId, text: "status", mode: "notify" } },
+    { kind: "send", input: { targetSessionId: sessionId, text: "review", mode: "request" } },
+    { kind: "send", input: { targetSessionId: sessionId, text: "done", mode: "reply", replyTo } },
+    { kind: "send", input: { targetSessionId: sessionId, text: "done", mode: "reply", replyTo } },
+  ]);
 });
 
-test("session_bus throws on invalid action fields and rejected acknowledgement", async () => {
-  const mock = createMockPi();
-  const rawAckError = "Target session\u001b]0;owned\u0007 does not allow agent requests\r";
-  const { controller } = stubController({
-    send: async () => ({
-      message: {
-        id: "msg_1234567890",
-        fromSessionId: "self",
-        toSessionId: "peer-1",
-        mode: "request",
-        text: "review",
-        issuedAt: Date.now(),
-        expiresAt: Date.now() + 120_000,
-      },
-      acknowledgement: {
-        accepted: false,
-        duplicate: false,
-        error: rawAckError,
-      },
-    }),
-  });
-  registerFleetTools(mock.pi, controller);
-  const tool = mock.tools.find(({ name }) => name === "session_bus") as {
-    execute(...args: unknown[]): Promise<unknown>;
-  };
-  const context = createMockContext({ mode: "tui", hasUI: true });
+test("fleet_send rejects missing fields and inconsistent reply modes before sending", async () => {
+  const { execute, calls } = setup();
+  const input = { sessionId: "peer-1", message: "review" };
+  await assert.rejects(execute("fleet_send", { message: "missing id" }), /sessionId/u);
+  await assert.rejects(execute("fleet_send", { ...input, message: "" }), /message/u);
+  await assert.rejects(execute("fleet_send", { ...input, mode: "reply" }), /replyTo/u);
+  await assert.rejects(execute("fleet_send", { ...input, replyTo: "" }), /replyTo/u);
+  for (const mode of ["notify", "request"]) {
+    await assert.rejects(execute("fleet_send", { ...input, mode, replyTo: "msg_original_1234" }), /replyTo/u);
+  }
+  assert.deepEqual(calls, []);
+});
+
+test("fleet_send reports rejected acknowledgements without terminal controls", async () => {
+  const { execute, acknowledgement } = setup();
+  acknowledgement.accepted = false;
+  acknowledgement.error = "Target session\u001b]0;owned\u0007 does not allow agent requests\r";
+  acknowledgement.code = "requests_disabled";
   await assert.rejects(
-    tool.execute(
-      "call-send",
-      { action: "send", targetSessionId: "peer-1", mode: "request", message: "review" },
-      undefined,
-      undefined,
-      context.ctx,
-    ),
+    execute("fleet_send", { sessionId: "peer-1", mode: "request", message: "review" }),
     (error: unknown) =>
       error instanceof Error &&
-      /does not allow agent requests/u.test(error.message) &&
+      /requests_disabled.*does not allow agent requests/u.test(error.message) &&
       !error.message.includes("\u001b") &&
       !error.message.includes("\u0007") &&
       !error.message.includes("\r"),
   );
-  assert.equal(rawAckError.includes("\u001b"), true);
-  await assert.rejects(
-    tool.execute("call-reply", { action: "reply", message: "missing ids" }, undefined, undefined, context.ctx),
-    /targetSessionId/u,
-  );
+});
+
+test("fleet_kill delegates a direct child shutdown request without claiming process exit", async () => {
+  const { execute, ctx, signal, calls } = setup();
+  const sessionId = "child-42";
+  const result = await execute("fleet_kill", { sessionId });
+  assert.deepEqual(calls, [{ kind: "kill", ctx, sessionId, signal }]);
+  assert.match(result.content[0].text, /Shutdown requested.*child-42.*exit is not confirmed/u);
+  assert.deepEqual(result.details, { sessionId, shutdownRequested: true });
+});
+
+test("fleet_wait passes the default and explicit timeout bounds and reports idle without implying success", async () => {
+  const { execute, ctx, signal, calls } = setup();
+  const sessionId = "peer-1";
+  const result = await execute("fleet_wait", { sessionId });
+  assert.match(result.content[0].text, /peer-1 is idle.*does not prove task success/u);
+  assert.deepEqual(result.details, { sessionId, idle: true });
+  await execute("fleet_wait", { sessionId, timeoutMs: 1 });
+  await execute("fleet_wait", { sessionId, timeoutMs: 3_600_000 });
+  assert.deepEqual(calls, [
+    { kind: "wait", ctx, sessionId, timeoutMs: 300_000, signal },
+    { kind: "wait", ctx, sessionId, timeoutMs: 1, signal },
+    { kind: "wait", ctx, sessionId, timeoutMs: 3_600_000, signal },
+  ]);
+});
+
+test("fleet_wait rejects non-integer and out-of-range timeouts", async () => {
+  const { execute, calls } = setup();
+  for (const timeoutMs of [0, 1.5, 3_600_001]) {
+    await assert.rejects(execute("fleet_wait", { sessionId: "peer-1", timeoutMs }), /timeoutMs/u);
+  }
+  assert.deepEqual(calls, []);
+});
+
+test("fleet_kill and fleet_wait propagate controller failures", async () => {
+  const { execute } = setup({
+    kill: async () => {
+      throw new Error("Not a direct child");
+    },
+    wait: async () => {
+      throw new Error("Timed out");
+    },
+  });
+  await assert.rejects(execute("fleet_kill", { sessionId: "unrelated" }), /Not a direct child/u);
+  await assert.rejects(execute("fleet_wait", { sessionId: "peer-1" }), /Timed out/u);
 });

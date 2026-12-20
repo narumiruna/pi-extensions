@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import { chmod, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createConnection, createServer, type Server, type Socket } from "node:net";
 import { join } from "node:path";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 import {
   createGroup,
   createSignedEndpointManifest,
   DEFAULT_MESSAGE_TTL_MS,
+  FixedWindowRateLimiter,
   FLEET_PROTOCOL_VERSION,
   type FleetGroup,
   type FleetMessage,
@@ -187,6 +188,159 @@ posixTest("launch kickoff is accepted once only for the matching launch id", asy
   });
 });
 
+posixTest("shutdown requires the private key, parent session, and matching launch", async () => {
+  await fixture(async (baseDirectory) => {
+    const group = createGroup();
+    const parent = createTransport(group, baseDirectory, "parent");
+    const other = createTransport(group, baseDirectory, "other");
+    const control = { launchId: "launch_child", shutdownKey: Buffer.alloc(32, 19) };
+    let ready = false;
+    let shutdowns = 0;
+    const child = new FleetTransport({
+      group,
+      baseDirectory,
+      peer: {
+        protocolVersion: FLEET_PROTOCOL_VERSION,
+        sessionId: "child",
+        cwd: baseDirectory,
+        pid: process.pid,
+        acceptsRequests: false,
+        launchId: control.launchId,
+      },
+      kickoffCapability: "kickoff",
+      parent: {
+        sessionId: "parent",
+        shutdownKey: control.shutdownKey,
+        onShutdown: () => {
+          if (!ready) return false;
+          shutdowns++;
+          return true;
+        },
+      },
+      onMessage: () => assert.fail("shutdown is not an agent message"),
+    });
+    const peers = [child, parent, other];
+    try {
+      await Promise.all(peers.map((peer) => peer.start()));
+      const listed = await other.listPeers();
+      assert.ok(!JSON.stringify(listed).includes("shutdownKey"));
+      await assert.rejects(parent.requestShutdown("child", { ...control, shutdownKey: group.secret }));
+      await assert.rejects(other.requestShutdown("child", control));
+      await assert.rejects(parent.requestShutdown("child", { ...control, launchId: "another_launch" }));
+      await assert.rejects(parent.requestShutdown("other", { ...control, shutdownKey: group.secret }));
+      await assert.rejects(parent.requestShutdown("child", control), /did not accept shutdown/u);
+      assert.equal(shutdowns, 0);
+      ready = true;
+      await parent.requestShutdown("child", control);
+      assert.equal(shutdowns, 1);
+    } finally {
+      await Promise.all(peers.map((peer) => peer.stop()));
+    }
+  });
+});
+
+posixTest("waiting polls only the selected live endpoint and cancels on group leave", async () => {
+  await fixture(async (baseDirectory) => {
+    const group = createGroup();
+    const source = createTransport(group, baseDirectory, "source");
+    let idle = false;
+    let probes = 0;
+    const firstProbe = Promise.withResolvers<void>();
+    const nextProbe = Promise.withResolvers<void>();
+    const target = new FleetTransport({
+      group,
+      baseDirectory,
+      peer: {
+        protocolVersion: FLEET_PROTOCOL_VERSION,
+        sessionId: "target",
+        cwd: baseDirectory,
+        pid: process.pid,
+        acceptsRequests: false,
+      },
+      isIdle: () => {
+        probes++;
+        if (probes === 1) firstProbe.resolve();
+        if (probes === 3) nextProbe.resolve();
+        return idle;
+      },
+      onMessage: () => assert.fail("waiting must not initiate a turn"),
+    });
+    try {
+      await Promise.all([source.start(), target.start()]);
+      const waiting = source.waitForIdle("target");
+      await firstProbe.promise;
+      idle = true;
+      await waiting;
+      assert.equal(probes, 2);
+      idle = false;
+      const cancelled = assert.rejects(source.waitForIdle("target"), { name: "AbortError" });
+      await nextProbe.promise;
+      await source.stop();
+      await cancelled;
+    } finally {
+      await Promise.all([source.stop(), target.stop()]);
+    }
+  });
+});
+
+posixTest.each([false, true])("idle probes respect retry delay and deadline (stale manifest: %s)", async (stale) => {
+  await fixture(async (baseDirectory) => {
+    const group = createGroup();
+    const source = createTransport(group, baseDirectory, "source");
+    const target = createTransport(group, baseDirectory, "target");
+    const accept = vi.spyOn(FixedWindowRateLimiter.prototype, "accept");
+    const retryAfter = vi.spyOn(FixedWindowRateLimiter.prototype, "retryAfterMs");
+    try {
+      await Promise.all([source.start(), target.start()]);
+      const directory = source.endpointManifest?.directory;
+      assert.ok(directory);
+      if (stale) await publishStaleManifest(directory, group, "target");
+      accept.mockReturnValueOnce(false);
+      retryAfter.mockReturnValueOnce(150);
+      const started = performance.now();
+      await source.waitForIdle("target", AbortSignal.timeout(2_000));
+      assert.ok(performance.now() - started >= 145);
+      assert.equal(retryAfter.mock.calls.length, 1);
+
+      if (stale) await publishStaleManifest(directory, group, "target");
+      accept.mockReturnValueOnce(false);
+      retryAfter.mockReturnValueOnce(60_000);
+      await assert.rejects(source.waitForIdle("target", AbortSignal.timeout(100)), { name: "AbortError" });
+      assert.equal(retryAfter.mock.calls.length, 2);
+    } finally {
+      accept.mockRestore();
+      retryAfter.mockRestore();
+      await Promise.all([source.stop(), target.stop()]);
+    }
+  });
+});
+
+posixTest("late launch lookup retries one rate limit and reports repeated limits separately", async () => {
+  await fixture(async (baseDirectory) => {
+    const group = createGroup();
+    const source = createTransport(group, baseDirectory, "parent");
+    const child = createTransport(group, baseDirectory, "child", undefined, {
+      launchId: "launch_late",
+      kickoffCapability: "kickoff",
+    });
+    const accept = vi.spyOn(FixedWindowRateLimiter.prototype, "accept");
+    const retryAfter = vi.spyOn(FixedWindowRateLimiter.prototype, "retryAfterMs").mockReturnValue(10);
+    try {
+      await Promise.all([source.start(), child.start()]);
+      accept.mockReturnValueOnce(false);
+      assert.equal(await source.getLaunchId("child"), "launch_late");
+      accept.mockReturnValue(false);
+      await assert.rejects(source.getLaunchId("child"), /rate.limited/u);
+      retryAfter.mockReturnValue(60_000);
+      await assert.rejects(source.getLaunchId("child", AbortSignal.timeout(100)), { name: "AbortError" });
+    } finally {
+      accept.mockRestore();
+      retryAfter.mockRestore();
+      await Promise.all([source.stop(), child.stop()]);
+    }
+  });
+});
+
 posixTest("failed delivery can be retried without becoming a false duplicate", async () => {
   await fixture(async (baseDirectory) => {
     const group = createGroup(Buffer.alloc(32, 12));
@@ -295,21 +449,7 @@ posixTest("a stale authenticated manifest is removed only after a failed probe",
     await transport.start();
     const endpoint = transport.endpointManifest;
     assert.ok(endpoint);
-    const stalePaths = createEndpointPaths(endpoint.directory, "a".repeat(24));
-    await publishManifest(
-      stalePaths.manifestPath,
-      createSignedEndpointManifest(
-        {
-          groupId: group.id,
-          endpointId: stalePaths.endpointId,
-          sessionId: "stale",
-          socketName: `${stalePaths.endpointId}.sock`,
-          pid: 999999,
-          publishedAt: Date.now(),
-        },
-        group.secret,
-      ),
-    );
+    const stalePaths = await publishStaleManifest(endpoint.directory, group, "stale");
     assert.deepEqual(await transport.listPeers(), []);
     await assert.rejects(readFile(stalePaths.manifestPath, "utf8"));
     await transport.stop();
@@ -445,7 +585,16 @@ posixTest("duplicate live session identities are omitted and cannot be targeted 
       source.send("same-session", fleetMessage("msg_conflict_12345", "conflict-source", "same-session")),
       /conflicting live endpoints/u,
     );
-    await Promise.all([source.stop(), first.stop(), second.stop()]);
+    const accept = vi.spyOn(FixedWindowRateLimiter.prototype, "accept").mockReturnValueOnce(false);
+    try {
+      await assert.rejects(
+        source.waitForIdle("same-session", AbortSignal.timeout(1_000)),
+        /conflicting live endpoints/u,
+      );
+    } finally {
+      accept.mockRestore();
+      await Promise.all([source.stop(), first.stop(), second.stop()]);
+    }
   });
 });
 
@@ -576,6 +725,25 @@ posixTest("aborted discovery and sends stop promptly", async () => {
     await transport.stop();
   });
 });
+
+async function publishStaleManifest(directory: string, group: FleetGroup, sessionId: string) {
+  const paths = createEndpointPaths(directory, "a".repeat(24));
+  await publishManifest(
+    paths.manifestPath,
+    createSignedEndpointManifest(
+      {
+        groupId: group.id,
+        endpointId: paths.endpointId,
+        sessionId,
+        socketName: `${paths.endpointId}.sock`,
+        pid: 999999,
+        publishedAt: Date.now(),
+      },
+      group.secret,
+    ),
+  );
+  return paths;
+}
 
 async function createBlackhole(
   directory: string,

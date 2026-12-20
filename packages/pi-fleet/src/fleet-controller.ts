@@ -8,7 +8,13 @@ import type {
   SessionStartEvent,
 } from "@earendil-works/pi-coding-agent";
 import { createFleetDebugLog, type FleetDebugFields, type FleetDebugLog, recordedAckCode } from "./debug-log.js";
-import { consumeLaunchEnvelope, type FleetLaunchEnvelope, launchEnvelopeEnvironment } from "./launch-envelope.js";
+import {
+  consumeLaunchEnvelope,
+  type FleetChildControl,
+  type FleetLaunchAuthorization,
+  type FleetLaunchEnvelope,
+  launchEnvelopeEnvironment,
+} from "./launch-envelope.js";
 import type { TerminalDiagnosis } from "./launch-runtime.js";
 import type { PiLauncher } from "./launcher.js";
 import type { PiInvocation } from "./pi-invocation.js";
@@ -25,7 +31,7 @@ import {
   MAX_MESSAGE_BYTES,
   parseInvite,
 } from "./protocol.js";
-import { putReloadHandoff, takeReloadHandoff } from "./reload-handoff.js";
+import { type PendingChild, putReloadHandoff, takeReloadHandoff } from "./reload-handoff.js";
 import { FLEET_MESSAGE_TYPE, type FleetMessageDetails } from "./renderer.js";
 import {
   createInMemoryFleetSettingsRuntime,
@@ -52,6 +58,9 @@ import {
   type FleetTransportOptions,
 } from "./transport.js";
 
+export const DEFAULT_WAIT_TIMEOUT_MS = 300_000;
+export const MAX_WAIT_TIMEOUT_MS = 3_600_000;
+
 const STATUS_KEY = "fleet";
 const DEFAULT_POLL_INTERVAL_MS = 100;
 const RELOAD_HANDOFF_TTL_MS = 30_000;
@@ -67,6 +76,9 @@ export interface FleetTransportPort {
     signal?: AbortSignal,
     authorization?: FleetSendAuthorization,
   ): Promise<FleetDeliveryAck>;
+  getLaunchId(targetSessionId: string, signal?: AbortSignal): Promise<string | undefined>;
+  waitForIdle(targetSessionId: string, signal?: AbortSignal): Promise<void>;
+  requestShutdown(targetSessionId: string, child: FleetChildControl, signal?: AbortSignal): Promise<void>;
   setAcceptsRequests(value: boolean): void;
   readonly peerDescription: FleetPeerDescription;
   readonly endpointManifest:
@@ -151,8 +163,9 @@ interface Membership {
   group: FleetGroup;
   invite: string;
   acceptsRequests: boolean;
-  launchId?: string;
-  kickoffCapability?: string;
+  launch?: FleetLaunchAuthorization;
+  children: Map<string, FleetChildControl>;
+  pendingChildren: Map<string, PendingChild>;
   kickoffConsumed: boolean;
   transport: FleetTransportPort;
   rollbackLaunch?: object;
@@ -173,6 +186,9 @@ function defaultFleetSessionDependencies(): FleetSessionDependencies {
 
 export class FleetController {
   private generation = 0;
+  private readonly deferredTurns = new Set<string>();
+  private preparingTurn = false;
+  private deferredIdleSince?: number;
   private activeSessionManager: object | undefined;
   private activeContext: ExtensionContext | undefined;
   private controller = new AbortController();
@@ -196,6 +212,9 @@ export class FleetController {
     }
     this.generation += 1;
     this.controller = new AbortController();
+    this.deferredTurns.clear();
+    this.preparingTurn = false;
+    this.deferredIdleSince = undefined;
     this.activeSessionManager = ctx.sessionManager;
     this.activeContext = ctx;
     const owner = ctx.sessionManager;
@@ -254,9 +273,10 @@ export class FleetController {
           envelope?.acceptsRequests ?? handoff?.acceptsRequests ?? false,
           ctx,
           this.controller.signal,
-          envelope?.launchId ?? handoff?.launchId,
-          envelope?.kickoffCapability ?? handoff?.kickoffCapability,
+          envelope ?? handoff?.launch,
           handoff?.kickoffConsumed ?? false,
+          handoff?.children,
+          handoff?.pendingChildren,
         ),
       );
     } catch (error) {
@@ -271,14 +291,43 @@ export class FleetController {
     }
   }
 
+  beforeAgentStart(ctx: ExtensionContext, details?: unknown): void {
+    if (!this.isCurrent(ctx) || !this.deferredTurns.size) return;
+    if (isRecord(details) && isRecord(details.message) && typeof details.message.id === "string") {
+      this.deferredTurns.delete(details.message.id);
+    }
+    this.preparingTurn = this.deferredTurns.size > 0;
+  }
+
+  agentStart(ctx: ExtensionContext): void {
+    if (!this.isCurrent(ctx)) return;
+    this.preparingTurn = false;
+    this.deferredIdleSince = undefined;
+  }
+
+  private isIdle(ctx: ExtensionContext): boolean {
+    if (!ctx.isIdle() || ctx.hasPendingMessages()) {
+      this.deferredIdleSince = undefined;
+      return false;
+    }
+    if (!this.deferredTurns.size) return true;
+    const now = this.deps.now();
+    this.deferredIdleSince ??= now;
+    if (!this.preparingTurn && now - this.deferredIdleSince < DEFAULT_MESSAGE_TTL_MS) return false;
+    this.deferredTurns.clear();
+    this.preparingTurn = false;
+    return true;
+  }
+
   async sessionShutdown(event: Pick<SessionShutdownEvent, "reason">, ctx: ExtensionContext): Promise<void> {
     if (ctx.sessionManager !== this.activeSessionManager) return;
     if (event.reason === "reload" && this.membership) {
       putReloadHandoff(ctx.sessionManager, {
         invite: this.membership.invite,
         acceptsRequests: this.membership.acceptsRequests,
-        ...(this.membership.launchId ? { launchId: this.membership.launchId } : {}),
-        ...(this.membership.kickoffCapability ? { kickoffCapability: this.membership.kickoffCapability } : {}),
+        launch: this.membership.launch,
+        children: this.membership.children,
+        pendingChildren: this.membership.pendingChildren,
         kickoffConsumed: this.membership.kickoffConsumed,
         expiresAt: this.deps.now() + RELOAD_HANDOFF_TTL_MS,
       });
@@ -423,6 +472,7 @@ export class FleetController {
     ) {
       throw staleError();
     }
+    rememberLateChildren(membership, discovery.peers);
     return {
       connected: true,
       groupId: membership.group.id,
@@ -487,6 +537,59 @@ export class FleetController {
     return { message, acknowledgement };
   }
 
+  async wait(
+    ctx: ExtensionContext,
+    sessionId: string,
+    timeoutMs = DEFAULT_WAIT_TIMEOUT_MS,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    this.assertCurrentContext(ctx);
+    if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > MAX_WAIT_TIMEOUT_MS) {
+      throw new Error(`fleet_wait timeoutMs must be an integer from 1 to ${MAX_WAIT_TIMEOUT_MS}`);
+    }
+    if (sessionId === ctx.sessionManager.getSessionId()) throw new Error("Cannot wait for the current session");
+    const membership = this.membership;
+    if (!membership) throw new Error("Pi Fleet is not connected");
+    const deadline = AbortSignal.timeout(timeoutMs);
+    const operation = combineSignals(signal, this.controller.signal, deadline);
+    try {
+      await this.track(membership.transport.waitForIdle(sessionId, operation));
+      operation.throwIfAborted();
+      if (this.membership !== membership) throw staleError();
+    } catch (error) {
+      if (deadline.aborted) throw new Error(`fleet_wait timed out after ${timeoutMs}ms`);
+      throw error;
+    }
+  }
+
+  async kill(ctx: ExtensionContext, sessionId: string, signal?: AbortSignal): Promise<void> {
+    this.assertCurrentContext(ctx);
+    const membership = this.membership;
+    const operation = combineSignals(signal, this.controller.signal);
+    const notChild = "fleet_kill can only stop a child launched by this session in the current group";
+    if (!membership || sessionId === ctx.sessionManager.getSessionId()) throw new Error(notChild);
+    let child = membership.children.get(sessionId);
+    if (!child && membership.pendingChildren.size > 0) {
+      child = await this.findLateChild(membership, sessionId, operation);
+    }
+    if (!child) throw new Error(notChild);
+    await this.track(membership.transport.requestShutdown(sessionId, child, operation));
+    if (membership.children.get(sessionId) === child) membership.children.delete(sessionId);
+    if (membership.pendingChildren.get(child.launchId) === child) membership.pendingChildren.delete(child.launchId);
+  }
+
+  private async findLateChild(membership: Membership, sessionId: string, signal: AbortSignal) {
+    for (const pending of membership.pendingChildren.values()) {
+      if (pending.sessionId === sessionId) return pending;
+    }
+    const launchId = await this.track(membership.transport.getLaunchId(sessionId, signal));
+    if (signal.aborted || this.membership !== membership) throw staleError();
+    if (!launchId) return;
+    const pending = membership.pendingChildren.get(launchId);
+    if (pending) pending.sessionId = sessionId;
+    return pending;
+  }
+
   spawn(ctx: ExtensionContext, input: SpawnSessionInput, signal?: AbortSignal): Promise<SpawnSessionResult> {
     return this.track(this.observe("spawn", signal, (trace) => this.spawnOwned(ctx, input, trace, signal)));
   }
@@ -500,7 +603,7 @@ export class FleetController {
     trace.phase = "terminal_resolution";
     this.assertCurrentContext(ctx);
     if (ctx.mode !== "tui" && ctx.mode !== "rpc") {
-      throw new Error("session_spawn is supported only in TUI or RPC mode");
+      throw new Error("fleet_new is supported only in TUI or RPC mode");
     }
     const owner = ctx.sessionManager;
     const ownerGeneration = this.generation;
@@ -551,6 +654,7 @@ export class FleetController {
     throwIfAborted(operationSignal, "Pi Fleet launch aborted");
     const rollbackOwner = {};
     let claimedMembership: Membership | undefined;
+    let pendingChild: FleetChildControl | undefined;
     let splitCreated = false;
     let terminalId: string | undefined;
     let actualTerminalVersion = terminalVersion;
@@ -571,6 +675,7 @@ export class FleetController {
         parentSessionId: ctx.sessionManager.getSessionId(),
         launchId,
         kickoffCapability,
+        shutdownKey: randomBytes(32),
         childName: name,
         acceptsRequests: false,
         ...(ctx.model
@@ -593,6 +698,7 @@ export class FleetController {
       if (!this.isCurrent(owner, ownerGeneration)) throw staleError();
       throwIfAborted(operationSignal, "Pi Fleet launch aborted");
       trace.phase = "split";
+      pendingChild = { launchId, shutdownKey: envelope.shutdownKey };
       const split = await terminalAdapter.spawnSplit({
         direction,
         cwd,
@@ -613,6 +719,8 @@ export class FleetController {
         ownerGeneration,
         launchSettings.launchTimeoutMs,
       );
+      membership.children.set(child.sessionId, pendingChild);
+      pendingChild = undefined;
       let kickoffAccepted = false;
       if (task) {
         trace.phase = "kickoff";
@@ -661,7 +769,10 @@ export class FleetController {
       };
     } catch (error) {
       const partial = splitCreated || (isTerminalLaunchError(error) && error.splitCreated);
-      if (partial) trace.outcome = "partial";
+      if (partial) {
+        trace.outcome = "partial";
+        if (pendingChild) claimedMembership?.pendingChildren.set(launchId, pendingChild);
+      }
       if (error instanceof ReadinessTimeout) trace.reason = "readiness_timeout";
       if (!partial && claimedMembership?.rollbackLaunch === rollbackOwner && this.membership === claimedMembership) {
         await this.leaveGroupInternal();
@@ -725,9 +836,10 @@ export class FleetController {
     acceptsRequests: boolean,
     ctx: ExtensionContext,
     signal: AbortSignal,
-    launchId?: string,
-    kickoffCapability?: string,
+    launch?: FleetLaunchAuthorization,
     kickoffConsumed = false,
+    children = new Map<string, FleetChildControl>(),
+    pendingChildren = new Map<string, PendingChild>(),
   ): Promise<Membership> {
     this.assertCurrentContext(ctx);
     if (this.membership) {
@@ -736,6 +848,7 @@ export class FleetController {
     }
     const owner = ctx.sessionManager;
     const ownerGeneration = this.generation;
+    const launchId = launch?.launchId;
     const peer: FleetLocalPeerDescription = {
       protocolVersion: FLEET_PROTOCOL_VERSION,
       sessionId: ctx.sessionManager.getSessionId(),
@@ -753,11 +866,22 @@ export class FleetController {
       peer,
       ...(this.deps.runtimeBaseDirectory ? { baseDirectory: this.deps.runtimeBaseDirectory } : {}),
       seenMessageIds: recent.messageIds,
-      ...(kickoffCapability ? { kickoffCapability } : {}),
+      isIdle: () => this.isIdle(ctx),
+      kickoffCapability: launch?.kickoffCapability,
       kickoffConsumed: acceptedKickoff,
+      parent: launch && {
+        sessionId: launch.parentSessionId,
+        shutdownKey: launch.shutdownKey,
+        onShutdown: () => {
+          if (!this.isCurrent(owner, ownerGeneration) || this.membership?.transport !== transport) return false;
+          if (!ctx.isIdle()) ctx.abort();
+          ctx.shutdown();
+          return true;
+        },
+      },
       onMessage: async (message, deliverySignal) => {
         if (deliverySignal?.aborted || !this.isCurrent(owner, ownerGeneration)) return;
-        this.receiveMessage(message);
+        this.receiveMessage(message, ctx);
         if (message.mode === "kickoff") {
           acceptedKickoff = true;
           if (this.membership?.transport === transport) {
@@ -778,8 +902,9 @@ export class FleetController {
         group,
         invite,
         acceptsRequests,
-        ...(launchId ? { launchId } : {}),
-        ...(kickoffCapability ? { kickoffCapability } : {}),
+        launch,
+        children,
+        pendingChildren,
         kickoffConsumed: acceptedKickoff,
         transport,
       };
@@ -794,12 +919,12 @@ export class FleetController {
     }
   }
 
-  private receiveMessage(message: FleetMessage): void {
+  private receiveMessage(message: FleetMessage, ctx: ExtensionContext): void {
     const sender = message.fromName ?? message.fromSessionId;
-    const replyGuidance =
-      message.mode === "request" || message.mode === "kickoff"
-        ? `\n\nReply through session_bus action reply to session ${message.fromSessionId} with replyTo ${message.id}.`
-        : "";
+    const triggerTurn = message.mode === "request" || message.mode === "kickoff";
+    const replyGuidance = triggerTurn
+      ? `\n\nReply through fleet_send with sessionId ${message.fromSessionId}, mode reply, and replyTo ${message.id}.`
+      : "";
     const content = [
       `Pi Fleet ${message.mode} from ${sender} (${message.fromSessionId}).`,
       `Sender cwd: ${message.fromCwd ?? "unknown"}.`,
@@ -815,11 +940,14 @@ export class FleetController {
         display: true,
         details,
       },
-      {
-        deliverAs: "followUp",
-        triggerTurn: message.mode === "request" || message.mode === "kickoff",
-      },
+      { deliverAs: "followUp", triggerTurn },
     );
+    if (triggerTurn && ctx.isIdle()) {
+      if (this.preparingTurn) this.deferredTurns.clear();
+      this.preparingTurn = false;
+      this.deferredIdleSince = this.deps.now();
+      this.deferredTurns.add(message.id);
+    }
   }
 
   private async waitForChild(
@@ -840,6 +968,7 @@ export class FleetController {
       if (this.membership !== membership || !this.isCurrent(owner, ownerGeneration)) {
         throw staleError();
       }
+      rememberLateChildren(membership, peers);
       const child = peers.find((peer) => peer.launchId === launchId);
       if (child) return child;
       await this.deps.sleep(DEFAULT_POLL_INTERVAL_MS, signal);
@@ -968,6 +1097,14 @@ export class FleetController {
     try {
       ctx.ui.notify(message, level);
     } catch {}
+  }
+}
+
+function rememberLateChildren(membership: Membership, peers: FleetPeerDescription[]): void {
+  if (!membership.pendingChildren.size) return;
+  for (const peer of peers) {
+    const pending = peer.launchId && membership.pendingChildren.get(peer.launchId);
+    if (pending) pending.sessionId ??= peer.sessionId;
   }
 }
 

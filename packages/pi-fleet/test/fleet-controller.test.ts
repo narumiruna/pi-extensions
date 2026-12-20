@@ -33,6 +33,15 @@ class FakeTransport {
   async listPeers() {
     return this.listPeersHook ? this.listPeersHook() : [...this.peers];
   }
+  async getLaunchId(): Promise<string | undefined> {
+    assert.fail("unexpected launch lookup");
+  }
+  async waitForIdle() {
+    assert.fail("unexpected wait");
+  }
+  async requestShutdown() {
+    assert.fail("unexpected shutdown");
+  }
   async send(_target: string, message: FleetMessage): Promise<FleetDeliveryAck> {
     this.messages.push(message);
     return { accepted: true, duplicate: false };
@@ -41,7 +50,7 @@ class FakeTransport {
     this.options.peer.acceptsRequests = value;
   }
   get peerDescription() {
-    return { ...this.options.peer, endpointId: "a".repeat(24) };
+    return { ...this.options.peer, idle: this.options.isIdle?.() ?? true, endpointId: "a".repeat(24) };
   }
 }
 
@@ -110,6 +119,7 @@ test("child launch envelope is consumed, redacted, named, and joined quietly", a
     PI_FLEET_PARENT_SESSION_ID: "parent",
     PI_FLEET_LAUNCH_ID: "launch_1234567890",
     PI_FLEET_KICKOFF_CAPABILITY: "kickoff_1234567890abcdef",
+    PI_FLEET_SHUTDOWN_KEY: Buffer.alloc(32, 17).toString("base64url"),
     PI_FLEET_CHILD_NAME: "Child",
     PI_FLEET_ACCEPT_REQUESTS: "0",
     PI_FLEET_MODEL_PROVIDER: "provider",
@@ -149,6 +159,8 @@ test("child launch envelope is consumed, redacted, named, and joined quietly", a
   assert.deepEqual(deps.transports[0]?.options.seenMessageIds, ["msg_previous_1234"]);
   assert.equal(deps.transports[0]?.options.kickoffCapability, "kickoff_1234567890abcdef");
   assert.equal(deps.transports[0]?.options.kickoffConsumed, true);
+  assert.deepEqual(deps.transports[0]?.options.parent?.shutdownKey, Buffer.alloc(32, 17));
+  assert.equal(deps.transports[0]?.options.parent?.sessionId, "parent");
   assert.deepEqual(context.notifications, []);
   assert.equal(mock.sessionName, "Child");
   assert.deepEqual(mock.setModels, [inheritedModel]);
@@ -158,6 +170,61 @@ test("child launch envelope is consumed, redacted, named, and joined quietly", a
   await controller.sessionShutdown({ reason: "quit" }, context.ctx);
   assert.equal(deps.transports[0]?.stopped, 1);
   await assert.rejects(controller.snapshot(), /stale/u);
+});
+
+test("a launched session exposes live Pi state and only its active launch can abort and shut it down", async () => {
+  const mock = createMockPi();
+  const deps = dependencies({
+    environment: {
+      PI_FLEET_INVITE: formatInvite(createGroup().secret),
+      PI_FLEET_PARENT_SESSION_ID: "parent",
+      PI_FLEET_LAUNCH_ID: "launch",
+      PI_FLEET_KICKOFF_CAPABILITY: "kickoff",
+      PI_FLEET_SHUTDOWN_KEY: Buffer.alloc(32, 7).toString("base64url"),
+    },
+  });
+  let idle = true;
+  let queued = false;
+  const actions: string[] = [];
+  const { ctx } = createMockContext({
+    mode: "tui",
+    isIdle: () => idle,
+    hasPendingMessages: () => queued,
+    abort: () => actions.push("abort"),
+    shutdown: () => actions.push("shutdown"),
+  });
+  const child = new FleetController(mock.pi, deps);
+  await child.sessionStart({ reason: "startup" }, ctx);
+  const first = deps.transports[0].options;
+  assert.equal(first.isIdle?.(), true);
+  queued = true;
+  assert.equal(first.isIdle?.(), false);
+  queued = false;
+  idle = false;
+  assert.equal(first.isIdle?.(), false);
+  await assert.rejects(child.wait(ctx, "test-session"), /current session/u);
+  await assert.rejects(child.wait(ctx, "peer", 0), /timeoutMs/u);
+  await child.sessionShutdown({ reason: "reload" }, ctx);
+
+  let acceptedDuringStart: boolean | undefined;
+  deps.createTransport = (options) => {
+    const transport = new FakeTransport(options);
+    transport.startHook = async () => {
+      acceptedDuringStart = options.parent?.onShutdown();
+    };
+    deps.transports.push(transport);
+    return transport;
+  };
+  const reloaded = new FleetController(mock.pi, deps);
+  await reloaded.sessionStart({ reason: "reload" }, ctx);
+  assert.equal(acceptedDuringStart, false);
+  assert.equal(first.parent?.onShutdown(), false);
+  assert.deepEqual(actions, []);
+  const current = deps.transports[1].options;
+  assert.deepEqual(current.parent?.shutdownKey, Buffer.alloc(32, 7));
+  assert.equal(current.parent?.onShutdown(), true);
+  assert.deepEqual(actions, ["abort", "shutdown"]);
+  await reloaded.sessionShutdown({ reason: "quit" }, ctx);
 });
 
 test("reload hands membership only to the same session manager", async () => {
@@ -278,6 +345,90 @@ test("snapshot rejects a result that completes after session shutdown", async ()
   await assert.rejects(snapshot, /stale/u);
 });
 
+test("deferred requests stay busy between turns and reset with the session", async () => {
+  const deps = dependencies();
+  const controller = new FleetController(createMockPi().pi, deps);
+  let idle = true;
+  const { ctx } = createMockContext({ mode: "rpc", isIdle: () => idle });
+  await controller.sessionStart({ reason: "startup" }, ctx);
+  await controller.startNewGroup(ctx, true);
+  const { isIdle, onMessage } = deps.transports[0].options;
+  const message = {
+    id: "msg_deferred",
+    fromSessionId: "peer",
+    toSessionId: "test-session",
+    text: "Review this change",
+    issuedAt: Date.now(),
+    expiresAt: Date.now() + 120_000,
+  };
+  await onMessage({ ...message, mode: "notify" }, controller.sessionSignal);
+  assert.equal(isIdle?.(), true);
+  const first = { ...message, mode: "request" } as const;
+  const second = { ...first, id: "msg_second" };
+  await onMessage(first, controller.sessionSignal);
+  await onMessage(second, controller.sessionSignal);
+  assert.equal(isIdle?.(), false);
+  idle = false;
+  controller.beforeAgentStart(ctx, { message: first });
+  controller.agentStart(ctx);
+  idle = true;
+  assert.equal(isIdle?.(), false);
+  idle = false;
+  controller.beforeAgentStart(ctx, { message: second });
+  controller.agentStart(ctx);
+  assert.equal(isIdle?.(), false);
+  idle = true;
+  assert.equal(isIdle?.(), true);
+
+  await onMessage({ ...first, id: "msg_dropped" }, controller.sessionSignal);
+  assert.equal(isIdle?.(), false);
+  await controller.sessionShutdown({ reason: "quit" }, ctx);
+  await controller.sessionStart({ reason: "startup" }, ctx);
+  await controller.startNewGroup(ctx, true);
+  assert.equal(deps.transports[1].options.isIdle?.(), true);
+  await controller.sessionShutdown({ reason: "quit" }, ctx);
+});
+
+test("a failed preparation releases the dropped deferred batch, even without a startup event", async () => {
+  let now = Date.now();
+  let idle = true;
+  let queued = false;
+  const deps = dependencies({ now: () => now });
+  const controller = new FleetController(createMockPi().pi, deps);
+  const { ctx } = createMockContext({ mode: "rpc", isIdle: () => idle, hasPendingMessages: () => queued });
+  await controller.sessionStart({ reason: "startup" }, ctx);
+  await controller.startNewGroup(ctx, true);
+  const { isIdle, onMessage } = deps.transports[0].options;
+  const request = (id: string): FleetMessage => ({
+    id,
+    fromSessionId: "peer",
+    toSessionId: "test-session",
+    mode: "request",
+    text: "work",
+    issuedAt: now,
+    expiresAt: now + 120_000,
+  });
+  const first = request("msg_preparing");
+  await onMessage(first, controller.sessionSignal);
+  await onMessage(request("msg_skipped"), controller.sessionSignal);
+  idle = false;
+  controller.beforeAgentStart(ctx, { message: first });
+  assert.equal(isIdle?.(), false);
+  idle = true;
+  assert.equal(isIdle?.(), true);
+
+  await onMessage(request("msg_unobserved"), controller.sessionSignal);
+  assert.equal(isIdle?.(), false);
+  now += 120_001;
+  queued = true;
+  assert.equal(isIdle?.(), false);
+  queued = false;
+  assert.equal(isIdle?.(), false);
+  now += 120_001;
+  assert.equal(isIdle?.(), true);
+  await controller.sessionShutdown({ reason: "quit" }, ctx);
+});
+
 test("incoming modes use follow-up delivery and only requests trigger a turn", async () => {
   const mock = createMockPi();
   const deps = dependencies();
@@ -348,5 +499,9 @@ test("incoming modes use follow-up delivery and only requests trigger a turn", a
     ],
   );
   assert.equal(JSON.stringify(mock.sentMessages).includes("/tmp/peer"), true);
+  assert.match(
+    JSON.stringify(mock.sentMessages),
+    /fleet_send with sessionId peer, mode reply, and replyTo msg_request_12345/u,
+  );
   await controller.sessionShutdown({ reason: "quit" }, context.ctx);
 });

@@ -8,6 +8,8 @@ delete process.env.PI_FLEET_TEST_BASE;
 if (!baseDirectory) throw new Error("test runtime base is required");
 const envelope = consumeLaunchEnvelope(process.env);
 if (!envelope) throw new Error("launch envelope is required");
+const lines = createInterface({ input: process.stdin });
+let idle = true;
 const transport = new FleetTransport({
   group: parseInvite(envelope.invite),
   peer: {
@@ -21,7 +23,17 @@ const transport = new FleetTransport({
   },
   baseDirectory,
   kickoffCapability: envelope.kickoffCapability,
+  isIdle: () => idle,
+  parent: {
+    sessionId: envelope.parentSessionId,
+    shutdownKey: envelope.shutdownKey,
+    onShutdown: () => {
+      lines.close();
+      return true;
+    },
+  },
   onMessage: async (message) => {
+    if (message.mode === "kickoff" || message.mode === "request") idle = false;
     process.stdout.write(`${JSON.stringify({ type: "message", message })}\n`);
   },
 });
@@ -34,8 +46,8 @@ process.stdout.write(
     environmentConsumed: FLEET_LAUNCH_ENV_KEYS.every((key) => process.env[key] === undefined),
   })}\n`,
 );
-const lines = createInterface({ input: process.stdin });
 for await (const line of lines) {
+  if (line === "idle") idle = true;
   if (line === "stop") break;
 }
 lines.close();

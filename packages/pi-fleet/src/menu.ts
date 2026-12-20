@@ -133,7 +133,7 @@ export function createFleetMenu(source: FleetMenuSource) {
             id: "debug",
             label: "Debug mode",
             description:
-              "Write to pi-fleet.log and enable pi_fleet_debug. Changes apply on /reload or next session start.",
+              "Write to pi-fleet.log and enable fleet_debug. Changes apply on /reload or next session start.",
             currentValue: state.settings.debug ? "On" : "Off",
             values: ["Off", "On"],
             action: "setDebug",
