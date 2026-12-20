@@ -1,5 +1,6 @@
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
+import { setImmediate as nextTurn } from "node:timers/promises";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { afterEach, expect, test, vi } from "vitest";
@@ -16,7 +17,7 @@ afterEach(() => {
   Object.defineProperty(process, "platform", { value: hostPlatform });
   vi.useRealTimers();
   vi.unstubAllGlobals();
-  vi.clearAllMocks();
+  vi.resetAllMocks();
 });
 
 const baseUrl = "https://chatgpt.com/backend-api";
@@ -28,6 +29,10 @@ function avDevices(...inputs: string[]) {
   return ["AVFoundation video devices:", "[1] Camera", "AVFoundation audio devices:", ...inputs]
     .map((line) => `[AVFoundation indev @ 0x1234] ${line}\n`)
     .join("");
+}
+
+function listMacOnce(...inputs: string[]) {
+  execFile.mockImplementationOnce((_, _args, _options, cb) => cb({ code: 251 }, "", avDevices(...inputs)));
 }
 
 function setup(platform: NodeJS.Platform = "win32") {
@@ -75,8 +80,10 @@ function setup(platform: NodeJS.Platform = "win32") {
   expect(pi.registerShortcut.mock.calls[0][0]).toBe("f8");
   expect(pi.registerCommand.mock.calls[0][0]).toBe("voice");
   const start = () => pi.registerShortcut.mock.calls[0][1].handler(ctx as unknown as ExtensionContext) as Promise<void>;
+  const command = () => pi.registerCommand.mock.calls[0][1].handler("", ctx) as Promise<void>;
   const emit = (event: string) => pi.on.mock.calls.find(([name]) => name === event)?.[1]({}, ctx);
-  emit("session_start");
+  const sessionStart = () => emit("session_start");
+  sessionStart();
   const shutdown = () => emit("session_shutdown");
   async function recording(pcm = Buffer.alloc(48_000, 1)) {
     const finished = start();
@@ -84,13 +91,89 @@ function setup(platform: NodeJS.Platform = "win32") {
     child.stdout.write(pcm);
     return { finished, overlay };
   }
-  return { ctx, registry, ui, child, fetch, recording, start, shutdown, unsubscribe };
+  return { ctx, registry, ui, child, fetch, recording, start, command, sessionStart, shutdown, unsubscribe };
 }
+
+test.each([false, true])(
+  "/voice rechecks a replaced macOS input before recording (confirm replacement: %s)",
+  async (confirm) => {
+    const { command, ui, registry, fetch, child, shutdown } = setup("darwin");
+    const first = Promise.withResolvers<string>();
+    const retry = Promise.withResolvers<string | undefined>();
+    ui.select.mockReturnValueOnce(first.promise).mockReturnValueOnce(retry.promise);
+    listMacOnce("[0] A");
+    const finished = command();
+    await nextTurn();
+    expect(ui.select.mock.calls[0][1]).toEqual(["[0] A"]);
+    expect(execFile).toHaveBeenCalledOnce();
+
+    listMacOnce("[0] B");
+    first.resolve("[0] A");
+    await nextTurn();
+    expect(spawn).not.toHaveBeenCalled();
+    expect(ui.select.mock.calls[1][0]).toMatch(/changed/i);
+    expect(ui.select.mock.calls[1][1]).toEqual(["[0] B"]);
+    expect(execFile).toHaveBeenCalledTimes(2);
+    expect(registry.getProviderAuth).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(ui.pasteToEditor).not.toHaveBeenCalled();
+
+    if (confirm) {
+      listMacOnce("[0] B");
+      retry.resolve("[0] B");
+      await nextTurn();
+      expect(spawn.mock.calls[0][1]).toContain(":0");
+      shutdown();
+      child.emit("close", 0);
+    } else retry.resolve(undefined);
+    await finished;
+    expect(execFile).toHaveBeenCalledTimes(confirm ? 3 : 2);
+    expect(spawn).toHaveBeenCalledTimes(confirm ? 1 : 0);
+    expect(registry.getProviderAuth).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(ui.pasteToEditor).not.toHaveBeenCalled();
+  },
+);
+
+test("rechecks every macOS choice after an index moves, disappears, or becomes ambiguous", async () => {
+  const { start, ui } = setup("darwin");
+  listMacOnce("[0] A", "[1] B");
+  listMacOnce("[2] A", "[1] B");
+  listMacOnce("[1] B");
+  listMacOnce("[1] B", "[1] C");
+  ui.select
+    .mockResolvedValueOnce("[0] A")
+    .mockResolvedValueOnce("[2] A")
+    .mockResolvedValueOnce("[1] B")
+    .mockResolvedValueOnce(undefined);
+  await start();
+  expect(ui.select.mock.calls.map(([, options]) => options)).toEqual([
+    ["[0] A", "[1] B"],
+    ["[2] A", "[1] B"],
+    ["[1] B"],
+    ["[1] B", "[1] C"],
+  ]);
+  expect(execFile).toHaveBeenCalledTimes(4);
+  expect(spawn).not.toHaveBeenCalled();
+});
+
+test("keeps the selected macOS input when only the list order changes", async () => {
+  const { recording, ui, child } = setup("darwin");
+  listMacOnce("[3] A", "[7] B");
+  listMacOnce("[7] B", "[3] A");
+  const { finished, overlay } = await recording();
+  expect(ui.select).toHaveBeenCalledOnce();
+  expect(execFile).toHaveBeenCalledTimes(2);
+  expect(spawn.mock.calls[0][1]).toContain(":3");
+  overlay.handleInput("\x1b");
+  child.emit("close", 0);
+  await finished;
+});
 
 test("lists only AVFoundation audio inputs and records by index, not by name or menu position", async () => {
   const { recording, start, ui, child, fetch } = setup("darwin");
-  const list = avDevices("[1] 麥克風", "[2] bad\x1b[31m", "[7] 麥克風", "AVFoundation video devices:", "[8] Camera");
-  execFile.mockImplementationOnce((_, _args, _options, cb) => cb({ code: 251 }, "", list));
+  listMacOnce("[1] 麥克風", "[2] bad\x1b[31m", "[7] 麥克風", "AVFoundation video devices:", "[8] Camera");
+  listMacOnce("[1] 麥克風", "[7] 麥克風");
   ui.select.mockImplementationOnce(async (_, options) => options[1]);
   const { finished, overlay } = await recording();
   expect(ui.select.mock.calls[0][1]).toEqual(["[1] 麥克風", "[7] 麥克風"]);
@@ -99,7 +182,7 @@ test("lists only AVFoundation audio inputs and records by index, not by name or 
   child.emit("close", 0);
   await finished;
 
-  execFile.mockImplementationOnce((_, _args, _options, cb) => cb({ code: 251 }, "", avDevices("[7] 麥克風")));
+  listMacOnce("[7] 麥克風");
   ui.select.mockResolvedValueOnce(undefined);
   await start();
   expect(ui.select).toHaveBeenCalledTimes(2);
@@ -107,11 +190,28 @@ test("lists only AVFoundation audio inputs and records by index, not by name or 
   expect(fetch).not.toHaveBeenCalled();
 });
 
+test.each(["menu", "recheck"])("does not cache a name duplicated only during the %s", async (phase) => {
+  const { recording, ui, child, start } = setup("darwin");
+  listMacOnce("[7] USB", ...(phase === "menu" ? ["[1] USB"] : []));
+  listMacOnce("[7] USB", ...(phase === "recheck" ? ["[1] USB"] : []));
+  const { finished, overlay } = await recording();
+  expect(spawn.mock.calls[0][1]).toContain(":7");
+  overlay.handleInput("\x03");
+  child.emit("close", 0);
+  await finished;
+  listMacOnce("[7] USB");
+  ui.select.mockResolvedValueOnce(undefined);
+  await start();
+  expect(ui.select).toHaveBeenCalledTimes(2);
+  expect(spawn).toHaveBeenCalledOnce();
+});
+
 test.each([
   ["changed index", avDevices("[0] 麥克風 (USB)")],
+  ["ambiguous index", avDevices("[1] 麥克風 (USB)", "[1] Other")],
   ["changed name", avDevices("[1] Other")],
   ["ambiguous name", avDevices("[1] 麥克風 (USB)", "[2] 麥克風 (USB)")],
-])("asks again before using a cached macOS microphone with a %s", async (_, list) => {
+])("asks again before using a cached macOS microphone: %s", async (_, list) => {
   const { recording, start, ui, child, fetch } = setup("darwin");
   const { finished, overlay } = await recording();
   overlay.handleInput("\x03");
@@ -159,6 +259,46 @@ test("shutdown during macOS discovery discards even a late, valid device list", 
   expect(fetch).not.toHaveBeenCalled();
 });
 
+test("shutdown during the macOS recheck discards a late match without caching it", async () => {
+  const { start, sessionStart, shutdown, registry, ui, fetch } = setup("darwin");
+  listMacOnce("[1] 麥克風 (USB)");
+  execFile.mockImplementationOnce(() => {});
+  const finished = start();
+  await nextTurn();
+  const [, , options, callback] = execFile.mock.calls[1];
+  expect(options.signal).toBe(execFile.mock.calls[0][2].signal);
+  shutdown();
+  expect(options.signal.aborted).toBe(true);
+  callback({ code: 251 }, "", avDevices("[1] 麥克風 (USB)"));
+  await finished;
+  sessionStart();
+  ui.select.mockResolvedValueOnce(undefined);
+  await start();
+  expect(ui.select).toHaveBeenCalledTimes(2);
+  expect(ui.notify).not.toHaveBeenCalled();
+  expect(spawn).not.toHaveBeenCalled();
+  expect(registry.getProviderAuth).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
+  expect(ui.pasteToEditor).not.toHaveBeenCalled();
+});
+
+test.each([
+  ["empty list", { code: 251 }, avDevices(), "Sound > Input"],
+  ["timeout", { killed: true, signal: "SIGTERM" }, avDevices("[1] USB"), "list microphones"],
+  ["truncation", { code: "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" }, avDevices("[1] USB"), "list microphones"],
+] as const)("does not record after a failed macOS recheck: %s", async (_, error, list, hint) => {
+  const { start, ui, registry, fetch } = setup("darwin");
+  listMacOnce("[1] USB");
+  execFile.mockImplementationOnce((_, _args, _options, cb) => cb(error, "", list));
+  await start();
+  expect(ui.notify).toHaveBeenCalledWith(expect.stringContaining(hint), "error");
+  expect(ui.select).toHaveBeenCalledOnce();
+  expect(spawn).not.toHaveBeenCalled();
+  expect(registry.getProviderAuth).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
+  expect(ui.pasteToEditor).not.toHaveBeenCalled();
+});
+
 test("a macOS recorder that fails to open releases the input and clears the selection", async () => {
   vi.useFakeTimers();
   const { recording, start, child, ui, fetch } = setup("darwin");
@@ -185,6 +325,7 @@ test.each(allPlatforms)("records only on demand and pastes one transcript on %s"
   await start();
   expect(spawn).toHaveBeenCalledOnce();
   const mac = platform === "darwin";
+  expect(execFile).toHaveBeenCalledTimes(mac ? 2 : 1);
   const binary = mac ? "ffmpeg" : "ffmpeg.exe";
   expect(execFile.mock.calls[0].slice(0, 2)).toEqual([
     binary,
@@ -355,14 +496,14 @@ test.each(platforms)("Escape cancels before login or upload on %s", async (platf
   expect(ui.pasteToEditor).not.toHaveBeenCalled();
 });
 
-test.each(platforms)("prevents restart while closing and on F8 repeats on %s", async (platform) => {
+test.each(allPlatforms)("prevents restart while closing and on F8 repeats on %s", async (platform) => {
   const { child, recording, ui, start, shutdown, unsubscribe, fetch } = setup(platform);
   const { finished, overlay } = await recording();
   const repeat = "\x1b[19;1:2~";
   overlay.handleInput(repeat);
   expect(child.stdin.writableEnded).toBe(false);
   overlay.handleInput("\x1b");
-  await new Promise((resolve) => setImmediate(resolve));
+  await nextTurn();
   void start();
   expect(spawn).toHaveBeenCalledOnce();
   child.emit("close", 0);
@@ -377,7 +518,7 @@ test.each(platforms)("prevents restart while closing and on F8 repeats on %s", a
   spawn.mockReturnValueOnce(next);
   const restarted = start();
   await vi.waitFor(() => expect(spawn).toHaveBeenCalledTimes(2));
-  expect(execFile).toHaveBeenCalledTimes(platform === "darwin" ? 2 : 1);
+  expect(execFile).toHaveBeenCalledTimes(platform === "darwin" ? 3 : 1);
   expect(ui.select).toHaveBeenCalledOnce();
   shutdown();
   next.emit("close", 0);
@@ -421,7 +562,7 @@ test.each(platforms)("cancellation during OAuth resolution prevents a late uploa
   overlay.handleInput("\x1b");
   login.resolve({ auth: { apiKey } });
   await finished;
-  await new Promise((resolve) => setImmediate(resolve));
+  await nextTurn();
   expect(fetch).not.toHaveBeenCalled();
 });
 

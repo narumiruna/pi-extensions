@@ -43,7 +43,9 @@ If you used the project-local prototype, load this package instead. The old `.pi
 
 `/voice` starts recording without arguments. Use it if your terminal intercepts **F8**. Reloading or switching sessions clears the microphone selection.
 
-On macOS, the number next to each microphone is its FFmpeg audio index. Before reusing a selection, Codex Voice checks the list again. It asks you to choose again if the name or index changed, or if multiple inputs share that name. If no microphone appears, check **System Settings → Sound → Input**.
+On macOS, the number next to each microphone is its current FFmpeg audio index. After you choose, Codex Voice checks the list again. If the index no longer points to a single input with the same name, it shows the updated list instead of recording. If no inputs remain, check **System Settings → Sound → Input**.
+
+You can choose between microphones with the same name by index. Codex Voice remembers your choice only if the name is unique in both lists. Before each reuse, it checks the name and index once and asks you to choose again if either changed or became ambiguous.
 
 Press **Esc** or **Ctrl+C** to cancel. The editor returns immediately. Wait for FFmpeg to close before starting another recording. Codex Voice ignores F8 repeats that the terminal marks as repeats.
 
