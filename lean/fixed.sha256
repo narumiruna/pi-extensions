@@ -1,0 +1,11 @@
+ffb0745dc0a6252d068888321c75cf86ae84ad8713b1fbf7566212b5192f3d58  packages/pi-codex-voice/README.md
+a392a71bfa6a4b04502b2309b42ed714c4b39652ef0b814a1190234ecbd4772e  packages/pi-codex-voice/test/index.test.ts
+0e5a3151dc7aa881f9e687bada75fb46f886c652dc52ae2a128bbdb83b0d1d0f  packages/pi-codex-voice/src/index.ts
+898d2e69b6e171814d6313dc938400d2cfa7f30aa21be3549fe46ad8c843b46a  packages/pi-codex-voice/src/codex-voice.ts
+6bde5c08703904f030576fe20c5767ba9ecd2d639b3dbf219e4447801c6826ae  packages/pi-codex-voice/src/recorder.ts
+155cbfde8820d562806a7e3c7c610b1c87489c5a722749bdb92a42fe067a21a3  packages/pi-codex-voice/src/transcribe.ts
+cf34df5579a0977ba779623d4ce46aaf127a925d63ec0be189127528e374f2e0  packages/pi-codex-voice/tsconfig.json
+68afc9835bcebaf433b56222ac8ee5f6405312140b4bf13576c56a0ba786607f  node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/interactive-mode.js
+2252e212d921d42c260ada76047caad80516759a7094f5d55f7b884203da52b3  node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/components/custom-editor.js
+4682464c38e80897a200562219d2fbd25d6d373cdca751ce282eccd6cd80eb95  node_modules/@earendil-works/pi-tui/dist/keys.js
+90583355b8e777c654fc02a12003a9c950f41354e253431ad0a495c535c91fb6  node_modules/@earendil-works/pi-tui/dist/tui.js
