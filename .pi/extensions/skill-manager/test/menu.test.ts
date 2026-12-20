@@ -97,6 +97,20 @@ async function waitTitle(tui: ReturnType<typeof createTuiHarness>, title: string
 }
 
 describe("declarative skills workflow", () => {
+  it("offers the main skill actions and closes without requesting a reload", async () => {
+    const f = fixture();
+    const rpc = createRpcHarness([select("Close")]);
+    expect(await showSkillsMenu(context(rpc.ui, "rpc"), { kind: "main" }, env, f.guard, f.services)).toBe(false);
+    rpc.assertConsumed();
+    expect(rpc.dialogs[0].options).toEqual([
+      "Manage skills",
+      "Add from GitHub",
+      "Remove skills",
+      "Move skills",
+      "Scan custom directory",
+      "Close",
+    ]);
+  });
   it("adds through RPC without custom UI, preserving raw IDs and exact confirmation paths", async () => {
     const f = fixture();
     const rpc = createRpcHarness([

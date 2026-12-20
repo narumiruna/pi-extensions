@@ -84,8 +84,8 @@ async function smoke(discovered) {
     ["sample · Project (Pi)", "Remove…"],
     ["Confirm skill changes", "Apply changes"],
     ["Skill changes", "Reload now"],
-    ["Skills", "Help"],
-    ["Skills help", "Back"],
+    ["Skills", "Manage skills"],
+    ["Manage skills", "Back"],
     ["Skills", "Close"],
   ];
   const exited = new Promise((resolve) => {
@@ -124,6 +124,7 @@ async function smoke(discovered) {
         } else if (message.type === "extension_ui_request" && message.method === "select") {
           const [title, value] = script.shift() ?? [];
           assert.ok(title && message.title.startsWith(title), `Unexpected RPC dialog: ${message.title}`);
+          if (title === "Skills") assert.ok(!message.options.includes("Help"), "Unexpected Help action in /skills");
           assert.ok(message.options.includes(value), `Missing RPC option ${value}: ${message.options}`);
           if (title === "Model invocation" || title === "Review invocation target")
             assert.ok(

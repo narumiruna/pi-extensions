@@ -317,9 +317,9 @@ settings-specific tests.
 - **MUST:** Do not register a generic `/settings` command that competes with Pi's built-in command.
   **Verification:** `Review` of registered command names.
 
-A configurable manager extension **SHOULD** expose Settings and Status as actions in its
-no-argument menu. It MAY add documented direct routes for those actions only when one of the concrete
-needs in the command section applies. Keep `config` only as a compatibility alias or when it describes
+A configurable manager extension **SHOULD** expose a Settings action in its no-argument menu.
+It MAY add a documented direct route for Settings only when one of the concrete needs in the
+command section applies. Keep `config` only as a compatibility alias or when it describes
 a distinct setup workflow.
 
 ### Debug mode

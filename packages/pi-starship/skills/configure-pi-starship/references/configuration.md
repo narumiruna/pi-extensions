@@ -62,7 +62,7 @@ If configuration publication fails after that backup is durable, the failure rep
 A missing document creates no backup, and a backup with the same minute name blocks publication when observed before rename; this check does not provide cross-process locking.
 The interactive `/starship` flows do not invoke this script. They preserve replaced documents in the separate recovery history described below; existing skill backups remain available read-only in History.
 
-The main menu orders **Configure with agent**, **Presets**, **Profiles**, **Configuration**, **Restore built-in…**, and **Help**.
+The main menu lists **Configure with agent**, **Presets**, **Profiles**, **Configuration**, and **Restore built-in…** in that order.
 Configuration shows state, source, settings path, health, and all current warnings above **Reload from disk…**, **Share settings as Gist…**, **Import settings from Gist…**, and **History**.
 Configured selection page-up/page-down actions scroll the summary without moving the selected action; selection and cancellation bindings take priority when bindings conflict.
 The focused action remains visible at small terminal heights; enlarge an extremely short terminal to read the summary.

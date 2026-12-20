@@ -21,7 +21,7 @@ This is not a separately published package. It needs the repository's installed 
 
 ## Commands
 
-1. `/skills` opens Manage skills, Add from GitHub, Remove skills, Move skills, Scan custom directory, Help, and Close.
+1. `/skills` opens the main menu: Manage skills, Add from GitHub, Remove skills, Move skills, Scan custom directory, and Close.
 2. `/skills add` asks for a public GitHub repository.
 3. `/skills add narumiruna/skills` discovers repository skills directly.
 4. `/skills remove` selects exact local paths for permanent removal.

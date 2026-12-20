@@ -450,7 +450,8 @@ describe("invocation target review", () => {
       await waitFrame(tui, "Review invocation target");
       expect(state.invocationReviewed).toBe(false);
       tui.press("tui.select.confirm");
-      await waitFrame(tui, /→.*Model invocation/);
+      await waitFrame(tui, /→.*Model .*automatic/);
+      expect(tui.render().join("\n")).toContain("Model invocation");
       expect(state.invocationReviewed).toBe(true);
       expect(f.services.updateInvocation).not.toHaveBeenCalled();
       tui.press("tui.select.cancel");
