@@ -86,7 +86,7 @@ function source(overrides: Partial<FleetMenuSource> = {}) {
   return { source: value, calls };
 }
 
-test("main menu exposes New Pi session first plus Settings, Status, and Help", () => {
+test("main menu exposes New Pi session first plus Settings and Status", async () => {
   const first = source({ snapshot: async () => disconnected });
   const firstMenu = createFleetMenu(first.source);
   assert.deepEqual(
@@ -95,7 +95,7 @@ test("main menu exposes New Pi session first plus Settings, Status, and Help", (
         items: ReadonlyArray<{ label: string }>;
       }
     ).items.map(({ label }) => label),
-    ["New Pi session…", "Join with invite", "Start local group", "Settings", "Status", "Help"],
+    ["New Pi session…", "Join with invite", "Start local group", "Settings", "Status"],
   );
   const second = source({ snapshot: async () => connected });
   const secondMenu = createFleetMenu(second.source);
@@ -113,10 +113,13 @@ test("main menu exposes New Pi session first plus Settings, Status, and Help", (
       "Request policy",
       "Settings",
       "Status",
-      "Help",
       "Leave group…",
     ],
   );
+
+  const context = createMockContext({ mode: "rpc", hasUI: true, select: async () => undefined });
+  await showFleetMenu(context.ctx, second.source, { signal: new AbortController().signal, isCurrent: () => true });
+  assert.deepEqual(second.calls, []);
 
   const settings = firstMenu.menu.screens.settings({ state: disconnected });
   assert.equal(settings.kind, "settings");
@@ -631,7 +634,7 @@ test("RPC Settings persists terminal, confirmation, and Debug mode through the s
   const rpc = createRpcHarness([
     {
       kind: "select",
-      options: ["New Pi session…", "Join with invite", "Start local group", "Settings", "Status", "Help"],
+      options: ["New Pi session…", "Join with invite", "Start local group", "Settings", "Status"],
       response: "Settings",
     },
     {
@@ -656,7 +659,7 @@ test("RPC Settings persists terminal, confirmation, and Debug mode through the s
     },
     {
       kind: "select",
-      options: ["New Pi session…", "Join with invite", "Start local group", "Settings", "Status", "Help"],
+      options: ["New Pi session…", "Join with invite", "Start local group", "Settings", "Status"],
       response: undefined,
     },
   ]);

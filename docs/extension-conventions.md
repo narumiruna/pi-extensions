@@ -281,6 +281,10 @@ menu-only:
 - A main menu **SHOULD** show current state and the most relevant next actions. Prioritize current
   session context and label cross-provider, cross-workspace, destructive, or externally visible
   effects explicitly.
+- **MUST:** Omit dedicated Help actions and usage guides from slash command menus and submenus.
+  Keep usage instructions in package documentation so users can ask the coding agent about them.
+  Keep contextual warnings and key hints in the UI. **Verification:** `Test` the available menu
+  actions in each supported mode.
 - Destructive actions **SHOULD** show an exact summary and ask for confirmation. Cancellation should
   leave state unchanged.
 
@@ -313,7 +317,7 @@ settings-specific tests.
 - **MUST:** Do not register a generic `/settings` command that competes with Pi's built-in command.
   **Verification:** `Review` of registered command names.
 
-A configurable manager extension **SHOULD** expose Settings, Status, and Help as actions in its
+A configurable manager extension **SHOULD** expose Settings and Status as actions in its
 no-argument menu. It MAY add documented direct routes for those actions only when one of the concrete
 needs in the command section applies. Keep `config` only as a compatibility alias or when it describes
 a distinct setup workflow.

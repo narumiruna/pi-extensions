@@ -48,6 +48,7 @@ test("ordinary main exposes transfers, inspection and management actions with co
     assert.ok(choices.includes("View differences"));
     assert.ok(!choices.includes("Check remote status"));
     assert.ok(!choices.includes("Diagnostics"));
+    assert.ok(!choices.includes("Help"));
     assert.match(title, /Remote status: Not checked/u);
     assert.doesNotMatch(title, /CURRENT STATE|ACTIONS ·|Scheduler|Accounting/u);
     assert.equal(routed, false);
@@ -83,6 +84,33 @@ for (const [label, expected] of [
   });
 }
 
+test("the non-interactive sync manager retains the direct help fallback", async () => {
+  const { ctx } = createMockContext({ mode: "print" });
+  const routes: string[] = [];
+  await showSyncManager(ctx, async (route) => {
+    routes.push(route);
+  });
+  assert.deepEqual(routes, ["help"]);
+});
+
+test("TUI invalid settings show a dismissible repair message without actions or writes", async () => {
+  await configured(async () => {
+    const bytes = Buffer.from('{"version":2,"password":"hidden"}\n');
+    writeFileSync(localConfigPath(), bytes);
+    const tui = createTuiHarness({ width: 100, rows: 24 });
+    const { ctx } = createMockContext({ mode: "tui", custom: tui.custom });
+    const running = showSyncManager(ctx, async () => assert.fail("Repair must not dispatch a command"));
+    await tui.waitForOpen();
+    const frame = tui.render().join("\n");
+    assert.match(frame, /Settings file needs repair/u);
+    assert.match(frame, /reopen \/sync/u);
+    assert.doesNotMatch(frame, /hidden|Help|Set up sync/u);
+    tui.press("tui.select.cancel");
+    await running;
+    assert.deepEqual(readFileSync(localConfigPath()), bytes);
+  });
+});
+
 const operationStates: OperationAvailability[] = [
   {
     kind: "live",
@@ -97,13 +125,10 @@ for (const operation of operationStates) {
   test(`main ${operation.kind} hides transfer and settings actions`, async () => {
     await configured(async () => {
       const manager = await describeManagerState(undefined, undefined, async () => operation);
-      for (const action of ["Sync now", "Pull from remote", "Push to remote", "Settings", "Diagnostics"])
-        assert.equal(manager.actions.includes(action), false, action);
-      assert.equal(
-        manager.actions[0],
+      assert.deepEqual(manager.actions, [
         operation.kind.startsWith("recoverable") ? "Restore sync access… (recommended)" : "Refresh operation status",
-      );
-      assert.ok(manager.actions.includes("History"));
+        "History",
+      ]);
       if (operation.kind === "live") {
         assert.ok(manager.title.startsWith(`Manage sync\nRunning: long-running-sy… (pid ${process.pid}).`));
       }

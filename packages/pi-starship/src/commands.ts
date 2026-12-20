@@ -27,7 +27,6 @@ import { getStarshipPreset, presetForDocument, STARSHIP_PRESETS, type StarshipPr
 const MAIN_ACTIONS = {
   presets: "presets",
   configuration: "configuration",
-  help: "help",
   restore: "restore",
   profiles: "profiles",
   chat: "settings-chat",
@@ -150,7 +149,7 @@ async function showMainMenu(ctx: ExtensionCommandContext, options: StarshipComma
     signal: fallbackController.signal,
     isCurrent: () => !fallbackController.signal.aborted,
   };
-  type Screen = "main" | "help";
+  type Screen = "main";
   type Action =
     | "configuration"
     | "presets"
@@ -206,32 +205,10 @@ async function showMainMenu(ctx: ExtensionCommandContext, options: StarshipComma
               disabled: presentation.restoreDisabled,
               action: "restore",
             },
-            {
-              id: MAIN_ACTIONS.help,
-              label: "Help",
-              description: "Settings, modules, and commands",
-              to: "help",
-            },
           ],
           hint: "close",
         };
       },
-      help: () => ({
-        kind: "detail",
-        title: "pi-starship help",
-        lines: [
-          "/starship settings retains the TOML editor with preview and confirmation.",
-          "Configure with agent opens a separate skill-backed chat; edits preview only until you explicitly save.",
-          "Presets live-previews the cursor in the footer; Enter confirms apply, e customizes, and s saves a profile when available.",
-          "Profiles manages named TOML copies; selecting a document previews it without saving.",
-          "Configuration History reviews and restores recovery copies; external edits are not fully tracked.",
-          "Ask Configure with agent about active settings and module states captured when the chat opens.",
-          "Configuration includes disk reload plus unlisted Gist sharing and reviewed Gist import through gh.",
-          `Settings: ${safeText(options.settingsPath)}`,
-          "Docs: https://github.com/narumiruna/pi-extensions/tree/main/packages/pi-starship",
-        ],
-        hint: "back",
-      }),
     },
     actions: {
       "settings-chat": async () => {

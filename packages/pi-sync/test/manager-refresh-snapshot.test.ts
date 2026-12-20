@@ -106,7 +106,7 @@ test("schema errors in the snapshot do not fall through to partial setup eligibi
       const manager = await describeManagerState(undefined, undefined, free);
       expect(manager.title).toContain("Settings file needs repair");
       expect(manager.title).toContain(filename);
-      expect(manager.actions).toEqual(["Help"]);
+      expect(manager.actions).toEqual([]);
       expect(read.mock.calls).toEqual([[true]]);
     });
   }));
@@ -120,7 +120,7 @@ test("an unreadable settings snapshot is reported without retrying the read", ()
     await withSettingsRead(read, async () => {
       const manager = await describeManagerState(undefined, undefined, free);
       expect(manager.title).toContain(filename);
-      expect(manager.actions).toEqual(["Help"]);
+      expect(manager.actions).toEqual([]);
       expect(read.mock.calls).toEqual([[true]]);
     });
   }));
@@ -128,7 +128,7 @@ test("an unreadable settings snapshot is reported without retrying the read", ()
 test("missing settings have no read side effects", () =>
   withTempHome(async (root) => {
     const manager = await describeManagerState(undefined, undefined, free);
-    expect(manager.actions).toEqual(["Set up sync", "Help"]);
+    expect(manager.actions).toEqual(["Set up sync"]);
     await expect(fs.lstat(root)).rejects.toMatchObject({ code: "ENOENT" });
   }));
 
@@ -138,7 +138,7 @@ test("a retired inactive setup blocks writes and points to the configuration ski
     const manager = await describeManagerState(undefined, undefined, free);
     expect(manager.title).toContain(filename);
     expect(manager.title).toContain("/skill:configure-pi-sync");
-    expect(manager.actions).toEqual(["Help"]);
+    expect(manager.actions).toEqual([]);
   }));
 
 test.each(["busy", "cancelled"] as const)("%s refresh performs no alternate eligibility reads", (status) =>

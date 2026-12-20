@@ -505,7 +505,7 @@ test.each([3, 4, 5])("removing the sole current setup clears the active referenc
     assert.ok(settings?.storageConnections.r2);
     const manager = await describeManagerState();
     assert.match(manager.title, /No sync setups are configured/);
-    assert.deepEqual(manager.actions, ["Sync setups…", "Storage connections…", "Help"]);
+    assert.deepEqual(manager.actions, ["Sync setups…", "Storage connections…"]);
   });
 });
 

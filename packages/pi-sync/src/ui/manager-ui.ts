@@ -56,7 +56,6 @@ export async function showSyncManager(
     | "conflicts"
     | "recover"
     | "refresh"
-    | "help"
     | "init";
   interface State {
     manager: Awaited<ReturnType<typeof describeManagerState>>;
@@ -126,6 +125,7 @@ export async function showSyncManager(
     screens: {
       main: ({ state: { manager } }) => {
         const [title = "Manage sync", ...lines] = manager.title.split("\n");
+        if (manager.actions.length === 0) return { kind: "detail", title, lines, hint: "close" };
         const setupName = ctx.mode === "tui" ? manager.configReview?.setupName : undefined;
         const setup = setupName === undefined ? undefined : safeTerminalText(setupName);
         const setupInHeading = setup !== undefined && lines[0] === `Current sync setup: ${setup}`;
@@ -235,10 +235,6 @@ export async function showSyncManager(
         return { kind: result === "close" ? "close" : "stay" };
       },
       refresh: async () => ({ kind: "stay" }),
-      help: async () => {
-        await runRoute("help");
-        return { kind: "close" };
-      },
       init: async () => {
         await runRoute("init", sessionSignal);
         return { kind: "stay" };
@@ -404,7 +400,6 @@ function syncMainMenuItem(
   | "conflicts"
   | "recover"
   | "refresh"
-  | "help"
   | "init"
 > {
   const actions = {
@@ -420,7 +415,6 @@ function syncMainMenuItem(
     "Refresh operation status": "refresh",
     "Sync setups…": "setups",
     "Storage connections…": "connections",
-    Help: "help",
     "Set up sync": "init",
     "Use existing settings": "init",
   } as const;
@@ -443,7 +437,6 @@ function syncMainMenuItem(
       refresh: "Recheck the operation lock.",
       setups: "Manage sync setups.",
       connections: "Manage storage connections.",
-      help: "Read sync commands and safety.",
       init: "Configure a sync setup.",
     }[action],
   };

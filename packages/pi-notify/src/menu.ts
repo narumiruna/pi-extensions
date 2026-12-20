@@ -42,8 +42,7 @@ type Screen =
   | "remove"
   | "testSelect"
   | "testReview"
-  | "status"
-  | "help";
+  | "status";
 type Action =
   | "scope"
   | "policy"
@@ -89,31 +88,6 @@ export interface MenuOptions {
   signal: AbortSignal;
   isCurrent(): boolean;
 }
-export const helpLines = [
-  "Create a bot with @BotFather in Telegram, then start a private conversation or add it to your group with permission to send messages.",
-  "Obtain the numeric chat ID from Telegram Bot API getUpdates after sending a message. Do not share or paste the token into Pi chat. Stop other update consumers before using getUpdates; this extension does not poll.",
-  "Telegram setup needs a bot token and chat ID. Labels are generated automatically. Edit the label or optional forum topic ID from the destination review.",
-  "For Gotify, create an application on your server and use its application token, not a client token. Enter the server base URL, including any reverse-proxy path. Prefer HTTPS; HTTP sends credentials without encryption.",
-  "Gotify labels are generated automatically. Edit the label or optional safe-integer priority from the destination review. An empty priority uses the server default.",
-  "For Slack, enable Incoming Webhooks in a Slack app and add a webhook to your workspace. Its installation fixes the channel. Paste the complete hooks.slack.com URL only into the masked field; never into Pi chat.",
-  "Slack webhook URLs are secrets. Reviews and Status show only that a webhook is configured. Revoke an exposed webhook in the Slack app before replacing it.",
-  "For Microsoft Teams, create a Workflows webhook with Anyone authentication. Enter its complete current signed URL only in the masked field. The workflow owns its target. HTTP 202 means trigger acceptance, not proof of a Teams post; live interoperability is not yet verified. See docs/settings.md for supported URLs, setup, and revocation.",
-  "For LINE, enable Messaging API on an Official Account and enter its channel access token and user/group/room ID in masked inputs. Recipient eligibility and account quotas apply. LINE Notify is not supported. See docs/settings.md for setup and revocation.",
-  "For ntfy, subscribe to a topic and configure server authentication and topic permissions. Topic secrecy is not access control. Review the server, optional Bearer token, and priority from 1 to 5.",
-  "For Pushover, enter the application token and user key in masked inputs. Delivery uses normal priority only, without emergency acknowledgement or retries.",
-  "For Discord, paste a normal text-channel webhook URL into the masked input. Mentions and link embeds are disabled; forum/media channels and thread selection are not supported.",
-  "For Bark, enter the device key in the masked input and review the hosted or self-hosted server base. JSON delivery keeps the key and message out of URLs, not server body logs. Native Basic authentication is not supported.",
-  "For Generic webhooks, enter the endpoint in the masked input and set an optional Bearer token in review. The fixed JSON payload has id, title, body, and settledAt (Unix milliseconds); no templates or custom headers.",
-  "Self-hosted ntfy, Bark, and Generic endpoints can reach private networks. Prefer HTTPS; HTTP sends credentials and metadata without encryption. See the bundled docs/settings.md for setup and revocation.",
-  "Use a negative group/supergroup chat ID when applicable. Forum topic IDs are optional positive integers.",
-  "Destinations are User settings only. Project settings require trust and may select existing destinations but cannot change credentials or addresses.",
-  "Notifications disclose hostname, session name/ID, workspace and Git metadata, elapsed time and timestamp. No conversation or code is sent.",
-  "Inactivity uses only input Pi forwards to this extension. Fullscreen focus, mouse, and viewport/search keys can be consumed first and do not reliably cancel reminders. Reading without typing can still trigger a notification.",
-  "Input or new work cancels a pending reminder. Saved policy/destination changes cancel pending reminders. Settings save immediately; closing does not undo them.",
-  "RPC/print/JSON cannot observe terminal activity and deliver at settlement instead. Short-lived processes can exit before delivery completes.",
-  "Delivery is best effort, one attempt, with no automatic retries or history replay. Accepted means the provider accepted the message, not that it was read.",
-  "Manual file changes require /reload or session start. Repair malformed files before saving. Revoke exposed Telegram tokens through BotFather or Gotify application tokens on your server.",
-];
 
 export async function showNotifyMenu(ctx: ExtensionCommandContext, options: MenuOptions) {
   const { store, coordinator, providers, signal, isCurrent } = options;
@@ -231,7 +205,6 @@ export async function showNotifyMenu(ctx: ExtensionCommandContext, options: Menu
           { id: "test", label: "Send test…", to: "testSelect" },
           { id: "settings", label: "Settings", to: "settings" },
           { id: "status", label: "Status", to: "status" },
-          { id: "help", label: "Help", to: "help" },
         ],
         hint: "close",
       }),
@@ -514,7 +487,6 @@ export async function showNotifyMenu(ctx: ExtensionCommandContext, options: Menu
           ...state.snapshot.diagnostics,
         ],
       }),
-      help: () => ({ kind: "detail", title: "Notify Help", lines: helpLines }),
     },
     actions: {
       scope: ({ value }) => {

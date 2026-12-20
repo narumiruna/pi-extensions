@@ -171,8 +171,9 @@ describe("scope current-state manager", () => {
   it("starts on file selection and closes directly after a single explicit apply", async () => {
     const h = await setup();
     const initial = h.text();
-    for (const label of ["Select files…", "New file…", "Settings", "Status", "Help", "Close", "Not restricted"])
-      expect(initial).toContain(label);
+    expect(initial).toContain("Not restricted");
+    expect(initial).toMatch(/Select files….*New file….*Settings.*Status.*Close/su);
+    expect(initial).not.toContain("Help");
     expect(initial).not.toContain("End restriction");
     await h.next();
     await h.tui.waitForPending();
@@ -191,9 +192,8 @@ describe("scope current-state manager", () => {
   });
   it("prechecks the live set and keeps cancellation distinct from ending restriction", async () => {
     const h = await setup(true);
-    expect(h.text()).toContain("Change allowed files…");
-    expect(h.text()).toContain("Use only a new file…");
-    expect(h.text()).toContain("End restriction");
+    expect(h.text()).toMatch(/Change allowed files….*Use only a new file….*Settings.*Status.*End restriction.*Close/su);
+    expect(h.text()).not.toContain("Help");
     await h.next();
     await h.tui.waitForPending();
     expect(h.text()).toContain(`[x] ${displayFilePath(relative(h.cwd, h.first))}`);
@@ -346,7 +346,8 @@ describe("scope current-state manager", () => {
   });
   it("ends only from the explicit action and returns straight to the prompt", async () => {
     const h = await setup(true);
-    h.down(5);
+    h.down(4);
+    expect(h.text()).toContain("→ End restriction");
     h.tui.press("tui.select.confirm");
     await h.running;
     expect(h.options.off).toHaveBeenCalledOnce();
@@ -385,7 +386,7 @@ describe("scope current-state manager", () => {
       release.resolve();
     }
   });
-  it("exposes full Status and Help without making read-only paths selectable", async () => {
+  it("exposes full Status without making read-only paths selectable", async () => {
     const h = await setup(true);
     h.down(3);
     await h.next();
@@ -393,14 +394,11 @@ describe("scope current-state manager", () => {
     expect(h.text()).toContain(h.first);
     expect(h.text()).toContain("not an OS sandbox");
     await h.back();
-    h.down(1);
-    await h.next();
-    expect(h.text()).toContain("Edit Scope Help");
-    expect(h.text()).toContain("/files off");
-    expect(h.text().replace(/\s+/gu, " ")).toContain("Marking stops at the first or last match.");
-    await h.back();
+    expect(h.text()).toContain("Change allowed files…");
     h.tui.press("tui.select.cancel");
     await h.running;
+    expect(h.options.apply).not.toHaveBeenCalled();
+    expect(h.options.off).not.toHaveBeenCalled();
   });
 });
 

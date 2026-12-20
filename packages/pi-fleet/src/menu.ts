@@ -27,16 +27,7 @@ export interface FleetMenuSource {
 }
 
 type Screen =
-  | "main"
-  | "join"
-  | "sessions"
-  | "invite"
-  | "requestPolicy"
-  | "settings"
-  | "settingsInvalid"
-  | "status"
-  | "help"
-  | "leave";
+  "main" | "join" | "sessions" | "invite" | "requestPolicy" | "settings" | "settingsInvalid" | "status" | "leave";
 type Action =
   "spawn" | "start" | "join" | "send" | "setTerminal" | "setConfirmation" | "setDebug" | "setPolicy" | "leave";
 
@@ -180,18 +171,6 @@ export function createFleetMenu(
               `Default terminal: ${terminalPreferenceLabel(state.settings.defaultTerminal)}`,
               `Launch confirmation: ${state.settings.confirmSessionLaunch ? "Ask" : "Skip"}`,
             ],
-        hint: "back",
-      }),
-      help: () => ({
-        kind: "detail",
-        title: "Pi Fleet help",
-        lines: [
-          "Pi Fleet connects explicit sessions owned by one OS user.",
-          "New Pi session creates a separate process in a terminal split and preserves the parent.",
-          "Automatic selection prefers tmux, then Zellij 0.44+, Herdr 0.9.5+, Rex 1.0.1+, and Ghostty 1.3+ on macOS.",
-          "Notify messages do not start turns, requests require recipient permission, and replies do not auto-trigger another turn.",
-          "Groups, invites, peer state, and message deduplication are ephemeral.",
-        ],
         hint: "back",
       }),
       leave: ({ state }) => ({
@@ -426,7 +405,6 @@ function mainScreen(state: FleetMenuState) {
         { id: "start", label: "Start local group", action: "start" as const },
         settingsMenuItem(state),
         { id: "status", label: "Status", to: "status" as const },
-        { id: "help", label: "Help", to: "help" as const },
       ],
       hint: "close" as const,
     };
@@ -450,7 +428,6 @@ function mainScreen(state: FleetMenuState) {
       { id: "policy", label: "Request policy", to: "requestPolicy" as const },
       settingsMenuItem(state),
       { id: "status", label: "Status", to: "status" as const },
-      { id: "help", label: "Help", to: "help" as const },
       { id: "leave", label: "Leave group…", to: "leave" as const },
     ],
     hint: "close" as const,

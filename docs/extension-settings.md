@@ -37,8 +37,9 @@ Call user-editable preferences **settings** in new code and UI. Use names such a
 renaming would break compatibility or when configuration describes a distinct connection or setup
 workflow.
 
-An extension with user-facing settings should expose Settings, Status, and Help as actions in its
-primary command's no-argument menu. Add documented direct subcommands only for a concrete payload,
+An extension with user-facing settings should expose Settings and Status in its primary command's
+no-argument menu. Do not add a dedicated Help action to that menu or its submenus.
+Add documented direct subcommands only for a concrete payload,
 supported non-TUI workflow, compatibility requirement, or frequent unambiguous primary action, as
 defined in [`docs/extension-conventions.md`](extension-conventions.md).
 
@@ -149,7 +150,7 @@ created canonical file, and remove the legacy file only after confirming it did 
 direct settings route must not attempt to open the interactive screen. RPC mode may use
 `ctx.ui.notify()` to provide the active settings path. Do not write ad hoc output that would corrupt
 JSON protocol output. Keep the settings entry point and access instructions available through the
-package README and any supported Status or Help route. Detailed manual instructions may live in the
+package README and any supported direct status or help command. Detailed instructions may live in the
 linked package-owned guidance.
 
 ## Verification

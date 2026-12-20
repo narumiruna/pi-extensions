@@ -39,9 +39,11 @@ function commands() {
 test("buildGoalMenuState prioritizes actions for empty, active, stopped, and budget states", () => {
   const empty = runtime();
   assert.match(buildGoalMenuState(empty).title, /configured to pause after 25 responses/i);
-  assert.deepEqual(buildGoalMenuState(empty).actions.slice(0, 2), [
+  assert.deepEqual(buildGoalMenuState(empty).actions, [
     GOAL_MENU_ACTIONS.start,
     GOAL_MENU_ACTIONS.startBudget,
+    GOAL_MENU_ACTIONS.settings,
+    GOAL_MENU_ACTIONS.close,
   ]);
 
   const customEmpty = runtime();
@@ -53,7 +55,15 @@ test("buildGoalMenuState prioritizes actions for empty, active, stopped, and bud
   active.tokensUsed = 20;
   active.automaticModelTurns = 12;
   const capped = runtime(active);
-  assert.equal(buildGoalMenuState(capped).actions[0], GOAL_MENU_ACTIONS.pause);
+  assert.deepEqual(buildGoalMenuState(capped).actions, [
+    GOAL_MENU_ACTIONS.pause,
+    GOAL_MENU_ACTIONS.edit,
+    GOAL_MENU_ACTIONS.replace,
+    GOAL_MENU_ACTIONS.status,
+    GOAL_MENU_ACTIONS.settings,
+    GOAL_MENU_ACTIONS.clear,
+    GOAL_MENU_ACTIONS.close,
+  ]);
   assert.match(buildGoalMenuState(capped).title, /Active.*Usage: 20\/100/is);
   assert.match(buildGoalMenuState(capped).title, /Automatic work: 12 of 25 responses.*13 remaining/is);
 

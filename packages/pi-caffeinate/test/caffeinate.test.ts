@@ -47,6 +47,37 @@ test("parseCommand accepts documented commands and aliases", () => {
   assert.equal(parseCommand("wat"), "unknown");
 });
 
+test("caffeinate menu offers status while help remains a direct command", async () => {
+  await withTempAgentDir(async () => {
+    const mock = createMockPi();
+    const caffeinateModule = await importFreshCaffeinate();
+    caffeinateModule.default(mock.pi);
+    const command = mock.commands.get("caffeinate");
+    assert.ok(command);
+    let choices: string[] = [];
+    const { ctx, notifications } = createMockContext({
+      hasUI: true,
+      mode: "tui",
+      select: async (_title: string, options: string[]) => {
+        choices = options;
+        return "Show current status";
+      },
+    });
+
+    await command.handler("", ctx);
+    assert.deepEqual(choices, [
+      "Keep system and display awake",
+      "Keep system awake; allow display sleep",
+      "Show current status",
+      "Release inhibitor for now",
+    ]);
+    assert.match(notifications.at(-1)?.message ?? "", /Mode:/);
+    assert.equal(commandCompletions("hel")?.[0]?.value, "help");
+    await command.handler("help", ctx);
+    assert.match(notifications.at(-1)?.message ?? "", /\/caffeinate status/);
+  });
+});
+
 test("caffeinate menu uses the standard horizontal frame", async () => {
   await withTempAgentDir(async () => {
     const caffeinateModule = await importFreshCaffeinate();

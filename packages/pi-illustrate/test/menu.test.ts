@@ -80,16 +80,15 @@ function plain(lines: readonly string[]) {
 }
 
 describe("Illustrate manager", () => {
-  it("opens only Settings, Status, and Help with current effective defaults", async () => {
+  it("opens only Settings and Status with current effective defaults", async () => {
     const f = fixture();
     const running = showIllustrateMenu(f.ctx, f.owner);
     await f.tui.waitForOpen();
     const frame = plain(f.tui.render());
     expect(frame).toContain("Default width: auto");
     expect(frame).toContain("Mermaid appearance: auto");
-    expect(frame).toContain("Settings");
-    expect(frame).toContain("Status");
-    expect(frame).toContain("Help");
+    expect(frame).toMatch(/Settings[\s\S]*Status/);
+    expect(frame).not.toContain("Help");
     expect(frame).not.toContain("History");
     expect(frame).not.toContain("Activate");
     expect(f.saveSettings).not.toHaveBeenCalled();
@@ -158,33 +157,7 @@ describe("Illustrate manager", () => {
     await running;
   });
 
-  it("explains local tools, width, privacy, and static SVG limits in a scrollable read-only Help view", async () => {
-    const f = fixture();
-    const running = showIllustrateMenu(f.ctx, f.owner);
-    await f.tui.waitForOpen();
-    f.tui.press("tui.select.down");
-    f.tui.press("tui.select.down");
-    f.tui.press("tui.select.confirm");
-    await f.tui.waitForOpen();
-    const start = plain(f.tui.render());
-    expect(start).toContain("illustrate_svg");
-    expect(start).toContain("illustrate_mermaid");
-    expect(start).toContain("Kitty image support");
-    expect(start.replace(/\n/g, "")).toContain("remote rendering service");
-    expect(start).toContain("positive safe integer");
-    f.tui.press("end");
-    const end = plain(f.tui.render());
-    expect(end).toContain("sendToModel defaults to false");
-    expect(end).toContain("immutable PNG snapshot");
-    expect(end).toContain("no scripts");
-    expect(end).not.toContain("→");
-    expect(f.getStatus).not.toHaveBeenCalled();
-    expect(f.saveSettings).not.toHaveBeenCalled();
-    f.tui.press("ctrl+c");
-    await running;
-  });
-
-  it("keeps Status and Help width-safe and read-only at constrained heights and zero width", async () => {
+  it("keeps Status width-safe and read-only at constrained heights and zero width", async () => {
     const f = fixture();
     const zeroFrames: (readonly string[])[] = [];
     const custom = f.ctx.ui.custom;
@@ -196,23 +169,21 @@ describe("Illustrate manager", () => {
       }, options);
     const running = showIllustrateMenu(f.ctx, f.owner);
     await f.tui.waitForOpen();
-    for (let screen = 0; screen < 2; screen += 1) {
-      f.tui.press("tui.select.down");
-      f.tui.press("tui.select.confirm");
-      await f.tui.waitForOpen();
-      for (const rows of [24, 8, 7, 4]) {
-        f.tui.resize({ rows });
-        for (const width of [80, 12, 1]) {
-          const lines = f.tui.render(width);
-          expect(lines.length).toBeLessThanOrEqual(Math.max(1, rows - 3));
-          expect(lines.every((line) => visibleWidth(line) <= width)).toBe(true);
-          expect(plain(lines)).not.toContain("→");
-        }
+    f.tui.press("tui.select.down");
+    f.tui.press("tui.select.confirm");
+    await f.tui.waitForOpen();
+    for (const rows of [24, 8, 7, 4]) {
+      f.tui.resize({ rows });
+      for (const width of [80, 12, 1]) {
+        const lines = f.tui.render(width);
+        expect(lines.length).toBeLessThanOrEqual(Math.max(1, rows - 3));
+        expect(lines.every((line) => visibleWidth(line) <= width)).toBe(true);
+        expect(plain(lines)).not.toContain("→");
       }
-      f.tui.resize({ width: 100, rows: 35 });
-      f.tui.press("tui.select.cancel");
-      await f.tui.waitForOpen();
     }
+    f.tui.resize({ width: 100, rows: 35 });
+    f.tui.press("tui.select.cancel");
+    await f.tui.waitForOpen();
     f.tui.press("ctrl+c");
     await running;
     expect(zeroFrames.length).toBeGreaterThanOrEqual(3);

@@ -75,7 +75,7 @@ test("/starship keeps direct routes and opens a stateful narrow TUI menu", async
   assert.match(screen, /Configure with agent/u);
   assert.match(screen, /Presets/u);
   assert.match(screen, /Configuration/u);
-  assert.match(screen, /Help/u);
+  assert.doesNotMatch(screen, /Help/u);
   assert.match(screen, /Restore built-in…/u);
   assert.doesNotMatch(screen, /Advanced/u);
   assert.ok(renders.flat().every((line) => visibleWidth(line) <= 28));
@@ -841,7 +841,7 @@ test("invalid drafts can return to editing before preview and atomic apply", asy
   }
 });
 
-test("Configuration and Help stay shallow and fit narrow terminals", async () => {
+test("Configuration fits narrow terminals and returns to the main menu", async () => {
   const root = mkdtempSync(join(tmpdir(), "pi-starship-command-"));
   const path = settingsFilePath(root);
   writeFileSync(path, "future = true\n");
@@ -864,16 +864,13 @@ test("Configuration and Help stay shallow and fit narrow terminals", async () =>
     screens.push(tui.render().join("\n"));
     tui.press("tui.select.cancel");
     await tui.waitForOpen();
-    tui.press("end");
-    tui.press("tui.select.confirm");
-    await tui.waitForOpen();
     screens.push(tui.render().join("\n"));
     tui.press("ctrl+c");
     await running;
     tui.dispose();
     assert.match(screens.join("\n"), /1 warning/u);
     assert.match(screens.join("\n"), /Configuration/u);
-    assert.match(screens.join("\n"), /pi-starship help/u);
+    assert.match(screens[1] ?? "", /Configure with agent/u);
     assert.match(screens.join("\n"), /Path:/u);
   } finally {
     rmSync(root, { recursive: true, force: true });

@@ -19,7 +19,7 @@ import {
 import type { StampPresetPreview } from "./preset-preview.js";
 import type { StampSettingsPatch, StampSettingsRuntime, StampSettingsState } from "./settings.js";
 
-type StampScreen = "main" | "settings" | "locale" | "time-zone" | "status" | "help" | "invalid";
+type StampScreen = "main" | "settings" | "locale" | "time-zone" | "status" | "invalid";
 type StampAction =
   | "open-presets"
   | "set-metadata"
@@ -127,7 +127,6 @@ export function createStampMenu(
             to: state.issue ? "invalid" : "settings",
           },
           { id: "status", label: "Status", description: "View effective settings and sources.", to: "status" },
-          { id: "help", label: "Help", description: "Read usage and behavior.", to: "help" },
           { id: "close", label: "Close", description: "Return to Pi.", close: true },
         ],
         hint: "close",
@@ -221,49 +220,6 @@ export function createStampMenu(
           ...settingItems(state).map((item) => settingStatus(item.label, item.currentValue, state, item.id)),
           `Settings file: ${safeTerminalText(runtime.getPath())}`,
           ...(state.issue ? [`Issue: ${safeTerminalText(state.issue.message)}`] : []),
-        ].join("\n"),
-        hint: "back",
-      }),
-      help: () => ({
-        kind: "review",
-        title: "Stamp Help",
-        content: [
-          "Presets apply complete assistant metadata patches only. Fine tune each field in Settings.",
-          "None hides all metadata. Every preset leaves Response ID and diagnostics off.",
-          "Model, Usage, Cost, and Abnormal focus on identity, token counts, call cost, or abnormal stop reasons.",
-          "The current preset is derived from effective fields; unmatched combinations show Custom.",
-          "Presets preserve clocks, exact timeline, response timing, throughput, since-user totals, and tool stamps.",
-          "Only user settings are supported: built-in defaults < user file. Project and environment overrides are not used.",
-          `Settings file: ${safeTerminalText(runtime.getPath())}. Settings reload at session start and /reload.`,
-          "Legacy assistantMetadata, showThinkingLevel, and showCompactAbnormalOutcome migrate to independent fields.",
-          "Explicit independent fields take priority; showPiThinkingLevel is the canonical Thinking level key.",
-          "The clock shows message creation; response timing ends at assistant message completion.",
-          "First content is Pi's first non-empty text, thinking, or tool-call stream update.",
-          "First n/a means no meaningful update was observed; no other boundary is substituted.",
-          "Output throughput averages reported output tokens from creation to completion, not server generation speed.",
-          "Throughput is independent of metadata and timing display; errors and aborted responses omit it.",
-          "Thinking level capture requires its own setting, independent of layout and other metadata fields.",
-          "Reasoning tokens appear only when explicitly reported; Stamp does not estimate them.",
-          "Response ID and diagnostics are captured only while individually opted in, and shown only in the expanded transcript.",
-          "Diagnostics capture identifiers, type, error name, and code, never diagnostic messages.",
-          "These debug fields can contain sensitive identifiers. Hiding them does not erase data already saved in sessions.",
-          "Metadata layout changes arrangement, not capture permission. Unreported fields are omitted.",
-          "Cost since user message resets at every user message and appears on non-tool-use responses.",
-          "Time since user message includes tools and pauses; each non-tool-use response records a fixed duration.",
-          "Expanded exact UTC/Unix rows require Exact timeline; debug metadata remains separate.",
-          "Tool stamps pair start/end by ID, exclude tool data, and appear after the complete block.",
-          "Per-response timing excludes tool execution and is unavailable on timestamp-only entries.",
-          "Day changes compare the previous recorded message stamp in the selected time zone.",
-          "In TUI, moving the preset cursor immediately reformats the original Stamp rows in the transcript; there is no separate preview block.",
-          "When a Stamp has no saved metadata, enabled ordinary fields can be read from its matching earlier assistant response on the active branch.",
-          "Saved Stamp metadata remains authoritative. Response content, IDs, diagnostics, and raw/current Thinking are never recovered.",
-          "This changes display only, not recording settings or session history. Missing response fields are not invented.",
-          "RPC offers a normal selector without cursor previews. Presets save only after confirmation.",
-          "Each Settings change saves immediately; one confirmed preset saves all metadata fields together.",
-          "Cancel before confirmation writes nothing and clears the display preview. Back or cancel does not undo completed saves; failures retain previous values.",
-          "Accepted saves finish in order even if the menu closes. Compatible mounted and future stamps are reformatted.",
-          "Invalid files are read-only and are never overwritten. Unknown fields are preserved on save.",
-          "Stamp entries remain outside model context and never use a network request or refresh timer.",
         ].join("\n"),
         hint: "back",
       }),

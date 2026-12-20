@@ -116,13 +116,11 @@ test.each(JOB_STATES.filter((state) => state !== "queued" && state !== "running"
   },
 );
 
-test("RPC Status, Help, empty Jobs and Settings use one manager with observable data", async () => {
+test("RPC Status, empty Jobs and Settings use one manager with observable data", async () => {
   const current = fixture([]);
   current.state.settingsPath = "/user/\u001b]0;hidden\u0007pi-subagents.json\u202e";
   const rpc = createRpcHarness([
     { kind: "select", response: "Status" },
-    { kind: "select", response: "Back" },
-    { kind: "select", response: "Help" },
     { kind: "select", response: "Back" },
     { kind: "select", response: "Jobs" },
     { kind: "select", options: ["Back"], response: "Back" },
@@ -132,7 +130,7 @@ test("RPC Status, Help, empty Jobs and Settings use one manager with observable 
   await showSubagentsMenu({ ...current.ctx, mode: "rpc", ui: { ...current.ctx.ui, ...rpc.ui } }, current.options);
   rpc.assertConsumed();
   const status = rpc.dialogs[1]?.title ?? "";
-  const help = rpc.dialogs[3]?.title ?? "";
+  assert.deepEqual(rpc.dialogs[0]?.options, ["Jobs", "Settings", "Status", "Close"]);
   assert.match(status, /Runtime: active for this session/u);
   assert.match(status, /Retained jobs: 0/u);
   assert.match(status, /Active jobs: 0/u);
@@ -144,11 +142,7 @@ test("RPC Status, Help, empty Jobs and Settings use one manager with observable 
   assert.match(status, /User settings: \/user\/pi-subagents.json/u);
   assert.doesNotMatch(status, /hidden|\p{Bidi_Control}/u);
   assert.equal(status.includes("\u001b"), false);
-  assert.match(help, /\/subagents opens/u);
-  assert.match(help, /\/subagents settings opens/u);
-  for (const tool of ["spawn", "inspect", "wait", "send", "cancel"]) assert.ok(help.includes(`subagent_${tool}`));
-  assert.match(help, /32 terminal jobs.*24 hours/u);
-  assert.match(rpc.dialogs[5]?.title ?? "", /No jobs in this session/u);
+  assert.match(rpc.dialogs[3]?.title ?? "", /No jobs in this session/u);
   assert.equal(current.options.showSettings.mock.calls.length, 1);
   assert.deepEqual(current.notifications, []);
 });

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
+import { createTuiHarness } from "@narumitw/pi-tui-kit/testing";
 import { test } from "vitest";
 import { createMockContext } from "../../../test/support.js";
-import { type ChatMenuSource, createChatMenu } from "../src/menu.js";
+import { type ChatMenuSource, createChatMenu, showChatMenu } from "../src/menu.js";
 import { createPrivateRoom } from "../src/protocol.js";
 import type { PublicRoomBrowseResult } from "../src/public-room-directory.js";
 
@@ -44,42 +45,56 @@ test("manager keeps disconnected and connected primary actions shallow", async (
   if (first.kind === "actions") {
     assert.deepEqual(
       first.items.map(({ label }) => label),
-      [
-        "Browse public rooms",
-        "Join public room",
-        "Join with invite",
-        "Create private room",
-        "Settings",
-        "Status",
-        "Help",
-      ],
+      ["Browse public rooms", "Join public room", "Join with invite", "Create private room", "Settings", "Status"],
     );
   }
-  const connected = createChatMenu(
-    source({
-      getSnapshot: () => ({
-        state: "connected",
-        room: createPrivateRoom(Buffer.alloc(32, 1)),
-        localLabel: "Mika~AAAA-BBBB-CCCC",
-        participants: [],
-        directNeighbors: 0,
-        participantCatalogFull: false,
-        transcript: [],
-        unread: 0,
-        composerOpen: false,
-      }),
+  let left = false;
+  const room = createPrivateRoom(Buffer.alloc(32, 1));
+  const connectedSource = source({
+    leaveRoom: async () => {
+      left = true;
+    },
+    getSnapshot: () => ({
+      state: "connected",
+      room,
+      localLabel: "Mika~AAAA-BBBB-CCCC",
+      participants: [],
+      directNeighbors: 0,
+      participantCatalogFull: false,
+      transcript: [],
+      unread: 0,
+      composerOpen: false,
     }),
-  );
+  });
+  const connected = createChatMenu(connectedSource);
   const state = await connected.getState();
   const connectedScreen = connected.menu.screens.main({ state });
   assert.equal(connectedScreen.kind, "actions");
   if (connectedScreen.kind === "actions") {
-    assert.equal(connectedScreen.items.length, 7);
-    assert.match(connectedScreen.items[0]?.label ?? "", /^Open chat in private/u);
-    assert.match(connectedScreen.items.at(-1)?.label ?? "", /^Leave room/u);
+    assert.deepEqual(
+      connectedScreen.items.map(({ label }) => label),
+      [
+        `Open chat in ${room.label}`,
+        "Show active participants",
+        "Show room invite",
+        "Settings",
+        "Status",
+        "Leave room…",
+      ],
+    );
     assert.match(connectedScreen.lines?.join("\n") ?? "", /Current input: Pi\/LLM/u);
     assert.match(connectedScreen.lines?.join("\n") ?? "", /Restart: this room will not reconnect/u);
   }
+  const tui = createTuiHarness({ width: 80, rows: 24 });
+  const context = createMockContext({ mode: "tui", hasUI: true, custom: tui.custom });
+  const running = showChatMenu(context.ctx, connectedSource, {
+    signal: new AbortController().signal,
+    isCurrent: () => true,
+  });
+  await tui.waitForOpen();
+  tui.press("tui.select.cancel");
+  await running;
+  assert.equal(left, false);
   const inviteScreen = connected.menu.screens.invite({ state });
   assert.equal(inviteScreen.kind, "review");
   if (inviteScreen.kind === "review") assert.match(inviteScreen.content, /^pichat:v2:/u);
@@ -233,7 +248,7 @@ test("remembered restore failures expose shallow retry, replacement, and forget 
     assert.match(screen.lines?.join("\n") ?? "", /network unavailable/u);
     assert.deepEqual(
       screen.items.map(({ label }) => label),
-      [`Retry ${room.label}`, "Join another room", `Forget ${room.label}…`, "Settings", "Status", "Help"],
+      [`Retry ${room.label}`, "Join another room", `Forget ${room.label}…`, "Settings", "Status"],
     );
   }
   const replacement = controller.menu.screens.joinAnother({ state });

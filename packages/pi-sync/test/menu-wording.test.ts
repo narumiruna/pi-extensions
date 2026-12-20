@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { test } from "vitest";
 import { createMockContext } from "../../../test/support.js";
 import { loadConfig } from "../src/settings/config.js";
@@ -216,22 +216,23 @@ test("S3-compatible lookalike hosts are not labeled as Cloudflare R2", async () 
   }, value);
 });
 
-test("invalid settings open a read-only repair state without mutating bytes", async () => {
+test("RPC invalid settings offer only Done without mutating bytes", async () => {
   await withTempHome(async (agentDir) => {
     mkdirSync(agentDir, { recursive: true });
     const bytes = Buffer.from('{"version":2,"password":"hidden"}\n');
     writeFileSync(localConfigPath(), bytes, { mode: 0o600 });
-    const titles: string[] = [];
+    const choices: string[][] = [];
     const { ctx } = createMockContext({
-      hasUI: true,
-      mode: "tui",
-      select: async (title: string) => {
-        titles.push(title);
-        return undefined;
+      mode: "rpc",
+      select: async (title: string, options: string[]) => {
+        assert.match(title, /Settings file needs repair/u);
+        assert.doesNotMatch(title, /hidden/u);
+        choices.push(options);
+        return options.includes("Done") ? "Done" : undefined;
       },
     });
-    await showSyncManager(ctx, async () => undefined);
-    assert.match(titles.join("\n"), /Settings file needs repair/u);
-    assert.doesNotMatch(titles.join("\n"), /hidden/u);
+    await showSyncManager(ctx, async () => assert.fail("Repair must not dispatch a command"));
+    assert.deepEqual(choices, [["Done"]]);
+    assert.deepEqual(readFileSync(localConfigPath()), bytes);
   });
 });
