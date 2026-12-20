@@ -48,6 +48,7 @@ Preset updates do not rewrite an already applied footer or saved profile.
 
 When editing TOML in `/starship settings`, **Presets**, or **Profiles** → **Edit TOML…**, follow the shortcuts shown in the dialog.
 By default, **Ctrl+G** opens Pi's configured external editor, **Enter** validates and previews the draft, and **Esc** cancels the edit. Returning from the external editor only updates the draft. **Ctrl+C** closes the workflow.
+On Windows, configure an `.exe` that waits for the file to close. The dialog cannot launch `.cmd` or `.bat` wrappers. If launch fails, it keeps the draft without trying another editor.
 Applying a footer or preset requires confirmation. **Save profile** updates only the saved copy. **Save profile and apply…** keeps that copy even if you cancel the apply step or it fails.
 
 The bundled configuration skill is manual-only and is not available for automatic model invocation.

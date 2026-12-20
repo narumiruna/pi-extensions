@@ -4,6 +4,7 @@ import { createRpcHarness, createTuiHarness } from "@narumitw/pi-tui-kit/testing
 import { test } from "vitest";
 import { createMockContext } from "../../../test/support.js";
 import type { SpawnSessionInput } from "../src/fleet-controller.js";
+import { createTerminalLaunchError } from "../src/launch-runtime.js";
 import { createFleetMenu, type FleetMenuSource, type FleetMenuState, showFleetMenu } from "../src/menu.js";
 import { DEFAULT_FLEET_SETTINGS, type FleetSettingsPatch, type FleetSettingsState } from "../src/settings.js";
 
@@ -340,6 +341,36 @@ test("spawn uses Zellij after it is selected in Settings", async () => {
       input: { direction: "up" } satisfies SpawnSessionInput,
     },
   ]);
+});
+
+test.for(["before split", "idle split", "possible kickoff", "stale"])("launch cancellation: %s", async (stage) => {
+  const { ctx, tui } = editorContext(async (_title, options) => options[0]);
+  const messages: string[] = [];
+  ctx.ui.notify = (message) => messages.push(message);
+  const owner = new AbortController();
+  const { source: menuSource } = source({
+    spawn: async (_ctx, _input, signal) => {
+      assert.ok(signal);
+      await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
+      throw createTerminalLaunchError("tmux", "untrusted error", stage !== "before split", "%42");
+    },
+  });
+  const { menu } = createFleetMenu(menuSource);
+  const launch = menu.actions.spawn({ ctx, signal: owner.signal, state: disconnected, itemId: "spawn" });
+  await tui.waitForOpen();
+  if (stage === "possible kickoff") tui.type("private task");
+  tui.send("\r");
+  await tui.waitForOpen();
+  if (stage === "stale") owner.abort();
+  else tui.press("tui.select.cancel");
+  assert.deepEqual(await launch, { kind: stage === "stale" ? "close" : "stay" });
+  if (stage === "before split" || stage === "stale") assert.deepEqual(messages, []);
+  else {
+    assert.equal(messages.length, 1);
+    assert.match(messages[0], /split.*before retrying/iu);
+    assert.equal(messages[0].includes("first task"), stage === "possible kickoff");
+    assert.doesNotMatch(messages[0], /private task|untrusted error/u);
+  }
 });
 
 test("the Launching loader owns cancellation only after task submission", async () => {

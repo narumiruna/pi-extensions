@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { KeybindingsManager, TUI_KEYBINDINGS } from "@earendil-works/pi-tui";
@@ -69,8 +70,8 @@ function fixture() {
     return { running };
   }
 
-  async function emit(event: string) {
-    for (const handler of mock.events.get(event) ?? []) await handler({}, ctx);
+  async function emit(event: string, reason?: string, owner = ctx) {
+    for (const handler of mock.events.get(event) ?? []) await handler({ reason }, owner);
   }
 
   return { mock, tui, start, stop, open, emit, nativeEditor, ctx, notifications };
@@ -121,6 +122,34 @@ test.each(["settings", "advanced"] as const)("%s: Ctrl+G edits the draft without
     await f.emit("session_shutdown");
   }
 });
+
+test.each(["reload", "replacement", "unrelated quit during reload"])(
+  "only quit from the same session waits for the outgoing editor: %s",
+  async (end) => {
+    const f = fixture();
+    Object.assign(f.mock.rawPi, { getSettings: () => ({}) });
+    statusline(f.mock.pi);
+    await f.emit("session_start");
+    const { running } = await f.open("settings");
+    const gate = Promise.withResolvers<void>();
+    const create = vi.spyOn(fs, "mkdtemp").mockImplementationOnce(async () => {
+      await gate.promise;
+      throw new Error("editor canceled");
+    });
+    f.tui.send("\x07");
+    create.mockRestore();
+    assert.equal(f.stop.mock.calls.length, 1);
+    const unrelated = end === "unrelated quit during reload";
+    const first = end === "replacement" ? f.emit("session_start") : f.emit("session_shutdown", "reload");
+    const quit = f.emit("session_shutdown", "quit", unrelated ? createMockContext().ctx : undefined);
+    const early = await Promise.race([quit.then(() => true), new Promise((resolve) => setImmediate(resolve, false))]);
+    gate.resolve();
+    await Promise.all([first, quit, running]);
+    assert.equal(f.start.mock.calls.length, unrelated ? 1 : 0);
+    assert.equal(early, unrelated);
+    assert.equal(existsSync(path), false);
+  },
+);
 
 test("a session tree change during the lazy command import retires the original settings request", async () => {
   const f = fixture();

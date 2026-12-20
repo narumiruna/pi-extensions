@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionUIContext } from "@earendil-works/pi-coding-agent";
@@ -34,8 +35,8 @@ async function start(t: TestContext, args: string) {
   const editor = vi.fn(async () => undefined);
   const confirm = vi.fn(async () => true);
   const context = createMockContext({ mode: "tui", cwd: root, custom, editor, confirm });
-  const emit = async (name: string, reason?: string) => {
-    for (const handler of mock.events.get(name) ?? []) await handler({ reason }, context.ctx);
+  const emit = async (name: string, reason?: string, ctx = context.ctx) => {
+    for (const handler of mock.events.get(name) ?? []) await handler({ reason }, ctx);
   };
   await emit("session_start");
   const command = mock.commands.get("starship");
@@ -112,6 +113,28 @@ test.for(["tree", "reload", "quit"])(
     assert.equal(tui.openCount, 1);
     assert.equal(confirm.mock.calls.length, 0);
     assert.equal(readFileSync(path, "utf8"), active);
+  },
+);
+
+test.for(["same", "unrelated"])(
+  "quit from the %s session during an external footer edit and reload",
+  async (session, t) => {
+    const { tui, emit, restart, screen, running } = await start(t, "settings");
+    await screen(/Customize footer/u);
+    const gate = Promise.withResolvers<void>();
+    const create = vi.spyOn(fs, "mkdtemp").mockImplementationOnce(async () => {
+      await gate.promise;
+      throw new Error("editor canceled");
+    });
+    tui.send("\x07");
+    create.mockRestore();
+    const reload = emit("session_shutdown", "reload");
+    const quit = emit("session_shutdown", "quit", session === "same" ? undefined : createMockContext().ctx);
+    const early = await Promise.race([quit.then(() => true), new Promise((resolve) => setImmediate(resolve, false))]);
+    gate.resolve();
+    await Promise.all([quit, reload, running]);
+    assert.equal(restart.mock.calls.length, session === "same" ? 0 : 1);
+    assert.equal(early, session !== "same");
   },
 );
 

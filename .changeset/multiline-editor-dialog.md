@@ -8,4 +8,4 @@
 "@narumitw/pi-statusline": patch
 ---
 
-Add Pi TUI Kit's `runEditor()` multiline dialog. If an external edit is canceled, the dialog stops the editor and its child processes, then restores input to a live terminal without applying the draft. Voice and Imagegen prompts and Fleet tasks and messages now support external editing without submitting. Goal, Starship, and Statusline use the same Pi-style dialog to prevent narrow-window crashes and preserve long pastes across external edits.
+Add Pi TUI Kit's `runEditor()` multiline dialog. On cancellation, the dialog checks child process identities during Unix cleanup and restores input only to a live terminal, even when shutdown events overlap. On Windows, use an executable that waits for the file to close instead of a batch wrapper. Voice and Imagegen prompts and Fleet tasks and messages now support external editing without submitting. Fleet warns before a retry if a canceled launch may have left a child split open. Goal, Starship, and Statusline use the same Pi-style dialog to prevent narrow-window crashes and preserve long pastes across external edits.

@@ -92,6 +92,7 @@ export default function piStarship(pi: ExtensionAPI, options: PiStarshipOptions 
   let sessionGeneration = 0;
   let menuController = new AbortController();
   let editorHandoff: EditorHandoff = {};
+  let editorOwner: ExtensionContext["sessionManager"] | undefined;
   let commandInFlight: object | undefined;
   let chatCleanup: (() => Promise<void>) | undefined;
   let sessionOwner: ExtensionContext["sessionManager"] | undefined;
@@ -410,6 +411,7 @@ export default function piStarship(pi: ExtensionAPI, options: PiStarshipOptions 
     sessionGeneration += 1;
     commandInFlight = undefined;
     sessionOwner = ctx.sessionManager;
+    editorOwner = sessionOwner;
     previewLoaded = undefined;
     menuController.abort(new DOMException("Starship session context replaced", "AbortError"));
     menuController = new AbortController();
@@ -538,9 +540,10 @@ export default function piStarship(pi: ExtensionAPI, options: PiStarshipOptions 
   });
 
   pi.on("session_shutdown", async (event, ctx) => {
-    if (sessionOwner !== ctx.sessionManager) return;
+    if (editorOwner !== ctx.sessionManager) return;
     if (event.reason === "quit") editorHandoff.retired = true;
     const pending = editorHandoff.pending;
+    if (sessionOwner === undefined) return pending;
     sessionOwner = undefined;
     commandInFlight = undefined;
     previewLoaded = undefined;

@@ -23,6 +23,7 @@ export function createPiFleetExtension(dependencies: PiFleetDependencies = {}): 
   return function piFleetExtension(pi: ExtensionAPI): void {
     const settings = dependencies.settingsRuntime ?? createFleetSettingsRuntime();
     let handoff: EditorHandoff = {};
+    let editorOwner: ExtensionCommandContext["sessionManager"] | undefined;
     const controller = new FleetController(pi, dependencies.controllerDependencies, settings);
     const loadMenu = cachedModuleLoader(dependencies.loadMenu ?? (() => import("./menu.js")));
 
@@ -32,6 +33,7 @@ export function createPiFleetExtension(dependencies: PiFleetDependencies = {}): 
     pi.on("session_start", async (event, ctx) => {
       handoff.retired = true;
       handoff = {};
+      editorOwner = ctx.sessionManager;
       await controller.sessionStart(event, ctx);
       if (controller.isDebugEnabled(ctx)) registerFleetDebugTool(pi, controller);
     });
@@ -41,7 +43,7 @@ export function createPiFleetExtension(dependencies: PiFleetDependencies = {}): 
     });
     pi.on("agent_start", (_event, ctx) => controller.agentStart(ctx));
     pi.on("session_shutdown", async (event, ctx) => {
-      if (!controller.isCurrent(ctx)) return controller.sessionShutdown(event, ctx);
+      if (editorOwner !== ctx.sessionManager) return controller.sessionShutdown(event, ctx);
       if (event.reason === "quit") handoff.retired = true;
       await Promise.all([controller.sessionShutdown(event, ctx), handoff.pending]);
     });

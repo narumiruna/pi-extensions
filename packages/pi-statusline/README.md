@@ -61,6 +61,7 @@ Choose **Information** for a preset layout, or **Advanced → Custom layout** to
 In the TUI, run `/statusline settings` or choose **Advanced → Edit settings JSON**.
 The dialog opens the current JSON, or the defaults if no file exists.
 By default, **Ctrl+G** opens Pi's configured external editor. Returning from it only updates the draft.
+On Windows, configure an `.exe` that waits for the file to close. The dialog cannot launch `.cmd` or `.bat` wrappers. If launch fails, it keeps the draft without trying another editor.
 Press **Enter** in the dialog to validate, save, and apply the settings. **Esc** or **Ctrl+C** discards the draft.
 
 For example:

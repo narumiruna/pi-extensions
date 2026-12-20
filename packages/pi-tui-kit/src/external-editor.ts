@@ -1,4 +1,5 @@
 import childProcess, { type ChildProcess } from "node:child_process";
+import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
@@ -7,6 +8,9 @@ import { promisify } from "node:util";
 
 const execFile = promisify(childProcess.execFile);
 const FORCE_KILL_DELAY_MS = 250;
+const psOptions = { env: { PATH: "/bin:/usr/bin", LC_ALL: "C" }, timeout: FORCE_KILL_DELAY_MS };
+const psFields = "pid=,ppid=,stat=,lstart=";
+const psRow = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.+)$/u;
 
 export async function editInExternalEditor(
   content: string,
@@ -99,10 +103,15 @@ async function stopEditor(child: ChildProcess, closed: Promise<number | null>) {
   const descendants = new Map<number, string>();
   if (process.platform !== "win32" && pid) await refreshDescendants(child, descendants);
   for (const signal of ["SIGTERM", "SIGKILL"] as const) {
-    for (const id of descendants.keys()) {
+    const deadline = performance.now() + FORCE_KILL_DELAY_MS;
+    for (const [id, start] of descendants) {
+      if (performance.now() >= deadline) break;
       try {
-        process.kill(id, signal);
-      } catch {}
+        if (currentStart(id) === start) process.kill(id, signal);
+        else descendants.delete(id);
+      } catch {
+        descendants.delete(id);
+      }
     }
     try {
       child.kill(signal);
@@ -120,24 +129,42 @@ async function stopEditor(child: ChildProcess, closed: Promise<number | null>) {
   child.unref();
 }
 
+function currentStart(id: number, parent?: number): string | undefined {
+  if (process.platform === "linux") {
+    const stat = fsSync.readFileSync(`/proc/${id}/stat`, "utf8");
+    const end = stat.lastIndexOf(") ");
+    if (end < 0 || !stat.startsWith(`${id} (`)) return;
+    const fields = stat
+      .slice(end + 2)
+      .trim()
+      .split(/\s+/u);
+    if (fields[0] === "Z" || (parent !== undefined && Number(fields[1]) !== parent)) return;
+    return /^\d+$/u.test(fields[19]) ? fields[19] : undefined;
+  }
+  const row = childProcess.execFileSync("ps", ["-p", String(id), "-o", psFields], {
+    ...psOptions,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+  });
+  const match = psRow.exec(row.trim());
+  if (match && Number(match[1]) === id && !match[3].startsWith("Z")) return match[4];
+}
+
 async function refreshDescendants(child: ChildProcess, tracked: Map<number, string>) {
   const pid = child.pid;
   if (!pid) return;
   let output: string;
   try {
-    const result = await execFile("ps", ["-A", "-o", "pid=,ppid=,stat=,lstart="], {
-      env: { PATH: "/bin:/usr/bin", LC_ALL: "C" },
-      timeout: FORCE_KILL_DELAY_MS,
-      maxBuffer: 8 * 1024 * 1024,
-    });
+    const result = await execFile("ps", ["-A", "-o", psFields], { ...psOptions, maxBuffer: 8 * 1024 * 1024 });
     output = result.stdout;
   } catch {
+    tracked.clear();
     return;
   }
   const starts = new Map<number, string>();
   const children = new Map<number, number[]>();
   for (const row of output.split("\n")) {
-    const match = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.+)$/u.exec(row);
+    const match = psRow.exec(row);
     if (!match || match[3].startsWith("Z")) continue;
     const id = Number(match[1]);
     if (id <= 1 || id === process.pid) continue;
@@ -147,13 +174,22 @@ async function refreshDescendants(child: ChildProcess, tracked: Map<number, stri
     siblings.push(id);
     children.set(parent, siblings);
   }
-  for (const [id, start] of tracked) if (starts.get(id) !== start) tracked.delete(id);
+  const birth = (id: number, parent?: number) => {
+    if (process.platform !== "linux" || !starts.has(id)) return starts.get(id);
+    try {
+      return currentStart(id, parent);
+    } catch {
+      return undefined;
+    }
+  };
+  for (const [id, start] of tracked) if (birth(id) !== start) tracked.delete(id);
   const roots = [...tracked.keys()];
   if (child.exitCode === null && child.signalCode === null) roots.push(pid);
   for (const root of roots) {
     for (const id of children.get(root) ?? []) {
-      const start = starts.get(id);
-      if (!start || tracked.has(id)) continue;
+      if (tracked.has(id)) continue;
+      const start = birth(id, root);
+      if (!start) continue;
       tracked.set(id, start);
       roots.push(id);
     }

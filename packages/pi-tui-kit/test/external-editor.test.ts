@@ -117,6 +117,19 @@ test("rejects malformed commands and missing executables", async () => {
   await assert.rejects(editInExternalEditor(draft, `"${join(root, "missing")}"`, signal));
 });
 
+test("a failed configured editor does not run a shell or fall back to VISUAL", async () => {
+  vi.stubEnv("VISUAL", editor(""));
+  const launch = vi.spyOn(childProcess, "spawn").mockImplementationOnce(() => {
+    throw new Error("cannot launch wrapper");
+  });
+  await assert.rejects(editInExternalEditor(draft, "editor.cmd --wait", new AbortController().signal), /cannot launch/);
+  assert.equal(launch.mock.calls.length, 1);
+  const [command, args, options] = launch.mock.calls[0];
+  assert.equal(command, "editor.cmd");
+  assert.equal(args[0], "--wait");
+  assert.equal(options.shell, false);
+});
+
 test("a failed write never launches an editor", async () => {
   const command = editor("");
   const launch = vi.spyOn(childProcess, "spawn");

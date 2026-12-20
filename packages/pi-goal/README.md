@@ -47,6 +47,7 @@ Review progress with `/goal` in the TUI. Check the evidence behind `goal_complet
 The `/goal` menu uses Pi TUI Kit to edit objectives and the automatic-work response limit.
 By default, **Shift+Enter** adds a line and **Ctrl+G** opens Pi’s configured external editor.
 Returning from that editor only updates the draft. Press **Enter** in Pi to submit, or **Esc** or **Ctrl+C** to discard it.
+On Windows, configure an `.exe` that waits for the file to close. The dialog cannot launch `.cmd` or `.bat` wrappers. If launch fails, it keeps the draft without trying another editor.
 Confirm before replacing a Goal, editing an active Goal, or lowering the limit enough to pause it immediately.
 
 Automatic continuations and wait deadlines send the model a hidden Goal message.

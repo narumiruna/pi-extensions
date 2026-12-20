@@ -569,16 +569,18 @@ Only `title` is required. Supply an owner `signal` to cancel pending work and an
 
 The default layout and hints match Pi 1.10.0's `ctx.ui.editor()`. The public Pi `Editor` handles multiline input, mouse placement, undo and the native height limit. Kit clips rows when space is insufficient, reserves space for wide graphemes, and filters unsafe display controls without rewriting the submitted text.
 
-Ctrl+G (or the configured shortcut) sends the expanded draft to a private temporary file. Kit uses `externalEditorCommand`, then `VISUAL`, `EDITOR`, or the platform default (`notepad` on Windows, `nano` elsewhere). Quote paths with spaces. Kit passes arguments directly, without a shell. Use a command that waits for the file to close. A successful edit only updates the draft. Failure shows a warning and keeps the draft. Only explicit submission can start the caller's next step.
+Ctrl+G (or the configured shortcut) sends the expanded draft to a private temporary file. Kit selects the first nonblank command from `externalEditorCommand`, `VISUAL`, and `EDITOR`. If all are blank, Kit uses `notepad` on Windows or `nano` elsewhere. A successful edit only updates the draft. Only explicit submission starts the caller's next step.
 
-Canceling an edit discards the draft. Kit stops the editor and its child processes before removing the temporary file and restoring input to the same live TUI. Kit does not restart a replaced or invalid UI.
+Use a trusted executable that waits for the file to close. Quote paths with spaces. Kit passes arguments directly, without a shell. On Windows, configure an `.exe` instead of a `.cmd` or `.bat` wrapper, even if the wrapper works in Pi's native editor. If the command fails, Kit shows a warning and keeps the draft. It does not try the next command.
 
-Use an editor command that waits for its children. On Unix, Kit keeps the controlling terminal and uses the system `ps` command to find descendants. On Windows, it uses `taskkill /T /F`. Cleanup has a time limit. If the system tool is unavailable, Kit can stop only the direct child. It cannot track a process that has already detached from the wrapper.
+Cancellation discards the draft. Kit attempts to stop the editor and its children before removing the temporary file and restoring input to the same live TUI. Kit does not restart a replaced or invalid UI.
+
+Use a command that waits for its children. Cleanup has a time limit. On Windows, Kit uses `taskkill /T /F`. On Unix, Kit keeps the controlling terminal and uses the system `ps` command to find descendants. Before each signal, Kit rechecks the process start time (`/proc` on Linux, `ps` elsewhere). It skips unverified processes and discards the list if a refresh fails. The check and signal are not atomic, so PID reuse is still possible. If the system tool is unavailable, Kit can stop only the direct child. It cannot track a process that already detached from the wrapper.
 
 If the host can quit while an external editor is open, pass one `const handoff: EditorHandoff = {}` per session. Kit sets `handoff.pending` during the external edit and clears it after cleanup. Do not assign this field.
 
 1. On `session_shutdown`, if `event.reason === "quit"`, set `handoff.retired = true` before aborting the owner signal. A reload or session switch keeps the terminal. Never clear `retired`, even if shutdown events overlap.
-2. Abort the owner and `await handoff.pending` before the shutdown handler returns. This lets Kit restore a live terminal before Pi invalidates the context.
+2. Abort the owner and `await handoff.pending` before the shutdown handler returns. A quit during reload must still retire this handoff and wait for cleanup, even if the draft owner is already inactive. Do not retire a different session's handoff.
 3. If the host replaces a session without a shutdown event, set the old `handoff.retired = true` before aborting the old owner. Use a new object for the new session.
 
 For a physical check, use synthetic text in regular and fullscreen terminals. Switch themes, move the cursor with the mouse and an IME, resize to one column and back, then round-trip a 30-line paste through an external editor. Verify cursor and candidate placement and confirm that returning does not submit. Automated render comparisons do not verify physical input or terminal behavior.

@@ -70,6 +70,8 @@ Use the arrow keys to move and **Enter** or **Space** to change a setting. Chang
 
 For example, add this to the prompt: “When discussing Pi extensions, use Pi for the product name. Keep file names such as main.py unchanged.”
 
+On Windows, configure an `.exe` that waits for the file to close. The dialog cannot launch `.cmd` or `.bat` wrappers. If launch fails, it keeps the draft without trying another editor.
+
 Pi stores these fields under `postProcessing` in `<agent-dir>/pi-codex-voice.json` (normally `~/.pi/agent/pi-codex-voice.json`). Settings apply to all projects. Missing fields use defaults. Use `/reload` after manual edits. Repair invalid settings before saving; the extension disables Post-processing on load rather than overwriting an invalid file. Saves are ordered within one Pi process, not across processes.
 
 ## 🔒 Security and privacy
