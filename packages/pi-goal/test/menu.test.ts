@@ -9,6 +9,7 @@ import { buildGoalMenuState, GOAL_MENU_ACTIONS, safeGoalMenuText, showGoalManage
 import type { ActiveGoal } from "../src/persistence.js";
 import { createGoal, GoalRuntime, transitionGoal } from "../src/runtime.js";
 import { DEFAULT_GOAL_SETTINGS } from "../src/settings.js";
+import { lastGoal } from "./support/goal-fixture.js";
 
 function runtime(goal?: ActiveGoal) {
   return {
@@ -800,6 +801,57 @@ test.for(["start", "edit"] as const)("%s cannot send or roll back another owner'
     assert.deepEqual(context.notifications, [], scenario);
   }
 });
+
+test.for(["start", "replace", "edit"] as const)(
+  "%s delivery settles independently of the closed menu",
+  async (action) => {
+    for (const outcome of ["failed", "sent", "successor", "rebound", "session-id"]) {
+      const mock = createMockPi({ activeTools: ["goal_complete", "goal_wait", "goal_blocked"] });
+      const state = new GoalRuntime(mock.pi);
+      const commands = new GoalCommandController(state);
+      const previous = action === "start" ? undefined : createGoal("original", undefined, 0);
+      state.activeGoal = previous;
+      let session = "initial";
+      const sessionManager = { getSessionId: () => session, getBranch: () => [] };
+      const { ctx, notifications } = createMockContext({ mode: "tui", sessionManager });
+      const menu = new AbortController();
+      const request = { signal: menu.signal, isCurrent: () => !menu.signal.aborted };
+      const started = Promise.withResolvers<void>();
+      const delivery = Promise.withResolvers<void>();
+      mock.rawPi.sendUserMessage = () => {
+        started.resolve();
+        return delivery.promise;
+      };
+      const running =
+        action === "edit"
+          ? commands.editGoal("submitted", undefined, ctx, request)
+          : commands.startGoal("submitted", 25000, ctx, undefined, undefined, request);
+      await started.promise;
+      const installed = state.activeGoal;
+      assert.ok(installed);
+      assert.equal(lastGoal(mock)?.text, "submitted");
+      menu.abort();
+      if (outcome === "successor") {
+        state.activeGoal = createGoal("successor", undefined, 0);
+        state.persistGoal(state.activeGoal);
+      } else if (outcome === "rebound") {
+        state.bindWorkflowSession(sessionManager);
+        assert.ok(state.acquireWorkflow());
+      } else if (outcome === "session-id") session = "different";
+      const expected = outcome === "failed" ? previous : state.activeGoal;
+      if (outcome === "sent") delivery.resolve();
+      else delivery.reject(new Error("late failure"));
+      await running;
+      assert.equal(state.activeGoal?.id, expected?.id, outcome);
+      assert.equal(lastGoal(mock)?.id, expected?.id, outcome);
+      assert.equal(state.pendingGoalPromptMarkers.size, outcome === "sent" ? 1 : 0, outcome);
+      assert.deepEqual(notifications, [], outcome);
+      const probe = { session: sessionManager, group: "agent-workflow", busy: false };
+      mock.eventBus.emit("workflow:mutex:v1", probe);
+      assert.equal(probe.busy, expected !== undefined, outcome);
+    }
+  },
+);
 
 test.for(["start", "edit"] as const)("late %s delivery failure cannot roll back a restored session", async (action) => {
   const mock = createMockPi({ activeTools: ["goal_complete", "goal_wait", "goal_blocked"] });

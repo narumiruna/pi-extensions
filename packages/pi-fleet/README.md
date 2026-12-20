@@ -52,7 +52,7 @@ Review [Security and privacy](#-security-and-privacy) before enabling incoming r
 
 Use **Settings** to pin a terminal backend or change final launch confirmation.
 The first task waits for the child to authenticate, not just for the split to appear.
-If you cancel **Launching** after the split opens, Fleet warns you to check the split before retrying. Canceling the wait does not close the split or retract a first task that the child has already received.
+If you cancel **Launching** after the split opens, Fleet warns you to check the split before retrying. If the launch already succeeded, Fleet reports success and closes the menu. Canceling the wait does not close the split or retract a first task that the child has already received.
 
 If the parent uses a non-default Pi profile, the child reads settings and credentials from the same directory.
 Do not assume other parent flags carry over.

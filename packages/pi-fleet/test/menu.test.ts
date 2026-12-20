@@ -376,6 +376,33 @@ test.for(["before split", "idle split", "possible kickoff", "stale"])("launch ca
   }
 });
 
+test("canceling during launcher cleanup preserves a successful split instead of offering a retry", async () => {
+  const { ctx, tui } = editorContext(async (_title, options) => options[0]);
+  const cleanup = Promise.withResolvers<void>();
+  const ready = Promise.withResolvers<void>();
+  const { source: menuSource } = source({
+    spawn: async () => {
+      ready.resolve();
+      await cleanup.promise;
+    },
+  });
+  const { menu } = createFleetMenu(menuSource);
+  const launch = menu.actions.spawn({
+    ctx,
+    signal: new AbortController().signal,
+    state: disconnected,
+    itemId: "spawn",
+  });
+  await tui.waitForOpen();
+  tui.type("first task");
+  tui.send("\r");
+  await tui.waitForOpen();
+  await ready.promise;
+  tui.press("tui.select.cancel");
+  cleanup.resolve();
+  assert.deepEqual(await launch, { kind: "close" });
+});
+
 test("the Launching loader owns cancellation only after task submission", async () => {
   const { ctx, tui } = editorContext(async (_title, options) => options[0]);
   const calls: SpawnSessionInput[] = [];
@@ -386,6 +413,7 @@ test("the Launching loader owns cancellation only after task submission", async 
       assert.ok(signal);
       launch = signal;
       await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
+      signal.throwIfAborted();
     },
   });
   const running = showFleetMenu(ctx, menuSource, { signal: new AbortController().signal, isCurrent: () => true });

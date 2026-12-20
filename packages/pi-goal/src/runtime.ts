@@ -308,10 +308,19 @@ export class GoalRuntime {
   }
 
   ownsWorkflow(goal: ActiveGoal | undefined = this.activeGoal) {
+    return goal?.status === "active" && this.ownsWorkflowSession(this.workflowOwner);
+  }
+
+  captureWorkflowOwnership(ctx: StatusContext) {
+    const owner = this.workflowOwner;
+    return () => this.ownsWorkflowSession(owner, ctx);
+  }
+
+  private ownsWorkflowSession(owner: WorkflowMutexOwner | undefined, ctx?: StatusContext) {
     try {
       return (
-        goal?.status === "active" &&
-        this.workflowMutex.isOwner(this.workflowOwner) &&
+        this.workflowMutex.isOwner(owner) &&
+        (!ctx || ctx.sessionManager === this.workflowSession) &&
         this.workflowSessionId === goalWaitSessionId(this.workflowSession)
       );
     } catch {
@@ -1159,6 +1168,7 @@ export class GoalRuntime {
     prompt: string,
     resetSafetyEpoch = true,
     isCurrent?: () => boolean,
+    canNotify = isCurrent,
   ) {
     if (this.activeGoal?.id !== goalId || !this.ownsWorkflow(this.activeGoal)) return false;
     const pending = this.rememberPendingGoalPrompt(goalId, prompt, resetSafetyEpoch);
@@ -1166,7 +1176,7 @@ export class GoalRuntime {
       this.completionSummary.cancelPending() || (this.interruptedContinuation && ctx.isIdle?.() === false)
         ? "steer"
         : "followUp";
-    const sent = await sendPrompt(this.pi, ctx, pending.prompt, delivery, isCurrent);
+    const sent = await sendPrompt(this.pi, ctx, pending.prompt, delivery, canNotify);
     if (!sent || (isCurrent && !isCurrent()) || this.activeGoal?.id !== goalId || !this.ownsWorkflow(this.activeGoal)) {
       this.pendingGoalPromptMarkers.delete(pending.marker);
       return false;

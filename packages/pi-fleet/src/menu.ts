@@ -203,6 +203,7 @@ export function createFleetMenu(
           ...(task ? { task } : {}),
         };
         const { runTask } = await import("@narumitw/pi-tui-kit");
+        let launched = false;
         let partial = false;
         const result = await runTask(ctx, {
           label: "Launching",
@@ -212,6 +213,7 @@ export function createFleetMenu(
           task: async ({ signal }) => {
             try {
               await source.spawn(ctx, input, signal);
+              launched = true;
             } catch (error) {
               const { isTerminalLaunchError } = await import("./launch-runtime.js");
               partial = isTerminalLaunchError(error) && error.splitCreated;
@@ -225,7 +227,7 @@ export function createFleetMenu(
           const delivery = task ? " The child may have received the first task." : "";
           ctx.ui.notify(`A child split may still be open.${delivery} Check the split before retrying.`, "warning");
         }
-        return { kind: result.kind === "cancelled" ? "stay" : "close" };
+        return { kind: result.kind === "cancelled" && !launched ? "stay" : "close" };
       },
       start: async ({ ctx, signal }) => {
         const confirmed = await ctx.ui.confirm(
