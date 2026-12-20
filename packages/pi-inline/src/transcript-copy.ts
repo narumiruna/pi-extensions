@@ -161,7 +161,7 @@ export function createTranscriptCopy(
     if (!canDecorate(context) || !href.isWellFormed() || !(context.availableWidth >= visibleWidth(icon))) return "";
     const id = createHmac("sha256", key).update(`${generation}\0${href}`).digest("hex");
     paths.set(id, { href, icon });
-    return `${PATH_MARKER_OPEN}${id};\x07${theme.fg("text", icon)}${OSC8_CLOSE}`;
+    return `${OSC8_CLOSE}${theme.fg("text", icon)}${PATH_MARKER_OPEN}${id};\x07`;
   }
 
   function transform(source: string, context: MarkdownTransformContext): string {
@@ -258,12 +258,10 @@ export function createTranscriptCopy(
     for (const match of line.matchAll(PATH_MARKER)) {
       const path = paths.get(match[1]);
       if (!path) continue;
-      const start = visibleWidth(line.slice(0, match.index));
-      if (
-        x >= start &&
-        x < start + visibleWidth(path.icon) &&
-        stripTerminalSequences(line.slice(match.index + match[0].length)).startsWith(path.icon)
-      )
+      const before = line.slice(0, match.index);
+      const end = visibleWidth(before);
+      const start = end - visibleWidth(path.icon);
+      if (x >= start && x < end && stripTerminalSequences(before).endsWith(path.icon))
         return {
           text: path.href,
           icon: path.icon,

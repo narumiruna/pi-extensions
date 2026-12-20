@@ -16,7 +16,8 @@ const parser = new Marked();
 interface MarkupStart {
   offset: number;
   end: number;
-  taggedOffset: number;
+  taggedLink?: string;
+  href?: string;
   marker: string;
   badge?: string;
   linkedBadge?: string;
@@ -49,6 +50,23 @@ function isEscaped(source: string, offset: number): boolean {
   return (offset - start) % 2 === 1;
 }
 
+function nestedMarkupOffsets(markdown: string, prefix: string): Set<number> {
+  const offsets = new Set<number>();
+  const tagged = markdown.replace(START, (raw, linkedBadge, _badge, offset) => {
+    if (markdown.charCodeAt(offset - 1) === 0x1b || isEscaped(markdown, offset)) return raw;
+    const rest = linkedBadge === undefined ? raw.slice(1) : `${linkedBadge}](`;
+    return `[${prefix}${offset}\uE001${rest}`;
+  });
+  parser.walkTokens(parser.lexer(tagged.replaceAll("\t", "   ")), (token) => {
+    if (token.type !== "link" && token.type !== "image") return;
+    const labelStart = token.type === "link" ? 1 : 2;
+    for (const match of token.raw.matchAll(MARKER)) {
+      if (match[1] === prefix && match.index > labelStart) offsets.add(Number(match[2]));
+    }
+  });
+  return offsets;
+}
+
 function isWrappedLink(source: string, offset: number, end: number): boolean {
   return (
     offset >= 2 &&
@@ -77,36 +95,40 @@ export function renderInlineMarkup(
   let prefix = "\uE000";
   while (markdown.includes(prefix)) prefix += "\uE000";
   const starts: MarkupStart[] = [];
-  let added = 0;
+  const { tokenizer } = new parser.Lexer({ ...parser.defaults }).options;
+  let nested: Set<number> | undefined;
   const tagged = markdown.replace(
     START,
     (raw, linkedBadge: string | undefined, badge: string | undefined, offset: number) => {
       if (markdown.charCodeAt(offset - 1) === 0x1b || isEscaped(markdown, offset)) return raw;
+      const previous = starts.at(-1);
+      if (previous && offset < previous.end) {
+        nested ??= nestedMarkupOffsets(markdown, prefix);
+        if (nested.has(offset)) return raw;
+      }
       const marker = `${prefix}${starts.length}\uE001`;
-      starts.push({ offset, end: offset + raw.length, taggedOffset: offset + added, marker, badge, linkedBadge });
+      if (badge !== undefined) {
+        starts.push({ offset, end: offset + raw.length, marker, badge });
+        return `[[${marker}]]`;
+      }
       // Present `[ [[label]] ](path)` without the inner brackets to Marked.
-      const replacement =
-        linkedBadge !== undefined
-          ? `[${marker}](`
-          : badge !== undefined
-            ? `[[${marker}]]`
-            : `[${marker}${raw.slice(1)}`;
-      added += replacement.length - raw.length;
-      return replacement;
+      const head = linkedBadge === undefined ? `[${marker}${raw.slice(1)}` : `[${marker}](`;
+      const source = linkedBadge === undefined ? markdown.slice(offset) : head + markdown.slice(offset + raw.length);
+      const link = tokenizer?.link(source);
+      if (!link) return raw;
+      const tail = link.raw.slice(linkedBadge === undefined ? raw.length : head.length);
+      const end = offset + raw.length + tail.length;
+      const taggedLink = (head + tail).replaceAll("\t", "   ");
+      starts.push({ offset, end, marker, linkedBadge, href: link.href, taggedLink });
+      return head;
     },
   );
   if (!starts.length) return markdown;
 
-  const untag = (text: string) =>
-    text.replace(MARKER, (tag, marker: string, id: string) => {
-      if (marker !== prefix) return tag;
-      const { badge, linkedBadge } = starts[Number(id)];
-      return linkedBadge === undefined ? (badge ?? "") : `[[${linkedBadge}]]`;
-    });
   const proseBadges = new Set<number>();
   const blocked = new Set<number>();
   const replacements = new Map<number, Replacement>();
-  parser.walkTokens(parser.lexer(tagged), (token) => {
+  parser.walkTokens(parser.lexer(tagged.replaceAll("\t", "   ")), (token) => {
     if (token.type === "text" && !token.tokens && !token.escaped) {
       for (const [, marker, id] of token.raw.matchAll(BADGE_MARKER)) {
         if (marker === prefix) proseBadges.add(Number(id));
@@ -125,8 +147,8 @@ export function renderInlineMarkup(
     if (!match || match[1] !== prefix) return;
     const id = Number(match[2]);
     const start = starts[id];
-    if (!start || start.badge !== undefined || !tagged.startsWith(token.raw, start.taggedOffset)) return;
-    const href = untag(token.href);
+    if (start?.href === undefined || token.raw !== start.taggedLink) return;
+    const { href } = start;
     const target = classifyLinkPath(root, href);
     if (!token.text.startsWith(start.marker) || !target) return;
     const mark = (label: string, badge: boolean, inlineCode = false) => {
@@ -138,8 +160,7 @@ export function renderInlineMarkup(
       const link = linkMarker.mark(text, href, target);
       return button ? `${button}\u00a0${link}` : link;
     };
-    const { offset } = start;
-    const end = offset + untag(token.raw).length;
+    const { offset, end } = start;
     if (start.linkedBadge !== undefined) {
       const label = cleanBadgeLabel(start.linkedBadge);
       if (label) replacements.set(id, { offset, end, text: mark(label, true) });

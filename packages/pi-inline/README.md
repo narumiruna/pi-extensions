@@ -65,7 +65,12 @@ loaded, **📄** offers two actions for project files:
 Click an action or use Up/Down and Enter. Press Escape or click outside to
 cancel. If no viewer is available, **📄** still copies immediately. This also
 applies to external paths and links with queries. **🖼️** always copies the
-image destination. Click **📋** below a fenced code block to copy the source.
+image destination. If an icon wraps to the next line, click either cell of the
+icon to copy the path or open the action menu.
+
+Links and badges inside fenced code blocks stay literal, including when Pi
+expands a leading tab before the fence. Click **📋** below a code block to copy
+the source with its original tabs.
 
 In fullscreen mode, where you start a drag inside a blockquote determines what
 you copy. Drag from **text** for plain text, or from any **│** border to keep
@@ -121,8 +126,11 @@ choose **Click block** if you prefer a single click instead of a copy button.
   badge form above to specify a file without enabling wikilinks.
 - Use a path relative to Pi's working directory, an absolute path, or a local
   file URL (`file:///…` or `file://localhost/…`). Other hosts are not supported.
-  Encode spaces as `%20` and `#` in a filename as `%23`. A file icon does not
-  prove that a file exists.
+  Encode spaces as `%20` and `#` in a filename as `%23`. If a path contains a
+  tab, pi-inline does not add a file action. A file icon does not prove that
+  a file exists.
+- A link immediately after inline code keeps its file action. Badge syntax
+  does not extend a Markdown link beyond its closing parenthesis.
 - Use `#L12` or `#L12-L20` (also `#L12-20`) to preview literal source lines.
   Clicking the link opens the file, not the line or heading.
 
