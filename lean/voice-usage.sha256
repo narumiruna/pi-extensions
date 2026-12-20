@@ -1,0 +1,17 @@
+0e5a3151dc7aa881f9e687bada75fb46f886c652dc52ae2a128bbdb83b0d1d0f  packages/pi-codex-voice/src/index.ts
+d5ba1459e6cd701dc2026cc90539932092e029d2b5b71f9758877512a21371ad  packages/pi-codex-voice/src/codex-voice.ts
+99ed8bcd92ce1b37d4cb997c1924ba534d49271a8d68c6cccc4839fe4ea37ad3  packages/pi-codex-voice/src/recorder.ts
+155cbfde8820d562806a7e3c7c610b1c87489c5a722749bdb92a42fe067a21a3  packages/pi-codex-voice/src/transcribe.ts
+b645e3d754d29403a1b6017b3d9d5cd28d446aed8e1fd6f60fe7896728f416f2  packages/pi-usage/src/index.ts
+a5ac5305b7bd24fd420c0e63d899a8239b6b919d5d1457e39e79daa0a821a048  packages/pi-usage/src/query.ts
+d6f2a242f8a8b6926d89691566a2f091d2ee121294002b4859f58207b6636945  packages/pi-usage/src/format.ts
+2593c11296fda751a578aa4c87b83972c46144e7ebc88d2b2e3c8403fbae5b6f  packages/pi-usage/src/statusline-display.ts
+20123d2a7b15f5c7db603748aac4821ad83c8b517fd4613b278ed77ba80f47ae  packages/pi-usage/src/providers/zai.ts
+720f7eddb9e896c40551ed5566a273a8a9ef8a755579f24fd5cb17097060f866  packages/pi-usage/src/providers/zai-errors.ts
+f8436bf4bc0d109cd136af1b15ecbcbec561433269a776c5f6349027bf0e7297  packages/pi-usage/src/core.ts
+68afc9835bcebaf433b56222ac8ee5f6405312140b4bf13576c56a0ba786607f  node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/interactive-mode.js
+61d1cf9c3798b75462530fbdf7499f04511994eac1b70140a3448651c9555ddf  node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/components/extension-selector.js
+8cbc61efbcbb43d0fbea601a86037c59264ea6370b958ebe75fc24e4bc9da309  packages/pi-usage/src/types.ts
+6108665d7d3ba0f0efe640f56e755dd910c6eac24ec55a4afd318d02475a1cc0  packages/pi-codex-voice/test/index.test.ts
+90583355b8e777c654fc02a12003a9c950f41354e253431ad0a495c535c91fb6  node_modules/@earendil-works/pi-tui/dist/tui.js
+4682464c38e80897a200562219d2fbd25d6d373cdca751ce282eccd6cd80eb95  node_modules/@earendil-works/pi-tui/dist/keys.js
