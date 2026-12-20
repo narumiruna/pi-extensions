@@ -199,6 +199,44 @@ test("cancellation terminates a running editor even when it ignores SIGTERM", as
   if (process.platform !== "win32") assert.equal(child.signalCode, "SIGKILL");
 });
 
+test.for(["slow", "ignore"])("cancellation waits for a wrapper's terminal editor (%s SIGTERM)", async (mode) => {
+  const program = join(root, "descendant.cjs");
+  const heartbeat = join(root, "heartbeat");
+  const closed = join(root, "closed");
+  writeFileSync(
+    program,
+    `
+    const fs = require('node:fs');
+    const [file, heartbeat, closed, mode] = process.argv.slice(2);
+    process.on('SIGTERM', () => {
+      if (mode === 'slow') setTimeout(() => {
+        fs.writeFileSync(closed, String(fs.existsSync(file)));
+        process.exit(0);
+      }, 50);
+    });
+    setInterval(() => {
+      if (!fs.existsSync(__filename)) process.exit(0);
+      fs.appendFileSync(heartbeat, '.');
+    }, 10);
+    setTimeout(() => process.exit(1), 3000);
+  `,
+  );
+  const command = editor(`require('node:child_process').spawn(process.execPath,
+    [args[0], file, ...args.slice(1)], { stdio: 'inherit' });`);
+  const owner = new AbortController();
+  const cancelled = assert.rejects(
+    editInExternalEditor(draft, `${command} "${program}" "${heartbeat}" "${closed}" ${mode}`, owner.signal),
+    { name: "AbortError" },
+  );
+  await vi.waitFor(() => assert.ok(existsSync(heartbeat)));
+  owner.abort();
+  await cancelled;
+  const last = readFileSync(heartbeat, "utf8");
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(readFileSync(heartbeat, "utf8"), last);
+  if (process.platform !== "win32" && mode === "slow") assert.equal(readFileSync(closed, "utf8"), "true");
+});
+
 test("cancellation releases a child that never reports exit and ignores its late close", async () => {
   const child = new ChildProcess();
   const launch = vi.spyOn(childProcess, "spawn").mockReturnValue(child);

@@ -571,7 +571,9 @@ The default layout and hints match Pi 1.10.0's `ctx.ui.editor()`. The public Pi 
 
 Ctrl+G (or the configured shortcut) sends the expanded draft to a private temporary file. Kit uses `externalEditorCommand`, then `VISUAL`, `EDITOR`, or the platform default (`notepad` on Windows, `nano` elsewhere). Quote paths with spaces. Kit passes arguments directly, without a shell. Use a command that waits for the file to close. A successful edit only updates the draft. Failure shows a warning and keeps the draft. Only explicit submission can start the caller's next step.
 
-Canceling an edit discards the draft. After external editor cleanup, Kit restarts the same live parent TUI even if the draft is stale. Kit does not restart a replaced or invalid UI.
+Canceling an edit discards the draft. Kit stops the editor and its child processes before removing the temporary file and restoring input to the same live TUI. Kit does not restart a replaced or invalid UI.
+
+Use an editor command that waits for its children. On Unix, Kit keeps the controlling terminal and uses the system `ps` command to find descendants. On Windows, it uses `taskkill /T /F`. Cleanup has a time limit. If the system tool is unavailable, Kit can stop only the direct child. It cannot track a process that has already detached from the wrapper.
 
 If the host can quit while an external editor is open, pass one `const handoff: EditorHandoff = {}` per session. Kit sets `handoff.pending` during the external edit and clears it after cleanup. Do not assign this field.
 
