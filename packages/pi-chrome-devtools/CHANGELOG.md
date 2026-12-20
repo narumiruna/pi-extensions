@@ -1,5 +1,13 @@
 # @narumitw/pi-chrome-devtools
 
+## 0.54.11
+
+### Patch Changes
+
+- [#2346](https://github.com/narumiruna/pi-extensions/pull/2346) [`4b6d41a`](https://github.com/narumiruna/pi-extensions/commit/4b6d41a843f584deac1556be0fedc0712111a04e) Thanks [@narumiruna](https://github.com/narumiruna)! - Remove dedicated Help actions from slash command menus and submenus. Existing direct `help` subcommands and Status actions remain available.
+- Updated dependencies [[`f8b1bfa`](https://github.com/narumiruna/pi-extensions/commit/f8b1bfa6179e624e61380beeb490cd43129edc1f)]:
+  - @narumitw/pi-tui-kit@0.80.0
+
 ## 0.54.10
 
 ### Patch Changes

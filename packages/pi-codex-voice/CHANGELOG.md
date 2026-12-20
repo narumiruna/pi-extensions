@@ -1,5 +1,22 @@
 # @narumitw/pi-codex-voice
 
+## 0.2.0
+
+### Minor Changes
+
+- [#2343](https://github.com/narumiruna/pi-extensions/pull/2343) [`7218659`](https://github.com/narumiruna/pi-extensions/commit/72186595eaa4a9c463a6365b6abeed285e868404) Thanks [@narumiruna](https://github.com/narumiruna)! - `/codex-voice` now opens a menu instead of starting dictation. Choose **Start Recording** or press **F8** in the editor to record directly.
+  
+  Add optional transcript correction before insertion. Choose **Settings** or run `/codex-voice settings` to select a model, thinking level, context, and prompt. Post-processing is off by default.
+
+- [#2345](https://github.com/narumiruna/pi-extensions/pull/2345) [`f8b1bfa`](https://github.com/narumiruna/pi-extensions/commit/f8b1bfa6179e624e61380beeb490cd43129edc1f) Thanks [@narumiruna](https://github.com/narumiruna)! - Add Pi TUI Kit's `runEditor()` multiline dialog. On cancellation, the dialog checks child process identities during Unix cleanup and restores input only to a live terminal, even when shutdown events overlap. Use an editor command that waits until you finish editing. On Windows, use an `.exe` instead of a batch wrapper. Voice and Imagegen prompts and Fleet tasks and messages now support external editing without submitting. Fleet warns about partial launches and keeps a completed launch when cancellation arrives during cleanup. Goal, Starship, and Statusline use the same Pi-style dialog to prevent narrow-window crashes and preserve long pastes across external edits. Goal can recover from a failed prompt after the menu closes without overwriting a newer Goal.
+
+- [#2332](https://github.com/narumiruna/pi-extensions/pull/2332) [`77e5d67`](https://github.com/narumiruna/pi-extensions/commit/77e5d67ac418e04457ec1b220ce872e004e7b71b) Thanks [@narumiruna](https://github.com/narumiruna)! - Rename the dictation command from `/voice` to `/codex-voice`. The F8 shortcut is unchanged.
+
+### Patch Changes
+
+- Updated dependencies [[`f8b1bfa`](https://github.com/narumiruna/pi-extensions/commit/f8b1bfa6179e624e61380beeb490cd43129edc1f)]:
+  - @narumitw/pi-tui-kit@0.80.0
+
 ## 0.1.0
 
 ### Minor Changes

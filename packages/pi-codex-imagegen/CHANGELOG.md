@@ -1,5 +1,19 @@
 # @narumitw/pi-codex-imagegen
 
+## 0.3.0
+
+### Minor Changes
+
+- [#2336](https://github.com/narumiruna/pi-extensions/pull/2336) [`6aa2877`](https://github.com/narumiruna/pi-extensions/commit/6aa2877ff55adadf995231987620d8dbe8b377b9) Thanks [@narumiruna](https://github.com/narumiruna)! - Edit images with `codex_imagegen` using up to five local files or recent conversation images. Enable **Image uploads** in `/codex-imagegen` → Settings to allow edits. Existing generation calls need no changes.
+
+- [#2345](https://github.com/narumiruna/pi-extensions/pull/2345) [`f8b1bfa`](https://github.com/narumiruna/pi-extensions/commit/f8b1bfa6179e624e61380beeb490cd43129edc1f) Thanks [@narumiruna](https://github.com/narumiruna)! - Add Pi TUI Kit's `runEditor()` multiline dialog. On cancellation, the dialog checks child process identities during Unix cleanup and restores input only to a live terminal, even when shutdown events overlap. Use an editor command that waits until you finish editing. On Windows, use an `.exe` instead of a batch wrapper. Voice and Imagegen prompts and Fleet tasks and messages now support external editing without submitting. Fleet warns about partial launches and keeps a completed launch when cancellation arrives during cleanup. Goal, Starship, and Statusline use the same Pi-style dialog to prevent narrow-window crashes and preserve long pastes across external edits. Goal can recover from a failed prompt after the menu closes without overwriting a newer Goal.
+
+### Patch Changes
+
+- [#2346](https://github.com/narumiruna/pi-extensions/pull/2346) [`4b6d41a`](https://github.com/narumiruna/pi-extensions/commit/4b6d41a843f584deac1556be0fedc0712111a04e) Thanks [@narumiruna](https://github.com/narumiruna)! - Remove dedicated Help actions from slash command menus and submenus. Existing direct `help` subcommands and Status actions remain available.
+- Updated dependencies [[`f8b1bfa`](https://github.com/narumiruna/pi-extensions/commit/f8b1bfa6179e624e61380beeb490cd43129edc1f)]:
+  - @narumitw/pi-tui-kit@0.80.0
+
 ## 0.2.13
 
 ### Patch Changes
