@@ -29,7 +29,7 @@ afterEach(() => setKeybindings(originalKeys));
 function fixture() {
   const controller = new AbortController();
   let current = true;
-  let settings = { toolEnabled: false, transparentBackground: false };
+  let settings = { toolEnabled: false, allowImageUploads: false, transparentBackground: false };
   const owner: ImagegenMenuOwner = {
     signal: controller.signal,
     isCurrent: () => current,
@@ -88,6 +88,7 @@ it("uses one Kit navigator for actions, status and help without resolving authen
   expect(status).not.toMatch(/experimental/i);
   expect(status).toMatch(/not verify account entitlement/);
   expect(status).toMatch(/Tool access: disabled/);
+  expect(status).toContain("Image uploads: disabled");
   expect(status).toContain("Each generation requires an output path.");
   expect(status).not.toMatch(/Output directory|outputDir/);
   expect(status).not.toContain("injected");

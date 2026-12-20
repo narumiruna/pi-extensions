@@ -56,6 +56,14 @@ export async function showImagegenSettings(
           values: ["false", "true"],
           description: "Request a transparent background by default. The provider determines actual output support.",
         },
+        {
+          id: "allowImageUploads",
+          label: "Image uploads",
+          currentValue: String(settings.allowImageUploads),
+          values: ["false", "true"],
+          description:
+            "Allow the tool to send local files or recent conversation images to ChatGPT for edits, including metadata.",
+        },
       ];
       // Hide native hard-coded key hints: they are not valid for remapped bindings.
       const list = new SettingsList(

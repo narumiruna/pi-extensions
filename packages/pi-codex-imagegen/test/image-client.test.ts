@@ -304,6 +304,79 @@ describe("request contract", () => {
     );
   });
 
+  it.each([false, true])(
+    "posts ordered inline images to the fixed edit endpoint with transparency=%s",
+    async (transparentBackground) => {
+      const { registry } = fixture();
+      const images = [
+        { mimeType: "image/png", data: "Zm9v", path: "/private/source.png" },
+        { mimeType: "image/webp", data: "YmFy", path: "/private/style.webp" },
+      ];
+      const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+        json(
+          {
+            created: 1,
+            data: [{ b64_json: "aW1hZ2U=", generation_id: "gen-id", image_metadata: { ignored: true } }],
+          },
+          { "x-codex-imagegen-request-id": "edit-123" },
+        ),
+      );
+      const task = generateImageRequest(
+        registry,
+        { ...request, images, transparentBackground },
+        { fetch, signal: new AbortController().signal, uploadsAllowed: () => true },
+      );
+      images.reverse();
+      expect(await task).toEqual({ base64: "aW1hZ2U=", requestId: "edit-123" });
+      expect(fetch).toHaveBeenCalledTimes(1);
+      const [url, init] = fetch.mock.calls[0] ?? [];
+      expect(url).toBe("https://chatgpt.com/backend-api/codex/images/edits");
+      expect(init).toMatchObject({
+        method: "POST",
+        redirect: "error",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${jwt()}`,
+          "ChatGPT-Account-ID": ACCOUNT,
+        },
+      });
+      expect(JSON.parse(String(init?.body))).toEqual({
+        prompt: request.prompt,
+        model: "gpt-image-2",
+        background: transparentBackground ? "transparent" : "opaque",
+        quality: "auto",
+        size: "auto",
+        images: [{ image_url: "data:image/png;base64,Zm9v" }, { image_url: "data:image/webp;base64,YmFy" }],
+      });
+    },
+  );
+
+  it("rechecks upload access after OAuth resolution and before sending an edit", async () => {
+    const { registry } = fixture();
+    const fetch = vi.fn<typeof globalThis.fetch>();
+    let allowed = true;
+    const task = generateImageRequest(
+      registry,
+      { ...request, images: [{ mimeType: "image/png", data: "Zm9v" }] },
+      { fetch, signal: new AbortController().signal, uploadsAllowed: () => allowed },
+    );
+    allowed = false;
+    await expect(task).rejects.toThrow("Image uploads are disabled");
+    expect(registry.getProviderAuth).toHaveBeenCalledTimes(1);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it.each([0, 6])("rejects %i edit references before auth", async (count) => {
+    const { registry } = fixture();
+    const fetch = vi.fn<typeof globalThis.fetch>();
+    const images = Array(count).fill({ mimeType: "image/png", data: "Zm9v" });
+    await expect(
+      generateImageRequest(registry, { ...request, images }, { fetch, signal: new AbortController().signal }),
+    ).rejects.toThrow("1 to 5");
+    expect(registry.getProviderAuth).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it.each(["", " \n\t", "a".repeat(32_001)])("rejects invalid prompt %# before resolving auth", async (prompt) => {
     const { registry } = fixture();
     const fetch = vi.fn<typeof globalThis.fetch>();

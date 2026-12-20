@@ -6,6 +6,8 @@ The request contract is confirmed against [OpenAI Codex source](./protocol.md#so
 
 Package tests cover synthetic OAuth metadata/resolution, golden HTTP payloads, fixed destination and header filtering, redaction, redirects, quota/status errors, deadlines, bounded/chunked streams, socket cancellation, image validation, path preflight, native-style binary writes, settings transactions, UI, and lifecycle cleanup.
 
+Offline edit tests check the upload opt-in, Pi's image block, conflicting selectors, missing or invalid references, combined size, request ordering and both background options. Session fixtures cover branch selection, compaction, context edits and multi-image messages. A synthetic SDK turn edits an attachment and reuses the result with the same tool.
+
 Real Pi SDK fixtures exercise explicitly disabled tool behavior through direct activation, codemode, tool search, and nested execution; default-enabled generation; normalized model-visible prefixes and toggle transitions; command modes; direct SDK disposal; and the package entrypoint through Pi's Jiti loader. All credentials, model streams, and image responses in those tests are synthetic.
 
 Regression coverage includes required exact paths, native `write` path equivalence, overwrites, symlink and permission branches, partial write behavior, destination input cancellation, release-then-click mouse dispatch without a render boundary, save failures after normal Settings closure, partial tool-application rollback, bounded filesystem error text, terminal-marker injection, and transport results returned after SDK invalidation.
@@ -48,6 +50,14 @@ Responsible role: maintainer/account owner. Prerequisites: explicit permission t
 
 Stop after one clear entitlement, unsupported-endpoint, or external failure. Record it and return to deterministic tests; do not change identity headers, bypass policy, or switch credentials/models to make the smoke pass.
 
+### Live edit smoke
+
+Each edit requires separate permission to upload the selected images and consume quota. Use a disposable session and synthetic, non-sensitive files. Enable **Tool access** and **Image uploads** in the controlled settings and make sure Pi permits images. Avoid real project files and unrelated conversation images.
+
+1. Call `codex_imagegen` with one `referencedImagePaths` entry, a visible change and a different output path. Check the original is unchanged and the output shows the edit.
+2. If separately authorized, attach a disposable image and call the same tool with `numLastImagesToInclude: 1` instead of paths. Verify the correct image changed.
+3. Restore the settings, including after failure. Apply the same stop and redaction rules as for generation. Neither a generation success nor a mock response proves edit access.
+
 Remote generation cancellation and quota refunds are not guaranteed even after a successful smoke. Local cancellation should close the owned request and prevent stale result publication. A filesystem write already started can leave complete or partial bytes; cancellation does not restore previous content.
 
 ## Physical-terminal review
@@ -60,6 +70,6 @@ Expected result: Pi-native input behavior and bounded screens. Mocked frames do 
 
 ## Current external limits and release restriction
 
-Live account/endpoint compatibility, actual generated image bytes, transparent alpha, live tool use, physical terminal/IME behavior, and runtime-specific proxy setups remain unverified. The tests must not be described as proving those paths.
+Live generation and edit access, actual output image bytes, transparent alpha, live tool use, physical terminal/IME behavior, and runtime-specific proxy setups remain unverified. The tests must not be described as proving those paths.
 
 Do not publish the initial package until the supported live generation path is verified and publication is explicitly approved. Do not create version tags, change npm visibility, or dispatch release workflows as part of implementation verification.

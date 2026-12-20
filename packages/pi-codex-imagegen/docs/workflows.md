@@ -16,7 +16,12 @@ flowchart TD
     Enabled -->|No| Unavailable["Tool unavailable"]
     Enabled -->|Yes, default| Tool["Call codex_imagegen<br/>prompt, path, optional<br/>transparentBackground"]
     Input --> Pipeline["Shared generation pipeline"]
-    Tool --> Pipeline
+    Tool --> Mode{"References supplied?"}
+    Mode -->|No| Pipeline
+    Mode -->|Yes| Check{"Uploads allowed and inputs valid?"}
+    Check -->|No| Stop["Reject without HTTP"]
+    Check -->|Yes| Edit["Include ordered inline images"]
+    Edit --> Pipeline
     Pipeline --> Saved["Save image"]
     Saved --> Route{"Which route started it?"}
     Route -->|Manual| Message["Append result at conversation tail<br/>Do not start a model turn"]
@@ -37,14 +42,22 @@ sequenceDiagram
     participant Pi as Pi ModelRegistry
     participant API as ChatGPT endpoint
 
-    Caller->>Extension: Prompt, path, background option
+    Caller->>Extension: Prompt, path, background option, optional references
     Extension->>Extension: Check session, input, and busy state
+    opt Tool edit
+        Extension->>Extension: Check upload settings and reference mode
+        Extension->>Extension: Load and validate selected local or recent images
+    end
     Extension->>Extension: Load artifact code and recheck ownership
     Extension->>Files: Preflight path; create parent directories if needed
     Extension->>Pi: getProviderAuth("openai-codex")
     Pi-->>Extension: Resolved OAuth authentication
     Extension->>Extension: Recheck session and authentication compatibility
-    Extension->>API: POST /backend-api/codex/images/generations
+    alt Edit
+        Extension->>API: POST /backend-api/codex/images/edits
+    else Generation
+        Extension->>API: POST /backend-api/codex/images/generations
+    end
     alt Successful response with a valid image
         API-->>Extension: JSON containing one Base64 image
         Extension->>Extension: Validate format, byte size, and dimensions

@@ -145,6 +145,7 @@ function testUI() {
 async function fixture(
   options: {
     enabled?: boolean;
+    allowImageUploads?: boolean;
     mode?: ExtensionContext["mode"];
     dependencies?: Dependencies;
     discovery?: boolean;
@@ -152,8 +153,11 @@ async function fixture(
     packageEntry?: boolean;
   } = {},
 ) {
-  if (options.enabled !== undefined)
-    await writeFile(join(directory, "pi-codex-imagegen.json"), JSON.stringify({ toolEnabled: options.enabled }));
+  if (options.enabled !== undefined || options.allowImageUploads !== undefined)
+    await writeFile(
+      join(directory, "pi-codex-imagegen.json"),
+      JSON.stringify({ toolEnabled: options.enabled, allowImageUploads: options.allowImageUploads }),
+    );
   // The environment is set before evaluation, including modules with cached package paths.
   vi.resetModules();
   const { createImagegenExtension: create } = await import("../src/codex-imagegen.js");
@@ -371,6 +375,29 @@ it("executes the default-enabled tool headlessly with a non-Codex primary model 
   expect(f.errors).toEqual([]);
 });
 
+it("edits a user attachment and then both the attachment and the returned image via the same SDK tool", async () => {
+  const request = vi.fn<NonNullable<Dependencies["request"]>>(async () => ({ base64: IMAGE }));
+  const f = await fixture({ allowImageUploads: true, dependencies: { request } });
+  const image = {
+    type: "image" as const,
+    mimeType: "image/png",
+    data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==",
+  };
+  f.responses.push(
+    [call(TOOL, { prompt: "add a hat", path: "first", numLastImagesToInclude: 1 })],
+    [call(TOOL, { prompt: "combine", path: "second", numLastImagesToInclude: 2, transparentBackground: true })],
+  );
+  await f.session.prompt("Edit these images.", { images: [image] });
+  expect(resultFor(f.session, TOOL).isError).toBe(false);
+  const input = { mimeType: "image/png", data: image.data };
+  expect(request.mock.calls.map(([, body]) => body)).toEqual([
+    { prompt: "add a hat", transparentBackground: false, images: [input] },
+    { prompt: "combine", transparentBackground: true, images: [input, { mimeType: "image/webp", data: IMAGE }] },
+  ]);
+  expect(await readFile(join(directory, "second"))).toEqual(Buffer.from(IMAGE, "base64"));
+  expect(f.errors).toEqual([]);
+});
+
 it("rejects missing path in a real SDK tool call without generating an image", async () => {
   const request = vi.fn<NonNullable<Dependencies["request"]>>(async () => ({ base64: IMAGE }));
   const f = await fixture({ enabled: true, dependencies: { request } });
@@ -395,6 +422,25 @@ it("supports exact paths and overwriting through default-enabled codemode", asyn
   expect(resultFor(f.session, "codemode").isError).toBe(false);
   expect(await readFile(path)).toEqual(Buffer.from(IMAGE, "base64"));
   expect(request).toHaveBeenCalledTimes(1);
+  expect(f.errors).toEqual([]);
+});
+
+it("edits local files through codemode with upload permission", async () => {
+  const request = vi.fn<NonNullable<Dependencies["request"]>>(async (_registry, _body, options) => {
+    expect(options.uploadsAllowed?.()).toBe(true);
+    return { base64: IMAGE };
+  });
+  const f = await fixture({ discovery: true, allowImageUploads: true, dependencies: { request } });
+  await writeFile(join(directory, "local.webp"), Buffer.from(IMAGE, "base64"));
+  f.responses.push([
+    call("codemode", {
+      code: `await tools.${TOOL}({prompt: "Edit", referencedImagePaths: ["local.webp"], path: "edited.webp"}); text("saved");`,
+    }),
+  ]);
+  await f.session.prompt("Edit through codemode.");
+  expect(resultFor(f.session, "codemode").isError).toBe(false);
+  expect(request.mock.calls[0]?.[1].images).toEqual([{ mimeType: "image/webp", data: IMAGE }]);
+  expect(await readFile(join(directory, "edited.webp"))).toEqual(Buffer.from(IMAGE, "base64"));
   expect(f.errors).toEqual([]);
 });
 
