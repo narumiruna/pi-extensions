@@ -35,9 +35,7 @@ function accountId(token: string) {
       const id = claims?.["https://api.openai.com/auth"]?.chatgpt_account_id;
       if (typeof id === "string" && /^[\w-]{1,256}$/.test(id)) return id;
     }
-  } catch {
-    // Never include the token or a parser error in a notification.
-  }
+  } catch {}
   throw new TranscriptionError(LOGIN);
 }
 
@@ -75,7 +73,6 @@ async function transcript(response: Response) {
   }
   const text = typeof result?.text === "string" ? result.text.trim() : "";
   if (!text) throw new TranscriptionError("No speech recognized. Check your microphone and try again.");
-  // pasteToEditor frames its input with terminal escape sequences.
   if (/\p{Cc}/u.test(text.replace(/[\r\n\t]/g, "")))
     throw new TranscriptionError("Unsafe characters in transcription.");
   return text;

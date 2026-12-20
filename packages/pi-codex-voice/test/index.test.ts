@@ -3,7 +3,7 @@ import { PassThrough } from "node:stream";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { afterEach, expect, test, vi } from "vitest";
-import codexVoice from "./index.js";
+import codexVoice from "../src/index.js";
 
 const { spawn, execFile } = vi.hoisted(() => ({ spawn: vi.fn(), execFile: vi.fn() }));
 vi.mock("node:child_process", () => ({ spawn, execFile }));

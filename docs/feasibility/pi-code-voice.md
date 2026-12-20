@@ -1,8 +1,8 @@
-# Voice input for Pi (`pi-code-voice`)
+# Voice input for Pi (`pi-codex-voice`)
 
 ## Conclusion
 
-**Pi supports dictation without a core change.** A user confirmed that the [project-local Codex Voice extension](../../.pi/extensions/codex-voice/README.md) transcribed microphone input with an existing Codex login. This confirms access for one account, not availability for other accounts, quota rules, or long-clip support.
+**Pi supports dictation without a core change.** A user confirmed that the [Codex Voice extension](../../packages/pi-codex-voice/README.md) transcribed microphone input with an existing Codex login. This confirms access for one account, not availability for other accounts, quota rules, or long-clip support.
 
 ## Scope and criteria
 

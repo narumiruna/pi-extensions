@@ -8,7 +8,6 @@ type Result = { text: string } | { error: unknown } | undefined;
 async function dictate(ctx: ExtensionContext, device: string, controller: AbortController) {
   const { signal } = controller;
   let recording: Promise<Blob> | undefined;
-  // An overlay keeps the editor and its cursor intact while we own the keyboard.
   const result = await ctx.ui.custom<Result>(
     (tui, theme, _keys, done) => {
       const mic = record(device, signal);
@@ -94,7 +93,6 @@ async function dictate(ctx: ExtensionContext, device: string, controller: AbortC
     },
     { overlay: true, overlayOptions: { width: 36, anchor: "bottom-center", margin: { bottom: 4 } } },
   );
-  // Restore the editor immediately on Esc, but keep the start guard until FFmpeg closes.
   if (signal.aborted) await recording?.catch(() => {});
   return result;
 }
@@ -144,7 +142,6 @@ export default function codexVoice(pi: ExtensionAPI) {
   }
 
   const description = "Codex Voice: dictate into the editor (F8 to record, Esc to cancel)";
-  // Pi dispatches shortcuts without the original input. Observe repeats without consuming other components' keys.
   pi.on("session_start", (_event, ctx) => {
     if (ctx.mode !== "tui") return;
     unsubscribe?.();

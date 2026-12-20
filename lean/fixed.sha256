@@ -1,9 +1,10 @@
-9dab9a03bc9d7981133ff5e48f65ea7757a32b6c3dc5b9297c76edd5c74cc9d5  .pi/extensions/codex-voice/README.md
-6f4672d753bdbd46eee32e36addfe65e2fce077826a55b2a721a3c908b5b21ab  .pi/extensions/codex-voice/index.test.ts
-e92430bcd567164cee4734327816f13ea682d164f27e060dde926513302b1150  .pi/extensions/codex-voice/index.ts
-b6d7f1e4852cbafecc15e7ccac137f078f6a68365e3a73195c3c189ac352626e  .pi/extensions/codex-voice/recorder.ts
-119f10320051e000847772a5bcfaef93d3cd7dc61ec714b41a6521a765e38735  .pi/extensions/codex-voice/transcribe.ts
-565db246613cf2b853e1044ddc9de358c8b646d6531af1c4bcc9745bad843b5f  .pi/extensions/codex-voice/tsconfig.json
+ffb0745dc0a6252d068888321c75cf86ae84ad8713b1fbf7566212b5192f3d58  packages/pi-codex-voice/README.md
+a392a71bfa6a4b04502b2309b42ed714c4b39652ef0b814a1190234ecbd4772e  packages/pi-codex-voice/test/index.test.ts
+0e5a3151dc7aa881f9e687bada75fb46f886c652dc52ae2a128bbdb83b0d1d0f  packages/pi-codex-voice/src/index.ts
+898d2e69b6e171814d6313dc938400d2cfa7f30aa21be3549fe46ad8c843b46a  packages/pi-codex-voice/src/codex-voice.ts
+6bde5c08703904f030576fe20c5767ba9ecd2d639b3dbf219e4447801c6826ae  packages/pi-codex-voice/src/recorder.ts
+155cbfde8820d562806a7e3c7c610b1c87489c5a722749bdb92a42fe067a21a3  packages/pi-codex-voice/src/transcribe.ts
+cf34df5579a0977ba779623d4ce46aaf127a925d63ec0be189127528e374f2e0  packages/pi-codex-voice/tsconfig.json
 68afc9835bcebaf433b56222ac8ee5f6405312140b4bf13576c56a0ba786607f  node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/interactive-mode.js
 2252e212d921d42c260ada76047caad80516759a7094f5d55f7b884203da52b3  node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/components/custom-editor.js
 4682464c38e80897a200562219d2fbd25d6d373cdca751ce282eccd6cd80eb95  node_modules/@earendil-works/pi-tui/dist/keys.js

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import childProcess from "node:child_process";
 import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { registerHooks, syncBuiltinESMExports } from "node:module";
 import { PassThrough } from "node:stream";
 import { mock } from "node:test";
@@ -24,8 +24,9 @@ const { KeybindingsManager } = await import(new URL("core/keybindings.js", piDis
 const { TuiMainScreen, matchesKey, isKeyRepeat } = await import("@earendil-works/pi-tui");
 initTheme("dark");
 
-// Resolve the two local .js imports to their original TypeScript sources, like Vitest.
-const entry = new URL("../.pi/extensions/codex-voice/index.ts", import.meta.url);
+const packaged = new URL("../packages/pi-codex-voice/src/", import.meta.url);
+const fixed = existsSync(packaged);
+const source = fixed ? packaged : new URL("../.pi/extensions/codex-voice/", import.meta.url);
 // Do not feed the long clip to an unknown implementation that might copy 4 GiB.
 function matchesManifest(name) {
   const manifest = readFileSync(new URL(name, import.meta.url), "utf8");
@@ -38,18 +39,20 @@ function matchesManifest(name) {
       return createHash("sha256").update(bytes).digest("hex") === hash;
     });
 }
-const fixed = matchesManifest("fixed.sha256");
-assert.ok(fixed || matchesManifest("sources.sha256"), "Unknown sources; refusing the large-clip replay");
+assert.ok(
+  matchesManifest(fixed ? "fixed.sha256" : "sources.sha256"),
+  "Unknown sources; refusing the large-clip replay",
+);
 console.log(fixed ? "Checking fixes" : "Replaying the original findings");
 const hook = registerHooks({
   resolve(name, context, next) {
-    if (context.parentURL === entry.href && ["./recorder.js", "./transcribe.js"].includes(name)) {
+    if (context.parentURL?.startsWith(source.href) && name.startsWith("./") && name.endsWith(".js")) {
       return next(name.replace(/\.js$/, ".ts"), context);
     }
     return next(name, context);
   },
 });
-const { default: codexVoice } = await import(entry);
+const { default: codexVoice } = await import(new URL("index.ts", source));
 hook.deregister();
 
 const f8 = "\x1b[19;1:1~";

@@ -66,7 +66,7 @@ Pi 1.10.0 的相關路徑：`pi-tui/dist/keys.js:418–439,481–516,536–546,9
 
 ## 驗證與重跑
 
-從專案根目錄執行。需要相同的專案依賴、Node.js 與 Lean 工具鏈。重現腳本會自動區分兩個版本，兩份雜湊清單都不符時就停止。若要驗證原始版本，請在獨立副本中使用 `07f558a7a` 的擴充套件，並把第一行的 `fixed.sha256` 換成 `sources.sha256`。
+從專案根目錄執行。需要相同的專案依賴、Node.js 與 Lean 工具鏈。重現腳本會驗證 `packages/pi-codex-voice/src/index.ts` 和相關檔案的雜湊，符合 `fixed.sha256` 才會執行。若要驗證原始版本，請在獨立副本中使用 `07f558a7a` 的 `.pi/extensions/codex-voice`，不放入新套件，並把第一行的 `fixed.sha256` 換成 `sources.sha256`。
 
 ```sh
 sha256sum -c lean/fixed.sha256
@@ -75,11 +75,11 @@ node lean/replay.mjs
 ```
 
 - [Lean 證明](Verifier/CodexVoice.lean)：`/home/narumi/src/pi-extensions/lean/Verifier/CodexVoice.lean`。Lean 4.37.1（`6be762c4573d467cf3159beda61a8e74cc269a36`），Lake `5.0.0-src+6be762c`。只用內建 Std，沒有外部 Lean 套件。建置與直接檢查均通過；4 個最終定理的 `#print axioms` 均顯示不依賴任何公理，未使用 `native_decide`。
-- [重現腳本](replay.mjs)：`/home/narumi/src/pi-extensions/lean/replay.mjs`。Node.js 26.15.1，`@earendil-works/pi-tui` 和 `@earendil-works/pi-coding-agent` 均為 1.10.0。4 個案例斷言均通過。重現前後 10 個檔案的 SHA-256 均相符。
-- 額外檢查：TypeScript 7.0.2 `node_modules/.bin/tsc -p .pi/extensions/codex-voice/tsconfig.json --noEmit` 通過。用 Vitest 5.1.2 的 `startVitest` 隔離執行 `index.test.ts`。原有 17 個測試全部通過；新增 5 個測試後，修正前有 4 個失敗，修正後 22/22 通過。
+- [重現腳本](replay.mjs)：`/home/narumi/src/pi-extensions/lean/replay.mjs`。Node.js 26.15.1，`@earendil-works/pi-tui` 和 `@earendil-works/pi-coding-agent` 均為 1.10.0。4 個案例斷言均通過。原始版本的清單有 10 個檔案，套件版本另含新的 `src/index.ts` 入口。
+- 額外檢查：TypeScript 7.0.2 `node_modules/.bin/tsc -p packages/pi-codex-voice/tsconfig.json --noEmit` 通過。用 Vitest 5.1.2 的 `startVitest` 隔離執行 `index.test.ts`。原有 17 個測試全部通過；新增 5 個測試後，修正前有 4 個失敗，修正後 22/22 通過。
 
 ## 涵蓋範圍與限制
 
-- 已讀取目標目錄全部 6 個檔案：`index.ts`、`recorder.ts`、`transcribe.ts`、`index.test.ts`、`tsconfig.json`、`README.md`。追蹤了裝置選擇、快捷鍵、錄音、取消、WAV 編碼、登入檢查、轉錄與貼回編輯器的路徑。沒有只列出而未讀取的目標檔案。另查閱 Pi 的相關呼叫路徑，沒有審查整個第三方依賴或其他擴充套件。
+- 已讀取搬移前目標目錄的全部 6 個檔案：`index.ts`、`recorder.ts`、`transcribe.ts`、`index.test.ts`、`tsconfig.json`、`README.md`。追蹤了裝置選擇、快捷鍵、錄音、取消、WAV 編碼、登入檢查、轉錄與貼回編輯器的路徑。沒有只列出而未讀取的目標檔案。另查閱 Pi 的相關呼叫路徑，沒有審查整個第三方依賴或其他擴充套件。
 - Lean 驗證的是從程式抽出的狀態和數值模型，不是整份 TypeScript。模型採用已解析的按鍵、依序發生的事件、對齊的 16 位元 PCM 和自然數運算；測試中的位元組數都小於 JavaScript 的精確整數界限。模型只區分音量是否為零，未模擬浮點音量條高度、作業系統排程或網路協定。
-- 腳本載入原始 `index.ts`、`recorder.ts`、`transcribe.ts`，使用 Pi 的按鍵分派、編輯器和浮層。以模擬程序、計時器、設備選擇、測試憑證和 `fetch` 回應提供輸入。沒有開啟實體麥克風、讀取真實帳號設定或傳送網路請求。未驗證實體終端會否產生該連發序列、Windows/WSL 的硬體行為、真實服務或這些情境的發生頻率。
+- 腳本從 `index.ts` 載入擴充套件。搬移後的入口轉匯出 `codex-voice.ts`。兩個版本都使用 Pi 的按鍵分派、編輯器和浮層。以模擬程序、計時器、設備選擇、測試憑證和 `fetch` 回應提供輸入。沒有開啟實體麥克風、讀取真實帳號設定或傳送網路請求。未驗證實體終端會否產生該連發序列、Windows/WSL 的硬體行為、真實服務或這些情境的發生頻率。
