@@ -1,11 +1,11 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { isKeyRelease, isKeyRepeat, matchesKey, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
-import { microphones, RecordingError, record } from "./recorder.js";
+import { type Microphone, microphones, RecordingError, record } from "./recorder.js";
 import { checkLogin, TranscriptionError, transcribe } from "./transcribe.js";
 
 type Result = { text: string } | { error: unknown } | undefined;
 
-async function dictate(ctx: ExtensionContext, device: string, controller: AbortController) {
+async function dictate(ctx: ExtensionContext, device: Microphone, controller: AbortController) {
   const { signal } = controller;
   let recording: Promise<Blob> | undefined;
   const result = await ctx.ui.custom<Result>(
@@ -98,7 +98,7 @@ async function dictate(ctx: ExtensionContext, device: string, controller: AbortC
 }
 
 export default function codexVoice(pi: ExtensionAPI) {
-  let device: string | undefined;
+  let cached: Microphone | undefined;
   let active: AbortController | undefined;
   let unsubscribe: (() => void) | undefined;
   let repeated = false;
@@ -114,16 +114,27 @@ export default function codexVoice(pi: ExtensionAPI) {
     active = controller;
     try {
       checkLogin(ctx.modelRegistry);
-      if (!device) {
+      let device = cached;
+      if (!device || device.index !== undefined) {
         const devices = await microphones(signal);
         signal.throwIfAborted();
-        const selected = await ctx.ui.select(
-          "Codex Voice · Choose a microphone to start recording\nTranscription uploads audio using your Codex login and may use quota.",
-          devices,
-          { signal, blockedKind: "permission" },
-        );
-        if (!selected || signal.aborted) return;
-        device = selected;
+        const canReuse = (mic: Microphone) => {
+          const matches = devices.filter((candidate) => candidate.name === mic.name);
+          return matches.length === 1 && matches[0].index === mic.index;
+        };
+        if (!device || !canReuse(device)) {
+          cached = undefined;
+          const labels = devices.map(({ name, index }) => (index === undefined ? name : `[${index}] ${name}`));
+          const selected = await ctx.ui.select(
+            "Codex Voice · Choose a microphone to start recording\nTranscription uploads audio using your Codex login and may use quota.",
+            labels,
+            { signal, blockedKind: "permission" },
+          );
+          if (!selected || signal.aborted) return;
+          device = devices[labels.indexOf(selected)];
+          if (!device) return;
+          if (canReuse(device)) cached = device;
+        }
       }
       const result = await dictate(ctx, device, controller);
       if (!result || active !== controller) return;
@@ -131,7 +142,7 @@ export default function codexVoice(pi: ExtensionAPI) {
       if (!signal.aborted) ctx.ui.pasteToEditor(result.text);
     } catch (error) {
       if (active !== controller) return;
-      if (error instanceof RecordingError) device = undefined;
+      if (error instanceof RecordingError) cached = undefined;
       if (error instanceof RecordingError || error instanceof TranscriptionError) ctx.ui.notify(error.message, "error");
       else if (!signal.aborted)
         ctx.ui.notify("Codex Voice failed. Check FFmpeg, your Codex login, and connectivity.", "error");
@@ -168,7 +179,7 @@ export default function codexVoice(pi: ExtensionAPI) {
     repeated = false;
     const pending = active;
     active = undefined;
-    device = undefined;
+    cached = undefined;
     pending?.abort();
   });
 }

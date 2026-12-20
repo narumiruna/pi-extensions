@@ -4,7 +4,7 @@
 [![Pi extension](https://img.shields.io/badge/Pi-extension-blue)](https://pi.dev)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 
-Dictate into Pi's interactive editor on Windows or WSL2. Codex Voice uses your existing OpenAI Codex login and inserts the transcript at the cursor without submitting the prompt.
+Dictate into Pi's interactive editor on macOS, Windows, or WSL2. Codex Voice uses your existing OpenAI Codex login and inserts the transcript at the cursor without submitting the prompt.
 
 ## ✨ Features
 
@@ -14,7 +14,10 @@ Dictate into Pi's interactive editor on Windows or WSL2. Codex Voice uses your e
 
 ## 📦 Install
 
-Extensions run with Pi's permissions. Review the source before loading it. Install Windows FFmpeg with DirectShow support, put `ffmpeg.exe` on Pi's `PATH`, and allow desktop apps to use the microphone in Windows.
+Extensions run with Pi's permissions. Review the source before loading it. Install FFmpeg on the machine that runs Pi.
+
+- **macOS:** Install FFmpeg (for example, with `brew install ffmpeg`). Run `ffmpeg -hide_banner -devices` in the same terminal you use for Pi. Check that `avfoundation` appears as an input device. When macOS asks, allow your terminal app to use the microphone. To review access, open **System Settings → Privacy & Security → Microphone**. If the first attempt times out while you grant access, start recording again.
+- **Windows or WSL2:** Install Windows FFmpeg with DirectShow support, put `ffmpeg.exe` on Pi's `PATH`, and allow desktop apps to use the microphone in Windows.
 
 This package is not yet on npm. From the repository root, try it for one session without a build:
 
@@ -33,12 +36,14 @@ If you used the project-local prototype, load this package instead. The old `.pi
 ## 🚀 Quick start
 
 1. In interactive Pi, use `/login` to sign in to **OpenAI Codex** if needed.
-2. Press **F8**. Choose a microphone on first use and wait for **● REC** before speaking.
+2. Press **F8** or enter `/voice`. If your Mac uses the top row for media controls, press **Fn + F8**. Choose a microphone on first use and wait for **● REC** before speaking.
 3. Press **F8** or **Enter** to stop and upload the clip to ChatGPT for transcription. Review the inserted text before pressing **Enter** in the editor.
 
 ## 💬 Commands
 
 `/voice` starts recording without arguments. Use it if your terminal intercepts **F8**. Reloading or switching sessions clears the microphone selection.
+
+On macOS, the number next to each microphone is its FFmpeg audio index. Before reusing a selection, Codex Voice checks the list again. It asks you to choose again if the name or index changed, or if multiple inputs share that name. If no microphone appears, check **System Settings → Sound → Input**.
 
 Press **Esc** or **Ctrl+C** to cancel. The editor returns immediately. Wait for FFmpeg to close before starting another recording. Codex Voice ignores F8 repeats that the terminal marks as repeats.
 
@@ -67,7 +72,7 @@ The tests use a simulated recorder, synthetic credentials, and mock responses. T
 
 ## 🔎 Keywords
 
-Pi, Codex, dictation, speech-to-text, FFmpeg, DirectShow, WSL2
+Pi, Codex, dictation, speech-to-text, FFmpeg, AVFoundation, macOS, DirectShow, WSL2
 
 ## 📄 License
 

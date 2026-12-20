@@ -8,7 +8,7 @@
 
 Codex Voice lets a user dictate part of a prompt in Pi's interactive terminal, review it, and press Enter to send it. It does not start a two-way voice conversation.
 
-The initial target is WSL2 with Windows FFmpeg and Pi's default editor. Success means that the user can:
+The initial target was WSL2 with Windows FFmpeg and Pi's default editor. The extension now also targets native Windows and macOS. Success means that the user can:
 
 - Start and stop recording explicitly, see when the microphone is active, and cancel before upload.
 - Transcribe a sentence containing Chinese and an English code identifier with the existing `openai-codex` login, without a separate API key.
@@ -18,7 +18,9 @@ The initial target is WSL2 with Windows FFmpeg and Pi's default editor. Success 
 
 Register `F8` with `pi.registerShortcut()` to toggle recording. Provide `/voice` if the terminal intercepts the shortcut. A toggle avoids relying on key-release events. [The former Codex composer](https://github.com/openai/codex/blob/4e119a3b38e4a4decfccb003acecabc4614142b6/codex-rs/tui/src/bottom_pane/chat_composer.rs#L119-L125) had to infer when the user released the spacebar on some terminals.
 
-Start `ffmpeg.exe` only on request. Show recording and transcription states in a two-line `ctx.ui.custom()` overlay. Like the [former Codex recorder](https://github.com/openai/codex/blob/4e119a3b38e4a4decfccb003acecabc4614142b6/codex-rs/tui/src/voice.rs#L285-L316), accumulate samples in memory without a preset recording duration. Wrap the audio as a WAV file after recording stops. Send only that clip, not the editor contents. Use `ctx.ui.pasteToEditor()` for the returned text.
+Start FFmpeg only on request. Windows and WSL2 use `ffmpeg.exe` with DirectShow. macOS uses `ffmpeg` with AVFoundation. The video and audio lists have separate indexes, so parse only the audio section and request audio alone with `-i :<index>`. Recheck the name and index before reusing a macOS selection. Ask again if the mapping changed or the name is ambiguous.
+
+Show recording and transcription states in a two-line `ctx.ui.custom()` overlay. Like the [former Codex recorder](https://github.com/openai/codex/blob/4e119a3b38e4a4decfccb003acecabc4614142b6/codex-rs/tui/src/voice.rs#L285-L316), accumulate samples in memory without a preset recording duration. Wrap the audio as a WAV file after recording stops. Send only that clip, not the editor contents. Use `ctx.ui.pasteToEditor()` for the returned text.
 
 While recording, Esc should stop the process and discard the clip. After upload starts, cancellation can suppress the result but cannot recall bytes already sent. On `session_shutdown`, stop recording, abort pending work, and discard late results. Never paste into a replacement session's draft. See [session-owned UI](../adr/0040-session-owned-ui.md).
 
@@ -30,6 +32,8 @@ While recording, Esc should stop the process and discard the clip. After upload 
 | --- | --- | --- |
 | Pi 1.10.0 editor | In a headless check, `pasteToEditor()` inserted `修正 parseConfig 的錯誤` between `請幫我` and `，謝謝。` with zero submit events. | Recognition accuracy and behavior in third-party editors. The inserted text was supplied directly. |
 | Shortcut | Pi's `matchesKey()` recognized a simulated F8 sequence. | Whether F8 reaches the extension in the target terminal without a shortcut conflict. |
+| macOS device discovery | On macOS 26.6.2 (arm64), the extension matched the two audio inputs listed by FFmpeg 9.0.2. FFmpeg wrote the list to stderr and exited with status 251. | Microphone permission and recording from a physical device. |
+| macOS audio transport | With FFmpeg's synthetic sine input in place of AVFoundation, the recorder reported a level, stopped cleanly, produced a 24 kHz WAV, and discarded a cancelled clip. | Live AVFoundation capture, device release, and transcription with a real account on macOS. |
 | Device discovery | Windows FFmpeg 8.0.1 listed one DirectShow microphone input from WSL2. | Microphone permission, signal quality, and release of the device after cancellation. |
 | Audio transport | Windows FFmpeg generated 125 seconds of 24 kHz mono PCM16 audio. In regular and fullscreen Pi sessions, the extension could cancel or pass the entire clip to a mock transcription endpoint. | Server limits for long recordings. |
 
@@ -45,6 +49,6 @@ This repository's [image client](../../packages/pi-codex-imagegen/src/image-clie
 
 ## Recommendation and next steps
 
-1. **Check recognition quality.** With permission to upload audio and potentially consume quota, test a known sentence such as `請修正 parseConfig 的錯誤`. Check the Chinese wording and identifier separately. Do not log credentials, audio, or response bodies.
-2. **Check each target terminal.** Verify that the microphone stops, the surrounding text remains intact, and Pi does not submit the prompt until Enter. Separately test cancellation before upload and a session switch during transcription. Neither may insert text.
+1. **Check local capture before uploading.** Follow the [package setup](../../packages/pi-codex-voice/README.md#-install). With microphone permission, start with `/voice` or F8 (Fn + F8 on some Macs). Speak and check the meter and timer. Press Esc, not Enter. Confirm that the microphone indicator turns off, the draft stays unchanged, and you can record again.
+2. **Check recognition and the editor.** Only with the account holder's permission to upload audio and potentially consume quota, place the cursor inside a draft, dictate `請修正 parseConfig 的錯誤`, and press F8 or Enter to transcribe. Check the Chinese wording and identifier separately. Confirm that Pi inserts the text once, preserves surrounding text, and does not submit the prompt. In a separate authorized test, switch sessions during transcription and check that no text appears in the new session. Do not log credentials, audio, or response bodies.
 3. **If access is denied, reassess the login requirement.** Do not retry automatically or send the clip elsewhere. The [former Codex client](https://github.com/openai/codex/blob/4e119a3b38e4a4decfccb003acecabc4614142b6/codex-rs/tui/src/voice.rs#L797-L833) also supported the OpenAI Audio API with a separate API key. Local transcription would avoid uploading audio but require a local model. Neither alternative was tested here.

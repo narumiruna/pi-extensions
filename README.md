@@ -57,7 +57,7 @@ These extensions are part of my daily Pi setup:
 | --- | --- | --- |
 | [`pi-codex-compact`](./packages/pi-codex-compact) | Use OpenAI Codex Remote Compaction V2 to persist and replay bounded opaque checkpoints, with `/codex-compact` manual controls and safe Pi-native fallback. | `pi install npm:@narumitw/pi-codex-compact` |
 | [`pi-codex-imagegen`](./packages/pi-codex-imagegen) | Generate images through `/codex-imagegen` and a default-enabled Codex tool, without starting a Codex agent. | `pi install npm:@narumitw/pi-codex-imagegen` |
-| [`pi-codex-voice`](./packages/pi-codex-voice) | Dictate into the Pi editor with `F8` or `/voice` on Windows and WSL2 using your OpenAI Codex login. | [Install locally](./packages/pi-codex-voice#-install); not yet published |
+| [`pi-codex-voice`](./packages/pi-codex-voice) | Dictate into the Pi editor with `F8` or `/voice` on macOS, Windows, or WSL2 using your OpenAI Codex login. | [Install locally](./packages/pi-codex-voice#-install); not yet published |
 | [`pi-context-management`](./packages/pi-context-management) | Opt into experimental summary-free context rollover with bounded branch-history recall and branch-local notes. | `pi install npm:@narumitw/pi-context-management` |
 | [`pi-files`](./packages/pi-files) | Browse and attach exact file snapshots, and independently restrict native edits to selected targets through `/files`. | [Build and install locally](./packages/pi-files#-install); not yet published |
 | [`pi-illustrate`](./packages/pi-illustrate) | Preview static SVG and Mermaid diagrams through Kitty graphics, with appearance-aware resizing and optional model images. | [Install locally](./packages/pi-illustrate#-install); not yet published |

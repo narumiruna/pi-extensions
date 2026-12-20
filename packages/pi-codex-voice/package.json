@@ -1,7 +1,7 @@
 {
   "name": "@narumitw/pi-codex-voice",
   "version": "0.0.0",
-  "description": "Dictate into the Pi editor on Windows or WSL2 using your existing OpenAI Codex login.",
+  "description": "Dictate into the Pi editor on macOS, Windows, or WSL2 using your existing OpenAI Codex login.",
   "type": "module",
   "license": "MIT",
   "private": false,
