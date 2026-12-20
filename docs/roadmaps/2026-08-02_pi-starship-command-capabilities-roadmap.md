@@ -55,8 +55,8 @@ Phases 6–8 remain planned and have no complete implementation.
   environment, timer, or network work.
 - **Safe settings:** missing-file reads stay side-effect free; invalid documents remain protected;
   writes remain explicit, serialized, atomic, rollback-capable, and unknown-field aware.
-- **Shallow navigation:** keep no more than seven top-level goals and add depth only for coherent
-  Configuration or Help & support capabilities; do not restore an undifferentiated Advanced menu.
+- **Shallow navigation:** keep no more than seven top-level goals. Group related configuration
+  tasks under **Configuration** rather than adding a generic **Advanced** menu.
 - **Private support:** reports use an allowlist, remain local until explicit user action, and never
   include credentials, message content, complete paths, remote URLs, or raw configuration by default.
 
@@ -131,7 +131,7 @@ remote data, hidden writes during browsing, or weaker recovery behavior.
 
 ### Phase 7: Make support evidence safe and actionable
 
-- [ ] **Help & support** can produce a local preview of a bounded diagnostic report containing only allowlisted version, configuration-state, sanitized diagnostic, module-state, and collector-health fields.
+- [ ] Users can preview a bounded diagnostic report locally. Include only allowlisted version, configuration-state, sanitized diagnostic, module-state, and collector-health fields.
 - [ ] Sharing, opening documentation, or opening an issue always requires a separate explicit user action, and report generation makes no automatic network request.
 
 **Outcome:** Users can diagnose and report problems with useful local evidence without hidden telemetry or accidental disclosure.
@@ -146,8 +146,9 @@ remote data, hidden writes during browsing, or weaker recovery behavior.
 
 ## Navigation decisions
 
-Keep future diagnostics and documentation under **Help & support**. Do not add a separate
-top-level preview: Pi already displays the footer continuously.
+Show diagnostics alongside the settings or modules they describe. Keep usage instructions in the
+package documentation, not in a separate menu. Do not add a separate top-level footer preview:
+Pi already displays the footer continuously.
 
 ## Upstream Command Adaptation
 

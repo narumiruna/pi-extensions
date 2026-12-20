@@ -21,23 +21,6 @@ import type {
   RepositorySnapshot,
 } from "./types.ts";
 
-export const HELP = [
-  "/skills opens this manager. /skills add [owner/repo], remove, and move are interactive shortcuts.",
-  "Public GitHub repositories only. Each add uses one fixed commit below skills/.",
-  "Review unfamiliar SKILL.md files and supporting programs before installation. Installation does not run them.",
-  "Complete directories are copied. References outside each selected bundle are not copied or rewritten.",
-  "Project means the current Pi working directory. Shared locations can also be read by compatible agents.",
-  "Existing destinations are skipped; duplicate names can still conflict under Pi's native discovery rules.",
-  "Manage skills combines detected bundles and native loaded skills. Select a skill for Model invocation, Move, Remove, or Copy directory path.",
-  "Only native loaded skills enable Model invocation; only scanned bundles can enable Move/Remove. Protected bundles remain protected. Invocation changes require a target review.",
-  "Invocation settings save immediately to the source file, including linked targets. User/shared edits affect other projects; package updates can replace edits. Escape does not undo saves.",
-  "Single-skill Move and Remove reuse batch confirmation. Copy directory path sends the exact raw path to the clipboard in TUI only.",
-  "Custom paths can be registered in native project/user skills settings, or copied without registration.",
-  "Bundle operations change nothing before confirmation. Invocation toggles save immediately; cancellation does not undo completed saves. Confirmed batches can finish partially.",
-  "Do not run concurrent mutations from separate Pi processes. External filesystem edits are not locked.",
-  "Reload is explicit. Removing a skill does not remove instructions already in conversation history.",
-];
-
 export const defaultServices = {
   loadLocations,
   scanInventory,
@@ -68,7 +51,6 @@ type Screen =
   | "skill-actions"
   | "invocation-review"
   | "invocation-setting"
-  | "help"
   | "inventory-path"
   | "inventory-ready";
 type Action =
@@ -344,7 +326,6 @@ export function createSkillsMenu(
           { id: "remove", label: "Remove skills", action: "begin" },
           { id: "move", label: "Move skills", action: "begin" },
           { id: "scan", label: "Scan custom directory", action: "manage-scan" },
-          { id: "help", label: "Help", to: "help" },
           ...(invocationNeedsReload(state) ? [{ id: "reload", label: "Reload now", action: "reload" as const }] : []),
           { id: "close", label: invocationNeedsReload(state) ? "Close without reload" : "Close", close: true },
         ],
@@ -584,7 +565,6 @@ export function createSkillsMenu(
             ]
           : [],
       }),
-      help: () => ({ kind: "detail", title: "Skills help", lines: HELP }),
       "inventory-path": () => ({
         kind: "input",
         title: "Scan custom skill directory",
