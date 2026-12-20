@@ -78,9 +78,9 @@ function setup(platform: NodeJS.Platform = "win32") {
   const pi = { registerShortcut: vi.fn(), registerCommand: vi.fn(), on: vi.fn() };
   codexVoice(pi as unknown as ExtensionAPI);
   expect(pi.registerShortcut.mock.calls[0][0]).toBe("f8");
-  expect(pi.registerCommand.mock.calls[0][0]).toBe("voice");
+  expect(pi.registerCommand.mock.calls.map(([name]) => name)).toEqual(["codex-voice"]);
   const start = () => pi.registerShortcut.mock.calls[0][1].handler(ctx as unknown as ExtensionContext) as Promise<void>;
-  const command = () => pi.registerCommand.mock.calls[0][1].handler("", ctx) as Promise<void>;
+  const command = (args = "") => pi.registerCommand.mock.calls[0][1].handler(args, ctx) as Promise<void>;
   const emit = (event: string) => pi.on.mock.calls.find(([name]) => name === event)?.[1]({}, ctx);
   const sessionStart = () => emit("session_start");
   sessionStart();
@@ -94,8 +94,15 @@ function setup(platform: NodeJS.Platform = "win32") {
   return { ctx, registry, ui, child, fetch, recording, start, command, sessionStart, shutdown, unsubscribe };
 }
 
+test("/codex-voice rejects arguments before opening the microphone", async () => {
+  const { command, ui } = setup();
+  await command("start");
+  expect(ui.notify).toHaveBeenCalledWith("Use /codex-voice without arguments.", "warning");
+  expect(execFile).not.toHaveBeenCalled();
+});
+
 test.each([false, true])(
-  "/voice rechecks a replaced macOS input before recording (confirm replacement: %s)",
+  "/codex-voice rechecks a replaced macOS input before recording (confirm replacement: %s)",
   async (confirm) => {
     const { command, ui, registry, fetch, child, shutdown } = setup("darwin");
     const first = Promise.withResolvers<string>();
