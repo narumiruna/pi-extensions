@@ -8,20 +8,59 @@ const MAX_PCM_BYTES = 0xffff_fffe - RIFF_OVERHEAD;
 
 export class RecordingError extends Error {}
 
-export function microphones(signal: AbortSignal): Promise<string[]> {
+export type Microphone = { name: string; index?: number };
+
+function avFoundationDevices(stderr: string) {
+  const devices: Microphone[] = [];
+  let audio = false;
+  for (const line of stderr.split(/\r?\n/)) {
+    const entry = line.replace(/^\[AVFoundation [^\]]+\] /, "");
+    if (entry.startsWith("AVFoundation ")) audio = entry === "AVFoundation audio devices:";
+    if (!audio) continue;
+    const match = /^\[(\d+)\] (.+)$/.exec(entry);
+    if (!match?.[2].trim() || /\p{Cc}/u.test(match[2])) continue;
+    const index = Number(match[1]);
+    if (index <= 0x7fff_ffff) devices.push({ index, name: match[2] });
+  }
+  return devices;
+}
+
+function directShowDevices(stderr: string) {
+  const names = Array.from(stderr.matchAll(/"([^"\r\n]+)" \(audio\)/g), (match) => match[1]);
+  return [...new Set(names)].filter((name) => !/\p{Cc}/u.test(name)).map((name) => ({ name }));
+}
+
+export function microphones(signal: AbortSignal): Promise<Microphone[]> {
+  const mac = process.platform === "darwin";
   return new Promise((resolve, reject) => {
     execFile(
-      "ffmpeg.exe",
-      ["-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy"],
+      mac ? "ffmpeg" : "ffmpeg.exe",
+      mac
+        ? ["-hide_banner", "-f", "avfoundation", "-list_devices", "true", "-i", ""]
+        : ["-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy"],
       { windowsHide: true, timeout: 5000, signal },
       (error, _stdout, stderr) => {
-        const devices = Array.from(stderr.matchAll(/"([^"\r\n]+)" \(audio\)/g), (match) => match[1]).filter(
-          (name) => !/\p{Cc}/u.test(name),
-        );
-        if (devices.length) resolve([...new Set(devices)]);
-        else if (error?.code === "ENOENT")
-          reject(new RecordingError("Install Windows FFmpeg and put ffmpeg.exe on PATH."));
-        else reject(new RecordingError("No DirectShow microphone found. Check Windows sound settings and ffmpeg.exe."));
+        if (signal.aborted) return reject(signal.reason);
+        if (error?.code === "ENOENT") {
+          return reject(
+            new RecordingError(
+              mac ? "Install FFmpeg and put ffmpeg on PATH." : "Install Windows FFmpeg and put ffmpeg.exe on PATH.",
+            ),
+          );
+        }
+        if (error && (error.killed || error.signal || typeof error.code !== "number")) {
+          return reject(new RecordingError("Could not list microphones. Check FFmpeg and try again."));
+        }
+        const devices = mac ? avFoundationDevices(stderr) : directShowDevices(stderr);
+        if (devices.length) return resolve(devices);
+        if (!mac)
+          return reject(
+            new RecordingError("No DirectShow microphone found. Check Windows sound settings and ffmpeg.exe."),
+          );
+        if (/Unknown input format.*avfoundation/i.test(stderr)) {
+          return reject(new RecordingError("Install FFmpeg with AVFoundation input support."));
+        }
+        reject(new RecordingError("No AVFoundation microphone found. Check Sound > Input in macOS System Settings."));
       },
     );
   });
@@ -44,21 +83,21 @@ function wav(chunks: Buffer<ArrayBuffer>[], bytes: number) {
   return new Blob([buffer, ...chunks], { type: "audio/wav" });
 }
 
-export function record(device: string, signal: AbortSignal) {
+export function record(device: Microphone, signal: AbortSignal) {
   signal.throwIfAborted();
   const chunks: Buffer<ArrayBuffer>[] = [];
+  const mac = device.index !== undefined;
+  const input = mac
+    ? ["avfoundation", "-i", `:${device.index}`]
+    : ["dshow", "-audio_buffer_size", "100", "-i", `audio=${device.name}`];
   const child = spawn(
-    "ffmpeg.exe",
+    mac ? "ffmpeg" : "ffmpeg.exe",
     [
       "-hide_banner",
       "-loglevel",
       "error",
       "-f",
-      "dshow",
-      "-audio_buffer_size",
-      "100",
-      "-i",
-      `audio=${device}`,
+      ...input,
       "-ac",
       "1",
       "-ar",
@@ -77,7 +116,9 @@ export function record(device: string, signal: AbortSignal) {
   let silent = true;
   let stopping = false;
   let failure: string | undefined;
-  const unavailable = "Could not record. Check Windows microphone access and close other recording apps.";
+  const unavailable = mac
+    ? "Could not record. Check the input device and your terminal's access in System Settings > Privacy & Security > Microphone."
+    : "Could not record. Check Windows microphone access and close other recording apps.";
   let timer = setTimeout(() => fail(unavailable), 10_000);
 
   function stop() {

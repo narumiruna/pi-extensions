@@ -8,7 +8,12 @@ import codexVoice from "../src/index.js";
 const { spawn, execFile } = vi.hoisted(() => ({ spawn: vi.fn(), execFile: vi.fn() }));
 vi.mock("node:child_process", () => ({ spawn, execFile }));
 
+const hostPlatform = process.platform;
+const platforms = ["win32", "darwin"] as const;
+const allPlatforms = ["win32", "linux", "darwin"] as const;
+
 afterEach(() => {
+  Object.defineProperty(process, "platform", { value: hostPlatform });
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
@@ -19,7 +24,14 @@ const claims = { "https://api.openai.com/auth": { chatgpt_account_id: "test-acco
 const apiKey = `header.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.signature`;
 const f8 = "\x1b[19~";
 
-function setup() {
+function avDevices(...inputs: string[]) {
+  return ["AVFoundation video devices:", "[1] Camera", "AVFoundation audio devices:", ...inputs]
+    .map((line) => `[AVFoundation indev @ 0x1234] ${line}\n`)
+    .join("");
+}
+
+function setup(platform: NodeJS.Platform = "win32") {
+  Object.defineProperty(process, "platform", { value: platform });
   const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(Response.json({ text: " 修正 parseConfig " }));
   vi.stubGlobal("fetch", fetch);
   const child = Object.assign(new EventEmitter(), {
@@ -28,7 +40,8 @@ function setup() {
     kill: vi.fn(),
   });
   execFile.mockImplementation((_bin, _args, _options, cb) => {
-    cb({ code: 1 }, "", '[dshow] "Camera" (video)\r\n[dshow] "麥克風 (USB)" (audio)\r\n');
+    if (platform === "darwin") cb({ code: 251 }, "", avDevices("[1] 麥克風 (USB)"));
+    else cb({ code: 1 }, "", '[dshow] "Camera" (video)\r\n[dshow] "麥克風 (USB)" (audio)\r\n');
   });
   spawn.mockReturnValue(child);
   const registry = {
@@ -44,7 +57,7 @@ function setup() {
     onTerminalInput: vi.fn<ExtensionContext["ui"]["onTerminalInput"]>(() => unsubscribe),
     notify: vi.fn(),
     pasteToEditor: vi.fn(),
-    select: vi.fn(async (_title: string, options: string[]) => options[0]),
+    select: vi.fn(async (_title: string, options: string[]): Promise<string | undefined> => options[0]),
     custom: vi.fn(
       (factory) =>
         new Promise((resolve) => {
@@ -74,13 +87,131 @@ function setup() {
   return { ctx, registry, ui, child, fetch, recording, start, shutdown, unsubscribe };
 }
 
-test("records only on demand and pastes one transcript from a single WAV upload", async () => {
-  const { child, recording, start, ui, fetch } = setup();
+test("lists only AVFoundation audio inputs and records by index, not by name or menu position", async () => {
+  const { recording, start, ui, child, fetch } = setup("darwin");
+  const list = avDevices("[1] 麥克風", "[2] bad\x1b[31m", "[7] 麥克風", "AVFoundation video devices:", "[8] Camera");
+  execFile.mockImplementationOnce((_, _args, _options, cb) => cb({ code: 251 }, "", list));
+  ui.select.mockImplementationOnce(async (_, options) => options[1]);
+  const { finished, overlay } = await recording();
+  expect(ui.select.mock.calls[0][1]).toEqual(["[1] 麥克風", "[7] 麥克風"]);
+  expect(spawn.mock.calls[0][1]).toContain(":7");
+  overlay.handleInput("\x1b");
+  child.emit("close", 0);
+  await finished;
+
+  execFile.mockImplementationOnce((_, _args, _options, cb) => cb({ code: 251 }, "", avDevices("[7] 麥克風")));
+  ui.select.mockResolvedValueOnce(undefined);
+  await start();
+  expect(ui.select).toHaveBeenCalledTimes(2);
+  expect(spawn).toHaveBeenCalledOnce();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+test.each([
+  ["changed index", avDevices("[0] 麥克風 (USB)")],
+  ["changed name", avDevices("[1] Other")],
+  ["ambiguous name", avDevices("[1] 麥克風 (USB)", "[2] 麥克風 (USB)")],
+])("asks again before using a cached macOS microphone with a %s", async (_, list) => {
+  const { recording, start, ui, child, fetch } = setup("darwin");
+  const { finished, overlay } = await recording();
+  overlay.handleInput("\x03");
+  child.emit("close", 0);
+  await finished;
+
+  execFile.mockImplementationOnce((_, _args, _options, cb) => cb({ code: 251 }, "", list));
+  ui.select.mockResolvedValueOnce(undefined);
+  await start();
+  expect(ui.select).toHaveBeenCalledTimes(2);
+  expect(spawn).toHaveBeenCalledOnce();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+test.each([
+  ["missing executable", { code: "ENOENT" }, "", "PATH"],
+  ["unsupported build", { code: 1 }, "Unknown input format: 'avfoundation'", "AVFoundation input support"],
+  ["no microphone", { code: 251 }, avDevices(), "Sound > Input"],
+  ["timeout", { killed: true, signal: "SIGTERM" }, avDevices("[0] Partial"), "list microphones"],
+  ["truncation", { code: "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" }, avDevices("[0] Partial"), "list microphones"],
+] as const)("rejects macOS discovery errors without exposing stderr: %s", async (_, error, list, hint) => {
+  const { start, ui, fetch } = setup("darwin");
+  execFile.mockImplementationOnce((_, _args, _options, cb) => cb(error, "", `${list}\nprivate`));
+  await start();
+  expect(ui.notify).toHaveBeenCalledWith(expect.stringContaining(hint), "error");
+  expect(ui.notify.mock.calls[0][0]).not.toContain("private");
+  expect(ui.select).not.toHaveBeenCalled();
+  expect(spawn).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
+  expect(ui.pasteToEditor).not.toHaveBeenCalled();
+});
+
+test("shutdown during macOS discovery discards even a late, valid device list", async () => {
+  const { start, shutdown, ui, fetch } = setup("darwin");
+  execFile.mockImplementationOnce(() => {});
+  const finished = start();
+  const [, , options, callback] = execFile.mock.calls[0];
+  shutdown();
+  expect(options.signal.aborted).toBe(true);
+  callback({ code: 251 }, "", avDevices("[0] Late"));
+  await finished;
+  expect(ui.select).not.toHaveBeenCalled();
+  expect(ui.notify).not.toHaveBeenCalled();
+  expect(spawn).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+test("a macOS recorder that fails to open releases the input and clears the selection", async () => {
+  vi.useFakeTimers();
+  const { recording, start, child, ui, fetch } = setup("darwin");
+  const { finished } = await recording(Buffer.alloc(0));
+  vi.advanceTimersByTime(10_000);
+  expect(child.stdin.read().toString()).toBe("q\n");
+  vi.advanceTimersByTime(2000);
+  expect(child.kill).toHaveBeenCalledWith("SIGKILL");
+  child.emit("close", null);
+  await finished;
+  expect(ui.notify).toHaveBeenCalledWith(expect.stringContaining("Privacy & Security > Microphone"), "error");
+  ui.select.mockResolvedValueOnce(undefined);
+  await start();
+  expect(ui.select).toHaveBeenCalledTimes(2);
+  expect(spawn).toHaveBeenCalledOnce();
+  expect(fetch).not.toHaveBeenCalled();
+  expect(ui.pasteToEditor).not.toHaveBeenCalled();
+});
+
+test.each(allPlatforms)("records only on demand and pastes one transcript on %s", async (platform) => {
+  const { child, recording, start, ui, fetch } = setup(platform);
   expect(execFile).not.toHaveBeenCalled();
   const { finished, overlay } = await recording();
   await start();
   expect(spawn).toHaveBeenCalledOnce();
-  expect(spawn.mock.calls[0][1]).toContain("audio=麥克風 (USB)");
+  const mac = platform === "darwin";
+  const binary = mac ? "ffmpeg" : "ffmpeg.exe";
+  expect(execFile.mock.calls[0].slice(0, 2)).toEqual([
+    binary,
+    mac
+      ? ["-hide_banner", "-f", "avfoundation", "-list_devices", "true", "-i", ""]
+      : ["-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy"],
+  ]);
+  const input = mac ? ["avfoundation", "-i", ":1"] : ["dshow", "-audio_buffer_size", "100", "-i", "audio=麥克風 (USB)"];
+  expect(spawn.mock.calls[0].slice(0, 2)).toEqual([
+    binary,
+    [
+      "-hide_banner",
+      "-loglevel",
+      "error",
+      "-f",
+      ...input,
+      "-ac",
+      "1",
+      "-ar",
+      "24000",
+      "-f",
+      "s16le",
+      "-flush_packets",
+      "1",
+      "pipe:1",
+    ],
+  ]);
   expect(ui.custom).toHaveBeenCalledWith(
     expect.any(Function),
     expect.objectContaining({ overlay: true, overlayOptions: expect.objectContaining({ width: 36 }) }),
@@ -115,7 +246,9 @@ test("records only on demand and pastes one transcript from a single WAV upload"
   const wav = Buffer.from(await file.arrayBuffer());
   expect(wav.toString("ascii", 0, 4)).toBe("RIFF");
   expect(wav.readUInt32LE(4)).toBe(wav.length - 8);
+  expect(wav.readUInt16LE(22)).toBe(1);
   expect(wav.readUInt32LE(24)).toBe(24_000);
+  expect(wav.readUInt16LE(34)).toBe(16);
   expect(wav.readUInt32LE(40)).toBe(48_000);
   expect(ui.pasteToEditor).toHaveBeenCalledExactlyOnceWith("修正 parseConfig");
 });
@@ -210,8 +343,8 @@ test("an unfinished PCM sample never triggers an upload", async () => {
   expect(fetch).not.toHaveBeenCalled();
 });
 
-test("Escape closes the microphone without resolving credentials or sending audio", async () => {
-  const { child, recording, registry, ui, fetch } = setup();
+test.each(platforms)("Escape cancels before login or upload on %s", async (platform) => {
+  const { child, recording, registry, ui, fetch } = setup(platform);
   const { finished, overlay } = await recording();
   overlay.handleInput("\x1b");
   expect(child.stdin.writableEnded).toBe(true);
@@ -222,8 +355,8 @@ test("Escape closes the microphone without resolving credentials or sending audi
   expect(ui.pasteToEditor).not.toHaveBeenCalled();
 });
 
-test("a cancelled recorder cannot restart while closing or from a later F8 repeat", async () => {
-  const { child, recording, ui, start, shutdown, unsubscribe, fetch } = setup();
+test.each(platforms)("prevents restart while closing and on F8 repeats on %s", async (platform) => {
+  const { child, recording, ui, start, shutdown, unsubscribe, fetch } = setup(platform);
   const { finished, overlay } = await recording();
   const repeat = "\x1b[19;1:2~";
   overlay.handleInput(repeat);
@@ -243,7 +376,9 @@ test("a cancelled recorder cannot restart while closing or from a later F8 repea
   const next = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough() });
   spawn.mockReturnValueOnce(next);
   const restarted = start();
-  expect(spawn).toHaveBeenCalledTimes(2);
+  await vi.waitFor(() => expect(spawn).toHaveBeenCalledTimes(2));
+  expect(execFile).toHaveBeenCalledTimes(platform === "darwin" ? 2 : 1);
+  expect(ui.select).toHaveBeenCalledOnce();
   shutdown();
   next.emit("close", 0);
   await restarted;
@@ -252,10 +387,12 @@ test("a cancelled recorder cannot restart while closing or from a later F8 repea
 });
 
 test.each([
-  ["silent", Buffer.alloc(48_000)],
-  ["too short", Buffer.alloc(100, 1)],
-] as const)("does not send a %s recording", async (_, pcm) => {
-  const { child, recording, ui, fetch } = setup();
+  ["win32", "silent", Buffer.alloc(48_000)],
+  ["win32", "too short", Buffer.alloc(100, 1)],
+  ["darwin", "silent", Buffer.alloc(48_000)],
+  ["darwin", "too short", Buffer.alloc(100, 1)],
+] as const)("%s does not send a %s recording", async (platform, _, pcm) => {
+  const { child, recording, ui, fetch } = setup(platform);
   const { finished, overlay } = await recording(pcm);
   overlay.handleInput(f8);
   child.emit("close", 0);
@@ -264,8 +401,8 @@ test.each([
   expect(ui.notify).toHaveBeenCalledOnce();
 });
 
-test("a recorder exit without an explicit stop never uploads audio", async () => {
-  const { child, recording, fetch, ui } = setup();
+test.each(platforms)("a recorder exit without an explicit stop never uploads audio on %s", async (platform) => {
+  const { child, recording, fetch, ui } = setup(platform);
   const { finished } = await recording();
   child.emit("close", 0);
   await finished;
@@ -273,8 +410,8 @@ test("a recorder exit without an explicit stop never uploads audio", async () =>
   expect(ui.notify).toHaveBeenCalledWith(expect.stringContaining("record"), "error");
 });
 
-test("cancellation during OAuth resolution prevents a late upload", async () => {
-  const { child, recording, registry, fetch } = setup();
+test.each(platforms)("cancellation during OAuth resolution prevents a late upload on %s", async (platform) => {
+  const { child, recording, registry, fetch } = setup(platform);
   const login = Promise.withResolvers<{ auth: { apiKey: string } }>();
   registry.getProviderAuth.mockReturnValue(login.promise);
   const { finished, overlay } = await recording();
@@ -288,8 +425,8 @@ test("cancellation during OAuth resolution prevents a late upload", async () => 
   expect(fetch).not.toHaveBeenCalled();
 });
 
-test("shutdown cancels the request and ignores a late transcript", async () => {
-  const { child, recording, ui, fetch, shutdown } = setup();
+test.each(platforms)("shutdown cancels the request and ignores a late transcript on %s", async (platform) => {
+  const { child, recording, ui, fetch, shutdown } = setup(platform);
   const response = Promise.withResolvers<Response>();
   fetch.mockReturnValue(response.promise);
   const { finished, overlay } = await recording();
