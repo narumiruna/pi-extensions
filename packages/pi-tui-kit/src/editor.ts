@@ -4,7 +4,7 @@ import { runCustomInteraction } from "./custom-interaction.js";
 import { sanitizeTerminalText } from "./terminal-text.js";
 
 export interface EditorHandoff {
-  retired?: boolean;
+  retired?: true;
   pending?: Promise<void>;
 }
 

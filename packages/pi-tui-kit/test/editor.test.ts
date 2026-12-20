@@ -204,7 +204,7 @@ test.for(["abort", "stale", "dispose", "quit", "invalidated", "replaced"])(
     expect(pending).toBeInstanceOf(Promise);
     expect(start).not.toHaveBeenCalled();
     if (scenario === "abort" || scenario === "quit") {
-      handoff.retired = scenario === "quit";
+      if (scenario === "quit") handoff.retired = true;
       owner.abort();
     } else if (scenario === "dispose") f.close();
     else {

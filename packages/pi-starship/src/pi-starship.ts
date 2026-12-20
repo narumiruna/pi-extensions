@@ -539,7 +539,7 @@ export default function piStarship(pi: ExtensionAPI, options: PiStarshipOptions 
 
   pi.on("session_shutdown", async (event, ctx) => {
     if (sessionOwner !== ctx.sessionManager) return;
-    editorHandoff.retired = event.reason === "quit";
+    if (event.reason === "quit") editorHandoff.retired = true;
     const pending = editorHandoff.pending;
     sessionOwner = undefined;
     commandInFlight = undefined;

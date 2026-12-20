@@ -42,7 +42,7 @@ export function createPiFleetExtension(dependencies: PiFleetDependencies = {}): 
     pi.on("agent_start", (_event, ctx) => controller.agentStart(ctx));
     pi.on("session_shutdown", async (event, ctx) => {
       if (!controller.isCurrent(ctx)) return controller.sessionShutdown(event, ctx);
-      handoff.retired = event.reason === "quit";
+      if (event.reason === "quit") handoff.retired = true;
       await Promise.all([controller.sessionShutdown(event, ctx), handoff.pending]);
     });
 

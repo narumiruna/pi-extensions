@@ -345,7 +345,7 @@ export function createImagegenExtension(overrides: Partial<Dependencies> = {}) {
     });
 
     const dispose = async (state: SessionState, retired: boolean) => {
-      state.editorHandoff.retired = retired;
+      if (retired) state.editorHandoff.retired = true;
       if (isCurrent(state)) state.ui?.setStatus(STATUS_KEY, undefined);
       state.controller.abort(new DOMException("Image generation session closed", "AbortError"));
       clearInterval(state.watcher);

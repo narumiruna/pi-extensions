@@ -333,7 +333,7 @@ export default function statusline(pi: ExtensionAPI) {
 
   pi.on("session_shutdown", (event, ctx) => {
     if (!ownsRuntime(ctx)) return;
-    editorHandoff.retired = event.reason === "quit";
+    if (event.reason === "quit") editorHandoff.retired = true;
     disposeFooter?.();
     sessionGeneration += 1;
     menuController.abort(new DOMException("Statusline session shut down", "AbortError"));

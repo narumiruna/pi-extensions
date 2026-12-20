@@ -58,8 +58,8 @@ async function setup(options: { document?: unknown; mode?: ExtensionContext["mod
   createImagegenExtension({ request, menu, ...options.overrides })(api);
   const context = createMockContext({ cwd: root, mode: options.mode ?? "tui" });
   const ctx = context.ctx as ExtensionCommandContext;
-  const emit = async (type: "session_start" | "session_shutdown", target: ExtensionContext = ctx) => {
-    for (const handler of mock.events.get(type) ?? []) await handler({ type, reason: "quit" }, target);
+  const emit = async (type: "session_start" | "session_shutdown", target: ExtensionContext = ctx, reason = "quit") => {
+    for (const handler of mock.events.get(type) ?? []) await handler({ type, reason }, target);
   };
   const command = (args = "") => {
     const registered = mock.commands.get("codex-imagegen");
@@ -466,6 +466,43 @@ it.each(["shutdown", "reload", "replacement", "disposed SDK"])(
     expect(h.sentMessages).toEqual([]);
     if (end === "reload") await h.emit("session_shutdown");
     if (end === "replacement") await h.emit("session_shutdown", next);
+  },
+);
+
+it.each(["reload", "quit then reload", "replacement then reload"])(
+  "keeps terminal retirement final during %s",
+  async (end) => {
+    const { createTuiHarness } = await import("@narumitw/pi-tui-kit/testing");
+    const { KeybindingsManager, TUI_KEYBINDINGS } = await import("@earendil-works/pi-tui");
+    const { showImagegenMenu } = await import("../src/menu.js");
+    const keybindings = new KeybindingsManager({
+      ...TUI_KEYBINDINGS,
+      "app.editor.external": { defaultKeys: "ctrl+g" },
+    });
+    const tui = createTuiHarness({ keybindings });
+    const start = vi.fn();
+    const stop = vi.fn();
+    const h = await setup({ overrides: { menu: showImagegenMenu } });
+    Object.assign(h.nativeSettings, { externalEditor: `"${process.execPath}" -e "process.exit(1)"` });
+    h.ctx.ui.custom = (factory, options) =>
+      tui.custom((host, ...rest) => factory(Object.assign(host, { start, stop }), ...rest), options);
+    await h.emit("session_start");
+    const running = h.command();
+    await tui.waitForOpen();
+    tui.send("\r");
+    await tui.waitForOpen();
+    tui.send("\x07");
+    expect(stop).toHaveBeenCalledOnce();
+    const first =
+      end === "quit then reload"
+        ? h.emit("session_shutdown")
+        : end === "replacement then reload"
+          ? h.emit("session_start")
+          : undefined;
+    await Promise.all([first, h.emit("session_shutdown", h.ctx, "reload"), running]);
+    expect(start).toHaveBeenCalledTimes(end === "reload" ? 1 : 0);
+    expect(h.request).not.toHaveBeenCalled();
+    expect(tui.openCount).toBe(2);
   },
 );
 

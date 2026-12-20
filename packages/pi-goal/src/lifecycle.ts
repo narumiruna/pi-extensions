@@ -142,7 +142,7 @@ export function registerGoalLifecycle(
   });
 
   pi.on("session_shutdown", (event, ctx) => {
-    runtime.editorHandoff.retired = event.reason === "quit";
+    if (event.reason === "quit") runtime.editorHandoff.retired = true;
     sessionActive = false;
     report.reset();
     mixedWaitCalls = undefined;

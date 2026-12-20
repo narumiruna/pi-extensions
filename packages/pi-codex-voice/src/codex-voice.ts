@@ -62,7 +62,7 @@ export default function codexVoice(pi: ExtensionAPI) {
     if (loaded.warning) notify(ctx, loaded.warning, "warning");
   });
   pi.on("session_shutdown", async (event) => {
-    editorHandoff.retired = event.reason === "quit";
+    if (event.reason === "quit") editorHandoff.retired = true;
     reset();
     await Promise.all([store.flush(), editorHandoff.pending]);
   });

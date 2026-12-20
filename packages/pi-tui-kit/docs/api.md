@@ -577,7 +577,7 @@ Use an editor command that waits for its children. On Unix, Kit keeps the contro
 
 If the host can quit while an external editor is open, pass one `const handoff: EditorHandoff = {}` per session. Kit sets `handoff.pending` during the external edit and clears it after cleanup. Do not assign this field.
 
-1. On `session_shutdown`, set `handoff.retired = event.reason === "quit"` before aborting the owner signal. For reloads and session switches, Pi keeps the terminal.
+1. On `session_shutdown`, if `event.reason === "quit"`, set `handoff.retired = true` before aborting the owner signal. A reload or session switch keeps the terminal. Never clear `retired`, even if shutdown events overlap.
 2. Abort the owner and `await handoff.pending` before the shutdown handler returns. This lets Kit restore a live terminal before Pi invalidates the context.
 3. If the host replaces a session without a shutdown event, set the old `handoff.retired = true` before aborting the old owner. Use a new object for the new session.
 
