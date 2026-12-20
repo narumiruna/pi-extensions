@@ -12,9 +12,17 @@ vi.mock("node:child_process", async (original) => {
   return { ...actual, default: { ...actual, execFile, spawn: vi.fn() } };
 });
 
-test.skipIf(process.platform === "win32").for(["reused", "unreadable", "refresh failed"])(
-  "does not signal an editor descendant with an unverified identity: %s",
-  async (scenario) => {
+const cases = [
+  ["reused", false],
+  ["unreadable", false],
+  ["unchanged", true],
+  ["reused", true],
+  ["unreadable", true],
+] as const;
+
+test.skipIf(process.platform === "win32").for(cases)(
+  "checks editor identity before each signal: %s, refresh failed: %s",
+  async ([scenario, refreshFailed]) => {
     const owner = new AbortController();
     const wrapper = new ChildProcess();
     const parent = 2000000000;
@@ -23,17 +31,22 @@ test.skipIf(process.platform === "win32").for(["reused", "unreadable", "refresh 
     vi.mocked(childProcess.spawn).mockReset().mockReturnValue(wrapper);
     const signal = vi.spyOn(process, "kill").mockReturnValue(true);
     const kill = vi.spyOn(wrapper, "kill").mockImplementation(() => {
+      Object.defineProperty(wrapper, "signalCode", { value: "SIGTERM" });
       wrapper.emit("close", null, "SIGTERM");
       return true;
     });
     const row = `${pid} ${parent} S Mon Dec 21 00:00:00 2026`;
     table.mockReset().mockResolvedValueOnce({ stdout: row });
-    if (scenario === "refresh failed") table.mockRejectedValue(new Error("ps failed"));
+    if (refreshFailed) table.mockRejectedValue(new Error("ps failed"));
     else table.mockResolvedValue({ stdout: "" });
-    let reads = 0;
+    let discovered = process.platform !== "linux";
     const identity = () => {
+      if (!discovered || (refreshFailed && table.mock.calls.length === 1)) {
+        discovered = true;
+        return "1";
+      }
       if (scenario === "unreadable") throw new Error("process disappeared");
-      return scenario === "reused" && ++reads > 1 ? "2" : "1";
+      return scenario === "reused" ? "2" : "1";
     };
     const read = fs.readFileSync;
     vi.spyOn(fs, "readFileSync").mockImplementation((path, options) => {
@@ -41,13 +54,16 @@ test.skipIf(process.platform === "win32").for(["reused", "unreadable", "refresh 
       return read(path, options);
     });
     vi.spyOn(childProcess, "execFileSync").mockImplementation(() =>
-      scenario === "reused" ? row.replace("2026", "2027") : identity() && row,
+      identity() === "2" ? row.replace("2026", "2027") : row,
     );
     const result = assert.rejects(editInExternalEditor("draft", "synthetic", owner.signal), { name: "AbortError" });
     await vi.waitFor(() => assert.ok(vi.mocked(childProcess.spawn).mock.calls.length));
     owner.abort();
     await result;
-    assert.deepEqual(signal.mock.calls, scenario === "refresh failed" ? [[pid, "SIGTERM"]] : []);
-    assert.equal(kill.mock.calls.length, 1);
+    if (refreshFailed) assert.ok(table.mock.calls.length > 1);
+    const expected = refreshFailed ? [[pid, "SIGTERM"]] : [];
+    if (scenario === "unchanged") expected.push([pid, "SIGKILL"]);
+    assert.deepEqual(signal.mock.calls, expected);
+    assert.deepEqual(kill.mock.calls, [["SIGTERM"]]);
   },
 );

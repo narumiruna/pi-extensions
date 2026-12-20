@@ -54,7 +54,7 @@ The `openai` provider's login and a login held only by Codex CLI are not substit
 
 The prompt accepts up to 32,000 characters. Use **Shift+Enter** or **Ctrl+J** for a new line. **Ctrl+G** opens your external editor. Returning only updates the draft. **Esc** goes back to the menu; **Ctrl+C** closes it. Press **Enter** to continue to the output path. Generation starts only when you submit that path.
 
-On Windows, configure an `.exe` that waits for the file to close. The dialog cannot launch `.cmd` or `.bat` wrappers. If launch fails, it keeps the draft without trying another editor.
+On all platforms, use an editor command that waits until you finish editing. The dialog reads and removes the temporary file when the command exits. On Windows, use an `.exe` instead of a `.cmd` or `.bat` wrapper. If launch fails, the dialog keeps the draft without trying another editor.
 
 ## 🛠️ Tools
 

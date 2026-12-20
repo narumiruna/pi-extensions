@@ -114,7 +114,7 @@ async function stopEditor(child: ChildProcess, closed: Promise<number | null>) {
       }
     }
     try {
-      child.kill(signal);
+      if (child.exitCode === null && child.signalCode === null) child.kill(signal);
     } catch {}
     const end = performance.now() + FORCE_KILL_DELAY_MS;
     while (descendants.size && performance.now() < end) {
@@ -158,7 +158,6 @@ async function refreshDescendants(child: ChildProcess, tracked: Map<number, stri
     const result = await execFile("ps", ["-A", "-o", psFields], { ...psOptions, maxBuffer: 8 * 1024 * 1024 });
     output = result.stdout;
   } catch {
-    tracked.clear();
     return;
   }
   const starts = new Map<number, string>();
