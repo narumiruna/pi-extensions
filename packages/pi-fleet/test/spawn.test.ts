@@ -46,6 +46,9 @@ class SpawnTransport implements FleetTransportPort {
     this.beforeList?.();
     return [...this.peers];
   }
+  async getLaunchId(sessionId: string) {
+    return (await this.listPeers()).find((peer) => peer.sessionId === sessionId)?.launchId;
+  }
   async waitForIdle() {
     assert.fail("unexpected wait");
   }
@@ -789,7 +792,7 @@ test("pre-split failure rolls back an automatic group while readiness timeout ke
   await timeout.sessionShutdown({ reason: "quit" }, secondContext.ctx);
 });
 
-test("a late child retains shutdown control through reload and a rejected request", async () => {
+test.each([true, false])("late child shutdown remembers a successful lookup (listed: %s)", async (listed) => {
   const { mock, deps, splitCalls, transports } = harness({ ready: false });
   const parent = new FleetController(mock.pi, deps);
   const { ctx } = createMockContext({ mode: "tui" });
@@ -809,8 +812,13 @@ test("a late child retains shutdown control through reload and a rejected reques
   transport.peers.push(late, { ...late, sessionId: "other", launchId: "another_launch" });
   await assert.rejects(reloaded.kill(ctx, "other"), /only stop a child/u);
   assert.equal(transport.requestShutdown.mock.calls.length, 0);
+  if (listed) {
+    await reloaded.snapshot();
+    transport.peers = [];
+  }
   transport.requestShutdown.mockRejectedValueOnce(new Error("not ready"));
   await assert.rejects(reloaded.kill(ctx, late.sessionId), /not ready/u);
+  transport.peers = [];
   await reloaded.kill(ctx, late.sessionId);
   const [id, control] = transport.requestShutdown.mock.calls[1];
   assert.equal(id, late.sessionId);

@@ -33,6 +33,9 @@ class FakeTransport {
   async listPeers() {
     return this.listPeersHook ? this.listPeersHook() : [...this.peers];
   }
+  async getLaunchId(): Promise<string | undefined> {
+    assert.fail("unexpected launch lookup");
+  }
   async waitForIdle() {
     assert.fail("unexpected wait");
   }
@@ -366,11 +369,13 @@ test("deferred requests stay busy between turns and reset with the session", asy
   await onMessage(second, controller.sessionSignal);
   assert.equal(isIdle?.(), false);
   idle = false;
-  controller.agentStart(ctx, { message: first });
+  controller.beforeAgentStart(ctx, { message: first });
+  controller.agentStart(ctx);
   idle = true;
   assert.equal(isIdle?.(), false);
   idle = false;
-  controller.agentStart(ctx, { message: second });
+  controller.beforeAgentStart(ctx, { message: second });
+  controller.agentStart(ctx);
   assert.equal(isIdle?.(), false);
   idle = true;
   assert.equal(isIdle?.(), true);
@@ -381,6 +386,46 @@ test("deferred requests stay busy between turns and reset with the session", asy
   await controller.sessionStart({ reason: "startup" }, ctx);
   await controller.startNewGroup(ctx, true);
   assert.equal(deps.transports[1].options.isIdle?.(), true);
+  await controller.sessionShutdown({ reason: "quit" }, ctx);
+});
+
+test("a failed preparation releases the dropped deferred batch, even without a startup event", async () => {
+  let now = Date.now();
+  let idle = true;
+  let queued = false;
+  const deps = dependencies({ now: () => now });
+  const controller = new FleetController(createMockPi().pi, deps);
+  const { ctx } = createMockContext({ mode: "rpc", isIdle: () => idle, hasPendingMessages: () => queued });
+  await controller.sessionStart({ reason: "startup" }, ctx);
+  await controller.startNewGroup(ctx, true);
+  const { isIdle, onMessage } = deps.transports[0].options;
+  const request = (id: string): FleetMessage => ({
+    id,
+    fromSessionId: "peer",
+    toSessionId: "test-session",
+    mode: "request",
+    text: "work",
+    issuedAt: now,
+    expiresAt: now + 120_000,
+  });
+  const first = request("msg_preparing");
+  await onMessage(first, controller.sessionSignal);
+  await onMessage(request("msg_skipped"), controller.sessionSignal);
+  idle = false;
+  controller.beforeAgentStart(ctx, { message: first });
+  assert.equal(isIdle?.(), false);
+  idle = true;
+  assert.equal(isIdle?.(), true);
+
+  await onMessage(request("msg_unobserved"), controller.sessionSignal);
+  assert.equal(isIdle?.(), false);
+  now += 120_001;
+  queued = true;
+  assert.equal(isIdle?.(), false);
+  queued = false;
+  assert.equal(isIdle?.(), false);
+  now += 120_001;
+  assert.equal(isIdle?.(), true);
   await controller.sessionShutdown({ reason: "quit" }, ctx);
 });
 

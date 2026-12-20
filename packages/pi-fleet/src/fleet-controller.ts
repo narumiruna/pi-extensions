@@ -31,7 +31,7 @@ import {
   MAX_MESSAGE_BYTES,
   parseInvite,
 } from "./protocol.js";
-import { putReloadHandoff, takeReloadHandoff } from "./reload-handoff.js";
+import { type PendingChild, putReloadHandoff, takeReloadHandoff } from "./reload-handoff.js";
 import { FLEET_MESSAGE_TYPE, type FleetMessageDetails } from "./renderer.js";
 import {
   createInMemoryFleetSettingsRuntime,
@@ -76,6 +76,7 @@ export interface FleetTransportPort {
     signal?: AbortSignal,
     authorization?: FleetSendAuthorization,
   ): Promise<FleetDeliveryAck>;
+  getLaunchId(targetSessionId: string, signal?: AbortSignal): Promise<string | undefined>;
   waitForIdle(targetSessionId: string, signal?: AbortSignal): Promise<void>;
   requestShutdown(targetSessionId: string, child: FleetChildControl, signal?: AbortSignal): Promise<void>;
   setAcceptsRequests(value: boolean): void;
@@ -164,7 +165,7 @@ interface Membership {
   acceptsRequests: boolean;
   launch?: FleetLaunchAuthorization;
   children: Map<string, FleetChildControl>;
-  pendingChildren: Map<string, FleetChildControl>;
+  pendingChildren: Map<string, PendingChild>;
   kickoffConsumed: boolean;
   transport: FleetTransportPort;
   rollbackLaunch?: object;
@@ -186,6 +187,8 @@ function defaultFleetSessionDependencies(): FleetSessionDependencies {
 export class FleetController {
   private generation = 0;
   private readonly deferredTurns = new Set<string>();
+  private preparingTurn = false;
+  private deferredIdleSince?: number;
   private activeSessionManager: object | undefined;
   private activeContext: ExtensionContext | undefined;
   private controller = new AbortController();
@@ -210,6 +213,8 @@ export class FleetController {
     this.generation += 1;
     this.controller = new AbortController();
     this.deferredTurns.clear();
+    this.preparingTurn = false;
+    this.deferredIdleSince = undefined;
     this.activeSessionManager = ctx.sessionManager;
     this.activeContext = ctx;
     const owner = ctx.sessionManager;
@@ -286,9 +291,32 @@ export class FleetController {
     }
   }
 
-  agentStart(ctx: ExtensionContext, details: unknown): void {
-    if (!this.isCurrent(ctx) || !isRecord(details) || !isRecord(details.message)) return;
-    if (typeof details.message.id === "string") this.deferredTurns.delete(details.message.id);
+  beforeAgentStart(ctx: ExtensionContext, details?: unknown): void {
+    if (!this.isCurrent(ctx) || !this.deferredTurns.size) return;
+    if (isRecord(details) && isRecord(details.message) && typeof details.message.id === "string") {
+      this.deferredTurns.delete(details.message.id);
+    }
+    this.preparingTurn = this.deferredTurns.size > 0;
+  }
+
+  agentStart(ctx: ExtensionContext): void {
+    if (!this.isCurrent(ctx)) return;
+    this.preparingTurn = false;
+    this.deferredIdleSince = undefined;
+  }
+
+  private isIdle(ctx: ExtensionContext): boolean {
+    if (!ctx.isIdle() || ctx.hasPendingMessages()) {
+      this.deferredIdleSince = undefined;
+      return false;
+    }
+    if (!this.deferredTurns.size) return true;
+    const now = this.deps.now();
+    this.deferredIdleSince ??= now;
+    if (!this.preparingTurn && now - this.deferredIdleSince < DEFAULT_MESSAGE_TTL_MS) return false;
+    this.deferredTurns.clear();
+    this.preparingTurn = false;
+    return true;
   }
 
   async sessionShutdown(event: Pick<SessionShutdownEvent, "reason">, ctx: ExtensionContext): Promise<void> {
@@ -444,6 +472,7 @@ export class FleetController {
     ) {
       throw staleError();
     }
+    rememberLateChildren(membership, discovery.peers);
     return {
       connected: true,
       groupId: membership.group.id,
@@ -537,19 +566,28 @@ export class FleetController {
     this.assertCurrentContext(ctx);
     const membership = this.membership;
     const operation = combineSignals(signal, this.controller.signal);
-    let child = membership?.children.get(sessionId);
-    if (membership && !child && membership.pendingChildren.size > 0) {
-      const peers = await this.track(membership.transport.listPeers(operation));
-      if (operation.aborted || this.membership !== membership) throw staleError();
-      const peer = peers.find((candidate) => candidate.sessionId === sessionId);
-      if (peer?.launchId) child = membership.pendingChildren.get(peer.launchId);
+    const notChild = "fleet_kill can only stop a child launched by this session in the current group";
+    if (!membership || sessionId === ctx.sessionManager.getSessionId()) throw new Error(notChild);
+    let child = membership.children.get(sessionId);
+    if (!child && membership.pendingChildren.size > 0) {
+      child = await this.findLateChild(membership, sessionId, operation);
     }
-    if (!membership || !child || sessionId === ctx.sessionManager.getSessionId()) {
-      throw new Error("fleet_kill can only stop a child launched by this session in the current group");
-    }
+    if (!child) throw new Error(notChild);
     await this.track(membership.transport.requestShutdown(sessionId, child, operation));
     if (membership.children.get(sessionId) === child) membership.children.delete(sessionId);
     if (membership.pendingChildren.get(child.launchId) === child) membership.pendingChildren.delete(child.launchId);
+  }
+
+  private async findLateChild(membership: Membership, sessionId: string, signal: AbortSignal) {
+    for (const pending of membership.pendingChildren.values()) {
+      if (pending.sessionId === sessionId) return pending;
+    }
+    const launchId = await this.track(membership.transport.getLaunchId(sessionId, signal));
+    if (signal.aborted || this.membership !== membership) throw staleError();
+    if (!launchId) return;
+    const pending = membership.pendingChildren.get(launchId);
+    if (pending) pending.sessionId = sessionId;
+    return pending;
   }
 
   spawn(ctx: ExtensionContext, input: SpawnSessionInput, signal?: AbortSignal): Promise<SpawnSessionResult> {
@@ -801,7 +839,7 @@ export class FleetController {
     launch?: FleetLaunchAuthorization,
     kickoffConsumed = false,
     children = new Map<string, FleetChildControl>(),
-    pendingChildren = new Map<string, FleetChildControl>(),
+    pendingChildren = new Map<string, PendingChild>(),
   ): Promise<Membership> {
     this.assertCurrentContext(ctx);
     if (this.membership) {
@@ -828,7 +866,7 @@ export class FleetController {
       peer,
       ...(this.deps.runtimeBaseDirectory ? { baseDirectory: this.deps.runtimeBaseDirectory } : {}),
       seenMessageIds: recent.messageIds,
-      isIdle: () => this.deferredTurns.size === 0 && ctx.isIdle() && !ctx.hasPendingMessages(),
+      isIdle: () => this.isIdle(ctx),
       kickoffCapability: launch?.kickoffCapability,
       kickoffConsumed: acceptedKickoff,
       parent: launch && {
@@ -904,7 +942,12 @@ export class FleetController {
       },
       { deliverAs: "followUp", triggerTurn },
     );
-    if (triggerTurn && ctx.isIdle()) this.deferredTurns.add(message.id);
+    if (triggerTurn && ctx.isIdle()) {
+      if (this.preparingTurn) this.deferredTurns.clear();
+      this.preparingTurn = false;
+      this.deferredIdleSince = this.deps.now();
+      this.deferredTurns.add(message.id);
+    }
   }
 
   private async waitForChild(
@@ -925,6 +968,7 @@ export class FleetController {
       if (this.membership !== membership || !this.isCurrent(owner, ownerGeneration)) {
         throw staleError();
       }
+      rememberLateChildren(membership, peers);
       const child = peers.find((peer) => peer.launchId === launchId);
       if (child) return child;
       await this.deps.sleep(DEFAULT_POLL_INTERVAL_MS, signal);
@@ -1053,6 +1097,14 @@ export class FleetController {
     try {
       ctx.ui.notify(message, level);
     } catch {}
+  }
+}
+
+function rememberLateChildren(membership: Membership, peers: FleetPeerDescription[]): void {
+  if (!membership.pendingChildren.size) return;
+  for (const peer of peers) {
+    const pending = peer.launchId && membership.pendingChildren.get(peer.launchId);
+    if (pending) pending.sessionId ??= peer.sessionId;
   }
 }
 

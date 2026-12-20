@@ -2,12 +2,16 @@ import type { FleetChildControl, FleetLaunchAuthorization } from "./launch-envel
 
 const RELOAD_HANDOFFS = Symbol.for("@narumitw/pi-fleet/reload-handoffs");
 
+export interface PendingChild extends FleetChildControl {
+  sessionId?: string;
+}
+
 export interface FleetReloadHandoff {
   invite: string;
   acceptsRequests: boolean;
   launch?: FleetLaunchAuthorization;
   children: Map<string, FleetChildControl>;
-  pendingChildren: Map<string, FleetChildControl>;
+  pendingChildren: Map<string, PendingChild>;
   kickoffConsumed: boolean;
   expiresAt: number;
 }

@@ -14,6 +14,7 @@ function dependencies(): FleetControllerDependencies {
       start: async () => undefined,
       stop: async () => undefined,
       listPeers: async () => [],
+      getLaunchId: async () => assert.fail("unexpected launch lookup"),
       waitForIdle: async () => assert.fail("unexpected wait"),
       requestShutdown: async () => assert.fail("unexpected shutdown"),
       send: async () => ({ accepted: true, duplicate: false }),

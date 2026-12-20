@@ -315,6 +315,32 @@ posixTest.each([false, true])("idle probes respect retry delay and deadline (sta
   });
 });
 
+posixTest("late launch lookup retries one rate limit and reports repeated limits separately", async () => {
+  await fixture(async (baseDirectory) => {
+    const group = createGroup();
+    const source = createTransport(group, baseDirectory, "parent");
+    const child = createTransport(group, baseDirectory, "child", undefined, {
+      launchId: "launch_late",
+      kickoffCapability: "kickoff",
+    });
+    const accept = vi.spyOn(FixedWindowRateLimiter.prototype, "accept");
+    const retryAfter = vi.spyOn(FixedWindowRateLimiter.prototype, "retryAfterMs").mockReturnValue(10);
+    try {
+      await Promise.all([source.start(), child.start()]);
+      accept.mockReturnValueOnce(false);
+      assert.equal(await source.getLaunchId("child"), "launch_late");
+      accept.mockReturnValue(false);
+      await assert.rejects(source.getLaunchId("child"), /rate.limited/u);
+      retryAfter.mockReturnValue(60_000);
+      await assert.rejects(source.getLaunchId("child", AbortSignal.timeout(100)), { name: "AbortError" });
+    } finally {
+      accept.mockRestore();
+      retryAfter.mockRestore();
+      await Promise.all([source.stop(), child.stop()]);
+    }
+  });
+});
+
 posixTest("failed delivery can be retried without becoming a false duplicate", async () => {
   await fixture(async (baseDirectory) => {
     const group = createGroup(Buffer.alloc(32, 12));

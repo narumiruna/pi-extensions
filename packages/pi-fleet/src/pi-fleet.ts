@@ -32,10 +32,10 @@ export function createPiFleetExtension(dependencies: PiFleetDependencies = {}): 
       if (controller.isDebugEnabled(ctx)) registerFleetDebugTool(pi, controller);
     });
     pi.on("before_agent_start", (event, ctx) => {
-      if (event.messageType === "custom" && event.message.customType === FLEET_MESSAGE_TYPE) {
-        controller.agentStart(ctx, event.message.details);
-      }
+      const fleetMessage = event.messageType === "custom" && event.message.customType === FLEET_MESSAGE_TYPE;
+      controller.beforeAgentStart(ctx, fleetMessage ? event.message.details : undefined);
     });
+    pi.on("agent_start", (_event, ctx) => controller.agentStart(ctx));
     pi.on("session_shutdown", async (event, ctx) => {
       await controller.sessionShutdown(event, ctx);
     });

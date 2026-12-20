@@ -54,7 +54,9 @@ Do not assume other parent flags carry over.
 
 If the terminal creates a split but the child does not become ready, Pi Fleet reports a partial launch.
 It leaves the visible split open instead of closing a potentially useful pane.
-If the child connects later, use `fleet_list` to find its session ID. The launching session can still use `fleet_kill` in the same group.
+If the child connects later, use `fleet_list` to find its session ID.
+If `truncated` is true and the child is missing, open `/fleet` → **Sessions** in the TUI. Select the child and read **Session** in its details.
+The launching session can still use `fleet_kill` in the same group.
 
 ## 🛠️ Tools
 
@@ -88,6 +90,8 @@ The optional `timeoutMs` defaults to 300,000 (five minutes) and accepts integers
 If the peer rate-limits a status check, Fleet retries after the requested delay. The delay counts toward the original timeout.
 A timeout or loss of the peer connection is an error. Cancelling the wait does not cancel the peer's work.
 
+Pi can drop deferred requests if a turn fails to start. If Pi returns to idle during preparation, Fleet clears the dropped requests.
+If Pi gives no startup signal, Fleet stops counting unstarted requests after two minutes of otherwise idle time. A slow extension can still start work later.
 Idle does not mean the task succeeded. Check the reply or the work itself.
 For example, in codemode:
 
@@ -102,6 +106,7 @@ Pass `sessionId` to request shutdown of a direct child you launched in this grou
 The child cancels active work and asks Pi to shut down. The result confirms the request, not process exit or terminal pane closure.
 A group invite does not grant shutdown permission. Leaving the group or switching sessions drops this permission, even if you rejoin.
 If the child cannot accept shutdown during a reload, wait for it to rejoin and retry.
+For a late child, Fleet remembers the session ID after discovery. If Fleet must look it up and the child rate-limits the lookup, Fleet retries once after a delay of up to one minute.
 
 When upgrading from socket protocol v2 or rolling back to v2, close affected children before the change.
 A v2 reload cannot preserve v3 launch credentials. To restore `fleet_kill` control, launch new children with `fleet_new` after all sessions run v3.

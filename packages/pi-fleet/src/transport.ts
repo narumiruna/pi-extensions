@@ -325,22 +325,41 @@ export class FleetTransport {
   }
 
   async waitForIdle(targetSessionId: string, signal?: AbortSignal): Promise<void> {
+    await this.pollPeer(targetSessionId, "idle", signal);
+  }
+
+  async getLaunchId(targetSessionId: string, signal?: AbortSignal): Promise<string | undefined> {
+    return (await this.pollPeer(targetSessionId, "launch", signal)).launchId;
+  }
+
+  private async pollPeer(
+    targetSessionId: string,
+    purpose: "idle" | "launch",
+    signal?: AbortSignal,
+  ): Promise<FleetPeerDescription> {
     const operation = combineSignals(signal, this.lifecycle.signal);
     const record = await this.resolveTarget(targetSessionId, operation);
     let interval = INITIAL_WAIT_POLL_MS;
-    if (record.retryAfterMs) await sleep(record.retryAfterMs, undefined, { signal: operation });
+    let delay = record.retryAfterMs;
+    let retried = false;
     while (true) {
+      if (delay) {
+        if (purpose === "launch" && (retried || delay > RATE_WINDOW_MS)) {
+          throw new Error(`Pi Fleet child lookup is rate-limited. Retry in ${delay}ms.`);
+        }
+        await sleep(delay, undefined, { signal: operation });
+        retried = true;
+      }
       const { payload } = await this.request(record, { kind: "describe" }, operation);
-      let delay = interval;
       if (payload.kind === "description") {
         assertDescriptionMatchesManifest(payload.peer, record);
-        if (payload.peer.idle) return;
+        if (purpose === "launch" || payload.peer.idle) return payload.peer;
+        delay = interval;
       } else if (isRateLimited(payload)) {
         delay = payload.retryAfterMs ?? interval;
       } else {
-        throw new Error("Pi Fleet peer could not report its idle state");
+        throw new Error("Pi Fleet peer could not report its state");
       }
-      await sleep(delay, undefined, { signal: operation });
       interval = Math.min(MAX_WAIT_POLL_MS, interval * 2);
     }
   }
