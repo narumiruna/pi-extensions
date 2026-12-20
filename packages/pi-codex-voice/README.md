@@ -18,7 +18,13 @@ Extensions run with Pi's permissions. Review the source before loading it.
 - **macOS:** Install FFmpeg (for example, with `brew install ffmpeg`). Run `ffmpeg -hide_banner -devices` in the same terminal you use for Pi. Check that `avfoundation` appears as an input device. When macOS asks, allow your terminal app to use the microphone. To review access, open **System Settings → Privacy & Security → Microphone**. If the first attempt times out while you grant access, start recording again.
 - **Windows or WSL2:** Install Windows FFmpeg with DirectShow support, put `ffmpeg.exe` on Pi's `PATH`, and allow desktop apps to use the microphone in Windows.
 
-From the repository root, try the local checkout for one session:
+Install from npm:
+
+```sh
+pi install npm:@narumitw/pi-codex-voice
+```
+
+To try a local checkout for one session, run this from the repository root:
 
 ```sh
 pi -e ./packages/pi-codex-voice
