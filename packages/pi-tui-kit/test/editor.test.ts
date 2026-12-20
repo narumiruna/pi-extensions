@@ -8,7 +8,7 @@ import {
   initTheme,
   type Theme,
 } from "@earendil-works/pi-coding-agent";
-import { CURSOR_MARKER, isFocusable, visibleWidth } from "@earendil-works/pi-tui";
+import { CURSOR_MARKER, isFocusable, renderFakeCursor, visibleWidth } from "@earendil-works/pi-tui";
 import { expect, test, vi } from "vitest";
 import { createMockContext } from "../../../test/support.js";
 import { runEditor } from "../src/index.js";
@@ -83,6 +83,9 @@ for (const mode of ["regular", "fullscreen"] as const) {
       expect(f.frame().every((line) => visibleWidth(line) <= width)).toBe(true);
       const row = f.frame().findIndex((line) => line.includes(CURSOR_MARKER));
       expect(row, `cursor at width ${width}`).toBeGreaterThanOrEqual(0);
+      const [start, end] = renderFakeCursor("CELL").split("CELL");
+      expect(f.frame()[row]).toContain(CURSOR_MARKER + start);
+      expect(f.frame()[row]).toContain(end);
       f.component.handleMouse?.({
         type: "click",
         button: "left",

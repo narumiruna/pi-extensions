@@ -391,9 +391,8 @@ it.each([
   expect(frames).toHaveLength(11);
   for (const { width, focused, lines } of frames) {
     const frame = lines.join("");
-    // At width one, native Editor puts its end-of-line cursor beyond the one
-    // visible cell. The bounded frame clips that cursor, not the draft.
-    const hasCursor = width > 1;
+    // Even a one-column viewport must show exactly one real cursor cell, never forged metadata.
+    const hasCursor = width > 0;
     expect(frame.split(CURSOR_MARKER).length - 1, `width=${width}, focused=${focused}`).toBe(
       Number(focused && hasCursor),
     );

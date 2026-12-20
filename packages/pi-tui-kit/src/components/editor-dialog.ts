@@ -136,16 +136,19 @@ export class EditorDialog implements CustomInteractionComponent, Focusable {
     const header = [border, "", ...this.heading.render(width), ""];
     this.layoutWidth = Math.max(width, this.minimumWidth);
     const body = this.unsafe ? safeEditorRows(this.editor, this.layoutWidth) : this.editor.render(this.layoutWidth);
-    const cursorRow = body.findIndex((line) => line.includes(CURSOR_MARKER));
+    const cursorPrefix = (this.focused ? CURSOR_MARKER : "") + cursorStart;
+    const cursorRow = body.findIndex((line) => line.includes(cursorPrefix));
     let offset = 0;
     if (this.layoutWidth > width && cursorRow >= 0) {
       const row = body[cursorRow];
-      const marker = row.indexOf(CURSOR_MARKER);
-      const end = row.indexOf(cursorEnd, marker + CURSOR_MARKER.length);
-      if (visibleWidth(row.slice(0, end)) > width) {
+      const marker = row.indexOf(cursorPrefix);
+      const end = row.indexOf(cursorEnd, marker + cursorPrefix.length) + cursorEnd.length;
+      const throughCursor = row.slice(0, end);
+      const columns = visibleWidth(throughCursor);
+      if (columns === width) body[cursorRow] = throughCursor;
+      if (columns > width) {
         offset = visibleWidth(row.slice(0, marker));
-        body[cursorRow] =
-          visibleWidth(row.slice(marker, end)) > width ? CURSOR_MARKER + renderFakeCursor(" ") : row.slice(marker);
+        body[cursorRow] = columns - offset > width ? `${cursorPrefix} ${cursorEnd}` : throughCursor.slice(marker);
       }
     }
     const lines = [...header, ...body, ...this.status.render(width), "", ...this.hint.render(width), "", border];
