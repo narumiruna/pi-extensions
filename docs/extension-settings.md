@@ -37,7 +37,7 @@ Call user-editable preferences **settings** in new code and UI. Use names such a
 renaming would break compatibility or when configuration describes a distinct connection or setup
 workflow.
 
-An extension with user-facing settings should expose Settings and Status in its primary command's
+An extension with user-facing settings should expose a Settings action in its primary command's
 no-argument menu. Do not add a dedicated Help action to that menu or its submenus.
 Add documented direct subcommands only for a concrete payload,
 supported non-TUI workflow, compatibility requirement, or frequent unambiguous primary action, as
