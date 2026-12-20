@@ -222,6 +222,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
   let statusRefreshTimer: ReturnType<typeof setTimeout> | undefined;
   let statusCountdownTimer: ReturnType<typeof setTimeout> | undefined;
   let statusController: AbortController | undefined;
+  let historyController: AbortController | undefined;
   let publishedAlias: QueryOutcome | undefined;
   let fastRuntime: ReturnType<typeof registerCodexFastMode>;
 
@@ -260,6 +261,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
   };
 
   const clearStatus = (ctx: ExtensionContext) => {
+    historyController?.abort();
     statusGeneration += 1;
     statusController?.abort();
     statusController = undefined;
@@ -352,6 +354,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
   };
 
   const invalidateProviderState = (providerId: string, notify = true) => {
+    if (providerId === "openai-codex") historyController?.abort();
     const prefix = accountKey(providerId);
     for (const key of failureBackoff.keys()) {
       if (key.startsWith(prefix)) failureBackoff.delete(key);
@@ -1251,6 +1254,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
 
   const showMenu = async (ctx: ExtensionCommandContext): Promise<void> => {
     if (!ctx.hasUI) throw new Error("/usage requires TUI or RPC mode.");
+    historyController?.abort();
     const controller = new AbortController();
     const menuSessionGeneration = sessionGeneration;
     activeControllers.add(controller);
@@ -1438,6 +1442,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         | "all"
         | "provider"
         | "open-resets"
+        | "history"
         | "select-reset"
         | "cancel-reset"
         | "consume-reset"
@@ -1502,6 +1507,12 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
                         action: "open-resets" as const,
                       },
                     ]
+                  : []),
+                ...(currentState.status === "ready" &&
+                usageStateIdentity(currentState) === "openai-codex" &&
+                visibleStates.length === 1 &&
+                visibleStates[0] === current.state
+                  ? [{ id: "history", label: "Usage history", action: "history" as const }]
                   : []),
                 { id: "another", label: VIEW_ANOTHER, action: "another" },
                 { id: "all", label: VIEW_ALL, action: "all" },
@@ -1690,6 +1701,27 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
             if (!changed) return { kind: "rejected" };
             fastState = settingsRuntime.get();
             return { kind: "stay" };
+          },
+          history: async ({ signal }) => {
+            if (!current.fingerprint || usageStateIdentity(current.state) !== "openai-codex")
+              return { kind: "rejected" };
+            const owner = new AbortController();
+            historyController = owner;
+            try {
+              const { showCodexHistory } = await import("./codex-history-menu.js");
+              const kind = await showCodexHistory(
+                ctx,
+                credentialCandidates,
+                current.fingerprint,
+                AbortSignal.any([signal, owner.signal]),
+                () => !controller.signal.aborted && !owner.signal.aborted,
+                DEFAULT_TIMEOUT_MS,
+              );
+              return { kind };
+            } finally {
+              owner.abort();
+              if (historyController === owner) historyController = undefined;
+            }
           },
           "open-resets": async () => {
             const summaryCount =
@@ -2090,6 +2122,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     activeContext = ctx;
     usageApi?.observe(ctx);
     // Cancel read-only gated queries, not confirmed legacy reset mutations.
+    historyController?.abort();
     cancelPolicyQueries();
     startStatusRefresh(ctx, event.model, false);
   });

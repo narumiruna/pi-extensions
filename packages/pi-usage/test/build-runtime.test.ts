@@ -149,6 +149,7 @@ test("generated runtime is loadable by Pi's Jiti resource loader", async () => {
       assert.doesNotMatch(title.split("App limits:")[1]?.split("App allowance:")[0] ?? "", /%|█|░/);
       assert.ok(requests.some((url) => url.endsWith("/apps")));
       assert.ok(requests.some((url) => url.endsWith("/wham/usage")));
+      assert.ok(requests.every((url) => url.endsWith("/wham/usage") || url.endsWith("/usage/chatpass/apps")));
 
       // Exercise changed multi-window formatting through the generated command path.
       Object.assign(model, { provider: "command-code", baseUrl: "https://api.commandcode.ai/provider" });
@@ -175,6 +176,37 @@ test("generated runtime is loadable by Pi's Jiti resource loader", async () => {
       });
       await command.handler("", context.ctx);
       assert.equal(context.statuses.get("usage"), "[5h:89% ↻ 3m / wk:97%] cmd");
+
+      // The built history menu must load its own chunks without a Codex installation.
+      Object.assign(model, { provider: "openai-codex", baseUrl: "https://chatgpt.com/backend-api/codex" });
+      Object.assign(registry, {
+        getProviderAuth: async () => ({ source: "OAuth", auth: { apiKey: companion.access } }),
+        getApiKeyAndHeaders: async () => ({ ok: true, apiKey: companion.access }),
+      });
+      const historyPaths: string[] = [];
+      const selections = ["Usage history", "Plan history", "Back", "Back", "Close"];
+      const titles: string[] = [];
+      Object.assign((context.ctx as ExtensionContext).ui, {
+        select: async (value: string) => {
+          titles.push(value);
+          return selections.shift();
+        },
+      });
+      vi.stubGlobal("fetch", async (url: string) => {
+        historyPaths.push(new URL(url).pathname);
+        if (url.endsWith("/accounts/check"))
+          return Response.json({ accounts: [{ id: companion.accountId, plan_type: "plus" }] });
+        if (url.endsWith("/plan_limit_history?days=7"))
+          return Response.json({ data_as_of: "2026-09-02T12:00:00Z", coverage_complete: true, periods: [] });
+        return Response.json({ rate_limit: { primary_window: { used_percent: 20, limit_window_seconds: 18000 } } });
+      });
+      await command.handler("", context.ctx);
+      assert.deepEqual(historyPaths, [
+        "/backend-api/wham/usage",
+        "/backend-api/wham/accounts/check",
+        "/backend-api/wham/usage/plan_limit_history",
+      ]);
+      assert.match(titles.join("\n"), /Plan history · 7 days.*Coverage: complete/s);
     } finally {
       for (const handler of extension.handlers.get("session_shutdown") ?? []) await handler({}, context.ctx);
     }
