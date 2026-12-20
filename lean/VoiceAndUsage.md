@@ -1,47 +1,56 @@
-# Pi Extensions：四個經證明及重現的反例
+# Pi Extensions: Four counterexamples proved in Lean and reproduced in code
 
-這四個反例對應修正前的版本 `d99712c8f5f1d1869d6208e3b0a47b35f6acbcf9`，不是目前分支的行為。檔案路徑從儲存庫根目錄算起。下列編號對應本次證明，不是之前 `Verifier.CodexVoice` 的四個案例。
+These four counterexamples describe the behavior of commit `d99712c8f5f1d1869d6208e3b0a47b35f6acbcf9` before the fixes, not the behavior of the current branch. File paths are relative to the repository root. The numbers below refer to the proofs in this report, not the four earlier cases in `Verifier.CodexVoice`.
 
-## 1. 麥克風選單尚未確認時，索引可以已經換成另一個裝置
+## 1. A microphone index can point to a different device before the user confirms the selection
 
-**衝突。** `packages/pi-codex-voice/src/recorder.ts:13–24,33–55`（R）將音訊索引和名稱配對。`packages/pi-codex-voice/src/codex-voice.ts:117–136`（V）用這個配對組成選項，且 `canReuse` 要求同名輸入恰好一個、索引相同。`await ctx.ui.select` 返回後，查找選項與判斷能否快取仍用開啟選單前的清單。`codex-voice.ts:139,11–13` 立即呼叫 `record`，`recorder.ts:86–100` 則只把音訊索引交給新的 FFmpeg 程序。這兩處必須指向同一個輸入，否則確認的名稱和送出的錄音請求不符。
+**Conflict:** `packages/pi-codex-voice/src/recorder.ts:13–24,33–55` (R) pairs each audio index with a name. `packages/pi-codex-voice/src/codex-voice.ts:117–136` (V) uses these pairs to build the menu. For `canReuse` to accept an input, exactly one input must have that name and its index must match. After `await ctx.ui.select` returns, the code still uses the list from before the menu opened to look up the selection and decide whether to cache it. `codex-voice.ts:139,11–13` immediately calls `record`, and `recorder.ts:86–100` passes only the audio index to a new FFmpeg process. The menu entry and the index must refer to the same input. Otherwise, the recording request does not match the name the user confirmed.
 
-**最小順序。** 在 macOS 互動模式，登入檢查通過、無快取、無正在執行的操作。按 F8，唯一選項是 `[0] A`。在選單開啟期間，讓裝置清單變為 `[0] B`，之後保持不變。重現程式用原始 `microphones()` 獨立查詢，確認目前索引 0 是 B。此時在 Pi 原始選單按 Enter 確認 A。入口未重新列舉便啟動一次 `ffmpeg -f avfoundation -i :0 …`。按 Esc、等子程序關閉，再按 F8，這次同一個 B 清單使程式要求重選 `[0] B`，沒有第二次啟動。這不是快取命中後未比對，而是**選單等待期間的變更沒有反映在第一次啟動**。
+**Minimal sequence:**
 
-**證據範圍。** `Verifier.VoiceAndUsage.confirmedNameDiffersFromLiveInput` 同時檢查 A 不變及 A 被 B 取代兩條路徑，驗證舊快照仍會接受並快取 A、目前同索引配對為 B，且對目前清單執行相同判定會拒絕重用 A。模型以已辨識的清單列、單一選項和目前的索引對應表示裝置；取消後的下一次查詢假設子程序已關閉。重現使用真的 Pi 選單、按鍵分派、擴充功能工廠、解析和啟動參數，提供合成的 FFmpeg stderr、程序串流和登入狀態。觀察到的是**送出的索引對應錯誤**，並非證明實體 FFmpeg 一定成功錄到 B。沒有實際擷取或上傳音訊。
+1. Start in interactive mode on macOS with a successful login check, no cached selection, and no operation in progress. Press F8. The only option is `[0] A`.
+2. While the menu is open, change the device list to `[0] B` and leave it unchanged. The replay independently calls the original `microphones()` function to confirm that index 0 now refers to B.
+3. Press Enter in Pi's original menu to confirm A. Without listing the inputs again, the extension starts `ffmpeg -f avfoundation -i :0 …` once.
+4. Press Esc, wait for the child process to close, and press F8 again. With the same list containing only B, the extension now asks the user to select `[0] B`. It does not start a second recorder.
 
-## 2. 同一筆剩餘 14.5% 的用量顯示為 15% 和 14%
+The cache check worked on the next attempt. **The first launch missed the device change that occurred while the menu was open.**
 
-**衝突。** `packages/pi-usage/src/providers/zai.ts:40–41,137–155`（Z）建立 `remaining = 100 - percentage`、`limit = 100` 的百分比資料。對這份資料，`packages/pi-usage/src/format.ts:691–695,842–849`（F）用 `remaining.toFixed(0)`，但 `format.ts:635–649,358–360` 先除以 100 再乘以 100，才做 `Math.round`。兩者都是同一份報告、同一個時段、同一個未使用百分比，且同樣顯示整數，沒有第二次取樣。
+**Scope of the evidence:** `Verifier.VoiceAndUsage.confirmedNameDiffersFromLiveInput` checks both cases: A stays in place, or B replaces A. In the second case, the old snapshot still accepts and caches A, even though the same index now refers to B. Applying the same check to the current list rejects reuse of A. The model represents devices with recognized listing rows, a single menu option, and the current index mapping. It assumes that the child process has closed before the next query after cancellation.
 
-**重現。** 僅一個 `CREDIT_LIMIT`，`unit: 3, number: 5, percentage: 85.5`，沒有重設時間。原始 `queryProviderUsage` 回傳 `remaining: 14.5`。把同一物件交給兩個原始格式化函式，詳細報告為 `5h window: … 15% left`，狀態列為 `zai 5h:14%`。
+The replay uses Pi's actual menu and key dispatch, the extension factory, the parser, and the launch arguments. It supplies synthetic FFmpeg stderr, process streams, and login state. The result shows that **the requested index mapped to the wrong input**. It does not prove that a real FFmpeg process would successfully record B. The replay neither captured nor uploaded audio.
 
-**證明。** `Verifier.VoiceAndUsage.remainingDisplaysDisagree` 用整數商、餘數實作最接近偶數捨入，並檢查兩個運算的指數區間。`14.5 / 100` 在 `[1/8,1/4)`，binary64 間距為 `2^-55`；取其浮點值乘以 100 的結果位於 `[8,16)`，間距為 `2^-49`。第二次捨入後得到 `14.5 − 2^-49`，小於整數捨入的臨界點。兩條路徑對非負半整數都向上取整；差別在於進入最後捨入的值不同。這不是對所有 JavaScript 浮點運算的形式化。
+## 2. The same remaining quota of 14.5% appears as both 15% and 14%
 
-## 3. 失效的歷史方案日期使有效方案資訊消失
+**Conflict:** `packages/pi-usage/src/providers/zai.ts:40–41,137–155` (Z) creates a percentage record with `remaining = 100 - percentage` and `limit = 100`. For that record, `packages/pi-usage/src/format.ts:691–695,842–849` (F) uses `remaining.toFixed(0)`. In contrast, `format.ts:635–649,358–360` divides by 100 and multiplies by 100 before calling `Math.round`. Both displays show a whole-number percentage for the same unused quota, time window, and report. There is no second sample.
 
-**衝突。** `providers/zai.ts:86–108`（Z）收集完資料才選取目前且有效的方案。收集時先處理每筆 `nextRenewTime`。`providers/zai.ts:112–116,205–208` 接受有限正數毫秒，但立即呼叫的 `Date.toISOString()` 需要可表示的日期。`packages/pi-usage/src/query.ts:1422–1446`（Q）捕捉這個非取消例外並捨棄整份方案資料。`providers/zai.ts:56–61` 沒有備用 `level` 時不再產生方案註記。
+**Reproduction:** Supply one `CREDIT_LIMIT` with `unit: 3, number: 5, percentage: 85.5` and no reset time. The original `queryProviderUsage` returns `remaining: 14.5`. Pass the same object to both original formatters. The detailed report shows `5h window: … 15% left`, while the status line shows `zai 5h:14%`.
 
-**重現。** 第一筆 `Active` 為 `VALID`、`inCurrentPeriod: true`，第二筆 `Past` 為 `INVALID`、`inCurrentPeriod: false`。唯一改動是把第二筆 `nextRenewTime` 從 `8640000000000000` 增加 1 毫秒。這兩個值都是安全整數。前者顯示 `Plan: Active`，後者的原始正規化函式拋出 `RangeError: Invalid time value`，完整查詢只失去方案註記，用量資料不變。沒有宣稱整個查詢崩潰。
+**Proof:** `Verifier.VoiceAndUsage.remainingDisplaysDisagree` uses integer quotients and remainders to implement rounding to the nearest value with ties to even. It checks the exponent ranges for both operations. The quotient `14.5 / 100` lies in `[1/8,1/4)`, where the spacing between binary64 values is `2^-55`. Multiplying the rounded quotient by 100 gives a value in `[8,16)`, where the spacing is `2^-49`. The second rounding gives `14.5 − 2^-49`, just below the threshold for rounding up to the next integer. Both paths round nonnegative half-integers up. The difference is the value that reaches the final rounding step. The proof does not model all JavaScript floating-point operations.
 
-**證明。** `Verifier.VoiceAndUsage.inactiveRenewalDropsActivePlan` 模擬有效候選、依序轉換、JavaScript `TimeClip` 上限和外層例外處理。兩列都有狀態欄位，因此不會走缺欄位的候選分支。只處理正整數毫秒或缺值，不處理字串日期。
+## 3. An invalid renewal date on a past plan hides the active plan
 
-## 4. 同一個明確提供的短時段變成 0 小時和 5 小時
+**Conflict:** `providers/zai.ts:86–108` (Z) selects the current valid plan only after collecting all candidates. During collection, it processes every `nextRenewTime`. `providers/zai.ts:112–116,205–208` accepts any finite positive number of milliseconds, but the immediate call to `Date.toISOString()` requires a representable date. `packages/pi-usage/src/query.ts:1422–1446` (Q) catches this exception, which is unrelated to cancellation, and discards all plan data. Without a fallback `level`, `providers/zai.ts:56–61` produces no plan note.
 
-**衝突。** `providers/zai.ts:40–41,122–130,205–213`（Z）接受有限正小時數並先四捨五入至分鐘，未提供正值時才改用 300 分鐘。`format.ts:691–695`（F）使用製成的標籤，`format.ts:635–649,852–860` 卻將正規化後的零分鐘當作缺值並使用 `5h`。兩處使用的是同一筆資料，而非不同預設設定。
+**Reproduction:** The first record, `Active`, has status `VALID` and `inCurrentPeriod: true`. The second, `Past`, has status `INVALID` and `inCurrentPeriod: false`. Change only the second record's `nextRenewTime` by adding 1 millisecond to `8640000000000000`. Both values are safe integers. The original value gives `Plan: Active`. With the extra millisecond, the original normalizer throws `RangeError: Invalid time value`. The full query loses only the plan note. The usage data stays the same, and the query itself does not crash.
 
-**重現。** 一個 `CREDIT_LIMIT`，`unit: 3, number: 1/256, percentage: 0`，無重設時間。`60/256` 分鐘取整為 0。報告為 `0h window: … 100% left`，狀態列為 `zai 5h:100%`。這是程式接受的合成邊界值，並未向供應商確認是否會回傳此數值。
+**Proof:** `Verifier.VoiceAndUsage.inactiveRenewalDropsActivePlan` models candidate eligibility, sequential conversion, JavaScript's `TimeClip` limit, and the outer exception handler. Both records have status fields, so the fallback paths for missing fields do not apply. The model covers positive integer millisecond values and missing values, not date strings.
 
-**證明。** `Verifier.VoiceAndUsage.explicitWindowReplacedByFallback` 以 1/256 小時為單位，檢查單一時段的正規化、兩個顯示分支及 5 小時的對照組。比較時把兩個標籤轉成分鐘。選用的輸入和乘以 60 的結果在 binary64 均可精確表示。
+## 4. The same specified time window appears as both 0 hours and 5 hours
 
-## 證據與重跑方式
+**Conflict:** `providers/zai.ts:40–41,122–130,205–213` (Z) accepts a finite positive number of hours and rounds the duration to the nearest minute. It defaults to 300 minutes only when the input lacks a positive value. `format.ts:691–695` (F) uses the resulting label, but `format.ts:635–649,852–860` treats a normalized duration of zero minutes as missing and uses `5h`. The two displays use the same record, not different default settings.
 
-- 證明：`lean/Verifier/VoiceAndUsage.lean`。由 `lean/Verifier.lean` 匯入。四個命題以 `decide +kernel` 檢查，不使用 `native_decide`、佔位證明或新增公理。第一個定理的 `#print axioms` 列出 `propext`、`Classical.choice`、`Quot.sound`；其餘三個無公理依賴。
-- Lean 4.37.1（`6be762c4573d467cf3159beda61a8e74cc269a36`），Lake `5.0.0-src+6be762c`。只用工具鏈內建的 Std，`lake-manifest.json` 沒有外部套件。`lake build` 與直接檢查皆通過。
-- 重現：`lean/voice-usage-replay.mjs`。macOS arm64、Node.js 26.15.1、Pi 1.10.0、esbuild 0.28.2。使用既有依賴和已建置的工作區前置套件。保留原始入口，以 Node 載入器對應 `.js` 至 `.ts`，用 esbuild 在記憶體轉譯 `pi-usage` 的 TypeScript 參數屬性。未替換選單邏輯、解析器、驗證、查詢流程或顯示計算。用量輸入是模擬的兩個 HTTP JSON 回應；沒有連線、使用真實憑證或改動真實設定。
-- 完整 SHA-256：`lean/voice-usage.sha256`。腳本在重現前後各核對一次：13 個檔案來自修正前的兩個套件，另 4 個來自目前安裝的 Pi。主要對照如下：
+**Reproduction:** Supply one `CREDIT_LIMIT` with `unit: 3, number: 1/256, percentage: 0` and no reset time. The duration of `60/256` minutes rounds to zero. The report shows `0h window: … 100% left`, while the status line shows `zai 5h:100%`. The code accepts this synthetic boundary value. The provider has not confirmed whether it would return such a value.
 
-| 代號 | 路徑 | SHA-256 |
+**Proof:** `Verifier.VoiceAndUsage.explicitWindowReplacedByFallback` uses units of 1/256 of an hour. It checks normalization of a single window, both display paths, and a 5-hour control case. It converts both labels to minutes for comparison. The selected input and the result of multiplying it by 60 are both exactly representable in binary64.
+
+## Evidence and replay instructions
+
+- Proofs: `lean/Verifier/VoiceAndUsage.lean`, imported by `lean/Verifier.lean`. All four propositions use `decide +kernel`. They use no `native_decide`, proof placeholders, or new axioms. For the first theorem, `#print axioms` lists `propext`, `Classical.choice`, and `Quot.sound`. The other three have no axiom dependencies.
+- Toolchain: Lean 4.37.1 (`6be762c4573d467cf3159beda61a8e74cc269a36`), Lake `5.0.0-src+6be762c`. The proofs use only the bundled Std library. `lake-manifest.json` lists no external packages. Both `lake build` and the direct check passed.
+- Replay: `lean/voice-usage-replay.mjs` on macOS arm64 with Node.js 26.15.1, Pi 1.10.0, and esbuild 0.28.2. The replay used existing dependencies and prebuilt workspace packages. It kept the original entry points, used a Node.js loader to map `.js` to `.ts`, and used esbuild to transpile TypeScript parameter properties in `pi-usage` in memory. It did not replace the menu logic, parser, validation, query flow, or display calculations. Two simulated HTTP responses supplied the usage data as JSON. The replay made no network connections, used no real credentials, and changed no real settings.
+- Full SHA-256 manifest: `lean/voice-usage.sha256`. The script checks the hashes before and after each replay. Thirteen files come from the two packages before the fixes, and four come from the current Pi installation. The table lists the key files.
+
+| Key | Path | SHA-256 |
 |---|---|---|
 | V | `packages/pi-codex-voice/src/codex-voice.ts` | `d5ba1459e6cd701dc2026cc90539932092e029d2b5b71f9758877512a21371ad` |
 | R | `packages/pi-codex-voice/src/recorder.ts` | `99ed8bcd92ce1b37d4cb997c1924ba534d49271a8d68c6cccc4839fe4ea37ad3` |
@@ -49,17 +58,19 @@
 | F | `packages/pi-usage/src/format.ts` | `d6f2a242f8a8b6926d89691566a2f091d2ee121294002b4859f58207b6636945` |
 | Q | `packages/pi-usage/src/query.ts` | `a5ac5305b7bd24fd420c0e63d899a8239b6b919d5d1457e39e79daa0a821a048` |
 
-從已安裝依賴的儲存庫根目錄執行。重現腳本需要支援 `--no-lazy-fetch` 的 Git、`tar`，以及本機完整的上述版本。若是淺層複製，請先取得該版本。腳本用 `git archive` 將當時的 `pi-codex-voice` 和 `pi-usage` 解壓到 `lean/.lake/` 下的暫存目錄，從那裡載入原始碼，結束時移除該目錄。不需切換分支，也不要用目前分支的套件檔案核對歷史雜湊。
+Run these commands from the repository root after installing the dependencies. The replay requires Git with `--no-lazy-fetch` support, `tar`, and a complete local copy of the revision above. If you have a shallow clone, fetch that revision first. The script uses `git archive` to export the historical versions of `pi-codex-voice` and `pi-usage`. It extracts them into a temporary directory under `lean/.lake/`. It loads the sources from that directory and removes it when the replay ends. You do not need to switch branches. Do not check the historical hashes against the package files on the current branch.
 
 ```sh
 (cd lean && lake build && lake env lean Verifier/VoiceAndUsage.lean)
 fnm exec --using=26.15.1 node lean/voice-usage-replay.mjs
 ```
 
-最後一行預設重跑全部反例。加上 `voice` 或 `usage` 可單獨重跑。完整重現和 `voice` 需要 macOS，不需要麥克風。其他平台可執行 `fnm exec --using=26.15.1 node lean/voice-usage-replay.mjs usage`。
+The last command replays all four counterexamples by default. Append `voice` or `usage` to run just that group. The full replay and `voice` require macOS but do not need a microphone. On other platforms, run `fnm exec --using=26.15.1 node lean/voice-usage-replay.mjs usage`.
 
-## 覆蓋範圍與限制
+## Scope and limitations
 
-起始目錄遞迴盤點包含未追蹤與差異以外的檔案。本次依程式、測試、腳本和樣式副檔名列出 2,840 個檔案，起始時沒有額外未追蹤原始檔；排除 Git 內部資料、第三方依賴、建置輸出、生成目錄和快取。這不是 2,840 個檔案的完整審查。
+The recursive inventory of the starting directory included untracked files and files outside the diff. It listed 2,840 files by source, test, script, and stylesheet extensions. There were no additional untracked source files at the start. The inventory excluded Git internals, third-party dependencies, build outputs, generated directories, and caches. It was not a full review of all 2,840 files.
 
-完整檢視 `packages/pi-codex-voice/src/` 四個來源檔與 `test/index.test.ts`。另外追蹤 `pi-usage` 的 Z.AI 供應商、查詢、兩條格式化路徑與相關測試片段；抽查 `pi-goal`、`pi-stamp`、`pi-ticker` 的計算與設定路徑、Pi 的快捷鍵與選單實作。其他套件多數只列出或搜尋。沒有驗證真實裝置熱插拔、第三方服務的實際回應分布、Windows 硬體或完整程式的所有輸入。上述四個案例沒有未完成的證明或重現；手寫模型不等於對 TypeScript 全程式的證明，也不決定應修改哪一端。
+The review covered all four source files in `packages/pi-codex-voice/src/` and the entire `test/index.test.ts` file. It also traced the Z.AI provider, query flow, both formatting paths, and relevant test sections in `pi-usage`. Spot checks covered calculations and settings in `pi-goal`, `pi-stamp`, and `pi-ticker`, as well as Pi's shortcut and menu implementations. For most other packages, the review only listed or searched files.
+
+The review did not test physical devices being connected or disconnected, the distribution of real responses from third-party services, Windows hardware, or every possible program input. All four cases have complete proofs and reproductions. The hand-written models do not prove the correctness of the entire TypeScript program or determine which side of each conflict to change.

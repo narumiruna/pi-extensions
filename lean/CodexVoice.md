@@ -1,72 +1,72 @@
-# Codex Voice 檢查結果
+# Codex Voice verification results
 
-**4 個問題已修正。** 同一套重現腳本在原始版本 `07f558a7a` 重現全部問題，在[修正後的版本](fixed.sha256)通過全部回歸檢查。擴充套件的 22 個測試、TypeScript 和 Biome 檢查也全部通過。
+**All four issues were fixed.** The same script reproduced all four issues at commit `07f558a7a` and passed all regression checks on the [fixed version](fixed.sha256). All 22 extension tests passed, as did the TypeScript and Biome checks.
 
-| 問題 | 修正後的重現結果 |
+| Issue | Replay result after the fix |
 | --- | --- |
-| Esc 後的 F8 連發 | 在 FFmpeg 關閉前後，連發都不會再開啟麥克風。關閉後重新按下 F8 可以正常開始錄音。 |
-| WAV 長度超出上限 | 在接收超出上限的資料塊前停止，明確報告 `WAV size limit`，不編碼或上傳殘缺的錄音。 |
-| 管線讀取錯誤 | 等待 FFmpeg 退出時顯示 `Stopping…`，不再顯示 `REC` 或 `Transcribe`。 |
-| 音量計誤判靜音 | 每 120 ms 取整段的峰值。兩種分塊方式顯示相同的音量條，產生的 WAV 逐位元組相同。 |
+| F8 repeats after Esc | Repeat events no longer reopen the microphone, either before or after FFmpeg exits. A new F8 press starts recording normally after FFmpeg exits. |
+| WAV size overflow | The recorder stops before accepting a chunk that would exceed the limit. It reports `WAV size limit` and neither encodes nor uploads a partial recording. |
+| Pipe read error | While waiting for FFmpeg to exit, the overlay shows `Stopping…` instead of `REC` or `Transcribe`. |
+| False silence warning | The meter uses the peak level over each full 120 ms interval. Both ways of splitting the audio into chunks produce the same meter reading and byte-for-byte identical WAV files. |
 
-以下四節保留**修正前**的證據。原始碼行號對應[原始版本的 SHA-256 清單](sources.sha256)。Lean 4 證明的是原始模型的反例；修正後的行為由測試與實際執行驗證，並非對新程式的形式化證明。
+The next four sections preserve the **evidence from before the fixes**. Source line numbers refer to the files in the [original SHA-256 manifest](sources.sha256). The Lean 4 proofs establish counterexamples in the original model. Tests and replay runs verified the fixes. They do not constitute a formal proof of the revised code.
 
-## 1. Esc 取消後，F8 連發能再次啟動錄音
+## 1. An F8 repeat can restart recording after Esc cancels it
 
-**觸發條件**：終端會區分按下和連發事件，並在 Esc 取消後繼續送出 F8 連發事件。這不是指每次按 Esc 都會重啟錄音。
+**Trigger:** The terminal distinguishes key presses from repeat events and continues to send F8 repeats after Esc cancels recording. This does not mean that every press of Esc restarts recording.
 
-1. 按一次 F8，選好麥克風。收到 0.6 秒音訊後，送出 F8 連發事件 `\x1b[19;1:2~`。錄音視窗會忽略它。
-2. 按 Esc。擴充套件已送出 `q` 要求 FFmpeg 退出，焦點回到編輯器。
-3. 30 ms 後，在第一個程序回報 `close` 前，再送出相同的連發事件。沒有第二次按下 F8。
+1. Press F8 once and select a microphone. After 0.6 seconds of audio, send the F8 repeat event `\x1b[19;1:2~`. The recording overlay ignores it.
+2. Press Esc. The extension sends `q` to ask FFmpeg to exit. Focus returns to the editor.
+3. After 30 ms, before the first process emits `close`, send the same repeat event. Do not press F8 a second time.
 
-**觀察**：只選了一次麥克風，卻呼叫了兩次 `spawn`。第二個錄音程序收到音訊後，畫面再次顯示 `● REC`。這證實程式發出了第二次錄音請求，並不表示每台實體裝置都能同時錄兩路音訊。
+**Observation:** The user selected a microphone once, but the extension called `spawn` twice. When the second recorder received audio, the overlay showed `● REC` again. This confirms a second recording request. It does not show that every physical device can record two streams at once.
 
-**衝突**：`index.ts:78–85` 明確排除連發。取消時，`index.ts:24–25,125–137` 會結束視窗並清除 `active`，沒有等 `recorder.ts:83–90,97,114–118` 的 `close`。焦點回到編輯器後，`index.ts:104–125,141–142` 註冊的啟動路徑會沿用麥克風。Pi 快捷鍵只比對是否為 F8，不區分按下和連發，因此同一次按鍵的連發能在取消後開始新錄音。
+**Conflict:** `index.ts:78–85` explicitly ignores repeats. On cancellation, `index.ts:24–25,125–137` closes the overlay and clears `active` without waiting for `close` at `recorder.ts:83–90,97,114–118`. Once focus returns to the editor, the start handler registered at `index.ts:104–125,141–142` reuses the microphone. Pi checks whether the shortcut matches F8 but does not distinguish a press from a repeat. A repeat from the original key press can therefore start a new recording after cancellation.
 
-Pi 1.10.0 的相關路徑：`pi-tui/dist/keys.js:418–439,481–516,536–546,954–971`、`pi-tui/dist/tui.js:478–484,865–872`、`pi-coding-agent/dist/modes/interactive/components/custom-editor.js:62–66`、`interactive-mode.js:1940–1951,2509–2531`。這是擴充套件和 Pi 快捷鍵分派之間的整合問題。
+The relevant paths in Pi 1.10.0 are `pi-tui/dist/keys.js:418–439,481–516,536–546,954–971`, `pi-tui/dist/tui.js:478–484,865–872`, `pi-coding-agent/dist/modes/interactive/components/custom-editor.js:62–66`, and `interactive-mode.js:1940–1951,2509–2531`. The issue arises from how the extension handles Pi's shortcut events.
 
-證明：`Verifier.CodexVoice.repeatReopens`，第 117 行。重現：`replay.mjs:170–212`。
+Proof: `Verifier.CodexVoice.repeatReopens`, line 117. Replay: `replay.mjs:170–212`.
 
-## 2. 超長錄音通過檢查，卻無法寫入 WAV
+## 2. A long recording passes validation but does not fit in a WAV file
 
-**觸發條件**：收到 4,294,967,260 bytes 非靜音的 PCM 音訊，按 F8 停止，FFmpeg 正常退出。以每秒 48,000 bytes 計算，約為 24 小時 51 分 18.48 秒。這是極端邊界，不影響一般短錄音。
+**Trigger:** The recorder receives 4,294,967,260 bytes of non-silent PCM audio. The user presses F8 to stop, and FFmpeg exits normally. At 48,000 bytes per second, this takes about 24 hours, 51 minutes, and 18.48 seconds. This extreme case does not affect typical short recordings.
 
-**衝突**：`recorder.ts:100–109,114–124` 累計音訊長度，並在停止時接受這段完整、非靜音的錄音。但 `recorder.ts:30–44` 必須把 `bytes + 36` 寫入 WAV 的 32 位元 RIFF 長度欄位。音訊長度本身仍放得下，加上 36 後卻是 4,294,967,296，比上限多 1。少一個 16 位元取樣時，這個欄位仍可表示。
+**Conflict:** `recorder.ts:100–109,114–124` counts the audio bytes and accepts the complete, non-silent recording when it stops. But `recorder.ts:30–44` must write `bytes + 36` to the 32-bit RIFF size field in the WAV header. The audio byte count alone fits. Adding 36 gives 4,294,967,296, one more than the maximum. With one fewer 16-bit sample, the value still fits.
 
-**觀察**：`recorder.ts:33` 拋出 `RangeError [ERR_OUT_OF_RANGE]`，上傳次數為 0。`index.ts:127–134` 只顯示要求檢查 FFmpeg、登入和連線的通用錯誤，沒有指出真正原因。
+**Observation:** `recorder.ts:33` throws `RangeError [ERR_OUT_OF_RANGE]`. No upload occurs. `index.ts:127–134` only shows a generic error asking the user to check FFmpeg, login status, and connectivity. It does not identify the cause.
 
-重現腳本重複送出同一個唯讀的 65,536-byte Buffer 共 65,535 次，再送出 65,500 bytes。原程式實際處理全部取樣，沒有改寫 `bytes`、替換 WAV 編碼器或配置一整份 4 GiB 的測試資料。
+The replay sends the same read-only 65,536-byte Buffer 65,535 times, then sends another 65,500 bytes. The original code processes every sample. The script does not modify `bytes`, replace the WAV encoder, or allocate a full 4 GiB of test data.
 
-證明：`Verifier.CodexVoice.riffOverflow`，第 163 行；`fullChunks_spec` 以歸納法驗證累計結果。重現：`replay.mjs:233–257`。
+Proof: `Verifier.CodexVoice.riffOverflow`, line 163. `fullChunks_spec` verifies the accumulated byte count by induction. Replay: `replay.mjs:233–257`.
 
-## 3. 錄音已失敗，畫面仍顯示 `REC` 和 `Transcribe`
+## 3. The overlay still shows `REC` and `Transcribe` after recording fails
 
-**觸發條件**：收到 1 秒正常音訊後，FFmpeg 的輸出管線發生讀取錯誤，程序尚未回報 `close`。
+**Trigger:** After one second of normal audio, a read from the FFmpeg output pipe fails. The process has not yet emitted `close`.
 
-**衝突**：`recorder.ts:83–101,114–121` 已記下失敗、送出 `q`，並停止接收音訊。即使退出碼是 0，這段錄音也不可能通過檢查。`index.ts:27–48,60–85` 則在等待錄音結果時繼續依據舊的 `phase` 和已收到的音訊長度顯示錄音狀態。
+**Conflict:** `recorder.ts:83–101,114–121` records the failure, sends `q`, and stops accepting audio. The recording cannot pass validation, even if FFmpeg exits with code 0. While waiting for the result, `index.ts:27–48,60–85` continues to display the recording state based on the old `phase` and the amount of audio already received.
 
-**觀察**：錯誤後 120 ms，畫面仍顯示 `● REC 0:01` 和 `F8 / Enter Transcribe`。按 F8 會顯示 `Stopping…`，但程序正常退出後仍只得到 `Could not record`，沒有上傳。問題是等待 `close` 期間的狀態提示，不是拒絕損壞音訊的行為。
+**Observation:** 120 ms after the error, the overlay still shows `● REC 0:01` and `F8 / Enter Transcribe`. Pressing F8 changes the display to `Stopping…`. Even after the process exits normally, the only result is `Could not record`. No upload occurs. The issue is the misleading status while waiting for `close`, not the rejection of damaged audio.
 
-證明：`Verifier.CodexVoice.failedStillShowsRec`，第 131 行。重現：`replay.mjs:214–231`。
+Proof: `Verifier.CodexVoice.failedStillShowsRec`, line 131. Replay: `replay.mjs:214–231`.
 
-## 4. 完全相同的音訊，只改分塊就會顯示 `Silent`
+## 4. Changing only the chunk boundaries can make identical audio appear `Silent`
 
-**觸發條件**：連續 17 個 120 ms 更新週期，每次更新前收到 2,880 個取樣：前 2,879 個值為 8,224，最後 1 個為 0。兩次測試只改變管線如何分塊。
+**Trigger:** For 17 consecutive 120 ms intervals, the recorder receives 2,880 samples before each display update. The first 2,879 samples each have a value of 8,224. The last sample is zero. The only difference between the two runs is how the pipe splits the data into chunks.
 
-| 每次更新前送入的資料 | 2.04 秒時的畫面 | 停止後的結果 |
+| Data sent before each update | Display at 2.04 seconds | Result after stopping |
 | --- | --- | --- |
-| 一塊 5,760 bytes | 16 格音量條 | 非靜音，送至模擬端點 |
-| 先送 5,758 bytes，再單獨送最後 2 bytes | `Silent` | 非靜音，送至模擬端點 |
+| One chunk of 5,760 bytes | 16 lit segments on the meter | Non-silent audio sent to the mock endpoint |
+| 5,758 bytes followed by the last 2 bytes in a separate chunk | `Silent` | Non-silent audio sent to the mock endpoint |
 
-**衝突**：`recorder.ts:100–109,121,128–133` 每收到一塊資料就重設 `peak`，但只要錄過非零取樣就保留 `silent = false`。`index.ts:15–22,66–73` 每 120 ms 只讀最後一塊的 `peak`。因此每個更新週期都有明顯訊號，畫面卻仍可能連續讀到零。這個對照排除了「先說話，後來才安靜」的情況。
+**Conflict:** `recorder.ts:100–109,121,128–133` resets `peak` for each chunk but keeps `silent = false` once it receives a nonzero sample. Every 120 ms, `index.ts:15–22,66–73` reads only the `peak` of the last chunk. The display can therefore read zero at every update even when each interval contains a strong signal. This comparison rules out speech followed by silence.
 
-**觀察**：兩次各產生 97,920 bytes 的 PCM，逐位元組比較整份 WAV 完全相同。受影響的是靜音提示，不是錄音內容。
+**Observation:** Each run produced 97,920 bytes of PCM audio. The complete WAV files were identical byte for byte. Only the silence warning differed, not the recorded audio.
 
-證明：`Verifier.CodexVoice.packetizationChangesWarning`，第 179 行。重現：`replay.mjs:259` 至檔尾。
+Proof: `Verifier.CodexVoice.packetizationChangesWarning`, line 179. Replay: `replay.mjs:259` through the end of the file.
 
-## 驗證與重跑
+## Verification and replay
 
-從專案根目錄執行。需要相同的專案依賴、Node.js 與 Lean 工具鏈。重現腳本會驗證 `packages/pi-codex-voice/src/index.ts` 和相關檔案的雜湊，符合 `fixed.sha256` 才會執行。若要驗證原始版本，請在獨立副本中使用 `07f558a7a` 的 `.pi/extensions/codex-voice`，不放入新套件，並把第一行的 `fixed.sha256` 換成 `sources.sha256`。
+Run these commands from the project root with the same project dependencies, Node.js version, and Lean toolchain. The replay checks the hashes of `packages/pi-codex-voice/src/index.ts` and related files. It runs the packaged version only if the hashes match `fixed.sha256`. To verify the original version, use a separate copy with `.pi/extensions/codex-voice` from `07f558a7a` and omit the new package. In the first command, replace `fixed.sha256` with `sources.sha256`.
 
 ```sh
 sha256sum -c lean/fixed.sha256
@@ -74,12 +74,12 @@ sha256sum -c lean/fixed.sha256
 node lean/replay.mjs
 ```
 
-- [Lean 證明](Verifier/CodexVoice.lean)：`/home/narumi/src/pi-extensions/lean/Verifier/CodexVoice.lean`。Lean 4.37.1（`6be762c4573d467cf3159beda61a8e74cc269a36`），Lake `5.0.0-src+6be762c`。只用內建 Std，沒有外部 Lean 套件。建置與直接檢查均通過；4 個最終定理的 `#print axioms` 均顯示不依賴任何公理，未使用 `native_decide`。
-- [重現腳本](replay.mjs)：`/home/narumi/src/pi-extensions/lean/replay.mjs`。Node.js 26.15.1，`@earendil-works/pi-tui` 和 `@earendil-works/pi-coding-agent` 均為 1.10.0。4 個案例斷言均通過。原始版本的清單有 10 個檔案，套件版本另含新的 `src/index.ts` 入口。
-- 額外檢查：TypeScript 7.0.2 `node_modules/.bin/tsc -p packages/pi-codex-voice/tsconfig.json --noEmit` 通過。用 Vitest 5.1.2 的 `startVitest` 隔離執行 `index.test.ts`。原有 17 個測試全部通過；新增 5 個測試後，修正前有 4 個失敗，修正後 22/22 通過。
+- [Lean proofs](Verifier/CodexVoice.lean): `/home/narumi/src/pi-extensions/lean/Verifier/CodexVoice.lean`. Lean 4.37.1 (`6be762c4573d467cf3159beda61a8e74cc269a36`), Lake `5.0.0-src+6be762c`. The proofs use only the bundled Std library, with no external Lean packages. Both the build and the direct check passed. For all four final theorems, `#print axioms` reported no axiom dependencies. None used `native_decide`.
+- [Replay script](replay.mjs): `/home/narumi/src/pi-extensions/lean/replay.mjs`. Node.js 26.15.1, with `@earendil-works/pi-tui` and `@earendil-works/pi-coding-agent` both at 1.10.0. All assertions passed in all four cases. The original manifest lists 10 files. The packaged version also includes the new `src/index.ts` entry point.
+- Additional checks: `node_modules/.bin/tsc -p packages/pi-codex-voice/tsconfig.json --noEmit` passed with TypeScript 7.0.2. Vitest 5.1.2 ran `index.test.ts` in isolation with `startVitest`. All 17 original tests passed. With five new tests, four failed before the fixes. All 22 passed after the fixes.
 
-## 涵蓋範圍與限制
+## Scope and limitations
 
-- 已讀取搬移前目標目錄的全部 6 個檔案：`index.ts`、`recorder.ts`、`transcribe.ts`、`index.test.ts`、`tsconfig.json`、`README.md`。追蹤了裝置選擇、快捷鍵、錄音、取消、WAV 編碼、登入檢查、轉錄與貼回編輯器的路徑。沒有只列出而未讀取的目標檔案。另查閱 Pi 的相關呼叫路徑，沒有審查整個第三方依賴或其他擴充套件。
-- Lean 驗證的是從程式抽出的狀態和數值模型，不是整份 TypeScript。模型採用已解析的按鍵、依序發生的事件、對齊的 16 位元 PCM 和自然數運算；測試中的位元組數都小於 JavaScript 的精確整數界限。模型只區分音量是否為零，未模擬浮點音量條高度、作業系統排程或網路協定。
-- 腳本從 `index.ts` 載入擴充套件。搬移後的入口轉匯出 `codex-voice.ts`。兩個版本都使用 Pi 的按鍵分派、編輯器和浮層。以模擬程序、計時器、設備選擇、測試憑證和 `fetch` 回應提供輸入。沒有開啟實體麥克風、讀取真實帳號設定或傳送網路請求。未驗證實體終端會否產生該連發序列、Windows/WSL 的硬體行為、真實服務或這些情境的發生頻率。
+- The review covered all six files in the target directory before the move: `index.ts`, `recorder.ts`, `transcribe.ts`, `index.test.ts`, `tsconfig.json`, and `README.md`. It traced device selection, shortcuts, recording, cancellation, WAV encoding, login checks, transcription, and pasting text into the editor. The review examined every target file in full, not just the file list. It also followed the relevant calls in Pi but did not review entire third-party dependencies or other extensions.
+- Lean verified a model of the states and calculations extracted from the code, not the entire TypeScript program. The model uses parsed keys, sequential events, aligned 16-bit PCM samples, and natural number arithmetic. All byte counts in the tests are below JavaScript's safe integer limit. The model distinguishes only zero from nonzero audio levels. It does not model floating-point calculations for meter height, operating system scheduling, or network protocols.
+- The script loads the extension from `index.ts`. After the move, this entry point re-exports `codex-voice.ts`. Both versions use Pi's key dispatch, editor, and overlays. The script supplies simulated processes, timers, device selections, test credentials, and `fetch` responses. It does not open a physical microphone, read real account settings, or send network requests. The tests did not establish whether a physical terminal emits this repeat sequence, how hardware behaves on Windows or WSL, how the live service behaves, or how often these cases occur.
