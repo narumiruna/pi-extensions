@@ -216,6 +216,49 @@ test("copies the selected Markdown destination, not its label or resolved URL", 
   expect(session.flash).toHaveBeenCalledTimes(2);
 });
 
+test.for(["~~~", "```"])(
+  "keeps a tab-indented %s fence literal without disabling adjacent links",
+  async (fence, { onTestFinished }) => {
+    const session = await fragmentFixture(onTestFinished);
+    const source = `\t${fence}\n[x](b)\n[[badge]]\n${fence}\n\n[next](c)`;
+    const rows = session.draw(source);
+    expect(stripTerminalSequences(rows[1]).trim()).toBe("[x](b)");
+    expect(stripTerminalSequences(rows[2]).trim()).toBe("[[badge]]");
+    expect(rows.slice(0, 4).join("")).not.toContain("pi-inline-path-");
+    expect(getOsc8LinkAtColumn(rows[1], 6)).toBeUndefined();
+    await click(3, 1);
+    expect(copyToClipboard).not.toHaveBeenCalled();
+    await click(0, rows.length - 1);
+    expect(copyToClipboard).toHaveBeenCalledExactlyOnceWith("c");
+  },
+);
+
+test("keeps source tabs when decorating a link after a copyable code block", async ({ onTestFinished }) => {
+  const session = await fragmentFixture(onTestFinished);
+  const rows = session.draw("~~~\n\t[x](b)\n~~~\n\n[next](c)");
+  const button = rows.findIndex((line) => line.includes("📋"));
+  expect(button).toBeGreaterThan(0);
+  await click(buttonColumn(rows[button]), button);
+  await click(0, rows.length - 1);
+  expect(vi.mocked(copyToClipboard).mock.calls).toEqual([["\t[x](b)"], ["c"]]);
+});
+
+test.for([
+  { link: "[x]([[)", href: "[[", suffix: "]])" },
+  { link: "[x](a[[[)", href: "a[[[", suffix: "]]](u))" },
+  { link: '[x](a\t"[[title]]")', href: "a", suffix: "!" },
+])(
+  "keeps the original destination and following text for $link",
+  async ({ link, href, suffix }, { onTestFinished }) => {
+    const session = await fragmentFixture(onTestFinished);
+    const [line] = session.draw(`${link}${suffix} [next](c)`);
+    expect(getOsc8LinkAtColumn(line, fileLabelColumn)).toBe(href);
+    expect(stripTerminalSequences(line).trimEnd()).toBe(`📄\u00a0x${suffix} 📄\u00a0next`);
+    await click(0);
+    expect(copyToClipboard).toHaveBeenCalledExactlyOnceWith(href);
+  },
+);
+
 test("previews a workspace file URL and copies its original escapes and line anchor", async ({ onTestFinished }) => {
   const session = await fragmentFixture(onTestFinished);
   const path = join(fixtureRoot, "notes #1.md");
@@ -472,6 +515,27 @@ test.for([
   await click(visibleWidth(beforeIcon) + 1, row);
   expect(copyToClipboard).toHaveBeenCalledExactlyOnceWith("./file.md");
 });
+
+test.for(["d", "d.png"])(
+  "keeps both icon cells active when adjacent links wrap before %s",
+  async (href, { onTestFinished }) => {
+    const session = await fragmentFixture(onTestFinished);
+    const source = `[a](b)[c](${href})`;
+    for (const [width, x, y] of [
+      [4, 0, 1],
+      [5, 0, 1],
+      [8, 4, 0],
+    ]) {
+      session.columns.mockReturnValue(width);
+      const rows = session.draw(source);
+      expect(getOsc8LinkAtColumn(rows[y], x + fileLabelColumn)).toBe(href);
+      await click(0);
+      for (const col of [x, x + 1, x + 2, x + fileLabelColumn]) await click(col, y);
+      expect(vi.mocked(copyToClipboard).mock.calls).toEqual([["b"], [href], [href]]);
+      vi.mocked(copyToClipboard).mockClear();
+    }
+  },
+);
 
 test("cancels path copying on drag, a changed target, or session replacement", async ({ onTestFinished }) => {
   const session = await fragmentFixture(onTestFinished);

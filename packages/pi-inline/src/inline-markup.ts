@@ -16,7 +16,7 @@ const parser = new Marked();
 interface MarkupStart {
   offset: number;
   end: number;
-  taggedOffset: number;
+  taggedLink?: string;
   marker: string;
   badge?: string;
   linkedBadge?: string;
@@ -77,36 +77,34 @@ export function renderInlineMarkup(
   let prefix = "\uE000";
   while (markdown.includes(prefix)) prefix += "\uE000";
   const starts: MarkupStart[] = [];
-  let added = 0;
+  const { tokenizer } = new parser.Lexer({ ...parser.defaults }).options;
+  let linkEnd = 0;
   const tagged = markdown.replace(
     START,
     (raw, linkedBadge: string | undefined, badge: string | undefined, offset: number) => {
-      if (markdown.charCodeAt(offset - 1) === 0x1b || isEscaped(markdown, offset)) return raw;
+      if (offset < linkEnd || markdown.charCodeAt(offset - 1) === 0x1b || isEscaped(markdown, offset)) return raw;
       const marker = `${prefix}${starts.length}\uE001`;
-      starts.push({ offset, end: offset + raw.length, taggedOffset: offset + added, marker, badge, linkedBadge });
+      if (badge !== undefined) {
+        starts.push({ offset, end: offset + raw.length, marker, badge });
+        return `[[${marker}]]`;
+      }
       // Present `[ [[label]] ](path)` without the inner brackets to Marked.
-      const replacement =
-        linkedBadge !== undefined
-          ? `[${marker}](`
-          : badge !== undefined
-            ? `[[${marker}]]`
-            : `[${marker}${raw.slice(1)}`;
-      added += replacement.length - raw.length;
-      return replacement;
+      const head = linkedBadge === undefined ? `[${marker}${raw.slice(1)}` : `[${marker}](`;
+      const source = linkedBadge === undefined ? markdown.slice(offset) : head + markdown.slice(offset + raw.length);
+      const link = tokenizer?.link(source);
+      if (!link) return raw;
+      const tail = link.raw.slice(linkedBadge === undefined ? raw.length : head.length);
+      linkEnd = offset + raw.length + tail.length;
+      starts.push({ offset, end: linkEnd, marker, linkedBadge, taggedLink: (head + tail).replaceAll("\t", "   ") });
+      return head;
     },
   );
   if (!starts.length) return markdown;
 
-  const untag = (text: string) =>
-    text.replace(MARKER, (tag, marker: string, id: string) => {
-      if (marker !== prefix) return tag;
-      const { badge, linkedBadge } = starts[Number(id)];
-      return linkedBadge === undefined ? (badge ?? "") : `[[${linkedBadge}]]`;
-    });
   const proseBadges = new Set<number>();
   const blocked = new Set<number>();
   const replacements = new Map<number, Replacement>();
-  parser.walkTokens(parser.lexer(tagged), (token) => {
+  parser.walkTokens(parser.lexer(tagged.replaceAll("\t", "   ")), (token) => {
     if (token.type === "text" && !token.tokens && !token.escaped) {
       for (const [, marker, id] of token.raw.matchAll(BADGE_MARKER)) {
         if (marker === prefix) proseBadges.add(Number(id));
@@ -125,8 +123,8 @@ export function renderInlineMarkup(
     if (!match || match[1] !== prefix) return;
     const id = Number(match[2]);
     const start = starts[id];
-    if (!start || start.badge !== undefined || !tagged.startsWith(token.raw, start.taggedOffset)) return;
-    const href = untag(token.href);
+    if (!start || token.raw !== start.taggedLink) return;
+    const { href } = token;
     const target = classifyLinkPath(root, href);
     if (!token.text.startsWith(start.marker) || !target) return;
     const mark = (label: string, badge: boolean, inlineCode = false) => {
@@ -138,8 +136,7 @@ export function renderInlineMarkup(
       const link = linkMarker.mark(text, href, target);
       return button ? `${button}\u00a0${link}` : link;
     };
-    const { offset } = start;
-    const end = offset + untag(token.raw).length;
+    const { offset, end } = start;
     if (start.linkedBadge !== undefined) {
       const label = cleanBadgeLabel(start.linkedBadge);
       if (label) replacements.set(id, { offset, end, text: mark(label, true) });
