@@ -1,0 +1,10 @@
+9dab9a03bc9d7981133ff5e48f65ea7757a32b6c3dc5b9297c76edd5c74cc9d5  .pi/extensions/codex-voice/README.md
+6f4672d753bdbd46eee32e36addfe65e2fce077826a55b2a721a3c908b5b21ab  .pi/extensions/codex-voice/index.test.ts
+e92430bcd567164cee4734327816f13ea682d164f27e060dde926513302b1150  .pi/extensions/codex-voice/index.ts
+b6d7f1e4852cbafecc15e7ccac137f078f6a68365e3a73195c3c189ac352626e  .pi/extensions/codex-voice/recorder.ts
+119f10320051e000847772a5bcfaef93d3cd7dc61ec714b41a6521a765e38735  .pi/extensions/codex-voice/transcribe.ts
+565db246613cf2b853e1044ddc9de358c8b646d6531af1c4bcc9745bad843b5f  .pi/extensions/codex-voice/tsconfig.json
+68afc9835bcebaf433b56222ac8ee5f6405312140b4bf13576c56a0ba786607f  node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/interactive-mode.js
+2252e212d921d42c260ada76047caad80516759a7094f5d55f7b884203da52b3  node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/components/custom-editor.js
+4682464c38e80897a200562219d2fbd25d6d373cdca751ce282eccd6cd80eb95  node_modules/@earendil-works/pi-tui/dist/keys.js
+90583355b8e777c654fc02a12003a9c950f41354e253431ad0a495c535c91fb6  node_modules/@earendil-works/pi-tui/dist/tui.js

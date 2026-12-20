@@ -9,12 +9,13 @@ This project-local Pi extension records audio on Windows or WSL2 and inserts the
 3. Press **F8** in the editor or enter `/voice`. Choose a microphone on first use. Wait for **● REC**, then speak. The two-line overlay shows the input level and elapsed time.
 4. Press **F8** or **Enter** to transcribe. Recording stops and the extension uploads the clip to ChatGPT. Review the inserted text before pressing Enter in the editor.
 
-Press **Esc** or **Ctrl+C** while recording to discard the clip without uploading it. During transcription, cancellation prevents insertion but cannot recall audio already sent. Reloading or switching sessions clears the microphone choice.
+Press **Esc** or **Ctrl+C** while recording to discard the clip without uploading it. The editor returns immediately. Wait for FFmpeg to close before starting another recording. The extension ignores F8 repeats that the terminal marks as repeats. During transcription, cancellation prevents insertion but cannot recall audio already sent. Reloading or switching sessions clears the microphone choice.
 
 ## Limits and privacy
 
 - There is no preset recording time limit. Audio stays in memory until you stop or cancel (about 2.9 MB per minute before WAV encoding). The extension discards silent clips and clips shorter than half a second.
-- Long recordings can exceed available memory or service limits. The 30-second transcription timeout starts after recording stops.
+- The WAV format allows up to 4,294,967,258 bytes of audio at these settings (about 24 hours 51 minutes). If the next chunk exceeds this limit, recording stops and the clip is discarded without uploading. Available memory or service limits can be lower.
+- The meter shows the peak across all audio received in each 120 ms interval. If recording fails, the overlay shows **Stopping…** until FFmpeg exits, then reports the error. The 30-second transcription timeout starts after recording stops.
 - It sends one WAV file to `https://chatgpt.com/backend-api/transcribe` with Pi's `openai-codex` OAuth login. It does not send the draft, save an audio file, retry automatically, or fall back to another provider.
 - This is an internal ChatGPT endpoint. Access is not guaranteed and requests may consume quota. HTTP 401 suggests signing in again; 403 may indicate an account restriction. See the [feasibility assessment](../../../docs/feasibility/pi-code-voice.md).
 

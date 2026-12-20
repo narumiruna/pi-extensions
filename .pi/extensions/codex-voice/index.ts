@@ -5,18 +5,20 @@ import { checkLogin, TranscriptionError, transcribe } from "./transcribe.js";
 
 type Result = { text: string } | { error: unknown } | undefined;
 
-function dictate(ctx: ExtensionContext, device: string, controller: AbortController) {
+async function dictate(ctx: ExtensionContext, device: string, controller: AbortController) {
   const { signal } = controller;
+  let recording: Promise<Blob> | undefined;
   // An overlay keeps the editor and its cursor intact while we own the keyboard.
-  return ctx.ui.custom<Result>(
+  const result = await ctx.ui.custom<Result>(
     (tui, theme, _keys, done) => {
       const mic = record(device, signal);
-      let phase: "record" | "stop" | "upload" = "record";
+      recording = mic.audio;
+      let uploading = false;
       let meter = "·".repeat(16);
       const refresh = setInterval(() => {
-        if (mic.seconds && phase === "record") {
-          const level = Math.min(7, Math.round(10 * mic.level));
-          meter = meter.slice(1) + (mic.level === 0 ? "·" : "▁▂▃▄▅▆▇█"[level]);
+        if (mic.seconds && !mic.stopping) {
+          const level = mic.takeLevel();
+          meter = meter.slice(1) + (level === 0 ? "·" : "▁▂▃▄▅▆▇█"[Math.min(7, Math.round(10 * level))]);
         }
         tui.requestRender();
       }, 120);
@@ -27,7 +29,7 @@ function dictate(ctx: ExtensionContext, device: string, controller: AbortControl
       void mic.audio
         .then(async (audio) => {
           signal.throwIfAborted();
-          phase = "upload";
+          uploading = true;
           clearInterval(refresh);
           tui.requestRender();
           timeout = setTimeout(() => {
@@ -57,9 +59,8 @@ function dictate(ctx: ExtensionContext, device: string, controller: AbortControl
             return theme.bg("customMessageBg", `${theme.fg("accent", "▏ ")}${body} `);
           };
           const cancelHint = `Esc${theme.fg("muted", " Cancel")}`;
-          if (phase !== "record" || !mic.seconds) {
-            const status =
-              phase === "upload" ? "Transcribing…" : phase === "stop" ? "Stopping…" : "Opening microphone…";
+          if (mic.stopping || !mic.seconds) {
+            const status = uploading ? "Transcribing…" : mic.stopping ? "Stopping…" : "Opening microphone…";
             return [row(theme.fg("accent", status)), row(cancelHint)];
           }
 
@@ -78,8 +79,7 @@ function dictate(ctx: ExtensionContext, device: string, controller: AbortControl
         handleInput(data) {
           if (isKeyRelease(data) || isKeyRepeat(data)) return;
           if (matchesKey(data, "escape") || matchesKey(data, "ctrl+c")) controller.abort();
-          else if (phase === "record" && mic.seconds > 0 && (matchesKey(data, "f8") || matchesKey(data, "enter"))) {
-            phase = "stop";
+          else if (!mic.stopping && mic.seconds > 0 && (matchesKey(data, "f8") || matchesKey(data, "enter"))) {
             mic.stop();
             tui.requestRender();
           }
@@ -94,11 +94,16 @@ function dictate(ctx: ExtensionContext, device: string, controller: AbortControl
     },
     { overlay: true, overlayOptions: { width: 36, anchor: "bottom-center", margin: { bottom: 4 } } },
   );
+  // Restore the editor immediately on Esc, but keep the start guard until FFmpeg closes.
+  if (signal.aborted) await recording?.catch(() => {});
+  return result;
 }
 
 export default function codexVoice(pi: ExtensionAPI) {
   let device: string | undefined;
   let active: AbortController | undefined;
+  let unsubscribe: (() => void) | undefined;
+  let repeated = false;
 
   async function start(ctx: ExtensionContext) {
     if (ctx.mode !== "tui") {
@@ -139,7 +144,20 @@ export default function codexVoice(pi: ExtensionAPI) {
   }
 
   const description = "Codex Voice: dictate into the editor (F8 to record, Esc to cancel)";
-  pi.registerShortcut("f8", { description, handler: start });
+  // Pi dispatches shortcuts without the original input. Observe repeats without consuming other components' keys.
+  pi.on("session_start", (_event, ctx) => {
+    if (ctx.mode !== "tui") return;
+    unsubscribe?.();
+    unsubscribe = ctx.ui.onTerminalInput((data) => {
+      repeated = isKeyRepeat(data);
+    });
+  });
+  pi.registerShortcut("f8", {
+    description,
+    handler: (ctx) => {
+      if (!repeated) return start(ctx);
+    },
+  });
   pi.registerCommand("voice", {
     description,
     handler: async (args, ctx) => {
@@ -148,6 +166,9 @@ export default function codexVoice(pi: ExtensionAPI) {
     },
   });
   pi.on("session_shutdown", () => {
+    unsubscribe?.();
+    unsubscribe = undefined;
+    repeated = false;
     const pending = active;
     active = undefined;
     device = undefined;

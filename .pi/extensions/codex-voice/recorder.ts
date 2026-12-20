@@ -3,6 +3,9 @@ import { execFile, spawn } from "node:child_process";
 const RATE = 24_000;
 const BYTES_PER_SECOND = RATE * 2;
 const HEADER = 44;
+const RIFF_OVERHEAD = HEADER - 8;
+// PCM16 ends on an even byte boundary. RIFF stores file size minus eight as a uint32.
+const MAX_PCM_BYTES = 0xffff_fffe - RIFF_OVERHEAD;
 
 export class RecordingError extends Error {}
 
@@ -30,7 +33,7 @@ export function microphones(signal: AbortSignal): Promise<string[]> {
 function wav(chunks: Buffer<ArrayBuffer>[], bytes: number) {
   const buffer = Buffer.alloc(HEADER);
   buffer.write("RIFF", 0);
-  buffer.writeUInt32LE(bytes + 36, 4);
+  buffer.writeUInt32LE(bytes + RIFF_OVERHEAD, 4);
   buffer.write("WAVEfmt ", 8);
   buffer.writeUInt32LE(16, 16);
   buffer.writeUInt16LE(1, 20);
@@ -90,7 +93,7 @@ export function record(device: string, signal: AbortSignal) {
   }
 
   function fail(message: string) {
-    failure = message;
+    failure ??= message;
     stop();
   }
 
@@ -99,12 +102,12 @@ export function record(device: string, signal: AbortSignal) {
   child.stdout.on("error", () => fail(unavailable));
   child.stdout.on("data", (chunk: Buffer<ArrayBuffer>) => {
     if (signal.aborted || failure || !chunk.length) return;
+    if (bytes + chunk.length > MAX_PCM_BYTES) return fail("Recording exceeds the WAV size limit. Try a shorter clip.");
     if (bytes === 0 && !stopping) clearTimeout(timer);
     // A pipe can split a PCM16 sample across chunks. Rejoin it only for metering.
     const samples = bytes % 2 ? Buffer.concat([chunks[chunks.length - 1].subarray(-1), chunk]) : chunk;
     chunks.push(chunk);
     bytes += chunk.length;
-    peak = 0;
     for (let i = 0; i + 1 < samples.length; i += 2) peak = Math.max(peak, Math.abs(samples.readInt16LE(i)));
     if (peak) silent = false;
   });
@@ -128,8 +131,13 @@ export function record(device: string, signal: AbortSignal) {
     get seconds() {
       return bytes / BYTES_PER_SECOND;
     },
-    get level() {
-      return Math.sqrt(peak / 32768);
+    get stopping() {
+      return stopping;
+    },
+    takeLevel() {
+      const level = Math.sqrt(peak / 32768);
+      peak = 0;
+      return level;
     },
   };
 }

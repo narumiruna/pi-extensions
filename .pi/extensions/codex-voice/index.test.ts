@@ -39,7 +39,9 @@ function setup() {
     getProviderAuth: vi.fn(async () => ({ auth: { apiKey } })),
   };
   let overlay: { handleInput(data: string): void; render(width: number): string[]; dispose(): void };
+  const unsubscribe = vi.fn();
   const ui = {
+    onTerminalInput: vi.fn<ExtensionContext["ui"]["onTerminalInput"]>(() => unsubscribe),
     notify: vi.fn(),
     pasteToEditor: vi.fn(),
     select: vi.fn(async (_title: string, options: string[]) => options[0]),
@@ -60,14 +62,16 @@ function setup() {
   expect(pi.registerShortcut.mock.calls[0][0]).toBe("f8");
   expect(pi.registerCommand.mock.calls[0][0]).toBe("voice");
   const start = () => pi.registerShortcut.mock.calls[0][1].handler(ctx as unknown as ExtensionContext) as Promise<void>;
-  const shutdown = () => pi.on.mock.calls[0][1]();
+  const emit = (event: string) => pi.on.mock.calls.find(([name]) => name === event)?.[1]({}, ctx);
+  emit("session_start");
+  const shutdown = () => emit("session_shutdown");
   async function recording(pcm = Buffer.alloc(48_000, 1)) {
     const finished = start();
     await vi.waitFor(() => expect(spawn).toHaveBeenCalledOnce());
     child.stdout.write(pcm);
     return { finished, overlay };
   }
-  return { ctx, registry, ui, child, fetch, recording, start, shutdown };
+  return { ctx, registry, ui, child, fetch, recording, start, shutdown, unsubscribe };
 }
 
 test("records only on demand and pastes one transcript from a single WAV upload", async () => {
@@ -141,6 +145,61 @@ test("records past two minutes and uploads the entire clip only on explicit stop
   expect(ui.pasteToEditor).toHaveBeenCalledExactlyOnceWith("修正 parseConfig");
 });
 
+test("stops before a chunk can overflow the RIFF size, without encoding or sending a partial clip", async () => {
+  const { child, recording, registry, ui, fetch } = setup();
+  const { finished, overlay } = await recording();
+  // Only the incoming length should be read. No 4 GiB allocation is needed.
+  child.stdout.emit("data", { length: 2 ** 32 - 36 - 48_000 });
+  expect(child.stdin.read().toString()).toBe("q\n");
+  expect(overlay.render(36)[0]).toContain("Stopping…");
+  child.stdin.emit("error", new Error("pipe closed during shutdown"));
+  child.emit("close", 0);
+  await finished;
+  expect(ui.notify).toHaveBeenCalledWith(expect.stringContaining("WAV size limit"), "error");
+  expect(registry.getProviderAuth).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+test("stops offering transcription as soon as the recording pipe fails", async () => {
+  const { child, recording, ui, fetch } = setup();
+  const { finished, overlay } = await recording();
+  child.stdout.emit("error", new Error("read failed"));
+  expect(child.stdin.read().toString()).toBe("q\n");
+  const status = overlay.render(36).join(" ");
+  expect(status).toMatch(/Stopping….*Esc Cancel/);
+  expect(status).not.toMatch(/REC|Transcribe/);
+  overlay.handleInput(f8);
+  expect(overlay.render(36).join(" ")).toBe(status);
+  child.emit("close", 0);
+  await finished;
+  expect(ui.notify).toHaveBeenCalledWith(expect.stringContaining("Could not record"), "error");
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+test.each([false, true])("meters all samples in each refresh interval (split last sample: %s)", async (split) => {
+  vi.useFakeTimers();
+  const { child, recording } = setup();
+  const { finished, overlay } = await recording(Buffer.alloc(0));
+  const frame = Buffer.alloc(5760, 0x20);
+  frame.writeInt16LE(0, frame.length - 2);
+  for (let i = 0; i < 17; i++) {
+    if (split) {
+      child.stdout.write(frame.subarray(0, -2));
+      child.stdout.write(frame.subarray(-2));
+    } else child.stdout.write(frame);
+    vi.advanceTimersByTime(120);
+  }
+  expect(overlay.render(36)[0]).toContain("▆".repeat(16));
+  for (let i = 0; i < 16; i++) {
+    child.stdout.write(Buffer.alloc(frame.length));
+    vi.advanceTimersByTime(120);
+  }
+  expect(overlay.render(36)[0]).toContain("Silent");
+  overlay.handleInput("\x1b");
+  child.emit("close", 0);
+  await finished;
+});
+
 test("an unfinished PCM sample never triggers an upload", async () => {
   const { child, recording, ui, fetch } = setup();
   const { finished, overlay } = await recording(Buffer.alloc(48_001, 1));
@@ -161,6 +220,35 @@ test("Escape closes the microphone without resolving credentials or sending audi
   expect(registry.getProviderAuth).not.toHaveBeenCalled();
   expect(fetch).not.toHaveBeenCalled();
   expect(ui.pasteToEditor).not.toHaveBeenCalled();
+});
+
+test("a cancelled recorder cannot restart while closing or from a later F8 repeat", async () => {
+  const { child, recording, ui, start, shutdown, unsubscribe, fetch } = setup();
+  const { finished, overlay } = await recording();
+  const repeat = "\x1b[19;1:2~";
+  overlay.handleInput(repeat);
+  expect(child.stdin.writableEnded).toBe(false);
+  overlay.handleInput("\x1b");
+  await new Promise((resolve) => setImmediate(resolve));
+  void start();
+  expect(spawn).toHaveBeenCalledOnce();
+  child.emit("close", 0);
+  await finished;
+
+  const input = ui.onTerminalInput.mock.calls[0][0];
+  if (!input(repeat)?.consume) void start();
+  expect(spawn).toHaveBeenCalledOnce();
+  expect(input("\x1b[18;1:2~")?.consume).not.toBe(true);
+  expect(input(f8)?.consume).not.toBe(true);
+  const next = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough() });
+  spawn.mockReturnValueOnce(next);
+  const restarted = start();
+  expect(spawn).toHaveBeenCalledTimes(2);
+  shutdown();
+  next.emit("close", 0);
+  await restarted;
+  expect(unsubscribe).toHaveBeenCalledOnce();
+  expect(fetch).not.toHaveBeenCalled();
 });
 
 test.each([
