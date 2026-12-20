@@ -4,7 +4,7 @@
 
 - Provider ID: `openai-codex` (legacy; not an alias for native `openai`)
 - Semantics: ChatGPT consumer subscription limits
-- Source: the Codex usage and earned-reset endpoints using Pi's resolved runtime authorization
+- Source: the Codex usage, history and earned-reset endpoints using Pi's resolved runtime authorization
 - Displayed data: returned duration-based windows, resets, credits, earned usage-limit resets, and additional model buckets
 - Reset mutation: `POST /wham/rate-limit-reset-credits/consume` with a unique redemption request ID and, when available, the selected opaque credit ID
 - Statusline examples: `codex 59% ↻ 2h30m · 61% ↻ 2d15m`, `codex fast 59% ↻ 2h30m`, or `codex spark 100% ↻ 2h30m`
@@ -12,6 +12,30 @@
 The statusline selects a returned bucket that matches the current Codex model when one is available.
 `pi-usage` has no Codex CLI fallback because the CLI may be logged into a different account than Pi's active runtime account.
 The provider-owned reset endpoints may change without notice.
+
+## Usage history
+
+With a current built-in `openai-codex` model and a ready quota report, select **/usage → Usage history** in TUI or RPC. Select one report, then a period or day for details. Use **Back** to change reports. **Refresh history** checks the account plan again and starts a new snapshot. It does not change the plan or spend credits.
+
+**Experimental:** these are undocumented, read-only ChatGPT backend requests. The extension checks Pi's current OAuth grant and sends only the matching bearer and account ID as credentials to `https://chatgpt.com/backend-api/wham/`. It calls `accounts/check` on entry and refresh, not during statusline updates. It requests only the selected report. The account's server plan determines the choices:
+
+| Report | Available for | Meaning |
+| --- | --- | --- |
+| Plan history | Personal | Five-hour and weekly allowances from `usage/plan_limit_history?days=7`. Select **5-hour limits** or **Weekly limits**. |
+| Daily usage | Personal | Relative usage by surface, model, feature or turn start. Legacy reports can explicitly specify credits or lack attribution. These values are not token counts or percentages. |
+| Credits | Personal | Signed credit events by surface. This is neither the current balance nor a guaranteed complete ledger. |
+| Messages | Personal | Turns by client or model, not the number of tokens. |
+| Workspace usage | Workspace | Reported text tokens by model or token type: uncached input, cached input and output. |
+| Workspace credits | Workspace | Signed credits by surface, model or speed. Some plans also support reasoning effort. |
+| Plugins and Skills | Both | Invocation counts for the top returned items only. |
+
+**Plan history** covers seven days, not seven daily totals. The two allowance windows overlap. Do not add them together. Each percentage uses that period's full allowance, including the percentages in model, surface, thread source and turn trigger details. An amount can exceed 100%. Unknown usage is not zero. **Current** refers to the snapshot time, not the local clock. Check for incomplete accounting, missing periods and approximate values before comparing with current limits.
+
+Other reports start with seven UTC calendar days, including the day you opened history. Choose **Show 30 days** or **Show 7 days** to change the range. Missing dates are omitted. Bars compare magnitudes within this report; read the number for the sign. The extension reuses the last response for local grouping and credit-event filtering. History is not saved to disk, included in usage API v1 or collected from Pi sessions.
+
+If any day lacks attribution, **Daily usage** uses legacy data for the entire range. Legacy relative usage groups models below 1% of the range under **Other**. In **Messages**, **Other** includes turns not assigned to a client or model.
+
+Access requires `/login openai-codex`, not an API key, alias, proxy, native `openai` login or companion view. Credential rotation or an account change can require reopening `/usage`. If a report is unavailable, other reports and current quota remain independent. See [recovery and verification](../operations.md#check-codex-usage-history).
 
 ## Statusline settings
 

@@ -8,7 +8,7 @@ Check provider usage, limits, reset times, and API balances from Pi.
 
 - Compare configured providers without treating subscription allowances, API balances, and spending as interchangeable.
 - Track usage for the active account in the statusline. Run `/usage` to see account details when the provider supplies them.
-- Manage Codex Fast mode and eligible usage resets.
+- Inspect [Codex usage history](./docs/providers/openai-codex.md#usage-history) by period, day or model, and manage Fast mode and eligible usage resets.
 
 ## 📦 Install
 
@@ -44,6 +44,8 @@ See the [provider guides](./docs/providers/README.md) for supported providers, l
 ## 💬 Commands
 
 Use **View all configured providers…** in `/usage` to compare providers. If a billing target needs selection, open that provider individually.
+
+For a current `openai-codex` account, choose **Usage history** in `/usage` for plan limits, daily trends, credits and activity. Reports depend on the account's plan. This experimental feature uses undocumented ChatGPT endpoints only when you open history and select reports. It does not add background requests.
 
 Run `/fast` to toggle Fast mode for the active supported Codex model.
 Fast mode uses more plan allowance; see [Codex Fast mode](./docs/providers/openai-codex.md#codex-fast-mode) for eligibility and when changes apply.

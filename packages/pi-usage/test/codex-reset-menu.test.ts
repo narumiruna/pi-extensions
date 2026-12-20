@@ -135,9 +135,11 @@ test("Codex reset transport retries reuse the same redemption request ID", async
     globalThis.fetch = originalFetch;
   });
   const bodies: unknown[] = [];
+  const paths: string[] = [];
   let posts = 0;
   globalThis.fetch = async (input, init) => {
     const url = String(input);
+    paths.push(new URL(url).pathname);
     if (url.endsWith("/consume")) {
       posts += 1;
       bodies.push(JSON.parse(String(init?.body)));
@@ -175,6 +177,15 @@ test("Codex reset transport retries reuse the same redemption request ID", async
   await command.handler("", ctx);
 
   assert.equal(posts, 2);
+  assert.ok(
+    paths.every((path) =>
+      [
+        "/backend-api/wham/usage",
+        "/backend-api/wham/rate-limit-reset-credits",
+        "/backend-api/wham/rate-limit-reset-credits/consume",
+      ].includes(path),
+    ),
+  );
   assert.deepEqual(bodies, [
     { redeem_request_id: "one-logical-attempt" },
     { redeem_request_id: "one-logical-attempt" },

@@ -116,14 +116,9 @@ export async function resolveCodexResetAuth(
 
   const resolvedAccess = bearerToken(headerValue(auth.headers, "Authorization")) ?? auth.apiKey;
   if (!resolvedAccess) throw new Error("OpenAI Codex OAuth credentials were incomplete.");
-  const resolvedAccountId = codexAccountIdFromAccessToken(resolvedAccess);
-  if (!resolvedAccountId) {
-    throw new Error("The active OpenAI Codex access token did not contain a valid account ID.");
-  }
-  const { accountId, storedAccess } = selectCodexResetCredential(
+  const { accountId, storedAccess } = matchCodexCredential(
     offered.candidates,
     resolvedAccess,
-    resolvedAccountId,
     offered.offeredCount === 0,
   );
   const authorization = `Bearer ${resolvedAccess}`;
@@ -212,16 +207,19 @@ export function normalizeCodexResetCreditsPayload(payload: Record<string, unknow
   return { availableCount, options };
 }
 
-function selectCodexResetCredential(
+export function matchCodexCredential(
   candidates: readonly unknown[],
   resolvedAccess: string,
-  resolvedAccountId: string,
   standaloneFallback: boolean,
-): { accountId: string; storedAccess: string } {
+) {
+  const resolvedAccountId = codexAccountIdFromAccessToken(resolvedAccess);
+  if (!resolvedAccountId) {
+    throw new Error("The active OpenAI Codex access token did not contain a valid account ID.");
+  }
   let sawOAuth = false;
   let sawMatchingAccess = false;
   let sawInvalidAccountId = false;
-  const matches = new Map<string, { accountId: string; storedAccess: string }>();
+  const matches = new Map<string, { accountId: string; storedAccess: string; refresh: string }>();
   for (const candidate of candidates) {
     try {
       const credential = asObject(candidate);
@@ -236,7 +234,7 @@ function selectCodexResetCredential(
         sawInvalidAccountId = true;
         continue;
       }
-      matches.set(refresh, { accountId, storedAccess });
+      matches.set(refresh, { accountId, storedAccess, refresh });
     } catch {}
   }
   if (sawInvalidAccountId) {
