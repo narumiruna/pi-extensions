@@ -144,7 +144,9 @@ allocation is safe only under the opaque-ID rule, not merely because fetch was i
 projection functions that do not allocate IDs remain a separate, simpler class.
 
 The Chat protocol's native HyperDHT/Sodium initialization was not proven resource-free. Goal tests
-that share a module-owned temporary directory remain isolated. Watcher, provider-registry, process,
+that share a module-owned temporary directory remain isolated. Goal's `menu.test.ts` and
+`settings-ui.test.ts` also require isolation: their scripted `runEditor()` mock must not share
+an imported Kit module with other suites. Watcher, provider-registry, process,
 and network lifecycle tests remain isolated unless their exact called paths and teardown were
 admitted. Omission means not admitted, not necessarily unsafe.
 
