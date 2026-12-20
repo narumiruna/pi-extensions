@@ -243,8 +243,32 @@ test("keeps source tabs when decorating a link after a copyable code block", asy
   expect(vi.mocked(copyToClipboard).mock.calls).toEqual([["\t[x](b)"], ["c"]]);
 });
 
+test("keeps the file action after a code span that looks like a link start", async ({ onTestFinished }) => {
+  const session = await fragmentFixture(onTestFinished);
+  const [line] = session.draw("`[x](`[next](c))");
+  expect(stripTerminalSequences(line).replaceAll("\u2060", "").trimEnd()).toBe("[x](📄\u00a0next)");
+  const icon = buttonColumn(line, "📄");
+  expect(getOsc8LinkAtColumn(line, icon + fileLabelColumn)).toBe("c");
+  await click(icon);
+  expect(copyToClipboard).toHaveBeenCalledExactlyOnceWith("c");
+});
+
+test.for(["[x](<a\tb.md>)", "[[[x]]](<a\tb.md>)"])(
+  "leaves a link with a tab in the destination untouched: %s",
+  async (source, { onTestFinished }) => {
+    const session = await fragmentFixture(onTestFinished);
+    expect(session.render(source, "user", 80)).toBe(source);
+    const [line] = session.draw(source);
+    expect(line).not.toContain("pi-inline-path-");
+    await click(0);
+    expect(copyToClipboard).not.toHaveBeenCalled();
+  },
+);
+
 test.for([
   { link: "[x]([[)", href: "[[", suffix: "]])" },
+  { link: "[x]([[badge]])", href: "[[badge]]", suffix: "!" },
+  { link: "[x]([nested](y))", href: "[nested](y)", suffix: "!" },
   { link: "[x](a[[[)", href: "a[[[", suffix: "]]](u))" },
   { link: '[x](a\t"[[title]]")', href: "a", suffix: "!" },
 ])(

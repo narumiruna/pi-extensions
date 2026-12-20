@@ -126,9 +126,11 @@ choose **Click block** if you prefer a single click instead of a copy button.
   badge form above to specify a file without enabling wikilinks.
 - Use a path relative to Pi's working directory, an absolute path, or a local
   file URL (`file:///…` or `file://localhost/…`). Other hosts are not supported.
-  Encode spaces as `%20` and `#` in a filename as `%23`. A file icon does not
-  prove that a file exists. Badge syntax does not extend a Markdown link
-  beyond its closing parenthesis.
+  Encode spaces as `%20` and `#` in a filename as `%23`. If a path contains a
+  tab, pi-inline does not add a file action. A file icon does not prove that
+  a file exists.
+- A link immediately after inline code keeps its file action. Badge syntax
+  does not extend a Markdown link beyond its closing parenthesis.
 - Use `#L12` or `#L12-L20` (also `#L12-20`) to preview literal source lines.
   Clicking the link opens the file, not the line or heading.
 
