@@ -10,17 +10,13 @@ Versioning uses `PAT_TOKEN` so the generated PR triggers CI. Keep npm trusted-pu
 
 ## Changelog credits
 
-The [Changesets formatter](../.github/scripts/changelog.mjs) uses the `GITHUB_TOKEN` supplied by the
-version action to find the merged PR for each commit that added a changeset. GitHub Releases use
-the same entries as the package changelogs. Versioning does not rewrite existing entries.
+[Changesets](https://github.com/changesets/changesets/tree/main/packages/changelog-github) uses its default GitHub format for new entries, linking the PR, commit, and author when available.
+GitHub Releases use the same entries as the package changelogs.
+Existing entries stay unchanged.
 
-- Each summary links to its PR and the GitHub accounts of its non-merge commit authors, including
-  `Co-authored-by` contributors. Reviews alone do not count. The formatter skips unlinked identities,
-  accounts ending in `[bot]`, `Copilot`, and `claude`.
-  - With no token, a failed query, or no unique merged PR targeting `main`, the formatter links to
-    the commit instead. Uncommitted changesets have no link. A PR without a known contributor has no byline.
-- An `Updated dependencies` entry links to each internal dependency's new version in that dependency's
-  changelog. Its PR links and bylines stay with the changes they describe.
+The version action supplies `GITHUB_TOKEN` and GitHub Actions sets `GITHUB_REPOSITORY`.
+For local versioning, set `GITHUB_REPOSITORY` to `owner/repo` and provide a `GITHUB_TOKEN` with repository access.
+A failed GitHub lookup can stop versioning.
 
 ## Failures and recovery
 

@@ -128,14 +128,24 @@ test("version links a committed changeset offline and preserves older changelog 
   const changelog = path.join(repository.cwd, "packages/public/CHANGELOG.md");
   const previous = "## 1.0.0\n\n- abcdef0: Existing entry.\n";
   writeFileSync(changelog, `# ${publicName}\n\n${previous}`);
-  execFileSync(process.execPath, [cli, "version"], {
+  const url = "https://github.com/fixture/project";
+  const author = { login: "alice", url: "https://github.com/alice" };
+  const pull = { number: 42, url: `${url}/pull/42`, mergedAt: "2026-01-01T00:00:00Z", author };
+  const commit = { commitUrl: `${url}/commit/${sha}`, associatedPullRequests: { nodes: [pull] } };
+  const response = { data: { repo__0: { [`commit__${sha}`]: commit } } };
+  writeFileSync(
+    path.join(repository.cwd, "github.mjs"),
+    `globalThis.fetch = async () => Response.json(${JSON.stringify(response)});`,
+  );
+  execFileSync(process.execPath, ["--import", "./github.mjs", cli, "version"], {
     cwd: repository.cwd,
-    env: { ...process.env, GITHUB_TOKEN: "" },
+    env: { ...process.env, GITHUB_TOKEN: "fixture" },
     stdio: "pipe",
   });
   const content = readFileSync(changelog, "utf8");
-  const link = `[\`${sha.slice(0, 7)}\`](https://github.com/narumiruna/pi-extensions/commit/${sha})`;
-  assert.ok(content.includes(`- Test release. (${link})`), content);
+  assert.ok(content.includes(`[#42](${pull.url})`), content);
+  assert.ok(content.includes(`[\`${sha.slice(0, 7)}\`](${commit.commitUrl})`), content);
+  assert.ok(content.includes(`Thanks [@alice](${author.url})! - Test release.`), content);
   assert.ok(content.endsWith(previous), content);
 });
 

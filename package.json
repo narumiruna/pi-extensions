@@ -91,6 +91,7 @@
   "devDependencies": {
     "@babel/parser": "8.1.8",
     "@biomejs/biome": "2.6.11",
+    "@changesets/changelog-github": "^2.0.1",
     "@changesets/cli": "3.2.0",
     "@csstools/css-tokenizer": "4.0.3",
     "@earendil-works/chord": "1.10.0",
