@@ -16,7 +16,15 @@ A read-only browser view of the current Pi session, with consent-gated live cont
 
 ## 📦 Install
 
-From a repository checkout:
+Extensions run with Pi's permissions. Review the source before installing.
+
+Install from npm:
+
+```bash
+pi install npm:@narumitw/pi-inspect
+```
+
+To install from a local checkout instead, run these commands from the repository root:
 
 ```bash
 npm install
@@ -30,7 +38,7 @@ For one invocation without saving an installation:
 pi -e ./packages/pi-inspect
 ```
 
-Extensions run with Pi's permissions; review the source before installing. Rebuild the package after source changes. If a build fails, rebuild before loading it: the browser assets and runtime are not updated as a single transaction.
+Rebuild the package after source changes. If a build fails, rebuild before loading it: the browser assets and runtime are not updated as a single transaction.
 
 Pi's Git installation omits development dependencies. The frontend build dependencies must remain production dependencies so a fresh Git checkout can build the browser assets.
 
