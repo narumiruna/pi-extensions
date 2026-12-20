@@ -164,7 +164,7 @@ type UsageMetricV1 = {
 };
 ```
 
-`UsageReportV1` follows the normalized report fields from `src/types.ts`, without importing that internal module. All protocol timestamps are Unix epoch milliseconds. Internal bucket reset times use seconds; the API converts `resetsAt` to milliseconds on a detached copy. Numeric measurements must be finite. Omitted measurements mean unknown, not zero; an absent limit must not be interpreted as unlimited. Currency codes belong to individual metrics. Consumers must preserve provider semantics and must not combine unrelated buckets or infer token totals from percentages.
+`UsageReportV1` follows the normalized report fields from `src/types.ts`, without importing that internal module. All protocol timestamps are Unix epoch milliseconds. Internal bucket reset times use seconds; the API converts `resetsAt` to milliseconds on a detached copy. Numeric measurements must be finite. `windowMinutes` can be a positive fraction for windows shorter than one minute (for example, `0.234375`). Omitted measurements mean unknown, not zero; an absent limit must not be interpreted as unlimited. Currency codes belong to individual metrics. Consumers must preserve provider semantics and must not combine unrelated buckets or infer token totals from percentages.
 
 The outer `source` states how the request was satisfied. `report.source` identifies the provider data source. `providerId` must agree with `report.providerId` and the accepted provider. `capturedAt` is the local report capture time, not a guarantee that the provider's accounting is current. `expiresAt` is the service's cache validity deadline, not a quota reset time. A result is no longer fresh when `Date.now() >= expiresAt`.
 

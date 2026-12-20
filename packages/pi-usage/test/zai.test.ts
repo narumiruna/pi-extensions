@@ -221,6 +221,29 @@ test("Z.AI adapter shows percentage-only weekly windows as percent buckets", () 
   assert.equal(weekly?.windowMinutes, 10_080);
 });
 
+test.each([
+  [85.5, 14.5, 15],
+  [71.5, 28.5, 29],
+  [85.625, 14.375, 14],
+  [85.375, 14.625, 15],
+  [100, 0, 0],
+  [0, 100, 100],
+])("Z.AI shows %s used and %s remaining as %s percent left in both views", (percentage, remaining, displayed) => {
+  for (const [unit, window] of [
+    [3, "5h"],
+    [6, "wk"],
+  ] as const) {
+    const limits = [{ type: "CREDIT_LIMIT", unit, percentage }];
+    const report = normalizeZaiQuotaPayload("zai", "Z.AI", { data: { limits } }, 0);
+
+    assert.equal(report.buckets[0]?.remaining, remaining);
+    assert.deepEqual(
+      [formatUsageReport(report, "current").match(/\d+% left/u)?.[0], formatUsageStatusline(report)],
+      [`${displayed}% left`, `zai ${window}:${displayed}%`],
+    );
+  }
+});
+
 test("Z.AI adapter accepts current credit-limit and mixed rollout window names", () => {
   for (const types of [
     ["CREDIT_LIMIT", "CREDIT_LIMIT"],
@@ -279,6 +302,43 @@ test("Z.AI adapter derives window length and label from the payload window numbe
       ["5h window", 300],
       ["Weekly window", 20_160],
     ],
+  );
+});
+
+test.each([
+  [1 / 256, 0.234375, "<1m"],
+  [1 / 80, 0.75, "<1m"],
+  [1 / 60, 1, "1m"],
+  [0.5, 30, "30m"],
+  [1, 60, "1h"],
+  [1.5, 90, "90m"],
+  [5, 300, "5h"],
+  [undefined, 300, "5h"],
+  [0, 300, "5h"],
+  [-1, 300, "5h"],
+  [Infinity, 300, "5h"],
+  [Number.MAX_VALUE, 300, "5h"],
+])("Z.AI keeps session windows consistent for %s hours", (hours, minutes, window) => {
+  const limits = [{ type: "TOKENS_LIMIT", unit: 3, number: hours, percentage: 0 }];
+  const report = normalizeZaiQuotaPayload("zai-coding-cn", "Z.AI Coding CN", { data: { limits } }, 0);
+
+  assert.deepEqual(
+    [report.buckets[0]?.windowMinutes, report.buckets[0]?.label, formatUsageStatusline(report)],
+    [minutes, `${window} window`, `zai ${window}:100%`],
+  );
+  assert.ok(formatUsageReport(report, "current").includes(`${window} window:`));
+});
+
+test("Z.AI keeps short session labels in custom countdowns and uses weekly counts", () => {
+  const limits = [
+    { type: "CREDIT_LIMIT", unit: 3, number: 1 / 256, percentage: 85.5, nextResetTime: 61_000 },
+    { type: "TOKENS_LIMIT", unit: 6, number: 2, currentValue: 120_000, usage: 500_000 },
+  ];
+  const report = normalizeZaiQuotaPayload("zai", "Z.AI", { data: { limits } }, 1_000);
+  assert.equal(formatUsageStatusline(report, undefined, 1_000), "zai 15% ↻ 1m · 2w:76%");
+  assert.equal(
+    formatUsageStatusline(report, undefined, 1_000, true, "remaining", { countdown: "{window} {value} ({reset})" }),
+    "zai <1m 15% (1m) · 2w:76%",
   );
 });
 
@@ -535,6 +595,57 @@ test("Z.AI subscription normalizer extracts the plan name and renewal date", () 
   assert.equal(normalizeZaiSubscriptionPayload({ data: [] }), undefined);
   assert.equal(normalizeZaiSubscriptionPayload({ data: "broken" }), undefined);
   assert.equal(normalizeZaiSubscriptionPayload({}), undefined);
+});
+
+const MAX_DATE_MS = 8_640_000_000_000_000;
+const past = { productName: "Past", status: "EXPIRED", inCurrentPeriod: false, nextRenewTime: MAX_DATE_MS + 1 };
+const active = { productName: "Active", status: "VALID", inCurrentPeriod: true, nextRenewTime: "2026-12-01" };
+
+test("Z.AI ignores out-of-range renewal dates without dropping the active plan", () => {
+  for (const data of [
+    [past, active],
+    [active, past],
+  ]) {
+    assert.deepEqual(normalizeZaiSubscriptionPayload({ data }), { name: "Active", renewsAt: "2026-12-01" });
+  }
+  assert.deepEqual(normalizeZaiSubscriptionPayload({ data: [{ ...active, nextRenewTime: MAX_DATE_MS + 1 }] }), {
+    name: "Active",
+  });
+  assert.equal(normalizeZaiSubscriptionPayload({ data: [past] }), undefined);
+});
+
+test("Z.AI accepts the largest valid renewal timestamp", () => {
+  assert.deepEqual(normalizeZaiSubscriptionPayload({ data: [{ ...active, nextRenewTime: MAX_DATE_MS }] }), {
+    name: "Active",
+    renewsAt: "+275760-09-13",
+  });
+});
+
+test.each([
+  { data: [past, active], level: undefined, note: "Plan: Active · renews 2026-12-01" },
+  { data: [{ ...active, nextRenewTime: MAX_DATE_MS + 1 }], level: "lite", note: "Plan: Active" },
+  { data: [past], level: "lite", note: "Plan: lite" },
+])("Z.AI keeps quota data and reports $note with an invalid renewal date", async ({ data, level, note }) => {
+  const adapter = SUPPORTED_ADAPTERS.find((candidate) => candidate.id === "zai");
+  assert.ok(adapter);
+  const quota = { data: { limits: ZAI_QUOTA_PAYLOAD.data.limits, level } };
+  vi.stubGlobal(
+    "fetch",
+    zaiFetchStub([], (url) => Response.json(url.endsWith("/subscription/list") ? { data } : quota)),
+  );
+  try {
+    const report = await queryProviderUsage(
+      adapter,
+      zaiUsageAuth(ZAI_MODEL),
+      new AbortController().signal,
+      5_000,
+      async () => {},
+    );
+    assert.deepEqual(report.notes, [note]);
+    assert.deepEqual(report.buckets, normalizeZaiQuotaPayload("zai", "Z.AI", quota, 0).buckets);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 test("Z.AI subscription normalizer prefers the current valid product over history", () => {

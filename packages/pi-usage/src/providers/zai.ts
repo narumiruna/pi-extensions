@@ -1,4 +1,5 @@
 import { sanitizeDisplayText } from "../core.js";
+import { formatZaiSessionWindow } from "../format.js";
 import type {
   UsageBucket,
   UsageMetric,
@@ -38,7 +39,8 @@ export function normalizeZaiQuotaPayload(
       addCountBucket(buckets, limit, "mcp-monthly", "MCP monthly allowance");
       addUsageDetailMetrics(metrics, limit.usageDetails);
     } else if (isPlanUsage && unit === 3) {
-      addPercentBucket(buckets, limit, "five-hour", sessionWindowLabel(limit), sessionWindowMinutes(limit));
+      const minutes = sessionWindowMinutes(limit);
+      addPercentBucket(buckets, limit, "five-hour", `${formatZaiSessionWindow(minutes)} window`, minutes);
     } else if (isPlanUsage && unit === 6) {
       const used = asNonnegativeNumber(limit.currentValue);
       const quota = asNonnegativeNumber(limit.usage);
@@ -113,7 +115,9 @@ function planRenewalDate(value: unknown): string | undefined {
   if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}/u.test(value)) return value.slice(0, 10);
   const millis = asNonnegativeNumber(value);
   if (millis === undefined || millis === 0) return undefined;
-  return new Date(millis).toISOString().slice(0, 10);
+  const date = new Date(millis);
+  if (!Number.isFinite(date.getTime())) return undefined;
+  return date.toISOString().split("T", 1)[0];
 }
 
 // Z.AI encodes each window as a (unit, number) pair — unit 3 counts hours and unit 6 counts
@@ -121,17 +125,16 @@ function planRenewalDate(value: unknown): string | undefined {
 // 5-hour and weekly constants remain the fallback when the payload omits it.
 function sessionWindowMinutes(limit: Record<string, unknown>): number {
   const hours = asPositiveNumber(limit.number);
-  return hours === undefined ? FIVE_HOUR_WINDOW_MINUTES : Math.round(hours * 60);
-}
-
-function sessionWindowLabel(limit: Record<string, unknown>): string {
-  const minutes = sessionWindowMinutes(limit);
-  return minutes === FIVE_HOUR_WINDOW_MINUTES ? "5h window" : `${Math.round(minutes / 60)}h window`;
+  if (hours === undefined) return FIVE_HOUR_WINDOW_MINUTES;
+  const minutes = hours * 60;
+  if (!Number.isFinite(minutes)) return FIVE_HOUR_WINDOW_MINUTES;
+  return minutes < 1 ? minutes : Math.round(minutes);
 }
 
 function weeklyWindowMinutes(limit: Record<string, unknown>): number {
-  const weeks = asPositiveNumber(limit.number);
-  return weeks === undefined ? WEEKLY_WINDOW_MINUTES : Math.round(weeks * WEEKLY_WINDOW_MINUTES);
+  const weeks = asPositiveNumber(limit.number) ?? 1;
+  const minutes = weeks * WEEKLY_WINDOW_MINUTES;
+  return Number.isFinite(minutes) ? Math.round(minutes) : WEEKLY_WINDOW_MINUTES;
 }
 
 function addPercentBucket(

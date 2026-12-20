@@ -1,6 +1,7 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMockPi } from "../../../test/support.js";
+import { normalizeZaiQuotaPayload } from "../src/providers/zai.js";
 import { usageAdapters } from "../src/query.js";
 import type { UsageReport } from "../src/types.js";
 import { copyUsageReportForApi, registerUsageApi } from "../src/usage-api.js";
@@ -887,6 +888,16 @@ describe("usage lifecycle and invalidation hints", () => {
 });
 
 describe("usage report boundary", () => {
+  it("preserves fractional Z.AI session minutes and keeps overflowing windows finite", () => {
+    const limits = [
+      { type: "CREDIT_LIMIT", unit: 3, number: 1 / 256, percentage: 0 },
+      { type: "CREDIT_LIMIT", unit: 6, number: Number.MAX_VALUE, percentage: 0 },
+    ];
+    const original = normalizeZaiQuotaPayload("zai", "Z.AI", { data: { limits } }, NOW);
+    const copy = copyUsageReportForApi(original);
+    expect(copy.buckets.map((bucket) => bucket.windowMinutes)).toEqual([0.234375, 10_080]);
+  });
+
   it("converts bucket reset seconds to milliseconds and detaches every object/array", () => {
     const original = report();
     const copy = copyUsageReportForApi(original);
