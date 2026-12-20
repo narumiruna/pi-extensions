@@ -632,6 +632,11 @@ function wildcardKeyMatches(pattern: string, value: string): boolean {
   return pattern.endsWith("*") || (last !== undefined && value.endsWith(last));
 }
 
+export function formatZaiSessionWindow(minutes: number | undefined): string {
+  if (minutes !== undefined && minutes > 0 && minutes < 1) return "<1m";
+  return formatWindowLabel(minutes, "5h", true);
+}
+
 function formatZaiStatusline(report: UsageReport, countdown: StatusCountdown): string | undefined {
   const selected = [
     report.buckets.find((bucket) => bucket.id === "five-hour"),
@@ -640,15 +645,12 @@ function formatZaiStatusline(report: UsageReport, countdown: StatusCountdown): s
   const parts: string[] = [];
   for (const bucket of selected) {
     if (!bucket?.limit || bucket.remaining === undefined) continue;
-    const fallback = bucket.id === "weekly" ? "weekly" : "5h";
-    parts.push(
-      formatQuotaWindow(
-        bucket,
-        `${percentRemaining(bucket)}%`,
-        formatWindowLabel(bucket.windowMinutes, fallback, true),
-        countdown,
-      ),
-    );
+    const remaining = bucket.unit === "percent" ? clampPercent(bucket.remaining).toFixed(0) : percentRemaining(bucket);
+    const window =
+      bucket.id === "weekly"
+        ? formatWindowLabel(bucket.windowMinutes, "weekly", true)
+        : formatZaiSessionWindow(bucket.windowMinutes);
+    parts.push(formatQuotaWindow(bucket, `${remaining}%`, window, countdown));
   }
   return parts.length > 0 ? renderQuotaStatusline("zai", parts, countdown.display) : undefined;
 }
