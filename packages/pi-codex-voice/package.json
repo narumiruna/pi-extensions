@@ -29,7 +29,11 @@
     "format": "biome check --write .",
     "typecheck": "tsc --noEmit"
   },
+  "dependencies": {
+    "@narumitw/pi-tui-kit": "^0.79.0"
+  },
   "peerDependencies": {
+    "@earendil-works/pi-ai": "*",
     "@earendil-works/pi-coding-agent": "*",
     "@earendil-works/pi-tui": "*"
   },
