@@ -28,6 +28,7 @@ for (const name of ["setTimeout", "setInterval"]) {
 }
 const { createMockContext, createMockPi } = await load("test/support.js");
 const context = createMockContext({ mode: "tui", cwd: agentDir });
+let owned;
 
 if (kind === "starship") {
   await writeFile(join(agentDir, "pi-starship.toml"), "format = 'status'\n");
@@ -41,10 +42,12 @@ if (kind === "starship") {
     getExtensionStatuses: () => new Map(),
     onBranchChange: () => () => {},
   });
+  owned = timers.find((record) => record.delay === 30000);
 } else if (kind === "tool") {
   const { createActiveToolStatusController } = await load("packages/pi-tool/src/active-tool-status.js");
   const mock = createMockPi({ activeTools: ["read"] });
   createActiveToolStatusController(mock.pi).start(context.ctx, true);
+  owned = timers.find((record) => record.delay === 500);
 } else if (kind === "sync") {
   const { v3S3Settings } = await load("packages/pi-sync/test/helpers.js");
   const { localConfigPath } = await load("packages/pi-sync/src/settings/config-file.js");
@@ -58,7 +61,10 @@ if (kind === "starship") {
       return new Promise(() => {});
     },
   }, {});
+  const beforeStart = timers.length;
   check.start(context.ctx, new AbortController().signal);
+  assert.equal(timers.length, beforeStart + 1, "Expected one startup deadline");
+  owned = timers[beforeStart];
   await waiting;
 } else if (kind === "fleet") {
   const { createGroup, FLEET_PROTOCOL_VERSION } = await load("packages/pi-fleet/src/protocol.js");
@@ -78,13 +84,12 @@ if (kind === "starship") {
 } else if (kind === "goal-wakeup") {
   const { GoalWaitTimer } = await load("packages/pi-goal/src/wait.js");
   new GoalWaitTimer().schedule(Date.now() + 50, () => process.stdout.write("woke\n"));
+  owned = timers.at(-1);
 } else {
   throw new Error("Unknown probe: " + kind);
 }
 
 if (kind !== "fleet") {
-  const delay = { starship: 30000, tool: 500, sync: 30000 }[kind];
-  const owned = kind === "goal-wakeup" ? timers.at(-1) : timers.find((record) => record.delay === delay);
   assert.ok(owned, "Expected an armed timer");
   assert.equal(owned.timer.hasRef(), kind === "goal-wakeup");
 }
