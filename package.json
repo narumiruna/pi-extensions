@@ -19,6 +19,7 @@
       "./packages/pi-chrome-devtools/src/index.ts",
       "./packages/pi-codex-compact/src/index.ts",
       "./packages/pi-codex-imagegen/src/index.ts",
+      "./packages/pi-codex-search/src/index.ts",
       "./packages/pi-codex-voice/src/index.ts",
       "./packages/pi-context-management/src/index.ts",
       "./packages/pi-dotenv/src/index.ts",

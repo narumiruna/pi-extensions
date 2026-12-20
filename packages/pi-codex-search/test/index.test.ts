@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall, InMemoryCredentialStore } from "@earendil-works/pi-ai";
@@ -14,9 +14,9 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { Check } from "typebox/value";
 import { afterEach, expect, test, vi } from "vitest";
-import { search } from "./client.js";
-import { parameters } from "./commands.js";
-import codexSearch from "./index.js";
+import { search } from "../src/client.js";
+import { parameters } from "../src/commands.js";
+import codexSearch from "../src/index.js";
 
 const baseUrl = "https://chatgpt.com/backend-api";
 const provider = "openai-codex";
@@ -30,17 +30,12 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-test("Pi discovers the extension, authenticates and follows a reference in the same session", async ({
-  onTestFinished,
-}) => {
+test("Pi loads the package, authenticates and follows a reference in the same session", async ({ onTestFinished }) => {
   const cwd = await mkdtemp(join(tmpdir(), "codex-search-test-"));
   onTestFinished(() => rm(cwd, { recursive: true, force: true }));
   const agentDir = join(cwd, "agent");
   vi.stubEnv("PI_CODING_AGENT_DIR", agentDir);
   vi.stubEnv("PI_OFFLINE", "1");
-  const extensions = join(cwd, ".pi", "extensions");
-  await mkdir(extensions, { recursive: true });
-  await symlink(import.meta.dirname, join(extensions, "codex-search"), "junction");
   const results = [{ type: "text_result", ref_id: "turn0search0", url: "https://doc.rust-lang.org/" }];
   const fetch = vi
     .fn<typeof globalThis.fetch>()
@@ -68,11 +63,12 @@ test("Pi discovers the extension, authenticates and follows a reference in the s
     fauxAssistantMessage("done"),
   ]);
   const settingsManager = SettingsManager.inMemory({ cacheWarming: "off", retry: { enabled: false } });
-  settingsManager.setProjectTrusted(true);
   const resourceLoader = new DefaultResourceLoader({
     cwd,
     agentDir,
     settingsManager,
+    noExtensions: true,
+    additionalExtensionPaths: [join(import.meta.dirname, "..")],
     noSkills: true,
     noContextFiles: true,
     noPromptTemplates: true,

@@ -15,7 +15,6 @@ const query = Type.Object(
   { additionalProperties: false },
 );
 
-// Match the commands advertised by Codex's standalone web.run tool.
 export const parameters = Type.Object(
   {
     search_query: Type.Optional(Type.Array(query, { minItems: 1, maxItems: 4, description: "Search the web." })),

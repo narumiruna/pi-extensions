@@ -35,9 +35,7 @@ function accountId(token: string): string {
       const claims = JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString("utf8"));
       const id = claims?.["https://api.openai.com/auth"]?.chatgpt_account_id;
       if (typeof id === "string" && /^[\w-]{1,256}$/.test(id)) return id;
-    } catch {
-      // Never include token contents or decoder errors in a tool result.
-    }
+    } catch {}
   }
   throw new SearchError(LOGIN);
 }
@@ -51,7 +49,6 @@ function statusError(status: number) {
   return new SearchError(`Codex Search failed (HTTP ${status}).${hints[status] ?? ""}`);
 }
 
-// Some responses put the source URL only in the out-of-band results.
 function withSourceLinks(output: string, results: unknown[] = []) {
   const links = new Map<string, string>();
   for (const result of results) {
@@ -140,7 +137,6 @@ export async function search(ctx: ExtensionContext, commands: SearchCommands, ca
   }
   const timeout = AbortSignal.timeout(TIMEOUT_MS);
   const signal = cancel ? AbortSignal.any([cancel, timeout]) : timeout;
-  // Pi owns OAuth refresh and does not accept a signal on getProviderAuth.
   const aborted = Promise.withResolvers<never>();
   const onAbort = () => aborted.reject(signal.reason);
   signal.addEventListener("abort", onAbort, { once: true });
