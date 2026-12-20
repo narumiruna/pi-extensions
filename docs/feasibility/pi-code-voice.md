@@ -17,7 +17,7 @@ The initial target was WSL2 with Windows FFmpeg and Pi's default editor. The ext
 
 ## Technical approach
 
-Register `F8` with `pi.registerShortcut()` to toggle recording. Provide `/codex-voice` if the terminal intercepts the shortcut. A toggle avoids relying on key-release events. [The former Codex composer](https://github.com/openai/codex/blob/4e119a3b38e4a4decfccb003acecabc4614142b6/codex-rs/tui/src/bottom_pane/chat_composer.rs#L119-L125) had to infer when the user released the spacebar on some terminals.
+Register `F8` with `pi.registerShortcut()` to toggle recording. If the terminal intercepts the shortcut, run `/codex-voice` and select **Start Recording**. The menu also provides **Settings** without starting the microphone. A toggle avoids relying on key-release events. [The former Codex composer](https://github.com/openai/codex/blob/4e119a3b38e4a4decfccb003acecabc4614142b6/codex-rs/tui/src/bottom_pane/chat_composer.rs#L119-L125) had to infer when the user released the spacebar on some terminals.
 
 Start FFmpeg only on request. Windows and WSL2 use `ffmpeg.exe` with DirectShow. macOS uses `ffmpeg` with AVFoundation. The video and audio lists have separate indexes, so parse only the audio section and request audio alone with `-i :<index>`. On macOS, check the input at two points:
 
@@ -59,7 +59,7 @@ This repository's [image client](../../packages/pi-codex-imagegen/src/image-clie
 
 ## Recommendation and next steps
 
-1. **Check local capture before uploading.** Follow the [package setup](../../packages/pi-codex-voice/README.md#-install). With microphone permission, start with `/codex-voice` or F8 (Fn + F8 on some Macs). Speak and check the meter and timer. Press Esc, not Enter. Confirm that the microphone indicator turns off, the draft stays unchanged, and you can record again.
+1. **Check local capture before uploading.** Follow the [package setup](../../packages/pi-codex-voice/README.md#-install). With microphone permission, choose **Start Recording** from `/codex-voice` or press F8 (Fn + F8 on some Macs). Speak and check the meter and timer. Press Esc, not Enter. Confirm that the microphone indicator turns off, the draft stays unchanged, and you can record again.
 2. **Check macOS input changes without uploading.** With permission to use two local inputs, start a fresh session and press F8. While the menu is open, disconnect the selected input so the list changes and at least one other input remains. Confirm the old option. Verify that the updated menu appears and no recording starts. Choose the remaining input, wait for **● REC**, and press Esc. Check that the microphone indicator turns off and the editor stays unchanged.
 3. **Check recognition and the editor.** Only with the account holder's permission to upload audio and potentially consume quota, place the cursor inside a draft, dictate `請修正 parseConfig 的錯誤`, and press F8 or Enter to transcribe. Check the Chinese wording and identifier separately. Confirm that Pi inserts the text once, preserves surrounding text, and does not submit the prompt. In a separate authorized test, switch sessions during transcription and check that no text appears in the new session. Do not log credentials, audio, or response bodies.
 4. **Try Post-processing separately.** Only with permission to send text and optional conversation context to the selected provider, follow the trial below.

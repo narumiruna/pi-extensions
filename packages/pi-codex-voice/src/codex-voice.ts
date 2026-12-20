@@ -63,7 +63,7 @@ export default function codexVoice(pi: ExtensionAPI) {
   });
 
   async function run(ctx: ExtensionContext, action: (controller: AbortController) => Promise<void>) {
-    if (ctx.mode !== "tui") {
+    if (ctx.mode !== "tui" || !ctx.hasUI) {
       notify(ctx, "Codex Voice requires the interactive terminal.", "warning");
       return;
     }
@@ -86,54 +86,53 @@ export default function codexVoice(pi: ExtensionAPI) {
     }
   }
 
-  function start(ctx: ExtensionContext) {
-    return run(ctx, async (controller) => {
-      const { signal } = controller;
-      const processText = processor(ctx, settings);
-      checkLogin(ctx.modelRegistry);
-      const device = await microphones.chooseMicrophone(ctx, signal);
-      if (!device || signal.aborted) return;
-      const result = await dictate(ctx, device, controller, processText);
-      if (!result || signal.aborted) return;
-      if ("error" in result) throw result.error;
-      ctx.ui.pasteToEditor(result.text);
-      if (result.fallback && !signal.aborted) {
-        notify(ctx, "Post-processing failed or timed out. Inserted the original transcript.", "warning");
-      }
-    });
+  async function start(ctx: ExtensionContext, controller: AbortController) {
+    const { signal } = controller;
+    const processText = processor(ctx, settings);
+    checkLogin(ctx.modelRegistry);
+    const device = await microphones.chooseMicrophone(ctx, signal);
+    if (!device || signal.aborted) return;
+    const result = await dictate(ctx, device, controller, processText);
+    if (!result || signal.aborted) return;
+    if ("error" in result) throw result.error;
+    ctx.ui.pasteToEditor(result.text);
+    if (result.fallback && !signal.aborted) {
+      notify(ctx, "Post-processing failed or timed out. Inserted the original transcript.", "warning");
+    }
   }
 
-  const description = "Codex Voice: dictate into the editor (F8 to record, Esc to cancel)";
   pi.registerShortcut("f8", {
-    description,
+    description: "Codex Voice: dictate into the editor (F8 to record, Esc to cancel)",
     handler: (ctx) => {
-      if (!repeated) return start(ctx);
+      if (!repeated) return run(ctx, (controller) => start(ctx, controller));
     },
   });
   pi.registerCommand("codex-voice", {
-    description: `${description} or open settings`,
+    description: "Open the Codex Voice menu to record or change settings",
     getArgumentCompletions: (prefix) =>
       "settings".startsWith(prefix) ? [{ value: "settings", label: "settings" }] : null,
     handler: async (args, ctx) => {
       const route = args.trim();
-      if (!route) return start(ctx);
-      if (route !== "settings") {
+      if (route && route !== "settings") {
         notify(ctx, "Use /codex-voice or /codex-voice settings.", "warning");
         return;
       }
-      return run(ctx, async ({ signal }) => {
-        const { showVoiceSettings } = await import("./ui/settings-screen.js");
+      return run(ctx, async (controller) => {
+        const { signal } = controller;
+        const save = async (next: VoiceSettings) => {
+          signal.throwIfAborted();
+          await store.save(next);
+          if (!signal.aborted) settings = next;
+        };
+        if (route === "settings") {
+          const { showVoiceSettings } = await import("./ui/settings-screen.js");
+          if (!signal.aborted) await showVoiceSettings(ctx, settings, save, signal);
+          return;
+        }
+        const { showVoiceMenu } = await import("./ui/menu.js");
         if (signal.aborted) return;
-        await showVoiceSettings(
-          ctx,
-          settings,
-          async (next) => {
-            signal.throwIfAborted();
-            await store.save(next);
-            if (!signal.aborted) settings = next;
-          },
-          signal,
-        );
+        const record = await showVoiceMenu(ctx, () => settings, save, signal);
+        if (record && !signal.aborted) await start(ctx, controller);
       });
     },
   });

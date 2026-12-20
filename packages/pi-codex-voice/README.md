@@ -47,16 +47,18 @@ If you used the project-local prototype in `.pi/extensions/codex-voice`, load th
 
 ## 💬 Commands
 
-Both commands require Pi's interactive terminal.
+In Pi's interactive terminal, run `/codex-voice` to see the Post-processing state and configured model. The menu has two actions:
 
-- `/codex-voice` starts recording, just like **F8**.
-- `/codex-voice settings` opens Post-processing settings without starting the microphone or requiring a login.
+- **Start Recording** starts dictation. Press **F8** in the editor to skip the menu.
+- **Settings** opens the same screen as `/codex-voice settings`.
+
+You can open both screens without signing in or using the microphone. Press **Esc** to return from Settings to the menu, then **Esc** again to close it. If you opened Settings directly, **Esc** returns to the editor.
 
 ## ⚙️ Settings
 
 **Post-processing is off by default.** To try it, run `/codex-voice settings`, choose a model, review the context and prompt, then turn on **Post-processing**. Confirm which provider will receive the text. Your main chat model and thinking level do not change.
 
-Use the arrow keys to move and **Enter** or **Space** to change a setting. Changes save immediately for the next recording. **Esc** closes the screen without undoing saved changes.
+Use the arrow keys to move and **Enter** or **Space** to change a setting. Changes save immediately for the next recording. **Esc** does not undo saved changes.
 
 | Setting | JSON field | Default and behavior |
 | --- | --- | --- |

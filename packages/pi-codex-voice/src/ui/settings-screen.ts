@@ -18,6 +18,7 @@ import {
   type CustomInteractionComponent,
   type CustomInteractionContext,
   createFramedSettingsMouseRouter,
+  formatInteractionHints,
   HorizontalRule,
   renderBoundedFrameLayout,
   runCustomInteraction,
@@ -79,7 +80,7 @@ function framed<T>(
     handleInput(data) {
       if (signal.aborted || isKeyRelease(data)) return;
       mouse.clear();
-      if (matchesKey(data, "ctrl+c") || keybindings.matches(data, "tui.select.cancel")) complete(undefined);
+      if (matchesKey(data, "ctrl+c") || (editor && keybindings.matches(data, "tui.select.cancel"))) complete(undefined);
       else control.handleInput(data);
       if (!signal.aborted) tui.requestRender();
     },
@@ -98,6 +99,7 @@ function settingsList(
   levels: ModelThinkingLevel[],
   selected: Field,
   signal: AbortSignal,
+  source: "menu" | "command",
 ) {
   const items: (SettingItem & { id: Field })[] = [
     {
@@ -136,11 +138,17 @@ function settingsList(
       description: "Edit the instructions sent with each transcript.",
     },
   ];
-  return runCustomInteraction<Change | undefined>(ctx, {
+  return runCustomInteraction<Change | "back" | undefined>(ctx, {
     signal,
     blocked: { kind: "question", message: "Codex Voice settings" },
     create: (ui) => {
-      const { theme, complete } = ui;
+      const { theme, complete, keybindings } = ui;
+      const cancel = keybindings.getKeys("tui.select.cancel");
+      const hint = formatInteractionHints(keybindings, [
+        { bindings: ["tui.select.confirm"], keys: ["space"], label: "change" },
+        { keys: source === "menu" ? cancel : [], excludeKeys: ["ctrl+c"], label: "back" },
+        { keys: source === "menu" ? ["ctrl+c"] : [...cancel, "ctrl+c"], label: "close" },
+      ]);
       const list = new SettingsList(
         items,
         items.length,
@@ -152,10 +160,10 @@ function settingsList(
           get cursor() {
             return theme.fg("accent", "→ ");
           },
-          hint: (text) => theme.fg("dim", text.replace("to cancel", "to close")),
+          hint: () => theme.fg("dim", `  ${hint}`),
         },
         (id, value) => complete({ id: id as Field, value }),
-        () => complete(undefined),
+        () => complete("back"),
       );
       list.selectItem(selected);
       return framed(ui, list);
@@ -176,7 +184,8 @@ export async function showVoiceSettings(
   initial: VoiceSettings,
   save: (settings: VoiceSettings) => Promise<void>,
   signal: AbortSignal,
-): Promise<void> {
+  source: "menu" | "command" = "command",
+): Promise<"back" | undefined> {
   if (signal.aborted || ctx.mode !== "tui" || !ctx.hasUI) return;
   let settings = initial;
   let selected: Field = "enabled";
@@ -191,8 +200,9 @@ export async function showVoiceSettings(
     const models = availableModels(ctx);
     const currentModel = models.find((model) => modelRef(model) === settings.model);
     const levels = currentModel ? getSupportedThinkingLevels(currentModel) : [];
-    const action = await settingsList(ctx, settings, levels, selected, signal);
+    const action = await settingsList(ctx, settings, levels, selected, signal, source);
     if (signal.aborted || action.kind !== "completed" || !action.value) return;
+    if (action.value === "back") return "back";
     const { id, value } = action.value;
     selected = id;
     const next = { ...settings };

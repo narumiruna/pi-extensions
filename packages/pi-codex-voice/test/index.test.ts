@@ -1,9 +1,10 @@
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import { setImmediate as nextTurn } from "node:timers/promises";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { type ExtensionAPI, type ExtensionContext, initTheme } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
-import { afterEach, expect, test, vi } from "vitest";
+import { createTuiHarness } from "@narumitw/pi-tui-kit/testing";
+import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import codexVoice from "../src/index.js";
 import { createSettingsStore, DEFAULT_SETTINGS, type VoiceSettings } from "../src/settings.js";
 import { showVoiceSettings } from "../src/ui/settings-screen.js";
@@ -18,7 +19,9 @@ vi.mock("../src/settings.js", async (original) => ({
   ...(await original<typeof import("../src/settings.js")>()),
   createSettingsStore: vi.fn(),
 }));
-vi.mock("../src/ui/settings-screen.js", () => ({ showVoiceSettings: vi.fn() }));
+vi.mock("../src/ui/settings-screen.js", { spy: true });
+
+beforeAll(() => initTheme("dark", false));
 
 const hostPlatform = process.platform;
 const platforms = ["win32", "darwin"] as const;
@@ -81,22 +84,24 @@ async function setup(platform: NodeJS.Platform = "win32", values: Partial<VoiceS
     getProviderAuth: vi.fn(async () => ({ auth: { apiKey } })),
   };
   let overlay: { handleInput(data: string): void; render(width: number): string[]; dispose(): void };
+  const tui = createTuiHarness();
   const unsubscribe = vi.fn();
   const ui = {
+    confirm: vi.fn(async () => true),
     onTerminalInput: vi.fn<ExtensionContext["ui"]["onTerminalInput"]>(() => unsubscribe),
     notify: vi.fn(),
     pasteToEditor: vi.fn(),
     select: vi.fn(async (_title: string, options: string[]): Promise<string | undefined> => options[0]),
-    custom: vi.fn(
-      (factory) =>
-        new Promise((resolve) => {
-          const plain = (_color: string, s: string) => s;
-          overlay = factory({ requestRender() {} }, { fg: plain, bg: plain }, {}, (result: unknown) => {
-            overlay.dispose();
-            resolve(result);
-          });
-        }),
-    ),
+    custom: vi.fn((factory, options) => {
+      if (!options?.overlay) return tui.custom(factory, options);
+      return new Promise((resolve) => {
+        const plain = (_color: string, s: string) => s;
+        overlay = factory({ requestRender() {} }, { fg: plain, bg: plain }, {}, (result: unknown) => {
+          overlay.dispose();
+          resolve(result);
+        });
+      });
+    }),
   };
   const sessionManager = {
     getBranch: vi.fn(() => [
@@ -134,6 +139,7 @@ async function setup(platform: NodeJS.Platform = "win32", values: Partial<VoiceS
     ctx,
     registry,
     ui,
+    tui,
     child,
     fetch,
     recording,
@@ -159,9 +165,102 @@ test("/codex-voice completes only settings and rejects unknown or trailing input
   expect(execFile).not.toHaveBeenCalled();
 });
 
-test("the bare command still records and does not read conversation or select a side model by default", async () => {
-  const { command, recording, ui, registry, ctx, child, fetch } = await setup();
-  const { finished, overlay } = await recording(undefined, command);
+test("/codex-voice shows two actions without login, device discovery or reading the conversation", async () => {
+  const { command, start, tui, registry, ctx, ui, fetch } = await setup();
+  registry.isUsingOAuth = vi.fn(() => false);
+  const finished = command();
+  await tui.waitForOpen();
+  for (const [width, rows] of [
+    [110, 32],
+    [50, 16],
+  ]) {
+    const frame = tui.resize({ width, rows });
+    expect(frame.every((line) => visibleWidth(line) <= width)).toBe(true);
+    const text = frame.join("\n");
+    expect(text).toContain("Codex Voice");
+    expect(text).toContain("Post-processing: Off");
+    expect(text).toContain(`Model: ${DEFAULT_SETTINGS.model}`);
+    expect(text).toMatch(/→ Start Recording\s+F8 in editor\s+Settings/);
+    expect(text).not.toMatch(/Status|Help/);
+  }
+  await start();
+  await command("settings");
+  expect(showVoiceSettings).not.toHaveBeenCalled();
+  tui.press("tui.select.cancel");
+  await finished;
+  expect(registry.isUsingOAuth).not.toHaveBeenCalled();
+  expect(registry.getAvailable).not.toHaveBeenCalled();
+  expect(ctx.sessionManager.getBranch).not.toHaveBeenCalled();
+  expect(execFile).not.toHaveBeenCalled();
+  expect(spawn).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
+  expect(ui.notify).not.toHaveBeenCalled();
+  expect(ui.pasteToEditor).not.toHaveBeenCalled();
+});
+
+test("Esc returns to the refreshed menu from Settings and to the editor from /codex-voice settings", async () => {
+  const { command, tui, registry, store, ui } = await setup();
+  registry.isUsingOAuth = () => false;
+  const menu = command();
+  await tui.waitForOpen();
+  tui.press("tui.select.down");
+  tui.press("tui.select.confirm");
+  await tui.waitForOpen();
+  expect(tui.render().join("\n")).toContain("esc back");
+  tui.press("tui.select.confirm");
+  await tui.waitForOpen();
+  expect(store.save).toHaveBeenCalledExactlyOnceWith({ ...DEFAULT_SETTINGS, enabled: true });
+  tui.press("tui.select.cancel");
+  await tui.waitForOpen();
+  expect(tui.render().join("\n")).toMatch(/Post-processing: On[\s\S]*→ Settings/);
+  tui.press("tui.select.cancel");
+  await menu;
+  const direct = command("settings");
+  await tui.waitForOpen();
+  expect(tui.render().join("\n")).toMatch(/Codex Voice Settings[\s\S]*→ Post-processing\s+On[\s\S]*esc\/ctrl\+c close/);
+  tui.press("tui.select.cancel");
+  await direct;
+  expect(tui.isOpen).toBe(false);
+  expect(execFile).not.toHaveBeenCalled();
+  expect(ui.notify).not.toHaveBeenCalled();
+});
+
+test.each(["Ctrl+C", "disposal", "shutdown"])("%s in Settings does not reopen the menu", async (exit) => {
+  const { command, tui, shutdown, ui } = await setup();
+  const finished = command();
+  await tui.waitForOpen();
+  tui.press("tui.select.down");
+  tui.press("tui.select.confirm");
+  await tui.waitForOpen();
+  if (exit === "shutdown") await shutdown();
+  else if (exit === "disposal") tui.dispose();
+  else tui.press("ctrl+c");
+  await finished;
+  expect(tui.isOpen).toBe(false);
+  expect(tui.openCount).toBe(2);
+  expect(execFile).not.toHaveBeenCalled();
+  expect(ui.notify).not.toHaveBeenCalled();
+});
+
+test("shutdown while confirming Start Recording cannot start the microphone in a replacement session", async () => {
+  const { command, tui, shutdown, sessionStart, ui } = await setup();
+  const finished = command();
+  await tui.waitForOpen();
+  tui.press("tui.select.confirm");
+  await shutdown();
+  await sessionStart();
+  await finished;
+  expect(execFile).not.toHaveBeenCalled();
+  expect(ui.notify).not.toHaveBeenCalled();
+});
+
+test("Start Recording records once and does not read conversation or select a side model by default", async () => {
+  const { command, recording, tui, ui, registry, ctx, child, fetch } = await setup();
+  const pending = recording(undefined, command);
+  await tui.waitForOpen();
+  tui.press("tui.select.confirm");
+  const { finished, overlay } = await pending;
+  expect(tui.isOpen).toBe(false);
   await command("settings");
   expect(showVoiceSettings).not.toHaveBeenCalled();
   overlay.handleInput(f8);
@@ -236,12 +335,14 @@ test("shutdown waits for an accepted save and rejects late changes from the prev
 test.each([false, true])(
   "/codex-voice rechecks a replaced macOS input before recording (confirm replacement: %s)",
   async (confirm) => {
-    const { command, ui, registry, fetch, child, shutdown } = await setup("darwin");
+    const { command, tui, ui, registry, fetch, child, shutdown } = await setup("darwin");
     const first = Promise.withResolvers<string>();
     const retry = Promise.withResolvers<string | undefined>();
     ui.select.mockReturnValueOnce(first.promise).mockReturnValueOnce(retry.promise);
     listMacOnce("[0] A");
     const finished = command();
+    await tui.waitForOpen();
+    tui.press("tui.select.confirm");
     await nextTurn();
     expect(ui.select.mock.calls[0][1]).toEqual(["[0] A"]);
     expect(execFile).toHaveBeenCalledOnce();
@@ -724,15 +825,17 @@ test.each(platforms)("shutdown cancels the request and ignores a late transcript
   expect(ui.notify).not.toHaveBeenCalled();
 });
 
-test.each(["rpc", "print", "json"])("does not open a microphone or settings screen in %s mode", async (mode) => {
+test.each(["rpc", "print", "json"])("does not open a microphone, menu or settings screen in %s mode", async (mode) => {
   const { ctx, start, command, ui } = await setup();
   ctx.mode = mode;
   ctx.hasUI = mode === "rpc";
   await start();
+  await command();
   await command("settings");
   expect(execFile).not.toHaveBeenCalled();
+  expect(ui.custom).not.toHaveBeenCalled();
   expect(showVoiceSettings).not.toHaveBeenCalled();
-  expect(ui.notify).toHaveBeenCalledTimes(mode === "rpc" ? 2 : 0);
+  expect(ui.notify).toHaveBeenCalledTimes(mode === "rpc" ? 3 : 0);
 });
 
 test.each(["unavailable", "empty", "truncated", "control characters", "provider error"])(
