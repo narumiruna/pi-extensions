@@ -86,6 +86,10 @@ To use a different structure from the [default Markdown template](./templates/pl
 
 ### Questions and review
 
+Above the TUI editor, the Plan widget shows the editing limit, questionnaire status, and available actions. While planning, it also lists allowed tools. A suffix such as `+3` means three more names did not fit. Click the widget to collapse or expand it.
+
+If the [Plan pane](./docs/settings.md#plan-pane) cannot show the whole plan, a scrollbar and a row range show your reading position. For example, `1–10 / 23` means the first 10 of 23 displayed rows are visible.
+
 In the TUI, use Ctrl+Shift+S (default) while idle or in a questionnaire to switch between questionnaires and free discussion. If the terminal cannot send the shortcut or another binding takes priority, open `/plan` while idle.
 **Switching out of a questionnaire discards unfinished answers and notes.** See [interaction switching](./docs/command-workflows.md#questionnaires-and-free-discussion) for RPC and recovery.
 

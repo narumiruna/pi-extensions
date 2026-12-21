@@ -160,6 +160,56 @@ test.each(["regular", "fullscreen"] as const)(
   },
 );
 
+test.each(["regular", "fullscreen"] as const)(
+  "%s floating track and bottom border count wrapped Markdown rows",
+  async (mode) => {
+    const f = fixture(mode);
+    try {
+      f.host.resize(178, 48);
+      const rows = Array.from({ length: 23 }, (_, index) => `Row ${index + 1}`);
+      f.draft(rows.join("\n"));
+      await f.mounted();
+      assert.match(f.frame(), /Row 1 +┃│/u);
+      assert.match(f.frame(), /1–10 \/ 23 ─╯/u);
+      f.host.send(F10);
+      f.host.send(PAGE_DOWN);
+      assert.match(f.frame(), /10–19 \/ 23 ─╯/u);
+      f.host.send(PAGE_DOWN);
+      assert.match(f.frame(), /Row 23 +┃│/u);
+      assert.match(f.frame(), /14–23 \/ 23 ─╯/u);
+      f.host.send(PAGE_UP);
+      assert.match(f.frame(), /5–14 \/ 23 ─╯/u);
+      f.host.send("\x1b");
+      assert.equal(f.host.host.getFocusedComponent(), f.host.editor);
+      f.draft(rows.slice(0, 10).join("\n"));
+      assert.match(f.frame(), /Row 10/u);
+      assert.doesNotMatch(f.frame(), /┃|–\d+ \/ /u);
+    } finally {
+      f.close();
+    }
+  },
+);
+
+test("a minimum floating frame wraps at the track without hiding a wide character or the adjustment key", async () => {
+  const f = fixture("fullscreen");
+  try {
+    f.host.resize(28, 10);
+    const exact = `${"界".repeat(13)}\na\nb\nc`;
+    f.pane.update(f.ctx, "floating", exact);
+    await f.mounted();
+    assert.match(f.frame(), /│界{13}│/u);
+    assert.doesNotMatch(f.frame(), /┃|–\d+ \/ /u);
+    f.pane.update(f.ctx, "floating", `${exact}\nd`);
+    const frame = f.frame();
+    assert.match(frame, /Plan · Ready · F10 /u);
+    assert.match(frame, /│界{12} ┃│\n│界 +┃│/u);
+    assert.match(frame, /1–4 \/ 6 ─╯/u);
+    assert.ok(f.host.render().every((row) => visibleWidth(row) <= 28));
+  } finally {
+    f.close();
+  }
+});
+
 test("arrow adjustments leave four rows free and do not carry geometry into the next workflow", async () => {
   const f = fixture("fullscreen");
   try {
@@ -229,7 +279,9 @@ test("fullscreen drag and wheel never focus; refresh clamps and F4 keeps bounds 
     const resized = handle.getBounds();
     assert.deepEqual(resized, { ...moved, width: before.width - 2, height: before.height + 1 });
     const history = f.host.transcript.scrollTop;
+    assert.match(f.frame(), /1–10 \/ 59 ─╯/u);
     mouse(65, before.col + 2, before.row + 2);
+    assert.match(f.frame(), /2–11 \/ 59 ─╯/u);
     assert.doesNotMatch(f.frame(), /DraftLine00|\u202e/u);
     assert.equal(f.host.transcript.scrollTop, history);
     assert.equal(f.host.host.getFocusedComponent(), f.host.editor);
@@ -238,6 +290,7 @@ test("fullscreen drag and wheel never focus; refresh clamps and F4 keeps bounds 
     assert.match(f.frame(), /UpdatedLine/u);
     f.draft("# Short revision 界");
     assert.match(f.frame(), /Short revision 界/u);
+    assert.doesNotMatch(f.frame(), /┃|–\d+ \/ /u);
     f.draft();
     mouse(65, before.col + 2, before.row + 2);
     assert.doesNotMatch(f.frame(), /DraftLine00/u);
@@ -253,6 +306,7 @@ test("fullscreen drag and wheel never focus; refresh clamps and F4 keeps bounds 
     assert.deepEqual(f.host.overlays[1].getBounds(), resized);
     assert.equal(f.pane.showsCompletedPlan(f.ctx.sessionManager, lineText), true);
     assert.match(f.frame(), /DraftLine00/u);
+    assert.match(f.frame(), /1–10 \/ 59 ─╯/u);
     const revision = `# New heading\n\n${lineText}`;
     f.pane.update(f.ctx, "floating", revision);
     assert.deepEqual(f.host.overlays[1].getBounds(), resized);

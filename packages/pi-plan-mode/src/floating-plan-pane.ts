@@ -1,15 +1,14 @@
-import { type ExtensionContext, getMarkdownTheme } from "@earendil-works/pi-coding-agent";
-import {
-  type Component,
-  Markdown,
-  matchesKey,
-  type OverlayHandle,
-  type TUI,
-  type TuiMainScreen,
-} from "@earendil-works/pi-tui";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { type Component, matchesKey, type OverlayHandle, type TUI, type TuiMainScreen } from "@earendil-works/pi-tui";
 import { isMountedComponent } from "@narumitw/pi-tui-kit/floating-focus";
-import { type FloatingBounds, FloatingFrame, matchFloatingAdjustment } from "@narumitw/pi-tui-kit/floating-frame";
+import {
+  type FloatingBounds,
+  FloatingFrame,
+  type FloatingScrollMetrics,
+  matchFloatingAdjustment,
+} from "@narumitw/pi-tui-kit/floating-frame";
 import { createInteractionInputGuard } from "./interaction-coordinator.js";
+import { PaneMarkdown, paneRange } from "./pane-markdown.js";
 import type { PaneDocument } from "./plan-pane.js";
 import { floatingAdjustmentKey } from "./plan-pane-shortcut.js";
 
@@ -65,7 +64,7 @@ export function createFloatingPlanPane(
   let renderer: readonly Component[] | undefined;
   let mountFocus: Component | null | undefined;
   let returnFocus: Component | undefined;
-  let markdown: Markdown | undefined;
+  let markdown: PaneMarkdown | undefined;
   let closed = false;
   let opened = false;
   let painted: PaneDocument | undefined;
@@ -127,18 +126,20 @@ export function createFloatingPlanPane(
             adjustmentKey = () =>
               floatingAdjustmentKey(keybindings.getResolvedBindings(), tui.mode, planModeShortcut());
             const permitsInput = createInteractionInputGuard(true);
-            const readMarkdown = (columns: number) => {
-              markdown ??= new Markdown(document.text, 0, 0, getMarkdownTheme());
-              return markdown.render(columns);
+            let metrics: FloatingScrollMetrics | undefined;
+            const layout = (columns: number, rows: number) => {
+              markdown ??= new PaneMarkdown(document.text);
+              return markdown.measure(columns, rows);
             };
             const scrollBy = (delta: number) => {
               const { columns, rows } = window.viewport;
-              const next = Math.min(Math.max(0, readMarkdown(columns).length - rows), Math.max(0, top + delta));
+              const next = Math.min(Math.max(0, layout(columns, rows).lines.length - rows), Math.max(0, top + delta));
               if (next === top) return false;
               top = next;
               return true;
             };
-            const window = new FloatingFrame({
+            const border = (text: string): string => theme.fg(window.focused ? "border" : "borderMuted", text);
+            const window: FloatingFrame = new FloatingFrame({
               getTerminalSize: () => ({ columns: tui.terminal.columns, rows: tui.terminal.rows - MAIN_INPUT_ROWS }),
               initialBounds: ({ columns, rows }) => {
                 if (reading.bounds) return reading.bounds;
@@ -151,7 +152,9 @@ export function createFloatingPlanPane(
                 if (fits(tui.terminal.columns, tui.terminal.rows)) bounds = window.bounds;
                 tui.requestRender();
               },
-              styleBorder: (text) => theme.fg(window.focused ? "border" : "borderMuted", text),
+              styleBorder: border,
+              styleScrollbarTrack: (text) => theme.fg("scrollbarTrack", text),
+              styleScrollbarThumb: (text) => theme.fg("scrollbarThumb", text),
               styleTitle: (text) => text,
               title(columns) {
                 const title = document.completed ? "Plan · Ready" : "Plan draft";
@@ -159,7 +162,9 @@ export function createFloatingPlanPane(
                 const editor = mainEditor(tui);
                 const key = !window.focused && editor && canAdjustFrom(editor) ? adjustmentKey?.() : undefined;
                 const hint = window.focused ? "Adjust" : key ? `${key.toUpperCase()} adjust` : "";
-                return hint && columns >= title.length + hint.length + 4
+                if (key && columns < title.length + hint.length + 5)
+                  return `${heading}${theme.fg("muted", ` · ${key.toUpperCase()}`)}`;
+                return hint && columns >= title.length + hint.length + 5
                   ? `${heading}${theme.fg("muted", ` · ${hint}`)}`
                   : heading;
               },
@@ -180,8 +185,11 @@ export function createFloatingPlanPane(
               },
               body: {
                 render({ columns, rows }) {
-                  const lines = readMarkdown(columns);
+                  const { lines, overflow } = layout(columns, rows);
                   top = Math.min(top, Math.max(0, lines.length - rows));
+                  metrics = overflow
+                    ? { trackRow: 0, trackRows: rows, offset: top, total: lines.length, viewport: rows }
+                    : undefined;
                   if (painted !== document) {
                     painted = document;
                     bounds ??= window.bounds;
@@ -191,8 +199,10 @@ export function createFloatingPlanPane(
                   }
                   return lines.slice(top, top + rows);
                 },
+                scrollMetrics: () => metrics,
                 invalidate() {
                   markdown = undefined;
+                  metrics = undefined;
                 },
                 handleInput(data) {
                   if (!isCurrent() || !permitsInput(data) || !handle?.isFocused()) return;
@@ -226,7 +236,13 @@ export function createFloatingPlanPane(
                 window.focused = value;
               },
               render(width) {
-                return window.render(width);
+                const lines = window.render(width);
+                if (!metrics || lines.length < 3) return lines;
+                const range = paneRange(metrics.offset, metrics.viewport, metrics.total, width - 5);
+                if (!range) return lines;
+                const left = border(`╰${"─".repeat(width - 5 - range.length)}`);
+                const bottom = left + theme.fg("muted", ` ${range} `) + border("─╯");
+                return [...lines.slice(0, -1), bottom];
               },
               invalidate() {
                 window.invalidate();

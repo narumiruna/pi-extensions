@@ -1,13 +1,6 @@
-import { type ExtensionContext, getMarkdownTheme, type Theme } from "@earendil-works/pi-coding-agent";
+import type { ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import * as tuiCore from "@earendil-works/pi-tui";
-import {
-  type Component,
-  Markdown,
-  type ScrollView,
-  type TUI,
-  type TuiMouseEvent,
-  truncateToWidth,
-} from "@earendil-works/pi-tui";
+import { type Component, type ScrollView, type TUI, type TuiMouseEvent, truncateToWidth } from "@earendil-works/pi-tui";
 import { sanitizeTerminalDocument } from "@narumitw/pi-tui-kit/terminal-document";
 import type { FloatingAdjustment, FloatingPlanPane, FloatingReadingPosition } from "./floating-plan-pane.js";
 import {
@@ -15,7 +8,9 @@ import {
   type MountedPlanLayout,
   mountFullscreenPlanLayout,
   type PlanPaneSide,
+  type SplitPane,
 } from "./fullscreen-plan-layout.js";
+import { PaneMarkdown, paneRange } from "./pane-markdown.js";
 import type { DraftPreview } from "./plan-draft.js";
 import { DEFAULT_PLAN_PANE_WIDTH_RATIO, type PlanPanePlacement } from "./settings.js";
 
@@ -273,7 +268,7 @@ class PlanPaneWidget implements Component {
     private readonly onResize: (ratio: number) => void,
   ) {
     this.body = new PlanPaneBody(theme, document);
-    this.scroll = createPaneScrollView(this.body, {
+    this.scroll = createPaneScrollView(tui, this.body, {
       overscroll: "contain",
       scrollbar: "always",
       scrollbarTrackStyle: (text) => theme.fg("scrollbarTrack", text),
@@ -363,7 +358,7 @@ class PlanPaneWidget implements Component {
         this.tui,
         renderer,
         this.side,
-        this.scroll,
+        createSplitPane(this.scroll, this.body, this.theme),
         this.theme,
         this.widthRatio,
         this.onResize,
@@ -384,8 +379,13 @@ class PlanPaneWidget implements Component {
   }
 }
 
-function createPaneScrollView(...args: ConstructorParameters<typeof tuiCore.ScrollView>): ScrollView {
-  const scroll = new tuiCore.ScrollView(...args);
+function createPaneScrollView(tui: TUI, ...args: ConstructorParameters<typeof tuiCore.ScrollView>): ScrollView {
+  const requestPaneAndFooterRender = () => tui.requestRender();
+  const scroll = new (class extends tuiCore.ScrollView {
+    override updateLayout(contentHeight: number, viewportHeight: number) {
+      super.updateLayout(contentHeight, viewportHeight, requestPaneAndFooterRender);
+    }
+  })(...args);
   scroll.handleMouse = (event: TuiMouseEvent) => {
     if (event.type !== "wheel") return;
     scroll.scrollBy(event.wheelDelta ?? 0);
@@ -404,8 +404,44 @@ function createPaneScrollView(...args: ConstructorParameters<typeof tuiCore.Scro
   return scroll;
 }
 
+const SPLIT_TITLE_ROWS = 2;
+
+function createSplitPane(scroll: ScrollView, body: PlanPaneBody, theme: Theme): SplitPane {
+  if (
+    typeof tuiCore.VStack !== "function" ||
+    typeof scroll.setScrollbar !== "function" ||
+    !("viewportHeight" in scroll)
+  )
+    return { component: scroll };
+
+  let total = 0;
+  const footer: Component = {
+    render(width) {
+      const range = paneRange(scroll.scrollTop - SPLIT_TITLE_ROWS, scroll.viewportHeight, total, width);
+      return [theme.fg("muted", range.padStart(width))];
+    },
+    invalidate() {},
+    handleMouse(event) {
+      if (event.type !== "wheel") return;
+      scroll.scrollBy(event.wheelDelta ?? 0);
+      return { handled: true, render: false };
+    },
+  };
+  return {
+    component: new tuiCore.VStack([
+      { component: scroll, basis: 0, grow: 1, minSize: 1 },
+      { component: footer, basis: 1, shrink: 0, visible: () => scroll.scrollbar === "always" },
+    ]),
+    prepare(width, height) {
+      const layout = body.markdown.measure(width, height - SPLIT_TITLE_ROWS);
+      total = layout.lines.length;
+      scroll.setScrollbar(layout.overflow ? "always" : "hidden");
+    },
+  };
+}
+
 class PlanPaneBody implements Component {
-  private markdown: Markdown | undefined;
+  private content: PaneMarkdown | undefined;
   private width: number | undefined;
   private lines: string[] = [];
 
@@ -420,16 +456,20 @@ class PlanPaneBody implements Component {
   }
 
   invalidate() {
-    this.markdown = undefined;
+    this.content = undefined;
     this.width = undefined;
     this.lines = [];
+  }
+
+  get markdown() {
+    this.content ??= new PaneMarkdown(this.document.text);
+    return this.content;
   }
 
   render(width: number): readonly string[] {
     if (width < 1) return [];
     if (this.width === width) return this.lines;
     const title = this.theme.bold(this.theme.fg("accent", this.document.completed ? "Plan · Ready" : "Plan draft"));
-    this.markdown ??= new Markdown(this.document.text, 0, 0, getMarkdownTheme());
     this.width = width;
     this.lines = [title, "", ...this.markdown.render(width)].map((line) => truncateToWidth(line, width));
     return this.lines;

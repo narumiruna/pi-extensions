@@ -2526,7 +2526,13 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
   }
 
   function updateUi(ctx: ExtensionContext) {
-    updatePlanModeUi(ctx, state, formatToolSummary, interaction.shortcutKey(ctx), widgetState, managedDraft(ctx));
+    updatePlanModeUi(ctx, state, {
+      toolNames: planModePolicyToolNames,
+      toolSummary: formatToolSummary,
+      interactionShortcut: interaction.shortcutKey(ctx),
+      widgetState,
+      managedDraft: managedDraft(ctx) && draft.path() !== undefined,
+    });
     updatePlanPane(ctx);
   }
 

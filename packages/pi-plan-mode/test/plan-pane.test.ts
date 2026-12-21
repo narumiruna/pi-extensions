@@ -279,6 +279,59 @@ test.each([
   }
 });
 
+test.each(["left", "right"] as const)(
+  "%s indicators follow native scrolling without consuming short-plan space",
+  async (side) => {
+    const f = setup();
+    try {
+      const column = side === "left" ? 4 : 90;
+      const history = f.transcript.scrollTop;
+      const rows = Array.from({ length: 23 }, (_, i) => `Row ${i + 1}`);
+      const exact = [`${"界".repeat(24)}XY`, ...rows.slice(1, 16)].join("\n");
+      const short = await f.set(side, exact);
+      assert.match(short[2] ?? "", /界XY/u);
+      assert.match(short.at(-1) ?? "", /Row 16/u);
+      assert.doesNotMatch(short.join("\n"), /┃|–\d+ \/ /u);
+      const overflow = await f.set(side, rows.join("\n"));
+      assert.match(overflow[0] ?? "", /┃/u);
+      assert.match(overflow.at(-2) ?? "", /Row 15/u);
+      assert.match(overflow.at(-1) ?? "", /1–15 \/ 23/u);
+
+      mouse(f, 65, column);
+      const scrolled = f.terminal.fullscreen.getScreenLines().map(stripTerminalSequences);
+      assert.match(scrolled.at(-1) ?? "", /1–16 \/ 23/u);
+      mouse(f, 65, column, "M", 18);
+      assert.match(f.frame().at(-1) ?? "", /1–17 \/ 23/u);
+      for (let i = 0; i < 10; i++) mouse(f, 65, column);
+      const last = f.frame();
+      assert.match(last.at(-2) ?? "", /Row 23/u);
+      assert.match(last.at(-2) ?? "", /┃/u);
+      assert.match(last.at(-1) ?? "", /7–23 \/ 23/u);
+      assert.equal(f.transcript.scrollTop, history);
+      assert.equal(f.terminal.host.getFocusedComponent(), f.editor);
+      assert.deepEqual(await f.set(side, exact), short);
+    } finally {
+      f.stop();
+    }
+  },
+);
+
+test("dragging the split divider remeasures wrapped rows and removes both indicators on exact fit", async () => {
+  const f = setup();
+  try {
+    const plan = Array.from({ length: 16 }, () => "界".repeat(25)).join("\n");
+    assert.doesNotMatch((await f.set("right", plan)).join("\n"), /┃/u);
+    mouse(f, 0, 50);
+    mouse(f, 32, 51);
+    assert.match(f.frame().at(-1) ?? "", /1–15 \/ 32/u);
+    mouse(f, 32, 50);
+    mouse(f, 0, 50, "m");
+    assert.doesNotMatch(f.frame().join("\n"), /┃|–\d+ \/ /u);
+  } finally {
+    f.stop();
+  }
+});
+
 test("empty or failed previews do not mount a pane and invalidate a pending mount", async () => {
   const f = setup();
   try {

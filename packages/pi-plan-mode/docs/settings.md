@@ -52,15 +52,21 @@ The pane opens without taking keyboard focus when a managed draft or completed p
 
 Press **F4** from the main editor to hide or reopen the pane. Hiding lasts across draft edits, completion, resizing, and placement changes. It resets when you start a new workflow, switch sessions or branches, or run `/reload`. Reopening starts at the top. The shortcut never overrides `off` or writes settings. If F4 already has an effective Pi binding or is the loaded **Plan mode shortcut**, Plan mode does not register it. See `/hotkeys` for registered shortcuts. A custom editor must forward Pi extension shortcuts to support F4.
 
+When the plan overflows, a scrollbar appears on the right and a range such as `1–10 / 23` appears at the bottom right. The range counts displayed Markdown rows, including blank rows, after wrapping. It excludes the pane title and borders. Resizing can change the total. Both indicators disappear when the whole plan fits.
+
 #### Split pane (`right` or `left`)
 
 The split pane needs a compatible Pi fullscreen layout at least 80 columns wide and 12 rows high. By default, it uses half the width after reserving one column for the divider. The pane keeps at least 24 columns and the conversation at least 48. Drag the divider with the left mouse button and release it to save the new width without taking keyboard focus.
+
+Use the mouse wheel inside the pane to scroll the plan without scrolling the conversation. The range occupies a separate bottom row. Older Pi versions without the required layout controls retain the original split pane without the range.
 
 The optional `planPaneWidthRatio` stores a number greater than `0` and less than `1`, shared across both sides, projects, sessions, and restarts that use the same Pi agent directory. Set it manually (for example, `0.4` for 40%) or remove it to restore the default of `0.5`. Valid edits to the watched file apply without restarting Pi. A failed drag save restores the last confirmed width. Terminal resizing does not change the saved width.
 
 #### Floating preview (`floating`)
 
 The floating preview works in regular and fullscreen TUI. It starts near the top right and needs at least 28 columns and 10 rows. Its bounds leave four bottom screen rows clear, but it can overlap an editor that extends into the preview area. Focus stays in the main editor unless you explicitly enter adjustment. The preview waits while a Plan questionnaire is open. On Pi versions without the required overlay controls, Plan Mode shows a warning instead of an empty preview. Update Pi or choose a different layout.
+
+The range appears in the bottom border. The scrollbar indicates position only.
 
 - In fullscreen, drag the title to move the preview or its lower-right grip to resize it. Scroll inside the preview with the mouse wheel. These actions do not take keyboard focus.
 - In either renderer, press the displayed **F10**, **F11**, or **F12** shortcut from the main editor to enter adjustment. Arrow keys move, **Shift+arrow** keys resize, and **Page Up** and **Page Down** scroll. **Escape**, **Ctrl+C**, or Pi's configured interrupt key returns to the main editor without ending Plan mode.

@@ -367,13 +367,13 @@ test("a replacement session drops an unfinished paste before the next Plan short
 test("native editor dispatch switches discussion in both directions without submitting the draft", async () => {
   await withShortcut(undefined, async (f) => {
     await f.runner.getCommand("plan")?.handler("start", f.runner.createCommandContext());
-    assert.match(f.planWidget(), /Ctrl\+Shift\+S: switch to free discussion/u);
+    assert.ok(f.planWidget().includes("Ctrl+Shift+S  Free discussion"));
     f.terminal.send("\u001bOQ");
     f.terminal.send("\u0013");
     assert.equal(f.active(), true);
     f.terminal.send(INTERACTION_INPUT);
     assert.equal(f.context.statuses.get("plan-mode"), "plan discussion");
-    assert.match(f.planWidget(), /Ctrl\+Shift\+S: enable questionnaires/u);
+    assert.ok(f.planWidget().includes("Ctrl+Shift+S  Enable questionnaires"));
     f.terminal.send("\u001b[27;6;115~");
     assert.equal(f.active(), true);
     assert.equal(f.terminal.editor.getExpandedText(), "main draft");
@@ -408,7 +408,7 @@ test("the Plan-mode toggle takes priority when assigned Ctrl+Shift+S", async () 
     assert.equal(f.registrations().get("shift+ctrl+s")?.description, "Toggle Plan mode");
     f.terminal.send(INTERACTION_INPUT);
     assert.equal(f.active(), true);
-    assert.match(f.planWidget(), /Use \/plan to switch to free discussion/u);
+    assert.ok(f.planWidget().includes("/plan  Free discussion when idle"));
     f.terminal.send(INTERACTION_INPUT);
     assert.equal(f.active(), false);
   });
@@ -420,7 +420,7 @@ test("an effective native Ctrl+Shift+S binding takes priority and remains usable
     async (f) => {
       await f.runner.getCommand("plan")?.handler("start", f.runner.createCommandContext());
       assert.equal(f.registrations().has("shift+ctrl+s"), false);
-      assert.match(f.planWidget(), /Use \/plan to switch to free discussion/u);
+      assert.ok(f.planWidget().includes("/plan  Free discussion when idle"));
       f.terminal.send(INTERACTION_INPUT);
       f.terminal.send("x");
       assert.equal(f.terminal.editor.getExpandedText(), "main drafxt");
