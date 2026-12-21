@@ -21,25 +21,22 @@ import {
 } from "../snapshot/snapshot.js";
 import { hasCurrentMergeBaseline, pruneMergeBaselines, readMergeAncestors } from "../state/merge-baseline-store.js";
 import { readStateForConfig, statePathForConfig, syncStateFingerprint } from "../state/sync-state-store.js";
-import { confirmMergeReview } from "../ui/merge-review.js";
-import { mergedSyncSummary } from "../ui/merged-sync-summary.js";
-import { safeTerminalText } from "../ui/terminal-text.js";
-import { AutomaticStop, authorizeAutomatic, requireSyncWriter } from "./agent-policy.js";
-import { releaseConflictArtifacts } from "./conflict-artifact-ownership.js";
+import { AutomaticStop, authorizeAutomatic, requireSyncWriter } from "../sync/agent-policy.js";
+import { releaseConflictArtifacts } from "../sync/conflict-artifact-ownership.js";
 import {
   type CreatedConflictArtifact,
   conflictGroups,
   readConflictArtifact,
   saveConflictArtifact,
-} from "./conflict-artifacts.js";
-import { type ConflictResolution, resolveReviewedGroup } from "./conflict-resolution.js";
-import { pruneCompletedConflicts } from "./conflict-retention.js";
-import { resolveContentConflicts } from "./content-conflicts.js";
-import { ContinuousError, TransferSizeError } from "./continuous-errors.js";
-import { planFileMerge } from "./file-merge-planner.js";
-import { overlayLocalFields, portableSnapshot, sameLocalFields } from "./local-fields.js";
-import { acceptedState, matchesAcceptedState, writeAcceptedState } from "./merge-acceptance.js";
-import { applyMergedSnapshot, preflightMergedTargets } from "./merge-apply.js";
+} from "../sync/conflict-artifacts.js";
+import { type ConflictResolution, resolveReviewedGroup } from "../sync/conflict-resolution.js";
+import { pruneCompletedConflicts } from "../sync/conflict-retention.js";
+import { resolveContentConflicts } from "../sync/content-conflicts.js";
+import { ContinuousError, TransferSizeError } from "../sync/continuous-errors.js";
+import { planFileMerge } from "../sync/file-merge-planner.js";
+import { overlayLocalFields, portableSnapshot, sameLocalFields } from "../sync/local-fields.js";
+import { acceptedState, matchesAcceptedState, writeAcceptedState } from "../sync/merge-acceptance.js";
+import { applyMergedSnapshot, preflightMergedTargets } from "../sync/merge-apply.js";
 import {
   clearMergeJournal,
   type MergeJournal,
@@ -47,29 +44,32 @@ import {
   readMergeJournal,
   sameMergeRecoveryHead,
   writeMergeJournal,
-} from "./merge-journal.js";
-import { mergeTransferError } from "./merge-transfer-error.js";
-import { acceptedMergeFiles, type PartialProgress } from "./partial-progress.js";
-import { publishWithReceipt, requireNoPendingPublication } from "./publication-recovery.js";
+} from "../sync/merge-journal.js";
+import { mergeTransferError } from "../sync/merge-transfer-error.js";
+import { acceptedMergeFiles, type PartialProgress } from "../sync/partial-progress.js";
+import { publishWithReceipt, requireNoPendingPublication } from "../sync/publication-recovery.js";
 import {
   formatRemoteSelectionStatus,
   readSnapshotForHead,
   requireCompatibleRemoteSelection,
-} from "./remote-snapshot.js";
-import { resolveSettingsConflicts } from "./settings-conflicts.js";
-import { createStartupTimings, type StartupTimings } from "./startup-timings.js";
-import { createSyncDecision } from "./sync-decision.js";
-import { backupSnapshot, captureMutationOwner, protectedSessionPaths } from "./sync-local.js";
-import { configuredSnapshotPathMatcher, inspectRemoteSelection, syncSessionsSelected } from "./sync-policy.js";
-import { fileHashMap, hasLocalChanges, hasRemoteChanges, sameHashes, syncPolicyChanged } from "./sync-state.js";
-import { TEXT_MERGE_WORK_LIMIT } from "./text-merge.js";
-import { validateMergeApplyReview, validateMergedPublication } from "./transfer-freshness.js";
+} from "../sync/remote-snapshot.js";
+import { resolveSettingsConflicts } from "../sync/settings-conflicts.js";
+import { createStartupTimings, type StartupTimings } from "../sync/startup-timings.js";
+import { createSyncDecision } from "../sync/sync-decision.js";
+import { backupSnapshot, captureMutationOwner, protectedSessionPaths } from "../sync/sync-local.js";
+import { configuredSnapshotPathMatcher, inspectRemoteSelection, syncSessionsSelected } from "../sync/sync-policy.js";
+import { fileHashMap, hasLocalChanges, hasRemoteChanges, sameHashes, syncPolicyChanged } from "../sync/sync-state.js";
+import { TEXT_MERGE_WORK_LIMIT } from "../sync/text-merge.js";
+import { validateMergeApplyReview, validateMergedPublication } from "../sync/transfer-freshness.js";
 import {
   requireTransferSize,
   selectedPublicationImage,
   transferSizeDetails,
   transferSizeLimitsEnabled,
-} from "./transfer-size-limits.js";
+} from "../sync/transfer-size-limits.js";
+import { confirmMergeReview } from "../ui/merge-review.js";
+import { mergedSyncSummary } from "../ui/merged-sync-summary.js";
+import { safeTerminalText } from "../ui/terminal-text.js";
 
 const MAX_ATTEMPTS = 3;
 
@@ -357,7 +357,7 @@ export async function mergeSync(
         await validate();
       }
       if (config.agentMode && !resolution && !options.auto) {
-        const { resolveAgentPlan } = await import("./agent-plan.js");
+        const { resolveAgentPlan } = await import("../sync/agent-plan.js");
         await validate();
         plan = await resolveAgentPlan(
           ctx,

@@ -21,41 +21,45 @@ import type { Snapshot } from "../snapshot/snapshot-types.js";
 import { reviewOutsideLock } from "../state/lock.js";
 import { pruneMergeBaselines } from "../state/merge-baseline-store.js";
 import { readStateForConfig, syncStateFingerprint, writeStateForConfig } from "../state/sync-state-store.js";
-import { formatRollbackSummary } from "../ui/sync-format.js";
 import {
   captureApplySource,
   inspectCaseCleanup,
   revalidateCaseCleanup,
   reviewSelectedDeletions,
-} from "./apply-review.js";
-import { confirmFieldMigration } from "./field-migration.js";
-import { overlayLocalFields, portableSnapshot, sameLocalFields, validatePortableSnapshot } from "./local-fields.js";
-import { requireNoMergeJournal, retireMergeJournal } from "./merge-journal.js";
-import { publishWithReceipt, requireNoPendingPublication } from "./publication-recovery.js";
-import { readSnapshotForHead, sameRemoteHead, snapshotForUpload } from "./remote-snapshot.js";
-import { throwIfAborted } from "./signals.js";
-import { PublicationStatePersistenceError, RollbackPublicationError } from "./sync-errors.js";
+} from "../sync/apply-review.js";
+import { confirmFieldMigration } from "../sync/field-migration.js";
+import {
+  overlayLocalFields,
+  portableSnapshot,
+  sameLocalFields,
+  validatePortableSnapshot,
+} from "../sync/local-fields.js";
+import { requireNoMergeJournal, retireMergeJournal } from "../sync/merge-journal.js";
+import { publishWithReceipt, requireNoPendingPublication } from "../sync/publication-recovery.js";
+import { readSnapshotForHead, sameRemoteHead, snapshotForUpload } from "../sync/remote-snapshot.js";
+import { throwIfAborted } from "../sync/signals.js";
+import { PublicationStatePersistenceError, RollbackPublicationError } from "../sync/sync-errors.js";
 import {
   backupDirectionalSnapshot,
   backupLocal,
   captureMutationOwner,
   maybeReload,
   protectedSessionPaths,
-} from "./sync-local.js";
-import { requireLegacyTransferPolicy, syncSessionsSelected } from "./sync-policy.js";
-import { acceptedSelection, fileHashMap, sameHashes } from "./sync-state.js";
+} from "../sync/sync-local.js";
+import { requireLegacyTransferPolicy, syncSessionsSelected } from "../sync/sync-policy.js";
+import { acceptedSelection, fileHashMap, sameHashes } from "../sync/sync-state.js";
 import {
   checkLiveProtection,
   directionalApplyGuards,
   requireResolvedDirectionalProgress,
-} from "./transfer-freshness.js";
-
+} from "../sync/transfer-freshness.js";
 import {
   requireTransferSize,
   selectedPublicationImage,
   selectedPullImage,
   transferSizeLimitsEnabled,
-} from "./transfer-size-limits.js";
+} from "../sync/transfer-size-limits.js";
+import { formatRollbackSummary } from "../ui/sync-format.js";
 
 const VERSION = 1;
 const POST_LOCAL_COMMIT_TIMEOUT_MS = 30_000;

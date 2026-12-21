@@ -2,6 +2,7 @@ import { truncateToWidth } from "@earendil-works/pi-tui";
 import { createSyncBackend, type SyncBackendFactory } from "../backends/backend-factory.js";
 import type { CommandOptions } from "../commands/command-types.js";
 import type { EngineContext as ExtensionContext } from "../host.js";
+import { mergeSync } from "../merge/merged-sync.js";
 import { loadConfig, syncCheckConfigFingerprint } from "../settings/config.js";
 import { reviewOutsideLock } from "../state/lock.js";
 import { readStateForConfig, syncStateFingerprint } from "../state/sync-state-store.js";
@@ -9,7 +10,6 @@ import { confirmMergeReview } from "../ui/merge-review.js";
 import { safeTerminalText } from "../ui/terminal-text.js";
 import { conflictArtifactFingerprint, readConflictArtifact } from "./conflict-artifacts.js";
 import { conflictPreview } from "./conflict-preview.js";
-import { mergeSync } from "./merged-sync.js";
 import { captureMutationOwner } from "./sync-local.js";
 export async function showConflicts(
   ctx: ExtensionContext,

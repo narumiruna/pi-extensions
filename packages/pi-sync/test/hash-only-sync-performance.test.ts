@@ -7,6 +7,7 @@ import { test, vi } from "vitest";
 import { expectedRemoteHead, type RemoteHead, type SyncBackend } from "../src/engine/backends/sync-backend.js";
 import type { CommandOptions } from "../src/engine/commands/command-types.js";
 import { configureEngineHost, type EngineContext } from "../src/engine/host.js";
+import { mergeSync } from "../src/engine/merge/merged-sync.js";
 import { configFromSettings, loadConfig } from "../src/engine/settings/config.js";
 import { resolvedSnapshotOptionsForContext } from "../src/engine/snapshot/session-paths.js";
 import { createSnapshot, observeSnapshot } from "../src/engine/snapshot/snapshot.js";
@@ -15,7 +16,6 @@ import { readStateForConfig, writeStateForConfig } from "../src/engine/state/syn
 import { portableSnapshot } from "../src/engine/sync/local-fields.js";
 import { acceptedState } from "../src/engine/sync/merge-acceptance.js";
 import { readMergeJournal } from "../src/engine/sync/merge-journal.js";
-import { mergeSync } from "../src/engine/sync/merged-sync.js";
 import { inspectSync } from "../src/engine/sync/sync-inspection.js";
 import { fileHashMap, hasLocalChanges } from "../src/engine/sync/sync-state.js";
 
