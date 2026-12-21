@@ -70,11 +70,11 @@ import {
   transferSizeDetails,
   transferSizeLimitsEnabled,
 } from "../sync/transfer-size-limits.js";
+import { safeTerminalText } from "../text.js";
 import { publishWithReceipt } from "../transfer/publish.js";
 import { TransferError, TransferSizeError } from "../transfer-errors.js";
 import { confirmMergeReview } from "../ui/merge-review.js";
 import { mergedSyncSummary } from "../ui/merged-sync-summary.js";
-import { safeTerminalText } from "../ui/terminal-text.js";
 
 const MAX_ATTEMPTS = 3;
 

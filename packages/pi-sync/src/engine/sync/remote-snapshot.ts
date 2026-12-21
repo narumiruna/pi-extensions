@@ -12,7 +12,7 @@ import { validatePortableSnapshot } from "../snapshot/portable-snapshot.js";
 import { filterSnapshotForConfigPolicy, mergeRemotePreservedFiles } from "../snapshot/snapshot.js";
 import type { Snapshot, SnapshotOptions } from "../snapshot/snapshot-types.js";
 import type { SyncState } from "../state/state-types.js";
-import { safeTerminalText } from "../ui/terminal-text.js";
+import { safeTerminalText } from "../text.js";
 import { remoteSelectionMismatch } from "./remote-selection-mismatch.js";
 import { throwIfAborted } from "./signals.js";
 import { syncPolicyChanged } from "./sync-state.js";

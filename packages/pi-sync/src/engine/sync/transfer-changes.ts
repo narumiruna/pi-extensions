@@ -1,5 +1,5 @@
 import type { Snapshot } from "../snapshot/snapshot-types.js";
-import { fileHashMap } from "../sync/sync-state.js";
+import { fileHashMap } from "./sync-state.js";
 
 export interface TransferChange {
   path: string;

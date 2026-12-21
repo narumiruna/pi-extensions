@@ -751,8 +751,6 @@
 "packages/pi-sync/src/ui/sync-status.ts"	e7825ad81ff9949889d4351b2d77a7790683c79f2689e92fbc1820f8471837e9
 "packages/pi-sync/src/ui/sync-status.ts"	eacd39e388143aa453bdf1446186027a61abfd1527371e37764a96d6cc481119
 "packages/pi-sync/src/ui/sync-status.ts"	faae7aa122861bf5a1c8412651a2f86129f072f8295a80e2c7f258478c9da254
-"packages/pi-sync/src/ui/terminal-text.ts"	6aff17e32a069946c75fb88fa0ac9061869ee37fa7f9aba94c6ee772c6a3df4a
-"packages/pi-sync/src/ui/terminal-text.ts"	da614f878615da37d92dd57b916c2f6b80cda69e48d5a99e45640ef82058935a
 "packages/pi-tui-kit/src/bounded-frame.ts"	12dd572698ca86b80b88e4fcb52163b9f5498b4f48cee55543a5c5c38a681319
 "packages/pi-tui-kit/src/bounded-frame.ts"	2a87993823785289f611e0aade7e4852e96baaea1c9087dfde5bcd53b444acc6
 "packages/pi-tui-kit/src/bounded-frame.ts"	417a56491855ac95aeb9167bc5741ed8a494b3200fd37367213d3b11cb4236f1

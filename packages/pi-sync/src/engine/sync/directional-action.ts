@@ -16,7 +16,7 @@ import {
 import type { Snapshot } from "../snapshot/snapshot-types.js";
 import type { SyncState } from "../state/state-types.js";
 import { syncStateFingerprint } from "../state/sync-state-store.js";
-import { safeTerminalText } from "../ui/terminal-text.js";
+import { safeTerminalText } from "../text.js";
 import { inspectCaseCleanup } from "./apply-review.js";
 import { requireCompatibleRemoteSelection } from "./remote-snapshot.js";
 import { fileHashMap, syncPolicyChanged } from "./sync-state.js";

@@ -4,8 +4,8 @@ import type { CommonSyncConfig } from "../settings/settings-types.js";
 import { agentDir } from "../snapshot/session-paths.js";
 import { type SnapshotDifference, snapshotDifferences } from "../snapshot/snapshot-difference.js";
 import type { Snapshot, SnapshotFileHash } from "../snapshot/snapshot-types.js";
-import { safeTerminalText, snapshotPathLabel } from "./terminal-text.js";
-import { transferChanges, transferCounts } from "./transfer-changes.js";
+import { transferChanges, transferCounts } from "../sync/transfer-changes.js";
+import { safeTerminalText, snapshotPathLabel } from "../text.js";
 
 export function formatDiff(local: Snapshot, remote: Snapshot) {
   const changes = snapshotDifferences(local.files, remote.files);

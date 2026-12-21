@@ -3,8 +3,8 @@ import { snapshotBase64Size } from "../policy/snapshot-bounds.js";
 import type { AnySyncConfig } from "../settings/settings-types.js";
 import { filterSnapshotForConfigPolicy } from "../snapshot/snapshot.js";
 import type { Snapshot } from "../snapshot/snapshot-types.js";
+import { snapshotPathLabel } from "../text.js";
 import { TransferSizeError } from "../transfer-errors.js";
-import { snapshotPathLabel } from "../ui/terminal-text.js";
 
 const MIB = 1024 ** 2;
 const MAX_FINDINGS = 8;

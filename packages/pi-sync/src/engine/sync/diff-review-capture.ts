@@ -12,8 +12,8 @@ import { type SnapshotDifference, snapshotDifferences } from "../snapshot/snapsh
 import type { Snapshot, SnapshotFile } from "../snapshot/snapshot-types.js";
 import { withStateDirectoryAccess } from "../state/state-directory.js";
 import { readStateForConfig } from "../state/sync-state-store.js";
+import { safeTerminalText, snapshotPathLabel } from "../text.js";
 import { formatDiffCounts, formatDiffRow } from "../ui/sync-format.js";
-import { safeTerminalText, snapshotPathLabel } from "../ui/terminal-text.js";
 import {
   DIFF_REVIEW_FILE_BASE64_CHARS,
   DIFF_REVIEW_FILE_BYTES,

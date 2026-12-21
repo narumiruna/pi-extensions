@@ -36,6 +36,7 @@ const forbiddenEagerInputs = [
   "src/engine/recovery/merge-journal.ts",
   "src/engine/recovery/publication-recovery.ts",
   "src/engine/transfer/publish.ts",
+  "src/engine/sync/transfer-changes.ts",
   "src/engine/sync/sync-operations.ts",
   "src/state/sync-state-store.ts",
   "src/sync/debug-tool-execution.ts",

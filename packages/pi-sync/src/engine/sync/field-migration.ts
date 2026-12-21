@@ -4,7 +4,7 @@ import type { AnySyncConfig } from "../settings/settings-types.js";
 import type { Snapshot } from "../snapshot/snapshot-types.js";
 import { reviewOutsideLock } from "../state/lock.js";
 import type { SyncState } from "../state/state-types.js";
-import { safeTerminalText } from "../ui/terminal-text.js";
+import { safeTerminalText } from "../text.js";
 import { captureMutationOwner } from "./sync-local.js";
 
 export async function confirmFieldMigration(

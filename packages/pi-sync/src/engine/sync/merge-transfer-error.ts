@@ -1,5 +1,5 @@
 import type { ResolvedSyncBackend } from "../backends/backend-types.js";
-import { safeTerminalText } from "../ui/terminal-text.js";
+import { safeTerminalText } from "../text.js";
 
 const MAX_CAUSES = 4;
 const MAX_DETAIL_LENGTH = 600;
