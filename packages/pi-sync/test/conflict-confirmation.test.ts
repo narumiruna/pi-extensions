@@ -3,9 +3,9 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { test, vi } from "vitest";
 import { createMockContext } from "../../../test/support.js";
+import { mergeSync } from "../src/engine/merge/merged-sync.js";
+import { readStateForConfig } from "../src/engine/state/sync-state-store.js";
 import { showConflicts } from "../src/engine/sync/conflict-review.js";
-import { readStateForConfig } from "../src/state/sync-state-store.js";
-import { mergeSync } from "../src/sync/merged-sync.js";
 import { withTempHome } from "./helpers.js";
 import { fixture, options, publish } from "./partial-sync-fixture.js";
 

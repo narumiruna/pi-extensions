@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test, vi } from "vitest";
-import type { ConflictArtifact } from "../src/sync/conflict-artifacts.js";
-import { CONFLICT_DISPLAY_BYTES, conflictPreview } from "../src/sync/conflict-preview.js";
-import { snapshotFile } from "../src/sync/content-conflicts.js";
+import type { ConflictArtifact } from "../src/engine/sync/conflict-artifacts.js";
+import { CONFLICT_DISPLAY_BYTES, conflictPreview } from "../src/engine/sync/conflict-preview.js";
+import { snapshotFile } from "../src/engine/sync/content-conflicts.js";
 import { snapshot } from "./helpers.js";
 
 function artifact(count = 1): ConflictArtifact {

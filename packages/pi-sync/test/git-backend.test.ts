@@ -15,14 +15,14 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, test } from "vitest";
-import { GitSyncBackend, gitBackendIdentity, isSupportedGitVersion } from "../src/backends/git/git-backend.js";
-import { isGitPayloadSizeAllowed } from "../src/backends/git/git-storage.js";
+import { GitSyncBackend, gitBackendIdentity, isSupportedGitVersion } from "../src/engine/backends/git/git-backend.js";
+import { isGitPayloadSizeAllowed } from "../src/engine/backends/git/git-storage.js";
 import {
   expectedRemoteHead,
   SyncBackendConflictError,
   SyncBackendPublicationOutcomeUnknownError,
-} from "../src/backends/sync-backend.js";
-import type { Snapshot } from "../src/snapshot/snapshot-types.js";
+} from "../src/engine/backends/sync-backend.js";
+import type { Snapshot } from "../src/engine/snapshot/snapshot-types.js";
 import { createBareRemote, gitConfig } from "./git-test-helpers.js";
 import { snapshot } from "./helpers.js";
 

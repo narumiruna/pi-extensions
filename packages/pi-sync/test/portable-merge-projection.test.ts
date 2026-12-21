@@ -3,21 +3,21 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { test, vi } from "vitest";
 import { createMockContext } from "../../../test/support.js";
-import { loadConfig } from "../src/settings/config.js";
-import { localConfigPath } from "../src/settings/config-file.js";
-import { createSnapshot, regenerateSnapshotIdentity } from "../src/snapshot/snapshot.js";
-import { readMergeAncestor } from "../src/state/merge-baseline-store.js";
+import { mergeJournalIdentity, readMergeJournal, writeMergeJournal } from "../src/engine/recovery/merge-journal.js";
+import { loadConfig } from "../src/engine/settings/config.js";
+import { localConfigPath } from "../src/engine/settings/config-file.js";
+import { overlayLocalFields, portableSnapshot } from "../src/engine/snapshot/local-fields.js";
+import { createSnapshot, regenerateSnapshotIdentity } from "../src/engine/snapshot/snapshot.js";
+import { readMergeAncestor } from "../src/engine/state/merge-baseline-store.js";
 import {
   readStateForConfig,
   statePathForConfig,
   syncStateFingerprint,
   writeStateForConfig,
-} from "../src/state/sync-state-store.js";
-import { overlayLocalFields, portableSnapshot } from "../src/sync/local-fields.js";
-import { mergeJournalIdentity, readMergeJournal, writeMergeJournal } from "../src/sync/merge-journal.js";
-import { push, syncBoth } from "../src/sync/sync-mutations.js";
-import { diff } from "../src/sync/sync-queries.js";
-import { fileHashMap, hasLocalChanges, hasRemoteChanges } from "../src/sync/sync-state.js";
+} from "../src/engine/state/sync-state-store.js";
+import { push, syncBoth } from "../src/engine/sync/sync-mutations.js";
+import { diff } from "../src/engine/sync/sync-queries.js";
+import { fileHashMap, hasLocalChanges, hasRemoteChanges } from "../src/engine/sync/sync-state.js";
 import { snapshot, v3S3Settings, withTempHome } from "./helpers.js";
 import { MemorySyncBackend } from "./memory-sync-backend.js";
 import { mergeOptions as options } from "./merge-options.js";

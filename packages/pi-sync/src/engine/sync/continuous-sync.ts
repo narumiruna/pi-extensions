@@ -1,18 +1,15 @@
-import type { EngineContext as ExtensionContext } from "../host.js";
+import type { SyncStatusReason } from "../host.js";
+import { engineHost } from "../host.js";
+import { readMergeJournal } from "../recovery/merge-journal.js";
 import { loadConfigForCheck, syncCheckConfigFingerprint } from "../settings/config.js";
 import type { AnySyncConfig } from "../settings/settings-types.js";
 import { resolvedSnapshotOptionsForContext } from "../snapshot/session-paths.js";
 import { withLock } from "../state/lock.js";
 import { withStateDirectoryAccess } from "../state/state-directory.js";
 import { readStateForConfig } from "../state/sync-state-store.js";
-import { setSyncStatus, syncStatusFailureReason } from "../ui/sync-status.js";
+import { TransferError, type TransferErrorKind, TransferSizeError, transferFailure } from "../transfer-errors.js";
+import type { AgentContext } from "./agent-request.js";
 import { withAgentSyncLock } from "./agent-sync.js";
-import {
-  ContinuousError,
-  type ContinuousErrorKind,
-  continuousFailure,
-  TransferSizeError,
-} from "./continuous-errors.js";
 import { acquireContinuousLease, type ContinuousLease } from "./continuous-lease.js";
 import {
   normalizeContinuousClock,
@@ -22,11 +19,25 @@ import {
 } from "./continuous-record.js";
 import { continuousBinding, hashContinuous } from "./continuous-storage.js";
 import { watchContinuous } from "./continuous-watch.js";
-import { readMergeJournal } from "./merge-journal.js";
 import { createStartupTimings, type StartupTimingPublisher, type StartupTimings } from "./startup-timings.js";
 import type { SyncLoaders } from "./sync-loaders.js";
 import { captureMutationOwner } from "./sync-local.js";
 import { rawSnapshotHashIdentity } from "./sync-state.js";
+
+const reasons: Record<TransferErrorKind, SyncStatusReason> = {
+  transient: "temp",
+  contention: "busy",
+  stale: "stale",
+  authentication: "auth",
+  storage: "storage",
+  unsafe: "review",
+  model: "model",
+  budget: "limit",
+  unknown: "unknown",
+};
+function syncStatusFailureReason(kind: TransferErrorKind | undefined) {
+  return kind && Object.hasOwn(reasons, kind) ? reasons[kind] : "unknown";
+}
 
 export function continuousEnabled(config: Pick<AnySyncConfig, "continuous" | "agentMode">) {
   return Boolean(config.continuous && config.agentMode);
@@ -53,11 +64,11 @@ type ContinuousTransfer = <T>(run: (committed: () => void) => Promise<T>) => Pro
 
 type CycleOutcome = {
   outcome: "completed" | "failed" | "cancelled" | "blocked" | "skipped";
-  reason?: ContinuousErrorKind;
+  reason?: TransferErrorKind;
 };
 interface ContinuousDiagnostics {
-  timing?(ctx: ExtensionContext, report: string): void;
-  cycle?(ctx: ExtensionContext, setup: string, outcome: CycleOutcome): void;
+  timing?(ctx: AgentContext, report: string): void;
+  cycle?(ctx: AgentContext, setup: string, outcome: CycleOutcome): void;
 }
 
 interface ContinuousStartup {
@@ -72,14 +83,14 @@ export function createContinuousSync(
   publish?: StartupTimingPublisher,
   diagnostics?: ContinuousDiagnostics,
 ) {
-  const startups = new WeakMap<ExtensionContext["sessionManager"], ContinuousStartup>();
-  const repairNotices = new WeakSet<ExtensionContext["sessionManager"]>();
+  const startups = new WeakMap<AgentContext["sessionManager"], ContinuousStartup>();
+  const repairNotices = new WeakSet<AgentContext["sessionManager"]>();
   let task:
-    | { owner: ExtensionContext["sessionManager"]; controller: AbortController; promise: Promise<void>; clear(): void }
+    | { owner: AgentContext["sessionManager"]; controller: AbortController; promise: Promise<void>; clear(): void }
     | undefined;
   return {
     start(
-      ctx: ExtensionContext,
+      ctx: AgentContext,
       sessionSignal: AbortSignal,
       explicitRetry: boolean | string = false,
       debug = false,
@@ -105,7 +116,7 @@ export function createContinuousSync(
         clear: () => {
           try {
             validateContext();
-            setSyncStatus(ctx, undefined);
+            engineHost().status(ctx, undefined);
           } catch {}
         },
       };
@@ -120,13 +131,14 @@ export function createContinuousSync(
             if (signal.aborted) return;
             try {
               validateContext();
-              setSyncStatus(ctx, "sync blocked: private state or settings need repair", {
+              engineHost().status(ctx, "sync blocked: private state or settings need repair", {
                 activity: "blocked",
                 reason: "repair",
               });
               if (!repairNotices.has(ctx.sessionManager)) {
                 repairNotices.add(ctx.sessionManager);
-                ctx.ui.notify(
+                engineHost().notify(
+                  ctx,
                   "Continuous sync blocked: private state or settings need repair. Use /sync. Evidence was retained.",
                   "warning",
                 );
@@ -144,7 +156,7 @@ export function createContinuousSync(
           if (task === current) task = undefined;
         });
     },
-    async stop(owner?: ExtensionContext["sessionManager"]) {
+    async stop(owner?: AgentContext["sessionManager"]) {
       const current = task;
       if (!current || (owner && current.owner !== owner)) return;
       current.controller.abort(new DOMException("Continuous sync interrupted", "AbortError"));
@@ -154,7 +166,7 @@ export function createContinuousSync(
   };
 
   async function run(
-    ctx: ExtensionContext,
+    ctx: AgentContext,
     signal: AbortSignal,
     explicitRetry: boolean | string,
     startup: ContinuousStartup,
@@ -185,7 +197,7 @@ export function createContinuousSync(
                 explicitRetry = false;
               } else {
                 observeCycle(ctx, config, { outcome: "skipped", reason: "contention" });
-                setSyncStatus(ctx, "sync waiting: another local owner", { activity: "idle" });
+                engineHost().status(ctx, "sync waiting: another local owner", { activity: "idle" });
               }
             } finally {
               await lease?.release();
@@ -193,10 +205,10 @@ export function createContinuousSync(
           }
         } catch (error) {
           if (signal.aborted) return;
-          const failure = continuousFailure(error);
+          const failure = transferFailure(error);
           observeCycle(ctx, config, { outcome: failure.retry ? "failed" : "blocked", reason: failure.kind });
           if (!failure.retry && !(error instanceof Error && error.name === "AbortError")) throw error;
-          setSyncStatus(ctx, `sync retry scheduled: ${failure.kind}`, {
+          engineHost().status(ctx, `sync retry scheduled: ${failure.kind}`, {
             activity: "retry",
             reason: syncStatusFailureReason(failure.kind),
           });
@@ -211,14 +223,14 @@ export function createContinuousSync(
       if (!signal.aborted) {
         try {
           validateOwner();
-          setSyncStatus(ctx, undefined);
+          engineHost().status(ctx, undefined);
         } catch {}
       }
     }
   }
 
   async function monitor(
-    ctx: ExtensionContext,
+    ctx: AgentContext,
     initial: AnySyncConfig,
     binding: string,
     lease: ContinuousLease,
@@ -367,7 +379,7 @@ export function createContinuousSync(
               pollDue = 0;
               continue;
             }
-            const failure = continuousFailure(error);
+            const failure = transferFailure(error);
             cycleOutcome = { outcome: failure.retry ? "failed" : "blocked", reason: failure.kind };
             let announce = false;
             await updateContinuousRecord(binding, lease, (current) => {
@@ -387,7 +399,8 @@ export function createContinuousSync(
             });
             validate();
             if (announce && !failure.retry)
-              ctx.ui.notify(
+              engineHost().notify(
+                ctx,
                 error instanceof TransferSizeError
                   ? `Continuous sync blocked. ${error.message}`
                   : `Continuous sync blocked (${failure.kind}). Review /sync or repair the setup. Evidence was retained.`,
@@ -417,7 +430,7 @@ export function createContinuousSync(
         validate();
         const state = await readContinuousRecord(binding);
         validate();
-        setSyncStatus(
+        engineHost().status(
           ctx,
           state.phase === "blocked"
             ? `sync blocked: ${state.error}`
@@ -445,7 +458,7 @@ export function createContinuousSync(
   }
 
   async function performCycle(
-    ctx: ExtensionContext,
+    ctx: AgentContext,
     config: AnySyncConfig,
     binding: string,
     lease: ContinuousLease,
@@ -476,7 +489,7 @@ export function createContinuousSync(
       ["authentication", "storage", "unknown"].includes(current.error ?? "")
     )
       return { outcome: "blocked", reason: current.error };
-    setSyncStatus(ctx, "sync checking", { activity: "checking" });
+    engineHost().status(ctx, "sync checking", { activity: "checking" });
     const inspectionModule = await timings.measure("inspection import", () => loaders.inspection());
     validate();
     const observed = await timings.measure("inspection and guards", () =>
@@ -535,13 +548,13 @@ export function createContinuousSync(
         !observed.inspection.head ||
         observed.inspection.selectionState?.kind !== "same")
     )
-      throw new ContinuousError("unsafe", "Continuous sync needs an accepted baseline and matching remote selection.");
+      throw new TransferError("unsafe", "Continuous sync needs an accepted baseline and matching remote selection.");
     let transferred = false;
     let outcome: CycleOutcome | undefined;
     if (observed.journal || observed.inspection.localChanged || observed.inspection.remoteChanged) {
       const operations = await timings.measure("operations import", () => loaders.operations());
       validate();
-      setSyncStatus(ctx, "sync syncing", { activity: "working" });
+      engineHost().status(ctx, "sync syncing", { activity: "working" });
       const runTransfer = (onCommit?: () => void) =>
         withStateDirectoryAccess(() =>
           withAgentSyncLock(
@@ -604,14 +617,15 @@ export function createContinuousSync(
     });
     validate();
     if (announcePartial)
-      ctx.ui.notify(
+      engineHost().notify(
+        ctx,
         "Continuous sync retained unresolved groups. Review /sync conflicts; independent partial progress was preserved.",
         "warning",
       );
     return unresolved?.length ? { outcome: "blocked", reason: "unsafe" } : outcome;
   }
 
-  function observeCycle(ctx: ExtensionContext, config: AnySyncConfig, outcome: CycleOutcome) {
+  function observeCycle(ctx: AgentContext, config: AnySyncConfig, outcome: CycleOutcome) {
     if (!config.debug) return;
     try {
       diagnostics?.cycle?.(ctx, config.setupName, outcome);

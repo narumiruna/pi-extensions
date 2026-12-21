@@ -1,13 +1,15 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth } from "@earendil-works/pi-tui";
 import type { EditorStatusWidgetState } from "@narumitw/pi-tui-kit/editor-status-widget";
-import { syncCheckConfigFingerprint, syncConfigReviewFingerprint } from "../settings/config.js";
-import type { AnySyncConfig } from "../settings/settings-types.js";
-import { sameSyncExclude } from "../sync/exclude-policy.js";
+import { syncDirectoryPolicyKey } from "../engine/policy/directory.js";
+import { sameSyncExclude } from "../engine/policy/exclude.js";
+import { sameSyncInclude } from "../engine/policy/include.js";
+import { syncCheckConfigFingerprint, syncConfigReviewFingerprint } from "../engine/settings/config.js";
+import type { AnySyncConfig } from "../engine/settings/settings-types.js";
+import type { RemoteSelectionDecision } from "../engine/sync/remote-selection-mismatch.js";
+import { safeTerminalText } from "../engine/text.js";
 import type { StartupObservation } from "../sync/sync-inspection.js";
-import { type RemoteSelectionDecision, sameSyncInclude, syncDirectoryPolicyKey } from "../sync/sync-policy.js";
 import { setSyncStatus, showSyncWaitingStatus } from "./sync-status.js";
-import { safeTerminalText } from "./terminal-text.js";
 
 const WIDGET_KEY = "sync:attention";
 

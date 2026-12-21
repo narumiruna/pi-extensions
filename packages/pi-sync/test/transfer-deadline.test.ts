@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { test, vi } from "vitest";
+import { mergeSync } from "../src/engine/merge/merged-sync.js";
+import { readMergeJournal } from "../src/engine/recovery/merge-journal.js";
 import { captureStartupReviewLock, readLock, reviewOutsideLock, withLock } from "../src/engine/state/lock.js";
 import { lockPath, readStateForConfig } from "../src/engine/state/sync-state-store.js";
-import { mergeSync } from "../src/engine/sync/merged-sync.js";
-import { rollback } from "../src/engine/sync/sync-rollback.js";
 import { withManualTransferLock } from "../src/engine/sync/transfer-lock.js";
-import { readMergeJournal } from "../src/sync/merge-journal.js";
+import { rollback } from "../src/engine/transfer/sync-rollback.js";
 import { withTempHome } from "./helpers.js";
 import { createMergeFixture, mergeOptions } from "./merged-sync-fixture.js";
 

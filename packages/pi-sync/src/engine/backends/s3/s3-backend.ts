@@ -1,13 +1,13 @@
 import { createHash } from "node:crypto";
 import { encodeKey, posixJoin } from "../../paths.js";
+import { portableSnapshotSelection } from "../../policy/selection.js";
 import { sessionTokenWarnings } from "../../settings/config.js";
+import { validatePortableSnapshot } from "../../snapshot/portable-snapshot.js";
 import { decodeSnapshot } from "../../snapshot/snapshot-codec.js";
 import { assertSnapshotFilePayload } from "../../snapshot/snapshot-payload.js";
 import type { Snapshot } from "../../snapshot/snapshot-types.js";
-import { validatePortableSnapshot } from "../../sync/local-fields.js";
 import { throwIfAborted } from "../../sync/signals.js";
 import { syncErrorGuidance } from "../../sync/sync-error-guidance.js";
-import { portableSnapshotSelection } from "../../sync/sync-policy.js";
 import type { LatestPointer, RemoteObject, ResolvedS3Backend } from "../backend-types.js";
 import { capturePublicationImage, encodeForPublication } from "../publication-encoding.js";
 import { createLatestPointer, remoteHistoryEntry } from "../snapshot-pointer.js";

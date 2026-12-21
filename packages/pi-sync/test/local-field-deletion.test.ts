@@ -4,11 +4,11 @@ import path from "node:path";
 import { test } from "vitest";
 import { createMockContext } from "../../../test/support.js";
 import type { CommandOptions } from "../src/commands/command-types.js";
-import { loadConfig } from "../src/settings/config.js";
-import { localConfigPath } from "../src/settings/config-file.js";
-import { readStateForConfig } from "../src/state/sync-state-store.js";
-import { overlayLocalFields, portableSnapshot } from "../src/sync/local-fields.js";
-import { pull, push, rollback, syncBoth } from "../src/sync/sync-mutations.js";
+import { loadConfig } from "../src/engine/settings/config.js";
+import { localConfigPath } from "../src/engine/settings/config-file.js";
+import { overlayLocalFields, portableSnapshot } from "../src/engine/snapshot/local-fields.js";
+import { readStateForConfig } from "../src/engine/state/sync-state-store.js";
+import { pull, push, rollback, syncBoth } from "../src/engine/sync/sync-mutations.js";
 import { snapshot, v3S3Settings, withTempHome } from "./helpers.js";
 import { MemorySyncBackend } from "./memory-sync-backend.js";
 

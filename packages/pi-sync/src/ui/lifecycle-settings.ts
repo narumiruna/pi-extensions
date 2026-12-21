@@ -1,12 +1,12 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { loadSettingsConfig, syncCheckConfigFingerprint } from "../settings/config.js";
-import { lifecycleActions } from "../settings/lifecycle.js";
-import { updateSyncSetup } from "../settings/settings-management.js";
-import type { AnySyncConfig } from "../settings/settings-types.js";
-import { captureMutationOwner } from "../sync/sync-local.js";
+import { loadSettingsConfig, syncCheckConfigFingerprint } from "../engine/settings/config.js";
+import { lifecycleActions } from "../engine/settings/lifecycle.js";
+import { updateSyncSetup } from "../engine/settings/settings-management.js";
+import type { AnySyncConfig } from "../engine/settings/settings-types.js";
+import { captureMutationOwner } from "../engine/sync/sync-local.js";
+import { safeTerminalText } from "../engine/text.js";
 import { legacyShutdownDescription } from "./automatic-sync-summary.js";
 import { SHUTDOWN_DESCRIPTION, SHUTDOWN_LABELS, STARTUP_DESCRIPTION, STARTUP_LABELS } from "./sync-behavior.js";
-import { safeTerminalText } from "./terminal-text.js";
 
 export function lifecycleRows(config: AnySyncConfig) {
   const actions = lifecycleActions(config);

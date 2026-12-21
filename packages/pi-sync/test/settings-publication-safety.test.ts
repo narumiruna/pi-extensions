@@ -8,8 +8,8 @@ import {
   withConfigPublicationReadyHookForTest,
   withConfigReplacementInstalledHookForTest,
   withLocalConfigFileLock,
-} from "../src/settings/config-file.js";
-import { readLocalConfigObject, updateLocalConfig } from "../src/settings/settings-store.js";
+} from "../src/engine/settings/config-file.js";
+import { readLocalConfigObject, updateLocalConfig } from "../src/engine/settings/settings-store.js";
 import { v3S3Settings, withTempHome } from "./helpers.js";
 
 for (const existing of [false, true]) {

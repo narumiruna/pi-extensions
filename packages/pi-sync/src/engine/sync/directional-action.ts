@@ -1,7 +1,10 @@
 import { createHash } from "node:crypto";
 import type { RemoteHead } from "../backends/sync-backend.js";
 import type { CommandOptions } from "../commands/command-types.js";
-import type { EngineContext } from "../host.js";
+import { hasRetiredRetry } from "../compatibility/retired-commands.js";
+import { type EngineContext, engineHost } from "../host.js";
+import { syncSessionsSelected } from "../policy/directory.js";
+import { syncSelectionHasContent } from "../policy/include.js";
 import { loadConfigForCheck, syncCheckConfigFingerprint } from "../settings/config.js";
 import type { AnySyncConfig } from "../settings/settings-types.js";
 import { effectiveSessionRoot } from "../snapshot/session-paths.js";
@@ -13,10 +16,9 @@ import {
 import type { Snapshot } from "../snapshot/snapshot-types.js";
 import type { SyncState } from "../state/state-types.js";
 import { syncStateFingerprint } from "../state/sync-state-store.js";
-import { safeTerminalText } from "../ui/terminal-text.js";
+import { safeTerminalText } from "../text.js";
 import { inspectCaseCleanup } from "./apply-review.js";
 import { requireCompatibleRemoteSelection } from "./remote-snapshot.js";
-import { syncSelectionHasContent, syncSessionsSelected } from "./sync-policy.js";
 import { fileHashMap, syncPolicyChanged } from "./sync-state.js";
 import { checkLiveProtection } from "./transfer-freshness.js";
 
@@ -31,7 +33,7 @@ export function foregroundDirectionalAction(ctx: EngineContext, options: Command
       options.reload ||
       options.stale ||
       options.args.length > 0 ||
-      options.agentRetryRefusal ||
+      hasRetiredRetry(options) ||
       !ctx.hasUI ||
       (ctx.mode !== "tui" && ctx.mode !== "rpc"))
   )
@@ -146,7 +148,7 @@ export function notifyDirectionalSuccess(
   warning = false,
 ) {
   if (options.directionalAction?.notifySuccess) options.directionalAction.notifySuccess(message);
-  else if (!options.silent) ctx.ui.notify(message, warning ? "warning" : "info");
+  else if (!options.silent) engineHost().notify(ctx, message, warning ? "warning" : "info");
 }
 
 export function remoteRestoreGuidance(

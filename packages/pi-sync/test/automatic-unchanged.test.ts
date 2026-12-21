@@ -4,20 +4,20 @@ import path from "node:path";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { test, vi } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
-import { inspectSync } from "../src/engine/sync/sync-inspection.js";
-import { loadConfig } from "../src/settings/config.js";
-import { updateLocalConfig } from "../src/settings/settings-store.js";
-import { readMergeAncestors } from "../src/state/merge-baseline-store.js";
+import { mergeJournalIdentity, mergeJournalPath, writeMergeJournal } from "../src/engine/recovery/merge-journal.js";
+import { loadConfig } from "../src/engine/settings/config.js";
+import { updateLocalConfig } from "../src/engine/settings/settings-store.js";
+import { withLock } from "../src/engine/state/lock.js";
+import { readMergeAncestors } from "../src/engine/state/merge-baseline-store.js";
 import {
   readStateForConfig,
   statePathForConfig,
   syncStateFingerprint,
   writeStateForConfig,
-} from "../src/state/sync-state-store.js";
-import { withAgentSyncLock } from "../src/sync/agent-sync.js";
-import { mergeJournalIdentity, mergeJournalPath, writeMergeJournal } from "../src/sync/merge-journal.js";
-import { createStartupTimings } from "../src/sync/startup-timings.js";
-import { syncBoth } from "../src/sync/sync-mutations.js";
+} from "../src/engine/state/sync-state-store.js";
+import { createStartupTimings } from "../src/engine/sync/startup-timings.js";
+import { inspectSync } from "../src/engine/sync/sync-inspection.js";
+import { syncBoth } from "../src/engine/sync/sync-mutations.js";
 import { withEngineFixtureHost } from "./engine-host.js";
 import { withTempHome } from "./helpers.js";
 import { startupSyncOptions } from "./merge-options.js";
@@ -113,9 +113,7 @@ test("startup passes one collector through inspection and unchanged automatic tr
       loadSyncOperations: async () =>
         ({
           syncBoth: (ctx: ExtensionContext, options: Parameters<typeof syncBoth>[1]) =>
-            withEngineFixtureHost(() =>
-              withAgentSyncLock(ctx, options, (current) => syncBoth(ctx, current, () => f.backend)),
-            ),
+            withEngineFixtureHost(() => withLock("sync", () => syncBoth(ctx, options, () => f.backend))),
         }) as never,
     });
     const calls = observed(f);
@@ -345,3 +343,15 @@ for (const race of ["local", "state", "settings", "cancel", "owner", "busy"] as 
     });
   });
 }
+
+test("an automatic transfer cannot use a retired candidate", () =>
+  withTempHome(async (root) => {
+    const f = await fixture(root);
+    const options = {
+      ...(await startupSyncOptions()),
+      agentAcceptance: { commitCandidate: () => assert.fail("Unexpected candidate commit") },
+    };
+    const backend = vi.fn(() => f.backend);
+    await assert.rejects(syncBoth(f.ctx, options, backend), /Automatic transfer is not authorized/);
+    assert.equal(backend.mock.calls.length, 0);
+  }));

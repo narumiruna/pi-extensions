@@ -1,5 +1,6 @@
+import { mergePathIdentity } from "../policy/path-identity.js";
 import type { AnySyncConfig } from "../settings/settings-types.js";
-import { type FileMergePlan, mergePathIdentity } from "./file-merge-planner.js";
+import type { FileMergePlan } from "./file-merge-planner.js";
 
 export function conflictGroups(plan: Extract<FileMergePlan, { kind: "planned" }>, config: AnySyncConfig) {
   const paths = plan.decisions.map((item) => item.path);

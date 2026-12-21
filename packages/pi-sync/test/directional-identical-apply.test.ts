@@ -4,18 +4,18 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test, vi } from "vitest";
-import { configureEngineHost } from "../src/engine/host.js";
 import { createSnapshot } from "../src/engine/snapshot/snapshot.js";
 import { applySnapshot } from "../src/engine/snapshot/snapshot-apply.js";
 import { recoverPendingSnapshotTransactions } from "../src/engine/snapshot/snapshot-transaction.js";
 import { pendingTransactionEntries, transactionRoot } from "../src/engine/snapshot/snapshot-transaction-directory.js";
 import type { TransactionJournal } from "../src/engine/snapshot/snapshot-transaction-policy.js";
 import type { SnapshotFile, SnapshotOptions } from "../src/engine/snapshot/snapshot-types.js";
+import { installEngineFixtureHost } from "./engine-host.js";
 
 async function fixture(run: (root: string, held: ReadonlySet<string>) => Promise<void>) {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "pi-sync-directional-identical-")));
   const held = new Set<string>();
-  configureEngineHost({
+  installEngineFixtureHost({
     root: () => root,
     mutate: async (target, action) => {
       assert.ok(!held.has(target));

@@ -4,13 +4,13 @@ import path from "node:path";
 import { SettingsManager } from "@earendil-works/pi-coding-agent";
 import { test } from "vitest";
 import { createMockContext } from "../../../test/support.js";
-import type { AnySyncConfig } from "../src/settings/settings-types.js";
+import type { AnySyncConfig } from "../src/engine/settings/settings-types.js";
 import {
   configuredSessionDir,
   sessionDirFromContext,
   snapshotOptionsForContext,
-} from "../src/snapshot/session-paths.js";
-import { createSnapshot } from "../src/snapshot/snapshot.js";
+} from "../src/engine/snapshot/session-paths.js";
+import { createSnapshot } from "../src/engine/snapshot/snapshot.js";
 import { withTempHome } from "./helpers.js";
 
 const cases = [

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import { expectedRemoteHead, type SyncBackend, SyncBackendConflictError } from "../src/backends/sync-backend.js";
+import { expectedRemoteHead, type SyncBackend, SyncBackendConflictError } from "../src/engine/backends/sync-backend.js";
 import { snapshot } from "./helpers.js";
 
 interface BackendFixture {

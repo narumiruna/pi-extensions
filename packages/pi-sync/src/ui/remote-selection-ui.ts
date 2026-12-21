@@ -1,23 +1,20 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { defineMenu, runMenu } from "@narumitw/pi-tui-kit";
-import { createSyncBackend, type SyncBackendFactory } from "../backends/backend-factory.js";
-import type { RemoteHead, SyncBackend } from "../backends/sync-backend.js";
-import { loadConfig, syncCheckConfigFingerprint, syncConfigReviewFingerprint } from "../settings/config.js";
-import { SyncSetupReviewChangedError, updateSyncSetup } from "../settings/settings-management.js";
-import type { AnySyncConfig } from "../settings/settings-types.js";
-import { sameSyncExclude } from "../sync/exclude-policy.js";
-import { readSnapshotForHead } from "../sync/remote-snapshot.js";
-import { throwIfAborted } from "../sync/signals.js";
-import { errorMessage } from "../sync/sync-errors.js";
-import { captureMutationOwner } from "../sync/sync-local.js";
-import {
-  compareSyncInclude,
-  inspectRemoteSelection,
-  type RemoteSelectionDecision,
-  type RemoteSelectionState,
-  sameSyncInclude,
-  syncDirectoryPolicyKey,
-} from "../sync/sync-policy.js";
+import { createSyncBackend, type SyncBackendFactory } from "../engine/backends/backend-factory.js";
+import type { RemoteHead, SyncBackend } from "../engine/backends/sync-backend.js";
+import { syncDirectoryPolicyKey } from "../engine/policy/directory.js";
+import { sameSyncExclude } from "../engine/policy/exclude.js";
+import { compareSyncInclude, sameSyncInclude } from "../engine/policy/include.js";
+import { inspectRemoteSelection, type RemoteSelectionState } from "../engine/policy/selection.js";
+import { loadConfig, syncCheckConfigFingerprint, syncConfigReviewFingerprint } from "../engine/settings/config.js";
+import { SyncSetupReviewChangedError, updateSyncSetup } from "../engine/settings/settings-management.js";
+import type { AnySyncConfig } from "../engine/settings/settings-types.js";
+import type { RemoteSelectionDecision } from "../engine/sync/remote-selection-mismatch.js";
+import { readSnapshotForHead } from "../engine/sync/remote-snapshot.js";
+import { throwIfAborted } from "../engine/sync/signals.js";
+import { errorMessage } from "../engine/sync/sync-errors.js";
+import { captureMutationOwner } from "../engine/sync/sync-local.js";
+import { safeTerminalText } from "../engine/text.js";
 import {
   type RunRoute,
   type RunRouteResult,
@@ -25,7 +22,6 @@ import {
   runCancellableTask,
 } from "./cancellable-operation.js";
 import { setSyncStatus } from "./sync-status.js";
-import { safeTerminalText } from "./terminal-text.js";
 
 export type RemoteSelectionOrigin = "settings" | "sync" | "pull" | "push";
 

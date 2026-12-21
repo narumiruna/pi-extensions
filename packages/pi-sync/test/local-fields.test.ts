@@ -5,14 +5,15 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { test, vi } from "vitest";
 import { createMockContext } from "../../../test/support.js";
 import type { CommandOptions } from "../src/commands/command-types.js";
-import { loadConfig } from "../src/settings/config.js";
-import { localConfigPath } from "../src/settings/config-file.js";
-import { validateSettingsDocument } from "../src/settings/settings-validation.js";
-import { readMergeAncestor } from "../src/state/merge-baseline-store.js";
-import { readStateForConfig } from "../src/state/sync-state-store.js";
-import { normalizeLocalFields, overlayLocalFields, portableSnapshot } from "../src/sync/local-fields.js";
-import { pull, push, rollback, syncBoth } from "../src/sync/sync-mutations.js";
-import { diff } from "../src/sync/sync-queries.js";
+import { normalizeLocalFields } from "../src/engine/policy/local-fields.js";
+import { loadConfig } from "../src/engine/settings/config.js";
+import { localConfigPath } from "../src/engine/settings/config-file.js";
+import { validateSettingsDocument } from "../src/engine/settings/settings-validation.js";
+import { overlayLocalFields, portableSnapshot } from "../src/engine/snapshot/local-fields.js";
+import { readMergeAncestor } from "../src/engine/state/merge-baseline-store.js";
+import { readStateForConfig } from "../src/engine/state/sync-state-store.js";
+import { pull, push, rollback, syncBoth } from "../src/engine/sync/sync-mutations.js";
+import { diff } from "../src/engine/sync/sync-queries.js";
 import { snapshot, v3S3Settings, withTempHome } from "./helpers.js";
 import { MemorySyncBackend } from "./memory-sync-backend.js";
 
@@ -94,7 +95,7 @@ test("invalid unmanaged field-policy save preserves settings and unknown fields"
     Object.assign(settings.syncSetups.home.sync, { localFields: ["machine"] });
     const bytes = JSON.stringify(settings);
     await fs.writeFile(localConfigPath(), bytes);
-    const { updateLocalConfig } = await import("../src/settings/settings-store.js");
+    const { updateLocalConfig } = await import("../src/engine/settings/settings-store.js");
     await assert.rejects(
       updateLocalConfig((current) => {
         const setup = current.syncSetups.home;

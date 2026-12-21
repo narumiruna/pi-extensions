@@ -2,9 +2,9 @@ import { BorderedLoader, type ExtensionContext } from "@earendil-works/pi-coding
 import { getKeybindings, isKeyRelease, Key, matchesKey, truncateToWidth } from "@earendil-works/pi-tui";
 import { formatInteractionHints, runCustomInteraction } from "@narumitw/pi-tui-kit";
 import type { ForegroundTransferIntent } from "../engine/foreground-transfer.js";
+import type { RemoteSelectionDecision } from "../engine/sync/remote-selection-mismatch.js";
+import type { SyncDecision } from "../engine/sync/sync-decision.js";
 import type { SetupPullOutcome } from "../sync/setup-switch.js";
-import type { SyncDecision } from "../sync/sync-decision.js";
-import type { RemoteSelectionDecision } from "../sync/sync-policy.js";
 
 export type RunRouteResult =
   | { kind: "completed"; outcome?: SetupPullOutcome }

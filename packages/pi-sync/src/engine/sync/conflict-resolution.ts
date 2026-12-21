@@ -1,10 +1,12 @@
 import type { RemoteHead, SyncBackend } from "../backends/sync-backend.js";
+import { validatedMergeCollisions } from "../policy/merge-files.js";
+import { mergePathIdentity } from "../policy/path-identity.js";
 import type { AnySyncConfig } from "../settings/settings-types.js";
 import type { Snapshot } from "../snapshot/snapshot-types.js";
 import type { SyncState } from "../state/state-types.js";
 import { syncStateFingerprint } from "../state/sync-state-store.js";
 import { conflictArtifactFingerprint, readConflictArtifact } from "./conflict-artifacts.js";
-import { type FileMergePlan, mergePathIdentity, planFileMerge } from "./file-merge-planner.js";
+import type { FileMergePlan } from "./file-merge-planner.js";
 import { fileHashMap } from "./sync-state.js";
 export interface ConflictResolution {
   token: string;
@@ -63,13 +65,8 @@ export async function resolveReviewedGroup(
   const selected = resolution.source === "local" ? local : remote;
   const paths = new Set(group.paths);
   for (const snapshot of [selected, local]) {
-    const layout = planFileMerge({
-      baseline: {},
-      local: snapshot.files.filter((file) => paths.has(file.path)),
-      remote: [],
-      selectionCompatible: true,
-    });
-    if (layout.kind !== "planned" || layout.conflicts.length)
+    const files = snapshot.files.filter((file) => paths.has(file.path));
+    if (validatedMergeCollisions(files, process.platform).size)
       throw new Error(
         "Selected/current local group still has path collisions; preserve evidence, repair the layout manually and refresh sync.",
       );

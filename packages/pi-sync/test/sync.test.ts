@@ -18,11 +18,12 @@ import {
   usage,
   validateCommandOptions,
 } from "../src/commands/command.js";
+import { BUILT_IN_SYNC_ROOTS } from "../src/engine/policy/include.js";
+import { loadConfig, syncConfigReviewFingerprint } from "../src/engine/settings/config.js";
+import { localConfigPath } from "../src/engine/settings/config-file.js";
+import { readLocalConfigObject, updateLocalConfig } from "../src/engine/settings/settings-store.js";
+import { RemoteSelectionMismatchError } from "../src/engine/sync/remote-selection-mismatch.js";
 import { syncBoth } from "../src/engine/sync/sync-operations.js";
-import { loadConfig, syncConfigReviewFingerprint } from "../src/settings/config.js";
-import { localConfigPath } from "../src/settings/config-file.js";
-import { readLocalConfigObject, updateLocalConfig } from "../src/settings/settings-store.js";
-import { BUILT_IN_SYNC_ROOTS, RemoteSelectionMismatchError } from "../src/sync/sync-policy.js";
 import sync from "../src/sync.js";
 import { showFileSelection } from "../src/ui/file-selection.js";
 import { v3S3Settings, withTempHome } from "./helpers.js";

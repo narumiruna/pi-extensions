@@ -712,10 +712,6 @@
 "packages/pi-subagents/src/widget-renderer.ts"	abe8a783cd53eb63a43976f269b4b2089b54590586aa2eeecd626ae5d5aaea29
 "packages/pi-subagents/src/widget.ts"	080db22fd57bb98c7b5d02f6b7209cb47a8188c5492cb73589eaafc5a1dd0329
 "packages/pi-sync/src/commands/command-handler.ts"	9cc315454811a0028250492204e8cb0e6fb3b9b37ae5829628b1d39fa24f35d5
-"packages/pi-sync/src/commands/command-types.ts"	70361552b88aa38fea6c0f2b636399fff0f918f4f2a86a4253c022d4ffcd6e0c
-"packages/pi-sync/src/commands/command-types.ts"	bf2aebf349f851861fcd29bdcfb5b5e14cfa11d933bff2a13dd16a165d018af9
-"packages/pi-sync/src/commands/command-types.ts"	ce678ee569f783a924920a7ede76affecee629c2cf697cec877b76ce883ffb1e
-"packages/pi-sync/src/commands/command-types.ts"	f898672f52094cc3748d0534111fbe5543762f195eb7cced67fb2e3c11a7f4e2
 "packages/pi-sync/src/sync/startup-check.ts"	3549f5464e2d82dd91d703d5df097ad8254349acce48b1387af59e2e92c5952c
 "packages/pi-sync/src/sync/startup-check.ts"	52bcdad54518ad3aaf93a4c269adea22ae6ffcce483ba5394bbd3c3963c63ca4
 "packages/pi-sync/src/sync/startup-check.ts"	9886bad29a2259aee972446d855485a06bcf36267491cd2ad5218787e69af623
@@ -754,8 +750,6 @@
 "packages/pi-sync/src/ui/sync-status.ts"	e7825ad81ff9949889d4351b2d77a7790683c79f2689e92fbc1820f8471837e9
 "packages/pi-sync/src/ui/sync-status.ts"	eacd39e388143aa453bdf1446186027a61abfd1527371e37764a96d6cc481119
 "packages/pi-sync/src/ui/sync-status.ts"	faae7aa122861bf5a1c8412651a2f86129f072f8295a80e2c7f258478c9da254
-"packages/pi-sync/src/ui/terminal-text.ts"	6aff17e32a069946c75fb88fa0ac9061869ee37fa7f9aba94c6ee772c6a3df4a
-"packages/pi-sync/src/ui/terminal-text.ts"	da614f878615da37d92dd57b916c2f6b80cda69e48d5a99e45640ef82058935a
 "packages/pi-tui-kit/src/bounded-frame.ts"	12dd572698ca86b80b88e4fcb52163b9f5498b4f48cee55543a5c5c38a681319
 "packages/pi-tui-kit/src/bounded-frame.ts"	2a87993823785289f611e0aade7e4852e96baaea1c9087dfde5bcd53b444acc6
 "packages/pi-tui-kit/src/bounded-frame.ts"	417a56491855ac95aeb9167bc5741ed8a494b3200fd37367213d3b11cb4236f1

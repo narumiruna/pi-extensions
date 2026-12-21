@@ -2,7 +2,11 @@ import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
-import type { EngineContext as ExtensionCommandContext, EngineContext as ExtensionContext } from "../host.js";
+import {
+  type EngineContext as ExtensionCommandContext,
+  type EngineContext as ExtensionContext,
+  engineHost,
+} from "../host.js";
 import { sessionDirFromContext } from "../snapshot/session-paths.js";
 import { createSnapshot, sessionSnapshotPathFromAbsolute } from "../snapshot/snapshot.js";
 import { encodeSnapshot } from "../snapshot/snapshot-codec.js";
@@ -10,6 +14,7 @@ import type { Snapshot, SnapshotOptions } from "../snapshot/snapshot-types.js";
 import { syncDirectory } from "../state/json-file.js";
 import { reviewOutsideLock } from "../state/lock.js";
 import { stateDir } from "../state/state-directory.js";
+import { currentOwner } from "./review.js";
 import { throwIfAborted } from "./signals.js";
 
 export function protectedSessionPaths(
@@ -34,24 +39,20 @@ export { captureMutationOwner };
 export async function maybeReload(
   ctx: ExtensionCommandContext | ExtensionContext,
   signal?: AbortSignal,
-  validateMutation = captureMutationOwner(ctx, signal),
+  validateMutation?: () => void,
 ) {
   if (signal?.aborted || typeof ctx.reload !== "function") return;
-  validateMutation();
-  if (
-    ctx.hasUI &&
-    (await reviewOutsideLock(() =>
-      ctx.ui.confirm(
-        "Reload Pi resources now?",
-        "This reloads extensions, skills, prompts, themes, and context files.",
-        { signal },
-      ),
-    ))
-  ) {
-    if (signal?.aborted) return;
-    validateMutation();
-    await ctx.reload();
-  }
+  const owner = captureMutationOwner(ctx, signal);
+  const validate = validateMutation ?? owner;
+  validate();
+  if (!ctx.hasUI) return;
+  const isCurrent = currentOwner(owner);
+  const confirmed = await reviewOutsideLock(
+    async () => (await engineHost().review(ctx, { kind: "reload" }, signal, isCurrent)) === true,
+  );
+  if (!confirmed || signal?.aborted) return;
+  validate();
+  await ctx.reload();
 }
 
 export async function backupLocal(profile: string, options: SnapshotOptions = {}, signal?: AbortSignal) {

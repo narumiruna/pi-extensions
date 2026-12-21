@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, test } from "vitest";
-import { decodeSnapshot } from "../src/snapshot/snapshot-codec.js";
+import { decodeSnapshot } from "../src/engine/snapshot/snapshot-codec.js";
 import { v3WebDavSettings } from "./helpers.js";
 import type { SyncRpc } from "./pi-rpc-client.js";
 import { createRpcFixture, type RpcFixture } from "./pi-rpc-fixture.js";

@@ -1,11 +1,12 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { defineMenu, runMenu } from "@narumitw/pi-tui-kit";
-import { loadSettingsConfig, syncCheckConfigFingerprint } from "../settings/config.js";
-import { localConfigPath } from "../settings/config-file.js";
-import { updateSyncSetup } from "../settings/settings-management.js";
-import type { AnySyncConfig } from "../settings/settings-types.js";
-import { normalizeSyncExclude, sameSyncExclude } from "../sync/exclude-policy.js";
-import { captureMutationOwner } from "../sync/sync-local.js";
+import { normalizeSyncExclude, sameSyncExclude } from "../engine/policy/exclude.js";
+import { loadSettingsConfig, syncCheckConfigFingerprint } from "../engine/settings/config.js";
+import { localConfigPath } from "../engine/settings/config-file.js";
+import { updateSyncSetup } from "../engine/settings/settings-management.js";
+import type { AnySyncConfig } from "../engine/settings/settings-types.js";
+import { captureMutationOwner } from "../engine/sync/sync-local.js";
+import { safeTerminalText } from "../engine/text.js";
 import {
   acknowledgeSessions,
   type DirectoryRulesDraft,
@@ -15,7 +16,6 @@ import {
   summarizeDirectoryRules,
 } from "./setup/directory-rules.js";
 import { saveReviewedDraft } from "./setup/setup-review.js";
-import { safeTerminalText } from "./terminal-text.js";
 
 /** Transactional draft; Pi owns editor input/paste and Kit owns review/cancellation. */
 export async function showExcludedPaths(ctx: ExtensionCommandContext, setupName: string, signal?: AbortSignal) {

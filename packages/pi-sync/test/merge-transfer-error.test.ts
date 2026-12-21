@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { test, vi } from "vitest";
-import type { ResolvedSyncBackend } from "../src/backends/backend-types.js";
-import { S3HttpError } from "../src/backends/s3/s3-client.js";
-import { mergeJournalPath } from "../src/sync/merge-journal.js";
-import { mergeTransferError } from "../src/sync/merge-transfer-error.js";
-import { mergeSync } from "../src/sync/merged-sync.js";
-import { syncErrorGuidance } from "../src/sync/sync-error-guidance.js";
+import type { ResolvedSyncBackend } from "../src/engine/backends/backend-types.js";
+import { S3HttpError } from "../src/engine/backends/s3/s3-client.js";
+import { mergeSync } from "../src/engine/merge/merged-sync.js";
+import { mergeJournalPath } from "../src/engine/recovery/merge-journal.js";
+import { mergeTransferError } from "../src/engine/sync/merge-transfer-error.js";
+import { syncErrorGuidance } from "../src/engine/sync/sync-error-guidance.js";
 import { withTempHome } from "./helpers.js";
 import { createMergeFixture, mergeOptions } from "./merged-sync-fixture.js";
 

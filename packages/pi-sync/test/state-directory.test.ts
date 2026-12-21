@@ -4,13 +4,13 @@ import { once } from "node:events";
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "vitest";
-import { isDeniedPath } from "../src/paths.js";
+import { isDeniedPath } from "../src/engine/paths.js";
 import {
   legacyStateDir,
   migrateLegacyStateDirectory,
   stateDir,
   withStateDirectoryAccess,
-} from "../src/state/state-directory.js";
+} from "../src/engine/state/state-directory.js";
 import { withTempHome } from "./helpers.js";
 
 test("new installations select the visible pi-sync state directory", async () => {

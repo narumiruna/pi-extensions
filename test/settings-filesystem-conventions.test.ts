@@ -12,8 +12,8 @@ import {
   createLocalConfigDocument,
   localConfigPath,
   withConfigPublicationReadyHookForTest,
-} from "../packages/pi-sync/src/settings/config-file.js";
-import { localConfigTemplate } from "../packages/pi-sync/src/settings/settings-store.js";
+} from "../packages/pi-sync/src/engine/settings/config-file.js";
+import { localConfigTemplate } from "../packages/pi-sync/src/engine/settings/settings-store.js";
 import { withTempHome } from "../packages/pi-sync/test/helpers.js";
 
 const SETTINGS_PUBLICATION_SOURCES = [
@@ -25,7 +25,7 @@ const SETTINGS_PUBLICATION_SOURCES = [
   "packages/pi-plan-mode/src/settings.ts",
   "packages/pi-starship/src/config.ts",
   "packages/pi-statusline/src/settings.ts",
-  "packages/pi-sync/src/settings/config-file.ts",
+  "packages/pi-sync/src/engine/settings/config-file.ts",
 ] as const;
 
 test("settings publishers do not use hard links or direct canonical copies", () => {

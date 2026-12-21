@@ -2,13 +2,16 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { test, vi } from "vitest";
-import { decodeSnapshot } from "../src/snapshot/snapshot-codec.js";
-import { applySnapshotTransaction, recoverPendingSnapshotTransactions } from "../src/snapshot/snapshot-transaction.js";
-import { transactionRoot } from "../src/snapshot/snapshot-transaction-directory.js";
-import { fileImage } from "../src/snapshot/snapshot-transaction-plan.js";
-import { readStateForConfig } from "../src/state/sync-state-store.js";
-import { readMergeJournal } from "../src/sync/merge-journal.js";
-import { mergeSync } from "../src/sync/merged-sync.js";
+import { mergeSync } from "../src/engine/merge/merged-sync.js";
+import { readMergeJournal } from "../src/engine/recovery/merge-journal.js";
+import { decodeSnapshot } from "../src/engine/snapshot/snapshot-codec.js";
+import {
+  applySnapshotTransaction,
+  recoverPendingSnapshotTransactions,
+} from "../src/engine/snapshot/snapshot-transaction.js";
+import { transactionRoot } from "../src/engine/snapshot/snapshot-transaction-directory.js";
+import { fileImage } from "../src/engine/snapshot/snapshot-transaction-plan.js";
+import { readStateForConfig } from "../src/engine/state/sync-state-store.js";
 import { withTempHome } from "./helpers.js";
 import { createMergeFixture, mergeOptions } from "./merged-sync-fixture.js";
 

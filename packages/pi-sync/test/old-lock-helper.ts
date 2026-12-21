@@ -1,5 +1,5 @@
 import { utimesSync, writeFileSync } from "node:fs";
-import { lockPath } from "../src/state/sync-state-store.js";
+import { lockPath } from "../src/engine/state/sync-state-store.js";
 
 export function writeOldLock(contents: string) {
   writeFileSync(lockPath(), contents);

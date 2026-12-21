@@ -1,4 +1,5 @@
-import { type SyncSelectionConfig, syncSessionsSelected } from "../sync/sync-policy.js";
+import { syncSessionsSelected } from "../policy/directory.js";
+import type { SyncSelectionConfig } from "../policy/include.js";
 import type { LifecycleSettings, ShutdownAction, StartupAction } from "./settings-types.js";
 
 export function lifecycleActions(config: LifecycleSettings & SyncSelectionConfig & { sessions?: boolean }): {

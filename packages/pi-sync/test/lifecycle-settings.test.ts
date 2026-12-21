@@ -7,18 +7,18 @@ import {
   loadSettingsConfig,
   syncCheckConfigFingerprint,
   syncConfigReviewFingerprint,
-} from "../src/settings/config.js";
-import { localConfigPath, withConfigPublicationReadyHookForTest } from "../src/settings/config-file.js";
-import { lifecycleActions } from "../src/settings/lifecycle.js";
+} from "../src/engine/settings/config.js";
+import { localConfigPath, withConfigPublicationReadyHookForTest } from "../src/engine/settings/config-file.js";
+import { lifecycleActions } from "../src/engine/settings/lifecycle.js";
 import {
   addSyncSetup,
   SyncSetupReviewChangedError,
   saveNewV3Settings,
   updateSyncSetup,
-} from "../src/settings/settings-management.js";
-import { requireSettings, updateLocalConfig } from "../src/settings/settings-store.js";
-import type { SyncSetupSettings } from "../src/settings/settings-types.js";
-import { validateSettingsDocument } from "../src/settings/settings-validation.js";
+} from "../src/engine/settings/settings-management.js";
+import { requireSettings, updateLocalConfig } from "../src/engine/settings/settings-store.js";
+import type { SyncSetupSettings } from "../src/engine/settings/settings-types.js";
+import { validateSettingsDocument } from "../src/engine/settings/settings-validation.js";
 import { v3S3Settings, withTempHome } from "./helpers.js";
 
 const off = { onStartup: "off", onShutdown: "off" } as const;

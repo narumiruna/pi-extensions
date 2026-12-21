@@ -5,11 +5,11 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { build } from "esbuild";
 import { test, vi } from "vitest";
-import { withLock } from "../src/state/lock.js";
-import { migrateLegacyStateDirectory, withStateDirectoryAccess } from "../src/state/state-directory.js";
-import { acquireContinuousLease } from "../src/sync/continuous-lease.js";
-import { readContinuousRecord, reserveContinuousRequest } from "../src/sync/continuous-record.js";
-import { continuousRoot, hashContinuous } from "../src/sync/continuous-storage.js";
+import { withLock } from "../src/engine/state/lock.js";
+import { migrateLegacyStateDirectory, withStateDirectoryAccess } from "../src/engine/state/state-directory.js";
+import { acquireContinuousLease } from "../src/engine/sync/continuous-lease.js";
+import { readContinuousRecord, reserveContinuousRequest } from "../src/engine/sync/continuous-record.js";
+import { continuousRoot, hashContinuous } from "../src/engine/sync/continuous-storage.js";
 import { withTempHome } from "./helpers.js";
 
 const binding = hashContinuous("lease-test");
@@ -143,9 +143,9 @@ test("separate processes allow legacy foreground access and retain budgets acros
     await build({
       stdin: {
         contents: `import "./packages/pi-sync/test/engine-process-host.js";
-          import { acquireContinuousLease } from "./packages/pi-sync/src/sync/continuous-lease.js";
-          import { withStateDirectoryAccess } from "./packages/pi-sync/src/state/state-directory.js";
-          import { reserveContinuousRequest } from "./packages/pi-sync/src/sync/continuous-record.js";
+          import { acquireContinuousLease } from "./packages/pi-sync/src/engine/sync/continuous-lease.js";
+          import { withStateDirectoryAccess } from "./packages/pi-sync/src/engine/state/state-directory.js";
+          import { reserveContinuousRequest } from "./packages/pi-sync/src/engine/sync/continuous-record.js";
           const binding = JSON.parse(process.argv[2]);
           await withStateDirectoryAccess(async () => {
             const lease = await acquireContinuousLease(binding);

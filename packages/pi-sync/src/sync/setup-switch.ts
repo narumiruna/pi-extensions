@@ -6,15 +6,15 @@ import {
   loadSettingsConfig,
   syncCheckConfigFingerprint,
   syncConfigReviewIdentity,
-} from "../settings/config.js";
-import { configuredSyncSetupNames, updateLocalConfig } from "../settings/settings-store.js";
-import type { OnSwitchAction } from "../settings/settings-types.js";
-import { normalizeOnSwitch } from "../settings/settings-validation.js";
-import { safeTerminalText } from "../ui/terminal-text.js";
-import { SetupPullRequiresUiError } from "./sync-errors.js";
-import { captureMutationOwner } from "./sync-local.js";
+} from "../engine/settings/config.js";
+import { configuredSyncSetupNames, updateLocalConfig } from "../engine/settings/settings-store.js";
+import type { OnSwitchAction } from "../engine/settings/settings-types.js";
+import { normalizeOnSwitch } from "../engine/settings/settings-validation.js";
+import { SetupPullRequiresUiError } from "../engine/sync/sync-errors.js";
+import { captureMutationOwner } from "../engine/sync/sync-local.js";
+import { safeTerminalText } from "../engine/text.js";
 
-export { SetupPullRequiresUiError } from "./sync-errors.js";
+export { SetupPullRequiresUiError } from "../engine/sync/sync-errors.js";
 
 export const SETUP_SWITCH_ACTION_OPTIONS: ReadonlyArray<{
   label: string;

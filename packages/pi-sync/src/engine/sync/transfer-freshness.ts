@@ -7,7 +7,7 @@ import { createSnapshot } from "../snapshot/snapshot.js";
 import type { Snapshot, SnapshotOptions } from "../snapshot/snapshot-types.js";
 import type { SyncState } from "../state/state-types.js";
 import { readStateForConfig, syncStateFingerprint } from "../state/sync-state-store.js";
-import { ContinuousError } from "./continuous-errors.js";
+import { TransferError } from "../transfer-errors.js";
 import { preflightMergedTargets } from "./merge-apply.js";
 import { sameRemoteHead } from "./remote-snapshot.js";
 import { protectedSessionPaths } from "./sync-local.js";
@@ -112,7 +112,7 @@ export function directionalApplyGuards({
 }
 
 export async function validateMergeApplyReview(
-  backend: SyncBackend,
+  backend: Pick<SyncBackend, "sameRevision" | "readHead">,
   config: AnySyncConfig,
   head: RemoteHead,
   stateIdentity: string,
@@ -139,10 +139,7 @@ export async function validateMergedPublication(
   const current = await createSnapshot(config.snapshotIdentity, options);
   const state = await readStateForConfig(config);
   if (!sameHashes(fileHashMap(current), fileHashMap(before)) || syncStateFingerprint(state) !== stateIdentity)
-    throw new ContinuousError(
-      "stale",
-      "Local content or baseline changed at publication; journal and backup retained.",
-    );
+    throw new TransferError("stale", "Local content or baseline changed at publication; journal and backup retained.");
   await preflightMergedTargets(current, after, options, [
     ...(ctx.protectedSessionFiles ?? []),
     ...[ctx.sessionManager.getSessionFile?.()].filter((file): file is string => Boolean(file)),

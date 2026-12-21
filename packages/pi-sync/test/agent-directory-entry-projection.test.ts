@@ -5,26 +5,27 @@ import os from "node:os";
 import path from "node:path";
 import { test, vi } from "vitest";
 import { configureEngineHost, engineHost } from "../src/engine/host.js";
-import { agentDirectoryInventory, createSnapshot } from "../src/engine/snapshot/snapshot.js";
-import { applySnapshot } from "../src/engine/snapshot/snapshot-apply.js";
-import { MAX_AGENT_DIRECTORY_BYTES as byteLimit } from "../src/engine/snapshot/snapshot-bounds.js";
-import type { Snapshot, SnapshotFile } from "../src/engine/snapshot/snapshot-types.js";
-import { applyMergedSnapshot, preflightMergedTargets } from "../src/engine/sync/merge-apply.js";
 import {
   configuredSnapshotPathMatcher,
   MAX_AGENT_DIRECTORY_ENTRIES as entryLimit,
   MAX_AGENT_DIRECTORY_FILES as fileLimit,
-} from "../src/engine/sync/sync-policy.js";
+} from "../src/engine/policy/directory.js";
+import { MAX_AGENT_DIRECTORY_BYTES as byteLimit } from "../src/engine/policy/snapshot-bounds.js";
+import { agentDirectoryInventory, createSnapshot } from "../src/engine/snapshot/snapshot.js";
+import { applySnapshot } from "../src/engine/snapshot/snapshot-apply.js";
+import type { Snapshot, SnapshotFile } from "../src/engine/snapshot/snapshot-types.js";
+import { applyMergedSnapshot, preflightMergedTargets } from "../src/engine/sync/merge-apply.js";
+import { installEngineFixtureHost } from "./engine-host.js";
 
 // Exercise the actual scanner and both apply paths without creating 65,536 filesystem entries.
-vi.mock("../src/engine/sync/sync-policy.js", async (original) => ({
-  ...(await original<typeof import("../src/engine/sync/sync-policy.js")>()),
+vi.mock("../src/engine/policy/directory.js", async (original) => ({
+  ...(await original<typeof import("../src/engine/policy/directory.js")>()),
   MAX_AGENT_DIRECTORY_ENTRIES: 8,
   MAX_AGENT_DIRECTORY_FILES: 3,
 }));
 
-vi.mock("../src/engine/snapshot/snapshot-bounds.js", async (original) => ({
-  ...(await original<typeof import("../src/engine/snapshot/snapshot-bounds.js")>()),
+vi.mock("../src/engine/policy/snapshot-bounds.js", async (original) => ({
+  ...(await original<typeof import("../src/engine/policy/snapshot-bounds.js")>()),
   MAX_AGENT_DIRECTORY_BYTES: 64,
 }));
 
@@ -45,7 +46,11 @@ function incoming(before: Snapshot, ...paths: string[]): Snapshot {
 async function fixture(run: (root: string) => Promise<void>) {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "pi-sync-inventory-")));
   try {
-    configureEngineHost({ root: () => root, mutate: async (_target, action) => action(), review: async () => true });
+    installEngineFixtureHost({
+      root: () => root,
+      mutate: async (_target, action) => action(),
+      review: async () => true,
+    });
     await run(root);
   } finally {
     await fs.rm(root, { recursive: true, force: true });

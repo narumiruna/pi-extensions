@@ -1,17 +1,17 @@
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import { test } from "vitest";
-import { loadConfig } from "../src/settings/config.js";
-import { localConfigPath } from "../src/settings/config-file.js";
-import { runAgentResolver } from "../src/sync/agent-runner.js";
-import { ContinuousError } from "../src/sync/continuous-errors.js";
-import { acquireContinuousLease } from "../src/sync/continuous-lease.js";
+import { loadConfig } from "../src/engine/settings/config.js";
+import { localConfigPath } from "../src/engine/settings/config-file.js";
+import { runAgentResolver } from "../src/engine/sync/agent-runner.js";
+import { acquireContinuousLease } from "../src/engine/sync/continuous-lease.js";
 import {
   continuousStatusLines,
   readContinuousRecord,
   reserveContinuousRequest,
-} from "../src/sync/continuous-record.js";
-import { continuousBinding } from "../src/sync/continuous-storage.js";
+} from "../src/engine/sync/continuous-record.js";
+import { continuousBinding } from "../src/engine/sync/continuous-storage.js";
+import { TransferError as ContinuousError } from "../src/engine/transfer-errors.js";
 import { agentContext, selectRemote } from "./agent-test-helpers.js";
 import { v3S3Settings, withTempHome } from "./helpers.js";
 
@@ -29,7 +29,7 @@ test("SDK dispatch is reserved durably; exhausted budgets disclose nothing and S
     await fs.writeFile(localConfigPath(), JSON.stringify(settings));
     const config = await loadConfig();
     // The lease prepares the private root; binding then uses its canonical state path.
-    const { prepareContinuousRoot } = await import("../src/sync/continuous-storage.js");
+    const { prepareContinuousRoot } = await import("../src/engine/sync/continuous-storage.js");
     await prepareContinuousRoot();
     const binding = await continuousBinding(config);
     const lease = await acquireContinuousLease(binding);

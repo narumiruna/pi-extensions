@@ -1,11 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import { readSnapshotForHead } from "../src/sync/remote-snapshot.js";
-import {
-  compareSyncInclude,
-  discoverLegacySnapshotInclude,
-  snapshotSelectionInclude,
-} from "../src/sync/sync-policy.js";
+import { compareSyncInclude, discoverLegacySnapshotInclude } from "../src/engine/policy/include.js";
+import { snapshotSelectionInclude } from "../src/engine/policy/selection.js";
+import { readSnapshotForHead } from "../src/engine/sync/remote-snapshot.js";
 import { snapshot } from "./helpers.js";
 import { MemorySyncBackend } from "./memory-sync-backend.js";
 

@@ -5,9 +5,9 @@ import { visibleWidth } from "@earendil-works/pi-tui";
 import { createTuiHarness } from "@narumitw/pi-tui-kit/testing";
 import { test } from "vitest";
 import { createMockContext } from "../../../test/support.js";
-import { loadSettingsConfig } from "../src/settings/config.js";
-import { localConfigPath, withConfigFilePublicationForTest } from "../src/settings/config-file.js";
-import { updateLocalConfig } from "../src/settings/settings-store.js";
+import { loadSettingsConfig } from "../src/engine/settings/config.js";
+import { localConfigPath, withConfigFilePublicationForTest } from "../src/engine/settings/config-file.js";
+import { updateLocalConfig } from "../src/engine/settings/settings-store.js";
 import { showSyncSettings } from "../src/ui/settings-ui.js";
 import { v3S3Settings, withTempHome } from "./helpers.js";
 

@@ -2,10 +2,10 @@ import { createHash } from "node:crypto";
 import nodeFs, { type BigIntStats, constants, type Stats } from "node:fs";
 import fs, { type FileHandle } from "node:fs/promises";
 import path from "node:path";
+import { MAX_AGENT_DIRECTORY_ENTRIES, MAX_AGENT_DIRECTORY_FILES } from "../policy/directory.js";
+import { mergePathIdentity } from "../policy/path-identity.js";
+import { MAX_AGENT_DIRECTORY_BYTES } from "../policy/snapshot-bounds.js";
 import { syncDirectory } from "../state/json-file.js";
-import { mergePathIdentity } from "../sync/file-merge-planner.js";
-import { MAX_AGENT_DIRECTORY_ENTRIES, MAX_AGENT_DIRECTORY_FILES } from "../sync/sync-policy.js";
-import { MAX_AGENT_DIRECTORY_BYTES } from "./snapshot-bounds.js";
 import { fileImage } from "./snapshot-transaction-plan.js";
 import { isScopedIdentity, type TransactionEntry } from "./snapshot-transaction-policy.js";
 

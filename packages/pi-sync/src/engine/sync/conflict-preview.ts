@@ -1,5 +1,5 @@
 import type { SnapshotFile } from "../snapshot/snapshot-types.js";
-import { safeTerminalText } from "../ui/terminal-text.js";
+import { safeTerminalText } from "../text.js";
 import type { ConflictArtifact } from "./conflict-artifacts.js";
 
 export const CONFLICT_DISPLAY_BYTES = 2 * 1024 * 1024;

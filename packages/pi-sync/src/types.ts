@@ -1,5 +1,6 @@
 // Compatibility type surface; implementation modules import from the owning domain.
 
+export type { CommandArgumentCompletion, CommandOptions } from "./commands/command-types.js";
 export type {
   LatestPointer,
   RemoteObject,
@@ -13,8 +14,7 @@ export type {
   ResolvedWebDavBackend,
   ResolvedWebDavDestination,
   ResolvedWebDavStorageProfile,
-} from "./backends/backend-types.js";
-export type { CommandArgumentCompletion, CommandOptions } from "./commands/command-types.js";
+} from "./engine/backends/backend-types.js";
 export type {
   AnySyncConfig,
   CommonSyncConfig,
@@ -36,12 +36,12 @@ export type {
   WebDavCredentialsSettings,
   WebDavStorageConnectionSettings,
   WebDavSyncSetupStorageSettings,
-} from "./settings/settings-types.js";
+} from "./engine/settings/settings-types.js";
 export type {
   Snapshot,
   SnapshotApplyPlan,
   SnapshotFile,
   SnapshotOptions,
   SnapshotSelection,
-} from "./snapshot/snapshot-types.js";
-export type { LockFile, SyncState } from "./state/state-types.js";
+} from "./engine/snapshot/snapshot-types.js";
+export type { LockFile, SyncState } from "./engine/state/state-types.js";

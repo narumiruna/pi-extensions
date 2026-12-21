@@ -2,12 +2,12 @@ import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { configuredSnapshotPathMatcher, syncSessionsSelected } from "../policy/directory.js";
 import { agentDir, configuredSessionDir } from "../snapshot/session-paths.js";
 import { createSnapshot, sessionStorageRoot } from "../snapshot/snapshot.js";
 import { addTopLevelCaseVariantDeletes, resolveSelectedDeletions } from "../snapshot/snapshot-apply.js";
 import type { Snapshot, SnapshotOptions } from "../snapshot/snapshot-types.js";
 import { throwIfAborted } from "./signals.js";
-import { configuredSnapshotPathMatcher, syncSessionsSelected } from "./sync-policy.js";
 
 export async function captureApplySource(profile: string, options: SnapshotOptions) {
   const reviewedSessionDir =

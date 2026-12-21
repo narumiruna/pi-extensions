@@ -1,11 +1,17 @@
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import { test } from "vitest";
-import { configFromSettings, loadConfig, syncCheckConfigFingerprint } from "../src/settings/config.js";
-import { localConfigPath } from "../src/settings/config-file.js";
-import { updateLocalConfig } from "../src/settings/settings-store.js";
-import { validateSettingsDocument } from "../src/settings/settings-validation.js";
-import { startupTransferEnabled } from "../src/sync/agent-policy.js";
+import {
+  configFromSettings,
+  loadConfig,
+  syncCheckConfigFingerprint,
+  syncConfigReviewFingerprint,
+  syncConfigReviewIdentity,
+} from "../src/engine/settings/config.js";
+import { localConfigPath } from "../src/engine/settings/config-file.js";
+import { updateLocalConfig } from "../src/engine/settings/settings-store.js";
+import { validateSettingsDocument } from "../src/engine/settings/settings-validation.js";
+import { startupTransferEnabled } from "../src/engine/sync/automatic-policy.js";
 import { v3S3Settings, withTempHome } from "./helpers.js";
 
 for (const field of ["agentMode", "continuous"] as const) {
@@ -32,11 +38,13 @@ for (const automatic of [false, true])
           assert.equal(effective.agentMode, false);
           assert.equal(effective.continuous, false);
           assert.equal(startupTransferEnabled(effective), automaticTransfer);
+          assert.equal(syncConfigReviewIdentity(effective), syncConfigReviewIdentity(original));
+          assert.equal(syncConfigReviewFingerprint(effective), syncConfigReviewFingerprint(original));
           assert.equal(syncCheckConfigFingerprint(effective), syncCheckConfigFingerprint(original));
         }
     });
 
-for (const version of [3, 4, 5, 6, 7, 8, 9])
+for (const version of [3, 4, 5, 6, 7, 8, 9, 10])
   test(`settings version ${version} preserves retired keys and unrelated fields`, () =>
     withTempHome(async (agentDir) => {
       await fs.mkdir(agentDir, { recursive: true });

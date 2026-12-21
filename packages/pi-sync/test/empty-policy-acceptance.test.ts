@@ -3,12 +3,12 @@ import fs from "node:fs/promises";
 import { test } from "vitest";
 import { createMockContext } from "../../../test/support.js";
 import type { CommandOptions } from "../src/commands/command-types.js";
-import { loadConfig } from "../src/settings/config.js";
-import { localConfigPath } from "../src/settings/config-file.js";
-import { updateLocalConfig } from "../src/settings/settings-store.js";
-import { readStateForConfig, statePathForConfig } from "../src/state/sync-state-store.js";
-import { portableSnapshot } from "../src/sync/local-fields.js";
-import { push, syncBoth } from "../src/sync/sync-mutations.js";
+import { loadConfig } from "../src/engine/settings/config.js";
+import { localConfigPath } from "../src/engine/settings/config-file.js";
+import { updateLocalConfig } from "../src/engine/settings/settings-store.js";
+import { portableSnapshot } from "../src/engine/snapshot/local-fields.js";
+import { readStateForConfig, statePathForConfig } from "../src/engine/state/sync-state-store.js";
+import { push, syncBoth } from "../src/engine/sync/sync-mutations.js";
 import { snapshot, v3S3Settings, withTempHome } from "./helpers.js";
 import { MemorySyncBackend } from "./memory-sync-backend.js";
 

@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import { stageMergeBaseline } from "../src/state/merge-baseline-store.js";
-import { resolveContentConflicts } from "../src/sync/content-conflicts.js";
-import { planFileMerge } from "../src/sync/file-merge-planner.js";
-import { fileHashMap } from "../src/sync/sync-state.js";
-import { mergeText, TEXT_MERGE_WORK_LIMIT } from "../src/sync/text-merge.js";
+import { stageMergeBaseline } from "../src/engine/state/merge-baseline-store.js";
+import { resolveContentConflicts } from "../src/engine/sync/content-conflicts.js";
+import { planFileMerge } from "../src/engine/sync/file-merge-planner.js";
+import { fileHashMap } from "../src/engine/sync/sync-state.js";
+import { mergeText, TEXT_MERGE_WORK_LIMIT } from "../src/engine/sync/text-merge.js";
 import { snapshot, withTempHome } from "./helpers.js";
 import { fixture } from "./partial-sync-fixture.js";
 

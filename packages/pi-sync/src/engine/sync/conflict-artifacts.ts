@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { validatedMergeCollisions } from "../policy/merge-files.js";
 import type { AnySyncConfig } from "../settings/settings-types.js";
 import type { Snapshot, SnapshotFile } from "../snapshot/snapshot-types.js";
 import { syncDirectory, writeJson } from "../state/json-file.js";
@@ -10,7 +11,7 @@ import { planFileMerge } from "./file-merge-planner.js";
 
 export { conflictGroups } from "./conflict-groups.js";
 
-import { mergeJournalIdentity } from "./merge-journal.js";
+import { mergeJournalIdentity } from "../recovery/merge-journal.js";
 export interface ConflictArtifact {
   version: 1;
   identity: string;
@@ -177,13 +178,8 @@ export async function readConflictArtifact(config: AnySyncConfig, backend: strin
         artifact.ancestors.some((file) => artifact.state.lastFileHashes[file.path] !== file.sha256)
       )
         throw new Error("Invalid artifact ancestor.");
-      const basePlan = planFileMerge({
-        baseline: {},
-        local: artifact.ancestors,
-        remote: [],
-        selectionCompatible: true,
-      });
-      if (basePlan.kind !== "planned" || basePlan.conflicts.length) throw new Error("Invalid ancestor bytes.");
+      if (validatedMergeCollisions(artifact.ancestors, process.platform).size)
+        throw new Error("Invalid ancestor bytes.");
     }
     syncStateFingerprint(artifact.state);
     return artifact;

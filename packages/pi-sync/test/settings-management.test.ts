@@ -7,12 +7,12 @@ import { initTheme } from "@earendil-works/pi-coding-agent";
 import { createTuiHarness } from "@narumitw/pi-tui-kit/testing";
 import { test } from "vitest";
 import { createCustomSelectorHarness, createMockPi } from "../../../test/support.js";
-import { loadConfig } from "../src/settings/config.js";
+import { loadConfig } from "../src/engine/settings/config.js";
 import {
   localConfigPath,
   withConfigFilePublicationForTest,
   withLocalConfigFileLock,
-} from "../src/settings/config-file.js";
+} from "../src/engine/settings/config-file.js";
 import {
   addStorageConnection,
   addSyncSetup,
@@ -20,8 +20,12 @@ import {
   removeSyncSetup,
   updateStorageConnection,
   updateSyncSetup,
-} from "../src/settings/settings-management.js";
-import { configuredSyncSetupNames, readLocalConfigObject, updateLocalConfig } from "../src/settings/settings-store.js";
+} from "../src/engine/settings/settings-management.js";
+import {
+  configuredSyncSetupNames,
+  readLocalConfigObject,
+  updateLocalConfig,
+} from "../src/engine/settings/settings-store.js";
 import { SetupPullRequiresUiError, useSyncSetup } from "../src/sync/setup-switch.js";
 import sync from "../src/sync.js";
 import { describeManagerState } from "../src/ui/manager-state.js";
@@ -622,10 +626,10 @@ test("cross-process settings mutations serialize under one read-modify-write loc
         [
           "--input-type=module",
           "--eval",
-          `import { configureEngineHost } from "./src/engine/host.js";
+          `import { installEngineFixtureHost } from "./test/engine-host.js";
            import { updateLocalConfig } from "./src/engine/settings/settings-store.js";
            const [root, field] = process.argv.slice(1);
-           configureEngineHost({ root: () => root, mutate: (_target, action) => action(), review: async () => false });
+           installEngineFixtureHost({ root: () => root, mutate: (_target, action) => action(), review: async () => false });
            await updateLocalConfig((settings) => ({ ...settings, [field]: true }));`,
           agentDir,
           field,

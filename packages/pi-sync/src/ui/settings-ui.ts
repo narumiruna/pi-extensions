@@ -1,19 +1,20 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { isKeyRelease, Key, matchesKey } from "@earendil-works/pi-tui";
 import { defineMenu, type MenuSettingItem, runMenu } from "@narumitw/pi-tui-kit";
-import { configFromSettings, loadSettingsConfig, syncCheckConfigFingerprint } from "../settings/config.js";
-import { localConfigPath, readActiveLocalConfigDocumentForRepair } from "../settings/config-file.js";
-import { updateSyncSetup } from "../settings/settings-management.js";
-import { updateLocalConfig } from "../settings/settings-store.js";
-import { validateSettingsDocument } from "../settings/settings-validation.js";
-import { normalizeLocalFields, sameLocalFields } from "../sync/local-fields.js";
+import { normalizeLocalFields, sameLocalFields } from "../engine/policy/local-fields.js";
+import { configFromSettings, loadSettingsConfig, syncCheckConfigFingerprint } from "../engine/settings/config.js";
+import { localConfigPath, readActiveLocalConfigDocumentForRepair } from "../engine/settings/config-file.js";
+import { updateSyncSetup } from "../engine/settings/settings-management.js";
+import { updateLocalConfig } from "../engine/settings/settings-store.js";
+import { validateSettingsDocument } from "../engine/settings/settings-validation.js";
+import { captureMutationOwner } from "../engine/sync/sync-local.js";
+import { safeTerminalText } from "../engine/text.js";
 import {
   SETUP_SWITCH_ACTION_OPTIONS,
   saveOnSwitch,
   setupSwitchActionFromLabel,
   setupSwitchActionLabel,
 } from "../sync/setup-switch.js";
-import { captureMutationOwner } from "../sync/sync-local.js";
 import { lifecycleDetails } from "./automatic-sync-summary.js";
 import type { RunRoute } from "./cancellable-operation.js";
 import { directoryScopeSummary, showExcludedPaths } from "./excluded-paths-ui.js";
@@ -24,7 +25,6 @@ import { showEditSyncSetupStorage, showSyncSetupManager } from "./setup/setup-ac
 import { showStorageConnections } from "./storage-connections-ui.js";
 import { LIFECYCLE_COMPATIBILITY } from "./sync-behavior.js";
 import { configureSyncStatus } from "./sync-status.js";
-import { safeTerminalText } from "./terminal-text.js";
 
 export type SyncSettingsRoute = RunRoute;
 

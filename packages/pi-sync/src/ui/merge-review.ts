@@ -1,9 +1,9 @@
 import type { ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth } from "@earendil-works/pi-tui";
 import { defineMenu, runCustomInteraction, runDocumentReview, runMenu } from "@narumitw/pi-tui-kit";
+import { safeTerminalText } from "../engine/text.js";
 import { runCancellableTask } from "./cancellable-operation.js";
 import { createSyncConfirmation, type SyncConfirmationChoice } from "./sync-confirmation.js";
-import { safeTerminalText } from "./terminal-text.js";
 
 type ReviewContext = ExtensionCommandContext | ExtensionContext;
 type ReviewDetails = string | ((signal?: AbortSignal) => Promise<string>);

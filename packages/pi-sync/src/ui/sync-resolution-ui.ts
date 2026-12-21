@@ -1,10 +1,10 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { defineMenu, runMenu } from "@narumitw/pi-tui-kit";
-import { loadConfig, syncConfigReviewIdentity } from "../settings/config.js";
-import type { SyncDecision, SyncResolutionDirection } from "../sync/sync-decision.js";
-import { errorMessage } from "../sync/sync-errors.js";
+import { loadConfig, syncConfigReviewIdentity } from "../engine/settings/config.js";
+import type { SyncDecision, SyncResolutionDirection } from "../engine/sync/sync-decision.js";
+import { errorMessage } from "../engine/sync/sync-errors.js";
+import { safeTerminalText } from "../engine/text.js";
 import { type RunRoute, type RunRouteResult, runCancellableOperation } from "./cancellable-operation.js";
-import { safeTerminalText } from "./terminal-text.js";
 
 export type SyncResolutionResult =
   | { kind: "resolved"; direction: SyncResolutionDirection }

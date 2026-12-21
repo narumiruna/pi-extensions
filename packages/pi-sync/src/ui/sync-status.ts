@@ -1,30 +1,14 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import type { ContinuousErrorKind } from "../sync/continuous-errors.js";
+import type { OperationNotice, SyncStatusPresentation, SyncStatusReason } from "../engine/host.js";
+import type { TransferErrorKind } from "../engine/transfer-errors.js";
 
 const STATUS_KEY = "sync";
 
 type SyncStatusContext = Pick<ExtensionContext, "hasUI" | "sessionManager" | "ui">;
 
-export type SyncStatusPresentation =
-  | {
-      activity:
-        | "idle"
-        | "checking"
-        | "working"
-        | "pushing"
-        | "pulling"
-        | "resolving"
-        | "local-change"
-        | "remote-change"
-        | "review";
-      reason?: never;
-    }
-  | { activity: "retry" | "blocked"; reason: SyncStatusReason };
+export type { SyncStatusPresentation } from "../engine/host.js";
 
-type SyncStatusReason =
-  "temp" | "busy" | "stale" | "auth" | "storage" | "review" | "model" | "limit" | "unknown" | "repair";
-
-const failureReasons: Record<ContinuousErrorKind, SyncStatusReason> = {
+const failureReasons: Record<TransferErrorKind, SyncStatusReason> = {
   transient: "temp",
   contention: "busy",
   stale: "stale",
@@ -36,7 +20,7 @@ const failureReasons: Record<ContinuousErrorKind, SyncStatusReason> = {
   unknown: "unknown",
 };
 
-export function syncStatusFailureReason(kind: ContinuousErrorKind | undefined): SyncStatusReason {
+export function syncStatusFailureReason(kind: TransferErrorKind | undefined): SyncStatusReason {
   return typeof kind === "string" && Object.hasOwn(failureReasons, kind) ? failureReasons[kind] : "unknown";
 }
 
@@ -277,4 +261,58 @@ export function showSyncWaitingStatus(ctx: SyncStatusContext, value: string) {
 
 export function showSyncQueueReleaseRecovery(ctx: SyncStatusContext) {
   return showOwnedStatus(recoveryStatusBySession, ctx, "sync recovering", { activity: "retry", reason: "temp" });
+}
+
+export function showOperationNotice(ctx: ExtensionContext, notice: OperationNotice) {
+  switch (notice.kind) {
+    case "conflicts":
+      return notice.remaining === 0
+        ? ctx.ui.notify("No recorded unresolved conflict groups.", "info")
+        : ctx.ui.notify(
+            `${notice.remaining} conflict groups remain unresolved. Review with TUI/RPC; no transfer performed.`,
+            "warning",
+          );
+    case "history-repair-unavailable":
+      return ctx.ui.notify(
+        "History repair is unavailable because the active WebDAV snapshot could not be read.",
+        "warning",
+      );
+    case "history-repair":
+      return ctx.ui.notify(
+        notice.repaired
+          ? "Active WebDAV snapshot added to History."
+          : "The active WebDAV snapshot is already in History.",
+        "info",
+      );
+    case "rollback-cancelled":
+      return ctx.ui.notify("Rollback cancelled.", "info");
+    case "rollback":
+      return ctx.ui.notify(
+        [
+          `Rolled back sync setup “${notice.setupName}” to ${notice.target}; latest: ${notice.snapshotId}. Backup: ${notice.backup}`,
+          ...notice.warnings,
+        ]
+          .filter(Boolean)
+          .join("\n"),
+        notice.warnings.length > 0 ? "warning" : "info",
+      );
+    case "held":
+      return ctx.ui.notify(notice.message, "warning");
+    case "missing":
+      return ctx.ui.notify("No pi-sync lock is present.", "info");
+    case "unreadable":
+      return ctx.ui.notify(
+        "Pi-sync lock metadata is unreadable. Verify no sync or remote write is pending before /sync unlock --stale.",
+        "warning",
+      );
+    case "live":
+      return ctx.ui.notify("Lock owner is still live or cannot be verified; refusing to remove it.", "warning");
+    case "changed":
+      return ctx.ui.notify("Lock changed or is not stale; refusing to remove it.", "warning");
+    case "removed":
+      return ctx.ui.notify(
+        `Removed ${notice.previous} pi-sync lock. No settings, files, sync state, or remote data were changed. This does not recover a merge.`,
+        "info",
+      );
+  }
 }

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import type { JsonValue } from "../src/sync/json-document.js";
-import { mergePackageVersions } from "../src/sync/package-merge.js";
-import { mergeSettingsJson } from "../src/sync/settings-merge.js";
+import type { JsonValue } from "../src/engine/sync/json-document.js";
+import { mergePackageVersions } from "../src/engine/sync/package-merge.js";
+import { mergeSettingsJson } from "../src/engine/sync/settings-merge.js";
 
 for (const [lower, higher] of [
   ["1.9.0", "1.10.0"],

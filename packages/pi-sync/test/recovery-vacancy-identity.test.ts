@@ -4,7 +4,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test, vi } from "vitest";
-import { configureEngineHost } from "../src/engine/host.js";
+import { selectionForSnapshot } from "../src/engine/policy/selection.js";
 import { installedVacancyIdentityMatches } from "../src/engine/snapshot/snapshot-transaction-images.js";
 import { fileImage } from "../src/engine/snapshot/snapshot-transaction-plan.js";
 import {
@@ -13,7 +13,7 @@ import {
   type TransactionJournal,
 } from "../src/engine/snapshot/snapshot-transaction-policy.js";
 import { verifyTarget } from "../src/engine/snapshot/snapshot-transaction-verification.js";
-import { selectionForSnapshot } from "../src/engine/sync/sync-policy.js";
+import { installEngineFixtureHost } from "./engine-host.js";
 
 const oldBytes = Buffer.from("reviewed file");
 
@@ -46,7 +46,11 @@ for (const change of ["cancelled", "owner replaced"] as const) {
     const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "pi-sync-vacancy-identity-")));
     const descriptor = Object.getOwnPropertyDescriptor(process, "platform");
     assert.ok(descriptor);
-    configureEngineHost({ root: () => root, mutate: async (_target, action) => action(), review: async () => true });
+    installEngineFixtureHost({
+      root: () => root,
+      mutate: async (_target, action) => action(),
+      review: async () => true,
+    });
     try {
       const directory = path.join(root, "recovery");
       const target = path.join(root, "notes.md");

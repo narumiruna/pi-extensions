@@ -3,16 +3,16 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { test, vi } from "vitest";
-import { localConfigPath } from "../src/settings/config-file.js";
+import { mergeSync } from "../src/engine/merge/merged-sync.js";
+import { readMergeJournal } from "../src/engine/recovery/merge-journal.js";
+import { localConfigPath } from "../src/engine/settings/config-file.js";
 import {
   readStateForConfig,
   statePathForConfig,
   syncStateFingerprint,
   writeStateForConfig,
-} from "../src/state/sync-state-store.js";
-import { conflictDirectory, readConflictArtifact } from "../src/sync/conflict-artifacts.js";
-import { readMergeJournal } from "../src/sync/merge-journal.js";
-import { mergeSync } from "../src/sync/merged-sync.js";
+} from "../src/engine/state/sync-state-store.js";
+import { conflictDirectory, readConflictArtifact } from "../src/engine/sync/conflict-artifacts.js";
 import { withTempHome } from "./helpers.js";
 import { fixture, options, publish } from "./partial-sync-fixture.js";
 

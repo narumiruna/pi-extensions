@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { test, vi } from "vitest";
-import { recoverPendingSnapshotTransactions } from "../src/snapshot/snapshot-transaction.js";
+import { recoverPendingSnapshotTransactions } from "../src/engine/snapshot/snapshot-transaction.js";
 import { withTempHome } from "./helpers.js";
 
 const fileImage = (value: string) => `file:${createHash("sha256").update(value).digest("hex")}`;

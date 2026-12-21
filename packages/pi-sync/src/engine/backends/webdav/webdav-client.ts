@@ -1,7 +1,7 @@
 import { XMLParser } from "fast-xml-parser";
 import { SnapshotCaptureLimitError } from "../../snapshot/snapshot-capture-limit.js";
-import { ContinuousError, continuousFailure, retryAfter } from "../../sync/continuous-errors.js";
 import { throwIfAborted } from "../../sync/signals.js";
+import { retryAfter, TransferError, transferFailure } from "../../transfer-errors.js";
 import type { RemoteObject, ResolvedWebDavBackend } from "../backend-types.js";
 
 const JSON_LIMIT = 1024 * 1024;
@@ -370,8 +370,8 @@ function safeUrl(url: URL) {
 
 function redactError(error: unknown, config: ResolvedWebDavBackend) {
   const message = error instanceof Error ? error.message : String(error);
-  const failure = continuousFailure(error);
-  return new ContinuousError(failure.kind, redactText(message, config), failure.delay);
+  const failure = transferFailure(error);
+  return new TransferError(failure.kind, redactText(message, config), failure.delay);
 }
 
 function redactText(value: string, config: ResolvedWebDavBackend) {

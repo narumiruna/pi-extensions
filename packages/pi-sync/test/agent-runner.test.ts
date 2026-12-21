@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { test, vi } from "vitest";
-import type { AgentEvidence } from "../src/sync/agent-candidate.js";
-import { AGENT_MAX_TOKENS, AGENT_TIMEOUT_MS } from "../src/sync/agent-policy.js";
-import { resolverResources, runAgentResolver } from "../src/sync/agent-runner.js";
+import type { AgentEvidence } from "../src/engine/sync/agent-candidate.js";
+import { AGENT_MAX_TOKENS, AGENT_TIMEOUT_MS } from "../src/engine/sync/agent-policy.js";
+import { resolverResources, runAgentResolver } from "../src/engine/sync/agent-runner.js";
 import { agentContext, agentTestModel, selectRemote } from "./agent-test-helpers.js";
 import { withTempHome } from "./helpers.js";
 

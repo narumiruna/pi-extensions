@@ -1,10 +1,10 @@
 import "./engine-process-host.js";
-import { loadConfigForCheck } from "../src/settings/config.js";
+import { loadConfigForCheck } from "../src/engine/settings/config.js";
 import {
   withConfigPublicationReadyHookForTest,
   withConfigReplacementInstalledHookForTest,
-} from "../src/settings/config-file.js";
-import { readLocalConfigObject, updateLocalConfig } from "../src/settings/settings-store.js";
+} from "../src/engine/settings/config-file.js";
+import { readLocalConfigObject, updateLocalConfig } from "../src/engine/settings/settings-store.js";
 
 const action = process.argv[2];
 if (action === "read") {

@@ -3,10 +3,10 @@ import { readFileSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { test, vi } from "vitest";
-import { loadConfig } from "../src/settings/config.js";
-import { localConfigPath } from "../src/settings/config-file.js";
-import { migrateLegacyStateDirectory, withStateDirectoryAccess } from "../src/state/state-directory.js";
-import { acquireContinuousLease } from "../src/sync/continuous-lease.js";
+import { loadConfig } from "../src/engine/settings/config.js";
+import { localConfigPath } from "../src/engine/settings/config-file.js";
+import { migrateLegacyStateDirectory, withStateDirectoryAccess } from "../src/engine/state/state-directory.js";
+import { acquireContinuousLease } from "../src/engine/sync/continuous-lease.js";
 import {
   continuousStatusLines,
   normalizeContinuousClock,
@@ -14,8 +14,8 @@ import {
   readContinuousRecord,
   reserveContinuousRequest,
   updateContinuousRecord,
-} from "../src/sync/continuous-record.js";
-import { continuousBinding, continuousRoot, hashContinuous } from "../src/sync/continuous-storage.js";
+} from "../src/engine/sync/continuous-record.js";
+import { continuousBinding, continuousRoot, hashContinuous } from "../src/engine/sync/continuous-storage.js";
 import { v3S3Settings, withTempHome } from "./helpers.js";
 
 const binding = hashContinuous("test-replica");

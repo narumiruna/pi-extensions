@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { test, vi } from "vitest";
-import { isPathInside } from "../src/paths.js";
-import { applySnapshotTransaction } from "../src/snapshot/snapshot-transaction.js";
-import { fileImage, indexTransactionPlan } from "../src/snapshot/snapshot-transaction-plan.js";
-import type { SnapshotApplyPlan } from "../src/snapshot/snapshot-types.js";
+import { isPathInside } from "../src/engine/paths.js";
+import { applySnapshotTransaction } from "../src/engine/snapshot/snapshot-transaction.js";
+import { fileImage, indexTransactionPlan } from "../src/engine/snapshot/snapshot-transaction-plan.js";
+import type { SnapshotApplyPlan } from "../src/engine/snapshot/snapshot-types.js";
 import { withTempHome } from "./helpers.js";
 
 const root = path.join(path.parse(process.cwd()).root, "agent");

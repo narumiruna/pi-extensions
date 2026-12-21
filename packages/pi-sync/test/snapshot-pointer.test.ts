@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import type { LatestPointer, ResolvedS3Backend } from "../src/backends/backend-types.js";
-import { pointerFor } from "../src/backends/s3/s3-backend.js";
-import { createLatestPointer, remoteHistoryEntry } from "../src/backends/snapshot-pointer.js";
+import type { LatestPointer, ResolvedS3Backend } from "../src/engine/backends/backend-types.js";
+import { pointerFor } from "../src/engine/backends/s3/s3-backend.js";
+import { createLatestPointer, remoteHistoryEntry } from "../src/engine/backends/snapshot-pointer.js";
 import { snapshot } from "./helpers.js";
 
 const config: ResolvedS3Backend = {

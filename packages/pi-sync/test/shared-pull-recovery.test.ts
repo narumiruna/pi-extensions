@@ -4,6 +4,7 @@ import path from "node:path";
 import { test, vi } from "vitest";
 import { createMockContext } from "../../../test/support.js";
 import { parseOptions } from "../src/commands/command.js";
+import type { CommandOptions } from "../src/commands/command-types.js";
 import { applySnapshotTransaction } from "../src/engine/snapshot/snapshot-transaction.js";
 import { pendingTransactionEntries } from "../src/engine/snapshot/snapshot-transaction-directory.js";
 import { readLock, withLock } from "../src/engine/state/lock.js";
@@ -58,7 +59,7 @@ for (const route of ["pull", "manager", "force", "sync", "rollback", "startup", 
             assert.equal(started.config, undefined);
             return "cancelled";
           }
-          const options = { ...parseOptions(route === "force" ? ["--force"] : []), signal };
+          const options: CommandOptions = { ...parseOptions(route === "force" ? ["--force"] : []), signal };
           if (route === "sync") return syncBoth(owned, options);
           if (route === "rollback") return rollback(owned, { ...options, args: ["previous"] });
           if (route === "manager")

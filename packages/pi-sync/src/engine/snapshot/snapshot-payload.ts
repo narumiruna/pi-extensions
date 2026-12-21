@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { snapshotBase64Size } from "../policy/snapshot-bounds.js";
 import type { SnapshotFile } from "./snapshot-types.js";
 
 const checked = new WeakMap<SnapshotFile, { contentBase64: string; sha256: string }>();
@@ -35,13 +36,6 @@ export function snapshotFileFromBlob(path: string, content: Buffer, sha256: stri
   const file = { path, contentBase64, sha256 };
   checked.set(file, { contentBase64, sha256 });
   return file;
-}
-
-export function snapshotBase64Size(value: string, filePath: string) {
-  if (typeof value !== "string" || value.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}(?![\s\S])/u.test(value))
-    throw new Error(`Invalid base64 content in snapshot file: ${filePath}`);
-  const padding = value.endsWith("==") ? 2 : value.endsWith("=") ? 1 : 0;
-  return (value.length / 4) * 3 - padding;
 }
 
 export function decodeBase64Strict(value: string, filePath: string) {

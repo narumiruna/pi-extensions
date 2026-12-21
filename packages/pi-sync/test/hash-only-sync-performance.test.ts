@@ -6,18 +6,19 @@ import path from "node:path";
 import { test, vi } from "vitest";
 import { expectedRemoteHead, type RemoteHead, type SyncBackend } from "../src/engine/backends/sync-backend.js";
 import type { CommandOptions } from "../src/engine/commands/command-types.js";
-import { configureEngineHost, type EngineContext } from "../src/engine/host.js";
+import type { EngineContext } from "../src/engine/host.js";
+import { mergeSync } from "../src/engine/merge/merged-sync.js";
+import { acceptedState } from "../src/engine/recovery/merge-acceptance.js";
+import { readMergeJournal } from "../src/engine/recovery/merge-journal.js";
 import { configFromSettings, loadConfig } from "../src/engine/settings/config.js";
+import { portableSnapshot } from "../src/engine/snapshot/local-fields.js";
 import { resolvedSnapshotOptionsForContext } from "../src/engine/snapshot/session-paths.js";
 import { createSnapshot, observeSnapshot } from "../src/engine/snapshot/snapshot.js";
 import type { Snapshot } from "../src/engine/snapshot/snapshot-types.js";
 import { readStateForConfig, writeStateForConfig } from "../src/engine/state/sync-state-store.js";
-import { portableSnapshot } from "../src/engine/sync/local-fields.js";
-import { acceptedState } from "../src/engine/sync/merge-acceptance.js";
-import { readMergeJournal } from "../src/engine/sync/merge-journal.js";
-import { mergeSync } from "../src/engine/sync/merged-sync.js";
 import { inspectSync } from "../src/engine/sync/sync-inspection.js";
 import { fileHashMap, hasLocalChanges } from "../src/engine/sync/sync-state.js";
+import { installEngineFixtureHost } from "./engine-host.js";
 
 const commandOptions: CommandOptions = {
   args: [],
@@ -100,15 +101,20 @@ function remoteFixture(initial: Snapshot) {
 async function fixture(run: (root: string, ctx: EngineContext) => Promise<void>) {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "pi-sync-hash-only-")));
   try {
-    configureEngineHost({ root: () => root, mutate: async (_target, action) => action(), review: async () => true });
-    const ctx: EngineContext = {
+    installEngineFixtureHost({
+      root: () => root,
+      mutate: async (_target, action) => action(),
+      notify() {},
+      status() {},
+      review: async () => true,
+    });
+    const ctx = {
       cwd: root,
-      mode: "rpc",
+      mode: "rpc" as const,
       hasUI: true,
       sessionManager: { usesDefaultSessionDir: () => true },
       isIdle: () => true,
       modelRegistry: { streamSimple: () => assert.fail("Unexpected model request") },
-      ui: { notify() {}, setStatus() {}, confirm: async () => true, select: async () => undefined },
     };
     await fs.writeFile(path.join(root, "settings.json"), settingsBytes);
     await fs.writeFile(path.join(root, "blob.dat"), sentinel);
@@ -281,7 +287,9 @@ for (const phase of ["review", "backup", "cancel"] as const) {
           return handle;
         });
       }
-      configureEngineHost({
+      installEngineFixtureHost({
+        notify() {},
+        status() {},
         root: () => root,
         mutate: async (_target, action) => action(),
         review: async () => {

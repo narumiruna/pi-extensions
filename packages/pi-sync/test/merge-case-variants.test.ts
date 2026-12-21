@@ -3,17 +3,17 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { withFileMutationQueue } from "@earendil-works/pi-coding-agent";
 import { test, vi } from "vitest";
-import { createSnapshot } from "../src/snapshot/snapshot.js";
-import { readStateForConfig, syncStateFingerprint } from "../src/state/sync-state-store.js";
-import { applyMergedSnapshot, preflightMergedTargets } from "../src/sync/merge-apply.js";
+import { BUILT_IN_SYNC_ROOTS } from "../src/engine/policy/include.js";
 import {
   mergeJournalIdentity,
   mergeJournalPath,
   readMergeJournal,
   writeMergeJournal,
-} from "../src/sync/merge-journal.js";
-import { syncBoth } from "../src/sync/sync-mutations.js";
-import { BUILT_IN_SYNC_ROOTS } from "../src/sync/sync-policy.js";
+} from "../src/engine/recovery/merge-journal.js";
+import { createSnapshot } from "../src/engine/snapshot/snapshot.js";
+import { readStateForConfig, syncStateFingerprint } from "../src/engine/state/sync-state-store.js";
+import { applyMergedSnapshot, preflightMergedTargets } from "../src/engine/sync/merge-apply.js";
+import { syncBoth } from "../src/engine/sync/sync-mutations.js";
 import { snapshot, withTempHome } from "./helpers.js";
 import { startupSyncOptions } from "./merge-options.js";
 import { createMergeFixture, mergeOptions } from "./merged-sync-fixture.js";

@@ -1,12 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
+import { formatDifference } from "../src/engine/sync/decision-text.js";
+import { differenceSummary } from "../src/engine/sync/sync-decision.js";
+import { transferChanges } from "../src/engine/sync/transfer-changes.js";
+import { safeTerminalText, snapshotPathLabel } from "../src/engine/text.js";
 import {
   formatApplyPreview,
   formatDiff,
   formatPublicationPreview,
   formatSnapshotOnlyDiff,
 } from "../src/ui/sync-format.js";
-import { safeTerminalText, snapshotPathLabel } from "../src/ui/terminal-text.js";
+import { formatReview } from "../src/ui/transfer-review.js";
 import { snapshot } from "./helpers.js";
 
 for (const character of ["\n", "\t", "\u001b", "\u0085", "\u061c", "\u200b", "\u202e", "\u2066", "\ufeff"])
@@ -20,6 +24,22 @@ for (const character of ["\n", "\t", "\u001b", "\u0085", "\u061c", "\u200b", "\u
     assert.equal(snapshotPathLabel(filePath), label);
     assert.equal(safeTerminalText(filePath), "prompts/name?tail.md");
     for (const output of [
+      formatDifference(differenceSummary(after)),
+      formatDifference(differenceSummary(empty, after)),
+      formatDifference(differenceSummary(before, after)),
+      formatDifference(differenceSummary(after, empty)),
+      formatReview({
+        kind: "pull",
+        changes: transferChanges(before, after),
+        setupName: "home",
+        destination: "storage",
+        force: false,
+        sessions: false,
+        includesSessions: false,
+        snapshot: after.id,
+        protectedCount: 0,
+        caseCleanup: false,
+      }).content,
       formatDiff(empty, after),
       formatDiff(after, empty),
       formatDiff(before, after),

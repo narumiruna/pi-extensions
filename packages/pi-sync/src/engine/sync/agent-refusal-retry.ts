@@ -1,12 +1,12 @@
-import type { EngineContext as ExtensionContext } from "../host.js";
 import { loadConfig } from "../settings/config.js";
-import { confirmMergeReview } from "../ui/merge-review.js";
-import { safeTerminalText } from "../ui/terminal-text.js";
+import { safeTerminalText } from "../text.js";
 import type { AgentEvidence } from "./agent-candidate.js";
+import type { AgentContext } from "./agent-request.js";
+import { confirmReview, currentOwner } from "./review.js";
 import { captureMutationOwner } from "./sync-local.js";
 
 export async function confirmAgentRefusalRetry(
-  ctx: ExtensionContext,
+  ctx: AgentContext,
   setup: string | undefined,
   evidence: AgentEvidence,
   validate: () => Promise<void>,
@@ -29,21 +29,16 @@ export async function confirmAgentRefusalRetry(
     "Send this conflict evidence again despite the cached refusal? This permits one fresh provider request for the reviewed candidate, may incur costs, and can replace selected local and remote content if the result passes validation. Semantic correctness is not guaranteed.",
     "Ordinary Sync now continues to reuse cached results. Automatic request accounting is not cleared or reset. The previous refusal is retained privately. No resources reload automatically. Cancellation cannot recall submitted content, provider charges, or committed writes.",
   ].join("\n\n");
-  const confirmed = await confirmMergeReview(
+  const confirmed = await confirmReview(
     ctx,
-    "Retry refused model result?",
-    summary,
-    signal,
-    () => {
-      try {
-        owner();
-        return true;
-      } catch {
-        return false;
-      }
+    {
+      kind: "document",
+      title: "Retry refused model result?",
+      content: summary,
+      confirmationLabel: "Send one fresh request",
     },
-    "Send one fresh request",
-    summary.split("\n"),
+    signal,
+    currentOwner(owner),
   );
   owner();
   if (!confirmed) return false;

@@ -1,15 +1,18 @@
-import type { CommandOptions } from "../commands/command-types.js";
-import type { EngineContext as ExtensionContext } from "../host.js";
+import { engineHost } from "../host.js";
 import { withLock } from "../state/lock.js";
-import { setSyncStatus } from "../ui/sync-status.js";
+import { TransferError } from "../transfer-errors.js";
 import { AGENT_MAX_ATTEMPTS } from "./agent-policy.js";
-import { type AgentAcceptance, AgentResolutionRequired } from "./agent-request.js";
-import { ContinuousError } from "./continuous-errors.js";
+import {
+  type AgentAcceptance,
+  type AgentCommandOptions,
+  type AgentContext,
+  AgentResolutionRequired,
+} from "./agent-request.js";
 
 export async function withAgentSyncLock<T>(
-  ctx: ExtensionContext,
-  options: CommandOptions,
-  run: (options: CommandOptions) => Promise<T>,
+  ctx: AgentContext,
+  options: AgentCommandOptions,
+  run: (options: AgentCommandOptions) => Promise<T>,
 ): Promise<T | "cancelled"> {
   let request: AgentResolutionRequired;
   const background = options.background;
@@ -28,7 +31,7 @@ export async function withAgentSyncLock<T>(
   const { parseAgentCandidate } = await import("./agent-candidate.js");
   const { runAgentResolver } = await import("./agent-runner.js");
   return withAgentClaim(async (assertOwner) => {
-    const clearStatus = () => setSyncStatus(ctx, undefined);
+    const clearStatus = () => engineHost().status(ctx, undefined);
     const onAbort = () => {
       try {
         clearStatus();
@@ -54,7 +57,7 @@ export async function withAgentSyncLock<T>(
             signal?.throwIfAborted();
           });
         await validate();
-        setSyncStatus(ctx, "sync resolving", { activity: "resolving" });
+        engineHost().status(ctx, "sync resolving", { activity: "resolving" });
         const cached = await withLock("agent-cache-read", async () => {
           await assertOwner();
           options.signal?.throwIfAborted();
@@ -87,10 +90,10 @@ export async function withAgentSyncLock<T>(
         try {
           candidate = parseAgentCandidate(raw, request.evidence);
         } catch {
-          throw new ContinuousError("model", "Autonomous sync paused: invalid resolver output; evidence retained.");
+          throw new TransferError("model", "Autonomous sync paused: invalid resolver output; evidence retained.");
         }
         if (retry && candidate.results.some((row) => "refuse" in row))
-          throw new ContinuousError("model", "The model refused again. The previous refusal was retained.");
+          throw new TransferError("model", "The model refused again. The previous refusal was retained.");
         await validate();
         const previous = expectedRefusal;
         if (!previous)
@@ -132,11 +135,11 @@ export async function withAgentSyncLock<T>(
           });
         } catch (error) {
           if (!(error instanceof AgentResolutionRequired)) throw error;
-          if (retry) throw new ContinuousError("stale", "Reviewed refusal evidence changed; reopen the manager.");
+          if (retry) throw new TransferError("stale", "Reviewed refusal evidence changed; reopen the manager.");
           request = error;
         }
       }
-      throw new ContinuousError("stale", "Autonomous sync paused: content changed repeatedly; retry later.");
+      throw new TransferError("stale", "Autonomous sync paused: content changed repeatedly; retry later.");
     } finally {
       options.signal?.removeEventListener("abort", onAbort);
       if (!options.signal?.aborted) clearStatus();

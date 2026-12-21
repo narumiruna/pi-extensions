@@ -1,15 +1,13 @@
-import { truncateToWidth } from "@earendil-works/pi-tui";
 import { createSyncBackend, type SyncBackendFactory } from "../backends/backend-factory.js";
 import type { CommandOptions } from "../commands/command-types.js";
-import type { EngineContext as ExtensionContext } from "../host.js";
+import { type EngineContext as ExtensionContext, engineHost } from "../host.js";
+import { mergeSync } from "../merge/merged-sync.js";
 import { loadConfig, syncCheckConfigFingerprint } from "../settings/config.js";
 import { reviewOutsideLock } from "../state/lock.js";
 import { readStateForConfig, syncStateFingerprint } from "../state/sync-state-store.js";
-import { confirmMergeReview } from "../ui/merge-review.js";
-import { safeTerminalText } from "../ui/terminal-text.js";
 import { conflictArtifactFingerprint, readConflictArtifact } from "./conflict-artifacts.js";
 import { conflictPreview } from "./conflict-preview.js";
-import { mergeSync } from "./merged-sync.js";
+import { confirmReview, currentOwner } from "./review.js";
 import { captureMutationOwner } from "./sync-local.js";
 export async function showConflicts(
   ctx: ExtensionContext,
@@ -21,35 +19,21 @@ export async function showConflicts(
   validate();
   const state = await readStateForConfig(config);
   validate();
-  if (!state.unresolved?.length) {
-    ctx.ui.notify("No recorded unresolved conflict groups.", "info");
-    return;
-  }
-  if (!ctx.hasUI) {
-    ctx.ui.notify(
-      `${state.unresolved.length} conflict groups remain unresolved. Review with TUI/RPC; no transfer performed.`,
-      "warning",
-    );
+  if (!state.unresolved?.length || !ctx.hasUI || options.auto) {
+    engineHost().operationNotice(ctx, { kind: "conflicts", remaining: state.unresolved?.length ?? 0 });
     return;
   }
   const backend = await factory(config);
   validate();
-  const labels = state.unresolved.map(
-    (group, index) =>
-      `${index + 1}: ${group.paths.length} paths · ${group.paths
-        .slice(0, 3)
-        .map((value) => truncateToWidth(safeTerminalText(value), 80))
-        .join(", ")}${group.paths.length > 3 ? ", …" : ""}`,
-  );
-  const choice = await reviewOutsideLock(() =>
-    ctx.ui.select("Review unresolved dependency group", [...labels, "Keep all unresolved"], {
-      signal: options.signal,
-    }),
-  );
+  const unresolved = state.unresolved;
+  const groups = unresolved.map(({ paths }) => ({ count: paths.length, paths: paths.slice(0, 3) }));
+  const reference = await reviewOutsideLock(async () => {
+    const index = await engineHost().chooseConflict(ctx, groups, options.signal, validate);
+    return index !== undefined && Number.isInteger(index) && index >= 0 && index < unresolved.length
+      ? unresolved[index]
+      : undefined;
+  });
   validate();
-  const index = labels.indexOf(choice ?? "");
-  if (index < 0) return;
-  const reference = state.unresolved[index];
   if (!reference) return;
   const artifact = await readConflictArtifact(config, backend.identity, reference.artifact);
   validate();
@@ -58,39 +42,21 @@ export async function showConflicts(
   );
   if (groupIndex < 0) throw new Error("Conflict reference is stale; refresh sync.");
   const body = conflictPreview(artifact, reference.paths, backend.destination);
-  if (
-    !(await confirmMergeReview(
-      ctx,
-      "Review private conflict versions",
-      body,
-      options.signal,
-      () => {
-        try {
-          validate();
-          return true;
-        } catch {
-          return false;
-        }
-      },
-      "Continue to resolution choices",
-    ))
-  )
-    return;
+  if (!(await confirmReview(ctx, { kind: "conflict", content: body }, options.signal, currentOwner(validate)))) return;
   validate();
-  const decision = await reviewOutsideLock(() =>
-    ctx.ui.select("Resolve the entire reviewed group", ["Keep unresolved", "Use local group", "Use remote group"], {
-      signal: options.signal,
-    }),
-  );
+  const decision = await reviewOutsideLock(async () => {
+    const source = await engineHost().resolveConflict(ctx, options.signal, validate);
+    return source === "local" || source === "remote" ? source : undefined;
+  });
   validate();
-  if (decision !== "Use local group" && decision !== "Use remote group") return;
+  if (!decision) return;
   if (syncCheckConfigFingerprint(config) !== syncCheckConfigFingerprint(await loadConfig(options.setup)))
     throw new Error("Settings changed during conflict review.");
   validate();
   await mergeSync(ctx, { ...options, yes: false, auto: false }, factory, {
     token: reference.artifact,
     group: groupIndex,
-    source: decision === "Use local group" ? "local" : "remote",
+    source: decision,
     stateIdentity: syncStateFingerprint(state),
     artifactIdentity: conflictArtifactFingerprint(artifact),
   });

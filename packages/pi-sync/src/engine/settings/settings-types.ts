@@ -1,4 +1,5 @@
 import type { ResolvedS3Backend, ResolvedSyncBackend } from "../backends/backend-types.js";
+import type { RetiredSyncPreferences } from "../compatibility/retired-settings.js";
 export type StorageConnectionType = "s3" | "git" | "webdav";
 export type OnSwitchAction = "ask-before-pull" | "pull-after-switch" | "switch-only";
 export type StartupAction = "off" | "check" | "pull" | "sync";
@@ -81,10 +82,8 @@ export interface LifecycleSettings {
   automaticTransfer?: boolean;
 }
 
-interface CommonSyncPolicySettings extends LifecycleSettings {
+interface CommonSyncPolicySettings extends LifecycleSettings, RetiredSyncPreferences {
   exclude?: string[];
-  agentMode?: boolean;
-  continuous?: boolean;
   localFields?: string[];
   mergeSettings?: boolean;
   mergeContent?: boolean;
@@ -118,7 +117,9 @@ export interface PiSyncSettingsV3 {
   [key: string]: unknown;
 }
 
-export interface SyncConfig<Backend extends ResolvedSyncBackend = ResolvedS3Backend> extends LifecycleSettings {
+export interface SyncConfig<Backend extends ResolvedSyncBackend = ResolvedS3Backend>
+  extends LifecycleSettings,
+    RetiredSyncPreferences {
   setupName: string;
   connectionName: string;
   storagePath: string;
@@ -127,8 +128,6 @@ export interface SyncConfig<Backend extends ResolvedSyncBackend = ResolvedS3Back
   scope?: "agent-directory";
   exclude?: string[];
   reinclude?: string[];
-  agentMode?: boolean;
-  continuous?: boolean;
   localFields?: string[];
   mergeSettings?: boolean;
   mergeContent?: boolean;
@@ -145,7 +144,7 @@ export interface SyncConfig<Backend extends ResolvedSyncBackend = ResolvedS3Back
 export type AnySyncConfig = SyncConfig<ResolvedSyncBackend>;
 export type CommonSyncConfig = Omit<AnySyncConfig, "backend">;
 
-export interface PartialConfig extends LifecycleSettings {
+export interface PartialConfig extends LifecycleSettings, RetiredSyncPreferences {
   setupName: string;
   connectionName: string;
   storageKind: StorageConnectionType;
@@ -154,8 +153,6 @@ export interface PartialConfig extends LifecycleSettings {
   scope?: "agent-directory";
   exclude?: string[];
   reinclude?: string[];
-  agentMode?: boolean;
-  continuous?: boolean;
   onSwitch: OnSwitchAction;
   showStatus: boolean;
   bucket?: string;

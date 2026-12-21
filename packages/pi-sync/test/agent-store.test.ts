@@ -5,10 +5,10 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { build } from "esbuild";
 import { test, vi } from "vitest";
-import { withLock } from "../src/state/lock.js";
-import { migrateLegacyStateDirectory, withStateDirectoryAccess } from "../src/state/state-directory.js";
-import { ensureStateDir } from "../src/state/sync-state-store.js";
-import { readAgentCandidate, saveAgentCandidate, withAgentClaim } from "../src/sync/agent-store.js";
+import { withLock } from "../src/engine/state/lock.js";
+import { migrateLegacyStateDirectory, withStateDirectoryAccess } from "../src/engine/state/state-directory.js";
+import { ensureStateDir } from "../src/engine/state/sync-state-store.js";
+import { readAgentCandidate, saveAgentCandidate, withAgentClaim } from "../src/engine/sync/agent-store.js";
 import { withTempHome } from "./helpers.js";
 
 const key = "a".repeat(64);
@@ -166,8 +166,8 @@ test("separate processes exclude duplicate inference and reclaim only a dead own
     await build({
       stdin: {
         contents: `import "./packages/pi-sync/test/engine-process-host.js";
-          import { withAgentClaim } from "./packages/pi-sync/src/sync/agent-store.js";
-          import { withStateDirectoryAccess } from "./packages/pi-sync/src/state/state-directory.js";
+          import { withAgentClaim } from "./packages/pi-sync/src/engine/sync/agent-store.js";
+          import { withStateDirectoryAccess } from "./packages/pi-sync/src/engine/state/state-directory.js";
           await withStateDirectoryAccess(() => withAgentClaim(async () => {
             process.on("message", () => {});
             process.send({ ready: true });

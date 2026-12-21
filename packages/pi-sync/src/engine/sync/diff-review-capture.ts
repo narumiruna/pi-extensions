@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { DiffReviewInventory } from "../diff-review-types.js";
 import type { EngineContext } from "../host.js";
+import { MAX_AGENT_DIRECTORY_ENTRIES, MAX_AGENT_DIRECTORY_FILES } from "../policy/directory.js";
+import { sameLocalFields } from "../policy/local-fields.js";
 import { configFromSettings, syncCheckConfigFingerprint } from "../settings/config.js";
 import { readLocalConfigForDiagnostics } from "../settings/config-file.js";
 import { assertNoRetiredRuleJournal } from "../settings/retired-ignore-recovery.js";
@@ -10,8 +12,7 @@ import { type SnapshotDifference, snapshotDifferences } from "../snapshot/snapsh
 import type { Snapshot, SnapshotFile } from "../snapshot/snapshot-types.js";
 import { withStateDirectoryAccess } from "../state/state-directory.js";
 import { readStateForConfig } from "../state/sync-state-store.js";
-import { formatDiffCounts, formatDiffRow } from "../ui/sync-format.js";
-import { safeTerminalText, snapshotPathLabel } from "../ui/terminal-text.js";
+import { diffCounts, diffRow, safeTerminalText, snapshotPathLabel } from "../text.js";
 import {
   DIFF_REVIEW_FILE_BASE64_CHARS,
   DIFF_REVIEW_FILE_BYTES,
@@ -19,8 +20,6 @@ import {
   type DiffReviewInput,
 } from "./diff-review-preview.js";
 import { DIFF_REVIEW_RETAINED_BYTES, type PreparedDiffReview } from "./diff-review-store.js";
-import { sameLocalFields } from "./local-fields.js";
-import { MAX_AGENT_DIRECTORY_ENTRIES, MAX_AGENT_DIRECTORY_FILES } from "./sync-policy.js";
 import { captureDiffComparison } from "./sync-queries.js";
 import { syncPolicyChanged } from "./sync-state.js";
 
@@ -121,7 +120,7 @@ function boundedSummary(
         omitted = true;
         continue;
       }
-      if (!add(remote ? formatDiffRow(change) : `Add: ${snapshotPathLabel(change.path)}`)) break;
+      if (!add(remote ? diffRow(change) : `Add: ${snapshotPathLabel(change.path)}`)) break;
     }
   }
   if (omitted) essential.push(truncation);
@@ -137,7 +136,9 @@ export function prepareDiffReview(
   staleSetup: PreparedDiffReview["staleSetup"],
 ): CapturedDiffReview {
   const { local, remote, hasMergeBaseline } = comparison;
-  const counts = remote ? formatDiffCounts(local, remote) : [`local: ${local.files.length} files`, "Remote is empty."];
+  const counts = remote
+    ? diffCounts(local.files.length, remote.id, remote.files.length)
+    : [`local: ${local.files.length} files`, "Remote is empty."];
   if (local.files.length + (remote?.files.length ?? 0) > 2 * MAX_AGENT_DIRECTORY_FILES)
     return { unavailable: boundedSummary(CAPTURE_LIMIT, comparison, counts) };
   const changes = snapshotDifferences(local.files, remote?.files);

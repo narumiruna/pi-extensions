@@ -2,11 +2,14 @@ import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test } from "vitest";
-import { loadConfig } from "../src/settings/config.js";
-import { localConfigPath } from "../src/settings/config-file.js";
-import { configuredSyncSetupNames, readLocalConfigObject } from "../src/settings/settings-store.js";
-import { effectiveSyncSetupRemoteIdentity, validateSettingsDocument } from "../src/settings/settings-validation.js";
-import { BUILT_IN_SYNC_ROOTS, isSafeCustomIncludePath, normalizeSyncInclude } from "../src/sync/sync-policy.js";
+import { BUILT_IN_SYNC_ROOTS, isSafeCustomIncludePath, normalizeSyncInclude } from "../src/engine/policy/include.js";
+import { loadConfig } from "../src/engine/settings/config.js";
+import { localConfigPath } from "../src/engine/settings/config-file.js";
+import { configuredSyncSetupNames, readLocalConfigObject } from "../src/engine/settings/settings-store.js";
+import {
+  effectiveSyncSetupRemoteIdentity,
+  validateSettingsDocument,
+} from "../src/engine/settings/settings-validation.js";
 import { withTempHome } from "./helpers.js";
 
 function connection(type: "s3" | "git" | "webdav") {
@@ -243,7 +246,7 @@ test("credentials and own-property references fail closed", () => {
   assert.throws(() => effectiveValidated(malformedWebDav), /credentials/u);
 
   const secretGit = settings("git");
-  secretGit.storageConnections.store.remote = "https://user:secret@example.com/repo.git";
+  secretGit.storageConnections.store = { type: "git", remote: "https://user:secret@example.com/repo.git" };
   assert.throws(() => effectiveValidated(secretGit), /userinfo are not allowed/u);
 
   const badActive = settings("s3");

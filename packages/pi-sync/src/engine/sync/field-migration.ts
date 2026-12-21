@@ -1,10 +1,9 @@
 import type { EngineContext as ExtensionContext } from "../host.js";
+import { sameLocalFields } from "../policy/local-fields.js";
 import type { AnySyncConfig } from "../settings/settings-types.js";
 import type { Snapshot } from "../snapshot/snapshot-types.js";
-import { reviewOutsideLock } from "../state/lock.js";
 import type { SyncState } from "../state/state-types.js";
-import { safeTerminalText } from "../ui/terminal-text.js";
-import { sameLocalFields } from "./local-fields.js";
+import { confirmTransferReview } from "./review.js";
 import { captureMutationOwner } from "./sync-local.js";
 
 export async function confirmFieldMigration(
@@ -29,14 +28,10 @@ export async function confirmFieldMigration(
     );
   const validate = captureMutationOwner(ctx, signal);
   if (!ctx.hasUI) throw new Error("Local-field migration requires observable TUI/RPC confirmation.");
-  validate();
-  const confirmed = await reviewOutsideLock(() =>
-    ctx.ui.confirm(
-      "Migrate portable settings policy?",
-      `New machine-local fields: ${(config.localFields ?? []).map(safeTerminalText).join(", ") || "none"}. Additions remove fields from future snapshots, not old history. Removals make local-only values portable again and a pull may replace them. The selected direction is authoritative; inspect /sync diff first. This confirmation is required even with --yes.`,
-      { signal },
-    ),
+  return confirmTransferReview(
+    ctx,
+    { kind: "field-migration", fields: [...(config.localFields ?? [])] },
+    signal,
+    validate,
   );
-  validate();
-  return confirmed;
 }

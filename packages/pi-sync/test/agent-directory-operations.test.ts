@@ -13,12 +13,14 @@ import { snapshotOptionsForContext } from "../src/engine/snapshot/session-paths.
 import { createSnapshot } from "../src/engine/snapshot/snapshot.js";
 import type { Snapshot, SnapshotFile } from "../src/engine/snapshot/snapshot-types.js";
 import { readStateForConfig } from "../src/engine/state/sync-state-store.js";
-import { ContinuousError } from "../src/engine/sync/continuous-errors.js";
 import { applyMergedSnapshot, preflightMergedTargets } from "../src/engine/sync/merge-apply.js";
 import { syncErrorGuidance } from "../src/engine/sync/sync-error-guidance.js";
 import { SyncPeerError } from "../src/engine/sync/sync-errors.js";
 import { inspectSync } from "../src/engine/sync/sync-inspection.js";
 import { pull, push, rollback, syncBoth } from "../src/engine/sync/sync-mutations.js";
+import { TransferError } from "../src/engine/transfer-errors.js";
+import { formatReview } from "../src/ui/transfer-review.js";
+import { installEngineFixtureHost } from "./engine-host.js";
 
 const options: CommandOptions = {
   args: [],
@@ -80,20 +82,22 @@ async function fixture(
 ) {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "pi-sync-directory-operations-")));
   try {
-    configureEngineHost({
+    installEngineFixtureHost({
+      notify() {},
+      operationNotice() {},
+      status() {},
       root: () => root,
       hasOtherProcess: async () => false,
       mutate: async (_target, action) => action(),
       review: async () => true,
     });
-    const ctx: EngineContext = {
+    const ctx = {
       cwd: root,
-      mode: "rpc",
+      mode: "rpc" as const,
       hasUI: true,
       sessionManager: { getSessionDir: () => path.join(root, "conversations") },
       isIdle: () => true,
       modelRegistry: { streamSimple: () => assert.fail("Unexpected model request.") },
-      ui: { notify() {}, setStatus() {}, confirm: async () => true, select: async () => undefined },
     };
     await fs.writeFile(
       path.join(root, "pi-sync.json"),
@@ -363,14 +367,17 @@ test("a rule change during reviewed push prevents publication", () =>
   fixture(async (root, ctx, remote) => {
     await fs.writeFile(path.join(root, "notes.txt"), "local");
     let review = "";
-    ctx.ui.confirm = async (_title, content) => {
-      review = content;
-      const settingsPath = path.join(root, "pi-sync.json");
-      const settings = JSON.parse(await fs.readFile(settingsPath, "utf8"));
-      settings.syncSetups.work.sync.reinclude = [];
-      await fs.writeFile(settingsPath, JSON.stringify(settings));
-      return true;
-    };
+    configureEngineHost({
+      ...engineHost(),
+      review: async (_ctx, request) => {
+        review = formatReview(request).content;
+        const settingsPath = path.join(root, "pi-sync.json");
+        const settings = JSON.parse(await fs.readFile(settingsPath, "utf8"));
+        settings.syncSetups.work.sync.reinclude = [];
+        await fs.writeFile(settingsPath, JSON.stringify(settings));
+        return true;
+      },
+    });
     await assert.rejects(
       push(ctx, { ...options, yes: false }, undefined, remote.factory),
       /Settings changed during push review/u,
@@ -423,7 +430,7 @@ test("oversized legacy History cannot replace local or remote content even with 
     const config = await loadSettingsConfig();
     assert.equal(config.settingsVersion, 9);
     await assert.rejects(rollback(ctx, { ...options, args: [snapshot.id], force: true }, remote.factory), (error) => {
-      assert.ok(error instanceof ContinuousError);
+      assert.ok(error instanceof TransferError);
       assert.equal(error.kind, "unsafe");
       assert.match(error.message, /^Transfer blocked by size limits\. /u);
       for (const side of ["Local", "Remote"]) {

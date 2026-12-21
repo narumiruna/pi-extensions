@@ -1,11 +1,12 @@
+import type { DifferenceSummary } from "../host.js";
+import { includeFromSelectionConfig } from "../policy/include.js";
 import { syncConfigReviewIdentity } from "../settings/config.js";
 import type { AnySyncConfig } from "../settings/settings-types.js";
+import { snapshotDifferences } from "../snapshot/snapshot-difference.js";
 import type { Snapshot } from "../snapshot/snapshot-types.js";
 import type { SyncState } from "../state/state-types.js";
-import { formatDiff, formatSnapshotOnlyDiff } from "../ui/sync-format.js";
-import { safeTerminalText } from "../ui/terminal-text.js";
+import { formatDecisionReview } from "./decision-text.js";
 import { SyncDecisionRequiredError } from "./sync-errors.js";
-import { includeFromSelectionConfig } from "./sync-policy.js";
 import { syncPolicyChanged } from "./sync-state.js";
 
 export type SyncDecisionKind =
@@ -65,49 +66,9 @@ export function createSyncDecision(options: CreateSyncDecisionOptions) {
     remoteChanged: options.remoteChanged,
     policyChanged,
   };
-  const causeLines =
-    kind === "first-sync-settings-diverged"
-      ? ["This machine and the remote have different Pi settings on first sync."]
-      : kind === "first-sync-sessions-diverged"
-        ? ["Pi settings match, but local and remote sessions differ on first sync."]
-        : kind === "remote-empty"
-          ? ["The remote storage location is empty."]
-          : [
-              ...(causes.localChanged ? ["Local content changed since the last sync."] : []),
-              ...(causes.remoteChanged ? ["Remote content changed since the last sync."] : []),
-              ...(causes.policyChanged ? ["Included content changed since the last sync."] : []),
-            ];
-  const comparison = remote
-    ? formatDiff(local, remote)
-    : formatSnapshotOnlyDiff("Remote is empty. Local push would upload", local);
-  const review = [
-    `Sync setup: ${safeTerminalText(config.setupName)}`,
-    "",
-    "Why a decision is required:",
-    ...causeLines,
-    ...(policyChanged
-      ? [
-          "",
-          `Previously included: ${selectionLabel(state.scope, previousInclude)}`,
-          `Currently included: ${selectionLabel(config.scope, currentInclude)}`,
-          `Previously excluded: ${safeList(state.exclude ?? [])}`,
-          `Currently excluded: ${safeList(config.exclude ?? [])}`,
-          ...(state.scope || config.scope
-            ? [
-                `Previously re-included: ${safeList(state.reinclude ?? [])}`,
-                `Currently re-included: ${safeList(config.reinclude ?? [])}`,
-              ]
-            : []),
-        ]
-      : []),
-    "",
-    "Observed differences:",
-    ...comparison.split("\n").map(safeTerminalText),
-  ].join("\n");
-  return new SyncDecisionRequiredError({
+  const details = {
     kind,
     setupName: config.setupName,
-    configIdentity: syncConfigReviewIdentity(config),
     causes,
     ...(policyChanged ? { previousInclude: [...previousInclude] } : {}),
     currentInclude,
@@ -117,18 +78,22 @@ export function createSyncDecision(options: CreateSyncDecisionOptions) {
     ...(config.scope === undefined ? {} : { currentScope: config.scope }),
     ...(policyChanged && state.reinclude !== undefined ? { previousReinclude: [...state.reinclude] } : {}),
     ...(config.reinclude === undefined ? {} : { currentReinclude: [...config.reinclude] }),
-    review,
+  };
+  return new SyncDecisionRequiredError({
+    ...details,
+    configIdentity: syncConfigReviewIdentity(config),
+    review: formatDecisionReview(details, differenceSummary(local, remote)),
     directions: kind === "remote-empty" ? ["push"] : ["push", "pull"],
     directMessage: options.directMessage,
   });
 }
 
-function selectionLabel(scope: SyncState["scope"], include: readonly string[]) {
-  return scope === "agent-directory"
-    ? `eligible files in the Pi agent directory (sessions ${include.includes("sessions") ? "opted in" : "off"})`
-    : safeList(include);
-}
-
-function safeList(values: readonly string[]) {
-  return values.length > 0 ? values.map(safeTerminalText).join(", ") : "none";
+export function differenceSummary(local: Snapshot, remote?: Snapshot): DifferenceSummary {
+  if (!remote) return { localId: local.id, paths: local.files.map((file) => file.path) };
+  return {
+    localCount: local.files.length,
+    remoteCount: remote.files.length,
+    remoteId: remote.id,
+    rows: snapshotDifferences(local.files, remote.files).map(({ path, status }) => ({ path, status })),
+  };
 }

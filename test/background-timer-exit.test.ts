@@ -50,7 +50,7 @@ if (kind === "starship") {
   owned = timers.find((record) => record.delay === 500);
 } else if (kind === "sync") {
   const { v3S3Settings } = await load("packages/pi-sync/test/helpers.js");
-  const { localConfigPath } = await load("packages/pi-sync/src/settings/config-file.js");
+  const { localConfigPath } = await load("packages/pi-sync/src/engine/settings/config-file.js");
   await writeFile(localConfigPath(), JSON.stringify(v3S3Settings({ automatic: true })));
   const { createStartupCheck } = await load("packages/pi-sync/src/sync/startup-check.js");
   let entered;

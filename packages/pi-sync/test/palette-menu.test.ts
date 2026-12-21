@@ -5,7 +5,7 @@ import { type Component, StdinBuffer, visibleWidth } from "@earendil-works/pi-tu
 import { createTuiHarness } from "@narumitw/pi-tui-kit/testing";
 import { test, vi } from "vitest";
 import { createMockContext } from "../../../test/support.js";
-import { localConfigPath } from "../src/settings/config-file.js";
+import { localConfigPath } from "../src/engine/settings/config-file.js";
 import {
   type RunRoute,
   type RunRouteIntent,

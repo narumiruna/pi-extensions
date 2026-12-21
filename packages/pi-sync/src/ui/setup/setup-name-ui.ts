@@ -1,8 +1,8 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { validateConfigName } from "../../settings/settings-validation.js";
-import { throwIfAborted } from "../../sync/signals.js";
-import { errorMessage } from "../../sync/sync-errors.js";
-import { safeTerminalText } from "../terminal-text.js";
+import { validateConfigName } from "../../engine/settings/settings-validation.js";
+import { throwIfAborted } from "../../engine/sync/signals.js";
+import { errorMessage } from "../../engine/sync/sync-errors.js";
+import { safeTerminalText } from "../../engine/text.js";
 
 export async function promptInitialSetupName(ctx: ExtensionCommandContext, signal?: AbortSignal) {
   while (!signal?.aborted) {

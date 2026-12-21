@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import { test, vi } from "vitest";
-import type { AgentEvidence } from "../src/sync/agent-candidate.js";
-import { AGENT_TIMEOUT_MS } from "../src/sync/agent-policy.js";
-import { runAgentResolver } from "../src/sync/agent-runner.js";
+import type { AgentEvidence } from "../src/engine/sync/agent-candidate.js";
+import { AGENT_TIMEOUT_MS } from "../src/engine/sync/agent-policy.js";
+import { runAgentResolver } from "../src/engine/sync/agent-runner.js";
 import { agentContext, selectRemote } from "./agent-test-helpers.js";
+import { installEngineFixtureHost } from "./engine-host.js";
 import { deferred } from "./startup-check-helpers.js";
+
+installEngineFixtureHost();
 
 const evidence: AgentEvidence = {
   files: [],
@@ -121,6 +124,7 @@ test("all validation, reservation and transport calls share one live owned signa
     },
   );
   assert.equal(JSON.parse(output).results[0].content, "remote");
+  assert.equal(mock.notifications.length, 1);
   assert.equal(signals.length, 5);
   const transportSignal = (mock.requestOptions[0] as { signal: AbortSignal }).signal;
   assert.notEqual(transportSignal, caller.signal);

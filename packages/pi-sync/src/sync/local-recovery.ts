@@ -3,8 +3,8 @@ import { type EngineContext, engineHost } from "../engine/host.js";
 import { assertNoRetiredRuleJournal } from "../engine/settings/retired-ignore-recovery.js";
 import type { AnySyncConfig } from "../engine/settings/settings-types.js";
 import { pendingTransactionEntries } from "../engine/snapshot/snapshot-transaction-directory.js";
-import { AutomaticStop } from "./agent-policy.js";
-import { errorMessage } from "./sync-errors.js";
+import { AutomaticStop } from "../engine/sync/automatic-policy.js";
+import { errorMessage } from "../engine/sync/sync-errors.js";
 
 export const LOCAL_RECOVERED_NOTICE =
   "Recovered an interrupted local write. No new transfer ran; review the files before retrying.";
@@ -32,7 +32,7 @@ export async function assertLocalRecoveryCleared() {
 }
 
 export async function assertAutomaticRecoveryCleared(config: AnySyncConfig, transferError?: unknown) {
-  const { requireNoMergeJournal } = await import("../engine/sync/merge-journal.js");
+  const { requireNoMergeJournal } = await import("../engine/recovery/merge-journal.js");
   try {
     await assertLocalRecoveryCleared();
     await requireNoMergeJournal(config);
@@ -51,7 +51,7 @@ export async function reconcileInterruptedTransfer(
 ) {
   const [{ loadConfigForCheck }, { readMergeJournal }] = await Promise.all([
     import("../engine/settings/config.js"),
-    import("../engine/sync/merge-journal.js"),
+    import("../engine/recovery/merge-journal.js"),
   ]);
   const config = await loadConfigForCheck(options.setup, options.signal);
   if (!(await readMergeJournal(config))) return;

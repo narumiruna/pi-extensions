@@ -1,6 +1,6 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { defineMenu, runMenu } from "@narumitw/pi-tui-kit";
-import { syncErrorGuidance } from "../../sync/sync-error-guidance.js";
+import { syncErrorGuidance } from "../../engine/sync/sync-error-guidance.js";
 
 /** A settings draft is committed only after review; retryable I/O failures retain the same draft. */
 export async function saveReviewedDraft(

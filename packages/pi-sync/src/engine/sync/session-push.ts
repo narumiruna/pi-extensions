@@ -5,7 +5,7 @@ import { lifecycleActions } from "../settings/lifecycle.js";
 import { resolvedSnapshotOptionsForContext } from "../snapshot/session-paths.js";
 import { createSnapshot } from "../snapshot/snapshot.js";
 import { readStateForConfig } from "../state/sync-state-store.js";
-import { authorizeAutomatic } from "./agent-policy.js";
+import { authorizeAutomatic } from "./automatic-policy.js";
 import type { SyncLoaders } from "./sync-loaders.js";
 import { captureMutationOwner } from "./sync-local.js";
 import { hasLocalChanges, syncPolicyChanged } from "./sync-state.js";

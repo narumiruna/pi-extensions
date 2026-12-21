@@ -1,8 +1,8 @@
 import "./engine-process-host.js";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
+import { type ContinuousClock, createContinuousSync } from "../src/engine/sync/continuous-sync.js";
 import { inspectSync } from "../src/engine/sync/sync-inspection.js";
-import { type ContinuousClock, createContinuousSync } from "../src/sync/continuous-sync.js";
-import { syncBoth } from "../src/sync/sync-mutations.js";
+import { syncBoth } from "../src/engine/sync/sync-mutations.js";
 import { agentContext, selectRemote } from "./agent-test-helpers.js";
 import { createEngineTestLoaders as createSyncLoaders } from "./engine-loaders.js";
 

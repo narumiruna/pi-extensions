@@ -4,14 +4,11 @@ import { gzipSync } from "node:zlib";
 import { test } from "vitest";
 import { prepareGitSnapshot, requireGitManifest } from "../src/engine/backends/git/git-storage.js";
 import { isDeniedPath } from "../src/engine/paths.js";
+import { compileSyncPolicyTraversal, configuredSnapshotPathMatcher } from "../src/engine/policy/directory.js";
+import { normalizeSyncInclude } from "../src/engine/policy/include.js";
 import { applySnapshot } from "../src/engine/snapshot/snapshot-apply.js";
 import { decodeSnapshot, encodeSnapshot } from "../src/engine/snapshot/snapshot-codec.js";
 import type { Snapshot } from "../src/engine/snapshot/snapshot-types.js";
-import {
-  compileSyncPolicyTraversal,
-  configuredSnapshotPathMatcher,
-  normalizeSyncInclude,
-} from "../src/engine/sync/sync-policy.js";
 
 const directory = { scope: "agent-directory", include: [], reinclude: ["**"] } as const;
 const error = /local-only pi-sync\.log\. Review the old snapshot/u;

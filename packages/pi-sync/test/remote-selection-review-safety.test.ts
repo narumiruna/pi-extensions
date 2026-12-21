@@ -4,11 +4,11 @@ import { initTheme, type KeybindingsManager } from "@earendil-works/pi-coding-ag
 import { createTuiHarness } from "@narumitw/pi-tui-kit/testing";
 import { test } from "vitest";
 import { createMockContext } from "../../../test/support.js";
-import { loadConfig, syncConfigReviewFingerprint } from "../src/settings/config.js";
-import { localConfigPath } from "../src/settings/config-file.js";
-import { updateLocalConfig } from "../src/settings/settings-store.js";
-import type { PiSyncSettingsV3, StorageConnectionType } from "../src/settings/settings-types.js";
-import type { RemoteSelectionDecision } from "../src/sync/sync-policy.js";
+import { loadConfig, syncConfigReviewFingerprint } from "../src/engine/settings/config.js";
+import { localConfigPath } from "../src/engine/settings/config-file.js";
+import { updateLocalConfig } from "../src/engine/settings/settings-store.js";
+import type { PiSyncSettingsV3, StorageConnectionType } from "../src/engine/settings/settings-types.js";
+import type { RemoteSelectionDecision } from "../src/engine/sync/remote-selection-mismatch.js";
 import { showRemoteSelectionReview } from "../src/ui/remote-selection-ui.js";
 import { snapshot, v3S3Settings, v3WebDavSettings, withTempHome } from "./helpers.js";
 import { MemorySyncBackend } from "./memory-sync-backend.js";

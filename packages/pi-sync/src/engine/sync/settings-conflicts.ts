@@ -4,7 +4,7 @@ import type { Snapshot } from "../snapshot/snapshot-types.js";
 import { readMergeAncestor } from "../state/merge-baseline-store.js";
 import type { SyncState } from "../state/state-types.js";
 import type { FileMergePlan } from "./file-merge-planner.js";
-import { mergeAcceptedSettingsPackages, mergeSettingsJson } from "./settings-merge.js";
+import { mergeSettingsFields } from "./settings-fields.js";
 
 export async function resolveSettingsConflicts(
   config: AnySyncConfig,
@@ -19,7 +19,7 @@ export async function resolveSettingsConflicts(
   for (let index = 0; index < decisions.length; index++) {
     const decision = decisions[index];
     if (decision?.path !== "settings.json") continue;
-    if (decision.kind === "conflict" ? decision.reason !== "both-changed" : !config.agentMode) continue;
+    if (decision.kind !== "conflict" || decision.reason !== "both-changed") continue;
     const left = local.files.find((file) => file.path === decision.path);
     const right = remote.files.find((file) => file.path === decision.path);
     if (!left || !right) continue;
@@ -27,25 +27,12 @@ export async function resolveSettingsConflicts(
     if (!ancestor) continue;
     const leftBytes = Buffer.from(left.contentBase64, "base64");
     const rightBytes = Buffer.from(right.contentBase64, "base64");
-    let content: Buffer;
-    if (decision.kind === "accepted") {
-      if (!decision.file) continue;
-      const patched = mergeAcceptedSettingsPackages(
-        ancestor,
-        leftBytes,
-        rightBytes,
-        Buffer.from(decision.file.contentBase64, "base64"),
-      );
-      if (!patched) continue;
-      content = patched;
-    } else {
-      const merged = mergeSettingsJson(ancestor, leftBytes, rightBytes, undefined, Boolean(config.agentMode));
-      if (merged.kind === "review") {
-        fields.push(...merged.fields);
-        continue;
-      }
-      content = merged.content;
+    const merged = mergeSettingsFields(ancestor, leftBytes, rightBytes);
+    if (merged.kind === "review") {
+      fields.push(...merged.fields);
+      continue;
     }
+    const content = merged.content;
     decisions[index] = {
       kind: "accepted",
       path: decision.path,

@@ -1,0 +1,718 @@
+import { createSyncBackend, type SyncBackendFactory } from "../backends/backend-factory.js";
+import { expectedRemoteHead, SyncBackendConflictError } from "../backends/sync-backend.js";
+import type { CommandOptions } from "../commands/command-types.js";
+import { rejectRetiredRetry } from "../compatibility/retired-commands.js";
+import {
+  type EngineContext as ExtensionCommandContext,
+  type EngineContext as ExtensionContext,
+  engineHost,
+} from "../host.js";
+import { mergeReviewReason, planMerge } from "../planning/merge-plan.js";
+import { configuredSnapshotPathMatcher, syncSessionsSelected } from "../policy/directory.js";
+import { sameLocalFields } from "../policy/local-fields.js";
+import { inspectRemoteSelection } from "../policy/selection.js";
+import { acceptedState, matchesAcceptedState, writeAcceptedState } from "../recovery/merge-acceptance.js";
+import {
+  clearMergeJournal,
+  type MergeJournal,
+  mergeJournalIdentity,
+  readMergeJournal,
+  sameMergeRecoveryHead,
+  writeMergeJournal,
+} from "../recovery/merge-journal.js";
+import { requireNoPendingPublication } from "../recovery/publication-recovery.js";
+import { loadConfig, syncCheckConfigFingerprint } from "../settings/config.js";
+import { lifecycleActions } from "../settings/lifecycle.js";
+import type { AnySyncConfig } from "../settings/settings-types.js";
+import { overlayLocalFields, portableSnapshot } from "../snapshot/local-fields.js";
+import {
+  effectiveSessionRoot,
+  requireStableMergeSessionRoot,
+  snapshotOptionsForContext,
+} from "../snapshot/session-paths.js";
+import {
+  createSnapshot,
+  filterSnapshotForConfigPolicy,
+  mergeRemotePreservedFiles,
+  observeSnapshot,
+  regenerateSnapshotIdentity,
+  scanSnapshot,
+  snapshotWithObservedInventory,
+} from "../snapshot/snapshot.js";
+import { hasCurrentMergeBaseline, pruneMergeBaselines, readMergeAncestors } from "../state/merge-baseline-store.js";
+import { readStateForConfig, statePathForConfig, syncStateFingerprint } from "../state/sync-state-store.js";
+import { AutomaticStop, authorizeAutomatic, requireSyncWriter } from "../sync/automatic-policy.js";
+import { releaseConflictArtifacts } from "../sync/conflict-artifact-ownership.js";
+import {
+  type CreatedConflictArtifact,
+  conflictGroups,
+  readConflictArtifact,
+  saveConflictArtifact,
+} from "../sync/conflict-artifacts.js";
+import { type ConflictResolution, resolveReviewedGroup } from "../sync/conflict-resolution.js";
+import { pruneCompletedConflicts } from "../sync/conflict-retention.js";
+import { resolveContentConflicts } from "../sync/content-conflicts.js";
+import { planFileMerge } from "../sync/file-merge-planner.js";
+import { preflightMergedTargets } from "../sync/merge-apply.js";
+import { mergeTransferError } from "../sync/merge-transfer-error.js";
+import { acceptedMergeFiles, type PartialProgress } from "../sync/partial-progress.js";
+import {
+  formatRemoteSelectionStatus,
+  readSnapshotForHead,
+  requireCompatibleRemoteSelection,
+} from "../sync/remote-snapshot.js";
+import { confirmReview } from "../sync/review.js";
+import { resolveSettingsConflicts } from "../sync/settings-conflicts.js";
+import { createStartupTimings } from "../sync/startup-timings.js";
+import { createSyncDecision } from "../sync/sync-decision.js";
+import { backupSnapshot, captureMutationOwner, protectedSessionPaths } from "../sync/sync-local.js";
+import { fileHashMap, hasLocalChanges, hasRemoteChanges, sameHashes, syncPolicyChanged } from "../sync/sync-state.js";
+import { TEXT_MERGE_WORK_LIMIT } from "../sync/text-merge.js";
+import { transferChanges } from "../sync/transfer-changes.js";
+import { validateMergedPublication } from "../sync/transfer-freshness.js";
+import {
+  requireTransferSize,
+  selectedPublicationImage,
+  transferSizeDetails,
+  transferSizeLimitsEnabled,
+} from "../sync/transfer-size-limits.js";
+import { safeTerminalText } from "../text.js";
+import { publishWithReceipt } from "../transfer/publish.js";
+import { TransferError, TransferSizeError } from "../transfer-errors.js";
+
+const MAX_ATTEMPTS = 3;
+
+import { completeJournal } from "../recovery/merge-recovery.js";
+export async function mergeSync(
+  ctx: ExtensionContext | ExtensionCommandContext,
+  options: CommandOptions,
+  factory: SyncBackendFactory = createSyncBackend,
+  resolution?: ConflictResolution,
+) {
+  const timings = options.startupTimings ?? createStartupTimings();
+  const sessionOwner = captureMutationOwner(ctx, options.signal);
+  const validateOwner = (config?: AnySyncConfig) => {
+    sessionOwner();
+    options.background?.validate(config);
+  };
+  const isCurrent = () => {
+    try {
+      validateOwner();
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const config = await loadConfig(options.setup);
+  validateOwner(config);
+  rejectRetiredRetry(options, "merge");
+  authorizeAutomatic(ctx, options, config, "sync");
+  if (options.auto && resolution) throw new Error("Resolving conflicts requires manual review.");
+  const shutdown = options.automaticAction === "shutdown-sync";
+  const configToken = syncCheckConfigFingerprint(config);
+  const sessionRoot =
+    config.scope === "agent-directory" || syncSessionsSelected(config)
+      ? await effectiveSessionRoot(ctx, config, options.signal)
+      : undefined;
+  validateOwner();
+  const snapshotOptions = {
+    ...snapshotOptionsForContext(ctx, config),
+    sessionDir: sessionRoot,
+    signal: options.signal,
+  };
+  const validate = () =>
+    timings.measure("transfer authorization", async () => {
+      validateOwner();
+      const latest = await loadConfig(options.setup);
+      validateOwner(latest);
+      rejectRetiredRetry(options, "merge");
+      if (configToken !== syncCheckConfigFingerprint(latest))
+        throw new Error("Sync setup or settings changed during transfer; reopen sync.");
+      if (sessionRoot !== undefined) {
+        const currentRoot = await effectiveSessionRoot(ctx, latest, options.signal);
+        validateOwner();
+        if (currentRoot !== sessionRoot)
+          throw new Error("Session storage root changed during transfer; evidence retained for review.");
+      }
+      authorizeAutomatic(ctx, options, latest, "sync");
+    });
+  const validateFresh = async () => {
+    await validate();
+    if (shutdown) await requireSyncWriter("write", validateOwner);
+  };
+  await validateFresh();
+  await requireNoPendingPublication(config);
+  const pending = await timings.measure("transfer journal read", () => readMergeJournal(config));
+  await validate();
+  if (pending && options.auto && (shutdown || options.startupRetry || !lifecycleActions(config).legacy))
+    throw new AutomaticStop("recovery", "A pending merge requires reviewed recovery. Keep the journal and backup.");
+  if (!pending && options.recoveryOnly)
+    throw new Error("The pending merge journal changed. No new transfer was attempted.");
+  const backend = await timings.measure("transfer backend initialization", () => factory(config));
+  await validate();
+  if (pending) {
+    const recovered = await timings.measure("transfer journal recovery", () =>
+      completeJournal(ctx, config, backend, pending, { validate, validateFresh, validateOwner }, timings, options),
+    );
+    if (recovered === "retired") {
+      if ((options.auto || !options.silent) && !options.signal?.aborted)
+        engineHost().notify(
+          ctx,
+          "Interrupted candidate is not active; local content and baseline were unchanged. Evidence was reconciled without retrying publication. Run sync again for a fresh plan.",
+          "warning",
+        );
+      return "cancelled" as const;
+    }
+    if ((options.auto || !options.silent) && !options.signal?.aborted)
+      engineHost().notify(
+        ctx,
+        "Recovered the committed merged transfer. Run sync again to inspect newer changes.",
+        "info",
+      );
+    return "applied" as const;
+  }
+  if (options.auto && backend.capability === "read-check-write-verify") {
+    throw new Error(
+      "Automatic transfer requires conditional publication or a lease; this backend supports only read/check/write/verify. Use reviewed manual sync.",
+    );
+  }
+  const textBudget = { remaining: TEXT_MERGE_WORK_LIMIT };
+  const createdArtifacts: CreatedConflictArtifact[] = [];
+  const ownedStatePath = statePathForConfig(config);
+  try {
+    for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+      await validate();
+      const state = await timings.measure("transfer state read", () => readStateForConfig(config));
+      if (state.unresolved?.length && (!config.partialSync || options.auto))
+        throw new Error(
+          "Partial progress remains unresolved; re-enable partial sync or review an explicit force direction.",
+        );
+      const localRaw = await timings.measure("transfer local snapshot", () =>
+        createSnapshot(config.snapshotIdentity, snapshotOptions),
+      );
+      const local = portableSnapshot(localRaw, config.localFields);
+      if (!sameLocalFields(state.localFields, config.localFields))
+        throw new Error("Local-field rules changed; review and confirm a directional migration first.");
+      const head = await timings.measure("transfer remote head", () => backend.readHead(options.signal));
+      await validate();
+      if (
+        options.auto &&
+        !resolution &&
+        !config.partialSync &&
+        head &&
+        state.lastAppliedSnapshot &&
+        state.lastRemoteRevision &&
+        !state.unresolved?.length &&
+        head.snapshotId === state.lastAppliedSnapshot &&
+        backend.sameRevision(head.revision, state.lastRemoteRevision) &&
+        inspectRemoteSelection(config.include, { selection: head.selection, files: [] }, config.exclude, config)
+          .kind === "same" &&
+        matchesAcceptedState(state, config, head, local)
+      ) {
+        const unchanged = await timings.measure("transfer unchanged verification", async () => {
+          if (!(await hasCurrentMergeBaseline(config, local, state))) return false;
+          await validate();
+          const currentLocal = await timings.measure("transfer local snapshot", () => observeSnapshot(snapshotOptions));
+          await validate();
+          const currentState = await timings.measure("transfer state read", () => readStateForConfig(config));
+          await validate();
+          return (
+            sameHashes(fileHashMap(currentLocal), fileHashMap(localRaw)) &&
+            syncStateFingerprint(currentState) === syncStateFingerprint(state)
+          );
+        });
+        await validate();
+        if (unchanged) {
+          timings.markUnchanged();
+          return "applied" as const;
+        }
+      }
+      const rawRemote = head
+        ? await timings.measure("transfer snapshot download", () => readSnapshotForHead(backend, head, options.signal))
+        : undefined;
+      await validate();
+      if (rawRemote) {
+        requireCompatibleRemoteSelection(config, rawRemote);
+        const files = [...local.files, ...rawRemote.files];
+        if (
+          files.length > 16_384 ||
+          files.reduce((bytes, file) => bytes + file.contentBase64.length * 0.75, 0) > 64 * 1024 * 1024
+        ) {
+          const message =
+            "Merged transfer exceeds the 64 MiB / 16,384 input-file bound; review an explicit push or pull instead.";
+          if (!transferSizeLimitsEnabled(config)) throw new Error(message);
+          let details: string | undefined;
+          try {
+            const projected = portableSnapshot(
+              filterSnapshotForConfigPolicy(rawRemote, config, { sessionDir: sessionRoot }),
+              rawRemote.localFields,
+            );
+            details = transferSizeDetails(config, [
+              { side: "Local input", files: local.files },
+              { side: "Remote input", files: projected.files },
+            ]);
+          } catch {
+            throw new TransferError("unsafe", message);
+          }
+          if (details) throw new TransferSizeError(`${message} ${details}`);
+          throw new TransferError("unsafe", message);
+        }
+      }
+      const remote = rawRemote
+        ? portableSnapshot(
+            filterSnapshotForConfigPolicy(rawRemote, config, { sessionDir: sessionRoot }),
+            rawRemote.localFields,
+          )
+        : undefined;
+      if (rawRemote) {
+        const validation = await timings.measure("transfer merge planning", () =>
+          planFileMerge({
+            baseline: state.lastFileHashes,
+            local: local.files,
+            remote: rawRemote.files,
+            selectionCompatible: true,
+          }),
+        );
+        await validate();
+        const managedPaths = new Set([
+          ...Object.keys(state.lastFileHashes),
+          ...[...local.files, ...(remote?.files ?? [])].map((file) => file.path),
+        ]);
+        if (
+          validation.kind === "planned" &&
+          validation.conflicts.some(
+            (item) => item.reason === "path-collision" && (!config.partialSync || !managedPaths.has(item.path)),
+          )
+        )
+          throw new Error("Remote snapshot contains path collisions; review a directional recovery before merging.");
+      }
+      const review = (
+        message: string,
+        kind: "both-changed" | "remote-empty" | "remote-or-policy-changed" = "both-changed",
+      ) =>
+        createSyncDecision({
+          kind,
+          config,
+          state,
+          local,
+          remote,
+          localChanged: hasLocalChanges(local, state, config),
+          remoteChanged: remote ? hasRemoteChanges(remote, state, config) : Boolean(state.lastAppliedSnapshot),
+          directMessage: message,
+        });
+      if (!state.lastAppliedSnapshot) throw review("Choose the initial source before enabling automatic transfer.");
+      if (syncPolicyChanged(state, config))
+        throw review("Included content changed; review the selection before merging.", "remote-or-policy-changed");
+      if (!head || !remote || !rawRemote)
+        throw review("The established remote is missing; choose an explicit recovery direction.", "remote-empty");
+      const selectionState = inspectRemoteSelection(config.include, rawRemote, config.exclude, config);
+      const selectionCompatible = selectionState.kind === "same";
+      let plan = await timings.measure("transfer merge planning", () =>
+        planFileMerge({
+          baseline: state.lastFileHashes,
+          local: local.files,
+          remote: remote.files,
+          selectionCompatible,
+          protectedPaths: protectedSessionPaths(ctx, sessionRoot),
+        }),
+      );
+      await validate();
+      let resolved = { plan, fields: [] as string[] };
+      if (config.mergeSettings) {
+        try {
+          resolved = await timings.measure("transfer settings merge", () =>
+            resolveSettingsConflicts(config, state, local, remote, plan),
+          );
+        } catch (error) {
+          if (!config.partialSync) throw error;
+        }
+      }
+      await validate();
+      plan = await timings.measure("transfer content merge", () =>
+        resolveContentConflicts(config, state, local, remote, resolved.plan, protectedSessionPaths(ctx, sessionRoot), {
+          textBudget,
+          signal: options.signal,
+        }),
+      );
+      await validate();
+      if (resolution) {
+        plan = await resolveReviewedGroup(
+          config,
+          backend,
+          state,
+          local,
+          remote,
+          head,
+          plan,
+          resolution,
+          protectedSessionPaths(ctx, sessionRoot),
+        );
+        await validate();
+      }
+      const reviewReason = mergeReviewReason({
+        planned: plan.kind === "planned",
+        hasConflicts: plan.kind === "planned" && plan.conflicts.length > 0,
+        partialSync: Boolean(config.partialSync),
+        auto: options.auto,
+        selectionCompatible,
+      });
+      if (reviewReason) {
+        const decision = review(
+          selectionCompatible
+            ? `Conflicting or protected paths require review; no merged transfer was performed. If you need both versions, combine the edits manually before retrying. In /sync, Push replaces remote changes and Pull replaces local changes.${resolved.fields.length ? ` Settings fields: ${resolved.fields.map(safeTerminalText).join(", ")}` : ""}`
+            : "Remote selection metadata is unavailable; review the included content and choose an explicit direction before merging.",
+          reviewReason,
+        );
+        if (!selectionCompatible)
+          decision.decision.review += `\n\n${formatRemoteSelectionStatus(selectionState)}\nAn explicit direction adopts this setup's included-content policy; no automatic merge was performed.`;
+        throw decision;
+      }
+      if (plan.kind !== "planned") throw new Error("Cannot partition an unverified merge plan.");
+      const groups = conflictGroups(plan, config);
+      const withheld = new Set(groups.flatMap((group) => group.paths));
+      const persistProgress = async (): Promise<PartialProgress | undefined> => {
+        if (!groups.length) return;
+        let ancestors: import("../snapshot/snapshot-types.js").SnapshotFile[] = [];
+        try {
+          const configured = configuredSnapshotPathMatcher(config);
+          ancestors = ((await readMergeAncestors(config, state)) ?? []).filter(
+            (file) => withheld.has(file.path) && configured(file.path),
+          );
+        } catch {}
+        await validate();
+        const previousArtifacts = new Map<
+          string,
+          {
+            artifact: Awaited<ReturnType<typeof readConflictArtifact>>;
+            local: ReturnType<typeof fileHashMap>;
+            remote: ReturnType<typeof fileHashMap>;
+          }
+        >();
+        for (const token of new Set(state.unresolved?.map((group) => group.artifact) ?? [])) {
+          try {
+            const artifact = await readConflictArtifact(config, backend.identity, token);
+            previousArtifacts.set(token, {
+              artifact,
+              local: fileHashMap(artifact.local),
+              remote: fileHashMap(artifact.remote),
+            });
+          } catch {}
+          await validate();
+        }
+        const localHashes = fileHashMap(local);
+        const remoteHashes = fileHashMap(remote);
+        const previousGroups = new Map(state.unresolved?.map((item) => [JSON.stringify(item.paths), item]));
+        const pending = groups.map((group) => {
+          const previous = previousGroups.get(JSON.stringify(group.paths));
+          const original = previous ? previousArtifacts.get(previous.artifact) : undefined;
+          if (!original || !previous) return { group };
+          return group.paths.every(
+            (filePath) =>
+              localHashes[filePath] === original.local[filePath] &&
+              remoteHashes[filePath] === original.remote[filePath] &&
+              state.lastFileHashes[filePath] === original.artifact.state.lastFileHashes[filePath],
+          )
+            ? { group, artifact: previous.artifact }
+            : { group };
+        });
+        let artifact: string | undefined;
+        const newGroups = pending.filter((item) => !item.artifact).map((item) => item.group);
+        const newPaths = new Set(newGroups.flatMap((group) => group.paths));
+        if (newGroups.length)
+          artifact = await saveConflictArtifact(
+            config,
+            backend.identity,
+            {
+              state,
+              local: { ...local, files: local.files.filter((file) => newPaths.has(file.path)) },
+              remote: { ...remote, files: remote.files.filter((file) => newPaths.has(file.path)) },
+              ancestors: ancestors.filter((file) => newPaths.has(file.path)),
+              groups: newGroups,
+              observed: { snapshotId: head.snapshotId, revision: head.revision },
+            },
+            captureMutationOwner(ctx, options.signal),
+            (created) => createdArtifacts.push(created),
+          );
+        await validate();
+        return {
+          previous: state,
+          groups: pending.map((item) => ({ paths: item.group.paths, artifact: item.artifact ?? artifact ?? "" })),
+        };
+      };
+      let progress: PartialProgress | undefined;
+      const accepted = regenerateSnapshotIdentity({
+        ...local,
+        files: acceptedMergeFiles(plan.decisions, local.files, withheld),
+      });
+      const after = overlayLocalFields(accepted, localRaw, config.localFields);
+      if (sessionRoot !== undefined) requireStableMergeSessionRoot(localRaw, after, config.scope);
+      const publication = regenerateSnapshotIdentity({
+        ...accepted,
+        version: config.partialSync && accepted.version < 3 ? 3 : accepted.version,
+        files: [
+          ...accepted.files.filter((file) => !withheld.has(file.path)),
+          ...remote.files.filter((file) => withheld.has(file.path)),
+        ],
+      });
+      const publicationChanged = !sameHashes(fileHashMap(publication), fileHashMap(remote));
+      const upload = mergeRemotePreservedFiles(publication, rawRemote, config, { sessionDir: sessionRoot });
+      const transfer = planMerge({
+        publicationChanged,
+        localChanged: !sameHashes(fileHashMap(localRaw), fileHashMap(after)),
+        partialSync: Boolean(config.partialSync),
+        remoteVersion: rawRemote.version,
+      });
+      if (transfer.kind === "accept") {
+        const beforeEvidence = await timings.measure("transfer remote head", () => backend.readHead(options.signal));
+        await validate();
+        if (!beforeEvidence || !backend.sameRevision(beforeEvidence.revision, head.revision))
+          throw new TransferError(
+            "stale",
+            "Remote changed before baseline acceptance; retry from a fresh observation.",
+          );
+        progress = await persistProgress();
+        await validate();
+        const currentLocal = await timings.measure("transfer local snapshot", () => observeSnapshot(snapshotOptions));
+        await validate();
+        if (
+          !sameHashes(fileHashMap(currentLocal), fileHashMap(localRaw)) ||
+          syncStateFingerprint(await timings.measure("transfer state read", () => readStateForConfig(config))) !==
+            syncStateFingerprint(state)
+        )
+          throw new TransferError(
+            "stale",
+            "Local content or baseline changed before baseline acceptance; retry from a fresh observation.",
+          );
+        await validate();
+        const currentHead = await timings.measure("transfer remote head", () => backend.readHead(options.signal));
+        await validate();
+        if (!currentHead || !backend.sameRevision(currentHead.revision, head.revision))
+          throw new TransferError(
+            "stale",
+            "Remote changed before baseline acceptance; retry from a fresh observation.",
+          );
+        await validate();
+        await timings.measure("transfer baseline write", () =>
+          writeAcceptedState(config, head, accepted, validateFresh, progress),
+        );
+        await timings.measure("transfer cleanup", () =>
+          pruneMergeBaselines(
+            config,
+            acceptedState(config, head, accepted, progress),
+            captureMutationOwner(ctx, options.signal),
+          ),
+        );
+        await validate();
+        await timings.measure("transfer cleanup", () =>
+          pruneCompletedConflicts(
+            config,
+            backend.identity,
+            acceptedState(config, head, accepted, progress),
+            accepted,
+            remote,
+            captureMutationOwner(ctx, options.signal),
+          ),
+        );
+        await validate();
+        if (!options.silent)
+          engineHost().notify(
+            ctx,
+            progress
+              ? `No independent transfer required; ${groups.length} conflict groups remain withheld. Review /sync conflicts.`
+              : "Pi Sync is already up to date.",
+            progress ? "warning" : "info",
+          );
+        return "applied" as const;
+      }
+      const { publish, apply } = transfer;
+      if (transferSizeLimitsEnabled(config))
+        requireTransferSize(
+          config,
+          ...(apply ? [{ side: "Local" as const, files: accepted.files }] : []),
+          ...(publish ? [selectedPublicationImage(upload, config, sessionRoot)] : []),
+        );
+      const stage = !options.auto ? "manual" : shutdown || attempt > 0 ? "write" : "startup-preflight";
+      const targets = await timings.measure("transfer preflight", () =>
+        preflightMergedTargets(localRaw, after, snapshotOptions, [
+          ...(ctx.protectedSessionFiles ?? []),
+          ...[ctx.sessionManager.getSessionFile?.()].filter((file): file is string => Boolean(file)),
+        ]),
+      );
+      await validate();
+      if (!config.skipSecretScan && scanSnapshot(upload).length)
+        throw new TransferError("unsafe", "Refusing to merge possible secrets. Review managed content before syncing.");
+      if (!options.yes) {
+        if (apply) await requireSyncWriter("manual", validateOwner, targets);
+        if (
+          !(await confirmReview(
+            ctx,
+            {
+              kind: "merge",
+              setupName: config.setupName,
+              destination: backend.destination,
+              local: transferChanges(localRaw, after),
+              remote: transferChanges(rawRemote, upload),
+              publish,
+              sessions: syncSessionsSelected(config),
+              groups: groups.map(({ paths }) => ({ paths: [...paths] })),
+              sources: new Map(
+                plan.decisions.filter((item) => item.kind === "accepted").map((item) => [item.path, item.source]),
+              ),
+              capability: backend.capability,
+            },
+            options.signal,
+            isCurrent,
+          ))
+        )
+          return "cancelled" as const;
+      }
+      await validate();
+      const refreshObservation = await timings.measure("transfer local snapshot", () =>
+        observeSnapshot(snapshotOptions),
+      );
+      validateOwner();
+      const refreshed = snapshotWithObservedInventory(localRaw, refreshObservation);
+      if (!refreshed)
+        throw new TransferError("stale", "Local content changed during review; no merged transfer was performed.");
+      if (
+        syncStateFingerprint(await timings.measure("transfer state read", () => readStateForConfig(config))) !==
+        syncStateFingerprint(state)
+      )
+        throw new TransferError("stale", "Sync baseline changed during review; retry from a fresh observation.");
+      await validate();
+      const refreshedHead = await timings.measure("transfer remote head", () => backend.readHead(options.signal));
+      await validate();
+      if (!sameMergeRecoveryHead(backend, refreshedHead, head))
+        throw new TransferError("stale", "Remote changed during review; no merged transfer was performed.");
+      if (apply) await requireSyncWriter(stage, validateOwner, targets);
+      await validateFresh();
+      progress = await persistProgress();
+      await validate();
+      const backup = await timings.measure("transfer backup", () =>
+        backupSnapshot(regenerateSnapshotIdentity(refreshed), options.signal),
+      );
+      await validateFresh();
+      const journal: MergeJournal = {
+        version: 1,
+        identity: mergeJournalIdentity(config, backend.identity),
+        before: localRaw,
+        after,
+        accepted,
+        ...(progress ? { progress } : {}),
+        upload: publish ? upload : rawRemote,
+        expectedHead: head,
+        backup,
+        stateIdentity: syncStateFingerprint(state),
+        ...(sessionRoot !== undefined ? { sessionRoot } : {}),
+        ...(publish ? { publicationTracked: true } : { committedHead: head, applyOnly: true }),
+      };
+      await timings.measure("transfer journal write", () => writeMergeJournal(config, journal));
+      const atCommitState = syncStateFingerprint(
+        await timings.measure("transfer state read", () => readStateForConfig(config)),
+      );
+      await validate();
+      const commitObservation = await timings.measure("transfer local snapshot", () =>
+        observeSnapshot(snapshotOptions),
+      );
+      await validate();
+      const atCommit = snapshotWithObservedInventory(refreshed, commitObservation);
+      if (!atCommit || atCommitState !== journal.stateIdentity) {
+        await validateFresh();
+        await clearMergeJournal(config);
+        throw new TransferError(
+          "stale",
+          "Local content or baseline changed before publication; candidate retired without transfer. Review a fresh sync.",
+        );
+      }
+      try {
+        await timings.measure("transfer preflight", () =>
+          preflightMergedTargets(atCommit, after, snapshotOptions, [
+            ...(ctx.protectedSessionFiles ?? []),
+            ...[ctx.sessionManager.getSessionFile?.()].filter((file): file is string => Boolean(file)),
+          ]),
+        );
+        if (apply) await requireSyncWriter(options.auto ? "write" : "manual", validateOwner, targets);
+      } catch (error) {
+        await validateFresh();
+        await clearMergeJournal(config);
+        throw error;
+      }
+      await validateFresh();
+      try {
+        if (publish) {
+          await timings.measure("transfer remote publication", () =>
+            publishWithReceipt(
+              config,
+              backend,
+              upload,
+              expectedRemoteHead(head),
+              {
+                signal: options.signal,
+                onCommit: options.onCommit,
+                validatePublication: async () => {
+                  await validateMergedPublication(
+                    ctx,
+                    config,
+                    snapshotOptions,
+                    localRaw,
+                    after,
+                    journal.stateIdentity,
+                    validateFresh,
+                  );
+                  if (apply) await requireSyncWriter(options.auto ? "write" : "manual", validateOwner, targets);
+                },
+              },
+              async (result) => {
+                journal.committedHead = result.head;
+                journal.warnings = result.warnings;
+                await timings.measure("transfer journal write", () => writeMergeJournal(config, journal));
+              },
+            ),
+          );
+        } else options.onCommit?.();
+      } catch (error) {
+        if (
+          error instanceof SyncBackendConflictError &&
+          error.phase === "before-commit" &&
+          !error.candidateMayHaveBeenActive
+        ) {
+          await validateFresh();
+          await clearMergeJournal(config);
+          if (options.auto) throw new Error("Remote changed before commit. Review /sync.", { cause: error });
+          if (attempt + 1 < MAX_ATTEMPTS) continue;
+          throw new Error("Remote changed before commit in all three attempts; retry later.", { cause: error });
+        }
+        throw mergeTransferError(error, config.backend);
+      }
+      const completed = await timings.measure("transfer journal recovery", () =>
+        completeJournal(ctx, config, backend, journal, { validate, validateFresh, validateOwner }, timings, options),
+      );
+      if (completed === "retired") {
+        if (!options.signal?.aborted && (options.auto || !options.silent))
+          engineHost().notify(
+            ctx,
+            "Remote changed before local apply; candidate retired without transfer. Run sync again.",
+            "warning",
+          );
+        return "cancelled" as const;
+      }
+      if (!options.signal?.aborted && (options.auto || !options.silent))
+        engineHost().notify(
+          ctx,
+          [
+            `Synced independent changes for “${safeTerminalText(config.setupName)}”. ${apply ? "Local files changed; reload or restart Pi when ready to use changed resources." : "Remote updated."} No automatic reload.`,
+            ...(progress
+              ? [
+                  `Partial progress: ${groups.length} dependency groups remain unresolved; neither side's withheld versions or baseline hashes were replaced. Review /sync conflicts.`,
+                ]
+              : []),
+            ...(journal.warnings ?? []).map(safeTerminalText),
+          ].join("\n"),
+          progress || journal.warnings?.length ? "warning" : "info",
+        );
+      return "applied" as const;
+    }
+  } finally {
+    await timings.measure("transfer cleanup", () => releaseConflictArtifacts(config, ownedStatePath, createdArtifacts));
+  }
+}

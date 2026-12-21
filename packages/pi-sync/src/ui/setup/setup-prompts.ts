@@ -1,12 +1,12 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { readLocalConfigObject } from "../../settings/settings-store.js";
-import type { SyncPolicySettings } from "../../settings/settings-types.js";
-import { validateConfigName } from "../../settings/settings-validation.js";
-import { captureMutationOwner } from "../../sync/sync-local.js";
-import { DEFAULT_SYNC_INCLUDE } from "../../sync/sync-policy.js";
+import { DEFAULT_SYNC_INCLUDE } from "../../engine/policy/include.js";
+import { readLocalConfigObject } from "../../engine/settings/settings-store.js";
+import type { SyncPolicySettings } from "../../engine/settings/settings-types.js";
+import { validateConfigName } from "../../engine/settings/settings-validation.js";
+import { captureMutationOwner } from "../../engine/sync/sync-local.js";
+import { safeTerminalText } from "../../engine/text.js";
 import { lifecycleSummary } from "../automatic-sync-summary.js";
 import { LIFECYCLE_COMPATIBILITY } from "../sync-behavior.js";
-import { safeTerminalText } from "../terminal-text.js";
 import {
   acknowledgeSessions,
   directoryScopeLines,

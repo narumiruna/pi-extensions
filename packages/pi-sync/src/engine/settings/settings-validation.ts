@@ -11,9 +11,11 @@ import {
   normalizeWebDavUrl,
   validateWebDavCredentials,
 } from "../backends/webdav/webdav-config.js";
-import { normalizeSyncExclude } from "../sync/exclude-policy.js";
-import { normalizeLocalFields } from "../sync/local-field-policy.js";
-import { normalizeDirectoryRules, normalizeSyncInclude } from "../sync/sync-policy.js";
+import { validateRetiredSyncPreferences } from "../compatibility/retired-settings.js";
+import { normalizeDirectoryRules } from "../policy/directory.js";
+import { normalizeSyncExclude } from "../policy/exclude.js";
+import { normalizeSyncInclude } from "../policy/include.js";
+import { normalizeLocalFields } from "../policy/local-fields.js";
 import { CONFIG_FILE_NAME } from "./config-file.js";
 import { retiredIgnorePolicy } from "./retired-ignore-policy.js";
 import type {
@@ -262,8 +264,9 @@ function validateSyncSetup(
       );
     }
   }
-  for (const key of ["mergeContent", "partialSync", "agentMode", "continuous"])
+  for (const key of ["mergeContent", "partialSync"])
     if (sync[key] !== undefined && typeof sync[key] !== "boolean") throw new Error(`${key} must be boolean.`);
+  validateRetiredSyncPreferences(sync);
   if (sync.mergeSettings !== undefined && typeof sync.mergeSettings !== "boolean")
     throw new Error("mergeSettings must be boolean.");
   const hasStartup = Object.hasOwn(sync, "onStartup");

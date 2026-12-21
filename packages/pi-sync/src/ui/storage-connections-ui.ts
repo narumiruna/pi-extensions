@@ -1,27 +1,27 @@
 import { isDeepStrictEqual } from "node:util";
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { defineMenu, runMenu } from "@narumitw/pi-tui-kit";
-import { readActiveLocalConfigDocumentForRepair } from "../settings/config-file.js";
+import { readActiveLocalConfigDocumentForRepair } from "../engine/settings/config-file.js";
 import {
   addStorageConnection,
   removeStorageConnection,
   updateStorageConnection,
-} from "../settings/settings-management.js";
+} from "../engine/settings/settings-management.js";
 import {
   isCloudflareR2Endpoint,
   normalizeS3Endpoint,
   ownRecord,
   validateSettingsDocument,
-} from "../settings/settings-validation.js";
-import { syncErrorGuidance } from "../sync/sync-error-guidance.js";
-import { captureMutationOwner } from "../sync/sync-local.js";
+} from "../engine/settings/settings-validation.js";
+import { syncErrorGuidance } from "../engine/sync/sync-error-guidance.js";
+import { captureMutationOwner } from "../engine/sync/sync-local.js";
+import { safeTerminalText } from "../engine/text.js";
 import { showAddGitStorageProfile, showEditGitStorageProfile } from "./setup/git-ui.js";
 import { applyS3CredentialUpdate, chooseS3Credentials, chooseS3CredentialUpdate } from "./setup/s3-credentials-ui.js";
 import { promptResourceName } from "./setup/setup-prompts.js";
 import { saveReviewedDraft } from "./setup/setup-review.js";
 import { requiredInput, requiredValueInput } from "./setup/text-input.js";
 import { showAddWebDavStorageProfile, showEditWebDavStorageProfile } from "./setup/webdav-ui.js";
-import { safeTerminalText } from "./terminal-text.js";
 
 export async function showStorageConnections(ctx: ExtensionCommandContext, signal?: AbortSignal) {
   const validateOwner = captureMutationOwner(ctx, signal);

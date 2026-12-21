@@ -1,14 +1,14 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { setSyncSetupCompletions } from "../commands/command.js";
+import { configFromSettings, loadConfigForCheck, syncCheckConfigFingerprint } from "../engine/settings/config.js";
+import { isMissingConfigError } from "../engine/settings/config-errors.js";
+import { lifecycleActions } from "../engine/settings/lifecycle.js";
+import { readLocalConfigObject } from "../engine/settings/settings-store.js";
+import { stateDirectoryMigrationNotice } from "../engine/state/state-directory.js";
+import { createStartupTimings, type StartupTimingPublisher } from "../engine/sync/startup-timings.js";
 import { engineContext } from "../runtime/local-host.js";
-import { configFromSettings, loadConfigForCheck, syncCheckConfigFingerprint } from "../settings/config.js";
-import { isMissingConfigError } from "../settings/config-errors.js";
-import { lifecycleActions } from "../settings/lifecycle.js";
-import { readLocalConfigObject } from "../settings/settings-store.js";
-import { stateDirectoryMigrationNotice } from "../state/state-directory.js";
 import { configureSyncStatus } from "../ui/sync-status.js";
 import { LOCAL_RECOVERED_NOTICE, recoverLocalTransactions } from "./local-recovery.js";
-import { createStartupTimings, type StartupTimingPublisher } from "./startup-timings.js";
 
 export async function startSession(ctx: ExtensionContext, signal: AbortSignal, publish?: StartupTimingPublisher) {
   signal.throwIfAborted();

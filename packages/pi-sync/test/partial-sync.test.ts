@@ -4,26 +4,26 @@ import path from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { test, vi } from "vitest";
 import { createMockContext } from "../../../test/support.js";
-import { expectedRemoteHead } from "../src/backends/sync-backend.js";
-import { showConflicts } from "../src/engine/sync/conflict-review.js";
-import { loadConfig } from "../src/settings/config.js";
-import { localConfigPath } from "../src/settings/config-file.js";
-import { readMergeAncestor } from "../src/state/merge-baseline-store.js";
-import { readStateForConfig, statePathForConfig, syncStateFingerprint } from "../src/state/sync-state-store.js";
+import { expectedRemoteHead } from "../src/engine/backends/sync-backend.js";
+import { mergeSync } from "../src/engine/merge/merged-sync.js";
+import { readMergeJournal, writeMergeJournal } from "../src/engine/recovery/merge-journal.js";
+import { loadConfig } from "../src/engine/settings/config.js";
+import { localConfigPath } from "../src/engine/settings/config-file.js";
+import { readMergeAncestor } from "../src/engine/state/merge-baseline-store.js";
+import { readStateForConfig, statePathForConfig, syncStateFingerprint } from "../src/engine/state/sync-state-store.js";
 import {
   conflictArtifactFingerprint,
   conflictDirectory,
   readConflictArtifact,
   saveConflictArtifact,
-} from "../src/sync/conflict-artifacts.js";
-import { resolveReviewedGroup } from "../src/sync/conflict-resolution.js";
-import { pruneCompletedConflicts } from "../src/sync/conflict-retention.js";
-import { snapshotFile } from "../src/sync/content-conflicts.js";
-import { planFileMerge } from "../src/sync/file-merge-planner.js";
-import { readMergeJournal, writeMergeJournal } from "../src/sync/merge-journal.js";
-import { mergeSync } from "../src/sync/merged-sync.js";
-import { push } from "../src/sync/sync-mutations.js";
-import { fileHashMap } from "../src/sync/sync-state.js";
+} from "../src/engine/sync/conflict-artifacts.js";
+import { resolveReviewedGroup } from "../src/engine/sync/conflict-resolution.js";
+import { pruneCompletedConflicts } from "../src/engine/sync/conflict-retention.js";
+import { showConflicts } from "../src/engine/sync/conflict-review.js";
+import { snapshotFile } from "../src/engine/sync/content-conflicts.js";
+import { planFileMerge } from "../src/engine/sync/file-merge-planner.js";
+import { push } from "../src/engine/sync/sync-mutations.js";
+import { fileHashMap } from "../src/engine/sync/sync-state.js";
 import { withTempHome } from "./helpers.js";
 import { startupSyncOptions } from "./merge-options.js";
 import { fixture, options, publish } from "./partial-sync-fixture.js";
@@ -980,7 +980,7 @@ test("partial sync preserves an absent portable-field policy across snapshot-v3 
     const raw = await f.backend.readSnapshot(head.snapshotRef);
     assert.equal(raw.version, 3);
     assert.equal(raw.localFields, undefined);
-    const { encodeSnapshot, decodeSnapshot } = await import("../src/snapshot/snapshot-codec.js");
+    const { encodeSnapshot, decodeSnapshot } = await import("../src/engine/snapshot/snapshot-codec.js");
     const decoded = await decodeSnapshot(await encodeSnapshot(raw));
     assert.equal(decoded.localFields, undefined);
     await mergeSync(f.context.ctx, options, () => f.backend);

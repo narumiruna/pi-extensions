@@ -5,8 +5,11 @@ import { syncBuiltinESMExports } from "node:module";
 import path from "node:path";
 import { withFileMutationQueue } from "@earendil-works/pi-coding-agent";
 import { test, vi } from "vitest";
-import { withTargetQueues } from "../src/snapshot/snapshot-mutation-queues.js";
-import { applySnapshotTransaction, recoverPendingSnapshotTransactions } from "../src/snapshot/snapshot-transaction.js";
+import { withTargetQueues } from "../src/engine/snapshot/snapshot-mutation-queues.js";
+import {
+  applySnapshotTransaction,
+  recoverPendingSnapshotTransactions,
+} from "../src/engine/snapshot/snapshot-transaction.js";
 import { caseInsensitiveLookup, withSnapshotQueueRoot } from "./snapshot-queue-fixture.js";
 import { deferred } from "./startup-check-helpers.js";
 

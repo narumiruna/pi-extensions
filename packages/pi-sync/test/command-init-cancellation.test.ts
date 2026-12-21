@@ -3,8 +3,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { test, vi } from "vitest";
 import { createMockContext } from "../../../test/support.js";
 import { executeCommand } from "../src/commands/command-execution.js";
-import * as configFile from "../src/settings/config-file.js";
-import * as settingsStore from "../src/settings/settings-store.js";
+import * as configFile from "../src/engine/settings/config-file.js";
+import * as settingsStore from "../src/engine/settings/settings-store.js";
 import { createSyncLoaders } from "../src/sync/sync-loaders.js";
 import { withTempHome } from "./helpers.js";
 

@@ -4,7 +4,10 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { test, vi } from "vitest";
-import { applySnapshotTransaction, recoverPendingSnapshotTransactions } from "../src/snapshot/snapshot-transaction.js";
+import {
+  applySnapshotTransaction,
+  recoverPendingSnapshotTransactions,
+} from "../src/engine/snapshot/snapshot-transaction.js";
 import { withTempHome } from "./helpers.js";
 
 const fileImage = (value: string) => `file:${createHash("sha256").update(value).digest("hex")}`;

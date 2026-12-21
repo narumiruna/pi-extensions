@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { test } from "vitest";
-import { mergeSession, validateSession } from "../src/sync/session-merge.js";
-import { isMergeTextPath, mergeText } from "../src/sync/text-merge.js";
+import { mergeSession, validateSession } from "../src/engine/sync/session-merge.js";
+import { isMergeTextPath, mergeText } from "../src/engine/sync/text-merge.js";
 
 const b = (value: string) => Buffer.from(value);
 for (const [name, base, local, remote, expected] of [

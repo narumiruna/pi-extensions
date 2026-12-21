@@ -4,8 +4,8 @@ import path from "node:path";
 import { test } from "vitest";
 import { createMockContext } from "../../../test/support.js";
 import type { CommandOptions } from "../src/commands/command-types.js";
+import { localConfigPath } from "../src/engine/settings/config-file.js";
 import { diff, doctor, history, pull, push, rollback, status, syncBoth } from "../src/engine/sync/sync-operations.js";
-import { localConfigPath } from "../src/settings/config-file.js";
 import { withTempHome } from "./helpers.js";
 import { MockWebDavServer } from "./mock-webdav-server.js";
 

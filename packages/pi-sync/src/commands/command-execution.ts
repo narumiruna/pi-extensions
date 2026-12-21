@@ -1,31 +1,31 @@
 import type { ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { engineHost } from "../engine/host.js";
-import { DirectionalDestinationConflict, DirectionalReviewChangedError } from "../engine/sync/directional-conflict.js";
-import { engineContext } from "../runtime/local-host.js";
-import { loadConfigForCheck, syncCheckConfigFingerprint } from "../settings/config.js";
-import { activeLocalConfigPath, createLocalConfigDocument, localConfigPath } from "../settings/config-file.js";
-import { localConfigTemplate, readLocalConfigObject } from "../settings/settings-store.js";
-import type { AnySyncConfig } from "../settings/settings-types.js";
-import { unlock } from "../state/lock.js";
+import { loadConfigForCheck, syncCheckConfigFingerprint } from "../engine/settings/config.js";
+import { activeLocalConfigPath, createLocalConfigDocument, localConfigPath } from "../engine/settings/config-file.js";
+import { localConfigTemplate, readLocalConfigObject } from "../engine/settings/settings-store.js";
+import type { AnySyncConfig } from "../engine/settings/settings-types.js";
+import { unlock } from "../engine/state/lock.js";
 import {
   migrateLegacyStateDirectory,
   stateDirectoryMigrationNotice,
   withStateDirectoryAccess,
-} from "../state/state-directory.js";
-import { throwIfAborted } from "../sync/signals.js";
-import { syncErrorGuidance } from "../sync/sync-error-guidance.js";
+} from "../engine/state/state-directory.js";
+import { DirectionalDestinationConflict, DirectionalReviewChangedError } from "../engine/sync/directional-conflict.js";
+import { RemoteSelectionMismatchError } from "../engine/sync/remote-selection-mismatch.js";
+import { throwIfAborted } from "../engine/sync/signals.js";
+import { syncErrorGuidance } from "../engine/sync/sync-error-guidance.js";
 import {
   errorMessage,
   isSyncDecisionRequiredError,
   SetupPullRequiresUiError,
   SyncPeerError,
-} from "../sync/sync-errors.js";
+} from "../engine/sync/sync-errors.js";
+import { safeTerminalText } from "../engine/text.js";
+import { engineContext } from "../runtime/local-host.js";
 import type { SyncLoaders } from "../sync/sync-loaders.js";
-import { RemoteSelectionMismatchError } from "../sync/sync-policy.js";
 import type { DirectionalIntent, RunRouteIntent, RunRouteResult } from "../ui/cancellable-operation.js";
 import { trackOperationDialogs } from "../ui/operation-dialogs.js";
 import { setSyncStatus } from "../ui/sync-status.js";
-import { safeTerminalText } from "../ui/terminal-text.js";
 import {
   parseOptions,
   resolveSyncCommand,
@@ -49,12 +49,10 @@ export async function executeRecoveryCommand(
     if (subcommand !== "sync" && subcommand !== "pull" && subcommand !== "push") {
       throw new Error(`Unsupported sync recovery route: ${subcommand ?? "missing"}`);
     }
-    const options = parseOptions(rest);
+    const options: CommandOptions = { ...parseOptions(rest), reload: false };
     if (setup !== undefined) options.setup = setup;
     if (signal) options.signal = signal;
     if (onCommit) options.onCommit = onCommit;
-    options.reload = false;
-    options.auto = false;
     validateCommandOptions(subcommand, options);
     const operations = await loaders.operations();
     throwIfAborted(options.signal);
@@ -108,7 +106,7 @@ export async function executeCommand(
         throw new Error("Invalid directional action.");
       return await runDirectionalAction(loaders, ctx, subcommand, setup, directional, signal, onCommit);
     }
-    const options = parseOptions(rest);
+    const options: CommandOptions = parseOptions(rest);
     if (setup !== undefined) options.setup = setup;
     if (signal) options.signal = signal;
     if (onCommit) options.onCommit = onCommit;

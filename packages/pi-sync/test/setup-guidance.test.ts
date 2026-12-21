@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { test } from "vitest";
-import { loadConfig } from "../src/settings/config.js";
-import { localConfigPath } from "../src/settings/config-file.js";
-import { readLocalConfigObject, updateLocalConfig } from "../src/settings/settings-store.js";
-import { normalizeS3Endpoint } from "../src/settings/settings-validation.js";
-import { syncErrorGuidance } from "../src/sync/sync-error-guidance.js";
+import { loadConfig } from "../src/engine/settings/config.js";
+import { localConfigPath } from "../src/engine/settings/config-file.js";
+import { readLocalConfigObject, updateLocalConfig } from "../src/engine/settings/settings-store.js";
+import { normalizeS3Endpoint } from "../src/engine/settings/settings-validation.js";
+import { syncErrorGuidance } from "../src/engine/sync/sync-error-guidance.js";
 import { showSyncManager } from "../src/ui/manager-ui.js";
 import { showAddGitTarget } from "../src/ui/setup/git-ui.js";
 import { showAddS3Target } from "../src/ui/setup/s3-ui.js";

@@ -1,15 +1,16 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { defineMenu, runMenu } from "@narumitw/pi-tui-kit";
-import { configFromSettings, type createSettingsConfigView } from "../settings/config.js";
-import { readActiveLocalConfigDocumentForRepair } from "../settings/config-file.js";
-import type { AnySyncConfig } from "../settings/settings-types.js";
-import { ownRecord, validateSettingsDocument } from "../settings/settings-validation.js";
-import { throwIfAborted } from "../sync/signals.js";
-import { syncErrorGuidance } from "../sync/sync-error-guidance.js";
-import { captureMutationOwner } from "../sync/sync-local.js";
-import { syncIncludeSelection, syncSessionsSelected } from "../sync/sync-policy.js";
+import { syncSessionsSelected } from "../engine/policy/directory.js";
+import { syncIncludeSelection } from "../engine/policy/include.js";
+import { configFromSettings, type createSettingsConfigView } from "../engine/settings/config.js";
+import { readActiveLocalConfigDocumentForRepair } from "../engine/settings/config-file.js";
+import type { AnySyncConfig } from "../engine/settings/settings-types.js";
+import { ownRecord, validateSettingsDocument } from "../engine/settings/settings-validation.js";
+import { throwIfAborted } from "../engine/sync/signals.js";
+import { syncErrorGuidance } from "../engine/sync/sync-error-guidance.js";
+import { captureMutationOwner } from "../engine/sync/sync-local.js";
+import { safeTerminalText } from "../engine/text.js";
 import { lifecycleDetails } from "./automatic-sync-summary.js";
-import { safeTerminalText } from "./terminal-text.js";
 
 export async function hasAnotherSwitchableSetup(
   view: ReturnType<typeof createSettingsConfigView>,

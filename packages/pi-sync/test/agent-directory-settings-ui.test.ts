@@ -4,17 +4,17 @@ import { stripVTControlCharacters } from "node:util";
 import { matchesKey, visibleWidth } from "@earendil-works/pi-tui";
 import { test, vi } from "vitest";
 import { createCustomSelectorHarness, createMockContext } from "../../../test/support.js";
+import { configuredSnapshotPathMatcher, syncSessionsSelected } from "../src/engine/policy/directory.js";
 import {
   configFromSettings,
   loadConfig,
   syncCheckConfigFingerprint,
   syncConfigReviewIdentity,
-} from "../src/settings/config.js";
-import { localConfigPath } from "../src/settings/config-file.js";
-import { addSyncSetup, updateSyncSetup } from "../src/settings/settings-management.js";
-import { readLocalConfigObject } from "../src/settings/settings-store.js";
-import { validateSettingsDocument } from "../src/settings/settings-validation.js";
-import { configuredSnapshotPathMatcher, syncSessionsSelected } from "../src/sync/sync-policy.js";
+} from "../src/engine/settings/config.js";
+import { localConfigPath } from "../src/engine/settings/config-file.js";
+import { addSyncSetup, updateSyncSetup } from "../src/engine/settings/settings-management.js";
+import { readLocalConfigObject } from "../src/engine/settings/settings-store.js";
+import { validateSettingsDocument } from "../src/engine/settings/settings-validation.js";
 import { showFileSelection } from "../src/ui/file-selection.js";
 import { type SyncSettingsRoute, showSyncSettings } from "../src/ui/settings-ui.js";
 import { showSetupWizard } from "../src/ui/setup/setup-wizard.js";

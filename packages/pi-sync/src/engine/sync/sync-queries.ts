@@ -1,7 +1,8 @@
 import { createSyncBackend, type SyncBackendFactory } from "../backends/backend-factory.js";
 import { HISTORY_PREVIEW_LIMIT, type SyncBackend } from "../backends/sync-backend.js";
 import type { CommandOptions } from "../commands/command-types.js";
-import type { EngineContext as ExtensionCommandContext } from "../host.js";
+import { type EngineContext as ExtensionCommandContext, engineHost, type QueryScope } from "../host.js";
+import { syncSessionsSelected } from "../policy/directory.js";
 import {
   loadConfig,
   loadConfigForCheck,
@@ -9,6 +10,7 @@ import {
   syncSessionsWarnings,
 } from "../settings/config.js";
 import type { AnySyncConfig } from "../settings/settings-types.js";
+import { portableSnapshot } from "../snapshot/local-fields.js";
 import { resolvedSnapshotOptionsForContext } from "../snapshot/session-paths.js";
 import { createSnapshot, scanSnapshot } from "../snapshot/snapshot.js";
 import type { SnapshotCaptureLimits } from "../snapshot/snapshot-capture-limit.js";
@@ -17,46 +19,26 @@ import { withLock } from "../state/lock.js";
 import { describeLock } from "../state/lock-policy.js";
 import { inspectOperationAvailability, transferRecoveryNotice } from "../state/operation-availability.js";
 import { readStateForConfig } from "../state/sync-state-store.js";
-import { formatDiff, formatSnapshotOnlyDiff, publicationCapabilityDescription } from "../ui/sync-format.js";
-import { setSyncStatus } from "../ui/sync-status.js";
-import { safeTerminalText } from "../ui/terminal-text.js";
-import { portableSnapshot } from "./local-fields.js";
+import { safeTerminalText } from "../text.js";
 import { captureMutationOwner } from "./mutation-owner.js";
-import { formatRemoteSelectionStatus, readRemoteSnapshot } from "./remote-snapshot.js";
+import { readRemoteSnapshot } from "./remote-snapshot.js";
+import { currentOwner } from "./review.js";
 import { throwIfAborted } from "./signals.js";
+import { differenceSummary } from "./sync-decision.js";
 import { errorMessage } from "./sync-errors.js";
 import { inspectSync } from "./sync-inspection.js";
 import { rollback } from "./sync-mutations.js";
-import { syncSessionsSelected } from "./sync-policy.js";
 
-function contentLines(config: AnySyncConfig) {
-  return [
-    config.scope === "agent-directory"
-      ? "included content: eligible files in the Pi agent directory"
-      : `included content: ${config.include.map(safeTerminalText).join(", ") || "none"}`,
-    ...(config.exclude === undefined
-      ? []
-      : [`excluded paths: ${config.exclude.map(safeTerminalText).join(", ") || "none"}`]),
-    ...(config.reinclude === undefined
-      ? []
-      : [`re-included paths: ${config.reinclude.map(safeTerminalText).join(", ") || "none"}`]),
-    `sessions: ${syncSessionsSelected(config) ? "included" : "excluded"}`,
-  ];
-}
-
-function fileCount(count: number) {
-  return `${count} ${count === 1 ? "file" : "files"}`;
-}
-
-function reportSection(title: string, lines: readonly string[]) {
-  return lines.length > 0 ? ["", title, ...lines.map((line) => `  ${line}`)] : [];
-}
-
-function storageSection(connection: string, destination: string, details: readonly string[]) {
-  return reportSection(`Storage · ${safeTerminalText(connection)}`, [
-    `Location: ${safeTerminalText(destination)}`,
-    ...details,
-  ]);
+function queryScope(config: AnySyncConfig): QueryScope {
+  return {
+    setupName: config.setupName,
+    connectionName: config.connectionName,
+    include: [...config.include],
+    exclude: config.exclude && [...config.exclude],
+    reinclude: config.reinclude && [...config.reinclude],
+    scope: config.scope,
+    sessions: syncSessionsSelected(config),
+  };
 }
 
 async function operationChecks(
@@ -112,7 +94,7 @@ export async function status(
 ) {
   const config = await loadConfig(options.setup);
   throwIfAborted(options.signal);
-  setSyncStatus(ctx, `checking ${config.setupName}`, { activity: "checking" });
+  engineHost().status(ctx, `checking ${config.setupName}`, { activity: "checking" });
   const { head, selectionState, localChanged, remoteChanged, localFiles, firstSync, destination, capability } =
     await inspectSync(
       config,
@@ -122,45 +104,28 @@ export async function status(
     );
   throwIfAborted(options.signal);
 
-  const continuous = config.continuous
-    ? await (await import("./continuous-record.js")).continuousStatusLines(config)
-    : [];
-  throwIfAborted(options.signal);
   const warnings = syncSessionsWarnings(config);
   const checks: string[] = [];
   await operationChecks(config, warnings, checks);
   throwIfAborted(options.signal);
-  const files = fileCount(localFiles);
-  const comparison = firstSync
-    ? [`Local: ${files}`, `Remote: ${head ? "snapshot available" : "empty"}`]
-    : [
-        `Local: ${localChanged ? "changed" : "unchanged"} (${files})`,
-        `Remote: ${remoteChanged ? "changed" : "unchanged"}`,
-      ];
-  setSyncStatus(ctx, undefined);
-  ctx.ui.notify(
-    [
-      `Remote status · ${safeTerminalText(config.setupName)}`,
-      ...reportSection(firstSync ? "No previous sync recorded" : "Changes since last sync", [
-        ...comparison,
-        ...(head ? formatRemoteSelectionStatus(selectionState).split("\n") : []),
-      ]),
-      ...reportSection("Needs attention", warnings),
-      ...storageSection(config.connectionName, destination, [
-        `Publication safety: ${publicationCapabilityDescription(capability)}`,
-        ...(head
-          ? [
-              `Latest snapshot: ${safeTerminalText(head.snapshotId)}`,
-              `Device: ${safeTerminalText(head.machine)}`,
-              `Created: ${safeTerminalText(head.createdAt)}`,
-            ]
-          : firstSync
-            ? []
-            : ["Latest snapshot: none"]),
-      ]),
-      ...reportSection("Background activity", [...checks, ...continuous.map(safeTerminalText)]),
-      ...reportSection("Sync scope", contentLines(config)),
-    ].join("\n"),
+  const reports = await engineHost().reports();
+  throwIfAborted(options.signal);
+  engineHost().status(ctx, undefined);
+  engineHost().notify(
+    ctx,
+    reports.status({
+      scope: queryScope(config),
+      destination,
+      capability,
+      localFiles,
+      firstSync,
+      localChanged,
+      remoteChanged,
+      head: head && { snapshotId: head.snapshotId, machine: head.machine, createdAt: head.createdAt },
+      selection: selectionState,
+      warnings,
+      checks,
+    }),
     localChanged || remoteChanged || selectionState?.kind === "different" || warnings.length > 0 ? "warning" : "info",
     "report",
   );
@@ -173,23 +138,18 @@ export async function diff(
 ) {
   const config = await loadConfig(options.setup);
   throwIfAborted(options.signal);
-  setSyncStatus(ctx, `checking ${config.setupName}`, { activity: "checking" });
+  engineHost().status(ctx, `checking ${config.setupName}`, { activity: "checking" });
   const { local, remote, lines, warnings, selectionState } = await captureDiffComparison(
     ctx,
     config,
     options.signal,
     factory,
   );
-  setSyncStatus(ctx, undefined);
-
-  const header = lines.join("\n");
+  const reports = await engineHost().reports();
+  throwIfAborted(options.signal);
+  engineHost().status(ctx, undefined);
   const level = warnings.length > 0 || selectionState?.kind === "different" ? "warning" : "info";
-  if (!remote) {
-    ctx.ui.notify(`${header}\n\n${formatSnapshotOnlyDiff("Remote is empty. Local push would upload", local)}`, level);
-    return;
-  }
-
-  ctx.ui.notify(`${header}\n\n${formatDiff(local, remote)}`, level);
+  engineHost().notify(ctx, reports.diff(lines, differenceSummary(local, remote)), level);
 }
 
 export async function captureDiffComparison(
@@ -215,19 +175,14 @@ export async function captureDiffComparison(
   });
   throwIfAborted(signal);
   const warnings = syncSessionsWarnings(config);
+  const reports = await engineHost().reports();
+  throwIfAborted(signal);
   return {
     local,
     remote: remote && portableSnapshot(remote, remote.localFields),
     warnings,
     selectionState,
-    lines: [
-      `sync setup: ${config.setupName}`,
-      `storage connection: ${config.connectionName}`,
-      `storage location: ${safeTerminalText(backend.destination)}`,
-      ...contentLines(config),
-      ...formatRemoteSelectionStatus(selectionState).split("\n"),
-      ...warnings,
-    ],
+    lines: reports.comparison(queryScope(config), backend.destination, selectionState, warnings),
   };
 }
 
@@ -266,7 +221,9 @@ export async function doctor(
         ...secrets.map((secret) => `  - ${safeTerminalText(secret)}`),
       );
     } else {
-      localChecks.push(`Secret scan: OK (${fileCount(local.files.length)} checked)`);
+      localChecks.push(
+        `Secret scan: OK (${local.files.length + (local.files.length === 1 ? " file" : " files")} checked)`,
+      );
     }
   } else localChecks.push("Secret scan: skipped without a valid content policy");
 
@@ -283,19 +240,17 @@ export async function doctor(
       (diagnostic.level === "info" ? storageChecks : attention).push(finding);
     }
   }
-  ctx.ui.notify(
-    [
-      config ? `Diagnostics · ${safeTerminalText(config.setupName)}` : "Diagnostics",
-      ...reportSection("Needs attention", attention),
-      ...reportSection("Local checks", localChecks),
-      ...(config && backend
-        ? storageSection(config.connectionName, backend.destination, [
-            ...storageChecks,
-            `Publication safety: ${publicationCapabilityDescription(backend.capability)}`,
-          ])
-        : []),
-      ...(config ? reportSection("Sync scope", contentLines(config)) : []),
-    ].join("\n"),
+  const reports = await engineHost().reports();
+  throwIfAborted(options.signal);
+  engineHost().notify(
+    ctx,
+    reports.doctor({
+      scope: config && queryScope(config),
+      storage: backend && { destination: backend.destination, capability: backend.capability },
+      attention,
+      localChecks,
+      storageChecks,
+    }),
     attention.length > 0 ? "warning" : "info",
     "report",
   );
@@ -329,7 +284,7 @@ export async function history(
   const head = repair
     ? await backend.readHead(signal).catch(() => {
         validateOwner();
-        ctx.ui.notify("History repair is unavailable because the active WebDAV snapshot could not be read.", "warning");
+        engineHost().operationNotice(ctx, { kind: "history-repair-unavailable" });
         return undefined;
       })
     : undefined;
@@ -340,51 +295,28 @@ export async function history(
     .then((state) => state.lastAppliedSnapshot)
     .catch(() => undefined);
   validateOwner();
-  const appliedDetails = lastApplied
-    ? `Last applied snapshot ID: ${safeTerminalText(lastApplied)}\nApplication time: unavailable. Snapshot dates are creation times.`
-    : "Last applied snapshot ID: unavailable.";
-  if (snapshots.length === 0 && !repairHead) {
-    ctx.ui.notify(`No remote pi-sync history found.\n${appliedDetails}`, "info");
-    return;
-  }
-
-  const previewRollback = interactive && ctx.mode === "tui";
-  if (!previewRollback) {
-    ctx.ui.notify(
-      [
-        appliedDetails,
-        ...snapshots.map(
-          (item) =>
-            `${safeTerminalText(item.snapshotRef)} ${safeTerminalText(item.createdAt)} ${safeTerminalText(item.machine)}`,
-        ),
-      ].join("\n"),
-      "info",
-    );
-    if (!repairHead) return;
-  }
-
-  const currentSnapshot = repair ? head?.snapshotId : snapshots[0]?.snapshotId;
-  const labels = previewRollback
-    ? snapshots.map(
-        (item, index) =>
-          `${index + 1}. ${safeTerminalText(item.createdAt)} · ${safeTerminalText(item.machine)} · ${safeTerminalText(item.snapshotId)}${item.snapshotId === currentSnapshot ? " (current)" : ""}${item.syncSessions ? " · sessions" : ""}`,
-      )
-    : [];
-  const setupName = safeTerminalText(config.setupName);
-  const repairChoice = "Repair active snapshot history";
-  const selected = await ctx.ui.select(
-    [
-      `History for sync setup “${setupName}”`,
-      appliedDetails,
-      ...(labels.length > 0 ? ["Choose a snapshot to preview rollback."] : []),
-      ...(repairHead ? ["The active WebDAV snapshot is missing from History."] : []),
-    ].join("\n\n"),
-    [...labels, ...(repairHead ? [repairChoice] : []), "Back"],
-    { signal },
+  const previewRollback = interactive && ctx.mode === "tui" && !options.auto;
+  const selected = await engineHost().history(
+    ctx,
+    {
+      setupName: config.setupName,
+      snapshots: snapshots.map(({ snapshotRef, snapshotId, createdAt, machine, syncSessions }) => ({
+        snapshotRef,
+        snapshotId,
+        createdAt,
+        machine,
+        syncSessions,
+      })),
+      lastApplied,
+      currentSnapshot: repair ? head?.snapshotId : snapshots[0]?.snapshotId,
+      repair: Boolean(repairHead),
+      previewRollback,
+    },
+    signal,
+    validateOwner,
   );
   validateOwner();
-  if (!selected || selected === "Back") return;
-  if (selected === repairChoice && repairHead && repair) {
+  if (selected === "repair" && repairHead && repair) {
     const validateRepairOwner = () => {
       validateOwner();
       if (!ctx.hasUI || (ctx.mode !== "tui" && ctx.mode !== "rpc"))
@@ -392,18 +324,19 @@ export async function history(
     };
     validateRepairOwner();
     const fingerprint = syncCheckConfigFingerprint(config);
-    const confirmed = await ctx.ui.confirm(
-      "Repair active WebDAV snapshot history?",
-      [
-        `Setup: ${setupName}`,
-        `Storage: ${safeTerminalText(backend.destination)}`,
-        `Active snapshot: ${safeTerminalText(repairHead.snapshotId)}`,
-        "This runs a temporary conditional write/delete probe, then adds this snapshot to remote History if it is still missing. If History is full, the oldest entry is dropped. The active snapshot and local files do not change.",
-      ].join("\n"),
-      { signal },
+    const confirmed = await engineHost().review(
+      ctx,
+      {
+        kind: "history-repair",
+        setupName: config.setupName,
+        destination: backend.destination,
+        snapshot: repairHead.snapshotId,
+      },
+      signal,
+      currentOwner(validateRepairOwner),
     );
     validateRepairOwner();
-    if (!confirmed) return;
+    if (confirmed !== true) return;
     const validateSettings = async () => {
       validateRepairOwner();
       const current = await loadConfigForCheck(options.setup, signal);
@@ -413,7 +346,7 @@ export async function history(
     };
     if (beforeWrite && !(await beforeWrite(signal ?? new AbortController().signal))) return;
     const repaired = await withLock("history repair", async () => {
-      const { requireNoPendingPublication } = await import("./publication-recovery.js");
+      const { requireNoPendingPublication } = await import("../recovery/publication-recovery.js");
       await requireNoPendingPublication(config);
       await validateSettings();
       validateRepairOwner();
@@ -425,13 +358,18 @@ export async function history(
       });
     });
     validateRepairOwner();
-    ctx.ui.notify(
-      repaired ? "Active WebDAV snapshot added to History." : "The active WebDAV snapshot is already in History.",
-      "info",
-    );
+    engineHost().operationNotice(ctx, { kind: "history-repair", repaired });
     return;
   }
-  const snapshot = snapshots[labels.indexOf(selected)];
+  if (
+    !previewRollback ||
+    typeof selected !== "number" ||
+    !Number.isInteger(selected) ||
+    selected < 0 ||
+    selected >= snapshots.length
+  )
+    return;
+  const snapshot = snapshots[selected];
   if (!snapshot) return;
   const { withManualTransferLock } = await import("./transfer-lock.js");
   await withManualTransferLock(

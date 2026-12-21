@@ -1,5 +1,5 @@
 import { type Api, createAssistantMessageEventStream, type Model } from "@earendil-works/pi-ai";
-import type { EngineModelStream } from "../host.js";
+import type { EngineModelStream } from "./agent-request.js";
 
 export function forwardResolverStream(upstream: EngineModelStream, model: Model<Api>) {
   const stream = createAssistantMessageEventStream();

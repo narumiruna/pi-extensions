@@ -3,10 +3,14 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { getEngineRoot as getAgentDir } from "../host.js";
 import { isDeniedPath, toPosix } from "../paths.js";
+import {
+  compileSyncPolicyTraversal,
+  configuredSnapshotPathMatcher,
+  syncSessionsSelected,
+} from "../policy/directory.js";
+import { compileSyncExclude } from "../policy/exclude.js";
 import type { AnySyncConfig } from "../settings/settings-types.js";
 import { sessionStorageRoot } from "../snapshot/snapshot-paths.js";
-import { compileSyncExclude } from "./exclude-policy.js";
-import { compileSyncPolicyTraversal, configuredSnapshotPathMatcher, syncSessionsSelected } from "./sync-policy.js";
 
 function relativeWithin(root: string, target: string) {
   const relative = path.relative(root, target);

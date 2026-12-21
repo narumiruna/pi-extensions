@@ -6,7 +6,7 @@ import { type ExtensionContext, SessionManager } from "@earendil-works/pi-coding
 import { type Component, visibleWidth } from "@earendil-works/pi-tui";
 import { test } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
-import { createStartupTimings } from "../src/sync/startup-timings.js";
+import { createStartupTimings } from "../src/engine/sync/startup-timings.js";
 import {
   registerStartupTimings,
   STARTUP_TIMING_ENTRY,

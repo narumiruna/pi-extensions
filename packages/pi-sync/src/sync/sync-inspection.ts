@@ -1,7 +1,11 @@
+import {
+  loadConfigForCheck,
+  syncCheckConfigFingerprint,
+  syncConfigReviewFingerprint,
+} from "../engine/settings/config.js";
+import { withLock } from "../engine/state/lock.js";
+import { withStateDirectoryAccess } from "../engine/state/state-directory.js";
 import { recordLocalDebug } from "../runtime/local-host.js";
-import { loadConfigForCheck, syncCheckConfigFingerprint, syncConfigReviewFingerprint } from "../settings/config.js";
-import { withLock } from "../state/lock.js";
-import { withStateDirectoryAccess } from "../state/state-directory.js";
 
 export type { StartupObservation, SyncInspection } from "../engine/sync/sync-inspection.js";
 

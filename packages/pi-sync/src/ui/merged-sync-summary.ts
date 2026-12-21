@@ -1,9 +1,10 @@
 import { truncateToWidth } from "@earendil-works/pi-tui";
-import type { PublicationCapability } from "../backends/sync-backend.js";
-import type { Snapshot } from "../snapshot/snapshot-types.js";
-import type { FileMergeDecision } from "../sync/file-merge-planner.js";
-import { safeTerminalText, snapshotPathLabel } from "./terminal-text.js";
-import { transferChanges as changes, type TransferChange as FileChange } from "./transfer-changes.js";
+import type { PublicationCapability } from "../engine/backends/sync-backend.js";
+import type { MergeReview } from "../engine/host.js";
+import type { Snapshot } from "../engine/snapshot/snapshot-types.js";
+import type { FileMergeDecision } from "../engine/sync/file-merge-planner.js";
+import { transferChanges as changes, type TransferChange as FileChange } from "../engine/sync/transfer-changes.js";
+import { safeTerminalText, snapshotPathLabel } from "../engine/text.js";
 
 export interface MergedSyncSummaryInput {
   setupName: string;
@@ -20,8 +21,23 @@ export interface MergedSyncSummaryInput {
 }
 
 export function mergedSyncSummary(input: MergedSyncSummaryInput) {
-  const local = changes(input.localBefore, input.localAfter);
-  const remote = changes(input.remoteBefore, input.remoteAfter);
+  return formatMergeReview({
+    setupName: input.setupName,
+    destination: input.destination,
+    local: changes(input.localBefore, input.localAfter),
+    remote: changes(input.remoteBefore, input.remoteAfter),
+    publish: input.publish,
+    sessions: input.sessions,
+    groups: input.groups,
+    sources: new Map(
+      input.decisions.filter((item) => item.kind === "accepted").map((item) => [item.path, item.source]),
+    ),
+    capability: input.capability,
+  });
+}
+
+export function formatMergeReview(input: MergeReview) {
+  const { local, remote, sources } = input;
   const all = [...local, ...remote];
   const updatesOnly = all.length > 0 && all.every((change) => change.action === "Update");
   const verb = updatesOnly ? "Update" : "Apply changes to";
@@ -39,9 +55,6 @@ export function mergedSyncSummary(input: MergedSyncSummaryInput) {
       : all.length
         ? `${updatesOnly ? "update" : "apply changes to"} ${local.length ? "local" : "remote"} ${all.length === 1 ? "file" : "files"}`
         : "publish remote snapshot";
-  const sources = new Map(
-    input.decisions.filter((item) => item.kind === "accepted").map((item) => [item.path, item.source]),
-  );
   const label = (change: FileChange, side: "local" | "remote") => {
     const source = sources.get(change.path);
     const suffix =

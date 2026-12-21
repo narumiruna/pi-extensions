@@ -1,15 +1,14 @@
 import assert from "node:assert/strict";
 import { gzipSync } from "node:zlib";
 import { test } from "vitest";
-import { decodeSnapshot, encodeSnapshot } from "../src/snapshot/snapshot-codec.js";
 import {
   compileSyncPolicyTraversal,
   configuredSnapshotPathMatcher,
-  inspectRemoteSelection,
   normalizeDirectoryRules,
-  selectionForSnapshot,
   syncSessionsSelected,
-} from "../src/sync/sync-policy.js";
+} from "../src/engine/policy/directory.js";
+import { inspectRemoteSelection, selectionForSnapshot } from "../src/engine/policy/selection.js";
+import { decodeSnapshot, encodeSnapshot } from "../src/engine/snapshot/snapshot-codec.js";
 import { snapshot } from "./helpers.js";
 
 const directory = {

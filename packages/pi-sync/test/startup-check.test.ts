@@ -4,12 +4,12 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { test, vi } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
-import { loadConfig } from "../src/settings/config.js";
-import { localConfigPath, withConfigReplacementInstalledHookForTest } from "../src/settings/config-file.js";
-import { updateLocalConfig } from "../src/settings/settings-store.js";
-import type { PiSyncSettingsV3 } from "../src/settings/settings-types.js";
-import { withStateDirectoryAccess } from "../src/state/state-directory.js";
-import { lockPath, syncStateFingerprint, writeStateForConfig } from "../src/state/sync-state-store.js";
+import { loadConfig } from "../src/engine/settings/config.js";
+import { localConfigPath, withConfigReplacementInstalledHookForTest } from "../src/engine/settings/config-file.js";
+import { updateLocalConfig } from "../src/engine/settings/settings-store.js";
+import type { PiSyncSettingsV3 } from "../src/engine/settings/settings-types.js";
+import { withStateDirectoryAccess } from "../src/engine/state/state-directory.js";
+import { lockPath, syncStateFingerprint, writeStateForConfig } from "../src/engine/state/sync-state-store.js";
 import { setSyncStatus } from "../src/ui/sync-status.js";
 import { readDebugRecords } from "./debug-records.js";
 import { installEngineFixtureHost } from "./engine-host.js";
@@ -150,7 +150,7 @@ test.each(["shutdown", "settings change", "failure"] as const)(
       const entered = deferred();
       const release = deferred();
       const readStateForConfig = vi.fn();
-      vi.doMock("../src/state/sync-state-store.js", async () => {
+      vi.doMock("../src/engine/state/sync-state-store.js", async () => {
         entered.resolve();
         await release.promise;
         if (boundary === "failure") throw new Error("unavailable state-store module");
@@ -184,7 +184,7 @@ test.each(["shutdown", "settings change", "failure"] as const)(
         else assert.deepEqual(context.notifications, []);
       } finally {
         release.resolve();
-        vi.doUnmock("../src/state/sync-state-store.js");
+        vi.doUnmock("../src/engine/state/sync-state-store.js");
         if (stopped) await stopped;
         else await shutdown();
       }

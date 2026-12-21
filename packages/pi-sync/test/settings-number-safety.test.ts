@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import { parseSettingsDocument } from "../src/sync/json-document.js";
-import { overlayLocalFields, portableSnapshot, validatePortableSnapshot } from "../src/sync/local-fields.js";
-import { mergeSettingsJson } from "../src/sync/settings-merge.js";
+import { overlayLocalFields, portableSnapshot } from "../src/engine/snapshot/local-fields.js";
+import { validatePortableSnapshot } from "../src/engine/snapshot/portable-snapshot.js";
+import { parseSettingsDocument } from "../src/engine/sync/json-document.js";
+import { mergeSettingsJson } from "../src/engine/sync/settings-merge.js";
 import { snapshot } from "./helpers.js";
 
 const image = (text: string) => snapshot([{ path: "settings.json", content: Buffer.from(text) }]);

@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { glob, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { isBuiltin } from "node:module";
-import { join } from "node:path";
+import { join, posix } from "node:path";
+import { parse } from "@babel/parser";
 import { DefaultResourceLoader, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { build } from "esbuild";
 import { afterAll, describe, test } from "vitest";
@@ -15,6 +16,9 @@ import {
 import { bindMockToolLoadout, createMockContext } from "../../../test/support.js";
 import { v3WebDavSettings } from "./data-fixtures.js";
 
+const retiredExecution =
+  /\/sync\/(?:agent-(?:candidate|plan|policy|request|refusal-retry|runner|store|sync)|resolver-stream|continuous-(?:errors|lease|record|storage|sync|watch)|package-merge|settings-merge)\.ts$/u;
+
 const forbiddenEagerInputs = [
   "src/commands/command-handler.ts",
   "src/commands/command-execution.ts",
@@ -25,9 +29,33 @@ const forbiddenEagerInputs = [
   "src/engine/snapshot/snapshot-codec.ts",
   "src/engine/snapshot/snapshot-transaction.ts",
   "src/engine/state/sync-state-store.ts",
-  "src/engine/sync/agent-plan.ts",
+  "src/engine/merge/merged-sync.ts",
+  "src/engine/sync/sync-mutations.ts",
+  "src/engine/transfer/pull.ts",
+  "src/engine/transfer/push.ts",
+  "src/engine/transfer/initial-sync.ts",
+  "src/engine/transfer/sync-rollback.ts",
+  "src/engine/planning/pull-plan.ts",
+  "src/engine/planning/push-plan.ts",
+  "src/engine/planning/initial-sync-plan.ts",
+  "src/engine/planning/merge-plan.ts",
+  "src/engine/snapshot/portable-snapshot.ts",
+  "src/engine/snapshot/local-fields.ts",
+  "src/engine/policy/portable-snapshot.ts",
+  "src/engine/policy/merge-files.ts",
+  "src/engine/recovery/merge-recovery.ts",
+  "src/engine/recovery/merge-acceptance.ts",
+  "src/engine/recovery/merge-journal.ts",
+  "src/engine/recovery/publication-recovery.ts",
+  "src/engine/transfer/publish.ts",
+  "src/engine/sync/transfer-changes.ts",
+  "src/ui/transfer-review.ts",
+  "src/ui/merged-sync-summary.ts",
+  "src/ui/merge-review.ts",
+  "src/ui/history.ts",
+  "src/ui/conflict-review.ts",
+  "src/ui/query-reports.ts",
   "src/engine/sync/sync-operations.ts",
-  "src/state/sync-state-store.ts",
   "src/sync/debug-tool-execution.ts",
   "src/sync/setup-switch.ts",
   "src/sync/sync-operations.ts",
@@ -73,6 +101,9 @@ test("source startup graph defers commands, menus, and the sync engine", async (
     assert.ok(metafile.inputs[file], `${file} missing from source graph`);
     assert.equal(eager.has(file), false, `${file} became eager`);
   }
+  for (const file of Object.keys(metafile.inputs)) {
+    assert.ok(!retiredExecution.test(file), `Retired module in source graph: ${file}`);
+  }
   assertSourceBoundaries(metafile);
 });
 
@@ -96,6 +127,20 @@ test("the generated runtime contains only Jiti files and declared runtime import
           `undeclared runtime dependency: ${edge.path}`,
         );
       }
+    }
+    for (const name of [
+      "agent-plan",
+      "agent-runner",
+      "resolver-stream",
+      "continuous-sync",
+      "continuous-watch",
+      "continuous-lease",
+    ]) {
+      const invalid = structuredClone(metadata);
+      const inputs = Object.values(invalid.outputs ?? {}).find((output) => output.inputs)?.inputs;
+      assert.ok(inputs);
+      inputs[`src/engine/sync/${name}.ts`] = {};
+      assert.throws(() => builder.validateEagerGraph(invalid), /Retired execution module/u);
     }
     const missing = structuredClone(metadata);
     for (const output of Object.values(missing.outputs ?? {})) {
@@ -363,6 +408,237 @@ test("source boundary audit rejects backend UI imports and static cycles", () =>
   );
 });
 
+function assertImport(file: string, target: string) {
+  if (file.startsWith("src/engine/")) {
+    assert.ok(!file.startsWith("src/engine/ui/"), "UI implementation in engine");
+    assert.doesNotMatch(
+      target,
+      /^(?:src\/(?:engine\/)?ui\/|@earendil-works\/pi-tui(?:\/|$)|@narumitw\/pi-tui-kit(?:\/|$))/u,
+      `${file} imports UI: ${target}`,
+    );
+  }
+  if (file.startsWith("src/engine/recovery/")) {
+    assert.doesNotMatch(
+      target,
+      /^src\/engine\/(?:(?:transfer|merge)\/|sync\/(?:sync-mutations|sync-operations|sync-rollback|merged-sync|directional-action|session-push)\.ts$|backends\/backend-factory\.ts$)/u,
+      `${file} depends on new transfers: ${target}`,
+    );
+  }
+  if (!retiredExecution.test(file)) {
+    assert.ok(!retiredExecution.test(target), `${file} imports retired execution: ${target}`);
+  }
+  if (file.startsWith("src/backends/")) {
+    assert.equal(/^src\/(?:engine\/)?ui\//u.test(target), false, `${file} imports UI: ${target}`);
+  }
+  if (file.startsWith("src/engine/") && target.startsWith("src/")) {
+    assert.ok(target.startsWith("src/engine/"), `${file} depends on runtime or another outer adapter: ${target}`);
+  }
+  if (file.startsWith("src/ui/")) {
+    assert.doesNotMatch(
+      target,
+      /^src\/engine\/(?:(?:merge|transfer|recovery)\/|sync\/(?:sync-operations|sync-mutations|merge-apply|sync-queries)\.ts$|snapshot\/(?:snapshot-apply|snapshot-transaction)\.ts$)/u,
+      `${file} bypasses transfer guards: ${target}`,
+    );
+  }
+  assert.ok(!["src/sync.ts", "src/types.ts"].includes(target), `${file} depends on a compatibility entry: ${target}`);
+  if (file.startsWith("src/engine/policy/")) {
+    assert.ok(
+      target.startsWith("src/engine/policy/") ||
+        [
+          "node:path",
+          "node:crypto",
+          "minimatch",
+          "src/engine/paths.ts",
+          "src/engine/snapshot/snapshot-types.ts",
+          "src/engine/settings/retired-ignore-policy.ts",
+        ].includes(target),
+      `${file} imports non-policy code: ${target}`,
+    );
+  }
+  if (/^src\/engine\/(?:backends|settings|state|snapshot)\//u.test(file)) {
+    if (target.startsWith("src/engine/sync/")) {
+      assert.ok(
+        ["json-document", "session-merge", "text-merge", "signals", "sync-errors", "sync-error-guidance"].some(
+          (name) => target === `src/engine/sync/${name}.ts`,
+        ),
+        `${file} imports orchestration: ${target}`,
+      );
+    }
+    assert.doesNotMatch(
+      target,
+      /^src\/engine\/(?:merge|transfer|recovery|planning|ui)\//u,
+      `${file} imports orchestration: ${target}`,
+    );
+  }
+  if (file.startsWith("src/engine/planning/")) {
+    assert.ok(
+      target.startsWith("src/engine/planning/") || target.startsWith("src/engine/policy/"),
+      `${file} imports non-decision code: ${target}`,
+    );
+  }
+}
+
+test("even type-only references cannot reconnect the resolver or scheduler", () => {
+  for (const name of ["agent-request", "agent-plan", "resolver-stream", "continuous-sync", "continuous-watch"]) {
+    assert.throws(
+      () => checkDeclarations("src/engine/sync/sync-mutations.ts", `export type * from "./${name}.js";`),
+      /imports retired execution/u,
+    );
+  }
+});
+
+test("planning accepts rules but rejects I/O, storage, and host access", () => {
+  const file = "src/engine/planning/pull-plan.ts";
+  assertImport(file, "src/engine/policy/selection.ts");
+  for (const target of [
+    "node:fs",
+    "node:https",
+    "src/engine/host.ts",
+    "src/engine/backends/sync-backend.ts",
+    "src/engine/transfer/pull.ts",
+  ]) {
+    assert.throws(() => assertImport(file, target), /non-decision code/u);
+  }
+});
+
+test("shared policy cannot import the host, storage, operations or I/O", () => {
+  const file = "src/engine/policy/selection.ts";
+  assertImport(file, "src/engine/policy/directory.ts");
+  for (const target of [
+    "node:fs",
+    "node:http",
+    "src/engine/host.ts",
+    "src/engine/state/lock.ts",
+    "src/engine/sync/sync-mutations.ts",
+  ]) {
+    assert.throws(() => assertImport(file, target), /non-policy code/u);
+  }
+});
+
+test("engine and storage cannot depend on outer runtime or operation orchestration", () => {
+  for (const layer of ["settings", "backends", "snapshot", "state"]) {
+    const file = `src/engine/${layer}/data.ts`;
+    assertImport(file, "src/engine/policy/path-identity.ts");
+    assert.throws(() => assertImport(file, "src/runtime/identity.ts"), /depends on runtime/u);
+    for (const action of [
+      "merge/merged-sync",
+      "transfer/pull",
+      "sync/sync-mutations",
+      "planning/push-plan",
+      "recovery/merge-recovery",
+      "ui/menu",
+    ]) {
+      assert.throws(() => assertImport(file, `src/engine/${action}.ts`), /orchestration|imports UI/u);
+    }
+  }
+});
+
+test("journal completion can read the backend contract but cannot initiate a transfer", () => {
+  const file = "src/engine/recovery/merge-recovery.ts";
+  assertImport(file, "src/engine/backends/sync-backend.ts");
+  for (const action of [
+    "merge/merged-sync",
+    "transfer/publish",
+    "transfer/pull",
+    "sync/sync-mutations",
+    "sync/sync-operations",
+    "backends/backend-factory",
+  ]) {
+    assert.throws(() => assertImport(file, `src/engine/${action}.ts`), /depends on new transfers/u);
+  }
+});
+
+test("engine decisions cannot depend on UI or Pi widgets", () => {
+  const file = "src/engine/transfer/pull.ts";
+  for (const target of [
+    "src/ui/sync-format.ts",
+    "src/engine/ui/sync-status.ts",
+    "@earendil-works/pi-tui",
+    "@narumitw/pi-tui-kit/menu",
+  ]) {
+    assert.throws(() => assertImport(file, target), /imports UI/u);
+  }
+  for (const expression of ["ctx.ui.confirm()", "ctx?.ui.notify()", "ctx['ui'].select()", "const { ui } = ctx;"]) {
+    assert.throws(() => checkDeclarations(file, expression), /accesses UI/u);
+  }
+});
+
+const forwardingEntries = new Set([
+  "src/index.ts",
+  "src/sync.ts",
+  "src/types.ts",
+  "src/engine/sync/sync-operations.ts",
+  "src/ui/attention-widget.ts",
+]);
+
+test("only documented entry points forward entire modules", () => {
+  const entry = 'export { push } from "../engine/transfer/push.js";';
+  assert.throws(() => checkDeclarations("src/sync/new-layer.ts", entry), /new forwarding layer/u);
+  assert.throws(() => assertImport("src/commands/command.ts", "src/sync.ts"), /compatibility entry/u);
+  assert.throws(() => assertImport("src/engine/state/lock.ts", "src/commands/command.ts"), /outer adapter/u);
+  for (const name of [
+    "transfer/push",
+    "merge/merged-sync",
+    "recovery/merge-recovery",
+    "sync/sync-mutations",
+    "snapshot/snapshot-apply",
+  ]) {
+    assert.throws(() => assertImport("src/ui/menu.ts", `src/engine/${name}.ts`), /bypasses transfer guards/u);
+  }
+});
+
+function checkDeclarations(file: string, source: string) {
+  const { program } = parse(source, { sourceType: "module", plugins: ["typescript"] });
+  function visit(node: unknown) {
+    if (!node || typeof node !== "object") return;
+    if (file.startsWith("src/engine/") && "type" in node) {
+      const property = "property" in node ? node.property : "key" in node ? node.key : undefined;
+      if (property && typeof property === "object") {
+        const name = "name" in property ? property.name : "value" in property ? property.value : undefined;
+        assert.notEqual(name, "ui", `${file} accesses UI directly`);
+      }
+    }
+    if (
+      "type" in node &&
+      "source" in node &&
+      node.source &&
+      typeof node.source === "object" &&
+      "value" in node.source &&
+      typeof node.source.value === "string"
+    ) {
+      const specifier = node.source.value;
+      const target = specifier.startsWith(".")
+        ? posix.join(posix.dirname(file), specifier).replace(/\.js$/u, ".ts")
+        : specifier;
+      assertImport(file, target);
+    }
+    for (const value of Object.values(node)) visit(value);
+  }
+  visit(program);
+  const onlyExports =
+    program.body.length > 0 &&
+    program.body.every(
+      (node) => node.type === "ExportAllDeclaration" || (node.type === "ExportNamedDeclaration" && node.source),
+    );
+  if (onlyExports) assert.ok(forwardingEntries.has(file), `new forwarding layer: ${file}`);
+}
+
+test("source boundaries cover type imports, dynamic imports and re-exports outside the entry graph", async () => {
+  for await (const file of glob("src/**/*.ts", { cwd: packageRoot })) {
+    checkDeclarations(file.replaceAll("\\", "/"), await readFile(join(packageRoot, file), "utf8"));
+  }
+});
+
+test.each([
+  'import type { Menu } from "../../ui/menu.js";',
+  'export { menu } from "../../ui/menu.js";',
+  'export type * from "../../ui/menu.js";',
+  'type Menu = import("../../ui/menu.js").Menu;',
+  'const menu = import("../../ui/menu.js");',
+])("a backend cannot use UI via %s", (source) => {
+  assert.throws(() => checkDeclarations("src/engine/backends/example.ts", source), /imports UI/u);
+});
+
 function assertSourceBoundaries(metadata: BuildMetadata) {
   const inputs = metadata.inputs;
   assert.ok(inputs, "source graph must be available for boundary checks");
@@ -373,10 +649,8 @@ function assertSourceBoundaries(metadata: BuildMetadata) {
     if (visited.has(file)) return;
     active.add(file);
     for (const imported of inputs?.[file]?.imports ?? []) {
+      assertImport(file, imported.path);
       if (imported.external) continue;
-      if (/^src\/(?:engine\/)?backends\//u.test(file)) {
-        assert.equal(/^src\/(?:engine\/)?ui\//u.test(imported.path), false, `${file} imports UI`);
-      }
       if (imported.kind !== "dynamic-import") visit(imported.path);
     }
     active.delete(file);

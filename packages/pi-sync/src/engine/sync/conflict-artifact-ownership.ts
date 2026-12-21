@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { readMergeJournal } from "../recovery/merge-journal.js";
 import type { AnySyncConfig } from "../settings/settings-types.js";
 import { syncDirectory } from "../state/json-file.js";
 import { readStateForConfig, statePathForConfig } from "../state/sync-state-store.js";
@@ -9,7 +10,6 @@ import {
   conflictArtifactFingerprint,
   conflictDirectory,
 } from "./conflict-artifacts.js";
-import { readMergeJournal } from "./merge-journal.js";
 
 export async function releaseConflictArtifacts(
   config: AnySyncConfig,

@@ -1,14 +1,14 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { normalizeGitBranch } from "../../backends/git/git-config.js";
-import { readLocalConfigObject } from "../../settings/settings-store.js";
-import type { StorageConnectionSettings, SyncSetupSettings } from "../../settings/settings-types.js";
+import { normalizeGitBranch } from "../../engine/backends/git/git-config.js";
+import { readLocalConfigObject } from "../../engine/settings/settings-store.js";
+import type { StorageConnectionSettings, SyncSetupSettings } from "../../engine/settings/settings-types.js";
 import {
   effectiveSyncSetupRemoteIdentity,
   normalizeStoragePath,
   ownRecord,
-} from "../../settings/settings-validation.js";
-import { errorMessage } from "../../sync/sync-errors.js";
-import { safeTerminalText } from "../terminal-text.js";
+} from "../../engine/settings/settings-validation.js";
+import { errorMessage } from "../../engine/sync/sync-errors.js";
+import { safeTerminalText } from "../../engine/text.js";
 import { promptTextInput, requiredExistingBucket, requiredInput, requiredValueInput } from "./text-input.js";
 
 interface ChosenRemoteLocation {

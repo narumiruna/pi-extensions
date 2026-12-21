@@ -1,6 +1,6 @@
 import path from "node:path";
 import { isPathInside } from "../paths.js";
-import { mergePathIdentity } from "../sync/file-merge-planner.js";
+import { mergePathIdentity } from "../policy/path-identity.js";
 import { syncDirectory } from "./json-file.js";
 
 export async function syncMutationParents(

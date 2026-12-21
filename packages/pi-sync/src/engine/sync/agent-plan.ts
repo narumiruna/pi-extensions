@@ -1,6 +1,4 @@
 import type { RemoteHead, SyncBackend } from "../backends/sync-backend.js";
-import type { CommandOptions } from "../commands/command-types.js";
-import type { EngineContext as ExtensionContext } from "../host.js";
 import { syncConfigReviewIdentity } from "../settings/config.js";
 import type { AnySyncConfig } from "../settings/settings-types.js";
 import { createSnapshot } from "../snapshot/snapshot.js";
@@ -8,15 +6,15 @@ import type { Snapshot, SnapshotOptions } from "../snapshot/snapshot-types.js";
 import { readMergeAncestors } from "../state/merge-baseline-store.js";
 import type { SyncState } from "../state/state-types.js";
 import { readStateForConfig, syncStateFingerprint } from "../state/sync-state-store.js";
+import { TransferError } from "../transfer-errors.js";
 import { applyAgentCandidate, buildAgentEvidence, digest } from "./agent-candidate.js";
-import { AgentResolutionRequired } from "./agent-request.js";
-import { ContinuousError } from "./continuous-errors.js";
+import { type AgentCommandOptions, type AgentContext, AgentResolutionRequired } from "./agent-request.js";
 import type { FileMergePlan } from "./file-merge-planner.js";
 import { fileHashMap, sameHashes } from "./sync-state.js";
 
 export async function resolveAgentPlan(
-  ctx: ExtensionContext,
-  options: CommandOptions,
+  ctx: AgentContext,
+  options: AgentCommandOptions,
   config: AnySyncConfig,
   backend: SyncBackend,
   state: SyncState,
@@ -30,7 +28,7 @@ export async function resolveAgentPlan(
 ): Promise<FileMergePlan> {
   if (plan.kind !== "planned" || !plan.conflicts.length) {
     if (options.agentRetryRefusal)
-      throw new ContinuousError("unsafe", "No eligible cached refusal for the current evidence. Use Sync now.");
+      throw new TransferError("unsafe", "No eligible cached refusal for the current evidence. Use Sync now.");
     return plan;
   }
   if (
@@ -44,29 +42,29 @@ export async function resolveAgentPlan(
   try {
     evidence = buildAgentEvidence(plan, local, remote, ancestors);
   } catch {
-    throw new ContinuousError("unsafe", "Autonomous sync paused: unsafe or unsupported conflict evidence.");
+    throw new TransferError("unsafe", "Autonomous sync paused: unsafe or unsupported conflict evidence.");
   }
   if (!config.partialSync && evidence.unsupported.length)
-    throw new ContinuousError(
+    throw new TransferError(
       "unsafe",
       "Autonomous sync paused: unsupported conflicts prevent an all-or-nothing transfer.",
     );
   if (!evidence.files.length) {
     if (options.agentRetryRefusal)
-      throw new ContinuousError("unsafe", "No eligible cached refusal for the current evidence. Use Sync now.");
+      throw new TransferError("unsafe", "No eligible cached refusal for the current evidence. Use Sync now.");
     if (config.partialSync) return plan;
-    throw new ContinuousError(
+    throw new TransferError(
       "unsafe",
       "Autonomous sync paused: unsupported conflict or missing verified ancestor; evidence is unchanged.",
     );
   }
   if (!evidence.units.length) {
     if (options.agentRetryRefusal)
-      throw new ContinuousError("unsafe", "No eligible cached refusal for the current evidence. Use Sync now.");
+      throw new TransferError("unsafe", "No eligible cached refusal for the current evidence. Use Sync now.");
     return applyAgentCandidate(plan, evidence, { version: 1, results: [] });
   }
   if (!ctx.model)
-    throw new ContinuousError(
+    throw new TransferError(
       "model",
       ctx.modelUnavailableReason ?? "Autonomous sync paused: select an available model first.",
     );
@@ -85,7 +83,7 @@ export async function resolveAgentPlan(
     try {
       return applyAgentCandidate(plan, evidence, options.agentAcceptance.candidate);
     } catch {
-      throw new ContinuousError("unsafe", "Autonomous sync paused: candidate refused or unsupported conflict remains.");
+      throw new TransferError("unsafe", "Autonomous sync paused: candidate refused or unsupported conflict remains.");
     }
   }
   const validateEvidence = async (signal = options.signal) => {
@@ -108,7 +106,7 @@ export async function resolveAgentPlan(
       !currentHead ||
       !backend.sameRevision(head.revision, currentHead.revision)
     )
-      throw new ContinuousError("stale", "Autonomous sync paused: conflict evidence changed; retry a fresh sync.");
+      throw new TransferError("stale", "Autonomous sync paused: conflict evidence changed; retry a fresh sync.");
   };
   throw new AgentResolutionRequired(key, evidence, validateEvidence);
 }

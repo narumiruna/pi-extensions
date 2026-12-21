@@ -7,9 +7,9 @@ import { withLock } from "../state/lock.js";
 import { LOCK_GUARD_STALE_MS, LOCK_GUARD_UPDATE_MS } from "../state/lock-policy.js";
 import { LOCKFILE_FS_ADAPTER } from "../state/lockfile-fs.js";
 import { stateDir } from "../state/state-directory.js";
+import { TransferError } from "../transfer-errors.js";
 import type { AgentCandidate } from "./agent-candidate.js";
 import { AGENT_OUTPUT_BYTES } from "./agent-policy.js";
-import { ContinuousError } from "./continuous-errors.js";
 
 interface Claim {
   version: 1;
@@ -91,7 +91,7 @@ export async function withAgentClaim<T>(fn: (assertOwner: () => Promise<void>) =
       await withClaimGuard(async () => {
         const existing = await readClaim();
         if (existing && alive(existing.pid))
-          throw new ContinuousError("contention", "Autonomous sync deferred: another local resolver is running.");
+          throw new TransferError("contention", "Autonomous sync deferred: another local resolver is running.");
         armed = true;
         await writeJson(paths().claim, claim);
       });

@@ -5,18 +5,18 @@ import { CURRENT_SESSION_VERSION, SessionManager } from "@earendil-works/pi-codi
 import { test, vi } from "vitest";
 import { createMockContext } from "../../../test/support.js";
 import type { CommandOptions } from "../src/commands/command-types.js";
-import { loadConfig } from "../src/settings/config.js";
-import { localConfigPath } from "../src/settings/config-file.js";
-import { createSnapshot, regenerateSnapshotIdentity } from "../src/snapshot/snapshot.js";
-import { readStateForConfig, syncStateFingerprint } from "../src/state/sync-state-store.js";
-import { preflightMergedTargets } from "../src/sync/merge-apply.js";
 import {
   mergeJournalIdentity,
   mergeJournalPath,
   readMergeJournal,
   writeMergeJournal,
-} from "../src/sync/merge-journal.js";
-import { push, syncBoth } from "../src/sync/sync-mutations.js";
+} from "../src/engine/recovery/merge-journal.js";
+import { loadConfig } from "../src/engine/settings/config.js";
+import { localConfigPath } from "../src/engine/settings/config-file.js";
+import { createSnapshot, regenerateSnapshotIdentity } from "../src/engine/snapshot/snapshot.js";
+import { readStateForConfig, syncStateFingerprint } from "../src/engine/state/sync-state-store.js";
+import { preflightMergedTargets } from "../src/engine/sync/merge-apply.js";
+import { push, syncBoth } from "../src/engine/sync/sync-mutations.js";
 import { snapshot, v3S3Settings, withTempHome } from "./helpers.js";
 import { MemorySyncBackend } from "./memory-sync-backend.js";
 import { startupSyncOptions } from "./merge-options.js";

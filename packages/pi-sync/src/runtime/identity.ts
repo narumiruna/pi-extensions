@@ -1,25 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
-import { constants, lstatSync, realpathSync } from "node:fs";
+import { constants } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { processExists, UnverifiedProcessError } from "../engine/operation-guards.js";
 export interface RuntimePaths {
   root: string;
   directory: string;
-}
-export function canonicalRootGuard(root: string) {
-  const identity = lstatSync(root);
-  return () => {
-    const current = lstatSync(root);
-    if (
-      !current.isDirectory() ||
-      current.isSymbolicLink() ||
-      current.dev !== identity.dev ||
-      current.ino !== identity.ino ||
-      realpathSync(root) !== root
-    )
-      throw new Error("Canonical agent root changed; work stopped and recovery evidence retained.");
-  };
 }
 export async function runtimePaths(root: string): Promise<RuntimePaths> {
   const canonical = await fs.realpath(path.resolve(root));
@@ -84,17 +71,6 @@ export async function readPrivateRecord(file: string, description: string): Prom
     throw error;
   } finally {
     await handle?.close();
-  }
-}
-export class UnverifiedProcessError extends Error {}
-
-export function processExists(pid: number) {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ESRCH") return false;
-    throw new UnverifiedProcessError("Cannot verify Pi process presence.");
   }
 }
 async function readPidNamespace() {

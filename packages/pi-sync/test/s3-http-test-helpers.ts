@@ -2,7 +2,7 @@ import { once } from "node:events";
 import { createServer, type IncomingHttpHeaders, type IncomingMessage, type ServerResponse } from "node:http";
 import { createServer as createHttpsServer } from "node:https";
 import { getCACertificates, setDefaultCACertificates } from "node:tls";
-import type { ResolvedS3Backend } from "../src/backends/backend-types.js";
+import type { ResolvedS3Backend } from "../src/engine/backends/backend-types.js";
 
 export interface S3TestRequest {
   method: string;

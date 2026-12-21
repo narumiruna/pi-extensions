@@ -3,10 +3,10 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { test, vi } from "vitest";
 import { createMockContext } from "../../../test/support.js";
-import { localConfigPath } from "../src/settings/config-file.js";
-import { readStateForConfig } from "../src/state/sync-state-store.js";
-import { readMergeJournal } from "../src/sync/merge-journal.js";
-import { push, syncBoth } from "../src/sync/sync-mutations.js";
+import { readMergeJournal } from "../src/engine/recovery/merge-journal.js";
+import { localConfigPath } from "../src/engine/settings/config-file.js";
+import { readStateForConfig } from "../src/engine/state/sync-state-store.js";
+import { push, syncBoth } from "../src/engine/sync/sync-mutations.js";
 import { withTempHome } from "./helpers.js";
 import { createMergeFixture, mergeOptions } from "./merged-sync-fixture.js";
 

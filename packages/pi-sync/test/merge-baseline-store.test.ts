@@ -2,11 +2,15 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { test } from "vitest";
-import { loadConfig } from "../src/settings/config.js";
-import { localConfigPath } from "../src/settings/config-file.js";
-import { pruneMergeBaselines, readMergeAncestor, stageMergeBaseline } from "../src/state/merge-baseline-store.js";
-import { statePathForConfig, syncStateFingerprint } from "../src/state/sync-state-store.js";
-import { fileHashMap } from "../src/sync/sync-state.js";
+import { loadConfig } from "../src/engine/settings/config.js";
+import { localConfigPath } from "../src/engine/settings/config-file.js";
+import {
+  pruneMergeBaselines,
+  readMergeAncestor,
+  stageMergeBaseline,
+} from "../src/engine/state/merge-baseline-store.js";
+import { statePathForConfig, syncStateFingerprint } from "../src/engine/state/sync-state-store.js";
+import { fileHashMap } from "../src/engine/sync/sync-state.js";
 import { snapshot, v3S3Settings, withTempHome } from "./helpers.js";
 
 async function fixture(agentDir: string) {
@@ -121,6 +125,36 @@ for (const corruption of [
   );
 }
 
+async function assertRejectedAncestors(
+  f: Awaited<ReturnType<typeof fixture>>,
+  state: typeof f.state,
+  files: typeof f.image.files,
+) {
+  const target = path.join(f.directory, `${syncStateFingerprint(state)}.json`);
+  const record = JSON.parse(await fs.readFile(target, "utf8"));
+  const forged = JSON.stringify({ ...record, files });
+  await fs.writeFile(target, forged);
+  await assert.rejects(readMergeAncestor(f.config, state, files[0].path), /ancestor is invalid/);
+  await pruneMergeBaselines(f.config, f.state, () => {});
+  assert.equal(await fs.readFile(target, "utf8"), forged);
+}
+
+for (const contentBase64 of ["YR==", "Yg=="]) {
+  test(`ancestor rejects unverified bytes ${contentBase64} on stage, read and prune`, async () =>
+    withTempHome(async (root) => {
+      const f = await fixture(root);
+      f.config.mergeContent = true;
+      const image = snapshot([{ path: "prompts/file.md", content: Buffer.from("a") }]);
+      const state = { ...f.state, lastFileHashes: fileHashMap(image) };
+      const target = path.join(f.directory, `${syncStateFingerprint(state)}.json`);
+      const files = image.files.map((file) => ({ ...file, contentBase64 }));
+      await assert.rejects(stageMergeBaseline(f.config, { ...image, files }, state), /content or checksum/);
+      await assert.rejects(fs.stat(target), { code: "ENOENT" });
+      await stageMergeBaseline(f.config, image, state);
+      await assertRejectedAncestors(f, state, files);
+    }));
+}
+
 test("pruning respects cancellation and unsupported formats never become ancestors", async () =>
   withTempHome(async (root) => {
     const f = await fixture(root);
@@ -139,6 +173,8 @@ test("pruning respects cancellation and unsupported formats never become ancesto
   }));
 
 for (const paths of [
+  ["prompts/foo.md", "prompts/foo.md"],
+  ["prompts/Café.md", "prompts/cafe\u0301.md"],
   ["prompts/Foo.md", "prompts/foo.md"],
   ["prompts/Foo.md", "prompts/FOO.md/child.md"],
 ])
@@ -154,4 +190,5 @@ for (const paths of [
       await stageMergeBaseline(f.config, image, state);
       for (const path of paths) assert.equal(await readMergeAncestor(f.config, state, path), undefined);
       assert.equal((await readMergeAncestor(f.config, state, "prompts/safe.md"))?.toString(), "safe\n");
+      await assertRejectedAncestors(f, state, image.files);
     }));

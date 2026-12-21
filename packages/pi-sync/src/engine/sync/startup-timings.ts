@@ -1,5 +1,5 @@
 import { performance } from "node:perf_hooks";
-import type { EngineContext as ExtensionContext } from "../host.js";
+import { type EngineContext as ExtensionContext, engineHost } from "../host.js";
 
 const startupStages = [
   "daemon initialization",
@@ -76,7 +76,7 @@ export function isStartupTimingReport(value: string): boolean {
 export type StartupTimingPublisher = (ctx: ExtensionContext, report: string) => void;
 
 export function createStartupTimings(
-  publishReport: StartupTimingPublisher = (ctx, report) => ctx.ui.notify(report, "info"),
+  publishReport: StartupTimingPublisher = (ctx, report) => engineHost().notify(ctx, report, "info"),
 ) {
   const started = performance.now();
   const stages = new Map<StartupStage, { ms: number; calls: number; interrupted: boolean }>();

@@ -1,10 +1,10 @@
 import type { ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { loadConfig } from "../settings/config.js";
-import { readStateForConfig, syncStateFingerprint } from "../state/sync-state-store.js";
-import { combineSignals } from "../sync/signals.js";
-import { errorMessage } from "../sync/sync-errors.js";
+import { loadConfig } from "../engine/settings/config.js";
+import { readStateForConfig, syncStateFingerprint } from "../engine/state/sync-state-store.js";
+import { formatRemoteSelectionMismatch } from "../engine/sync/remote-selection-mismatch.js";
+import { combineSignals } from "../engine/sync/signals.js";
+import { errorMessage } from "../engine/sync/sync-errors.js";
 import type { SyncLoaders } from "../sync/sync-loaders.js";
-import { formatRemoteSelectionMismatch } from "../sync/sync-policy.js";
 import type { RunRouteIntent, RunRouteResult } from "../ui/cancellable-operation.js";
 import {
   observationMatchesConfig,

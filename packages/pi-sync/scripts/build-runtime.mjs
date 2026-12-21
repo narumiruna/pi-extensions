@@ -4,6 +4,9 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createRuntimeBuilder } from "../../../scripts/runtime-builder.mjs";
 
+const retiredExecution =
+  /\/sync\/(?:agent-(?:candidate|plan|policy|request|refusal-retry|runner|store|sync)|resolver-stream|continuous-(?:errors|lease|record|storage|sync|watch)|package-merge|settings-merge)\.ts$/u;
+
 const forbiddenEagerInputs = [
   "src/commands/command-handler.ts",
   "src/commands/command-execution.ts",
@@ -14,9 +17,33 @@ const forbiddenEagerInputs = [
   "src/engine/snapshot/snapshot-codec.ts",
   "src/engine/snapshot/snapshot-transaction.ts",
   "src/engine/state/sync-state-store.ts",
-  "src/engine/sync/agent-plan.ts",
+  "src/engine/merge/merged-sync.ts",
+  "src/engine/sync/sync-mutations.ts",
+  "src/engine/transfer/pull.ts",
+  "src/engine/transfer/push.ts",
+  "src/engine/transfer/initial-sync.ts",
+  "src/engine/transfer/sync-rollback.ts",
+  "src/engine/planning/pull-plan.ts",
+  "src/engine/planning/push-plan.ts",
+  "src/engine/planning/initial-sync-plan.ts",
+  "src/engine/planning/merge-plan.ts",
+  "src/engine/snapshot/portable-snapshot.ts",
+  "src/engine/snapshot/local-fields.ts",
+  "src/engine/policy/portable-snapshot.ts",
+  "src/engine/policy/merge-files.ts",
+  "src/engine/recovery/merge-recovery.ts",
+  "src/engine/recovery/merge-acceptance.ts",
+  "src/engine/recovery/merge-journal.ts",
+  "src/engine/recovery/publication-recovery.ts",
+  "src/engine/transfer/publish.ts",
+  "src/engine/sync/transfer-changes.ts",
+  "src/ui/transfer-review.ts",
+  "src/ui/merged-sync-summary.ts",
+  "src/ui/merge-review.ts",
+  "src/ui/history.ts",
+  "src/ui/conflict-review.ts",
+  "src/ui/query-reports.ts",
   "src/engine/sync/sync-operations.ts",
-  "src/state/sync-state-store.ts",
   "src/sync/debug-tool-execution.ts",
   "src/sync/setup-switch.ts",
   "src/sync/sync-operations.ts",
@@ -43,6 +70,9 @@ export const { buildRuntime, validateEagerGraph, validateGeneratedFiles, publish
   forbiddenEagerExternals: ["@narumitw/pi-tui-kit", "fast-xml-parser"],
   includeDynamicExternals: true,
   validateGraph({ allInputs }) {
+    for (const input of allInputs) {
+      if (retiredExecution.test(input)) throw new Error(`Retired execution module in runtime: ${input}`);
+    }
     for (const input of forbiddenEagerInputs) {
       if (!allInputs.has(`/${input}`))
         throw new Error(`First-use implementation is missing from build inputs: ${input}`);

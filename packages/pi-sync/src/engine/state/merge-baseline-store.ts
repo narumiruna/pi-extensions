@@ -2,13 +2,14 @@ import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { backendIdentityCoordinates } from "../backends/backend-identity.js";
+import { configuredSnapshotPathMatcher, syncDirectoryPolicyKey } from "../policy/directory.js";
+import { compileSyncExclude, normalizeSyncExclude } from "../policy/exclude.js";
+import { validatedMergeCollisions } from "../policy/merge-files.js";
+import { collidingPaths } from "../policy/path-identity.js";
 import type { AnySyncConfig } from "../settings/settings-types.js";
 import type { Snapshot, SnapshotFile } from "../snapshot/snapshot-types.js";
-import { compileSyncExclude, normalizeSyncExclude } from "../sync/exclude-policy.js";
-import { collidingPaths, planFileMerge } from "../sync/file-merge-planner.js";
 import { parseSettingsDocument } from "../sync/json-document.js";
 import { validateSession } from "../sync/session-merge.js";
-import { configuredSnapshotPathMatcher, syncDirectoryPolicyKey } from "../sync/sync-policy.js";
 import { isMergeTextPath, text } from "../sync/text-merge.js";
 import { syncDirectory, writeJson } from "./json-file.js";
 import type { SyncState } from "./state-types.js";
@@ -80,7 +81,7 @@ export async function stageMergeBaseline(
       configured(file.path) &&
       !collisions.has(file.path) &&
       accepted.lastFileHashes[file.path] === file.sha256 &&
-      (file.path === "settings.json" || config.mergeContent || (config.agentMode && isMergeTextPath(file.path))) &&
+      (file.path === "settings.json" || config.mergeContent) &&
       eligible(file)
     );
   });
@@ -101,8 +102,7 @@ export async function stageMergeBaseline(
         stagedPaths.add(ancestor.path);
       }
   }
-  const plan = planFileMerge({ baseline: {}, local: files, remote: [], selectionCompatible: true });
-  if (plan.kind !== "planned" || plan.conflicts.length)
+  if (validatedMergeCollisions(files, process.platform).size)
     throw new Error("Cannot stage unverified merge ancestor bytes.");
   const record: MergeBaseline = {
     version: 1,
@@ -135,8 +135,7 @@ async function readBaselineRecord(
     record.files.some((file) => !eligible(file))
   )
     throw new Error("Invalid cache identity.");
-  const plan = planFileMerge({ baseline: {}, local: record.files, remote: [], selectionCompatible: true });
-  if (plan.kind !== "planned" || plan.conflicts.length) throw new Error("Invalid cache bytes.");
+  if (validatedMergeCollisions(record.files, process.platform).size) throw new Error("Invalid cache bytes.");
   return record;
 }
 
@@ -168,7 +167,7 @@ export async function hasCurrentMergeBaseline(config: AnySyncConfig, snapshot: S
     return snapshot.files.every(
       (file) =>
         (config.scope === "agent-directory" && !configured(file.path)) ||
-        !(file.path === "settings.json" || config.mergeContent || (config.agentMode && isMergeTextPath(file.path))) ||
+        !(file.path === "settings.json" || config.mergeContent) ||
         !eligible(file) ||
         hashes.get(file.path) === file.sha256,
     );

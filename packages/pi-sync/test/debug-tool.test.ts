@@ -9,7 +9,7 @@ import { v3WebDavSettings } from "./data-fixtures.js";
 import { withTempHome } from "./helpers.js";
 import { deferred } from "./startup-check-helpers.js";
 
-const settingsPath = "../src/settings/config.js";
+const settingsPath = "../src/engine/settings/config.js";
 const inspectionPath = "../src/sync/sync-inspection.js";
 const executionPath = "../src/sync/debug-tool-execution.js";
 

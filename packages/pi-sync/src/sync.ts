@@ -1,17 +1,22 @@
-export { completeSyncArguments, parseOptions, splitArgs } from "./commands/command.js";
-export { encodeKey, posixJoin, safeJoin, safeName } from "./paths.js";
+import { parseOptions as parseCommandOptions } from "./commands/command.js";
+import type { CommandOptions } from "./commands/command-types.js";
+
+export const parseOptions: (args: string[]) => CommandOptions = parseCommandOptions;
+
+export { completeSyncArguments, splitArgs } from "./commands/command.js";
+export { encodeKey, posixJoin, safeJoin, safeName } from "./engine/paths.js";
+export { isConfiguredSnapshotPath } from "./engine/policy/directory.js";
+export { canonicalSnapshotPathForConfig } from "./engine/policy/include.js";
 export {
   isEnabled,
   isExplicitlyEnabled,
   loadConfig,
   sessionTokenWarnings,
-} from "./settings/config.js";
-export { isCloudflareR2Endpoint } from "./settings/settings-validation.js";
+} from "./engine/settings/config.js";
+export { isCloudflareR2Endpoint } from "./engine/settings/settings-validation.js";
 export {
-  canonicalSnapshotPathForConfig,
   collectFiles,
   filterSnapshotForConfigPolicy,
-  isConfiguredSnapshotPath,
   isDeniedPath,
   isSessionPath,
   mergeRemotePreservedFiles,
@@ -19,13 +24,13 @@ export {
   scanSnapshot,
   sessionSnapshotPathFromAbsolute,
   snapshotWithoutSessions,
-} from "./snapshot/snapshot.js";
+} from "./engine/snapshot/snapshot.js";
 export {
   addTopLevelCaseVariantDeletes,
   appliedFileHashMap,
   preflightSnapshotApply,
   protectSnapshotApplyPlan,
-} from "./snapshot/snapshot-apply.js";
+} from "./engine/snapshot/snapshot-apply.js";
 export {
   canPullRemoteSessionsOnFirstSync,
   canPullRemoteSettingsOnFirstSync,
@@ -34,5 +39,5 @@ export {
   settingsHashesMatchState,
   settingsHashMap,
   settingsHashMapFromState,
-} from "./sync/sync-state.js";
+} from "./engine/sync/sync-state.js";
 export { default, type SyncDependencies } from "./sync-extension.js";

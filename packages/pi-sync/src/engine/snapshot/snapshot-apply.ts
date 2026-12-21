@@ -3,13 +3,11 @@ import type { BigIntStats, Dirent, Stats } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { assertWithinRoot, isDeniedPath, isPathInside, parentPaths, safeJoin, toPosix } from "../paths.js";
+import { compileSyncPolicyExclude } from "../policy/directory.js";
+import { collidingPaths } from "../policy/path-identity.js";
+import { assertSnapshotExcludesDebugLog, requireLegacyTransferPolicy } from "../policy/selection.js";
+import { assertAgentDirectorySnapshotBound } from "../policy/snapshot-bounds.js";
 import { stateDir } from "../state/state-directory.js";
-import { collidingPaths } from "../sync/file-merge-planner.js";
-import {
-  assertSnapshotExcludesDebugLog,
-  compileSyncPolicyExclude,
-  requireLegacyTransferPolicy,
-} from "../sync/sync-policy.js";
 import { agentDir, requireStableMergeSessionRoot } from "./session-paths.js";
 import {
   agentDirectoryConfiguredSessionDir,
@@ -22,7 +20,6 @@ import {
   snapshotIncludesSessions,
   snapshotTarget,
 } from "./snapshot.js";
-import { assertAgentDirectorySnapshotBound } from "./snapshot-bounds.js";
 import { assertProjectedAgentDirectoryBudget } from "./snapshot-entry-projection.js";
 import { agentDirectoryPhysicalSessionPath, assertUnexcludedTargets } from "./snapshot-exclude-safety.js";
 import { assertCanonicalMutationTargets } from "./snapshot-mutation-queues.js";

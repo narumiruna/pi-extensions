@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { test } from "vitest";
 import { createMockContext } from "../../../test/support.js";
-import { localConfigPath } from "../src/settings/config-file.js";
+import { localConfigPath } from "../src/engine/settings/config-file.js";
 import { showSyncManager } from "../src/ui/manager-ui.js";
 import { v3WebDavSettings, withTempHome } from "./helpers.js";
 

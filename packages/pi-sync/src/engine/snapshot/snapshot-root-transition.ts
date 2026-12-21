@@ -1,8 +1,8 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { isPathInside } from "../paths.js";
+import { mergePathIdentity } from "../policy/path-identity.js";
 import { syncDirectory } from "../state/json-file.js";
-import { mergePathIdentity } from "../sync/file-merge-planner.js";
 import { expandSessionDir } from "./session-paths.js";
 import { agentDirectorySessionDirFromSettings, readAgentDirectorySettings } from "./snapshot.js";
 import { sessionStorageRoot } from "./snapshot-paths.js";

@@ -46,11 +46,11 @@ test("Sync setup switching loads only for the use route and caches the module", 
       },
       loadSnapshot: async () => {
         snapshotLoads += 1;
-        return import("../src/snapshot/snapshot.js");
+        return import("../src/engine/snapshot/snapshot.js");
       },
       loadSyncState: async () => {
         stateLoads += 1;
-        return import("../src/sync/sync-state.js");
+        return import("../src/engine/sync/sync-state.js");
       },
       loadSyncOperations: async () => {
         operationLoads += 1;

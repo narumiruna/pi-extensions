@@ -5,15 +5,15 @@ import path from "node:path";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { test, vi } from "vitest";
 import { createMockContext } from "../../../test/support.js";
-import { initializeSync as startSession } from "../src/engine/sync/initialization.js";
-import { configuredSessionDir, sessionDirForApply } from "../src/snapshot/session-paths.js";
-import { sessionStorageRoot } from "../src/snapshot/snapshot-paths.js";
+import { configuredSessionDir, sessionDirForApply } from "../src/engine/snapshot/session-paths.js";
+import { sessionStorageRoot } from "../src/engine/snapshot/snapshot-paths.js";
 import {
   prepareSessionRootTransition,
   resolveTransitionSessionRoot,
-} from "../src/snapshot/snapshot-root-transition.js";
-import { applySnapshotTransaction } from "../src/snapshot/snapshot-transaction.js";
-import { fileImage } from "../src/snapshot/snapshot-transaction-plan.js";
+} from "../src/engine/snapshot/snapshot-root-transition.js";
+import { applySnapshotTransaction } from "../src/engine/snapshot/snapshot-transaction.js";
+import { fileImage } from "../src/engine/snapshot/snapshot-transaction-plan.js";
+import { initializeSync as startSession } from "../src/engine/sync/initialization.js";
 import { snapshot, withTempHome } from "./helpers.js";
 
 function defaultContext() {
