@@ -148,18 +148,9 @@ export async function mergeSync(
   await validate();
   if (pending) {
     const recovered = await timings.measure("transfer journal recovery", () =>
-      completeJournal(
-        ctx,
-        config,
-        backend,
-        pending,
-        { validate, validateFresh, validateOwner },
-        timings,
-        options,
-        resolution ? undefined : isCurrent,
-      ),
+      completeJournal(ctx, config, backend, pending, { validate, validateFresh, validateOwner }, timings, options),
     );
-    if (!recovered) {
+    if (recovered === "retired") {
       if ((options.auto || !options.silent) && !options.signal?.aborted)
         ctx.ui.notify(
           "Interrupted candidate is not active; local content and baseline were unchanged. Evidence was reconciled without retrying publication. Run sync again for a fresh plan.",
@@ -689,7 +680,7 @@ export async function mergeSync(
       const completed = await timings.measure("transfer journal recovery", () =>
         completeJournal(ctx, config, backend, journal, { validate, validateFresh, validateOwner }, timings, options),
       );
-      if (!completed) {
+      if (completed === "retired") {
         if (!options.signal?.aborted && (options.auto || !options.silent))
           ctx.ui.notify(
             "Remote changed before local apply; candidate retired without transfer. Run sync again.",

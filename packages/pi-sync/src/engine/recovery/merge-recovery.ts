@@ -39,8 +39,7 @@ export async function completeJournal(
   }: { validate: () => Promise<void>; validateFresh: () => Promise<void>; validateOwner: () => void },
   timings: StartupTimings,
   options: CommandOptions,
-  _isCurrent?: () => boolean,
-) {
+): Promise<"accepted" | "completed" | "retired"> {
   const { auto, signal } = options;
   const validateMutation = () => {
     validateOwner();
@@ -67,7 +66,7 @@ export async function completeJournal(
   const snapshotOptions = { ...snapshotOptionsForContext(ctx, config), sessionDir: sessionRoot, signal };
   const head = await timings.measure("transfer remote head", () => backend.readHead(signal));
   await validate();
-  const readRetirementEvidence = async () => {
+  const checkRetirement = async (): Promise<"retire" | "retain"> => {
     const state = await timings.measure("transfer state read", () => readStateForConfig(config));
     await validateFresh();
     const local = await timings.measure("transfer local snapshot", () => observeSnapshot(snapshotOptions));
@@ -77,10 +76,9 @@ export async function completeJournal(
     if (!sameMergeRecoveryHead(backend, head, latest))
       throw new Error("Remote head changed during merge recovery; journal and backup retained.");
     await validateFresh();
-    return {
-      sameBaseline: syncStateFingerprint(state) === journal.stateIdentity,
-      sameLocal: sameHashes(fileHashMap(local), fileHashMap(journal.before)),
-    };
+    const sameBaseline = syncStateFingerprint(state) === journal.stateIdentity;
+    const sameLocal = sameHashes(fileHashMap(local), fileHashMap(journal.before));
+    return sameBaseline && sameLocal ? "retire" : "retain";
   };
   if (
     journal.committedHead?.snapshotId === journal.upload.id &&
@@ -97,7 +95,7 @@ export async function completeJournal(
       await validate();
       await pruneMergeBaselines(config, state, captureMutationOwner(ctx, signal));
       await validate();
-      return true;
+      return "accepted";
     }
   }
 
@@ -111,22 +109,22 @@ export async function completeJournal(
       throw new Error(
         "An older merge may still publish. An unchanged head cannot rule out a late write. Keep the journal and backup; check again with /sync sync.",
       );
-    const { sameBaseline, sameLocal } = await readRetirementEvidence();
+    const decision = await checkRetirement();
     validateMutation();
-    if (!sameBaseline || !sameLocal) {
+    if (decision === "retain") {
       throw new Error(
         "Uncertain publication is not active, but local content or baseline changed; keep the journal for reviewed recovery.",
       );
     }
     await clearMergeJournal(config);
-    return false;
+    return "retired";
   }
   if (journal.applyOnly && (!head || !backend.sameRevision(head.revision, journal.expectedHead.revision))) {
-    const { sameBaseline, sameLocal } = await readRetirementEvidence();
+    const decision = await checkRetirement();
     validateMutation();
-    if (sameBaseline && sameLocal) {
+    if (decision === "retire") {
       await clearMergeJournal(config);
-      return false;
+      return "retired";
     }
     throw new Error("Apply-only remote head advanced after local changes; preserve the journal for reviewed recovery.");
   }
@@ -156,7 +154,7 @@ export async function completeJournal(
     await validate();
     await pruneMergeBaselines(config, state, captureMutationOwner(ctx, signal));
     await validate();
-    return true;
+    return "accepted";
   }
   if (syncStateFingerprint(state) !== journal.stateIdentity) {
     throw new Error("Sync baseline changed after the interrupted merge; preserve its journal and review recovery.");
@@ -170,8 +168,7 @@ export async function completeJournal(
     const selected = journal.accepted ?? portableSnapshot(journal.after, config.localFields);
     const details = transferSizeDetails(config, [{ side: "Local", files: selected.files }]);
     if (details) {
-      const { sameBaseline, sameLocal } = await readRetirementEvidence();
-      if (sameBaseline && sameLocal) {
+      if ((await checkRetirement()) === "retire") {
         await clearMergeJournal(config);
         throw new TransferSizeError(`Transfer blocked by size limits. ${details}`);
       }
@@ -224,5 +221,5 @@ export async function completeJournal(
     ),
   );
   await validate();
-  return true;
+  return "completed";
 }
