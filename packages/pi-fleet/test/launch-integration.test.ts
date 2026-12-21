@@ -13,8 +13,8 @@ import { FleetController, type FleetControllerDependencies } from "../src/fleet-
 import { createPiLauncher } from "../src/launcher.js";
 import type { FleetMessage } from "../src/protocol.js";
 import { MAX_UNIX_SOCKET_PATH_BYTES } from "../src/runtime-directory.js";
+import { ZmxAdapter } from "../src/terminals/zmx.js";
 import { FleetTransport } from "../src/transport.js";
-import { ZmxAdapter } from "../src/zmx.js";
 
 const posixTest = process.platform === "win32" ? test.skip : test;
 
@@ -55,15 +55,18 @@ posixTest.each(["tmux", "zmx"] as const)("fake %s launches and controls a real F
   let zmxName: string | undefined;
   const deps: FleetControllerDependencies = {
     createTransport: (options) => new FleetTransport(options),
-    createTmux: () => ({
-      assertAvailable: async () => "3.4",
-      spawnSplit: async (options) => {
-        await spawnChild(options.launcherCommand, options.cwd, options.environment);
-        return { terminalId: "fake-pane", version: "3.4" };
-      },
-    }),
-    createZmx: () =>
-      new ZmxAdapter({
+    createTerminal: (selected) => {
+      assert.equal(selected, terminal);
+      if (selected === "tmux") {
+        return {
+          assertAvailable: async () => "3.4",
+          spawnSplit: async (options) => {
+            await spawnChild(options.launcherCommand, options.cwd, options.environment);
+            return { terminalId: "fake-pane", version: "3.4" };
+          },
+        };
+      }
+      return new ZmxAdapter({
         environment,
         execute: async (command, args, { cwd }) => {
           cliArgs.push(command, ...args);
@@ -84,11 +87,8 @@ posixTest.each(["tmux", "zmx"] as const)("fake %s launches and controls a real F
           await spawnChild(launcher, cwd, { ZMX_SESSION: session });
           return { stdout: "", code: 0, killed: false };
         },
-      }),
-    createGhostty: () => assert.fail("unexpected Ghostty launch"),
-    createZellij: () => assert.fail("unexpected Zellij launch"),
-    createHerdr: () => assert.fail("unexpected Herdr launch"),
-    createRex: () => assert.fail("unexpected Rex launch"),
+      });
+    },
     resolveInvocation: (args) => ({
       command: process.execPath,
       args: [fixturePath, ...args],
@@ -112,7 +112,6 @@ posixTest.each(["tmux", "zmx"] as const)("fake %s launches and controls a real F
     now: Date.now,
     randomId: (prefix) => (prefix === "msg" ? `msg_integration${++messageId}` : `${prefix}_integration1234`),
     sleep: (milliseconds, signal) => sleep(milliseconds, undefined, { signal }),
-    launchTimeoutMs: 5_000,
     environment: { ...environment, TMUX: "/tmp/tmux-1000/default,1234,0", TMUX_PANE: "%7" },
     runtimeBaseDirectory: runtimeBase,
   };

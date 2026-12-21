@@ -65,24 +65,7 @@ function dependencies(
       transports.push(transport);
       return transport;
     },
-    createTmux: () => ({
-      assertAvailable: async () => "3.4",
-      spawnSplit: async () => ({ terminalId: "%42", version: "3.4" }),
-    }),
-    createGhostty: () => ({
-      assertAvailable: async () => "1.3.1",
-      spawnSplit: async () => ({ terminalId: "terminal-child", version: "1.3.1" }),
-    }),
-    createZellij: () => ({
-      assertAvailable: async () => "0.44.3",
-      spawnSplit: async () => ({ terminalId: "terminal_42", version: "0.44.3" }),
-    }),
-    createHerdr: () => ({
-      assertAvailable: async () => "0.9.5",
-      spawnSplit: async () => ({ terminalId: "w1:p42", version: "0.9.5" }),
-    }),
-    createRex: () => assert.fail("Rex must not be selected by this fixture"),
-    createZmx: () => assert.fail("zmx must not be selected by this fixture"),
+    createTerminal: (terminal) => assert.fail(`unexpected terminal: ${terminal}`),
     resolveInvocation: () => ({ command: "/bin/pi", args: [] }),
     createLauncher: async () => ({
       path: "/tmp/pi-fleet-test/launch.sh",
@@ -94,7 +77,6 @@ function dependencies(
     now: () => 1_800_000_000_000,
     randomId: (prefix) => `${prefix}_1234567890abcdef`,
     sleep: async () => undefined,
-    launchTimeoutMs: 100,
     environment: {},
     ...overrides,
   };
@@ -114,7 +96,7 @@ test("factory and ordinary session start create no resources or warning", async 
 });
 
 test("a multiline task or message over 16 KiB in UTF-8 cannot launch or send", async () => {
-  const deps = dependencies({ createTmux: () => assert.fail("No launch expected") });
+  const deps = dependencies();
   const controller = new FleetController(createMockPi().pi, deps);
   const { ctx } = createMockContext({ mode: "tui" });
   await controller.sessionStart({ reason: "startup" }, ctx);
@@ -338,6 +320,53 @@ test("concurrent group starts publish one transport without leaking the loser", 
   assert.equal(secondSnapshot.groupId, firstSnapshot.groupId);
   await controller.sessionShutdown({ reason: "quit" }, context.ctx);
   assert.equal(transports[0]?.stopped, 1);
+});
+
+test("the newest start survives overlapping shutdown and replacement", async () => {
+  const deps = dependencies();
+  const controller = new FleetController(createMockPi().pi, deps);
+  const first = createMockContext({ mode: "tui" }).ctx;
+  const skipped = createMockContext({ mode: "tui" }).ctx;
+  const next = createMockContext({ mode: "tui" }).ctx;
+  await controller.sessionStart({ reason: "startup" }, first);
+  await controller.startNewGroup(first, false);
+  const stopped = Promise.withResolvers<void>();
+  const transport = deps.transports[0];
+  let stops = 0;
+  transport.stop = async () => {
+    stops++;
+    await stopped.promise;
+  };
+  const closing = controller.sessionShutdown({ reason: "quit" }, first);
+  const replacing = controller.sessionStart({ reason: "new" }, skipped);
+  const starting = controller.sessionStart({ reason: "new" }, next);
+  assert.equal(controller.isCurrent(first), false);
+  stopped.resolve();
+  await Promise.all([closing, replacing, starting]);
+  assert.equal(stops, 1);
+  assert.equal(controller.isCurrent(skipped), false);
+  assert.equal(controller.isCurrent(next), true);
+  assert.equal((await controller.snapshot()).connected, false);
+  await controller.sessionShutdown({ reason: "quit" }, next);
+});
+
+test("a failed stop clears the old owner and does not poison the next session", async () => {
+  const deps = dependencies();
+  const controller = new FleetController(createMockPi().pi, deps);
+  const first = createMockContext({ mode: "tui" }).ctx;
+  const next = createMockContext({ mode: "tui" }).ctx;
+  await controller.sessionStart({ reason: "startup" }, first);
+  await controller.startNewGroup(first, false);
+  const transport = deps.transports[0];
+  transport.stop = async () => {
+    throw new Error("stop failed");
+  };
+  await assert.rejects(controller.sessionStart({ reason: "new" }, next), /stop failed/u);
+  assert.equal(controller.isCurrent(first), false);
+  assert.deepEqual(transport.options.group.secret, Buffer.alloc(32));
+  await controller.sessionStart({ reason: "new" }, next);
+  assert.equal(controller.isCurrent(next), true);
+  await controller.sessionShutdown({ reason: "quit" }, next);
 });
 
 test("snapshot rejects a result that completes after session shutdown", async () => {

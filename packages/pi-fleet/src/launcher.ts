@@ -1,13 +1,9 @@
 import { randomBytes } from "node:crypto";
 import { lstat, open, rm } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
-import type { PiInvocation } from "./pi-invocation.js";
+import type { PiInvocation, PiLauncher } from "./ports/launch.js";
 
-export interface PiLauncher {
-  path: string;
-  command: string;
-  cleanup(): Promise<void>;
-}
+export type { PiLauncher } from "./ports/launch.js";
 
 export async function createPiLauncher(
   invocation: PiInvocation,

@@ -15,8 +15,8 @@ import {
   type FleetMessage,
   formatInvite,
 } from "../src/protocol.js";
-import { RexAdapter } from "../src/rex.js";
 import { REX_BLOCK_ID } from "../src/terminal.js";
+import { RexAdapter } from "../src/terminals/rex.js";
 import { FleetTransport } from "../src/transport.js";
 
 const coordinateMode = process.argv[2] === "--coordinate";

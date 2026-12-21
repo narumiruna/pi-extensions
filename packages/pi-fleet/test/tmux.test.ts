@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import { TmuxAdapter, type TmuxCommandExecutor, TmuxLaunchError } from "../src/tmux.js";
+import { TmuxAdapter, type TmuxCommandExecutor, TmuxLaunchError } from "../src/terminals/tmux.js";
 
 function result(stdout = "", stderr = "", code = 0) {
   return { stdout, stderr, code, killed: false };

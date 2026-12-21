@@ -1,5 +1,5 @@
-import { quoteShell } from "./launcher.js";
-import { type TerminalSplitDirection, terminalCheckError } from "./terminal.js";
+import { quoteShell } from "../launcher.js";
+import { HERDR_PANE_ID, TerminalLaunchError, type TerminalSplitDirection, terminalCheckError } from "../terminal.js";
 
 export interface HerdrCommandResult {
   stdout: string;
@@ -30,19 +30,11 @@ export interface SpawnHerdrSplitOptions {
   isCurrent(): boolean;
 }
 
-export class HerdrLaunchError extends Error {
-  constructor(
-    message: string,
-    readonly splitCreated = false,
-    readonly terminalId?: string,
-  ) {
-    super(message);
-    this.name = "HerdrLaunchError";
-  }
+export class HerdrLaunchError extends TerminalLaunchError {
+  override name = "HerdrLaunchError";
 }
 
 const MINIMUM_HERDR_VERSION = { major: 0, minor: 9, patch: 5 } as const;
-const HERDR_PANE_ID = /^w[0-9A-Za-z]{1,20}:p[0-9A-Za-z]{1,20}$/u;
 
 export class HerdrAdapter {
   private readonly herdrEnvironment: string | undefined;

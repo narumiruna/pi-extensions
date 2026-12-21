@@ -2,15 +2,12 @@ import * as fs from "node:fs";
 import { homedir } from "node:os";
 import * as path from "node:path";
 import { CONFIG_DIR_NAME, getAgentDir, getPackageDir } from "@earendil-works/pi-coding-agent";
+import type { PiInvocation } from "./ports/launch.js";
 
 const CORE_PACKAGE_NAME = "@earendil-works/pi-coding-agent";
 const MAX_DISPLAY_PATH_BYTES = 500;
 
-export interface PiInvocation {
-  command: string;
-  args: string[];
-  environment?: { PI_CODING_AGENT_DIR: string };
-}
+export type { PiInvocation } from "./ports/launch.js";
 
 export interface PiInvocationRuntime {
   execPath: string;

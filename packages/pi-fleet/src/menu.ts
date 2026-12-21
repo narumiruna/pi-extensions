@@ -1,13 +1,14 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import type { MenuDefinition, RunEditorOptions } from "@narumitw/pi-tui-kit";
 import type { FleetSnapshot, SpawnSessionInput } from "./fleet-controller.js";
+import { launchTarget, SPLIT_DIRECTIONS } from "./presentation/launch.js";
+import { JOIN_CONFIRMATION, requestPolicyLabel } from "./presentation/messages.js";
 import type { FleetSettingsPatch, FleetSettingsState } from "./settings.js";
 import {
   FLEET_TERMINALS,
   type FleetTerminal,
   type FleetTerminalPreference,
-  isDetachedTerminal,
-  terminalLabel,
+  isTerminalLaunchError,
   terminalPreferenceLabel,
 } from "./terminal.js";
 import { safeError, safeTerminalLine } from "./text.js";
@@ -39,7 +40,7 @@ type Screen =
 type Action =
   "spawn" | "start" | "join" | "send" | "setTerminal" | "setConfirmation" | "setDebug" | "setPolicy" | "leave";
 
-const DIRECTION_OPTIONS = ["Right", "Down", "Left", "Up"] as const;
+const DIRECTION_OPTIONS = SPLIT_DIRECTIONS.map((direction) => direction[0].toUpperCase() + direction.slice(1));
 
 export function createFleetMenu(
   source: FleetMenuSource,
@@ -168,7 +169,7 @@ export function createFleetMenu(
               `Session: ${safeTerminalLine(state.self?.name ?? state.self?.sessionId ?? "unknown")}`,
               `Cwd: ${safeTerminalLine(state.self?.cwd ?? "unknown")}`,
               `Other live sessions: ${state.peers.length}`,
-              `Incoming requests: ${state.acceptsRequests ? "allowed" : "blocked"}`,
+              `Incoming requests: ${requestPolicyLabel(state.acceptsRequests)}`,
               `Default terminal: ${terminalPreferenceLabel(state.settings.defaultTerminal)}`,
               `Launch confirmation: ${state.settings.confirmSessionLaunch ? "Ask" : "Skip"}`,
               "Delivery acknowledgement means extension acceptance, not remote task completion.",
@@ -197,17 +198,15 @@ export function createFleetMenu(
     actions: {
       spawn: async ({ ctx, signal, state }) => {
         const terminal = source.resolveTerminal(state.settings.defaultTerminal);
-        const detached = isDetachedTerminal(terminal);
+        const { detached, description } = launchTarget(terminal);
         const input: SpawnSessionInput = { terminal };
         if (!detached) {
-          const direction = await ctx.ui.select(`${terminalLabel(terminal)} split direction`, [...DIRECTION_OPTIONS], {
-            signal,
-          });
+          const direction = await ctx.ui.select(`${description} split direction`, [...DIRECTION_OPTIONS], { signal });
           if (!direction || signal.aborted) return { kind: "stay" };
           input.direction = direction.toLowerCase() as SpawnSessionInput["direction"];
         }
         const hint = detached
-          ? "Leave empty for an idle Pi in a detached zmx session"
+          ? `Leave empty for an idle Pi in a ${description}`
           : "Submit an empty value for an idle child session";
         const task = await edit(ctx, signal, "Optional first task", hint);
         if (typeof task !== "string") return task;
@@ -217,7 +216,7 @@ export function createFleetMenu(
         let launched = false;
         let partial: Error | undefined;
         const result = await runTask(ctx, {
-          label: detached ? "Launching a detached zmx session" : "Launching",
+          label: detached ? `Launching a ${description}` : "Launching",
           signal,
           isCurrent: editor.isCurrent,
           onError: () => undefined,
@@ -226,7 +225,6 @@ export function createFleetMenu(
               await source.spawn(ctx, input, signal);
               launched = true;
             } catch (error) {
-              const { isTerminalLaunchError } = await import("./launch-runtime.js");
               if (isTerminalLaunchError(error) && error.splitCreated) partial = error;
               throw error;
             }
@@ -237,7 +235,7 @@ export function createFleetMenu(
         if (result.kind === "cancelled" && partial) {
           const delivery = task ? " The child may have received the first task." : "";
           const warning = detached
-            ? `A detached zmx session may still be running.${delivery}\n${safeError(partial)}`
+            ? `A ${description} may still be running.${delivery}\n${safeError(partial)}`
             : `A child split may still be open.${delivery} Check the split before retrying.`;
           ctx.ui.notify(warning, "warning");
         }
@@ -255,11 +253,7 @@ export function createFleetMenu(
       },
       join: async ({ ctx, signal, value }) => {
         if (!value) return { kind: "rejected", error: new Error("Pi Fleet invite is required") };
-        const confirmed = await ctx.ui.confirm(
-          "Join local Pi Fleet group?",
-          "The bearer invite permits local peer messages. Incoming agent requests start blocked.",
-          { signal },
-        );
+        const confirmed = await ctx.ui.confirm(...JOIN_CONFIRMATION, { signal });
         if (!confirmed || signal.aborted) return { kind: "stay" };
         await source.join(ctx, value, signal);
         return { kind: "to", screen: "main" };
@@ -429,7 +423,7 @@ function mainScreen(state: FleetMenuState) {
     kind: "actions" as const,
     title: `Pi Fleet · ${safeTerminalLine(state.self?.name ?? state.self?.sessionId ?? "connected")}`,
     lines: [
-      `${state.peers.length} other live session${state.peers.length === 1 ? "" : "s"} · incoming requests ${state.acceptsRequests ? "allowed" : "blocked"}`,
+      `${state.peers.length} other live session${state.peers.length === 1 ? "" : "s"} · incoming requests ${requestPolicyLabel(state.acceptsRequests)}`,
       "Delivery acknowledgement confirms extension acceptance only.",
     ],
     items: [

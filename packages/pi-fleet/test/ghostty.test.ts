@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import { GhosttyAdapter, type GhosttyCommandExecutor, GhosttyLaunchError } from "../src/ghostty.js";
+import { GhosttyAdapter, type GhosttyCommandExecutor, GhosttyLaunchError } from "../src/terminals/ghostty.js";
 
 function result(stdout = "", stderr = "", code = 0) {
   return { stdout, stderr, code, killed: false };

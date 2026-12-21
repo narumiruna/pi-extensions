@@ -9,8 +9,8 @@ import { launchEnvelopeEnvironment } from "../src/launch-envelope.js";
 import { createPiLauncher, type PiLauncher } from "../src/launcher.js";
 import { createGroup, DEFAULT_MESSAGE_TTL_MS, FLEET_PROTOCOL_VERSION, formatInvite } from "../src/protocol.js";
 import { zmxAttachCommand } from "../src/terminal.js";
+import { ZmxAdapter } from "../src/terminals/zmx.js";
 import { FleetTransport } from "../src/transport.js";
-import { ZmxAdapter } from "../src/zmx.js";
 
 const exec = promisify(execFile);
 

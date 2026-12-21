@@ -1,4 +1,4 @@
-import { type TerminalSplitDirection, terminalCheckError } from "./terminal.js";
+import { TerminalLaunchError, type TerminalSplitDirection, terminalCheckError } from "../terminal.js";
 
 export type GhosttySplitDirection = TerminalSplitDirection;
 
@@ -32,15 +32,8 @@ export interface SpawnGhosttySplitOptions {
   isCurrent(): boolean;
 }
 
-export class GhosttyLaunchError extends Error {
-  constructor(
-    message: string,
-    readonly splitCreated = false,
-    readonly terminalId?: string,
-  ) {
-    super(message);
-    this.name = "GhosttyLaunchError";
-  }
+export class GhosttyLaunchError extends TerminalLaunchError {
+  override name = "GhosttyLaunchError";
 }
 
 const VERSION_SCRIPT = 'tell application "Ghostty" to get version';
