@@ -22,6 +22,7 @@ for (const boundary of ["backup-file", "backup-directory", "session-root"] as co
           after: f.base,
           upload: f.base,
           expectedHead: f.baseHead,
+          publicationTracked: true,
           backup: "retained-private-backup",
           stateIdentity: syncStateFingerprint(state),
         });

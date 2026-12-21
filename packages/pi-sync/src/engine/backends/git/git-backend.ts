@@ -232,6 +232,8 @@ export class GitSyncBackend implements SyncBackend {
         );
       }
     }
+    await options.prepareCommit?.();
+    throwIfAborted(options.signal);
     if (options.validatePublication) {
       await options.validatePublication();
       throwIfAborted(options.signal);
@@ -261,9 +263,12 @@ export class GitSyncBackend implements SyncBackend {
     }
     if (current !== candidate) {
       if (pushError && current === observed) {
-        throw new Error(`Git publication failed without updating the owned branch: ${this.safeError(pushError)}`, {
-          cause: pushError,
-        });
+        throw new SyncBackendPublicationOutcomeUnknownError(
+          `Git publication outcome is unknown; the branch still shows its previous head: ${this.safeError(pushError)}`,
+          {
+            cause: pushError,
+          },
+        );
       }
       throw new SyncBackendConflictError(
         pushError

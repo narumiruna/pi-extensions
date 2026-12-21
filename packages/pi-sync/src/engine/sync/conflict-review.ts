@@ -3,6 +3,7 @@ import { createSyncBackend, type SyncBackendFactory } from "../backends/backend-
 import type { CommandOptions } from "../commands/command-types.js";
 import type { EngineContext as ExtensionContext } from "../host.js";
 import { loadConfig, syncCheckConfigFingerprint } from "../settings/config.js";
+import { reviewOutsideLock } from "../state/lock.js";
 import { readStateForConfig, syncStateFingerprint } from "../state/sync-state-store.js";
 import { confirmMergeReview } from "../ui/merge-review.js";
 import { safeTerminalText } from "../ui/terminal-text.js";
@@ -40,9 +41,11 @@ export async function showConflicts(
         .map((value) => truncateToWidth(safeTerminalText(value), 80))
         .join(", ")}${group.paths.length > 3 ? ", …" : ""}`,
   );
-  const choice = await ctx.ui.select("Review unresolved dependency group", [...labels, "Keep all unresolved"], {
-    signal: options.signal,
-  });
+  const choice = await reviewOutsideLock(() =>
+    ctx.ui.select("Review unresolved dependency group", [...labels, "Keep all unresolved"], {
+      signal: options.signal,
+    }),
+  );
   validate();
   const index = labels.indexOf(choice ?? "");
   if (index < 0) return;
@@ -74,10 +77,10 @@ export async function showConflicts(
   )
     return;
   validate();
-  const decision = await ctx.ui.select(
-    "Resolve the entire reviewed group",
-    ["Keep unresolved", "Use local group", "Use remote group"],
-    { signal: options.signal },
+  const decision = await reviewOutsideLock(() =>
+    ctx.ui.select("Resolve the entire reviewed group", ["Keep unresolved", "Use local group", "Use remote group"], {
+      signal: options.signal,
+    }),
   );
   validate();
   if (decision !== "Use local group" && decision !== "Use remote group") return;

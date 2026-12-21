@@ -1,4 +1,5 @@
 import type { EngineContext } from "../host.js";
+import { reviewOutsideLock } from "../state/lock.js";
 import { confirmMergeReview } from "./merge-review.js";
 import type { TransferReview } from "./sync-format.js";
 
@@ -22,7 +23,7 @@ export async function confirmTransferReview(
   const confirmed =
     ctx.hasUI && (ctx.mode === "tui" || (reviewInRpc && ctx.mode === "rpc"))
       ? await confirmMergeReview(ctx, title, review.content, signal, isCurrent, "apply reviewed transfer", review.lines)
-      : await ctx.ui.confirm(title, review.content, { signal });
+      : await reviewOutsideLock(() => ctx.ui.confirm(title, review.content, { signal }));
   validate();
   return confirmed;
 }

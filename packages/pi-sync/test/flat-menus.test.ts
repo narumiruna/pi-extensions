@@ -117,6 +117,7 @@ const operationStates: OperationAvailability[] = [
     lock: { id: "live", pid: process.pid, command: "long-running-sync-command", startedAt: new Date().toISOString() },
   },
   { kind: "busy", metadata: "missing" },
+  { kind: "unverified", lock: { id: "unknown", pid: 1, command: "push", startedAt: "2000-01-01" } },
   { kind: "recoverable-stale", lock: { id: "old", pid: 1, command: "push", startedAt: "2000-01-01" } },
   { kind: "recoverable-unreadable" },
   { kind: "inspection-error", message: "injected" },
@@ -130,7 +131,8 @@ for (const operation of operationStates) {
         "History",
       ]);
       if (operation.kind === "live") {
-        assert.ok(manager.title.startsWith(`Manage sync\nRunning: long-running-sy… (pid ${process.pid}).`));
+        assert.ok(manager.title.startsWith(`Manage sync\nRunning: unknown operation (pid ${process.pid}). Lock age:`));
+        assert.doesNotMatch(manager.title, /long-running-sync-command/);
       }
     });
   });

@@ -52,7 +52,6 @@ export type TransactionOptions = SyncSelectionConfig &
     selectedDeletions?: ReadonlyMap<string, BigIntStats>;
     resolveConfiguredSessionDir?: boolean;
     rejectPendingRecovery?: boolean;
-    reviewedForcePull?: boolean;
   };
 
 export function validateJournalPolicy(journal: TransactionJournalPolicy) {
@@ -242,7 +241,8 @@ export function touchesProtectedTarget(target: string, protectedTargets?: readon
   return protectedTargets?.some(
     (protectedTarget) =>
       mergePathIdentity(target) === mergePathIdentity(protectedTarget) ||
-      isPathInside(mergePathIdentity(target), mergePathIdentity(protectedTarget)),
+      isPathInside(mergePathIdentity(target), mergePathIdentity(protectedTarget)) ||
+      isPathInside(mergePathIdentity(protectedTarget), mergePathIdentity(target)),
   );
 }
 

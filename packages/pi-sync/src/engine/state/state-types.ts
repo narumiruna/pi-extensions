@@ -19,6 +19,7 @@ export interface SyncState {
 }
 
 export interface LockFile {
+  version?: 2;
   id: string;
   pid: number;
   command: string;

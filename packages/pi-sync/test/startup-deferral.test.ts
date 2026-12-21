@@ -56,7 +56,7 @@ async function fixture(root: string, scenario: Scenario) {
           if (options.startupRetry) return "applied" as const;
         }
         if (scenario === "committed") options.onCommit?.();
-        const message = "Another Pi process uses this agent directory.";
+        const message = "A live Pi session protects a target path.";
         if (scenario === "same message") throw new Error(message);
         throw new AutomaticStop(scenario === "unknown" ? "unverified" : "waiting", message);
       },
@@ -108,13 +108,13 @@ function exercise(run: (f: Awaited<ReturnType<typeof fixture>>) => Promise<void>
       assert.equal(f.statuses.get("sync") === "sync waiting", eligible);
       if (eligible) {
         assert.deepEqual(f.notifications, [
-          { message: "Sync deferred · another Pi is using this agent directory", level: "info" },
+          { message: "Sync deferred · a live session protects a target path", level: "info" },
         ]);
         assert.equal(f.attention.observation()?.inspection.remoteChanged, true);
         assert.match(f.reports[0], /background startup \(stopped\)/u);
         assert.equal(vi.getTimerCount(), 1);
         f.check.settled(createMockContext({ mode: "rpc" }).ctx);
-        vi.advanceTimersByTime(29_000);
+        vi.advanceTimersByTime(scenario === "slow" ? 1_000 : 29_000);
         vi.setSystemTime(Date.now() + 86_400_000);
       }
       f.verifyAttempts(false);
@@ -141,15 +141,15 @@ for (const scenario of ["committed", "unknown", "same message"] as const)
       assert.ok(f.notifications.some(({ level }) => level === "warning"));
     }, scenario));
 
-test("slow startup, wait and retry have separate monotonic budgets", () =>
+test("slow startup, wait and retry share one monotonic budget", () =>
   exercise(async (f) => {
     await f.settle();
     f.verifyAttempts(true);
-    assert.match(f.reports.at(-1) ?? "", /background startup \(completed\)/u);
-    assert.equal(f.attention.observation(), undefined);
+    assert.match(f.reports.at(-1) ?? "", /background startup \(stopped\)/u);
+    assert.ok(f.notifications.some(({ message }) => /timed out/iu.test(message)));
   }, "slow"));
 
-test("busy events and peers do not rescan; a second deferral cannot queue again", () =>
+test("busy events do not rescan; a verified peer allows one retry and cannot queue a third attempt", () =>
   exercise(async (f) => {
     f.owner.idle = false;
     f.check.settled(f.ctx);
@@ -157,25 +157,22 @@ test("busy events and peers do not rescan; a second deferral cannot queue again"
     f.owner.idle = true;
     f.presence.mockResolvedValueOnce(true);
     await f.settle();
-    assert.equal(f.statuses.get("sync"), "sync waiting");
-    f.verifyAttempts(false);
-    await f.settle();
     f.verifyAttempts(true);
     assert.equal(f.statuses.get("sync"), "sync skipped");
-    assert.equal(f.presence.mock.calls.length, 2);
+    assert.equal(f.presence.mock.calls.length, 1);
   }));
 
 for (const boundary of ["no event", "still busy", "newer status"] as const)
   test(`expiry only withdraws the owned hint: ${boundary}`, () =>
     exercise(async (f) => {
       if (boundary === "still busy") {
-        f.presence.mockResolvedValue(true);
-        await f.settle();
+        f.owner.idle = false;
+        f.check.settled(f.ctx);
       }
       if (boundary === "newer status") setSyncStatus(f.ctx, "new status");
       vi.advanceTimersByTime(1000);
       assert.equal(f.statuses.get("sync"), boundary === "newer status" ? "new status" : undefined);
-      assert.equal(f.presence.mock.calls.length, Number(boundary === "still busy"));
+      assert.equal(f.presence.mock.calls.length, 0);
       f.verifyAttempts(false);
     }));
 

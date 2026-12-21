@@ -149,6 +149,7 @@ export class S3SyncBackend implements SyncBackend {
         );
       }
     }
+    await options.prepareCommit?.();
     if (options.validatePublication) await options.validatePublication();
     throwIfAborted(options.signal);
     options.onCommit?.();

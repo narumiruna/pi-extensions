@@ -18,10 +18,7 @@ test("startup deferral respects the TUI status preference without opening a revi
     const { ctx, statuses, widgets, notifications } = createMockContext({ mode: "tui" });
     configureSyncStatus(ctx, enabled);
     const withdraw = showStartupDeferral(ctx);
-    assert.equal(
-      statuses.get("sync"),
-      enabled ? "Sync deferred · another Pi is using this agent directory" : undefined,
-    );
+    assert.equal(statuses.get("sync"), enabled ? "Sync deferred · a live session protects a target path" : undefined);
     withdraw();
     assert.equal(statuses.get("sync"), undefined);
     assert.equal(widgets.size, 0);

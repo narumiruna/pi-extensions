@@ -5,15 +5,16 @@ import os from "node:os";
 import path from "node:path";
 import { gunzipSync } from "node:zlib";
 import { initTheme } from "@earendil-works/pi-coding-agent";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 import { createMockContext } from "../../../test/support.js";
 import { S3Client } from "../src/backends/s3/s3-client.js";
-import { backupLocal, doctor } from "../src/engine/sync/sync-operations.js";
-import { loadPartialConfig } from "../src/settings/config.js";
+import { backupLocal, doctor, status } from "../src/engine/sync/sync-operations.js";
+import { loadConfig, loadPartialConfig } from "../src/settings/config.js";
 import { localConfigPath } from "../src/settings/config-file.js";
 import { configuredSessionDir } from "../src/snapshot/session-paths.js";
-import { lockFileExists, readLock, unlock, withLock } from "../src/state/lock.js";
-import { ensureStateDir, lockPath, readState } from "../src/state/sync-state-store.js";
+import { isStaleLock, lockFileExists, readLock, unlock, withLock } from "../src/state/lock.js";
+import { inspectOperationAvailability } from "../src/state/operation-availability.js";
+import { ensureStateDir, lockPath, readState, statePathForConfig } from "../src/state/sync-state-store.js";
 import {
   appliedFileHashMap,
   canPullRemoteSessionsOnFirstSync,
@@ -680,6 +681,216 @@ test("unlock reports when a dead owner's guard is still expiring", async () => {
   });
 });
 
+function abandonedLock() {
+  return {
+    id: "abandoned",
+    version: 2 as const,
+    pid: 2_147_483_647,
+    command: "push",
+    startedAt: new Date().toISOString(),
+  };
+}
+
+test.each(["push", "pull", "sync", "rollback", "sync-check", "recovery"])(
+  "%s takes over an abandoned compatible lock only after its guard expires",
+  async (command) => {
+    await withTempHome(async () => {
+      await ensureStateDir();
+      const lock = abandonedLock();
+      writeFileSync(lockPath(), JSON.stringify(lock));
+      const guard = `${lockPath()}.guard`;
+      mkdirSync(guard);
+      await assert.rejects(
+        withLock(command, async () => assert.fail("guard held")),
+        { code: "ELOCKED" },
+      );
+      assert.deepEqual(await readLock(), lock);
+      const expired = new Date(Date.now() - 60_000);
+      await fs.utimes(guard, expired, expired);
+      assert.deepEqual(await inspectOperationAvailability(), { kind: "free", abandoned: lock });
+      assert.deepEqual(await readLock(), lock);
+      await withLock(command, async () => {
+        const owner = await readLock();
+        assert.equal(owner?.pid, process.pid);
+        assert.equal(owner?.command, command);
+        assert.equal(owner?.version, 2);
+        assert.notEqual(owner?.id, lock.id);
+      });
+      assert.equal(await lockFileExists(), false);
+    });
+  },
+);
+
+test("a clock jump cannot cost a live owner its guard", async () => {
+  await withTempHome(async () => {
+    await withLock("sync", async () => {
+      const guard = `${lockPath()}.guard`;
+      const expired = new Date(Date.now() - 60_000);
+      await fs.utimes(guard, expired, expired);
+      const initial = await fs.lstat(guard);
+      await assert.rejects(
+        withLock("pull", async () => assert.fail("live owner")),
+        { code: "ELOCKED" },
+      );
+      assert.equal((await fs.lstat(guard)).ino, initial.ino);
+      assert.equal((await readLock())?.pid, process.pid);
+    });
+    assert.equal(await lockFileExists(), false);
+  });
+});
+
+test("an old lock is not death evidence for a live, reused or unverifiable PID", async () => {
+  await withTempHome(async () => {
+    await ensureStateDir();
+    const lock = { ...abandonedLock(), pid: process.pid, startedAt: new Date(0).toISOString() };
+    writeOldLock(JSON.stringify(lock));
+    assert.equal(isStaleLock(lock), false);
+    await assert.rejects(
+      withLock("sync", async () => assert.fail()),
+      /already running/,
+    );
+    const kill = vi.spyOn(process, "kill").mockImplementation(() => {
+      throw Object.assign(new Error("denied"), { code: "EPERM" });
+    });
+    try {
+      assert.equal(isStaleLock(lock), false);
+      assert.equal((await inspectOperationAvailability()).kind, "unverified");
+      await assert.rejects(
+        withLock("sync", async () => assert.fail()),
+        /cannot verify/,
+      );
+      const { ctx } = createMockContext({ hasUI: true });
+      await unlock(ctx, { ...mergeOptions, stale: true });
+      assert.deepEqual(await readLock(), lock);
+    } finally {
+      kill.mockRestore();
+    }
+  });
+});
+
+test("transaction recovery cannot bypass the legacy publisher check", async () => {
+  await withTempHome(async () => {
+    await ensureStateDir();
+    for (const command of ["sync", "push", "rollback", "history repair", "unknown"]) {
+      const bytes = JSON.stringify({ ...abandonedLock(), command, version: undefined });
+      writeOldLock(bytes);
+      await assert.rejects(
+        withLock("recovery", async () => assert.fail(), { reclaimStale: true }),
+        /remote write is pending/,
+      );
+      assert.equal(readFileSync(lockPath(), "utf8"), bytes);
+    }
+    for (const command of ["pull", "sync-check", "recovery"]) {
+      writeOldLock(JSON.stringify({ ...abandonedLock(), command, version: undefined }));
+      await withLock("sync", async () => assert.equal((await readLock())?.pid, process.pid));
+    }
+  });
+});
+
+test("reclaim checks death again after the second lock read", async () => {
+  await withTempHome(async () => {
+    await ensureStateDir();
+    const lock = abandonedLock();
+    writeFileSync(lockPath(), JSON.stringify(lock));
+    const kill = vi
+      .spyOn(process, "kill")
+      .mockReturnValue(true)
+      .mockImplementationOnce(() => {
+        throw Object.assign(new Error("exited"), { code: "ESRCH" });
+      });
+    try {
+      await assert.rejects(
+        withLock("push", async () => assert.fail()),
+        /lock changed/,
+      );
+      assert.equal(kill.mock.calls.length, 2);
+      assert.deepEqual(await readLock(), lock);
+    } finally {
+      kill.mockRestore();
+    }
+  });
+});
+
+test("replacement during inspection and release preserves the successor lock", async () => {
+  await withTempHome(async () => {
+    await ensureStateDir();
+    const lock = abandonedLock();
+    const replacement = { ...lock, command: "sync" };
+    writeFileSync(lockPath(), JSON.stringify(lock));
+    const originalReadFile = fs.readFile;
+    let swapped = false;
+    fs.readFile = (async (...args: Parameters<typeof fs.readFile>) => {
+      const result = await originalReadFile(...args);
+      if (args[0] === lockPath() && !swapped) {
+        swapped = true;
+        await fs.rename(lockPath(), `${lockPath()}.old`);
+        writeFileSync(lockPath(), JSON.stringify(replacement));
+      }
+      return result;
+    }) as typeof fs.readFile;
+    try {
+      await assert.rejects(
+        withLock("push", async () => assert.fail()),
+        /lock changed/,
+      );
+      assert.deepEqual(await readLock(), replacement);
+    } finally {
+      fs.readFile = originalReadFile;
+    }
+    const successor = { ...lock, id: "successor", pid: process.pid };
+    await withLock("pull", async () => {
+      writeFileSync(lockPath(), JSON.stringify(successor));
+    });
+    assert.deepEqual(await readLock(), successor);
+  });
+});
+
+test("losing the guard during a transfer never removes a replacement guard or lock", async () => {
+  await withTempHome(async () => {
+    const guard = `${lockPath()}.guard`;
+    const successor = { ...abandonedLock(), id: "successor", pid: process.pid };
+    await assert.rejects(
+      withLock("sync", async () => {
+        await fs.rename(guard, `${guard}.old`);
+        await fs.mkdir(guard);
+        writeFileSync(lockPath(), JSON.stringify(successor));
+      }),
+      (error) => {
+        assert.ok(error instanceof AggregateError);
+        assert.equal(error.errors.length, 2);
+        for (const cause of error.errors) assert.match(cause.message, /operation guard changed/);
+        return true;
+      },
+    );
+    assert.ok((await fs.lstat(guard)).isDirectory());
+    assert.deepEqual(await readLock(), successor);
+  });
+});
+
+test("only one contender can take over an abandoned lock", async () => {
+  await withTempHome(async () => {
+    await ensureStateDir();
+    writeFileSync(lockPath(), JSON.stringify(abandonedLock()));
+    let entered = 0;
+    const release = Promise.withResolvers<void>();
+    const compete = () =>
+      withLock("sync", async () => {
+        entered++;
+        await release.promise;
+      });
+    const contenders = [compete(), compete()];
+    try {
+      await assert.rejects(Promise.race(contenders), { code: "ELOCKED" });
+    } finally {
+      release.resolve();
+    }
+    const outcomes = await Promise.allSettled(contenders);
+    assert.equal(entered, 1);
+    assert.equal(outcomes.filter((result) => result.status === "fulfilled").length, 1);
+    assert.equal(await lockFileExists(), false);
+  });
+});
+
 test("withLock rejects a competing call while the first holds the lock", async (context) => {
   await withTempHome(async () => {
     const entered = Promise.withResolvers<void>();
@@ -777,6 +988,29 @@ test.each([
     assert.equal(notifications.at(-1)?.level, level);
   }),
 );
+
+test("diagnostics and status distinguish local takeover from publication recovery without modifying evidence", async () => {
+  await withTempHome(async () => {
+    await ensureStateDir();
+    writeFileSync(localConfigPath(), JSON.stringify(v3S3Settings()), { mode: 0o600 });
+    const evidence = `${statePathForConfig(await loadConfig())}.publication.json`;
+    mkdirSync(path.dirname(evidence), { recursive: true });
+    writeFileSync(evidence, "private evidence");
+    const lock = abandonedLock();
+    writeFileSync(lockPath(), JSON.stringify(lock));
+    for (const inspect of [doctor, status]) {
+      const { ctx, notifications } = createMockContext({ hasUI: true });
+      await inspect(ctx, mergeOptions, () => new MemorySyncBackend());
+      const report = notifications.at(-1);
+      assert.equal(report?.level, "warning");
+      assert.match(report?.message ?? "", /owner exited.*push.*Lock age:.*rechecks the lock/iu);
+      assert.match(report?.message ?? "", /publication not verified.*\/sync sync/iu);
+      assert.doesNotMatch(report?.message ?? "", /private evidence|unlock --stale/iu);
+      assert.equal(readFileSync(evidence, "utf8"), "private evidence");
+      assert.deepEqual(await readLock(), lock);
+    }
+  });
+});
 
 test("malformed non-lock JSON remains an explicit error", async () => {
   await withTempHome(async (agentDir) => {

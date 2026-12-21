@@ -128,7 +128,7 @@ export function createStartupCheck(
         if (!isCurrent()) throw new DOMException("Session changed", "AbortError");
       };
       const timeout = () => controller.abort(new DOMException("Startup check timed out", "TimeoutError"));
-      let timer = setTimeout(timeout, Math.max(0, Math.ceil(deadline - performance.now()))).unref();
+      const timer = setTimeout(timeout, Math.max(0, Math.ceil(deadline - performance.now()))).unref();
       let config: AnySyncConfig | undefined;
       let checking = false;
       let stopped = false;
@@ -140,7 +140,6 @@ export function createStartupCheck(
       let retryStarted = false;
       let committed = false;
       let waiting: Deferred["reason"] | undefined;
-      let waitDeadline = deadline;
       let stopKind: AutomaticStop["kind"] | undefined;
       const cancelled = () => signal.aborted && controller.signal.reason?.name !== "TimeoutError";
       async function publishResult() {
@@ -160,7 +159,7 @@ export function createStartupCheck(
             sessionId,
             signal: sessionSignal,
             identity: syncCheckConfigFingerprint(config),
-            deadline: waitDeadline,
+            deadline,
             reason: waiting,
             withdraw: queued?.withdraw,
             logTimings,
@@ -197,19 +196,17 @@ export function createStartupCheck(
             if (deferred) {
               await assertAutomaticRecoveryCleared(config);
               checkOwner();
-              const peer = await hasSyncPeer();
+              await hasSyncPeer();
               checkOwner();
               if (performance.now() >= deadline) {
                 stopKind = "skipped";
                 return;
               }
-              if (peer || !ctx.isIdle()) {
+              if (!ctx.isIdle()) {
                 waiting = "peer";
                 return;
               }
               retryStarted = true;
-              clearTimeout(timer);
-              timer = setTimeout(timeout, timeoutMs).unref();
             }
             if (!checking || retryStarted) setSyncStatus(ctx, "sync ...", { activity: "checking" });
             checking = true;
@@ -281,10 +278,7 @@ export function createStartupCheck(
               checkOwner();
               if (outcome === "deferred") {
                 if (retryStarted) stopKind = "skipped";
-                else {
-                  waiting = "peer";
-                  waitDeadline = performance.now() + timeoutMs;
-                }
+                else waiting = "peer";
               } else if (outcome === "cancelled") stopKind = "unverified";
               else attention.clearObservation();
               return;

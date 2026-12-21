@@ -43,12 +43,14 @@ export async function withTransfer<T>(
       if (!signal.aborted) ctx.ui.notify(LOCAL_RECOVERED_NOTICE, "warning");
       return "cancelled";
     }
-    const locked = async () => {
+    const locked = async (signal: AbortSignal) => {
+      signal.throwIfAborted();
       writable();
       if (!options.auto) await assertLocalRecoveryCleared();
       const operations = await engine();
       writable();
       const onCommit = () => {
+        signal.throwIfAborted();
         writable();
         options.onCommit?.();
       };
@@ -86,7 +88,9 @@ export async function withTransfer<T>(
       }
       return run(owned, input, operations);
     };
-    return withLock(kind, locked);
+    if (options.auto) return withLock(kind, () => locked(signal));
+    const { withManualTransferLock } = await import("../engine/sync/transfer-lock.js");
+    return withManualTransferLock(owned, kind, options, locked);
   });
 }
 

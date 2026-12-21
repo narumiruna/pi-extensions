@@ -50,6 +50,7 @@ import {
 } from "./merge-journal.js";
 import { mergeTransferError } from "./merge-transfer-error.js";
 import { acceptedMergeFiles, type PartialProgress } from "./partial-progress.js";
+import { publishWithReceipt, requireNoPendingPublication } from "./publication-recovery.js";
 import {
   formatRemoteSelectionStatus,
   readSnapshotForHead,
@@ -136,14 +137,12 @@ export async function mergeSync(
         throw new Error("Autonomous sync paused: selected model changed during transfer.");
       authorizeAutomatic(ctx, options, latest, "sync");
     });
-  const validateFresh = async (exclusive = shutdown) => {
+  const validateFresh = async () => {
     await validate();
-    if (exclusive) {
-      await requireSyncWriter("write");
-      validateOwner();
-    }
+    if (shutdown) await requireSyncWriter("write", validateOwner);
   };
   await validateFresh();
+  await requireNoPendingPublication(config);
   const pending = await timings.measure("transfer journal read", () => readMergeJournal(config));
   await validate();
   if (pending && options.auto && (shutdown || options.startupRetry || !lifecycleActions(config).legacy))
@@ -554,7 +553,8 @@ export async function mergeSync(
           ...(apply ? [{ side: "Local" as const, files: accepted.files }] : []),
           ...(publish ? [selectedPublicationImage(upload, config, sessionRoot)] : []),
         );
-      await timings.measure("transfer preflight", () =>
+      const stage = !options.auto ? "manual" : shutdown || attempt > 0 ? "write" : "startup-preflight";
+      const targets = await timings.measure("transfer preflight", () =>
         preflightMergedTargets(localRaw, after, snapshotOptions, [
           ...(ctx.protectedSessionFiles ?? []),
           ...[ctx.sessionManager.getSessionFile?.()].filter((file): file is string => Boolean(file)),
@@ -567,7 +567,7 @@ export async function mergeSync(
           "Refusing to merge possible secrets. Review managed content before syncing.",
         );
       if (!options.yes && !config.agentMode) {
-        if (apply) await requireSyncWriter("manual", validateOwner);
+        if (apply) await requireSyncWriter("manual", validateOwner, targets);
         const summary = mergedSyncSummary({
           setupName: config.setupName,
           destination: backend.destination,
@@ -612,10 +612,7 @@ export async function mergeSync(
       await validate();
       if (!sameMergeRecoveryHead(backend, refreshedHead, head))
         throw new ContinuousError("stale", "Remote changed during review; no merged transfer was performed.");
-      if (apply && !shutdown) {
-        const stage = !options.auto ? "manual" : attempt === 0 ? "startup-preflight" : "write";
-        await requireSyncWriter(stage, validateOwner);
-      }
+      if (apply) await requireSyncWriter(stage, validateOwner, targets);
       await options.agentAcceptance?.commitCandidate?.();
       await validateFresh();
       progress = await persistProgress();
@@ -636,7 +633,7 @@ export async function mergeSync(
         backup,
         stateIdentity: syncStateFingerprint(state),
         ...(sessionRoot !== undefined ? { sessionRoot } : {}),
-        ...(!publish ? { committedHead: head, applyOnly: true } : {}),
+        ...(publish ? { publicationTracked: true } : { committedHead: head, applyOnly: true }),
       };
       await timings.measure("transfer journal write", () => writeMergeJournal(config, journal));
       const atCommitState = syncStateFingerprint(
@@ -663,6 +660,7 @@ export async function mergeSync(
             ...[ctx.sessionManager.getSessionFile?.()].filter((file): file is string => Boolean(file)),
           ]),
         );
+        if (apply) await requireSyncWriter(options.auto ? "write" : "manual", validateOwner, targets);
       } catch (error) {
         await validateFresh();
         await clearMergeJournal(config);
@@ -671,27 +669,35 @@ export async function mergeSync(
       await validateFresh();
       try {
         if (publish) {
-          const result = await timings.measure("transfer remote publication", () =>
-            backend.publishSnapshot(upload, expectedRemoteHead(head), {
-              signal: options.signal,
-              onCommit: options.onCommit,
-              validatePublication: options.auto
-                ? () =>
-                    validateMergedPublication(
-                      ctx,
-                      config,
-                      snapshotOptions,
-                      localRaw,
-                      after,
-                      journal.stateIdentity,
-                      () => validateFresh(shutdown || apply),
-                    )
-                : validateFresh,
-            }),
+          await timings.measure("transfer remote publication", () =>
+            publishWithReceipt(
+              config,
+              backend,
+              upload,
+              expectedRemoteHead(head),
+              {
+                signal: options.signal,
+                onCommit: options.onCommit,
+                validatePublication: async () => {
+                  await validateMergedPublication(
+                    ctx,
+                    config,
+                    snapshotOptions,
+                    localRaw,
+                    after,
+                    journal.stateIdentity,
+                    validateFresh,
+                  );
+                  if (apply) await requireSyncWriter(options.auto ? "write" : "manual", validateOwner, targets);
+                },
+              },
+              async (result) => {
+                journal.committedHead = result.head;
+                journal.warnings = result.warnings;
+                await timings.measure("transfer journal write", () => writeMergeJournal(config, journal));
+              },
+            ),
           );
-          journal.committedHead = result.head;
-          journal.warnings = result.warnings;
-          await timings.measure("transfer journal write", () => writeMergeJournal(config, journal));
         } else options.onCommit?.();
       } catch (error) {
         if (
@@ -818,6 +824,10 @@ async function completeJournal(
     (backend.sameRevision(head.revision, journal.expectedHead.revision) ||
       backend.matchesUncommittedRecoveryHead?.(head, journal.expectedHead))
   ) {
+    if (!journal.publicationTracked)
+      throw new Error(
+        "An older merge may still publish. An unchanged head cannot rule out a late write. Keep the journal and backup; check again with /sync sync.",
+      );
     const { sameBaseline, sameLocal } = await readRetirementEvidence();
     validateMutation();
     if (!sameBaseline || !sameLocal) {

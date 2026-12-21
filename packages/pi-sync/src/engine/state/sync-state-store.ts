@@ -64,6 +64,13 @@ export function statePathForConfig(config: AnySyncConfig) {
   return path.join(stateDir(), "setups", `${config.backend.type}-${hash}.state.json`);
 }
 
+export const PENDING_PUBLICATION =
+  "Remote publication not verified. Run /sync sync to check it. Do not republish or delete recovery evidence.";
+
+export function publicationReceiptPath(config: AnySyncConfig) {
+  return `${statePathForConfig(config)}.publication.json`;
+}
+
 function statePath(profile: string) {
   return path.join(stateDir(), `${safeName(profile)}.state.json`);
 }

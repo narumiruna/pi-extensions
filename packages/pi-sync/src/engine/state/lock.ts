@@ -4,17 +4,23 @@ import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpat
 import fs from "node:fs/promises";
 import path from "node:path";
 import lockfile from "proper-lockfile";
-import { canonicalRootGuard } from "../../runtime/identity.js";
+import { canonicalRootGuard, processExists } from "../../runtime/identity.js";
+import { withCleanup } from "../../runtime/lifecycle.js";
 import type { CommandOptions } from "../commands/command-types.js";
 import { type EngineContext as ExtensionCommandContext, getEngineRoot } from "../host.js";
 import { throwIfAborted } from "../sync/signals.js";
-import { LOCK_GUARD_STALE_MS, LOCK_GUARD_UPDATE_MS } from "./lock-policy.js";
+import {
+  canReclaim,
+  describeLock,
+  LOCK_GUARD_STALE_MS,
+  LOCK_GUARD_UPDATE_MS,
+  supportsRecovery,
+} from "./lock-policy.js";
 import { LOCKFILE_FS_ADAPTER } from "./lockfile-fs.js";
 import { stateDir } from "./state-directory.js";
 import type { LockFile } from "./state-types.js";
 import { ensureStateDir, lockPath } from "./sync-state-store.js";
 
-const LOCK_STALE_MS = 30 * 60 * 1000;
 const MAX_PROCESS_ID = 2_147_483_647;
 
 interface Guard {
@@ -25,10 +31,27 @@ interface Guard {
 
 export type LockInspection = { status: "missing" } | { status: "unreadable" } | { status: "valid"; lock: LockFile };
 
-const activeLock = new AsyncLocalStorage<{ path: string; contents: Buffer; active(): boolean }>();
+type Review = <T>(ask: () => Promise<T>) => Promise<T>;
+interface Lease {
+  path: string;
+  contents: Buffer;
+  active(): boolean;
+  release(): Promise<void>;
+}
+const activeLock = new AsyncLocalStorage<{ current?: Lease; review?: Review }>();
+
+export function reviewOutsideLock<T>(ask: () => Promise<T>): Promise<T> {
+  const review = activeLock.getStore()?.review;
+  return review ? review(ask) : ask();
+}
+
+export function assertTransferLock() {
+  const scope = activeLock.getStore();
+  if (scope?.current && !scope.current.active()) throw new Error("Pi Sync lost its operation lock.");
+}
 
 export function captureStartupReviewLock(): (() => boolean) | undefined {
-  const owner = activeLock.getStore();
+  const owner = activeLock.getStore()?.current;
   if (!owner?.active()) return;
   const guardPath = `${owner.path}.guard`;
   const originalGuard = lstatSync(guardPath, { bigint: true, throwIfNoEntry: false });
@@ -68,12 +91,7 @@ export function captureStartupReviewLock(): (() => boolean) | undefined {
   return validate() ? validate : undefined;
 }
 
-export async function withLock<T>(
-  command: string,
-  fn: () => Promise<T>,
-  options: { reclaimStale?: boolean } = {},
-): Promise<T> {
-  await ensureStateDir();
+function lockLocation() {
   const configuredRoot = getEngineRoot();
   const root = realpathSync(configuredRoot);
   const assertRoot = canonicalRootGuard(root);
@@ -82,24 +100,89 @@ export async function withLock<T>(
   const original = lstatSync(directory);
   const assertLocation = () => {
     assertRoot();
-    if (realpathSync(configuredRoot) !== root || stateDir(root) !== directory)
+    if (getEngineRoot() !== configuredRoot || realpathSync(configuredRoot) !== root || stateDir(root) !== directory)
       throw new Error("Pi Sync operation lock directory changed.");
     const current = lstatSync(directory);
     if (!current.isDirectory() || current.dev !== original.dev || current.ino !== original.ino)
       throw new Error("Pi Sync operation lock directory changed.");
   };
   assertLocation();
+  return { file, assertLocation };
+}
+
+function lockStamp(file: string) {
+  const info = lstatSync(file, { bigint: true, throwIfNoEntry: false });
+  if (!info) return;
+  if (!info.isFile() || info.nlink !== 1n) throw new Error("Unsafe Pi Sync operation lock file.");
+  return `${info.dev}:${info.ino}:${info.ctimeNs}:${info.mtimeNs}:${info.size}`;
+}
+
+export async function withLock<T>(
+  command: string,
+  fn: () => Promise<T>,
+  options: { reclaimStale?: boolean; review?: Review } = {},
+): Promise<T> {
+  await ensureStateDir();
+  const location = lockLocation();
+  const acquire = () => acquireLease(command, location, options.reclaimStale);
+  const scope: { current?: Lease; review?: Review } = { current: await acquire() };
+  const release = async () => {
+    const lease = scope.current;
+    scope.current = undefined;
+    await lease?.release();
+  };
+  const review = options.review;
+  if (review) {
+    scope.review = (ask) =>
+      review(async () => {
+        if (!scope.current?.active()) throw new Error("Pi Sync lost its operation lock.");
+        await release();
+        const answer = await ask();
+        if (!answer) return answer;
+        location.assertLocation();
+        scope.current = await acquire();
+        return answer;
+      });
+  }
+  return withCleanup(() => activeLock.run(scope, fn), release);
+}
+
+async function acquireLease(
+  command: string,
+  location: ReturnType<typeof lockLocation>,
+  reclaimStale?: boolean,
+): Promise<Lease> {
+  const { file, assertLocation } = location;
   const lock: LockFile = {
+    ...(supportsRecovery(command) ? { version: 2 } : {}),
     id: randomUUID(),
     pid: process.pid,
     command,
     startedAt: new Date().toISOString(),
   };
   let guard: Guard | undefined;
-  let written = false;
-  let result: T | undefined;
-  let failed = false;
-  let failure: unknown;
+  let written: string | undefined;
+  const release = async () => {
+    const held = guard;
+    if (!held) return;
+    await withCleanup(
+      async () => {
+        if (!written) return;
+        assertLocation();
+        held.throwIfCompromised();
+        const current = await inspectLockAt(file);
+        if (current.status === "valid" && current.lock.id === lock.id && lockStamp(file) === written) {
+          assertLocation();
+          held.throwIfCompromised();
+          await fs.rm(file, { force: true });
+        }
+      },
+      async () => {
+        const error = await releaseGuard(held);
+        if (error) throw error;
+      },
+    );
+  };
   try {
     try {
       guard = await acquireGuard(file, assertLocation);
@@ -110,89 +193,70 @@ export async function withLock<T>(
     }
 
     assertLocation();
-    let inspection = await inspectLockAt(file);
-    if (inspection.status === "valid" && isStaleLock(inspection.lock)) {
-      if (!options.reclaimStale) {
-        throw new Error(`pi-sync lock is stale (pid ${inspection.lock.pid}). Run /sync unlock --stale, then retry.`);
+    const original = lockStamp(file);
+    const inspection = await inspectLockAt(file);
+    if (inspection.status === "unreadable") {
+      throw new Error(
+        "pi-sync lock metadata is unreadable. Verify no sync or remote write is pending before /sync unlock --stale.",
+      );
+    }
+    if (inspection.status === "valid") {
+      const owner = lockOwner(inspection.lock);
+      if (owner !== "exited") throw busyError(inspection.lock, owner);
+      if (!(reclaimStale ?? supportsRecovery(command)) || !canReclaim(inspection.lock)) {
+        throw new Error(
+          `pi-sync lock is stale. ${describeLock(inspection.lock)} Verify no remote write is pending before /sync unlock --stale. Unlock does not recover a merge.`,
+        );
       }
       guard.throwIfCompromised();
       const rechecked = await inspectLockAt(file);
-      if (rechecked.status !== "valid" || rechecked.lock.id !== inspection.lock.id || !isStaleLock(rechecked.lock)) {
-        throw new Error("pi-sync lock changed while preparing transaction recovery; retry.");
+      if (
+        rechecked.status !== "valid" ||
+        rechecked.lock.id !== inspection.lock.id ||
+        !canReclaim(rechecked.lock) ||
+        !isStaleLock(rechecked.lock) ||
+        !original ||
+        lockStamp(file) !== original
+      ) {
+        throw new Error("pi-sync lock changed during recovery; retry.");
       }
       assertLocation();
       guard.throwIfCompromised();
-      await fs.rm(file, { force: true });
-      inspection = { status: "missing" };
-    }
-    if (inspection.status === "valid") {
-      throw Object.assign(
-        new Error(
-          `pi-sync is already running (${inspection.lock.command}, pid ${inspection.lock.pid}, started ${inspection.lock.startedAt}).`,
-        ),
-        { code: "ELOCKED" },
-      );
-    }
-    if (inspection.status === "unreadable") {
-      throw new Error(
-        "pi-sync lock metadata is unreadable. Run /sync unlock --stale after verifying no sync is running.",
-      );
+      await fs.rm(file);
     }
 
     assertLocation();
     guard.throwIfCompromised();
     const contents = Buffer.from(JSON.stringify(lock, null, "\t"));
     await fs.writeFile(file, contents, { flag: "wx" });
-    written = true;
+    written = lockStamp(file);
+    if (!written) throw new Error("Pi Sync lost its operation lock.");
     guard.throwIfCompromised();
     const held = guard;
     let active = true;
     const ownsLock = () => {
       if (!active || held.isCompromised()) return false;
       try {
-        assertLocation();
-        return true;
+        held.throwIfCompromised();
+        return lockStamp(file) === written;
       } catch {
         return false;
       }
     };
-    try {
-      result = await activeLock.run({ path: file, contents, active: ownsLock }, fn);
-      guard.throwIfCompromised();
-    } finally {
-      active = false;
-    }
+    return {
+      path: file,
+      contents,
+      active: ownsLock,
+      release: async () => {
+        active = false;
+        await release();
+      },
+    };
   } catch (error) {
-    failed = true;
-    failure = error;
+    return withCleanup(async () => {
+      throw error;
+    }, release);
   }
-
-  try {
-    if (written && guard) {
-      assertLocation();
-      guard.throwIfCompromised();
-      const current = await inspectLockAt(file);
-      if (current.status === "valid" && current.lock.id === lock.id) {
-        assertLocation();
-        guard.throwIfCompromised();
-        await fs.rm(file, { force: true });
-      }
-    }
-  } catch (error) {
-    if (!failed) {
-      failed = true;
-      failure = error;
-    }
-  }
-  if (guard) {
-    const releaseError = await releaseGuard(guard);
-    if (releaseError && !failed) {
-      failed = true;
-      failure = releaseError;
-    }
-  }
-  if (failed) throw failure;
-  return result as T;
 }
 
 export async function inspectLock(): Promise<LockInspection> {
@@ -201,6 +265,7 @@ export async function inspectLock(): Promise<LockInspection> {
 
 async function inspectLockAt(file: string): Promise<LockInspection> {
   try {
+    if (!lockStamp(file)) return { status: "missing" };
     const text = await fs.readFile(file, "utf8");
     if (text.trim().length === 0) return { status: "unreadable" };
     const parsed = JSON.parse(text) as unknown;
@@ -236,33 +301,36 @@ export function isLockGuardHeld() {
   });
 }
 
-export function isStaleLock(lock: LockFile) {
+export function lockOwner(lock: LockFile) {
   try {
-    process.kill(lock.pid, 0);
-    return false;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ESRCH") return true;
-    return Date.now() - Date.parse(lock.startedAt) > LOCK_STALE_MS;
+    return processExists(lock.pid) ? "live" : "exited";
+  } catch {
+    return "unverified";
   }
+}
+
+export function isStaleLock(lock: LockFile) {
+  return lockOwner(lock) === "exited";
 }
 
 export async function unlock(ctx: ExtensionCommandContext, options: CommandOptions) {
   throwIfAborted(options.signal);
   await ensureStateDir();
   throwIfAborted(options.signal);
+  const { file, assertLocation } = lockLocation();
   let guard: Guard;
   try {
-    guard = await acquireGuard();
+    guard = await acquireGuard(file, assertLocation);
   } catch (error) {
     if (!isLockHeldError(error)) throw error;
-    ctx.ui.notify((await describeHeldLock()).message, "warning");
+    ctx.ui.notify((await describeHeldLock(file)).message, "warning");
     return;
   }
 
   let failed = false;
   let failure: unknown;
   try {
-    await unlockGuarded(ctx, options);
+    await unlockGuarded(ctx, options, file, guard);
   } catch (error) {
     failed = true;
     failure = error;
@@ -275,48 +343,47 @@ export async function unlock(ctx: ExtensionCommandContext, options: CommandOptio
   if (failed) throw failure;
 }
 
-async function unlockGuarded(ctx: ExtensionCommandContext, options: CommandOptions) {
+async function unlockGuarded(ctx: ExtensionCommandContext, options: CommandOptions, file: string, guard: Guard) {
   throwIfAborted(options.signal);
-  let inspection = await inspectLock();
+  guard.throwIfCompromised();
+  const original = lockStamp(file);
+  const inspection = await inspectLockAt(file);
   throwIfAborted(options.signal);
   if (inspection.status === "missing") {
     ctx.ui.notify("No pi-sync lock is present.", "info");
     return;
   }
-  if (inspection.status === "unreadable") {
-    if (!options.stale) {
-      ctx.ui.notify(
-        "Pi-sync lock metadata is unreadable. Use /sync unlock --stale only after verifying no sync is running.",
-        "warning",
-      );
-      return;
-    }
-    inspection = await inspectLock();
-    throwIfAborted(options.signal);
-    if (inspection.status === "unreadable") {
-      throwIfAborted(options.signal);
-      await fs.rm(lockPath(), { force: true });
-      if (!options.signal?.aborted) {
-        ctx.ui.notify(
-          "Removed unreadable pi-sync lock. No settings, files, sync state, or remote data were changed.",
-          "info",
-        );
-      }
-      return;
-    }
-    if (inspection.status === "missing") {
-      ctx.ui.notify("No pi-sync lock is present.", "info");
-      return;
-    }
-  }
-  if (!isStaleLock(inspection.lock)) {
-    ctx.ui.notify("Lock owner is still live; refusing to remove it.", "warning");
+  if (inspection.status === "unreadable" && !options.stale) {
+    ctx.ui.notify(
+      "Pi-sync lock metadata is unreadable. Verify no sync or remote write is pending before /sync unlock --stale.",
+      "warning",
+    );
     return;
   }
+  if (inspection.status === "valid" && !isStaleLock(inspection.lock)) {
+    ctx.ui.notify("Lock owner is still live or cannot be verified; refusing to remove it.", "warning");
+    return;
+  }
+  const current = await inspectLockAt(file);
   throwIfAborted(options.signal);
-  await fs.rm(lockPath(), { force: true });
+  if (
+    !original ||
+    lockStamp(file) !== original ||
+    current.status !== inspection.status ||
+    (current.status === "valid" &&
+      (inspection.status !== "valid" || current.lock.id !== inspection.lock.id || !isStaleLock(current.lock)))
+  ) {
+    ctx.ui.notify("Lock changed or is not stale; refusing to remove it.", "warning");
+    return;
+  }
+  guard.throwIfCompromised();
+  await fs.rm(file);
   if (!options.signal?.aborted) {
-    ctx.ui.notify("Removed stale pi-sync lock. No settings, files, sync state, or remote data were changed.", "info");
+    const kind = inspection.status === "valid" ? "stale" : "unreadable";
+    ctx.ui.notify(
+      `Removed ${kind} pi-sync lock. No settings, files, sync state, or remote data were changed. This does not recover a merge.`,
+      "info",
+    );
   }
 }
 
@@ -329,7 +396,7 @@ async function releaseGuard(guard: Guard) {
   }
 }
 
-function guardFilesystem(assertLocation: () => void) {
+function guardFilesystem(assertLocation: () => void, beforeRemoval: () => Promise<void>) {
   const { mkdir, rmdir, rmdirSync, stat, utimes } = LOCKFILE_FS_ADAPTER;
   function check(callback: (error: NodeJS.ErrnoException) => void) {
     try {
@@ -346,7 +413,9 @@ function guardFilesystem(assertLocation: () => void) {
       if (check(callback)) mkdir(file, callback);
     },
     rmdir: (...args: Parameters<typeof rmdir>) => {
-      if (check(args[1])) rmdir(...args);
+      beforeRemoval().then(() => {
+        if (check(args[1])) rmdir(...args);
+      }, args[1]);
     },
     rmdirSync: (...args: Parameters<typeof rmdirSync>) => {
       assertLocation();
@@ -361,10 +430,31 @@ function guardFilesystem(assertLocation: () => void) {
   };
 }
 
-async function acquireGuard(file = lockPath(), assertLocation?: () => void): Promise<Guard> {
+async function acquireGuard(file: string, assertLocation: () => void): Promise<Guard> {
   let compromisedError: Error | undefined;
+  const guardPath = `${file}.guard`;
+  let identity: string | undefined;
+  const guardIdentity = (requireExpired = false) => {
+    const info = lstatSync(guardPath, { bigint: true, throwIfNoEntry: false });
+    if (requireExpired && (!info || Number(info.mtimeMs) >= Date.now() - LOCK_GUARD_STALE_MS))
+      throw Object.assign(new Error("Pi Sync operation guard is active."), { code: "ELOCKED" });
+    if (!info?.isDirectory()) throw new Error("Pi Sync lost its operation guard.");
+    return `${info.dev}:${info.ino}:${info.birthtimeNs}`;
+  };
+  const assertGuard = () => {
+    assertLocation();
+    if (identity !== undefined && guardIdentity() !== identity) throw new Error("Pi Sync operation guard changed.");
+  };
+  const beforeRemoval = async () => {
+    if (identity !== undefined) return;
+    assertLocation();
+    const expired = guardIdentity(true);
+    const current = await inspectLockAt(file);
+    if ((current.status === "valid" && !isStaleLock(current.lock)) || guardIdentity(true) !== expired)
+      throw Object.assign(new Error("Pi Sync operation guard is active."), { code: "ELOCKED" });
+  };
   const release = await lockfile.lock(file, {
-    fs: assertLocation ? guardFilesystem(assertLocation) : LOCKFILE_FS_ADAPTER,
+    fs: guardFilesystem(assertGuard, beforeRemoval),
     lockfilePath: `${file}.guard`,
     realpath: false,
     stale: LOCK_GUARD_STALE_MS,
@@ -373,29 +463,41 @@ async function acquireGuard(file = lockPath(), assertLocation?: () => void): Pro
       compromisedError = error;
     },
   });
+  try {
+    identity = guardIdentity();
+  } catch (error) {
+    identity = "lost";
+    await release().catch(() => {});
+    throw error;
+  }
   return {
     release,
     throwIfCompromised: () => {
       if (compromisedError) throw compromisedError;
+      assertGuard();
     },
     isCompromised: () => compromisedError !== undefined,
   };
 }
 
-async function describeHeldLock(file = lockPath()) {
+function busyError(lock: LockFile, owner: "live" | "unverified") {
+  const reason = owner === "live" ? "pi-sync is already running" : "Pi Sync cannot verify the lock owner";
+  return Object.assign(new Error(`${reason}. ${describeLock(lock)} Wait, then retry.`), { code: "ELOCKED" });
+}
+
+async function describeHeldLock(file: string) {
   const inspection = await inspectLockAt(file);
-  const current = inspection.status === "valid" ? inspection.lock : undefined;
-  if (current && isStaleLock(current)) {
-    return new Error("pi-sync lock owner exited; retry shortly while the lock guard expires.");
-  }
-  if (current) {
-    return Object.assign(
-      new Error(`Pi-sync is currently running (${current.command}, pid ${current.pid}, started ${current.startedAt}).`),
-      { code: "ELOCKED" },
-    );
+  if (inspection.status === "valid") {
+    const owner = lockOwner(inspection.lock);
+    if (owner === "unverified") return busyError(inspection.lock, owner);
+    const reason =
+      owner === "exited"
+        ? "pi-sync lock owner exited; retry shortly while the lock guard expires."
+        : "Pi-sync is currently running. Wait, then retry.";
+    return Object.assign(new Error(`${reason} ${describeLock(inspection.lock)}`), { code: "ELOCKED" });
   }
   return Object.assign(
-    new Error("Pi-sync is currently running (lock metadata is unreadable or still being written)."),
+    new Error("Pi-sync is currently running (lock metadata is unreadable or still being written). Wait, then retry."),
     { code: "ELOCKED" },
   );
 }
@@ -408,6 +510,7 @@ function isLockFile(value: unknown): value is LockFile {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const lock = value as Partial<LockFile>;
   return (
+    (lock.version === undefined || lock.version === 2) &&
     typeof lock.id === "string" &&
     lock.id.length > 0 &&
     Number.isInteger(lock.pid) &&

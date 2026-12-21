@@ -1,16 +1,18 @@
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import fs from "node:fs/promises";
+import path from "node:path";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { createRpcHarness, createTuiHarness } from "@narumitw/pi-tui-kit/testing";
 import { test } from "vitest";
 import { createMockContext } from "../../../test/support.js";
 import type { CommandOptions } from "../src/commands/command-types.js";
+import { loadConfig } from "../src/settings/config.js";
 import { localConfigPath } from "../src/settings/config-file.js";
 import { isLockGuardHeld, unlock } from "../src/state/lock.js";
 import { classifyOperationAvailability, inspectOperationAvailability } from "../src/state/operation-availability.js";
-import { ensureStateDir, lockPath } from "../src/state/sync-state-store.js";
+import { ensureStateDir, lockPath, statePathForConfig } from "../src/state/sync-state-store.js";
 import { describeManagerState } from "../src/ui/manager-state.js";
 import { showSyncManager } from "../src/ui/manager-ui.js";
 import { v3S3Settings, withTempHome } from "./helpers.js";
@@ -77,6 +79,7 @@ async function renderManagerWithLock(contents: string) {
       },
     });
     await showSyncManager(ctx, async () => ({ kind: "completed" }));
+    assert.equal(readFileSync(lockPath(), "utf8"), contents);
     return { rendered: titles.join("\n"), options: optionsSeen[0] ?? [] };
   });
 }
@@ -119,6 +122,55 @@ test("a live operation offers refresh without exposing lock removal", async () =
     false,
   );
 });
+
+test("manager offers a transfer for an abandoned compatible lock without reclaiming it", async () => {
+  const { rendered, options } = await renderManagerWithLock(
+    JSON.stringify({
+      version: 2,
+      id: "departed",
+      pid: 2_147_483_647,
+      command: "push",
+      startedAt: new Date(Date.now() - 99 * 60_000).toISOString(),
+    }),
+  );
+  assert.match(rendered, /Owner exited: push .*Lock age: 99m.*next transfer rechecks/iu);
+  assert.ok(options.includes("Push to remote"));
+  assert.ok(!options.some((label) => label.startsWith("Restore sync access")));
+});
+
+test("backward clock jumps and unknown commands never expose raw lock data", async () => {
+  const { rendered, options } = await renderManagerWithLock(
+    JSON.stringify({ id: "private-id", pid: process.pid, command: "secret \\path", startedAt: "2999-12-31T23:59:59Z" }),
+  );
+  assert.match(rendered, /unknown operation .*Lock age: unknown.*wait/iu);
+  assert.doesNotMatch(rendered, /secret|private-id|2999/u);
+  assert.equal(options[0], "Refresh operation status");
+});
+
+test.each(["merge-journal", "publication"])(
+  "manager distinguishes %s recovery from local lock removal",
+  async (kind) => {
+    await withTempHome(async (agentDir) => {
+      mkdirSync(agentDir, { recursive: true });
+      writeFileSync(localConfigPath(), JSON.stringify(v3S3Settings()), { mode: 0o600 });
+      await ensureStateDir();
+      const state = statePathForConfig(await loadConfig());
+      const evidence = `${state}.${kind}.json`;
+      mkdirSync(path.dirname(evidence), { recursive: true });
+      writeFileSync(evidence, "private evidence");
+      const manager = await describeManagerState();
+      assert.match(manager.title, kind === "publication" ? /publication not verified/iu : /merge recovery needed/iu);
+      assert.match(manager.title, /\/sync sync/iu);
+      assert.doesNotMatch(manager.title, /private evidence|Restore sync access/iu);
+      assert.ok(manager.actions.includes("Sync now"));
+      if (kind === "publication") {
+        assert.ok(!manager.actions.includes("Push to remote"));
+        assert.ok(!manager.actions.includes("Pull from remote"));
+      }
+      assert.equal(readFileSync(evidence, "utf8"), "private evidence");
+    });
+  },
+);
 
 test("guard-only operation state asks the user to wait instead of looking free", async () => {
   await withTempHome(async (agentDir) => {
@@ -297,6 +349,34 @@ test("a lock that becomes live during recovery is not removed and refreshes to t
     rpc.assertConsumed();
     assert.equal(rpc.dialogs[2]?.options?.[0], "Refresh operation status");
     assert.equal(await fileExists(lockPath()), true);
+  });
+});
+
+test("confirming a stale lock never authorizes removal of a replacement lock", async () => {
+  await withTempHome(async (agentDir) => {
+    mkdirSync(agentDir, { recursive: true });
+    writeFileSync(localConfigPath(), JSON.stringify(v3S3Settings()), { mode: 0o600 });
+    await ensureStateDir();
+    const original = { id: "old", pid: 2_147_483_647, command: "push", startedAt: new Date().toISOString() };
+    const successor = JSON.stringify({ ...original, id: "other" });
+    writeFileSync(lockPath(), JSON.stringify(original));
+    let selection = 0;
+    const { ctx, notifications } = createMockContext({
+      hasUI: true,
+      mode: "rpc",
+      select: async () => {
+        selection += 1;
+        if (selection === 1) return "Restore sync access… (recommended)";
+        if (selection === 2) {
+          writeFileSync(lockPath(), successor);
+          return "Remove local lock and continue";
+        }
+        return undefined;
+      },
+    });
+    await showSyncManager(ctx, async () => assert.fail("The successor was not reviewed."));
+    assert.equal(readFileSync(lockPath(), "utf8"), successor);
+    assert.match(notifications.at(-1)?.message ?? "", /Operation status changed/);
   });
 });
 

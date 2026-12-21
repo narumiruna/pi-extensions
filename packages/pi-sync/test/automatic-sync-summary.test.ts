@@ -62,10 +62,13 @@ for (const agentMode of [false, true])
       assert.ok(!manager.actions.includes("Retry refused model result…"));
       assert.match(help, /Autonomous sync and Continuous sync are retired/u);
       assert.match(help, /On startup: Off.*Check only.*Pull only.*never uploads.*Sync.*idle/u);
-      assert.match(help, /On shutdown: Off.*Push only.*without replacing local files.*Sync.*registered Pi/u);
+      assert.match(
+        help,
+        /On shutdown: Off.*Push only.*without replacing local files.*Sync.*other windows open.*skips unsafe writes/u,
+      );
       assert.match(help, /only on quit, with or without sessions/u);
       assert.match(help, /Both default to Off/u);
-      assert.match(help, /retry once at an idle event within 30 seconds of deferral/u);
+      assert.match(help, /retry once at an idle event within the original 30-second startup budget/u);
       assert.match(help, /Manual Sync never queues approval.*retry Sync.*fresh plan/u);
       assert.doesNotMatch(help, /Manual Sync never queues approval.*\/sync diff/u);
       assert.match(help, /Older clients cannot read any setup.*version 10/u);

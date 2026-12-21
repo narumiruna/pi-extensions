@@ -20,8 +20,8 @@ For automatic work, explain [**On startup** and **On shutdown**](references/conf
 Check for [legacy behavior](references/configuration.md#legacy-setups-and-upgrades) before advising a change.
 Explain that selecting an action saves immediately and converts both actions for a legacy setup.
 Explain the version 10 compatibility warning and why an explicit shutdown action no longer depends on selecting sessions.
-For multiple windows, distinguish [waiting, a skipped exit, and recovery](references/configuration.md#waiting-skipped-transfers-and-recovery).
-Never promise a retry or a sync on the last exit.
+For multiple windows, distinguish [busy operations, protected paths, and pending recovery](references/configuration.md#waiting-skipped-transfers-and-recovery) from unrelated open windows.
+Never promise a retry or a sync on the last exit. Do not recommend resubmitting an uncertain publication after a timeout, process exit, or unlock.
 
 ## Recover from an old release
 

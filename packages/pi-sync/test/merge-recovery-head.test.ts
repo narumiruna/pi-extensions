@@ -5,10 +5,18 @@ import { test, vi } from "vitest";
 import { readStateForConfig, writeStateForConfig } from "../src/state/sync-state-store.js";
 import { mergeJournalPath } from "../src/sync/merge-journal.js";
 import { mergeSync } from "../src/sync/merged-sync.js";
+import { pull, push } from "../src/sync/sync-mutations.js";
 import { withTempHome } from "./helpers.js";
 import { createMergeFixture, mergeOptions } from "./merged-sync-fixture.js";
 
-for (const mode of ["unchanged", "local-changed", "baseline-changed", "committed", "unsupported"] as const) {
+for (const mode of [
+  "unchanged",
+  "local-changed",
+  "baseline-changed",
+  "committed",
+  "unsupported",
+  "untracked",
+] as const) {
   test(`legacy read revision recovery: ${mode}`, async () =>
     withTempHome(async (agentDir) => {
       const f = await createMergeFixture(agentDir);
@@ -24,6 +32,7 @@ for (const mode of ["unchanged", "local-changed", "baseline-changed", "committed
       const file = mergeJournalPath(f.config);
       const journal = JSON.parse(await fs.readFile(file, "utf8"));
       journal.expectedHead.revision = "legacy-read-revision";
+      if (mode === "untracked") delete journal.publicationTracked;
       if (mode === "committed") journal.committedHead = { ...head, snapshotId: journal.upload.id };
       await fs.writeFile(file, JSON.stringify(journal));
       const evidence = await fs.readFile(file);
@@ -34,7 +43,22 @@ for (const mode of ["unchanged", "local-changed", "baseline-changed", "committed
         const state = await readStateForConfig(f.config);
         await writeStateForConfig(f.config, { ...state, lastAppliedSnapshot: "newer-baseline" });
       }
-      if (mode === "unchanged") {
+      if (mode === "untracked") {
+        const force = { ...mergeOptions, force: true };
+        await assert.rejects(
+          mergeSync(f.ctx, mergeOptions, () => f.backend),
+          /older merge may still publish/,
+        );
+        await assert.rejects(
+          push(f.ctx, force, undefined, () => f.backend),
+          /older merge may still publish/,
+        );
+        await assert.rejects(
+          pull(f.ctx, force, () => f.backend),
+          /older merge may still publish/,
+        );
+        assert.deepEqual(await fs.readFile(file), evidence);
+      } else if (mode === "unchanged") {
         assert.equal(await mergeSync(f.ctx, mergeOptions, () => f.backend), "cancelled");
         await assert.rejects(fs.access(file), { code: "ENOENT" });
       } else {
