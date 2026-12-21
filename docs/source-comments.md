@@ -45,7 +45,8 @@ for 184 removals and the other packages for 773. The 1,147 retained comments
 include API contracts, tool directives, safety warnings, and compatibility
 notes without a verified replacement.
 
-[ADRs 0014–0044](./adr/) record the design decisions. [#2305](https://github.com/narumiruna/pi-extensions/issues/2305)
+This review produced [ADRs 0014–0044](./adr/).
+[#2305](https://github.com/narumiruna/pi-extensions/issues/2305)
 tracks why Kit and Notes still position the cursor explicitly on older Pi TUI
 versions. The baseline records which comments remain, not why they remain.
 
@@ -64,8 +65,13 @@ Starting from `7b45372c2`, the ratchet found 1,124 comments in 311 of
 | Safety, data integrity and resource limits | 160 |
 | Input and display constraints | 41 |
 
-[ADRs 0045–0049](./adr/) and updates to earlier decisions preserve the
-rationale. The workarounds remain in place. Follow-up issues track
+This review produced [ADRs 0045–0049](./adr/) and updated earlier decisions.
+Two records now combine decisions from both reviews:
+
+- [ADR 0050: TUI input](./adr/0050-reachable-tui-controls.md) combines 0029, 0043 and 0045.
+- [ADR 0051: Request history](./adr/0051-model-visible-request-history.md) combines 0024, 0025 and 0047.
+
+The workarounds remain in place. Follow-up issues track
 [native settings hints](https://github.com/narumiruna/pi-extensions/issues/2352),
 [compact pointer routing](https://github.com/narumiruna/pi-extensions/issues/2353)
 and [Git stdin support](https://github.com/narumiruna/pi-extensions/issues/2354).
