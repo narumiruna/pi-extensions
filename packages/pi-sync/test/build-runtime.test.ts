@@ -37,6 +37,10 @@ const forbiddenEagerInputs = [
   "src/engine/planning/push-plan.ts",
   "src/engine/planning/initial-sync-plan.ts",
   "src/engine/planning/merge-plan.ts",
+  "src/engine/snapshot/portable-snapshot.ts",
+  "src/engine/snapshot/local-fields.ts",
+  "src/engine/policy/portable-snapshot.ts",
+  "src/engine/policy/merge-files.ts",
   "src/engine/sync/sync-operations.ts",
   "src/state/sync-state-store.ts",
   "src/sync/debug-tool-execution.ts",
@@ -375,6 +379,44 @@ test("source boundary audit rejects backend UI imports and static cycles", () =>
 });
 
 function assertImport(file: string, target: string) {
+  if (file.startsWith("src/engine/")) {
+    assert.ok(!target.startsWith("src/runtime/"), `${file} depends on runtime: ${target}`);
+  }
+  if (file.startsWith("src/engine/policy/")) {
+    assert.ok(
+      target.startsWith("src/engine/policy/") ||
+        [
+          "node:path",
+          "node:crypto",
+          "minimatch",
+          "src/engine/paths.ts",
+          "src/engine/snapshot/snapshot-types.ts",
+          "src/engine/settings/retired-ignore-policy.ts",
+        ].includes(target),
+      `${file} imports non-policy code: ${target}`,
+    );
+  }
+  if (/^src\/engine\/(?:backends|settings|state|snapshot)\//u.test(file)) {
+    if (target.startsWith("src/engine/sync/")) {
+      assert.ok(
+        [
+          "continuous-errors",
+          "json-document",
+          "session-merge",
+          "text-merge",
+          "signals",
+          "sync-errors",
+          "sync-error-guidance",
+        ].some((name) => target === `src/engine/sync/${name}.ts`),
+        `${file} imports orchestration: ${target}`,
+      );
+    }
+    assert.doesNotMatch(
+      target,
+      /^src\/engine\/(?:merge|transfer|recovery|planning|ui)\//u,
+      `${file} imports orchestration: ${target}`,
+    );
+  }
   if (file.startsWith("src/engine/planning/")) {
     assert.ok(
       target.startsWith("src/engine/planning/") || target.startsWith("src/engine/policy/"),
@@ -397,6 +439,38 @@ test("planning accepts rules but rejects I/O, storage, and host access", () => {
     "src/engine/transfer/pull.ts",
   ]) {
     assert.throws(() => assertImport(file, target), /non-decision code/u);
+  }
+});
+
+test("shared policy cannot import the host, storage, operations or I/O", () => {
+  const file = "src/engine/policy/selection.ts";
+  assertImport(file, "src/engine/policy/directory.ts");
+  for (const target of [
+    "node:fs",
+    "node:http",
+    "src/engine/host.ts",
+    "src/engine/state/lock.ts",
+    "src/engine/sync/sync-mutations.ts",
+  ]) {
+    assert.throws(() => assertImport(file, target), /non-policy code/u);
+  }
+});
+
+test("engine and storage cannot depend on outer runtime or operation orchestration", () => {
+  for (const layer of ["settings", "backends", "snapshot", "state"]) {
+    const file = `src/engine/${layer}/data.ts`;
+    assertImport(file, "src/engine/policy/path-identity.ts");
+    assert.throws(() => assertImport(file, "src/runtime/identity.ts"), /depends on runtime/u);
+    for (const action of [
+      "merge/merged-sync",
+      "transfer/pull",
+      "sync/sync-mutations",
+      "planning/push-plan",
+      "recovery/merge-recovery",
+      "ui/menu",
+    ]) {
+      assert.throws(() => assertImport(file, `src/engine/${action}.ts`), /orchestration|imports UI/u);
+    }
   }
 });
 

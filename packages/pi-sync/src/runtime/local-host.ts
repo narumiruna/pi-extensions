@@ -6,11 +6,10 @@ import { type ExtensionContext, getAgentDir, withFileMutationQueue } from "@eare
 import lockfile from "proper-lockfile";
 import type { DebugEvent } from "../engine/debug-log.js";
 import { configureEngineHost, type EngineContext, getEngineRoot } from "../engine/host.js";
+import { canonicalRootGuard, withCleanup } from "../engine/operation-guards.js";
 import { SyncPeerError } from "../engine/sync/sync-errors.js";
 import { setSyncStatus } from "../ui/sync-status.js";
-import { canonicalRootGuard } from "./identity.js";
 import { assertLegacyOwnerAllowsWrite, inspectLegacyOwner } from "./legacy-owner.js";
-import { withCleanup } from "./lifecycle.js";
 import { sessionPathsOverlap, sessionPresenceReader } from "./session-presence.js";
 
 export function createLocalOwner(ctx: ExtensionContext) {

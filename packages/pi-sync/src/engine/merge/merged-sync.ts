@@ -3,9 +3,13 @@ import { expectedRemoteHead, type SyncBackend, SyncBackendConflictError } from "
 import type { CommandOptions } from "../commands/command-types.js";
 import type { EngineContext as ExtensionCommandContext, EngineContext as ExtensionContext } from "../host.js";
 import { mergeReviewReason, planMerge } from "../planning/merge-plan.js";
+import { configuredSnapshotPathMatcher, syncSessionsSelected } from "../policy/directory.js";
+import { sameLocalFields } from "../policy/local-fields.js";
+import { inspectRemoteSelection } from "../policy/selection.js";
 import { loadConfig, syncCheckConfigFingerprint } from "../settings/config.js";
 import { lifecycleActions } from "../settings/lifecycle.js";
 import type { AnySyncConfig } from "../settings/settings-types.js";
+import { overlayLocalFields, portableSnapshot } from "../snapshot/local-fields.js";
 import {
   effectiveSessionRoot,
   requireStableMergeSessionRoot,
@@ -35,7 +39,6 @@ import { pruneCompletedConflicts } from "../sync/conflict-retention.js";
 import { resolveContentConflicts } from "../sync/content-conflicts.js";
 import { ContinuousError, TransferSizeError } from "../sync/continuous-errors.js";
 import { planFileMerge } from "../sync/file-merge-planner.js";
-import { overlayLocalFields, portableSnapshot, sameLocalFields } from "../sync/local-fields.js";
 import { acceptedState, matchesAcceptedState, writeAcceptedState } from "../sync/merge-acceptance.js";
 import { applyMergedSnapshot, preflightMergedTargets } from "../sync/merge-apply.js";
 import {
@@ -58,7 +61,6 @@ import { resolveSettingsConflicts } from "../sync/settings-conflicts.js";
 import { createStartupTimings, type StartupTimings } from "../sync/startup-timings.js";
 import { createSyncDecision } from "../sync/sync-decision.js";
 import { backupSnapshot, captureMutationOwner, protectedSessionPaths } from "../sync/sync-local.js";
-import { configuredSnapshotPathMatcher, inspectRemoteSelection, syncSessionsSelected } from "../sync/sync-policy.js";
 import { fileHashMap, hasLocalChanges, hasRemoteChanges, sameHashes, syncPolicyChanged } from "../sync/sync-state.js";
 import { TEXT_MERGE_WORK_LIMIT } from "../sync/text-merge.js";
 import { validateMergeApplyReview, validateMergedPublication } from "../sync/transfer-freshness.js";

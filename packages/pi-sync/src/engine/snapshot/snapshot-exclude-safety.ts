@@ -2,13 +2,13 @@ import { lstatSync, type Stats } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { isPathInside, toPosix } from "../paths.js";
-import { mergePathIdentity } from "../sync/file-merge-planner.js";
 import {
   compileSyncPolicyExclude,
   compileSyncPolicyTraversal,
   configuredSnapshotPathMatcher,
-  type SyncSelectionConfig,
-} from "../sync/sync-policy.js";
+} from "../policy/directory.js";
+import type { SyncSelectionConfig } from "../policy/include.js";
+import { mergePathIdentity } from "../policy/path-identity.js";
 import { sessionStorageRoot } from "./snapshot-paths.js";
 
 function directoryStat(absolute: string) {

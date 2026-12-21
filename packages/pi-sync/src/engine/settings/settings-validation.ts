@@ -11,9 +11,10 @@ import {
   normalizeWebDavUrl,
   validateWebDavCredentials,
 } from "../backends/webdav/webdav-config.js";
-import { normalizeSyncExclude } from "../sync/exclude-policy.js";
-import { normalizeLocalFields } from "../sync/local-field-policy.js";
-import { normalizeDirectoryRules, normalizeSyncInclude } from "../sync/sync-policy.js";
+import { normalizeDirectoryRules } from "../policy/directory.js";
+import { normalizeSyncExclude } from "../policy/exclude.js";
+import { normalizeSyncInclude } from "../policy/include.js";
+import { normalizeLocalFields } from "../policy/local-fields.js";
 import { CONFIG_FILE_NAME } from "./config-file.js";
 import { retiredIgnorePolicy } from "./retired-ignore-policy.js";
 import type {

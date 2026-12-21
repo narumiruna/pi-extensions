@@ -6,7 +6,8 @@ import os from "node:os";
 import path from "node:path";
 import { test, vi } from "vitest";
 import { configureEngineHost } from "../src/engine/host.js";
-import { MAX_AGENT_DIRECTORY_BYTES } from "../src/engine/snapshot/snapshot-bounds.js";
+import { selectionForSnapshot } from "../src/engine/policy/selection.js";
+import { MAX_AGENT_DIRECTORY_BYTES } from "../src/engine/policy/snapshot-bounds.js";
 import {
   applySnapshotTransaction,
   recoverPendingSnapshotTransactions,
@@ -21,7 +22,6 @@ import {
   type TransactionEntry,
   type TransactionJournal,
 } from "../src/engine/snapshot/snapshot-transaction-policy.js";
-import { selectionForSnapshot } from "../src/engine/sync/sync-policy.js";
 
 async function fixture(run: (root: string) => Promise<void>) {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "pi-sync-scoped-transaction-")));

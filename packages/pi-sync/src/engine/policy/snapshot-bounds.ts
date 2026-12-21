@@ -1,6 +1,12 @@
-import { assertAgentDirectoryPathLayout } from "../sync/sync-policy.js";
-import { snapshotBase64Size } from "./snapshot-payload.js";
-import type { SnapshotFile } from "./snapshot-types.js";
+import type { SnapshotFile } from "../snapshot/snapshot-types.js";
+import { assertAgentDirectoryPathLayout } from "./directory.js";
+
+export function snapshotBase64Size(value: string, filePath: string) {
+  if (typeof value !== "string" || value.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}(?![\s\S])/u.test(value))
+    throw new Error(`Invalid base64 content in snapshot file: ${filePath}`);
+  const padding = value.endsWith("==") ? 2 : value.endsWith("=") ? 1 : 0;
+  return (value.length / 4) * 3 - padding;
+}
 
 export const MAX_AGENT_DIRECTORY_BYTES = 64 * 1024 * 1024;
 const MAX_AGENT_DIRECTORY_SETTINGS_BYTES = 1024 * 1024;

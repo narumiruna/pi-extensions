@@ -4,8 +4,8 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { isDeniedPath, posixJoin, safeJoin, toPosix } from "../paths.js";
+import { assertAgentDirectorySettingsSize, MAX_AGENT_DIRECTORY_BYTES } from "../policy/snapshot-bounds.js";
 import { agentDir, configuredSessionDir, expandSessionDir } from "./session-paths.js";
-import { assertAgentDirectorySettingsSize, MAX_AGENT_DIRECTORY_BYTES } from "./snapshot-bounds.js";
 import { SnapshotCaptureLimitError, type SnapshotCaptureLimits } from "./snapshot-capture-limit.js";
 import {
   agentDirectoryAnchor,
@@ -17,31 +17,35 @@ import { sessionStorageRoot } from "./snapshot-paths.js";
 export { isDeniedPath } from "../paths.js";
 export { sessionStorageRoot } from "./snapshot-paths.js";
 
-import { compileSyncExclude } from "../sync/exclude-policy.js";
 import {
   assertAgentDirectoryPathLayout,
-  canonicalSnapshotPathForConfig,
   compileSyncPolicyExclude,
   compileSyncPolicyTraversal,
   configuredSnapshotPathMatcher,
+  MAX_AGENT_DIRECTORY_ENTRIES,
+  MAX_AGENT_DIRECTORY_FILES,
+  syncSessionsSelected,
+} from "../policy/directory.js";
+import { compileSyncExclude } from "../policy/exclude.js";
+import {
+  canonicalSnapshotPathForConfig,
   customIncludePathsByLower,
   DEFAULT_SYNC_INCLUDE,
   includeFromSelectionConfig,
   isPreservableUnmanagedSnapshotPath,
-  MAX_AGENT_DIRECTORY_ENTRIES,
-  MAX_AGENT_DIRECTORY_FILES,
   normalizeExtraFiles,
   normalizeSyncFiles,
   normalizeSyncInclude,
-  requireLegacyTransferPolicy,
   type SyncSelectionConfig,
+  syncIncludeSelection,
+} from "../policy/include.js";
+import {
+  requireLegacyTransferPolicy,
   sameSnapshotSelection,
   selectionForSnapshot,
   snapshotSelectionExclude,
   snapshotSelectionInclude,
-  syncIncludeSelection,
-  syncSessionsSelected,
-} from "../sync/sync-policy.js";
+} from "../policy/selection.js";
 import type {
   AgentDirectoryInventory,
   Snapshot,
@@ -49,8 +53,6 @@ import type {
   SnapshotObservation,
   SnapshotOptions,
 } from "./snapshot-types.js";
-
-export { canonicalSnapshotPathForConfig, isConfiguredSnapshotPath } from "../sync/sync-policy.js";
 
 const VERSION = 1;
 const scanInventories = new WeakMap<Pick<SnapshotObservation, "files">, AgentDirectoryInventory>();

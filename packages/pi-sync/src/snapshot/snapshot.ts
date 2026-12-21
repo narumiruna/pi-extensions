@@ -1,10 +1,10 @@
+export { isConfiguredSnapshotPath } from "../engine/policy/directory.js";
+export { canonicalSnapshotPathForConfig } from "../engine/policy/include.js";
 export type * from "../engine/snapshot/snapshot.js";
 export {
-  canonicalSnapshotPathForConfig,
   collectFiles,
   createSnapshot,
   filterSnapshotForConfigPolicy,
-  isConfiguredSnapshotPath,
   isDeniedPath,
   isSessionFilePath,
   isSessionPath,

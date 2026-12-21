@@ -4,13 +4,13 @@ import type { EngineContext as ExtensionCommandContext, EngineContext as Extensi
 import { planInitialComparison, planInitialSync } from "../planning/initial-sync-plan.js";
 import { loadConfig, syncCheckConfigFingerprint } from "../settings/config.js";
 import type { AnySyncConfig } from "../settings/settings-types.js";
+import { portableSnapshot } from "../snapshot/local-fields.js";
 import { effectiveSessionRoot, resolvedSnapshotOptionsForContext } from "../snapshot/session-paths.js";
 import { createSnapshot } from "../snapshot/snapshot.js";
 import type { Snapshot } from "../snapshot/snapshot-types.js";
 import { pruneMergeBaselines } from "../state/merge-baseline-store.js";
 import type { SyncState } from "../state/state-types.js";
 import { readStateForConfig, syncStateFingerprint, writeStateForConfig } from "../state/sync-state-store.js";
-import { portableSnapshot } from "../sync/local-fields.js";
 import { readRemoteSnapshot, requireCompatibleRemoteSelection, sameRemoteHead } from "../sync/remote-snapshot.js";
 import { throwIfAborted } from "../sync/signals.js";
 import { createSyncDecision } from "../sync/sync-decision.js";

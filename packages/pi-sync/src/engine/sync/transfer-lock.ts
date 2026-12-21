@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import type { CommandOptions } from "../commands/command-types.js";
 import { type EngineContext, engineHost } from "../host.js";
+import { syncSessionsSelected } from "../policy/directory.js";
 import { loadConfigForCheck, syncCheckConfigFingerprint } from "../settings/config.js";
 import { effectiveSessionRoot } from "../snapshot/session-paths.js";
 import { pendingTransactionEntries } from "../snapshot/snapshot-transaction-directory.js";
@@ -9,7 +10,6 @@ import { readStateForConfig, syncStateFingerprint } from "../state/sync-state-st
 import { mergeJournalPath } from "./merge-journal.js";
 import { captureMutationOwner } from "./mutation-owner.js";
 import { requireNoPendingPublication } from "./publication-recovery.js";
-import { syncSessionsSelected } from "./sync-policy.js";
 
 const MANUAL_BUDGET_MS = 120_000;
 

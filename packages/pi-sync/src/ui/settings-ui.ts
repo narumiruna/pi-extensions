@@ -1,12 +1,12 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { isKeyRelease, Key, matchesKey } from "@earendil-works/pi-tui";
 import { defineMenu, type MenuSettingItem, runMenu } from "@narumitw/pi-tui-kit";
+import { normalizeLocalFields, sameLocalFields } from "../engine/policy/local-fields.js";
 import { configFromSettings, loadSettingsConfig, syncCheckConfigFingerprint } from "../settings/config.js";
 import { localConfigPath, readActiveLocalConfigDocumentForRepair } from "../settings/config-file.js";
 import { updateSyncSetup } from "../settings/settings-management.js";
 import { updateLocalConfig } from "../settings/settings-store.js";
 import { validateSettingsDocument } from "../settings/settings-validation.js";
-import { normalizeLocalFields, sameLocalFields } from "../sync/local-fields.js";
 import {
   SETUP_SWITCH_ACTION_OPTIONS,
   saveOnSwitch,

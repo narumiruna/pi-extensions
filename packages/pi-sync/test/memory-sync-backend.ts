@@ -9,8 +9,8 @@ import {
   SyncBackendConflictError,
   SyncBackendPublicationOutcomeUnknownError,
 } from "../src/backends/sync-backend.js";
+import { validatePortableSnapshot } from "../src/engine/snapshot/portable-snapshot.js";
 import type { Snapshot } from "../src/snapshot/snapshot-types.js";
-import { validatePortableSnapshot } from "../src/sync/local-fields.js";
 
 export class MemorySyncBackend implements SyncBackend {
   readonly identity: string;

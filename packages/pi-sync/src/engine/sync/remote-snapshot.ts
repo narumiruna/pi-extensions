@@ -1,19 +1,20 @@
 import type { RemoteHead, SyncBackend } from "../backends/sync-backend.js";
+import { sameLocalFields } from "../policy/local-fields.js";
+import {
+  inspectRemoteSelection,
+  type RemoteSelectionState,
+  requireLegacyTransferPolicy,
+  sameSnapshotSelection,
+} from "../policy/selection.js";
 import { syncConfigReviewFingerprint } from "../settings/config.js";
 import type { AnySyncConfig } from "../settings/settings-types.js";
+import { validatePortableSnapshot } from "../snapshot/portable-snapshot.js";
 import { filterSnapshotForConfigPolicy, mergeRemotePreservedFiles } from "../snapshot/snapshot.js";
 import type { Snapshot, SnapshotOptions } from "../snapshot/snapshot-types.js";
 import type { SyncState } from "../state/state-types.js";
 import { safeTerminalText } from "../ui/terminal-text.js";
-import { sameLocalFields, validatePortableSnapshot } from "./local-fields.js";
+import { remoteSelectionMismatch } from "./remote-selection-mismatch.js";
 import { throwIfAborted } from "./signals.js";
-import {
-  inspectRemoteSelection,
-  type RemoteSelectionState,
-  remoteSelectionMismatch,
-  requireLegacyTransferPolicy,
-  sameSnapshotSelection,
-} from "./sync-policy.js";
 import { syncPolicyChanged } from "./sync-state.js";
 
 async function readValidatedSnapshotForHead(

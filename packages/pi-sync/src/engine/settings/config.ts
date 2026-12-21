@@ -2,15 +2,10 @@ import { createHash } from "node:crypto";
 import { backendIdentityCoordinates } from "../backends/backend-identity.js";
 import { normalizeGitBranch, normalizeGitDirectory, normalizeGitRemote } from "../backends/git/git-config.js";
 import { normalizeWebDavPath, normalizeWebDavUrl } from "../backends/webdav/webdav-config.js";
-import { normalizeSyncExclude } from "../sync/exclude-policy.js";
-import { normalizeLocalFields } from "../sync/local-field-policy.js";
-import {
-  normalizeDirectoryRules,
-  normalizeSyncInclude,
-  type SyncSelectionConfig,
-  syncDirectoryPolicyKey,
-  syncSessionsSelected,
-} from "../sync/sync-policy.js";
+import { normalizeDirectoryRules, syncDirectoryPolicyKey, syncSessionsSelected } from "../policy/directory.js";
+import { normalizeSyncExclude } from "../policy/exclude.js";
+import { normalizeSyncInclude, type SyncSelectionConfig } from "../policy/include.js";
+import { normalizeLocalFields } from "../policy/local-fields.js";
 import { type LocalConfigDocument, localConfigPath, readActiveLocalConfigDocumentForRepair } from "./config-file.js";
 import { assertNoRetiredRuleJournal } from "./retired-ignore-recovery.js";
 import { readLocalConfigDocument } from "./settings-store.js";

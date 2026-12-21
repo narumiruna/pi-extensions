@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import type { RemoteHead } from "../backends/sync-backend.js";
 import type { CommandOptions } from "../commands/command-types.js";
 import type { EngineContext } from "../host.js";
+import { syncSessionsSelected } from "../policy/directory.js";
+import { syncSelectionHasContent } from "../policy/include.js";
 import { loadConfigForCheck, syncCheckConfigFingerprint } from "../settings/config.js";
 import type { AnySyncConfig } from "../settings/settings-types.js";
 import { effectiveSessionRoot } from "../snapshot/session-paths.js";
@@ -16,7 +18,6 @@ import { syncStateFingerprint } from "../state/sync-state-store.js";
 import { safeTerminalText } from "../ui/terminal-text.js";
 import { inspectCaseCleanup } from "./apply-review.js";
 import { requireCompatibleRemoteSelection } from "./remote-snapshot.js";
-import { syncSelectionHasContent, syncSessionsSelected } from "./sync-policy.js";
 import { fileHashMap, syncPolicyChanged } from "./sync-state.js";
 import { checkLiveProtection } from "./transfer-freshness.js";
 

@@ -1,20 +1,20 @@
 import { createHash } from "node:crypto";
 import type { RemoteHead } from "../backends/sync-backend.js";
 import { toPosix } from "../paths.js";
-import { canonicalSnapshotPathForConfig, filterSnapshotForConfigPolicy, isSessionPath } from "../snapshot/snapshot.js";
-import type { Snapshot, SnapshotFileHash, SnapshotObservation } from "../snapshot/snapshot-types.js";
-import type { SyncState } from "../state/state-types.js";
-import { sameSyncExclude } from "./exclude-policy.js";
-import { portableObservation, portableSnapshot, sameLocalFields } from "./local-fields.js";
+import { configuredSnapshotPathMatcher, syncDirectoryPolicyKey, syncSessionsSelected } from "../policy/directory.js";
+import { sameSyncExclude } from "../policy/exclude.js";
 import {
-  configuredSnapshotPathMatcher,
+  canonicalSnapshotPathForConfig,
   customIncludePathsByLower,
   includeFromSelectionConfig,
   normalizeSyncInclude,
   type SyncSelectionConfig,
-  syncDirectoryPolicyKey,
-  syncSessionsSelected,
-} from "./sync-policy.js";
+} from "../policy/include.js";
+import { sameLocalFields } from "../policy/local-fields.js";
+import { portableObservation, portableSnapshot } from "../snapshot/local-fields.js";
+import { filterSnapshotForConfigPolicy, isSessionPath } from "../snapshot/snapshot.js";
+import type { Snapshot, SnapshotFileHash, SnapshotObservation } from "../snapshot/snapshot-types.js";
+import type { SyncState } from "../state/state-types.js";
 
 type SyncPolicyConfig = SyncSelectionConfig & {
   localFields?: string[];

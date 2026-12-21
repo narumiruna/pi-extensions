@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
+import { mergePathIdentity } from "../policy/path-identity.js";
 import type { AnySyncConfig } from "../settings/settings-types.js";
 import type { Snapshot, SnapshotFile } from "../snapshot/snapshot-types.js";
 import { readMergeAncestors } from "../state/merge-baseline-store.js";
 import type { SyncState } from "../state/state-types.js";
-import { type FileMergePlan, mergePathIdentity } from "./file-merge-planner.js";
+import type { FileMergePlan } from "./file-merge-planner.js";
 import { mergeSession } from "./session-merge.js";
 import { isMergeTextPath, mergeText, TEXT_MERGE_WORK_LIMIT, type TextMergeBudget } from "./text-merge.js";
 export function snapshotFile(filePath: string, bytes: Buffer): SnapshotFile {

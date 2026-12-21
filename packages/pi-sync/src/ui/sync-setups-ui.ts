@@ -1,5 +1,7 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { defineMenu, runMenu } from "@narumitw/pi-tui-kit";
+import { syncSessionsSelected } from "../engine/policy/directory.js";
+import { syncIncludeSelection } from "../engine/policy/include.js";
 import { configFromSettings, type createSettingsConfigView } from "../settings/config.js";
 import { readActiveLocalConfigDocumentForRepair } from "../settings/config-file.js";
 import type { AnySyncConfig } from "../settings/settings-types.js";
@@ -7,7 +9,6 @@ import { ownRecord, validateSettingsDocument } from "../settings/settings-valida
 import { throwIfAborted } from "../sync/signals.js";
 import { syncErrorGuidance } from "../sync/sync-error-guidance.js";
 import { captureMutationOwner } from "../sync/sync-local.js";
-import { syncIncludeSelection, syncSessionsSelected } from "../sync/sync-policy.js";
 import { lifecycleDetails } from "./automatic-sync-summary.js";
 import { safeTerminalText } from "./terminal-text.js";
 

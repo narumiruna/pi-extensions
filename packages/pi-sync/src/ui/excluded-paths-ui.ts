@@ -1,10 +1,10 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { defineMenu, runMenu } from "@narumitw/pi-tui-kit";
+import { normalizeSyncExclude, sameSyncExclude } from "../engine/policy/exclude.js";
 import { loadSettingsConfig, syncCheckConfigFingerprint } from "../settings/config.js";
 import { localConfigPath } from "../settings/config-file.js";
 import { updateSyncSetup } from "../settings/settings-management.js";
 import type { AnySyncConfig } from "../settings/settings-types.js";
-import { normalizeSyncExclude, sameSyncExclude } from "../sync/exclude-policy.js";
 import { captureMutationOwner } from "../sync/sync-local.js";
 import {
   acknowledgeSessions,

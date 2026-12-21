@@ -1,16 +1,16 @@
-import { materializeSnapshotFilePayload } from "../../snapshot/snapshot-payload.js";
-import type { Snapshot, SnapshotSelection } from "../../snapshot/snapshot-types.js";
-import { sameLocalFields, validatePortableSnapshot, validateSnapshotFieldPolicy } from "../../sync/local-fields.js";
+import { assertAgentDirectoryPathLayout, configuredSnapshotPathMatcher } from "../../policy/directory.js";
+import { sameLocalFields, validateSnapshotFieldPolicy } from "../../policy/local-fields.js";
 import {
-  assertAgentDirectoryPathLayout,
   assertSnapshotExcludesDebugLog,
   assertSnapshotPathExcludesDebugLog,
-  configuredSnapshotPathMatcher,
   portableSnapshotSelection,
   requireLegacyTransferPolicy,
   sameSnapshotSelection,
   validateSnapshotSelection,
-} from "../../sync/sync-policy.js";
+} from "../../policy/selection.js";
+import { validatePortableSnapshot } from "../../snapshot/portable-snapshot.js";
+import { materializeSnapshotFilePayload } from "../../snapshot/snapshot-payload.js";
+import type { Snapshot, SnapshotSelection } from "../../snapshot/snapshot-types.js";
 
 export const GIT_MANIFEST_VERSION = 2;
 export const MAX_GIT_MANIFEST_BYTES = 1024 * 1024;

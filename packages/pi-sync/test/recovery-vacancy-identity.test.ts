@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { test, vi } from "vitest";
 import { configureEngineHost } from "../src/engine/host.js";
+import { selectionForSnapshot } from "../src/engine/policy/selection.js";
 import { installedVacancyIdentityMatches } from "../src/engine/snapshot/snapshot-transaction-images.js";
 import { fileImage } from "../src/engine/snapshot/snapshot-transaction-plan.js";
 import {
@@ -13,7 +14,6 @@ import {
   type TransactionJournal,
 } from "../src/engine/snapshot/snapshot-transaction-policy.js";
 import { verifyTarget } from "../src/engine/snapshot/snapshot-transaction-verification.js";
-import { selectionForSnapshot } from "../src/engine/sync/sync-policy.js";
 
 const oldBytes = Buffer.from("reviewed file");
 

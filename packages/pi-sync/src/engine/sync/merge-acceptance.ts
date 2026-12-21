@@ -1,10 +1,10 @@
 import type { RemoteHead } from "../backends/sync-backend.js";
 import type { AnySyncConfig } from "../settings/settings-types.js";
+import { portableSnapshot } from "../snapshot/local-fields.js";
 import type { Snapshot } from "../snapshot/snapshot-types.js";
 import { stageMergeBaseline } from "../state/merge-baseline-store.js";
 import type { SyncState } from "../state/state-types.js";
 import { syncStateFingerprint, writeStateForConfig } from "../state/sync-state-store.js";
-import { portableSnapshot } from "./local-fields.js";
 import { type PartialProgress, progressState } from "./partial-progress.js";
 import { acceptedSelection, fileHashMap } from "./sync-state.js";
 

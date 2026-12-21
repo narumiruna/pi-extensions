@@ -2,26 +2,19 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { RemoteHead, SyncBackend } from "../backends/sync-backend.js";
+import { configuredSnapshotPathMatcher, syncDirectoryPolicyKey } from "../policy/directory.js";
+import { normalizeSyncExclude } from "../policy/exclude.js";
+import { sameLocalFields, validateSnapshotFieldPolicy } from "../policy/local-fields.js";
+import { validatedMergeCollisions } from "../policy/merge-files.js";
+import { sameSnapshotSelection, validateSnapshotSelection } from "../policy/selection.js";
 import { retiredIgnorePolicy } from "../settings/retired-ignore-policy.js";
 import type { AnySyncConfig } from "../settings/settings-types.js";
+import { portableSnapshot } from "../snapshot/local-fields.js";
+import { validatePortableSnapshot } from "../snapshot/portable-snapshot.js";
 import type { Snapshot } from "../snapshot/snapshot-types.js";
 import { readJsonIfExists, syncDirectory, writeJson } from "../state/json-file.js";
 import { statePathForConfig, syncStateFingerprint } from "../state/sync-state-store.js";
-import { normalizeSyncExclude } from "./exclude-policy.js";
-import { planFileMerge } from "./file-merge-planner.js";
-import {
-  portableSnapshot,
-  sameLocalFields,
-  validatePortableSnapshot,
-  validateSnapshotFieldPolicy,
-} from "./local-fields.js";
 import type { PartialProgress } from "./partial-progress.js";
-import {
-  configuredSnapshotPathMatcher,
-  sameSnapshotSelection,
-  syncDirectoryPolicyKey,
-  validateSnapshotSelection,
-} from "./sync-policy.js";
 import { fileHashMap, sameHashes } from "./sync-state.js";
 
 export interface MergeJournal {
@@ -132,12 +125,9 @@ export async function readMergeJournal(config: AnySyncConfig): Promise<MergeJour
         if (snapshot.files.some((file) => typeof file?.path !== "string" || !configured(file.path)))
           throw new Error("Journal retains paths outside its recorded directory policy.");
       }
-      const plan = planFileMerge({ baseline: {}, local: snapshot.files, remote: [], selectionCompatible: true });
-      if (
-        plan.kind !== "planned" ||
-        plan.conflicts.some((conflict) => conflict.reason !== "path-collision" || !pinnedPaths.has(conflict.path))
-      )
-        throw new Error("Invalid journal collision group.");
+      for (const filePath of validatedMergeCollisions(snapshot.files, process.platform)) {
+        if (!pinnedPaths.has(filePath)) throw new Error("Invalid journal collision group.");
+      }
     }
     validatePortableSnapshot(journal.upload);
     if (journal.upload.version >= 2 && !journal.accepted)

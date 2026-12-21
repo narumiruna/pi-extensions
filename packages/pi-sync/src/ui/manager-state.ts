@@ -1,5 +1,7 @@
 import { stripVTControlCharacters } from "node:util";
 import { truncateToWidth } from "@earendil-works/pi-tui";
+import { sameSyncExclude } from "../engine/policy/exclude.js";
+import { compareSyncInclude, syncSelectionHasContent } from "../engine/policy/include.js";
 import { createSettingsConfigView, syncCheckConfigFingerprint } from "../settings/config.js";
 import { type LocalConfigDocument, readActiveLocalConfigDocumentForRepair } from "../settings/config-file.js";
 import type { AnySyncConfig } from "../settings/settings-types.js";
@@ -13,10 +15,8 @@ import {
   transferRecoveryNotice,
 } from "../state/operation-availability.js";
 import { readStateForConfig, syncStateFingerprint } from "../state/sync-state-store.js";
-import { sameSyncExclude } from "../sync/exclude-policy.js";
 import { errorMessage } from "../sync/sync-errors.js";
 import type { StartupObservation } from "../sync/sync-inspection.js";
-import { compareSyncInclude, syncSelectionHasContent } from "../sync/sync-policy.js";
 import { lifecycleSummary } from "./automatic-sync-summary.js";
 import {
   observationMatchesConfig,

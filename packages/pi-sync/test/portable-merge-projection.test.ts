@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { test, vi } from "vitest";
 import { createMockContext } from "../../../test/support.js";
+import { overlayLocalFields, portableSnapshot } from "../src/engine/snapshot/local-fields.js";
 import { loadConfig } from "../src/settings/config.js";
 import { localConfigPath } from "../src/settings/config-file.js";
 import { createSnapshot, regenerateSnapshotIdentity } from "../src/snapshot/snapshot.js";
@@ -13,7 +14,6 @@ import {
   syncStateFingerprint,
   writeStateForConfig,
 } from "../src/state/sync-state-store.js";
-import { overlayLocalFields, portableSnapshot } from "../src/sync/local-fields.js";
 import { mergeJournalIdentity, readMergeJournal, writeMergeJournal } from "../src/sync/merge-journal.js";
 import { push, syncBoth } from "../src/sync/sync-mutations.js";
 import { diff } from "../src/sync/sync-queries.js";

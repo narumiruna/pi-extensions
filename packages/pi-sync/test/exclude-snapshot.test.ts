@@ -3,6 +3,9 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
 import { test, vi } from "vitest";
+import { selectionForSnapshot } from "../src/engine/policy/selection.js";
+import { portableSnapshot } from "../src/engine/snapshot/local-fields.js";
+import { validatePortableSnapshot } from "../src/engine/snapshot/portable-snapshot.js";
 import {
   createSnapshot,
   filterSnapshotForConfigPolicy,
@@ -15,10 +18,8 @@ import { applySnapshot, preflightSnapshotApply, preflightSnapshotMutations } fro
 import { decodeSnapshot, encodeSnapshot } from "../src/snapshot/snapshot-codec.js";
 import { applySnapshotTransaction, recoverPendingSnapshotTransactions } from "../src/snapshot/snapshot-transaction.js";
 import { transactionRoot } from "../src/snapshot/snapshot-transaction-directory.js";
-import { portableSnapshot, validatePortableSnapshot } from "../src/sync/local-fields.js";
 import { preflightMergedTargets } from "../src/sync/merge-apply.js";
 import { readSnapshotForHead } from "../src/sync/remote-snapshot.js";
-import { selectionForSnapshot } from "../src/sync/sync-policy.js";
 import { snapshot, withTempHome } from "./helpers.js";
 import { MemorySyncBackend } from "./memory-sync-backend.js";
 

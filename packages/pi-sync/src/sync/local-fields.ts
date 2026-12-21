@@ -1,9 +1,3 @@
-export type * from "../engine/sync/local-fields.js";
-export {
-  normalizeLocalFields,
-  overlayLocalFields,
-  portableSnapshot,
-  sameLocalFields,
-  validatePortableSnapshot,
-  validateSnapshotFieldPolicy,
-} from "../engine/sync/local-fields.js";
+export { normalizeLocalFields, sameLocalFields, validateSnapshotFieldPolicy } from "../engine/policy/local-fields.js";
+export { overlayLocalFields, portableSnapshot } from "../engine/snapshot/local-fields.js";
+export { validatePortableSnapshot } from "../engine/snapshot/portable-snapshot.js";

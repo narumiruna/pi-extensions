@@ -1,86 +1,25 @@
 import { createHash } from "node:crypto";
-import { regenerateSnapshotIdentity } from "../snapshot/snapshot.js";
-import { assertAgentDirectorySnapshotBound } from "../snapshot/snapshot-bounds.js";
 import {
-  isSupportedSnapshotVersion,
-  type Snapshot,
-  type SnapshotFile,
-  type SnapshotObservation,
-} from "../snapshot/snapshot-types.js";
+  assertCanonicalFieldSettingsPath,
+  normalizeLocalFields,
+  requireCanonicalFieldSettingsPath,
+} from "../policy/local-fields.js";
 import {
   type JsonDocument,
   type JsonNode,
   jsonEqual,
   parseSettingsDocument,
   renderSettingsMembers,
-} from "./json-document.js";
-import { normalizeLocalFields } from "./local-field-policy.js";
-import {
-  compileSyncPolicyExclude,
-  configuredSnapshotPathMatcher,
-  requireLegacyTransferPolicy,
-  validateSnapshotSelection,
-} from "./sync-policy.js";
+} from "../sync/json-document.js";
+import { regenerateSnapshotIdentity } from "./snapshot.js";
+import type { Snapshot, SnapshotFile, SnapshotObservation } from "./snapshot-types.js";
 
-export { normalizeLocalFields } from "./local-field-policy.js";
-
-export function validateSnapshotFieldPolicy(snapshot: Pick<Snapshot, "version" | "localFields">) {
-  requireLegacyTransferPolicy(snapshot);
-  if (!isSupportedSnapshotVersion(snapshot.version)) throw new Error("Unsupported snapshot format.");
-  if (snapshot.version === 1 && snapshot.localFields !== undefined)
-    throw new Error("Portable field policy requires snapshot version 2.");
-  if (snapshot.version !== 1) {
-    if (snapshot.version === 2 && snapshot.localFields === undefined)
-      throw new Error("Snapshot version 2 requires explicit localFields rules.");
-    normalizeLocalFields(snapshot.localFields);
-  }
-}
-export function validatePortableSnapshot(snapshot: Snapshot) {
-  validateSnapshotFieldPolicy(snapshot);
-  validateSnapshotSelection(snapshot);
-  const selection = snapshot.selection;
-  if (selection?.scope) {
-    const selected = configuredSnapshotPathMatcher(selection);
-    if (snapshot.files.some((file) => typeof file?.path !== "string" || !selected(file.path)))
-      throw new Error("Portable snapshot retains excluded or unsafe agent-directory paths.");
-    assertAgentDirectorySnapshotBound(snapshot.files);
-  } else {
-    const excludedPath = compileSyncPolicyExclude(selection ?? {});
-    if (snapshot.files.some((file) => excludedPath(file.path)))
-      throw new Error("Portable snapshot retains excluded paths.");
-  }
-  if (snapshot.version === 1 || !snapshot.localFields?.length) return;
-  requireCanonicalFieldSettingsPath(snapshot);
-  try {
-    for (const entry of snapshot.files) {
-      if (typeof entry?.path !== "string" || entry.path.toLowerCase() !== "settings.json") continue;
-      const document = parseSettingsDocument(Buffer.from(entry.contentBase64, "base64"));
-      if (snapshot.localFields.some((field) => document.root.members.has(field))) throw new Error("Excluded field.");
-    }
-  } catch {
-    throw new Error("Portable snapshot settings.json retains excluded fields or has an unsupported document.");
-  }
-}
-export function sameLocalFields(left: unknown, right: unknown) {
-  if (left === undefined || right === undefined) return left === right;
-  return JSON.stringify(normalizeLocalFields(left)) === JSON.stringify(normalizeLocalFields(right));
-}
 function file(content: Buffer): SnapshotFile {
   return {
     path: "settings.json",
     contentBase64: content.toString("base64"),
     sha256: createHash("sha256").update(content).digest("hex"),
   };
-}
-function requireCanonicalFieldSettingsPath(snapshot: Snapshot) {
-  assertCanonicalFieldSettingsPath(snapshot.files, snapshot.selection?.scope);
-}
-
-function assertCanonicalFieldSettingsPath(files: SnapshotObservation["files"], scope: SnapshotObservation["scope"]) {
-  if (scope && files.some(({ path }) => path !== "settings.json" && path.toLowerCase() === "settings.json"))
-    throw new Error(
-      "Directory scope requires the exact settings.json spelling when machine-local fields are configured.",
-    );
 }
 
 function portableSettingsContent(content: Buffer, excluded: ReadonlySet<string>) {

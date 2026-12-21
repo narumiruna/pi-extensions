@@ -2,12 +2,13 @@ import { Readable, Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { promisify } from "node:util";
 import { createGunzip, gzip } from "node:zlib";
-import { throwIfAborted } from "../sync/signals.js";
+import { normalizeLocalFields } from "../policy/local-fields.js";
 import {
   assertSnapshotExcludesDebugLog,
   requireLegacyTransferPolicy,
   validateSnapshotSelection,
-} from "../sync/sync-policy.js";
+} from "../policy/selection.js";
+import { throwIfAborted } from "../sync/signals.js";
 import { SnapshotCaptureLimitError } from "./snapshot-capture-limit.js";
 import { isSupportedSnapshotVersion, type Snapshot } from "./snapshot-types.js";
 
@@ -21,7 +22,7 @@ export async function encodeSnapshot(snapshot: Snapshot) {
   assertSnapshotExcludesDebugLog(snapshot);
   validateSnapshotSelection(snapshot);
   if (snapshot.version >= 4) {
-    const { validatePortableSnapshot } = await import("../sync/local-fields.js");
+    const { validatePortableSnapshot } = await import("./portable-snapshot.js");
     validatePortableSnapshot(snapshot);
   }
   return gzipAsync(Buffer.from(JSON.stringify(snapshot), "utf8"));
@@ -61,7 +62,7 @@ export async function decodeSnapshot(
   assertSnapshotExcludesDebugLog(parsed);
   validateSnapshotSelection(parsed);
   if (parsed.version !== VERSION) {
-    const { normalizeLocalFields, validatePortableSnapshot } = await import("../sync/local-fields.js");
+    const { validatePortableSnapshot } = await import("./portable-snapshot.js");
     validatePortableSnapshot(parsed);
     if (parsed.localFields !== undefined) parsed.localFields = normalizeLocalFields(parsed.localFields);
   } else if (parsed.localFields !== undefined) throw new Error("Portable field policy requires snapshot version 2.");

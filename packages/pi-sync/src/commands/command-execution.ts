@@ -1,6 +1,7 @@
 import type { ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { engineHost } from "../engine/host.js";
 import { DirectionalDestinationConflict, DirectionalReviewChangedError } from "../engine/sync/directional-conflict.js";
+import { RemoteSelectionMismatchError } from "../engine/sync/remote-selection-mismatch.js";
 import { engineContext } from "../runtime/local-host.js";
 import { loadConfigForCheck, syncCheckConfigFingerprint } from "../settings/config.js";
 import { activeLocalConfigPath, createLocalConfigDocument, localConfigPath } from "../settings/config-file.js";
@@ -21,7 +22,6 @@ import {
   SyncPeerError,
 } from "../sync/sync-errors.js";
 import type { SyncLoaders } from "../sync/sync-loaders.js";
-import { RemoteSelectionMismatchError } from "../sync/sync-policy.js";
 import type { DirectionalIntent, RunRouteIntent, RunRouteResult } from "../ui/cancellable-operation.js";
 import { trackOperationDialogs } from "../ui/operation-dialogs.js";
 import { setSyncStatus } from "../ui/sync-status.js";

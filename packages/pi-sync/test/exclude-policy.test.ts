@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import { compileSyncExclude, normalizeSyncExclude, sameSyncExclude } from "../src/sync/exclude-policy.js";
+import { compileSyncExclude, normalizeSyncExclude, sameSyncExclude } from "../src/engine/policy/exclude.js";
 import {
   inspectRemoteSelection,
   portableSnapshotSelection,
   selectionForSnapshot,
   validateSnapshotSelection,
-} from "../src/sync/sync-policy.js";
+} from "../src/engine/policy/selection.js";
 import { snapshot } from "./data-fixtures.js";
 
 for (const [rule, relative, expected] of [

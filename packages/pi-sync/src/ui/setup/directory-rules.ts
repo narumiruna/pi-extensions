@@ -1,5 +1,5 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { normalizeDirectoryRules } from "../../sync/sync-policy.js";
+import { normalizeDirectoryRules } from "../../engine/policy/directory.js";
 import { safeTerminalText } from "../terminal-text.js";
 
 export interface DirectoryRulesDraft {

@@ -1,9 +1,9 @@
 import type { PublicationCapability, RemoteHead } from "../backends/sync-backend.js";
+import { inspectRemoteSelection } from "../policy/selection.js";
 import type { CommonSyncConfig } from "../settings/settings-types.js";
 import { agentDir } from "../snapshot/session-paths.js";
 import { type SnapshotDifference, snapshotDifferences } from "../snapshot/snapshot-difference.js";
 import type { Snapshot, SnapshotFileHash } from "../snapshot/snapshot-types.js";
-import { inspectRemoteSelection } from "../sync/sync-policy.js";
 import { safeTerminalText, snapshotPathLabel } from "./terminal-text.js";
 import { transferChanges, transferCounts } from "./transfer-changes.js";
 

@@ -6,8 +6,9 @@ import {
   type EngineContext as ExtensionContext,
   getEngineRoot as getAgentDir,
 } from "../host.js";
+import { configuredSnapshotPathMatcher } from "../policy/directory.js";
+import type { SyncSelectionConfig } from "../policy/include.js";
 import type { AnySyncConfig } from "../settings/settings-types.js";
-import { configuredSnapshotPathMatcher, type SyncSelectionConfig } from "../sync/sync-policy.js";
 import { agentDirectorySessionRoot } from "./snapshot-exclude-safety.js";
 import { sessionStorageRoot } from "./snapshot-paths.js";
 import type { Snapshot, SnapshotOptions } from "./snapshot-types.js";

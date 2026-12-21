@@ -2,6 +2,7 @@ import { createSyncBackend, type SyncBackendFactory } from "../backends/backend-
 import type { CommandOptions } from "../commands/command-types.js";
 import type { EngineContext as ExtensionCommandContext, EngineContext as ExtensionContext } from "../host.js";
 import { mergeSync } from "../merge/merged-sync.js";
+import { syncSelectionHasContent } from "../policy/include.js";
 import { loadConfig, syncCheckConfigFingerprint } from "../settings/config.js";
 import { readStateForConfig } from "../state/sync-state-store.js";
 import { initialSync } from "../transfer/initial-sync.js";
@@ -10,7 +11,6 @@ import { readMergeJournal } from "./merge-journal.js";
 import { hasPendingPublication, PENDING_PUBLICATION, verifyPendingPublication } from "./publication-recovery.js";
 import { throwIfAborted } from "./signals.js";
 import { captureMutationOwner } from "./sync-local.js";
-import { syncSelectionHasContent } from "./sync-policy.js";
 
 export { pull } from "../transfer/pull.js";
 export { push } from "../transfer/push.js";

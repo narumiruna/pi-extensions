@@ -3,10 +3,10 @@ import { lstatSync, realpathSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { canonicalRootGuard, UnverifiedProcessError, withCleanup } from "../engine/operation-guards.js";
 import { record } from "../engine/record.js";
 import { SyncPeerError } from "../engine/sync/sync-errors.js";
 import {
-  canonicalRootGuard,
   privateDirectory,
   processExited,
   publishPrivateRecord,
@@ -14,10 +14,8 @@ import {
   readPrivateRecord,
   readProcessBirth,
   runtimePaths,
-  UnverifiedProcessError,
   validBirth,
 } from "./identity.js";
-import { withCleanup } from "./lifecycle.js";
 
 interface Owner {
   version: 1;

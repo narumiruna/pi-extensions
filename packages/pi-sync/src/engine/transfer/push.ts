@@ -8,9 +8,12 @@ import {
 import type { CommandOptions } from "../commands/command-types.js";
 import type { EngineContext as ExtensionCommandContext, EngineContext as ExtensionContext } from "../host.js";
 import { planPush, requiresPushBaseline } from "../planning/push-plan.js";
+import { inspectRemoteSelection } from "../policy/selection.js";
 import { loadConfig, loadConfigForCheck, syncCheckConfigFingerprint } from "../settings/config.js";
 import { lifecycleActions } from "../settings/lifecycle.js";
 import type { AnySyncConfig } from "../settings/settings-types.js";
+import { portableSnapshot } from "../snapshot/local-fields.js";
+import { validatePortableSnapshot } from "../snapshot/portable-snapshot.js";
 import { effectiveSessionRoot, resolvedSnapshotOptionsForContext } from "../snapshot/session-paths.js";
 import { createSnapshot, filterSnapshotForConfigPolicy, scanSnapshot } from "../snapshot/snapshot.js";
 import type { Snapshot } from "../snapshot/snapshot-types.js";
@@ -33,7 +36,6 @@ import {
   recheckDirectionalReview,
 } from "../sync/directional-conflict.js";
 import { confirmFieldMigration } from "../sync/field-migration.js";
-import { portableSnapshot, validatePortableSnapshot } from "../sync/local-fields.js";
 import { readMergeJournal, requireNoMergeJournal, retireMergeJournal } from "../sync/merge-journal.js";
 import { publishWithReceipt, requireNoPendingPublication } from "../sync/publication-recovery.js";
 import { confirmPush } from "../sync/push-review.js";
@@ -48,7 +50,6 @@ import { throwIfAborted } from "../sync/signals.js";
 import { createSyncDecision } from "../sync/sync-decision.js";
 import { errorMessage, PublicationStatePersistenceError } from "../sync/sync-errors.js";
 import { captureMutationOwner, protectedSessionPaths } from "../sync/sync-local.js";
-import { inspectRemoteSelection } from "../sync/sync-policy.js";
 import {
   acceptedSelection,
   fileHashMap,

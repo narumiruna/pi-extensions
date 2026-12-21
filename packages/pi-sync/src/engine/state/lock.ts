@@ -4,10 +4,9 @@ import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpat
 import fs from "node:fs/promises";
 import path from "node:path";
 import lockfile from "proper-lockfile";
-import { canonicalRootGuard, processExists } from "../../runtime/identity.js";
-import { withCleanup } from "../../runtime/lifecycle.js";
 import type { CommandOptions } from "../commands/command-types.js";
 import { type EngineContext as ExtensionCommandContext, getEngineRoot } from "../host.js";
+import { canonicalRootGuard, processExists, withCleanup } from "../operation-guards.js";
 import { throwIfAborted } from "../sync/signals.js";
 import {
   canReclaim,

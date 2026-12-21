@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { DiffReviewInventory } from "../diff-review-types.js";
 import type { EngineContext } from "../host.js";
+import { MAX_AGENT_DIRECTORY_ENTRIES, MAX_AGENT_DIRECTORY_FILES } from "../policy/directory.js";
+import { sameLocalFields } from "../policy/local-fields.js";
 import { configFromSettings, syncCheckConfigFingerprint } from "../settings/config.js";
 import { readLocalConfigForDiagnostics } from "../settings/config-file.js";
 import { assertNoRetiredRuleJournal } from "../settings/retired-ignore-recovery.js";
@@ -19,8 +21,6 @@ import {
   type DiffReviewInput,
 } from "./diff-review-preview.js";
 import { DIFF_REVIEW_RETAINED_BYTES, type PreparedDiffReview } from "./diff-review-store.js";
-import { sameLocalFields } from "./local-fields.js";
-import { MAX_AGENT_DIRECTORY_ENTRIES, MAX_AGENT_DIRECTORY_FILES } from "./sync-policy.js";
 import { captureDiffComparison } from "./sync-queries.js";
 import { syncPolicyChanged } from "./sync-state.js";
 

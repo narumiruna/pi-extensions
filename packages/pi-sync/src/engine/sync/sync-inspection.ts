@@ -1,4 +1,5 @@
 import { createSyncBackend, type SyncBackendFactory } from "../backends/backend-factory.js";
+import { syncSelectionHasContent } from "../policy/include.js";
 import type { AnySyncConfig } from "../settings/settings-types.js";
 import { observeSnapshot } from "../snapshot/snapshot.js";
 import type { SnapshotOptions } from "../snapshot/snapshot-types.js";
@@ -6,7 +7,6 @@ import { readStateForConfig, syncStateFingerprint } from "../state/sync-state-st
 import { inspectHeadSelection } from "./remote-snapshot.js";
 import { throwIfAborted } from "./signals.js";
 import { createStartupTimings, type StartupTimings } from "./startup-timings.js";
-import { syncSelectionHasContent } from "./sync-policy.js";
 import { hasLocalChanges, rawSnapshotHashIdentity, remoteChangedSinceState } from "./sync-state.js";
 
 export async function inspectSync(

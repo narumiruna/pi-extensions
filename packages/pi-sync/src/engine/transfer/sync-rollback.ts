@@ -2,7 +2,12 @@ import { createSyncBackend, type SyncBackendFactory } from "../backends/backend-
 import { expectedRemoteHead, type PublishSnapshotResult } from "../backends/sync-backend.js";
 import type { CommandOptions } from "../commands/command-types.js";
 import type { EngineContext as ExtensionCommandContext } from "../host.js";
+import { syncSessionsSelected } from "../policy/directory.js";
+import { sameLocalFields } from "../policy/local-fields.js";
+import { requireLegacyTransferPolicy } from "../policy/selection.js";
 import { loadConfig, syncCheckConfigFingerprint } from "../settings/config.js";
+import { overlayLocalFields, portableSnapshot } from "../snapshot/local-fields.js";
+import { validatePortableSnapshot } from "../snapshot/portable-snapshot.js";
 import {
   effectiveSessionRoot,
   requireStableMergeSessionRoot,
@@ -28,12 +33,6 @@ import {
   reviewSelectedDeletions,
 } from "../sync/apply-review.js";
 import { confirmFieldMigration } from "../sync/field-migration.js";
-import {
-  overlayLocalFields,
-  portableSnapshot,
-  sameLocalFields,
-  validatePortableSnapshot,
-} from "../sync/local-fields.js";
 import { requireNoMergeJournal, retireMergeJournal } from "../sync/merge-journal.js";
 import { publishWithReceipt, requireNoPendingPublication } from "../sync/publication-recovery.js";
 import { readSnapshotForHead, sameRemoteHead, snapshotForUpload } from "../sync/remote-snapshot.js";
@@ -46,7 +45,6 @@ import {
   maybeReload,
   protectedSessionPaths,
 } from "../sync/sync-local.js";
-import { requireLegacyTransferPolicy, syncSessionsSelected } from "../sync/sync-policy.js";
 import { acceptedSelection, fileHashMap, sameHashes } from "../sync/sync-state.js";
 import {
   checkLiveProtection,

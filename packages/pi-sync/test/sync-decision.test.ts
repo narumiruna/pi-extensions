@@ -10,6 +10,7 @@ import { createMockContext } from "../../../test/support.js";
 import { expectedRemoteHead } from "../src/backends/sync-backend.js";
 import { handleCommand } from "../src/commands/command-handler.js";
 import type { CommandOptions } from "../src/commands/command-types.js";
+import { RemoteSelectionMismatchError } from "../src/engine/sync/remote-selection-mismatch.js";
 import { inspectSync } from "../src/engine/sync/sync-inspection.js";
 import { pull, push, status, syncBoth } from "../src/engine/sync/sync-operations.js";
 import { loadConfig } from "../src/settings/config.js";
@@ -19,7 +20,6 @@ import { statePathForConfig, writeStateForConfig } from "../src/state/sync-state
 import { createStartupCheck } from "../src/sync/startup-check.js";
 import { SyncDecisionRequiredError } from "../src/sync/sync-decision.js";
 import { createSyncLoaders } from "../src/sync/sync-loaders.js";
-import { RemoteSelectionMismatchError } from "../src/sync/sync-policy.js";
 import { classifyObservation, createSyncAttentionController } from "../src/ui/sync-attention.js";
 import { snapshot, v3S3Settings, withTempHome } from "./helpers.js";
 import { MemorySyncBackend } from "./memory-sync-backend.js";

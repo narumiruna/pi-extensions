@@ -4,10 +4,10 @@ import {
   compileSyncPolicyTraversal,
   MAX_AGENT_DIRECTORY_ENTRIES,
   MAX_AGENT_DIRECTORY_FILES,
-  type SyncSelectionConfig,
-} from "../sync/sync-policy.js";
+} from "../policy/directory.js";
+import type { SyncSelectionConfig } from "../policy/include.js";
+import { MAX_AGENT_DIRECTORY_BYTES } from "../policy/snapshot-bounds.js";
 import { type AgentDirectoryScanOptions, scanAgentDirectoryInventory } from "./snapshot.js";
-import { MAX_AGENT_DIRECTORY_BYTES } from "./snapshot-bounds.js";
 import type { AgentDirectoryInventory, SnapshotApplyPlan } from "./snapshot-types.js";
 
 export async function recheckAgentDirectoryBudget(

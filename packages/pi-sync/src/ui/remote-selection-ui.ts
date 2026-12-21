@@ -2,22 +2,18 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { defineMenu, runMenu } from "@narumitw/pi-tui-kit";
 import { createSyncBackend, type SyncBackendFactory } from "../backends/backend-factory.js";
 import type { RemoteHead, SyncBackend } from "../backends/sync-backend.js";
+import { syncDirectoryPolicyKey } from "../engine/policy/directory.js";
+import { sameSyncExclude } from "../engine/policy/exclude.js";
+import { compareSyncInclude, sameSyncInclude } from "../engine/policy/include.js";
+import { inspectRemoteSelection, type RemoteSelectionState } from "../engine/policy/selection.js";
+import type { RemoteSelectionDecision } from "../engine/sync/remote-selection-mismatch.js";
 import { loadConfig, syncCheckConfigFingerprint, syncConfigReviewFingerprint } from "../settings/config.js";
 import { SyncSetupReviewChangedError, updateSyncSetup } from "../settings/settings-management.js";
 import type { AnySyncConfig } from "../settings/settings-types.js";
-import { sameSyncExclude } from "../sync/exclude-policy.js";
 import { readSnapshotForHead } from "../sync/remote-snapshot.js";
 import { throwIfAborted } from "../sync/signals.js";
 import { errorMessage } from "../sync/sync-errors.js";
 import { captureMutationOwner } from "../sync/sync-local.js";
-import {
-  compareSyncInclude,
-  inspectRemoteSelection,
-  type RemoteSelectionDecision,
-  type RemoteSelectionState,
-  sameSyncInclude,
-  syncDirectoryPolicyKey,
-} from "../sync/sync-policy.js";
 import {
   type RunRoute,
   type RunRouteResult,

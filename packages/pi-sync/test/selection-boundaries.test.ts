@@ -4,6 +4,9 @@ import path from "node:path";
 import { gzipSync } from "node:zlib";
 import { test } from "vitest";
 import { createMockContext } from "../../../test/support.js";
+import { configuredSnapshotPathMatcher } from "../src/engine/policy/directory.js";
+import { BUILT_IN_SYNC_ROOTS, normalizeSyncInclude } from "../src/engine/policy/include.js";
+import { inspectRemoteSelection, sameSnapshotSelection, selectionForSnapshot } from "../src/engine/policy/selection.js";
 import { fileHashMap, stateHashMapForConfig } from "../src/engine/sync/sync-state.js";
 import { loadConfig } from "../src/settings/config.js";
 import { localConfigPath } from "../src/settings/config-file.js";
@@ -12,14 +15,6 @@ import { preflightSnapshotApply } from "../src/snapshot/snapshot-apply.js";
 import { decodeSnapshot } from "../src/snapshot/snapshot-codec.js";
 import { readStateForConfig } from "../src/state/sync-state-store.js";
 import { pull, push, rollback } from "../src/sync/sync-mutations.js";
-import {
-  BUILT_IN_SYNC_ROOTS,
-  configuredSnapshotPathMatcher,
-  inspectRemoteSelection,
-  normalizeSyncInclude,
-  sameSnapshotSelection,
-  selectionForSnapshot,
-} from "../src/sync/sync-policy.js";
 import { snapshot, v3S3Settings, withTempHome } from "./helpers.js";
 import { MemorySyncBackend } from "./memory-sync-backend.js";
 import { mergeOptions as options } from "./merge-options.js";

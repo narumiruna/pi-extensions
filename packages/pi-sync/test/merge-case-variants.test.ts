@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { withFileMutationQueue } from "@earendil-works/pi-coding-agent";
 import { test, vi } from "vitest";
+import { BUILT_IN_SYNC_ROOTS } from "../src/engine/policy/include.js";
 import { createSnapshot } from "../src/snapshot/snapshot.js";
 import { readStateForConfig, syncStateFingerprint } from "../src/state/sync-state-store.js";
 import { applyMergedSnapshot, preflightMergedTargets } from "../src/sync/merge-apply.js";
@@ -13,7 +14,6 @@ import {
   writeMergeJournal,
 } from "../src/sync/merge-journal.js";
 import { syncBoth } from "../src/sync/sync-mutations.js";
-import { BUILT_IN_SYNC_ROOTS } from "../src/sync/sync-policy.js";
 import { snapshot, withTempHome } from "./helpers.js";
 import { startupSyncOptions } from "./merge-options.js";
 import { createMergeFixture, mergeOptions } from "./merged-sync-fixture.js";

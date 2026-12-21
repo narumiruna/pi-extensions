@@ -231,6 +231,7 @@ test("file planner rejects duplicate paths, damaged hashes and noncanonical base
   assert.throws(() => planFileMerge({ ...input, local: [left, left] }), /Duplicate merge path/);
   assert.throws(() => planFileMerge({ ...input, local: [{ ...left, sha256: ancestor.sha256 }] }), /checksum/);
   assert.throws(() => planFileMerge({ ...input, local: [{ ...left, contentBase64: "@@@@" }] }), /content/);
+  assert.throws(() => planFileMerge({ ...input, local: [{ ...file("a"), contentBase64: "YR==" }] }), /content/);
   assert.throws(() => planFileMerge({ ...input, local: [], baseline: { "AGENTS.md": "bad" } }), /baseline hash/);
 });
 

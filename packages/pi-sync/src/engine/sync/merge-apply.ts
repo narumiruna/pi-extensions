@@ -8,6 +8,13 @@ import {
   withSessionWriteProtection,
 } from "../host.js";
 import { isPathInside } from "../paths.js";
+import { configuredSnapshotPathMatcher } from "../policy/directory.js";
+import { mergePathIdentity } from "../policy/path-identity.js";
+import {
+  assertAgentDirectorySnapshotBound,
+  MAX_AGENT_DIRECTORY_BYTES,
+  snapshotBase64Size,
+} from "../policy/snapshot-bounds.js";
 import { agentDir } from "../snapshot/session-paths.js";
 import {
   agentDirectoryConfiguredSessionDir,
@@ -17,7 +24,6 @@ import {
   snapshotTarget,
 } from "../snapshot/snapshot.js";
 import { preflightSnapshotApply, preflightSnapshotMutations } from "../snapshot/snapshot-apply.js";
-import { assertAgentDirectorySnapshotBound, MAX_AGENT_DIRECTORY_BYTES } from "../snapshot/snapshot-bounds.js";
 import {
   assertProjectedAgentDirectoryBudget,
   recheckAgentDirectoryBudget,
@@ -25,13 +31,10 @@ import {
 import { assertUnexcludedTargets } from "../snapshot/snapshot-exclude-safety.js";
 import { assertCanonicalMutationTargets, createMutationParents } from "../snapshot/snapshot-mutation-queues.js";
 import { sessionStorageRoot } from "../snapshot/snapshot-paths.js";
-import { snapshotBase64Size } from "../snapshot/snapshot-payload.js";
 import type { Snapshot, SnapshotOptions } from "../snapshot/snapshot-types.js";
 import { syncDirectory } from "../state/json-file.js";
 import { syncMutationParents } from "../state/mutation-directory-sync.js";
 import { ContinuousError } from "./continuous-errors.js";
-import { mergePathIdentity } from "./file-merge-planner.js";
-import { configuredSnapshotPathMatcher } from "./sync-policy.js";
 import { fileHashMap } from "./sync-state.js";
 
 export async function preflightMergedTargets(
