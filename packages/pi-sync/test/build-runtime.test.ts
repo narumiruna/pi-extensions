@@ -379,6 +379,9 @@ test("source boundary audit rejects backend UI imports and static cycles", () =>
 });
 
 function assertImport(file: string, target: string) {
+  if (/^src\/(?:engine\/)?backends\//u.test(file)) {
+    assert.equal(/^src\/(?:engine\/)?ui\//u.test(target), false, `${file} imports UI: ${target}`);
+  }
   if (file.startsWith("src/engine/")) {
     assert.ok(!target.startsWith("src/runtime/"), `${file} depends on runtime: ${target}`);
   }
@@ -422,9 +425,6 @@ function assertImport(file: string, target: string) {
       target.startsWith("src/engine/planning/") || target.startsWith("src/engine/policy/"),
       `${file} imports non-decision code: ${target}`,
     );
-  }
-  if (/^src\/(?:engine\/)?backends\//u.test(file)) {
-    assert.equal(/^src\/(?:engine\/)?ui\//u.test(target), false, `${file} imports UI: ${target}`);
   }
 }
 
