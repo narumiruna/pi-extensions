@@ -236,25 +236,29 @@ Empty private group directories may remain to avoid cross-process startup races.
 
 ## 🧩 Maintaining Pi Fleet
 
-The menu and tools use the same operations. `src/fleet-controller.ts` connects Pi events to a session. `src/bootstrap.ts` supplies the implementations of the interfaces in `src/ports/`. The application and domain modules do not import the Pi SDK, the UI, or terminal and socket implementations.
+Start in the directory for the part of Fleet you need to change. Paths below are relative to `src/`.
 
-| Owner | Responsibility |
+| Directory | Where to look |
 | --- | --- |
-| `SessionScope` | Cancel operations when a session ends and wait for cleanup. |
-| `GroupMembership` | Serialize group changes, stop the transport, and release the group secret. Only the launch that created an unused group can roll it back. |
-| `ChildRegistry` | Track pending and ready children. Transfer control only on a same-session reload. |
-| `LaunchOperation` | Prepare and remove the temporary launcher. Distinguish an unsubmitted command from a possible partial launch. |
-| `MessagingService` | Send messages, deliver incoming turns, and report when the session is idle. |
-| `FleetTransport` | Coordinate the socket server, client, and peer discovery. Use `src/protocol.ts` for wire data and validation. |
+| `sessions/` | `controller.ts` connects Pi events to the current session. `SessionScope` cancels operations and waits for cleanup. See `reload-handoff.ts` for transfers within the same session. |
+| `children/` | `LaunchOperation` in `launch.ts` manages the temporary launcher and distinguishes an unsubmitted command from a possible partial launch. See `readiness.ts` for the wait and `registry.ts` for pending and ready children. |
+| `groups/` | `GroupMembership` in `membership.ts` serializes group changes and checks which direct children you can shut down. It stops the transport and releases the group secret on leave. Only the launch that created an unused group can roll it back. |
+| `messages/` | `MessagingService` in `delivery.ts` sends and receives messages and reports when the session is idle. `renderer.ts` controls how Pi displays messages. |
+| `terminals/` | `registry.ts` declares backend capabilities and detection priority. `factory.ts` loads the adapters on first use. |
+| `peers/` | `FleetTransport` in `transport.ts` coordinates the socket server, client, and peer discovery. Use `protocol/index.ts` for wire data, invites, and validation. |
+| `pi/` | `register.ts` registers the extension. The menu and tools share the operations assembled in `create-session.ts`. See `settings.ts` for preferences. |
+| `diagnostics/` | `log-fields.ts` defines what Fleet can record. `debug-log.ts` writes the log. |
+
+Keep interfaces near the code they describe. For example, session operations can use `pi/host-types.ts` but must not import the Pi SDK implementation in `pi/host.ts`.
 
 To add a built-in backend that uses an existing launch mode:
 
-1. Declare the ID, detection priority, and capabilities in `src/terminal.ts`. Keep the declaration free of adapter imports.
-2. Implement the terminal port and launch error in `src/terminals/<id>.ts`. Register both in `src/launch-runtime.ts`, which loads on first use.
+1. Declare the ID, detection priority, and capabilities in `src/terminals/registry.ts`. Keep the declaration free of adapter imports.
+2. Implement the terminal port and launch error in `src/terminals/<id>.ts`. Register both in `src/terminals/factory.ts`, which loads on the first launch or diagnostic check.
 3. Add adapter tests and update the registry cases in `test/terminal.test.ts`. Do not add backend branches to the controller, menu, tools, or protocol.
 
 From the repository root, run `npm run check --workspace @narumitw/pi-fleet` and `npx vitest run packages/pi-fleet/test`.
-The tests check import direction, cycles, and backend isolation. The build rejects adapters or the menu in the initial load.
+When you add a source file, assign its role in `test/architecture.test.ts`. The test derives adapter roles from the terminal registry. It checks import direction, cycles, and backend isolation. The build rejects adapters or the menu in the initial load.
 
 ## 🔎 Keywords
 

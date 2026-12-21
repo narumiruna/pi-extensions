@@ -11,9 +11,9 @@ import {
   FLEET_PROTOCOL_VERSION,
   type FleetGroup,
   type FleetMessage,
-} from "../src/protocol.js";
-import { createEndpointPaths, MAX_MANIFEST_BYTES, publishManifest } from "../src/runtime-directory.js";
-import { FleetTransport } from "../src/transport.js";
+} from "../src/peers/protocol/index.js";
+import { createEndpointPaths, MAX_MANIFEST_BYTES, publishManifest } from "../src/peers/runtime-directory.js";
+import { FleetTransport } from "../src/peers/transport.js";
 
 const posixTest = process.platform === "win32" ? test.skip : test;
 

@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
-import { FleetController, type FleetControllerDependencies } from "../src/fleet-controller.js";
-import { createGroup, type FleetMessage, type FleetPeerDescription, formatInvite } from "../src/protocol.js";
-import type { FleetDeliveryAck, FleetTransportOptions } from "../src/transport.js";
+import {
+  createGroup,
+  type FleetMessage,
+  type FleetPeerDescription,
+  formatInvite,
+} from "../src/peers/protocol/index.js";
+import type { FleetDeliveryAck, FleetTransportOptions } from "../src/peers/transport.js";
+import { FleetController, type FleetControllerDependencies } from "../src/sessions/controller.js";
 
 class FakeTransport {
   started = false;

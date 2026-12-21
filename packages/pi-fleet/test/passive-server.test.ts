@@ -2,8 +2,13 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { Server, Socket } from "node:net";
 import { test, vi } from "vitest";
-import { createGroup, DEFAULT_MESSAGE_TTL_MS, FLEET_PROTOCOL_VERSION, type FleetMessage } from "../src/protocol.js";
-import { FleetTransport } from "../src/transport.js";
+import {
+  createGroup,
+  DEFAULT_MESSAGE_TTL_MS,
+  FLEET_PROTOCOL_VERSION,
+  type FleetMessage,
+} from "../src/peers/protocol/index.js";
+import { FleetTransport } from "../src/peers/transport.js";
 
 const posixTest = process.platform === "win32" ? test.skip : test;
 

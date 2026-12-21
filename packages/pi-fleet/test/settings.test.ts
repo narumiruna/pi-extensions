@@ -10,7 +10,7 @@ import {
   DEFAULT_FLEET_SETTINGS,
   loadFleetSettings,
   normalizeFleetSettingsDocument,
-} from "../src/settings.js";
+} from "../src/pi/settings.js";
 
 function temporarySettings(t: TestContext) {
   const directory = mkdtempSync(path.join(os.tmpdir(), "pi-fleet-settings-"));

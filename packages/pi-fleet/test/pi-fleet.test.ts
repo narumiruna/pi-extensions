@@ -3,11 +3,11 @@ import { chmodSync, writeFileSync } from "node:fs";
 import type { EditorHandoff } from "@narumitw/pi-tui-kit";
 import { test, vi } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
-import { FleetController, type FleetControllerDependencies } from "../src/fleet-controller.js";
-import { createPiFleetExtension } from "../src/pi-fleet.js";
-import { createGroup, formatInvite } from "../src/protocol.js";
-import { DEFAULT_FLEET_SETTINGS, type FleetSettingsRuntime, type FleetSettingsState } from "../src/settings.js";
-import type { FleetTerminal, FleetTerminalPort, TerminalPort } from "../src/terminal.js";
+import { createGroup, formatInvite } from "../src/peers/protocol/index.js";
+import { createPiFleetExtension } from "../src/pi/register.js";
+import { DEFAULT_FLEET_SETTINGS, type FleetSettingsRuntime, type FleetSettingsState } from "../src/pi/settings.js";
+import { FleetController, type FleetControllerDependencies } from "../src/sessions/controller.js";
+import type { FleetTerminal, FleetTerminalPort, TerminalPort } from "../src/terminals/registry.js";
 import { fleetDebugFixture } from "./debug-fixture.js";
 
 function diagnosticTerminal(assertAvailable: FleetTerminalPort["assertAvailable"]): FleetTerminalPort {

@@ -5,7 +5,7 @@ import {
   TerminalLaunchError,
   type TerminalSplitDirection,
   terminalCheckError,
-} from "../terminal.js";
+} from "./registry.js";
 
 interface RexCommandResult {
   stdout: string;

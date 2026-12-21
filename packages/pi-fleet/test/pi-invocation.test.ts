@@ -5,8 +5,8 @@ import { homedir } from "node:os";
 import { join, relative } from "node:path";
 import { CONFIG_DIR_NAME } from "@earendil-works/pi-coding-agent";
 import { test } from "vitest";
-import { createPiLauncher } from "../src/launcher.js";
-import { PiInvocationError, resolvePiInvocation } from "../src/pi-invocation.js";
+import { createPiLauncher } from "../src/children/launcher.js";
+import { PiInvocationError, resolvePiInvocation } from "../src/children/pi-invocation.js";
 
 async function fixture(run: (root: string) => Promise<void>): Promise<void> {
   const root = await mkdtemp("/tmp/pi-fleet-invocation-test-");

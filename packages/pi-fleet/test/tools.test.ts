@@ -3,9 +3,9 @@ import type { TSchema } from "typebox";
 import { Value } from "typebox/value";
 import { test } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
-import type { FleetSnapshot, SpawnSessionResult } from "../src/fleet-controller.js";
-import type { FleetDeliveryAck } from "../src/ports/transport.js";
-import { type FleetToolController, registerFleetDebugTool, registerFleetTools } from "../src/tools.js";
+import type { FleetDeliveryAck } from "../src/peers/connection-types.js";
+import { type FleetToolController, registerFleetDebugTool, registerFleetTools } from "../src/pi/tools.js";
+import type { FleetSnapshot, SpawnSessionResult } from "../src/sessions/controller.js";
 
 type RegisteredTool = {
   name: string;

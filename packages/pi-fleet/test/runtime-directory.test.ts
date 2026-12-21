@@ -3,7 +3,7 @@ import { lstat, mkdir, mkdtemp, readFile, rename, rm, stat, symlink, writeFile }
 import { createServer, type Server } from "node:net";
 import { dirname, join } from "node:path";
 import { test } from "vitest";
-import { createGroup, createSignedEndpointManifest } from "../src/protocol.js";
+import { createGroup, createSignedEndpointManifest } from "../src/peers/protocol/index.js";
 import {
   cleanupStaleRuntimeEntries,
   createEndpointPaths,
@@ -11,7 +11,7 @@ import {
   ensureGroupRuntimeDirectory,
   ORPHAN_GRACE_MS,
   publishManifest,
-} from "../src/runtime-directory.js";
+} from "../src/peers/runtime-directory.js";
 
 const posixTest = process.platform === "win32" ? test.skip : test;
 

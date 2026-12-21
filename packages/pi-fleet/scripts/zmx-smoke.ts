@@ -5,12 +5,17 @@ import { lstat, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs
 import { isAbsolute, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
-import { launchEnvelopeEnvironment } from "../src/launch-envelope.js";
-import { createPiLauncher, type PiLauncher } from "../src/launcher.js";
-import { createGroup, DEFAULT_MESSAGE_TTL_MS, FLEET_PROTOCOL_VERSION, formatInvite } from "../src/protocol.js";
-import { zmxAttachCommand } from "../src/terminal.js";
+import { launchEnvelopeEnvironment } from "../src/children/envelope.js";
+import { createPiLauncher, type PiLauncher } from "../src/children/launcher.js";
+import {
+  createGroup,
+  DEFAULT_MESSAGE_TTL_MS,
+  FLEET_PROTOCOL_VERSION,
+  formatInvite,
+} from "../src/peers/protocol/index.js";
+import { FleetTransport } from "../src/peers/transport.js";
+import { zmxAttachCommand } from "../src/terminals/registry.js";
 import { ZmxAdapter } from "../src/terminals/zmx.js";
-import { FleetTransport } from "../src/transport.js";
 
 const exec = promisify(execFile);
 

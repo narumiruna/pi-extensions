@@ -2,8 +2,8 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "vitest";
-import { FLEET_LOG_FILENAME } from "../src/debug-log.js";
-import { createFleetSettingsRuntime, FLEET_SETTINGS_FILE } from "../src/settings.js";
+import { FLEET_LOG_FILENAME } from "../src/diagnostics/debug-log.js";
+import { createFleetSettingsRuntime, FLEET_SETTINGS_FILE } from "../src/pi/settings.js";
 
 export function fleetDebugFixture(context: TestContext) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "pi-fleet-debug-")));

@@ -1,4 +1,4 @@
-import { TerminalLaunchError, type TerminalSplitDirection, terminalCheckError } from "../terminal.js";
+import { TerminalLaunchError, type TerminalSplitDirection, terminalCheckError } from "./registry.js";
 
 export type GhosttySplitDirection = TerminalSplitDirection;
 

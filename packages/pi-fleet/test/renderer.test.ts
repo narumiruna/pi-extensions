@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { keyText } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { test } from "vitest";
-import { FLEET_MESSAGE_TYPE, renderFleetMessage } from "../src/renderer.js";
+import { FLEET_MESSAGE_TYPE, renderFleetMessage } from "../src/messages/renderer.js";
 
 const theme = {
   fg: (_color: string, text: string) => text,

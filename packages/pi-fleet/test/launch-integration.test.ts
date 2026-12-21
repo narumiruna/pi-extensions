@@ -9,12 +9,12 @@ import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
 import { test } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
-import { FleetController, type FleetControllerDependencies } from "../src/fleet-controller.js";
-import { createPiLauncher } from "../src/launcher.js";
-import type { FleetMessage } from "../src/protocol.js";
-import { MAX_UNIX_SOCKET_PATH_BYTES } from "../src/runtime-directory.js";
+import { createPiLauncher } from "../src/children/launcher.js";
+import type { FleetMessage } from "../src/peers/protocol/index.js";
+import { MAX_UNIX_SOCKET_PATH_BYTES } from "../src/peers/runtime-directory.js";
+import { FleetTransport } from "../src/peers/transport.js";
+import { FleetController, type FleetControllerDependencies } from "../src/sessions/controller.js";
 import { ZmxAdapter } from "../src/terminals/zmx.js";
-import { FleetTransport } from "../src/transport.js";
 
 const posixTest = process.platform === "win32" ? test.skip : test;
 

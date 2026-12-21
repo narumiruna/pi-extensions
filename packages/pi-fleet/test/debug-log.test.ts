@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { test, vi } from "vitest";
-import { createFleetDebugLog, FLEET_LOG_FILENAME } from "../src/debug-log.js";
+import { createFleetDebugLog, FLEET_LOG_FILENAME } from "../src/diagnostics/debug-log.js";
 import { fleetDebugFixture } from "./debug-fixture.js";
 
 vi.mock("node:fs", async (importOriginal) => {

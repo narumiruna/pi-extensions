@@ -7,16 +7,16 @@ import { test, vi } from "vitest";
 import { withGeneratedRuntime } from "../../../test/generated-runtime-fixture.js";
 import { registerRuntimeBuilderContract } from "../../../test/runtime-builder-contract.js";
 import { createMockContext } from "../../../test/support.js";
-import { FLEET_TERMINALS } from "../src/terminal.js";
+import { FLEET_TERMINALS } from "../src/terminals/registry.js";
 
 const { packageRoot, loadBuilder } = registerRuntimeBuilderContract({
   packageId: "pi-fleet",
   forbiddenEagerInputs: [
     ...FLEET_TERMINALS.map((id) => `src/terminals/${id}.ts`),
-    "src/launch-runtime.ts",
-    "src/launcher.ts",
-    "src/menu.ts",
-    "src/pi-invocation.ts",
+    "src/terminals/factory.ts",
+    "src/children/launcher.ts",
+    "src/children/pi-invocation.ts",
+    "src/pi/menu.ts",
   ],
   forbiddenEagerExternals: ["@narumitw/pi-tui-kit"],
 });
