@@ -3,10 +3,10 @@ import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { createRpcHarness, createTuiHarness } from "@narumitw/pi-tui-kit/testing";
 import { test } from "vitest";
 import { createMockContext } from "../../../test/support.js";
-import type { SpawnSessionInput } from "../src/fleet-controller.js";
-import { createTerminalLaunchError } from "../src/launch-runtime.js";
-import { createFleetMenu, type FleetMenuSource, type FleetMenuState, showFleetMenu } from "../src/menu.js";
-import { DEFAULT_FLEET_SETTINGS, type FleetSettingsPatch, type FleetSettingsState } from "../src/settings.js";
+import { createFleetMenu, type FleetMenuSource, type FleetMenuState, showFleetMenu } from "../src/pi/menu.js";
+import { DEFAULT_FLEET_SETTINGS, type FleetSettingsPatch, type FleetSettingsState } from "../src/pi/settings.js";
+import type { SpawnSessionInput } from "../src/sessions/controller.js";
+import { createTerminalLaunchError } from "../src/terminals/factory.js";
 
 const defaultSettings: FleetSettingsState = {
   settings: { ...DEFAULT_FLEET_SETTINGS },

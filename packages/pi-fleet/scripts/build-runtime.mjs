@@ -14,12 +14,11 @@ export const { buildRuntime, validateEagerGraph, validateGeneratedFiles, publish
   ].join("\n"),
   forbiddenEagerInputs: [
     ...readdirSync(new URL("../src/terminals/", import.meta.url))
-      .filter((name) => name.endsWith(".ts"))
+      .filter((name) => name.endsWith(".ts") && name !== "registry.ts")
       .map((name) => `src/terminals/${name}`),
-    "src/launch-runtime.ts",
-    "src/launcher.ts",
-    "src/menu.ts",
-    "src/pi-invocation.ts",
+    "src/children/launcher.ts",
+    "src/children/pi-invocation.ts",
+    "src/pi/menu.ts",
   ],
   forbiddenEagerExternals: ["@narumitw/pi-tui-kit"],
 });

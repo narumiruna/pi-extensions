@@ -2,15 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test, vi } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
-import {
-  FleetController,
-  type FleetControllerDependencies,
-  type FleetTerminal,
-  type FleetTerminalPort,
-  type FleetTransportPort,
-  type SpawnSessionInput,
-} from "../src/fleet-controller.js";
-import type { FleetMessage, FleetPeerDescription } from "../src/protocol.js";
+import type { FleetMessage, FleetPeerDescription } from "../src/peers/protocol/index.js";
+import type { FleetDeliveryAck, FleetSendAuthorization, FleetTransportOptions } from "../src/peers/transport.js";
 import {
   createInMemoryFleetSettingsRuntime,
   DEFAULT_FLEET_SETTINGS,
@@ -18,13 +11,20 @@ import {
   type FleetSettingsPatch,
   type FleetSettingsRuntime,
   type FleetSettingsState,
-} from "../src/settings.js";
-import { type DetachedTerminalPort, terminalCheckError } from "../src/terminal.js";
+} from "../src/pi/settings.js";
+import {
+  FleetController,
+  type FleetControllerDependencies,
+  type FleetTerminal,
+  type FleetTerminalPort,
+  type FleetTransportPort,
+  type SpawnSessionInput,
+} from "../src/sessions/controller.js";
+import { type DetachedTerminalPort, terminalCheckError } from "../src/terminals/registry.js";
 import { RexLaunchError } from "../src/terminals/rex.js";
 import { TmuxLaunchError } from "../src/terminals/tmux.js";
 import { ZellijLaunchError } from "../src/terminals/zellij.js";
 import { ZmxLaunchError } from "../src/terminals/zmx.js";
-import type { FleetDeliveryAck, FleetSendAuthorization, FleetTransportOptions } from "../src/transport.js";
 import { fleetDebugFixture } from "./debug-fixture.js";
 
 const zmxId = "pifleet-0123456789abcdef01234567";
@@ -948,11 +948,11 @@ test.each(["cancel", "replace", "reject"] as const)(
     const entered = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
     const loadError = new Error("fixture launch runtime failed to load");
-    vi.doMock("../src/launch-runtime.js", async (importOriginal) => {
+    vi.doMock("../src/terminals/factory.js", async (importOriginal) => {
       entered.resolve();
       await release.promise;
       if (outcome === "reject") throw loadError;
-      return importOriginal<typeof import("../src/launch-runtime.js")>();
+      return importOriginal<typeof import("../src/terminals/factory.js")>();
     });
     let activeContext = original.ctx;
     try {
@@ -981,7 +981,7 @@ test.each(["cancel", "replace", "reject"] as const)(
       assert.equal((await controller.snapshot()).connected, false);
     } finally {
       release.resolve();
-      vi.doUnmock("../src/launch-runtime.js");
+      vi.doUnmock("../src/terminals/factory.js");
       await controller.sessionShutdown({ reason: "quit" }, activeContext);
     }
   },

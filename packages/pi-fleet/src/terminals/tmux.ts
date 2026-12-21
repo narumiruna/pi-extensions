@@ -4,7 +4,7 @@ import {
   type TerminalSplitDirection,
   TMUX_PANE_ID,
   terminalCheckError,
-} from "../terminal.js";
+} from "./registry.js";
 
 export interface TmuxCommandResult {
   stdout: string;

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import { consumeLaunchEnvelope } from "../src/launch-envelope.js";
-import { createGroup, formatInvite } from "../src/protocol.js";
+import { consumeLaunchEnvelope } from "../src/children/envelope.js";
+import { createGroup, formatInvite } from "../src/peers/protocol/index.js";
 
 function baseEnvironment(): NodeJS.ProcessEnv {
   return {

@@ -1,4 +1,4 @@
-import { TerminalLaunchError, type TerminalSplitDirection, terminalCheckError, ZELLIJ_PANE_ID } from "../terminal.js";
+import { TerminalLaunchError, type TerminalSplitDirection, terminalCheckError, ZELLIJ_PANE_ID } from "./registry.js";
 
 export interface ZellijCommandResult {
   stdout: string;

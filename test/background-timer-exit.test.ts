@@ -67,8 +67,8 @@ if (kind === "starship") {
   owned = timers[beforeStart];
   await waiting;
 } else if (kind === "fleet") {
-  const { createGroup, FLEET_PROTOCOL_VERSION } = await load("packages/pi-fleet/src/protocol.js");
-  const { FleetTransport } = await load("packages/pi-fleet/src/transport.js");
+  const { createGroup, FLEET_PROTOCOL_VERSION } = await load("packages/pi-fleet/src/peers/protocol/index.js");
+  const { FleetTransport } = await load("packages/pi-fleet/src/peers/transport.js");
   const transport = new FleetTransport({
     group: createGroup(Buffer.alloc(32, 24)),
     baseDirectory: agentDir,

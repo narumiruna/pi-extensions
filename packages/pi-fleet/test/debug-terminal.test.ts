@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test, vi } from "vitest";
-import { diagnoseTerminal } from "../src/launch-runtime.js";
+import { diagnoseTerminal } from "../src/terminals/factory.js";
 import { RexAdapter } from "../src/terminals/rex.js";
 import { TmuxAdapter } from "../src/terminals/tmux.js";
 

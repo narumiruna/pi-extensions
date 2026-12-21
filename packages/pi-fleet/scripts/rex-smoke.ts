@@ -6,18 +6,18 @@ import { lstat, mkdir, mkdtemp, readdir, realpath, rm } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { launchEnvelopeEnvironment } from "../src/launch-envelope.js";
-import { createPiLauncher, type PiLauncher } from "../src/launcher.js";
+import { launchEnvelopeEnvironment } from "../src/children/envelope.js";
+import { createPiLauncher, type PiLauncher } from "../src/children/launcher.js";
 import {
   createGroup,
   DEFAULT_MESSAGE_TTL_MS,
   FLEET_PROTOCOL_VERSION,
   type FleetMessage,
   formatInvite,
-} from "../src/protocol.js";
-import { REX_BLOCK_ID } from "../src/terminal.js";
+} from "../src/peers/protocol/index.js";
+import { FleetTransport } from "../src/peers/transport.js";
+import { REX_BLOCK_ID } from "../src/terminals/registry.js";
 import { RexAdapter } from "../src/terminals/rex.js";
-import { FleetTransport } from "../src/transport.js";
 
 const coordinateMode = process.argv[2] === "--coordinate";
 try {

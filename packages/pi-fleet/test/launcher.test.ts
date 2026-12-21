@@ -4,7 +4,7 @@ import { access, mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { test } from "vitest";
-import { createPiLauncher } from "../src/launcher.js";
+import { createPiLauncher } from "../src/children/launcher.js";
 
 const execFileAsync = promisify(execFile);
 

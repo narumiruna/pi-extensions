@@ -1,7 +1,7 @@
 import { createInterface } from "node:readline";
-import { consumeLaunchEnvelope, FLEET_LAUNCH_ENV_KEYS } from "../src/launch-envelope.js";
-import { DEFAULT_MESSAGE_TTL_MS, FLEET_PROTOCOL_VERSION, parseInvite } from "../src/protocol.js";
-import { FleetTransport } from "../src/transport.js";
+import { consumeLaunchEnvelope, FLEET_LAUNCH_ENV_KEYS } from "../src/children/envelope.js";
+import { DEFAULT_MESSAGE_TTL_MS, FLEET_PROTOCOL_VERSION, parseInvite } from "../src/peers/protocol/index.js";
+import { FleetTransport } from "../src/peers/transport.js";
 
 const baseDirectory = process.env.PI_FLEET_TEST_BASE;
 delete process.env.PI_FLEET_TEST_BASE;

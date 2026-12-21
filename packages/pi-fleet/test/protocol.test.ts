@@ -17,7 +17,7 @@ import {
   validateMessageTiming,
   verifySignedEndpointManifest,
   verifySignedFrame,
-} from "../src/protocol.js";
+} from "../src/peers/protocol/index.js";
 
 const NOW = 1_800_000_000_000;
 const SENDER_ENDPOINT = "1".repeat(24);

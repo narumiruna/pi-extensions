@@ -1,6 +1,6 @@
 import { createInterface } from "node:readline";
-import { FLEET_PROTOCOL_VERSION, type FleetMessage, parseInvite } from "../src/protocol.js";
-import { FleetTransport } from "../src/transport.js";
+import { FLEET_PROTOCOL_VERSION, type FleetMessage, parseInvite } from "../src/peers/protocol/index.js";
+import { FleetTransport } from "../src/peers/transport.js";
 
 const [baseDirectory, invite, sessionId] = process.argv.slice(2);
 if (!baseDirectory || !invite || !sessionId) throw new Error("fixture arguments are required");

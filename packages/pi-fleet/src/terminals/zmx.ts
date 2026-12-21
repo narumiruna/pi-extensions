@@ -6,7 +6,7 @@ import {
   terminalCheckError,
   ZMX_PREFIX,
   zmxAttachCommand,
-} from "../terminal.js";
+} from "./registry.js";
 
 interface ZmxAdapterOptions {
   execute(

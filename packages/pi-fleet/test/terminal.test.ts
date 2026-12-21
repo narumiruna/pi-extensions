@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { test } from "vitest";
-import { createTerminalLaunchError, defaultLaunchDependencies, isTerminalLaunchError } from "../src/launch-runtime.js";
+import {
+  createTerminalLaunchError,
+  defaultLaunchDependencies,
+  isTerminalLaunchError,
+} from "../src/terminals/factory.js";
+import { GhosttyAdapter, GhosttyLaunchError } from "../src/terminals/ghostty.js";
+import { HerdrAdapter, HerdrLaunchError } from "../src/terminals/herdr.js";
 import {
   FLEET_TERMINALS,
   isDetachedTerminal,
@@ -10,9 +16,7 @@ import {
   terminalDefinition,
   terminalPreferenceLabel,
   zmxAttachCommand,
-} from "../src/terminal.js";
-import { GhosttyAdapter, GhosttyLaunchError } from "../src/terminals/ghostty.js";
-import { HerdrAdapter, HerdrLaunchError } from "../src/terminals/herdr.js";
+} from "../src/terminals/registry.js";
 import { RexAdapter, RexLaunchError } from "../src/terminals/rex.js";
 import { TmuxAdapter, TmuxLaunchError } from "../src/terminals/tmux.js";
 import { ZellijAdapter, ZellijLaunchError } from "../src/terminals/zellij.js";

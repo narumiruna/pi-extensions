@@ -1,5 +1,5 @@
-import { quoteShell } from "../launcher.js";
-import { HERDR_PANE_ID, TerminalLaunchError, type TerminalSplitDirection, terminalCheckError } from "../terminal.js";
+import { quoteShell } from "../children/launcher.js";
+import { HERDR_PANE_ID, TerminalLaunchError, type TerminalSplitDirection, terminalCheckError } from "./registry.js";
 
 export interface HerdrCommandResult {
   stdout: string;

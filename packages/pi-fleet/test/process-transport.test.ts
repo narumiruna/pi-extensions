@@ -5,7 +5,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { test } from "vitest";
-import { createGroup, type FleetMessage, formatInvite } from "../src/protocol.js";
+import { createGroup, type FleetMessage, formatInvite } from "../src/peers/protocol/index.js";
 
 const posixTest = process.platform === "win32" ? test.skip : test;
 
