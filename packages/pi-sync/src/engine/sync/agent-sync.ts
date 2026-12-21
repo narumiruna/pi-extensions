@@ -1,10 +1,10 @@
 import type { CommandOptions } from "../commands/command-types.js";
 import type { EngineContext as ExtensionContext } from "../host.js";
 import { withLock } from "../state/lock.js";
+import { TransferError } from "../transfer-errors.js";
 import { setSyncStatus } from "../ui/sync-status.js";
 import { AGENT_MAX_ATTEMPTS } from "./agent-policy.js";
 import { type AgentAcceptance, AgentResolutionRequired } from "./agent-request.js";
-import { ContinuousError } from "./continuous-errors.js";
 
 export async function withAgentSyncLock<T>(
   ctx: ExtensionContext,
@@ -87,10 +87,10 @@ export async function withAgentSyncLock<T>(
         try {
           candidate = parseAgentCandidate(raw, request.evidence);
         } catch {
-          throw new ContinuousError("model", "Autonomous sync paused: invalid resolver output; evidence retained.");
+          throw new TransferError("model", "Autonomous sync paused: invalid resolver output; evidence retained.");
         }
         if (retry && candidate.results.some((row) => "refuse" in row))
-          throw new ContinuousError("model", "The model refused again. The previous refusal was retained.");
+          throw new TransferError("model", "The model refused again. The previous refusal was retained.");
         await validate();
         const previous = expectedRefusal;
         if (!previous)
@@ -132,11 +132,11 @@ export async function withAgentSyncLock<T>(
           });
         } catch (error) {
           if (!(error instanceof AgentResolutionRequired)) throw error;
-          if (retry) throw new ContinuousError("stale", "Reviewed refusal evidence changed; reopen the manager.");
+          if (retry) throw new TransferError("stale", "Reviewed refusal evidence changed; reopen the manager.");
           request = error;
         }
       }
-      throw new ContinuousError("stale", "Autonomous sync paused: content changed repeatedly; retry later.");
+      throw new TransferError("stale", "Autonomous sync paused: content changed repeatedly; retry later.");
     } finally {
       options.signal?.removeEventListener("abort", onAbort);
       if (!options.signal?.aborted) clearStatus();

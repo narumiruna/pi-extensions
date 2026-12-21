@@ -1,11 +1,11 @@
-import { SyncBackendConflictError } from "../backends/sync-backend.js";
+import { SyncBackendConflictError } from "./backends/sync-backend.js";
 
-export type ContinuousErrorKind =
+export type TransferErrorKind =
   "transient" | "contention" | "stale" | "authentication" | "storage" | "unsafe" | "model" | "budget" | "unknown";
 
-export class ContinuousError extends Error {
+export class TransferError extends Error {
   constructor(
-    readonly kind: ContinuousErrorKind,
+    readonly kind: TransferErrorKind,
     message: string,
     readonly retryAfterMs?: number,
   ) {
@@ -14,18 +14,18 @@ export class ContinuousError extends Error {
   }
 }
 
-export class TransferSizeError extends ContinuousError {
+export class TransferSizeError extends TransferError {
   constructor(message: string) {
     super("unsafe", message);
     this.name = "TransferSizeError";
   }
 }
 
-export function continuousFailure(error: unknown): { kind: ContinuousErrorKind; retry: boolean; delay?: number } {
+export function transferFailure(error: unknown): { kind: TransferErrorKind; retry: boolean; delay?: number } {
   const seen = new Set<unknown>();
   for (let current = error; current && !seen.has(current) && seen.size < 8; ) {
     seen.add(current);
-    if (current instanceof ContinuousError)
+    if (current instanceof TransferError)
       return {
         kind: current.kind,
         retry: ["transient", "contention", "stale", "budget"].includes(current.kind),

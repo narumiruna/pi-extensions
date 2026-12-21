@@ -20,13 +20,13 @@ import { pendingTransactionEntries } from "../snapshot/snapshot-transaction-dire
 import type { Snapshot } from "../snapshot/snapshot-types.js";
 import { pruneMergeBaselines } from "../state/merge-baseline-store.js";
 import { readStateForConfig, syncStateFingerprint, writeStateForConfig } from "../state/sync-state-store.js";
-import { authorizeAutomatic, requireSyncWriter } from "../sync/agent-policy.js";
 import {
   captureApplySource,
   inspectCaseCleanup,
   revalidateCaseCleanup,
   reviewSelectedDeletions,
 } from "../sync/apply-review.js";
+import { authorizeAutomatic, requireSyncWriter } from "../sync/automatic-policy.js";
 import {
   checkpointDirectionalAction,
   foregroundDirectionalAction,

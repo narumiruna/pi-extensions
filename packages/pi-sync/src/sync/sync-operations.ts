@@ -2,6 +2,7 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { CommandOptions } from "../commands/command-types.js";
 import { type EngineContext, engineHost } from "../engine/host.js";
 import { captureStartupReviewLock } from "../engine/state/lock.js";
+import { authorizeAutomatic, requireSyncWriter } from "../engine/sync/automatic-policy.js";
 import { captureMutationOwner } from "../engine/sync/mutation-owner.js";
 import { engineContext } from "../runtime/local-host.js";
 import { loadConfigForCheck } from "../settings/config.js";
@@ -9,7 +10,6 @@ import { lifecycleActions } from "../settings/lifecycle.js";
 import type { AnySyncConfig } from "../settings/settings-types.js";
 import { withLock } from "../state/lock.js";
 import { withStateDirectoryAccess } from "../state/state-directory.js";
-import { authorizeAutomatic, requireSyncWriter } from "./agent-policy.js";
 import {
   assertAutomaticRecoveryCleared,
   assertLocalRecoveryCleared,

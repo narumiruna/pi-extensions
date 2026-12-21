@@ -1,9 +1,9 @@
 import { type EngineContext, engineHost } from "../host.js";
-import type { ContinuousErrorKind } from "../sync/continuous-errors.js";
+import type { TransferErrorKind } from "../transfer-errors.js";
 
 const enabled = new WeakMap<EngineContext["sessionManager"], boolean>();
 export type SyncStatusPresentation = { activity: string; reason?: string };
-const reasons: Record<ContinuousErrorKind, string> = {
+const reasons: Record<TransferErrorKind, string> = {
   transient: "temp",
   contention: "busy",
   stale: "stale",
@@ -14,7 +14,7 @@ const reasons: Record<ContinuousErrorKind, string> = {
   budget: "limit",
   unknown: "unknown",
 };
-export function syncStatusFailureReason(kind: ContinuousErrorKind | undefined) {
+export function syncStatusFailureReason(kind: TransferErrorKind | undefined) {
   return kind && Object.hasOwn(reasons, kind) ? reasons[kind] : "unknown";
 }
 export function configureSyncStatus(ctx: EngineContext, value: boolean) {

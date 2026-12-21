@@ -1,4 +1,3 @@
-export type * from "../engine/sync/agent-policy.js";
 export {
   AGENT_INPUT_BYTES,
   AGENT_MAX_ATTEMPTS,
@@ -6,9 +5,11 @@ export {
   AGENT_MAX_UNITS,
   AGENT_OUTPUT_BYTES,
   AGENT_TIMEOUT_MS,
+} from "../engine/sync/agent-policy.js";
+export {
   AutomaticStop,
   authorizeAutomatic,
   hasSyncPeer,
   requireSyncWriter,
   startupTransferEnabled,
-} from "../engine/sync/agent-policy.js";
+} from "../engine/sync/automatic-policy.js";

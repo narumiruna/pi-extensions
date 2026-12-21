@@ -6,7 +6,7 @@ import { syncSelectionHasContent } from "../policy/include.js";
 import { loadConfig, syncCheckConfigFingerprint } from "../settings/config.js";
 import { readStateForConfig } from "../state/sync-state-store.js";
 import { initialSync } from "../transfer/initial-sync.js";
-import { authorizeAutomatic } from "./agent-policy.js";
+import { authorizeAutomatic } from "./automatic-policy.js";
 import { readMergeJournal } from "./merge-journal.js";
 import { hasPendingPublication, PENDING_PUBLICATION, verifyPendingPublication } from "./publication-recovery.js";
 import { throwIfAborted } from "./signals.js";

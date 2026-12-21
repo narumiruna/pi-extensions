@@ -1,5 +1,5 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import type { ContinuousErrorKind } from "../sync/continuous-errors.js";
+import type { TransferErrorKind } from "../engine/transfer-errors.js";
 
 const STATUS_KEY = "sync";
 
@@ -24,7 +24,7 @@ export type SyncStatusPresentation =
 type SyncStatusReason =
   "temp" | "busy" | "stale" | "auth" | "storage" | "review" | "model" | "limit" | "unknown" | "repair";
 
-const failureReasons: Record<ContinuousErrorKind, SyncStatusReason> = {
+const failureReasons: Record<TransferErrorKind, SyncStatusReason> = {
   transient: "temp",
   contention: "busy",
   stale: "stale",
@@ -36,7 +36,7 @@ const failureReasons: Record<ContinuousErrorKind, SyncStatusReason> = {
   unknown: "unknown",
 };
 
-export function syncStatusFailureReason(kind: ContinuousErrorKind | undefined): SyncStatusReason {
+export function syncStatusFailureReason(kind: TransferErrorKind | undefined): SyncStatusReason {
   return typeof kind === "string" && Object.hasOwn(failureReasons, kind) ? failureReasons[kind] : "unknown";
 }
 

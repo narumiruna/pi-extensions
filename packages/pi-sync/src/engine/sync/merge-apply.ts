@@ -34,7 +34,7 @@ import { sessionStorageRoot } from "../snapshot/snapshot-paths.js";
 import type { Snapshot, SnapshotOptions } from "../snapshot/snapshot-types.js";
 import { syncDirectory } from "../state/json-file.js";
 import { syncMutationParents } from "../state/mutation-directory-sync.js";
-import { ContinuousError } from "./continuous-errors.js";
+import { TransferError } from "../transfer-errors.js";
 import { fileHashMap } from "./sync-state.js";
 
 export async function preflightMergedTargets(
@@ -505,7 +505,7 @@ export async function applyMergedSnapshot(
           return hash !== beforeHashes[relative] && hash !== afterHashes[relative];
         })
       )
-        throw new ContinuousError(
+        throw new TransferError(
           "unsafe",
           "Cannot verify the size-limited local apply image: local files changed. Keep the merge journal and backup for review.",
         );

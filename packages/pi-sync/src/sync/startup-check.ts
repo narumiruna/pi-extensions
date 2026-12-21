@@ -1,4 +1,5 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { AutomaticStop, hasSyncPeer, startupTransferEnabled } from "../engine/sync/automatic-policy.js";
 import { loadConfigForCheck, syncCheckConfigFingerprint } from "../settings/config.js";
 import { isMissingConfigError } from "../settings/config-errors.js";
 import { lifecycleActions } from "../settings/lifecycle.js";
@@ -8,7 +9,6 @@ import { withStateDirectoryAccess } from "../state/state-directory.js";
 import { type SyncAttentionController, showStartupDeferral } from "../ui/sync-attention.js";
 import { setSyncStatus } from "../ui/sync-status.js";
 import { safeTerminalText } from "../ui/terminal-text.js";
-import { AutomaticStop, hasSyncPeer, startupTransferEnabled } from "./agent-policy.js";
 import { assertAutomaticRecoveryCleared } from "./local-recovery.js";
 import { combineSignals, throwIfAborted } from "./signals.js";
 import { createStartupTimings, type StartupTimingPublisher } from "./startup-timings.js";

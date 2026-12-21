@@ -20,7 +20,7 @@ import type { Snapshot } from "../snapshot/snapshot-types.js";
 import { pruneMergeBaselines } from "../state/merge-baseline-store.js";
 import type { SyncState } from "../state/state-types.js";
 import { readStateForConfig, syncStateFingerprint, writeStateForConfig } from "../state/sync-state-store.js";
-import { authorizeAutomatic } from "../sync/agent-policy.js";
+import { authorizeAutomatic } from "../sync/automatic-policy.js";
 import {
   checkpointDirectionalAction,
   foregroundDirectionalAction,

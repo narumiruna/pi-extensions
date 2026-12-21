@@ -13,12 +13,12 @@ import { snapshotOptionsForContext } from "../src/engine/snapshot/session-paths.
 import { createSnapshot } from "../src/engine/snapshot/snapshot.js";
 import type { Snapshot, SnapshotFile } from "../src/engine/snapshot/snapshot-types.js";
 import { readStateForConfig } from "../src/engine/state/sync-state-store.js";
-import { ContinuousError } from "../src/engine/sync/continuous-errors.js";
 import { applyMergedSnapshot, preflightMergedTargets } from "../src/engine/sync/merge-apply.js";
 import { syncErrorGuidance } from "../src/engine/sync/sync-error-guidance.js";
 import { SyncPeerError } from "../src/engine/sync/sync-errors.js";
 import { inspectSync } from "../src/engine/sync/sync-inspection.js";
 import { pull, push, rollback, syncBoth } from "../src/engine/sync/sync-mutations.js";
+import { TransferError } from "../src/engine/transfer-errors.js";
 
 const options: CommandOptions = {
   args: [],
@@ -423,7 +423,7 @@ test("oversized legacy History cannot replace local or remote content even with 
     const config = await loadSettingsConfig();
     assert.equal(config.settingsVersion, 9);
     await assert.rejects(rollback(ctx, { ...options, args: [snapshot.id], force: true }, remote.factory), (error) => {
-      assert.ok(error instanceof ContinuousError);
+      assert.ok(error instanceof TransferError);
       assert.equal(error.kind, "unsafe");
       assert.match(error.message, /^Transfer blocked by size limits\. /u);
       for (const side of ["Local", "Remote"]) {

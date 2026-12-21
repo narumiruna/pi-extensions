@@ -402,15 +402,9 @@ function assertImport(file: string, target: string) {
   if (/^src\/engine\/(?:backends|settings|state|snapshot)\//u.test(file)) {
     if (target.startsWith("src/engine/sync/")) {
       assert.ok(
-        [
-          "continuous-errors",
-          "json-document",
-          "session-merge",
-          "text-merge",
-          "signals",
-          "sync-errors",
-          "sync-error-guidance",
-        ].some((name) => target === `src/engine/sync/${name}.ts`),
+        ["json-document", "session-merge", "text-merge", "signals", "sync-errors", "sync-error-guidance"].some(
+          (name) => target === `src/engine/sync/${name}.ts`,
+        ),
         `${file} imports orchestration: ${target}`,
       );
     }

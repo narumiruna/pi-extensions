@@ -1,7 +1,8 @@
-export type * from "../engine/sync/continuous-errors.js";
 export {
   boundedRetryDelay,
-  ContinuousError,
-  continuousFailure,
   retryAfter,
-} from "../engine/sync/continuous-errors.js";
+  TransferError as ContinuousError,
+  type TransferErrorKind as ContinuousErrorKind,
+  type TransferSizeError,
+  transferFailure as continuousFailure,
+} from "../engine/transfer-errors.js";

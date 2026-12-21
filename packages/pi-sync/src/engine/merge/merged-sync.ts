@@ -26,7 +26,7 @@ import {
 } from "../snapshot/snapshot.js";
 import { hasCurrentMergeBaseline, pruneMergeBaselines, readMergeAncestors } from "../state/merge-baseline-store.js";
 import { readStateForConfig, statePathForConfig, syncStateFingerprint } from "../state/sync-state-store.js";
-import { AutomaticStop, authorizeAutomatic, requireSyncWriter } from "../sync/agent-policy.js";
+import { AutomaticStop, authorizeAutomatic, requireSyncWriter } from "../sync/automatic-policy.js";
 import { releaseConflictArtifacts } from "../sync/conflict-artifact-ownership.js";
 import {
   type CreatedConflictArtifact,
@@ -37,7 +37,6 @@ import {
 import { type ConflictResolution, resolveReviewedGroup } from "../sync/conflict-resolution.js";
 import { pruneCompletedConflicts } from "../sync/conflict-retention.js";
 import { resolveContentConflicts } from "../sync/content-conflicts.js";
-import { ContinuousError, TransferSizeError } from "../sync/continuous-errors.js";
 import { planFileMerge } from "../sync/file-merge-planner.js";
 import { acceptedState, matchesAcceptedState, writeAcceptedState } from "../sync/merge-acceptance.js";
 import { applyMergedSnapshot, preflightMergedTargets } from "../sync/merge-apply.js";
@@ -70,6 +69,7 @@ import {
   transferSizeDetails,
   transferSizeLimitsEnabled,
 } from "../sync/transfer-size-limits.js";
+import { TransferError, TransferSizeError } from "../transfer-errors.js";
 import { confirmMergeReview } from "../ui/merge-review.js";
 import { mergedSyncSummary } from "../ui/merged-sync-summary.js";
 import { safeTerminalText } from "../ui/terminal-text.js";
@@ -262,10 +262,10 @@ export async function mergeSync(
               { side: "Remote input", files: projected.files },
             ]);
           } catch {
-            throw new ContinuousError("unsafe", message);
+            throw new TransferError("unsafe", message);
           }
           if (details) throw new TransferSizeError(`${message} ${details}`);
-          throw new ContinuousError("unsafe", message);
+          throw new TransferError("unsafe", message);
         }
       }
       const remote = rawRemote
@@ -378,7 +378,7 @@ export async function mergeSync(
         );
         await validate();
         if (plan.kind !== "planned" || (plan.conflicts.length && !config.partialSync))
-          throw new ContinuousError(
+          throw new TransferError(
             "unsafe",
             "Autonomous sync paused: unsupported or refused conflict groups remain; no transfer was performed.",
           );
@@ -500,7 +500,7 @@ export async function mergeSync(
         const beforeEvidence = await timings.measure("transfer remote head", () => backend.readHead(options.signal));
         await validate();
         if (!beforeEvidence || !backend.sameRevision(beforeEvidence.revision, head.revision))
-          throw new ContinuousError(
+          throw new TransferError(
             "stale",
             "Remote changed before baseline acceptance; retry from a fresh observation.",
           );
@@ -513,7 +513,7 @@ export async function mergeSync(
           syncStateFingerprint(await timings.measure("transfer state read", () => readStateForConfig(config))) !==
             syncStateFingerprint(state)
         )
-          throw new ContinuousError(
+          throw new TransferError(
             "stale",
             "Local content or baseline changed before baseline acceptance; retry from a fresh observation.",
           );
@@ -521,7 +521,7 @@ export async function mergeSync(
         const currentHead = await timings.measure("transfer remote head", () => backend.readHead(options.signal));
         await validate();
         if (!currentHead || !backend.sameRevision(currentHead.revision, head.revision))
-          throw new ContinuousError(
+          throw new TransferError(
             "stale",
             "Remote changed before baseline acceptance; retry from a fresh observation.",
           );
@@ -574,10 +574,7 @@ export async function mergeSync(
       );
       await validate();
       if (!config.skipSecretScan && scanSnapshot(upload).length)
-        throw new ContinuousError(
-          "unsafe",
-          "Refusing to merge possible secrets. Review managed content before syncing.",
-        );
+        throw new TransferError("unsafe", "Refusing to merge possible secrets. Review managed content before syncing.");
       if (!options.yes && !config.agentMode) {
         if (apply) await requireSyncWriter("manual", validateOwner, targets);
         const summary = mergedSyncSummary({
@@ -613,17 +610,17 @@ export async function mergeSync(
       validateOwner();
       const refreshed = snapshotWithObservedInventory(localRaw, refreshObservation);
       if (!refreshed)
-        throw new ContinuousError("stale", "Local content changed during review; no merged transfer was performed.");
+        throw new TransferError("stale", "Local content changed during review; no merged transfer was performed.");
       if (
         syncStateFingerprint(await timings.measure("transfer state read", () => readStateForConfig(config))) !==
         syncStateFingerprint(state)
       )
-        throw new ContinuousError("stale", "Sync baseline changed during review; retry from a fresh observation.");
+        throw new TransferError("stale", "Sync baseline changed during review; retry from a fresh observation.");
       await validate();
       const refreshedHead = await timings.measure("transfer remote head", () => backend.readHead(options.signal));
       await validate();
       if (!sameMergeRecoveryHead(backend, refreshedHead, head))
-        throw new ContinuousError("stale", "Remote changed during review; no merged transfer was performed.");
+        throw new TransferError("stale", "Remote changed during review; no merged transfer was performed.");
       if (apply) await requireSyncWriter(stage, validateOwner, targets);
       await options.agentAcceptance?.commitCandidate?.();
       await validateFresh();
@@ -660,7 +657,7 @@ export async function mergeSync(
       if (!atCommit || atCommitState !== journal.stateIdentity) {
         await validateFresh();
         await clearMergeJournal(config);
-        throw new ContinuousError(
+        throw new TransferError(
           "stale",
           "Local content or baseline changed before publication; candidate retired without transfer. Review a fresh sync.",
         );

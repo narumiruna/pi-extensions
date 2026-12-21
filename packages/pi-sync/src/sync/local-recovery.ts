@@ -3,7 +3,7 @@ import { type EngineContext, engineHost } from "../engine/host.js";
 import { assertNoRetiredRuleJournal } from "../engine/settings/retired-ignore-recovery.js";
 import type { AnySyncConfig } from "../engine/settings/settings-types.js";
 import { pendingTransactionEntries } from "../engine/snapshot/snapshot-transaction-directory.js";
-import { AutomaticStop } from "./agent-policy.js";
+import { AutomaticStop } from "../engine/sync/automatic-policy.js";
 import { errorMessage } from "./sync-errors.js";
 
 export const LOCAL_RECOVERED_NOTICE =

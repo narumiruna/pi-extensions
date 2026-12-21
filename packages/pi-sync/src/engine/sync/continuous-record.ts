@@ -1,7 +1,7 @@
 import type { AnySyncConfig } from "../settings/settings-types.js";
 import { withLock } from "../state/lock.js";
 import { withStateDirectoryAccess } from "../state/state-directory.js";
-import { ContinuousError, type ContinuousErrorKind } from "./continuous-errors.js";
+import { TransferError, type TransferErrorKind } from "../transfer-errors.js";
 import { type ContinuousLease, continuousLeaseOwner } from "./continuous-lease.js";
 import {
   CONTINUOUS_RECORD_MAX_BYTES,
@@ -23,7 +23,7 @@ export interface ContinuousRecord {
   recovery?: string;
   notice?: string;
   configuration?: string;
-  error?: ContinuousErrorKind;
+  error?: TransferErrorKind;
   checked?: number;
   transferred?: number;
   calls: { key: string; at: number }[];
@@ -142,19 +142,19 @@ export async function reserveContinuousRequest(
 ) {
   signal?.throwIfAborted();
   if (!digest(key)) throw new Error("Invalid continuous candidate key.");
-  let failure: ContinuousError | undefined;
+  let failure: TransferError | undefined;
   await updateContinuousRecord(binding, lease, (record) => {
     signal?.throwIfAborted();
     const now = clock();
     signal?.throwIfAborted();
     normalizeContinuousClock(record, now);
     if ((record.attempts[key] ?? 0) >= 2)
-      failure = new ContinuousError(
+      failure = new TransferError(
         "model",
         "Automatic request limit reached for this evidence. Change the evidence or review /sync; Sync now does not reset this limit.",
       );
     else if (record.calls.length >= 2)
-      failure = new ContinuousError(
+      failure = new TransferError(
         "budget",
         "Automatic request window is full.",
         Math.max(0, (record.calls[0]?.at ?? now) + REQUEST_WINDOW_MS - now),
@@ -168,7 +168,7 @@ export async function reserveContinuousRequest(
   if (failure) throw failure;
 }
 
-const recoveryActions: Record<ContinuousErrorKind, string> = {
+const recoveryActions: Record<TransferErrorKind, string> = {
   transient: "Wait for the scheduled retry. Check network and service availability if failures continue.",
   contention: "Wait for the active sync operation to finish. Do not remove a live lock.",
   stale: "Wait for a fresh inspection after the retry delay. Local or remote evidence changed.",

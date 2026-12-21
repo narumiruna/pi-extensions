@@ -2,7 +2,7 @@ import { createHash, createHmac } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { encodeKey, posixJoin } from "../../paths.js";
 import { SnapshotCaptureLimitError } from "../../snapshot/snapshot-capture-limit.js";
-import { retryAfter } from "../../sync/continuous-errors.js";
+import { retryAfter } from "../../transfer-errors.js";
 import type { RemoteObject, ResolvedS3Backend } from "../backend-types.js";
 
 const MAX_JSON_RESPONSE_BYTES = 1024 * 1024;

@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 import type { Snapshot, SnapshotFile } from "../src/engine/snapshot/snapshot-types.js";
-import { continuousFailure } from "../src/engine/sync/continuous-errors.js";
 import {
   requireTransferSize,
   selectedPullImage,
   transferSizeDetails,
 } from "../src/engine/sync/transfer-size-limits.js";
+import { transferFailure } from "../src/engine/transfer-errors.js";
 
 const mib = 1024 ** 2;
 const limits = { maxFileSizeMiB: 1, maxDirectorySizeMiB: 1 };
@@ -45,7 +45,7 @@ test("selected sides are independent; Pull counts only the protected session ver
   assert.throws(
     () => requireTransferSize(limits, selectedPullImage(incoming, local, new Set())),
     (error) => {
-      assert.deepEqual(continuousFailure(error), { kind: "unsafe", retry: false, delay: undefined });
+      assert.deepEqual(transferFailure(error), { kind: "unsafe", retry: false, delay: undefined });
       assert.match(String(error), /Local file "sessions\/live.jsonl": 1048577 bytes/u);
       return true;
     },

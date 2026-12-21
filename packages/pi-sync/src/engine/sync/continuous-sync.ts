@@ -5,14 +5,9 @@ import { resolvedSnapshotOptionsForContext } from "../snapshot/session-paths.js"
 import { withLock } from "../state/lock.js";
 import { withStateDirectoryAccess } from "../state/state-directory.js";
 import { readStateForConfig } from "../state/sync-state-store.js";
+import { TransferError, type TransferErrorKind, TransferSizeError, transferFailure } from "../transfer-errors.js";
 import { setSyncStatus, syncStatusFailureReason } from "../ui/sync-status.js";
 import { withAgentSyncLock } from "./agent-sync.js";
-import {
-  ContinuousError,
-  type ContinuousErrorKind,
-  continuousFailure,
-  TransferSizeError,
-} from "./continuous-errors.js";
 import { acquireContinuousLease, type ContinuousLease } from "./continuous-lease.js";
 import {
   normalizeContinuousClock,
@@ -53,7 +48,7 @@ type ContinuousTransfer = <T>(run: (committed: () => void) => Promise<T>) => Pro
 
 type CycleOutcome = {
   outcome: "completed" | "failed" | "cancelled" | "blocked" | "skipped";
-  reason?: ContinuousErrorKind;
+  reason?: TransferErrorKind;
 };
 interface ContinuousDiagnostics {
   timing?(ctx: ExtensionContext, report: string): void;
@@ -193,7 +188,7 @@ export function createContinuousSync(
           }
         } catch (error) {
           if (signal.aborted) return;
-          const failure = continuousFailure(error);
+          const failure = transferFailure(error);
           observeCycle(ctx, config, { outcome: failure.retry ? "failed" : "blocked", reason: failure.kind });
           if (!failure.retry && !(error instanceof Error && error.name === "AbortError")) throw error;
           setSyncStatus(ctx, `sync retry scheduled: ${failure.kind}`, {
@@ -367,7 +362,7 @@ export function createContinuousSync(
               pollDue = 0;
               continue;
             }
-            const failure = continuousFailure(error);
+            const failure = transferFailure(error);
             cycleOutcome = { outcome: failure.retry ? "failed" : "blocked", reason: failure.kind };
             let announce = false;
             await updateContinuousRecord(binding, lease, (current) => {
@@ -535,7 +530,7 @@ export function createContinuousSync(
         !observed.inspection.head ||
         observed.inspection.selectionState?.kind !== "same")
     )
-      throw new ContinuousError("unsafe", "Continuous sync needs an accepted baseline and matching remote selection.");
+      throw new TransferError("unsafe", "Continuous sync needs an accepted baseline and matching remote selection.");
     let transferred = false;
     let outcome: CycleOutcome | undefined;
     if (observed.journal || observed.inspection.localChanged || observed.inspection.remoteChanged) {
