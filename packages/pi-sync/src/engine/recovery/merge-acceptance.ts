@@ -5,8 +5,8 @@ import type { Snapshot } from "../snapshot/snapshot-types.js";
 import { stageMergeBaseline } from "../state/merge-baseline-store.js";
 import type { SyncState } from "../state/state-types.js";
 import { syncStateFingerprint, writeStateForConfig } from "../state/sync-state-store.js";
-import { type PartialProgress, progressState } from "./partial-progress.js";
-import { acceptedSelection, fileHashMap } from "./sync-state.js";
+import { type PartialProgress, progressState } from "../sync/partial-progress.js";
+import { acceptedSelection, fileHashMap } from "../sync/sync-state.js";
 
 export function matchesAcceptedState(
   state: SyncState,

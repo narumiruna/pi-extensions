@@ -1,23 +1,17 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import {
-  type ExpectedRemoteHead,
-  type PublishSnapshotOptions,
-  type PublishSnapshotResult,
-  type SyncBackend,
-  SyncBackendConflictError,
-} from "../backends/sync-backend.js";
+import type { RecoveryBackend } from "../backends/sync-backend.js";
 import type { AnySyncConfig } from "../settings/settings-types.js";
 import type { Snapshot } from "../snapshot/snapshot-types.js";
-import { readJsonIfExists, syncDirectory, writeJson } from "../state/json-file.js";
+import { readJsonIfExists, syncDirectory } from "../state/json-file.js";
 import { PENDING_PUBLICATION, publicationReceiptPath as receiptPath } from "../state/sync-state-store.js";
+import { readSnapshotForHead, sameRemoteHead } from "../sync/remote-snapshot.js";
 import { readMergeJournal, writeMergeJournal } from "./merge-journal.js";
-import { readSnapshotForHead, sameRemoteHead } from "./remote-snapshot.js";
 
 export { PENDING_PUBLICATION };
 
-interface PublicationReceipt {
+export interface PublicationReceipt {
   version: 1;
   attempt: string;
   snapshotId: string;
@@ -25,11 +19,11 @@ interface PublicationReceipt {
   previousRevision: string | null;
 }
 
-function revisionDigest(revision: string) {
+export function revisionDigest(revision: string) {
   return createHash("sha256").update(revision).digest("hex");
 }
 
-function imageDigest(snapshot: Snapshot) {
+export function imageDigest(snapshot: Snapshot) {
   return createHash("sha256")
     .update(
       JSON.stringify([
@@ -80,7 +74,7 @@ export async function requireNoPendingPublication(config: AnySyncConfig) {
   if (await hasPendingPublication(config)) throw new Error(PENDING_PUBLICATION);
 }
 
-async function clearReceipt(file: string, receipt: PublicationReceipt) {
+export async function clearReceipt(file: string, receipt: PublicationReceipt) {
   const current = await readReceipt(file);
   if (
     current?.attempt !== receipt.attempt ||
@@ -93,59 +87,9 @@ async function clearReceipt(file: string, receipt: PublicationReceipt) {
   await syncDirectory(path.dirname(file));
 }
 
-export async function publishWithReceipt(
-  config: AnySyncConfig,
-  backend: SyncBackend,
-  snapshot: Snapshot,
-  expected: ExpectedRemoteHead,
-  options: PublishSnapshotOptions,
-  recordCommit?: (result: PublishSnapshotResult) => Promise<void>,
-) {
-  const file = receiptPath(config);
-  let receipt: PublicationReceipt | undefined;
-  let dispatched = false;
-  try {
-    const result = await backend.publishSnapshot(snapshot, expected, {
-      ...options,
-      prepareCommit: async () => {
-        options.signal?.throwIfAborted();
-        await requireNoPendingPublication(config);
-        const intent: PublicationReceipt = {
-          version: 1,
-          attempt: randomUUID(),
-          snapshotId: snapshot.id,
-          digest: imageDigest(snapshot),
-          previousRevision: expected.kind === "revision" ? revisionDigest(expected.revision) : null,
-        };
-        await writeJson(file, intent, { maxBytes: 4096 });
-        receipt = intent;
-      },
-      onCommit: () => {
-        options.signal?.throwIfAborted();
-        options.onCommit?.();
-        dispatched = true;
-      },
-    });
-    await recordCommit?.(result);
-    if (receipt) await clearReceipt(file, receipt);
-    return result;
-  } catch (error) {
-    if (
-      receipt &&
-      (!dispatched ||
-        (error instanceof SyncBackendConflictError &&
-          error.phase === "before-commit" &&
-          !error.candidateMayHaveBeenActive))
-    ) {
-      await clearReceipt(file, receipt);
-    }
-    throw error;
-  }
-}
-
 export async function verifyPendingPublication(
   config: AnySyncConfig,
-  backend: SyncBackend,
+  backend: Pick<RecoveryBackend, "readHead" | "readSnapshot" | "sameRevision">,
   validate: () => void,
   signal?: AbortSignal,
 ) {

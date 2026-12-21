@@ -32,7 +32,7 @@ export async function assertLocalRecoveryCleared() {
 }
 
 export async function assertAutomaticRecoveryCleared(config: AnySyncConfig, transferError?: unknown) {
-  const { requireNoMergeJournal } = await import("../engine/sync/merge-journal.js");
+  const { requireNoMergeJournal } = await import("../engine/recovery/merge-journal.js");
   try {
     await assertLocalRecoveryCleared();
     await requireNoMergeJournal(config);
@@ -51,7 +51,7 @@ export async function reconcileInterruptedTransfer(
 ) {
   const [{ loadConfigForCheck }, { readMergeJournal }] = await Promise.all([
     import("../engine/settings/config.js"),
-    import("../engine/sync/merge-journal.js"),
+    import("../engine/recovery/merge-journal.js"),
   ]);
   const config = await loadConfigForCheck(options.setup, options.signal);
   if (!(await readMergeJournal(config))) return;

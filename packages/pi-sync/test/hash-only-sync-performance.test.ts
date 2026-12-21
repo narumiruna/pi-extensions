@@ -8,14 +8,14 @@ import { expectedRemoteHead, type RemoteHead, type SyncBackend } from "../src/en
 import type { CommandOptions } from "../src/engine/commands/command-types.js";
 import { configureEngineHost, type EngineContext } from "../src/engine/host.js";
 import { mergeSync } from "../src/engine/merge/merged-sync.js";
+import { acceptedState } from "../src/engine/recovery/merge-acceptance.js";
+import { readMergeJournal } from "../src/engine/recovery/merge-journal.js";
 import { configFromSettings, loadConfig } from "../src/engine/settings/config.js";
 import { portableSnapshot } from "../src/engine/snapshot/local-fields.js";
 import { resolvedSnapshotOptionsForContext } from "../src/engine/snapshot/session-paths.js";
 import { createSnapshot, observeSnapshot } from "../src/engine/snapshot/snapshot.js";
 import type { Snapshot } from "../src/engine/snapshot/snapshot-types.js";
 import { readStateForConfig, writeStateForConfig } from "../src/engine/state/sync-state-store.js";
-import { acceptedState } from "../src/engine/sync/merge-acceptance.js";
-import { readMergeJournal } from "../src/engine/sync/merge-journal.js";
 import { inspectSync } from "../src/engine/sync/sync-inspection.js";
 import { fileHashMap, hasLocalChanges } from "../src/engine/sync/sync-state.js";
 

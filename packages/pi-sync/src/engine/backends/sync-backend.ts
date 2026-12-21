@@ -52,6 +52,11 @@ export interface BackendDiagnostic {
   message: string;
 }
 
+export type RecoveryBackend = Pick<
+  SyncBackend,
+  "identity" | "sameRevision" | "matchesUncommittedRecoveryHead" | "readHead" | "readSnapshot"
+>;
+
 export interface SyncBackend {
   readonly identity: string;
   readonly destination: string;

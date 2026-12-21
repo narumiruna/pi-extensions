@@ -18,7 +18,7 @@ import { throwIfAborted } from "./signals.js";
 import { syncPolicyChanged } from "./sync-state.js";
 
 async function readValidatedSnapshotForHead(
-  backend: SyncBackend,
+  backend: Pick<SyncBackend, "readSnapshot">,
   head: RemoteHead,
   signal?: AbortSignal,
   maxBytes?: number,
@@ -118,7 +118,11 @@ async function readCurrentSnapshot(
   return head && { head, snapshot: await readValidatedSnapshotForHead(backend, head, signal, maxBytes) };
 }
 
-export async function readSnapshotForHead(backend: SyncBackend, head: RemoteHead, signal?: AbortSignal) {
+export async function readSnapshotForHead(
+  backend: Pick<SyncBackend, "readSnapshot">,
+  head: RemoteHead,
+  signal?: AbortSignal,
+) {
   const snapshot = await readValidatedSnapshotForHead(backend, head, signal);
   requireLegacyTransferPolicy(snapshot);
   return snapshot;
@@ -163,7 +167,11 @@ export async function snapshotForUpload(
   return mergeRemotePreservedFiles(local, snapshot, config, options);
 }
 
-export function sameRemoteHead(backend: SyncBackend, left: RemoteHead | undefined, right: RemoteHead | undefined) {
+export function sameRemoteHead(
+  backend: Pick<SyncBackend, "sameRevision">,
+  left: RemoteHead | undefined,
+  right: RemoteHead | undefined,
+) {
   if (!left || !right) return left === right;
   return (
     left.snapshotId === right.snapshotId &&

@@ -1,4 +1,4 @@
-export type * from "../engine/sync/merge-journal.js";
+export type * from "../engine/recovery/merge-journal.js";
 export {
   clearMergeJournal,
   mergeJournalIdentity,
@@ -7,4 +7,4 @@ export {
   requireNoMergeJournal,
   retireMergeJournal,
   writeMergeJournal,
-} from "../engine/sync/merge-journal.js";
+} from "../engine/recovery/merge-journal.js";

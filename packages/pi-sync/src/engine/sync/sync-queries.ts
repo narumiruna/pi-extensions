@@ -409,7 +409,7 @@ export async function history(
     };
     if (beforeWrite && !(await beforeWrite(signal ?? new AbortController().signal))) return;
     const repaired = await withLock("history repair", async () => {
-      const { requireNoPendingPublication } = await import("./publication-recovery.js");
+      const { requireNoPendingPublication } = await import("../recovery/publication-recovery.js");
       await requireNoPendingPublication(config);
       await validateSettings();
       validateRepairOwner();

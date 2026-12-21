@@ -5,6 +5,8 @@ import type { EngineContext as ExtensionCommandContext } from "../host.js";
 import { syncSessionsSelected } from "../policy/directory.js";
 import { sameLocalFields } from "../policy/local-fields.js";
 import { requireLegacyTransferPolicy } from "../policy/selection.js";
+import { requireNoMergeJournal, retireMergeJournal } from "../recovery/merge-journal.js";
+import { requireNoPendingPublication } from "../recovery/publication-recovery.js";
 import { loadConfig, syncCheckConfigFingerprint } from "../settings/config.js";
 import { overlayLocalFields, portableSnapshot } from "../snapshot/local-fields.js";
 import { validatePortableSnapshot } from "../snapshot/portable-snapshot.js";
@@ -33,8 +35,6 @@ import {
   reviewSelectedDeletions,
 } from "../sync/apply-review.js";
 import { confirmFieldMigration } from "../sync/field-migration.js";
-import { requireNoMergeJournal, retireMergeJournal } from "../sync/merge-journal.js";
-import { publishWithReceipt, requireNoPendingPublication } from "../sync/publication-recovery.js";
 import { readSnapshotForHead, sameRemoteHead, snapshotForUpload } from "../sync/remote-snapshot.js";
 import { throwIfAborted } from "../sync/signals.js";
 import { PublicationStatePersistenceError, RollbackPublicationError } from "../sync/sync-errors.js";
@@ -58,6 +58,7 @@ import {
   transferSizeLimitsEnabled,
 } from "../sync/transfer-size-limits.js";
 import { formatRollbackSummary } from "../ui/sync-format.js";
+import { publishWithReceipt } from "./publish.js";
 
 const VERSION = 1;
 const POST_LOCAL_COMMIT_TIMEOUT_MS = 30_000;

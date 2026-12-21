@@ -112,7 +112,7 @@ export function directionalApplyGuards({
 }
 
 export async function validateMergeApplyReview(
-  backend: SyncBackend,
+  backend: Pick<SyncBackend, "sameRevision" | "readHead">,
   config: AnySyncConfig,
   head: RemoteHead,
   stateIdentity: string,

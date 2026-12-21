@@ -11,7 +11,7 @@ import { planFileMerge } from "./file-merge-planner.js";
 
 export { conflictGroups } from "./conflict-groups.js";
 
-import { mergeJournalIdentity } from "./merge-journal.js";
+import { mergeJournalIdentity } from "../recovery/merge-journal.js";
 export interface ConflictArtifact {
   version: 1;
   identity: string;

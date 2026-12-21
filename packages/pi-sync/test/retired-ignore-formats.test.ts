@@ -7,13 +7,13 @@ import { test } from "vitest";
 import type { RemoteHead, SyncBackend } from "../src/engine/backends/sync-backend.js";
 import { configureEngineHost } from "../src/engine/host.js";
 import { portableSnapshotSelection } from "../src/engine/policy/selection.js";
+import { mergeJournalPath, requireNoMergeJournal } from "../src/engine/recovery/merge-journal.js";
 import { configFromSettings } from "../src/engine/settings/config.js";
 import { assertNoRetiredRuleJournal } from "../src/engine/settings/retired-ignore-recovery.js";
 import { validateSettingsDocument } from "../src/engine/settings/settings-validation.js";
 import { decodeSnapshot } from "../src/engine/snapshot/snapshot-codec.js";
 import { validateJournalPolicy } from "../src/engine/snapshot/snapshot-transaction-policy.js";
 import { readStateForConfig, statePathForConfig } from "../src/engine/state/sync-state-store.js";
-import { mergeJournalPath, requireNoMergeJournal } from "../src/engine/sync/merge-journal.js";
 import { readSnapshotForHead } from "../src/engine/sync/remote-snapshot.js";
 
 const help = /\/skill:configure-pi-sync/u;

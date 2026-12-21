@@ -6,6 +6,8 @@ import { planPull, planPullSource } from "../planning/pull-plan.js";
 import { syncSessionsSelected } from "../policy/directory.js";
 import { syncSelectionHasContent } from "../policy/include.js";
 import { sameLocalFields } from "../policy/local-fields.js";
+import { readMergeJournal, requireNoMergeJournal, retireMergeJournal } from "../recovery/merge-journal.js";
+import { requireNoPendingPublication } from "../recovery/publication-recovery.js";
 import { loadConfig, loadConfigForCheck, syncCheckConfigFingerprint } from "../settings/config.js";
 import { overlayLocalFields, portableSnapshot } from "../snapshot/local-fields.js";
 import {
@@ -41,8 +43,6 @@ import {
   recheckDirectionalReview,
 } from "../sync/directional-conflict.js";
 import { confirmFieldMigration } from "../sync/field-migration.js";
-import { readMergeJournal, requireNoMergeJournal, retireMergeJournal } from "../sync/merge-journal.js";
-import { requireNoPendingPublication } from "../sync/publication-recovery.js";
 import { PullOutcomeError } from "../sync/pull-outcome.js";
 import { readRemoteSnapshot, sameRemoteHead } from "../sync/remote-snapshot.js";
 import { throwIfAborted } from "../sync/signals.js";

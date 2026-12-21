@@ -14,8 +14,8 @@ import { validatePortableSnapshot } from "../snapshot/portable-snapshot.js";
 import type { Snapshot } from "../snapshot/snapshot-types.js";
 import { readJsonIfExists, syncDirectory, writeJson } from "../state/json-file.js";
 import { statePathForConfig, syncStateFingerprint } from "../state/sync-state-store.js";
-import type { PartialProgress } from "./partial-progress.js";
-import { fileHashMap, sameHashes } from "./sync-state.js";
+import type { PartialProgress } from "../sync/partial-progress.js";
+import { fileHashMap, sameHashes } from "../sync/sync-state.js";
 
 export interface MergeJournal {
   version: 1;
@@ -175,7 +175,7 @@ export async function readMergeJournal(config: AnySyncConfig): Promise<MergeJour
   if (journal.progress) {
     const before = fileHashMap(journal.before);
     const after = fileHashMap(journal.after);
-    const { readConflictArtifact } = await import("./conflict-artifacts.js");
+    const { readConflictArtifact } = await import("../sync/conflict-artifacts.js");
     const backendIdentity = (JSON.parse(journal.identity) as unknown[])[1];
     if (typeof backendIdentity !== "string") throw new Error("Invalid partial backend identity.");
     const byArtifact = new Map<string, typeof journal.progress.groups>();
@@ -227,7 +227,7 @@ async function archiveMergeJournal(config: AnySyncConfig) {
 }
 
 export function sameMergeRecoveryHead(
-  backend: SyncBackend,
+  backend: Pick<SyncBackend, "sameRevision">,
   left: RemoteHead | undefined,
   right: RemoteHead | undefined,
 ) {

@@ -3,6 +3,8 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { test, vi } from "vitest";
 import { configureEngineHost, type EngineContext, engineHost } from "../src/engine/host.js";
+import { mergeJournalIdentity, readMergeJournal, writeMergeJournal } from "../src/engine/recovery/merge-journal.js";
+import { hasPendingPublication } from "../src/engine/recovery/publication-recovery.js";
 import { localConfigPath } from "../src/engine/settings/config-file.js";
 import { pendingTransactionEntries } from "../src/engine/snapshot/snapshot-transaction-directory.js";
 import { captureStartupReviewLock, withLock } from "../src/engine/state/lock.js";
@@ -14,8 +16,6 @@ import {
   writeStateForConfig,
 } from "../src/engine/state/sync-state-store.js";
 import { showConflicts } from "../src/engine/sync/conflict-review.js";
-import { mergeJournalIdentity, readMergeJournal, writeMergeJournal } from "../src/engine/sync/merge-journal.js";
-import { hasPendingPublication } from "../src/engine/sync/publication-recovery.js";
 import { pull, push, rollback, syncBoth } from "../src/engine/sync/sync-mutations.js";
 import { withManualTransferLock } from "../src/engine/sync/transfer-lock.js";
 import { registerFixtureCleanup, withTempHome } from "./helpers.js";

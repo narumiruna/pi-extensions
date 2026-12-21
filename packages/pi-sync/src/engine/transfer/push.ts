@@ -9,6 +9,8 @@ import type { CommandOptions } from "../commands/command-types.js";
 import type { EngineContext as ExtensionCommandContext, EngineContext as ExtensionContext } from "../host.js";
 import { planPush, requiresPushBaseline } from "../planning/push-plan.js";
 import { inspectRemoteSelection } from "../policy/selection.js";
+import { readMergeJournal, requireNoMergeJournal, retireMergeJournal } from "../recovery/merge-journal.js";
+import { requireNoPendingPublication } from "../recovery/publication-recovery.js";
 import { loadConfig, loadConfigForCheck, syncCheckConfigFingerprint } from "../settings/config.js";
 import { lifecycleActions } from "../settings/lifecycle.js";
 import type { AnySyncConfig } from "../settings/settings-types.js";
@@ -36,8 +38,6 @@ import {
   recheckDirectionalReview,
 } from "../sync/directional-conflict.js";
 import { confirmFieldMigration } from "../sync/field-migration.js";
-import { readMergeJournal, requireNoMergeJournal, retireMergeJournal } from "../sync/merge-journal.js";
-import { publishWithReceipt, requireNoPendingPublication } from "../sync/publication-recovery.js";
 import { confirmPush } from "../sync/push-review.js";
 import {
   readRemoteSnapshotForUpload,
@@ -70,6 +70,7 @@ import {
   transferSizeLimitsEnabled,
 } from "../sync/transfer-size-limits.js";
 import { setSyncStatus } from "../ui/sync-status.js";
+import { publishWithReceipt } from "./publish.js";
 
 const VERSION = 1;
 

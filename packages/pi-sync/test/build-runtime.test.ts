@@ -43,6 +43,11 @@ const forbiddenEagerInputs = [
   "src/engine/snapshot/local-fields.ts",
   "src/engine/policy/portable-snapshot.ts",
   "src/engine/policy/merge-files.ts",
+  "src/engine/recovery/merge-recovery.ts",
+  "src/engine/recovery/merge-acceptance.ts",
+  "src/engine/recovery/merge-journal.ts",
+  "src/engine/recovery/publication-recovery.ts",
+  "src/engine/transfer/publish.ts",
   "src/engine/sync/sync-operations.ts",
   "src/state/sync-state-store.ts",
   "src/sync/debug-tool-execution.ts",
@@ -398,6 +403,13 @@ test("source boundary audit rejects backend UI imports and static cycles", () =>
 });
 
 function assertImport(file: string, target: string) {
+  if (file.startsWith("src/engine/recovery/")) {
+    assert.doesNotMatch(
+      target,
+      /^src\/engine\/(?:(?:transfer|merge)\/|sync\/(?:sync-mutations|sync-operations|sync-rollback|merged-sync|directional-action|session-push)\.ts$|backends\/backend-factory\.ts$)/u,
+      `${file} depends on new transfers: ${target}`,
+    );
+  }
   if (!retiredExecution.test(file)) {
     assert.ok(!retiredExecution.test(target), `${file} imports retired execution: ${target}`);
   }
@@ -496,6 +508,21 @@ test("engine and storage cannot depend on outer runtime or operation orchestrati
     ]) {
       assert.throws(() => assertImport(file, `src/engine/${action}.ts`), /orchestration|imports UI/u);
     }
+  }
+});
+
+test("journal completion can read the backend contract but cannot initiate a transfer", () => {
+  const file = "src/engine/recovery/merge-recovery.ts";
+  assertImport(file, "src/engine/backends/sync-backend.ts");
+  for (const action of [
+    "merge/merged-sync",
+    "transfer/publish",
+    "transfer/pull",
+    "sync/sync-mutations",
+    "sync/sync-operations",
+    "backends/backend-factory",
+  ]) {
+    assert.throws(() => assertImport(file, `src/engine/${action}.ts`), /depends on new transfers/u);
   }
 });
 
