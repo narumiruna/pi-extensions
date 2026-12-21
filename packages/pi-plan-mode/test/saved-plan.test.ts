@@ -105,7 +105,7 @@ test("plan save exits Plan mode, restores runtime state, and keeps the plan out 
   assert.equal(context.statuses.get("plan-mode"), "plan saved");
   const widget = renderMockWidget(context.widgets.get("plan-mode-plan"));
   assert.match(widget[0] ?? "", /▾ Plan mode · Saved/u);
-  assert.deepEqual(widget.slice(1), ["Use /plan to show, implement, or clear it."]);
+  assert.deepEqual(widget.slice(1), ["  /plan  Show, implement or clear"]);
   assert.deepEqual(mock.rawPi.getActiveTools(), ["read", "edit", "plan_mode_question", "plan_mode_complete"]);
   assert.equal(mock.thinkingLevel, "low");
   assert.equal(mock.sentUserMessages.length, 0);

@@ -269,7 +269,7 @@ test("implementation transition rejects a busy run before committing and succeed
   assert.equal(context.statuses.get("plan-mode"), "plan implementing");
   const widget = renderMockWidget(context.widgets.get("plan-mode-plan"));
   assert.match(widget[0] ?? "", /▾ Plan mode · Implementation active/u);
-  assert.deepEqual(widget.slice(1), ["Use /plan to show, replace, or clear it."]);
+  assert.deepEqual(widget.slice(1), ["  /plan  Show, replace or clear"]);
   assert.deepEqual(mock.rawPi.getActiveTools(), ["read", "edit", "plan_mode_question", "plan_mode_complete"]);
   assert.equal(mock.sentUserMessages.at(-1)?.options, undefined);
   const activeState = latestState(mock.entries);

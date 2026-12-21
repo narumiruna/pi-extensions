@@ -12,6 +12,11 @@ export type PlanPaneSide = "left" | "right";
 
 type Viewport = { width: number; height: number };
 
+export interface SplitPane {
+  component: Component;
+  prepare?(width: number, height: number): void;
+}
+
 export interface MountedPlanLayout {
   isVisible(): boolean;
   setWidthRatio(ratio: number): void;
@@ -46,7 +51,7 @@ export function mountFullscreenPlanLayout(
   tui: TUI,
   rendererChildren: readonly Component[],
   side: PlanPaneSide,
-  pane: Component,
+  pane: SplitPane,
   theme: Theme,
   widthRatio: number,
   onResize: (ratio: number) => void,
@@ -123,7 +128,7 @@ function isNativeFullscreenRoot(value: unknown, rendererChildren: readonly Compo
 
 function createPlanSplitLayout(
   main: Component,
-  pane: Component,
+  pane: SplitPane,
   side: PlanPaneSide,
   tui: TUI,
   theme: Theme,
@@ -193,7 +198,7 @@ function createPlanSplitLayout(
   };
   const mainEntry = { component: main, basis: 0, grow: 1, minSize: 1 };
   const dividerEntry = { component: divider, basis: DIVIDER_COLUMNS, shrink: 0 };
-  const sideEntry = { component: pane, basis: 1, shrink: 0 };
+  const sideEntry = { component: pane.component, basis: 1, shrink: 0 };
   const wrapper = new (class extends tuiCore.HStack {
     constructor() {
       super(side === "left" ? [sideEntry, dividerEntry, mainEntry] : [mainEntry, dividerEntry, sideEntry]);
@@ -211,6 +216,7 @@ function createPlanSplitLayout(
       paneSlot.visible = (size) => {
         if (!updateViewport(size)) return false;
         paneSlot.basis = paneWidth(size.width);
+        pane.prepare?.(paneSlot.basis, viewport.height);
         return true;
       };
       dividerSlot.visible = updateViewport;

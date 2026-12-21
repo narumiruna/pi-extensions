@@ -18,8 +18,11 @@ test("retains Plan mode disclosure across interaction and ready-plan updates, wi
       await f.command("start");
       let component = createMockWidget(f.context.widgets.get(KEY));
       const expanded = component.render(120);
-      assert.equal(expanded[0], divider("Planning"));
-      assert.equal(expanded.length, 5);
+      assert.deepEqual(expanded, [
+        divider("Planning"),
+        "  Files read-only · Allowed: bash, read · Questionnaires enabled",
+        "  Ctrl+Shift+S  Free discussion    /plan  Menu when idle",
+      ]);
       assert.deepEqual(widgetClick(component, 0, 1, expanded.length), { handled: true, render: true });
       assert.deepEqual(component.render(120), [divider("Planning", true)]);
       component.dispose?.();
@@ -47,11 +50,11 @@ test("retains Plan mode disclosure across interaction and ready-plan updates, wi
       component.dispose?.();
       component = createMockWidget(f.context.widgets.get(KEY));
       const restored = component.render(120);
-      assert.equal(restored[0], divider("Ready · Free discussion"));
-      assert.equal(restored.length, 5);
-      assert.ok(restored.includes("File edits remain blocked."));
-      assert.ok(restored.includes("Use /plan to implement, save, revise, or exit Plan mode."));
-      assert.ok(!restored.includes("Proposed plan ready"));
+      assert.deepEqual(restored, [
+        divider("Ready · Free discussion"),
+        "  Files read-only · Questionnaires paused",
+        "  /plan  Implement, save, revise or exit    Ctrl+Shift+S  Enable questionnaires",
+      ]);
       f.tui.press("ctrl+c");
       await running;
       assert.deepEqual(f.state(), before);

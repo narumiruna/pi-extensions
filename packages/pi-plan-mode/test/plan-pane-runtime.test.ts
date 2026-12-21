@@ -517,16 +517,20 @@ test("floating completion stays complete while a native Plan questionnaire takes
   const f = await fixture("tui", "floating");
   let question: ReturnType<typeof f.ask> | undefined;
   try {
-    const result = await f.complete("live", PLAN);
+    const result = await f.complete("live", `${PLAN}\n\n${"More detail\n".repeat(20)}`);
     const row = f.row("live");
     row.updateResult({ ...result, isError: false, durationMs: 0 });
     assert.match(rendered(row), /DecisionMarker/u);
     await vi.waitFor(async () => assert.match(await f.frame(), /Plan · Ready/u));
+    assert.match(await f.frame(), /1–9 \/ 24 ─╯/u);
     assert.match(rendered(row), CONFIRMATION);
     f.terminal.send("\x1b[21~");
     assert.equal(f.terminal.overlays[0].isFocused(), true);
+    f.terminal.send("\x1b[6~");
+    assert.match(await f.frame(), /9–17 \/ 24 ─╯/u);
     question = f.ask();
     await vi.waitFor(async () => assert.match(await f.frame(), /Which details should we use\?/u));
+    assert.doesNotMatch(await f.frame(), /9–17 \/ 24/u);
     assert.doesNotMatch(await f.frame(), /Plan · Ready/u);
     assert.match(rendered(row), /DecisionMarker/u);
     assert.equal(f.terminal.closes, 1);
@@ -535,6 +539,7 @@ test("floating completion stays complete while a native Plan questionnaire takes
     f.terminal.send("\x03");
     await question;
     await vi.waitFor(async () => assert.match(await f.frame(), /Plan · Ready/u));
+    assert.match(await f.frame(), /9–17 \/ 24 ─╯/u);
     assert.equal(f.terminal.host.getFocusedComponent(), f.terminal.editor);
     assert.match(rendered(row), CONFIRMATION);
     await f.emit("session_shutdown", { reason: "reload" });

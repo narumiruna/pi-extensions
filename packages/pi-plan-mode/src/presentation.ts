@@ -1,5 +1,5 @@
 import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
-import { type KeyId, stripTerminalSequences } from "@earendil-works/pi-tui";
+import { type KeyId, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { EditorStatusWidget, type EditorStatusWidgetState } from "@narumitw/pi-tui-kit/editor-status-widget";
 import { formatInteractionShortcut } from "./interaction-shortcut.js";
 import type { PlanModeState } from "./state.js";
@@ -8,91 +8,150 @@ const STATUS_KEY = "plan-mode";
 const PLAN_WIDGET_KEY = "plan-mode-plan";
 const BIDI_CONTROLS = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu;
 
-interface PlanModeWidgetPresentation {
-  summary: string;
-  body: readonly string[];
-  fallback: readonly string[];
+interface PlanModeUiOptions {
+  toolNames(): readonly string[];
+  toolSummary(): string;
+  interactionShortcut?: KeyId;
+  widgetState?: EditorStatusWidgetState;
+  managedDraft?: boolean;
+  platform?: NodeJS.Platform;
 }
 
-export function updatePlanModeUi(
-  ctx: ExtensionContext,
-  state: PlanModeState,
-  toolSummary: () => string,
-  interactionShortcut?: KeyId,
-  widgetState?: EditorStatusWidgetState,
-  managedDraft = false,
-  platform: NodeJS.Platform = process.platform,
-) {
+export function updatePlanModeUi(ctx: ExtensionContext, state: PlanModeState, options: PlanModeUiOptions) {
   ctx.ui.setStatus(STATUS_KEY, formatStatus(state));
-  const discussion = state.interactionMode === "discussion";
-  const interactionAction = discussion ? "enable questionnaires" : "switch to free discussion";
-  const interactionHints = [`Use /plan to ${interactionAction}${ctx.mode === "tui" ? " when idle" : ""}.`];
-  if (ctx.mode === "tui" && interactionShortcut) {
-    interactionHints.push(`${formatInteractionShortcut(interactionShortcut, platform)}: ${interactionAction}.`);
+  if (ctx.mode !== "tui") {
+    ctx.ui.setWidget(PLAN_WIDGET_KEY, plainWidgetLines(state, options.toolSummary));
+    return;
   }
-  let presentation: PlanModeWidgetPresentation | undefined;
-  if (state.enabled && state.latestPlan) {
-    const actions = "Use /plan to implement, save, revise, or exit Plan mode.";
-    presentation = {
-      summary: discussion ? "Ready · Free discussion" : "Ready",
-      body: ["File edits remain blocked.", actions, ...interactionHints],
-      fallback: [
+
+  const widget = compactWidget(state, options);
+  if (!widget) {
+    ctx.ui.setWidget(PLAN_WIDGET_KEY, undefined);
+    return;
+  }
+  const { widgetState } = options;
+  ctx.ui.setWidget(
+    PLAN_WIDGET_KEY,
+    (_tui, theme) =>
+      new EditorStatusWidget({
+        theme,
+        name: "Plan mode",
+        summary: widget.summary,
+        state: widgetState,
+        renderBody: (width) => renderCompactBody(widget, theme, width),
+      }),
+  );
+}
+
+function plainWidgetLines(state: PlanModeState, toolSummary: () => string) {
+  if (state.enabled) {
+    const discussion = state.interactionMode === "discussion";
+    const hint = discussion ? "Use /plan to enable questionnaires." : "Use /plan to switch to free discussion.";
+    if (state.latestPlan) {
+      return [
         "Proposed plan ready",
         ...(discussion ? ["Plan mode: free discussion"] : []),
-        actions,
-        ...interactionHints,
-      ],
-    };
-  } else if (state.enabled) {
-    const tools = toolSummary();
-    const edits = managedDraft ? "Only the managed Markdown draft can be edited." : "File edits remain blocked.";
-    const discussionHint = "Plain-text questions are allowed; questionnaires are paused.";
-    presentation = {
-      summary: discussion ? "Free discussion" : "Planning",
-      body: [edits, tools, ...(discussion ? [discussionHint] : []), ...interactionHints],
-      fallback: [
-        discussion ? "Plan mode: free discussion" : "Plan mode: planning",
-        tools,
-        discussion ? discussionHint : "Finish with plan_mode_complete when decision-ready.",
-        ...interactionHints,
-      ],
-    };
-  } else if (state.savedPlan) {
-    const actions = "Use /plan to show, implement, or clear it.";
-    presentation = { summary: "Saved", body: [actions], fallback: ["Plan saved for later", actions] };
-  } else if (state.activeImplementation) {
-    const actions = "Use /plan to show, replace, or clear it.";
-    presentation = {
-      summary: "Implementation active",
-      body: [actions],
-      fallback: ["Implementation plan active", actions],
-    };
+        "Use /plan to implement, save, revise, or exit Plan mode.",
+        hint,
+      ];
+    }
+    return [
+      discussion ? "Plan mode: free discussion" : "Plan mode: planning",
+      toolSummary(),
+      discussion
+        ? "Plain-text questions are allowed; questionnaires are paused."
+        : "Finish with plan_mode_complete when decision-ready.",
+      hint,
+    ];
+  }
+  if (state.savedPlan) return ["Plan saved for later", "Use /plan to show, implement, or clear it."];
+  if (state.activeImplementation) return ["Implementation plan active", "Use /plan to show, replace, or clear it."];
+  return undefined;
+}
+
+interface CompactWidget {
+  summary: string;
+  status?: { edits: string; tools?: readonly string[]; questionnaires: string };
+  actions: [key: string | undefined, label: string][];
+}
+
+function compactWidget(state: PlanModeState, options: PlanModeUiOptions): CompactWidget | undefined {
+  if (!state.enabled) {
+    if (state.savedPlan) return { summary: "Saved", actions: [["/plan", "Show, implement or clear"]] };
+    if (state.activeImplementation) {
+      return { summary: "Implementation active", actions: [["/plan", "Show, replace or clear"]] };
+    }
+    return undefined;
   }
 
-  publishPlanModeWidget(ctx, presentation, widgetState);
+  const ready = Boolean(state.latestPlan);
+  const discussion = state.interactionMode === "discussion";
+  const toggle = discussion ? "Enable questionnaires" : "Free discussion";
+  const shortcut = options.interactionShortcut
+    ? sanitizePlanModeWidgetLine(formatInteractionShortcut(options.interactionShortcut, options.platform))
+    : undefined;
+  const actions: CompactWidget["actions"] = [];
+  if (ready) actions.push(["/plan", "Implement, save, revise or exit"]);
+  if (shortcut || ready) actions.push([shortcut, toggle]);
+  if (!ready) actions.push(["/plan", shortcut ? "Menu when idle" : `${toggle} when idle`]);
+
+  return {
+    summary: ready ? (discussion ? "Ready · Free discussion" : "Ready") : discussion ? "Free discussion" : "Planning",
+    status: {
+      edits: !ready && options.managedDraft ? "Managed draft only" : "Files read-only",
+      tools: ready ? undefined : options.toolNames().map(sanitizePlanModeWidgetLine),
+      questionnaires: discussion ? "Questionnaires paused" : "Questionnaires enabled",
+    },
+    actions,
+  };
 }
 
-export function renderPlanModeWidget(lines: readonly string[], theme: Theme, width: number): string[] {
-  return createPlanModeWidget(lines, theme).render(width);
-}
-
-function createPlanModeWidget(
-  lines: readonly string[],
-  theme: Theme,
-  state?: EditorStatusWidgetState,
-  summary?: string,
-): EditorStatusWidget {
-  return new EditorStatusWidget({
-    theme,
-    name: "Plan mode",
-    summary,
-    state,
-    renderBody: () =>
-      lines.map((line, index) => {
-        const text = sanitizePlanModeWidgetLine(line);
-        return index === 0 ? text : theme.fg("muted", text);
-      }),
+function renderCompactBody(widget: CompactWidget, theme: Theme, width: number) {
+  const contentWidth = width - 2;
+  const rows: string[] = [];
+  if (widget.status) {
+    const { edits, tools, questionnaires } = widget.status;
+    const status = [theme.fg("text", edits)];
+    if (tools) status.push(theme.fg("muted", allowedTools(tools, contentWidth)));
+    status.push(theme.fg("muted", questionnaires));
+    rows.push(...wrapGroups(status, theme.fg("muted", " · "), contentWidth));
+  }
+  const actions = widget.actions.flatMap(([key, label]) => {
+    const text = theme.fg("muted", label);
+    return key ? wrapGroups([theme.fg("accent", key), text], "  ", contentWidth) : [text];
   });
+  rows.push(...wrapGroups(actions, "    ", contentWidth));
+  return rows.map((row) => `  ${row}`);
+}
+
+function wrapGroups(groups: string[], separator: string, width: number) {
+  const rows: string[] = [];
+  let line = "";
+  for (const group of groups) {
+    if (line && visibleWidth(line + separator + group) > width) {
+      rows.push(line);
+      line = "";
+    }
+    line += (line ? separator : "") + group;
+  }
+  if (line) rows.push(line);
+  return rows;
+}
+
+function allowedTools(names: readonly string[], width: number) {
+  if (!names.length) return "Allowed: none";
+  const full = `Allowed: ${names.join(", ")}`;
+  if (visibleWidth(full) <= width) return full;
+
+  let result = `Allowed: ${names.length} ${names.length === 1 ? "tool" : "tools"}`;
+  let prefix = "Allowed: ";
+  for (let i = 0; i < names.length - 1; i++) {
+    prefix += (i ? ", " : "") + names[i];
+    const next = `${prefix} +${names.length - i - 1}`;
+    if (visibleWidth(next) > width) break;
+    result = next;
+  }
+  return result;
 }
 
 export function sanitizePlanModeWidgetLine(value: string): string {
@@ -158,26 +217,6 @@ export function planModeStatusText(state: PlanModeState, toolSummary: () => stri
   if (state.savedPlan) return "A plan is saved for later.";
   if (state.activeImplementation) return "An implementation plan is active.";
   return "Plan mode is off.";
-}
-
-function publishPlanModeWidget(
-  ctx: ExtensionContext,
-  presentation: PlanModeWidgetPresentation | undefined,
-  widgetState?: EditorStatusWidgetState,
-) {
-  if (!presentation) {
-    ctx.ui.setWidget(PLAN_WIDGET_KEY, undefined);
-    return;
-  }
-  if (ctx.mode !== "tui") {
-    ctx.ui.setWidget(PLAN_WIDGET_KEY, [...presentation.fallback]);
-    return;
-  }
-
-  const snapshot = [...presentation.body];
-  ctx.ui.setWidget(PLAN_WIDGET_KEY, (_tui, theme) =>
-    createPlanModeWidget(snapshot, theme, widgetState, presentation.summary),
-  );
 }
 
 function formatStatus(state: PlanModeState) {
