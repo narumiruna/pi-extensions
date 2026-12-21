@@ -1,6 +1,6 @@
 {
   "name": "@narumitw/pi-codex-search",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Search the web and follow source links in Pi using your OpenAI Codex login.",
   "type": "module",
   "license": "MIT",

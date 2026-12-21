@@ -1,5 +1,13 @@
 # @narumitw/pi-inline
 
+## 0.14.1
+
+### Patch Changes
+
+- [#2344](https://github.com/narumiruna/pi-extensions/pull/2344) [`ae6a7da`](https://github.com/narumiruna/pi-extensions/commit/ae6a7da0f010ae8b947646a9cb66b90b14003374) Thanks [@narumiruna](https://github.com/narumiruna)! - Keep links and badges literal in tab-indented code blocks. Preserve file destinations and trailing text when brackets span a link boundary, and keep file and image copy icons clickable after wrapping.
+- Updated dependencies [[`f8b1bfa`](https://github.com/narumiruna/pi-extensions/commit/f8b1bfa6179e624e61380beeb490cd43129edc1f)]:
+  - @narumitw/pi-tui-kit@0.80.0
+
 ## 0.14.0
 
 ### Minor Changes

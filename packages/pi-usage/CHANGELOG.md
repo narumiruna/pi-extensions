@@ -1,5 +1,16 @@
 # @narumitw/pi-usage
 
+## 0.72.0
+
+### Minor Changes
+
+- [#2341](https://github.com/narumiruna/pi-extensions/pull/2341) [`33d5174`](https://github.com/narumiruna/pi-extensions/commit/33d51746e1ceaaaba983b3af6408687153cac1ca) Thanks [@narumiruna](https://github.com/narumiruna)! - Add on-demand usage history for the active Codex OAuth account in the `/usage` menu. Inspect seven-day plan limits, daily usage and credits, activity, and eligible workspace reports without adding background requests.
+
+### Patch Changes
+
+- Updated dependencies [[`f8b1bfa`](https://github.com/narumiruna/pi-extensions/commit/f8b1bfa6179e624e61380beeb490cd43129edc1f)]:
+  - @narumitw/pi-tui-kit@0.80.0
+
 ## 0.71.5
 
 ### Patch Changes

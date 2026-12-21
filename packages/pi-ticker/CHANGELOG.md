@@ -1,5 +1,12 @@
 # @narumitw/pi-ticker
 
+## 0.1.19
+
+### Patch Changes
+
+- Updated dependencies [[`f8b1bfa`](https://github.com/narumiruna/pi-extensions/commit/f8b1bfa6179e624e61380beeb490cd43129edc1f)]:
+  - @narumitw/pi-tui-kit@0.80.0
+
 ## 0.1.18
 
 ### Patch Changes

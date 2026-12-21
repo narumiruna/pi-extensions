@@ -1,6 +1,6 @@
 {
   "name": "@narumitw/pi-context-management",
-  "version": "0.1.12",
+  "version": "0.1.13",
   "description": "Experimental summary-free context rollover, recall, and branch-local notes for Pi.",
   "type": "module",
   "license": "MIT",
@@ -37,7 +37,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@narumitw/pi-tui-kit": "^0.79.0"
+    "@narumitw/pi-tui-kit": "^0.80.0"
   },
   "peerDependencies": {
     "@earendil-works/pi-agent-core": "*",
