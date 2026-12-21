@@ -20,11 +20,14 @@ import {
   type FleetSettingsRuntime,
   type FleetSettingsState,
 } from "../src/settings.js";
-import { terminalCheckError } from "../src/terminal.js";
+import { type DetachedTerminalPort, terminalCheckError } from "../src/terminal.js";
 import { TmuxLaunchError } from "../src/tmux.js";
 import type { FleetDeliveryAck, FleetSendAuthorization, FleetTransportOptions } from "../src/transport.js";
 import { ZellijLaunchError } from "../src/zellij.js";
+import { ZmxLaunchError } from "../src/zmx.js";
 import { fleetDebugFixture } from "./debug-fixture.js";
+
+const zmxId = "pifleet-0123456789abcdef01234567";
 
 class SpawnTransport implements FleetTransportPort {
   peers: FleetPeerDescription[] = [];
@@ -71,10 +74,12 @@ class SpawnTransport implements FleetTransportPort {
   }
 }
 
-function harness(options: { ready?: boolean; launchError?: Error } = {}) {
+function harness(options: { ready?: boolean; launchError?: Error; rejectKickoff?: boolean } = {}) {
   const mock = createMockPi();
   const transports: SpawnTransport[] = [];
-  const splitCalls: Record<FleetTerminal, Parameters<FleetTerminalPort["spawnSplit"]>[0][]> = {
+  type SplitTerminal = Exclude<FleetTerminal, "zmx">;
+  const zmxCalls: Parameters<DetachedTerminalPort["spawnDetached"]>[0][] = [];
+  const splitCalls: Record<SplitTerminal, Parameters<FleetTerminalPort["spawnSplit"]>[0][]> = {
     tmux: [],
     ghostty: [],
     zellij: [],
@@ -92,8 +97,7 @@ function harness(options: { ready?: boolean; launchError?: Error } = {}) {
   const launcherEnvironments: Array<Readonly<Record<string, string>> | undefined> = [];
   let cleanupStateAtFirstPoll: boolean | undefined;
   let pendingPeer: FleetPeerDescription | undefined;
-  const spawnSplit = async (terminal: FleetTerminal, spawnOptions: Parameters<FleetTerminalPort["spawnSplit"]>[0]) => {
-    splitCalls[terminal].push(spawnOptions);
+  const registerChild = (spawnOptions: Parameters<DetachedTerminalPort["spawnDetached"]>[0]) => {
     if (options.launchError) throw options.launchError;
     if (options.ready !== false) {
       const childEnvironment =
@@ -112,6 +116,10 @@ function harness(options: { ready?: boolean; launchError?: Error } = {}) {
         acceptsRequests: false,
       };
     }
+  };
+  const spawnSplit = async (terminal: SplitTerminal, spawnOptions: Parameters<FleetTerminalPort["spawnSplit"]>[0]) => {
+    splitCalls[terminal].push(spawnOptions);
+    registerChild(spawnOptions);
     return {
       terminalId: `${terminal}-child`,
       version: versions[terminal],
@@ -120,8 +128,16 @@ function harness(options: { ready?: boolean; launchError?: Error } = {}) {
   const deps: FleetControllerDependencies = {
     createTransport: (transportOptions) => {
       const transport = new SpawnTransport(transportOptions);
+      if (options.rejectKickoff)
+        transport.send = async (_id, message) => {
+          transport.messages.push(message);
+          return { accepted: false, duplicate: false, error: "rejected" };
+        };
       transport.beforeList = () => {
-        if (Object.values(splitCalls).some((calls) => calls.length > 0) && cleanupStateAtFirstPoll === undefined) {
+        if (
+          (zmxCalls.length > 0 || Object.values(splitCalls).some((calls) => calls.length > 0)) &&
+          cleanupStateAtFirstPoll === undefined
+        ) {
           cleanupStateAtFirstPoll = launcherCleaned;
         }
         if (pendingPeer) {
@@ -167,6 +183,14 @@ function harness(options: { ready?: boolean; launchError?: Error } = {}) {
         spawnSplit: (spawnOptions) => spawnSplit("rex", spawnOptions),
       };
     },
+    createZmx: () => ({
+      assertAvailable: async () => "1.0.2",
+      spawnDetached: async (input) => {
+        zmxCalls.push(input);
+        registerChild(input);
+        return { terminalId: zmxId, version: "1.0.2" };
+      },
+    }),
     resolveInvocation: (args) => ({ command: "/bin/pi", args }),
     createLauncher: async (_invocation, _directory, environment) => {
       launcherEnvironments.push(environment);
@@ -200,6 +224,7 @@ function harness(options: { ready?: boolean; launchError?: Error } = {}) {
     zellijSplitCalls: splitCalls.zellij,
     herdrSplitCalls: splitCalls.herdr,
     rexSplitCalls: splitCalls.rex,
+    zmxCalls,
     launcherEnvironments,
     get tmuxCreated() {
       return tmuxCreated;
@@ -366,7 +391,7 @@ test("spawn rejects an invalid explicit terminal instead of treating it as omitt
   await controller.sessionStart({ reason: "startup" }, context.ctx);
   await assert.rejects(
     controller.spawn(context.ctx, { terminal: "" } as unknown as SpawnSessionInput),
-    /must be tmux, ghostty, zellij, herdr, or rex/u,
+    /must be tmux, ghostty, zellij, herdr, rex, or zmx/u,
   );
   assert.equal(runtime.tmuxCreated, 0);
   assert.equal(runtime.transports.length, 0);
@@ -487,6 +512,115 @@ test("spawn routes configured and explicit Zellij launches without changing the 
     await controller.sessionShutdown({ reason: "quit" }, context.ctx);
   }
 });
+
+test.each(["auto", "configured", "override"])(
+  "zmx %s launches without a split and keeps the envelope private",
+  async (source) => {
+    const runtime = harness();
+    if (source === "auto") runtime.deps.environment = { ZMX_SESSION: "outer" };
+    const settings = memorySettingsRuntime({ defaultTerminal: source === "configured" ? "zmx" : "auto" });
+    const controller = new FleetController(runtime.mock.pi, runtime.deps, settings);
+    const confirmations: string[] = [];
+    const { ctx } = createMockContext({
+      mode: "rpc",
+      hasUI: true,
+      model: { provider: "example", id: "model" },
+      thinkingLevel: "high",
+      confirm: async (_title: string, message: string) => {
+        confirmations.push(message);
+        return true;
+      },
+    });
+    await controller.sessionStart({ reason: "startup" }, ctx);
+    try {
+      const result = await controller.spawn(ctx, source === "override" ? { terminal: "zmx", task: "first" } : {});
+      assert.equal(result.terminalId, zmxId);
+      assert.equal(result.terminal, "zmx");
+      assert.equal(result.kickoffAccepted, source === "override");
+      assert.equal(runtime.transports[0].messages.length, source === "override" ? 1 : 0);
+      assert.equal(runtime.tmuxCreated, 0);
+      assert.equal(runtime.zmxCalls.length, 1);
+      assert.equal("direction" in runtime.zmxCalls[0], false);
+      assert.deepEqual(runtime.zmxCalls[0].environment, {});
+      const envelope = runtime.launcherEnvironments[0];
+      assert.ok(envelope?.PI_FLEET_SHUTDOWN_KEY);
+      assert.equal(envelope.PI_FLEET_MODEL_ID, "model");
+      assert.equal(envelope.PI_FLEET_THINKING, "high");
+      assert.equal(envelope.PI_FLEET_ACCEPT_REQUESTS, "0");
+      assert.equal(runtime.cleanupStateAtFirstPoll, false);
+      assert.equal(runtime.launcherCleaned, true);
+      assert.match(confirmations[0], /Detached zmx session/u);
+      assert.doesNotMatch(confirmations[0], /split/u);
+    } finally {
+      await controller.sessionShutdown({ reason: "quit" }, ctx);
+    }
+  },
+);
+
+test("zmx rejects direction before preflight and cancels before any session is created", async () => {
+  const runtime = harness();
+  const createZmx = vi.spyOn(runtime.deps, "createZmx");
+  const controller = new FleetController(
+    runtime.mock.pi,
+    runtime.deps,
+    memorySettingsRuntime({ defaultTerminal: "zmx" }),
+  );
+  const { ctx } = createMockContext({ mode: "tui", confirm: async () => false });
+  await controller.sessionStart({ reason: "startup" }, ctx);
+  await assert.rejects(controller.spawn(ctx, { direction: "right" }), /do not support a split direction/u);
+  assert.equal(createZmx.mock.calls.length, 0);
+  await assert.rejects(controller.spawn(ctx, {}), /cancelled before creating a detached zmx session/u);
+  assert.deepEqual(runtime.transports, []);
+  assert.deepEqual(runtime.zmxCalls, []);
+  await controller.sessionShutdown({ reason: "quit" }, ctx);
+});
+
+test.each(["before submission", "unknown submission", "timeout", "kickoff rejected"])(
+  "zmx recovery: %s",
+  async (scenario) => {
+    const runtime = harness({
+      ready: scenario !== "timeout",
+      rejectKickoff: scenario === "kickoff rejected",
+      launchError:
+        scenario === "before submission"
+          ? new ZmxLaunchError("cancelled")
+          : scenario === "unknown submission"
+            ? new ZmxLaunchError("interrupted", true, zmxId)
+            : undefined,
+    });
+    const controller = new FleetController(runtime.mock.pi, runtime.deps);
+    const { ctx } = createMockContext({ mode: "tui" });
+    await controller.sessionStart({ reason: "startup" }, ctx);
+    const partial = scenario !== "before submission";
+    await assert.rejects(controller.spawn(ctx, { terminal: "zmx", task: "test" }), (error: unknown) => {
+      assert.ok(error instanceof ZmxLaunchError);
+      assert.equal(error.splitCreated, partial);
+      if (partial) {
+        assert.equal(error.terminalId, zmxId);
+        assert.match(error.message, /zmx list --short.*zmx attach pifleet-/u);
+        assert.doesNotMatch(error.message, /split/u);
+      }
+      return true;
+    });
+    assert.equal(runtime.launcherCleaned, true);
+    assert.equal((await controller.snapshot()).connected, partial);
+    assert.equal(runtime.zmxCalls.length, 1);
+    const transport = runtime.transports[0];
+    assert.equal(transport.messages.length, scenario === "kickoff rejected" ? 1 : 0);
+    assert.equal(transport.requestShutdown.mock.calls.length, 0);
+    if (partial) {
+      if (!transport.peers.length)
+        transport.peers.push({
+          ...transport.peerDescription,
+          sessionId: "child-session",
+          launchId: runtime.launcherEnvironments[0]?.PI_FLEET_LAUNCH_ID,
+        });
+      await controller.kill(ctx, "child-session");
+      assert.equal(transport.requestShutdown.mock.calls.length, 1);
+    }
+    await controller.sessionShutdown({ reason: "quit" }, ctx);
+  },
+);
 
 test("Rex pin and override use only the private launcher for the envelope", async () => {
   for (const explicit of [true, false]) {
@@ -896,13 +1030,16 @@ test.skipIf(process.getuid === undefined).for([
   { scenario: "preflight", phase: "preflight", outcome: "failed", reason: "command_failed" },
   { scenario: "timeout", phase: "readiness", outcome: "partial", reason: "readiness_timeout" },
   { scenario: "adapter partial", phase: "split", outcome: "partial" },
+  { scenario: "zmx partial", phase: "detached", outcome: "partial" },
 ])("records only safe spawn fields for $scenario", async ({ scenario, phase, outcome, reason }, context) => {
   const fixture = fleetDebugFixture(context);
   await fixture.settings.update({ debug: true, launchTimeoutMs: 1000 });
   const { mock, deps, transports } = harness({
     ready: scenario !== "timeout",
+    ...(scenario === "zmx partial" ? { launchError: new ZmxLaunchError("canary", true, zmxId) } : {}),
     ...(scenario === "adapter partial" ? { launchError: new TmuxLaunchError("canary raw error", true, "%325") } : {}),
   });
+  if (scenario === "zmx partial") deps.environment = { ZMX_SESSION: "canary" };
   if (scenario === "preflight") {
     const original = deps.createTmux;
     deps.createTmux = () => ({
@@ -932,7 +1069,7 @@ test.skipIf(process.getuid === undefined).for([
   assert.ok(spawn);
   assert.deepEqual(
     { outcome: spawn.outcome, phase: spawn.phase, reason: spawn.reason, terminal: spawn.terminal },
-    { outcome, phase, reason, terminal: "tmux" },
+    { outcome, phase, reason, terminal: scenario === "zmx partial" ? "zmx" : "tmux" },
   );
   if (scenario === "ready") {
     assert.deepEqual(

@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { lstat, open, rm } from "node:fs/promises";
-import { join, relative, resolve } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import type { PiInvocation } from "./pi-invocation.js";
 
 export interface PiLauncher {
@@ -13,6 +13,7 @@ export async function createPiLauncher(
   invocation: PiInvocation,
   directory: string,
   embeddedEnvironment?: Readonly<Record<string, string>>,
+  cwd?: string,
 ): Promise<PiLauncher> {
   await assertPrivateDirectory(directory);
   const launcherPath = join(directory, `launch-${randomBytes(8).toString("hex")}.sh`);
@@ -23,6 +24,10 @@ export async function createPiLauncher(
   }
   const environment = validateEmbeddedEnvironment({ ...embeddedEnvironment, ...invocation.environment });
   const setup = environment.map(([key, value]) => `export ${key}=${quoteShell(value)}`);
+  if (cwd !== undefined) {
+    if (!isAbsolute(cwd) || cwd.includes("\0")) throw new Error("Pi Fleet launcher working directory is invalid");
+    setup.unshift(`cd ${quoteShell(cwd)} || exit 1`);
+  }
   if (embeddedEnvironment && Object.keys(embeddedEnvironment).length > 0) {
     setup.unshift(`rm -f ${quoteShell(launcherPath)} || exit 1`);
   }

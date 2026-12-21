@@ -15,7 +15,8 @@
     "ghostty",
     "zellij",
     "herdr",
-    "rex"
+    "rex",
+    "zmx"
   ],
   "files": [
     "src",

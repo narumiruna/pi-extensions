@@ -34,6 +34,7 @@ type SpawnPhase =
   | "membership"
   | "launcher"
   | "split"
+  | "detached"
   | "readiness"
   | "kickoff"
   | "ready";

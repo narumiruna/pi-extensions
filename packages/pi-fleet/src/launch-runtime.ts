@@ -6,6 +6,7 @@ import { createPiLauncher } from "./launcher.js";
 import { resolvePiInvocation } from "./pi-invocation.js";
 import { RexAdapter, RexLaunchError } from "./rex.js";
 import {
+  type DetachedTerminalPort,
   type FleetTerminal,
   type FleetTerminalPort,
   type FleetTerminalPreference,
@@ -15,6 +16,7 @@ import {
 } from "./terminal.js";
 import { stripTmuxNextPrefix, TmuxAdapter, TmuxLaunchError } from "./tmux.js";
 import { ZellijAdapter, ZellijLaunchError } from "./zellij.js";
+import { ZmxAdapter, ZmxLaunchError } from "./zmx.js";
 
 const TERMINAL_MAX_BUFFER = 16 * 1024;
 
@@ -25,12 +27,18 @@ export function defaultLaunchDependencies(pi: ExtensionAPI): FleetLaunchDependen
     createZellij: () => createDefaultTerminalPort(pi, "zellij"),
     createHerdr: () => createDefaultTerminalPort(pi, "herdr"),
     createRex: () => createDefaultTerminalPort(pi, "rex"),
+    createZmx: () => createDefaultTerminalPort(pi, "zmx"),
     resolveInvocation: (args) => resolvePiInvocation(args),
     createLauncher: createPiLauncher,
   };
 }
 
-export function createDefaultTerminalPort(pi: ExtensionAPI, terminal: FleetTerminal): FleetTerminalPort {
+type TerminalPort = FleetTerminalPort | DetachedTerminalPort;
+
+export function createDefaultTerminalPort(pi: ExtensionAPI, terminal: "zmx"): DetachedTerminalPort;
+export function createDefaultTerminalPort(pi: ExtensionAPI, terminal: Exclude<FleetTerminal, "zmx">): FleetTerminalPort;
+export function createDefaultTerminalPort(pi: ExtensionAPI, terminal: FleetTerminal): TerminalPort;
+export function createDefaultTerminalPort(pi: ExtensionAPI, terminal: FleetTerminal): TerminalPort {
   const options = {
     execute: async (
       command: string,
@@ -38,10 +46,12 @@ export function createDefaultTerminalPort(pi: ExtensionAPI, terminal: FleetTermi
       execution: {
         signal?: AbortSignal;
         timeoutMs: number;
+        cwd?: string;
       },
     ) =>
       pi.exec(command, args, {
         ...(execution.signal ? { signal: execution.signal } : {}),
+        ...(execution.cwd ? { cwd: execution.cwd } : {}),
         timeout: execution.timeoutMs,
         maxBuffer: TERMINAL_MAX_BUFFER,
       }),
@@ -57,10 +67,12 @@ export function createDefaultTerminalPort(pi: ExtensionAPI, terminal: FleetTermi
       return new HerdrAdapter(options);
     case "rex":
       return new RexAdapter(options);
+    case "zmx":
+      return new ZmxAdapter(options);
   }
 }
 
-export function createTerminalPort(launch: FleetLaunchDependencies, terminal: FleetTerminal): FleetTerminalPort {
+export function createTerminalPort(launch: FleetLaunchDependencies, terminal: FleetTerminal): TerminalPort {
   switch (terminal) {
     case "tmux":
       return launch.createTmux();
@@ -72,6 +84,8 @@ export function createTerminalPort(launch: FleetLaunchDependencies, terminal: Fl
       return launch.createHerdr();
     case "rex":
       return launch.createRex();
+    case "zmx":
+      return launch.createZmx();
   }
 }
 
@@ -82,7 +96,7 @@ export type TerminalDiagnosis = { source: "auto" | "configured" | "override" } &
 );
 
 export async function diagnoseTerminal(
-  createPort: (terminal: FleetTerminal) => FleetTerminalPort,
+  createPort: (terminal: FleetTerminal) => TerminalPort,
   preference: FleetTerminalPreference,
   override: FleetTerminal | undefined,
   environment: Readonly<NodeJS.ProcessEnv>,
@@ -111,7 +125,8 @@ export async function diagnoseTerminal(
   }
 }
 
-type TerminalLaunchError = GhosttyLaunchError | HerdrLaunchError | RexLaunchError | TmuxLaunchError | ZellijLaunchError;
+type TerminalLaunchError =
+  GhosttyLaunchError | HerdrLaunchError | RexLaunchError | TmuxLaunchError | ZellijLaunchError | ZmxLaunchError;
 
 export function isTerminalLaunchError(error: unknown): error is TerminalLaunchError {
   return (
@@ -119,7 +134,8 @@ export function isTerminalLaunchError(error: unknown): error is TerminalLaunchEr
     error instanceof HerdrLaunchError ||
     error instanceof RexLaunchError ||
     error instanceof TmuxLaunchError ||
-    error instanceof ZellijLaunchError
+    error instanceof ZellijLaunchError ||
+    error instanceof ZmxLaunchError
   );
 }
 
@@ -140,5 +156,7 @@ export function createTerminalLaunchError(
       return new HerdrLaunchError(message, splitCreated, terminalId);
     case "rex":
       return new RexLaunchError(message, splitCreated, terminalId);
+    case "zmx":
+      return new ZmxLaunchError(message, splitCreated, terminalId);
   }
 }

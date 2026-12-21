@@ -9,6 +9,7 @@
     "test/transport-peer-fixture.ts",
     "test/launch-child-fixture.ts",
     "scripts/ghostty-smoke.ts",
-    "scripts/rex-smoke.ts"
+    "scripts/rex-smoke.ts",
+    "scripts/zmx-smoke.ts"
   ]
 }

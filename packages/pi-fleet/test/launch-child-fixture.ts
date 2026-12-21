@@ -1,6 +1,6 @@
 import { createInterface } from "node:readline";
 import { consumeLaunchEnvelope, FLEET_LAUNCH_ENV_KEYS } from "../src/launch-envelope.js";
-import { FLEET_PROTOCOL_VERSION, parseInvite } from "../src/protocol.js";
+import { DEFAULT_MESSAGE_TTL_MS, FLEET_PROTOCOL_VERSION, parseInvite } from "../src/protocol.js";
 import { FleetTransport } from "../src/transport.js";
 
 const baseDirectory = process.env.PI_FLEET_TEST_BASE;
@@ -35,6 +35,19 @@ const transport = new FleetTransport({
   onMessage: async (message) => {
     if (message.mode === "kickoff" || message.mode === "request") idle = false;
     process.stdout.write(`${JSON.stringify({ type: "message", message })}\n`);
+    if (message.mode === "request") {
+      const issuedAt = Date.now();
+      await transport.send(message.fromSessionId, {
+        id: `reply_${message.id}`,
+        fromSessionId: message.toSessionId,
+        toSessionId: message.fromSessionId,
+        mode: "reply",
+        replyTo: message.id,
+        text: "Request complete",
+        issuedAt,
+        expiresAt: issuedAt + DEFAULT_MESSAGE_TTL_MS,
+      });
+    }
   },
 });
 await transport.start();
@@ -43,11 +56,17 @@ process.stdout.write(
     type: "ready",
     cwd: process.cwd(),
     launchId: envelope.launchId,
+    model: envelope.model,
+    profile: process.env.PI_CODING_AGENT_DIR,
     environmentConsumed: FLEET_LAUNCH_ENV_KEYS.every((key) => process.env[key] === undefined),
   })}\n`,
 );
 for await (const line of lines) {
   if (line === "idle") idle = true;
+  if (line === "allow-requests") {
+    transport.setAcceptsRequests(true);
+    process.stdout.write('{"type":"requests-enabled"}\n');
+  }
   if (line === "stop") break;
 }
 lines.close();

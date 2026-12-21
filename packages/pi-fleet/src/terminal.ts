@@ -1,4 +1,4 @@
-export const FLEET_TERMINALS = ["tmux", "ghostty", "zellij", "herdr", "rex"] as const;
+export const FLEET_TERMINALS = ["tmux", "ghostty", "zellij", "herdr", "rex", "zmx"] as const;
 export type FleetTerminal = (typeof FLEET_TERMINALS)[number];
 export type FleetTerminalPreference = "auto" | FleetTerminal;
 export type TerminalSplitDirection = "right" | "down" | "left" | "up";
@@ -29,16 +29,39 @@ const ZELLIJ_PANE_ID = /^\d{1,20}$/u;
 const HERDR_PANE_ID = /^w[0-9A-Za-z]{1,20}:p[0-9A-Za-z]{1,20}$/u;
 export const REX_BLOCK_ID = /^block:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
 
+interface LaunchOptions {
+  cwd: string;
+  launcherCommand: string;
+  environment: Readonly<Record<string, string>>;
+  signal?: AbortSignal;
+  isCurrent(): boolean;
+}
+
+interface LaunchResult {
+  terminalId: string;
+  version: string;
+}
+
 export interface FleetTerminalPort {
   assertAvailable(signal?: AbortSignal): Promise<string>;
-  spawnSplit(options: {
-    direction: TerminalSplitDirection;
-    cwd: string;
-    launcherCommand: string;
-    environment: Readonly<Record<string, string>>;
-    signal?: AbortSignal;
-    isCurrent(): boolean;
-  }): Promise<{ terminalId: string; version: string }>;
+  spawnSplit(options: LaunchOptions & { direction: TerminalSplitDirection }): Promise<LaunchResult>;
+}
+
+export interface DetachedTerminalPort {
+  assertAvailable(signal?: AbortSignal): Promise<string>;
+  spawnDetached(options: LaunchOptions): Promise<LaunchResult>;
+}
+
+export function isDetachedTerminal(terminal: FleetTerminal): terminal is "zmx" {
+  return terminal === "zmx";
+}
+
+export const ZMX_PREFIX = /^(?:[A-Za-z0-9_.][A-Za-z0-9_.-]{0,31})?$/u;
+
+export function zmxAttachCommand(terminalId: string): string {
+  const match = /^(.*)pifleet-[0-9a-f]{24}$/u.exec(terminalId);
+  if (!match || !ZMX_PREFIX.test(match[1])) throw new Error("Invalid Pi Fleet zmx session name");
+  return `${match[1] ? "env -u ZMX_SESSION_PREFIX " : ""}zmx attach ${terminalId}`;
 }
 
 export function isFleetTerminal(value: unknown): value is FleetTerminal {
@@ -47,7 +70,7 @@ export function isFleetTerminal(value: unknown): value is FleetTerminal {
 
 export function normalizeTerminal(value: unknown): FleetTerminal {
   if (isFleetTerminal(value)) return value;
-  throw new Error("Pi Fleet terminal must be tmux, ghostty, zellij, herdr, or rex");
+  throw new Error("Pi Fleet terminal must be tmux, ghostty, zellij, herdr, rex, or zmx");
 }
 
 export function resolveTerminalPreference(
@@ -64,9 +87,11 @@ export function resolveTerminalPreference(
   }
   if (REX_BLOCK_ID.test(environment.REX_BLOCK ?? "")) return "rex";
   if (environment.TERM_PROGRAM === "ghostty") return "ghostty";
+  const session = environment.ZMX_SESSION;
+  if (session?.trim() && session !== "." && session !== ".." && !/[\p{Cc}/]/u.test(session)) return "zmx";
   throw terminalCheckError(
     new Error(
-      "Pi Fleet could not detect a supported terminal for defaultTerminal auto; run inside tmux, Zellij, Herdr, Rex, or Ghostty, or pin defaultTerminal in Settings",
+      "Pi Fleet could not detect a supported terminal for defaultTerminal auto; run inside tmux, Zellij, Herdr, Rex, Ghostty, or zmx, or pin defaultTerminal in Settings",
     ),
     "not_detected",
   );
@@ -84,6 +109,8 @@ export function terminalLabel(terminal: FleetTerminal): string {
       return "Herdr";
     case "rex":
       return "Rex";
+    case "zmx":
+      return "zmx";
   }
 }
 

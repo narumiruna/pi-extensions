@@ -48,6 +48,7 @@ function dependencies(): FleetControllerDependencies {
       spawnSplit: async () => ({ terminalId: "w1:p42", version: "0.9.5" }),
     }),
     createRex: () => assert.fail("Rex must not be selected by this fixture"),
+    createZmx: () => assert.fail("zmx must not be selected by this fixture"),
     resolveInvocation: () => ({ command: "/bin/pi", args: [] }),
     createLauncher: async () => ({
       path: "/tmp/launch.sh",
@@ -166,6 +167,86 @@ test("fleet menu loads on demand, caches success, retries failure, and suppresse
   assert.equal(loads, 2);
   assert.equal(shows, 2);
   await emit(mock, "session_shutdown", { reason: "quit" }, second.ctx);
+});
+
+test("RPC /fleet opens Settings without a detected terminal and reports detection failure only on launch", async () => {
+  const mock = createMockPi();
+  createPiFleetExtension({ controllerDependencies: dependencies(), settingsRuntime: memorySettingsRuntime() })(mock.pi);
+  const choices = ["Settings", undefined, "New Pi session…"];
+  const input = vi.fn(async () => "");
+  const { ctx, notifications } = createMockContext({ mode: "rpc", select: async () => choices.shift(), input });
+  await emit(mock, "session_start", { reason: "startup" }, ctx);
+  await mock.commands.get("fleet")?.handler("", ctx);
+  await emit(mock, "session_shutdown", { reason: "quit" }, ctx);
+  assert.deepEqual(choices, []);
+  assert.equal(input.mock.calls.length, 0);
+  assert.match(notifications.at(-1)?.message ?? "", /could not detect.*Settings/iu);
+});
+
+test.for([
+  { preference: "auto", prefix: "", confirmation: "approve" },
+  { preference: "zmx", prefix: "work-", confirmation: "skip" },
+  { preference: "zmx", prefix: "", confirmation: "decline" },
+] as const)("RPC /fleet launches zmx from $preference: $confirmation", async ({ preference, prefix, confirmation }) => {
+  const mock = createMockPi();
+  const settings = memorySettingsRuntime();
+  settings.get().settings.defaultTerminal = preference;
+  settings.get().settings.confirmSessionLaunch = confirmation !== "skip";
+  const deps = dependencies();
+  deps.environment = preference === "auto" ? { ZMX_SESSION: "parent" } : { ZMX_SESSION_PREFIX: prefix };
+  const terminalId = `${prefix}pifleet-0123456789abcdef01234567`;
+  const spawnDetached = vi.fn(async () => ({ terminalId, version: "1.0.2" }));
+  deps.createZmx = () => ({ assertAvailable: async () => "1.0.2", spawnDetached });
+  const makeTransport = deps.createTransport;
+  deps.createTransport = (options) => ({
+    ...makeTransport(options),
+    listPeers: async () => [
+      {
+        ...options.peer,
+        idle: true,
+        endpointId: "b".repeat(24),
+        sessionId: "child-id",
+        name: "Child",
+        launchId: deps.randomId("launch"),
+      },
+    ],
+  });
+  createPiFleetExtension({ controllerDependencies: deps, settingsRuntime: settings })(mock.pi);
+  const prompts: string[] = [];
+  const confirmations: string[] = [];
+  const { ctx, notifications } = createMockContext({
+    mode: "rpc",
+    select: async (title: string, options: string[]) => {
+      prompts.push(title);
+      return prompts.length === 1 ? options[0] : undefined;
+    },
+    input: async (title: string, hint: string) => {
+      prompts.push(`${title}: ${hint}`);
+      settings.get().settings.defaultTerminal = "tmux";
+      return "";
+    },
+    confirm: async (_title: string, message: string) => {
+      confirmations.push(message);
+      return confirmation === "approve";
+    },
+  });
+  await emit(mock, "session_start", { reason: "startup" }, ctx);
+  await mock.commands.get("fleet")?.handler("", ctx);
+  await emit(mock, "session_shutdown", { reason: "quit" }, ctx);
+  assert.match(prompts[1], /Optional first task.*detached zmx session/u);
+  assert.doesNotMatch(prompts.join("\n"), /split/iu);
+  assert.equal(confirmations.length, confirmation === "skip" ? 0 : 1);
+  if (confirmations.length) assert.match(confirmations[0], /detached zmx session/iu);
+  const message = notifications.at(-1)?.message ?? "";
+  if (confirmation === "decline") {
+    assert.equal(spawnDetached.mock.calls.length, 0);
+    assert.doesNotMatch(message, /ready|attach|split/iu);
+    return;
+  }
+  assert.equal(spawnDetached.mock.calls.length, 1);
+  assert.match(message, /Child.*child-id.*ready.*detached zmx session/u);
+  const command = prefix ? "env -u ZMX_SESSION_PREFIX zmx attach" : "zmx attach";
+  assert.ok(message.endsWith(`\nAttach: ${command} ${terminalId}`));
 });
 
 test("direct invite joins in TUI and RPC but rejects unknown, trailing, JSON, and print input", async () => {

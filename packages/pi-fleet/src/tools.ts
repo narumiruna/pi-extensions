@@ -10,7 +10,13 @@ import {
   type SpawnSessionResult,
 } from "./fleet-controller.js";
 import type { FleetMessage } from "./protocol.js";
-import { FLEET_TERMINALS, type FleetTerminal, TERMINAL_CHECK_FAILURES, terminalLabel } from "./terminal.js";
+import {
+  FLEET_TERMINALS,
+  type FleetTerminal,
+  TERMINAL_CHECK_FAILURES,
+  terminalLabel,
+  zmxAttachCommand,
+} from "./terminal.js";
 import { safeTerminalLine } from "./text.js";
 import type { FleetDeliveryAck } from "./transport.js";
 
@@ -42,12 +48,14 @@ const spawnSchema = Type.Object(
       Type.Unsafe<FleetTerminal>(
         StringEnum(FLEET_TERMINALS, {
           description:
-            "Explicit terminal split backend override; omission uses the configured Pi Fleet preference, which may resolve automatically",
+            "Explicit terminal backend override; omission uses the configured Pi Fleet preference, which may resolve automatically",
         }),
       ),
     ),
     direction: Type.Optional(
-      Type.Unsafe<(typeof DIRECTIONS)[number]>(StringEnum(DIRECTIONS, { description: "Terminal split direction" })),
+      Type.Unsafe<(typeof DIRECTIONS)[number]>(
+        StringEnum(DIRECTIONS, { description: "Split direction (default right). Omit for detached zmx sessions." }),
+      ),
     ),
     task: Type.Optional(
       Type.String({
@@ -107,11 +115,12 @@ export function registerFleetTools(pi: ExtensionAPI, controller: FleetToolContro
     name: "fleet_new",
     label: "Spawn Pi Session",
     description:
-      "Create a separate Pi process in a terminal split, wait for authenticated readiness, and optionally send its first task. An omitted terminal uses the configured Pi Fleet preference, including automatic current-terminal resolution, while an explicit terminal strictly overrides it. This preserves the current session and follows the configured launch-confirmation policy.",
+      "Create a separate Pi process in a terminal split or detached zmx session, wait for authenticated readiness, and optionally send its first task. An omitted terminal uses the configured Pi Fleet preference, including automatic current-terminal resolution, while an explicit terminal strictly overrides it. This preserves the current session and follows the configured launch-confirmation policy.",
     promptSnippet: "Start a collaborating Pi session using its configured terminal preference",
     promptGuidelines: [
       "Use fleet_new only when the user explicitly asks to open or start another Pi session.",
       "Omit fleet_new terminal to use the user's configured Pi Fleet preference; pass terminal only when the user explicitly requests a strict backend override.",
+      "For zmx, omit direction. Show the user the returned attach command and use sessionId for Fleet operations.",
       "Do not claim the child is ready until fleet_new returns authenticated readiness metadata.",
     ],
     parameters: spawnSchema,
@@ -132,7 +141,10 @@ export function registerFleetTools(pi: ExtensionAPI, controller: FleetToolContro
         content: [
           {
             type: "text",
-            text: `Preparing a Pi session launch using ${requestedTerminal}…`,
+            text:
+              params.terminal === "zmx"
+                ? "Preparing a detached zmx session…"
+                : `Preparing a Pi session launch using ${requestedTerminal}…`,
           },
         ],
         details: { phase: "preparing", terminal: params.terminal ?? "configured" },
@@ -148,13 +160,7 @@ export function registerFleetTools(pi: ExtensionAPI, controller: FleetToolContro
         ...(result.ghosttyVersion ? { ghosttyVersion: result.ghosttyVersion } : {}),
         kickoffAccepted: result.kickoffAccepted,
       };
-      const id = safeTerminalLine(details.sessionId);
-      const identity = details.name ? `${details.name} (session ID: ${id})` : id;
-      const task = details.kickoffAccepted ? "Its first task was accepted." : "No first task was sent.";
-      return toolResult(
-        `Pi session ${identity} is ready in ${terminalLabel(details.terminal)} (${safeTerminalLine(details.cwd)}). ${task}`,
-        details,
-      );
+      return toolResult(spawnResultText(result), details);
     },
   });
 
@@ -291,7 +297,7 @@ export function registerFleetDebugTool(
     name: "fleet_debug",
     label: "Pi Fleet debug",
     description:
-      "Check Pi Fleet’s current terminal selection, safe launch preflight, and local group membership. Does not read logs, contact Fleet peers, create a split, or send messages.",
+      "Check Pi Fleet’s current terminal selection, safe launch preflight, and local group membership. Does not read logs, contact Fleet peers, launch a session, or send messages.",
     exposure: "direct",
     parameters: Type.Object(
       {
@@ -344,6 +350,16 @@ export function registerFleetDebugTool(
       };
     },
   });
+}
+
+export function spawnResultText(result: SpawnSessionResult): string {
+  const id = safeTerminalLine(result.sessionId);
+  const name = result.name && safeTerminalLine(result.name);
+  const identity = name ? `${name} (session ID: ${id})` : id;
+  const task = result.kickoffAccepted ? "Its first task was accepted." : "No first task was sent.";
+  const terminal = result.terminal === "zmx" ? "a detached zmx session" : terminalLabel(result.terminal);
+  const ready = `Pi session ${identity} is ready in ${terminal} (${safeTerminalLine(result.cwd)}). ${task}`;
+  return result.terminal === "zmx" ? `${ready}\nAttach: ${zmxAttachCommand(result.terminalId)}` : ready;
 }
 
 function toolResult(text: string, details: JsonObject) {

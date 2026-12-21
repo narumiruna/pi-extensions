@@ -94,7 +94,7 @@ The deprecated combined `pi-workflow` package has no atomic Plan-to-Goal replace
 | Package | Use it for | Install |
 | --- | --- | --- |
 | [`pi-chat`](./packages/pi-chat) | Join ephemeral peer-to-peer chat rooms that stay separate from Pi sessions, prompts, and model context. | `pi install npm:@narumitw/pi-chat` |
-| [`pi-fleet`](./packages/pi-fleet) | Start a separate Pi process in a terminal split and connect explicit local Pi sessions for bounded messages and one-turn requests. | `pi install npm:@narumitw/pi-fleet` |
+| [`pi-fleet`](./packages/pi-fleet) | Start Pi in a terminal split or detached zmx session and connect local Pi sessions for bounded messages and one-turn requests. | `pi install npm:@narumitw/pi-fleet` |
 
 ### Accounts and data
 

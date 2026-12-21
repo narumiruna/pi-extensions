@@ -4,13 +4,16 @@ import { Value } from "typebox/value";
 import { test } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
 import type { FleetSnapshot, SpawnSessionResult } from "../src/fleet-controller.js";
-import { type FleetToolController, registerFleetTools } from "../src/tools.js";
+import { type FleetToolController, registerFleetDebugTool, registerFleetTools } from "../src/tools.js";
 import type { FleetDeliveryAck } from "../src/transport.js";
 
 type RegisteredTool = {
   name: string;
   parameters: {
-    properties: Record<string, { enum?: string[]; default?: number; minimum?: number; maximum?: number }>;
+    properties: Record<
+      string,
+      { enum?: string[]; default?: number; minimum?: number; maximum?: number; description?: string }
+    >;
     required?: string[];
     additionalProperties: boolean;
   };
@@ -115,7 +118,8 @@ test("registers the five fleet tools in order with focused input and output sche
   }
   const [spawn, list, send, kill, wait] = tools.map((tool) => tool.parameters);
   assert.deepEqual(Object.keys(spawn.properties).sort(), ["cwd", "direction", "name", "task", "terminal"]);
-  assert.deepEqual(spawn.properties.terminal.enum, ["tmux", "ghostty", "zellij", "herdr", "rex"]);
+  assert.deepEqual(spawn.properties.terminal.enum, ["tmux", "ghostty", "zellij", "herdr", "rex", "zmx"]);
+  assert.match(spawn.properties.direction.description ?? "", /omit.*zmx/iu);
   assert.deepEqual(Object.keys(list.properties), []);
   assert.deepEqual(Object.keys(send.properties).sort(), ["message", "mode", "replyTo", "sessionId"]);
   assert.deepEqual(send.required, ["sessionId", "message"]);
@@ -135,6 +139,7 @@ test("fleet_new delegates launch input and reports the named child's ID without 
   const result = await execute("fleet_new", input);
   assert.deepEqual(calls, [{ kind: "spawn", input }]);
   assert.match(result.content[0].text, /Child.*child-42.*ready.*tmux.*first task was accepted/u);
+  assert.doesNotMatch(result.content[0].text, /attach/iu);
   assert.deepEqual(result.details, spawnResult);
   assert.equal(JSON.stringify(result).includes("pifleet:v1"), false);
 });
@@ -166,6 +171,56 @@ test.each([
     assert.deepEqual(result.details, spawnResult);
   },
 );
+
+test.for([
+  { input: { terminal: "zmx", task: "private task" }, prefix: "", command: "zmx attach" },
+  { input: {}, prefix: "work-", command: "env -u ZMX_SESSION_PREFIX zmx attach" },
+])("fleet_new reports the Pi ID and a detached zmx attach command: $command", async ({ input, prefix, command }) => {
+  const { execute, calls, spawnResult } = setup({}, "rpc");
+  const terminalId = `${prefix}pifleet-0123456789abcdef01234567`;
+  spawnResult.terminal = "zmx";
+  spawnResult.terminalId = terminalId;
+  spawnResult.terminalVersion = "1.0.2";
+  spawnResult.kickoffAccepted = "task" in input;
+  const result = await execute("fleet_new", input);
+  assert.deepEqual(calls, [{ kind: "spawn", input }]);
+  assert.deepEqual(result.details, spawnResult);
+  const text = result.content[0].text;
+  assert.match(text, /Child.*child-42.*ready.*detached zmx session/u);
+  assert.match(text, spawnResult.kickoffAccepted ? /first task was accepted/u : /No first task was sent/u);
+  assert.ok(text.endsWith(`\nAttach: ${command} ${terminalId}`));
+  assert.doesNotMatch(text, /private task|split/u);
+});
+
+test("fleet_new never interpolates arbitrary terminal output into a zmx command", async () => {
+  const { execute, spawnResult } = setup();
+  spawnResult.terminal = "zmx";
+  spawnResult.terminalId = "pifleet-0123456789abcdef01234567; echo unsafe";
+  await assert.rejects(execute("fleet_new", { terminal: "zmx" }), /invalid.*zmx/iu);
+});
+
+test("fleet_debug includes zmx in its input and diagnostic output schemas", async () => {
+  const mock = createMockPi();
+  registerFleetDebugTool(mock.pi, {
+    diagnose: async (_ctx, terminal) => {
+      assert.equal(terminal, "zmx");
+      return {
+        defaultTerminal: "zmx",
+        launchTimeoutMs: 15_000,
+        confirmSessionLaunch: true,
+        settingsInvalid: false,
+        joined: false,
+        acceptsRequests: false,
+        terminal: { source: "override", backend: terminal, status: "available", version: "1.0.2" },
+      };
+    },
+  });
+  const [debug] = mock.tools as RegisteredTool[];
+  assert.ok(debug.parameters.properties.terminal.enum?.includes("zmx"));
+  const result = await debug.execute("debug", { terminal: "zmx" }, undefined, undefined, createMockContext().ctx);
+  assert.ok(Value.Check(debug.outputSchema, result.structuredContent));
+  assert.match(result.content[0].text, /zmx 1\.0\.2: preflight passed/u);
+});
 
 test("fleet_list shows idle and busy peers, sanitizes display fields, and omits group secrets", async () => {
   const { execute, snapshot } = setup();

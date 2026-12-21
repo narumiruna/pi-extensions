@@ -20,6 +20,7 @@ export const { buildRuntime, validateEagerGraph, validateGeneratedFiles, publish
     "src/rex.ts",
     "src/tmux.ts",
     "src/zellij.ts",
+    "src/zmx.ts",
   ],
   forbiddenEagerExternals: ["@narumitw/pi-tui-kit"],
 });
