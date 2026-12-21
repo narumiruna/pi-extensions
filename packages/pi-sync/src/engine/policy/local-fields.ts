@@ -1,4 +1,5 @@
 import { isSupportedSnapshotVersion, type Snapshot, type SnapshotObservation } from "../snapshot/snapshot-types.js";
+import { COUPLED_FIELDS } from "./coupled-fields.js";
 import { requireLegacyTransferPolicy } from "./selection.js";
 
 export function normalizeLocalFields(value: unknown): string[] {
@@ -17,13 +18,7 @@ export function normalizeLocalFields(value: unknown): string[] {
   )
     throw new Error("localFields must be at most 128 safe settings.json root field names.");
   if (new Set(value).size !== value.length) throw new Error("Duplicate localFields rule.");
-  for (const [first, second] of [
-    ["defaultProvider", "defaultModel"],
-    ["skills", "enableSkillCommands"],
-    ["queueMode", "steeringMode"],
-    ["websockets", "transport"],
-    ["enableAnalytics", "trackingId"],
-  ]) {
+  for (const [first, second] of COUPLED_FIELDS) {
     if (value.includes(first) !== value.includes(second))
       throw new Error("Coupled settings fields must be excluded together.");
   }

@@ -1,3 +1,4 @@
+import { COUPLED_FIELDS } from "../policy/coupled-fields.js";
 import {
   type JsonDocument,
   type JsonNode,
@@ -9,14 +10,6 @@ import {
 export type SettingsMergeResult =
   | { kind: "merged"; content: Buffer }
   | { kind: "review"; reason: "unsupported-format" | "field-conflict"; fields: string[] };
-
-export const COUPLED_FIELDS = [
-  ["defaultProvider", "defaultModel"],
-  ["queueMode", "steeringMode"],
-  ["websockets", "transport"],
-  ["skills", "enableSkillCommands"],
-  ["enableAnalytics", "trackingId"],
-] as const;
 
 export function mergeSettingsFields(
   ancestor: Buffer,
