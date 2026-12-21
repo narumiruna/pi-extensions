@@ -7,6 +7,7 @@ import {
 } from "../backends/sync-backend.js";
 import type { CommandOptions } from "../commands/command-types.js";
 import type { EngineContext as ExtensionCommandContext, EngineContext as ExtensionContext } from "../host.js";
+import { planPush, requiresPushBaseline } from "../planning/push-plan.js";
 import { loadConfig, loadConfigForCheck, syncCheckConfigFingerprint } from "../settings/config.js";
 import { lifecycleActions } from "../settings/lifecycle.js";
 import type { AnySyncConfig } from "../settings/settings-types.js";
@@ -105,8 +106,12 @@ export async function push(
   authorizeAutomatic(ctx, options, config, "push");
   const explicitPush = options.auto && !lifecycleActions(config).legacy;
   if (
-    options.auto &&
-    (explicitPush || config.scope === "agent-directory" || state.scope !== undefined) &&
+    requiresPushBaseline({
+      auto: options.auto,
+      explicitPush,
+      agentDirectory: config.scope === "agent-directory",
+      previousScope: state.scope !== undefined,
+    }) &&
     (options.force || !state.lastAppliedSnapshot || syncPolicyChanged(state, config))
   ) {
     throw new Error("Automatic push requires an accepted baseline with matching content policy.");
@@ -141,18 +146,23 @@ export async function push(
   if (!action && remoteForUpload && !options.force) {
     requireCompatibleRemoteSelection(config, remoteForUpload);
   }
-  if (
-    !action &&
-    (explicitPush ||
-      remoteChangedSinceState(head, state, config, (left, right) => backend.sameRevision(left, right))) &&
-    !options.force
-  ) {
+  const plan = planPush({
+    directional: Boolean(action),
+    explicitPush,
+    force: options.force,
+    remoteChanged:
+      !action &&
+      !explicitPush &&
+      remoteChangedSinceState(head, state, config, (left, right) => backend.sameRevision(left, right)),
+    hasHead: Boolean(head),
+  });
+  if (plan.kind === "compare") {
     const remoteForConflict = remoteForUpload
       ? filterSnapshotForConfigPolicy(remoteForUpload, config, snapshotOptions)
       : undefined;
     if (!remoteForConflict || !snapshotHashesMatchState(remoteForConflict, state, config)) {
       throw createSyncDecision({
-        kind: head ? "remote-or-policy-changed" : "remote-empty",
+        kind: plan.reason,
         config,
         state,
         local,

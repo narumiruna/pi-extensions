@@ -2,6 +2,7 @@ import { createSyncBackend, type SyncBackendFactory } from "../backends/backend-
 import type { RemoteHead, SyncBackend } from "../backends/sync-backend.js";
 import type { CommandOptions } from "../commands/command-types.js";
 import type { EngineContext as ExtensionCommandContext, EngineContext as ExtensionContext } from "../host.js";
+import { planPull, planPullSource } from "../planning/pull-plan.js";
 import { loadConfig, loadConfigForCheck, syncCheckConfigFingerprint } from "../settings/config.js";
 import {
   effectiveSessionRoot,
@@ -135,11 +136,7 @@ export async function pull(
   if (options.auto && hasLocalChanges(local, state, config))
     throw new Error("Local content changed. Pull only will not replace unsynced files. Review /sync.");
   let preimageRemote: Snapshot | undefined;
-  const {
-    head,
-    snapshot: remote,
-    selectionState,
-  } = await readRemoteSnapshot(backend, config, options.signal, {
+  const { head, snapshot, selectionState } = await readRemoteSnapshot(backend, config, options.signal, {
     ...snapshotOptions,
     ...(action
       ? {
@@ -151,14 +148,19 @@ export async function pull(
       : {}),
   });
   validateMutation();
-  if (options.auto && selectionState?.kind !== "same")
+  const source = planPullSource({
+    auto: options.auto,
+    selectionMatches: selectionState?.kind === "same",
+    remote: snapshot,
+  });
+  if (source.kind === "blocked")
     throw new Error("Pull only requires matching remote selection metadata. Review /sync.");
   if (initial && !matchesInitialHead(initial, backend, head))
     throw new Error("Remote changed before initial pull; run sync again.");
   const localChanged = hasLocalChanges(local, state, config);
-  if (!remote) {
+  if (source.kind === "review") {
     throw createSyncDecision({
-      kind: "remote-empty",
+      kind: source.reason,
       config,
       state,
       local,
@@ -168,6 +170,7 @@ export async function pull(
     });
   }
 
+  const { remote } = source;
   if (!sameLocalFields(config.localFields, remote.localFields)) {
     setSyncStatus(ctx, undefined);
     throw new Error(
@@ -185,13 +188,21 @@ export async function pull(
   const sizeLimited = transferSizeLimitsEnabled(config);
   if (sizeLimited) requireTransferSize(config, selectedPullImage(logical, local, reviewedProtectedPaths));
   const remoteChanged = hasRemoteChanges(remote, state, config, reviewedProtectedPaths);
-  if (options.auto && !remoteChanged) {
+  const plan = planPull({
+    auto: options.auto,
+    directional: Boolean(action),
+    force: options.force,
+    hasBaseline: Boolean(state.lastAppliedSnapshot),
+    localChanged,
+    remoteChanged,
+  });
+  if (plan.kind === "unchanged") {
     setSyncStatus(ctx, undefined);
-    return "unchanged" as const;
+    return plan.kind;
   }
-  if (!action && localChanged && remoteChanged && state.lastAppliedSnapshot && !options.force) {
+  if (plan.kind === "review") {
     throw createSyncDecision({
-      kind: "both-changed",
+      kind: plan.reason,
       config,
       state,
       local,

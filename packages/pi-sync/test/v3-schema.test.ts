@@ -243,7 +243,7 @@ test("credentials and own-property references fail closed", () => {
   assert.throws(() => effectiveValidated(malformedWebDav), /credentials/u);
 
   const secretGit = settings("git");
-  secretGit.storageConnections.store.remote = "https://user:secret@example.com/repo.git";
+  secretGit.storageConnections.store = { type: "git", remote: "https://user:secret@example.com/repo.git" };
   assert.throws(() => effectiveValidated(secretGit), /userinfo are not allowed/u);
 
   const badActive = settings("s3");

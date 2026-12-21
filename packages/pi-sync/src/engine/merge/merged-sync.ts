@@ -2,6 +2,7 @@ import { createSyncBackend, type SyncBackendFactory } from "../backends/backend-
 import { expectedRemoteHead, type SyncBackend, SyncBackendConflictError } from "../backends/sync-backend.js";
 import type { CommandOptions } from "../commands/command-types.js";
 import type { EngineContext as ExtensionCommandContext, EngineContext as ExtensionContext } from "../host.js";
+import { mergeReviewReason, planMerge } from "../planning/merge-plan.js";
 import { loadConfig, syncCheckConfigFingerprint } from "../settings/config.js";
 import { lifecycleActions } from "../settings/lifecycle.js";
 import type { AnySyncConfig } from "../settings/settings-types.js";
@@ -380,12 +381,19 @@ export async function mergeSync(
             "Autonomous sync paused: unsupported or refused conflict groups remain; no transfer was performed.",
           );
       }
-      if (plan.kind !== "planned" || (plan.conflicts.length && (!config.partialSync || options.auto))) {
+      const reviewReason = mergeReviewReason({
+        planned: plan.kind === "planned",
+        hasConflicts: plan.kind === "planned" && plan.conflicts.length > 0,
+        partialSync: Boolean(config.partialSync),
+        auto: options.auto,
+        selectionCompatible,
+      });
+      if (reviewReason) {
         const decision = review(
           selectionCompatible
             ? `Conflicting or protected paths require review; no merged transfer was performed. If you need both versions, combine the edits manually before retrying. In /sync, Push replaces remote changes and Pull replaces local changes.${resolved.fields.length ? ` Settings fields: ${resolved.fields.map(safeTerminalText).join(", ")}` : ""}`
             : "Remote selection metadata is unavailable; review the included content and choose an explicit direction before merging.",
-          selectionCompatible ? "both-changed" : "remote-or-policy-changed",
+          reviewReason,
         );
         if (!selectionCompatible)
           decision.decision.review += `\n\n${formatRemoteSelectionStatus(selectionState)}\nAn explicit direction adopts this setup's included-content policy; no automatic merge was performed.`;
@@ -478,14 +486,15 @@ export async function mergeSync(
           ...remote.files.filter((file) => withheld.has(file.path)),
         ],
       });
-      const publish =
-        !sameHashes(fileHashMap(publication), fileHashMap(remote)) ||
-        Boolean(config.partialSync && rawRemote.version < 3);
-      const candidate = mergeRemotePreservedFiles(publication, rawRemote, config, { sessionDir: sessionRoot });
-      const upload = candidate;
-
-      const apply = !sameHashes(fileHashMap(localRaw), fileHashMap(after));
-      if (!publish && !apply) {
+      const publicationChanged = !sameHashes(fileHashMap(publication), fileHashMap(remote));
+      const upload = mergeRemotePreservedFiles(publication, rawRemote, config, { sessionDir: sessionRoot });
+      const transfer = planMerge({
+        publicationChanged,
+        localChanged: !sameHashes(fileHashMap(localRaw), fileHashMap(after)),
+        partialSync: Boolean(config.partialSync),
+        remoteVersion: rawRemote.version,
+      });
+      if (transfer.kind === "accept") {
         const beforeEvidence = await timings.measure("transfer remote head", () => backend.readHead(options.signal));
         await validate();
         if (!beforeEvidence || !backend.sameRevision(beforeEvidence.revision, head.revision))
@@ -547,6 +556,7 @@ export async function mergeSync(
           );
         return "applied" as const;
       }
+      const { publish, apply } = transfer;
       if (transferSizeLimitsEnabled(config))
         requireTransferSize(
           config,

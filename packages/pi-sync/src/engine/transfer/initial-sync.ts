@@ -1,6 +1,7 @@
 import type { SyncBackendFactory } from "../backends/backend-factory.js";
 import type { CommandOptions } from "../commands/command-types.js";
 import type { EngineContext as ExtensionCommandContext, EngineContext as ExtensionContext } from "../host.js";
+import { planInitialComparison, planInitialSync } from "../planning/initial-sync-plan.js";
 import { loadConfig, syncCheckConfigFingerprint } from "../settings/config.js";
 import type { AnySyncConfig } from "../settings/settings-types.js";
 import { effectiveSessionRoot, resolvedSnapshotOptionsForContext } from "../snapshot/session-paths.js";
@@ -102,9 +103,17 @@ export async function initialSync(
   if (remote && remote.files.length > 0 && local.files.length > 0) {
     requireCompatibleRemoteSelection(config, remote);
     const portableRemote = portableSnapshot(remote, config.localFields);
-    if (!canPullRemoteSettingsOnFirstSync(portableLocal, portableRemote)) {
+    const settingsCompatible = canPullRemoteSettingsOnFirstSync(portableLocal, portableRemote);
+    const hashesMatch = settingsCompatible && sameHashes(fileHashMap(portableLocal), fileHashMap(portableRemote));
+    const comparison = planInitialComparison({
+      settingsCompatible,
+      hashesMatch,
+      sessionsCompatible:
+        settingsCompatible && !hashesMatch && canPullRemoteSessionsOnFirstSync(portableLocal, portableRemote),
+    });
+    if (comparison.kind === "review") {
       throw createSyncDecision({
-        kind: "first-sync-settings-diverged",
+        kind: comparison.reason,
         config,
         state,
         local,
@@ -112,23 +121,12 @@ export async function initialSync(
         localChanged: true,
         remoteChanged: true,
         directMessage:
-          "Remote settings exist and this machine has different local Pi settings. Run /sync diff, then manually choose /sync pull or /sync push.",
+          comparison.reason === "first-sync-settings-diverged"
+            ? "Remote settings exist and this machine has different local Pi settings. Run /sync diff, then manually choose /sync pull or /sync push."
+            : "Remote settings match, but local and remote Pi sessions differ. Run /sync diff, then manually choose /sync pull or /sync push.",
       });
     }
-    if (!sameHashes(fileHashMap(portableLocal), fileHashMap(portableRemote))) {
-      if (!canPullRemoteSessionsOnFirstSync(portableLocal, portableRemote)) {
-        throw createSyncDecision({
-          kind: "first-sync-sessions-diverged",
-          config,
-          state,
-          local,
-          remote,
-          localChanged: true,
-          remoteChanged: true,
-          directMessage:
-            "Remote settings match, but local and remote Pi sessions differ. Run /sync diff, then manually choose /sync pull or /sync push.",
-        });
-      }
+    if (comparison.kind === "pull") {
       if ((await pullInitialSource()) === "cancelled") options.noteDebugOutcome?.("cancelled");
       return;
     }
@@ -136,28 +134,34 @@ export async function initialSync(
     if (!options.silent) ctx.ui.notify("pi-sync state initialized; local settings already match remote.", "info");
     return;
   }
-  if (
-    localChanged &&
-    remoteChanged &&
-    remote &&
-    snapshotsMatch(portableLocal, portableSnapshot(remote, remote.localFields))
-  ) {
-    requireCompatibleRemoteSelection(config, remote);
-    await acceptMatchingState(remote);
+  const plan = planInitialSync({
+    localChanged,
+    remoteChanged,
+    remote,
+    matchingSnapshots: Boolean(
+      localChanged &&
+        remoteChanged &&
+        remote &&
+        snapshotsMatch(portableLocal, portableSnapshot(remote, remote.localFields)),
+    ),
+  });
+  if (plan.kind === "accept") {
+    requireCompatibleRemoteSelection(config, plan.remote);
+    await acceptMatchingState(plan.remote);
     if (!options.silent) ctx.ui.notify("pi-sync is already up to date.", "info");
     return;
   }
-  if (remoteChanged) {
+  if (plan.kind === "pull") {
     if ((await pullInitialSource()) === "cancelled") options.noteDebugOutcome?.("cancelled");
     return;
   }
-  if (localChanged || !remote) {
+  if (plan.kind === "push") {
     if ((await push(ctx, options, { config, state, local, backend }, factory)) === "cancelled")
       options.noteDebugOutcome?.("cancelled");
     return;
   }
-  if (shouldRefreshSyncedState(remote, head, state, config, (left, right) => backend.sameRevision(left, right))) {
-    await acceptMatchingState(remote);
+  if (shouldRefreshSyncedState(plan.remote, head, state, config, (left, right) => backend.sameRevision(left, right))) {
+    await acceptMatchingState(plan.remote);
   } else options.noteDebugOutcome?.("skipped");
   if (!options.silent) ctx.ui.notify("pi-sync is already up to date.", "info");
 }

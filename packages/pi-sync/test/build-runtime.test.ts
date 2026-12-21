@@ -33,6 +33,10 @@ const forbiddenEagerInputs = [
   "src/engine/transfer/push.ts",
   "src/engine/transfer/initial-sync.ts",
   "src/engine/transfer/sync-rollback.ts",
+  "src/engine/planning/pull-plan.ts",
+  "src/engine/planning/push-plan.ts",
+  "src/engine/planning/initial-sync-plan.ts",
+  "src/engine/planning/merge-plan.ts",
   "src/engine/sync/sync-operations.ts",
   "src/state/sync-state-store.ts",
   "src/sync/debug-tool-execution.ts",
@@ -371,10 +375,30 @@ test("source boundary audit rejects backend UI imports and static cycles", () =>
 });
 
 function assertImport(file: string, target: string) {
+  if (file.startsWith("src/engine/planning/")) {
+    assert.ok(
+      target.startsWith("src/engine/planning/") || target.startsWith("src/engine/policy/"),
+      `${file} imports non-decision code: ${target}`,
+    );
+  }
   if (/^src\/(?:engine\/)?backends\//u.test(file)) {
     assert.equal(/^src\/(?:engine\/)?ui\//u.test(target), false, `${file} imports UI: ${target}`);
   }
 }
+
+test("planning accepts rules but rejects I/O, storage, and host access", () => {
+  const file = "src/engine/planning/pull-plan.ts";
+  assertImport(file, "src/engine/policy/selection.ts");
+  for (const target of [
+    "node:fs",
+    "node:https",
+    "src/engine/host.ts",
+    "src/engine/backends/sync-backend.ts",
+    "src/engine/transfer/pull.ts",
+  ]) {
+    assert.throws(() => assertImport(file, target), /non-decision code/u);
+  }
+});
 
 function checkDeclarations(file: string, source: string) {
   const { program } = parse(source, { sourceType: "module", plugins: ["typescript"] });
