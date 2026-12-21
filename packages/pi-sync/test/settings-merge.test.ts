@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
+import { mergeSettingsFields } from "../src/engine/sync/settings-fields.js";
 import { mergeSettingsJson } from "../src/engine/sync/settings-merge.js";
 
 const bytes = (value: unknown) => Buffer.from(JSON.stringify(value));
@@ -56,6 +57,21 @@ for (const [name, base, local, remote] of [
     if (result.kind === "review") assert.equal(result.reason, "field-conflict");
   });
 }
+
+test("settings conflicts follow coupled field order, not document order", () => {
+  const base = { trackingId: "old", enableAnalytics: false, defaultModel: "m", defaultProvider: "p" };
+  const result = mergeSettingsFields(
+    bytes(base),
+    bytes({ ...base, enableAnalytics: true, defaultProvider: "q" }),
+    bytes({ ...base, trackingId: "new", defaultModel: "n" }),
+  );
+  assert.deepEqual(result, {
+    kind: "review",
+    reason: "field-conflict",
+    fields: ["defaultProvider", "defaultModel", "enableAnalytics", "trackingId"],
+  });
+});
+
 for (const text of [
   '{"x":1,"x":2}',
   '{"x":{"nested":1,"nested":2}}',

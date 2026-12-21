@@ -29,19 +29,23 @@ const options: CommandOptions = {
 const image = (value: unknown) => snapshot([{ path: "settings.json", content: Buffer.from(JSON.stringify(value)) }]);
 const object = (value: ReturnType<typeof image>) =>
   JSON.parse(Buffer.from(value.files[0]?.contentBase64 ?? "", "base64").toString());
-for (const rules of [
-  "x",
-  ["x", "x"],
-  ["__proto__"],
-  ["bad\nfield"],
-  ["defaultModel"],
-  ["skills"],
-  ["enableAnalytics"],
-  ["trackingId"],
-  [1],
-]) {
+for (const rules of ["x", ["x", "x"], ["__proto__"], ["bad\nfield"], [1]]) {
   test(`invalid explicit exclusion: ${JSON.stringify(rules)}`, () => assert.throws(() => normalizeLocalFields(rules)));
 }
+for (const [first, second] of [
+  ["defaultModel", "defaultProvider"],
+  ["queueMode", "steeringMode"],
+  ["transport", "websockets"],
+  ["enableSkillCommands", "skills"],
+  ["enableAnalytics", "trackingId"],
+] as const) {
+  test(`local fields must exclude ${first} and ${second} together`, () => {
+    assert.throws(() => normalizeLocalFields([first]), /excluded together/);
+    assert.throws(() => normalizeLocalFields([second]), /excluded together/);
+    assert.deepEqual(normalizeLocalFields([second, first]), [first, second]);
+  });
+}
+
 test("analytics exclusions require both coupled fields in settings and portable snapshots", () => {
   for (const onlyOne of [["enableAnalytics"], ["trackingId"]]) {
     const settings = v3S3Settings();

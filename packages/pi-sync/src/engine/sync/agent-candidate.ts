@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
+import { COUPLED_FIELDS } from "../policy/coupled-fields.js";
 import { scanSnapshot } from "../snapshot/snapshot.js";
 import type { Snapshot, SnapshotFile } from "../snapshot/snapshot-types.js";
 import { AGENT_INPUT_BYTES, AGENT_MAX_UNITS, AGENT_OUTPUT_BYTES } from "./agent-policy.js";
 import { snapshotFile } from "./content-conflicts.js";
 import type { FileMergePlan } from "./file-merge-planner.js";
 import { parseJsonObjectDocument, parseSettingsDocument } from "./json-document.js";
-import { COUPLED_FIELDS } from "./settings-fields.js";
 import { mergeSettingsJson } from "./settings-merge.js";
 import { edits, type Hunk, isMergeTextPath, lines, text } from "./text-merge.js";
 
