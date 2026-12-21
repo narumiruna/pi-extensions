@@ -6,7 +6,7 @@ import { createTuiHarness } from "@narumitw/pi-tui-kit/testing";
 import { test } from "vitest";
 import { createMockContext } from "../../../test/support.js";
 import { localConfigPath } from "../src/engine/settings/config-file.js";
-import { history } from "../src/engine/sync/sync-queries.js";
+import { history } from "../src/engine/transfer/history.js";
 import { runCancellableOperation } from "../src/ui/cancellable-operation.js";
 import { trackOperationDialogs } from "../src/ui/operation-dialogs.js";
 import { snapshot, v3S3Settings, withTempHome } from "./helpers.js";

@@ -1,3 +1,4 @@
+export { history } from "../transfer/history.js";
 export {
   backupLocal,
   PublicationStatePersistenceError,
@@ -7,4 +8,4 @@ export {
   rollback,
   syncBoth,
 } from "./sync-mutations.js";
-export { diff, doctor, history, status } from "./sync-queries.js";
+export { diff, doctor, status } from "./sync-queries.js";
