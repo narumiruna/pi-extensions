@@ -430,9 +430,17 @@ function assertImport(file: string, target: string) {
   if (file.startsWith("src/backends/")) {
     assert.equal(/^src\/(?:engine\/)?ui\//u.test(target), false, `${file} imports UI: ${target}`);
   }
-  if (file.startsWith("src/engine/")) {
-    assert.ok(!target.startsWith("src/runtime/"), `${file} depends on runtime: ${target}`);
+  if (file.startsWith("src/engine/") && target.startsWith("src/")) {
+    assert.ok(target.startsWith("src/engine/"), `${file} depends on runtime or another outer adapter: ${target}`);
   }
+  if (file.startsWith("src/ui/")) {
+    assert.doesNotMatch(
+      target,
+      /^src\/engine\/(?:(?:merge|transfer|recovery)\/|sync\/(?:sync-operations|sync-mutations|merge-apply|sync-queries)\.ts$|snapshot\/(?:snapshot-apply|snapshot-transaction)\.ts$)/u,
+      `${file} bypasses transfer guards: ${target}`,
+    );
+  }
+  assert.ok(!["src/sync.ts", "src/types.ts"].includes(target), `${file} depends on a compatibility entry: ${target}`);
   if (file.startsWith("src/engine/policy/")) {
     assert.ok(
       target.startsWith("src/engine/policy/") ||
@@ -555,6 +563,30 @@ test("engine decisions cannot depend on UI or Pi widgets", () => {
   }
 });
 
+const forwardingEntries = new Set([
+  "src/index.ts",
+  "src/sync.ts",
+  "src/types.ts",
+  "src/engine/sync/sync-operations.ts",
+  "src/ui/attention-widget.ts",
+]);
+
+test("only documented entry points forward entire modules", () => {
+  const entry = 'export { push } from "../engine/transfer/push.js";';
+  assert.throws(() => checkDeclarations("src/sync/new-layer.ts", entry), /new forwarding layer/u);
+  assert.throws(() => assertImport("src/commands/command.ts", "src/sync.ts"), /compatibility entry/u);
+  assert.throws(() => assertImport("src/engine/state/lock.ts", "src/commands/command.ts"), /outer adapter/u);
+  for (const name of [
+    "transfer/push",
+    "merge/merged-sync",
+    "recovery/merge-recovery",
+    "sync/sync-mutations",
+    "snapshot/snapshot-apply",
+  ]) {
+    assert.throws(() => assertImport("src/ui/menu.ts", `src/engine/${name}.ts`), /bypasses transfer guards/u);
+  }
+});
+
 function checkDeclarations(file: string, source: string) {
   const { program } = parse(source, { sourceType: "module", plugins: ["typescript"] });
   function visit(node: unknown) {
@@ -583,6 +615,12 @@ function checkDeclarations(file: string, source: string) {
     for (const value of Object.values(node)) visit(value);
   }
   visit(program);
+  const onlyExports =
+    program.body.length > 0 &&
+    program.body.every(
+      (node) => node.type === "ExportAllDeclaration" || (node.type === "ExportNamedDeclaration" && node.source),
+    );
+  if (onlyExports) assert.ok(forwardingEntries.has(file), `new forwarding layer: ${file}`);
 }
 
 test("source boundaries cover type imports, dynamic imports and re-exports outside the entry graph", async () => {
