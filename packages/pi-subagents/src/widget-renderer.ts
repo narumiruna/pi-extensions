@@ -70,7 +70,7 @@ export function renderSubagentWidgetSnapshot(
   const removed = jobs.length - items.length;
   const summary = (shown: number) =>
     `${counts}${jobs.length > shown ? ` · ${jobs.length - shown} not shown${removed ? ` (${removed} removed)` : ""}` : ""}`;
-  const bodyRows = budget - 1; // The standard separator consumes one row.
+  const bodyRows = budget - 1;
   let body: string[];
   if (mode === "compact" || bodyRows === 1) {
     body = [theme.fg("muted", summary(0))];

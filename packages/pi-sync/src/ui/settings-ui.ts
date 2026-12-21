@@ -142,8 +142,6 @@ export async function showSyncSettings(
     | "storage-location"
     | "setups"
     | "connections";
-  // Keep Kit's existing settings adapter: native SettingsList has no async save/rollback
-  // contract or injected keybindings. Kit preserves these safety and accessibility behaviors.
   const menu = defineMenu<SettingsState, "settings", Action, ExtensionCommandContext>({
     start: "settings",
     screens: {

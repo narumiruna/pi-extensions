@@ -135,8 +135,6 @@ export async function showIllustrateSettings(
           value: (text, selected) => theme.fg(selected ? "accent" : "muted", text),
           description: (text) => theme.fg("muted", text),
           cursor: "",
-          // Native SettingsList hard-codes Enter/Escape hints. Omit those false
-          // hints under remapped bindings; all key dispatch remains native.
           hint: () => "",
         };
         const list = new SettingsList(
@@ -228,8 +226,6 @@ export async function showIllustrateSettings(
             const y = nativeRows.get(event.y);
             if (y === undefined || event.x < 0 || event.x >= nativeWidth) return;
             const handled = list.handleMouse({ ...event, y, height: nativeHeight });
-            // Pi dispatches release and synthesized click before the next frame.
-            // Keep the published press geometry until activation or a real layout change.
             if (event.type === "click" || event.type === "wheel") nativeRows.clear();
             refresh();
             return handled;

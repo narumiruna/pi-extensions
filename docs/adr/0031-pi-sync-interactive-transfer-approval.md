@@ -30,6 +30,10 @@ Start at **No** rather than using a Yes-first prompt. Returning from read-only
 details starts a new choice at **No**, even if the previous menu remembered a
 selection. Closing the UI alone cannot approve a transfer.
 
+Describe [transfer changes](../../packages/pi-sync/src/ui/transfer-changes.ts)
+by comparing effective snapshots. Raw planner decisions can differ from the
+files that will actually change. Counts are for review, not authorization.
+
 Use a [scrollable TUI summary](../../packages/pi-sync/src/ui/sync-confirmation.ts).
 Enable approval only after every summary row has appeared in the current
 layout. Recheck the dimensions before acting on keyboard input without counting

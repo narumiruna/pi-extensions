@@ -23,6 +23,14 @@ Check for truncation even with an injected executor. Discard incomplete data
 before parsing it or interpreting a nonzero exit as a supported fallback.
 For example, a partial list must not authorize worktree removal.
 
+Worktree's [sparse-checkout check](../../packages/pi-worktree/src/git.ts)
+needs NUL-delimited paths on stdin, which Pi's executor cannot supply.
+Spawn Git directly with separate arguments and a pipe. Apply the same
+output checks before falling back on an older Git without `check-rules`.
+On a nonzero exit, retain every flag rather than guessing which paths
+Git manages. [#2354](https://github.com/narumiruna/pi-extensions/issues/2354)
+tracks the executor requirement.
+
 ## Consequences
 
 Very large queries can fail or leave status unavailable instead of displaying

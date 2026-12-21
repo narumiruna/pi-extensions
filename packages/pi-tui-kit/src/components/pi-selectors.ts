@@ -61,7 +61,6 @@ export interface PiSelectorOptions<Value> {
   keybindings: KeybindingsManager;
 }
 
-/** Shared public-primitive implementation for searchable default-aware selectors. */
 export function createPiSelector<Value>(options: PiSelectorOptions<Value>) {
   options = { ...options, keybindings: componentKeybindings(options.tui, options.keybindings, true) };
   const input = new Input();

@@ -209,8 +209,6 @@ interface PlanModeDependencies {
   loadInteractiveUi?(): Promise<InteractiveUi>;
 }
 
-// Keep session state, persistence, tool, thinking, and mutex commits in this one closure so an
-// activation path cannot bypass the same atomic transition by crossing module-owned state.
 export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDependencies = {}) {
   const workflowMutex = new WorkflowMutex(pi);
   let workflowOwner: WorkflowMutexOwner | undefined;

@@ -219,8 +219,6 @@ export class NotePicker implements Component, Focusable {
       focusedRow: selectedContentIndex,
     });
     const fullFrameRows = context.length + content.length + hintRows.length + 4;
-    // Kit's compact frame does not expose public pointer-row metadata. Disable pointer routing there rather than
-    // risk opening a different raw note identity; keyboard navigation remains available at every height.
     if (fullFrameRows <= maxRows) {
       const contentFrameStart = context.length + 3;
       this.mouseLayout = {
@@ -620,7 +618,6 @@ function resolveNotePickerHintKeys(
   return { navigation: [...up, ...down], confirm, back };
 }
 
-/** Resolve the first effective delete binding that remains reachable in this picker. */
 export function resolveNoteDeleteKey(
   keybindings: Pick<KeybindingsManager, "getKeys">,
   searchEnabled: boolean,

@@ -190,9 +190,6 @@ function notifySafely(
   } catch {}
 }
 
-// Keep the command coordinator intact: its injectable menu, request, resume, and
-// delivery flows share the same thread-state and test seams; settings, keybinding
-// policy, terminal ownership, and rendering live in separate modules.
 export interface BtwExtensionDependencies {
   showCommandMenu?: (
     pi: ExtensionAPI,

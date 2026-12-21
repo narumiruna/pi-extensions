@@ -59,7 +59,6 @@ export default function progressWidgetExtension(pi: ExtensionAPI, dependencies: 
 
   const disposePresentation = (): void => {
     try {
-      // Clear the exact key before invalidating its owner, even when UI cleanup fails.
       presentation?.dispose();
     } finally {
       presentation = undefined;
@@ -206,7 +205,6 @@ export default function progressWidgetExtension(pi: ExtensionAPI, dependencies: 
       get: () => cloneSettings(settings),
       save: (patch, ownedSignal) => writeSettings(patch, undefined, ownedSignal),
       apply: (next) => {
-        // A committed save still applies after the interaction closes, not after owner replacement.
         if (!isCurrent()) return;
         settings = cloneSettings(next);
         publish(ctx);
@@ -453,8 +451,6 @@ export default function progressWidgetExtension(pi: ExtensionAPI, dependencies: 
     } catch (error) {
       failures.push(error);
     }
-    // Ignored cancellation can leave persistence or a menu pending. Join it even
-    // after display cleanup fails, then report every failure to the lifecycle caller.
     const results = await Promise.allSettled([...settingsTasks]);
     for (const result of results) {
       if (result.status === "rejected") failures.push(result.reason);

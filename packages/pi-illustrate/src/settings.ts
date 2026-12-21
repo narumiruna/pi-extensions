@@ -75,7 +75,6 @@ function applySettings(apply: SaveOptions["apply"], next: IllustrateSettings, pr
     (typeof result === "object" || typeof result === "function") &&
     typeof (result as { then?: unknown }).then === "function"
   ) {
-    // Reject a programming error without letting an unowned promise block settings or shutdown.
     void Promise.resolve(result).catch(() => undefined);
     throw new TypeError("Settings apply must be synchronous.");
   }
@@ -141,8 +140,6 @@ export class SettingsStore {
             errors.push(rollbackError);
           }
         }
-        // Cancellation can arrive while rename is in flight. Restore the original
-        // bytes before releasing the queue; a failed restore remains observable.
         if (published) {
           try {
             if (raw === undefined) await fs.rm(this.path, { force: true });
@@ -162,8 +159,6 @@ export class SettingsStore {
   }
 
   private enqueue<T>(operation: () => Promise<T>): Promise<T> {
-    // Register immediately: deferring behind this store's last task would let
-    // another store overtake an earlier user action on the same path.
     const result = withFileMutationQueue(this.path, operation);
     const settled = result.then(
       () => undefined,

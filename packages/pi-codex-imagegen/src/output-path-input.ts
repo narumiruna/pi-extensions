@@ -73,7 +73,6 @@ export async function showImagegenOutputPath(
         },
         handleInput(data) {
           if (stale()) return;
-          // Let Input own bracketed paste, including split chunks that match shortcuts.
           const pasted = inPaste || data.includes("\x1b[200~");
           if (!pasted && isKeyRelease(data)) return;
           if (data.includes("\x1b[200~")) inPaste = true;
@@ -90,7 +89,6 @@ export async function showImagegenOutputPath(
           const y = rows.get(event.y);
           if (y !== 0) return undefined;
           const handled = input.handleMouse({ ...event, y, height: 1 });
-          // Release and synthesized click share Pi's last published geometry.
           if (handled) tui.requestRender();
           return handled;
         },

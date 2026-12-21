@@ -12,7 +12,6 @@ export interface IllustrateMenuOwner {
   getStatus(): string[];
 }
 
-/** Command syntax and non-TUI rejection belong to the extension integration. */
 export async function showIllustrateMenu(ctx: ExtensionCommandContext, owner: IllustrateMenuOwner): Promise<void> {
   if (ctx.mode !== "tui" || !ctx.hasUI) throw new Error("/illustrate requires Pi TUI mode.");
   if (owner.signal.aborted || !owner.isCurrent()) return;

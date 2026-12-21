@@ -24,6 +24,13 @@ Count only a user-role `message_start` as consumption. Input submission can
 reveal a return to idle after preparation or maintenance without settlement,
 but neither submission nor a custom message proves a user message ran.
 
+[Subagents](../../packages/pi-subagents/src/widget.ts) uses the same boundary.
+Track preparation and run events while settings load. A busy session can be
+navigating or compacting manually, so discard provisional work on maintenance
+or confirmed idle. An extension-generated user message also counts when
+consumed. The [widget tests](../../packages/pi-subagents/test/widget-presentation.test.ts)
+cover delayed preparation and navigation.
+
 ## Consequences
 
 Only a successful eligible future cycle can satisfy the reply rule. Manual

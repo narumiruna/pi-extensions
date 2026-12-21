@@ -46,8 +46,6 @@ const editing = [
 const viewportBindings = Object.keys(TUI_KEYBINDINGS).filter(
   (binding) => binding.startsWith("tui.altScreen.") && !binding.startsWith("tui.altScreen.search"),
 ) as (keyof typeof TUI_KEYBINDINGS)[];
-// Prove familiar input families with Pi's matcher, without guessing arbitrary remaps.
-// Unproven keys still dispatch natively, but do not receive a literal key hint.
 const hintInputs = [
   "\r",
   "\n",
@@ -80,7 +78,6 @@ export function pickerKeys(tui: TUI, keybindings: KeybindingsManager) {
   const filesAction = (data: string): PickerAction | undefined => {
     if (matchesKey(data, "ctrl+c")) return "close";
     for (const [name, binding] of selection) if (keybindings.matches(data, binding)) return name;
-    // Native editing/submission wins over additional marking and view shortcuts.
     if (data === "\n" || editing.some((binding) => keybindings.matches(data, binding))) return "input";
     if (keybindings.matches(data, "tui.input.tab")) return "mark";
     if (matchesKey(data, "shift+tab")) return "markUp";

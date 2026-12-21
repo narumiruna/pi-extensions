@@ -6,7 +6,6 @@ export function validateDatabasePath(path: unknown): asserts path is string {
   }
 }
 
-/** Virtual paths never use the host cwd or home directory. */
 export function virtualPath(path: string): string {
   if (!path || path.includes("\0")) throw new Error("Invalid virtual path.");
   if (path === "~") return "/";

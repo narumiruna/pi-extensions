@@ -69,7 +69,6 @@ interface ContextOwner {
   release(ctx: ExtensionContext): Promise<void>;
 }
 
-/** Registers package-owned context services, not a second extension factory. */
 export async function registerFileContext(
   pi: ExtensionAPI,
   dependencies: ContextOptions = {},
@@ -230,9 +229,7 @@ export async function registerFileContext(
                     `Queued file context: ${escapeTerminalControls(quote.path)} · lines ${quote.startLine}-${quote.endLine}.`,
                     "info",
                   );
-                } catch {
-                  // The widget already reflects the selected snapshot.
-                }
+                } catch {}
               },
               done: complete,
             });
@@ -383,7 +380,6 @@ export async function registerFileContext(
         return { message: { customType: "file-context-quotes", content: formatQuoteContext(quotes), display: false } };
       },
       release: async (ctx) => {
-        // A menu can be waiting for reload, which itself waits for this shutdown hook.
         const work = [activeExplorerLaunch?.promise];
         sessionController.abort(new DOMException("File Context session ended", "AbortError"));
         cancelExplorers();

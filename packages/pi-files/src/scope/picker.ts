@@ -81,7 +81,6 @@ export function showScopePicker(ctx: ExtensionCommandContext, options: ScopePick
             buttons: Array<{ row: number; start: number; end: number; action: PickerAction }>;
           }
         | undefined;
-      // Absorb the later native click instead of reusing it as a fresh gesture.
       const cancelPress = () => {
         if (pressed) pressed = { kind: "cancelled" };
       };
@@ -238,7 +237,6 @@ export function showScopePicker(ctx: ExtensionCommandContext, options: ScopePick
       const handleInput = (data: string): void => {
         if (!current()) return;
         cancelPress();
-        // A fragmented paste keeps its original input owner across async panel changes.
         const activeInput = search.isPasting
           ? search
           : pathInput.isPasting
@@ -424,7 +422,6 @@ export function showScopePicker(ctx: ExtensionCommandContext, options: ScopePick
             pathInput.isPasting
           )
             return;
-          // Native click follows the original press even if a render moves the rows.
           if (event.type === "click" && event.button === "left" && pressed) {
             const target = pressed;
             pressed = undefined;
@@ -445,7 +442,6 @@ export function showScopePicker(ctx: ExtensionCommandContext, options: ScopePick
           if (loading || validating) return;
           if (event.y === mouseLayout.input) {
             const result = (panel === "files" ? search : pathInput).handleMouse({ ...event, y: 0, height: 1 });
-            // Input edits the caret on press only; its later click must not hit a moved button.
             if (event.type === "press" && result?.handled) pressed = { kind: "cancelled" };
             return result;
           }

@@ -5,7 +5,6 @@ import { sanitizeFirecrawlDisplay } from "./tool-selector.js";
 const actions = ["tui.select.up", "tui.select.down", "tui.select.confirm", "tui.select.cancel"] as const;
 type Action = (typeof actions)[number];
 
-/** Show the first usable configured key, following the wrapper and SettingsList's input order. */
 export function settingsKeyHints(keybindings: Pick<KeybindingsManager, "getKeys" | "matches">, tui: TUI): string {
   const terminal = tui.terminal as typeof tui.terminal & { modifyOtherKeysActive?: boolean };
   const extended = isKittyProtocolActive() || terminal.kittyProtocolActive || terminal.modifyOtherKeysActive === true;
@@ -51,8 +50,6 @@ function inputsFor(key: string, extended: boolean): string[] {
   const masks: Record<string, number> = { shift: 1, alt: 2, ctrl: 4, super: 8 };
   const modifier = parts.reduce((mask, part) => mask | (masks[part] ?? 0), 0) + 1;
   const codepoint = codepoints[base] ?? (base.length === 1 ? base.charCodeAt(0) : undefined);
-  // Ask Pi's live matcher rather than inferring aliases, legacy collisions, or modifier support.
-  // CSI-u and modifyOtherKeys are only candidates when the terminal supports disambiguation.
   return extended && codepoint !== undefined
     ? [...legacyInputs, `\x1b[${codepoint};${modifier}u`, `\x1b[27;${modifier};${codepoint}~`]
     : legacyInputs;

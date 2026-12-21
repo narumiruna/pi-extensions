@@ -19,7 +19,6 @@ export interface MergedSyncSummaryInput {
   capability: PublicationCapability;
 }
 
-/** Presentation only: counts describe snapshot differences, not planner decisions. */
 export function mergedSyncSummary(input: MergedSyncSummaryInput) {
   const local = changes(input.localBefore, input.localAfter);
   const remote = changes(input.remoteBefore, input.remoteAfter);

@@ -22,7 +22,6 @@ export interface FilesOptions {
   scope?: Pick<ScopeOptions, "showMenu">;
 }
 
-/** The single extension factory; services share UI ownership, not permission state. */
 export async function registerFiles(pi: ExtensionAPI, options: FilesOptions = {}): Promise<void> {
   const flows = new Map<object, Flow>();
   const displays = new Map<object, Display>();
@@ -87,7 +86,6 @@ export async function registerFiles(pi: ExtensionAPI, options: FilesOptions = {}
   };
   registerViewerOffers(pi, (session) => flows.has(session), openFile);
 
-  // Run before the service handlers so replaced UI cannot outlive restoration.
   pi.on("session_start", async (_event, ctx) => {
     await cancelFlow(ctx);
     displays.delete(ctx.sessionManager);
@@ -105,7 +103,6 @@ export async function registerFiles(pi: ExtensionAPI, options: FilesOptions = {}
       });
     },
   };
-  // Enforcement is registered before the first settings await and stays eager.
   const scope = registerScope(pi, {
     ...options.scope,
     onChange: (ctx, state) => {

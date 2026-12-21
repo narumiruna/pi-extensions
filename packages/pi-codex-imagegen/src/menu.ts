@@ -21,7 +21,6 @@ export interface ImagegenMenuOwner {
   generate(prompt: string, path: string, signal: AbortSignal): Promise<void>;
 }
 
-/** The command owns mode and argument rejection; this function opens TUI only. */
 export async function showImagegenMenu(ctx: ExtensionCommandContext, owner: ImagegenMenuOwner): Promise<void> {
   if (ctx.mode !== "tui" || !ctx.hasUI) return;
   const current = () => !owner.signal.aborted && owner.isCurrent();

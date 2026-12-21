@@ -65,7 +65,6 @@ export async function showImagegenSettings(
             "Allow the tool to send local files or recent conversation images to ChatGPT for edits, including metadata.",
         },
       ];
-      // Hide native hard-coded key hints: they are not valid for remapped bindings.
       const list = new SettingsList(
         items,
         items.length,
@@ -150,8 +149,6 @@ export async function showImagegenSettings(
           const y = rows.get(event.y);
           if (y === undefined) return undefined;
           const handled = list.handleMouse({ ...event, y, height: list.render(width).length });
-          // Pi dispatches release and its synthesized click before the next render.
-          // Retain the last published geometry until a real layout change.
           if (handled) tui.requestRender();
           return handled;
         },

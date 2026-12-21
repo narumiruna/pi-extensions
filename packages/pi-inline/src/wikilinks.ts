@@ -9,24 +9,20 @@ const cardInset = 6; // Two borders and two spaces on each side.
 // biome-ignore lint/suspicious/noControlCharactersInRegex: OSC 8 uses literal ESC and BEL bytes.
 const osc8 = /\x1b\]8;[^\x07\x1b]*(?:\x07|\x1b\\)/g;
 
-/** Preview metadata for a wikilink to one Markdown file. */
 export interface WikiNote {
   path: string;
 }
 
-/** Preview metadata for a bare filename that matches multiple Markdown files. */
 interface WikiGroup {
   filename: string;
   sources: readonly string[];
 }
 
-/** The file or group to show when hovering over a wikilink chip. */
 export type WikiPreview = WikiNote | WikiGroup;
 
 // biome-ignore lint/suspicious/noControlCharactersInRegex: Match the OSC 8 group ID, not its click destination.
 const groupLink = /\x1b\]8;id=(pi-inline-markup-[\w-]+);[^\x07\x1b]*/g;
 
-/** Substitutes hover IDs for click URLs in a copy of the screen line. */
 export function hoverLinkLine(line: string): string {
   return line.replace(groupLink, "\x1b]8;;wiki:$1");
 }
@@ -76,7 +72,6 @@ function clipBody(lines: string[], clipped: boolean, theme: Theme, width: number
   return body;
 }
 
-/** Renders one Markdown note, omitting its YAML front matter. */
 export function renderWikiPreview(
   excerpt: PreviewExcerpt,
   theme: Theme,
@@ -99,7 +94,6 @@ export function wikiGroupSourceLimit(total: number, height: number): number {
   return Math.max(0, slots === total ? slots : Math.min(slots, Math.floor((height - 4) / 2)));
 }
 
-/** Stacks brief excerpts in candidate order, with a count for sources not shown. */
 export function renderWikiGroupPreview(
   group: WikiGroup,
   excerpts: readonly (PreviewExcerpt | undefined)[],

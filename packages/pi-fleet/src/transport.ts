@@ -815,9 +815,7 @@ export class FleetTransport {
           await rm(record.socketPath, { force: true });
         }
       }
-    } catch {
-      // A concurrent owner change wins over stale cleanup.
-    }
+    } catch {}
   }
 
   private assertStarted(): void {

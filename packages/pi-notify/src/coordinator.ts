@@ -22,7 +22,6 @@ export interface DeliveryStatus {
   result: DeliveryResult | { state: "sending" };
 }
 
-/** Session-owned policy. Providers receive only immutable notification data and cancellation. */
 export class Coordinator {
   private alive = true;
   private revision = 0;

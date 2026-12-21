@@ -173,7 +173,6 @@ export function observationSummary(observation: StartupObservation) {
 
 export type ObservationClassification = "none" | "guidance" | "status" | "review";
 
-/** Presentation only: never discard an observation or authorize a transfer here. */
 export function classifyObservation(observation: StartupObservation): ObservationClassification {
   const result = observation.inspection;
   if (result.emptyInclude) return "guidance";

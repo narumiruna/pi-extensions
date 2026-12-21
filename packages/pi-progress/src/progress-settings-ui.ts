@@ -194,7 +194,6 @@ export async function showProgressSettings(
             if (!current()) return;
             try {
               const settings = await options.save({ [key]: requested }, signal);
-              // Successful return means publication completed, even if the screen closed during rename.
               if (!options.isCurrent()) return;
               options.apply(settings);
             } catch (error) {

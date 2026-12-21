@@ -21,8 +21,6 @@ import {
 } from "./runtime.js";
 import type { EffectiveBrowserSettings } from "./settings.js";
 
-// Endpoint attachment, managed launch, selected-port publication, and shutdown intentionally remain
-// together because they form one ownership state machine behind the testable operations boundary.
 interface BrowserSpawnOptions {
   shell: false;
   stdio: ["ignore", "ignore", "pipe"];
@@ -223,8 +221,6 @@ export async function ensureDevToolsEndpoint(
       }
       throw error;
     }
-    // A retry can reach a managed port whose launch has already completed cleanup.
-    // Observe its result even after the active launch promise has been cleared.
     let observedLaunch = launchBeforeProbe;
     while (true) {
       const concurrentLaunch = latestLaunchPromiseForOwner(owner);

@@ -3,8 +3,6 @@ import { createReadToolDefinition, formatSize, truncateHead } from "@earendil-wo
 import { MAX_OUTPUT_BYTES, MAX_OUTPUT_LINES } from "./output.js";
 import { virtualRenderers } from "./renderers.js";
 
-/** Pi's resolver probes the host before ReadOperations. Use only its schema and
- * truncation helpers, never its execute method. Images and host filename guesses are omitted. */
 export function createVirtualRead(operations: ReadOperations): ReturnType<typeof createReadToolDefinition> {
   const core = createReadToolDefinition("/", { operations });
   return {

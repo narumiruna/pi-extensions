@@ -2,7 +2,6 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { GitMetadata } from "./tracing.js";
 
 const GIT_LOOKUP_TIMEOUT_MS = 1_000;
-// A branch (at most 256 characters) or commit ID needs little output, including diagnostics.
 const GIT_LOOKUP_MAX_BUFFER = 4 * 1024;
 const MAX_GIT_BRANCH_LENGTH = 256;
 

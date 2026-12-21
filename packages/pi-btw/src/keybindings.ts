@@ -60,7 +60,6 @@ const LEGACY_INPUTS = [
   ...FUNCTION_INPUTS.map((suffix) => `\u001b${suffix}`),
 ];
 
-/** Strict settings syntax; reject unknown and duplicate modifier tokens. */
 export function normalizeBtwKey(value: unknown): string | undefined {
   if (typeof value !== "string" || value.length > 80 || /[\s\p{Cc}]/u.test(value)) return undefined;
   const parts = value.toLowerCase().split("+");
@@ -83,7 +82,6 @@ export function normalizeBtwKey(value: unknown): string | undefined {
   return [...MODIFIERS.filter((part) => parts.includes(part)), base].join("+");
 }
 
-/** Representative inputs are checked by Pi, including its live terminal-mode branches. */
 function inputsFor(key: string): string[] {
   const parts = key.split("+");
   const base = parts.pop() ?? "";

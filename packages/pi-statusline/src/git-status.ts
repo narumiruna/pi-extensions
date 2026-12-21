@@ -2,7 +2,6 @@ import { isAbsolute } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 const GIT_STATUS_TIMEOUT_MS = 3_000;
-// Bound combined stdout/stderr while allowing large worktree listings and one absolute root path.
 const GIT_STATUS_MAX_BUFFER = 1024 * 1024;
 const GIT_ROOT_MAX_BUFFER = 16 * 1024;
 

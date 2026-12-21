@@ -6,7 +6,6 @@ export interface TransferChange {
   action: "Add" | "Update" | "Delete";
 }
 
-/** Compare effective before/after snapshots, not raw planner decisions. */
 export function transferChanges(
   before: Snapshot | undefined,
   after: Snapshot,

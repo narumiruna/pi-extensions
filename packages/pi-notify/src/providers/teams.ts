@@ -93,7 +93,6 @@ function boundedText(title: string, body: string): string {
   return points.join("");
 }
 
-/** One workflow request. Local acceptance is HTTP 202, never downstream-post proof. */
 export function createTeamsProvider(fetcher: typeof fetch = fetch): NotificationProvider {
   return {
     id: "teams",
@@ -115,7 +114,6 @@ export function createTeamsProvider(fetcher: typeof fetch = fetch): Notification
         fetcher,
       );
       if (result.state !== "response") return result;
-      // Live Teams interoperability and downstream receipt remain unverified.
       return result.status === 202 ? { state: "accepted" } : { state: "failed", code: "response" };
     },
   };

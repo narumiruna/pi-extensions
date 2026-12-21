@@ -6,10 +6,6 @@ export interface ScopeSettings {
   showHiddenFiles: boolean;
 }
 
-// Keep one lexical key across first creation and atomic replacement. A file-identity
-// queue can change keys when a missing file appears through a parent symlink.
-// In-process ordering only, shared by stores with the same absolute lexical path.
-// This is not a cross-process lock and does not merge aliases of parent symlinks.
 const queues = new Map<string, Promise<void>>();
 
 function enqueue<T>(path: string, operation: () => Promise<T>): Promise<T> {

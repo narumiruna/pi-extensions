@@ -9,7 +9,6 @@ import {
 
 export type SyncConfirmationChoice = "cancel" | "approve" | "details";
 
-/** Kit choice context is clipped on short terminals; this summary must remain reviewable. */
 export function createSyncConfirmation(options: {
   title: string;
   lines: readonly string[];

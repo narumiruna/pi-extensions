@@ -119,7 +119,6 @@ function ownershipError(reason: UsageUnavailableReasonV1): Error {
   return Object.assign(new Error("Usage request is no longer current."), { name });
 }
 
-/** Register the public bus boundary. No credential resolution, timers, or queries run here. */
 export function registerUsageApi(pi: Pick<ExtensionAPI, "events">, callbacks: UsageApiCallbacks): UsageApi {
   let active: SessionState | undefined;
   let generation = 0;
@@ -441,7 +440,6 @@ function copyReport(report: UsageReportV1, resetMultiplier: number): UsageReport
   return result;
 }
 
-/** Convert internal reset timestamps (seconds) to protocol milliseconds on a detached copy. */
 export function copyUsageReportForApi(report: UsageReport): UsageReportV1 {
   return copyReport(report, 1_000);
 }

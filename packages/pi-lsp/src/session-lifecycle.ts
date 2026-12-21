@@ -1,6 +1,5 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
-/** One session's complete tool invocations, including all diagnostics routes. */
 export class LspSessionScope {
   #operations = new Map<AbortController, Promise<void>>();
   #closing?: Promise<void>;

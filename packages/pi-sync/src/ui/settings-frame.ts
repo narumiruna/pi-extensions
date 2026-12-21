@@ -2,14 +2,11 @@ import { stripVTControlCharacters } from "node:util";
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import type { Component } from "@earendil-works/pi-tui";
 
-/** Adapt only public rendering/input boundaries; Kit still owns search, saves and focus. */
 export function boundedSettingsUI(ctx: ExtensionCommandContext): ExtensionCommandContext["ui"] {
   return {
     ...ctx.ui,
     custom: (factory, options) =>
       ctx.ui.custom((tui, ...args) => {
-        // Kit pins search before the selected setting at a one-row budget. Render its
-        // smallest complete frame, then retain the active row when the real budget is smaller.
         const terminal = new Proxy(tui.terminal, {
           get: (target, key) => (key === "rows" ? Math.max(8, target.rows) : Reflect.get(target, key)),
         });

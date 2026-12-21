@@ -34,7 +34,6 @@ const STANDARD_BINDINGS = [
   "tui.select.pageDown",
 ] as const;
 
-/** Owns only one document action, not clipboard transport or menu transitions. */
 export function createDocumentCopy(options: DocumentCopyOptions) {
   let disposed = false;
   let running = false;

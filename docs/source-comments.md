@@ -48,3 +48,24 @@ notes without a verified replacement.
 [ADRs 0014–0044](./adr/) record the design decisions. [#2305](https://github.com/narumiruna/pi-extensions/issues/2305)
 tracks why Kit and Notes still position the cursor explicitly on older Pi TUI
 versions. The baseline records which comments remain, not why they remain.
+
+## Follow-up review
+
+Starting from `7b45372c2`, the ratchet found 1,124 comments in 311 of
+1,113 source files. The review removed 180 comments from 82 files, saving
+199 comment-only lines. It retained 944 comments:
+
+| Reason | Comments |
+| --- | ---: |
+| Biome directives, JavaScript types and API tags | 81 |
+| API and implementation documentation | 267 |
+| Lifecycle, cancellation and ordering | 207 |
+| Platform and provider compatibility, protocol details and sources | 188 |
+| Safety, data integrity and resource limits | 160 |
+| Input and display constraints | 41 |
+
+[ADRs 0045–0049](./adr/) and updates to earlier decisions preserve the
+rationale. The workarounds remain in place. Follow-up issues track
+[native settings hints](https://github.com/narumiruna/pi-extensions/issues/2352),
+[compact pointer routing](https://github.com/narumiruna/pi-extensions/issues/2353)
+and [Git stdin support](https://github.com/narumiruna/pi-extensions/issues/2354).

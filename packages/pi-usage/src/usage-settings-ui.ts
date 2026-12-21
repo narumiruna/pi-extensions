@@ -147,8 +147,6 @@ export async function showUsageSettings(
           return settingsList.capturesViewportInput;
         },
         render(width: number) {
-          // Compatibility: Kit puts the title directly below the top rule and keeps compact
-          // rules when at least five rows fit; both replace the legacy wrapper layout.
           const title = new Text(theme.fg("accent", theme.bold("pi-usage Settings")), 1, 0).render(width);
           const content = settingsList.render(width);
           const focusedRow = content.findIndex((line) => /^[→›]\s/u.test(stripVTControlCharacters(line)));

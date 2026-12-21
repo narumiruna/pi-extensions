@@ -349,8 +349,6 @@ export function chromeDevtoolsToolExposureMode(pi: ExtensionAPI) {
 }
 
 export function supportsNativeDeferredToolLoading(model: ExtensionContext["model"]): boolean {
-  // Without native system-message updates, Pi folds later tool additions into
-  // the leading request and invalidates its cached prefix.
   if (!model || compatBoolean(model.compat, "supportsMidConvoSystemMessages") !== true) return false;
   if (model.api === "anthropic-messages") return compatBoolean(model.compat, "supportsMidConvoToolChanges") === true;
   if (model.api === "openai-completions") return compatBoolean(model.compat, "supportsMidConvoToolAdditions") === true;

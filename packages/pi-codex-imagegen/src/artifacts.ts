@@ -6,8 +6,6 @@ import { createWriteTool } from "@earendil-works/pi-coding-agent";
 import { getImageDimensions } from "@earendil-works/pi-tui";
 
 export const MAX_IMAGE_BYTES = 32 * 1024 * 1024;
-// Bound terminal previews: at most 16,384 pixels per side and 16 megapixels.
-// PNG's largest supported raster (16-bit RGBA) is therefore at most 128 MiB.
 const MAX_DIMENSION = 16_384;
 const MAX_PIXELS = 16_777_216;
 const MAX_BASE64_LENGTH = 4 * Math.ceil(MAX_IMAGE_BYTES / 3);
@@ -121,7 +119,6 @@ function validatePng(bytes: Buffer, width: number, height: number): void {
       }
       return;
     } else {
-      // Animation can multiply the preview budget; unknown critical chunks are unsupported.
       if (!(bytes.readUInt8(offset + 4) & 32) || ["acTL", "fcTL", "fdAT"].includes(type)) invalidImage();
     }
     if (data.length && type !== "IDAT") endedData = true;

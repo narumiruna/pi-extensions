@@ -42,7 +42,6 @@ export function cleanBadgeLabel(label: string): string {
     .trim();
 }
 
-/** Renders a badge as ANSI text with an optional terminal link or hover target. */
 export function renderBadge(
   label: string,
   theme: Theme,

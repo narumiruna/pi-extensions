@@ -102,7 +102,6 @@ export class Rasterizer {
   private disposal: Promise<void> | undefined;
   private idle: (() => void) | undefined;
 
-  /** Accepted work, including the currently running operation and the bounded queue. */
   get active(): number {
     return this.queue.length + (this.current ? 1 : 0);
   }

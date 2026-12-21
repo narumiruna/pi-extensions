@@ -96,8 +96,6 @@ export async function showFilesSettings(
       };
       const onAbort = () => finish(false);
       dispose = () => {
-        // Pi resets its live dialog array through dispose(). Do not call done():
-        // it would splice that array and restore a draft from the previous session.
         if (release()) resolveDisposal(false);
       };
       redraw = () => {
@@ -266,8 +264,6 @@ export async function showFilesSettings(
           list.updateValue("focus", focusShortcut ?? "Unbound");
           list.updateValue("hidden", String(hidden));
           listTheme.cursor = theme.fg("accent", "→ ");
-          // Native hints contain fixed Enter/Escape labels. Omit them rather than
-          // advertise keys that can be remapped. Native input dispatch is unchanged.
           // Keep the native cursor marker measurable in narrow lists. Inputs must
           // receive their actual width so horizontal scrolling retains the IME cursor.
           const native = list.render(editor ? renderWidth : Math.max(8, renderWidth));
@@ -312,13 +308,10 @@ export async function showFilesSettings(
       if (signal.aborted) finish(false);
       return component;
     });
-    // Host reset can leave custom() pending. Release this flow independently.
     reload = await Promise.race([interaction, disposal]);
   } finally {
     dispose?.();
     controller.abort();
-    // A hidden-file write cannot be interrupted through the service API. Do not
-    // let command completion, session replacement, or shutdown race its durability.
     await pending;
   }
   if (!reload || ownerSignal.aborted) return;

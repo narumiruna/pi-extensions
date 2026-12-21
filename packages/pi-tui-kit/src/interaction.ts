@@ -219,9 +219,7 @@ export async function reportMenuError<Context extends MenuContext>(
     const message = error instanceof Error ? error.message : String(error);
     try {
       uiFor(ctx).notify(`Menu action failed: ${safeMenuText(message)}`, "error");
-    } catch {
-      // Error reporting must never escape the documented menu result contract.
-    }
+    } catch {}
   }
 }
 

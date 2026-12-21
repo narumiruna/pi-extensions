@@ -70,7 +70,6 @@ export function createInteractionInputGuard(allowEscape = false) {
   };
 }
 
-/** Own questionnaire cancellation and interaction transitions, not Plan workflow admission. */
 export function createInteractionCoordinator(pi: ExtensionAPI, dependencies: InteractionDependencies) {
   const questions = new Set<QuestionInteraction>();
   const pendingAborts = new Map<string, QuestionInteraction>();
