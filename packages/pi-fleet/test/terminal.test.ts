@@ -1,35 +1,81 @@
 import assert from "node:assert/strict";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { test } from "vitest";
-import { HerdrLaunchError } from "../src/herdr.js";
-import { createTerminalLaunchError, isTerminalLaunchError } from "../src/launch-runtime.js";
-import { RexLaunchError } from "../src/rex.js";
+import { createTerminalLaunchError, defaultLaunchDependencies, isTerminalLaunchError } from "../src/launch-runtime.js";
 import {
+  FLEET_TERMINALS,
   isDetachedTerminal,
   normalizeTerminal,
   resolveTerminalPreference,
+  terminalDefinition,
   terminalPreferenceLabel,
   zmxAttachCommand,
 } from "../src/terminal.js";
-import { ZellijLaunchError } from "../src/zellij.js";
+import { GhosttyAdapter, GhosttyLaunchError } from "../src/terminals/ghostty.js";
+import { HerdrAdapter, HerdrLaunchError } from "../src/terminals/herdr.js";
+import { RexAdapter, RexLaunchError } from "../src/terminals/rex.js";
+import { TmuxAdapter, TmuxLaunchError } from "../src/terminals/tmux.js";
+import { ZellijAdapter, ZellijLaunchError } from "../src/terminals/zellij.js";
+import { ZmxAdapter, ZmxLaunchError } from "../src/terminals/zmx.js";
 
 const REX_BLOCK = "block:01a26092-9619-7429-b992-b147bf7623a5";
+const ZMX_SESSION = "pifleet-0123456789abcdef01234567";
 
-test("terminal helpers normalize, label, and classify terminal values", () => {
-  assert.equal(normalizeTerminal("zellij"), "zellij");
-  assert.equal(normalizeTerminal("herdr"), "herdr");
-  assert.equal(terminalPreferenceLabel("herdr"), "Herdr");
-  assert.equal(normalizeTerminal("rex"), "rex");
-  assert.equal(terminalPreferenceLabel("rex"), "Rex");
+const backends = [
+  ["tmux", "tmux", TmuxAdapter, TmuxLaunchError, "%7"],
+  ["ghostty", "Ghostty", GhosttyAdapter, GhosttyLaunchError, "terminal-new"],
+  ["zellij", "Zellij", ZellijAdapter, ZellijLaunchError, "terminal_7"],
+  ["herdr", "Herdr", HerdrAdapter, HerdrLaunchError, "w7C:p9"],
+  ["rex", "Rex", RexAdapter, RexLaunchError, REX_BLOCK],
+  ["zmx", "zmx", ZmxAdapter, ZmxLaunchError, ZMX_SESSION],
+] as const;
+
+test("terminal declarations preserve preference order and public input errors", () => {
+  assert.deepEqual(
+    FLEET_TERMINALS,
+    backends.map(([id]) => id),
+  );
   assert.equal(terminalPreferenceLabel("auto"), "Automatic");
-  assert.equal(terminalPreferenceLabel("ghostty"), "Ghostty");
-  assert.equal(isTerminalLaunchError(new ZellijLaunchError("partial", true, "terminal_7")), true);
-  assert.ok(createTerminalLaunchError("zellij", "failed", true, "terminal_8") instanceof ZellijLaunchError);
-  assert.equal(isTerminalLaunchError(new HerdrLaunchError("partial", true, "w7C:p9")), true);
-  assert.ok(createTerminalLaunchError("herdr", "failed", true, "w7C:pa") instanceof HerdrLaunchError);
-  const rexError = createTerminalLaunchError("rex", "failed", true, REX_BLOCK);
-  assert.ok(rexError instanceof RexLaunchError);
-  assert.ok(isTerminalLaunchError(rexError));
+  assert.throws(() => normalizeTerminal("unknown"), {
+    message: "Pi Fleet terminal must be tmux, ghostty, zellij, herdr, rex, or zmx",
+  });
+  assert.throws(() => resolveTerminalPreference("auto", {}), {
+    message:
+      "Pi Fleet could not detect a supported terminal for defaultTerminal auto; run inside tmux, Zellij, Herdr, Rex, Ghostty, or zmx, or pin defaultTerminal in Settings",
+    terminalCheckFailure: "not_detected",
+  });
+  assert.equal(isTerminalLaunchError(Object.assign(new Error(), { splitCreated: true })), false);
 });
+
+for (const [id, label, Adapter, LaunchError, terminalId] of backends) {
+  test(`${id} supplies its own adapter, launch errors and result presentation`, () => {
+    assert.equal(normalizeTerminal(id), id);
+    assert.equal(terminalPreferenceLabel(id), label);
+    const definition = terminalDefinition(id);
+    assert.equal(definition.id, id);
+    assert.equal(definition.label, label);
+    assert.equal(definition.mode, id === "zmx" ? "detached" : "split");
+    assert.equal(definition.embedEnvironment, !["tmux", "ghostty"].includes(id));
+    assert.equal(definition.diagnosis, id === "ghostty" ? "context" : "probe");
+    assert.equal(!!definition.attachCommand, id === "zmx");
+    assert.deepEqual(definition.versionFields?.("1.2"), id === "ghostty" ? { ghosttyVersion: "1.2" } : undefined);
+    const { createTerminal } = defaultLaunchDependencies({} as ExtensionAPI);
+    const port = createTerminal(id);
+    assert.ok(port instanceof Adapter);
+    assert.notEqual(port, createTerminal(id));
+    assert.equal("spawnDetached" in port, definition.mode === "detached");
+    assert.equal("spawnSplit" in port, definition.mode === "split");
+    assert.ok(isTerminalLaunchError(new LaunchError("preflight")));
+    const partial = createTerminalLaunchError(id, "partial", true, terminalId);
+    assert.ok(partial instanceof LaunchError);
+    assert.ok(isTerminalLaunchError(partial));
+    assert.equal(partial.splitCreated, true);
+    assert.equal(partial.terminalId, terminalId);
+    const attach = definition.attachCommand?.(terminalId);
+    if (attach) assert.ok(partial.message.includes(attach));
+    else assert.equal(partial.message, "partial");
+  });
+}
 
 test("automatic terminal resolution uses complete environment signatures in stable order", () => {
   assert.equal(
@@ -91,7 +137,7 @@ test("zmx is a strict override or a last automatic choice, not a split", () => {
   assert.equal(resolveTerminalPreference("auto", { ZMX_SESSION: "work-1" }), "zmx");
   assert.equal(resolveTerminalPreference("auto", { ZMX_SESSION: "work-1", TERM_PROGRAM: "ghostty" }), "ghostty");
   assert.equal(resolveTerminalPreference("zmx", { TMUX: "test", TMUX_PANE: "%1" }), "zmx");
-  const id = "pifleet-0123456789abcdef01234567";
+  const id = ZMX_SESSION;
   assert.equal(zmxAttachCommand(id), `zmx attach ${id}`);
   assert.equal(zmxAttachCommand(`pre-${id}`), `env -u ZMX_SESSION_PREFIX zmx attach pre-${id}`);
   for (const unsafe of ["", "-option", "shell;pwd", `a\n${id}`, `${id} && pwd`]) {

@@ -1,8 +1,14 @@
+import { randomBytes } from "node:crypto";
 import { constants } from "node:fs";
 import { type FileHandle, open } from "node:fs/promises";
 import { createConnection, type Server, type Socket } from "node:net";
 import { TextDecoder } from "node:util";
 import { JsonLineDecoder, MAX_FRAME_BYTES, type SignedFleetFrame } from "./protocol.js";
+import { assertPositiveDuration } from "./transport/limits.js";
+
+export function randomId(prefix: string): string {
+  return `${prefix}_${randomBytes(12).toString("hex")}`;
+}
 
 export function requestFrame(
   endpointPath: string,
@@ -142,12 +148,21 @@ export function isDeadEndpointError(error: unknown): boolean {
   );
 }
 
-function abortError(message: string): Error {
+export function combineSignals(...signals: Array<AbortSignal | undefined>): AbortSignal {
+  const concrete = signals.filter((signal): signal is AbortSignal => signal !== undefined);
+  return concrete.length === 0
+    ? new AbortController().signal
+    : concrete.length === 1
+      ? concrete[0]
+      : AbortSignal.any(concrete);
+}
+
+export function throwIfAborted(signal: AbortSignal | undefined, message: string): void {
+  if (signal?.aborted) throw abortError(message);
+}
+
+export function abortError(message: string): Error {
   const error = new Error(message);
   error.name = "AbortError";
   return error;
-}
-
-function assertPositiveDuration(value: number, label: string): void {
-  if (!Number.isFinite(value) || value < 1) throw new Error(`${label} is invalid`);
 }

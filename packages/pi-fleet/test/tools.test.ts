@@ -4,11 +4,13 @@ import { Value } from "typebox/value";
 import { test } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
 import type { FleetSnapshot, SpawnSessionResult } from "../src/fleet-controller.js";
+import type { FleetDeliveryAck } from "../src/ports/transport.js";
 import { type FleetToolController, registerFleetDebugTool, registerFleetTools } from "../src/tools.js";
-import type { FleetDeliveryAck } from "../src/transport.js";
 
 type RegisteredTool = {
   name: string;
+  description: string;
+  promptGuidelines?: string[];
   parameters: {
     properties: Record<
       string,
@@ -95,15 +97,16 @@ function setup(overrides: Partial<FleetToolController> = {}, mode = "tui") {
   };
   registerFleetTools(mock.pi, controller);
   const tools = mock.tools as RegisteredTool[];
+  const updates: unknown[] = [];
   async function execute(name: string, params: object) {
     const tool = tools.find((tool) => tool.name === name);
     assert.ok(tool, `Missing tool: ${name}`);
-    const result = await tool.execute(`call-${name}`, params, signal, undefined, ctx);
+    const result = await tool.execute(`call-${name}`, params, signal, (update: unknown) => updates.push(update), ctx);
     assert.deepEqual(result.structuredContent, result.details);
     assert.equal(Value.Check(tool.outputSchema, result.structuredContent), true, `${name} output schema`);
     return result;
   }
-  return { tools, execute, ctx, signal, calls, snapshot, spawnResult, acknowledgement };
+  return { tools, execute, ctx, signal, calls, updates, snapshot, spawnResult, acknowledgement };
 }
 
 test("registers the five fleet tools in order with focused input and output schemas", () => {
@@ -119,7 +122,16 @@ test("registers the five fleet tools in order with focused input and output sche
   const [spawn, list, send, kill, wait] = tools.map((tool) => tool.parameters);
   assert.deepEqual(Object.keys(spawn.properties).sort(), ["cwd", "direction", "name", "task", "terminal"]);
   assert.deepEqual(spawn.properties.terminal.enum, ["tmux", "ghostty", "zellij", "herdr", "rex", "zmx"]);
-  assert.match(spawn.properties.direction.description ?? "", /omit.*zmx/iu);
+  assert.deepEqual(spawn.properties.direction.enum, ["right", "down", "left", "up"]);
+  assert.equal(
+    spawn.properties.direction.description,
+    "Split direction (default right). Omit for detached zmx sessions.",
+  );
+  assert.match(tools[0].description, /in a terminal split or detached zmx session,/u);
+  assert.equal(
+    tools[0].promptGuidelines?.[2],
+    "For zmx, omit direction. Show the user the returned attach command and use sessionId for Fleet operations.",
+  );
   assert.deepEqual(Object.keys(list.properties), []);
   assert.deepEqual(Object.keys(send.properties).sort(), ["message", "mode", "replyTo", "sessionId"]);
   assert.deepEqual(send.required, ["sessionId", "message"]);
@@ -158,7 +170,7 @@ test.each([
 ] as const)(
   "fleet_new forwards and labels an explicit $terminal override",
   async ({ terminal, direction, version, label }) => {
-    const { execute, calls, spawnResult } = setup({}, "rpc");
+    const { execute, calls, updates, spawnResult } = setup({}, "rpc");
     delete spawnResult.name;
     spawnResult.terminal = terminal;
     spawnResult.terminalVersion = version;
@@ -166,6 +178,12 @@ test.each([
     spawnResult.kickoffAccepted = false;
     const result = await execute("fleet_new", { terminal, direction });
     assert.deepEqual(calls, [{ kind: "spawn", input: { terminal, direction } }]);
+    assert.deepEqual(updates, [
+      {
+        content: [{ type: "text", text: `Preparing a Pi session launch using ${label}…` }],
+        details: { phase: "preparing", terminal },
+      },
+    ]);
     assert.ok(result.content[0].text.includes(`child-42 is ready in ${label}`));
     assert.match(result.content[0].text, /No first task was sent/u);
     assert.deepEqual(result.details, spawnResult);
@@ -176,7 +194,7 @@ test.for([
   { input: { terminal: "zmx", task: "private task" }, prefix: "", command: "zmx attach" },
   { input: {}, prefix: "work-", command: "env -u ZMX_SESSION_PREFIX zmx attach" },
 ])("fleet_new reports the Pi ID and a detached zmx attach command: $command", async ({ input, prefix, command }) => {
-  const { execute, calls, spawnResult } = setup({}, "rpc");
+  const { execute, calls, updates, spawnResult } = setup({}, "rpc");
   const terminalId = `${prefix}pifleet-0123456789abcdef01234567`;
   spawnResult.terminal = "zmx";
   spawnResult.terminalId = terminalId;
@@ -184,6 +202,15 @@ test.for([
   spawnResult.kickoffAccepted = "task" in input;
   const result = await execute("fleet_new", input);
   assert.deepEqual(calls, [{ kind: "spawn", input }]);
+  const progress = input.terminal
+    ? "Preparing a detached zmx session…"
+    : "Preparing a Pi session launch using the configured terminal preference…";
+  assert.deepEqual(updates, [
+    {
+      content: [{ type: "text", text: progress }],
+      details: { phase: "preparing", terminal: input.terminal ?? "configured" },
+    },
+  ]);
   assert.deepEqual(result.details, spawnResult);
   const text = result.content[0].text;
   assert.match(text, /Child.*child-42.*ready.*detached zmx session/u);

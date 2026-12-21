@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { test, vi } from "vitest";
 import { createDefaultTerminalPort, diagnoseTerminal } from "../src/launch-runtime.js";
-import { ZmxAdapter, ZmxLaunchError } from "../src/zmx.js";
+import { ZmxAdapter, ZmxLaunchError } from "../src/terminals/zmx.js";
 
 vi.mock("node:crypto", { spy: true });
 

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "vitest";
-import { RexAdapter, RexLaunchError } from "../src/rex.js";
 import type { FleetTerminalPort } from "../src/terminal.js";
+import { RexAdapter, RexLaunchError } from "../src/terminals/rex.js";
 
 type AdapterOptions = ConstructorParameters<typeof RexAdapter>[0];
 type RexResult = Awaited<ReturnType<AdapterOptions["execute"]>>;

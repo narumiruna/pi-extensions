@@ -1,7 +1,6 @@
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { readdir, realpath } from "node:fs/promises";
-import { GhosttyAdapter } from "../src/ghostty.js";
 import { launchEnvelopeEnvironment } from "../src/launch-envelope.js";
 import { createPiLauncher } from "../src/launcher.js";
 import { resolvePiInvocation } from "../src/pi-invocation.js";
@@ -12,6 +11,7 @@ import {
   type FleetMessage,
   formatInvite,
 } from "../src/protocol.js";
+import { GhosttyAdapter } from "../src/terminals/ghostty.js";
 import { FleetTransport } from "../src/transport.js";
 
 const packageDirectory = await realpath(process.cwd());

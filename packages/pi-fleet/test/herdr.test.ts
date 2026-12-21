@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import { HerdrAdapter, type HerdrCommandExecutor, HerdrLaunchError } from "../src/herdr.js";
+import { HerdrAdapter, type HerdrCommandExecutor, HerdrLaunchError } from "../src/terminals/herdr.js";
 
 function result(stdout = "", stderr = "", code = 0, killed = false) {
   return { stdout, stderr, code, killed };

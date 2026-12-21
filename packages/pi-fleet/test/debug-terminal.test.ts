@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test, vi } from "vitest";
 import { diagnoseTerminal } from "../src/launch-runtime.js";
-import { RexAdapter } from "../src/rex.js";
-import { TmuxAdapter } from "../src/tmux.js";
+import { RexAdapter } from "../src/terminals/rex.js";
+import { TmuxAdapter } from "../src/terminals/tmux.js";
 
 function noPort(): never {
   return assert.fail("no terminal process should run");
@@ -59,6 +59,35 @@ test.for([
   });
   assert.deepEqual(makePort.mock.calls, [["tmux"]]);
   assert.deepEqual(execute.mock.calls, [["tmux", ["-V"], { timeoutMs: 5000, signal }]]);
+});
+
+test("diagnosis only strips the tmux next prefix for tmux", async () => {
+  const port = {
+    assertAvailable: async () => "next-3.9",
+    spawnSplit: noPort,
+  };
+  assert.deepEqual(await diagnoseTerminal(() => port, "herdr", undefined, {}, "linux", signal), {
+    source: "configured",
+    backend: "herdr",
+    status: "unavailable",
+    reason: "invalid_version",
+  });
+});
+
+test("diagnosis propagates cancellation before and after a probe", async () => {
+  const controller = new AbortController();
+  const createPort = vi.fn(() => ({
+    async assertAvailable(received?: AbortSignal) {
+      assert.equal(received, controller.signal);
+      controller.abort();
+      return "1.0.0";
+    },
+    spawnSplit: noPort,
+  }));
+  const diagnose = () => diagnoseTerminal(createPort, "zellij", undefined, {}, "linux", controller.signal);
+  await assert.rejects(diagnose(), { name: "AbortError" });
+  await assert.rejects(diagnose(), { name: "AbortError" });
+  assert.equal(createPort.mock.calls.length, 1);
 });
 
 test("Rex diagnoses the current local pane without auto-start or split", async () => {

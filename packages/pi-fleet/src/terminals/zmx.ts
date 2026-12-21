@@ -1,6 +1,12 @@
 import { randomBytes } from "node:crypto";
 import { isAbsolute } from "node:path";
-import { type DetachedTerminalPort, terminalCheckError, ZMX_PREFIX, zmxAttachCommand } from "./terminal.js";
+import {
+  type DetachedTerminalPort,
+  TerminalLaunchError,
+  terminalCheckError,
+  ZMX_PREFIX,
+  zmxAttachCommand,
+} from "../terminal.js";
 
 interface ZmxAdapterOptions {
   execute(
@@ -11,16 +17,14 @@ interface ZmxAdapterOptions {
   environment?: Readonly<NodeJS.ProcessEnv>;
 }
 
-export class ZmxLaunchError extends Error {
-  constructor(
-    message: string,
-    readonly splitCreated = false,
-    readonly terminalId?: string,
-  ) {
+export class ZmxLaunchError extends TerminalLaunchError {
+  constructor(message: string, splitCreated = false, terminalId?: string) {
     super(
       splitCreated && terminalId
         ? `${message} Check zmx list --short before retrying. Only if listed, run: ${zmxAttachCommand(terminalId)}`
         : message,
+      splitCreated,
+      terminalId,
     );
     this.name = "ZmxLaunchError";
   }

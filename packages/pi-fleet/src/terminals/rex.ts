@@ -1,5 +1,11 @@
 import { isAbsolute, join } from "node:path";
-import { type FleetTerminalPort, REX_BLOCK_ID, type TerminalSplitDirection, terminalCheckError } from "./terminal.js";
+import {
+  type FleetTerminalPort,
+  REX_BLOCK_ID,
+  TerminalLaunchError,
+  type TerminalSplitDirection,
+  terminalCheckError,
+} from "../terminal.js";
 
 interface RexCommandResult {
   stdout: string;
@@ -27,15 +33,8 @@ interface RexTarget {
   version: string;
 }
 
-export class RexLaunchError extends Error {
-  constructor(
-    message: string,
-    readonly splitCreated = false,
-    readonly terminalId?: string,
-  ) {
-    super(message);
-    this.name = "RexLaunchError";
-  }
+export class RexLaunchError extends TerminalLaunchError {
+  override name = "RexLaunchError";
 }
 
 const SESSION_ID = /^session:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;

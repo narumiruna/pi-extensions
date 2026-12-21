@@ -7,9 +7,17 @@ import { FleetController, type FleetControllerDependencies } from "../src/fleet-
 import { createPiFleetExtension } from "../src/pi-fleet.js";
 import { createGroup, formatInvite } from "../src/protocol.js";
 import { DEFAULT_FLEET_SETTINGS, type FleetSettingsRuntime, type FleetSettingsState } from "../src/settings.js";
+import type { FleetTerminal, FleetTerminalPort, TerminalPort } from "../src/terminal.js";
 import { fleetDebugFixture } from "./debug-fixture.js";
 
-function dependencies(): FleetControllerDependencies {
+function diagnosticTerminal(assertAvailable: FleetTerminalPort["assertAvailable"]): FleetTerminalPort {
+  return {
+    assertAvailable,
+    spawnSplit: async () => assert.fail("diagnostic must not split"),
+  };
+}
+
+function dependencies(terminals: Partial<Record<FleetTerminal, TerminalPort>> = {}): FleetControllerDependencies {
   return {
     createTransport: (options) => ({
       start: async () => undefined,
@@ -31,24 +39,7 @@ function dependencies(): FleetControllerDependencies {
         manifestPath: "/tmp/pi-fleet-test/endpoint.json",
       },
     }),
-    createTmux: () => ({
-      assertAvailable: async () => "3.4",
-      spawnSplit: async () => ({ terminalId: "%42", version: "3.4" }),
-    }),
-    createGhostty: () => ({
-      assertAvailable: async () => "1.3.1",
-      spawnSplit: async () => ({ terminalId: "child", version: "1.3.1" }),
-    }),
-    createZellij: () => ({
-      assertAvailable: async () => "0.44.3",
-      spawnSplit: async () => ({ terminalId: "terminal_42", version: "0.44.3" }),
-    }),
-    createHerdr: () => ({
-      assertAvailable: async () => "0.9.5",
-      spawnSplit: async () => ({ terminalId: "w1:p42", version: "0.9.5" }),
-    }),
-    createRex: () => assert.fail("Rex must not be selected by this fixture"),
-    createZmx: () => assert.fail("zmx must not be selected by this fixture"),
+    createTerminal: (terminal) => terminals[terminal] ?? assert.fail(`unexpected terminal: ${terminal}`),
     resolveInvocation: () => ({ command: "/bin/pi", args: [] }),
     createLauncher: async () => ({
       path: "/tmp/launch.sh",
@@ -60,7 +51,6 @@ function dependencies(): FleetControllerDependencies {
     now: Date.now,
     randomId: (prefix) => `${prefix}_1234567890abcdef`,
     sleep: async () => undefined,
-    launchTimeoutMs: 1,
     environment: {},
   };
 }
@@ -192,11 +182,10 @@ test.for([
   const settings = memorySettingsRuntime();
   settings.get().settings.defaultTerminal = preference;
   settings.get().settings.confirmSessionLaunch = confirmation !== "skip";
-  const deps = dependencies();
-  deps.environment = preference === "auto" ? { ZMX_SESSION: "parent" } : { ZMX_SESSION_PREFIX: prefix };
   const terminalId = `${prefix}pifleet-0123456789abcdef01234567`;
   const spawnDetached = vi.fn(async () => ({ terminalId, version: "1.0.2" }));
-  deps.createZmx = () => ({ assertAvailable: async () => "1.0.2", spawnDetached });
+  const deps = dependencies({ zmx: { assertAvailable: async () => "1.0.2", spawnDetached } });
+  deps.environment = preference === "auto" ? { ZMX_SESSION: "parent" } : { ZMX_SESSION_PREFIX: prefix };
   const makeTransport = deps.createTransport;
   deps.createTransport = (options) => ({
     ...makeTransport(options),
@@ -301,12 +290,11 @@ test.skipIf(process.getuid === undefined)(
   async (context) => {
     const fixture = fleetDebugFixture(context);
     await fixture.settings.update({ debug: true });
-    const deps = dependencies();
-    deps.environment = { TMUX: "canary", TMUX_PANE: "%2" };
-    deps.createRex = () => ({
-      assertAvailable: async () => "1.0.1",
-      spawnSplit: async () => assert.fail("diagnostic must not split"),
+    const deps = dependencies({
+      tmux: diagnosticTerminal(async () => "3.4"),
+      rex: diagnosticTerminal(async () => "1.0.1"),
     });
+    deps.environment = { TMUX: "canary", TMUX_PANE: "%2" };
     const makeTransport = deps.createTransport;
     const list = vi.fn(async () => []);
     deps.createTransport = (options) => ({
@@ -370,17 +358,14 @@ test.skipIf(process.getuid === undefined)(
     await fixture.settings.update({ debug: true, defaultTerminal: "tmux" });
     writeFileSync(fixture.logPath, "canary log");
     chmodSync(fixture.logPath, 0o644);
-    const deps = dependencies();
     const { promise: started, resolve: start } = Promise.withResolvers<AbortSignal>();
     const { promise: version, resolve: finish } = Promise.withResolvers<string>();
-    const makeTmux = deps.createTmux;
-    deps.createTmux = () => ({
-      ...makeTmux(),
-      assertAvailable: (signal) => {
+    const deps = dependencies({
+      tmux: diagnosticTerminal((signal) => {
         assert.ok(signal);
         start(signal);
         return version;
-      },
+      }),
     });
     const { ctx, notifications } = createMockContext({ mode: "rpc", hasUI: true });
     const controller = new FleetController(createMockPi().pi, deps, fixture.settings);

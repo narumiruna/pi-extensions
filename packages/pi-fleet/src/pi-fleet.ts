@@ -2,12 +2,13 @@ import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-c
 import type { EditorHandoff } from "@narumitw/pi-tui-kit";
 import { FleetController, type FleetControllerDependencies } from "./fleet-controller.js";
 import type { FleetMenuSource } from "./menu.js";
+import { spawnNotificationText } from "./presentation/launch.js";
+import { acceptedMessageText, JOIN_CONFIRMATION } from "./presentation/messages.js";
 import { parseInvite } from "./protocol.js";
 import { FLEET_MESSAGE_TYPE, renderFleetMessage } from "./renderer.js";
 import { createFleetSettingsRuntime, type FleetSettingsRuntime } from "./settings.js";
-import { terminalLabel } from "./terminal.js";
-import { safeError, safeTerminalLine } from "./text.js";
-import { registerFleetDebugTool, registerFleetTools, spawnResultText } from "./tools.js";
+import { safeError } from "./text.js";
+import { registerFleetDebugTool, registerFleetTools } from "./tools.js";
 
 const USAGE = "Usage: /fleet or /fleet <pifleet:v1:invite>";
 
@@ -85,11 +86,7 @@ async function joinDirectInvite(
   }
   const signal = controller.sessionSignal;
   if (signal.aborted) return;
-  const confirmed = await ctx.ui.confirm(
-    "Join local Pi Fleet group?",
-    "The bearer invite permits local peer messages. Incoming agent requests start blocked.",
-    { signal },
-  );
+  const confirmed = await ctx.ui.confirm(...JOIN_CONFIRMATION, { signal });
   if (!confirmed || signal.aborted || !controller.isCurrent(ctx)) return;
   await controller.joinInvite(ctx, invite, false, signal);
   if (controller.isCurrent(ctx)) {
@@ -112,11 +109,7 @@ function menuSource(
     spawn: async (commandContext, input, signal) => {
       const result = await controller.spawn(commandContext, input, signal);
       if (controller.isCurrent(commandContext)) {
-        const message =
-          result.terminal === "zmx"
-            ? spawnResultText(result)
-            : `Pi session ${safeTerminalLine(result.name ?? result.sessionId)} is ready in ${terminalLabel(result.terminal)}.`;
-        commandContext.ui.notify(message, "info");
+        commandContext.ui.notify(spawnNotificationText(result), "info");
       }
     },
     start: async (commandContext, signal) => {
@@ -133,18 +126,9 @@ function menuSource(
       }
     },
     send: async (commandContext, options, signal) => {
-      const result = await controller.send(commandContext, options, signal);
-      if (!result.acknowledgement.accepted) {
-        throw new Error(
-          `Target rejected the message: ${safeTerminalLine(result.acknowledgement.error ?? "unknown reason")}`,
-        );
-      }
-      if (controller.isCurrent(commandContext)) {
-        commandContext.ui.notify(
-          `Target accepted ${safeTerminalLine(result.message.id)}. This does not prove task completion.`,
-          "info",
-        );
-      }
+      const { message, acknowledgement } = await controller.send(commandContext, options, signal);
+      const text = acceptedMessageText(message.id, acknowledgement);
+      if (controller.isCurrent(commandContext)) commandContext.ui.notify(text, "info");
     },
     updateSettings: async (patch) => {
       await settings.update(patch);

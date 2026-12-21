@@ -311,8 +311,16 @@ test("spawn uses Ghostty after it is selected in Settings", async () => {
   const context = createMockContext({
     mode: "rpc",
     hasUI: true,
-    select: async () => "Left",
-    input: async () => "",
+    select: async (title: string, options: string[]) => {
+      assert.equal(title, "Ghostty split direction");
+      assert.deepEqual(options, ["Right", "Down", "Left", "Up"]);
+      return "Left";
+    },
+    input: async (title: string, hint: string) => {
+      assert.equal(title, "Optional first task");
+      assert.equal(hint, "Submit an empty value for an idle child session");
+      return "";
+    },
   });
   const result = await menu.actions.spawn({
     ctx: context.ctx,

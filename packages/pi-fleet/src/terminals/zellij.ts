@@ -1,4 +1,4 @@
-import { type TerminalSplitDirection, terminalCheckError } from "./terminal.js";
+import { TerminalLaunchError, type TerminalSplitDirection, terminalCheckError, ZELLIJ_PANE_ID } from "../terminal.js";
 
 export interface ZellijCommandResult {
   stdout: string;
@@ -30,15 +30,8 @@ export interface SpawnZellijSplitOptions {
   isCurrent(): boolean;
 }
 
-export class ZellijLaunchError extends Error {
-  constructor(
-    message: string,
-    readonly splitCreated = false,
-    readonly terminalId?: string,
-  ) {
-    super(message);
-    this.name = "ZellijLaunchError";
-  }
+export class ZellijLaunchError extends TerminalLaunchError {
+  override name = "ZellijLaunchError";
 }
 
 const MINIMUM_ZELLIJ_VERSION = { major: 0, minor: 44, patch: 0 } as const;
@@ -62,7 +55,7 @@ export class ZellijAdapter {
         "invalid_terminal_context",
       );
     }
-    if (!this.zellijPaneId || !/^\d{1,20}$/u.test(this.zellijPaneId)) {
+    if (!this.zellijPaneId || !ZELLIJ_PANE_ID.test(this.zellijPaneId)) {
       throw terminalCheckError(
         new ZellijLaunchError("Pi Fleet could not identify the current Zellij pane"),
         "invalid_terminal_context",

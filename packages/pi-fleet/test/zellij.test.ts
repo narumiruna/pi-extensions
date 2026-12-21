@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import { ZellijAdapter, type ZellijCommandExecutor, ZellijLaunchError } from "../src/zellij.js";
+import { ZellijAdapter, type ZellijCommandExecutor, ZellijLaunchError } from "../src/terminals/zellij.js";
 
 function result(stdout = "", stderr = "", code = 0, killed = false) {
   return { stdout, stderr, code, killed };

@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import type { ExecResult, ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { afterEach, test, vi } from "vitest";
-import { GhosttyAdapter, GhosttyLaunchError } from "../src/ghostty.js";
 import { createDefaultTerminalPort } from "../src/launch-runtime.js";
-import { TmuxAdapter, type TmuxCommandExecutor, TmuxLaunchError } from "../src/tmux.js";
-import { ZellijAdapter, ZellijLaunchError } from "../src/zellij.js";
+import { GhosttyAdapter, GhosttyLaunchError } from "../src/terminals/ghostty.js";
+import { TmuxAdapter, type TmuxCommandExecutor, TmuxLaunchError } from "../src/terminals/tmux.js";
+import { ZellijAdapter, ZellijLaunchError } from "../src/terminals/zellij.js";
 
 afterEach(() => vi.unstubAllEnvs());
 

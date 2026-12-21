@@ -1,4 +1,10 @@
-import { type TerminalSplitDirection, terminalCheckError } from "./terminal.js";
+import {
+  stripTmuxNextPrefix,
+  TerminalLaunchError,
+  type TerminalSplitDirection,
+  TMUX_PANE_ID,
+  terminalCheckError,
+} from "../terminal.js";
 
 export interface TmuxCommandResult {
   stdout: string;
@@ -30,15 +36,8 @@ export interface SpawnTmuxSplitOptions {
   isCurrent(): boolean;
 }
 
-export class TmuxLaunchError extends Error {
-  constructor(
-    message: string,
-    readonly splitCreated = false,
-    readonly terminalId?: string,
-  ) {
-    super(message);
-    this.name = "TmuxLaunchError";
-  }
+export class TmuxLaunchError extends TerminalLaunchError {
+  override name = "TmuxLaunchError";
 }
 
 const MINIMUM_TMUX_VERSION = { major: 3, minor: 2 } as const;
@@ -62,7 +61,7 @@ export class TmuxAdapter {
         "invalid_terminal_context",
       );
     }
-    if (!this.tmuxPane || !/^%\d{1,20}$/u.test(this.tmuxPane)) {
+    if (!this.tmuxPane || !TMUX_PANE_ID.test(this.tmuxPane)) {
       throw terminalCheckError(
         new TmuxLaunchError("Pi Fleet could not identify the current tmux pane"),
         "invalid_terminal_context",
@@ -148,7 +147,7 @@ export class TmuxAdapter {
     if (result.truncated) {
       throw new TmuxLaunchError("tmux split output exceeded the output limit; a partial split may remain open", true);
     }
-    const terminalId = /^%\d{1,20}$/u.test(result.stdout.trim()) ? result.stdout.trim() : undefined;
+    const terminalId = TMUX_PANE_ID.test(result.stdout.trim()) ? result.stdout.trim() : undefined;
     if (options.signal?.aborted) {
       throw new TmuxLaunchError("tmux created the split after Pi Fleet launch was cancelled", true, terminalId);
     }
@@ -212,10 +211,6 @@ function validateSpawnOptions(options: SpawnTmuxSplitOptions): void {
 
 function quoteShell(value: string): string {
   return `'${value.replaceAll("'", `'"'"'`)}'`;
-}
-
-export function stripTmuxNextPrefix(version: string): string {
-  return version.replace(/^next-/u, "");
 }
 
 function parseVersion(value: string): { major: number; minor: number } | undefined {

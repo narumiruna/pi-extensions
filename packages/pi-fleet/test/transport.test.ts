@@ -121,13 +121,18 @@ posixTest("two transports discover endpoint identities, authenticate, deduplicat
       duplicate: true,
     });
     assert.equal(received.length, 1);
-    assert.deepEqual(await first.send("second", fleetMessage("msg_request_12345", "first", "second", "request")), {
+    const request = fleetMessage("msg_request_12345", "first", "second", "request");
+    assert.deepEqual(await first.send("second", request), {
       accepted: false,
       duplicate: false,
       code: "requests_disabled",
       error: "Target session does not allow agent requests",
     });
     assert.equal(received.length, 1);
+    second.setAcceptsRequests(true);
+    assert.equal((await first.listPeers())[0]?.acceptsRequests, true);
+    assert.deepEqual(await first.send("second", request), { accepted: true, duplicate: false });
+    assert.equal(received.length, 2);
     const manifest = first.endpointManifest;
     assert.ok(manifest);
     assert.equal((await stat(manifest.manifestPath)).mode & 0o777, 0o600);
@@ -367,6 +372,49 @@ posixTest("failed delivery can be retried without becoming a false duplicate", a
   });
 });
 
+posixTest("delivery is capped at eight and pending IDs become duplicates only on success", async () => {
+  await fixture(async (baseDirectory) => {
+    const group = createGroup();
+    const full = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    let deliveries = 0;
+    const sender = createTransport(group, baseDirectory, "sender");
+    const receiver = createTransport(group, baseDirectory, "receiver", async () => {
+      deliveries += 1;
+      if (deliveries === 8) full.resolve();
+      if (deliveries <= 8) await release.promise;
+    });
+    const send = (index: number) => sender.send("receiver", fleetMessage(`msg_pending_${index}`, "sender", "receiver"));
+    await Promise.all([sender.start(), receiver.start()]);
+    const pending = Array.from({ length: 8 }, (_, index) => send(index));
+    try {
+      await Promise.race([full.promise, ...pending]);
+      assert.equal(deliveries, 8);
+      assert.deepEqual(await send(0), {
+        accepted: false,
+        duplicate: false,
+        code: "target_busy",
+        error: "Target session is still delivering this message",
+      });
+      assert.deepEqual(await send(8), {
+        accepted: false,
+        duplicate: false,
+        code: "target_busy",
+        error: "Target session has too many in-flight deliveries",
+      });
+      release.resolve();
+      for (const ack of await Promise.all(pending)) assert.deepEqual(ack, { accepted: true, duplicate: false });
+      assert.deepEqual(await send(0), { accepted: true, duplicate: true });
+      assert.deepEqual(await send(8), { accepted: true, duplicate: false });
+      assert.equal(deliveries, 9);
+    } finally {
+      release.resolve();
+      await Promise.allSettled(pending);
+      await Promise.all([sender.stop(), receiver.stop()]);
+    }
+  });
+});
+
 posixTest("only one concurrent launch kickoff can enter the child session", async () => {
   await fixture(async (baseDirectory) => {
     const group = createGroup(Buffer.alloc(32, 13));
@@ -456,6 +504,35 @@ posixTest("a stale authenticated manifest is removed only after a failed probe",
   });
 });
 
+posixTest("a failed send cannot remove an endpoint whose manifest changed during delivery", async () => {
+  await fixture(async (baseDirectory) => {
+    const group = createGroup();
+    const source = createTransport(group, baseDirectory, "source");
+    await source.start();
+    const directory = source.endpointManifest?.directory;
+    assert.ok(directory);
+    const endpointId = "a".repeat(24);
+    const server = await createBlackhole(directory, group, endpointId, "target");
+    try {
+      const received = Promise.withResolvers<Socket>();
+      server.once("connection", (socket) => socket.once("data", () => received.resolve(socket)));
+      const failed = assert.rejects(source.send("target", fleetMessage("msg_replaced_manifest", "source", "target")), {
+        name: "FleetEndpointError",
+      });
+      const socket = await received.promise;
+      const replacement = await publishStaleManifest(directory, group, "replacement", endpointId);
+      const expected = await readFile(replacement.manifestPath, "utf8");
+      socket.destroy();
+      await failed;
+      assert.equal(await readFile(replacement.manifestPath, "utf8"), expected);
+      assert.ok((await stat(replacement.socketPath)).isSocket());
+    } finally {
+      await closeServer(server);
+      await source.stop();
+    }
+  });
+});
+
 posixTest("discovery probes concurrently and obeys one overall deadline", async () => {
   await fixture(async (baseDirectory) => {
     const group = createGroup(Buffer.alloc(32, 15));
@@ -513,10 +590,8 @@ posixTest("invalid manifests do not consume the valid-peer quota", async () => {
       result.peers.map((peer) => peer.sessionId),
       ["quota-target"],
     );
-    assert.equal(
-      result.issues.some((issue) => issue.code === "invalid_manifest"),
-      true,
-    );
+    assert.equal(result.issues.length, 32);
+    assert.ok(result.issues.every((issue) => issue.code === "invalid_manifest"));
     await Promise.all([source.stop(), target.stop()]);
   });
 });
@@ -726,8 +801,13 @@ posixTest("aborted discovery and sends stop promptly", async () => {
   });
 });
 
-async function publishStaleManifest(directory: string, group: FleetGroup, sessionId: string) {
-  const paths = createEndpointPaths(directory, "a".repeat(24));
+async function publishStaleManifest(
+  directory: string,
+  group: FleetGroup,
+  sessionId: string,
+  endpointId = "a".repeat(24),
+) {
+  const paths = createEndpointPaths(directory, endpointId);
   await publishManifest(
     paths.manifestPath,
     createSignedEndpointManifest(
