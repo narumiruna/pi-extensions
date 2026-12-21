@@ -25,6 +25,11 @@ work before reporting failures to a current owner. Completion aborts owned
 work. Suppress only that exact cancellation reason or an `AbortError` caused
 by it, not unrelated creation, disposal, or pending-work failures.
 
+Return the error callback's original completion to the runner. Await it and
+catch rejection there. An extra promise wrapper can let a queued ownership
+change run before the notification check, changing an error into a stale
+result. Only notify after that check. See Kit's [error routing contract](../../packages/pi-tui-kit/docs/error-routing.md).
+
 ## Consequences
 
 Closing the dialog does not guarantee that the runner has returned. A factory

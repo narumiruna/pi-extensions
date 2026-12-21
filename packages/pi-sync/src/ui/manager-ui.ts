@@ -302,7 +302,6 @@ export async function showSyncManager(
         ctx.ui.custom((...args) => {
           const bound = (component: Component & { dispose?(): void }) => {
             const render = component.render.bind(component);
-            // Kit menus use a one-cell layout floor; suppress it at a zero-column display boundary.
             component.render = (width) => (width <= 0 ? [] : render(width));
             return component;
           };

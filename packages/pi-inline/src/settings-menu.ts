@@ -131,7 +131,6 @@ export async function showInlineSettings(ctx: ExtensionCommandContext, options: 
         render(width: number) {
           renderedWidth = Number.isFinite(width) ? Math.max(0, Math.floor(width)) : 0;
           // The native list needs four cells for its row prefix and description layout.
-          // Drop its fixed Enter/Space/Esc hint; it does not reflect remapped bindings.
           const content = list.render(Math.max(4, renderedWidth)).slice(0, -2);
           contentHeight = content.length;
           const focusedRow = content.findIndex((line) => stripVTControlCharacters(line).startsWith(cursor));

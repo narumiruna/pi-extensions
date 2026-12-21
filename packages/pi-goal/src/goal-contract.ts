@@ -92,19 +92,9 @@ function reconcileContract(
 ) {
   const placed = placeDeferredContracts(messages);
   if (latestGoalContractContent(placed) === expected.content) return placed;
-  // Match Pi's immediate persisted-message position after retained history.
-  // A deferred publication is moved back to this position by placeDeferredContracts.
   return [...placed, expected];
 }
 
-/**
- * Pi queues a contract sent while the agent is streaming until the current turn ends, so it can be
- * persisted after output that started later. Show it where it was sent instead: before the earliest
- * assistant message of the run of messages that are all newer than `details.sentAt`. That is where the
- * transient restoration sat on the previous request, so the request prefix survives the delivery.
- * An assistant message is always a complete turn boundary, so a contract is never placed between a tool
- * call and its result. Contracts without `sentAt` stay where Pi put them.
- */
 function placeDeferredContracts(messages: unknown[]) {
   let placed = messages;
   for (let index = 0; index < placed.length; index += 1) {
@@ -112,8 +102,6 @@ function placeDeferredContracts(messages: unknown[]) {
     if (sentAt === undefined) continue;
     const boundary = turnBoundaryAfter(placed, index, sentAt);
     if (boundary === undefined) continue;
-    // Carry the send time so timestamps stay ordered: Pi's context estimate ignores the usage of an
-    // assistant message older than a message placed before it.
     const contract = { ...(placed[index] as object), timestamp: sentAt };
     placed = [...placed.slice(0, boundary), contract, ...placed.slice(boundary, index), ...placed.slice(index + 1)];
   }

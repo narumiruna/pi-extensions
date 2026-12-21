@@ -74,7 +74,6 @@ async function resizeForTerminal(
   }
 }
 
-/** Prepares a viewport-sized PNG; Pi owns the terminal image placement and cleanup. */
 export async function prepareImagePreview(
   cwd: string,
   path: string,
@@ -84,8 +83,6 @@ export async function prepareImagePreview(
   signal: AbortSignal,
 ): Promise<{ width: number; render(column: number): string[] } | undefined> {
   if (width < 2 || height < 1 || getCapabilities().images !== "kitty") return undefined;
-  // Pi drops ANSI sequences at the exclusive end of an overlay. Reserve one
-  // column after the image to keep the Kitty upload and cursor restore intact.
   const maxWidth = width - 1;
   const bytes = await readImage(cwd, path, signal);
   if (!bytes?.length || signal.aborted) return undefined;

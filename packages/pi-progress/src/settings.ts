@@ -173,7 +173,6 @@ export async function saveProgressSettings(
       await chmod(staged, mode);
       throwIfAborted(signal);
       await rename(staged, path);
-      // A rename can complete while cancellation fires; the next queued read sees it.
       return settings;
     } finally {
       await rm(temporary, { recursive: true, force: true }).catch(() => {});

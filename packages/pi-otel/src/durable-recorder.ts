@@ -61,7 +61,6 @@ interface RunSpan {
   completedTools: Set<string>;
 }
 
-/** Durable state machine using the same trace backend, ownership and capture core as the Pi adapter. */
 export class DurableRecorder {
   private readonly root: Span;
   private run?: RunSpan;

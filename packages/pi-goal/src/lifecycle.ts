@@ -526,8 +526,6 @@ export function registerGoalLifecycle(
     mixedWaitCalls = undefined;
     report.finishTurn(event);
     runtime.recordAutomaticTurn(ctx, event.message);
-    // Terminal Goal tools transition state synchronously, but their inactive contract
-    // must wait until Pi has persisted the real tool result at this turn boundary.
     if (runtime.activeGoal?.status !== "active") {
       runtime.ensureInactiveGoalContextContract(ctx);
     }

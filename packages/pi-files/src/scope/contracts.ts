@@ -18,7 +18,6 @@ export interface ContractAnchor {
   count: number;
   digest: string;
   sentAt: number;
-  /** A new instance of a contract that already exists earlier in the projected history. */
   recovery?: number;
 }
 
@@ -178,7 +177,6 @@ function baseFor(
   return messages.filter((message) => !keys.has(noticeKey(message)));
 }
 
-/** Keep only anchors whose original message prefix still exists after compaction or tree changes. */
 function project(
   messages: readonly AgentMessage[],
   candidates: readonly PlacedAnchor[],
@@ -221,12 +219,6 @@ export function hasCurrentScopeNotice(messages: readonly AgentMessage[], state: 
   return false;
 }
 
-/**
- * A missing contract is stored as a non-model session entry before it is returned from context.
- * Its fixed prefix anchor, rather than wall-clock ordering or a moving tail, also places a late
- * sendMessage publication at the boundary where the model first saw it. Untouched messages retain
- * their content and relative order. Anchors are retained across off/change notices, not erased.
- */
 export function reconcileScopeContext(
   messages: readonly AgentMessage[],
   branch: readonly SessionEntry[],

@@ -107,7 +107,6 @@ export class SubagentSettingsStore {
         await fs.writeFile(staged, `${JSON.stringify(document, null, 2)}\n`, { flag: "wx", signal });
         signal.throwIfAborted();
         await fs.rename(staged, this.userPath);
-        // Rename is the commit point. Cancellation or cleanup must not turn a commit into a failure.
         this.effective = settings;
         this.executablePaths = document.piExecutablePath;
         return this.settings;
@@ -123,7 +122,6 @@ export class SubagentSettingsStore {
 
   private enqueue<T>(operation: () => Promise<T>): Promise<T> {
     const previous = this.tail;
-    // Register immediately so other stores and Pi file operations retain request order too.
     const result = withFileMutationQueue(this.userPath, async () => {
       await previous;
       return operation();

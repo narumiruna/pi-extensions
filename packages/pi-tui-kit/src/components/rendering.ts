@@ -17,7 +17,6 @@ import type { MenuKeybindings, MenuScreenComponentOptions } from "./contracts.js
 
 export { safeMenuText } from "../text.js";
 
-/** Keep native list geometry and use its public layout hook for explicit primary clipping. */
 export function createMenuSelectList(
   items: SelectItem[],
   viewportSize: number,
@@ -139,7 +138,6 @@ export function renderFrameLayout<ScreenId extends string, ActionId extends stri
       safeWidth,
     ),
   );
-  // Selection affordances belong to the menu adapter, not the public frame primitive.
   const compactContent = content
     .map((line, index) => ({ line, index }))
     .filter(({ line }) => stripVTControlCharacters(line).trim().length > 0);

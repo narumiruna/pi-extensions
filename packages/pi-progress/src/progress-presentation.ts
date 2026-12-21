@@ -237,7 +237,6 @@ export function createProgressPresentation(options: {
         cancelTimer();
         view.dispose();
         collection.dispose();
-        // Dispose the publisher while its owner generation still owns the key.
         publisher.dispose();
       } finally {
         disposed = true;

@@ -27,8 +27,6 @@ const writeFailed = "Settings were not saved. Check file permissions and availab
 const settingsTails = new Map<string, Promise<unknown>>();
 
 function inSettingsQueue<T>(path: string, operation: () => Promise<T>): Promise<T> {
-  // Keep request order for the configured path even if Pi's realpath-based key changes
-  // when the file is created under a symlinked directory. Neither queue spans processes.
   const result = (settingsTails.get(path) ?? Promise.resolve()).then(() => withFileMutationQueue(path, operation));
   const tail = result.catch(() => undefined);
   settingsTails.set(path, tail);
@@ -184,7 +182,6 @@ async function publishDocument(
     ) {
       return false;
     }
-    // Once rename starts, await it even if the caller is cancelled.
     await rename(temporary, path);
     ownsTemporary = false;
     return true;

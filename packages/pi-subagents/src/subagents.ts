@@ -200,7 +200,6 @@ export default function subagents(pi: ExtensionAPI, dependencies: SubagentsDepen
     widget.maintenance(ctx, "tree");
   });
   pi.on("input", (_event, ctx) => {
-    // Discard a canceled maintenance/preparation guard before a new idle prompt.
     if (!ownsSession(ctx) || !ctx.isIdle()) return;
     cyclePhase = "idle";
     widget.clearCycle(ctx);
@@ -211,7 +210,6 @@ export default function subagents(pi: ExtensionAPI, dependencies: SubagentsDepen
     widget.agentStarted(ctx);
   });
   pi.on("message_start", (event, ctx) => {
-    // Input submission is not consumption. Extension-generated user messages count too.
     if (ownsSession(ctx) && event.message.role === "user") widget.userMessage(ctx);
   });
   pi.on("turn_end", (event, ctx) => {

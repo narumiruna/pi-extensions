@@ -97,9 +97,7 @@ export async function showSubagentSettings(
         if (!current()) return;
         try {
           ctx.ui.notify(sanitizeTerminalText(`${title}: ${message}`), "error");
-        } catch {
-          // The host can dispose its notifier after the ownership check.
-        }
+        } catch {}
       };
       const rule = new HorizontalRule({ ruleStyle: (text) => theme.fg("border", text) });
       const previewRule = new HorizontalRule({ ruleStyle: (text) => theme.fg("borderMuted", text) });
@@ -232,7 +230,6 @@ export async function showSubagentSettings(
                   key === "maxActiveJobs" ? Number(value) : value === "true",
                   signal,
                 );
-                // A successful rename is durable, even when closing aborted the save signal.
                 if (!options.isCurrent()) {
                   complete("stale");
                   return;
@@ -273,8 +270,6 @@ export async function showSubagentSettings(
           if (!current()) complete("stale");
           renderedWidth = Number.isFinite(width) ? Math.max(0, Math.floor(width)) : 0;
           listTheme.cursor = theme.fg("accent", "→ ");
-          // The native footer hardcodes keys. Advertise only the hard-cancel key owned here;
-          // configured native navigation, change, and Back actions remain unchanged.
           const view = current() ? widget?.state() : undefined;
           if (view) {
             const mode = view.mode === "default" ? "expanded" : view.mode;

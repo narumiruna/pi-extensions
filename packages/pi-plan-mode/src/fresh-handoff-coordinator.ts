@@ -40,9 +40,7 @@ export function createDeferredFreshHandoffCoordinator(
             if (!isCurrent()) return;
             try {
               onError(error);
-            } catch {
-              // Detached error reporting must not create another unhandled rejection.
-            }
+            } catch {}
           });
       });
       pending = { generation: taskGeneration, handle };

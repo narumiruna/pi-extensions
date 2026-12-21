@@ -56,10 +56,6 @@ interface FileQuoteExplorerOptions {
   done: (result: FileQuoteExplorerResult | undefined) => void;
 }
 
-/**
- * Keeps the explorer's coupled mode transitions and request generations in one controller so every
- * cancellation path invalidates the same state instead of coordinating lifecycle across components.
- */
 export class FileQuoteExplorer implements Component, Focusable {
   private readonly search = new Input();
   private readonly contentSearch: ContentSearchSession;

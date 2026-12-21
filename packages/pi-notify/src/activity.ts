@@ -14,7 +14,6 @@ export function isUserActivity(data: string): boolean {
     return (button & 32) === 0 && (button & 3) !== 3;
   }
   if (parseKey(data) !== undefined) return true;
-  // Plain Unicode/pasted characters without an escape/control envelope.
   // biome-ignore lint/suspicious/noControlCharactersInRegex: Capability reports are not user activity.
   return !/[\x00-\x1f\x7f-\x9f]/.test(data);
 }

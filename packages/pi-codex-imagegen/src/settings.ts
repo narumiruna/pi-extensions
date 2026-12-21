@@ -65,7 +65,6 @@ async function readDocument(path: string): Promise<{ document: Document; bytes?:
 }
 
 function applySynchronously(apply: SaveOptions["apply"], next: ImagegenSettings, previous: ImagegenSettings) {
-  // Copies prevent a callback from changing the store or the rollback snapshot.
   const result: unknown = apply?.({ ...next }, { ...previous });
   if (object(result) && typeof result.then === "function") {
     void Promise.resolve(result).catch(() => {});
@@ -99,12 +98,10 @@ export class SettingsStore {
   }
 
   private enqueue<T>(operation: () => Promise<T>): Promise<T> {
-    // Register immediately: a per-instance deferred registration can reorder other stores' requests.
     const task = withFileMutationQueue(this.path, operation).catch((error: unknown) => {
       if (error instanceof SettingsError) throw error;
       throw new SettingsError("Settings operation failed. Check file permissions and available disk space.");
     });
-    // A queue-registration failure can settle before an earlier transaction.
     this.tail = Promise.all([this.tail, task.catch(() => {})]);
     return task;
   }
@@ -172,7 +169,6 @@ export class SettingsStore {
         applyAttempted = true;
         applySynchronously(options.apply, next, previous);
         check(options);
-        // No await between runtime application and effective-state publication.
         this.current = next;
         return this.settings;
       } catch (error) {
@@ -185,7 +181,6 @@ export class SettingsStore {
           }
         }
         this.current = previous;
-        // Rollback must finish even when the request no longer owns the session.
         if (published) {
           try {
             if (bytes === undefined) await fs.rm(this.path);
@@ -201,7 +196,6 @@ export class SettingsStore {
         if (error instanceof SettingsError) throw error;
         throw new SettingsError("Settings were not saved. Check file permissions and runtime application.");
       } finally {
-        // This cleanup does not publish state and must also run after cancellation.
         await Promise.all([...owned].map((path) => fs.rm(path, { force: true }).catch(() => {})));
       }
     });

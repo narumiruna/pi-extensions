@@ -19,6 +19,11 @@ policy if the branch has no valid record. A repeated selection of an owned
 name is not observable. Treat a missing explicit selection as withdrawn only
 if the extension did not suppress it in its last publication.
 
+Both Chrome DevTools and [Firecrawl](../../packages/pi-firecrawl/src/lazy-tools.ts)
+require native mid-conversation system updates as well as provider support
+for deferred tools. Otherwise Pi folds later additions into the leading
+request and invalidates the cached prefix.
+
 The previous loader always activated itself but recorded no ownership. Keep
 it registered through reload so Pi does not drop it before startup. Without
 a record, treat capabilities carried with that loader as extension-owned and

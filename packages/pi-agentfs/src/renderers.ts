@@ -35,8 +35,6 @@ function boundedComponent(text: string, style: (line: string, offset: number) =>
   };
 }
 
-/** Core path renderers link to host files; the edit preview also reads host files. Neither applies
- * to virtual files. Render only supplied text and completed diffs, without speculative I/O. */
 export function virtualRenderers(name: string): Pick<ToolDefinition, "renderCall" | "renderResult" | "renderShell"> {
   return {
     renderShell: undefined,

@@ -1,7 +1,6 @@
 import type { ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { confirmMergeReview } from "./merge-review.js";
 
-/** Reuse the scrollable safe-default review in TUI; retain RPC's confirmation protocol. */
 export async function confirmTransferReview(
   ctx: ExtensionCommandContext | ExtensionContext,
   title: string,

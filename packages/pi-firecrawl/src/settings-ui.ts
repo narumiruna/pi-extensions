@@ -144,7 +144,6 @@ export async function showFirecrawlSettings(pi: ExtensionAPI, ctx: ExtensionComm
           const heading = theme.fg("accent", theme.bold("Firecrawl Settings"));
           const mode = `Running: ${firecrawlToolMode(pi)}; saved: ${savedMode}${savedMode !== firecrawlToolMode(pi) ? " — /reload required" : ""}`;
           const listLines = list.render(Math.max(width, 5));
-          // Mouse coordinates must follow the last rendered layout, not unpainted pending state.
           listOffset = pending > 0 ? 3 : 2;
           listHeight = listLines.length;
           return [

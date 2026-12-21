@@ -54,7 +54,6 @@ function saveKeyReserved(data: string, keybindings: Pick<KeybindingsManager, "ma
   );
 }
 
-/** Check supported input encodings through Pi's matcher before displaying a save hint. */
 export function settingsChatSaveShortcut(
   keybindings: Pick<KeybindingsManager, "matches">,
 ): "ctrl+s" | "f2" | undefined {
@@ -93,7 +92,6 @@ export class SettingsChatEditor extends CustomEditor {
       chatKeys,
     );
   }
-  /** Bypass app shortcuts while the native Editor owns a bracketed paste. */
   handlePasteInput(data: string): void {
     Editor.prototype.handleInput.call(this, data);
   }

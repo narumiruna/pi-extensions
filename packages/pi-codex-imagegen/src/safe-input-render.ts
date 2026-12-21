@@ -17,7 +17,6 @@ function cursorInsertion(focused: string, unfocused: string): number | undefined
   return index >= first && index <= prefix ? index : undefined;
 }
 
-/** Sanitize all native content, then reconstruct only proven native cursor metadata. */
 export function renderSafeInput(input: NativeInput, width: number): string[] {
   const focused = input.focused;
   let withoutCursor: string[];

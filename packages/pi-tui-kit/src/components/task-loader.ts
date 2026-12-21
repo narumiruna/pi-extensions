@@ -7,7 +7,6 @@ interface TaskLoaderTheme {
   fg(color: "accent" | "border" | "dim" | "muted", text: string): string;
 }
 
-/** Cancellable loader composed from public Pi TUI primitives and callback-owned inputs. */
 export class TaskLoader extends Container {
   private readonly loader: Loader;
   private readonly cancellable: boolean;

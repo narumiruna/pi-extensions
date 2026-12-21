@@ -58,7 +58,6 @@ export interface PlanModeState {
   startupPending?: true;
   /** An absent value in an enabled legacy workflow means questions. */
   interactionMode?: PlanInteractionMode;
-  /** Historical model-visible anchors survive toggles and exits, not as active interaction state. */
   interactionRestorations?: PlanInteractionRestoration[];
   draft?: PlanDraftIdentity;
   latestPlan?: string;

@@ -6,7 +6,6 @@ import { type GoalWait, MIN_GOAL_WAIT_DELAY_MS, type UsageLimitScope } from "./w
 
 export const USAGE_LIMIT_RETRY_MS = 15 * 60 * 1000;
 
-/** Owns optional quota reads, not a second continuation loop. */
 export class UsageLimitRecovery {
   private query?: { controller: AbortController; waiting: GoalWait };
 

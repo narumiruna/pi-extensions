@@ -178,8 +178,6 @@ export async function showAccountsMenu(
           hint: "back",
         };
       },
-      // One scoped preference uses the existing action picker rather than a separate Settings
-      // manager; current-session status stays in the main summary. No custom key handling.
       "default-providers": ({ state }) => ({
         kind: "actions",
         title: "Default accounts for new sessions",

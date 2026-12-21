@@ -94,7 +94,6 @@ export async function discoverScopeFiles(
           throw scanError("inspect entry", path, error);
         }
         signal?.throwIfAborted();
-        // Recheck metadata so a previously observed directory symlink is not followed.
         if (stats.isSymbolicLink()) continue;
         if (stats.isDirectory()) {
           if (!excludedDirectories.has(entry.name)) directories.push({ directory: path, depth: depth + 1 });

@@ -131,7 +131,6 @@ export const STATUS_KEY = "goal";
 export const GOAL_STATE_ENTRY_TYPE = "goal-state";
 export const MAX_GOAL_ID_LENGTH = 128;
 
-/** Canonical Goal state passed to the in-process managed-run publisher. */
 export type GoalStateSnapshotStatus = GoalStatus | "cleared";
 
 export interface GoalStateSnapshot {
@@ -141,7 +140,6 @@ export interface GoalStateSnapshot {
   reason?: string;
 }
 
-/** Terminal statuses for Goal persistence and managed-run lifecycle publication. */
 export function isTerminalGoalStatus(status: GoalStateSnapshotStatus): boolean {
   return status !== "active";
 }
@@ -215,7 +213,6 @@ export class GoalRuntime {
   settings: GoalSettings = DEFAULT_GOAL_SETTINGS;
   settingsLoadIssue?: GoalSettingsLoadIssue;
   activeGoal?: ActiveGoal;
-  /** Terminal details captured for the matching persisted-state snapshot. */
   private terminalDetails?: GoalTerminalDetails;
   private goalStateSink?: (snapshot: GoalStateSnapshot) => void;
   private settingsStatePublications?: GoalStateSnapshot[];
@@ -1130,8 +1127,6 @@ export class GoalRuntime {
     this.pendingGoalContract = pending;
     const message = { ...contract, details: { ...contract.details, publicationId: pending.publicationId } };
     try {
-      // Reserve before sending: a synchronous listener can re-enter publication. Pi does not
-      // forward deferred custom-message events to extensions, so retire from saved entries.
       this.pi.sendMessage({ ...message, details: { ...message.details, sentAt: Date.now() } }, { triggerTurn: false });
     } catch (error) {
       if (this.pendingGoalContract === pending) this.pendingGoalContract = previous;
@@ -1150,7 +1145,6 @@ export class GoalRuntime {
       this.pendingGoalContract = undefined;
     }
     const expected = goal ? createGoalContextContract(goal) : createInactiveGoalContextContract();
-    // The queued tail supersedes saved history: saved A -> queued inactive -> A needs a new A.
     if (this.pendingGoalContract) return this.pendingGoalContract.content === expected.content ? undefined : expected;
     if (goal) return hasGoalContextContract(contextEntries, goal) ? undefined : expected;
     const hasHistory = hasGoalContextContractHistory(contextEntries) || hasGoalContextContractHistory(historyEntries);

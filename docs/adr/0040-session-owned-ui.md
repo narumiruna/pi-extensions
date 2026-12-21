@@ -24,6 +24,12 @@ the first one. Allow dialog settlement, rollback, terminal restoration, and
 resource cleanup to finish even if feedback fails. Keep a single error route
 when a dashboard already reports the result of its confirmation.
 
+Clear a widget while its publisher still owns the key, before invalidating
+the generation. A replacement can reuse the same key. In Progress, join
+pending settings work even if display cleanup fails: cancellation does not
+guarantee the menu or save stopped. Report cleanup and operation errors
+together.
+
 Closing a menu does not undo a completed write. For example, Notes and Recall
 must not report a failed save just because the display callback failed. Context
 Management still reconciles a saved setting after cancellation; reconciliation

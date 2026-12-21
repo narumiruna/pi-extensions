@@ -91,7 +91,6 @@ export function createSubagentWidgetController(runtime: SubagentRuntime): Subage
         () => unsubscribeJobs?.(),
         () => view?.dispose(),
         () => collection?.dispose(),
-        // The publisher must still own its key when it attempts to clear it.
         () => publisher?.dispose(),
       ]) {
         try {
@@ -159,8 +158,6 @@ export function createSubagentWidgetController(runtime: SubagentRuntime): Subage
     if (ctx.isIdle()) {
       if (cyclePhase !== "idle" && cyclePhase !== "running") finishCycle(false);
     } else if (cyclePhase === "idle" || cyclePhase === "maintenance") {
-      // Earlier extension handlers can hold preparation before this owner sees
-      // it. Public maintenance hooks or positive idle discard this provisional cycle.
       startCycle(ctx.signal === undefined ? "unconfirmed" : "running");
     }
   };
@@ -193,8 +190,6 @@ export function createSubagentWidgetController(runtime: SubagentRuntime): Subage
           render: (snapshot, theme, width, rows) =>
             renderSubagentWidgetSnapshot(snapshot, theme, width, subagentWidgetRowBudget(rows), false),
         });
-        // The owner records public preparation/run hooks while settings load.
-        // General busy state also includes navigation and manual compaction.
         if (phase === "maintenance") cyclePhase = phase;
         else if (phase !== "idle") startCycle(phase);
         const ownedView = view;
@@ -262,8 +257,6 @@ export function createSubagentWidgetController(runtime: SubagentRuntime): Subage
     },
     preparing(ctx) {
       if (!ownsSession(ctx) || !view) return;
-      // A new preparation closes a failed prior preparation without consuming
-      // the rule. Earlier automatic compaction is part of this same run.
       if (cyclePhase !== "auto-preparing" && cyclePhase !== "unconfirmed") finishCycle(false);
       startCycle("preparing");
     },

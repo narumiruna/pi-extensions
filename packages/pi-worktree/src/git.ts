@@ -696,7 +696,6 @@ async function sparseManagedSkipWorktreePaths(
   const checked = await runGitWithInputAllowFailure(checkArgs, cwd, `${[...candidates].join("\0")}\0`, signal);
   if (checked.truncated) throw outputLimitError(checkArgs, GIT_RECORDS_MAX_BUFFER);
   if (checked.killed) throw killedError(checkArgs);
-  // Older Git versions lack check-rules; retain every flag rather than guessing.
   if (checked.code !== 0) return new Set();
 
   const included = new Set(nulSeparatedPaths(checked.stdout, "sparse-checkout rules"));
@@ -717,7 +716,6 @@ function runGitWithInputAllowFailure(
     return Promise.resolve({ stdout: "", stderr: "", code: 1, killed: true, truncated: false });
   }
   return new Promise((resolveResult, reject) => {
-    // ExtensionAPI.exec has no stdin channel, so this read-only check uses an argv-only child.
     const child = spawn("git", args, { cwd, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
     let stdout = "";
     let stderr = "";

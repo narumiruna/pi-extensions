@@ -67,7 +67,6 @@ function parseMetadata(data: Record<string, unknown>): {
   return { presentation: Object.freeze({ value, activity: activity as ExtensionStatusActivity }), withdrawal };
 }
 
-/** Optional display metadata; the raw Pi status map remains authoritative. */
 export function subscribeExtensionStatusMetadata(
   events: ExtensionAPI["events"],
   sessionManager: object,

@@ -140,7 +140,6 @@ export class QuestionnaireComponent<QuestionId extends string> implements Compon
       this.finish({ kind: "closed", reason: "back" });
       return;
     }
-    // A fragmented paste is text, even when one chunk looks like a cancellation or submission key.
     if (this.editorKind && (this.editor.isPasting || data.includes(BRACKETED_PASTE_START))) {
       this.editor.handleInput(data);
       this.options.tui.requestRender();
@@ -154,8 +153,6 @@ export class QuestionnaireComponent<QuestionId extends string> implements Compon
         isKeyRepeat(data) &&
         (this.editorOwnedKeys.has(key) || (this.editorKind && this.editor.wantsKeyRelease)))
     ) {
-      // A key cycle stays with the editor that received its press, even after submission.
-      // Selector-owned opening releases/repeats never become editor input.
       const owner = key === undefined ? undefined : this.editorOwnedKeys.get(key);
       if (owner && key !== undefined) {
         if (release) this.editorOwnedKeys.delete(key);

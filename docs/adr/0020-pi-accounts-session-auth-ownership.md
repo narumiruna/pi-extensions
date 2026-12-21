@@ -15,6 +15,11 @@ authentication could close another provider's live socket.
 
 ## Decision
 
+The [account menu](../../packages/pi-accounts/src/account-menu.ts) shows
+the current session in its main summary. Use the existing action picker for
+each provider's new-session default rather than a separate settings screen
+with its own key handling. Saving that default does not switch the live session.
+
 Track [explicit activation](../../packages/pi-accounts/src/account-activation.ts)
 separately from the session's authentication task. Only the latest explicit
 request for the provider can publish a selection. Follow a replacement task

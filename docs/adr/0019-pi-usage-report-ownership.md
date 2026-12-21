@@ -23,8 +23,10 @@ changes trigger retries, resolve selected-model authentication after checking
 the provider origin. Otherwise a rotation during that check can leave the old
 credential ready to send.
 
-An [API request](../../packages/pi-usage/src/usage-api.ts) must first have its
-promise accepted. A rejected offer must not read policy or trigger invalidations.
+Registering the [API listeners](../../packages/pi-usage/src/usage-api.ts) does
+not start a timer, resolve credentials or issue a query. A request must first
+have its promise accepted. A rejected offer must not read policy or trigger
+invalidations.
 An accepted refresh waits for queued settings writes and in-flight menu or
 statusline queries for that provider. It waits for completion, not their data.
 Cancelling the wait does not cancel those operations. Cache notifications do
