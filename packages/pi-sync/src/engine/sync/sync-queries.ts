@@ -13,7 +13,9 @@ import { resolvedSnapshotOptionsForContext } from "../snapshot/session-paths.js"
 import { createSnapshot, scanSnapshot } from "../snapshot/snapshot.js";
 import type { SnapshotCaptureLimits } from "../snapshot/snapshot-capture-limit.js";
 import type { SnapshotOptions } from "../snapshot/snapshot-types.js";
-import { inspectLock, isLockGuardHeld, isStaleLock, withLock } from "../state/lock.js";
+import { withLock } from "../state/lock.js";
+import { describeLock } from "../state/lock-policy.js";
+import { inspectOperationAvailability, transferRecoveryNotice } from "../state/operation-availability.js";
 import { readStateForConfig } from "../state/sync-state-store.js";
 import { formatDiff, formatSnapshotOnlyDiff, publicationCapabilityDescription } from "../ui/sync-format.js";
 import { setSyncStatus } from "../ui/sync-status.js";
@@ -57,6 +59,52 @@ function storageSection(connection: string, destination: string, details: readon
   ]);
 }
 
+async function operationChecks(
+  config: AnySyncConfig | undefined,
+  warnings: string[],
+  checks: string[],
+  reportFree = false,
+) {
+  const operation = await inspectOperationAvailability();
+  switch (operation.kind) {
+    case "free":
+      if (operation.abandoned) {
+        checks.push(
+          `Operation lock: owner exited. ${describeLock(operation.abandoned)} The next transfer rechecks the lock.`,
+        );
+      } else if (reportFree) checks.push("Operation lock: free");
+      break;
+    case "live":
+      checks.push(`Operation lock: held by ${describeLock(operation.lock, "owner")} Wait, then retry.`);
+      break;
+    case "busy":
+      warnings.push(
+        `Operation lock: guard active. ${operation.lock ? describeLock(operation.lock) : "Lock metadata unavailable."} Wait, then retry.`,
+      );
+      break;
+    case "unverified":
+      warnings.push(
+        `Operation lock: owner unverified. ${describeLock(operation.lock)} Check process access, then retry.`,
+      );
+      break;
+    case "recoverable-stale":
+      warnings.push(
+        `Operation lock: stale. ${describeLock(operation.lock)} Verify no remote write is pending before /sync unlock --stale. This does not recover a merge.`,
+      );
+      break;
+    case "recoverable-unreadable":
+      warnings.push(
+        "Operation lock: unreadable. Verify no sync or remote write is pending before /sync unlock --stale.",
+      );
+      break;
+    case "inspection-error":
+      warnings.push("Operation lock: check failed. Verify access, then retry.");
+      break;
+  }
+  const recovery = config && transferRecoveryNotice(config, operation);
+  if (recovery) warnings.push(recovery.message);
+}
+
 export async function status(
   ctx: ExtensionCommandContext,
   options: CommandOptions,
@@ -79,6 +127,9 @@ export async function status(
     : [];
   throwIfAborted(options.signal);
   const warnings = syncSessionsWarnings(config);
+  const checks: string[] = [];
+  await operationChecks(config, warnings, checks);
+  throwIfAborted(options.signal);
   const files = fileCount(localFiles);
   const comparison = firstSync
     ? [`Local: ${files}`, `Remote: ${head ? "snapshot available" : "empty"}`]
@@ -107,7 +158,7 @@ export async function status(
             ? []
             : ["Latest snapshot: none"]),
       ]),
-      ...reportSection("Background activity", continuous.map(safeTerminalText)),
+      ...reportSection("Background activity", [...checks, ...continuous.map(safeTerminalText)]),
       ...reportSection("Sync scope", contentLines(config)),
     ].join("\n"),
     localChanged || remoteChanged || selectionState?.kind === "different" || warnings.length > 0 ? "warning" : "info",
@@ -219,21 +270,7 @@ export async function doctor(
     }
   } else localChecks.push("Secret scan: skipped without a valid content policy");
 
-  const lock = await inspectLock();
-  throwIfAborted(options.signal);
-  if (lock.status === "valid" && isStaleLock(lock.lock)) {
-    attention.push(
-      `Operation lock: stale (PID ${lock.lock.pid}); run /sync unlock --stale after verifying no sync is running`,
-    );
-  } else if (lock.status === "valid") {
-    localChecks.push(`Operation lock: held by PID ${lock.lock.pid} since ${safeTerminalText(lock.lock.startedAt)}`);
-  } else if (lock.status === "unreadable") {
-    attention.push("Operation lock: unreadable; use /sync unlock --stale only after verifying no sync is running");
-  } else if (await isLockGuardHeld()) {
-    attention.push("Operation lock: guard active while metadata is missing or still being initialized");
-  } else {
-    localChecks.push("Operation lock: free");
-  }
+  await operationChecks(config, attention, localChecks, true);
   throwIfAborted(options.signal);
 
   const storageChecks: string[] = [];
@@ -269,7 +306,7 @@ export async function history(
   options: CommandOptions,
   factory: SyncBackendFactory = createSyncBackend,
   validateJob?: () => void,
-  beforeWrite?: () => Promise<boolean>,
+  beforeWrite?: (signal: AbortSignal) => Promise<boolean>,
 ) {
   const { signal } = options;
   const validateSession = captureMutationOwner(ctx, signal);
@@ -374,8 +411,10 @@ export async function history(
       if (syncCheckConfigFingerprint(current) !== fingerprint)
         throw new Error("The sync setup settings changed. Reopen History before repairing it.");
     };
-    if (beforeWrite && !(await beforeWrite())) return;
+    if (beforeWrite && !(await beforeWrite(signal ?? new AbortController().signal))) return;
     const repaired = await withLock("history repair", async () => {
+      const { requireNoPendingPublication } = await import("./publication-recovery.js");
+      await requireNoPendingPublication(config);
       await validateSettings();
       validateRepairOwner();
       return repair(repairHead, {
@@ -393,12 +432,19 @@ export async function history(
     return;
   }
   const snapshot = snapshots[labels.indexOf(selected)];
-  if (!snapshot || (beforeWrite && !(await beforeWrite()))) return;
-  await withLock("rollback", () => {
-    validateOwner();
-    return rollback(ctx, { ...options, args: [snapshot.snapshotRef], yes: false }, factory, {
-      backendIdentity: backend.identity,
-      setup: config.setupName,
-    });
-  });
+  if (!snapshot) return;
+  const { withManualTransferLock } = await import("./transfer-lock.js");
+  await withManualTransferLock(
+    ctx,
+    "rollback",
+    options,
+    (signal) => {
+      validateOwner();
+      return rollback(ctx, { ...options, signal, args: [snapshot.snapshotRef], yes: false }, factory, {
+        backendIdentity: backend.identity,
+        setup: config.setupName,
+      });
+    },
+    beforeWrite,
+  );
 }

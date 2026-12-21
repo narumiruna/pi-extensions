@@ -145,7 +145,7 @@ export function createSyncAttentionController(): SyncAttentionController {
 }
 
 export function showStartupDeferral(ctx: ExtensionContext) {
-  const message = "Sync deferred · another Pi is using this agent directory";
+  const message = "Sync deferred · a live session protects a target path";
   const withdraw = showSyncWaitingStatus(ctx, ctx.mode === "tui" ? message : "sync waiting");
   if (ctx.mode === "rpc") ctx.ui.notify(message, "info");
   return withdraw;

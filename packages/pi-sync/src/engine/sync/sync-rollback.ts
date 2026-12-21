@@ -18,6 +18,7 @@ import {
 } from "../snapshot/snapshot.js";
 import { applySnapshot } from "../snapshot/snapshot-apply.js";
 import type { Snapshot } from "../snapshot/snapshot-types.js";
+import { reviewOutsideLock } from "../state/lock.js";
 import { pruneMergeBaselines } from "../state/merge-baseline-store.js";
 import { readStateForConfig, syncStateFingerprint, writeStateForConfig } from "../state/sync-state-store.js";
 import { formatRollbackSummary } from "../ui/sync-format.js";
@@ -30,6 +31,7 @@ import {
 import { confirmFieldMigration } from "./field-migration.js";
 import { overlayLocalFields, portableSnapshot, sameLocalFields, validatePortableSnapshot } from "./local-fields.js";
 import { requireNoMergeJournal, retireMergeJournal } from "./merge-journal.js";
+import { publishWithReceipt, requireNoPendingPublication } from "./publication-recovery.js";
 import { readSnapshotForHead, sameRemoteHead, snapshotForUpload } from "./remote-snapshot.js";
 import { throwIfAborted } from "./signals.js";
 import { PublicationStatePersistenceError, RollbackPublicationError } from "./sync-errors.js";
@@ -80,6 +82,7 @@ export async function rollback(
   ) {
     throw new Error("Sync setup or storage location changed while history was open; reopen history and retry.");
   }
+  await requireNoPendingPublication(config);
   await requireNoMergeJournal(config);
   const state = await readStateForConfig(config);
   validateMutation();
@@ -148,7 +151,7 @@ export async function rollback(
       reviewedProtectedPaths,
       caseCleanup.map((item) => item.path),
     );
-    const confirmed = await ctx.ui.confirm(title, summary.content, { signal: options.signal });
+    const confirmed = await reviewOutsideLock(() => ctx.ui.confirm(title, summary.content, { signal: options.signal }));
     validateMutation();
     if (!confirmed) {
       ctx.ui.notify("Rollback cancelled.", "info");
@@ -215,7 +218,7 @@ export async function rollback(
     ...applyGuards,
     reviewedDeletions,
     reviewedSessionDir,
-    ...(restorePoint || config.scope === "agent-directory" || sizeLimited ? { reviewedLocal: local } : {}),
+    reviewedLocal: local,
     expectedFileHashes: config.localFields?.length
       ? { "settings.json": fileHashMap(local)["settings.json"] ?? null }
       : undefined,
@@ -223,8 +226,13 @@ export async function rollback(
   validateCommittedOwner();
   let result: PublishSnapshotResult;
   try {
-    const signal = AbortSignal.timeout(POST_LOCAL_COMMIT_TIMEOUT_MS);
-    result = await backend.publishSnapshot(upload, expectedRemoteHead(expectedHead), {
+    const deadline = AbortSignal.timeout(POST_LOCAL_COMMIT_TIMEOUT_MS);
+    const signal =
+      options.signal?.reason?.name === "AbortError" || !options.signal
+        ? deadline
+        : AbortSignal.any([options.signal, deadline]);
+    signal.throwIfAborted();
+    result = await publishWithReceipt(config, backend, upload, expectedRemoteHead(expectedHead), {
       signal,
     });
   } catch (error) {

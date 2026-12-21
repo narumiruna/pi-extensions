@@ -35,12 +35,12 @@ export class SyncPeerError extends Error {
   ) {
     const next =
       stage === "preflight"
-        ? "Close the other Pi windows, then retry the same action in /sync."
-        : "Close the other Pi windows and keep any journals and backups for recovery.";
+        ? "Wait for the session to finish or switch, then retry in /sync."
+        : "Keep any journals and backups for recovery. Retry after the session finishes or switches.";
     super(
       probeFailure
-        ? "Cannot verify exclusive access to the Pi agent directory. Reload Pi, then retry the action in /sync."
-        : `Another Pi process uses this agent directory. ${next}`,
+        ? "Cannot verify Pi session presence. Reload Pi, then retry the action in /sync."
+        : `A live Pi session or session transition protects a target path. ${next}`,
       probeFailure,
     );
   }

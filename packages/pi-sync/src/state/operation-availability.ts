@@ -4,4 +4,5 @@ export {
   inspectOperationAvailability,
   operationBlocksChanges,
   operationCanRecover,
+  transferRecoveryNotice,
 } from "../engine/state/operation-availability.js";

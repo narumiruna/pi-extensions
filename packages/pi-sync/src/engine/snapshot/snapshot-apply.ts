@@ -25,6 +25,7 @@ import {
 import { assertAgentDirectorySnapshotBound } from "./snapshot-bounds.js";
 import { assertProjectedAgentDirectoryBudget } from "./snapshot-entry-projection.js";
 import { agentDirectoryPhysicalSessionPath, assertUnexcludedTargets } from "./snapshot-exclude-safety.js";
+import { assertCanonicalMutationTargets } from "./snapshot-mutation-queues.js";
 import { decodeBase64Strict } from "./snapshot-payload.js";
 import { reviewedSnapshotPreimages } from "./snapshot-reviewed-preimages.js";
 import {
@@ -99,6 +100,61 @@ export async function resolveSelectedDeletions(
   return result;
 }
 
+async function planSnapshotApply(
+  snapshot: Snapshot,
+  current: Snapshot,
+  protectedRelativePaths: Set<string>,
+  options: SnapshotOptions,
+  deletions: ReadonlyMap<string, SelectedDeletion>,
+) {
+  const root = agentDir();
+  const { sessionDir } = options;
+  const plan = await addTopLevelCaseVariantDeletes(
+    root,
+    protectSnapshotApplyPlan(
+      root,
+      preflightSnapshotApply(root, snapshot, current, options),
+      protectedRelativePaths,
+      sessionDir,
+    ),
+    snapshot,
+    options,
+  );
+  plan.deletes = plan.deletes.map((target) => deletions.get(target)?.target ?? target);
+  const currentHashes = new Map(current.files.map(({ path, sha256 }) => [path, sha256]));
+  const dependencies = collidingPaths([...plan.deletes, ...plan.writes.map(({ target }) => target)].map(toPosix));
+  const unchangedHashes = new Map<string, string>();
+  for (const file of snapshot.files) {
+    if (currentHashes.get(file.path) !== file.sha256) continue;
+    const target = snapshotTarget(root, file.path, sessionDir);
+    if (!dependencies.has(toPosix(target))) unchangedHashes.set(target, file.sha256);
+  }
+  return { plan, unchangedHashes };
+}
+
+export async function preflightPullTargets(
+  snapshot: Snapshot,
+  current: Snapshot,
+  protectedPaths: Set<string>,
+  options: SnapshotOptions & { reviewedDeletions: ReadonlyMap<string, SelectedDeletion> },
+) {
+  const { plan, unchangedHashes } = await planSnapshotApply(
+    snapshot,
+    current,
+    protectedPaths,
+    options,
+    options.reviewedDeletions,
+  );
+  const skipped = await preflightSnapshotMutations(agentDir(), plan, options.sessionDir, options, unchangedHashes);
+  const unchanged = new Set(skipped.map(({ target }) => target));
+  const targets = [
+    ...plan.deletes,
+    ...plan.writes.map(({ target }) => target).filter((target) => !unchanged.has(target)),
+  ];
+  await assertCanonicalMutationTargets(targets, options);
+  return targets;
+}
+
 export async function applySnapshot(
   snapshot: Snapshot,
   protectedRelativePaths = new Set<string>(),
@@ -122,7 +178,6 @@ export async function applySnapshot(
     reviewedDeletions?: ReadonlyMap<string, SelectedDeletion>;
     onApplyStart?: () => void;
     rejectPendingRecovery?: boolean;
-    reviewedForcePull?: boolean;
   } = {},
 ) {
   requireLegacyTransferPolicy(snapshot);
@@ -198,26 +253,13 @@ export async function applySnapshot(
     transactionOptions.expectedPreimages.set(target, `file:${sha256}`);
     selectedDeletions.set(target, stat);
   }
-  const plan = await addTopLevelCaseVariantDeletes(
-    root,
-    protectSnapshotApplyPlan(
-      root,
-      preflightSnapshotApply(root, snapshot, current, options),
-      protectedRelativePaths,
-      sessionDir,
-    ),
+  const { plan, unchangedHashes } = await planSnapshotApply(
     snapshot,
+    current,
+    protectedRelativePaths,
     options,
+    deletions,
   );
-  plan.deletes = plan.deletes.map((target) => deletions.get(target)?.target ?? target);
-  const currentHashes = new Map(current.files.map(({ path, sha256 }) => [path, sha256]));
-  const dependencies = collidingPaths([...plan.deletes, ...plan.writes.map(({ target }) => target)].map(toPosix));
-  const unchangedHashes = new Map<string, string>();
-  for (const file of snapshot.files) {
-    if (currentHashes.get(file.path) !== file.sha256) continue;
-    const target = snapshotTarget(root, file.path, sessionDir);
-    if (!dependencies.has(toPosix(target))) unchangedHashes.set(target, file.sha256);
-  }
   if (inventory) {
     assertProjectedAgentDirectoryBudget(
       inventory,

@@ -1,5 +1,5 @@
 import type { CommandOptions } from "../commands/command-types.js";
-import { type EngineContext, engineHost } from "../host.js";
+import { checkSessionWrite, type EngineContext, engineHost } from "../host.js";
 import { syncCheckConfigFingerprint } from "../settings/config.js";
 import { lifecycleActions } from "../settings/lifecycle.js";
 import type { AnySyncConfig } from "../settings/settings-types.js";
@@ -31,19 +31,24 @@ export async function hasSyncPeer(stage: WriterStage = "startup-preflight") {
     return busy;
   } catch (cause) {
     if (stage === "manual") throw new SyncPeerError("preflight", { cause });
-    throw new AutomaticStop("unverified", "Cannot verify exclusive access to the Pi agent directory.", { cause });
+    throw new AutomaticStop("unverified", "Cannot verify Pi session presence.", { cause });
   }
 }
 
-export async function requireSyncWriter(stage: WriterStage, validate?: () => void) {
-  const busy = await hasSyncPeer(stage);
+export async function requireSyncWriter(stage: WriterStage, validate?: () => void, targets: readonly string[] = []) {
+  await hasSyncPeer(stage);
   validate?.();
-  if (busy && stage === "manual") throw new SyncPeerError("preflight");
-  if (busy)
-    throw new AutomaticStop(
-      stage === "startup-preflight" ? "waiting" : "skipped",
-      "Another Pi process uses this agent directory.",
-    );
+  if (!targets.length) return;
+  try {
+    await checkSessionWrite(targets);
+  } catch (error) {
+    validate?.();
+    if (stage === "manual") throw error;
+    if (!(error instanceof SyncPeerError))
+      throw new AutomaticStop("unverified", "Cannot verify Pi session presence.", { cause: error });
+    throw new AutomaticStop(stage === "startup-preflight" ? "waiting" : "skipped", error.message, { cause: error });
+  }
+  validate?.();
 }
 
 export function authorizeAutomatic(

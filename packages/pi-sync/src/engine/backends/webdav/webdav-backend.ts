@@ -133,6 +133,7 @@ export class WebDavSyncBackend implements SyncBackend {
         );
       }
     }
+    await options.prepareCommit?.();
     if (options.validatePublication) await options.validatePublication();
     throwIfAborted(options.signal);
     options.onCommit?.();

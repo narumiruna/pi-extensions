@@ -1,5 +1,6 @@
 import type { EngineContext as ExtensionCommandContext, EngineContext as ExtensionContext } from "../host.js";
 import { agentDir } from "../snapshot/session-paths.js";
+import { assertTransferLock } from "../state/lock.js";
 import { throwIfAborted } from "./signals.js";
 
 export function captureMutationOwner(ctx: ExtensionContext | ExtensionCommandContext, signal?: AbortSignal) {
@@ -10,6 +11,7 @@ export function captureMutationOwner(ctx: ExtensionContext | ExtensionCommandCon
   const root = agentDir();
   return () => {
     throwIfAborted(signal);
+    assertTransferLock();
     if (
       ctx.sessionManager !== manager ||
       manager.getSessionFile?.() !== file ||

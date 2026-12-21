@@ -28,6 +28,7 @@ export interface EngineContext {
   backgroundAuthorized?(config?: AnySyncConfig): boolean;
   reload?(): Promise<void>;
   protectedSessionFiles?: readonly string[];
+  currentSessionFiles?(): Promise<readonly string[]>;
   ui: {
     notify(message: string, level?: "info" | "warning" | "error", layout?: "report"): void;
     setStatus(key: string, value: string | undefined): void;
@@ -67,11 +68,8 @@ export interface EngineHost {
   hasOtherProcess?(): Promise<boolean>;
   mutate<T>(target: string, action: () => Promise<T>): Promise<T>;
   reserveTargets?<T>(targets: readonly string[], action: () => Promise<T>): Promise<T>;
-  protectSessionWrite?<T>(
-    targets: readonly string[],
-    action: () => Promise<T>,
-    reviewedForcePull?: boolean,
-  ): Promise<T>;
+  checkSessionWrite?(targets: readonly string[]): Promise<void>;
+  protectSessionWrite?<T>(targets: readonly string[], action: () => Promise<T>): Promise<T>;
   review(
     ctx: EngineContext,
     request: ReviewRequest,
@@ -94,11 +92,10 @@ export function getEngineRoot() {
 export function withEngineMutationQueue<T>(target: string, action: () => Promise<T>) {
   return engineHost().mutate(target, action);
 }
-export function withSessionWriteProtection<T>(
-  targets: readonly string[],
-  action: () => Promise<T>,
-  reviewedForcePull = false,
-) {
+export async function checkSessionWrite(targets: readonly string[]) {
+  if (targets.length) await engineHost().checkSessionWrite?.(targets);
+}
+export function withSessionWriteProtection<T>(targets: readonly string[], action: () => Promise<T>) {
   const protect = engineHost().protectSessionWrite;
-  return protect && targets.length ? protect(targets, action, reviewedForcePull) : action();
+  return protect && targets.length ? protect(targets, action) : action();
 }

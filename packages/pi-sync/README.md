@@ -65,7 +65,9 @@ Use **Sync…** (**Sync now** in RPC) to merge both ways. **Push to remote** use
 
 If either action would discard destination changes, including on first sync, choose **Review differences** to compare without transferring, or **Force pull…** / **Force push…** to review the exact changes and confirm replacement. Pull backs up local files before applying. Push preserves the previous remote version in **History**; see [Recover excluded files from History](#recover-excluded-files-from-history) for files the current rules no longer select.
 
-You can keep other Pi windows open during a reviewed **Force pull…**. Choose **Pull from remote**. If Pull would discard local changes, choose **Force pull…**, review the changes, then select **Yes, apply reviewed transfer**. Pi Sync backs up the local files and applies the reviewed changes without a separate retry. It skips active sessions. If the reviewed files change, Pi Sync requires a fresh review.
+You can keep unrelated Pi windows open for Push, Pull, Sync, and recovery. This applies to direct commands, the manager, and configured startup and shutdown actions. You do not need **Force** to share an agent directory. Pi Sync still [protects active sessions](#-backend-and-recovery-model).
+
+While you decide whether to confirm a transfer, Pi Sync releases the operation lock. Another window can finish a transfer. When you confirm, Pi Sync tries to take the lock again and rechecks the plan. If another operation holds the lock, you get a busy message instead of a queued transfer. If the plan changed, review it again, even for **Force**.
 
 Selecting a direction does not authorize background transfers or model use. For a pending journal from the retired ignore-file policy, follow the [manual recovery guide](./skills/configure-pi-sync/references/configuration.md#retired-ignore-file-policy).
 
@@ -87,11 +89,13 @@ Open **View details** for the full path lists. Escape returns to confirmation; C
 
 ### Restore sync access
 
-If a transfer stops after it may have written data, keep the journal and backups. Resolve the pending operation before retrying. Reload starts a new session and can run the configured [startup action](#startup-and-shutdown); it does not authorize a retry of an uncertain write.
+If an operation or its guard is active, wait and choose **Refresh operation status**. A manual transfer requests cancellation after 120 seconds of active work. This includes local recovery and lock operations. Only time spent waiting for confirmation is excluded. Shorter startup, shutdown, and backend deadlines still apply. Cancellation does not undo writes or force an unlock. Safe cleanup can take longer.
 
-If an operation or guard is active, wait and choose **Refresh operation status**. Unreadable lock metadata means Pi Sync cannot verify the owner.
+A new transfer can reclaim a supported lock only after acquiring the guard, confirming the owner has exited, and rechecking the lock and directory. Opening the manager does not remove locks. Older locks are eligible only for known operations that cannot publish. Unreadable or unverifiable locks require review. Lock age alone does not prove the operation stopped.
 
-Only if the operation has stopped, close every other Pi session that might be syncing. Choose **Restore sync access… (recommended)**, review the local-lock-only confirmation, then choose **Remove local lock and continue**. If ownership changes or a guard is still expiring, wait and refresh. After the same no-other-sync verification, `/sync unlock --stale` provides a fallback. Removing a lock does not resolve an interrupted transfer.
+For manual removal, first verify that the operation stopped and close other Pi sessions that might be syncing. When offered, choose **Restore sync access… (recommended)**, review the local-lock-only confirmation, then choose **Remove local lock and continue**. If ownership changes or a guard is still expiring, wait and refresh. After the same verification, `/sync unlock --stale` provides a fallback.
+
+**Unlocking does not resolve an interrupted transfer.** Keep the journal and backups. Run `/sync sync` for the affected setup to [check a pending publication](#-backend-and-recovery-model). Do not resend an uncertain write, even after a timeout, process exit, or reload.
 
 ### Resolve conflicts in the manager
 
@@ -137,9 +141,7 @@ These actions run in TUI and RPC only. Session starts include new, resume, fork,
 
 Before enabling automatic transfers, review a manual sync to establish a baseline and match the content rules. Automatic transfers can replace or delete selected files without a prompt. They never reload resources. If you need to verify a transfer, run it before quitting: Pi can exit before shutdown work finishes. After a transfer, reload or restart when ready and explicitly resume newly pulled conversations.
 
-If another Pi uses the same agent directory, startup defers any transfer that needs local writes **before** publishing or backing up. Upload-only plans can still run. For 30 seconds after deferral, the first eligible idle event in the same session can start one fresh attempt. Closing a window does not trigger a retry by itself.
-
-Opening `/sync` cancels the wait. Manual two-way sync never queues your approval. If another Pi blocked the transfer before it started, close the other Pi windows and choose **Sync…** again. If a transfer stopped after writing, keep the journal and backups. See [waiting, skipped transfers, and recovery](./skills/configure-pi-sync/references/configuration.md#waiting-skipped-transfers-and-recovery).
+Another open window alone does not defer startup or skip shutdown. If a conflicting write defers startup, an eligible idle event in the same session can start one fresh attempt within the original 30-second startup budget. Opening `/sync` cancels the wait. Shutdown does not retry or fall back from Sync to Push. See [waiting, skipped transfers, and recovery](./skills/configure-pi-sync/references/configuration.md#waiting-skipped-transfers-and-recovery).
 
 **Upgrading:** Existing setups keep their [legacy behavior](./skills/configure-pi-sync/references/configuration.md#legacy-setups-and-upgrades) until you select either action. This saves both actions for that setup. A legacy push requires sessions and can also run on new, resume, or fork. Startup choices marked **+ Push only on quit** also authorize uploads after you deselect sessions. To avoid this, set **On shutdown** to **Off** first. Before adding a setup or converting one, close or upgrade older clients using this agent directory. They cannot read any setup in a version 10 settings file. The upgrade does not change remote snapshots.
 
@@ -279,13 +281,13 @@ For a selected top-level file, Pull and rollback show the name on disk before de
 
 Use canonical agent and session paths in directories you control. Pi's file queue uses different keys for existing and missing aliases. Old journals recorded under an alias require manual review; changing the agent path alone does not authorize recovery or rewriting those journals.
 
-Except for **Force pull…** confirmed in the manager, local writes require exclusive access to the agent directory. This includes ordinary Pull, two-way sync that writes locally, and direct commands such as `/sync pull --force --yes`. Pi Sync protects known active sessions from registration, not from the time Pi core opens them. If Pi Sync cannot verify a registered process or a write would affect an active session or session transition, it stops the write.
+Pi Sync protects known sessions from registration, not from the time Pi core opens them. Pull skips known active sessions. If Pi Sync cannot verify a registered process or a required write would affect an active session or a session switch, it stops the write. Neither **Force pull…** in the manager nor `/sync pull --force --yes` bypasses these checks.
 
-Pause other writers, especially tools that move or replace directories. Pi Sync cannot detect every Pi process or exclude arbitrary editors. Node's path-based operations cannot prevent parent replacement after a check. Hash-based journals cannot distinguish later writes of identical bytes or provide atomic check-and-write against external writers.
+Pause external writers, especially tools that move or replace directories. The lock coordinates Pi Sync operations, not arbitrary editors or unregistered processes. An editor can change a file or its parent between the final check and replacement. If content or a version changes and then returns to its original value, the checks may miss the intervening change (the ABA problem).
 
 Newer edits or an interrupted replacement can require manual recovery even if installation never ran. Do not assume missing content means a removal is unfinished.
 
-After a crash or uncertain merged publication, run `/sync sync` to reconcile the journal instead of blindly republishing. If newer local or remote changes prevent reconciliation, preserve the evidence and review `/sync diff`. An explicitly reviewed `push --force` or `pull --force` can archive the old journal instead of restoring old bytes. Disabling automatic transfer does not undo completed transfers. Do not downgrade while a merge or snapshot recovery journal is pending.
+A pending publication record survives a restart. In the manager, choose **Sync…** (**Sync now** in RPC) to check it before reviewing synced content. When that record is present, `/sync sync` checks the remote version and contents against local evidence. It can finish a verified merge but cannot submit a new publication. An older journal with no proof that publication finished can require manual recovery. If Pi Sync verifies a one-way transfer such as Push, run `/sync sync` again to review any remaining changes. If the result is uncertain, Pi Sync keeps the record and blocks new publication. Seeing the old remote version once does not rule out a late write. Preserve the evidence and review `/sync diff`; do not force a direction or downgrade to bypass recovery.
 
 Removing a local setup or connection never deletes remote data.
 

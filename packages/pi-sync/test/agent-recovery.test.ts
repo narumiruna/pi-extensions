@@ -57,6 +57,7 @@ for (const auto of [false, true]) {
           after,
           upload: after,
           expectedHead: mode === "apply-only" ? head : f.baseHead,
+          ...(mode === "inactive" ? { publicationTracked: true } : {}),
           ...(["apply-only", "published", "accepted-newer"].includes(mode) ? { committedHead: head } : {}),
           ...(mode === "apply-only" ? { applyOnly: true } : {}),
           backup: "retained-private-backup",

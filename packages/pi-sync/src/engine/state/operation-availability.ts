@@ -1,9 +1,14 @@
+import { lstatSync } from "node:fs";
+import type { AnySyncConfig } from "../settings/settings-types.js";
 import { errorMessage } from "../sync/sync-errors.js";
-import { inspectLock, isLockGuardHeld, isStaleLock, type LockInspection } from "./lock.js";
+import { inspectLock, isLockGuardHeld, type LockInspection, lockOwner } from "./lock.js";
+import { canReclaim } from "./lock-policy.js";
 import type { LockFile } from "./state-types.js";
+import { PENDING_PUBLICATION, publicationReceiptPath, statePathForConfig } from "./sync-state-store.js";
 
 export type OperationAvailability =
-  | { kind: "free" }
+  | { kind: "free"; abandoned?: LockFile }
+  | { kind: "unverified"; lock: LockFile }
   | { kind: "live"; lock: LockFile }
   | { kind: "busy"; lock?: LockFile; metadata: LockInspection["status"] }
   | { kind: "recoverable-stale"; lock: LockFile }
@@ -33,8 +38,9 @@ export async function inspectOperationAvailability(
 }
 
 export function classifyOperationAvailability(metadata: LockInspection, guardHeld: boolean): OperationAvailability {
-  if (metadata.status === "valid" && !isStaleLock(metadata.lock)) {
-    return { kind: "live", lock: metadata.lock };
+  if (metadata.status === "valid") {
+    const owner = lockOwner(metadata.lock);
+    if (owner !== "exited") return { kind: owner, lock: metadata.lock };
   }
   if (guardHeld) {
     return {
@@ -44,10 +50,30 @@ export function classifyOperationAvailability(metadata: LockInspection, guardHel
     };
   }
   if (metadata.status === "valid") {
-    return { kind: "recoverable-stale", lock: metadata.lock };
+    return canReclaim(metadata.lock)
+      ? { kind: "free", abandoned: metadata.lock }
+      : { kind: "recoverable-stale", lock: metadata.lock };
   }
   if (metadata.status === "unreadable") return { kind: "recoverable-unreadable" };
   return { kind: "free" };
+}
+
+export function transferRecoveryNotice(config: AnySyncConfig, operation: OperationAvailability) {
+  if (operation.kind === "live" || operation.kind === "busy") return;
+  try {
+    const state = statePathForConfig(config);
+    if (lstatSync(publicationReceiptPath(config), { throwIfNoEntry: false })) {
+      return { kind: "publication" as const, message: PENDING_PUBLICATION };
+    }
+    if (lstatSync(`${state}.merge-journal.json`, { throwIfNoEntry: false })) {
+      return {
+        kind: "merge" as const,
+        message: "Merge recovery needed. Run /sync sync to check the journal. Keep the journal and backups.",
+      };
+    }
+  } catch {
+    return { kind: "unknown" as const, message: "Cannot check recovery records. Verify access before retrying." };
+  }
 }
 
 export function operationBlocksChanges(availability: OperationAvailability) {

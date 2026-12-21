@@ -145,14 +145,14 @@ for (const mode of ["tui", "rpc"] as const) {
         assert.equal(notifications.length, 1);
         assert.equal(notifications[0]?.level, mode === "tui" ? "warning" : "error");
         const message = notifications[0]?.message ?? "";
-        assert.match(message, /Cannot verify exclusive access.*retry/u);
+        assert.match(message, /Cannot verify Pi session presence.*retry/u);
         assert.doesNotMatch(message, /Another Pi process|Settings|\/sync diff|private probe failure/u);
       }));
   }
 }
 
-test("a busy peer stops an ordinary manager Pull after comparison without rereading storage", () =>
-  configured(async () => {
+test("a verified peer permits ordinary manager Pull after comparison and revalidation", () =>
+  configured(async (agentDir) => {
     configureEngineHost({ ...engineHost(), hasOtherProcess: async () => true });
     const backend = new MemorySyncBackend();
     await backend.publishSnapshot(snapshot([{ path: "settings.json", content: Buffer.from("{}") }]), {
@@ -171,12 +171,11 @@ test("a busy peer stops an ordinary manager Pull after comparison without reread
       intent: "reject-conflicts",
       fingerprint,
     });
-    assert.equal(result.kind, "failed");
-    assert.equal(readHead.mock.calls.length, 1);
-    assert.equal(notifications.length, 1);
-    assert.equal(notifications[0]?.level, "warning");
-    assert.match(notifications[0]?.message ?? "", /Another Pi process.*Close.*retry.*in \/sync/u);
-    assert.doesNotMatch(notifications[0]?.message ?? "", /Settings|\/sync diff/u);
+    assert.equal(result.kind, "completed", JSON.stringify(notifications));
+    assert.ok(readHead.mock.calls.length > 1);
+    assert.equal(readFileSync(path.join(agentDir, "settings.json"), "utf8"), "{}");
+    assert.ok(notifications.some(({ message }) => message.startsWith("Pulled ")));
+    assert.ok(notifications.every(({ level }) => level === "info"));
   }));
 
 for (const [label, route] of setupActions) {

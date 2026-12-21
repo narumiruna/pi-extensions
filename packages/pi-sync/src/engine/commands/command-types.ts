@@ -15,6 +15,7 @@ export interface CommandOptions {
   automaticFingerprint?: string;
   startupRetry?: boolean;
   recoveryOnly?: boolean;
+  publicationReviewFingerprint?: string;
   signal?: AbortSignal;
   onCommit?: () => void;
   noteDebugOutcome?: (outcome: "blocked" | "cancelled" | "skipped") => void;

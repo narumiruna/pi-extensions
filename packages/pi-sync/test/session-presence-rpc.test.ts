@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, test } from "vitest";
@@ -114,15 +115,22 @@ for (const approve of [false, true]) {
   });
 }
 
-test("direct forced Pull cannot change session files while another Pi uses the agent directory", async () => {
-  const { pulling, other, activeFile, activeLocal, inactiveFile } = prepared;
-  const inactiveLocal = await fs.readFile(inactiveFile, "utf8");
+test("direct forced Pull replaces inactive sessions but preserves the peer's active session", async () => {
+  const { pulling, other, activeFile, activeLocal, inactiveFile, inactiveRemote } = prepared;
   assert.equal((await pulling.command("/sync pull --force --yes", () => false)).disposition, "handled");
-  const refusal = pulling.records.find(({ method, notifyType }) => method === "notify" && notifyType === "error");
-  assert.match(String(refusal?.message), /Another Pi process uses this agent directory/u);
+  assertApplied(pulling);
   assert.equal((await other.call({ type: "get_state" })).sessionFile, activeFile);
   assert.equal(await fs.readFile(activeFile, "utf8"), activeLocal);
-  assert.equal(await fs.readFile(inactiveFile, "utf8"), inactiveLocal);
+  assert.equal(await fs.readFile(inactiveFile, "utf8"), inactiveRemote);
+  const setups = path.join(fixture.agent, "pi-sync", "setups");
+  const states = (await fs.readdir(setups)).filter((name) => name.endsWith(".state.json"));
+  assert.equal(states.length, 1);
+  const state = JSON.parse(await fs.readFile(path.join(setups, states[0]), "utf8"));
+  assert.equal(state.lastFileHashes["sessions/active.jsonl"], createHash("sha256").update(activeLocal).digest("hex"));
+  assert.equal(
+    state.lastFileHashes["sessions/inactive.jsonl"],
+    createHash("sha256").update(inactiveRemote).digest("hex"),
+  );
   assert.deepEqual(fixture.requests, []);
 });
 

@@ -34,6 +34,7 @@ export interface MergeJournal {
   upload: Snapshot;
   expectedHead: RemoteHead;
   committedHead?: RemoteHead;
+  publicationTracked?: true;
   applyOnly?: boolean;
   backup: string;
   stateIdentity: string;
@@ -78,6 +79,7 @@ export async function readMergeJournal(config: AnySyncConfig): Promise<MergeJour
     typeof journal.identity !== "string" ||
     typeof journal.backup !== "string" ||
     typeof journal.stateIdentity !== "string" ||
+    (journal.publicationTracked !== undefined && journal.publicationTracked !== true) ||
     (journal.applyOnly !== undefined &&
       (journal.applyOnly !== true ||
         !journal.committedHead ||
@@ -251,6 +253,10 @@ export function sameMergeRecoveryHead(
 export async function requireNoMergeJournal(config: AnySyncConfig, options: { force?: boolean } = {}) {
   const journal = await readMergeJournal(config);
   if (!journal) return;
+  if (!journal.committedHead && !journal.publicationTracked)
+    throw new Error(
+      "A merged transfer needs recovery. An older merge may still publish. Preserve the journal and backup. Run /sync sync to check the publication before a directional transfer.",
+    );
   if (!options.force) {
     throw new Error(
       "A merged transfer needs recovery. Run /sync sync to reconcile it. If newer local edits or remote revisions prevent recovery, review /sync diff and explicitly choose push --force or pull --force; the selected directional result will archive the old journal, not restore old bytes. Keep its backup; do not downgrade while recovery is pending.",

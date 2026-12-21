@@ -8,3 +8,4 @@ export {
   unlock,
   withLock,
 } from "../engine/state/lock.js";
+export { describeLock } from "../engine/state/lock-policy.js";

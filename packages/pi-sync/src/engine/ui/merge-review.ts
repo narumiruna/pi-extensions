@@ -1,4 +1,5 @@
 import { type EngineContext, engineHost } from "../host.js";
+import { reviewOutsideLock } from "../state/lock.js";
 export async function confirmMergeReview(
   ctx: EngineContext,
   title: string,
@@ -9,6 +10,8 @@ export async function confirmMergeReview(
   summaryLines?: readonly string[],
 ) {
   if (signal?.aborted || !isCurrent()) return false;
-  const result = await engineHost().review(ctx, { title, content, confirmationLabel, summaryLines }, signal, isCurrent);
+  const result = await reviewOutsideLock(() =>
+    engineHost().review(ctx, { title, content, confirmationLabel, summaryLines }, signal, isCurrent),
+  );
   return !signal?.aborted && isCurrent() && result;
 }

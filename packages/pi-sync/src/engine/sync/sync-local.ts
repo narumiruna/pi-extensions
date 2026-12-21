@@ -8,6 +8,7 @@ import { createSnapshot, sessionSnapshotPathFromAbsolute } from "../snapshot/sna
 import { encodeSnapshot } from "../snapshot/snapshot-codec.js";
 import type { Snapshot, SnapshotOptions } from "../snapshot/snapshot-types.js";
 import { syncDirectory } from "../state/json-file.js";
+import { reviewOutsideLock } from "../state/lock.js";
 import { stateDir } from "../state/state-directory.js";
 import { throwIfAborted } from "./signals.js";
 
@@ -39,10 +40,12 @@ export async function maybeReload(
   validateMutation();
   if (
     ctx.hasUI &&
-    (await ctx.ui.confirm(
-      "Reload Pi resources now?",
-      "This reloads extensions, skills, prompts, themes, and context files.",
-      { signal },
+    (await reviewOutsideLock(() =>
+      ctx.ui.confirm(
+        "Reload Pi resources now?",
+        "This reloads extensions, skills, prompts, themes, and context files.",
+        { signal },
+      ),
     ))
   ) {
     if (signal?.aborted) return;

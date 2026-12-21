@@ -148,17 +148,27 @@ test("two real Pi processes quitting concurrently can skip but cannot commit the
   else await assertSynced(local);
 });
 
-test("shutdown Sync skips even a pure upload while another project uses the root, then the remaining Pi can sync", async (context) => {
+test("shutdown Sync uploads once while another project shares the same root", async (context) => {
   const project = path.join(path.dirname(f.agent), "other-project");
   await fs.mkdir(project);
   const peer = new SyncRpc(path.dirname(f.agent), project, extension, context.signal);
   context.onTestFinished(() => peer.dispose());
   await peer.start();
   await f.writer.close();
-  assert.equal(f.storage.requests.length, 0);
-  await assertUntouched();
+  await assertSynced(local);
   await peer.close();
   await assertSynced(local);
+});
+
+test("a Pi sharing the agent root does not block a mixed shutdown Sync", async () => {
+  const peer = f.connect();
+  await peer.start();
+  await changeRemote();
+  await f.writer.close();
+  await assertSynced(merged);
+  await peer.call({ type: "get_state" });
+  await peer.close();
+  await assertSynced(merged);
 });
 
 test("a Pi using another agent root does not block a mixed shutdown Sync", async (context) => {
@@ -209,8 +219,15 @@ async function startSync(inject?: () => () => void, action: "pull" | "sync" = "s
   }
 }
 
-test("a second RPC startup defers without a modal or publication and foreground review cancels it", async () => {
+async function beginTransition() {
+  const peer = await createSessionPresence(f.agent);
+  await peer.publish([], path.join(f.agent, "prompts"));
+  return () => peer.publish([], undefined);
+}
+
+test("a second RPC startup defers a session transition without a modal or publication and foreground review cancels it", async () => {
   const head = await changeRemote();
+  const finish = await beginTransition();
   await configure(f, "sync", "off");
   const peer = f.connect();
   const finished = new Promise<void>((resolve, reject) => {
@@ -229,11 +246,12 @@ test("a second RPC startup defers without a modal or publication and foreground 
   );
   assert.deepEqual(
     notices.map(({ message, notifyType }) => [message, notifyType]),
-    [["Sync deferred · another Pi is using this agent directory", "info"]],
+    [["Sync deferred · a live session protects a target path", "info"]],
   );
   assert.ok(!peer.records.some(({ method }) => method === "confirm" || method === "select"));
   await assertUntouched();
   await peer.command("/sync help", () => false);
+  await finish();
   await f.writer.close();
   const count = f.storage.requests.length;
   await peer.prompt("ok");
@@ -244,11 +262,12 @@ test("a second RPC startup defers without a modal or publication and foreground 
   assert.deepEqual(await readStateForConfig(f.config), f.baseline);
 });
 
-test("a manual mixed Sync with a second RPC process refuses before publication and requires fresh review", async () => {
+test("a manual mixed Sync only refuses an actual overlap, without requiring the second RPC process to close", async () => {
   await configure(f, "off", "off");
   const head = await changeRemote();
   const peer = f.connect();
   await peer.start();
+  const finish = await beginTransition();
   const start = f.writer.records.length;
   await f.writer.command("/sync sync --yes", () => false);
   assert.equal(puts("/latest.json"), 0);
@@ -256,10 +275,10 @@ test("a manual mixed Sync with a second RPC process refuses before publication a
   const notice = f.writer.records
     .slice(start)
     .find(({ method, notifyType }) => method === "notify" && notifyType === "error");
-  assert.match(String(notice?.message), /Another Pi process.*Close.*retry.*in \/sync/u);
+  assert.match(String(notice?.message), /session transition protects.*retry.*in \/sync/u);
   assert.doesNotMatch(String(notice?.message), /Settings|\/sync diff/u);
-  await peer.close();
-  await f.writer.call({ type: "get_state" });
+  await finish();
+  await peer.call({ type: "get_state" });
   assert.deepEqual(await f.backend.readHead(), head);
   await assertUntouched();
 
@@ -267,15 +286,32 @@ test("a manual mixed Sync with a second RPC process refuses before publication a
   await assertSynced(merged);
 });
 
+test("a startup Pull with an unrelated peer applies without waiting or publishing", async () => {
+  await fs.writeFile(path.join(f.agent, "AGENTS.md"), base["AGENTS.md"]);
+  const head = await changeRemote();
+  const { emit, statuses } = await startSync(undefined, "pull");
+  try {
+    assert.notEqual(statuses.get("sync"), "sync waiting");
+    assert.equal(puts("/snapshots/"), 0);
+    assert.equal(puts("/latest.json"), 0);
+    assert.equal((await readStateForConfig(f.config)).lastAppliedSnapshot, head.snapshotId);
+    await assertLocal(remote);
+    await f.writer.call({ type: "get_state" });
+  } finally {
+    await emit("session_shutdown");
+  }
+});
+
 test("a startup Pull waits before backup and rereads local changes at the next eligible event", async () => {
   await fs.writeFile(path.join(f.agent, "AGENTS.md"), base["AGENTS.md"]);
   const head = await changeRemote();
+  const finish = await beginTransition();
   const { ctx, emit, statuses } = await startSync(undefined, "pull");
   try {
     assert.equal(statuses.get("sync"), "sync waiting");
     await assertLocal(base);
     await assert.rejects(fs.access(path.join(f.agent, "pi-sync/backups")), { code: "ENOENT" });
-    await f.writer.close();
+    await finish();
     await fs.writeFile(path.join(f.agent, "AGENTS.md"), local["AGENTS.md"]);
     const retry = observeCheckCompletion(ctx);
     await emit("agent_settled");
@@ -288,8 +324,9 @@ test("a startup Pull waits before backup and rereads local changes at the next e
   }
 });
 
-test("a peer defers the whole mixed startup Sync before writing, then settled replans from fresh bytes", async () => {
+test("a session transition defers mixed startup Sync before writing, then settled replans from fresh bytes", async () => {
   const previous = await changeRemote();
+  const finish = await beginTransition();
   const { ctx, emit, statuses, notifications } = await startSync();
   try {
     assert.equal(statuses.get("sync"), "sync waiting", JSON.stringify(notifications));
@@ -301,7 +338,7 @@ test("a peer defers the whole mixed startup Sync before writing, then settled re
     await assertUntouched();
     assert.deepEqual(await f.backend.readHead(), previous);
     await emit("agent_start");
-    await f.writer.close();
+    await finish();
     const newer = { ...remote, "prompts/b.md": "later remote edit\n" };
     const before = await f.backend.readSnapshot(previous.snapshotRef);
     await f.backend.publishSnapshot(regenerateSnapshotIdentity({ ...before, files: image(newer).files }), {
@@ -322,10 +359,11 @@ test("a peer defers the whole mixed startup Sync before writing, then settled re
 
 test("a startup retry never reuses a baseline removed during the wait", async () => {
   const head = await changeRemote();
+  const finish = await beginTransition();
   const { ctx, emit, statuses } = await startSync();
   try {
     assert.equal(statuses.get("sync"), "sync waiting");
-    await f.writer.close();
+    await finish();
     await fs.unlink(statePathForConfig(f.config));
     const retry = observeStartupReport(ctx);
     await emit("agent_settled");
@@ -344,10 +382,11 @@ test("a startup retry never reuses a baseline removed during the wait", async ()
 
 test("an unknown record cancels a deferred startup Sync without another transfer attempt", async () => {
   await changeRemote();
+  const finish = await beginTransition();
   const { ctx, emit, statuses } = await startSync();
   try {
     assert.equal(statuses.get("sync"), "sync waiting");
-    await f.writer.close();
+    await finish();
     const { file } = await unknownRecord();
     const count = f.storage.requests.length;
     const retry = observeStartupReport(ctx);
@@ -359,6 +398,17 @@ test("an unknown record cancels a deferred startup Sync without another transfer
     assert.equal(statuses.get("sync"), "sync skipped");
     assert.equal(f.storage.requests.length, count);
     await assertUntouched();
+  } finally {
+    await emit("session_shutdown");
+  }
+});
+
+test("startup Sync publishes and applies a mixed transfer with a second Pi still active", async () => {
+  await changeRemote();
+  const { emit } = await startSync();
+  try {
+    await assertSynced(merged);
+    await f.writer.call({ type: "get_state" });
   } finally {
     await emit("session_shutdown");
   }
@@ -410,15 +460,15 @@ async function recover(expected: typeof base, outcome: "apply" | "retire") {
   assert.deepEqual(await fs.readFile(journal.backup), backup);
 }
 
-test("a late peer after staging startup Sync leaves evidence, not another retry", async () => {
+test("a late session transition after staging startup Sync leaves evidence, not another retry", async () => {
   await configure(f, "off", "off");
   await f.writer.close();
   await changeRemote();
-  const { emit, statuses } = await startSync(() => {
-    const host = engineHost();
-    configureEngineHost({ ...host, hasOtherProcess: async () => puts("/snapshots/") > 0 });
-    return () => configureEngineHost(host);
-  });
+  const peer = await createSessionPresence(f.agent);
+  f.storage.options.beforeRequest = async ({ method, path: resource }) => {
+    if (method === "PUT" && resource.includes("/snapshots/")) await peer.publish([], path.join(f.agent, "prompts"));
+  };
+  const { emit, statuses } = await startSync();
   try {
     assert.equal(puts("/snapshots/"), 1);
     assert.equal(statuses.get("sync"), "sync recovery");
@@ -435,43 +485,44 @@ test("a late peer after staging startup Sync leaves evidence, not another retry"
 });
 
 for (const phase of ["before", "after"] as const) {
-  test(`a late peer joining ${phase} shutdown publication blocks the next write boundary`, async () => {
+  test(`a session transition ${phase} shutdown publication blocks the next write boundary`, async () => {
     const previous = await changeRemote();
     const peer = await createSessionPresence(f.agent);
     let registered: Promise<void> | undefined;
-    f.storage.options.beforeRequest = async ({ method, path }) => {
-      if (registered || method !== "GET" || !path.endsWith("/latest.json")) return;
+    f.storage.options.beforeRequest = async ({ method, path: resource }) => {
+      if (registered || method !== "GET" || !resource.endsWith("/latest.json")) return;
       if (!puts(phase === "before" ? "/snapshots/" : "/latest.json")) return;
-      registered = peer.publish([], undefined);
+      registered = peer.publish([], path.join(f.agent, "prompts"));
       await registered.catch(() => {});
     };
     await f.writer.close();
     assert.ok(registered);
     await registered;
+    await peer.publish([], undefined);
     assert.equal(puts("/snapshots/"), 1);
     if (phase === "before") assert.deepEqual(await f.backend.readHead(), previous);
     await recover(local, phase === "after" ? "apply" : "retire");
   });
 }
 
-test("a late peer blocks the first local write after the retry publishes, without a third attempt", async () => {
+test("a late transition blocks the first local write after the retry publishes, without a third attempt", async () => {
   await changeRemote();
+  const finish = await beginTransition();
   const { ctx, emit, statuses } = await startSync();
   const host = engineHost();
   const protect = host.protectSessionWrite;
   assert.ok(protect);
-  let peer: SyncRpc | undefined;
+  let release: (() => Promise<void>) | undefined;
   let writes = 0;
   try {
     assert.equal(statuses.get("sync"), "sync waiting");
-    await f.writer.close();
+    await finish();
     configureEngineHost({
       ...host,
       async protectSessionWrite(targets, action) {
         writes++;
         assert.equal(puts("/latest.json"), 1);
-        peer = f.connect();
-        await peer.start();
+        release = await beginTransition();
         return protect(targets, action);
       },
     });
@@ -479,9 +530,9 @@ test("a late peer blocks the first local write after the retry publishes, withou
     await emit("agent_settled");
     await retry;
     assert.equal(writes, 1);
-    assert.ok(peer);
+    assert.ok(release);
     assert.equal(statuses.get("sync"), "sync recovery");
-    await peer.close();
+    await release();
     const requests = f.storage.requests.length;
     await emit("agent_settled");
     assert.equal(statuses.get("sync"), "sync recovery");
@@ -493,13 +544,14 @@ test("a late peer blocks the first local write after the retry publishes, withou
   await recover(local, "apply");
 });
 
-for (const interruption of ["a late Pi", "an I/O failure"] as const) {
+for (const interruption of ["a newly protected session", "an I/O failure"] as const) {
   test(`${interruption} at the second startup write leaves partial apply for foreground recovery`, async () => {
     await configure(f, "off", "off");
     await f.writer.close();
     await changeRemote();
     const second = path.join(f.agent, "prompts/b.md");
-    let peer: SyncRpc | undefined;
+    const peer = await createSessionPresence(f.agent);
+    let protectedSecond = false;
     const { emit, statuses, notifications } = await startSync(() => {
       if (interruption === "an I/O failure") {
         const rename = fs.rename.bind(fs);
@@ -515,9 +567,9 @@ for (const interruption of ["a late Pi", "an I/O failure"] as const) {
       configureEngineHost({
         ...host,
         async protectSessionWrite(targets, action) {
-          if (!peer && targets.includes(second)) {
-            peer = f.connect();
-            await peer.start();
+          if (!protectedSecond && targets.includes(second)) {
+            protectedSecond = true;
+            await peer.publish([second], undefined);
           }
           return protect(targets, action);
         },
@@ -526,9 +578,9 @@ for (const interruption of ["a late Pi", "an I/O failure"] as const) {
     });
     try {
       assert.equal(statuses.get("sync"), "sync recovery", JSON.stringify(notifications));
-      if (interruption === "a late Pi") {
-        assert.ok(peer);
-        await peer.close();
+      if (interruption === "a newly protected session") {
+        assert.ok(protectedSecond);
+        await peer.publish([], undefined);
       }
       await emit("agent_settled");
       assert.equal(statuses.get("sync"), "sync recovery");

@@ -2,7 +2,12 @@ import { createHash, randomUUID } from "node:crypto";
 import { constants, type Stats } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { withEngineMutationQueue as withFileMutationQueue, withSessionWriteProtection } from "../host.js";
+import {
+  checkSessionWrite,
+  withEngineMutationQueue as withFileMutationQueue,
+  withSessionWriteProtection,
+} from "../host.js";
+import { isPathInside } from "../paths.js";
 import { agentDir } from "../snapshot/session-paths.js";
 import {
   agentDirectoryConfiguredSessionDir,
@@ -76,6 +81,7 @@ export async function preflightMergedTargets(
       options,
     );
   }
+  return [...new Set([...targets, ...removedTargets])];
 }
 
 function requireManagedChanges(paths: Iterable<string>, options: SnapshotOptions) {
@@ -159,7 +165,7 @@ async function assertDistinctMergedTargets(
         (finalPaths.has(existing) && finalPaths.has(relative)))
     )
       throw new Error("Merged paths resolve to the same file; reviewed directional recovery is required.");
-    if (protectedKeys.has(key) && changed.has(relative))
+    if (changed.has(relative) && [...protectedKeys].some((file) => isPathInside(key, file) || isPathInside(file, key)))
       throw new Error("A merged transfer targets the current session; review is required.");
     keys.set(key, relative);
   }
@@ -324,8 +330,12 @@ export async function applyMergedSnapshot(
   const changedFiles = paths.filter((item) => beforeHashes[item] !== afterHashes[item]);
   requireManagedChanges(changedFiles, options);
   const changed = [...new Set([...changedFiles, ...intermediateDirectories])].sort();
-  const protectedKeys = new Set([...protectedPaths].map(mergePathIdentity));
-  if (changed.some((item) => protectedKeys.has(mergePathIdentity(item)))) {
+  const protectedKeys = [...protectedPaths].map(mergePathIdentity);
+  if (
+    changed
+      .map(mergePathIdentity)
+      .some((key) => protectedKeys.some((file) => isPathInside(key, file) || isPathInside(file, key)))
+  ) {
     throw new Error("A merged transfer targets the current session; review is required.");
   }
   const targets = changed.map((item) => snapshotTarget(root, item, options.sessionDir));
@@ -442,6 +452,7 @@ export async function applyMergedSnapshot(
         );
     const removedTargets = new Set([...removed].map((item) => snapshotTarget(root, item, options.sessionDir)));
     await assertCanonicalMergedTargets(root, changed, options);
+    await checkSessionWrite([...plan.deletes, ...plan.writes.map(({ target }) => target)]);
     await validate();
     const requireReviewedHash = (relative: string, hash?: string) => {
       if (hash !== beforeHashes[relative] && hash !== afterHashes[relative])

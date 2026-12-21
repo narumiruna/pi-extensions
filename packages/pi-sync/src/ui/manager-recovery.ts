@@ -1,5 +1,6 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { runConfirmation } from "@narumitw/pi-tui-kit";
+import { describeLock, inspectLock } from "../state/lock.js";
 import { inspectOperationAvailability, operationCanRecover } from "../state/operation-availability.js";
 import { errorMessage } from "../sync/sync-errors.js";
 import type { RunRoute } from "./cancellable-operation.js";
@@ -25,13 +26,14 @@ export async function recoverSyncAccess(
   const unreadable = operation.kind === "recoverable-unreadable";
   const details = unreadable
     ? "Pi-sync cannot verify who owns the unreadable lock. Close other Pi sessions that may be syncing before continuing."
-    : `The recorded ${safeTerminalText(operation.lock.command)} operation (pid ${operation.lock.pid}) appears to have stopped. Close other Pi sessions that may still be syncing before continuing.`;
+    : `Owner exited: ${describeLock(operation.lock)}`;
   const confirmation = await runConfirmation(ctx, {
     title: "Restore sync access?",
     message: [
       details,
       "",
-      "This removes only the local operation lock.",
+      "Continue only if you verified that no sync or remote write is pending.",
+      "This removes only the local operation lock. It does not recover a merge or verify a publication.",
       "It does not change settings, local files, sync state, or remote data.",
     ].join("\n"),
     confirmLabel: "Remove local lock and continue",
@@ -52,6 +54,14 @@ export async function recoverSyncAccess(
   }
   if (confirmation.kind !== "confirmed") return "stay";
   if (signal.aborted) return "close";
+  const current = await inspectLock();
+  if (signal.aborted) return "close";
+  if (
+    unreadable ? current.status !== "unreadable" : current.status !== "valid" || current.lock.id !== operation.lock.id
+  ) {
+    ctx.ui.notify("Operation status changed. Review the current lock before restoring access.", "warning");
+    return "stay";
+  }
   await runRoute(unreadable ? "unlock --stale" : "unlock", signal);
   if (signal.aborted) return "close";
   const latest = await inspectOperationAvailability();

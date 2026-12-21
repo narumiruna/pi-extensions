@@ -53,24 +53,30 @@ test("same-process sessions are not peers but active and transitioning paths rem
       const reader = sessionPresenceReader(root);
       assert.equal(await reader.hasOtherProcess(), false);
       let writes = 0;
-      for (const reviewedForcePull of [false, true]) {
-        for (const target of [file, path.join(pending, "next.jsonl")])
-          await assert.rejects(
-            reader.protect(
-              [target],
-              async () => writes++,
-              () => {},
-              reviewedForcePull,
-            ),
-            /session transition/,
-          );
+      for (const target of [file, root, path.join(file, "child"), pending, path.join(pending, "next.jsonl")]) {
+        await assert.rejects(reader.check([target]), /session transition/);
+        await assert.rejects(
+          reader.protect(
+            [target],
+            async () => writes++,
+            () => {},
+          ),
+          /session transition/,
+        );
       }
       assert.equal(writes, 0);
+      const other = sessionPresenceReader(root);
+      const unrelated = path.join(root, "other.jsonl");
+      await other.check([unrelated]);
       await reader.protect(
-        [path.join(root, "other.jsonl")],
-        async () => writes++,
+        [unrelated],
+        async () => {
+          await assert.rejects(other.check([unrelated]), /Cannot verify/);
+          writes++;
+        },
         () => {},
       );
+      await other.check([unrelated]);
       assert.equal(writes, 1);
 
       const name = (await fs.readdir(directory)).find((name) => name.startsWith("presence-"));
@@ -80,16 +86,15 @@ test("same-process sessions are not peers but active and transitioning paths rem
       value.birth = "00000000-0000-0000-0000-000000000000:1.1:0";
       await fs.writeFile(record, JSON.stringify(value));
       await assert.rejects(reader.hasOtherProcess(), /Cannot verify/);
-      for (const reviewedForcePull of [false, true])
-        await assert.rejects(
-          reader.protect(
-            [path.join(root, "other.jsonl")],
-            async () => writes++,
-            () => {},
-            reviewedForcePull,
-          ),
-          /Cannot verify/,
-        );
+      await assert.rejects(reader.check([path.join(root, "other.jsonl")]), /Cannot verify/);
+      await assert.rejects(
+        reader.protect(
+          [path.join(root, "other.jsonl")],
+          async () => writes++,
+          () => {},
+        ),
+        /Cannot verify/,
+      );
       assert.equal(writes, 1);
       assert.deepEqual(JSON.parse(await fs.readFile(record, "utf8")), value);
 

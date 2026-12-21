@@ -178,7 +178,7 @@ test("an empty explicit include still inspects, publishes and merges a scoped se
   }));
 
 for (const admitted of [false, true]) {
-  test(`Pull reports ${admitted ? "an unknown outcome after write admission" : "no apply when a peer appears late"}`, () =>
+  test(`Pull reports ${admitted ? "an unknown outcome after write admission" : "no apply when a live session overlaps late"}`, () =>
     fixture(async (root, ctx, remote) => {
       const target = path.join(root, "notes.txt");
       await fs.writeFile(target, "remote version");
@@ -207,7 +207,7 @@ for (const admitted of [false, true]) {
       await assert.rejects(pull(ctx, { ...options, force: true }, remote.factory), (error: Error) => {
         if (admitted) assert.match(error.message, /outcome is not verified.*Test: write guard cleanup failed/u);
         else {
-          assert.match(error.message, /Pull stopped before applying local files\. Another Pi process.*recovery/u);
+          assert.match(error.message, /Pull stopped before applying local files\. A live Pi session.*recovery/u);
           assert.equal(syncErrorGuidance(error), error.message);
         }
         return true;

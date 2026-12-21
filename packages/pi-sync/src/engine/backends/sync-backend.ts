@@ -29,6 +29,7 @@ export type ExpectedRemoteHead = { kind: "missing" } | { kind: "revision"; revis
 
 export interface PublishSnapshotOptions {
   signal?: AbortSignal;
+  prepareCommit?: () => Promise<void>;
   validatePublication?: () => Promise<void>;
   preservePreviousHead?: boolean;
   onCommit?: () => void;

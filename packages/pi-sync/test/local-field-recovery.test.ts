@@ -62,6 +62,7 @@ async function fixture(root: string, fields: string[] | undefined, committed: bo
     : mergeJournalIdentity(config, backend.identity);
   await writeMergeJournal(config, {
     version: 1,
+    publicationTracked: true,
     identity,
     before,
     after,

@@ -7,11 +7,7 @@ import {
   SyncBackendConflictError,
 } from "../backends/sync-backend.js";
 import type { CommandOptions } from "../commands/command-types.js";
-import {
-  type EngineContext as ExtensionCommandContext,
-  type EngineContext as ExtensionContext,
-  engineHost,
-} from "../host.js";
+import type { EngineContext as ExtensionCommandContext, EngineContext as ExtensionContext } from "../host.js";
 import { loadConfig, loadConfigForCheck, syncCheckConfigFingerprint } from "../settings/config.js";
 import { lifecycleActions } from "../settings/lifecycle.js";
 import type { AnySyncConfig } from "../settings/settings-types.js";
@@ -27,7 +23,7 @@ import {
   scanSnapshot,
   snapshotIncludesSessions,
 } from "../snapshot/snapshot.js";
-import { applySnapshot } from "../snapshot/snapshot-apply.js";
+import { applySnapshot, preflightPullTargets } from "../snapshot/snapshot-apply.js";
 import { pendingTransactionEntries } from "../snapshot/snapshot-transaction-directory.js";
 import type { Snapshot } from "../snapshot/snapshot-types.js";
 import { pruneMergeBaselines } from "../state/merge-baseline-store.js";
@@ -36,7 +32,7 @@ import { readStateForConfig, syncStateFingerprint, writeStateForConfig } from ".
 import { formatPullSummary } from "../ui/sync-format.js";
 import { setSyncStatus } from "../ui/sync-status.js";
 import { confirmTransferReview } from "../ui/transfer-review.js";
-import { authorizeAutomatic, hasSyncPeer, requireSyncWriter } from "./agent-policy.js";
+import { authorizeAutomatic, requireSyncWriter } from "./agent-policy.js";
 import {
   captureApplySource,
   inspectCaseCleanup,
@@ -63,6 +59,13 @@ import { confirmFieldMigration } from "./field-migration.js";
 import { overlayLocalFields, portableSnapshot, sameLocalFields, validatePortableSnapshot } from "./local-fields.js";
 import { readMergeJournal, requireNoMergeJournal, retireMergeJournal } from "./merge-journal.js";
 import { mergeSync } from "./merged-sync.js";
+import {
+  hasPendingPublication,
+  PENDING_PUBLICATION,
+  publishWithReceipt,
+  requireNoPendingPublication,
+  verifyPendingPublication,
+} from "./publication-recovery.js";
 import { PullOutcomeError } from "./pull-outcome.js";
 import { confirmPush } from "./push-review.js";
 import {
@@ -145,6 +148,7 @@ export async function push(
     action?.validate(config);
   };
   validateMutation();
+  await requireNoPendingPublication(config);
   await requireNoMergeJournal(config, options);
   const state = input?.state ?? (await readStateForConfig(config));
   validateMutation();
@@ -304,6 +308,8 @@ export async function push(
     validateMutation();
   }
 
+  if (!options.force && !options.yes && !sameRemoteHead(backend, head, await backend.readHead(options.signal)))
+    throw new Error("Remote changed during push review; start a fresh review.");
   if (options.force) {
     const refreshedHead = await backend.readHead(options.signal);
     validateMutation();
@@ -363,31 +369,27 @@ export async function push(
     throw new Error("Pi session storage changed during push review.");
   validateMutation();
   await validateSettings();
-  const validatePublication =
-    options.auto || options.background || action
-      ? async () => {
-          if (action && !sameRemoteHead(backend, head, await backend.readHead(options.signal)))
-            throw new Error("Remote changed before Push could publish.");
-          validateMutation();
-          await validateDirectionalPublication(
-            ctx,
-            config,
-            snapshotOptions,
-            state,
-            fileHashMap(localRaw),
-            action
-              ? async () => {
-                  await validateDirectionalSettings(options, config, validateMutation);
-                  checkLiveProtection(ctx, snapshotOptions.sessionDir, reviewedProtectedPaths);
-                }
-              : validateSettings,
-            "push",
-            Boolean(action),
-          );
-        }
-      : validateSettings;
-
-  if (action || options.auto) await validatePublication?.();
+  const validatePublication = async () => {
+    if (action && !sameRemoteHead(backend, head, await backend.readHead(options.signal)))
+      throw new Error("Remote changed before Push could publish.");
+    validateMutation();
+    await validateDirectionalPublication(
+      ctx,
+      config,
+      snapshotOptions,
+      state,
+      fileHashMap(localRaw),
+      action
+        ? async () => {
+            await validateDirectionalSettings(options, config, validateMutation);
+            checkLiveProtection(ctx, snapshotOptions.sessionDir, reviewedProtectedPaths);
+          }
+        : validateSettings,
+      "push",
+      Boolean(action),
+    );
+  };
+  if (action || options.auto) await validatePublication();
   const accepted = action ? filterSnapshotForConfigPolicy(upload, config, snapshotOptions) : local;
   const restore =
     action && head && remoteForUpload
@@ -396,7 +398,7 @@ export async function push(
   let result: PublishSnapshotResult;
   let startedPublication = false;
   try {
-    result = await backend.publishSnapshot(upload, expectedRemoteHead(head), {
+    result = await publishWithReceipt(config, backend, upload, expectedRemoteHead(head), {
       ...(restore ? { preservePreviousHead: true } : {}),
       signal: options.signal,
       onCommit: action
@@ -499,15 +501,13 @@ export async function pull(
   const configIdentity = syncCheckConfigFingerprint(config);
   if (initial && initial.configIdentity !== configIdentity)
     throw new Error("Settings changed before initial pull; run sync again.");
+  await requireNoPendingPublication(config);
   await requireNoMergeJournal(config, options);
   if (strict && (await pendingTransactionEntries()).length)
     throw new Error("A pending local transaction must be reconciled before Pull; its evidence was retained.");
   validateMutation();
-  let peerAtStart = false;
-  if (intent) {
-    peerAtStart = await hasSyncPeer("manual");
-    validateMutation();
-  } else if (!options.auto) await requireSyncWriter("manual", validateMutation);
+  const stage = options.auto ? "startup-preflight" : "manual";
+  await requireSyncWriter(stage, validateMutation);
   setSyncStatus(ctx, `pulling ${config.setupName}`, { activity: "pulling" });
   const backend = await factory(config);
   const state = await readStateForConfig(config);
@@ -623,12 +623,9 @@ export async function pull(
       logical,
       reviewedProtectedPaths,
     );
-    if (intent === "reject-conflicts") {
-      if (conflict) {
-        setSyncStatus(ctx, undefined);
-        throw new DirectionalDestinationConflict();
-      }
-      if (peerAtStart) await requireSyncWriter("manual", validateMutation);
+    if (intent === "reject-conflicts" && conflict) {
+      setSyncStatus(ctx, undefined);
+      throw new DirectionalDestinationConflict();
     }
   }
   const { reviewedDeletions, preview } = await reviewSelectedDeletions(
@@ -714,10 +711,17 @@ export async function pull(
     if (syncStateFingerprint(await readStateForConfig(config)) !== syncStateFingerprint(state))
       throw new Error("Baseline changed before automatic Pull.");
   }
-  if (forceReview && engineHost().protectSessionWrite) {
-    await hasSyncPeer("manual");
-    validateMutation();
-  } else await requireSyncWriter(options.auto ? "startup-preflight" : "manual", validateMutation);
+  const applySessionDir = strict
+    ? snapshotOptions.sessionDir
+    : await sessionDirForApply(ctx, physical, snapshotOptions);
+  checkLiveProtection(ctx, snapshotOptions.sessionDir, reviewedProtectedPaths);
+  const targets = await preflightPullTargets(physical, refreshed, reviewedProtectedPaths, {
+    ...snapshotOptions,
+    sessionDir: applySessionDir,
+    reviewedDeletions,
+    validateMutation,
+  });
+  await requireSyncWriter(stage, validateMutation, targets);
   const restorePoint =
     strict || reviewedDeletions.size ? await backupDirectionalSnapshot(local, options.signal) : undefined;
   const backup =
@@ -725,9 +729,8 @@ export async function pull(
   let mayHaveApplied = false;
   let installed = false;
   try {
-    const applySessionDir = strict
-      ? snapshotOptions.sessionDir
-      : await sessionDirForApply(ctx, physical, snapshotOptions);
+    if (!strict && applySessionDir !== (await sessionDirForApply(ctx, physical, snapshotOptions)))
+      throw new Error("Pi session storage changed during pull review.");
     if (recoveringMerge) await requireFreshRecovery();
     const currentState = await readStateForConfig(config);
     validateMutation();
@@ -745,7 +748,7 @@ export async function pull(
       throw new Error("Settings changed during pull review.");
     validateMutation();
 
-    const protectedPaths = protectedSessionPaths(ctx, snapshotOptions.sessionDir);
+    checkLiveProtection(ctx, snapshotOptions.sessionDir, reviewedProtectedPaths);
     const validateApplySettings = async () => {
       await restorePoint?.validate();
       if (configIdentity !== syncCheckConfigFingerprint(await loadConfig(options.setup, options.signal)))
@@ -763,7 +766,7 @@ export async function pull(
       head,
       protectedPaths: reviewedProtectedPaths,
       signal: options.signal,
-      onCommit: options.onCommit,
+      onCommit: strict ? options.onCommit : undefined,
       validateMutation,
       validateSettings: strict
         ? async () => {
@@ -777,23 +780,22 @@ export async function pull(
             await validateActionBoundary?.();
           }
         : validateApplySettings,
-      strictReview: strict,
+      strictReview: true,
       effectiveRoot: strict,
     });
     applyGuards.validateMutation();
     if (!strict) options.onCommit?.();
-    const lastFileHashes = await applySnapshot(physical, protectedPaths, {
+    const lastFileHashes = await applySnapshot(physical, reviewedProtectedPaths, {
       ...snapshotOptions,
       sessionDir: applySessionDir,
       ...applyGuards,
       reviewedDeletions,
       reviewedSessionDir,
       rejectPendingRecovery: options.auto || forceReview,
-      reviewedForcePull: forceReview,
       onApplyStart: () => {
         mayHaveApplied = true;
       },
-      ...(restorePoint || config.scope === "agent-directory" || sizeLimited ? { reviewedLocal: local } : {}),
+      reviewedLocal: local,
       expectedFileHashes: config.localFields?.length
         ? { "settings.json": fileHashMap(local)["settings.json"] ?? null }
         : undefined,
@@ -854,6 +856,30 @@ export async function syncBoth(
   const config = await loadConfig(options.setup);
   throwIfAborted(options.signal);
   options.background?.validate(config);
+  const pendingPublication = await hasPendingPublication(config);
+  if (
+    options.publicationReviewFingerprint !== undefined &&
+    (!pendingPublication || options.publicationReviewFingerprint !== syncCheckConfigFingerprint(config))
+  )
+    throw new Error("Publication evidence changed; reopen the manager to review the current setup.");
+  if (pendingPublication) {
+    if (options.auto || options.agentRetryRefusal || options.recoveryOnly) throw new Error(PENDING_PUBLICATION);
+    const backend = await factory(config);
+    validateMutation();
+    const merge = await verifyPendingPublication(config, backend, validateMutation, options.signal);
+    if (!merge) {
+      ctx.ui.notify(
+        "Verified the interrupted publication. No new transfer ran. Run /sync sync again to review current changes.",
+        "info",
+      );
+      return "applied" as const;
+    }
+    if (
+      syncCheckConfigFingerprint(config) !== syncCheckConfigFingerprint(await loadConfig(options.setup, options.signal))
+    )
+      throw new Error("Settings changed during publication recovery. Review the retained journal.");
+    return mergeSync(ctx, { ...options, recoveryOnly: true }, () => backend);
+  }
   if (options.agentRetryRefusal) {
     options.validateAgentRetryPolicy?.(config);
     if (!config.agentMode || options.auto || options.background || !ctx.hasUI)
