@@ -1,5 +1,11 @@
 # @narumitw/pi-plan-mode
 
+## 0.68.0
+
+### Minor Changes
+
+- [#2349](https://github.com/narumiruna/pi-extensions/pull/2349) [`1fb809a`](https://github.com/narumiruna/pi-extensions/commit/1fb809a0b260d57df0ef7143112f304aafb2197d) Thanks [@narumiruna](https://github.com/narumiruna)! - Compact the Plan widget above the editor. Show a scrollbar and the visible row range in split and floating Plan panes only when the plan does not fit.
+
 ## 0.67.1
 
 ### Patch Changes
