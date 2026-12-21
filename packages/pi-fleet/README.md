@@ -2,7 +2,7 @@
 
 [![npm](https://img.shields.io/npm/v/@narumitw/pi-fleet)](https://www.npmjs.com/package/@narumitw/pi-fleet) [![Pi extension](https://img.shields.io/badge/Pi-extension-blue)](https://pi.dev) [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](./LICENSE)
 
-Launch another Pi process in a terminal split without replacing the current session, or connect trusted local Pi sessions.
+Launch another Pi process in a terminal split or a detached zmx session, or connect trusted local Pi sessions.
 
 ## ✨ Features
 
@@ -32,14 +32,14 @@ npm --workspace @narumitw/pi-fleet run build
 pi --no-extensions --no-skills --no-session -e ./packages/pi-fleet
 ```
 
-Install Pi Fleet persistently to test split-and-auto-join because the child does not inherit the parent's temporary `-e` argument.
+Install Pi Fleet persistently to test launch and automatic group membership because the child does not inherit the parent's temporary `-e` argument.
 
 Pi extensions execute with your user permissions.
 Review extension source before installing it.
 
 ## 🚀 Quick start
 
-In TUI or RPC mode, run `/fleet`, choose **New Pi session…**, select a split direction, and optionally enter a first task.
+In TUI or RPC mode, run `/fleet`, choose **New Pi session…**, select a direction if prompted, and optionally enter a first task. [zmx](#zmx) starts a detached session instead of a split.
 To connect an existing session, run `/fleet <pifleet:v1:invite>` there and review the join confirmation.
 
 In the TUI, **Optional first task** and **Message** accept multiple lines (up to 16 KiB in UTF-8). Use **Shift+Enter** or **Ctrl+J** for a new line. **Ctrl+G** opens your external editor. Returning only updates the draft. Press **Enter** to submit, or **Esc** or **Ctrl+C** to cancel. Submit an empty first task for an idle session. A blank message is never sent. RPC keeps its single input dialog.
@@ -51,14 +51,14 @@ Review [Security and privacy](#-security-and-privacy) before enabling incoming r
 ## 🧭 Launch flow
 
 Use **Settings** to pin a terminal backend or change final launch confirmation.
-The first task waits for the child to authenticate, not just for the split to appear.
-If you cancel **Launching** after the split opens, Fleet warns you to check the split before retrying. If the launch already succeeded, Fleet reports success and closes the menu. Canceling the wait does not close the split or retract a first task that the child has already received.
+The first task waits for the child to authenticate. A split or a successful zmx submission alone does not establish readiness.
+If you cancel **Launching** after submission, Fleet warns you to check the split or zmx session before retrying. If the launch already succeeded, Fleet reports success and closes the menu. Canceling the wait does not stop the child or retract a first task it already received.
 
 If the parent uses a non-default Pi profile, the child reads settings and credentials from the same directory.
 Do not assume other parent flags carry over.
 
-If the terminal creates a split but the child does not become ready, Pi Fleet reports a partial launch.
-It leaves the visible split open instead of closing a potentially useful pane.
+If the terminal may have launched Pi but the child does not become ready, Pi Fleet reports a partial launch.
+It leaves the split or detached session open for inspection.
 If the child connects later, use `fleet_list` to find its session ID.
 If `truncated` is true and the child is missing, open `/fleet` → **Sessions** in the TUI. Select the child and read **Session** in its details.
 The launching session can still use `fleet_kill` in the same group.
@@ -121,12 +121,12 @@ A v2 reload cannot preserve v3 launch credentials. To restore `fleet_kill` contr
 Start or reload a TUI or RPC session with [Debug mode](#debug-mode) on and allow the tool in Pi's tool list.
 In codemode, call `tools.fleet_debug({})` to check the configured backend, or pass a specific backend such as `{ "terminal": "rex" }`.
 
-The check does not contact Fleet peers or open a split. Ghostty Automation is deliberately left unchecked to avoid a macOS permission prompt.
-A passed check does not guarantee split creation or child readiness. Use `fleet_list` for a live peer list.
+The check does not contact Fleet peers, open a split, or create a zmx session. Ghostty Automation is deliberately left unchecked to avoid a macOS permission prompt.
+A passed check does not guarantee a successful launch or child readiness. Use `fleet_list` for a live peer list.
 
 ## 🖥️ Terminal backends
 
-In nested terminals, automatic detection can select an outer multiplexer instead of the visible inner pane.
+Automatic detection checks tmux, Zellij, Herdr, Rex, Ghostty, then zmx. In nested terminals, it can select an outer multiplexer instead of the visible inner pane.
 Pin the intended backend in **Settings**. Pi Fleet does not try another backend after a failure.
 
 ### tmux
@@ -177,6 +177,28 @@ Rex leaves the block open after the child exits; inspect or close it manually.
 
 See the [Rex smoke test](https://github.com/narumiruna/pi-extensions/blob/main/packages/pi-fleet/test/rex-smoke.md) for headless and macOS checks.
 
+### zmx
+
+Use zmx 1.0.2 or newer on the same host, with `zmx` on `PATH` and a working PTY.
+Choose **Settings → Default terminal → zmx** or pass `{ "terminal": "zmx" }` to `fleet_new`. Neither requires the parent to run in zmx.
+**Automatic** selects zmx only when `ZMX_SESSION` is set and no split backend matches. Omit `direction`; zmx does not create panes.
+
+Pi Fleet starts a new detached session in the requested working directory. The Pi display name is independent of the random zmx name.
+Use the returned `sessionId` for Fleet tools. To see the child, use the **Attach** command shown by `/fleet` or `fleet_new` in an interactive terminal on the same host with the same socket directory:
+
+```sh
+zmx list --short
+# Replace the example with the listed terminalId.
+zmx attach pifleet-0123456789abcdef01234567
+```
+
+- Check the exact name first, especially after cancellation or a partial launch. **Attaching to a missing name creates a new session.** Do not retry a task until you check whether the child received it.
+- If you set `ZMX_DIR`, use an absolute path. Keep it short enough for the Unix socket and session name. A nonempty `ZMX_SESSION_PREFIX` can contain up to 32 ASCII letters, digits, periods, underscores or hyphens, but cannot start with a hyphen. The returned `terminalId` already includes the prefix. Use the supplied `env -u ZMX_SESSION_PREFIX zmx attach …` command to avoid adding it twice.
+- Press `Ctrl+\` (the default zmx shortcut) to detach without stopping Pi. `fleet_wait` checks Pi's idle state, not the shell's exit status. `fleet_kill` requests shutdown of the child Pi only. A shell can remain after Pi exits; Fleet never runs `zmx kill`.
+- Before downgrading to a version without zmx support, change **Default terminal** to **Automatic** or a supported backend.
+
+See the [Linux zmx smoke test](https://github.com/narumiruna/pi-extensions/blob/main/packages/pi-fleet/test/zmx-smoke.md).
+
 ## ⚙️ Settings
 
 Open `/fleet` and choose **Settings**.
@@ -203,7 +225,8 @@ To stop logging, turn **Debug mode** off and reload or close every session that 
 - The shared group MAC proves possession of the bearer invite, not an individual identity. A trusted invite holder can claim another session ID. Treat session and endpoint labels as collaboration hints, not proof of identity.
 - A copied invite remains reusable. Start a new group to rotate access. The `pifleet:v1` prefix versions the invite separately from the socket protocol. Socket protocol version 3 rejects earlier manifests and frames. Upgrade and reload all collaborating sessions together.
 - Each launch has a separate shutdown key. Fleet uses it to authenticate shutdown requests and responses. It never sends a process signal to a peer-reported PID.
-- Launch variables are for the child only, not supported settings overrides. For Zellij, Herdr, and Rex, they briefly exist in a private self-deleting launcher. Later Pi processes in the Herdr pane do not automatically rejoin. Rex does not receive secrets through `--env`, which it can save with the terminal.
+- Launch variables are for the child only, not supported settings overrides. For Zellij, Herdr, Rex, and zmx, they briefly exist in a private self-deleting launcher. Later Pi processes in the Herdr pane do not automatically rejoin. Rex does not receive secrets through `--env`, which it can save with the terminal.
+- zmx can send a command to an existing shell. Fleet generates a random name and checks the session list before submission. These steps are not atomic. The zmx command contains the private launcher path, not the invite, shutdown key, or first task. As with any terminal, visible Pi output can remain in scrollback.
 - A same-user process or another privileged Pi extension is outside the security boundary and may inspect process arguments, private runtime files, memory, or environment. Pi Fleet separates groups but does not sandbox them from the operating-system user.
 
 There is no offline mailbox, delivery receipt, global ordering, or exactly-once guarantee.
@@ -211,7 +234,7 @@ Empty private group directories may remain to avoid cross-process startup races.
 
 ## 🔎 Keywords
 
-Pi extension, Pi Fleet, Pi sessions, tmux split, Ghostty split, Zellij pane, Rex pane, local agents, agent communication, Unix socket, TypeScript.
+Pi extension, Pi Fleet, Pi sessions, tmux split, Ghostty split, Zellij pane, Rex pane, zmx session, local agents, agent communication, Unix socket, TypeScript.
 
 ## 📄 License
 

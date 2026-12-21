@@ -82,6 +82,7 @@ function dependencies(
       spawnSplit: async () => ({ terminalId: "w1:p42", version: "0.9.5" }),
     }),
     createRex: () => assert.fail("Rex must not be selected by this fixture"),
+    createZmx: () => assert.fail("zmx must not be selected by this fixture"),
     resolveInvocation: () => ({ command: "/bin/pi", args: [] }),
     createLauncher: async () => ({
       path: "/tmp/pi-fleet-test/launch.sh",

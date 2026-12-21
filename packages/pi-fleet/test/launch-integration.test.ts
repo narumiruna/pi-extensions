@@ -1,176 +1,246 @@
 import assert from "node:assert/strict";
 import { type ChildProcessWithoutNullStreams, execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
 import { existsSync } from "node:fs";
-import { mkdtemp, readdir, realpath, rm } from "node:fs/promises";
+import { mkdtemp, readdir, realpath, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createInterface } from "node:readline";
+import { setTimeout as sleep } from "node:timers/promises";
 import { test } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
 import { FleetController, type FleetControllerDependencies } from "../src/fleet-controller.js";
+import { createPiLauncher } from "../src/launcher.js";
+import type { FleetMessage } from "../src/protocol.js";
 import { MAX_UNIX_SOCKET_PATH_BYTES } from "../src/runtime-directory.js";
 import { FleetTransport } from "../src/transport.js";
+import { ZmxAdapter } from "../src/zmx.js";
 
 const posixTest = process.platform === "win32" ? test.skip : test;
 
-posixTest("fake tmux launches a real child, delivers kickoff, waits for idle, and requests shutdown", async () => {
-  const scratch = tmpdir();
-  const sampleSocket = join(scratch, "fleet-XXXXXX", "x".repeat(32), `${"x".repeat(24)}.sock`);
-  const shortScratch = Buffer.byteLength(sampleSocket) <= MAX_UNIX_SOCKET_PATH_BYTES ? scratch : "/tmp";
-  const runtimeBase = await mkdtemp(join(shortScratch, "fleet-"));
-  const childCwd = await mkdtemp(join(scratch, "fleet-cwd-"));
-  const canonicalChildCwd = await realpath(childCwd);
+posixTest.each(["tmux", "zmx"] as const)("fake %s launches and controls a real Fleet child", async (terminal) => {
   const fixturePath = compiledFixture("launch-child-fixture.js");
-  let child: ChildProcessWithoutNullStreams | undefined;
+  const scratch = tmpdir();
+  const sampleSocket = join(scratch, "fleet XXXXXX", "x".repeat(32), `${"x".repeat(24)}.sock`);
+  const shortScratch = Buffer.byteLength(sampleSocket) <= MAX_UNIX_SOCKET_PATH_BYTES ? scratch : "/tmp";
+  const runtimeBase = await mkdtemp(join(shortScratch, "fleet "));
+  const childCwd = await mkdtemp(join(runtimeBase, "child's work tree "));
+  const canonicalChildCwd = await realpath(childCwd);
+  const profile = await mkdtemp(join(runtimeBase, "agent's profile "));
+  const name = "Child Integration";
+  const task = "Run integration task";
+  const environment = { HOME: childCwd, PATH: "/usr/bin:/bin", ZMX_DIR: runtimeBase };
   const childEvents: Record<string, unknown>[] = [];
-  let buffer = "";
-  const mock = createMockPi();
-  const spawnChild = async (
-    options: Parameters<ReturnType<FleetControllerDependencies["createTmux"]>["spawnSplit"]>[0],
-  ) => {
-    child = spawn(process.execPath, [fixturePath], {
-      cwd: options.cwd,
-      env: {
-        ...process.env,
-        ...options.environment,
-        PI_FLEET_TEST_BASE: runtimeBase,
-      },
+  let child: ChildProcessWithoutNullStreams | undefined;
+  let launcherPath = "";
+  let messageId = 0;
+  const spawnChild = async (command: string, cwd: string, variables: NodeJS.ProcessEnv) => {
+    assert.equal(child, undefined);
+    assert.equal(cwd, canonicalChildCwd);
+    assert.equal(command, launcherPath);
+    assert.equal((await stat(command)).mode & 0o777, 0o700);
+    child = spawn(command, [], {
+      // Simulate a login shell that switched to HOME before executing the launcher.
+      cwd: terminal === "zmx" ? runtimeBase : cwd,
+      env: { ...environment, ...variables, PI_FLEET_TEST_BASE: runtimeBase },
       stdio: ["pipe", "pipe", "pipe"],
     });
-    child.stdout.on("data", (chunk) => {
-      buffer += String(chunk);
-      while (true) {
-        const newline = buffer.indexOf("\n");
-        if (newline < 0) break;
-        childEvents.push(JSON.parse(buffer.slice(0, newline)) as Record<string, unknown>);
-        buffer = buffer.slice(newline + 1);
-      }
-    });
-    return { terminalId: "fake-pane", version: "3.4" };
+    createInterface({ input: child.stdout }).on("line", (line) => childEvents.push(JSON.parse(line)));
+    await once(child, "spawn");
   };
+
+  const cliArgs: string[] = [];
+  const privateValues = [name, task];
+  let listed = false;
+  let zmxName: string | undefined;
   const deps: FleetControllerDependencies = {
     createTransport: (options) => new FleetTransport(options),
     createTmux: () => ({
       assertAvailable: async () => "3.4",
-      spawnSplit: spawnChild,
+      spawnSplit: async (options) => {
+        await spawnChild(options.launcherCommand, options.cwd, options.environment);
+        return { terminalId: "fake-pane", version: "3.4" };
+      },
     }),
-    createGhostty: () => ({
-      assertAvailable: async () => "1.3.1",
-      spawnSplit: async (options) => ({ ...(await spawnChild(options)), version: "1.3.1" }),
+    createZmx: () =>
+      new ZmxAdapter({
+        environment,
+        execute: async (command, args, { cwd }) => {
+          cliArgs.push(command, ...args);
+          assert.ok(command === "zmx" || args.includes("zmx"));
+          if (args.at(-1) === "version") return { stdout: "zmx\t\t1.0.2\n", code: 0, killed: false };
+          if (args.at(-2) === "list" && args.at(-1) === "--short") {
+            listed = true;
+            return { stdout: "", code: 0, killed: false };
+          }
+          const [action, session, flag, launcher] = args.slice(-4);
+          assert.equal(action, "run");
+          assert.ok(listed);
+          assert.ok(session);
+          assert.equal(flag, "-d");
+          assert.ok(cwd);
+          zmxName = session;
+          // Only the private launcher can supply the detached child's Fleet envelope.
+          await spawnChild(launcher, cwd, { ZMX_SESSION: session });
+          return { stdout: "", code: 0, killed: false };
+        },
+      }),
+    createGhostty: () => assert.fail("unexpected Ghostty launch"),
+    createZellij: () => assert.fail("unexpected Zellij launch"),
+    createHerdr: () => assert.fail("unexpected Herdr launch"),
+    createRex: () => assert.fail("unexpected Rex launch"),
+    resolveInvocation: (args) => ({
+      command: process.execPath,
+      args: [fixturePath, ...args],
+      environment: { PI_CODING_AGENT_DIR: profile },
     }),
-    createZellij: () => ({
-      assertAvailable: async () => "0.44.3",
-      spawnSplit: async (options) => ({ ...(await spawnChild(options)), version: "0.44.3" }),
-    }),
-    createHerdr: () => ({
-      assertAvailable: async () => "0.9.5",
-      spawnSplit: async (options) => ({ ...(await spawnChild(options)), terminalId: "w1:p42", version: "0.9.5" }),
-    }),
-    createRex: () => assert.fail("Rex must not be selected by the tmux fixture"),
-    resolveInvocation: () => ({ command: "/bin/pi", args: [] }),
-    createLauncher: async () => ({
-      path: join(runtimeBase, "launcher.sh"),
-      command: join(runtimeBase, "launcher.sh"),
-      cleanup: async () => undefined,
-    }),
-    realpath: async () => canonicalChildCwd,
-    isDirectory: async () => true,
-    now: Date.now,
-    randomId: (prefix) => `${prefix}_integration1234`,
-    sleep: async (milliseconds, signal) => {
-      await new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(resolve, milliseconds);
-        signal?.addEventListener(
-          "abort",
-          () => {
-            clearTimeout(timer);
-            reject(new Error("aborted"));
-          },
-          { once: true },
+    createLauncher: async (invocation, directory, embedded, cwd) => {
+      if (terminal === "zmx") {
+        assert.ok(embedded);
+        privateValues.push(
+          embedded.PI_FLEET_INVITE,
+          embedded.PI_FLEET_KICKOFF_CAPABILITY,
+          embedded.PI_FLEET_SHUTDOWN_KEY,
         );
-      });
+      }
+      const launcher = await createPiLauncher(invocation, directory, embedded, cwd);
+      launcherPath = launcher.path;
+      return launcher;
     },
+    realpath,
+    isDirectory: async (value) => (await stat(value)).isDirectory(),
+    now: Date.now,
+    randomId: (prefix) => (prefix === "msg" ? `msg_integration${++messageId}` : `${prefix}_integration1234`),
+    sleep: (milliseconds, signal) => sleep(milliseconds, undefined, { signal }),
     launchTimeoutMs: 5_000,
-    environment: {
-      TMUX: "/tmp/tmux-1000/default,1234,0",
-      TMUX_PANE: "%7",
-    },
+    environment: { ...environment, TMUX: "/tmp/tmux-1000/default,1234,0", TMUX_PANE: "%7" },
     runtimeBaseDirectory: runtimeBase,
   };
-  const controller = new FleetController(mock.pi, deps);
-  const context = createMockContext({ mode: "tui", hasUI: true, confirm: async () => true });
+  const mock = createMockPi();
+  let controller = new FleetController(mock.pi, deps);
+  const model = { provider: "fixture", id: "test-model" };
+  const { ctx } = createMockContext({ mode: "tui", model, thinkingLevel: "high" });
   try {
-    await controller.sessionStart({ reason: "startup" }, context.ctx);
-    const result = await controller.spawn(context.ctx, {
-      cwd: canonicalChildCwd,
-      name: "Child Integration",
-      task: "Run integration task",
+    await controller.sessionStart({ reason: "startup" }, ctx);
+    const result = await controller.spawn(ctx, {
+      ...(terminal === "zmx" ? { terminal } : {}),
+      cwd: childCwd,
+      name,
+      task,
     });
+    assert.ok(child);
     assert.equal(result.sessionId, "child-process");
     assert.equal(result.cwd, canonicalChildCwd);
-    assert.equal(result.terminal, "tmux");
-    assert.equal(result.terminalVersion, "3.4");
+    assert.equal(result.terminal, terminal);
+    assert.equal(result.terminalVersion, terminal === "zmx" ? "1.0.2" : "3.4");
+    assert.equal(result.terminalId, terminal === "zmx" ? zmxName : "fake-pane");
+    assert.notEqual(result.terminalId, result.sessionId);
     assert.equal(result.kickoffAccepted, true);
-    await waitForChildEvent(
-      childEvents,
-      (event) =>
-        event.type === "ready" &&
-        event.cwd === canonicalChildCwd &&
-        event.launchId === "launch_integration1234" &&
-        event.environmentConsumed === true,
-    );
-    await waitForChildEvent(
-      childEvents,
-      (event) => event.type === "message" && (event.message as { text?: string }).text === "Run integration task",
-    );
-    assert.equal(JSON.stringify(childEvents).includes("pifleet:v1"), false);
-    assert.equal(JSON.stringify(childEvents).includes("kickoff_integration1234"), false);
-    assert.equal((await controller.snapshot()).peers[0]?.idle, false);
-    await assert.rejects(controller.wait(context.ctx, result.sessionId, 100), /timed out/u);
+    assert.equal(existsSync(launcherPath), false);
+    for (const value of privateValues) assert.ok(!cliArgs.some((arg) => arg.includes(value)));
+    assert.deepEqual(await waitForChildEvent(childEvents, "ready"), {
+      type: "ready",
+      cwd: canonicalChildCwd,
+      launchId: "launch_integration1234",
+      model: { ...model, thinkingLevel: "high" },
+      profile,
+      environmentConsumed: true,
+    });
+
+    const targetSessionId = result.sessionId;
+    const { peers } = await controller.snapshot();
+    assert.equal(peers.length, 1);
+    assert.partialDeepStrictEqual(peers[0], {
+      sessionId: targetSessionId,
+      name,
+      cwd: canonicalChildCwd,
+      pid: child.pid,
+      acceptsRequests: false,
+      idle: false,
+    });
+    await assert.rejects(controller.wait(ctx, targetSessionId, 100), /timed out/u);
     const cancel = new AbortController();
-    const cancelled = controller.wait(context.ctx, result.sessionId, 5_000, cancel.signal);
+    const cancelled = controller.wait(ctx, targetSessionId, 5_000, cancel.signal);
     cancel.abort();
     await assert.rejects(cancelled, { name: "AbortError" });
-
-    assert.ok(child);
-    const waiting = controller.wait(context.ctx, result.sessionId, 3_000);
+    const waiting = controller.wait(ctx, targetSessionId, 3_000);
     child.stdin.write("idle\n");
     await waiting;
     assert.equal((await controller.snapshot()).peers[0]?.idle, true);
-    const closed = new Promise((resolve) => child?.once("close", resolve));
-    await controller.kill(context.ctx, result.sessionId);
-    assert.equal(await closed, 0);
-    await assert.rejects(controller.wait(context.ctx, result.sessionId), /unavailable/u);
+
+    const notice = await controller.send(ctx, { targetSessionId, mode: "notify", text: "Heads up" });
+    assert.equal(notice.acknowledgement.accepted, true);
+    const denied = await controller.send(ctx, { targetSessionId, mode: "request", text: "Not allowed" });
+    assert.equal(denied.acknowledgement.accepted, false);
+    assert.equal(denied.acknowledgement.code, "requests_disabled");
+    assert.equal((await controller.snapshot()).peers[0]?.idle, true);
+
+    child.stdin.write("allow-requests\n");
+    await waitForChildEvent(childEvents, "requests-enabled");
+    const allowed = await controller.send(ctx, { targetSessionId, mode: "request", text: "Check progress" });
+    assert.equal(allowed.acknowledgement.accepted, true);
+    assert.equal(mock.sentMessages.length, 1);
+    const reply = {
+      mode: "reply",
+      fromSessionId: targetSessionId,
+      replyTo: allowed.message.id,
+      text: "Request complete",
+    };
+    assert.partialDeepStrictEqual(mock.sentMessages[0], {
+      message: { details: { message: reply } },
+      options: { triggerTurn: false },
+    });
+
+    await controller.sessionShutdown({ reason: "reload" }, ctx);
+    controller = new FleetController(mock.pi, deps);
+    await controller.sessionStart({ reason: "reload" }, ctx);
+    assert.partialDeepStrictEqual((await controller.snapshot()).peers[0], {
+      sessionId: targetSessionId,
+      pid: child.pid,
+      acceptsRequests: true,
+      idle: false,
+    });
+    await assert.rejects(controller.kill(ctx, result.terminalId), /only stop a child/u);
+    const closed = once(child, "close");
+    await controller.kill(ctx, targetSessionId);
+    assert.equal((await closed)[0], 0);
+    await assert.rejects(controller.wait(ctx, targetSessionId), /unavailable/u);
+
+    const messages = childEvents
+      .filter((event) => event.type === "message")
+      .map((event) => event.message as FleetMessage);
+    assert.deepEqual(
+      messages.map(({ mode, text }) => [mode, text]),
+      [
+        ["kickoff", task],
+        ["notify", "Heads up"],
+        ["request", "Check progress"],
+      ],
+    );
+    assert.doesNotMatch(JSON.stringify(childEvents), /pifleet:v1|kickoff_integration1234/u);
   } finally {
-    await controller.sessionShutdown({ reason: "quit" }, context.ctx);
-    if (child && child.exitCode === null) {
-      child.stdin.write("stop\n");
-      await new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error("child cleanup timed out")), 2_000);
-        child?.once("close", () => {
-          clearTimeout(timer);
-          resolve();
-        });
-      });
+    await controller.sessionShutdown({ reason: "quit" }, ctx);
+    if (child && child.exitCode === null && child.signalCode === null) {
+      const closed = once(child, "close");
+      const timer = setTimeout(() => child?.kill("SIGKILL"), 2_000);
+      child.stdin.end("stop\n");
+      await closed;
+      clearTimeout(timer);
     }
-    if (child && child.exitCode === null) child.kill("SIGKILL");
     const remaining = await findEndpointFiles(runtimeBase);
-    assert.deepEqual(remaining, []);
     await rm(runtimeBase, { recursive: true, force: true });
-    await rm(childCwd, { recursive: true, force: true });
+    assert.deepEqual(remaining, []);
   }
 });
 
-async function waitForChildEvent(
-  events: Record<string, unknown>[],
-  predicate: (event: Record<string, unknown>) => boolean,
-) {
+async function waitForChildEvent(events: Record<string, unknown>[], type: string) {
   const deadline = Date.now() + 2_000;
-  while (!events.some(predicate)) {
-    if (Date.now() >= deadline) {
-      assert.fail(`Timed out waiting for child event in ${JSON.stringify(events)}`);
-    }
-    await new Promise((resolve) => setTimeout(resolve, 10));
+  while (Date.now() < deadline) {
+    const event = events.find((item) => item.type === type);
+    if (event) return event;
+    await sleep(10);
   }
+  assert.fail(`Timed out waiting for child event: ${type}`);
 }
 
 function compiledFixture(name: string): string {

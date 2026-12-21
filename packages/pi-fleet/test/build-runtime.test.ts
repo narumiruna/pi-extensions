@@ -19,6 +19,7 @@ const { packageRoot, loadBuilder } = registerRuntimeBuilderContract({
     "src/rex.ts",
     "src/tmux.ts",
     "src/zellij.ts",
+    "src/zmx.ts",
   ],
   forbiddenEagerExternals: ["@narumitw/pi-tui-kit"],
 });
@@ -31,7 +32,7 @@ test("generated runtime is loadable by Pi's Jiti resource loader", async () => {
   });
 });
 
-for (const terminal of ["tmux", "rex"] as const) {
+for (const terminal of ["tmux", "rex", "zmx"] as const) {
   test.skipIf(process.platform === "win32")(
     `generated first spawn reaches fake ${terminal} preflight through Jiti`,
     async () => {
@@ -44,6 +45,13 @@ for (const terminal of ["tmux", "rex"] as const) {
           vi.stubEnv("PATH", `${fixture}${delimiter}${process.env.PATH ?? ""}`);
           vi.stubEnv("TMUX", "fixture");
           vi.stubEnv("TMUX_PANE", "%7");
+        } else if (terminal === "zmx") {
+          await writeFile(join(fixture, "zmx"), "#!/bin/sh\n[ \"$1\" = version ] || exit 1\nprintf 'zmx 1.0.2\\n'\n", {
+            mode: 0o700,
+          });
+          vi.stubEnv("PATH", `${fixture}${delimiter}${process.env.PATH ?? ""}`);
+          vi.stubEnv("ZMX_SESSION_PREFIX", undefined);
+          vi.stubEnv("ZMX_DIR", fixture);
         } else {
           const block = "block:01a26092-9619-7429-b992-b147bf7623a5";
           const version = { rex_version: "1.0.1" };
@@ -91,11 +99,17 @@ for (const terminal of ["tmux", "rex"] as const) {
               spawn.execute("first-spawn", { terminal }, undefined, undefined, ctx as unknown as ExtensionToolContext),
               {
                 name: "AbortError",
-                message: "Pi Fleet launch cancelled before creating a split",
+                message:
+                  terminal === "zmx"
+                    ? "Pi Fleet launch cancelled before creating a detached zmx session"
+                    : "Pi Fleet launch cancelled before creating a split",
               },
             );
             assert.equal(confirmations.length, 1);
-            assert.match(confirmations[0] ?? "", new RegExp(`${terminal} split: right`, "iu"));
+            assert.match(
+              confirmations[0] ?? "",
+              terminal === "zmx" ? /Detached zmx session/u : new RegExp(`${terminal} split: right`, "iu"),
+            );
           } finally {
             for (const handler of extension.handlers.get("session_shutdown") ?? []) {
               await handler({ reason: "quit" }, ctx);

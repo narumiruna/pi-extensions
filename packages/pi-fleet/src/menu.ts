@@ -2,7 +2,14 @@ import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import type { MenuDefinition, RunEditorOptions } from "@narumitw/pi-tui-kit";
 import type { FleetSnapshot, SpawnSessionInput } from "./fleet-controller.js";
 import type { FleetSettingsPatch, FleetSettingsState } from "./settings.js";
-import { FLEET_TERMINALS, type FleetTerminalPreference, terminalPreferenceLabel } from "./terminal.js";
+import {
+  FLEET_TERMINALS,
+  type FleetTerminal,
+  type FleetTerminalPreference,
+  isDetachedTerminal,
+  terminalLabel,
+  terminalPreferenceLabel,
+} from "./terminal.js";
 import { safeError, safeTerminalLine } from "./text.js";
 
 const TERMINAL_PREFERENCES = ["auto", ...FLEET_TERMINALS] as const;
@@ -13,6 +20,7 @@ export interface FleetMenuState extends FleetSnapshot, FleetSettingsState {
 
 export interface FleetMenuSource {
   snapshot(signal?: AbortSignal): Promise<FleetMenuState>;
+  resolveTerminal(preference: FleetTerminalPreference): FleetTerminal;
   spawn(ctx: ExtensionCommandContext, input: SpawnSessionInput, signal?: AbortSignal): Promise<void>;
   start(ctx: ExtensionCommandContext, signal?: AbortSignal): Promise<void>;
   join(ctx: ExtensionCommandContext, invite: string, signal?: AbortSignal): Promise<void>;
@@ -188,25 +196,28 @@ export function createFleetMenu(
     },
     actions: {
       spawn: async ({ ctx, signal, state }) => {
-        const preference = state.settings.defaultTerminal;
-        const directionChoice = await ctx.ui.select(
-          preference === "auto" ? "Terminal split direction" : `${terminalPreferenceLabel(preference)} split direction`,
-          [...DIRECTION_OPTIONS],
-          { signal },
-        );
-        if (!directionChoice || signal.aborted) return { kind: "stay" };
-        const task = await edit(ctx, signal, "Optional first task", "Submit an empty value for an idle child session");
+        const terminal = source.resolveTerminal(state.settings.defaultTerminal);
+        const detached = isDetachedTerminal(terminal);
+        const input: SpawnSessionInput = { terminal };
+        if (!detached) {
+          const direction = await ctx.ui.select(`${terminalLabel(terminal)} split direction`, [...DIRECTION_OPTIONS], {
+            signal,
+          });
+          if (!direction || signal.aborted) return { kind: "stay" };
+          input.direction = direction.toLowerCase() as SpawnSessionInput["direction"];
+        }
+        const hint = detached
+          ? "Leave empty for an idle Pi in a detached zmx session"
+          : "Submit an empty value for an idle child session";
+        const task = await edit(ctx, signal, "Optional first task", hint);
         if (typeof task !== "string") return task;
         if (signal.aborted) return { kind: "stay" };
-        const input = {
-          direction: directionChoice.toLowerCase() as SpawnSessionInput["direction"],
-          ...(task ? { task } : {}),
-        };
+        if (task) input.task = task;
         const { runTask } = await import("@narumitw/pi-tui-kit");
         let launched = false;
-        let partial = false;
+        let partial: Error | undefined;
         const result = await runTask(ctx, {
-          label: "Launching",
+          label: detached ? "Launching a detached zmx session" : "Launching",
           signal,
           isCurrent: editor.isCurrent,
           onError: () => undefined,
@@ -216,7 +227,7 @@ export function createFleetMenu(
               launched = true;
             } catch (error) {
               const { isTerminalLaunchError } = await import("./launch-runtime.js");
-              partial = isTerminalLaunchError(error) && error.splitCreated;
+              if (isTerminalLaunchError(error) && error.splitCreated) partial = error;
               throw error;
             }
           },
@@ -225,7 +236,10 @@ export function createFleetMenu(
         if (result.kind === "error") throw result.error;
         if (result.kind === "cancelled" && partial) {
           const delivery = task ? " The child may have received the first task." : "";
-          ctx.ui.notify(`A child split may still be open.${delivery} Check the split before retrying.`, "warning");
+          const warning = detached
+            ? `A detached zmx session may still be running.${delivery}\n${safeError(partial)}`
+            : `A child split may still be open.${delivery} Check the split before retrying.`;
+          ctx.ui.notify(warning, "warning");
         }
         return { kind: result.kind === "cancelled" && !launched ? "stay" : "close" };
       },

@@ -40,8 +40,11 @@ import {
   type FleetSettingsRuntime,
 } from "./settings.js";
 import {
+  type DetachedTerminalPort,
   type FleetTerminal,
   type FleetTerminalPort,
+  type FleetTerminalPreference,
+  isDetachedTerminal,
   normalizeTerminal,
   resolveTerminalPreference,
   type TerminalSplitDirection,
@@ -99,11 +102,13 @@ export interface FleetControllerDependencies {
   createZellij(): FleetTerminalPort;
   createHerdr(): FleetTerminalPort;
   createRex(): FleetTerminalPort;
+  createZmx(): DetachedTerminalPort;
   resolveInvocation(args: string[]): PiInvocation;
   createLauncher(
     invocation: PiInvocation,
     directory: string,
     embeddedEnvironment?: Readonly<Record<string, string>>,
+    cwd?: string,
   ): Promise<PiLauncher>;
   realpath(value: string): Promise<string>;
   isDirectory(value: string): Promise<boolean>;
@@ -117,7 +122,14 @@ export interface FleetControllerDependencies {
 
 export type FleetLaunchDependencies = Pick<
   FleetControllerDependencies,
-  "createTmux" | "createGhostty" | "createZellij" | "createHerdr" | "createRex" | "resolveInvocation" | "createLauncher"
+  | "createTmux"
+  | "createGhostty"
+  | "createZellij"
+  | "createHerdr"
+  | "createRex"
+  | "createZmx"
+  | "resolveInvocation"
+  | "createLauncher"
 >;
 
 type FleetSessionDependencies = Omit<FleetControllerDependencies, keyof FleetLaunchDependencies>;
@@ -349,6 +361,10 @@ export class FleetController {
 
   isDebugEnabled(ctx: ExtensionContext): boolean {
     return !!this.debugLog && (ctx.mode === "tui" || ctx.mode === "rpc") && this.isCurrent(ctx);
+  }
+
+  resolveTerminal(preference: FleetTerminalPreference): FleetTerminal {
+    return resolveTerminalPreference(preference, this.deps.environment);
   }
 
   async diagnose(ctx: ExtensionContext, terminal?: FleetTerminal, signal?: AbortSignal): Promise<FleetDebugStatus> {
@@ -614,10 +630,12 @@ export class FleetController {
     const terminal =
       input.terminal !== undefined
         ? normalizeTerminal(input.terminal)
-        : resolveTerminalPreference(launchSettings.defaultTerminal, this.deps.environment);
+        : this.resolveTerminal(launchSettings.defaultTerminal);
     trace.terminal = terminal;
     const selectedTerminalLabel = terminalLabel(terminal);
-    const direction = input.direction ?? "right";
+    const detached = isDetachedTerminal(terminal);
+    if (detached && input.direction !== undefined) throw new Error("zmx sessions do not support a split direction");
+    const target = detached ? "detached zmx session" : `${selectedTerminalLabel} split`;
     trace.phase = "cwd_validation";
     const cwd = await this.resolveSpawnCwd(ctx, input.cwd);
     if (!this.isCurrent(owner, ownerGeneration)) throw staleError();
@@ -640,7 +658,7 @@ export class FleetController {
       const confirmed = await ctx.ui.confirm(
         "Create a new Pi session?",
         [
-          `${selectedTerminalLabel} split: ${direction}`,
+          detached ? "Detached zmx session" : `${target}: ${input.direction ?? "right"}`,
           `Name: ${safeTerminalLine(name)}`,
           `Cwd: ${safeTerminalLine(cwd)}`,
           `Model: ${safeTerminalLine(ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : "Pi default")}`,
@@ -649,17 +667,17 @@ export class FleetController {
         { signal: operationSignal },
       );
       if (!this.isCurrent(owner, ownerGeneration)) throw staleError();
-      if (!confirmed) throw abortError("Pi Fleet launch cancelled before creating a split");
+      if (!confirmed) throw abortError(`Pi Fleet launch cancelled before creating a ${detached ? target : "split"}`);
     }
     throwIfAborted(operationSignal, "Pi Fleet launch aborted");
     const rollbackOwner = {};
     let claimedMembership: Membership | undefined;
     let pendingChild: FleetChildControl | undefined;
-    let splitCreated = false;
+    let launched = false;
     let terminalId: string | undefined;
     let actualTerminalVersion = terminalVersion;
     let launcher: PiLauncher | undefined;
-    const statusToken = this.beginStatus(ctx, `fleet: launching ${selectedTerminalLabel} split`);
+    const statusToken = this.beginStatus(ctx, `fleet: launching ${target}`);
     try {
       trace.phase = "membership";
       const membership = await this.claimSpawnMembership(ctx, operationSignal, rollbackOwner);
@@ -689,27 +707,31 @@ export class FleetController {
           : {}),
       };
       const launchEnvironment = launchEnvelopeEnvironment(envelope);
-      const embedLaunchEnvironment = terminal === "zellij" || terminal === "herdr" || terminal === "rex";
+      const embedLaunchEnvironment = detached || terminal === "zellij" || terminal === "herdr" || terminal === "rex";
       launcher = await launch.createLauncher(
         invocation,
         directory,
         embedLaunchEnvironment ? launchEnvironment : undefined,
+        detached ? cwd : undefined,
       );
       if (!this.isCurrent(owner, ownerGeneration)) throw staleError();
       throwIfAborted(operationSignal, "Pi Fleet launch aborted");
-      trace.phase = "split";
+      trace.phase = detached ? "detached" : "split";
       pendingChild = { launchId, shutdownKey: envelope.shutdownKey };
-      const split = await terminalAdapter.spawnSplit({
-        direction,
+      const launchOptions = {
         cwd,
         launcherCommand: launcher.command,
         environment: embedLaunchEnvironment ? {} : launchEnvironment,
         signal: operationSignal,
         isCurrent: () => this.isCurrent(owner, ownerGeneration),
-      });
-      splitCreated = true;
-      terminalId = split.terminalId;
-      actualTerminalVersion = split.version;
+      };
+      const result =
+        "spawnDetached" in terminalAdapter
+          ? await terminalAdapter.spawnDetached(launchOptions)
+          : await terminalAdapter.spawnSplit({ ...launchOptions, direction: input.direction ?? "right" });
+      launched = true;
+      terminalId = result.terminalId;
+      actualTerminalVersion = result.version;
       this.updateStatus(statusToken, "fleet: waiting for child session");
       trace.phase = "readiness";
       const child = await this.waitForChild(
@@ -749,7 +771,7 @@ export class FleetController {
           if (reason) trace.reason = reason;
           throw createTerminalLaunchError(
             terminal,
-            `${selectedTerminalLabel} created the split, but the child rejected its first task: ${safeTerminalLine(acknowledgement.error ?? "unknown reason")}`,
+            `${selectedTerminalLabel} created the ${detached ? "session" : "split"}, but the child rejected its first task: ${safeTerminalLine(acknowledgement.error ?? "unknown reason")}`,
             true,
             terminalId,
           );
@@ -768,7 +790,7 @@ export class FleetController {
         kickoffAccepted,
       };
     } catch (error) {
-      const partial = splitCreated || (isTerminalLaunchError(error) && error.splitCreated);
+      const partial = launched || (isTerminalLaunchError(error) && error.splitCreated);
       if (partial) {
         trace.outcome = "partial";
         if (pendingChild) claimedMembership?.pendingChildren.set(launchId, pendingChild);
@@ -780,7 +802,9 @@ export class FleetController {
       if (partial && !isTerminalLaunchError(error)) {
         throw createTerminalLaunchError(
           terminal,
-          `${selectedTerminalLabel} created the split, but the child session did not become ready: ${safeError(error)}`,
+          detached
+            ? `zmx launch interrupted during ${trace.phase}: ${safeError(error)}`
+            : `${selectedTerminalLabel} created the split, but the child session did not become ready: ${safeError(error)}`,
           true,
           terminalId,
         );

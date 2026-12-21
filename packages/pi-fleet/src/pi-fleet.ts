@@ -7,7 +7,7 @@ import { FLEET_MESSAGE_TYPE, renderFleetMessage } from "./renderer.js";
 import { createFleetSettingsRuntime, type FleetSettingsRuntime } from "./settings.js";
 import { terminalLabel } from "./terminal.js";
 import { safeError, safeTerminalLine } from "./text.js";
-import { registerFleetDebugTool, registerFleetTools } from "./tools.js";
+import { registerFleetDebugTool, registerFleetTools, spawnResultText } from "./tools.js";
 
 const USAGE = "Usage: /fleet or /fleet <pifleet:v1:invite>";
 
@@ -108,14 +108,15 @@ function menuSource(
       ...settings.get(),
       settingsPath: settings.getPath(),
     }),
+    resolveTerminal: (preference) => controller.resolveTerminal(preference),
     spawn: async (commandContext, input, signal) => {
       const result = await controller.spawn(commandContext, input, signal);
       if (controller.isCurrent(commandContext)) {
-        const resultTerminalLabel = terminalLabel(result.terminal);
-        commandContext.ui.notify(
-          `Pi session ${safeTerminalLine(result.name ?? result.sessionId)} is ready in ${resultTerminalLabel}.`,
-          "info",
-        );
+        const message =
+          result.terminal === "zmx"
+            ? spawnResultText(result)
+            : `Pi session ${safeTerminalLine(result.name ?? result.sessionId)} is ready in ${terminalLabel(result.terminal)}.`;
+        commandContext.ui.notify(message, "info");
       }
     },
     start: async (commandContext, signal) => {
