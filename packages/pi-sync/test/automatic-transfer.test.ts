@@ -3,11 +3,11 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { test, vi } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
-import { loadConfig } from "../src/settings/config.js";
-import { localConfigPath } from "../src/settings/config-file.js";
-import { updateSyncSetup } from "../src/settings/settings-management.js";
-import { readLocalConfigObject } from "../src/settings/settings-store.js";
-import { AutomaticStop } from "../src/sync/agent-policy.js";
+import { loadConfig } from "../src/engine/settings/config.js";
+import { localConfigPath } from "../src/engine/settings/config-file.js";
+import { updateSyncSetup } from "../src/engine/settings/settings-management.js";
+import { readLocalConfigObject } from "../src/engine/settings/settings-store.js";
+import { AutomaticStop } from "../src/engine/sync/automatic-policy.js";
 
 let sync: typeof import("../src/sync-extension.js")["default"];
 

@@ -1,18 +1,18 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { loadConfigForCheck, syncCheckConfigFingerprint } from "../engine/settings/config.js";
+import { isMissingConfigError } from "../engine/settings/config-errors.js";
+import { lifecycleActions } from "../engine/settings/lifecycle.js";
+import type { AnySyncConfig } from "../engine/settings/settings-types.js";
+import { snapshotOptionsForContext } from "../engine/snapshot/session-paths.js";
+import { withStateDirectoryAccess } from "../engine/state/state-directory.js";
 import { AutomaticStop, hasSyncPeer, startupTransferEnabled } from "../engine/sync/automatic-policy.js";
-import { loadConfigForCheck, syncCheckConfigFingerprint } from "../settings/config.js";
-import { isMissingConfigError } from "../settings/config-errors.js";
-import { lifecycleActions } from "../settings/lifecycle.js";
-import type { AnySyncConfig } from "../settings/settings-types.js";
-import { snapshotOptionsForContext } from "../snapshot/session-paths.js";
-import { withStateDirectoryAccess } from "../state/state-directory.js";
+import { combineSignals, throwIfAborted } from "../engine/sync/signals.js";
+import { createStartupTimings, type StartupTimingPublisher } from "../engine/sync/startup-timings.js";
+import { errorMessage } from "../engine/sync/sync-errors.js";
+import { safeTerminalText } from "../engine/text.js";
 import { type SyncAttentionController, showStartupDeferral } from "../ui/sync-attention.js";
 import { setSyncStatus } from "../ui/sync-status.js";
-import { safeTerminalText } from "../ui/terminal-text.js";
 import { assertAutomaticRecoveryCleared } from "./local-recovery.js";
-import { combineSignals, throwIfAborted } from "./signals.js";
-import { createStartupTimings, type StartupTimingPublisher } from "./startup-timings.js";
-import { errorMessage } from "./sync-errors.js";
 import type { SyncLoaders } from "./sync-loaders.js";
 
 /** One owned task per extension session, never keyed by the shared headless UI. */
@@ -219,7 +219,7 @@ export function createStartupCheck(
               inspectSync(captured, snapshotOptionsForContext(ctx, captured), signal, undefined, timings),
             );
             checkOwner();
-            const { readStateForConfig, syncStateFingerprint } = await import("../state/sync-state-store.js");
+            const { readStateForConfig, syncStateFingerprint } = await import("../engine/state/sync-state-store.js");
             checkOwner();
             const latest = await loadConfigForCheck(undefined, signal);
             checkOwner();

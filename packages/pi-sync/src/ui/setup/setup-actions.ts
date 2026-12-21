@@ -1,13 +1,13 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { refreshTargetCompletions } from "../../commands/setup-completions.js";
-import { loadPartialConfig } from "../../settings/config.js";
-import { removeSyncSetup } from "../../settings/settings-management.js";
-import { readLocalConfigObject } from "../../settings/settings-store.js";
-import { ownRecord } from "../../settings/settings-validation.js";
+import { loadPartialConfig } from "../../engine/settings/config.js";
+import { removeSyncSetup } from "../../engine/settings/settings-management.js";
+import { readLocalConfigObject } from "../../engine/settings/settings-store.js";
+import { ownRecord } from "../../engine/settings/settings-validation.js";
+import { safeTerminalText } from "../../engine/text.js";
 import type { RunRoute } from "../cancellable-operation.js";
 import { showAddStorageConnection } from "../storage-connections-ui.js";
 import { showSyncSetups } from "../sync-setups-ui.js";
-import { safeTerminalText } from "../terminal-text.js";
 import { showAddGitTarget, showEditGitTarget } from "./git-ui.js";
 import { showAddS3Target, showEditS3Target } from "./s3-ui.js";
 import { promptResourceName } from "./setup-prompts.js";

@@ -4,7 +4,7 @@ import path from "node:path";
 import { DefaultResourceLoader, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { test } from "vitest";
 import { bindMockToolLoadout, createMockContext } from "../../../test/support.js";
-import { localConfigPath } from "../src/settings/config-file.js";
+import { localConfigPath } from "../src/engine/settings/config-file.js";
 import { v3S3Settings, withTempHome } from "./helpers.js";
 
 const packageRoot = path.resolve("packages/pi-sync");

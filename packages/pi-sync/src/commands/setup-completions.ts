@@ -1,4 +1,4 @@
-import { configuredSyncSetupNames } from "../settings/settings-store.js";
+import { configuredSyncSetupNames } from "../engine/settings/settings-store.js";
 import { setSyncSetupCompletions } from "./command.js";
 
 export async function refreshTargetCompletions() {

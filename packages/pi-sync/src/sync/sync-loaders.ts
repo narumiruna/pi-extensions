@@ -1,6 +1,6 @@
 type SetupSwitchModule = Pick<typeof import("./setup-switch.js"), "useSyncSetup">;
-type SnapshotModule = Pick<typeof import("../snapshot/snapshot.js"), "createSnapshot">;
-type SyncStateModule = Pick<typeof import("./sync-state.js"), "hasLocalChanges">;
+type SnapshotModule = Pick<typeof import("../engine/snapshot/snapshot.js"), "createSnapshot">;
+type SyncStateModule = Pick<typeof import("../engine/sync/sync-state.js"), "hasLocalChanges">;
 type SyncOperations = typeof import("./sync-operations.js");
 type CommandHandlerModule = Pick<typeof import("../commands/command-handler.js"), "handleCommand">;
 
@@ -29,8 +29,8 @@ export function createSyncLoaders(dependencies: Partial<SyncDependencies>): Sync
     commands: cachedModuleLoader(dependencies.loadCommandHandler ?? (() => import("../commands/command-handler.js"))),
     inspection: cachedModuleLoader(dependencies.loadSyncInspection ?? (() => import("./sync-inspection.js"))),
     setupSwitch: cachedModuleLoader(dependencies.loadSetupSwitch ?? (() => import("./setup-switch.js"))),
-    snapshot: cachedModuleLoader(dependencies.loadSnapshot ?? (() => import("../snapshot/snapshot.js"))),
-    syncState: cachedModuleLoader(dependencies.loadSyncState ?? (() => import("./sync-state.js"))),
+    snapshot: cachedModuleLoader(dependencies.loadSnapshot ?? (() => import("../engine/snapshot/snapshot.js"))),
+    syncState: cachedModuleLoader(dependencies.loadSyncState ?? (() => import("../engine/sync/sync-state.js"))),
     operations: cachedModuleLoader(dependencies.loadSyncOperations ?? (() => import("./sync-operations.js"))),
   };
   return loaders;

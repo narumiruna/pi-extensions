@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import fs from "node:fs/promises";
 import { setImmediate } from "node:timers/promises";
 import { test, vi } from "vitest";
-import { loadConfig, loadConfigForCheck } from "../src/settings/config.js";
+import { loadConfig, loadConfigForCheck } from "../src/engine/settings/config.js";
 import {
   activeLocalConfigPath,
   createLocalConfigDocument,
@@ -11,10 +11,14 @@ import {
   readActiveLocalConfigDocumentForRepair,
   readMigratingLocalConfigDocument,
   withConfigPublicationReadyHookForTest,
-} from "../src/settings/config-file.js";
-import { readLocalConfigDocument, readLocalConfigObject, updateLocalConfig } from "../src/settings/settings-store.js";
-import type { PiSyncSettingsV3 } from "../src/settings/settings-types.js";
-import { validateSettingsDocument } from "../src/settings/settings-validation.js";
+} from "../src/engine/settings/config-file.js";
+import {
+  readLocalConfigDocument,
+  readLocalConfigObject,
+  updateLocalConfig,
+} from "../src/engine/settings/settings-store.js";
+import type { PiSyncSettingsV3 } from "../src/engine/settings/settings-types.js";
+import { validateSettingsDocument } from "../src/engine/settings/settings-validation.js";
 import { v3S3Settings, withTempHome } from "./helpers.js";
 
 function deferred() {

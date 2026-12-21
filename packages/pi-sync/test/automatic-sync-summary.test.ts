@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import { test } from "vitest";
 import { createMockContext } from "../../../test/support.js";
 import { executeCommand } from "../src/commands/command-execution.js";
-import { localConfigPath } from "../src/settings/config-file.js";
+import { localConfigPath } from "../src/engine/settings/config-file.js";
 import { createSyncLoaders } from "../src/sync/sync-loaders.js";
 import { describeManagerState } from "../src/ui/manager-state.js";
 import { showSetupSwitcher } from "../src/ui/setup/setup-switcher.js";

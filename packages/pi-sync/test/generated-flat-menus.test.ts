@@ -11,9 +11,9 @@ import {
 import { createTuiHarness } from "@narumitw/pi-tui-kit/testing";
 import { beforeEach, describe, test } from "vitest";
 import { bindMockToolLoadout, createMockContext } from "../../../test/support.js";
-import { WebDavSyncBackend } from "../src/backends/webdav/webdav-backend.js";
-import { loadConfig } from "../src/settings/config.js";
-import { readStateForConfig, writeStateForConfig } from "../src/state/sync-state-store.js";
+import { WebDavSyncBackend } from "../src/engine/backends/webdav/webdav-backend.js";
+import { loadConfig } from "../src/engine/settings/config.js";
+import { readStateForConfig, writeStateForConfig } from "../src/engine/state/sync-state-store.js";
 import { snapshot, v3WebDavSettings } from "./helpers.js";
 import { MockWebDavServer } from "./mock-webdav-server.js";
 

@@ -6,19 +6,19 @@ import { test } from "vitest";
 import { createMockContext } from "../../../test/support.js";
 import type { CommandOptions } from "../src/commands/command-types.js";
 import { selectionForSnapshot } from "../src/engine/policy/selection.js";
-import { overlayLocalFields, portableSnapshot } from "../src/engine/snapshot/local-fields.js";
-import { loadConfig } from "../src/settings/config.js";
-import { localConfigPath } from "../src/settings/config-file.js";
-import { updateLocalConfig } from "../src/settings/settings-store.js";
-import { createSnapshot, regenerateSnapshotIdentity } from "../src/snapshot/snapshot.js";
-import { readStateForConfig, syncStateFingerprint } from "../src/state/sync-state-store.js";
 import {
   mergeJournalIdentity,
   mergeJournalPath,
   readMergeJournal,
   writeMergeJournal,
-} from "../src/sync/merge-journal.js";
-import { pull, push, syncBoth } from "../src/sync/sync-mutations.js";
+} from "../src/engine/recovery/merge-journal.js";
+import { loadConfig } from "../src/engine/settings/config.js";
+import { localConfigPath } from "../src/engine/settings/config-file.js";
+import { updateLocalConfig } from "../src/engine/settings/settings-store.js";
+import { overlayLocalFields, portableSnapshot } from "../src/engine/snapshot/local-fields.js";
+import { createSnapshot, regenerateSnapshotIdentity } from "../src/engine/snapshot/snapshot.js";
+import { readStateForConfig, syncStateFingerprint } from "../src/engine/state/sync-state-store.js";
+import { pull, push, syncBoth } from "../src/engine/sync/sync-mutations.js";
 import { snapshot, v3S3Settings, withTempHome } from "./helpers.js";
 import { MemorySyncBackend } from "./memory-sync-backend.js";
 

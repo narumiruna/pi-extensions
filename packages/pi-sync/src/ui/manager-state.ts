@@ -2,20 +2,21 @@ import { stripVTControlCharacters } from "node:util";
 import { truncateToWidth } from "@earendil-works/pi-tui";
 import { sameSyncExclude } from "../engine/policy/exclude.js";
 import { compareSyncInclude, syncSelectionHasContent } from "../engine/policy/include.js";
-import { createSettingsConfigView, syncCheckConfigFingerprint } from "../settings/config.js";
-import { type LocalConfigDocument, readActiveLocalConfigDocumentForRepair } from "../settings/config-file.js";
-import type { AnySyncConfig } from "../settings/settings-types.js";
-import { isCloudflareR2Endpoint } from "../settings/settings-validation.js";
-import { describeLock } from "../state/lock.js";
+import { createSettingsConfigView, syncCheckConfigFingerprint } from "../engine/settings/config.js";
+import { type LocalConfigDocument, readActiveLocalConfigDocumentForRepair } from "../engine/settings/config-file.js";
+import type { AnySyncConfig } from "../engine/settings/settings-types.js";
+import { isCloudflareR2Endpoint } from "../engine/settings/settings-validation.js";
+import { describeLock } from "../engine/state/lock-policy.js";
 import {
   inspectOperationAvailability,
   type OperationAvailability,
   operationBlocksChanges,
   operationCanRecover,
   transferRecoveryNotice,
-} from "../state/operation-availability.js";
-import { readStateForConfig, syncStateFingerprint } from "../state/sync-state-store.js";
-import { errorMessage } from "../sync/sync-errors.js";
+} from "../engine/state/operation-availability.js";
+import { readStateForConfig, syncStateFingerprint } from "../engine/state/sync-state-store.js";
+import { errorMessage } from "../engine/sync/sync-errors.js";
+import { safeTerminalText } from "../engine/text.js";
 import type { StartupObservation } from "../sync/sync-inspection.js";
 import { lifecycleSummary } from "./automatic-sync-summary.js";
 import {
@@ -25,7 +26,6 @@ import {
   syncAttentionMatchesConfig,
 } from "./sync-attention.js";
 import { hasAnotherSwitchableSetup } from "./sync-setups-ui.js";
-import { safeTerminalText } from "./terminal-text.js";
 
 export const MAIN_MENU_ACTIONS = [
   "Sync now",

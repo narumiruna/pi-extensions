@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, beforeEach, vi } from "vitest";
-import type { ContinuousClock } from "../src/sync/continuous-sync.js";
+import type { ContinuousClock } from "../src/engine/sync/continuous-sync.js";
 import { enableContinuous } from "./continuous-test-helpers.js";
 import { withTempHome } from "./helpers.js";
 import { createMergeFixture } from "./merged-sync-fixture.js";
@@ -15,9 +15,9 @@ export function recoveryFixture() {
   let release: () => void;
   let home: Promise<void>;
   beforeAll(async () => {
-    await import("../src/sync/agent-plan.js");
-    await import("../src/sync/agent-store.js");
-    await import("../src/sync/agent-runner.js");
+    await import("../src/engine/sync/agent-plan.js");
+    await import("../src/engine/sync/agent-store.js");
+    await import("../src/engine/sync/agent-runner.js");
     await import("../src/engine/sync/sync-operations.js");
   });
   beforeEach(async () => {

@@ -1,5 +1,5 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { throwIfAborted } from "../../sync/signals.js";
+import { throwIfAborted } from "../../engine/sync/signals.js";
 import { promptSecret } from "../secret-input.js";
 import { requiredValueInput } from "./text-input.js";
 

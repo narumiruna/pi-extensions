@@ -1,8 +1,8 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { ChangeReview, ReviewRequest } from "../engine/host.js";
+import { transferCounts } from "../engine/sync/transfer-changes.js";
+import { safeTerminalText, snapshotPathLabel } from "../engine/text.js";
 import { formatMergeReview } from "./merged-sync-summary.js";
-import { safeTerminalText, snapshotPathLabel } from "./terminal-text.js";
-import { transferCounts } from "./transfer-changes.js";
 
 interface ReviewDocument {
   title: string;

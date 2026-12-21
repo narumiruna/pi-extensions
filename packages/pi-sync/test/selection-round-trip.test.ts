@@ -4,21 +4,21 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { test } from "vitest";
 import { createMockContext } from "../../../test/support.js";
-import { GitSyncBackend } from "../src/backends/git/git-backend.js";
+import { GitSyncBackend } from "../src/engine/backends/git/git-backend.js";
+import { loadConfig } from "../src/engine/settings/config.js";
+import { localConfigPath } from "../src/engine/settings/config-file.js";
+import { createSnapshot } from "../src/engine/snapshot/snapshot.js";
+import { preflightSnapshotApply } from "../src/engine/snapshot/snapshot-apply.js";
+import { decodeSnapshot } from "../src/engine/snapshot/snapshot-codec.js";
+import { readStateForConfig } from "../src/engine/state/sync-state-store.js";
+import { readRemoteSnapshot } from "../src/engine/sync/remote-snapshot.js";
+import { pull, push, rollback } from "../src/engine/sync/sync-mutations.js";
 import {
   fileHashMap,
   hasLocalChanges,
   hasRemoteChanges,
   stateHashMapForConfig,
 } from "../src/engine/sync/sync-state.js";
-import { loadConfig } from "../src/settings/config.js";
-import { localConfigPath } from "../src/settings/config-file.js";
-import { createSnapshot } from "../src/snapshot/snapshot.js";
-import { preflightSnapshotApply } from "../src/snapshot/snapshot-apply.js";
-import { decodeSnapshot } from "../src/snapshot/snapshot-codec.js";
-import { readStateForConfig } from "../src/state/sync-state-store.js";
-import { readRemoteSnapshot } from "../src/sync/remote-snapshot.js";
-import { pull, push, rollback } from "../src/sync/sync-mutations.js";
 import { createBareRemote } from "./git-test-helpers.js";
 import { registerFixtureCleanup, withTempHome } from "./helpers.js";
 import { mergeOptions as options } from "./merge-options.js";

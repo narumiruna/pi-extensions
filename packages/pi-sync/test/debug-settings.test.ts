@@ -4,8 +4,8 @@ import { initTheme } from "@earendil-works/pi-coding-agent";
 import { createTuiHarness } from "@narumitw/pi-tui-kit/testing";
 import { test } from "vitest";
 import { createMockContext } from "../../../test/support.js";
-import { loadConfig } from "../src/settings/config.js";
-import { localConfigPath, withConfigFilePublicationForTest } from "../src/settings/config-file.js";
+import { loadConfig } from "../src/engine/settings/config.js";
+import { localConfigPath, withConfigFilePublicationForTest } from "../src/engine/settings/config-file.js";
 import { showSyncSettings } from "../src/ui/settings-ui.js";
 import { v3S3Settings, withTempHome } from "./helpers.js";
 

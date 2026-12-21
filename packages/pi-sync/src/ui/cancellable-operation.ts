@@ -3,8 +3,8 @@ import { getKeybindings, isKeyRelease, Key, matchesKey, truncateToWidth } from "
 import { formatInteractionHints, runCustomInteraction } from "@narumitw/pi-tui-kit";
 import type { ForegroundTransferIntent } from "../engine/foreground-transfer.js";
 import type { RemoteSelectionDecision } from "../engine/sync/remote-selection-mismatch.js";
+import type { SyncDecision } from "../engine/sync/sync-decision.js";
 import type { SetupPullOutcome } from "../sync/setup-switch.js";
-import type { SyncDecision } from "../sync/sync-decision.js";
 
 export type RunRouteResult =
   | { kind: "completed"; outcome?: SetupPullOutcome }

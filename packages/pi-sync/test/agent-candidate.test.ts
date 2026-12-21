@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import { applyAgentCandidate, buildAgentEvidence, parseAgentCandidate } from "../src/sync/agent-candidate.js";
-import { planFileMerge } from "../src/sync/file-merge-planner.js";
-import { fileHashMap } from "../src/sync/sync-state.js";
+import { applyAgentCandidate, buildAgentEvidence, parseAgentCandidate } from "../src/engine/sync/agent-candidate.js";
+import { planFileMerge } from "../src/engine/sync/file-merge-planner.js";
+import { fileHashMap } from "../src/engine/sync/sync-state.js";
 import { selectRemote } from "./agent-test-helpers.js";
 import { snapshot } from "./helpers.js";
 

@@ -5,8 +5,8 @@ import { ExtensionInputComponent, initTheme } from "@earendil-works/pi-coding-ag
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { createTuiHarness } from "@narumitw/pi-tui-kit/testing";
 import { test } from "vitest";
-import { loadConfig } from "../src/settings/config.js";
-import { localConfigPath } from "../src/settings/config-file.js";
+import { loadConfig } from "../src/engine/settings/config.js";
+import { localConfigPath } from "../src/engine/settings/config-file.js";
 import { showSetupWizard } from "../src/ui/setup/setup-wizard.js";
 import { requiredInput, requiredValueInput } from "../src/ui/setup/text-input.js";
 import { withTempHome } from "./helpers.js";

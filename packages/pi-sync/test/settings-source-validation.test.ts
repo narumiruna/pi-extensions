@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import { test } from "vitest";
-import { legacyLocalConfigPath, localConfigPath, withLocalConfigFileLock } from "../src/settings/config-file.js";
-import { addSyncSetup, saveNewV3Settings, updateSyncSetup } from "../src/settings/settings-management.js";
-import { localConfigTemplate, updateLocalConfig } from "../src/settings/settings-store.js";
-import type { SyncSetupSettings } from "../src/settings/settings-types.js";
+import { legacyLocalConfigPath, localConfigPath, withLocalConfigFileLock } from "../src/engine/settings/config-file.js";
+import { addSyncSetup, saveNewV3Settings, updateSyncSetup } from "../src/engine/settings/settings-management.js";
+import { localConfigTemplate, updateLocalConfig } from "../src/engine/settings/settings-store.js";
+import type { SyncSetupSettings } from "../src/engine/settings/settings-types.js";
 import { v3S3Settings, withTempHome } from "./helpers.js";
 
 const connection = { ...v3S3Settings().storageConnections.r2, type: "s3" as const };

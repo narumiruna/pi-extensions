@@ -11,10 +11,10 @@ import {
   localConfigPath,
   readActiveLocalConfigDocumentForRepair,
   readMigratingLocalConfigDocument,
-} from "../src/settings/config-file.js";
-import { readLocalConfigObject, updateLocalConfig } from "../src/settings/settings-store.js";
-import type { PiSyncSettingsV3 } from "../src/settings/settings-types.js";
-import { validateSettingsDocument } from "../src/settings/settings-validation.js";
+} from "../src/engine/settings/config-file.js";
+import { readLocalConfigObject, updateLocalConfig } from "../src/engine/settings/settings-store.js";
+import type { PiSyncSettingsV3 } from "../src/engine/settings/settings-types.js";
+import { validateSettingsDocument } from "../src/engine/settings/settings-validation.js";
 import { v3S3Settings, withTempHome } from "./helpers.js";
 
 function startCrashChild(agentDir: string, action: "before" | "after" | "read") {

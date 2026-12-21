@@ -1,6 +1,6 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { HistoryRequest } from "../engine/host.js";
-import { safeTerminalText } from "./terminal-text.js";
+import { safeTerminalText } from "../engine/text.js";
 
 export async function showHistory(ctx: ExtensionContext, request: HistoryRequest, signal?: AbortSignal) {
   const { snapshots, lastApplied, previewRollback, currentSnapshot } = request;

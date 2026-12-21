@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import { test } from "vitest";
-import { loadConfig, syncConfigReviewFingerprint } from "../src/settings/config.js";
-import { localConfigPath } from "../src/settings/config-file.js";
+import { loadConfig, syncConfigReviewFingerprint } from "../src/engine/settings/config.js";
+import { localConfigPath } from "../src/engine/settings/config-file.js";
 import { describeManagerState } from "../src/ui/manager-state.js";
 import { v3S3Settings, withTempHome } from "./helpers.js";
 

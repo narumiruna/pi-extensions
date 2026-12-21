@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import { mergeSettingsJson } from "../src/sync/settings-merge.js";
+import { mergeSettingsJson } from "../src/engine/sync/settings-merge.js";
 
 const bytes = (value: unknown) => Buffer.from(JSON.stringify(value));
 for (const [name, base, local, remote, expected] of [

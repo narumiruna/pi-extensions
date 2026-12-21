@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import type { SnapshotFile } from "../src/snapshot/snapshot-types.js";
-import { type FileMergeInput, planFileMerge } from "../src/sync/file-merge-planner.js";
+import type { SnapshotFile } from "../src/engine/snapshot/snapshot-types.js";
+import { type FileMergeInput, planFileMerge } from "../src/engine/sync/file-merge-planner.js";
 import { snapshot } from "./helpers.js";
 
 function file(content: string, filePath = "settings.json"): SnapshotFile {

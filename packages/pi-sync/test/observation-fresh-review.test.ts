@@ -5,11 +5,11 @@ import { type ExtensionCommandContext, initTheme } from "@earendil-works/pi-codi
 import { createTuiHarness } from "@narumitw/pi-tui-kit/testing";
 import { test, vi } from "vitest";
 import { createMockContext as createBaseContext } from "../../../test/support.js";
-import * as backendFactory from "../src/backends/backend-factory.js";
 import { handleCommand } from "../src/commands/command-handler.js";
-import { loadConfig, syncCheckConfigFingerprint, syncConfigReviewFingerprint } from "../src/settings/config.js";
-import { localConfigPath } from "../src/settings/config-file.js";
-import { statePathForConfig, writeStateForConfig } from "../src/state/sync-state-store.js";
+import * as backendFactory from "../src/engine/backends/backend-factory.js";
+import { loadConfig, syncCheckConfigFingerprint, syncConfigReviewFingerprint } from "../src/engine/settings/config.js";
+import { localConfigPath } from "../src/engine/settings/config-file.js";
+import { statePathForConfig, writeStateForConfig } from "../src/engine/state/sync-state-store.js";
 import { createSyncLoaders } from "../src/sync/sync-loaders.js";
 import { showRemoteSelectionReview } from "../src/ui/remote-selection-ui.js";
 import { createSyncAttentionController } from "../src/ui/sync-attention.js";

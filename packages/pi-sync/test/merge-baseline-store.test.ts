@@ -2,11 +2,15 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { test } from "vitest";
-import { loadConfig } from "../src/settings/config.js";
-import { localConfigPath } from "../src/settings/config-file.js";
-import { pruneMergeBaselines, readMergeAncestor, stageMergeBaseline } from "../src/state/merge-baseline-store.js";
-import { statePathForConfig, syncStateFingerprint } from "../src/state/sync-state-store.js";
-import { fileHashMap } from "../src/sync/sync-state.js";
+import { loadConfig } from "../src/engine/settings/config.js";
+import { localConfigPath } from "../src/engine/settings/config-file.js";
+import {
+  pruneMergeBaselines,
+  readMergeAncestor,
+  stageMergeBaseline,
+} from "../src/engine/state/merge-baseline-store.js";
+import { statePathForConfig, syncStateFingerprint } from "../src/engine/state/sync-state-store.js";
+import { fileHashMap } from "../src/engine/sync/sync-state.js";
 import { snapshot, v3S3Settings, withTempHome } from "./helpers.js";
 
 async function fixture(agentDir: string) {

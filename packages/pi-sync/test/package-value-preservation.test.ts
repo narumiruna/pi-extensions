@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import type { JsonValue } from "../src/sync/json-document.js";
-import { mergePackageVersions } from "../src/sync/package-merge.js";
-import { mergeAcceptedSettingsPackages, mergeSettingsJson } from "../src/sync/settings-merge.js";
+import type { JsonValue } from "../src/engine/sync/json-document.js";
+import { mergePackageVersions } from "../src/engine/sync/package-merge.js";
+import { mergeAcceptedSettingsPackages, mergeSettingsJson } from "../src/engine/sync/settings-merge.js";
 
 for (const [base, local, remote, expected] of [
   ["1.0.0", "1.0.0", "1.0.0+remote", "1.0.0+remote"],

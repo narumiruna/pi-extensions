@@ -7,15 +7,15 @@ import { gunzipSync } from "node:zlib";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { test, vi } from "vitest";
 import { createMockContext } from "../../../test/support.js";
-import { S3Client } from "../src/backends/s3/s3-client.js";
+import { S3Client } from "../src/engine/backends/s3/s3-client.js";
+import { loadConfig, loadPartialConfig } from "../src/engine/settings/config.js";
+import { localConfigPath } from "../src/engine/settings/config-file.js";
+import { configuredSessionDir } from "../src/engine/snapshot/session-paths.js";
+import { isStaleLock, lockFileExists, readLock, unlock, withLock } from "../src/engine/state/lock.js";
 import { LOCKFILE_FS_ADAPTER } from "../src/engine/state/lockfile-fs.js";
+import { inspectOperationAvailability } from "../src/engine/state/operation-availability.js";
+import { ensureStateDir, lockPath, readState, statePathForConfig } from "../src/engine/state/sync-state-store.js";
 import { backupLocal, doctor, status } from "../src/engine/sync/sync-operations.js";
-import { loadConfig, loadPartialConfig } from "../src/settings/config.js";
-import { localConfigPath } from "../src/settings/config-file.js";
-import { configuredSessionDir } from "../src/snapshot/session-paths.js";
-import { isStaleLock, lockFileExists, readLock, unlock, withLock } from "../src/state/lock.js";
-import { inspectOperationAvailability } from "../src/state/operation-availability.js";
-import { ensureStateDir, lockPath, readState, statePathForConfig } from "../src/state/sync-state-store.js";
 import {
   appliedFileHashMap,
   canPullRemoteSessionsOnFirstSync,

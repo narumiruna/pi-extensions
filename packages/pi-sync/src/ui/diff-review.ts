@@ -3,9 +3,9 @@ import { defineMenu, runMenu } from "@narumitw/pi-tui-kit";
 import { runDocumentReview } from "@narumitw/pi-tui-kit/document-review";
 import type { DiffReviewPreview } from "../engine/diff-review-types.js";
 import { captureMutationOwner } from "../engine/sync/mutation-owner.js";
+import { safeTerminalText, snapshotPathLabel } from "../engine/text.js";
 import type { ActiveDiffReview, OpenDiffReviewResult } from "../sync/local-diff-review.js";
 import { type CancellableTaskResult, runCancellableTask } from "./cancellable-operation.js";
-import { safeTerminalText, snapshotPathLabel } from "./terminal-text.js";
 
 type OpenReview = (signal?: AbortSignal) => Promise<OpenDiffReviewResult>;
 const direction = "− Local · + Remote";

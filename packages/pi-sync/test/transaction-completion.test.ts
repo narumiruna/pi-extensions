@@ -7,7 +7,7 @@ import {
   applySnapshotTransaction,
   recoverPendingSnapshotTransactions,
   recoverSnapshotTransactionsOnStartup,
-} from "../src/snapshot/snapshot-transaction.js";
+} from "../src/engine/snapshot/snapshot-transaction.js";
 import { withTempHome } from "./helpers.js";
 
 const fileImage = (value: string) => `file:${createHash("sha256").update(value).digest("hex")}`;

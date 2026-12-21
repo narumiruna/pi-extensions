@@ -4,11 +4,11 @@ import path from "node:path";
 import { Text, visibleWidth } from "@earendil-works/pi-tui";
 import { test, vi } from "vitest";
 import { createMockContext } from "../../../test/support.js";
-import type { ResolvedS3Backend } from "../src/backends/backend-types.js";
-import { S3SyncBackend } from "../src/backends/s3/s3-backend.js";
-import { S3Client } from "../src/backends/s3/s3-client.js";
-import { localConfigPath } from "../src/settings/config-file.js";
-import { doctor } from "../src/sync/sync-queries.js";
+import type { ResolvedS3Backend } from "../src/engine/backends/backend-types.js";
+import { S3SyncBackend } from "../src/engine/backends/s3/s3-backend.js";
+import { S3Client } from "../src/engine/backends/s3/s3-client.js";
+import { localConfigPath } from "../src/engine/settings/config-file.js";
+import { doctor } from "../src/engine/sync/sync-queries.js";
 import { v3S3Settings, withTempHome } from "./helpers.js";
 
 const config: ResolvedS3Backend = {

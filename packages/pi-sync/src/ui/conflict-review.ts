@@ -1,6 +1,6 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth } from "@earendil-works/pi-tui";
-import { safeTerminalText } from "./terminal-text.js";
+import { safeTerminalText } from "../engine/text.js";
 
 export async function chooseConflict(
   ctx: ExtensionContext,

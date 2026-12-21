@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { test, vi } from "vitest";
-import { readStateForConfig, writeStateForConfig } from "../src/state/sync-state-store.js";
-import { mergeJournalPath } from "../src/sync/merge-journal.js";
-import { mergeSync } from "../src/sync/merged-sync.js";
-import { pull, push } from "../src/sync/sync-mutations.js";
+import { mergeSync } from "../src/engine/merge/merged-sync.js";
+import { mergeJournalPath } from "../src/engine/recovery/merge-journal.js";
+import { readStateForConfig, writeStateForConfig } from "../src/engine/state/sync-state-store.js";
+import { pull, push } from "../src/engine/sync/sync-mutations.js";
 import { withTempHome } from "./helpers.js";
 import { createMergeFixture, mergeOptions } from "./merged-sync-fixture.js";
 

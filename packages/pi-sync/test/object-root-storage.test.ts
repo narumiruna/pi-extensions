@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import type { ResolvedS3Backend } from "../src/backends/backend-types.js";
-import { historyKey, latestKey, S3SyncBackend, snapshotKey } from "../src/backends/s3/s3-backend.js";
-import { expectedRemoteHead } from "../src/backends/sync-backend.js";
-import { historyPath, latestPath, snapshotPath, WebDavSyncBackend } from "../src/backends/webdav/webdav-backend.js";
+import type { ResolvedS3Backend } from "../src/engine/backends/backend-types.js";
+import { historyKey, latestKey, S3SyncBackend, snapshotKey } from "../src/engine/backends/s3/s3-backend.js";
+import { expectedRemoteHead } from "../src/engine/backends/sync-backend.js";
+import {
+  historyPath,
+  latestPath,
+  snapshotPath,
+  WebDavSyncBackend,
+} from "../src/engine/backends/webdav/webdav-backend.js";
 import { snapshot } from "./helpers.js";
 import { MockWebDavServer, webDavConfig } from "./mock-webdav-server.js";
 import { S3ProbeHarness } from "./s3-probe-harness.js";

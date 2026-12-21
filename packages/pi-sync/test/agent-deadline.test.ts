@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test, vi } from "vitest";
-import type { AgentEvidence } from "../src/sync/agent-candidate.js";
-import { AGENT_TIMEOUT_MS } from "../src/sync/agent-policy.js";
-import { runAgentResolver } from "../src/sync/agent-runner.js";
+import type { AgentEvidence } from "../src/engine/sync/agent-candidate.js";
+import { AGENT_TIMEOUT_MS } from "../src/engine/sync/agent-policy.js";
+import { runAgentResolver } from "../src/engine/sync/agent-runner.js";
 import { agentContext, selectRemote } from "./agent-test-helpers.js";
 import { installEngineFixtureHost } from "./engine-host.js";
 import { deferred } from "./startup-check-helpers.js";

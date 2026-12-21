@@ -1,8 +1,12 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { debugCheckFailure, summarizeDebugInspection } from "../engine/debug-check.js";
 import { readLatestDebugCheck } from "../engine/debug-log.js";
-import { loadConfigForCheck, syncCheckConfigFingerprint, syncConfigReviewFingerprint } from "../settings/config.js";
-import { snapshotOptionsForContext } from "../snapshot/session-paths.js";
+import {
+  loadConfigForCheck,
+  syncCheckConfigFingerprint,
+  syncConfigReviewFingerprint,
+} from "../engine/settings/config.js";
+import { snapshotOptionsForContext } from "../engine/snapshot/session-paths.js";
 import { inspectSync } from "./sync-inspection.js";
 
 const RECHECK_TIMEOUT_MS = 30_000;

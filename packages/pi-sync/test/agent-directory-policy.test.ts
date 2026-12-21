@@ -8,7 +8,7 @@ import {
   syncSessionsSelected,
 } from "../src/engine/policy/directory.js";
 import { inspectRemoteSelection, selectionForSnapshot } from "../src/engine/policy/selection.js";
-import { decodeSnapshot, encodeSnapshot } from "../src/snapshot/snapshot-codec.js";
+import { decodeSnapshot, encodeSnapshot } from "../src/engine/snapshot/snapshot-codec.js";
 import { snapshot } from "./helpers.js";
 
 const directory = {

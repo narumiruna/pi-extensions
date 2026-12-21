@@ -4,10 +4,10 @@ import path from "node:path";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { createTuiHarness } from "@narumitw/pi-tui-kit/testing";
 import { test } from "vitest";
-import { WebDavClient } from "../src/backends/webdav/webdav-client.js";
-import { loadConfig, loadPartialConfig } from "../src/settings/config.js";
-import { localConfigPath } from "../src/settings/config-file.js";
-import { readLocalConfigObject } from "../src/settings/settings-store.js";
+import { WebDavClient } from "../src/engine/backends/webdav/webdav-client.js";
+import { loadConfig, loadPartialConfig } from "../src/engine/settings/config.js";
+import { localConfigPath } from "../src/engine/settings/config-file.js";
+import { readLocalConfigObject } from "../src/engine/settings/settings-store.js";
 import {
   showAddWebDavStorageProfile,
   showAddWebDavTarget,

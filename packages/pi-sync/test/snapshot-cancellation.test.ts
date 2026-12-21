@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { test, vi } from "vitest";
-import { createSnapshot } from "../src/snapshot/snapshot.js";
+import { createSnapshot } from "../src/engine/snapshot/snapshot.js";
 import { withTempHome } from "./helpers.js";
 
 for (const phase of ["before", "root", "directory", "file"] as const) {

@@ -1,9 +1,10 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import type { Component } from "@earendil-works/pi-tui";
 import { type ActionMenuItem, defineMenu, type MenuDefinition, runMenu } from "@narumitw/pi-tui-kit";
-import { loadConfig, loadSettingsConfig, syncCheckConfigFingerprint } from "../settings/config.js";
-import { operationBlocksChanges } from "../state/operation-availability.js";
-import { captureMutationOwner } from "../sync/sync-local.js";
+import { loadConfig, loadSettingsConfig, syncCheckConfigFingerprint } from "../engine/settings/config.js";
+import { operationBlocksChanges } from "../engine/state/operation-availability.js";
+import { captureMutationOwner } from "../engine/sync/sync-local.js";
+import { safeTerminalText } from "../engine/text.js";
 import { type RunRoute, runCancellableOperation } from "./cancellable-operation.js";
 import {
   attentionMainMenuItems,
@@ -19,7 +20,6 @@ import { showSyncSetupManager } from "./setup/setup-actions.js";
 import { showSetupSwitcher } from "./setup/setup-switcher.js";
 import { showStorageConnections } from "./storage-connections-ui.js";
 import { observationMatchesConfig } from "./sync-attention.js";
-import { safeTerminalText } from "./terminal-text.js";
 
 export async function showSyncManager(
   ctx: ExtensionCommandContext,

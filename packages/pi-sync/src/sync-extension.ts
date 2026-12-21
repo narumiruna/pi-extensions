@@ -1,6 +1,10 @@
 import { existsSync } from "node:fs";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { completeSyncArguments, retiredSyncCommandGuidance, splitArgs } from "./commands/command.js";
+import { lifecycleActions } from "./engine/settings/lifecycle.js";
+import type { AnySyncConfig } from "./engine/settings/settings-types.js";
+import { errorMessage } from "./engine/sync/sync-errors.js";
+import { safeTerminalText } from "./engine/text.js";
 import {
   createLocalOwner,
   installLocalHost,
@@ -9,17 +13,13 @@ import {
   withLocalOwner,
 } from "./runtime/local-host.js";
 import { sessionPresence } from "./runtime/session-presence-binding.js";
-import { lifecycleActions } from "./settings/lifecycle.js";
-import type { AnySyncConfig } from "./settings/settings-types.js";
 import { runShutdownAction, startSession } from "./sync/automatic-sync.js";
 import { registerPiSyncDebug } from "./sync/debug-tool.js";
 import { createStartupCheck } from "./sync/startup-check.js";
-import { errorMessage } from "./sync/sync-errors.js";
 import { createSyncLoaders, type SyncDependencies } from "./sync/sync-loaders.js";
 import { registerStartupTimings } from "./ui/startup-timings-entry.js";
 import { createSyncAttentionController } from "./ui/sync-attention.js";
 import { createSyncStatusPublisher } from "./ui/sync-status.js";
-import { safeTerminalText } from "./ui/terminal-text.js";
 
 type SyncSession = {
   owner: LocalOwner;

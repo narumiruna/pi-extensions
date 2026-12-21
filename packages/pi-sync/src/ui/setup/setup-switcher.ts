@@ -6,17 +6,17 @@ import {
   loadSettingsConfig,
   syncCheckConfigFingerprint,
   syncConfigReviewIdentity,
-} from "../../settings/config.js";
-import { loadOnSwitch, readLocalConfigObject } from "../../settings/settings-store.js";
-import type { AnySyncConfig } from "../../settings/settings-types.js";
-import { ownRecord } from "../../settings/settings-validation.js";
+} from "../../engine/settings/config.js";
+import { loadOnSwitch, readLocalConfigObject } from "../../engine/settings/settings-store.js";
+import type { AnySyncConfig } from "../../engine/settings/settings-types.js";
+import { ownRecord } from "../../engine/settings/settings-validation.js";
+import { errorMessage } from "../../engine/sync/sync-errors.js";
+import { safeTerminalText } from "../../engine/text.js";
 import { useSyncSetup } from "../../sync/setup-switch.js";
-import { errorMessage } from "../../sync/sync-errors.js";
 import { lifecycleDetails } from "../automatic-sync-summary.js";
 import { type RunRoute, runCancellableOperation } from "../cancellable-operation.js";
 import { dispatchManagerResult } from "../manager-result-dispatcher.js";
 import { backendStorageDescription } from "../manager-state.js";
-import { safeTerminalText } from "../terminal-text.js";
 
 async function selectSetupForSwitch(
   ctx: ExtensionCommandContext,

@@ -4,7 +4,7 @@ import { assertNoRetiredRuleJournal } from "../engine/settings/retired-ignore-re
 import type { AnySyncConfig } from "../engine/settings/settings-types.js";
 import { pendingTransactionEntries } from "../engine/snapshot/snapshot-transaction-directory.js";
 import { AutomaticStop } from "../engine/sync/automatic-policy.js";
-import { errorMessage } from "./sync-errors.js";
+import { errorMessage } from "../engine/sync/sync-errors.js";
 
 export const LOCAL_RECOVERED_NOTICE =
   "Recovered an interrupted local write. No new transfer ran; review the files before retrying.";

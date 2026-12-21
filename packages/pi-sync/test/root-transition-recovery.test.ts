@@ -4,11 +4,11 @@ import path from "node:path";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { test, vi } from "vitest";
 import { createMockContext } from "../../../test/support.js";
-import { initializeSync as startSession } from "../src/engine/sync/initialization.js";
 import {
   applySnapshotTransaction,
   recoverSnapshotTransactionsOnStartup,
-} from "../src/snapshot/snapshot-transaction.js";
+} from "../src/engine/snapshot/snapshot-transaction.js";
+import { initializeSync as startSession } from "../src/engine/sync/initialization.js";
 import { withTempHome } from "./helpers.js";
 
 async function interrupted(agentDir: string, direction: string, phase: string, missingSettings = false) {

@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
 import { test, vi } from "vitest";
-import { S3Client } from "../src/backends/s3/s3-client.js";
-import { encodeKey } from "../src/paths.js";
-import { normalizeS3Bucket, normalizeS3Endpoint, normalizeStoragePath } from "../src/settings/settings-validation.js";
+import { S3Client } from "../src/engine/backends/s3/s3-client.js";
+import { encodeKey } from "../src/engine/paths.js";
+import {
+  normalizeS3Bucket,
+  normalizeS3Endpoint,
+  normalizeStoragePath,
+} from "../src/engine/settings/settings-validation.js";
 import { s3ClientConfig, startS3TestServer } from "./s3-http-test-helpers.js";
 
 const keyCases = [

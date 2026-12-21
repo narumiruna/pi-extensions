@@ -5,8 +5,8 @@ import { type ExtensionCommandContext, initTheme, type TerminalInputHandler } fr
 import { createTuiHarness } from "@narumitw/pi-tui-kit/testing";
 import { test } from "vitest";
 import { createMockContext } from "../../../test/support.js";
-import { localConfigPath } from "../src/settings/config-file.js";
-import { history } from "../src/sync/sync-queries.js";
+import { localConfigPath } from "../src/engine/settings/config-file.js";
+import { history } from "../src/engine/sync/sync-queries.js";
 import { runCancellableOperation } from "../src/ui/cancellable-operation.js";
 import { trackOperationDialogs } from "../src/ui/operation-dialogs.js";
 import { snapshot, v3S3Settings, withTempHome } from "./helpers.js";

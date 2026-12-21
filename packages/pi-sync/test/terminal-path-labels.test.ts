@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
+import { safeTerminalText, snapshotPathLabel } from "../src/engine/text.js";
 import {
   formatApplyPreview,
   formatDiff,
   formatPublicationPreview,
   formatSnapshotOnlyDiff,
 } from "../src/ui/sync-format.js";
-import { safeTerminalText, snapshotPathLabel } from "../src/ui/terminal-text.js";
 import { snapshot } from "./helpers.js";
 
 for (const character of ["\n", "\t", "\u001b", "\u0085", "\u061c", "\u200b", "\u202e", "\u2066", "\ufeff"])

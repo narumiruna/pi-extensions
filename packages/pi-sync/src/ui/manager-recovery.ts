@@ -1,11 +1,12 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { runConfirmation } from "@narumitw/pi-tui-kit";
-import { describeLock, inspectLock } from "../state/lock.js";
-import { inspectOperationAvailability, operationCanRecover } from "../state/operation-availability.js";
-import { errorMessage } from "../sync/sync-errors.js";
+import { inspectLock } from "../engine/state/lock.js";
+import { describeLock } from "../engine/state/lock-policy.js";
+import { inspectOperationAvailability, operationCanRecover } from "../engine/state/operation-availability.js";
+import { errorMessage } from "../engine/sync/sync-errors.js";
+import { safeTerminalText } from "../engine/text.js";
 import type { RunRoute } from "./cancellable-operation.js";
 import type { ManagerDescription } from "./manager-state.js";
-import { safeTerminalText } from "./terminal-text.js";
 
 export type RecoveryDisposition = "restored" | "stay" | "close";
 

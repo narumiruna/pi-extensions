@@ -7,11 +7,11 @@ import {
   normalizeSyncInclude,
   syncIncludeSelection,
 } from "../engine/policy/include.js";
-import { loadSettingsConfig, syncCheckConfigFingerprint } from "../settings/config.js";
-import { localConfigPath } from "../settings/config-file.js";
-import { updateSyncSetup } from "../settings/settings-management.js";
-import { agentDir } from "../snapshot/session-paths.js";
-import { captureMutationOwner } from "../sync/sync-local.js";
+import { loadSettingsConfig, syncCheckConfigFingerprint } from "../engine/settings/config.js";
+import { localConfigPath } from "../engine/settings/config-file.js";
+import { updateSyncSetup } from "../engine/settings/settings-management.js";
+import { agentDir } from "../engine/snapshot/session-paths.js";
+import { captureMutationOwner } from "../engine/sync/sync-local.js";
 import { showDirectoryScope } from "./excluded-paths-ui.js";
 
 const BUILT_IN_PREFIX = "builtin:";

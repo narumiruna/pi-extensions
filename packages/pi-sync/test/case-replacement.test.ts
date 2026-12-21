@@ -5,12 +5,12 @@ import { syncBuiltinESMExports } from "node:module";
 import path from "node:path";
 import { withFileMutationQueue } from "@earendil-works/pi-coding-agent";
 import { test, vi } from "vitest";
-import { coalesceCaseReplacements } from "../src/snapshot/snapshot-case-replacement.js";
+import { coalesceCaseReplacements } from "../src/engine/snapshot/snapshot-case-replacement.js";
 import {
   applySnapshotTransaction,
   recoverPendingSnapshotTransactions,
   recoverSnapshotTransactionsOnStartup,
-} from "../src/snapshot/snapshot-transaction.js";
+} from "../src/engine/snapshot/snapshot-transaction.js";
 import { caseInsensitiveLookup, withSnapshotQueueRoot } from "./snapshot-queue-fixture.js";
 import { deferred } from "./startup-check-helpers.js";
 

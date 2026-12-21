@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterAll, beforeAll, test, vi } from "vitest";
-import { S3Client } from "../src/backends/s3/s3-client.js";
+import { S3Client } from "../src/engine/backends/s3/s3-client.js";
 import { s3ClientConfig, startS3TestServer, trustS3TestCertificate } from "./s3-http-test-helpers.js";
 
 const snapshot = Buffer.from("private-snapshot-content");

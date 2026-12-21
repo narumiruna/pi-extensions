@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import { SyncBackendPublicationOutcomeUnknownError } from "../src/backends/sync-backend.js";
+import { SyncBackendPublicationOutcomeUnknownError } from "../src/engine/backends/sync-backend.js";
 import { registerSyncBackendContractSuite } from "./backend-contract-suite.js";
 import { snapshot } from "./helpers.js";
 import { MemorySyncBackend } from "./memory-sync-backend.js";

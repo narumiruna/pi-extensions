@@ -4,13 +4,13 @@ import path from "node:path";
 import { gunzipSync } from "node:zlib";
 import { test, vi } from "vitest";
 import { createMockContext } from "../../../test/support.js";
+import { readStateForConfig, statePathForConfig } from "../src/engine/state/sync-state-store.js";
 import {
   DirectionalDestinationConflict,
   DirectionalReviewChangedError,
   needsDirectionalForce,
 } from "../src/engine/sync/directional-conflict.js";
 import { pull, push } from "../src/engine/sync/sync-operations.js";
-import { readStateForConfig, statePathForConfig } from "../src/state/sync-state-store.js";
 import { snapshot, withTempHome } from "./helpers.js";
 import { createMergeFixture, mergeOptions } from "./merged-sync-fixture.js";
 

@@ -10,8 +10,8 @@ import {
   SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import { test } from "vitest";
-import { lifecycleActions } from "../src/settings/lifecycle.js";
-import { validateSettingsDocument } from "../src/settings/settings-validation.js";
+import { lifecycleActions } from "../src/engine/settings/lifecycle.js";
+import { validateSettingsDocument } from "../src/engine/settings/settings-validation.js";
 import { SHUTDOWN_LABELS, STARTUP_LABELS } from "../src/ui/sync-behavior.js";
 import { v3S3Settings } from "./data-fixtures.js";
 

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import { test } from "vitest";
-import { loadConfigForCheck, syncCheckConfigFingerprint } from "../src/settings/config.js";
-import { legacyLocalConfigPath, localConfigPath } from "../src/settings/config-file.js";
+import { loadConfigForCheck, syncCheckConfigFingerprint } from "../src/engine/settings/config.js";
+import { legacyLocalConfigPath, localConfigPath } from "../src/engine/settings/config-file.js";
 import { v3S3Settings, withTempHome } from "./helpers.js";
 
 test("background settings reads never create or migrate a settings file", async () => {

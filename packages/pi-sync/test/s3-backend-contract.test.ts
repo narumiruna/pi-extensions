@@ -1,5 +1,5 @@
-import type { LatestPointer } from "../src/backends/backend-types.js";
-import type { SyncConfig } from "../src/settings/settings-types.js";
+import type { LatestPointer } from "../src/engine/backends/backend-types.js";
+import type { SyncConfig } from "../src/engine/settings/settings-types.js";
 import { registerSyncBackendContractSuite } from "./backend-contract-suite.js";
 import { createSyncBackend } from "./backend-factory-eager.js";
 import { S3ProbeHarness } from "./s3-probe-harness.js";

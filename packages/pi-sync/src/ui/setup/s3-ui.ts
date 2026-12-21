@@ -1,9 +1,13 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { refreshTargetCompletions } from "../../commands/setup-completions.js";
-import { addSyncSetup, saveNewV3Settings, updateSyncSetup } from "../../settings/settings-management.js";
-import type { PartialConfig } from "../../settings/settings-types.js";
-import { normalizeS3Bucket, normalizeS3Endpoint, normalizeStoragePath } from "../../settings/settings-validation.js";
-import { safeTerminalText } from "../terminal-text.js";
+import { addSyncSetup, saveNewV3Settings, updateSyncSetup } from "../../engine/settings/settings-management.js";
+import type { PartialConfig } from "../../engine/settings/settings-types.js";
+import {
+  normalizeS3Bucket,
+  normalizeS3Endpoint,
+  normalizeStoragePath,
+} from "../../engine/settings/settings-validation.js";
+import { safeTerminalText } from "../../engine/text.js";
 import { chooseS3Credentials } from "./s3-credentials-ui.js";
 import {
   chooseAdditionalRemoteLocation,

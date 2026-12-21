@@ -1,4 +1,4 @@
-import type { AgentCandidate, AgentUnit } from "../src/sync/agent-candidate.js";
+import type { AgentCandidate, AgentUnit } from "../src/engine/sync/agent-candidate.js";
 
 /** Synthetic oracles only: these choices are not measured model responses. */
 export interface AgentQualityFixture {

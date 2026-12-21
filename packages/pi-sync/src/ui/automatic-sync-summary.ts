@@ -1,5 +1,10 @@
-import { lifecycleActions } from "../settings/lifecycle.js";
-import type { AnySyncConfig, ShutdownAction, StartupAction, SyncPolicySettings } from "../settings/settings-types.js";
+import { lifecycleActions } from "../engine/settings/lifecycle.js";
+import type {
+  AnySyncConfig,
+  ShutdownAction,
+  StartupAction,
+  SyncPolicySettings,
+} from "../engine/settings/settings-types.js";
 import { SHUTDOWN_LABELS, STARTUP_LABELS } from "./sync-behavior.js";
 
 export function lifecycleSummary(config: AnySyncConfig | SyncPolicySettings) {

@@ -8,11 +8,14 @@ import { createRpcHarness, createTuiHarness } from "@narumitw/pi-tui-kit/testing
 import { test } from "vitest";
 import { createMockContext } from "../../../test/support.js";
 import type { CommandOptions } from "../src/commands/command-types.js";
-import { loadConfig } from "../src/settings/config.js";
-import { localConfigPath } from "../src/settings/config-file.js";
-import { isLockGuardHeld, unlock } from "../src/state/lock.js";
-import { classifyOperationAvailability, inspectOperationAvailability } from "../src/state/operation-availability.js";
-import { ensureStateDir, lockPath, statePathForConfig } from "../src/state/sync-state-store.js";
+import { loadConfig } from "../src/engine/settings/config.js";
+import { localConfigPath } from "../src/engine/settings/config-file.js";
+import { isLockGuardHeld, unlock } from "../src/engine/state/lock.js";
+import {
+  classifyOperationAvailability,
+  inspectOperationAvailability,
+} from "../src/engine/state/operation-availability.js";
+import { ensureStateDir, lockPath, statePathForConfig } from "../src/engine/state/sync-state-store.js";
 import { describeManagerState } from "../src/ui/manager-state.js";
 import { showSyncManager } from "../src/ui/manager-ui.js";
 import { v3S3Settings, withTempHome } from "./helpers.js";

@@ -2,15 +2,15 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import { test } from "vitest";
-import type { LatestPointer } from "../src/backends/backend-types.js";
-import { S3SyncBackend, snapshotKey } from "../src/backends/s3/s3-backend.js";
+import type { LatestPointer } from "../src/engine/backends/backend-types.js";
+import { S3SyncBackend, snapshotKey } from "../src/engine/backends/s3/s3-backend.js";
 import {
   expectedRemoteHead,
   SyncBackendConflictError,
   SyncBackendPublicationOutcomeUnknownError,
-} from "../src/backends/sync-backend.js";
-import type { SyncConfig } from "../src/settings/settings-types.js";
-import type { Snapshot } from "../src/snapshot/snapshot-types.js";
+} from "../src/engine/backends/sync-backend.js";
+import type { SyncConfig } from "../src/engine/settings/settings-types.js";
+import type { Snapshot } from "../src/engine/snapshot/snapshot-types.js";
 import { createSyncBackend } from "./backend-factory-eager.js";
 import { snapshot } from "./helpers.js";
 import { s3ClientConfig, startS3TestServer } from "./s3-http-test-helpers.js";

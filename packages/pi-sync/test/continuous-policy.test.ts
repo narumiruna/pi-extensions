@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import { S3HttpError } from "../src/backends/s3/s3-client.js";
-import { SyncBackendConflictError } from "../src/backends/sync-backend.js";
-import { WebDavHttpError } from "../src/backends/webdav/webdav-client.js";
-import { ContinuousError, continuousFailure, retryAfter } from "../src/sync/continuous-errors.js";
+import { S3HttpError } from "../src/engine/backends/s3/s3-client.js";
+import { SyncBackendConflictError } from "../src/engine/backends/sync-backend.js";
+import { WebDavHttpError } from "../src/engine/backends/webdav/webdav-client.js";
+import {
+  TransferError as ContinuousError,
+  transferFailure as continuousFailure,
+  retryAfter,
+} from "../src/engine/transfer-errors.js";
 
 for (const [error, kind, retry] of [
   [new S3HttpError("secret", 503), "transient", true],

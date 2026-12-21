@@ -13,13 +13,20 @@ import {
   mergeRemoteSessionFiles,
   snapshotIncludesSessions,
   snapshotWithoutSessions,
-} from "../src/snapshot/snapshot.js";
-import { applySnapshot, preflightSnapshotApply, preflightSnapshotMutations } from "../src/snapshot/snapshot-apply.js";
-import { decodeSnapshot, encodeSnapshot } from "../src/snapshot/snapshot-codec.js";
-import { applySnapshotTransaction, recoverPendingSnapshotTransactions } from "../src/snapshot/snapshot-transaction.js";
-import { transactionRoot } from "../src/snapshot/snapshot-transaction-directory.js";
-import { preflightMergedTargets } from "../src/sync/merge-apply.js";
-import { readSnapshotForHead } from "../src/sync/remote-snapshot.js";
+} from "../src/engine/snapshot/snapshot.js";
+import {
+  applySnapshot,
+  preflightSnapshotApply,
+  preflightSnapshotMutations,
+} from "../src/engine/snapshot/snapshot-apply.js";
+import { decodeSnapshot, encodeSnapshot } from "../src/engine/snapshot/snapshot-codec.js";
+import {
+  applySnapshotTransaction,
+  recoverPendingSnapshotTransactions,
+} from "../src/engine/snapshot/snapshot-transaction.js";
+import { transactionRoot } from "../src/engine/snapshot/snapshot-transaction-directory.js";
+import { preflightMergedTargets } from "../src/engine/sync/merge-apply.js";
+import { readSnapshotForHead } from "../src/engine/sync/remote-snapshot.js";
 import { snapshot, withTempHome } from "./helpers.js";
 import { MemorySyncBackend } from "./memory-sync-backend.js";
 

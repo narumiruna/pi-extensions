@@ -7,11 +7,11 @@ import {
   syncCheckConfigFingerprint,
   syncConfigReviewFingerprint,
   syncConfigReviewIdentity,
-} from "../src/settings/config.js";
-import { localConfigPath } from "../src/settings/config-file.js";
-import { updateLocalConfig } from "../src/settings/settings-store.js";
-import { validateSettingsDocument } from "../src/settings/settings-validation.js";
-import { startupTransferEnabled } from "../src/sync/agent-policy.js";
+} from "../src/engine/settings/config.js";
+import { localConfigPath } from "../src/engine/settings/config-file.js";
+import { updateLocalConfig } from "../src/engine/settings/settings-store.js";
+import { validateSettingsDocument } from "../src/engine/settings/settings-validation.js";
+import { startupTransferEnabled } from "../src/engine/sync/automatic-policy.js";
 import { v3S3Settings, withTempHome } from "./helpers.js";
 
 for (const field of ["agentMode", "continuous"] as const) {

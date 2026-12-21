@@ -5,10 +5,10 @@ import {
   applyAgentCandidate,
   buildAgentEvidence,
   parseAgentCandidate,
-} from "../src/sync/agent-candidate.js";
-import { runAgentResolver } from "../src/sync/agent-runner.js";
-import { planFileMerge } from "../src/sync/file-merge-planner.js";
-import { fileHashMap } from "../src/sync/sync-state.js";
+} from "../src/engine/sync/agent-candidate.js";
+import { runAgentResolver } from "../src/engine/sync/agent-runner.js";
+import { planFileMerge } from "../src/engine/sync/file-merge-planner.js";
+import { fileHashMap } from "../src/engine/sync/sync-state.js";
 import { type AgentQualityFixture, agentQualityCorpus } from "./agent-quality-corpus.js";
 import { agentContext } from "./agent-test-helpers.js";
 import { snapshot } from "./helpers.js";

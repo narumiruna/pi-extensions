@@ -3,11 +3,11 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { test, vi } from "vitest";
 import { mergeSync } from "../src/engine/merge/merged-sync.js";
+import { readMergeJournal } from "../src/engine/recovery/merge-journal.js";
 import { captureStartupReviewLock, readLock, reviewOutsideLock, withLock } from "../src/engine/state/lock.js";
 import { lockPath, readStateForConfig } from "../src/engine/state/sync-state-store.js";
 import { withManualTransferLock } from "../src/engine/sync/transfer-lock.js";
 import { rollback } from "../src/engine/transfer/sync-rollback.js";
-import { readMergeJournal } from "../src/sync/merge-journal.js";
 import { withTempHome } from "./helpers.js";
 import { createMergeFixture, mergeOptions } from "./merged-sync-fixture.js";
 

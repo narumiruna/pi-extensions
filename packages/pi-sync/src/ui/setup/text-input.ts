@@ -1,7 +1,7 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { normalizeS3Bucket, requiredString } from "../../settings/settings-validation.js";
-import { errorMessage } from "../../sync/sync-errors.js";
-import { safeTerminalText } from "../terminal-text.js";
+import { normalizeS3Bucket, requiredString } from "../../engine/settings/settings-validation.js";
+import { errorMessage } from "../../engine/sync/sync-errors.js";
+import { safeTerminalText } from "../../engine/text.js";
 
 export type ValidateInput = (value: string) => string | Promise<string>;
 

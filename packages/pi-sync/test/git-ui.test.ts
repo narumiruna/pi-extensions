@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { test } from "vitest";
-import { loadConfig, loadPartialConfig } from "../src/settings/config.js";
-import { localConfigPath } from "../src/settings/config-file.js";
-import { readLocalConfigObject, updateLocalConfig } from "../src/settings/settings-store.js";
+import { loadConfig, loadPartialConfig } from "../src/engine/settings/config.js";
+import { localConfigPath } from "../src/engine/settings/config-file.js";
+import { readLocalConfigObject, updateLocalConfig } from "../src/engine/settings/settings-store.js";
 import { showAddGitStorageProfile, showAddGitTarget, showEditGitTarget, showGitSetup } from "../src/ui/setup/git-ui.js";
 import { showStorageConnections } from "../src/ui/storage-connections-ui.js";
 import { v3S3Settings, withTempHome } from "./helpers.js";

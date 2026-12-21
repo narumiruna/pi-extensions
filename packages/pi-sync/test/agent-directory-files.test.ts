@@ -10,11 +10,14 @@ import {
   mergeRemoteSessionFiles,
   snapshotIncludesSessions,
   snapshotWithoutSessions,
-} from "../src/snapshot/snapshot.js";
-import { applySnapshot } from "../src/snapshot/snapshot-apply.js";
-import { assertUnexcludedTargets } from "../src/snapshot/snapshot-exclude-safety.js";
-import { applySnapshotTransaction, recoverPendingSnapshotTransactions } from "../src/snapshot/snapshot-transaction.js";
-import { transactionRoot } from "../src/snapshot/snapshot-transaction-directory.js";
+} from "../src/engine/snapshot/snapshot.js";
+import { applySnapshot } from "../src/engine/snapshot/snapshot-apply.js";
+import { assertUnexcludedTargets } from "../src/engine/snapshot/snapshot-exclude-safety.js";
+import {
+  applySnapshotTransaction,
+  recoverPendingSnapshotTransactions,
+} from "../src/engine/snapshot/snapshot-transaction.js";
+import { transactionRoot } from "../src/engine/snapshot/snapshot-transaction-directory.js";
 import { snapshot, withTempHome } from "./helpers.js";
 
 const directory: { scope: "agent-directory"; include: string[] } = { scope: "agent-directory", include: [] };

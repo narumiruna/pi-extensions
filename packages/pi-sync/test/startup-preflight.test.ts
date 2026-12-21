@@ -4,8 +4,8 @@ import path from "node:path";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { test, vi } from "vitest";
 import { createMockContext } from "../../../test/support.js";
+import { pendingTransactionEntries, transactionRoot } from "../src/engine/snapshot/snapshot-transaction-directory.js";
 import { initializeSync as startSession } from "../src/engine/sync/initialization.js";
-import { pendingTransactionEntries, transactionRoot } from "../src/snapshot/snapshot-transaction-directory.js";
 import { withTempHome } from "./helpers.js";
 import { deferred } from "./startup-check-helpers.js";
 

@@ -56,7 +56,6 @@ const forbiddenEagerInputs = [
   "src/ui/conflict-review.ts",
   "src/ui/query-reports.ts",
   "src/engine/sync/sync-operations.ts",
-  "src/state/sync-state-store.ts",
   "src/sync/debug-tool-execution.ts",
   "src/sync/setup-switch.ts",
   "src/sync/sync-operations.ts",

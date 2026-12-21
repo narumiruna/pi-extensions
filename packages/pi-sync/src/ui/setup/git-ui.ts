@@ -1,14 +1,14 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { normalizeGitBranch, normalizeGitDirectory, normalizeGitRemote } from "../../backends/git/git-config.js";
+import { normalizeGitBranch, normalizeGitDirectory, normalizeGitRemote } from "../../engine/backends/git/git-config.js";
 import {
   addStorageConnection,
   addSyncSetup,
   saveNewV3Settings,
   updateStorageConnection,
   updateSyncSetup,
-} from "../../settings/settings-management.js";
-import type { PartialConfig } from "../../settings/settings-types.js";
-import { safeTerminalText } from "../terminal-text.js";
+} from "../../engine/settings/settings-management.js";
+import type { PartialConfig } from "../../engine/settings/settings-types.js";
+import { safeTerminalText } from "../../engine/text.js";
 import { promptAvailableSetupStorage } from "./setup-location-ui.js";
 import { chooseSetupPolicy, finishSetup, promptResourceName, readSetupConnection } from "./setup-prompts.js";
 import { saveReviewedDraft } from "./setup-review.js";

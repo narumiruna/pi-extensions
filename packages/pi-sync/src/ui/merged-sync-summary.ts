@@ -1,10 +1,10 @@
 import { truncateToWidth } from "@earendil-works/pi-tui";
-import type { PublicationCapability } from "../backends/sync-backend.js";
+import type { PublicationCapability } from "../engine/backends/sync-backend.js";
 import type { MergeReview } from "../engine/host.js";
-import type { Snapshot } from "../snapshot/snapshot-types.js";
-import type { FileMergeDecision } from "../sync/file-merge-planner.js";
-import { safeTerminalText, snapshotPathLabel } from "./terminal-text.js";
-import { transferChanges as changes, type TransferChange as FileChange } from "./transfer-changes.js";
+import type { Snapshot } from "../engine/snapshot/snapshot-types.js";
+import type { FileMergeDecision } from "../engine/sync/file-merge-planner.js";
+import { transferChanges as changes, type TransferChange as FileChange } from "../engine/sync/transfer-changes.js";
+import { safeTerminalText, snapshotPathLabel } from "../engine/text.js";
 
 export interface MergedSyncSummaryInput {
   setupName: string;

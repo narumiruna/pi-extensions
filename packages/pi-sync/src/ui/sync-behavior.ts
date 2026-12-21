@@ -1,4 +1,4 @@
-import type { ShutdownAction, StartupAction } from "../settings/settings-types.js";
+import type { ShutdownAction, StartupAction } from "../engine/settings/settings-types.js";
 
 export const STARTUP_LABELS: Record<StartupAction, string> = {
   off: "Off",

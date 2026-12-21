@@ -3,8 +3,8 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { test } from "vitest";
 import { configureEngineHost, engineHost } from "../src/engine/host.js";
-import { createSnapshot } from "../src/snapshot/snapshot.js";
-import { applySnapshot } from "../src/snapshot/snapshot-apply.js";
+import { createSnapshot } from "../src/engine/snapshot/snapshot.js";
+import { applySnapshot } from "../src/engine/snapshot/snapshot-apply.js";
 import { snapshot, withTempHome } from "./helpers.js";
 
 const scope = { scope: "agent-directory" as const };

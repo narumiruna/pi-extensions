@@ -1,15 +1,15 @@
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import { vi } from "vitest";
+import { loadConfig } from "../src/engine/settings/config.js";
+import { localConfigPath } from "../src/engine/settings/config-file.js";
+import type { PiSyncSettingsV3 } from "../src/engine/settings/settings-types.js";
+import { createSnapshot } from "../src/engine/snapshot/snapshot.js";
+import { stageMergeBaseline } from "../src/engine/state/merge-baseline-store.js";
+import { readStateForConfig } from "../src/engine/state/sync-state-store.js";
+import type { ContinuousClock } from "../src/engine/sync/continuous-sync.js";
 import { inspectSync } from "../src/engine/sync/sync-inspection.js";
-import { loadConfig } from "../src/settings/config.js";
-import { localConfigPath } from "../src/settings/config-file.js";
-import type { PiSyncSettingsV3 } from "../src/settings/settings-types.js";
-import { createSnapshot } from "../src/snapshot/snapshot.js";
-import { stageMergeBaseline } from "../src/state/merge-baseline-store.js";
-import { readStateForConfig } from "../src/state/sync-state-store.js";
-import type { ContinuousClock } from "../src/sync/continuous-sync.js";
-import { syncBoth } from "../src/sync/sync-mutations.js";
+import { syncBoth } from "../src/engine/sync/sync-mutations.js";
 import {
   createEngineTestLoaders as createSyncLoaders,
   type EngineTestDependencies as SyncDependencies,

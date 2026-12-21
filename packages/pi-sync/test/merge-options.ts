@@ -1,5 +1,5 @@
 import type { CommandOptions } from "../src/commands/command-types.js";
-import { loadConfig, syncCheckConfigFingerprint } from "../src/settings/config.js";
+import { loadConfig, syncCheckConfigFingerprint } from "../src/engine/settings/config.js";
 
 export async function shutdownPushOptions(): Promise<CommandOptions> {
   return { ...(await startupSyncOptions()), automaticAction: "shutdown-push" };

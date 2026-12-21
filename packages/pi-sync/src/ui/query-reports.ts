@@ -1,7 +1,7 @@
 import type { PublicationCapability } from "../engine/backends/sync-backend.js";
 import type { QueryReports, QueryScope } from "../engine/host.js";
 import { formatDifference, formatSelection } from "../engine/sync/decision-text.js";
-import { safeTerminalText } from "./terminal-text.js";
+import { safeTerminalText } from "../engine/text.js";
 
 function contentLines(config: QueryScope) {
   return [

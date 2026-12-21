@@ -6,9 +6,9 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { test, vi } from "vitest";
 import { createMockContext } from "../../../test/support.js";
 import { configureEngineHost, engineHost } from "../src/engine/host.js";
-import { applySnapshot, preflightSnapshotMutations } from "../src/snapshot/snapshot-apply.js";
-import { applyMergedSnapshot } from "../src/sync/merge-apply.js";
-import { captureMutationOwner } from "../src/sync/sync-local.js";
+import { applySnapshot, preflightSnapshotMutations } from "../src/engine/snapshot/snapshot-apply.js";
+import { applyMergedSnapshot } from "../src/engine/sync/merge-apply.js";
+import { captureMutationOwner } from "../src/engine/sync/sync-local.js";
 import { snapshot, withTempHome } from "./helpers.js";
 
 type Boundary = "lstat" | "mkdir" | "fsync";

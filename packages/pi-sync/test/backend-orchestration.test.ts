@@ -4,8 +4,13 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { test, vi } from "vitest";
 import { createMockContext } from "../../../test/support.js";
-import { expectedRemoteHead } from "../src/backends/sync-backend.js";
 import type { CommandOptions } from "../src/commands/command-types.js";
+import { expectedRemoteHead } from "../src/engine/backends/sync-backend.js";
+import { loadConfig } from "../src/engine/settings/config.js";
+import { localConfigPath } from "../src/engine/settings/config-file.js";
+import type { SyncConfig } from "../src/engine/settings/settings-types.js";
+import type { Snapshot } from "../src/engine/snapshot/snapshot-types.js";
+import { readStateForConfig, statePathForConfig } from "../src/engine/state/sync-state-store.js";
 import {
   diff,
   doctor,
@@ -18,11 +23,6 @@ import {
   status,
   syncBoth,
 } from "../src/engine/sync/sync-operations.js";
-import { loadConfig } from "../src/settings/config.js";
-import { localConfigPath } from "../src/settings/config-file.js";
-import type { SyncConfig } from "../src/settings/settings-types.js";
-import type { Snapshot } from "../src/snapshot/snapshot-types.js";
-import { readStateForConfig, statePathForConfig } from "../src/state/sync-state-store.js";
 import { v3S3Settings as requiredConfig, snapshot, withTempHome } from "./helpers.js";
 import { MemorySyncBackend } from "./memory-sync-backend.js";
 

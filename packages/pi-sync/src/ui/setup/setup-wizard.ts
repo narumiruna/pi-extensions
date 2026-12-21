@@ -1,7 +1,7 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { refreshTargetCompletions } from "../../commands/setup-completions.js";
-import { localConfigPath } from "../../settings/config-file.js";
-import { safeTerminalText } from "../terminal-text.js";
+import { localConfigPath } from "../../engine/settings/config-file.js";
+import { safeTerminalText } from "../../engine/text.js";
 import { showGitSetup } from "./git-ui.js";
 import { showS3Setup } from "./s3-ui.js";
 import { promptInitialSetupName } from "./setup-name-ui.js";

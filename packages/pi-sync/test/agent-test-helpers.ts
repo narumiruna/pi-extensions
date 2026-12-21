@@ -7,7 +7,7 @@ import {
 } from "@earendil-works/pi-ai";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { createMockContext } from "../../../test/support.js";
-import type { AgentUnit } from "../src/sync/agent-candidate.js";
+import type { AgentUnit } from "../src/engine/sync/agent-candidate.js";
 
 export const agentTestModel: Model<Api> = {
   id: "sync-test",

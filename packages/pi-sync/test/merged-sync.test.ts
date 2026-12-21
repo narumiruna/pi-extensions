@@ -4,31 +4,31 @@ import path from "node:path";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { test, vi } from "vitest";
 import { createMockContext } from "../../../test/support.js";
-import { S3SyncBackend } from "../src/backends/s3/s3-backend.js";
+import { S3SyncBackend } from "../src/engine/backends/s3/s3-backend.js";
 import {
   type ExpectedRemoteHead,
   type PublishSnapshotOptions,
   SyncBackendConflictError,
-} from "../src/backends/sync-backend.js";
-import { localConfigPath } from "../src/settings/config-file.js";
-import { createSnapshot, regenerateSnapshotIdentity } from "../src/snapshot/snapshot.js";
-import type { Snapshot } from "../src/snapshot/snapshot-types.js";
-import { readMergeAncestor, stageMergeBaseline } from "../src/state/merge-baseline-store.js";
-import {
-  readStateForConfig,
-  statePathForConfig,
-  syncStateFingerprint,
-  writeStateForConfig,
-} from "../src/state/sync-state-store.js";
+} from "../src/engine/backends/sync-backend.js";
 import {
   mergeJournalIdentity,
   mergeJournalPath,
   readMergeJournal,
   writeMergeJournal,
-} from "../src/sync/merge-journal.js";
-import { SyncDecisionRequiredError } from "../src/sync/sync-errors.js";
-import { push, rollback, syncBoth } from "../src/sync/sync-mutations.js";
-import { fileHashMap } from "../src/sync/sync-state.js";
+} from "../src/engine/recovery/merge-journal.js";
+import { localConfigPath } from "../src/engine/settings/config-file.js";
+import { createSnapshot, regenerateSnapshotIdentity } from "../src/engine/snapshot/snapshot.js";
+import type { Snapshot } from "../src/engine/snapshot/snapshot-types.js";
+import { readMergeAncestor, stageMergeBaseline } from "../src/engine/state/merge-baseline-store.js";
+import {
+  readStateForConfig,
+  statePathForConfig,
+  syncStateFingerprint,
+  writeStateForConfig,
+} from "../src/engine/state/sync-state-store.js";
+import { SyncDecisionRequiredError } from "../src/engine/sync/sync-errors.js";
+import { push, rollback, syncBoth } from "../src/engine/sync/sync-mutations.js";
+import { fileHashMap } from "../src/engine/sync/sync-state.js";
 import { snapshot, v3S3Settings, withTempHome } from "./helpers.js";
 import { MemorySyncBackend } from "./memory-sync-backend.js";
 import { startupSyncOptions } from "./merge-options.js";
@@ -1004,7 +1004,7 @@ test("Pi exact-path mutation queues serialize apply behind a newer writer", asyn
     const before = snapshot([{ path: "AGENTS.md", content: Buffer.from("before") }]);
     const after = snapshot([{ path: "AGENTS.md", content: Buffer.from("approved") }]);
     const { withFileMutationQueue } = await import("@earendil-works/pi-coding-agent");
-    const { applyMergedSnapshot } = await import("../src/sync/merge-apply.js");
+    const { applyMergedSnapshot } = await import("../src/engine/sync/merge-apply.js");
     const { deferred } = await import("./startup-check-helpers.js");
     const held = deferred();
     const release = deferred();
@@ -1027,7 +1027,7 @@ test("Pi exact-path mutation queues serialize apply behind a newer writer", asyn
 test("literal prototype-named paths retain explicit missing-file semantics", async () =>
   withTempHome(async (agentDir) => {
     await fs.mkdir(agentDir, { recursive: true });
-    const { applyMergedSnapshot } = await import("../src/sync/merge-apply.js");
+    const { applyMergedSnapshot } = await import("../src/engine/sync/merge-apply.js");
     const before = snapshot([]);
     const after = snapshot([{ path: "constructor", content: Buffer.from("literal file") }]);
     await applyMergedSnapshot(before, after, new Set(), { include: ["constructor"] }, async () => {});

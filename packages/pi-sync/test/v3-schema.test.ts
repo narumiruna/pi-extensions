@@ -3,10 +3,13 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test } from "vitest";
 import { BUILT_IN_SYNC_ROOTS, isSafeCustomIncludePath, normalizeSyncInclude } from "../src/engine/policy/include.js";
-import { loadConfig } from "../src/settings/config.js";
-import { localConfigPath } from "../src/settings/config-file.js";
-import { configuredSyncSetupNames, readLocalConfigObject } from "../src/settings/settings-store.js";
-import { effectiveSyncSetupRemoteIdentity, validateSettingsDocument } from "../src/settings/settings-validation.js";
+import { loadConfig } from "../src/engine/settings/config.js";
+import { localConfigPath } from "../src/engine/settings/config-file.js";
+import { configuredSyncSetupNames, readLocalConfigObject } from "../src/engine/settings/settings-store.js";
+import {
+  effectiveSyncSetupRemoteIdentity,
+  validateSettingsDocument,
+} from "../src/engine/settings/settings-validation.js";
 import { withTempHome } from "./helpers.js";
 
 function connection(type: "s3" | "git" | "webdav") {

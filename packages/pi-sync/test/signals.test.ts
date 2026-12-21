@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import { throwIfAborted } from "../src/sync/signals.js";
+import { throwIfAborted } from "../src/engine/sync/signals.js";
 
 for (const signal of [undefined, new AbortController().signal]) {
   test(`cancellation checkpoint accepts ${signal ? "an active signal" : "no signal"}`, () => {

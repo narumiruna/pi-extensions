@@ -5,7 +5,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { build } from "esbuild";
 import { test } from "vitest";
-import { continuousRoot } from "../src/sync/continuous-storage.js";
+import { continuousRoot } from "../src/engine/sync/continuous-storage.js";
 import { withTempHome } from "./helpers.js";
 
 for (const replacement of ["inode", "token"] as const)
@@ -18,7 +18,7 @@ for (const replacement of ["inode", "token"] as const)
       await build({
         stdin: {
           contents: `import "./packages/pi-sync/test/engine-process-host.js";
-            import { acquireContinuousLease } from "./packages/pi-sync/src/sync/continuous-lease.js";
+            import { acquireContinuousLease } from "./packages/pi-sync/src/engine/sync/continuous-lease.js";
             const lease = await acquireContinuousLease(process.argv[2]);
             if (!lease) throw Error("no lease");
             process.on("message", () => process.exit(0));

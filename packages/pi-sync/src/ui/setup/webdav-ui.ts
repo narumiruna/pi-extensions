@@ -3,17 +3,17 @@ import {
   normalizeWebDavPath,
   normalizeWebDavUrl,
   validateWebDavCredentials,
-} from "../../backends/webdav/webdav-config.js";
+} from "../../engine/backends/webdav/webdav-config.js";
 import {
   addStorageConnection,
   addSyncSetup,
   saveNewV3Settings,
   updateStorageConnection,
   updateSyncSetup,
-} from "../../settings/settings-management.js";
-import type { PartialConfig } from "../../settings/settings-types.js";
+} from "../../engine/settings/settings-management.js";
+import type { PartialConfig } from "../../engine/settings/settings-types.js";
+import { safeTerminalText as safe } from "../../engine/text.js";
 import { promptSecret } from "../secret-input.js";
-import { safeTerminalText as safe } from "../terminal-text.js";
 import { promptAvailableSetupStorage } from "./setup-location-ui.js";
 import { chooseSetupPolicy, finishSetup, promptResourceName, readSetupConnection } from "./setup-prompts.js";
 import { saveReviewedDraft } from "./setup-review.js";

@@ -104,7 +104,7 @@ async function configure(showStatus = true, debug = false) {
   );
   const { installEngineFixtureHost } = await import("../packages/pi-sync/test/engine-host.js");
   const { installLocalHost } = await import("../packages/pi-sync/src/runtime/local-host.js");
-  const { push } = await import("../packages/pi-sync/src/engine/sync/sync-operations.js");
+  const { push } = await import("../packages/pi-sync/src/engine/transfer/push.js");
   storage.options.password = "test";
   await writeFile(join(agentDir, "AGENTS.md"), "Test-owned stable content.\n");
   installEngineFixtureHost();
