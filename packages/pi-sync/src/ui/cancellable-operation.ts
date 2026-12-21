@@ -19,7 +19,10 @@ export interface DirectionalIntent {
   intent: ForegroundTransferIntent;
 }
 
-export type RunRouteIntent = DirectionalIntent | { intent: "read-diff"; fingerprint: string };
+export type RunRouteIntent =
+  | DirectionalIntent
+  | { intent: "read-diff"; fingerprint: string }
+  | { intent: "verify-publication"; fingerprint: string };
 
 export type RunRoute = (
   route: string,
@@ -39,7 +42,7 @@ interface CancellableOperationOptions {
   closeOnHardCancel?: boolean;
   cancelledMessage?: string | null;
   target?: string;
-  directional?: DirectionalIntent;
+  routeIntent?: RunRouteIntent;
   signal?: AbortSignal;
   isCurrent?: () => boolean;
 }
@@ -55,7 +58,7 @@ export async function runCancellableOperation(
     ctx,
     message,
     (signal, onCommit, onDialog) =>
-      runRoute(route, signal, onCommit, options.target, onDialog, undefined, options.directional),
+      runRoute(route, signal, onCommit, options.target, onDialog, undefined, options.routeIntent),
     options,
   );
   return result.kind === "completed" ? (result.value ?? { kind: "failed" }) : result;
@@ -75,7 +78,7 @@ export async function runCancellableTask<Value>(
     onCommit?: () => void,
     onDialog?: (active: boolean) => void,
   ) => Promise<Value>,
-  options: Omit<CancellableOperationOptions, "target" | "directional"> = {},
+  options: Omit<CancellableOperationOptions, "target" | "routeIntent"> = {},
 ): Promise<CancellableTaskResult<Value>> {
   const {
     commitAware = false,

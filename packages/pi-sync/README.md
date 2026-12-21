@@ -89,7 +89,7 @@ Open **View details** for the full path lists. Escape returns to confirmation; C
 
 ### Restore sync access
 
-If an operation or its guard is active, wait and choose **Refresh operation status**. A manual transfer requests cancellation after 120 seconds of active work, excluding time spent waiting for confirmation. Shorter startup, shutdown, and backend deadlines still apply. Cancellation does not undo writes or force an unlock. Safe cleanup can take longer.
+If an operation or its guard is active, wait and choose **Refresh operation status**. A manual transfer requests cancellation after 120 seconds of active work. This includes local recovery and lock operations. Only time spent waiting for confirmation is excluded. Shorter startup, shutdown, and backend deadlines still apply. Cancellation does not undo writes or force an unlock. Safe cleanup can take longer.
 
 A new transfer can reclaim a supported lock only after acquiring the guard, confirming the owner has exited, and rechecking the lock and directory. Opening the manager does not remove locks. Older locks are eligible only for known operations that cannot publish. Unreadable or unverifiable locks require review. Lock age alone does not prove the operation stopped.
 
@@ -287,7 +287,7 @@ Pause external writers, especially tools that move or replace directories. The l
 
 Newer edits or an interrupted replacement can require manual recovery even if installation never ran. Do not assume missing content means a removal is unfinished.
 
-A pending publication record survives a restart. When that record is present, `/sync sync` checks the remote version and contents against local evidence. It can finish a verified merge but cannot submit a new publication. An older journal with no proof that publication finished can require manual recovery. If Pi Sync verifies a one-way transfer such as Push, run `/sync sync` again to review any remaining changes. If the result is uncertain, Pi Sync keeps the record and blocks new publication. Seeing the old remote version once does not rule out a late write. Preserve the evidence and review `/sync diff`; do not force a direction or downgrade to bypass recovery.
+A pending publication record survives a restart. In the manager, choose **Sync…** (**Sync now** in RPC) to check it before reviewing synced content. When that record is present, `/sync sync` checks the remote version and contents against local evidence. It can finish a verified merge but cannot submit a new publication. An older journal with no proof that publication finished can require manual recovery. If Pi Sync verifies a one-way transfer such as Push, run `/sync sync` again to review any remaining changes. If the result is uncertain, Pi Sync keeps the record and blocks new publication. Seeing the old remote version once does not rule out a late write. Preserve the evidence and review `/sync diff`; do not force a direction or downgrade to bypass recovery.
 
 Removing a local setup or connection never deletes remote data.
 

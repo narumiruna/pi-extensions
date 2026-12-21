@@ -14,6 +14,7 @@ export interface CommandOptions {
   automaticFingerprint?: string;
   startupRetry?: boolean;
   diffReviewFingerprint?: string;
+  publicationReviewFingerprint?: string;
   directionalAction?: import("../engine/commands/command-types.js").CommandOptions["directionalAction"];
   signal?: AbortSignal;
   onCommit?: () => void;

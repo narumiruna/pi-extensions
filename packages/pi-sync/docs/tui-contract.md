@@ -14,7 +14,9 @@ In TUI and RPC, keep Push, Pull, and Sync available with unrelated Pi windows op
 
 Release the operation lock while waiting for transfer confirmation. On approval, reacquire it and recheck the setup, selection, local files, baseline, remote version, session paths, pending recovery, and exact changes. Report a busy operation immediately rather than queuing approval. If the review is stale, require a fresh review. Do not replay Force.
 
-Show the operation and elapsed time when known. For an active operation or guard, offer **Refresh operation status**. Opening or refreshing the manager never reclaims a lock. Automatic reclamation requires a supported lock, acquisition of the guard, a confirmed owner exit, and matching lock and directory identities. Older locks are eligible only for known operations that cannot publish. Unverifiable records require review. Lock removal is not publication recovery: direct the user to `/sync sync` to check pending publication. That check does not resubmit the write. If Pi Sync verifies a one-way transfer such as Push, a separate sync can review remaining changes.
+Show the operation and elapsed time when known. For an active operation or guard, offer **Refresh operation status**. Opening or refreshing the manager never reclaims a lock. Automatic reclamation requires a supported lock, acquisition of the guard, a confirmed owner exit, and matching lock and directory identities. Older locks are eligible only for known operations that cannot publish. Unverifiable records require review. Lock removal is not publication recovery.
+
+For pending publication, offer **Sync…** (**Sync now** in RPC) before selection review. Like `/sync sync`, this action can finish a verified merge but cannot resubmit the write. If another window already verified it, refresh the manager instead of starting an ordinary transfer. Keep any pending selection review for the next transfer. If Pi Sync verifies a one-way transfer such as Push, a separate sync can review remaining changes.
 
 The attention widget retains its labeled muted separator and one body row: **Open /sync to review** with the setup name. It remains passive, preserves collapse state and observation classification, and exposes detailed reasons through the manager and existing notifications. Session replacement, shutdown and stale asynchronous publication retain their existing cleanup guards.
 
@@ -58,7 +60,7 @@ If a new remote snapshot has the same selected file hashes as the baseline, star
 
 Do not defer startup or skip shutdown solely because another Pi window shares the agent directory. Check required writes before publishing. If a conflicting write defers startup, retain the review observation. The first eligible `agent_settled` within the original 30-second startup budget can start one fresh attempt in the same session. Do not extend the wait or retry on window closure alone. Opening `/sync` cancels the wait. If the plan is unsafe, do not report success or ask for Force. Shutdown **Sync** does not wait for another operation, retry, or fall back to Push. If a write may have started, preserve the journal and backup and direct the user to [recovery](../skills/configure-pi-sync/references/configuration.md#waiting-skipped-transfers-and-recovery).
 
-Request cancellation after 120 seconds of active manual transfer work. Exclude time waiting for confirmation and keep shorter startup, shutdown, and backend deadlines. Do not present the deadline as a maximum lock duration. Writes may still be finishing or require recovery.
+Request cancellation after 120 seconds of active manual transfer work, including local recovery, lock release, and reacquisition. Exclude time waiting for confirmation and keep shorter startup, shutdown, and backend deadlines. Do not present the deadline as a maximum lock duration. Writes may still be finishing or require recovery.
 
 ### Debug mode verification
 

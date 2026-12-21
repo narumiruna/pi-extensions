@@ -120,7 +120,7 @@ function lockStamp(file: string) {
 export async function withLock<T>(
   command: string,
   fn: () => Promise<T>,
-  options: { reclaimStale?: boolean; review?: Review } = {},
+  options: { reclaimStale?: boolean; review?: <R>(ask: () => Promise<R>, unlocked: Review) => Promise<R> } = {},
 ): Promise<T> {
   await ensureStateDir();
   const location = lockLocation();
@@ -134,10 +134,10 @@ export async function withLock<T>(
   const review = options.review;
   if (review) {
     scope.review = (ask) =>
-      review(async () => {
+      review(ask, async (confirm) => {
         if (!scope.current?.active()) throw new Error("Pi Sync lost its operation lock.");
         await release();
-        const answer = await ask();
+        const answer = await confirm();
         if (!answer) return answer;
         location.assertLocation();
         scope.current = await acquire();
@@ -396,29 +396,36 @@ async function releaseGuard(guard: Guard) {
   }
 }
 
-function guardFilesystem(assertLocation: () => void, beforeRemoval: () => Promise<void>) {
-  const { mkdir, rmdir, rmdirSync, stat, utimes } = LOCKFILE_FS_ADAPTER;
-  function check(callback: (error: NodeJS.ErrnoException) => void) {
+function guardFilesystem(assertGuard: () => void, created: () => void, beforeRemoval: () => Promise<void>) {
+  const { mkdir, rmdirSync, stat, utimes } = LOCKFILE_FS_ADAPTER;
+  let removal: Promise<void> | undefined;
+  function check(callback: (error: NodeJS.ErrnoException) => void, action = assertGuard) {
     try {
-      assertLocation();
+      action();
       return true;
     } catch (error) {
       callback(error as NodeJS.ErrnoException);
       return false;
     }
   }
-  return {
+  const adapter = {
     ...LOCKFILE_FS_ADAPTER,
     mkdir: (file: string, callback: (error: NodeJS.ErrnoException | null) => void) => {
-      if (check(callback)) mkdir(file, callback);
+      if (!check(callback)) return;
+      mkdir(file, (error) => {
+        if (!error && !check(callback, created)) return;
+        callback(error);
+      });
     },
-    rmdir: (...args: Parameters<typeof rmdir>) => {
-      beforeRemoval().then(() => {
-        if (check(args[1])) rmdir(...args);
-      }, args[1]);
+    rmdir: (file: string, callback: (error: NodeJS.ErrnoException | null) => void) => {
+      removal = beforeRemoval().then(() => {
+        assertGuard();
+        return fs.rmdir(file);
+      });
+      removal.then(() => callback(null), callback);
     },
     rmdirSync: (...args: Parameters<typeof rmdirSync>) => {
-      assertLocation();
+      assertGuard();
       return rmdirSync(...args);
     },
     stat: (file: string, callback: (error: NodeJS.ErrnoException | null, stats?: Stats) => void) => {
@@ -428,6 +435,7 @@ function guardFilesystem(assertLocation: () => void, beforeRemoval: () => Promis
       if (check(args[3])) utimes(...args);
     },
   };
+  return { adapter, waitForProbeCleanup: () => removal?.catch(() => {}) };
 }
 
 async function acquireGuard(file: string, assertLocation: () => void): Promise<Guard> {
@@ -453,20 +461,29 @@ async function acquireGuard(file: string, assertLocation: () => void): Promise<G
     if ((current.status === "valid" && !isStaleLock(current.lock)) || guardIdentity(true) !== expired)
       throw Object.assign(new Error("Pi Sync operation guard is active."), { code: "ELOCKED" });
   };
-  const release = await lockfile.lock(file, {
-    fs: guardFilesystem(assertGuard, beforeRemoval),
-    lockfilePath: `${file}.guard`,
-    realpath: false,
-    stale: LOCK_GUARD_STALE_MS,
-    update: LOCK_GUARD_UPDATE_MS,
-    onCompromised: (error) => {
-      compromisedError = error;
-    },
-  });
-  try {
+  const created = () => {
+    assertLocation();
     identity = guardIdentity();
+  };
+  const { adapter, waitForProbeCleanup } = guardFilesystem(assertGuard, created, beforeRemoval);
+  const release = await lockfile
+    .lock(file, {
+      fs: adapter,
+      lockfilePath: guardPath,
+      realpath: false,
+      stale: LOCK_GUARD_STALE_MS,
+      update: LOCK_GUARD_UPDATE_MS,
+      onCompromised: (error) => {
+        compromisedError = error;
+      },
+    })
+    .catch(async (error) => {
+      await waitForProbeCleanup();
+      throw error;
+    });
+  try {
+    assertGuard();
   } catch (error) {
-    identity = "lost";
     await release().catch(() => {});
     throw error;
   }

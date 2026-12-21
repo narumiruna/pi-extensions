@@ -39,10 +39,6 @@ export async function withTransfer<T>(
   };
   return withStateDirectoryAccess(async () => {
     writable();
-    if (!options.auto && (await recoverLocalTransactions(owned, signal))) {
-      if (!signal.aborted) ctx.ui.notify(LOCAL_RECOVERED_NOTICE, "warning");
-      return "cancelled";
-    }
     const locked = async (signal: AbortSignal) => {
       signal.throwIfAborted();
       writable();
@@ -90,8 +86,17 @@ export async function withTransfer<T>(
     };
     if (options.auto) return withLock(kind, () => locked(signal));
     const { withManualTransferLock } = await import("../engine/sync/transfer-lock.js");
-    return withManualTransferLock(owned, kind, options, locked);
+    return withManualTransferLock(owned, kind, options, locked, (signal) => prepareTransfer(owned, signal, validate));
   });
+}
+
+async function prepareTransfer(owned: EngineContext, signal: AbortSignal, validate: () => void) {
+  const recovered = await recoverLocalTransactions(owned, signal);
+  validate();
+  signal.throwIfAborted();
+  if (!recovered) return true;
+  owned.ui.notify(LOCAL_RECOVERED_NOTICE, "warning");
+  return false;
 }
 
 export const push = (ctx: ExtensionContext, options: CommandOptions) =>
@@ -138,14 +143,10 @@ export async function history(ctx: ExtensionContext, options: CommandOptions) {
   const [operations, owned] = await Promise.all([engine(), engineContext(ctx, options.reload)]);
   const validate = captureMutationOwner(owned, options.signal);
   validate();
-  const beforeWrite = async () => {
+  const beforeWrite = async (signal: AbortSignal) => {
     validate();
     engineHost().validateWrite?.();
-    const signal = options.signal ?? new AbortController().signal;
-    if (!(await recoverLocalTransactions(owned, signal))) return true;
-    validate();
-    ctx.ui.notify(LOCAL_RECOVERED_NOTICE, "warning");
-    return false;
+    return prepareTransfer(owned, signal, validate);
   };
   await withStateDirectoryAccess(() =>
     operations.history(

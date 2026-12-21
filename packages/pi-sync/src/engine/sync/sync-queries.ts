@@ -306,7 +306,7 @@ export async function history(
   options: CommandOptions,
   factory: SyncBackendFactory = createSyncBackend,
   validateJob?: () => void,
-  beforeWrite?: () => Promise<boolean>,
+  beforeWrite?: (signal: AbortSignal) => Promise<boolean>,
 ) {
   const { signal } = options;
   const validateSession = captureMutationOwner(ctx, signal);
@@ -411,7 +411,7 @@ export async function history(
       if (syncCheckConfigFingerprint(current) !== fingerprint)
         throw new Error("The sync setup settings changed. Reopen History before repairing it.");
     };
-    if (beforeWrite && !(await beforeWrite())) return;
+    if (beforeWrite && !(await beforeWrite(signal ?? new AbortController().signal))) return;
     const repaired = await withLock("history repair", async () => {
       const { requireNoPendingPublication } = await import("./publication-recovery.js");
       await requireNoPendingPublication(config);
@@ -432,13 +432,19 @@ export async function history(
     return;
   }
   const snapshot = snapshots[labels.indexOf(selected)];
-  if (!snapshot || (beforeWrite && !(await beforeWrite()))) return;
+  if (!snapshot) return;
   const { withManualTransferLock } = await import("./transfer-lock.js");
-  await withManualTransferLock(ctx, "rollback", options, (signal) => {
-    validateOwner();
-    return rollback(ctx, { ...options, signal, args: [snapshot.snapshotRef], yes: false }, factory, {
-      backendIdentity: backend.identity,
-      setup: config.setupName,
-    });
-  });
+  await withManualTransferLock(
+    ctx,
+    "rollback",
+    options,
+    (signal) => {
+      validateOwner();
+      return rollback(ctx, { ...options, signal, args: [snapshot.snapshotRef], yes: false }, factory, {
+        backendIdentity: backend.identity,
+        setup: config.setupName,
+      });
+    },
+    beforeWrite,
+  );
 }

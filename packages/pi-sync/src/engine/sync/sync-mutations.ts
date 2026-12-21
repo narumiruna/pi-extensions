@@ -856,7 +856,13 @@ export async function syncBoth(
   const config = await loadConfig(options.setup);
   throwIfAborted(options.signal);
   options.background?.validate(config);
-  if (await hasPendingPublication(config)) {
+  const pendingPublication = await hasPendingPublication(config);
+  if (
+    options.publicationReviewFingerprint !== undefined &&
+    (!pendingPublication || options.publicationReviewFingerprint !== syncCheckConfigFingerprint(config))
+  )
+    throw new Error("Publication evidence changed; reopen the manager to review the current setup.");
+  if (pendingPublication) {
     if (options.auto || options.agentRetryRefusal || options.recoveryOnly) throw new Error(PENDING_PUBLICATION);
     const backend = await factory(config);
     validateMutation();

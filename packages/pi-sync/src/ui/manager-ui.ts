@@ -78,7 +78,7 @@ export async function showSyncManager(
           cancelAcrossDialogs: intent === "review-force",
           cancelledMessage: direction === "push" ? "Push cancellation requested." : "Pull cancellation requested.",
           target: review.setupName,
-          directional: { fingerprint: review.fingerprint, intent },
+          routeIntent: { fingerprint: review.fingerprint, intent },
           signal,
           isCurrent,
         },
@@ -111,7 +111,9 @@ export async function showSyncManager(
   };
   const menuItems = (manager: State["manager"]) => {
     const attentionItems = attentionMainMenuItems(manager);
-    const managerItems = manager.actions.map((label) => blockedSyncMenuItem(label, manager) ?? syncMainMenuItem(label));
+    const managerItems = manager.actions.map(
+      (label) => blockedSyncMenuItem(label, manager) ?? syncMainMenuItem(label, manager.publicationRecovery),
+    );
     const operationFirst = manager.operation !== undefined && manager.operation.kind !== "free";
     return operationFirst ? [...managerItems, ...attentionItems] : [...attentionItems, ...managerItems];
   };
@@ -186,15 +188,18 @@ export async function showSyncManager(
         return { kind: disposition };
       },
       sync: async ({ state }) => {
-        const pendingAttention = options.getAttention?.();
-        if (pendingAttention?.decision.setupName === state.manager.configReview?.setupName) {
+        const review = state.manager.configReview;
+        if (!review) return { kind: "stay" };
+        const recovery = state.manager.publicationRecovery;
+        if (!recovery && options.getAttention?.()?.decision.setupName === review.setupName) {
           ctx.ui.notify("Review synced content before starting Sync now.", "warning");
           return { kind: "stay" };
         }
         const result = await runCancellableOperation(ctx, "Checking current sync setup…", "sync", runRoute, {
           commitAware: true,
           signal: sessionSignal,
-          target: state.manager.configReview?.setupName,
+          target: review.setupName,
+          routeIntent: recovery ? { intent: "verify-publication", fingerprint: review.fingerprint } : undefined,
         });
         const disposition = await dispatchManagerResult(ctx, result, "sync", runRoute, sessionSignal);
         return disposition.kind === "close" ? { kind: "close" } : { kind: "stay" };
@@ -315,7 +320,7 @@ export async function showSyncManager(
     const pendingAttention = options.getAttention?.();
     const observation = options.getObservation?.();
     const manager = await describeManagerState(signal, pendingAttention, undefined, observation);
-    if (signal.aborted || !isCurrent()) return manager;
+    if (signal.aborted || !isCurrent() || manager.publicationRecovery) return manager;
     if (
       observation &&
       options.getObservation?.() === observation &&
@@ -385,6 +390,7 @@ async function showDirectionalConflict(
 
 function syncMainMenuItem(
   label: string,
+  publicationRecovery = false,
 ): ActionMenuItem<
   "main",
   | "sync"
@@ -424,7 +430,9 @@ function syncMainMenuItem(
     label,
     action,
     description: {
-      sync: "Merge changes on both sides.",
+      sync: publicationRecovery
+        ? "Verify the pending publication without resending it."
+        : "Merge changes on both sides.",
       pull: "Remote → this device; stops before overwriting local changes.",
       push: "This device → remote; stops before overwriting remote changes.",
       diff: "Inspect changes; no transfer.",

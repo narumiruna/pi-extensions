@@ -93,7 +93,7 @@ export async function executeCommand(
   intent?: RunRouteIntent,
 ): Promise<RunRouteResult> {
   ctx = trackOperationDialogs(ctx, onDialog);
-  const directional = intent?.intent === "read-diff" ? undefined : intent;
+  const directional = intent?.intent === "read-diff" || intent?.intent === "verify-publication" ? undefined : intent;
   try {
     const command = await resolveSyncCommand(rawArgs, ctx);
     if (signal?.aborted || !command) return { kind: "completed" };
@@ -116,6 +116,9 @@ export async function executeCommand(
     if (intent?.intent === "read-diff") {
       if (subcommand !== "diff" || !setup || rest.length) throw new Error("Invalid diff review action.");
       options.diffReviewFingerprint = intent.fingerprint;
+    } else if (intent?.intent === "verify-publication") {
+      if (subcommand !== "sync" || !setup || rest.length) throw new Error("Invalid publication recovery action.");
+      options.publicationReviewFingerprint = intent.fingerprint;
     }
     if (retryRefusal) throw new Error("Model retries are no longer supported. Use reviewed manual sync.");
 

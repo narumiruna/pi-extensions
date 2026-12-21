@@ -41,6 +41,7 @@ export async function withManualTransferLock<T>(
   command: string,
   options: CommandOptions,
   run: (signal: AbortSignal) => Promise<T>,
+  beforeWrite?: (signal: AbortSignal) => Promise<boolean>,
 ) {
   const deadline = new AbortController();
   const signal = options.signal ? AbortSignal.any([options.signal, deadline.signal]) : deadline.signal;
@@ -54,21 +55,27 @@ export async function withManualTransferLock<T>(
     ctx.ui.notify(message, "warning");
   };
   let timer = setTimeout(expire, remaining).unref();
+  async function confirm<R>(ask: () => Promise<R>) {
+    clearTimeout(timer);
+    remaining -= performance.now() - started;
+    if (remaining <= 0) expire();
+    signal.throwIfAborted();
+    try {
+      return await ask();
+    } finally {
+      started = performance.now();
+      timer = setTimeout(expire, remaining).unref();
+    }
+  }
   try {
+    if (beforeWrite && !(await beforeWrite(signal))) return "cancelled" as const;
+    validate();
     return await withLock(command, () => run(signal), {
-      review: async (unlocked) => {
+      review: async (ask, unlocked) => {
         const before = await reviewState(ctx, options.setup, signal);
         validate();
-        clearTimeout(timer);
-        remaining -= performance.now() - started;
-        if (remaining <= 0) {
-          expire();
-          signal.throwIfAborted();
-        }
-        const answer = await unlocked();
+        const answer = await unlocked(() => confirm(ask));
         if (!answer) return answer;
-        started = performance.now();
-        timer = setTimeout(expire, remaining).unref();
         validate();
         engineHost().validateWrite?.();
         const owns = captureStartupReviewLock();

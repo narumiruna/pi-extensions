@@ -4,10 +4,14 @@ import path from "node:path";
 import { test, vi } from "vitest";
 import { createMockContext } from "../../../test/support.js";
 import { type PublishSnapshotResult, SyncBackendConflictError } from "../src/backends/sync-backend.js";
+import { executeCommand } from "../src/commands/command-execution.js";
+import { syncConfigReviewFingerprint } from "../src/settings/config.js";
 import { readLock, withLock } from "../src/state/lock.js";
 import { lockPath, readStateForConfig, statePathForConfig } from "../src/state/sync-state-store.js";
 import { readMergeJournal } from "../src/sync/merge-journal.js";
+import { createSyncLoaders } from "../src/sync/sync-loaders.js";
 import { push, rollback, syncBoth } from "../src/sync/sync-mutations.js";
+import { showSyncManager } from "../src/ui/manager-ui.js";
 import { withTempHome } from "./helpers.js";
 import { startupSyncOptions } from "./merge-options.js";
 import { createMergeFixture, mergeOptions } from "./merged-sync-fixture.js";
@@ -88,6 +92,58 @@ for (const change of [
       await assert.rejects(syncBoth(f.ctx, mergeOptions, f.factory), pending);
       await f.assertPending();
       assert.equal(await fs.readFile(path.join(agentDir, "settings.json"), "utf8"), '{"theme":"original"}\n');
+    }));
+}
+
+for (const peerVerified of [false, true]) {
+  test(`manager checks publication before selection review without allowing ordinary Sync (peer verified=${peerVerified})`, () =>
+    withTempHome(async (root) => {
+      const f = await interruptMerge(root);
+      await f.deliver();
+      const attention = {
+        decision: {
+          setupName: f.config.setupName,
+          configIdentity: syncConfigReviewFingerprint(f.config),
+          localInclude: f.config.include,
+          remoteInclude: ["settings.json"],
+        },
+        origin: "sync" as const,
+        offered: true,
+      };
+      const screens: string[][] = [];
+      const { ctx, notifications } = createMockContext({
+        mode: "rpc",
+        select: async (_title: string, choices: string[]) => {
+          screens.push(choices);
+          if (screens.length !== 1) return undefined;
+          if (peerVerified) await syncBoth(f.ctx, mergeOptions, f.factory);
+          return "Sync now";
+        },
+      });
+      let attempts = 0;
+      const loaders = createSyncLoaders({
+        loadSyncOperations: async () => ({
+          ...(await import("../src/sync/sync-operations.js")),
+          syncBoth: async (owned, options) => {
+            attempts++;
+            return syncBoth(owned, options, f.factory);
+          },
+        }),
+      });
+      await showSyncManager(
+        ctx,
+        (route, signal, commit, target, dialog, retry, intent) =>
+          executeCommand(route, ctx, signal, loaders, commit, target, dialog, retry, intent),
+        undefined,
+        { getAttention: () => attention, onSelectionResolved: () => assert.fail("Selection still needs review.") },
+      );
+      assert.equal(screens[0]?.[0], "Sync now");
+      assert.equal(attempts, 1);
+      assert.equal(screens[1]?.[0], "Review synced content (recommended)");
+      assert.ok(!screens[1]?.includes("Sync now"));
+      assert.equal(await readMergeJournal(f.config), undefined);
+      assert.equal(f.publish.mock.calls.length, 1);
+      if (peerVerified) assert.match(notifications.at(-1)?.message ?? "", /Publication evidence changed/);
     }));
 }
 

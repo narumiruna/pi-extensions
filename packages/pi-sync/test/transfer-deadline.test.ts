@@ -56,6 +56,42 @@ test("multiple stages share 120 seconds of active time; each review releases own
     assert.equal(await readLock(), undefined);
   }));
 
+for (const phase of ["release", "reacquisition"] as const) {
+  test(`the manual deadline counts lock ${phase} but not the confirmation`, () =>
+    timedFixture(async (f) => {
+      let asked = false;
+      const result = withManualTransferLock(f.ctx, "push", mergeOptions, async (signal) => {
+        await vi.advanceTimersByTimeAsync(119_000);
+        const rm = fs.rm;
+        const writeFile = fs.writeFile;
+        const release = vi.spyOn(fs, "rm").mockImplementation(async (...args) => {
+          if (phase === "release" && args[0] === lockPath()) await vi.advanceTimersByTimeAsync(1_000);
+          return rm(...args);
+        });
+        const acquire = vi.spyOn(fs, "writeFile").mockImplementation(async (...args) => {
+          if (phase === "reacquisition" && args[0] === lockPath()) await vi.advanceTimersByTimeAsync(1_000);
+          return writeFile(...args);
+        });
+        try {
+          await reviewOutsideLock(async () => {
+            asked = true;
+            await vi.advanceTimersByTimeAsync(600_000);
+            assert.equal(signal.aborted, false);
+            return true;
+          });
+          assert.fail("Expired approval must not start work.");
+        } finally {
+          release.mockRestore();
+          acquire.mockRestore();
+        }
+      });
+      await assert.rejects(result, { name: "TimeoutError" });
+      assert.equal(asked, phase === "reacquisition");
+      assert.equal(await readLock(), undefined);
+      await assert.rejects(fs.access(`${lockPath()}.guard`), { code: "ENOENT" });
+    }));
+}
+
 test("cancellation at 30s keeps both lock and guard until the in-flight write drains at 45s", () =>
   timedFixture(async (f) => {
     const owner = new AbortController();

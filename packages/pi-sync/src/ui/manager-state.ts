@@ -43,6 +43,7 @@ export interface ManagerDescription {
   operation?: OperationAvailability;
   attention?: SyncAttentionState;
   observation?: StartupObservation;
+  publicationRecovery?: boolean;
   attentionBlocksSync?: boolean;
   attentionReviewDisabled?: boolean;
 }
@@ -102,11 +103,12 @@ export async function describeManagerState(
     signal?.throwIfAborted();
     const changesBlocked = operationBlocksChanges(operation);
     const recovery = transferRecoveryNotice(config, operation);
+    const publicationRecovery = operation.kind === "free" && recovery?.kind === "publication";
     const operationLines = operationStatusLines(operation);
     if (recovery) operationLines.push(recovery.message);
     let currentAttention: SyncAttentionState | undefined;
     let alternateUsable = false;
-    if (attention) {
+    if (attention && !publicationRecovery) {
       try {
         const attentionConfig =
           attention.decision.setupName === config.setupName
@@ -131,6 +133,7 @@ export async function describeManagerState(
     const syncState = changesBlocked ? undefined : await readStateForConfig(config).catch(() => undefined);
     signal?.throwIfAborted();
     const currentObservation =
+      !publicationRecovery &&
       observation &&
       observationMatchesConfig(observation, config) &&
       syncState &&
@@ -174,16 +177,16 @@ export async function describeManagerState(
           : ["Remote status: Not checked"]),
       `Last applied snapshot: ${lastAppliedSnapshot}`,
       lifecycleSummary(config).join(" · "),
-      ...(noSyncedContent
+      ...(noSyncedContent && !publicationRecovery
         ? ["", "No included content is selected. Choose included content in Settings before syncing."]
         : []),
     ];
     return {
       title: (changesBlocked ? ["Manage sync", ...operationLines] : ordinaryTitle).join("\n"),
-      actions:
-        operation.kind === "free" && recovery?.kind === "publication"
-          ? ["Sync now", "View differences", "History"]
-          : operationActions(operation, noSyncedContent, canSwitch, mainActions),
+      publicationRecovery,
+      actions: publicationRecovery
+        ? ["Sync now", "View differences", "History"]
+        : operationActions(operation, noSyncedContent, canSwitch, mainActions),
       configReview: { setupName: config.setupName, fingerprint: syncCheckConfigFingerprint(config) },
       operation,
       ...(currentObservation ? { observation: currentObservation } : {}),

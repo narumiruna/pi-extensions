@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -8,6 +8,7 @@ import { initTheme } from "@earendil-works/pi-coding-agent";
 import { test, vi } from "vitest";
 import { createMockContext } from "../../../test/support.js";
 import { S3Client } from "../src/backends/s3/s3-client.js";
+import { LOCKFILE_FS_ADAPTER } from "../src/engine/state/lockfile-fs.js";
 import { backupLocal, doctor, status } from "../src/engine/sync/sync-operations.js";
 import { loadConfig, loadPartialConfig } from "../src/settings/config.js";
 import { localConfigPath } from "../src/settings/config-file.js";
@@ -720,6 +721,40 @@ test.each(["push", "pull", "sync", "rollback", "sync-check", "recovery"])(
     });
   },
 );
+
+for (const replaced of [false, true]) {
+  test(`failed guard probe cleans up only its own directory (replaced=${replaced})`, () =>
+    withTempHome(async () => {
+      await ensureStateDir();
+      const guard = `${lockPath()}.guard`;
+      const probe = vi.spyOn(LOCKFILE_FS_ADAPTER, "utimes").mockImplementationOnce((_file, _atime, _mtime, done) => {
+        if (replaced) {
+          renameSync(guard, `${guard}.old`);
+          mkdirSync(guard);
+        }
+        done(new Error("guard probe failed"));
+      });
+      try {
+        await assert.rejects(
+          withLock("push", async () => assert.fail()),
+          /guard probe failed/,
+        );
+      } finally {
+        probe.mockRestore();
+      }
+      assert.equal(await readLock(), undefined);
+      if (replaced) {
+        assert.ok((await fs.lstat(guard)).isDirectory());
+        await assert.rejects(
+          withLock("sync", async () => assert.fail()),
+          { code: "ELOCKED" },
+        );
+      } else {
+        await assert.rejects(fs.lstat(guard), { code: "ENOENT" });
+        await withLock("sync", async () => assert.equal((await readLock())?.command, "sync"));
+      }
+    }));
+}
 
 test("a clock jump cannot cost a live owner its guard", async () => {
   await withTempHome(async () => {
