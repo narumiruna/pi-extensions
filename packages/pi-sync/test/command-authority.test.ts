@@ -1,7 +1,17 @@
 import assert from "node:assert/strict";
 import { expectTypeOf, test } from "vitest";
 import { parseOptions } from "../src/commands/command.js";
-import type { CommandOptions } from "../src/commands/command-types.js";
+import { parseOptions as parseCompatibilityOptions } from "../src/sync.js";
+import type { CommandOptions } from "../src/types.js";
+
+test("the compatibility entry lets callers set execution options after parsing", () => {
+  const options = parseCompatibilityOptions([]);
+  expectTypeOf(options).toEqualTypeOf<CommandOptions>();
+  const { signal } = new AbortController();
+  options.reload = false;
+  options.signal = signal;
+  assert.deepEqual(options, { ...parseOptions([]), reload: false, signal });
+});
 
 test("parsed arguments cannot carry execution authority", () => {
   const options = parseOptions(["--setup", "home", "--yes"]);

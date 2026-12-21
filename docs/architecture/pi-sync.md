@@ -56,7 +56,7 @@ The [source and build audits](../../packages/pi-sync/test/build-runtime.test.ts)
 | Module under `packages/pi-sync/src/` | Consumer and reason |
 | --- | --- |
 | `index.ts` | Pi workspace registration and the runtime builder need the same default extension. |
-| `sync.ts` | Existing source consumers and lifecycle tests use the compatibility entry. The extension does not import it at startup. |
+| `sync.ts` | For compatibility, `parseOptions()` returns mutable `CommandOptions` here. The internal parser returns `ParsedOptions`. The extension does not import this entry at startup. |
 | `types.ts` | Existing TypeScript consumers can import the compatibility types without a runtime import. |
 | `engine/sync/sync-operations.ts` | The protected application adapter loads engine operations on first use. |
 | `ui/attention-widget.ts` | Session attention loads the Kit widget on demand and can handle a failed import. |

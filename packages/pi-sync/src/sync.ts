@@ -1,4 +1,9 @@
-export { completeSyncArguments, parseOptions, splitArgs } from "./commands/command.js";
+import { parseOptions as parseCommandOptions } from "./commands/command.js";
+import type { CommandOptions } from "./commands/command-types.js";
+
+export const parseOptions: (args: string[]) => CommandOptions = parseCommandOptions;
+
+export { completeSyncArguments, splitArgs } from "./commands/command.js";
 export { encodeKey, posixJoin, safeJoin, safeName } from "./engine/paths.js";
 export { isConfiguredSnapshotPath } from "./engine/policy/directory.js";
 export { canonicalSnapshotPathForConfig } from "./engine/policy/include.js";
