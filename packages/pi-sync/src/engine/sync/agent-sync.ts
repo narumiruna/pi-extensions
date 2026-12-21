@@ -1,6 +1,6 @@
+import { engineHost } from "../host.js";
 import { withLock } from "../state/lock.js";
 import { TransferError } from "../transfer-errors.js";
-import { setSyncStatus } from "../ui/sync-status.js";
 import { AGENT_MAX_ATTEMPTS } from "./agent-policy.js";
 import {
   type AgentAcceptance,
@@ -31,7 +31,7 @@ export async function withAgentSyncLock<T>(
   const { parseAgentCandidate } = await import("./agent-candidate.js");
   const { runAgentResolver } = await import("./agent-runner.js");
   return withAgentClaim(async (assertOwner) => {
-    const clearStatus = () => setSyncStatus(ctx, undefined);
+    const clearStatus = () => engineHost().status(ctx, undefined);
     const onAbort = () => {
       try {
         clearStatus();
@@ -57,7 +57,7 @@ export async function withAgentSyncLock<T>(
             signal?.throwIfAborted();
           });
         await validate();
-        setSyncStatus(ctx, "sync resolving", { activity: "resolving" });
+        engineHost().status(ctx, "sync resolving", { activity: "resolving" });
         const cached = await withLock("agent-cache-read", async () => {
           await assertOwner();
           options.signal?.throwIfAborted();

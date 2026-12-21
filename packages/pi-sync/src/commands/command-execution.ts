@@ -49,12 +49,10 @@ export async function executeRecoveryCommand(
     if (subcommand !== "sync" && subcommand !== "pull" && subcommand !== "push") {
       throw new Error(`Unsupported sync recovery route: ${subcommand ?? "missing"}`);
     }
-    const options = parseOptions(rest);
+    const options: CommandOptions = { ...parseOptions(rest), reload: false };
     if (setup !== undefined) options.setup = setup;
     if (signal) options.signal = signal;
     if (onCommit) options.onCommit = onCommit;
-    options.reload = false;
-    options.auto = false;
     validateCommandOptions(subcommand, options);
     const operations = await loaders.operations();
     throwIfAborted(options.signal);
@@ -108,7 +106,7 @@ export async function executeCommand(
         throw new Error("Invalid directional action.");
       return await runDirectionalAction(loaders, ctx, subcommand, setup, directional, signal, onCommit);
     }
-    const options = parseOptions(rest);
+    const options: CommandOptions = parseOptions(rest);
     if (setup !== undefined) options.setup = setup;
     if (signal) options.signal = signal;
     if (onCommit) options.onCommit = onCommit;

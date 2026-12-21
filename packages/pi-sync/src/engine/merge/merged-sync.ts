@@ -2,7 +2,11 @@ import { createSyncBackend, type SyncBackendFactory } from "../backends/backend-
 import { expectedRemoteHead, SyncBackendConflictError } from "../backends/sync-backend.js";
 import type { CommandOptions } from "../commands/command-types.js";
 import { rejectRetiredRetry } from "../compatibility/retired-commands.js";
-import type { EngineContext as ExtensionCommandContext, EngineContext as ExtensionContext } from "../host.js";
+import {
+  type EngineContext as ExtensionCommandContext,
+  type EngineContext as ExtensionContext,
+  engineHost,
+} from "../host.js";
 import { mergeReviewReason, planMerge } from "../planning/merge-plan.js";
 import { configuredSnapshotPathMatcher, syncSessionsSelected } from "../policy/directory.js";
 import { sameLocalFields } from "../policy/local-fields.js";
@@ -57,12 +61,14 @@ import {
   readSnapshotForHead,
   requireCompatibleRemoteSelection,
 } from "../sync/remote-snapshot.js";
+import { confirmReview } from "../sync/review.js";
 import { resolveSettingsConflicts } from "../sync/settings-conflicts.js";
 import { createStartupTimings } from "../sync/startup-timings.js";
 import { createSyncDecision } from "../sync/sync-decision.js";
 import { backupSnapshot, captureMutationOwner, protectedSessionPaths } from "../sync/sync-local.js";
 import { fileHashMap, hasLocalChanges, hasRemoteChanges, sameHashes, syncPolicyChanged } from "../sync/sync-state.js";
 import { TEXT_MERGE_WORK_LIMIT } from "../sync/text-merge.js";
+import { transferChanges } from "../sync/transfer-changes.js";
 import { validateMergedPublication } from "../sync/transfer-freshness.js";
 import {
   requireTransferSize,
@@ -73,8 +79,6 @@ import {
 import { safeTerminalText } from "../text.js";
 import { publishWithReceipt } from "../transfer/publish.js";
 import { TransferError, TransferSizeError } from "../transfer-errors.js";
-import { confirmMergeReview } from "../ui/merge-review.js";
-import { mergedSyncSummary } from "../ui/merged-sync-summary.js";
 
 const MAX_ATTEMPTS = 3;
 
@@ -152,14 +156,19 @@ export async function mergeSync(
     );
     if (recovered === "retired") {
       if ((options.auto || !options.silent) && !options.signal?.aborted)
-        ctx.ui.notify(
+        engineHost().notify(
+          ctx,
           "Interrupted candidate is not active; local content and baseline were unchanged. Evidence was reconciled without retrying publication. Run sync again for a fresh plan.",
           "warning",
         );
       return "cancelled" as const;
     }
     if ((options.auto || !options.silent) && !options.signal?.aborted)
-      ctx.ui.notify("Recovered the committed merged transfer. Run sync again to inspect newer changes.", "info");
+      engineHost().notify(
+        ctx,
+        "Recovered the committed merged transfer. Run sync again to inspect newer changes.",
+        "info",
+      );
     return "applied" as const;
   }
   if (options.auto && backend.capability === "read-check-write-verify") {
@@ -506,7 +515,8 @@ export async function mergeSync(
         );
         await validate();
         if (!options.silent)
-          ctx.ui.notify(
+          engineHost().notify(
+            ctx,
             progress
               ? `No independent transfer required; ${groups.length} conflict groups remain withheld. Review /sync conflicts.`
               : "Pi Sync is already up to date.",
@@ -533,28 +543,25 @@ export async function mergeSync(
         throw new TransferError("unsafe", "Refusing to merge possible secrets. Review managed content before syncing.");
       if (!options.yes) {
         if (apply) await requireSyncWriter("manual", validateOwner, targets);
-        const summary = mergedSyncSummary({
-          setupName: config.setupName,
-          destination: backend.destination,
-          localBefore: localRaw,
-          localAfter: after,
-          remoteBefore: rawRemote,
-          remoteAfter: upload,
-          publish,
-          sessions: syncSessionsSelected(config),
-          groups,
-          decisions: plan.decisions,
-          capability: backend.capability,
-        });
         if (
-          !(await confirmMergeReview(
+          !(await confirmReview(
             ctx,
-            summary.title,
-            summary.content,
+            {
+              kind: "merge",
+              setupName: config.setupName,
+              destination: backend.destination,
+              local: transferChanges(localRaw, after),
+              remote: transferChanges(rawRemote, upload),
+              publish,
+              sessions: syncSessionsSelected(config),
+              groups: groups.map(({ paths }) => ({ paths: [...paths] })),
+              sources: new Map(
+                plan.decisions.filter((item) => item.kind === "accepted").map((item) => [item.path, item.source]),
+              ),
+              capability: backend.capability,
+            },
             options.signal,
             isCurrent,
-            summary.confirmationLabel,
-            summary.lines,
           ))
         )
           return "cancelled" as const;
@@ -682,14 +689,16 @@ export async function mergeSync(
       );
       if (completed === "retired") {
         if (!options.signal?.aborted && (options.auto || !options.silent))
-          ctx.ui.notify(
+          engineHost().notify(
+            ctx,
             "Remote changed before local apply; candidate retired without transfer. Run sync again.",
             "warning",
           );
         return "cancelled" as const;
       }
       if (!options.signal?.aborted && (options.auto || !options.silent))
-        ctx.ui.notify(
+        engineHost().notify(
+          ctx,
           [
             `Synced independent changes for “${safeTerminalText(config.setupName)}”. ${apply ? "Local files changed; reload or restart Pi when ready to use changed resources." : "Remote updated."} No automatic reload.`,
             ...(progress

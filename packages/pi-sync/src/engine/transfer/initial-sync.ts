@@ -1,6 +1,10 @@
 import type { SyncBackendFactory } from "../backends/backend-factory.js";
 import type { CommandOptions } from "../commands/command-types.js";
-import type { EngineContext as ExtensionCommandContext, EngineContext as ExtensionContext } from "../host.js";
+import {
+  type EngineContext as ExtensionCommandContext,
+  type EngineContext as ExtensionContext,
+  engineHost,
+} from "../host.js";
 import { planInitialComparison, planInitialSync } from "../planning/initial-sync-plan.js";
 import { loadConfig, syncCheckConfigFingerprint } from "../settings/config.js";
 import type { AnySyncConfig } from "../settings/settings-types.js";
@@ -131,7 +135,8 @@ export async function initialSync(
       return;
     }
     await acceptMatchingState(remote);
-    if (!options.silent) ctx.ui.notify("pi-sync state initialized; local settings already match remote.", "info");
+    if (!options.silent)
+      engineHost().notify(ctx, "pi-sync state initialized; local settings already match remote.", "info");
     return;
   }
   const plan = planInitialSync({
@@ -148,7 +153,7 @@ export async function initialSync(
   if (plan.kind === "accept") {
     requireCompatibleRemoteSelection(config, plan.remote);
     await acceptMatchingState(plan.remote);
-    if (!options.silent) ctx.ui.notify("pi-sync is already up to date.", "info");
+    if (!options.silent) engineHost().notify(ctx, "pi-sync is already up to date.", "info");
     return;
   }
   if (plan.kind === "pull") {
@@ -163,5 +168,5 @@ export async function initialSync(
   if (shouldRefreshSyncedState(plan.remote, head, state, config, (left, right) => backend.sameRevision(left, right))) {
     await acceptMatchingState(plan.remote);
   } else options.noteDebugOutcome?.("skipped");
-  if (!options.silent) ctx.ui.notify("pi-sync is already up to date.", "info");
+  if (!options.silent) engineHost().notify(ctx, "pi-sync is already up to date.", "info");
 }

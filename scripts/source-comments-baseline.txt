@@ -712,7 +712,6 @@
 "packages/pi-subagents/src/widget-renderer.ts"	abe8a783cd53eb63a43976f269b4b2089b54590586aa2eeecd626ae5d5aaea29
 "packages/pi-subagents/src/widget.ts"	080db22fd57bb98c7b5d02f6b7209cb47a8188c5492cb73589eaafc5a1dd0329
 "packages/pi-sync/src/commands/command-handler.ts"	9cc315454811a0028250492204e8cb0e6fb3b9b37ae5829628b1d39fa24f35d5
-"packages/pi-sync/src/commands/command-types.ts"	ce678ee569f783a924920a7ede76affecee629c2cf697cec877b76ce883ffb1e
 "packages/pi-sync/src/sync/startup-check.ts"	3549f5464e2d82dd91d703d5df097ad8254349acce48b1387af59e2e92c5952c
 "packages/pi-sync/src/sync/startup-check.ts"	52bcdad54518ad3aaf93a4c269adea22ae6ffcce483ba5394bbd3c3963c63ca4
 "packages/pi-sync/src/sync/startup-check.ts"	9886bad29a2259aee972446d855485a06bcf36267491cd2ad5218787e69af623

@@ -1,7 +1,11 @@
 import { createSyncBackend, type SyncBackendFactory } from "../backends/backend-factory.js";
 import type { RemoteHead, SyncBackend } from "../backends/sync-backend.js";
 import type { CommandOptions } from "../commands/command-types.js";
-import type { EngineContext as ExtensionCommandContext, EngineContext as ExtensionContext } from "../host.js";
+import {
+  type EngineContext as ExtensionCommandContext,
+  type EngineContext as ExtensionContext,
+  engineHost,
+} from "../host.js";
 import { planPull, planPullSource } from "../planning/pull-plan.js";
 import { syncSessionsSelected } from "../policy/directory.js";
 import { syncSelectionHasContent } from "../policy/include.js";
@@ -45,6 +49,7 @@ import {
 import { confirmFieldMigration } from "../sync/field-migration.js";
 import { PullOutcomeError } from "../sync/pull-outcome.js";
 import { readRemoteSnapshot, sameRemoteHead } from "../sync/remote-snapshot.js";
+import { applyReview, confirmTransferReview } from "../sync/review.js";
 import { throwIfAborted } from "../sync/signals.js";
 import { createSyncDecision } from "../sync/sync-decision.js";
 import { errorMessage } from "../sync/sync-errors.js";
@@ -70,9 +75,6 @@ import {
   requireResolvedDirectionalProgress,
 } from "../sync/transfer-freshness.js";
 import { requireTransferSize, selectedPullImage, transferSizeLimitsEnabled } from "../sync/transfer-size-limits.js";
-import { formatPullSummary } from "../ui/sync-format.js";
-import { setSyncStatus } from "../ui/sync-status.js";
-import { confirmTransferReview } from "../ui/transfer-review.js";
 
 const VERSION = 1;
 
@@ -114,7 +116,7 @@ export async function pull(
   validateMutation();
   const stage = options.auto ? "startup-preflight" : "manual";
   await requireSyncWriter(stage, validateMutation);
-  setSyncStatus(ctx, `pulling ${config.setupName}`, { activity: "pulling" });
+  engineHost().status(ctx, `pulling ${config.setupName}`, { activity: "pulling" });
   const backend = await factory(config);
   const state = await readStateForConfig(config);
   validateMutation();
@@ -174,13 +176,13 @@ export async function pull(
 
   const { remote } = source;
   if (!sameLocalFields(config.localFields, remote.localFields)) {
-    setSyncStatus(ctx, undefined);
+    engineHost().status(ctx, undefined);
     throw new Error(
       "Pull requires the configured local-field policy to match the remote. To change the remote policy, review push --force from the authoritative machine first, then pull using matching rules; old history is not erased.",
     );
   }
   if (!(await confirmFieldMigration(ctx, config, state, remote, options.force, options.signal))) {
-    setSyncStatus(ctx, undefined);
+    engineHost().status(ctx, undefined);
     return "cancelled" as const;
   }
   const logical = portableSnapshot(remote, config.localFields);
@@ -199,7 +201,7 @@ export async function pull(
     remoteChanged,
   });
   if (plan.kind === "unchanged") {
-    setSyncStatus(ctx, undefined);
+    engineHost().status(ctx, undefined);
     return plan.kind;
   }
   if (plan.kind === "review") {
@@ -240,7 +242,7 @@ export async function pull(
       reviewedProtectedPaths,
     );
     if (intent === "reject-conflicts" && conflict) {
-      setSyncStatus(ctx, undefined);
+      engineHost().status(ctx, undefined);
       throw new DirectionalDestinationConflict();
     }
   }
@@ -257,26 +259,26 @@ export async function pull(
     ((!action && !options.yes) || forceReview) &&
     !(await confirmTransferReview(
       ctx,
-      forceReview
-        ? "Force pull?"
-        : snapshotIncludesSessions(remote)
-          ? "Pull pi settings and sessions?"
-          : "Pull pi settings?",
-      formatPullSummary(
-        config,
-        backend.destination,
-        preview,
-        physical,
-        reviewedProtectedPaths,
-        caseCleanup.map((item) => item.path),
-      ),
+      {
+        kind: "pull",
+        force: forceReview,
+        includesSessions: snapshotIncludesSessions(remote),
+        snapshot: physical.id,
+        ...applyReview(
+          config,
+          backend.destination,
+          preview,
+          physical,
+          reviewedProtectedPaths,
+          caseCleanup.map((item) => item.path),
+        ),
+      },
       options.signal,
       validateMutation,
-      forceReview,
     ))
   ) {
-    setSyncStatus(ctx, undefined);
-    ctx.ui.notify("Pull cancelled.", "info");
+    engineHost().status(ctx, undefined);
+    engineHost().notify(ctx, "Pull cancelled.", "info");
     return "cancelled" as const;
   }
 
@@ -447,13 +449,14 @@ export async function pull(
     throw failure;
   }
   if (options.signal?.aborted && !action) return "applied" as const;
-  if (!options.signal?.aborted) setSyncStatus(ctx, undefined);
+  if (!options.signal?.aborted) engineHost().status(ctx, undefined);
   if (action) {
     notifyDirectionalSuccess(ctx, options, `Pulled snapshot ${remote.id}. ${localRestoreGuidance(backup)}`);
   } else if (!options.silent) {
-    ctx.ui.notify(`Pulled ${remote.files.length} files from ${remote.id}. Backup: ${backup}`, "info");
+    engineHost().notify(ctx, `Pulled ${remote.files.length} files from ${remote.id}. Backup: ${backup}`, "info");
   } else if (options.auto && syncSessionsSelected(config) && snapshotIncludesSessions(remote)) {
-    ctx.ui.notify(
+    engineHost().notify(
+      ctx,
       "Pulled Pi sessions after startup selected the current session. Restart Pi or resume a pulled session to use newly synced conversations.",
       "warning",
     );

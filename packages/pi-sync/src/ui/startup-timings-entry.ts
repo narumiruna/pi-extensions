@@ -1,5 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Text, truncateToWidth } from "@earendil-works/pi-tui";
+import { engineHost } from "../engine/host.js";
 import type { StartupTimingPublisher } from "../sync/startup-timings.js";
 import { safeTerminalText } from "./terminal-text.js";
 
@@ -31,6 +32,6 @@ export function registerStartupTimings(pi: ExtensionAPI): StartupTimingPublisher
     // Pi coalesces consecutive info notifications, including the final /reload notice.
     // Custom entries remain visible without adding messages to model context.
     if (ctx.mode === "tui") pi.appendEntry<StartupTimingEntry>(STARTUP_TIMING_ENTRY, { version: 1, report });
-    else ctx.ui.notify(report, "info");
+    else engineHost().notify(ctx, report, "info");
   };
 }

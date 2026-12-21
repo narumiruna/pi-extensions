@@ -1,6 +1,7 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import type { CommandArguments } from "../engine/commands/command-types.js";
 import { SHUTDOWN_DESCRIPTION, STARTUP_DESCRIPTION } from "../ui/sync-behavior.js";
-import type { CommandArgumentCompletion, CommandOptions } from "./command-types.js";
+import type { CommandArgumentCompletion, ParsedOptions } from "./command-types.js";
 
 const YES_FLAG_COMPLETIONS: readonly CommandArgumentCompletion[] = [
   { value: "--yes", label: "--yes", description: "Skip confirmation prompts" },
@@ -72,7 +73,7 @@ export function splitArgs(input: string) {
   return input.match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g)?.map((arg) => arg.replace(/^['"]|['"]$/g, "")) ?? [];
 }
 
-export function parseOptions(args: string[]): CommandOptions {
+export function parseOptions(args: string[]): ParsedOptions {
   const values: string[] = [];
   let yes = false;
   let force = false;
@@ -121,7 +122,7 @@ export function retiredSyncCommandGuidance(command: string | undefined): string 
   return undefined;
 }
 
-export function validateCommandOptions(command: string, options: CommandOptions) {
+export function validateCommandOptions(command: string, options: CommandArguments) {
   if (options.setup && !syncFlagCompletions(command)?.includes(SETUP_FLAG_COMPLETION)) {
     throw new Error(`--setup is not supported by /sync ${command}.`);
   }

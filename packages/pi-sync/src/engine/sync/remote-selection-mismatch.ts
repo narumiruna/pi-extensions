@@ -2,6 +2,7 @@ import { normalizeDirectoryRules } from "../policy/directory.js";
 import { normalizeSyncExclude, sameSyncExclude } from "../policy/exclude.js";
 import { compareSyncInclude, normalizeSyncInclude } from "../policy/include.js";
 import type { DirectoryScope } from "../snapshot/snapshot-types.js";
+import { formatSelectionMismatch } from "./decision-text.js";
 
 export interface RemoteSelectionDecision {
   setupName: string;
@@ -92,37 +93,25 @@ export function formatRemoteSelectionMismatch(
   localDirectory?: DirectoryScope,
   remoteDirectory?: DirectoryScope,
 ) {
-  const comparison = compareSyncInclude(localInclude, remoteInclude);
-  const lines = [
-    `Synced content differs for sync setup “${stripTerminalControls(setupName)}”.`,
-    `Remote-only: ${comparison.remoteOnly.join(", ") || "none"}`,
-    `This-device-only: ${comparison.localOnly.join(", ") || "none"}`,
-  ];
-  if (localDirectory?.scope || remoteDirectory?.scope) {
-    lines.push(
-      `Remote scope: ${remoteDirectory?.scope ?? "selected paths or legacy"}`,
-      `This device scope: ${localDirectory?.scope ?? "selected paths"}`,
-      `Remote excluded paths: ${normalizeSyncExclude(remoteExclude).join(", ") || "none"}`,
-      `This device excluded paths: ${normalizeSyncExclude(localExclude).join(", ") || "none"}`,
-      `Remote re-included paths: ${normalizeDirectoryRules(remoteDirectory?.reinclude).join(", ") || "none"}`,
-      `This device re-included paths: ${normalizeDirectoryRules(localDirectory?.reinclude).join(", ") || "none"}`,
-    );
-  } else if (!sameSyncExclude(localExclude, remoteExclude)) {
-    lines.push(
-      `Remote excluded paths: ${normalizeSyncExclude(remoteExclude).join(", ") || "none"}`,
-      `This device excluded paths: ${normalizeSyncExclude(localExclude).join(", ") || "none"}`,
-    );
-  } else if (comparison.remoteOnly.length === 0 && comparison.localOnly.length === 0) {
-    lines.push(
-      "Only ordering differs.",
-      `Remote order: ${remoteInclude.join(", ") || "none"}`,
-      `This device order: ${localInclude.join(", ") || "none"}`,
-    );
-  }
-  lines.push("Run /sync in TUI to review both content lists and choose what happens next.");
-  return lines.join("\n");
-}
-
-function stripTerminalControls(value: string) {
-  return value.replace(/[\p{Cc}]/gu, "?");
+  const { localOnly, remoteOnly } = compareSyncInclude(localInclude, remoteInclude);
+  const directory =
+    localDirectory?.scope || remoteDirectory?.scope
+      ? {
+          localScope: localDirectory?.scope,
+          remoteScope: remoteDirectory?.scope,
+          remoteReinclude: normalizeDirectoryRules(remoteDirectory?.reinclude),
+          localReinclude: normalizeDirectoryRules(localDirectory?.reinclude),
+        }
+      : undefined;
+  return formatSelectionMismatch({
+    setupName,
+    local: localInclude,
+    remote: remoteInclude,
+    localOnly,
+    remoteOnly,
+    remoteExclude: normalizeSyncExclude(remoteExclude),
+    localExclude: normalizeSyncExclude(localExclude),
+    sameExclusions: !directory && sameSyncExclude(localExclude, remoteExclude),
+    directory,
+  });
 }

@@ -49,6 +49,12 @@ const forbiddenEagerInputs = [
   "src/engine/recovery/publication-recovery.ts",
   "src/engine/transfer/publish.ts",
   "src/engine/sync/transfer-changes.ts",
+  "src/ui/transfer-review.ts",
+  "src/ui/merged-sync-summary.ts",
+  "src/ui/merge-review.ts",
+  "src/ui/history.ts",
+  "src/ui/conflict-review.ts",
+  "src/ui/query-reports.ts",
   "src/engine/sync/sync-operations.ts",
   "src/state/sync-state-store.ts",
   "src/sync/debug-tool-execution.ts",
@@ -404,6 +410,14 @@ test("source boundary audit rejects backend UI imports and static cycles", () =>
 });
 
 function assertImport(file: string, target: string) {
+  if (file.startsWith("src/engine/")) {
+    assert.ok(!file.startsWith("src/engine/ui/"), "UI implementation in engine");
+    assert.doesNotMatch(
+      target,
+      /^(?:src\/(?:engine\/)?ui\/|@earendil-works\/pi-tui(?:\/|$)|@narumitw\/pi-tui-kit(?:\/|$))/u,
+      `${file} imports UI: ${target}`,
+    );
+  }
   if (file.startsWith("src/engine/recovery/")) {
     assert.doesNotMatch(
       target,
@@ -414,7 +428,7 @@ function assertImport(file: string, target: string) {
   if (!retiredExecution.test(file)) {
     assert.ok(!retiredExecution.test(target), `${file} imports retired execution: ${target}`);
   }
-  if (/^src\/(?:engine\/)?backends\//u.test(file)) {
+  if (file.startsWith("src/backends/")) {
     assert.equal(/^src\/(?:engine\/)?ui\//u.test(target), false, `${file} imports UI: ${target}`);
   }
   if (file.startsWith("src/engine/")) {
@@ -527,10 +541,32 @@ test("journal completion can read the backend contract but cannot initiate a tra
   }
 });
 
+test("engine decisions cannot depend on UI or Pi widgets", () => {
+  const file = "src/engine/transfer/pull.ts";
+  for (const target of [
+    "src/ui/sync-format.ts",
+    "src/engine/ui/sync-status.ts",
+    "@earendil-works/pi-tui",
+    "@narumitw/pi-tui-kit/menu",
+  ]) {
+    assert.throws(() => assertImport(file, target), /imports UI/u);
+  }
+  for (const expression of ["ctx.ui.confirm()", "ctx?.ui.notify()", "ctx['ui'].select()", "const { ui } = ctx;"]) {
+    assert.throws(() => checkDeclarations(file, expression), /accesses UI/u);
+  }
+});
+
 function checkDeclarations(file: string, source: string) {
   const { program } = parse(source, { sourceType: "module", plugins: ["typescript"] });
   function visit(node: unknown) {
     if (!node || typeof node !== "object") return;
+    if (file.startsWith("src/engine/") && "type" in node) {
+      const property = "property" in node ? node.property : "key" in node ? node.key : undefined;
+      if (property && typeof property === "object") {
+        const name = "name" in property ? property.name : "value" in property ? property.value : undefined;
+        assert.notEqual(name, "ui", `${file} accesses UI directly`);
+      }
+    }
     if (
       "type" in node &&
       "source" in node &&

@@ -1,4 +1,4 @@
-import type { EngineContext } from "../host.js";
+import { type EngineContext, engineHost } from "../host.js";
 import { configFromSettings, loadConfig } from "../settings/config.js";
 import { isMissingConfigError } from "../settings/config-errors.js";
 import { consumeLocalConfigMigrationNotice } from "../settings/config-file.js";
@@ -25,7 +25,7 @@ export async function initializeSync(
       const validate = captureMutationOwner(ctx, signal);
       validate();
       const stateNotice = stateDirectoryMigrationNotice();
-      if (stateNotice && ctx.hasUI) ctx.ui.notify(stateNotice, "warning");
+      if (stateNotice && ctx.hasUI) engineHost().notify(ctx, stateNotice, "warning");
       await timings.measure("transaction recovery", async () => {
         assertNoRetiredRuleJournal();
         const pending = await pendingTransactionEntries();
@@ -60,7 +60,7 @@ export async function initializeSync(
         validate();
       }
       const notice = consumeLocalConfigMigrationNotice();
-      if (notice && ctx.hasUI) ctx.ui.notify(notice, "warning");
+      if (notice && ctx.hasUI) engineHost().notify(ctx, notice, "warning");
       validate();
       if (!ctx.hasUI) return { debug, settings };
       try {
@@ -71,7 +71,7 @@ export async function initializeSync(
       } catch (error) {
         validate();
         if (!isMissingConfigError(error))
-          ctx.ui.notify(`pi-sync startup check skipped: ${errorMessage(error)}`, "warning");
+          engineHost().notify(ctx, `pi-sync startup check skipped: ${errorMessage(error)}`, "warning");
       }
       return { debug, settings };
     } finally {

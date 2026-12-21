@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import fs from "node:fs/promises";
-import { configureEngineHost } from "../src/engine/host.js";
 import { legacyStateDir, migrateLegacyStateDirectory } from "../src/engine/state/state-directory.js";
+import { installEngineFixtureHost } from "./engine-host.js";
 
 const root = process.argv[2];
 assert.ok(root && process.send && process.disconnect);
-configureEngineHost({ root: () => root, mutate: (_file, action) => action(), review: async () => false });
+installEngineFixtureHost({ root: () => root, mutate: (_file, action) => action(), review: async () => false });
 
 const rename = fs.rename;
 fs.rename = async (from, to) => {

@@ -622,10 +622,10 @@ test("cross-process settings mutations serialize under one read-modify-write loc
         [
           "--input-type=module",
           "--eval",
-          `import { configureEngineHost } from "./src/engine/host.js";
+          `import { installEngineFixtureHost } from "./test/engine-host.js";
            import { updateLocalConfig } from "./src/engine/settings/settings-store.js";
            const [root, field] = process.argv.slice(1);
-           configureEngineHost({ root: () => root, mutate: (_target, action) => action(), review: async () => false });
+           installEngineFixtureHost({ root: () => root, mutate: (_target, action) => action(), review: async () => false });
            await updateLocalConfig((settings) => ({ ...settings, [field]: true }));`,
           agentDir,
           field,

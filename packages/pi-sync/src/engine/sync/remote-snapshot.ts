@@ -12,7 +12,7 @@ import { validatePortableSnapshot } from "../snapshot/portable-snapshot.js";
 import { filterSnapshotForConfigPolicy, mergeRemotePreservedFiles } from "../snapshot/snapshot.js";
 import type { Snapshot, SnapshotOptions } from "../snapshot/snapshot-types.js";
 import type { SyncState } from "../state/state-types.js";
-import { safeTerminalText } from "../text.js";
+import { formatSelection } from "./decision-text.js";
 import { remoteSelectionMismatch } from "./remote-selection-mismatch.js";
 import { throwIfAborted } from "./signals.js";
 import { syncPolicyChanged } from "./sync-state.js";
@@ -53,24 +53,7 @@ export function requireCompatibleRemoteSelection(config: AnySyncConfig, snapshot
 }
 
 export function formatRemoteSelectionStatus(state: RemoteSelectionState | undefined) {
-  if (!state) return "remote included content: unavailable (remote is empty)";
-  if (state.kind === "same") return "remote included content: matches this setup";
-  if (state.kind === "legacy") {
-    return `remote included content: unavailable in legacy snapshot (${state.discovered.length} path${state.discovered.length === 1 ? "" : "s"} discovered, partial)`;
-  }
-  return [
-    "remote included content: differs from this setup",
-    `remote-only selection: ${safeList(state.remoteOnly)}`,
-    `local-only selection: ${safeList(state.localOnly)}`,
-    `remote excluded paths: ${safeList(state.exclude ?? [])}`,
-    ...(state.scope
-      ? [`remote scope: ${state.scope}`, `remote re-included paths: ${safeList(state.reinclude ?? [])}`]
-      : []),
-  ].join("\n");
-}
-
-function safeList(values: readonly string[]) {
-  return values.length > 0 ? values.map(safeTerminalText).join(", ") : "none";
+  return formatSelection(state);
 }
 
 export async function readRemoteSnapshot(

@@ -1,7 +1,7 @@
 import { createSyncBackend, type SyncBackendFactory } from "../backends/backend-factory.js";
 import { expectedRemoteHead, type PublishSnapshotResult } from "../backends/sync-backend.js";
 import type { CommandOptions } from "../commands/command-types.js";
-import type { EngineContext as ExtensionCommandContext } from "../host.js";
+import { type EngineContext as ExtensionCommandContext, engineHost } from "../host.js";
 import { syncSessionsSelected } from "../policy/directory.js";
 import { sameLocalFields } from "../policy/local-fields.js";
 import { requireLegacyTransferPolicy } from "../policy/selection.js";
@@ -25,7 +25,6 @@ import {
 } from "../snapshot/snapshot.js";
 import { applySnapshot } from "../snapshot/snapshot-apply.js";
 import type { Snapshot } from "../snapshot/snapshot-types.js";
-import { reviewOutsideLock } from "../state/lock.js";
 import { pruneMergeBaselines } from "../state/merge-baseline-store.js";
 import { readStateForConfig, syncStateFingerprint, writeStateForConfig } from "../state/sync-state-store.js";
 import {
@@ -36,6 +35,7 @@ import {
 } from "../sync/apply-review.js";
 import { confirmFieldMigration } from "../sync/field-migration.js";
 import { readSnapshotForHead, sameRemoteHead, snapshotForUpload } from "../sync/remote-snapshot.js";
+import { applyReview, confirmTransferReview } from "../sync/review.js";
 import { throwIfAborted } from "../sync/signals.js";
 import { PublicationStatePersistenceError, RollbackPublicationError } from "../sync/sync-errors.js";
 import {
@@ -57,7 +57,6 @@ import {
   selectedPullImage,
   transferSizeLimitsEnabled,
 } from "../sync/transfer-size-limits.js";
-import { formatRollbackSummary } from "../ui/sync-format.js";
 import { publishWithReceipt } from "./publish.js";
 
 const VERSION = 1;
@@ -144,20 +143,27 @@ export async function rollback(
     );
 
   if (!options.yes) {
-    const title = snapshotIncludesSessions(remote) ? "Rollback pi settings and sessions?" : "Rollback pi settings?";
-    const summary = formatRollbackSummary(
-      config,
-      backend.destination,
-      preview,
-      physical,
-      target,
-      reviewedProtectedPaths,
-      caseCleanup.map((item) => item.path),
+    const confirmed = await confirmTransferReview(
+      ctx,
+      {
+        kind: "rollback",
+        force: false,
+        snapshot: target,
+        includesSessions: snapshotIncludesSessions(remote),
+        ...applyReview(
+          config,
+          backend.destination,
+          preview,
+          physical,
+          reviewedProtectedPaths,
+          caseCleanup.map((item) => item.path),
+        ),
+      },
+      options.signal,
+      validateMutation,
     );
-    const confirmed = await reviewOutsideLock(() => ctx.ui.confirm(title, summary.content, { signal: options.signal }));
-    validateMutation();
     if (!confirmed) {
-      ctx.ui.notify("Rollback cancelled.", "info");
+      engineHost().operationNotice(ctx, { kind: "rollback-cancelled" });
       return;
     }
   }
@@ -265,14 +271,13 @@ export async function rollback(
   await pruneMergeBaselines(config, await readStateForConfig(config), validateCommittedOwner);
   validateCommittedOwner();
   if (options.signal?.aborted) return;
-  ctx.ui.notify(
-    [
-      `Rolled back sync setup “${config.setupName}” to ${target}; latest: ${result.head.snapshotId}. Backup: ${backup}`,
-      ...result.warnings,
-    ]
-      .filter(Boolean)
-      .join("\n"),
-    result.warnings.length > 0 ? "warning" : "info",
-  );
+  engineHost().operationNotice(ctx, {
+    kind: "rollback",
+    setupName: config.setupName,
+    target,
+    snapshotId: result.head.snapshotId,
+    backup,
+    warnings: [...result.warnings],
+  });
   await maybeReload(ctx, options.signal, validateMutation);
 }

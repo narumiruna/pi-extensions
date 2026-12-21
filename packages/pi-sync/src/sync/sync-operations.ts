@@ -95,7 +95,7 @@ async function prepareTransfer(owned: EngineContext, signal: AbortSignal, valida
   validate();
   signal.throwIfAborted();
   if (!recovered) return true;
-  owned.ui.notify(LOCAL_RECOVERED_NOTICE, "warning");
+  engineHost().notify(owned, LOCAL_RECOVERED_NOTICE, "warning");
   return false;
 }
 

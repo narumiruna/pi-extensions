@@ -5,7 +5,6 @@ import path from "node:path";
 import { gzipSync } from "node:zlib";
 import { test } from "vitest";
 import type { RemoteHead, SyncBackend } from "../src/engine/backends/sync-backend.js";
-import { configureEngineHost } from "../src/engine/host.js";
 import { portableSnapshotSelection } from "../src/engine/policy/selection.js";
 import { mergeJournalPath, requireNoMergeJournal } from "../src/engine/recovery/merge-journal.js";
 import { configFromSettings } from "../src/engine/settings/config.js";
@@ -15,6 +14,7 @@ import { decodeSnapshot } from "../src/engine/snapshot/snapshot-codec.js";
 import { validateJournalPolicy } from "../src/engine/snapshot/snapshot-transaction-policy.js";
 import { readStateForConfig, statePathForConfig } from "../src/engine/state/sync-state-store.js";
 import { readSnapshotForHead } from "../src/engine/sync/remote-snapshot.js";
+import { installEngineFixtureHost } from "./engine-host.js";
 
 const help = /\/skill:configure-pi-sync/u;
 const selection = { version: 4, scope: "agent-directory", fingerprint: "a".repeat(64), sessions: false };
@@ -79,7 +79,7 @@ test.each([8, 9])("settings version %i remains valid until a retired setup is pr
 test("retired baseline and pending merge cannot be accepted or cleared by force", async () => {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "pi-sync-retired-state-")));
   try {
-    configureEngineHost({ root: () => root, mutate: (_target, action) => action(), review: async () => false });
+    installEngineFixtureHost({ root: () => root, mutate: (_target, action) => action(), review: async () => false });
     const config = configFromSettings(
       validateSettingsDocument({
         version: 8,

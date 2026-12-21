@@ -2,14 +2,18 @@ import type { ForegroundTransferIntent } from "../foreground-transfer.js";
 import type { AnySyncConfig } from "../settings/settings-types.js";
 import type { StartupTimings } from "../sync/startup-timings.js";
 
-export interface CommandOptions {
+export interface CommandArguments {
+  args: string[];
   yes: boolean;
   force: boolean;
   stale: boolean;
+  setup?: string;
+}
+
+export interface CommandOptions extends CommandArguments {
   silent: boolean;
   reload: boolean;
   auto: boolean;
-  setup?: string;
   automaticAction?: "startup-pull" | "startup-sync" | "shutdown-push" | "shutdown-sync";
   automaticFingerprint?: string;
   startupRetry?: boolean;
@@ -26,7 +30,6 @@ export interface CommandOptions {
     checkpoint?(fingerprint: string): Promise<void>;
     notifySuccess?(message: string): void;
   };
-  args: string[];
 }
 
 export interface CommandArgumentCompletion {

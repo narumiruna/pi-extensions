@@ -52,7 +52,7 @@ export async function withManualTransferLock<T>(
     const message = "Pi Sync timed out. Waiting for safe cleanup; check recovery before retrying.";
     if (signal.aborted) return;
     deadline.abort(new DOMException(message, "TimeoutError"));
-    ctx.ui.notify(message, "warning");
+    engineHost().notify(ctx, message, "warning");
   };
   let timer = setTimeout(expire, remaining).unref();
   async function confirm<R>(ask: () => Promise<R>) {

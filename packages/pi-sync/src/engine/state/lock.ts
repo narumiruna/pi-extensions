@@ -5,7 +5,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import lockfile from "proper-lockfile";
 import type { CommandOptions } from "../commands/command-types.js";
-import { type EngineContext as ExtensionCommandContext, getEngineRoot } from "../host.js";
+import { type EngineContext as ExtensionCommandContext, engineHost, getEngineRoot } from "../host.js";
 import { canonicalRootGuard, processExists, withCleanup } from "../operation-guards.js";
 import { throwIfAborted } from "../sync/signals.js";
 import {
@@ -322,7 +322,7 @@ export async function unlock(ctx: ExtensionCommandContext, options: CommandOptio
     guard = await acquireGuard(file, assertLocation);
   } catch (error) {
     if (!isLockHeldError(error)) throw error;
-    ctx.ui.notify((await describeHeldLock(file)).message, "warning");
+    engineHost().operationNotice(ctx, { kind: "held", message: (await describeHeldLock(file)).message });
     return;
   }
 
@@ -349,18 +349,15 @@ async function unlockGuarded(ctx: ExtensionCommandContext, options: CommandOptio
   const inspection = await inspectLockAt(file);
   throwIfAborted(options.signal);
   if (inspection.status === "missing") {
-    ctx.ui.notify("No pi-sync lock is present.", "info");
+    engineHost().operationNotice(ctx, { kind: "missing" });
     return;
   }
   if (inspection.status === "unreadable" && !options.stale) {
-    ctx.ui.notify(
-      "Pi-sync lock metadata is unreadable. Verify no sync or remote write is pending before /sync unlock --stale.",
-      "warning",
-    );
+    engineHost().operationNotice(ctx, { kind: "unreadable" });
     return;
   }
   if (inspection.status === "valid" && !isStaleLock(inspection.lock)) {
-    ctx.ui.notify("Lock owner is still live or cannot be verified; refusing to remove it.", "warning");
+    engineHost().operationNotice(ctx, { kind: "live" });
     return;
   }
   const current = await inspectLockAt(file);
@@ -372,17 +369,14 @@ async function unlockGuarded(ctx: ExtensionCommandContext, options: CommandOptio
     (current.status === "valid" &&
       (inspection.status !== "valid" || current.lock.id !== inspection.lock.id || !isStaleLock(current.lock)))
   ) {
-    ctx.ui.notify("Lock changed or is not stale; refusing to remove it.", "warning");
+    engineHost().operationNotice(ctx, { kind: "changed" });
     return;
   }
   guard.throwIfCompromised();
   await fs.rm(file);
   if (!options.signal?.aborted) {
     const kind = inspection.status === "valid" ? "stale" : "unreadable";
-    ctx.ui.notify(
-      `Removed ${kind} pi-sync lock. No settings, files, sync state, or remote data were changed. This does not recover a merge.`,
-      "info",
-    );
+    engineHost().operationNotice(ctx, { kind: "removed", previous: kind });
   }
 }
 

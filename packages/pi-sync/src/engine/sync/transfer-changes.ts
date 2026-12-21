@@ -1,10 +1,8 @@
+import type { TransferChange } from "../host.js";
 import type { Snapshot } from "../snapshot/snapshot-types.js";
 import { fileHashMap } from "./sync-state.js";
 
-export interface TransferChange {
-  path: string;
-  action: "Add" | "Update" | "Delete";
-}
+export type { TransferChange } from "../host.js";
 
 export function transferChanges(
   before: Snapshot | undefined,

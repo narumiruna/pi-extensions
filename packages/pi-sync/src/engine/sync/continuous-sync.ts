@@ -1,3 +1,5 @@
+import type { SyncStatusReason } from "../host.js";
+import { engineHost } from "../host.js";
 import { readMergeJournal } from "../recovery/merge-journal.js";
 import { loadConfigForCheck, syncCheckConfigFingerprint } from "../settings/config.js";
 import type { AnySyncConfig } from "../settings/settings-types.js";
@@ -6,7 +8,6 @@ import { withLock } from "../state/lock.js";
 import { withStateDirectoryAccess } from "../state/state-directory.js";
 import { readStateForConfig } from "../state/sync-state-store.js";
 import { TransferError, type TransferErrorKind, TransferSizeError, transferFailure } from "../transfer-errors.js";
-import { setSyncStatus, syncStatusFailureReason } from "../ui/sync-status.js";
 import type { AgentContext } from "./agent-request.js";
 import { withAgentSyncLock } from "./agent-sync.js";
 import { acquireContinuousLease, type ContinuousLease } from "./continuous-lease.js";
@@ -22,6 +23,21 @@ import { createStartupTimings, type StartupTimingPublisher, type StartupTimings 
 import type { SyncLoaders } from "./sync-loaders.js";
 import { captureMutationOwner } from "./sync-local.js";
 import { rawSnapshotHashIdentity } from "./sync-state.js";
+
+const reasons: Record<TransferErrorKind, SyncStatusReason> = {
+  transient: "temp",
+  contention: "busy",
+  stale: "stale",
+  authentication: "auth",
+  storage: "storage",
+  unsafe: "review",
+  model: "model",
+  budget: "limit",
+  unknown: "unknown",
+};
+function syncStatusFailureReason(kind: TransferErrorKind | undefined) {
+  return kind && Object.hasOwn(reasons, kind) ? reasons[kind] : "unknown";
+}
 
 export function continuousEnabled(config: Pick<AnySyncConfig, "continuous" | "agentMode">) {
   return Boolean(config.continuous && config.agentMode);
@@ -100,7 +116,7 @@ export function createContinuousSync(
         clear: () => {
           try {
             validateContext();
-            setSyncStatus(ctx, undefined);
+            engineHost().status(ctx, undefined);
           } catch {}
         },
       };
@@ -115,13 +131,14 @@ export function createContinuousSync(
             if (signal.aborted) return;
             try {
               validateContext();
-              setSyncStatus(ctx, "sync blocked: private state or settings need repair", {
+              engineHost().status(ctx, "sync blocked: private state or settings need repair", {
                 activity: "blocked",
                 reason: "repair",
               });
               if (!repairNotices.has(ctx.sessionManager)) {
                 repairNotices.add(ctx.sessionManager);
-                ctx.ui.notify(
+                engineHost().notify(
+                  ctx,
                   "Continuous sync blocked: private state or settings need repair. Use /sync. Evidence was retained.",
                   "warning",
                 );
@@ -180,7 +197,7 @@ export function createContinuousSync(
                 explicitRetry = false;
               } else {
                 observeCycle(ctx, config, { outcome: "skipped", reason: "contention" });
-                setSyncStatus(ctx, "sync waiting: another local owner", { activity: "idle" });
+                engineHost().status(ctx, "sync waiting: another local owner", { activity: "idle" });
               }
             } finally {
               await lease?.release();
@@ -191,7 +208,7 @@ export function createContinuousSync(
           const failure = transferFailure(error);
           observeCycle(ctx, config, { outcome: failure.retry ? "failed" : "blocked", reason: failure.kind });
           if (!failure.retry && !(error instanceof Error && error.name === "AbortError")) throw error;
-          setSyncStatus(ctx, `sync retry scheduled: ${failure.kind}`, {
+          engineHost().status(ctx, `sync retry scheduled: ${failure.kind}`, {
             activity: "retry",
             reason: syncStatusFailureReason(failure.kind),
           });
@@ -206,7 +223,7 @@ export function createContinuousSync(
       if (!signal.aborted) {
         try {
           validateOwner();
-          setSyncStatus(ctx, undefined);
+          engineHost().status(ctx, undefined);
         } catch {}
       }
     }
@@ -382,7 +399,8 @@ export function createContinuousSync(
             });
             validate();
             if (announce && !failure.retry)
-              ctx.ui.notify(
+              engineHost().notify(
+                ctx,
                 error instanceof TransferSizeError
                   ? `Continuous sync blocked. ${error.message}`
                   : `Continuous sync blocked (${failure.kind}). Review /sync or repair the setup. Evidence was retained.`,
@@ -412,7 +430,7 @@ export function createContinuousSync(
         validate();
         const state = await readContinuousRecord(binding);
         validate();
-        setSyncStatus(
+        engineHost().status(
           ctx,
           state.phase === "blocked"
             ? `sync blocked: ${state.error}`
@@ -471,7 +489,7 @@ export function createContinuousSync(
       ["authentication", "storage", "unknown"].includes(current.error ?? "")
     )
       return { outcome: "blocked", reason: current.error };
-    setSyncStatus(ctx, "sync checking", { activity: "checking" });
+    engineHost().status(ctx, "sync checking", { activity: "checking" });
     const inspectionModule = await timings.measure("inspection import", () => loaders.inspection());
     validate();
     const observed = await timings.measure("inspection and guards", () =>
@@ -536,7 +554,7 @@ export function createContinuousSync(
     if (observed.journal || observed.inspection.localChanged || observed.inspection.remoteChanged) {
       const operations = await timings.measure("operations import", () => loaders.operations());
       validate();
-      setSyncStatus(ctx, "sync syncing", { activity: "working" });
+      engineHost().status(ctx, "sync syncing", { activity: "working" });
       const runTransfer = (onCommit?: () => void) =>
         withStateDirectoryAccess(() =>
           withAgentSyncLock(
@@ -599,7 +617,8 @@ export function createContinuousSync(
     });
     validate();
     if (announcePartial)
-      ctx.ui.notify(
+      engineHost().notify(
+        ctx,
         "Continuous sync retained unresolved groups. Review /sync conflicts; independent partial progress was preserved.",
         "warning",
       );

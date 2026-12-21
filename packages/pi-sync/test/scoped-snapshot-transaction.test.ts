@@ -5,7 +5,6 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test, vi } from "vitest";
-import { configureEngineHost } from "../src/engine/host.js";
 import { selectionForSnapshot } from "../src/engine/policy/selection.js";
 import { MAX_AGENT_DIRECTORY_BYTES } from "../src/engine/policy/snapshot-bounds.js";
 import {
@@ -22,10 +21,11 @@ import {
   type TransactionEntry,
   type TransactionJournal,
 } from "../src/engine/snapshot/snapshot-transaction-policy.js";
+import { installEngineFixtureHost } from "./engine-host.js";
 
 async function fixture(run: (root: string) => Promise<void>) {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "pi-sync-scoped-transaction-")));
-  configureEngineHost({ root: () => root, mutate: async (_target, action) => action(), review: async () => true });
+  installEngineFixtureHost({ root: () => root, mutate: async (_target, action) => action(), review: async () => true });
   try {
     await run(root);
   } finally {

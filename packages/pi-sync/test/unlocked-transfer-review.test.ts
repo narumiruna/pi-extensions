@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { test, vi } from "vitest";
 import { configureEngineHost, type EngineContext, engineHost } from "../src/engine/host.js";
 import { mergeJournalIdentity, readMergeJournal, writeMergeJournal } from "../src/engine/recovery/merge-journal.js";
@@ -18,6 +19,7 @@ import {
 import { showConflicts } from "../src/engine/sync/conflict-review.js";
 import { pull, push, rollback, syncBoth } from "../src/engine/sync/sync-mutations.js";
 import { withManualTransferLock } from "../src/engine/sync/transfer-lock.js";
+import { formatReview } from "../src/ui/transfer-review.js";
 import { registerFixtureCleanup, withTempHome } from "./helpers.js";
 import { createMergeFixture, mergeOptions } from "./merged-sync-fixture.js";
 import { fixture as partialFixture, publish } from "./partial-sync-fixture.js";
@@ -29,11 +31,10 @@ async function assertUnlocked() {
   for (const file of [lockPath(), `${lockPath()}.guard`]) await assert.rejects(fs.lstat(file), { code: "ENOENT" });
 }
 
-function installReview(ctx: EngineContext, confirm: (title: string) => Promise<boolean>) {
+function installReview(confirm: (title: string) => Promise<boolean>) {
   const host = engineHost();
-  configureEngineHost({ ...host, review: (_ctx, request) => confirm(request.title) });
+  configureEngineHost({ ...host, review: (_ctx, request) => confirm(formatReview(request).title) });
   registerFixtureCleanup(async () => configureEngineHost(host));
-  ctx.ui.confirm = confirm;
 }
 
 async function backupNames() {
@@ -129,7 +130,7 @@ for (const command of ["pull", "sync", "rollback"] as const) {
         ctx.sessionManager.getSessionDir = () => sessionRoot;
         ctx.protectedSessionFiles = [];
         ctx.currentSessionFiles = async () => protectedFiles;
-        installReview(ctx, (title) =>
+        installReview((title) =>
           probe.peer(title, async () => {
             switch (change) {
               case "cancel":
@@ -193,7 +194,7 @@ test("declining a review while a peer is writing does not contend for the peer's
     const ready = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
     let writer: Promise<void> | undefined;
-    installReview(f.ctx, async () => {
+    installReview(async () => {
       await assertUnlocked();
       writer = withLock("push", async () => {
         ready.resolve();
@@ -225,7 +226,7 @@ test("approved mixed Sync publishes under a fresh lease, never the pre-review le
     await f.remoteEdit("AGENTS.md", "incoming instructions\n");
     await fs.writeFile(path.join(root, "settings.json"), '{"theme":"local"}\n');
     const probe = await reviewProbe(root, f);
-    installReview(ctx, (title) => probe.peer(title, async () => true));
+    installReview((title) => probe.peer(title, async () => true));
     const { options } = probe;
     const result = await withManualTransferLock(ctx, "sync", options, (signal) => {
       const original = captureStartupReviewLock();
@@ -258,7 +259,7 @@ for (const secondary of ["field migration", "refreshed force", "stale refreshed 
       }
       await fs.writeFile(path.join(root, "AGENTS.md"), "local instructions\n");
       const probe = await reviewProbe(root, f);
-      installReview(ctx, (title) =>
+      installReview((title) =>
         probe.peer(title, async () => {
           if (probe.titles.length === 1) {
             if (secondary !== "field migration") await f.remoteEdit("AGENTS.md", "peer instructions\n");
@@ -289,14 +290,14 @@ for (const secondary of ["field migration", "refreshed force", "stale refreshed 
 test("conflict selection, private preview, resolution and final cancellation all allow a peer", () =>
   withTempHome(async (root) => {
     const f = await partialFixture(root);
-    const ctx = f.context.ctx as EngineContext;
+    const ctx = f.context.ctx as ExtensionContext;
     await fs.writeFile(path.join(root, "AGENTS.md"), "LOCAL\nb\nc\n");
     await publish(f, { "AGENTS.md": "REMOTE\nb\nc\n" });
     await syncBoth(ctx, mergeOptions, () => f.backend);
     const probe = await reviewProbe(root, f);
     ctx.ui.select = (title, items) =>
       probe.peer(title, async () => (items.includes("Use remote group") ? "Use remote group" : items[0]));
-    installReview(ctx, (title) => probe.peer(title, async () => title === "Review private conflict versions"));
+    installReview((title) => probe.peer(title, async () => title === "Review private conflict versions"));
     const { options } = probe;
     await withManualTransferLock(ctx, "conflicts", options, (signal) =>
       showConflicts(ctx, { ...options, signal }, () => f.backend),

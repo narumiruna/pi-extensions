@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { RemoteHead } from "../backends/sync-backend.js";
 import type { CommandOptions } from "../commands/command-types.js";
 import { hasRetiredRetry } from "../compatibility/retired-commands.js";
-import type { EngineContext } from "../host.js";
+import { type EngineContext, engineHost } from "../host.js";
 import { syncSessionsSelected } from "../policy/directory.js";
 import { syncSelectionHasContent } from "../policy/include.js";
 import { loadConfigForCheck, syncCheckConfigFingerprint } from "../settings/config.js";
@@ -148,7 +148,7 @@ export function notifyDirectionalSuccess(
   warning = false,
 ) {
   if (options.directionalAction?.notifySuccess) options.directionalAction.notifySuccess(message);
-  else if (!options.silent) ctx.ui.notify(message, warning ? "warning" : "info");
+  else if (!options.silent) engineHost().notify(ctx, message, warning ? "warning" : "info");
 }
 
 export function remoteRestoreGuidance(

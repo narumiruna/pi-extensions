@@ -5,10 +5,10 @@ import path from "node:path";
 import { type ExtensionContext, getAgentDir, withFileMutationQueue } from "@earendil-works/pi-coding-agent";
 import lockfile from "proper-lockfile";
 import type { DebugEvent } from "../engine/debug-log.js";
-import { configureEngineHost, type EngineContext, getEngineRoot } from "../engine/host.js";
+import { configureEngineHost, type EngineContext, type EngineInteractions, getEngineRoot } from "../engine/host.js";
 import { canonicalRootGuard, withCleanup } from "../engine/operation-guards.js";
 import { SyncPeerError } from "../engine/sync/sync-errors.js";
-import { setSyncStatus } from "../ui/sync-status.js";
+import { setSyncStatus, showOperationNotice } from "../ui/sync-status.js";
 import { assertLegacyOwnerAllowsWrite, inspectLegacyOwner } from "./legacy-owner.js";
 import { sessionPathsOverlap, sessionPresenceReader } from "./session-presence.js";
 
@@ -33,6 +33,37 @@ export function createLocalOwner(ctx: ExtensionContext) {
 export type LocalOwner = ReturnType<typeof createLocalOwner>;
 const scope = new AsyncLocalStorage<{ owner: LocalOwner; requestReload?: () => Promise<void> }>();
 export const SYNC_BINDING_UNAVAILABLE = "Pi Sync session changed. Use /reload before retrying.";
+
+export const localInteractions: EngineInteractions = {
+  reports: async () => (await import("../ui/query-reports.js")).queryReports,
+  notify: (ctx, message, level, layout) => {
+    const { ui } = ctx as ExtensionContext;
+    if (layout) Reflect.apply(ui.notify, ui, [message, level, layout]);
+    else ui.notify(message, level);
+  },
+  status: (ctx, value, presentation) => setSyncStatus(ctx as ExtensionContext, value, presentation),
+  operationNotice: (ctx, notice) => showOperationNotice(ctx as ExtensionContext, notice),
+  review: async (ctx, request, signal, isCurrent) => {
+    const { reviewTransfer } = await import("../ui/transfer-review.js");
+    if (signal?.aborted || !isCurrent()) return false;
+    return reviewTransfer(ctx as ExtensionContext, request, signal, isCurrent);
+  },
+  chooseConflict: async (ctx, groups, signal, validate) => {
+    const { chooseConflict } = await import("../ui/conflict-review.js");
+    validate();
+    return chooseConflict(ctx as ExtensionContext, groups, signal);
+  },
+  resolveConflict: async (ctx, signal, validate) => {
+    const { resolveConflict } = await import("../ui/conflict-review.js");
+    validate();
+    return resolveConflict(ctx as ExtensionContext, signal);
+  },
+  history: async (ctx, request, signal, validate) => {
+    const { showHistory } = await import("../ui/history.js");
+    validate();
+    return showHistory(ctx as ExtensionContext, request, signal);
+  },
+};
 
 export function installLocalHost() {
   configureEngineHost({
@@ -67,21 +98,7 @@ export function installLocalHost() {
       const owner = requireOwner();
       return owner.presence.protect(targets, action, () => validateSessionWrite(owner, targets, "write"));
     },
-    review: async (ctx, request, signal, isCurrent) => {
-      const { confirmMergeReview } = await import("../ui/merge-review.js");
-      if (!isCurrent() || signal?.aborted) return false;
-      return confirmMergeReview(
-        ctx as ExtensionContext,
-        request.title,
-        request.content,
-        signal,
-        isCurrent,
-        request.confirmationLabel,
-        request.summaryLines,
-      );
-    },
-    status: (ctx, value, presentation) =>
-      setSyncStatus(ctx as ExtensionContext, value, presentation as Parameters<typeof setSyncStatus>[2]),
+    ...localInteractions,
   });
 }
 

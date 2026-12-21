@@ -7,6 +7,7 @@ import {
   SessionManager,
   SettingsManager,
 } from "@earendil-works/pi-coding-agent";
+import { engineHost } from "../host.js";
 import { TransferError, transferFailure } from "../transfer-errors.js";
 import type { AgentEvidence } from "./agent-candidate.js";
 import { AGENT_MAX_TOKENS, AGENT_OUTPUT_BYTES, AGENT_TIMEOUT_MS } from "./agent-policy.js";
@@ -172,7 +173,8 @@ export async function runAgentResolver(
       if (Buffer.byteLength(output) > AGENT_OUTPUT_BYTES)
         throw new Error("Autonomous sync paused: output bound exceeded.");
       if (ctx.hasUI)
-        ctx.ui.notify(
+        engineHost().notify(
+          ctx,
           `Pi Sync resolver candidate: ${last.usage.totalTokens} tokens. Semantic correctness is not guaranteed.`,
           "info",
         );

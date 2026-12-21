@@ -19,6 +19,8 @@ import { SyncPeerError } from "../src/engine/sync/sync-errors.js";
 import { inspectSync } from "../src/engine/sync/sync-inspection.js";
 import { pull, push, rollback, syncBoth } from "../src/engine/sync/sync-mutations.js";
 import { TransferError } from "../src/engine/transfer-errors.js";
+import { formatReview } from "../src/ui/transfer-review.js";
+import { installEngineFixtureHost } from "./engine-host.js";
 
 const options: CommandOptions = {
   args: [],
@@ -80,7 +82,10 @@ async function fixture(
 ) {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "pi-sync-directory-operations-")));
   try {
-    configureEngineHost({
+    installEngineFixtureHost({
+      notify() {},
+      operationNotice() {},
+      status() {},
       root: () => root,
       hasOtherProcess: async () => false,
       mutate: async (_target, action) => action(),
@@ -93,7 +98,6 @@ async function fixture(
       sessionManager: { getSessionDir: () => path.join(root, "conversations") },
       isIdle: () => true,
       modelRegistry: { streamSimple: () => assert.fail("Unexpected model request.") },
-      ui: { notify() {}, setStatus() {}, confirm: async () => true, select: async () => undefined },
     };
     await fs.writeFile(
       path.join(root, "pi-sync.json"),
@@ -363,14 +367,17 @@ test("a rule change during reviewed push prevents publication", () =>
   fixture(async (root, ctx, remote) => {
     await fs.writeFile(path.join(root, "notes.txt"), "local");
     let review = "";
-    ctx.ui.confirm = async (_title, content) => {
-      review = content;
-      const settingsPath = path.join(root, "pi-sync.json");
-      const settings = JSON.parse(await fs.readFile(settingsPath, "utf8"));
-      settings.syncSetups.work.sync.reinclude = [];
-      await fs.writeFile(settingsPath, JSON.stringify(settings));
-      return true;
-    };
+    configureEngineHost({
+      ...engineHost(),
+      review: async (_ctx, request) => {
+        review = formatReview(request).content;
+        const settingsPath = path.join(root, "pi-sync.json");
+        const settings = JSON.parse(await fs.readFile(settingsPath, "utf8"));
+        settings.syncSetups.work.sync.reinclude = [];
+        await fs.writeFile(settingsPath, JSON.stringify(settings));
+        return true;
+      },
+    });
     await assert.rejects(
       push(ctx, { ...options, yes: false }, undefined, remote.factory),
       /Settings changed during push review/u,

@@ -1,7 +1,11 @@
 import { createSyncBackend, type SyncBackendFactory } from "../backends/backend-factory.js";
 import type { CommandOptions } from "../commands/command-types.js";
 import { hasRetiredRetry, rejectRetiredRetry } from "../compatibility/retired-commands.js";
-import type { EngineContext as ExtensionCommandContext, EngineContext as ExtensionContext } from "../host.js";
+import {
+  type EngineContext as ExtensionCommandContext,
+  type EngineContext as ExtensionContext,
+  engineHost,
+} from "../host.js";
 import { mergeSync } from "../merge/merged-sync.js";
 import { syncSelectionHasContent } from "../policy/include.js";
 import { readMergeJournal } from "../recovery/merge-journal.js";
@@ -45,7 +49,8 @@ export async function syncBoth(
     validateMutation();
     const merge = await verifyPendingPublication(config, backend, validateMutation, options.signal);
     if (!merge) {
-      ctx.ui.notify(
+      engineHost().notify(
+        ctx,
         "Verified the interrupted publication. No new transfer ran. Run /sync sync again to review current changes.",
         "info",
       );
@@ -70,7 +75,8 @@ export async function syncBoth(
   if (!syncSelectionHasContent(config)) {
     options.noteDebugOutcome?.("skipped");
     if (!options.silent) {
-      ctx.ui.notify(
+      engineHost().notify(
+        ctx,
         `Sync setup “${config.setupName}” includes no files. Choose included content in /sync Settings before syncing.`,
         "warning",
       );

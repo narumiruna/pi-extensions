@@ -15,6 +15,7 @@ import { agentDirectoryInventory, createSnapshot } from "../src/engine/snapshot/
 import { applySnapshot } from "../src/engine/snapshot/snapshot-apply.js";
 import type { Snapshot, SnapshotFile } from "../src/engine/snapshot/snapshot-types.js";
 import { applyMergedSnapshot, preflightMergedTargets } from "../src/engine/sync/merge-apply.js";
+import { installEngineFixtureHost } from "./engine-host.js";
 
 // Exercise the actual scanner and both apply paths without creating 65,536 filesystem entries.
 vi.mock("../src/engine/policy/directory.js", async (original) => ({
@@ -45,7 +46,11 @@ function incoming(before: Snapshot, ...paths: string[]): Snapshot {
 async function fixture(run: (root: string) => Promise<void>) {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "pi-sync-inventory-")));
   try {
-    configureEngineHost({ root: () => root, mutate: async (_target, action) => action(), review: async () => true });
+    installEngineFixtureHost({
+      root: () => root,
+      mutate: async (_target, action) => action(),
+      review: async () => true,
+    });
     await run(root);
   } finally {
     await fs.rm(root, { recursive: true, force: true });

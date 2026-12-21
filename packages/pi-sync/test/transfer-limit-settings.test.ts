@@ -3,7 +3,6 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test } from "vitest";
-import { configureEngineHost } from "../src/engine/host.js";
 import { loadConfigForCheck, loadSettingsConfig, syncCheckConfigFingerprint } from "../src/engine/settings/config.js";
 import { withConfigPublicationReadyHookForTest } from "../src/engine/settings/config-file.js";
 import {
@@ -15,6 +14,7 @@ import {
 import { readLocalConfigObject, updateLocalConfig } from "../src/engine/settings/settings-store.js";
 import type { PiSyncSettingsV3, SyncSetupSettings } from "../src/engine/settings/settings-types.js";
 import { validateSettingsDocument } from "../src/engine/settings/settings-validation.js";
+import { installEngineFixtureHost } from "./engine-host.js";
 
 const fields = ["maxFileSizeMiB", "maxDirectorySizeMiB"] as const;
 const connection = { type: "git", remote: "https://example.invalid/sync.git" } as const;
@@ -36,7 +36,7 @@ function settings(version: PiSyncSettingsV3["version"]): PiSyncSettingsV3 {
 
 async function fixture(run: (settingsPath: string) => Promise<void>) {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "pi-sync-transfer-limit-settings-")));
-  configureEngineHost({ root: () => root, mutate: async (_file, action) => action(), review: async () => false });
+  installEngineFixtureHost({ root: () => root, mutate: async (_file, action) => action(), review: async () => false });
   try {
     await run(path.join(root, "pi-sync.json"));
   } finally {

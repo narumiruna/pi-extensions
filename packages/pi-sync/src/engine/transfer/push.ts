@@ -6,7 +6,11 @@ import {
   SyncBackendConflictError,
 } from "../backends/sync-backend.js";
 import type { CommandOptions } from "../commands/command-types.js";
-import type { EngineContext as ExtensionCommandContext, EngineContext as ExtensionContext } from "../host.js";
+import {
+  type EngineContext as ExtensionCommandContext,
+  type EngineContext as ExtensionContext,
+  engineHost,
+} from "../host.js";
 import { planPush, requiresPushBaseline } from "../planning/push-plan.js";
 import { inspectRemoteSelection } from "../policy/selection.js";
 import { readMergeJournal, requireNoMergeJournal, retireMergeJournal } from "../recovery/merge-journal.js";
@@ -69,7 +73,6 @@ import {
   selectedPublicationImage,
   transferSizeLimitsEnabled,
 } from "../sync/transfer-size-limits.js";
-import { setSyncStatus } from "../ui/sync-status.js";
 import { publishWithReceipt } from "./publish.js";
 
 const VERSION = 1;
@@ -118,7 +121,7 @@ export async function push(
   ) {
     throw new Error("Automatic push requires an accepted baseline with matching content policy.");
   }
-  setSyncStatus(ctx, `pushing ${config.setupName}`, { activity: "pushing" });
+  engineHost().status(ctx, `pushing ${config.setupName}`, { activity: "pushing" });
   const backend = input?.backend ?? (await factory(config));
   if (options.auto && backend.capability === "read-check-write-verify")
     throw new Error("Automatic push requires conditional publication or a lease. Review /sync.");
@@ -180,7 +183,7 @@ export async function push(
     remoteForUpload = await readSnapshotForHead(backend, head, options.signal);
   validateMutation();
   if (!(await confirmFieldMigration(ctx, config, state, remoteForUpload, options.force, options.signal))) {
-    setSyncStatus(ctx, undefined);
+    engineHost().status(ctx, undefined);
     return "cancelled" as const;
   }
   const configIdentity = syncCheckConfigFingerprint(config);
@@ -227,7 +230,7 @@ export async function push(
       reviewedProtectedPaths,
     );
     if (action.intent === "reject-conflicts" && conflict) {
-      setSyncStatus(ctx, undefined);
+      engineHost().status(ctx, undefined);
       throw new DirectionalDestinationConflict();
     }
     if (action.intent === "review-force") {
@@ -242,7 +245,7 @@ export async function push(
           head,
           remoteForUpload,
           validateMutation,
-          "Force push?",
+          "force",
         ))
       )
         return "cancelled" as const;
@@ -279,7 +282,7 @@ export async function push(
       remoteForUpload = head ? await readSnapshotForHead(backend, head, options.signal) : undefined;
       validateMutation();
       if (!(await confirmFieldMigration(ctx, config, state, remoteForUpload, options.force, options.signal))) {
-        setSyncStatus(ctx, undefined);
+        engineHost().status(ctx, undefined);
         return "cancelled" as const;
       }
       validateMutation();
@@ -297,7 +300,7 @@ export async function push(
           head,
           remoteForUpload,
           validateMutation,
-          "Remote changed during review. Push the refreshed plan?",
+          "refreshed",
         ))
       ) {
         return "cancelled" as const;
@@ -414,7 +417,7 @@ export async function push(
       { cause: error },
     );
   }
-  if (!options.signal?.aborted) setSyncStatus(ctx, undefined);
+  if (!options.signal?.aborted) engineHost().status(ctx, undefined);
   if (options.signal?.aborted && !action) return;
   notifyDirectionalSuccess(
     ctx,
