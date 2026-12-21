@@ -99,6 +99,7 @@ Custom editors can change submission keys or normalize whitespace. Answers and n
 If the planner promises a plan but does not finish it, run `/plan finalize`. Plan mode deliberately does not infer completion from prose. With questionnaires enabled, allow for one automatic retry before requesting finalization again.
 For legacy read-only workflows, use one `<proposed_plan>` block with each tag on its own line. For a managed draft, call `plan_mode_complete` alone after all writes finish. In read-only workflows, stopping a parallel batch is best effort.
 Review the completed snapshot with `/plan show`, not the live draft.
+See the [architecture diagrams](./docs/architecture.md) for how Plan mode checks tool calls and turns a draft into a snapshot.
 
 ### Choosing a handoff
 
