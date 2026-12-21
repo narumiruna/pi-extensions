@@ -1,4 +1,3 @@
-import type { EngineContext as ExtensionContext } from "../host.js";
 import { loadConfigForCheck, syncCheckConfigFingerprint } from "../settings/config.js";
 import type { AnySyncConfig } from "../settings/settings-types.js";
 import { resolvedSnapshotOptionsForContext } from "../snapshot/session-paths.js";
@@ -7,6 +6,7 @@ import { withStateDirectoryAccess } from "../state/state-directory.js";
 import { readStateForConfig } from "../state/sync-state-store.js";
 import { TransferError, type TransferErrorKind, TransferSizeError, transferFailure } from "../transfer-errors.js";
 import { setSyncStatus, syncStatusFailureReason } from "../ui/sync-status.js";
+import type { AgentContext } from "./agent-request.js";
 import { withAgentSyncLock } from "./agent-sync.js";
 import { acquireContinuousLease, type ContinuousLease } from "./continuous-lease.js";
 import {
@@ -51,8 +51,8 @@ type CycleOutcome = {
   reason?: TransferErrorKind;
 };
 interface ContinuousDiagnostics {
-  timing?(ctx: ExtensionContext, report: string): void;
-  cycle?(ctx: ExtensionContext, setup: string, outcome: CycleOutcome): void;
+  timing?(ctx: AgentContext, report: string): void;
+  cycle?(ctx: AgentContext, setup: string, outcome: CycleOutcome): void;
 }
 
 interface ContinuousStartup {
@@ -67,14 +67,14 @@ export function createContinuousSync(
   publish?: StartupTimingPublisher,
   diagnostics?: ContinuousDiagnostics,
 ) {
-  const startups = new WeakMap<ExtensionContext["sessionManager"], ContinuousStartup>();
-  const repairNotices = new WeakSet<ExtensionContext["sessionManager"]>();
+  const startups = new WeakMap<AgentContext["sessionManager"], ContinuousStartup>();
+  const repairNotices = new WeakSet<AgentContext["sessionManager"]>();
   let task:
-    | { owner: ExtensionContext["sessionManager"]; controller: AbortController; promise: Promise<void>; clear(): void }
+    | { owner: AgentContext["sessionManager"]; controller: AbortController; promise: Promise<void>; clear(): void }
     | undefined;
   return {
     start(
-      ctx: ExtensionContext,
+      ctx: AgentContext,
       sessionSignal: AbortSignal,
       explicitRetry: boolean | string = false,
       debug = false,
@@ -139,7 +139,7 @@ export function createContinuousSync(
           if (task === current) task = undefined;
         });
     },
-    async stop(owner?: ExtensionContext["sessionManager"]) {
+    async stop(owner?: AgentContext["sessionManager"]) {
       const current = task;
       if (!current || (owner && current.owner !== owner)) return;
       current.controller.abort(new DOMException("Continuous sync interrupted", "AbortError"));
@@ -149,7 +149,7 @@ export function createContinuousSync(
   };
 
   async function run(
-    ctx: ExtensionContext,
+    ctx: AgentContext,
     signal: AbortSignal,
     explicitRetry: boolean | string,
     startup: ContinuousStartup,
@@ -213,7 +213,7 @@ export function createContinuousSync(
   }
 
   async function monitor(
-    ctx: ExtensionContext,
+    ctx: AgentContext,
     initial: AnySyncConfig,
     binding: string,
     lease: ContinuousLease,
@@ -440,7 +440,7 @@ export function createContinuousSync(
   }
 
   async function performCycle(
-    ctx: ExtensionContext,
+    ctx: AgentContext,
     config: AnySyncConfig,
     binding: string,
     lease: ContinuousLease,
@@ -606,7 +606,7 @@ export function createContinuousSync(
     return unresolved?.length ? { outcome: "blocked", reason: "unsafe" } : outcome;
   }
 
-  function observeCycle(ctx: ExtensionContext, config: AnySyncConfig, outcome: CycleOutcome) {
+  function observeCycle(ctx: AgentContext, config: AnySyncConfig, outcome: CycleOutcome) {
     if (!config.debug) return;
     try {
       diagnostics?.cycle?.(ctx, config.setupName, outcome);

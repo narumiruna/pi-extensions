@@ -122,10 +122,6 @@ export async function status(
     );
   throwIfAborted(options.signal);
 
-  const continuous = config.continuous
-    ? await (await import("./continuous-record.js")).continuousStatusLines(config)
-    : [];
-  throwIfAborted(options.signal);
   const warnings = syncSessionsWarnings(config);
   const checks: string[] = [];
   await operationChecks(config, warnings, checks);
@@ -158,7 +154,7 @@ export async function status(
             ? []
             : ["Latest snapshot: none"]),
       ]),
-      ...reportSection("Background activity", [...checks, ...continuous.map(safeTerminalText)]),
+      ...reportSection("Background activity", checks),
       ...reportSection("Sync scope", contentLines(config)),
     ].join("\n"),
     localChanged || remoteChanged || selectionState?.kind === "different" || warnings.length > 0 ? "warning" : "info",

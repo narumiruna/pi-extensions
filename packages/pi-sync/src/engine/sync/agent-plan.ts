@@ -1,6 +1,4 @@
 import type { RemoteHead, SyncBackend } from "../backends/sync-backend.js";
-import type { CommandOptions } from "../commands/command-types.js";
-import type { EngineContext as ExtensionContext } from "../host.js";
 import { syncConfigReviewIdentity } from "../settings/config.js";
 import type { AnySyncConfig } from "../settings/settings-types.js";
 import { createSnapshot } from "../snapshot/snapshot.js";
@@ -10,13 +8,13 @@ import type { SyncState } from "../state/state-types.js";
 import { readStateForConfig, syncStateFingerprint } from "../state/sync-state-store.js";
 import { TransferError } from "../transfer-errors.js";
 import { applyAgentCandidate, buildAgentEvidence, digest } from "./agent-candidate.js";
-import { AgentResolutionRequired } from "./agent-request.js";
+import { type AgentCommandOptions, type AgentContext, AgentResolutionRequired } from "./agent-request.js";
 import type { FileMergePlan } from "./file-merge-planner.js";
 import { fileHashMap, sameHashes } from "./sync-state.js";
 
 export async function resolveAgentPlan(
-  ctx: ExtensionContext,
-  options: CommandOptions,
+  ctx: AgentContext,
+  options: AgentCommandOptions,
   config: AnySyncConfig,
   backend: SyncBackend,
   state: SyncState,

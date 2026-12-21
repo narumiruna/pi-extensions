@@ -1,15 +1,18 @@
-import type { CommandOptions } from "../commands/command-types.js";
-import type { EngineContext as ExtensionContext } from "../host.js";
 import { withLock } from "../state/lock.js";
 import { TransferError } from "../transfer-errors.js";
 import { setSyncStatus } from "../ui/sync-status.js";
 import { AGENT_MAX_ATTEMPTS } from "./agent-policy.js";
-import { type AgentAcceptance, AgentResolutionRequired } from "./agent-request.js";
+import {
+  type AgentAcceptance,
+  type AgentCommandOptions,
+  type AgentContext,
+  AgentResolutionRequired,
+} from "./agent-request.js";
 
 export async function withAgentSyncLock<T>(
-  ctx: ExtensionContext,
-  options: CommandOptions,
-  run: (options: CommandOptions) => Promise<T>,
+  ctx: AgentContext,
+  options: AgentCommandOptions,
+  run: (options: AgentCommandOptions) => Promise<T>,
 ): Promise<T | "cancelled"> {
   let request: AgentResolutionRequired;
   const background = options.background;

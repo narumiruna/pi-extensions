@@ -1,13 +1,3 @@
-import type { Api, AssistantMessage, AssistantMessageEvent, Model } from "@earendil-works/pi-ai";
-import type { ModelRegistry } from "@earendil-works/pi-coding-agent";
-import type { AnySyncConfig } from "./settings/settings-types.js";
-
-export interface EngineModelStream extends AsyncIterable<AssistantMessageEvent> {
-  result(): Promise<AssistantMessage>;
-}
-export interface EngineModelRegistry {
-  streamSimple(...args: Parameters<ModelRegistry["streamSimple"]>): EngineModelStream;
-}
 export interface EngineSession {
   getSessionFile?(): string | undefined;
   getSessionId?(): string;
@@ -19,13 +9,8 @@ export interface EngineContext {
   cwd: string;
   mode: "tui" | "rpc" | "json" | "print";
   hasUI: boolean;
-  model?: Model<Api>;
-  modelUnavailableReason?: string;
-  modelRegistry: EngineModelRegistry;
   sessionManager: EngineSession;
   isIdle(): boolean;
-  validateModel?(): Promise<void>;
-  backgroundAuthorized?(config?: AnySyncConfig): boolean;
   reload?(): Promise<void>;
   protectedSessionFiles?: readonly string[];
   currentSessionFiles?(): Promise<readonly string[]>;

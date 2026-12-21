@@ -16,6 +16,9 @@ import {
 import { bindMockToolLoadout, createMockContext } from "../../../test/support.js";
 import { v3WebDavSettings } from "./data-fixtures.js";
 
+const retiredExecution =
+  /\/sync\/(?:agent-(?:candidate|plan|policy|request|refusal-retry|runner|store|sync)|resolver-stream|continuous-(?:errors|lease|record|storage|sync|watch)|package-merge|settings-merge)\.ts$/u;
+
 const forbiddenEagerInputs = [
   "src/commands/command-handler.ts",
   "src/commands/command-execution.ts",
@@ -26,7 +29,6 @@ const forbiddenEagerInputs = [
   "src/engine/snapshot/snapshot-codec.ts",
   "src/engine/snapshot/snapshot-transaction.ts",
   "src/engine/state/sync-state-store.ts",
-  "src/engine/sync/agent-plan.ts",
   "src/engine/merge/merged-sync.ts",
   "src/engine/sync/sync-mutations.ts",
   "src/engine/transfer/pull.ts",
@@ -88,6 +90,9 @@ test("source startup graph defers commands, menus, and the sync engine", async (
     assert.ok(metafile.inputs[file], `${file} missing from source graph`);
     assert.equal(eager.has(file), false, `${file} became eager`);
   }
+  for (const file of Object.keys(metafile.inputs)) {
+    assert.ok(!retiredExecution.test(file), `Retired module in source graph: ${file}`);
+  }
   assertSourceBoundaries(metafile);
 });
 
@@ -111,6 +116,20 @@ test("the generated runtime contains only Jiti files and declared runtime import
           `undeclared runtime dependency: ${edge.path}`,
         );
       }
+    }
+    for (const name of [
+      "agent-plan",
+      "agent-runner",
+      "resolver-stream",
+      "continuous-sync",
+      "continuous-watch",
+      "continuous-lease",
+    ]) {
+      const invalid = structuredClone(metadata);
+      const inputs = Object.values(invalid.outputs ?? {}).find((output) => output.inputs)?.inputs;
+      assert.ok(inputs);
+      inputs[`src/engine/sync/${name}.ts`] = {};
+      assert.throws(() => builder.validateEagerGraph(invalid), /Retired execution module/u);
     }
     const missing = structuredClone(metadata);
     for (const output of Object.values(missing.outputs ?? {})) {
@@ -379,6 +398,9 @@ test("source boundary audit rejects backend UI imports and static cycles", () =>
 });
 
 function assertImport(file: string, target: string) {
+  if (!retiredExecution.test(file)) {
+    assert.ok(!retiredExecution.test(target), `${file} imports retired execution: ${target}`);
+  }
   if (/^src\/(?:engine\/)?backends\//u.test(file)) {
     assert.equal(/^src\/(?:engine\/)?ui\//u.test(target), false, `${file} imports UI: ${target}`);
   }
@@ -421,6 +443,15 @@ function assertImport(file: string, target: string) {
     );
   }
 }
+
+test("even type-only references cannot reconnect the resolver or scheduler", () => {
+  for (const name of ["agent-request", "agent-plan", "resolver-stream", "continuous-sync", "continuous-watch"]) {
+    assert.throws(
+      () => checkDeclarations("src/engine/sync/sync-mutations.ts", `export type * from "./${name}.js";`),
+      /imports retired execution/u,
+    );
+  }
+});
 
 test("planning accepts rules but rejects I/O, storage, and host access", () => {
   const file = "src/engine/planning/pull-plan.ts";

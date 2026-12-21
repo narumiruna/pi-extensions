@@ -86,9 +86,9 @@ async function fixture(
       mutate: async (_target, action) => action(),
       review: async () => true,
     });
-    const ctx: EngineContext = {
+    const ctx = {
       cwd: root,
-      mode: "rpc",
+      mode: "rpc" as const,
       hasUI: true,
       sessionManager: { getSessionDir: () => path.join(root, "conversations") },
       isIdle: () => true,

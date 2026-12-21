@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { RemoteHead } from "../backends/sync-backend.js";
 import type { CommandOptions } from "../commands/command-types.js";
+import { hasRetiredRetry } from "../compatibility/retired-commands.js";
 import type { EngineContext } from "../host.js";
 import { syncSessionsSelected } from "../policy/directory.js";
 import { syncSelectionHasContent } from "../policy/include.js";
@@ -32,7 +33,7 @@ export function foregroundDirectionalAction(ctx: EngineContext, options: Command
       options.reload ||
       options.stale ||
       options.args.length > 0 ||
-      options.agentRetryRefusal ||
+      hasRetiredRetry(options) ||
       !ctx.hasUI ||
       (ctx.mode !== "tui" && ctx.mode !== "rpc"))
   )

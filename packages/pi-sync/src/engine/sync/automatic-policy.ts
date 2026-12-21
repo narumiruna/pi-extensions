@@ -1,4 +1,5 @@
 import type { CommandOptions } from "../commands/command-types.js";
+import { hasRetiredResolution } from "../compatibility/retired-commands.js";
 import { checkSessionWrite, type EngineContext, engineHost } from "../host.js";
 import { syncCheckConfigFingerprint } from "../settings/config.js";
 import { lifecycleActions } from "../settings/lifecycle.js";
@@ -76,8 +77,7 @@ export function authorizeAutomatic(
     options.setup !== undefined ||
     options.recoveryOnly ||
     options.directionalAction ||
-    options.agentAcceptance ||
-    options.agentRetryRefusal ||
+    hasRetiredResolution(options) ||
     !ctx.hasUI ||
     (ctx.mode !== "tui" && ctx.mode !== "rpc") ||
     (action.startsWith("startup-") && !ctx.isIdle()) ||

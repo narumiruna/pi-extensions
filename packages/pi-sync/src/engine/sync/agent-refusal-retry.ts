@@ -1,12 +1,12 @@
-import type { EngineContext as ExtensionContext } from "../host.js";
 import { loadConfig } from "../settings/config.js";
 import { confirmMergeReview } from "../ui/merge-review.js";
 import { safeTerminalText } from "../ui/terminal-text.js";
 import type { AgentEvidence } from "./agent-candidate.js";
+import type { AgentContext } from "./agent-request.js";
 import { captureMutationOwner } from "./sync-local.js";
 
 export async function confirmAgentRefusalRetry(
-  ctx: ExtensionContext,
+  ctx: AgentContext,
   setup: string | undefined,
   evidence: AgentEvidence,
   validate: () => Promise<void>,

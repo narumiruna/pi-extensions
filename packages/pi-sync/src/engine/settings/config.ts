@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { backendIdentityCoordinates } from "../backends/backend-identity.js";
 import { normalizeGitBranch, normalizeGitDirectory, normalizeGitRemote } from "../backends/git/git-config.js";
 import { normalizeWebDavPath, normalizeWebDavUrl } from "../backends/webdav/webdav-config.js";
+import { disabledSyncPreferences } from "../compatibility/retired-settings.js";
 import { normalizeDirectoryRules, syncDirectoryPolicyKey, syncSessionsSelected } from "../policy/directory.js";
 import { normalizeSyncExclude } from "../policy/exclude.js";
 import { normalizeSyncInclude, type SyncSelectionConfig } from "../policy/include.js";
@@ -115,8 +116,7 @@ export async function loadPartialConfig(setupName?: string): Promise<PartialConf
     ...(config.exclude === undefined ? {} : { exclude: [...config.exclude] }),
     ...(config.reinclude === undefined ? {} : { reinclude: [...config.reinclude] }),
     ...lifecycleConfig(config),
-    agentMode: config.agentMode ?? false,
-    continuous: config.continuous ?? false,
+    ...disabledSyncPreferences,
     onSwitch: config.onSwitch,
     showStatus: config.showStatus,
   };
@@ -228,8 +228,7 @@ function resolveSyncConfig(
     snapshotIdentity: namespace,
     ...selection,
     ...lifecycleConfig(policy),
-    agentMode: false,
-    continuous: false,
+    ...disabledSyncPreferences,
     localFields: setup.sync.localFields === undefined ? undefined : normalizeLocalFields(setup.sync.localFields),
     mergeSettings: setup.sync.mergeSettings ?? false,
     mergeContent: setup.sync.mergeContent ?? false,

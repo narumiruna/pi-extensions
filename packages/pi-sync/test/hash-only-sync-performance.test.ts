@@ -101,9 +101,9 @@ async function fixture(run: (root: string, ctx: EngineContext) => Promise<void>)
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "pi-sync-hash-only-")));
   try {
     configureEngineHost({ root: () => root, mutate: async (_target, action) => action(), review: async () => true });
-    const ctx: EngineContext = {
+    const ctx = {
       cwd: root,
-      mode: "rpc",
+      mode: "rpc" as const,
       hasUI: true,
       sessionManager: { usesDefaultSessionDir: () => true },
       isIdle: () => true,

@@ -1,6 +1,7 @@
 import { createSyncBackend, type SyncBackendFactory } from "../backends/backend-factory.js";
 import { expectedRemoteHead, type SyncBackend, SyncBackendConflictError } from "../backends/sync-backend.js";
 import type { CommandOptions } from "../commands/command-types.js";
+import { rejectRetiredRetry } from "../compatibility/retired-commands.js";
 import type { EngineContext as ExtensionCommandContext, EngineContext as ExtensionContext } from "../host.js";
 import { mergeReviewReason, planMerge } from "../planning/merge-plan.js";
 import { configuredSnapshotPathMatcher, syncSessionsSelected } from "../policy/directory.js";
@@ -96,22 +97,13 @@ export async function mergeSync(
       return false;
     }
   };
-  const validateRetryAuthorization = (config: AnySyncConfig) => {
-    options.validateAgentRetryPolicy?.(config);
-    if (
-      options.agentRetryRefusal &&
-      (!config.agentMode || options.auto || options.background || !ctx.hasUI || !["tui", "rpc"].includes(ctx.mode))
-    )
-      throw new Error("Refused-candidate retry requires foreground Autonomous sync in TUI or RPC.");
-  };
   const config = await loadConfig(options.setup);
   validateOwner(config);
-  validateRetryAuthorization(config);
+  rejectRetiredRetry(options, "merge");
   authorizeAutomatic(ctx, options, config, "sync");
   if (options.auto && resolution) throw new Error("Resolving conflicts requires manual review.");
   const shutdown = options.automaticAction === "shutdown-sync";
   const configToken = syncCheckConfigFingerprint(config);
-  const modelToken = JSON.stringify(ctx.model);
   const sessionRoot =
     config.scope === "agent-directory" || syncSessionsSelected(config)
       ? await effectiveSessionRoot(ctx, config, options.signal)
@@ -127,7 +119,7 @@ export async function mergeSync(
       validateOwner();
       const latest = await loadConfig(options.setup);
       validateOwner(latest);
-      validateRetryAuthorization(latest);
+      rejectRetiredRetry(options, "merge");
       if (configToken !== syncCheckConfigFingerprint(latest))
         throw new Error("Sync setup or settings changed during transfer; reopen sync.");
       if (sessionRoot !== undefined) {
@@ -136,8 +128,6 @@ export async function mergeSync(
         if (currentRoot !== sessionRoot)
           throw new Error("Session storage root changed during transfer; evidence retained for review.");
       }
-      if (config.agentMode && JSON.stringify(ctx.model) !== modelToken)
-        throw new Error("Autonomous sync paused: selected model changed during transfer.");
       authorizeAutomatic(ctx, options, latest, "sync");
     });
   const validateFresh = async () => {
@@ -152,8 +142,6 @@ export async function mergeSync(
     throw new AutomaticStop("recovery", "A pending merge requires reviewed recovery. Keep the journal and backup.");
   if (!pending && options.recoveryOnly)
     throw new Error("The pending merge journal changed. No new transfer was attempted.");
-  if (pending && options.agentRetryRefusal)
-    throw new Error("A pending merge journal requires ordinary Sync now before retrying a refused candidate.");
   const backend = await timings.measure("transfer backend initialization", () => factory(config));
   await validate();
   if (pending) {
@@ -181,7 +169,7 @@ export async function mergeSync(
       ctx.ui.notify("Recovered the committed merged transfer. Run sync again to inspect newer changes.", "info");
     return "applied" as const;
   }
-  if ((options.auto || config.agentMode) && backend.capability === "read-check-write-verify") {
+  if (options.auto && backend.capability === "read-check-write-verify") {
     throw new Error(
       "Automatic transfer requires conditional publication or a lease; this backend supports only read/check/write/verify. Use reviewed manual sync.",
     );
@@ -328,7 +316,7 @@ export async function mergeSync(
       );
       await validate();
       let resolved = { plan, fields: [] as string[] };
-      if (config.mergeSettings || config.agentMode) {
+      if (config.mergeSettings) {
         try {
           resolved = await timings.measure("transfer settings merge", () =>
             resolveSettingsConflicts(config, state, local, remote, plan),
@@ -358,30 +346,6 @@ export async function mergeSync(
           protectedSessionPaths(ctx, sessionRoot),
         );
         await validate();
-      }
-      if (config.agentMode && !resolution && !options.auto) {
-        const { resolveAgentPlan } = await import("../sync/agent-plan.js");
-        await validate();
-        plan = await resolveAgentPlan(
-          ctx,
-          options,
-          config,
-          backend,
-          state,
-          local,
-          localRaw,
-          remote,
-          head,
-          plan,
-          snapshotOptions,
-          validateFresh,
-        );
-        await validate();
-        if (plan.kind !== "planned" || (plan.conflicts.length && !config.partialSync))
-          throw new TransferError(
-            "unsafe",
-            "Autonomous sync paused: unsupported or refused conflict groups remain; no transfer was performed.",
-          );
       }
       const reviewReason = mergeReviewReason({
         planned: plan.kind === "planned",
@@ -525,7 +489,6 @@ export async function mergeSync(
             "stale",
             "Remote changed before baseline acceptance; retry from a fresh observation.",
           );
-        await options.agentAcceptance?.commitCandidate?.();
         await validate();
         await timings.measure("transfer baseline write", () =>
           writeAcceptedState(config, head, accepted, validateFresh, progress),
@@ -575,7 +538,7 @@ export async function mergeSync(
       await validate();
       if (!config.skipSecretScan && scanSnapshot(upload).length)
         throw new TransferError("unsafe", "Refusing to merge possible secrets. Review managed content before syncing.");
-      if (!options.yes && !config.agentMode) {
+      if (!options.yes) {
         if (apply) await requireSyncWriter("manual", validateOwner, targets);
         const summary = mergedSyncSummary({
           setupName: config.setupName,
@@ -622,7 +585,6 @@ export async function mergeSync(
       if (!sameMergeRecoveryHead(backend, refreshedHead, head))
         throw new TransferError("stale", "Remote changed during review; no merged transfer was performed.");
       if (apply) await requireSyncWriter(stage, validateOwner, targets);
-      await options.agentAcceptance?.commitCandidate?.();
       await validateFresh();
       progress = await persistProgress();
       await validate();

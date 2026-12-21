@@ -4,6 +4,9 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createRuntimeBuilder } from "../../../scripts/runtime-builder.mjs";
 
+const retiredExecution =
+  /\/sync\/(?:agent-(?:candidate|plan|policy|request|refusal-retry|runner|store|sync)|resolver-stream|continuous-(?:errors|lease|record|storage|sync|watch)|package-merge|settings-merge)\.ts$/u;
+
 const forbiddenEagerInputs = [
   "src/commands/command-handler.ts",
   "src/commands/command-execution.ts",
@@ -14,7 +17,6 @@ const forbiddenEagerInputs = [
   "src/engine/snapshot/snapshot-codec.ts",
   "src/engine/snapshot/snapshot-transaction.ts",
   "src/engine/state/sync-state-store.ts",
-  "src/engine/sync/agent-plan.ts",
   "src/engine/merge/merged-sync.ts",
   "src/engine/sync/sync-mutations.ts",
   "src/engine/transfer/pull.ts",
@@ -57,6 +59,9 @@ export const { buildRuntime, validateEagerGraph, validateGeneratedFiles, publish
   forbiddenEagerExternals: ["@narumitw/pi-tui-kit", "fast-xml-parser"],
   includeDynamicExternals: true,
   validateGraph({ allInputs }) {
+    for (const input of allInputs) {
+      if (retiredExecution.test(input)) throw new Error(`Retired execution module in runtime: ${input}`);
+    }
     for (const input of forbiddenEagerInputs) {
       if (!allInputs.has(`/${input}`))
         throw new Error(`First-use implementation is missing from build inputs: ${input}`);

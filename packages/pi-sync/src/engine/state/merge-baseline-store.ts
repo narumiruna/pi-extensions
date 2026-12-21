@@ -81,7 +81,7 @@ export async function stageMergeBaseline(
       configured(file.path) &&
       !collisions.has(file.path) &&
       accepted.lastFileHashes[file.path] === file.sha256 &&
-      (file.path === "settings.json" || config.mergeContent || (config.agentMode && isMergeTextPath(file.path))) &&
+      (file.path === "settings.json" || config.mergeContent) &&
       eligible(file)
     );
   });
@@ -167,7 +167,7 @@ export async function hasCurrentMergeBaseline(config: AnySyncConfig, snapshot: S
     return snapshot.files.every(
       (file) =>
         (config.scope === "agent-directory" && !configured(file.path)) ||
-        !(file.path === "settings.json" || config.mergeContent || (config.agentMode && isMergeTextPath(file.path))) ||
+        !(file.path === "settings.json" || config.mergeContent) ||
         !eligible(file) ||
         hashes.get(file.path) === file.sha256,
     );

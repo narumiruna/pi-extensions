@@ -1,5 +1,6 @@
 import { createSyncBackend, type SyncBackendFactory } from "../backends/backend-factory.js";
 import type { CommandOptions } from "../commands/command-types.js";
+import { hasRetiredRetry, rejectRetiredRetry } from "../compatibility/retired-commands.js";
 import type { EngineContext as ExtensionCommandContext, EngineContext as ExtensionContext } from "../host.js";
 import { mergeSync } from "../merge/merged-sync.js";
 import { syncSelectionHasContent } from "../policy/include.js";
@@ -35,7 +36,7 @@ export async function syncBoth(
   )
     throw new Error("Publication evidence changed; reopen the manager to review the current setup.");
   if (pendingPublication) {
-    if (options.auto || options.agentRetryRefusal || options.recoveryOnly) throw new Error(PENDING_PUBLICATION);
+    if (options.auto || hasRetiredRetry(options) || options.recoveryOnly) throw new Error(PENDING_PUBLICATION);
     const backend = await factory(config);
     validateMutation();
     const merge = await verifyPendingPublication(config, backend, validateMutation, options.signal);
@@ -52,18 +53,7 @@ export async function syncBoth(
       throw new Error("Settings changed during publication recovery. Review the retained journal.");
     return mergeSync(ctx, { ...options, recoveryOnly: true }, () => backend);
   }
-  if (options.agentRetryRefusal) {
-    options.validateAgentRetryPolicy?.(config);
-    if (!config.agentMode || options.auto || options.background || !ctx.hasUI)
-      throw new Error("Enable Autonomous sync and use the foreground manager to retry a cached refusal.");
-    const state = await readStateForConfig(config);
-    validateMutation();
-    const pending = await readMergeJournal(config);
-    validateMutation();
-    if (!syncSelectionHasContent(config) || !state.lastAppliedSnapshot || pending)
-      throw new Error("Retry requires an accepted baseline and no pending journal. Use Sync now or reviewed recovery.");
-    return mergeSync(ctx, options, factory);
-  }
+  rejectRetiredRetry(options, "sync");
   authorizeAutomatic(ctx, options, config, "sync");
   if (syncSelectionHasContent(config) && options.auto) return mergeSync(ctx, options, factory);
   if (options.recoveryOnly) return mergeSync(ctx, options, factory);
