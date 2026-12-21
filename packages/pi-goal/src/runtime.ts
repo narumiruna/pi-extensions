@@ -43,11 +43,11 @@ export {
 export const CONTINUATION_MESSAGE = "pi-goal-continuation";
 
 export interface ContinuationTicket {
-  goalId: string;
-  iteration: number;
-  marker: string;
-  prompt: string;
-  usageLimitRetry?: UsageLimitScope;
+  readonly goalId: string;
+  readonly iteration: number;
+  readonly marker: string;
+  readonly prompt: string;
+  readonly usageLimitRetry?: Readonly<UsageLimitScope>;
 }
 
 export interface BudgetWrapUp {
@@ -230,7 +230,7 @@ export class GoalRuntime {
     exhausted: boolean;
   };
   continuationIntent?: ContinuationTicket;
-  continuationDelivery?: ContinuationTicket;
+  private inFlightContinuation?: ContinuationTicket;
   goalRecovery?: GoalRecovery;
   pendingLengthRecovery?: GoalRecovery;
   budgetWrapUp?: BudgetWrapUp;
@@ -524,7 +524,7 @@ export class GoalRuntime {
 
     this.clearContinuationDispatchTimer();
     this.continuationIntent = undefined;
-    this.continuationDelivery = intent;
+    this.inFlightContinuation = intent;
     try {
       const { goalId, iteration, marker } = intent;
       this.pi.sendMessage(
@@ -538,8 +538,8 @@ export class GoalRuntime {
       );
       return true;
     } catch (error) {
-      if (this.continuationDelivery === intent) {
-        this.continuationDelivery = undefined;
+      if (this.inFlightContinuation === intent) {
+        this.inFlightContinuation = undefined;
         if (this.activeGoal && this.ownsContinuation(ctx, intent)) {
           this.requestContinuation(this.activeGoal, intent.usageLimitRetry);
         }
@@ -549,8 +549,18 @@ export class GoalRuntime {
     }
   }
 
+  get continuationDelivery() {
+    return this.inFlightContinuation;
+  }
+
+  releaseContinuationDelivery(expectedMarker: string) {
+    if (this.inFlightContinuation?.marker !== expectedMarker) return false;
+    this.inFlightContinuation = undefined;
+    return true;
+  }
+
   hasContinuationWorkForGoal(goalId: string) {
-    return this.continuationIntent?.goalId === goalId || this.continuationDelivery?.goalId === goalId;
+    return this.continuationIntent?.goalId === goalId || this.inFlightContinuation?.goalId === goalId;
   }
 
   enterGoalWait(ctx: StatusContext, goalId: string, waiting: GoalWait) {
@@ -1101,7 +1111,7 @@ export class GoalRuntime {
   clearContinuationTracking() {
     this.clearContinuationDispatchTimer();
     this.continuationIntent = undefined;
-    this.continuationDelivery = undefined;
+    this.inFlightContinuation = undefined;
   }
 
   clearPendingGoalPrompts() {
@@ -1182,9 +1192,9 @@ export class GoalRuntime {
   cancelContinuationWork() {
     this.usageLimitRecovery.cancel();
     this.clearContinuationDispatchTimer();
-    if (this.continuationDelivery) this.interruptedContinuation = true;
+    if (this.inFlightContinuation) this.interruptedContinuation = true;
     this.continuationIntent = undefined;
-    this.continuationDelivery = undefined;
+    this.inFlightContinuation = undefined;
   }
 
   scheduleContinuationDispatch(ctx: StatusContext, goalId: string) {
@@ -1349,7 +1359,7 @@ export class GoalRuntime {
       settings: structuredClone(this.settings),
       activeGoal: this.activeGoal ? structuredClone(this.activeGoal) : undefined,
       continuationIntent: this.continuationIntent ? structuredClone(this.continuationIntent) : undefined,
-      continuationDelivery: this.continuationDelivery ? structuredClone(this.continuationDelivery) : undefined,
+      continuationDelivery: this.inFlightContinuation ? structuredClone(this.inFlightContinuation) : undefined,
       continuationDispatchGeneration: this.continuationDispatchTimer ? this.menuGeneration : undefined,
       interruptedContinuation: this.interruptedContinuation,
       goalRecovery: this.goalRecovery ? structuredClone(this.goalRecovery) : undefined,
@@ -1368,7 +1378,7 @@ export class GoalRuntime {
     this.settings = structuredClone(snapshot.settings);
     this.activeGoal = snapshot.activeGoal ? structuredClone(snapshot.activeGoal) : undefined;
     this.continuationIntent = snapshot.continuationIntent ? structuredClone(snapshot.continuationIntent) : undefined;
-    this.continuationDelivery = snapshot.continuationDelivery
+    this.inFlightContinuation = snapshot.continuationDelivery
       ? structuredClone(snapshot.continuationDelivery)
       : undefined;
     this.interruptedContinuation = snapshot.interruptedContinuation;

@@ -100,8 +100,7 @@ export class ContinuationGuard {
       (!ctx.hasPendingMessages() || runtime.pendingNonGoalInputs.length > 0) &&
       event.messages.some((message) => matches(message, ticket)) &&
       runtime.canContinue(ctx, ticket);
-    if (current && runtime.continuationDelivery?.marker === marker) {
-      runtime.continuationDelivery = undefined;
+    if (current && runtime.releaseContinuationDelivery(ticket.marker)) {
       if (allowed) return;
       if (ctx.signal?.aborted && runtime.ownsContinuation(ctx, ticket)) {
         this.rejected.set(ticket.marker, 0);
@@ -149,8 +148,7 @@ export class ContinuationGuard {
     if (this.started) {
       const { ticket, marker } = this.started;
       this.started = undefined;
-      const current = ticket && this.runtime.continuationDelivery?.marker === ticket.marker;
-      if (current) this.runtime.continuationDelivery = undefined;
+      const current = ticket && this.runtime.releaseContinuationDelivery(ticket.marker);
       if (marker && (!current || !this.runtime.ownsContinuation(ctx, ticket) || ctx.signal?.aborted)) {
         this.rejected.set(marker, 0);
       }

@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import { type ExtensionContext, SessionManager } from "@earendil-works/pi-coding-agent";
 import { test } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
+import { GoalCommandController } from "../src/commands.js";
+import { registerGoalLifecycle } from "../src/lifecycle.js";
+import { GoalRunController } from "../src/run-protocol.js";
 import { createGoal, GoalRuntime } from "../src/runtime.js";
 import {
   continuationMessages,
@@ -128,9 +131,11 @@ test("newer work supersedes an accepted continuation delivery that lost the star
   assert.equal(later.messages[0], next);
 });
 
-test("an accepted continuation superseded at the same iteration cannot claim its replacement", () => {
+test.each(["context", "turn_end"])("stale %s cannot clear a same-iteration replacement", (boundary) => {
   const mock = createMockPi({ activeTools: ["goal_complete", "goal_blocked"] });
   const runtime = new GoalRuntime(mock.pi);
+  const runs = new GoalRunController(runtime, new GoalCommandController(runtime));
+  registerGoalLifecycle(mock.pi, runtime, runs);
   const ctx = createMockContext().ctx as ExtensionContext;
   assert.ok(runtime.acquireWorkflow(ctx.sessionManager));
   const goal = createGoal("finish", undefined, 0);
@@ -138,17 +143,42 @@ test("an accepted continuation superseded at the same iteration cannot claim its
 
   assert.ok(runtime.requestContinuation(goal));
   assert.ok(runtime.dispatchContinuationIfSettled(ctx));
-  const [previous] = continuationMessages(mock);
-  runtime.cancelContinuationWork();
+  const previous = { ...continuationMessages(mock)[0], role: "custom" };
+  mock.events.get("message_start")?.[0]?.({ message: previous }, ctx);
 
-  assert.ok(runtime.requestContinuation(goal));
-  assert.ok(runtime.dispatchContinuationIfSettled(ctx));
+  function replaceDelivery() {
+    runtime.cancelContinuationWork();
+    assert.ok(runtime.requestContinuation(goal));
+    assert.ok(runtime.dispatchContinuationIfSettled(ctx));
+  }
+
+  if (boundary === "context") {
+    const result = mock.events.get("context")?.[0]?.(
+      { messages: [previous] },
+      {
+        ...ctx,
+        hasPendingMessages() {
+          replaceDelivery();
+          return false;
+        },
+      },
+    ) as { messages: unknown[] };
+    assert.ok(!result.messages.includes(previous));
+  } else {
+    replaceDelivery();
+    mock.events.get("turn_end")?.[0]?.({ message: { role: "assistant", stopReason: "aborted" } }, ctx);
+    assert.equal(mock.entries.at(-1)?.customType, "pi-goal-rejected-continuation");
+  }
+
   const next = continuationMessages(mock)[1];
   assert.equal(previous.details.iteration, next.details.iteration);
   assert.notEqual(previous.details.marker, next.details.marker);
   assert.equal(runtime.hasOwnedPromptBoundary(previous.content), false);
   assert.equal(runtime.hasOwnedPromptBoundary(next.content), false);
   assert.equal(runtime.continuationDelivery?.marker, next.details.marker);
+  startContinuation(mock, ctx);
+  assert.equal(runtime.agentRunGoalId, goal.id);
+  assert.equal(runtime.continuationDelivery, undefined);
 });
 
 test("a failed send cannot roll back over a reentrant reissue for the same Goal", () => {
