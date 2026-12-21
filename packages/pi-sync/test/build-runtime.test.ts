@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { glob, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { isBuiltin } from "node:module";
-import { join } from "node:path";
+import { join, posix } from "node:path";
+import { parse } from "@babel/parser";
 import { DefaultResourceLoader, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { build } from "esbuild";
 import { afterAll, describe, test } from "vitest";
@@ -363,6 +364,51 @@ test("source boundary audit rejects backend UI imports and static cycles", () =>
   );
 });
 
+function assertImport(file: string, target: string) {
+  if (/^src\/(?:engine\/)?backends\//u.test(file)) {
+    assert.equal(/^src\/(?:engine\/)?ui\//u.test(target), false, `${file} imports UI: ${target}`);
+  }
+}
+
+function checkDeclarations(file: string, source: string) {
+  const { program } = parse(source, { sourceType: "module", plugins: ["typescript"] });
+  function visit(node: unknown) {
+    if (!node || typeof node !== "object") return;
+    if (
+      "type" in node &&
+      "source" in node &&
+      node.source &&
+      typeof node.source === "object" &&
+      "value" in node.source &&
+      typeof node.source.value === "string"
+    ) {
+      const specifier = node.source.value;
+      const target = specifier.startsWith(".")
+        ? posix.join(posix.dirname(file), specifier).replace(/\.js$/u, ".ts")
+        : specifier;
+      assertImport(file, target);
+    }
+    for (const value of Object.values(node)) visit(value);
+  }
+  visit(program);
+}
+
+test("source boundaries cover type imports, dynamic imports and re-exports outside the entry graph", async () => {
+  for await (const file of glob("src/**/*.ts", { cwd: packageRoot })) {
+    checkDeclarations(file.replaceAll("\\", "/"), await readFile(join(packageRoot, file), "utf8"));
+  }
+});
+
+test.each([
+  'import type { Menu } from "../../ui/menu.js";',
+  'export { menu } from "../../ui/menu.js";',
+  'export type * from "../../ui/menu.js";',
+  'type Menu = import("../../ui/menu.js").Menu;',
+  'const menu = import("../../ui/menu.js");',
+])("a backend cannot use UI via %s", (source) => {
+  assert.throws(() => checkDeclarations("src/engine/backends/example.ts", source), /imports UI/u);
+});
+
 function assertSourceBoundaries(metadata: BuildMetadata) {
   const inputs = metadata.inputs;
   assert.ok(inputs, "source graph must be available for boundary checks");
@@ -373,10 +419,8 @@ function assertSourceBoundaries(metadata: BuildMetadata) {
     if (visited.has(file)) return;
     active.add(file);
     for (const imported of inputs?.[file]?.imports ?? []) {
+      assertImport(file, imported.path);
       if (imported.external) continue;
-      if (/^src\/(?:engine\/)?backends\//u.test(file)) {
-        assert.equal(/^src\/(?:engine\/)?ui\//u.test(imported.path), false, `${file} imports UI`);
-      }
       if (imported.kind !== "dynamic-import") visit(imported.path);
     }
     active.delete(file);
