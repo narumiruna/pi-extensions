@@ -4021,6 +4021,36 @@ test("Copilot account switches rebuild model filtering from the complete pre-ove
   );
 });
 
+test("Copilot keeps the account's chat and decision model filters when authentication fails", async () => {
+  const runtime = await ModelRuntime.create({
+    credentials: new InMemoryCredentialStore(),
+    modelsPath: null,
+    refreshOnCreate: false,
+  });
+  const registry = new ModelRegistry(runtime);
+  const { ctx } = createMockContext({ modelRegistry: registry });
+  const provider = fakeProvider("github-copilot");
+  const coordinator = new RuntimeAuthCoordinator(createMockPi().pi, provider);
+  const [chat] = registry.getModelsOfType("chat", provider.id);
+  const [classifier] = registry.getModelsOfType("classifier", provider.id);
+  assert.ok(chat && classifier);
+
+  for (const availableClassifierModelIds of [[classifier.id], []]) {
+    const account = credential("copilot", { availableModelIds: [chat.id], availableClassifierModelIds });
+    const result = await coordinator.forceFailClosed(ctx, "work", new Error("Authentication failed"), account);
+    assert.equal(result.status, "error");
+    assert.equal(await registry.getApiKeyForProvider(provider.id), FAIL_CLOSED_API_KEY);
+    assert.deepEqual(
+      registry.getModelsOfType("chat", provider.id).map((model) => model.id),
+      [chat.id],
+    );
+    assert.deepEqual(
+      registry.getModelsOfType("classifier", provider.id).map((model) => model.id),
+      availableClassifierModelIds,
+    );
+  }
+});
+
 test("unsafe provider endpoints and malformed model metadata fail closed", async () => {
   for (const mode of ["endpoint", "models"] as const) {
     const store = new AccountStore(new InMemoryAccountStorageBackend());
