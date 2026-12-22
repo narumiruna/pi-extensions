@@ -1,5 +1,15 @@
 # @narumitw/pi-fleet
 
+## 0.8.0
+
+### Minor Changes
+
+- [#2361](https://github.com/narumiruna/pi-extensions/pull/2361) [`2d72560`](https://github.com/narumiruna/pi-extensions/commit/2d725602aca2c5d92b7b6d98d93baeeafcf9425c) Thanks [@narumiruna](https://github.com/narumiruna)! - Launch a detached zmx session from `/fleet` or `fleet_new` and reconnect with the returned attach command. Pi Fleet can detect zmx automatically or use it as the default terminal.
+
+### Patch Changes
+
+- [#2362](https://github.com/narumiruna/pi-extensions/pull/2362) [`4e1ba58`](https://github.com/narumiruna/pi-extensions/commit/4e1ba58f408a808440fb506ced14d300f4c08f0d) Thanks [@narumiruna](https://github.com/narumiruna)! - Keep pending launches tied to the group that started them. Leaving that group during launcher preparation prevents the child from starting. Overlapping session changes now wait for cleanup and keep the newest session active.
+
 ## 0.7.0
 
 ### Minor Changes
