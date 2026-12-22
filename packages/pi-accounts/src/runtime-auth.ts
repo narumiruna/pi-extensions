@@ -274,7 +274,7 @@ export class RuntimeAuthCoordinator {
 
     try {
       refreshSignal.throwIfAborted();
-      let availableModelIds = readAvailableModelIds(credential);
+      let availableModelIds = readAvailableModelIds(credential, "availableModelIds");
       const availableClassifierModelIds = readAvailableModelIds(credential, "availableClassifierModelIds");
       if (!this.overlay.apply(ctx, operation, auth, availableModelIds, availableClassifierModelIds)) {
         return { status: "inactive", providerId: this.provider.id };
@@ -511,9 +511,11 @@ export class RuntimeAuthCoordinator {
       return { status: "inactive", providerId: this.provider.id };
     }
     this.clearCredentialOffer();
+    const availableModelIds = safelyReadAvailableModelIds(credential, "availableModelIds");
+    const availableClassifierModelIds = safelyReadAvailableModelIds(credential, "availableClassifierModelIds");
     let suffix = "";
     try {
-      this.overlay.apply(ctx, operation, {}, credential ? safelyReadAvailableModelIds(credential) : undefined);
+      this.overlay.apply(ctx, operation, {}, availableModelIds, availableClassifierModelIds);
     } catch {
       suffix = " Pi could not apply the fail-closed provider overlay.";
     }
@@ -524,7 +526,6 @@ export class RuntimeAuthCoordinator {
     } catch {
       suffix += " Pi could not apply the fail-closed credential; provider turns will be aborted.";
     }
-    const availableModelIds = credential ? safelyReadAvailableModelIds(credential) : undefined;
     this.availableModelIds = availableModelIds ? new Set(availableModelIds) : undefined;
     return {
       status: "error",
@@ -685,7 +686,6 @@ export class RuntimeProviderOverlay {
     if (auth.headers) next.headers = mergeConfigHeaders(this.previous?.headers, auth.headers);
     if (availableModelIds) {
       const allowed = new Set(availableModelIds);
-      // Copilot lists decision models separately from the chat catalog, as Pi's own filterAllModels does.
       const allowedClassifiers = availableClassifierModelIds ? new Set(availableClassifierModelIds) : undefined;
       next.models = (this.baseModels ?? [])
         .filter((model) =>
@@ -961,10 +961,9 @@ function validateModelAuth(auth: unknown, provider: AccountProviderAdapter): str
   return RUNTIME_HEADER_AUTH_SELECTOR;
 }
 
-function readAvailableModelIds(
-  credential: StoredCredential,
-  key: "availableModelIds" | "availableClassifierModelIds" = "availableModelIds",
-): string[] | undefined {
+type ModelIdListKey = "availableModelIds" | "availableClassifierModelIds";
+
+function readAvailableModelIds(credential: StoredCredential, key: ModelIdListKey): string[] | undefined {
   if (credential.type === "api_key") return undefined;
   if (!Object.hasOwn(credential, key)) return undefined;
   const value = (credential as Record<string, unknown>)[key];
@@ -978,9 +977,12 @@ function readAvailableModelIds(
   return [...new Set(value)];
 }
 
-function safelyReadAvailableModelIds(credential: StoredCredential): string[] | undefined {
+function safelyReadAvailableModelIds(
+  credential: StoredCredential | undefined,
+  key: ModelIdListKey,
+): string[] | undefined {
   try {
-    return readAvailableModelIds(credential);
+    return credential ? readAvailableModelIds(credential, key) : undefined;
   } catch {
     return undefined;
   }
