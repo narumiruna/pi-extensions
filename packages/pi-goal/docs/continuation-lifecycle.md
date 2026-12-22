@@ -14,6 +14,8 @@ Pi records a custom session entry, not a user message. The model receives the fu
 - At `message_start`, Goal checks the hidden message against the pending delivery, including its fresh marker and original text. A user prompt that quotes the marker does not become automatic work.
 - At the first `context` event, the [delivery guard](../src/continuation.ts) checks ownership again. Only the matching ticket can authorize the continuation. Later tool calls and retries reuse the accepted context. A delivery that lost ownership cannot charge or stop a replacement Goal. If routing fails before the first `context` event, Goal releases the ticket at `turn_end` so Pi can retry the same instructions.
 
+In either path, the guard asks `GoalRuntime` to release the ticket it matched at `message_start`. The runtime checks the marker again before clearing the ticket. A replacement can have the same Goal ID and iteration, but it has a new marker.
+
 Pi can save a canceled trigger before Goal can stop it. Goal filters the rejected message out of the current request. On Pi versions with `turn_end` context edits, it also removes the entry from the model context used for later requests and compaction. The raw session entry remains. On older versions, Goal saves the rejected session entry ID and filters later `context` events. This fallback cannot change a summary that Pi builds directly from session entries.
 
 When you reopen that session on a newer Pi version, Goal matches saved IDs only to entries that still contribute messages to the model context. This keeps the original message when a later context edit removes a replay with the same marker.
