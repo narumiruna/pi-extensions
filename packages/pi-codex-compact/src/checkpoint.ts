@@ -20,7 +20,8 @@ const MAX_KEPT_FINGERPRINTS = 100_000;
 
 export interface CodexCheckpointDetails {
   kind: typeof CHECKPOINT_KIND;
-  version: typeof CHECKPOINT_VERSION;
+  version: typeof CHECKPOINT_VERSION | 4;
+  compactedThroughEntryId?: string;
   checkpointId: string;
   provider: string;
   api: Api;
@@ -95,8 +96,15 @@ export function parseCheckpointDetails(value: unknown): CodexCheckpointDetails |
       value.api === "openai-responses" ||
       value.api === "azure-openai-responses") &&
     (value.protocol === "remote-v2" || value.protocol === "responses-compact");
-  const isVersionThree =
-    value.version === CHECKPOINT_VERSION &&
+  const { compactedThroughEntryId } = value;
+  const isVersionFour =
+    value.version === 4 &&
+    value.protocol === "remote-v2" &&
+    typeof compactedThroughEntryId === "string" &&
+    compactedThroughEntryId.length <= MAX_CHECKPOINT_ID_LENGTH &&
+    /^\S+$/.test(compactedThroughEntryId);
+  const hasExplicitProfile =
+    (value.version === CHECKPOINT_VERSION || isVersionFour) &&
     typeof value.api === "string" &&
     value.api.length > 0 &&
     value.api.length <= MAX_API_ID_LENGTH &&
@@ -106,7 +114,7 @@ export function parseCheckpointDetails(value: unknown): CodexCheckpointDetails |
       value.protocol === "context-management");
   if (
     value.kind !== CHECKPOINT_KIND ||
-    (!isVersionOne && !isVersionTwo && !isVersionThree) ||
+    (!isVersionOne && !isVersionTwo && !hasExplicitProfile) ||
     typeof value.checkpointId !== "string" ||
     value.checkpointId.length < 8 ||
     value.checkpointId.length > MAX_CHECKPOINT_ID_LENGTH ||
@@ -137,7 +145,7 @@ export function parseCheckpointDetails(value: unknown): CodexCheckpointDetails |
       api !== "openai-responses" &&
       api !== "azure-openai-responses" &&
       profile !== "codex-responses-v1") ||
-    (isVersionThree && value.profile !== profile)
+    (hasExplicitProfile && value.profile !== profile)
   ) {
     return undefined;
   }
@@ -162,7 +170,8 @@ export function parseCheckpointDetails(value: unknown): CodexCheckpointDetails |
   }
   return {
     kind: CHECKPOINT_KIND,
-    version: CHECKPOINT_VERSION,
+    version: isVersionFour ? 4 : CHECKPOINT_VERSION,
+    ...(isVersionFour ? { compactedThroughEntryId } : {}),
     checkpointId: value.checkpointId,
     provider: value.provider,
     api,
@@ -231,13 +240,17 @@ export function projectCheckpointContext(
       fingerprintIndex += 1;
       continue;
     }
-    if (isOlderCompactionSummary(message, timestamp)) {
+    if (details.version === CHECKPOINT_VERSION && isOlderCompactionSummary(message, timestamp)) {
       messageIndex += 1;
       continue;
     }
     return undefined;
   }
-  while (messageIndex < messages.length && isOlderCompactionSummary(messages[messageIndex], timestamp)) {
+  while (
+    details.version === CHECKPOINT_VERSION &&
+    messageIndex < messages.length &&
+    isOlderCompactionSummary(messages[messageIndex], timestamp)
+  ) {
     messageIndex += 1;
   }
   return [
@@ -325,12 +338,14 @@ export function createCheckpointDetails(input: {
   protocol: RemoteCompactionProtocol;
   replacementHistory: JsonObject[];
   keptMessages: readonly AgentMessage[];
+  compactedThroughEntryId?: string;
   checkpointId?: string;
   createdAt?: string;
 }): CodexCheckpointDetails {
   const details: CodexCheckpointDetails = {
     kind: CHECKPOINT_KIND,
-    version: CHECKPOINT_VERSION,
+    version: input.compactedThroughEntryId === undefined ? CHECKPOINT_VERSION : 4,
+    compactedThroughEntryId: input.compactedThroughEntryId,
     checkpointId: input.checkpointId ?? randomUUID(),
     provider: input.provider,
     api: input.api,

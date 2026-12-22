@@ -3,11 +3,12 @@
 [![npm](https://img.shields.io/npm/v/@narumitw/pi-codex-compact)](https://www.npmjs.com/package/@narumitw/pi-codex-compact) [![Pi extension](https://img.shields.io/badge/Pi-extension-blue)](https://pi.dev) [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](./LICENSE)
 
 Use Responses compaction in Pi to replace older conversation context with an opaque server-generated checkpoint.
-Pi still controls when compaction runs.
+Pi still controls when compaction takes effect.
 
 ## ✨ Features
 
 - Use remote compaction with Pi's automatic compaction or built-in `/compact`.
+- Opt in to [async compaction](#async-compaction) to prepare a Remote V2 checkpoint while work continues.
 - Continue work from a checkpoint on a compatible Responses backend.
 - Choose between a lossy summary and preserving history when remote compaction fails after a checkpoint.
 
@@ -72,6 +73,26 @@ For a custom API, map its exact non-built-in label to `"codex-responses-v1"` in 
 Built-in adapter tests cover request plumbing, not backend support or hosted entitlement. A custom provider or proxy remains responsible for its routing, authentication, and payload transforms. See the [implementation reference](./docs/implementation.md#protocol-and-replay) for the protocol contract.
 
 Keep access to the issuing provider and the authorized API/profile for opaque replay. With summary recovery enabled, switching to a compatible provider can transfer a lossy **plaintext** summary through the issuer. See [Provider changes](./docs/implementation.md#provider-changes).
+
+### Async compaction
+
+Async compaction is **off by default**. It sends conversation history early to reduce the wait at Pi's automatic compaction threshold. **Even discarded requests can consume quota or incur charges.** A separate foreground request can cost extra. There is no guarantee of a cache hit, lower cost, or zero wait.
+
+Turn on **Async compaction** in `/codex-compact` → **Settings**, or use this JSON and run `/reload`:
+
+```json
+{
+  "enabled": true,
+  "protocol": "auto",
+  "asyncCompaction": true
+}
+```
+
+With Pi's automatic compaction enabled, preparation can start at [65% of the full context window](./docs/settings.md#async-compaction). Routing does not change: `auto` selects Remote V2 for `openai-codex-responses`. For `openai-responses`, select `remote-v2` explicitly on a compatible backend. Azure and custom API labels are not eligible for background requests.
+
+At its threshold, Pi can reuse a verified result or wait for the original request. If the extension cannot verify [request isolation, authentication identity, image handling, or replay safety](./docs/implementation.md#async-compaction), it skips preparation or discards the result. Normal foreground and [checkpoint recovery](#checkpoint-recovery) rules apply. Manual `/compact` and overflow handling stay in the foreground.
+
+To stop preparation, turn off **Async compaction**, not **Remote compaction**. If Pi adopts a snapshot after new messages arrive, it saves a v4 checkpoint so those messages replay once in order. Older versions without v4 support cannot replay these sessions.
 
 ### Experimental Context Management
 

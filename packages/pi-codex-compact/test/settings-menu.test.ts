@@ -117,6 +117,9 @@ test("settings screen exposes bounded controls and invalid files remain repairab
     [
       ["enabled", "On"],
       ["protocol", "Auto"],
+      ["asyncCompaction", "Off"],
+      ["modelAsyncCompactThresholdPercent", "65%"],
+      ["asyncCompactionRootOnly", "Off"],
       ["checkpointRecovery", "Summarize"],
       ["requestTimeoutMs", "5 min"],
       ["maxRetries", "2"],
@@ -130,6 +133,20 @@ test("settings screen exposes bounded controls and invalid files remain repairab
     /Pi native may lose older context.*Integrity failures cancel.*Cancel preserves history/,
   );
   assert.ok(screen.items.find((item) => item.id === "protocol")?.values?.includes("Context Management (experimental)"));
+  assert.match(screen.items.find((item) => item.id === "asyncCompaction")?.description ?? "", /Remote V2.*quota/);
+  const threshold = screen.items.find((item) => item.id === "modelAsyncCompactThresholdPercent");
+  for (const value of ["1%", "65%", "100%"]) assert.ok(threshold?.values?.includes(value));
+  const custom = resolveMenuScreen(menu, "settings", {
+    ...current.runtime.get(),
+    settings: { ...current.runtime.get().settings, modelAsyncCompactThresholdPercent: 73 },
+  });
+  if (custom.kind !== "settings") assert.fail("Expected settings screen");
+  const customThreshold = custom.items.find((item) => item.id === "modelAsyncCompactThresholdPercent");
+  assert.equal(customThreshold?.currentValue, "73%");
+  assert.ok(customThreshold.values?.includes("73%"));
+  const refreshed = resolveMenuScreen(menu, "settings", current.runtime.get());
+  if (refreshed.kind !== "settings") assert.fail("Expected settings screen");
+  assert.ok(refreshed.items.find((item) => item.id === customThreshold.id)?.values?.includes("73%"));
   const serverState = {
     ...current.runtime.get(),
     settings: { ...current.runtime.get().settings, protocol: "context-management" as const },
@@ -180,6 +197,14 @@ test("menu actions persist exact setting patches", async () => {
     itemId: "setting",
     value,
   });
+  await menu.actions["set-async-threshold"](action("1%"));
+  await menu.actions["set-async-threshold"](action("65%"));
+  await menu.actions["set-async-threshold"](action("100%"));
+  await menu.actions["set-async-root-only"](action("On"));
+  assert.equal(memory.runtime.get().settings.asyncCompaction, false);
+  await menu.actions["set-async-compaction"](action("On"));
+  await menu.actions["set-async-compaction"](action("Off"));
+  await menu.actions["set-async-root-only"](action("Off"));
   await menu.actions["set-enabled"](action("Off"));
   await menu.actions["set-protocol"](action("Responses Compact"));
   await menu.actions["set-protocol"](action("Context Management (experimental)"));
@@ -188,6 +213,13 @@ test("menu actions persist exact setting patches", async () => {
   await menu.actions["set-retention"](action("96K tokens"));
   await menu.actions["set-notify"](action("Off"));
   assert.deepEqual(memory.patches, [
+    { modelAsyncCompactThresholdPercent: 1 },
+    { modelAsyncCompactThresholdPercent: 65 },
+    { modelAsyncCompactThresholdPercent: 100 },
+    { asyncCompactionRootOnly: true },
+    { asyncCompaction: true },
+    { asyncCompaction: false },
+    { asyncCompactionRootOnly: false },
     { enabled: false },
     { protocol: "responses-compact" },
     { protocol: "context-management" },
@@ -196,6 +228,24 @@ test("menu actions persist exact setting patches", async () => {
     { replacementTokenBudget: 96_000 },
     { notifyOnFallback: false },
   ]);
+});
+
+test("TUI forwards a settings change after saving and before notifying", async () => {
+  const memory = memoryRuntime();
+  const choices = ["Settings", "Async compaction"];
+  const { ctx, notifications } = createMockContext({
+    mode: "tui",
+    select: async () => choices.shift(),
+  });
+  const changes: [boolean, number][] = [];
+  await showCodexCompactMenu(memory.runtime, ctx, {
+    signal: new AbortController().signal,
+    isCurrent: () => true,
+    onSettingsChanged: () => changes.push([memory.runtime.get().settings.asyncCompaction, notifications.length]),
+  });
+  assert.deepEqual(memory.patches, [{ asyncCompaction: true }]);
+  assert.deepEqual(changes, [[true, 0]]);
+  assert.equal(notifications.length, 1);
 });
 
 test("stale settings saves do not notify through a disposed menu", async () => {
@@ -211,7 +261,8 @@ test("stale settings saves do not notify through a disposed menu", async () => {
       return memory.runtime.update(patch);
     },
   };
-  const menu = createCodexCompactMenu(runtime);
+  let changes = 0;
+  const menu = createCodexCompactMenu(runtime, { onSettingsChanged: () => changes++ });
   const controller = new AbortController();
   const { ctx, notifications } = createMockContext({ mode: "tui" });
   const pending = menu.actions["set-enabled"]({
@@ -222,8 +273,10 @@ test("stale settings saves do not notify through a disposed menu", async () => {
     value: "Off",
   });
   controller.abort();
+  assert.equal(changes, 0);
   release();
   assert.deepEqual(await pending, { kind: "rejected" });
+  assert.equal(changes, 1, "a successful save still invalidates pending jobs");
   assert.deepEqual(notifications, []);
 });
 
@@ -344,7 +397,8 @@ test("checkpoint recovery failed save preserves displayed value and reports fail
       throw new Error("disk failure");
     },
   };
-  const menu = createCodexCompactMenu(runtime);
+  let changes = 0;
+  const menu = createCodexCompactMenu(runtime, { onSettingsChanged: () => changes++ });
   const context = createMockContext({ mode: "tui" });
   const result = await menu.actions["set-recovery"]({
     ctx: context.ctx,
@@ -355,6 +409,7 @@ test("checkpoint recovery failed save preserves displayed value and reports fail
   });
   assert.deepEqual(result, { kind: "rejected" });
   assert.equal(runtime.get().settings.checkpointRecovery, "summarize");
+  assert.equal(changes, 0);
   assert.match(context.notifications[0].message, /disk failure/);
 });
 

@@ -66,6 +66,57 @@ test("loads missing and valid files without consulting real user settings", asyn
   assert.equal(loaded.document?.futureField, "kept");
 });
 
+test("async compaction requires an explicit opt-in, independent of the threshold and root restriction", () => {
+  assert.equal(DEFAULT_CODEX_COMPACT_SETTINGS.asyncCompaction, false);
+  assert.equal(DEFAULT_CODEX_COMPACT_SETTINGS.modelAsyncCompactThresholdPercent, 65);
+  assert.equal(DEFAULT_CODEX_COMPACT_SETTINGS.asyncCompactionRootOnly, false);
+  for (const modelAsyncCompactThresholdPercent of [1, 65, 100]) {
+    assert.deepEqual(normalizeCodexCompactSettings({ modelAsyncCompactThresholdPercent }), {
+      ...DEFAULT_CODEX_COMPACT_SETTINGS,
+      modelAsyncCompactThresholdPercent,
+    });
+  }
+  assert.equal(normalizeCodexCompactSettings({ asyncCompactionRootOnly: true })?.asyncCompaction, false);
+  assert.equal(normalizeCodexCompactSettings(Object.create({ asyncCompaction: true }))?.asyncCompaction, false);
+  for (const field of ["asyncCompaction", "asyncCompactionRootOnly"]) {
+    for (const value of [null, 0, 1, "true", {}, []]) {
+      assert.equal(normalizeCodexCompactSettings({ [field]: value }), undefined);
+    }
+  }
+  for (const asyncCompaction of [false, true]) {
+    for (const modelAsyncCompactThresholdPercent of [0, 101, 65.5, "65", true, null, {}, []]) {
+      assert.equal(normalizeCodexCompactSettings({ asyncCompaction, modelAsyncCompactThresholdPercent }), undefined);
+    }
+  }
+});
+
+test("async settings persist independently across reloads and invalid files never enable them", async () => {
+  const path = await tempSettingsPath();
+  const runtime = createCodexCompactSettingsRuntime(path);
+  assert.deepEqual((await runtime.reload()).settings, DEFAULT_CODEX_COMPACT_SETTINGS);
+  const legacy = { protocol: "auto", future: { keep: true } };
+  await writeFile(path, JSON.stringify(legacy));
+  assert.deepEqual((await runtime.reload()).settings, DEFAULT_CODEX_COMPACT_SETTINGS);
+  await runtime.update({ modelAsyncCompactThresholdPercent: 73 });
+  assert.deepEqual(JSON.parse(await readFile(path, "utf8")), { ...legacy, modelAsyncCompactThresholdPercent: 73 });
+  assert.equal((await runtime.reload()).settings.asyncCompaction, false);
+  await runtime.update({ asyncCompactionRootOnly: true });
+  await runtime.update({ asyncCompaction: true });
+  const fields = { asyncCompaction: true, modelAsyncCompactThresholdPercent: 73, asyncCompactionRootOnly: true };
+  assert.deepEqual(JSON.parse(await readFile(path, "utf8")), { ...legacy, ...fields });
+  assert.deepEqual((await runtime.reload()).settings, { ...DEFAULT_CODEX_COMPACT_SETTINGS, ...fields });
+  await runtime.update({ asyncCompaction: false, asyncCompactionRootOnly: false });
+  await assert.rejects(runtime.update({ asyncCompaction: true, modelAsyncCompactThresholdPercent: 0 }), /invalid/);
+  assert.deepEqual((await runtime.reload()).settings, {
+    ...DEFAULT_CODEX_COMPACT_SETTINGS,
+    modelAsyncCompactThresholdPercent: 73,
+  });
+  await writeFile(path, '{"asyncCompaction":true,"modelAsyncCompactThresholdPercent":101}');
+  const invalid = await runtime.reload();
+  assert.equal(invalid.kind, "invalid");
+  assert.equal(invalid.settings.asyncCompaction, false);
+});
+
 test("rejects invalid, oversized, and symbolic-link settings without overwriting", async () => {
   const path = await tempSettingsPath();
   await writeFile(path, "{invalid");

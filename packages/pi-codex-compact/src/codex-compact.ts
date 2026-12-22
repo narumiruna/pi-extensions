@@ -1,22 +1,15 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import {
-  type Api,
-  type Context,
-  getCurrentTools,
-  getSystemMessageText,
-  type Model,
-  type Tool,
-} from "@earendil-works/pi-ai";
+import { type Api, getSystemMessageText, type Model } from "@earendil-works/pi-ai";
 import {
   type BeforeAgentStartEvent,
-  buildSessionContext,
   convertToLlm,
   type ExtensionAPI,
   type ExtensionContext,
   type SessionBeforeCompactEvent,
+  type TurnEndEvent,
 } from "@earendil-works/pi-coding-agent";
+import { AsyncCompaction } from "./async-compaction.js";
 import {
-  buildReplacementHistory,
   type CodexCheckpointDetails,
   checkpointMarker,
   createCheckpointDetails,
@@ -25,7 +18,6 @@ import {
   hasActiveCheckpointClaim,
   latestCheckpoint,
   parseCheckpointDetails,
-  REPLACEMENT_BYTE_BUDGET,
 } from "./checkpoint.js";
 import {
   checkpointIssuerRequest,
@@ -35,20 +27,20 @@ import {
 } from "./checkpoint-portability.js";
 import { projectedKeptMessages, projectSessionCheckpointContext } from "./checkpoint-projection.js";
 import { recoverCheckpoint, summarizeCheckpoint, summaryPrefix } from "./checkpoint-recovery.js";
-import {
-  compactionFailureDetail,
-  compactionFailureMessage,
-  inspectFailureResponse,
-  isOAuthOperationRejection,
-  observeSseRejections,
-  streamOperationRejection,
-} from "./compaction-failure.js";
+import { compactionFailureDetail, compactionFailureMessage } from "./compaction-failure.js";
 import { captureCompactionBranch } from "./compaction-ownership.js";
-import { validateContextManagementHistory } from "./context-management.js";
-import { type CompactionRoute, resolveCompactionRoute } from "./model-api.js";
+import {
+  type Attempt,
+  activeTools,
+  type CodexRequestState,
+  type ProjectedHead,
+  projectedCurrentMessages,
+  requestCheckpoint,
+  resolveCompactionAuth,
+} from "./compaction-request.js";
+import { resolveCompactionRoute } from "./model-api.js";
 import { hasCheckpointMarker, rewriteCheckpointMarker } from "./protocol.js";
 import { RejectedRoutes, rejectionRouteKey } from "./rejection-state.js";
-import { type RemoteCompactionRequest, requestRemoteCompaction } from "./remote.js";
 import { isJsonObject } from "./remote-types.js";
 import {
   type CodexCompactSettings,
@@ -88,43 +80,6 @@ function keptMessages(event: SessionBeforeCompactEvent): AgentMessage[] {
   return projectedKeptMessages(event.branchEntries, leafId, event.preparation.firstKeptEntryId);
 }
 
-function activeTools(pi: ExtensionAPI): Tool[] {
-  const available = new Map(pi.getAllTools().map((tool) => [tool.name, tool]));
-  return pi.getActiveTools().flatMap((name) => {
-    const tool = available.get(name);
-    return tool
-      ? [
-          {
-            name: tool.name,
-            description: tool.description,
-            parameters: tool.parameters,
-          },
-        ]
-      : [];
-  });
-}
-
-function projectedCurrentMessages(
-  event: SessionBeforeCompactEvent,
-  route: Extract<CompactionRoute, { kind: "remote" }>,
-): { messages: AgentMessage[]; prior?: CodexCheckpointDetails } {
-  const leafId = event.branchEntries.at(-1)?.id ?? null;
-  const session = buildSessionContext(event.branchEntries, leafId);
-  const prior = latestCheckpoint(event.branchEntries);
-  if (!prior) return { messages: session.messages };
-  if (prior.details.api !== route.api || prior.details.profile !== route.profile) {
-    throw new Error("The active opaque checkpoint belongs to an incompatible Responses API/profile");
-  }
-  const projected = projectSessionCheckpointContext(session.messages, event.branchEntries, prior);
-  if (!projected) {
-    throw new Error(
-      "The saved transcript cannot verify the previous opaque checkpoint projection. History preserved; " +
-        "use /tree to branch before that checkpoint and compact the saved transcript there. Opaque state cannot be decoded locally.",
-    );
-  }
-  return { messages: projected, prior: prior.details };
-}
-
 function notifyFailure(
   ctx: ExtensionContext,
   error: unknown,
@@ -156,13 +111,6 @@ function sessionStillOwned(ctx: ExtensionContext, sessionId: string, signal: Abo
   return !signal.aborted && ctx.sessionManager.getSessionId() === sessionId;
 }
 
-type ProjectedHead = {
-  route: string;
-  leafId: string;
-  text: string;
-  layout?: "head-only" | "inline";
-};
-
 function observedPromptLayout(payload: unknown, text: string, model: Model<Api> | undefined): ProjectedHead["layout"] {
   if (!isJsonObject(payload) || !Array.isArray(payload.input)) return;
   const input: unknown[] = payload.input;
@@ -179,25 +127,6 @@ function observedPromptLayout(payload: unknown, text: string, model: Model<Api> 
   return "head-only";
 }
 
-function sampledOnBranch(event: SessionBeforeCompactEvent, head: ProjectedHead, model: Model<Api>): boolean {
-  const anchor = event.branchEntries.findIndex((entry) => entry.id === head.leafId);
-  if (anchor < 0) return false;
-  const next = event.branchEntries.slice(anchor + 1).find((entry) => entry.type === "message");
-  return (
-    next?.message.role === "assistant" &&
-    next.message.provider === model.provider &&
-    next.message.model === model.id &&
-    next.message.stopReason !== "error" &&
-    next.message.stopReason !== "aborted"
-  );
-}
-
-type CodexRequestState = {
-  projectedHead?: ProjectedHead;
-  compressedImageModel?: string;
-  forcePrompt?: boolean;
-};
-
 async function compactRemotely(
   pi: ExtensionAPI,
   event: SessionBeforeCompactEvent,
@@ -207,19 +136,18 @@ async function compactRemotely(
   rejected: RejectedRoutes,
   isCurrent: () => boolean,
   ownsStatus: () => boolean,
-  { compressedImageModel, forcePrompt, projectedHead }: CodexRequestState,
+  state: CodexRequestState,
+  background?: AsyncCompaction,
   fetch?: typeof globalThis.fetch,
 ) {
   const model = ctx.model;
   const route = resolveCompactionRoute(model, settings);
   const signal = AbortSignal.any([event.signal, ownerSignal]);
+  if (signal.aborted || route.kind === "native" || !model) background?.cancel();
   if (signal.aborted) return { cancel: true };
   if (route.kind === "native" || !model)
     return settings.enabled && hasActiveCheckpointClaim(ctx.sessionManager.getBranch()) ? { cancel: true } : undefined;
-  const publicRouteKey = rejectionRouteKey(model, route);
-  let routeKey = publicRouteKey;
-  let endpointObserved = false;
-  let paused = false;
+  const attempt: Attempt = {};
   const sessionId = ctx.sessionManager.getSessionId();
   const checkpoint = latestCheckpoint(event.branchEntries);
   const checkpointPresent = hasActiveCheckpointClaim(event.branchEntries);
@@ -233,19 +161,6 @@ async function compactRemotely(
     JSON.stringify([pi.getActiveTools(), activeTools(pi)]) === tools &&
     branchIsCurrent(ctx.sessionManager.getBranch());
   let requestValues: string[] = [];
-  let remoteAttempted = false;
-  let rejectionError: Error | undefined;
-  const remoteController = new AbortController();
-  const remoteSignal = AbortSignal.any([signal, remoteController.signal]);
-  const recordRejection = (error: Error) => {
-    if (!remoteAttempted || !stillCurrent() || rejectionError) return;
-    rejectionError = error;
-    rejected.add(routeKey);
-    rejected.observe(publicRouteKey, routeKey);
-    // Stream callbacks can run inside a TransformStream; abort after that callback
-    // unwinds to avoid reentrant stream teardown. This controller owns only this task.
-    queueMicrotask(() => remoteController.abort());
-  };
   ctx.ui.setStatus(
     STATUS_KEY,
     route.protocol === "context-management"
@@ -257,16 +172,20 @@ async function compactRemotely(
   try {
     if (checkpointPresent && !checkpoint)
       throw new Error("The active opaque checkpoint is invalid or unsupported; history preserved");
-    const auth = await ctx.modelRegistry.getApiKeyAndHeaders(model);
+    if (background) {
+      const compaction = await background.take(event, ctx, signal).catch(() => undefined);
+      if (!stillCurrent()) return { cancel: true };
+      if (compaction) return { compaction };
+    }
+    const auth = await resolveCompactionAuth(ctx, model);
     if (!stillCurrent()) return { cancel: true };
-    if (!auth.ok) throw new Error(auth.error);
     // Keep resolved request values local and redact them if the provider echoes them in an error.
     requestValues = [auth.apiKey, ...Object.values(auth.headers ?? {}), ...Object.values(auth.env ?? {})].filter(
       (value): value is string => typeof value === "string" && value.length > 0,
     );
     const provider = ctx.modelRegistry.getProvider(model.provider);
     if (!provider) throw new Error("The active Responses provider is unavailable");
-    const current = projectedCurrentMessages(event, route);
+    const current = projectedCurrentMessages(event.branchEntries, route);
     if (checkpoint && current.prior && checkpoint.details.provider !== model.provider) {
       if (settings.checkpointRecovery === "cancel") return { cancel: true };
       ctx.ui.setStatus(STATUS_KEY, "Transferring checkpoint through its issuing provider…");
@@ -279,124 +198,26 @@ async function compactRemotely(
       if (!stillCurrent()) return { cancel: true };
       return { compaction };
     }
-    const codexV2 = route.protocol === "remote-v2" && model.api === "openai-codex-responses";
-    const messages = convertToLlm(current.messages);
-    let context: Context;
-    if (!codexV2 || messages[0]?.role !== "system") {
-      context = { systemPrompt, messages, tools: activeTools(pi) };
-    } else if (forcePrompt && systemPrompt !== undefined) {
-      const toolsAdded = getCurrentTools(messages);
-      context = {
-        messages: [
-          {
-            role: "system",
-            content: systemPrompt,
-            timestamp: messages[0].timestamp,
-            ...(toolsAdded.length ? { toolsAdded } : {}),
-          },
-          ...messages.filter((message) => message.role !== "system"),
-        ],
-      };
-    } else if (
-      projectedHead?.route === publicRouteKey &&
-      projectedHead.text !== getSystemMessageText(messages[0]) &&
-      sampledOnBranch(event, projectedHead, model) &&
-      (projectedHead.layout === "inline" || !messages.some((message, i) => i > 0 && message.role === "system"))
-    ) {
-      const [head, ...tail] = messages;
-      context = { messages: [{ ...head, content: projectedHead.text, sections: undefined }, ...tail] };
-    } else {
-      context = { messages };
-    }
-    const useSocket =
-      codexV2 &&
-      !fetch &&
-      model.provider === "openai-codex" &&
-      model.baseUrl === "https://chatgpt.com/backend-api" &&
-      model.id === compressedImageModel &&
-      messages.some(
-        (message) => message.role === "toolResult" && message.content.some((part) => part.type === "image"),
-      );
-    if (useSocket) {
-      paused = rejected.isPaused(publicRouteKey);
-      if (paused) throw new Error("Remote compaction route is paused after an OAuth operation rejection");
-      remoteAttempted = true;
-    }
-    const request: RemoteCompactionRequest = {
+    const { replacementHistory, usage } = await requestCheckpoint({
+      pi,
+      entries: event.branchEntries,
+      sessionId,
       provider,
+      auth,
       model,
-      context,
-      sessionId: codexV2 ? sessionId : undefined,
-      transport: useSocket ? "websocket" : "sse",
-      protocol: route.protocol,
-      profile: route.profile,
+      route,
+      current,
+      systemPrompt,
       thinkingLevel: ctx.thinkingLevel,
-      apiKey: auth.apiKey,
-      headers: auth.headers,
-      env: auth.env,
-      signal: remoteSignal,
-      priorCheckpoint: current.prior
-        ? {
-            marker: checkpointMarker(current.prior.checkpointId),
-            replacementHistory: current.prior.replacementHistory,
-          }
-        : undefined,
-      requestTimeoutMs: settings.requestTimeoutMs,
-      maxRetries: settings.maxRetries,
-      onProviderStreamEvent: (raw) => {
-        const error = streamOperationRejection(raw);
-        if (error) recordRejection(error);
-      },
-      fetch: async (input, init) => {
-        if (!stillCurrent()) throw new Error("Compaction ownership changed before dispatch");
-        const endpoint = input instanceof Request ? input.url : String(input);
-        routeKey = rejectionRouteKey(model, route, endpoint);
-        endpointObserved = true;
-        rejected.observe(publicRouteKey, routeKey);
-        paused = rejected.isPaused(publicRouteKey, routeKey);
-        if (paused) {
-          // Cancel only the remote subrequest, including adapter-owned retries.
-          // Keep the parent compaction signal available for checkpoint recovery.
-          remoteController.abort();
-          return Response.json(
-            { error: { message: "Remote compaction route is paused after an OAuth operation rejection" } },
-            { status: 409, headers: { "x-should-retry": "false" } },
-          );
-        }
-        remoteAttempted = true;
-        const response = await (fetch ?? globalThis.fetch)(input, init);
-        if (!stillCurrent()) {
-          void response.body?.cancel().catch(() => undefined);
-          throw new Error("Compaction ownership changed after response");
-        }
-        const signals = [
-          remoteSignal,
-          ...(init?.signal ? [init.signal] : []),
-          ...(input instanceof Request ? [input.signal] : []),
-        ];
-        const requestSignal = AbortSignal.any(signals);
-        const failure = await inspectFailureResponse(response, requestSignal);
-        if (!stillCurrent()) {
-          void failure.response.body?.cancel().catch(() => undefined);
-          throw new Error("Compaction ownership changed during error inspection");
-        }
-        if (failure.rejection) recordRejection(failure.rejection);
-        return route.protocol === "responses-compact"
-          ? failure.response
-          : observeSseRejections(failure.response, requestSignal, recordRejection);
-      },
-    };
-    const response = await requestRemoteCompaction(request, stillCurrent);
+      state,
+      settings,
+      rejected,
+      signal,
+      stillCurrent,
+      attempt,
+      fetch,
+    });
     if (!stillCurrent()) return { cancel: true };
-    const replacementHistory =
-      route.protocol === "context-management"
-        ? validateContextManagementHistory(response.replacementHistory ?? [], {
-            byteBudget: REPLACEMENT_BYTE_BUDGET,
-            tokenBudget: settings.replacementTokenBudget,
-          })
-        : buildReplacementHistory(response.compactedOutput?.slice(0, -1) ?? response.promptInput, response.item, {
-            tokenBudget: settings.replacementTokenBudget,
-          });
     const details = createCheckpointDetails({
       provider: model.provider,
       api: route.api,
@@ -411,23 +232,29 @@ async function compactRemotely(
         summary: fallbackSummary(details.checkpointId),
         firstKeptEntryId: event.preparation.firstKeptEntryId,
         tokensBefore: event.preparation.tokensBefore,
-        usage: response.usage,
+        usage,
         details,
       },
     };
   } catch (error) {
     if (!stillCurrent()) return { cancel: true };
-    if (remoteAttempted && isOAuthOperationRejection(error))
-      recordRejection(error instanceof Error ? error : new Error(String(error)));
-    if (!paused || remoteAttempted)
-      notifyFailure(ctx, rejectionError ?? error, settings, requestValues, checkpointPresent, rejected.has(routeKey));
+
+    if (!attempt.paused || attempt.sent)
+      notifyFailure(
+        ctx,
+        attempt.rejection ?? error,
+        settings,
+        requestValues,
+        checkpointPresent,
+        rejected.has(attempt.endpointKey ?? rejectionRouteKey(model, route)),
+      );
     if (!checkpointPresent) return undefined;
     if (!checkpoint) return { cancel: true };
     if (checkpoint.details.provider !== model.provider) return { cancel: true };
     if (settings.checkpointRecovery === "cancel") return { cancel: true };
     let nativeFallbackAllowed = false;
     try {
-      const current = projectedCurrentMessages(event, route);
+      const current = projectedCurrentMessages(event.branchEntries, route);
       if (!current.prior) throw new Error("Checkpoint recovery lost its checkpoint");
       const messages = summaryPrefix(current.messages, keptMessages(event), fingerprintMessage);
       // Native fallback is intentionally lossy, but never bypass projection or ownership checks.
@@ -468,7 +295,7 @@ async function compactRemotely(
             // Unary compaction derives /responses/compact from the provider's
             // inference endpoint. Compare that exact public dispatch identity.
             if (route.protocol === "responses-compact") endpoint.pathname += "/compact";
-            if (endpointObserved && rejectionRouteKey(model, route, endpoint.toString()) !== routeKey) {
+            if (attempt.endpointKey && rejectionRouteKey(model, route, endpoint.toString()) !== attempt.endpointKey) {
               nativeFallbackAllowed = false;
               return Response.json(
                 { error: { message: "Checkpoint recovery backend changed before dispatch" } },
@@ -496,7 +323,6 @@ async function compactRemotely(
       return nativeFallbackAllowed ? undefined : { cancel: true };
     }
   } finally {
-    remoteController.abort();
     if (!ownerSignal.aborted && ctx.sessionManager.getSessionId() === sessionId && ownsStatus()) {
       ctx.ui.setStatus(STATUS_KEY, undefined);
     }
@@ -524,6 +350,7 @@ export function createCodexCompactExtension(
       sessionId: string;
       pendingPrompt?: WeakRef<BeforeAgentStartEvent["systemPromptOptions"]>;
       operation?: AbortController;
+      background?: AsyncCompaction;
       run?: ContinuationRun;
     };
     const clearRun = (owner: Owner) => {
@@ -557,6 +384,29 @@ export function createCodexCompactExtension(
       }
     };
 
+    const onTurnEnd = (event: TurnEndEvent, ctx: ExtensionContext) => {
+      if (!settingsRuntime.get().settings.asyncCompaction) return;
+      const owner = ownerFor(ctx);
+      if (owner.operation || owner.controller.signal.aborted) return;
+      owner.background ??= new AsyncCompaction(pi, settingsRuntime, owner, options.fetch);
+      try {
+        owner.background.start(event, ctx);
+      } catch {
+        owner.background.cancel();
+      }
+    };
+    let unsubscribeTurnEnd: (() => void) | undefined;
+    const syncTurnEnd = () => {
+      const { enabled, asyncCompaction } = settingsRuntime.get().settings;
+      if (enabled && asyncCompaction) {
+        unsubscribeTurnEnd ??= pi.on("turn_end", onTurnEnd);
+      } else {
+        unsubscribeTurnEnd?.();
+        unsubscribeTurnEnd = undefined;
+      }
+    };
+    syncTurnEnd();
+
     pi.registerCommand("codex-compact", {
       description: "Compact now or configure Responses compaction",
       handler: async (args, ctx) => {
@@ -567,6 +417,10 @@ export function createCodexCompactExtension(
         if (owners.get(ctx.sessionManager) !== owner || controller.signal.aborted) return;
         await showCodexCompactMenu(settingsRuntime, ctx, {
           signal: controller.signal,
+          onSettingsChanged: () => {
+            owner.background?.cancel();
+            if (!owner.controller.signal.aborted) syncTurnEnd();
+          },
           isCurrent: () =>
             owners.get(ctx.sessionManager) === owner &&
             !controller.signal.aborted &&
@@ -624,6 +478,7 @@ export function createCodexCompactExtension(
       ) {
         return;
       }
+      syncTurnEnd();
       if (ctx.hasUI && state.kind === "invalid") {
         ctx.ui.notify(
           `Invalid pi-codex-compact.json; using defaults without overwriting it. ${terminalText(state.issue ?? "unknown validation error")}`,
@@ -694,6 +549,7 @@ export function createCodexCompactExtension(
         isCurrent,
         () => owners.get(ctx.sessionManager) === owner && owner.operation === operation,
         { compressedImageModel: owner.compressedImageModel, forcePrompt, projectedHead },
+        owner.background,
         options.fetch,
       )
         .then((result) => {
@@ -724,6 +580,7 @@ export function createCodexCompactExtension(
 
     pi.on("session_compact", (event, ctx) => {
       const owner = owners.get(ctx.sessionManager);
+      owner?.background?.cancel();
       const run = owner?.run;
       const pending = run?.pending;
       if (!owner || !run || !pending || pending.entryId) return;
@@ -789,7 +646,9 @@ export function createCodexCompactExtension(
     });
 
     pi.on("session_compact_failed", (_event, ctx) => {
-      const run = owners.get(ctx.sessionManager)?.run;
+      const owner = owners.get(ctx.sessionManager);
+      owner?.background?.cancel();
+      const run = owner?.run;
       if (run) run.pending = undefined;
     });
 
@@ -941,6 +800,7 @@ export function createCodexCompactExtension(
     });
 
     pi.on("session_tree", (_event, ctx) => {
+      owners.get(ctx.sessionManager)?.background?.cancel();
       cancelOperation(ctx);
       const owner = owners.get(ctx.sessionManager);
       if (owner) {
@@ -950,6 +810,7 @@ export function createCodexCompactExtension(
     });
 
     pi.on("model_select", (event, ctx) => {
+      owners.get(ctx.sessionManager)?.background?.cancel();
       cancelOperation(ctx);
       const owner = owners.get(ctx.sessionManager);
       if (owner) {
@@ -975,6 +836,7 @@ export function createCodexCompactExtension(
     pi.on("session_shutdown", async (_event, ctx) => {
       const owner = owners.get(ctx.sessionManager) ?? ownerFor(ctx);
       owner.controller.abort();
+      owner.background?.cancel();
       owner.rejected = new RejectedRoutes();
       owner.operation = undefined;
       clearRun(owner);

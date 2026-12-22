@@ -123,14 +123,10 @@
 "packages/pi-codex-compact/src/checkpoint-recovery.ts"	ee6a0924355074ef69281e902edd8cf3acc6ce4b87ffac616761a2e4cae63948
 "packages/pi-codex-compact/src/checkpoint.ts"	253059883d57e7040f2f87ff90064c292a7a2d860f6302f42478e88e0d4d06d1
 "packages/pi-codex-compact/src/checkpoint.ts"	9e9ef45fb29d62a42aed2e4e32074caae42777cf71c8b31bc716980a75992227
-"packages/pi-codex-compact/src/codex-compact.ts"	0da1a27f8916e58f710f6fc5999e3144cd85558fcf6244e62777a6acb184c784
 "packages/pi-codex-compact/src/codex-compact.ts"	1fbdf379ff58a0765ac3f99deecd38873fa661c75576a729bafa9f20466c9c2b
 "packages/pi-codex-compact/src/codex-compact.ts"	341e26800523ec3b92e476dc8dbe0c014bab5706eed6cdece8688ca1ea51570f
-"packages/pi-codex-compact/src/codex-compact.ts"	4e8af160e822a9b8e416d400e684f80cf062029b8c327da756ac1536110de430
 "packages/pi-codex-compact/src/codex-compact.ts"	5fbb458efafa06995c49ae0664ee2ff79a4008a468e3191820f745bb22173237
-"packages/pi-codex-compact/src/codex-compact.ts"	738ba39f73f455033143e63807ce2448cf0c7c57ad7ebb4025c48e386d23ea56
 "packages/pi-codex-compact/src/codex-compact.ts"	8079a27380bb2815d8f99a62a8d8752b3b57667b55ca67a0223bca679e589c5f
-"packages/pi-codex-compact/src/codex-compact.ts"	975b670e1b10eee2ce437e35fa58ff8398a5c65b4a4940f980ed1e1b02f1c382
 "packages/pi-codex-compact/src/codex-compact.ts"	b46c92d7cac0fe45034110529800738507cd6f893474f0ba57e41f478f820ee0
 "packages/pi-codex-compact/src/codex-compact.ts"	d8014ba3b3af00f8680dc8d57d737a61d61a417804e46fc6b4bf5d7227339892
 "packages/pi-codex-compact/src/compaction-failure.ts"	01ada06ca65af5e1422ad634eb97b315950ef9644936d4615468bbd165efaa6b
