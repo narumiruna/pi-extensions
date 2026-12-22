@@ -96,9 +96,10 @@ test("readProviderModels normalizes chat fields missing from the source", () => 
 
 const provider = { id: "github-copilot", displayName: "GitHub Copilot", requiresApiKeyBridge: false } as never;
 
-function overlayModels(availableModelIds: readonly string[], availableClassifierModelIds?: readonly string[]) {
+function overlayModels(availableModelIds?: readonly string[], availableClassifierModelIds?: readonly string[]) {
   const { ctx, registered } = ctxWithTypes({
     chat: [chat, { ...chat, id: "other-chat", promptCache: undefined }],
+    image: [image],
     classifier: [classifier, { ...classifier, id: "other-decisions" }],
   });
   const overlay = new RuntimeProviderOverlay(provider, "unused");
@@ -113,6 +114,14 @@ test("the overlay keeps decision models and chat model fields for the account", 
     ["claude-sonnet-5.5", "gpt-6-luna-decisions", "other-decisions"],
   );
   assert.deepEqual(models[0]?.promptCache, chat.promptCache);
+});
+
+test("a decision-only list leaves chat and image models unfiltered", () => {
+  const models = overlayModels(undefined, [classifier.id]);
+  assert.deepEqual(
+    models.map((model) => model.id),
+    [chat.id, "other-chat", image.id, classifier.id],
+  );
 });
 
 test("the overlay filters decision models by availableClassifierModelIds", () => {

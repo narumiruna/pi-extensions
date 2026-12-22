@@ -59,7 +59,8 @@ The name applies to **every supported provider used by that process**; a provide
 Pi resolves the `enabledModels` scope before account activation. It can still warn that a model has no match when the provider's only credentials are managed by `pi-accounts`.
 
 Switching GitHub Copilot accounts preserves model settings such as prompt cache lifetimes.
-When Copilot supplies a separate list of decision models, Pi Accounts uses it to filter those models even if authentication fails.
+Pi Accounts filters decision models separately from chat and image models, even if authentication fails.
+If Copilot supplies only a list of decision models, Pi Accounts keeps all chat and image models. An empty list of decision models hides all decision models.
 
 Changing accounts or keys during active work can cancel the run to prevent reuse of the previous account's continuation.
 

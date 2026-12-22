@@ -4031,22 +4031,28 @@ test("Copilot keeps the account's chat and decision model filters when authentic
   const { ctx } = createMockContext({ modelRegistry: registry });
   const provider = fakeProvider("github-copilot");
   const coordinator = new RuntimeAuthCoordinator(createMockPi().pi, provider);
-  const [chat] = registry.getModelsOfType("chat", provider.id);
+  const chatIds = registry.getModelsOfType("chat", provider.id).map((model) => model.id);
+  const [chatId] = chatIds;
   const [classifier] = registry.getModelsOfType("classifier", provider.id);
-  assert.ok(chat && classifier);
+  assert.ok(chatId && classifier);
 
-  for (const availableClassifierModelIds of [[classifier.id], []]) {
-    const account = credential("copilot", { availableModelIds: [chat.id], availableClassifierModelIds });
+  for (const filters of [
+    { availableModelIds: [chatId], availableClassifierModelIds: [classifier.id] },
+    { availableModelIds: [chatId], availableClassifierModelIds: [] },
+    { availableClassifierModelIds: [classifier.id] },
+    { availableClassifierModelIds: [] },
+  ]) {
+    const account = credential("copilot", filters);
     const result = await coordinator.forceFailClosed(ctx, "work", new Error("Authentication failed"), account);
     assert.equal(result.status, "error");
     assert.equal(await registry.getApiKeyForProvider(provider.id), FAIL_CLOSED_API_KEY);
     assert.deepEqual(
       registry.getModelsOfType("chat", provider.id).map((model) => model.id),
-      [chat.id],
+      filters.availableModelIds ?? chatIds,
     );
     assert.deepEqual(
       registry.getModelsOfType("classifier", provider.id).map((model) => model.id),
-      availableClassifierModelIds,
+      filters.availableClassifierModelIds,
     );
   }
 });
