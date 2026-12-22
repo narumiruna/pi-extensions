@@ -10,6 +10,9 @@ type Action =
   | "compact-now"
   | "set-enabled"
   | "set-protocol"
+  | "set-async-compaction"
+  | "set-async-threshold"
+  | "set-async-root-only"
   | "set-timeout"
   | "set-retries"
   | "set-retention"
@@ -19,6 +22,7 @@ type Action =
 export interface SettingsMenuOwner {
   signal: AbortSignal;
   isCurrent(): boolean;
+  onSettingsChanged?: () => void;
   isPaused?(): boolean;
   hasCheckpoint?(): boolean;
   canReplayCheckpoint?(): boolean;
@@ -50,37 +54,40 @@ function protocolLabel(protocol: CodexCompactSettings["protocol"]): string {
   }
 }
 
-async function update(
-  runtime: CodexCompactSettingsRuntime,
-  ctx: ExtensionCommandContext,
-  patch: Partial<CodexCompactSettings>,
-  signal: AbortSignal,
-) {
-  try {
-    await runtime.update(patch, signal);
-    if (signal.aborted) return { kind: "rejected" as const };
-    ctx.ui.notify("Responses compaction settings saved.", "info");
-    return { kind: "stay" as const };
-  } catch (error) {
-    if (signal.aborted) return { kind: "rejected" as const };
-    ctx.ui.notify(
-      `Could not save pi-codex-compact.json: ${safeText(error instanceof Error ? error.message : String(error))}`,
-      "error",
-    );
-    return { kind: "rejected" as const };
-  }
-}
-
 export function createCodexCompactMenu(
   runtime: CodexCompactSettingsRuntime,
   options: {
     onCompactRequested?: () => void;
+    onSettingsChanged?: () => void;
     status?: CompactMenuStatus;
     isPaused?: () => boolean;
     hasCheckpoint?: () => boolean;
     canReplayCheckpoint?: () => boolean;
   } = {},
 ): MenuDefinition<CodexCompactSettingsState, Screen, Action, ExtensionCommandContext> {
+  const thresholds = new Set([1, 25, 50, 60, 65, 70, 75, 80, 85, 90, 95, 100]);
+  function thresholdValues(current: number): string[] {
+    thresholds.add(current);
+    return [...thresholds].sort((a, b) => a - b).map((percent) => `${percent}%`);
+  }
+
+  async function update(ctx: ExtensionCommandContext, patch: Partial<CodexCompactSettings>, signal: AbortSignal) {
+    try {
+      await runtime.update(patch, signal);
+    } catch (error) {
+      if (signal.aborted) return { kind: "rejected" as const };
+      ctx.ui.notify(
+        `Could not save pi-codex-compact.json: ${safeText(error instanceof Error ? error.message : String(error))}`,
+        "error",
+      );
+      return { kind: "rejected" as const };
+    }
+    options.onSettingsChanged?.();
+    if (signal.aborted) return { kind: "rejected" as const };
+    ctx.ui.notify("Responses compaction settings saved.", "info");
+    return { kind: "stay" as const };
+  }
+
   return {
     start: "main",
     screens: {
@@ -147,6 +154,30 @@ export function createCodexCompactMenu(
             action: "set-protocol",
           },
           {
+            id: "asyncCompaction",
+            label: "Async compaction",
+            description: "Send history early to Remote V2. Background requests can use quota even if discarded.",
+            currentValue: state.settings.asyncCompaction ? "On" : "Off",
+            values: ["On", "Off"],
+            action: "set-async-compaction",
+          },
+          {
+            id: "modelAsyncCompactThresholdPercent",
+            label: "Async threshold",
+            description: "Start at this percentage of the full context window when async compaction is on.",
+            currentValue: `${state.settings.modelAsyncCompactThresholdPercent}%`,
+            values: thresholdValues(state.settings.modelAsyncCompactThresholdPercent),
+            action: "set-async-threshold",
+          },
+          {
+            id: "asyncCompactionRootOnly",
+            label: "Async root only",
+            description: "Restrict background compaction to the main agent.",
+            currentValue: state.settings.asyncCompactionRootOnly ? "On" : "Off",
+            values: ["On", "Off"],
+            action: "set-async-root-only",
+          },
+          {
             id: "checkpointRecovery",
             label: "Checkpoint recovery",
             description:
@@ -205,10 +236,9 @@ export function createCodexCompactMenu(
         options.onCompactRequested?.();
         return { kind: "close" };
       },
-      "set-enabled": ({ ctx, value, signal }) => update(runtime, ctx, { enabled: value === "On" }, signal),
+      "set-enabled": ({ ctx, value, signal }) => update(ctx, { enabled: value === "On" }, signal),
       "set-protocol": ({ ctx, value, signal }) =>
         update(
-          runtime,
           ctx,
           {
             protocol:
@@ -222,15 +252,19 @@ export function createCodexCompactMenu(
           },
           signal,
         ),
+      "set-async-compaction": ({ ctx, value, signal }) => update(ctx, { asyncCompaction: value === "On" }, signal),
+      "set-async-threshold": ({ ctx, value, signal }) =>
+        update(ctx, { modelAsyncCompactThresholdPercent: Number(value?.replace(/%$/, "")) }, signal),
+      "set-async-root-only": ({ ctx, value, signal }) =>
+        update(ctx, { asyncCompactionRootOnly: value === "On" }, signal),
       "set-recovery": ({ ctx, value, signal }) =>
-        update(runtime, ctx, { checkpointRecovery: value === "Cancel" ? "cancel" : "summarize" }, signal),
+        update(ctx, { checkpointRecovery: value === "Cancel" ? "cancel" : "summarize" }, signal),
       "set-timeout": ({ ctx, value, signal }) =>
-        update(runtime, ctx, { requestTimeoutMs: Number.parseInt(value ?? "5", 10) * 60_000 }, signal),
-      "set-retries": ({ ctx, value, signal }) =>
-        update(runtime, ctx, { maxRetries: Number.parseInt(value ?? "2", 10) }, signal),
+        update(ctx, { requestTimeoutMs: Number.parseInt(value ?? "5", 10) * 60_000 }, signal),
+      "set-retries": ({ ctx, value, signal }) => update(ctx, { maxRetries: Number.parseInt(value ?? "2", 10) }, signal),
       "set-retention": ({ ctx, value, signal }) =>
-        update(runtime, ctx, { replacementTokenBudget: Number.parseInt(value ?? "64", 10) * 1000 }, signal),
-      "set-notify": ({ ctx, value, signal }) => update(runtime, ctx, { notifyOnFallback: value === "On" }, signal),
+        update(ctx, { replacementTokenBudget: Number.parseInt(value ?? "64", 10) * 1000 }, signal),
+      "set-notify": ({ ctx, value, signal }) => update(ctx, { notifyOnFallback: value === "On" }, signal),
     },
   };
 }
@@ -263,6 +297,7 @@ export async function showCodexCompactMenu(
           return ctx.model?.api;
         },
       },
+      onSettingsChanged: owner.onSettingsChanged,
       isPaused: owner.isPaused,
       hasCheckpoint: owner.hasCheckpoint,
       canReplayCheckpoint: owner.canReplayCheckpoint,

@@ -11,6 +11,9 @@ export const MAX_SETTINGS_BYTES = 64 * 1024;
 export interface CodexCompactSettings {
   enabled: boolean;
   protocol: RemoteCompactionProtocolSetting;
+  asyncCompaction: boolean;
+  modelAsyncCompactThresholdPercent: number;
+  asyncCompactionRootOnly: boolean;
   apiProfiles: Record<string, "codex-responses-v1">;
   requestTimeoutMs: number;
   maxRetries: number;
@@ -22,6 +25,9 @@ export interface CodexCompactSettings {
 export const DEFAULT_CODEX_COMPACT_SETTINGS: Readonly<CodexCompactSettings> = Object.freeze({
   enabled: true,
   protocol: "auto",
+  asyncCompaction: false,
+  modelAsyncCompactThresholdPercent: 65,
+  asyncCompactionRootOnly: false,
   apiProfiles: {},
   requestTimeoutMs: 300_000,
   maxRetries: 2,
@@ -31,6 +37,7 @@ export const DEFAULT_CODEX_COMPACT_SETTINGS: Readonly<CodexCompactSettings> = Ob
 });
 
 const LIMITS = Object.freeze({
+  modelAsyncCompactThresholdPercent: { minimum: 1, maximum: 100 },
   requestTimeoutMs: { minimum: 30_000, maximum: 600_000 },
   maxRetries: { minimum: 0, maximum: 2 },
   replacementTokenBudget: { minimum: 8_000, maximum: 128_000 },
@@ -109,7 +116,9 @@ function normalizeApiProfiles(value: unknown): Record<string, "codex-responses-v
 
 export function normalizeCodexCompactSettings(value: unknown): CodexCompactSettings | undefined {
   if (!isRecord(value)) return undefined;
-  if (Object.hasOwn(value, "enabled") && typeof value.enabled !== "boolean") return undefined;
+  for (const field of ["enabled", "asyncCompaction", "asyncCompactionRootOnly", "notifyOnFallback"]) {
+    if (Object.hasOwn(value, field) && typeof value[field] !== "boolean") return undefined;
+  }
   if (
     Object.hasOwn(value, "protocol") &&
     value.protocol !== "auto" &&
@@ -125,9 +134,6 @@ export function normalizeCodexCompactSettings(value: unknown): CodexCompactSetti
     value.checkpointRecovery !== "cancel"
   )
     return undefined;
-  if (Object.hasOwn(value, "notifyOnFallback") && typeof value.notifyOnFallback !== "boolean") {
-    return undefined;
-  }
   if (Object.hasOwn(value, "apiProfiles") && normalizeApiProfiles(value.apiProfiles) === undefined) return undefined;
   for (const [field, limits] of Object.entries(LIMITS) as [
     keyof typeof LIMITS,
@@ -146,6 +152,13 @@ export function normalizeCodexCompactSettings(value: unknown): CodexCompactSetti
       value.protocol === "context-management"
         ? value.protocol
         : DEFAULT_CODEX_COMPACT_SETTINGS.protocol,
+    asyncCompaction: Object.hasOwn(value, "asyncCompaction") && value.asyncCompaction === true,
+    modelAsyncCompactThresholdPercent:
+      Object.hasOwn(value, "modelAsyncCompactThresholdPercent") &&
+      typeof value.modelAsyncCompactThresholdPercent === "number"
+        ? value.modelAsyncCompactThresholdPercent
+        : DEFAULT_CODEX_COMPACT_SETTINGS.modelAsyncCompactThresholdPercent,
+    asyncCompactionRootOnly: Object.hasOwn(value, "asyncCompactionRootOnly") && value.asyncCompactionRootOnly === true,
     apiProfiles: normalizeApiProfiles(value.apiProfiles) ?? structuredClone(DEFAULT_CODEX_COMPACT_SETTINGS.apiProfiles),
     requestTimeoutMs:
       typeof value.requestTimeoutMs === "number"

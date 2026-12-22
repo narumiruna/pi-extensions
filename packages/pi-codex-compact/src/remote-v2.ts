@@ -69,7 +69,7 @@ export async function requestRemoteCompactionV2(request: RemoteCompactionRequest
     },
   });
 
-  const usage = await collectProviderUsage(stream, request.signal);
+  const usage = await collectProviderUsage(stream, request.signal, request.onUsage);
   if (!sentInput) {
     throw new CodexCompactionProtocolError("Provider did not expose a request payload");
   }

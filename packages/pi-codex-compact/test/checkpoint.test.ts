@@ -182,6 +182,25 @@ test("validates versioned details and rejects malformed or unbounded persisted d
   assert.doesNotMatch(JSON.stringify(details), /token|authorization|header/i);
 });
 
+test("only Remote V2 can persist a v4 snapshot boundary, with the same profile and size guards as v3", () => {
+  const foreground = checkpoint([]);
+  assert.equal(foreground.version, 3);
+  assert.equal(Object.hasOwn(foreground, "compactedThroughEntryId"), false);
+  const input = { ...foreground, keptMessages: [], compactedThroughEntryId: "snapshot-leaf" };
+  const details = createCheckpointDetails(input);
+  assert.deepEqual(details, { ...foreground, version: 4, compactedThroughEntryId: "snapshot-leaf" });
+  assert.deepEqual(parseCheckpointDetails(JSON.parse(JSON.stringify(details))), details);
+  for (const compactedThroughEntryId of [undefined, null, false, 100, "", " ", "two ids", "x".repeat(129)]) {
+    assert.equal(parseCheckpointDetails({ ...details, compactedThroughEntryId }), undefined);
+  }
+  for (const protocol of ["responses-compact", "context-management"] as const) {
+    assert.throws(() => createCheckpointDetails({ ...input, protocol }), /invalid Codex checkpoint/);
+  }
+  assert.equal(parseCheckpointDetails({ ...details, profile: "openai-responses-v1" }), undefined);
+  assert.equal(parseCheckpointDetails({ ...details, keptMessageFingerprints: ["invalid"] }), undefined);
+  assert.equal(parseCheckpointDetails({ ...details, version: 5 }), undefined);
+});
+
 test("projects the persisted summary without regenerating version-dependent prose", () => {
   const before = user("before", 0);
   const kept = user("kept", 2);
@@ -245,6 +264,15 @@ test("removes trailing older compaction summaries covered by the checkpoint", ()
   assert.ok(projected);
   assert.equal(projected.length, 2);
   assert.deepEqual(projected[1], after);
+});
+
+test("v4 consumes only covered fingerprints, not summaries eligible for legacy skipping", () => {
+  const kept = user("kept", 2);
+  const details = createCheckpointDetails({ ...checkpoint(), keptMessages: [kept], compactedThroughEntryId: "last" });
+  const active = compactionSummary(fallbackSummary(details.checkpointId), 3);
+  const older = compactionSummary("older structural summary", 1);
+  assert.equal(project([active, older, kept], details), undefined);
+  assert.deepEqual(project([active, kept, older], details)?.slice(1), [older]);
 });
 
 test("does not skip unverified messages or newer compaction summaries", () => {

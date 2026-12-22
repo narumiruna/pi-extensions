@@ -34,6 +34,7 @@ export interface RemoteCompactionRequest {
   maxRetries?: number;
   fetch?: typeof globalThis.fetch;
   onProviderStreamEvent?: (event: unknown) => void;
+  onUsage?: (usage: Usage) => void;
 }
 
 export function codexReasoningEffort(request: RemoteCompactionRequest) {
