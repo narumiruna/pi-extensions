@@ -636,7 +636,8 @@ export class RuntimeProviderOverlay {
       this.provider.requiresApiKeyBridge ||
       auth.baseUrl !== undefined ||
       (auth.headers !== undefined && Object.keys(auth.headers).length > 0) ||
-      availableModelIds !== undefined;
+      availableModelIds !== undefined ||
+      availableClassifierModelIds !== undefined;
     if (!needsOverlay) {
       if (this.owned) this.remove(ctx, generation);
       return true;
@@ -684,13 +685,14 @@ export class RuntimeProviderOverlay {
     if (this.provider.requiresApiKeyBridge) next.apiKey = this.fallbackApiKey;
     if (auth.baseUrl) next.baseUrl = auth.baseUrl;
     if (auth.headers) next.headers = mergeConfigHeaders(this.previous?.headers, auth.headers);
-    if (availableModelIds) {
-      const allowed = new Set(availableModelIds);
+    if (availableModelIds || availableClassifierModelIds) {
+      const allowedModels = availableModelIds ? new Set(availableModelIds) : undefined;
       const allowedClassifiers = availableClassifierModelIds ? new Set(availableClassifierModelIds) : undefined;
       next.models = (this.baseModels ?? [])
-        .filter((model) =>
-          isClassifierModel(model) ? !allowedClassifiers || allowedClassifiers.has(model.id) : allowed.has(model.id),
-        )
+        .filter((model) => {
+          const allowed = isClassifierModel(model) ? allowedClassifiers : allowedModels;
+          return !allowed || allowed.has(model.id);
+        })
         .map((model) => (auth.baseUrl ? { ...model, baseUrl: auth.baseUrl } : model));
     }
     return next;
