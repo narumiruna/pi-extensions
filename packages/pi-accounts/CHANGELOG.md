@@ -1,5 +1,13 @@
 # @narumitw/pi-accounts
 
+## 0.54.16
+
+### Patch Changes
+
+- [#2371](https://github.com/narumiruna/pi-extensions/pull/2371) [`7782204`](https://github.com/narumiruna/pi-extensions/commit/778220434c9698248a5f70a0a3065bca3b9043ca) Thanks [@narumiruna](https://github.com/narumiruna)! - When GitHub Copilot supplies only `availableClassifierModelIds`, filter decision models and keep all chat and image models.
+
+- [#2368](https://github.com/narumiruna/pi-extensions/pull/2368) [`965291d`](https://github.com/narumiruna/pi-extensions/commit/965291d8cb77e96964c3b52c7714daffd43e60eb) Thanks [@ifnidbi](https://github.com/ifnidbi)! - Keep provider model definitions intact when a pi-accounts account activates its runtime provider overlay. The overlay now reads chat, image and decision (classifier) models from the registry and keeps every field, so `promptCache`, `inputLimits`, `samplingParams`, `samplingParamsByThinkingLevel`, `rank` and `label` survive and the account's decision models stay available. Decision models are filtered by the credential's `availableClassifierModelIds` when it is present, as Pi's built-in GitHub Copilot provider does.
+
 ## 0.54.15
 
 ### Patch Changes
