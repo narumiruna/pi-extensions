@@ -1,0 +1,108 @@
+# Pi Codex Compact architecture
+
+## System context
+
+- **Pi** decides when to compact and which entry to save in its append-only session tree. It also handles overflow retries and delivers pending input.
+- **The extension** prepares a replacement for older messages and reconstructs the input for later Responses requests.
+- **The backend** creates and interprets the opaque checkpoint. Neither Pi nor the extension can decode it locally.
+
+The extension does not run Codex CLI or implement its context-window lineage, model-directed window changes or summary-free resets.
+
+## Responses adapter contract
+
+A custom provider must honor Pi's `transport: "sse"`, `onPayload` and injected `fetch` options. Context Management and summary recovery also require ordered `onProviderStreamEvent` callbacks. An API label or [profile mapping](./settings.md#custom-apis) does not establish backend support or account permissions.
+
+## Commit and replay
+
+A provider response is only a proposal. Another extension can veto it. **Pi commits the checkpoint** by saving the entry on the active branch.
+
+[Replay](../src/checkpoint-projection.ts) reconstructs the next request without changing the saved transcript:
+
+- Use the summary Pi saved. A session can outlive the extension version that wrote it.
+- Replace only the history the checkpoint covers. Include later messages and tool results exactly once.
+
+Even exact replay cannot recover information that compaction omitted. When testing a resumed session, check what the model recalls, not just whether the backend accepts the checkpoint.
+
+### Background preparation
+
+[Async compaction](./settings.md#async-compaction) starts work earlier without changing Pi's threshold. The background request must run independently of the work stream. A route key alone cannot identify an account. Leave async off if an adapter can silently change credentials, transport or image encoding.
+
+The request covers a snapshot, not messages that arrive while it runs. This example shows a candidate that is ready before Pi reaches its threshold.
+
+```mermaid
+sequenceDiagram
+    participant Pi
+    participant Ext as pi-codex-compact
+    participant API as Responses backend
+    Pi->>Ext: Eligible turn ends
+    Ext-->>Pi: Return without waiting for a checkpoint
+    par Background preparation
+        Ext->>API: Compact the snapshot
+        API-->>Ext: Candidate
+    and Ordinary work
+        Pi->>Pi: Append messages and tool results
+    end
+    Pi->>Ext: Automatic threshold reached
+    alt Candidate still valid
+        Ext-->>Pi: Propose the snapshot checkpoint
+    else Candidate unusable
+        Ext-->>Pi: Use the foreground path
+    end
+    Note over Pi,Ext: Pi can still reject the proposal
+```
+
+If Pi reaches the threshold first, it can wait until the original request deadline. Cancellation must leave the active checkpoint intact. See [ADR 0051](https://github.com/narumiruna/pi-extensions/blob/main/docs/adr/0051-pi-codex-compact-async-adoption.md) for the adoption and replay boundary.
+
+### Model and provider changes
+
+The effect of a switch depends on whether Pi has committed the checkpoint:
+
+| When the switch happens | Effect |
+| --- | --- |
+| During compaction | Changing the model invalidates the work in progress. |
+| After commit, same provider | The backend decides whether a different model can use the opaque state. |
+| After commit, different provider | Matching API and profile labels do not establish compatibility. The issuer can supply a lossy **plaintext** summary to a compatible target. |
+
+Keep the opaque state and credentials with the issuing provider. Transferring a summary for an ordinary request preserves the original checkpoint for a switch back. Compacting on the new provider can replace it. See the [evidence for both switches in ADR 0050](https://github.com/narumiruna/pi-extensions/blob/main/docs/adr/0050-pi-codex-compact-issuer-boundary.md#evidence).
+
+### Context Management continuation
+
+Apply maintenance restrictions only to the current request so they do not prevent later work. Ask for a handoff rather than a fixed acknowledgment.
+
+A stream can contain several checkpoints even if the terminal response contains none. Use completed-item order to identify the latest checkpoint and the output that follows it. For stateless replay, keep the encrypted content for reasoning in that output. It may arrive only in the terminal response.
+
+Automatic continuation cannot detect task completion or guarantee that the model follows the handoff. An extra request can duplicate work if Pi already has a retry or queued input. Tie continuation to the original user run and a committed automatic Context Management checkpoint. See [ADR 0036](https://github.com/narumiruna/pi-extensions/blob/main/docs/adr/0036-pi-codex-compact-committed-continuation.md).
+
+## Ownership and cancellation
+
+- **[Request ownership](../src/compaction-ownership.ts):** A new branch entry is not enough to detect a change in input. Bookkeeping may leave the input unchanged, while an edit with no new message can change earlier context.
+- **Prompt changes:** Pi shares `before_agent_start` prompt options across handlers. A weak reference lets `agent_start` observe a later forced prompt without retaining the options if startup fails.
+- **Settings:** Processes do not share a write lock. See [how to retry a conflicting save](./settings.md#fields-and-persistence).
+
+### OAuth rejection
+
+A [route pause](../README.md#chatgpt-oauth-rejection) is not an entitlement decision. Authentication may still be needed to find the HTTP endpoint. A WebSocket rejection can arrive before that endpoint is known, so the pause can affect both transports.
+
+Stop adapter retries without cancelling the parent operation needed for recovery. Deferring cancellation to a microtask avoids tearing down a stream inside its own callback.
+
+## Verifying provider requests
+
+Use an entitled account and a disposable session with synthetic content. Do not use production history. Verify that the server accepts the checkpoint and that the model uses the retained context when it continues.
+
+### Remote V2 and prompt caching
+
+For Remote V2, reuse the ordinary request's prefix and Pi session ID to improve the chance of a cache hit. After compaction or a checkpoint projection repair, use the first ordinary request with the new prefix as the baseline. Inspect cache usage separately. Matching request prefixes do not prove a cache hit.
+
+- **Prompt order:** Do not prepend a second system prompt or move later tool or prompt updates to the front. Both changes break the prefix. For request-only prompt changes during threshold compaction, load the `context_with_system` prompt extension first.
+- **Saved instructions:** Pi or a legacy `context` hook may already have folded later updates into the leading prompt. Avoid duplicating named sections. Preserving saved instructions takes priority over prefix reuse.
+- **Limits of the check:** A prompt comparison cannot detect request-only tool filtering by `prepareLoadout` or later provider payload rewrites.
+- **Tool images:** [Changing transport can change how tool images are encoded](https://developers.openai.com/api/docs/guides/prompt-caching#switching-between-websocket-and-http-with-tool-images) and break prefix reuse. For compressed tool images on the built-in ChatGPT Codex route, prefer WebSocket to avoid this mismatch. The ChatGPT endpoint rejects an explicit `image` parameter over HTTP.
+
+### Async usage and latency
+
+The delayed stream in `test/async-runtime.test.ts` demonstrates overlap with ordinary work. It does not measure hosted latency or savings. To compare hosted runs:
+
+1. Get the account owner's approval to send synthetic data and consume quota. Use an isolated account with Remote V2 access.
+2. Run the comparison with async compaction off and on. Keep the model, conversation and tool load identical.
+3. Check that messages and tool results added after the [snapshot](#background-preparation) replay exactly once and in order, including after reload.
+4. Compare total usage and the time from Pi's threshold to checkpoint commit. Local totals can be incomplete after cancellation, session changes or process exit, or when the provider omits usage.

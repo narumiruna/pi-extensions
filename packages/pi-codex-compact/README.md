@@ -67,12 +67,12 @@ Run `/reload` after manual edits or repairs. See the [settings reference](./docs
 
 You need compatible Pi peer APIs, working provider credentials, and a backend that supports both the selected compaction protocol and opaque checkpoint replay.
 The model must use a built-in Responses API or a custom API explicitly mapped through `apiProfiles`.
-The provider adapter must honor Pi's public `onPayload` and injected `fetch` options; Context Management and summary recovery also need ordered `onProviderStreamEvent` callbacks.
+The provider adapter must support [Pi's Responses request options](./docs/architecture.md#responses-adapter-contract).
 
 For a custom API, map its exact non-built-in label to `"codex-responses-v1"` in `apiProfiles`. This declares compatibility with Codex request fields and replay; it does not test the backend.
-Built-in adapter tests cover request plumbing, not backend support or hosted entitlement. A custom provider or proxy remains responsible for its routing, authentication, and payload transforms. See the [implementation reference](./docs/implementation.md#protocol-and-replay) for the protocol contract.
+Built-in adapter tests cover request plumbing, not backend support or hosted entitlement. A custom provider or proxy remains responsible for its routing, authentication, and payload transforms.
 
-Keep access to the issuing provider and the authorized API/profile for opaque replay. With summary recovery enabled, switching to a compatible provider can transfer a lossy **plaintext** summary through the issuer. See [Provider changes](./docs/implementation.md#provider-changes).
+Keep access to the issuing provider and the authorized API/profile for opaque replay. With summary recovery enabled, [switching to a compatible provider](./docs/architecture.md#model-and-provider-changes) can transfer a lossy **plaintext** summary. Each new transfer requires an extra inference request to the issuer.
 
 ### Async compaction
 
@@ -90,7 +90,7 @@ Turn on **Async compaction** in `/codex-compact` → **Settings**, or use this J
 
 With Pi's automatic compaction enabled, preparation can start at [65% of the full context window](./docs/settings.md#async-compaction). Routing does not change: `auto` selects Remote V2 for `openai-codex-responses`. For `openai-responses`, select `remote-v2` explicitly on a compatible backend. Azure and custom API labels are not eligible for background requests.
 
-At its threshold, Pi can reuse a verified result or wait for the original request. If the extension cannot verify [request isolation, authentication identity, image handling, or replay safety](./docs/implementation.md#async-compaction), it skips preparation or discards the result. Normal foreground and [checkpoint recovery](#checkpoint-recovery) rules apply. Manual `/compact` and overflow handling stay in the foreground.
+At its threshold, Pi can reuse a verified result or wait for the original request. If the extension cannot verify [request isolation, authentication identity, image handling, or replay safety](./docs/architecture.md#background-preparation), it skips preparation or discards the result. Normal foreground and [checkpoint recovery](#checkpoint-recovery) rules apply. Manual `/compact` and overflow handling stay in the foreground.
 
 To stop preparation, turn off **Async compaction**, not **Remote compaction**. If Pi adopts a snapshot after new messages arrive, it saves a v4 checkpoint so those messages replay once in order. Older versions without v4 support cannot replay these sessions.
 
@@ -100,7 +100,7 @@ For a backend supporting [server-side compaction](https://developers.openai.com/
 
 This route was verified with Pi's **OpenAI → Sign in with ChatGPT**, `gpt-5.5`, and streaming `api.openai.com/v1/responses`: a checkpoint recovered an assistant-only synthetic fact without the original plaintext. This does not establish support for other accounts, models, Azure, Codex, or proxies.
 
-Compaction makes a separate inference request for a work handoff. Very short histories may not meet the server's 1,024-token threshold.
+Compaction makes a separate inference request for a work handoff. Very short histories may not meet the server's 1,024-token threshold. Even without a checkpoint, inference can consume quota. Recovery or fallback can cost another request.
 
 After successful automatic compaction during a user run, work can continue without another user message. If Pi has no retry or work queued, the extension can start one extra work request per run. Unlike the maintenance request, it can **use tools and execute actions**. Budget for extra quota and check for repeated or unfinished work. Other extensions can override continuation.
 
@@ -120,13 +120,15 @@ message=This ChatPass credential is not authorized for the requested operation.
 
 A rejection can pause that operation for the session route without blocking compatible checkpoint replay. Switching between WebSocket and SSE does not clear a route pause. See [checkpoint recovery](#checkpoint-recovery). The menu's route is not an entitlement check, and forcing Remote V2 is not a verified workaround.
 
-`/reload` or a new session clears the pause, not the underlying permission issue. Re-login or upgrading Pi is not a guaranteed remedy. See OpenAI's [inference](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference) and [errors and recovery](https://developers.openai.com/siwc/token-sharing-open-source/errors-and-recovery) guidance, plus the [route-pause details](./docs/implementation.md#oauth-rejection-state).
+`/reload` or a new session clears the pause, not the underlying permission issue. Use `/reload` to retry after changing only credentials, headers, the request body, or query parameters other than Azure's `api-version`.
+
+Re-login or upgrading Pi is not a guaranteed remedy. See OpenAI's [inference](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference) and [errors and recovery](https://developers.openai.com/siwc/token-sharing-open-source/errors-and-recovery) guidance, plus [how route pauses work](./docs/architecture.md#oauth-rejection).
 
 **Turning Remote compaction off also disables opaque checkpoint replay.** Do this only for sessions that do not need an existing checkpoint. Otherwise, leave the extension enabled and use recovery; disabling it exposes only the fallback marker and recent messages.
 
 ### Checkpoint recovery
 
-Pi's native summary generator cannot read encrypted checkpoint history. Direct native fallback after a checkpoint can therefore lose older context.
+Pi's native summary generator sees the fallback marker and visible messages, not the encrypted history. Even a successful native summary can discard older context.
 
 Before the first checkpoint, remote failure can fall back to Pi-native compaction. After a checkpoint, choose a recovery policy:
 
@@ -171,7 +173,7 @@ npm test
 npm run package:pack -- codex-compact
 ```
 
-See the bundled [implementation reference](./docs/implementation.md) for current behavior and [Codex mechanism research](./docs/codex-compaction-mechanism.md) for pinned upstream history and design lessons.
+See the architecture guide for [checkpoint replay](./docs/architecture.md#commit-and-replay) and [provider verification](./docs/architecture.md#verifying-provider-requests).
 
 ## 🔎 Keywords
 
