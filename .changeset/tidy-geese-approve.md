@@ -2,4 +2,4 @@
 "@narumitw/pi-accounts": patch
 ---
 
-Preserve all provider model fields when a pi-accounts account activates its runtime provider overlay. Previously `readProviderModels` rebuilt each model from a fixed field set, so activating an account dropped `promptCache`, `inputLimits`, `samplingParams`, `samplingParamsByThinkingLevel`, `rank`, `label`, and decision-model (classifier) definitions. The overlay now re-registers models with their full definitions intact.
+Keep provider model definitions intact when a pi-accounts account activates its runtime provider overlay. The overlay now reads chat, image and decision (classifier) models from the registry and keeps every field, so `promptCache`, `inputLimits`, `samplingParams`, `samplingParamsByThinkingLevel`, `rank` and `label` survive and the account's decision models stay available. Decision models are filtered by the credential's `availableClassifierModelIds` when it is present, as Pi's built-in GitHub Copilot provider does.
