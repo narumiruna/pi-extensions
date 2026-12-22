@@ -41,8 +41,9 @@ export function runTests({
       return 1;
     }
     if (part) return runVitest([`--shard=${part}`], directory);
-    // Native render suites spawn child processes and compete for CPU on hosted runners.
-    return runVitest(shard === "pi-illustrate" ? ["--no-file-parallelism"] : [], directory);
+    // Keep render and build subprocesses from competing for CPU on hosted runners.
+    const serial = shard === "pi-illustrate" || shard === "pi-inspect";
+    return runVitest(serial ? ["--no-file-parallelism"] : [], directory);
   }
   if (args.length > 0 && !prepareCI) {
     console.error("Expected no arguments, --prepare-ci, or --ci-shard <root|package-directory|pi-sync:N/3>.");
