@@ -32,8 +32,9 @@ partition packages.
 Measure the time from the first partition's start to the last partition's finish, including any
 staggered starts. Sum job durations only when measuring runner use.
 
-Keep `pi-illustrate` test files serial in its shard so native render subprocesses do not compete
-for CPU.
+Run test files one at a time within the `pi-illustrate` and `pi-inspect` CI jobs. This keeps
+native render processes from competing for CPU in `pi-illustrate`. In `pi-inspect`, it prevents
+the npm build tests from running alongside the runtime build and first-use benchmark.
 
 Keep `ci` as the required check. If the shared artifact has expired, rerun all jobs so `check` can
 recreate it.
