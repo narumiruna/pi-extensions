@@ -1,5 +1,15 @@
 # @narumitw/pi-sync
 
+## 0.73.0
+
+### Minor Changes
+
+- [#2357](https://github.com/narumiruna/pi-extensions/pull/2357) [`d6889e3`](https://github.com/narumiruna/pi-extensions/commit/d6889e3184adfa18a1174a1f8e95e9892d0a04b7) Thanks [@narumiruna](https://github.com/narumiruna)! - Keep unrelated Pi windows open during Push, Pull, Sync, and recovery, including automatic transfers. Pi Sync releases the operation lock while you review a transfer and rechecks the plan after approval. It can reclaim verified abandoned locks and checks pending publications with `/sync sync` instead of resending uncertain writes.
+
+### Patch Changes
+
+- [#2366](https://github.com/narumiruna/pi-extensions/pull/2366) [`1dd1d53`](https://github.com/narumiruna/pi-extensions/commit/1dd1d53669086a73469a6d075227a068cdfe3071) Thanks [@narumiruna](https://github.com/narumiruna)! - Avoid loading Push, Pull, rollback and two-way Sync workflows when viewing `/sync diff` in TUI or RPC.
+
 ## 0.72.6
 
 ### Patch Changes
