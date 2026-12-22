@@ -806,7 +806,7 @@ function replaceModelDefinition(target: object, source: object): void {
   }
 }
 
-function readProviderModels(ctx: ExtensionContext, providerId: string): NonNullable<RuntimeProviderConfig["models"]> {
+export function readProviderModels(ctx: ExtensionContext, providerId: string): NonNullable<RuntimeProviderConfig["models"]> {
   const registry = ctx.modelRegistry as unknown as {
     getAll?: () => readonly Record<string, unknown>[];
   };
@@ -814,6 +814,7 @@ function readProviderModels(ctx: ExtensionContext, providerId: string): NonNulla
   return models
     .filter((model) => model.provider === providerId && typeof model.id === "string")
     .map((model) => ({
+      ...model,
       id: String(model.id),
       name: typeof model.name === "string" ? model.name : String(model.id),
       ...(typeof model.api === "string" ? { api: model.api as never } : {}),
