@@ -31,6 +31,10 @@ flowchart TD
 - [Transfers](../../packages/pi-sync/src/engine/transfer) and [Merge](../../packages/pi-sync/src/engine/merge) own validation and write decisions.
   [EngineHost](../../packages/pi-sync/src/engine/host.ts) passes display data and typed choices to the [local adapter](../../packages/pi-sync/src/runtime/local-host.ts).
   Review requests contain the data needed for the prompt, not a backend handle or a configuration document.
+- TUI and RPC share [the diff comparison](../../packages/pi-sync/src/engine/sync/sync-queries.ts). RPC loads the query module directly.
+  Neither diff path statically imports transfer or merge workflows. Diff is read-only, but backend diagnostics can run write probes.
+- [History](../../packages/pi-sync/src/engine/transfer/history.ts) owns snapshot selection, WebDAV repair and dispatch to [rollback](../../packages/pi-sync/src/engine/transfer/sync-rollback.ts).
+  The application adapter checks session ownership and local recovery before writes. Browsing History does not authorize a repair or rollback.
 - [Compatibility](../../packages/pi-sync/src/engine/compatibility) accepts historical preferences without activating them.
   The active import graph excludes the retired resolver, package-version override and continuous scheduler.
   The [legacy owner check](../../packages/pi-sync/src/runtime/legacy-owner.ts) still blocks unsafe writes.
@@ -51,7 +55,8 @@ flowchart TD
 
 ## Entry points and checks
 
-The [source and build audits](../../packages/pi-sync/test/build-runtime.test.ts) check runtime imports, type imports and re-exports. Only these forwarding modules remain:
+The [source and build audits](../../packages/pi-sync/test/build-runtime.test.ts) check runtime imports, type imports and re-exports.
+They also follow static imports from the diff entry points in both source files and generated chunks. Only these forwarding modules remain:
 
 | Module under `packages/pi-sync/src/` | Consumer and reason |
 | --- | --- |

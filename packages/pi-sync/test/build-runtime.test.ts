@@ -31,6 +31,8 @@ const forbiddenEagerInputs = [
   "src/engine/state/sync-state-store.ts",
   "src/engine/merge/merged-sync.ts",
   "src/engine/sync/sync-mutations.ts",
+  "src/engine/sync/sync-queries.ts",
+  "src/engine/transfer/history.ts",
   "src/engine/transfer/pull.ts",
   "src/engine/transfer/push.ts",
   "src/engine/transfer/initial-sync.ts",
@@ -53,10 +55,12 @@ const forbiddenEagerInputs = [
   "src/ui/merged-sync-summary.ts",
   "src/ui/merge-review.ts",
   "src/ui/history.ts",
+  "src/ui/diff-review.ts",
   "src/ui/conflict-review.ts",
   "src/ui/query-reports.ts",
   "src/engine/sync/sync-operations.ts",
   "src/sync/debug-tool-execution.ts",
+  "src/sync/local-diff-review.ts",
   "src/sync/setup-switch.ts",
   "src/sync/sync-operations.ts",
   "src/sync/sync-inspection.ts",
@@ -77,7 +81,35 @@ const { packageRoot, loadBuilder } = registerRuntimeBuilderContract({
   includeDynamicExternals: true,
 });
 
-test("source startup graph defers commands, menus, and the sync engine", async () => {
+const diffEntries = [
+  "src/sync/sync-operations.ts",
+  "src/sync/local-diff-review.ts",
+  "src/ui/diff-review.ts",
+  "src/engine/sync/sync-queries.ts",
+  "src/ui/query-reports.ts",
+];
+
+function staticDependencies(graph: NonNullable<BuildMetadata["inputs"] | BuildMetadata["outputs"]>, entry: string) {
+  const files = new Set([entry]);
+  for (const file of files) {
+    const node = graph[file];
+    assert.ok(node, `Missing static dependency of ${entry}: ${file}`);
+    for (const edge of node.imports ?? []) {
+      if (!edge.external && edge.kind !== "dynamic-import") files.add(edge.path);
+    }
+  }
+  return files;
+}
+
+function assertDiffDependency(entry: string, input: string) {
+  assert.doesNotMatch(
+    input,
+    /^src\/engine\/(?:(?:transfer|merge)\/|sync\/(?:sync-mutations|sync-operations|merge-apply)\.ts$|snapshot\/(?:snapshot-apply|snapshot-transaction)\.ts$)/u,
+    `Loading ${entry} for diff must not load ${input}`,
+  );
+}
+
+test("source startup defers commands, menus and the engine; diff does not load transfers", async () => {
   const { metafile } = await build({
     absWorkingDir: packageRoot,
     entryPoints: ["src/index.ts"],
@@ -88,15 +120,7 @@ test("source startup graph defers commands, menus, and the sync engine", async (
     metafile: true,
     write: false,
   });
-  const eager = new Set<string>();
-  function visit(file: string) {
-    if (eager.has(file)) return;
-    eager.add(file);
-    for (const edge of metafile.inputs[file]?.imports ?? []) {
-      if (!edge.external && edge.kind !== "dynamic-import") visit(edge.path);
-    }
-  }
-  visit("src/index.ts");
+  const eager = staticDependencies(metafile.inputs, "src/index.ts");
   for (const file of forbiddenEagerInputs) {
     assert.ok(metafile.inputs[file], `${file} missing from source graph`);
     assert.equal(eager.has(file), false, `${file} became eager`);
@@ -105,14 +129,32 @@ test("source startup graph defers commands, menus, and the sync engine", async (
     assert.ok(!retiredExecution.test(file), `Retired module in source graph: ${file}`);
   }
   assertSourceBoundaries(metafile);
+  for (const entry of diffEntries) {
+    for (const input of staticDependencies(metafile.inputs, entry)) assertDiffDependency(entry, input);
+  }
+  assert.ok(
+    metafile.inputs["src/sync/sync-operations.ts"]?.imports.some(
+      (edge) => edge.kind === "dynamic-import" && edge.path === "src/engine/sync/sync-queries.ts",
+    ),
+    "RPC diff must load queries without the mutation entry point",
+  );
 });
 
-test("the generated runtime contains only Jiti files and declared runtime imports", async () => {
+test("generated Jiti files use declared imports and keep transfers out of diff", async () => {
   const builder = await loadBuilder();
   const root = await mkdtemp(join(packageRoot, ".pi-sync-build-test-"));
   try {
     const outputDirectory = join(root, "dist");
     const metadata = await builder.buildRuntime({ outputDirectory });
+    const { outputs } = metadata;
+    assert.ok(outputs);
+    for (const entry of diffEntries) {
+      const chunk: string | undefined = Object.keys(outputs).find((file) => outputs[file]?.entryPoint === entry);
+      assert.ok(chunk, `Missing lazy diff entry: ${entry}`);
+      for (const file of staticDependencies(outputs, chunk)) {
+        for (const input of Object.keys(outputs[file]?.inputs ?? {})) assertDiffDependency(entry, input);
+      }
+    }
     const files = await listFiles(outputDirectory);
     assert.ok(files.includes("index.ts"));
     assert.ok(files.some((path) => path.startsWith("chunks/") && path.endsWith(".ts")));
@@ -578,6 +620,7 @@ test("only documented entry points forward entire modules", () => {
   assert.throws(() => assertImport("src/engine/state/lock.ts", "src/commands/command.ts"), /outer adapter/u);
   for (const name of [
     "transfer/push",
+    "transfer/history",
     "merge/merged-sync",
     "recovery/merge-recovery",
     "sync/sync-mutations",

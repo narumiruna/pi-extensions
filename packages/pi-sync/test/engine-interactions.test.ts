@@ -6,7 +6,7 @@ import type { EngineContext, ReviewRequest } from "../src/engine/host.js";
 import { readStateForConfig } from "../src/engine/state/sync-state-store.js";
 import { showConflicts } from "../src/engine/sync/conflict-review.js";
 import { pull, syncBoth } from "../src/engine/sync/sync-mutations.js";
-import { history } from "../src/engine/sync/sync-queries.js";
+import { history } from "../src/engine/transfer/history.js";
 import { withEngineFixtureHost } from "./engine-host.js";
 import { withTempHome } from "./helpers.js";
 import { createMergeFixture, mergeOptions } from "./merged-sync-fixture.js";

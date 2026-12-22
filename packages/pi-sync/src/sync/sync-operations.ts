@@ -121,9 +121,9 @@ export async function shutdownPush(ctx: ExtensionContext, options: CommandOption
 
 export async function diff(ctx: ExtensionContext, options: CommandOptions) {
   if (ctx.mode !== "tui" || !ctx.hasUI) {
-    const operations = await engine();
+    const queries = await import("../engine/sync/sync-queries.js");
     options.signal?.throwIfAborted();
-    await withStateDirectoryAccess(() => operations.diff(ctx, options));
+    await withStateDirectoryAccess(() => queries.diff(ctx, options));
     return;
   }
   const [{ openDiffReview }, { showSyncDiffReview }] = await Promise.all([
