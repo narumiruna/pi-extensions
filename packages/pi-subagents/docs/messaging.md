@@ -24,12 +24,12 @@ When a job is cancelled or ends, the parent revokes its messaging access and rej
 
 The parent selects one transport before launch. It does not retry a failed IPC launch or message over TCP.
 
-- **Standard Node.js launching its own Pi CLI:** Each child uses a private Chord IPC channel. The parent binds the channel to the job and session generation. The child cannot select another job by sending an ID. No messaging listener or bearer token is needed. The parent requires a successful handshake before it sends the task. A missing or disconnected channel fails the job.
-- **Explicit `piExecutablePath`, Bun, standalone Pi, or an unrecognized runtime:** The first such launch starts a shared TCP listener on `127.0.0.1` with an ephemeral port. Each job receives a random token bound to its job and session generation through a private pipe, not the command line or initial environment. Each call opens its own connection. A wait uses abortable long polling.
+- **Standard Node.js launching its own Pi CLI:** The executable name in `process.execPath` must be `node` or `node.exe` (case-insensitive). The runtime must confirm that it is not a single executable application. Each child uses a private Chord IPC channel. The parent binds the channel to the job and session generation. The child cannot select another job by sending an ID. No messaging listener or bearer token is needed. The parent requires a successful handshake before it sends the task. A missing or disconnected channel fails the job.
+- **Renamed Node.js executables such as `node-custom`, explicit `piExecutablePath`, Bun, standalone Pi, or an unrecognized runtime:** The first such launch starts a shared TCP listener on `127.0.0.1` with an ephemeral port. Each job receives a random token bound to its job and session generation through a private pipe, not the command line or initial environment. Each call opens its own connection. A wait uses abortable long polling.
 
 Both transports keep Pi RPC on standard input and output for prompts and steering. File descriptor 3 carries bootstrap data and descriptor 4 reports child readiness. Node IPC uses a separate channel.
 
-A reply to the child keeps its request slot until the child confirms receipt over IPC or the TCP response is flushed. A cancelled or interrupted wait does not discard an undelivered reply. The parent keeps up to four consumed replies per active job for replay.
+A reply to the child keeps its request slot until the child confirms receipt over IPC or the TCP response is flushed. Cancellation stops the wait even if the child is waiting for the parent to acknowledge receipt. If the parent already accepted the receipt, cancellation does not undo it. An undelivered reply keeps its slot. The parent keeps up to four consumed replies per active job for replay.
 
 For authorization boundaries and credential exposure, see [Security and privacy](../README.md#-security-and-privacy).
 

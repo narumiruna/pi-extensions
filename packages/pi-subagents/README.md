@@ -166,7 +166,7 @@ See [Attachment behavior](./docs/attachments.md) for detailed path checks, packa
 
 ## 🔄 Messaging, lifecycle, and retention
 
-The default Node.js launcher uses a private Chord IPC channel for each job. It opens no TCP listener for messaging. Other launchers, including an explicit `piExecutablePath`, use authenticated loopback TCP on demand. A failed IPC connection does not cause a retry over TCP.
+The default launcher uses a private Chord IPC channel for each job when standard Node.js runs as `node` or `node.exe`. It opens no TCP listener for messaging. A renamed executable such as `node-custom`, an explicit `piExecutablePath`, and other launchers require authenticated loopback TCP. If you block TCP, check the [launcher requirements](./docs/messaging.md#transport-selection) before starting a job. A failed IPC connection does not cause a retry over TCP.
 
 Once delivery starts, cancelling a main-agent request may not stop it from reaching the child. If an incoming request interrupts a child's wait, the child can wait again for the original answer.
 

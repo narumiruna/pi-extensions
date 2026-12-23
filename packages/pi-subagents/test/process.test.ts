@@ -58,7 +58,12 @@ afterEach(() => {
 });
 
 test("only an unbundled Node launch without an explicit executable selects IPC", () => {
-  assert.equal(canUseIpc(), true);
+  process.execPath = path.join(directory, "node-custom");
+  assert.equal(canUseIpc(), false);
+  for (const name of ["node", "NODE.EXE"]) {
+    process.execPath = path.join(directory, name);
+    assert.equal(canUseIpc(), true);
+  }
   assert.equal(canUseIpc(process.execPath), false);
   process.versions.bun = "1.3.0";
   assert.equal(canUseIpc(), false);

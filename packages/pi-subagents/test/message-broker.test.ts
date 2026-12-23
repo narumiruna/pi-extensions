@@ -3,7 +3,7 @@ import { once } from "node:events";
 import net, { type Socket } from "node:net";
 import { createHost, hostKind, memoryLinkPair, method, remote } from "@earendil-works/chord";
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
-import { afterEach, test } from "vitest";
+import { afterEach, test, vi } from "vitest";
 import { createBrokerClient } from "../src/child-communication-bridge.js";
 import { connectMessaging, createMessagingServer } from "../src/chord-messaging.js";
 import { MAX_ACTIVE_JOB_LIMIT } from "../src/job-limits.js";
@@ -31,7 +31,7 @@ async function ipcClient(job: IpcJob) {
   const client = await connectMessaging(child);
   cleanup.push(client.close);
   assert.ok(server.ready);
-  return { client, child };
+  return { client, child, parent };
 }
 
 async function setupTransport(
@@ -450,6 +450,33 @@ test("IPC requires receipt before freeing a slot and retains the original respon
   broker.createMainRequest("one", "Free");
   job.received(requestId);
   assert.equal(await client.wait(requestId, undefined, undefined), "Original");
+});
+
+test("cancelling a wait stops a stalled receipt acknowledgement and preserves replay", async () => {
+  const broker = new MessageBroker({ onMessage: () => {} });
+  brokers.push(broker);
+  const job = broker.registerIpcJob({ jobId: "one", generation: 1 });
+  const { client, parent } = await ipcClient(job);
+  const { requestId } = await client.send({ recipient: "main", message: "Question" });
+  broker.replyFromMain(requestId, "Original");
+
+  const held = Promise.withResolvers<() => void>();
+  const receive = job.received;
+  const send = parent.send.bind(parent);
+  vi.spyOn(job, "received").mockImplementationOnce((id) => {
+    receive(id);
+    vi.spyOn(parent, "send").mockImplementationOnce((frame) => held.resolve(() => send(frame)));
+  });
+  const controller = new AbortController();
+  const pending = client.wait(requestId, undefined, controller.signal);
+  const release = await held.promise;
+  controller.abort(new Error("private reason"));
+  try {
+    await assert.rejects(pending, { name: "AbortError", message: "Subagent broker request was cancelled." });
+  } finally {
+    release();
+  }
+  assert.equal(await client.wait(requestId, undefined), "Original");
 });
 
 test("IPC limits a pending wait to its own call, link and session generation", async () => {

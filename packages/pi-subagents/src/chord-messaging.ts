@@ -129,19 +129,20 @@ export async function connectMessaging(
         }
       },
       async wait(requestId, timeoutMs, signal) {
-        let answer: string;
+        const cancelled = "Subagent broker request was cancelled.";
         try {
-          answer = await ref.wait(
+          const answer = await ref.wait(
             { requestId, ...(timeoutMs === undefined ? {} : { timeoutMs }) },
             callContext(signal),
           );
+          throwIfAborted(signal, cancelled);
+          await ref.received({ requestId }, callContext(signal, BROKER_CALL_TIMEOUT_MS));
+          throwIfAborted(signal, cancelled);
+          return answer;
         } catch (error) {
-          throwIfAborted(signal, "Subagent broker request was cancelled.");
+          throwIfAborted(signal, cancelled);
           throw error;
         }
-        throwIfAborted(signal, "Subagent broker request was cancelled.");
-        await ref.received({ requestId }, callContext(undefined, BROKER_CALL_TIMEOUT_MS));
-        return answer;
       },
       async close() {
         ref.release();
