@@ -1,6 +1,11 @@
 import type { ReadOperations, ReadToolDetails, ReadToolInput } from "@earendil-works/pi-coding-agent";
-import { createReadToolDefinition, formatSize, truncateHead } from "@earendil-works/pi-coding-agent";
-import { MAX_OUTPUT_BYTES, MAX_OUTPUT_LINES } from "./output.js";
+import {
+  createReadToolDefinition,
+  DEFAULT_MAX_BYTES,
+  DEFAULT_MAX_LINES,
+  formatSize,
+  truncateHead,
+} from "@earendil-works/pi-coding-agent";
 import { virtualRenderers } from "./renderers.js";
 
 export function createVirtualRead(operations: ReadOperations): ReturnType<typeof createReadToolDefinition> {
@@ -32,7 +37,7 @@ export function createVirtualRead(operations: ReadOperations): ReturnType<typeof
       if (start >= lines.length)
         throw new Error(`Offset ${offset} is beyond end of file (${lines.length} lines total)`);
       const selected = lines.slice(start, limit === undefined ? undefined : start + limit).join("\n");
-      const truncation = truncateHead(selected, { maxBytes: MAX_OUTPUT_BYTES - 512, maxLines: MAX_OUTPUT_LINES - 3 });
+      const truncation = truncateHead(selected, { maxBytes: DEFAULT_MAX_BYTES - 512, maxLines: DEFAULT_MAX_LINES - 3 });
       let text = truncation.content;
       let details: ReadToolDetails | undefined;
       if (truncation.firstLineExceedsLimit) {

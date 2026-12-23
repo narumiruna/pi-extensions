@@ -51,6 +51,18 @@ test("SDK runner has no discovered resources/tools, one request and no disk sess
     assert.deepEqual(resources.getAppendSystemPrompt(), []);
   }));
 
+test("resolver rejoins split JSON without adding whitespace or including thinking", async () => {
+  const mock = agentContext(() => ({
+    content: [
+      { type: "text", text: '{"version":1,"res' },
+      { type: "thinking", thinking: "not part of the response" },
+      { type: "text", text: 'ults":[]}' },
+    ],
+  }));
+  const output = await runAgentResolver(mock.ctx, evidence, async () => {});
+  assert.equal(output, '{"version":1,"results":[]}');
+});
+
 for (const limit of [0, 1, 1024, AGENT_MAX_TOKENS, AGENT_MAX_TOKENS * 2])
   test(`resolver caps output to selected model limit ${limit}`, async () => {
     const mock = agentContext(selectRemote, { model: { ...agentTestModel, maxTokens: limit } });

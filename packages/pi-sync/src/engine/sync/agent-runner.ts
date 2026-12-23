@@ -1,4 +1,4 @@
-import { InMemoryCredentialStore, type ModelsSimpleStreamOptions } from "@earendil-works/pi-ai";
+import { contentText, InMemoryCredentialStore, type ModelsSimpleStreamOptions } from "@earendil-works/pi-ai";
 import {
   createAgentSession,
   createExtensionRuntime,
@@ -166,10 +166,7 @@ export async function runAgentResolver(
         last.content.some((block) => block.type !== "text" && block.type !== "thinking")
       )
         throw new Error("Autonomous sync paused: incomplete, failed or tool-bearing model output.");
-      const output = last.content
-        .filter((block) => block.type === "text")
-        .map((block) => block.text)
-        .join("");
+      const output = contentText(last.content, "");
       if (Buffer.byteLength(output) > AGENT_OUTPUT_BYTES)
         throw new Error("Autonomous sync paused: output bound exceeded.");
       if (ctx.hasUI)
