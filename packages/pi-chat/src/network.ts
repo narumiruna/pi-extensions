@@ -3,6 +3,7 @@ import Hyperswarm, { type PeerDiscovery, type PeerInfo } from "hyperswarm";
 import type { ChatTransport, ChatTransportListener, TransportPeer } from "./chat-session.js";
 import { type HyperswarmTransportOptions, MAX_DIRECT_NEIGHBORS } from "./network-contract.js";
 import { encodeFrame, FrameDecoder, type ProtocolMessage } from "./protocol.js";
+import { raceAbort } from "./race-abort.js";
 
 export type { HyperswarmTransportOptions } from "./network-contract.js";
 
@@ -162,22 +163,6 @@ export class HyperswarmTransport implements ChatTransport {
     this.swarm = undefined;
     this.listener = undefined;
     if (swarm) await swarm.destroy().catch(() => undefined);
-  }
-}
-
-async function raceAbort<T>(operation: Promise<T>, signal?: AbortSignal): Promise<T> {
-  if (!signal) return operation;
-  signal.throwIfAborted();
-  let remove = () => {};
-  const aborted = new Promise<never>((_resolve, reject) => {
-    const onAbort = () => reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
-    signal.addEventListener("abort", onAbort, { once: true });
-    remove = () => signal.removeEventListener("abort", onAbort);
-  });
-  try {
-    return await Promise.race([operation, aborted]);
-  } finally {
-    remove();
   }
 }
 

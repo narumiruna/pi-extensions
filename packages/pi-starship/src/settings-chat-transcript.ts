@@ -1,6 +1,6 @@
 import { stripVTControlCharacters } from "node:util";
 import type { Agent, AgentMessage } from "@earendil-works/pi-agent-core";
-import type { AssistantMessage } from "@earendil-works/pi-ai";
+import { type AssistantMessage, contentText } from "@earendil-works/pi-ai";
 import { AssistantMessageComponent, UserMessageComponent } from "@earendil-works/pi-coding-agent";
 import type { Component, TUI, TuiMouseEvent } from "@earendil-works/pi-tui";
 import { sanitizeTerminalDocument } from "@narumitw/pi-tui-kit/terminal-document";
@@ -99,14 +99,7 @@ export function createSettingsChatTranscript(
           if (lines.length) lines.push("");
           start = lines.length;
           if (!component) {
-            const text =
-              typeof message.content === "string"
-                ? message.content
-                : message.content
-                    .filter((part) => part.type === "text")
-                    .map((part) => part.text)
-                    .join("\n");
-            component = new UserMessageComponent(sanitizeTerminalDocument(text));
+            component = new UserMessageComponent(sanitizeTerminalDocument(contentText(message.content)));
             messages.set(message, component);
           }
           lines.push(...component.render(width));
