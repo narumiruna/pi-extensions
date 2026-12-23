@@ -22,8 +22,10 @@ Consume the candidate at its first settlement check, even if another extension
 continues. Recheck the run, route, settings and checkpoint before adding a
 continuation message. Defer to runnable queued work or an existing runnable
 continuation. Use `ctx.hasPendingMessages()` for the queue: context-only
-messages in the settlement preview can make `canContinue` true without
-scheduling a request.
+messages in the settlement preview's `pendingMessages` can make
+`canContinue` true without scheduling a request. After a completed assistant
+response, a continuation flag alone cannot restart work. Supply the
+continuation message as well as the flag.
 
 ## Consequences
 
