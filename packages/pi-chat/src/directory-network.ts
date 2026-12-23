@@ -14,6 +14,7 @@ import {
   PUBLIC_ROOM_DIRECTORY_TOPIC,
   type PublicRoomBrowseResult,
 } from "./public-room-directory.js";
+import { raceAbort } from "./race-abort.js";
 
 const DIRECTORY_HEARTBEAT_MS = 30_000;
 const DIRECTORY_BROWSE_MS = 1_200;
@@ -374,22 +375,6 @@ async function abortableDelay(milliseconds: number, signal: AbortSignal): Promis
     }
     signal.addEventListener("abort", abort, { once: true });
   });
-}
-
-async function raceAbort<T>(operation: Promise<T>, signal?: AbortSignal): Promise<T> {
-  if (!signal) return operation;
-  signal.throwIfAborted();
-  let remove = () => {};
-  const aborted = new Promise<never>((_resolve, reject) => {
-    const onAbort = () => reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
-    signal.addEventListener("abort", onAbort, { once: true });
-    remove = () => signal.removeEventListener("abort", onAbort);
-  });
-  try {
-    return await Promise.race([operation, aborted]);
-  } finally {
-    remove();
-  }
 }
 
 function safeNetworkError(error: unknown): Error {

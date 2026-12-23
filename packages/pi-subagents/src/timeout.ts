@@ -1,4 +1,4 @@
-const MAX_TIMEOUT_MS = 2_147_483_647;
+export const MAX_TIMEOUT_MS = 2_147_483_647;
 const MAX_TIMEOUT_SECONDS = MAX_TIMEOUT_MS / 1000;
 
 export function resolveTimeoutMs(timeout: number | undefined): number | undefined {

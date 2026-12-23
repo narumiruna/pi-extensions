@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import { getEventListeners } from "node:events";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { afterEach, beforeEach, test, vi } from "vitest";
 import { ChatSession } from "../src/chat-session.js";
 import { createIdentity } from "../src/identity.js";
 import { directNeighborLimit, HyperswarmTransport, MAX_DIRECT_NEIGHBORS } from "../src/network.js";
 import { createPublicRoom } from "../src/protocol.js";
+import { raceAbort } from "../src/race-abort.js";
 
 const fakeNetwork = vi.hoisted(() => {
   class FakeDiscovery {
@@ -63,6 +65,19 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.useRealTimers();
+});
+
+test("discovery waits release abort listeners and preserve the caller's cancellation reason", async () => {
+  const controller = new AbortController();
+  const { signal } = controller;
+  assert.equal(await raceAbort(Promise.resolve("ready"), signal), "ready");
+  assert.equal(getEventListeners(signal, "abort").length, 0);
+
+  const pending = raceAbort(new Promise<void>(() => {}), signal);
+  const reason = new Error("Stopped browsing");
+  controller.abort(reason);
+  await assert.rejects(pending, (error: unknown) => error === reason);
+  assert.equal(getEventListeners(signal, "abort").length, 0);
 });
 
 test("room overlays clamp every requested direct-neighbor limit to eight", () => {

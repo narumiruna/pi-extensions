@@ -23,9 +23,11 @@ export const { buildRuntime, validateEagerGraph, validateGeneratedFiles, publish
     "src/child-communication-tools.ts",
     "src/child-readiness.ts",
   ],
-  forbiddenEagerExternals: ["@narumitw/pi-tui-kit"],
+  forbiddenEagerExternals: ["@narumitw/pi-tui-kit", "@earendil-works/chord", "@earendil-works/pi-mcp"],
   // Passive framing and terminal text helpers stay eager; interactive Kit APIs stay lazy.
   allowedEagerExternals: [
+    "@earendil-works/chord/context",
+    "@earendil-works/chord/output",
     "@narumitw/pi-tui-kit/editor-status-widget",
     "@narumitw/pi-tui-kit/editor-status-publisher",
     "@narumitw/pi-tui-kit/editor-status-view",

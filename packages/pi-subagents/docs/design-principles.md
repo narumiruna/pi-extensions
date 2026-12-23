@@ -30,7 +30,8 @@ If work depends on substantial history from the current conversation, continue i
 
 ## Startup and first spawn
 
-The parent registers tool schemas and renderers immediately and binds its message broker at session start.
+The parent registers tool schemas and renderers immediately. It opens no messaging listener at session start.
+The launcher loads Chord IPC only for standard Node.js jobs and starts a loopback listener only for [other launchers](./messaging.md#transport-selection).
 The first `subagent_spawn` loads attachment validation and the child launcher before it can admit a job.
 Session replacement or shutdown cancels pending validation and waits for in-flight imports to settle without admitting stale work.
 The build emits the lazy launcher beside both child entrypoints so the same relative child URLs work in source and generated output.

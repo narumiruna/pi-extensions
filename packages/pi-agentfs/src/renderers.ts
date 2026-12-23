@@ -1,4 +1,5 @@
 import { stripVTControlCharacters } from "node:util";
+import { contentText } from "@earendil-works/pi-ai";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { Component } from "@earendil-works/pi-tui";
 import { hardWrapTerminalDocument } from "@narumitw/pi-tui-kit";
@@ -55,10 +56,7 @@ export function virtualRenderers(name: string): Pick<ToolDefinition, "renderCall
       const raw =
         name === "edit" && !context.isError && typeof details.diff === "string"
           ? details.diff
-          : result.content
-              .filter((item) => item.type === "text")
-              .map((item) => item.text)
-              .join("\n");
+          : contentText(result.content);
       const text = displayText(raw);
       const visible = options.expanded ? text : text.split("\n").slice(0, 10).join("\n");
       return boundedComponent(

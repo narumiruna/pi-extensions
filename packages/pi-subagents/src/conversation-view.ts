@@ -2,6 +2,7 @@ import { getMarkdownTheme, type KeybindingHints, type Theme, type ThemeColor } f
 import { type Component, Markdown, truncateToWidth } from "@earendil-works/pi-tui";
 import { hardWrapTerminalDocument, sanitizeTerminalDocument } from "@narumitw/pi-tui-kit/terminal-document";
 import { JOB_STATES, type SubagentJobState } from "./types.js";
+import { isRecord } from "./validation.js";
 
 export interface ConversationResult {
   content: readonly { type: string; text?: string }[];
@@ -82,19 +83,10 @@ export function expansionHint(theme: Theme, hints: Partial<KeybindingHints>): Co
   return conversationView(key ? [displayLine(theme, `(${key} to expand)`, "muted")] : []);
 }
 
-export function textContent(content: string | ConversationResult["content"]): string {
-  return typeof content === "string"
-    ? content
-    : content
-        .filter((part) => part.type === "text" && typeof part.text === "string")
-        .map((part) => part.text)
-        .join("\n");
-}
+export { textContent } from "./validation.js";
 
 export function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
+  return isRecord(value) ? value : undefined;
 }
 
 export function parseRecord(text: string): Record<string, unknown> | undefined {

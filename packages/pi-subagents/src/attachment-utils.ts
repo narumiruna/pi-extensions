@@ -3,6 +3,7 @@ import { realpathSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import * as path from "node:path";
 import type ignore from "ignore";
+import { throwIfAborted } from "./cancellation.js";
 import { sanitizeTerminalText } from "./message-broker.js";
 
 const ATTACHMENT_IGNORE_FILE_NAMES = [".gitignore", ".ignore", ".fdignore"];
@@ -14,10 +15,7 @@ function throwInvalidAttachmentIgnoreFile(): never {
 }
 
 export function throwIfAttachmentAborted(signal: AbortSignal | undefined): void {
-  if (!signal?.aborted) return;
-  const error = new Error("Subagent attachment validation was cancelled.");
-  error.name = "AbortError";
-  throw error;
+  throwIfAborted(signal, "Subagent attachment validation was cancelled.");
 }
 
 export function isAbortError(error: unknown): boolean {
@@ -97,8 +95,4 @@ export function realpath(value: string, label: string): string {
 export function isWithin(root: string, candidate: string): boolean {
   const relative = path.relative(root, candidate);
   return relative === "" || (!relative.startsWith(`..${path.sep}`) && relative !== ".." && !path.isAbsolute(relative));
-}
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

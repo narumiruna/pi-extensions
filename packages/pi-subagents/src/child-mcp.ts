@@ -10,7 +10,9 @@ import {
   type McpServerEntry,
   type SessionStartEvent,
 } from "@earendil-works/pi-coding-agent";
+import { isMcpServerOverride, mcpNamespace } from "@earendil-works/pi-mcp";
 import type { ChildMcpSelection } from "./broker-credentials.js";
+import { isRecord } from "./validation.js";
 
 class McpSelectionError extends Error {}
 
@@ -106,21 +108,21 @@ function selectServerConfigs(
   const names = new Set([...Object.keys(user), ...Object.keys(project)]);
   const namespaces = new Map<string, number>();
   for (const name of names) {
-    const namespace = name.replaceAll("-", "_");
+    const namespace = mcpNamespace(name);
     namespaces.set(namespace, (namespaces.get(namespace) ?? 0) + 1);
   }
   return selection.servers.map((name) => {
     const hasUser = Object.hasOwn(user, name);
     const hasProject = Object.hasOwn(project, name);
     if (!hasUser && !hasProject) throw new McpSelectionError(`MCP server "${name}" is not configured for this job.`);
-    if ((namespaces.get(name.replaceAll("-", "_")) ?? 0) > 1) {
+    if ((namespaces.get(mcpNamespace(name)) ?? 0) > 1) {
       throw new McpSelectionError(`MCP server "${name}" has a conflicting name in Pi's MCP configuration.`);
     }
     const base = hasUser ? user[name] : undefined;
     const override = hasProject ? project[name] : undefined;
     if (hasProject && !isRecord(override)) throw new McpSelectionError(`Invalid project MCP server "${name}".`);
     if (isRecord(override)) {
-      if (override.command === undefined && override.url === undefined && override.type === undefined) {
+      if (isMcpServerOverride(override)) {
         if (
           !isRecord(base) ||
           Object.keys(override).some((key) => !["enabled", "exposure", "toolExposure"].includes(key))
@@ -149,8 +151,4 @@ function readServers(path: string, scope: string): Record<string, unknown> {
     if (isRecord(error) && error.code === "ENOENT") return {};
   }
   throw new McpSelectionError(`Unable to read Pi's ${scope} MCP configuration.`);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

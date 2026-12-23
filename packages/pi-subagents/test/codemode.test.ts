@@ -6,8 +6,13 @@ import { toolSourceId } from "../src/attachment-utils.js";
 import { MessageBroker } from "../src/message-broker.js";
 import { runChild } from "../src/process.js";
 
-for (const mode of ["on", "only"] as const) {
-  test(`native child codemode executes selected tools and communication in ${mode} mode`, async ({ signal }) => {
+for (const [mode, transport] of [
+  ["on", "ipc"],
+  ["only", "tcp"],
+] as const) {
+  test(`native child codemode executes selected tools and ${transport} communication in ${mode} mode`, async ({
+    signal,
+  }) => {
     const root = await mkdtemp(resolve("packages/pi-subagents/.pi-subagents-codemode-test-"));
     const agentDir = join(root, "agent");
     const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
@@ -87,7 +92,8 @@ export default function(pi) {
 }
 `,
       );
-      await broker.start();
+      if (transport === "tcp") await broker.start();
+      const identity = { jobId: "codemode-test", generation: 1 };
       signal.throwIfAborted();
       child = runChild({
         task: "Run the deterministic codemode script.",
@@ -101,7 +107,7 @@ export default function(pi) {
         provider: "child-codemode-fixture",
         model: "fixture",
         thinkingLevel: "off",
-        communication: broker.issueCredentials({ jobId: "codemode-test", generation: 1 }),
+        communication: transport === "ipc" ? broker.registerIpcJob(identity) : broker.issueCredentials(identity),
         signal: AbortSignal.any([signal, controller.signal]),
         onControl: () => {},
       });

@@ -12,14 +12,27 @@ Caller cancellation before RPC delivery starts rolls the request back. Once deli
 
 A child response arrives asynchronously in the main session and interrupts the next active main-agent `subagent_wait`, including when the response arrived immediately before the wait started. The first accepted response wins; repeated responses acknowledge the existing response without replacing it.
 
-Each job may have up to four unresolved or answered-but-not-consumed requests across both directions. Requests and responses are limited to 48 KiB and 1,992 lines so their envelopes fit Pi's model-text bounds. Terminal jobs, unknown requests, cross-job responses, responses from the request originator, and stale session credentials throw. Successful sends and responses return `{ requestId, accepted, duplicate }`.
+Each job may have up to four unresolved or answered-but-not-consumed requests across both directions. Requests and responses are limited to 48 KiB and 1,992 lines so their envelopes fit Pi's model-text bounds. Terminal jobs, unknown requests, cross-job responses, responses from the request originator, and stale session identities throw. Successful sends and responses return `{ requestId, accepted, duplicate }`.
 
 ## Job lifecycle
 
 A job starts `queued`, becomes `running`, and reaches exactly one terminal state: `completed`, `partial`, `failed`, `timed_out`, or `cancelled`. Job execution timeouts start after Pi accepts the RPC prompt. The runtime retains up to 32 recent terminal records for up to 24 hours in the current extension session; inspection reports removed records through `omitted.jobs`.
 
-Cancelling or terminalizing a job revokes its communication token and rejects pending child waits before stale output can replace the terminal state. Session replacement and shutdown cancel active work, suppress stale completion delivery, revoke credentials, close sockets, and stop the broker.
+When a job is cancelled or ends, the parent revokes its messaging access and rejects pending child waits. Session replacement and shutdown cancel active work, suppress stale completions, and close the messaging channels and any TCP listener.
 
-The session starts one loopback TCP broker on `127.0.0.1` with an ephemeral port. Each job receives a random token bound to its job identity and session generation. The parent passes credentials through a private inherited pipe rather than the child's initial environment or command line. Child broker calls use request-scoped connections; response waits use abortable long polling.
+## Transport selection
+
+The parent selects one transport before launch. It does not retry a failed IPC launch or message over TCP.
+
+- **Standard Node.js launching its own Pi CLI:** Each child uses a private Chord IPC channel. The parent binds the channel to the job and session generation. The child cannot select another job by sending an ID. No messaging listener or bearer token is needed. The parent requires a successful handshake before it sends the task. A missing or disconnected channel fails the job.
+- **Explicit `piExecutablePath`, Bun, standalone Pi, or an unrecognized runtime:** The first such launch starts a shared TCP listener on `127.0.0.1` with an ephemeral port. Each job receives a random token bound to its job and session generation through a private pipe, not the command line or initial environment. Each call opens its own connection. A wait uses abortable long polling.
+
+Both transports keep Pi RPC on standard input and output for prompts and steering. File descriptor 3 carries bootstrap data and descriptor 4 reports child readiness. Node IPC uses a separate channel.
+
+A reply to the child keeps its request slot until the child confirms receipt over IPC or the TCP response is flushed. A cancelled or interrupted wait does not discard an undelivered reply. The parent keeps up to four consumed replies per active job for replay.
 
 For authorization boundaries and credential exposure, see [Security and privacy](../README.md#-security-and-privacy).
+
+## Verifying other launchers
+
+Launcher fixtures check arguments, descriptor layout, and token handling. They do not prove native Bun or pi-rust process behavior. Before changing TCP support, test each native launcher in an isolated Pi directory with a local provider. Exchange a question and reply in each direction, cancel a pending wait, retry it, and exit the session. Verify that messaging uses authenticated loopback TCP without Node IPC and that the child and listener both stop.

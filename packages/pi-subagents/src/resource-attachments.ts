@@ -9,7 +9,6 @@ import * as path from "node:path";
 import { DefaultPackageManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import ignore from "ignore";
 import {
-  hasControlCharacter,
   MAX_ATTACHED_EXTENSIONS,
   MAX_ATTACHED_SKILLS,
   MAX_RESOURCE_PATH_BYTES,
@@ -20,7 +19,6 @@ import {
   addAttachmentIgnoreRules,
   type IgnoreMatcher,
   isAbortError,
-  isRecord,
   isWithin,
   realpath,
   throwIfAttachmentAborted,
@@ -29,6 +27,7 @@ import {
 } from "./attachment-utils.js";
 import { assertLoadablePackageSkills, assertLoadableSkills } from "./skill-attachments.js";
 import { CHILD_COMMUNICATION_TOOL_NAMES } from "./types.js";
+import { hasControlCharacter, isRecord } from "./validation.js";
 
 export { MAX_ATTACHED_EXTENSIONS, MAX_ATTACHED_SKILLS, MAX_SELECTED_TOOLS } from "./attachment-metadata.js";
 export {

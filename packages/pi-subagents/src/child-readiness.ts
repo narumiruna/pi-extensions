@@ -3,6 +3,7 @@ import * as path from "node:path";
 import { isWithin } from "./attachment-utils.js";
 import { MAX_READINESS_FRAME_BYTES } from "./broker-credentials.js";
 import { sanitizeTerminalText } from "./message-broker.js";
+import { hasControlCharacter, isRecord } from "./validation.js";
 
 export interface ChildModelPair {
   provider: string;
@@ -12,16 +13,11 @@ export interface ChildModelPair {
 export type ChildReadinessFrame = { ok: true; sources: string[]; model: ChildModelPair } | { ok: false; error: string };
 
 export function isChildModelPair(value: unknown): value is ChildModelPair {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const model = value as Record<string, unknown>;
-  return [model.provider, model.id].every(
-    (part) =>
-      typeof part === "string" &&
-      part.trim().length > 0 &&
-      ![...part].some((character) => {
-        const code = character.codePointAt(0) ?? 0;
-        return code <= 0x1f || (code >= 0x7f && code <= 0x9f);
-      }),
+  return (
+    isRecord(value) &&
+    [value.provider, value.id].every(
+      (part) => typeof part === "string" && part.trim().length > 0 && !hasControlCharacter(part),
+    )
   );
 }
 
@@ -33,10 +29,8 @@ export function assertChildModelPair(value: unknown, expected: { provider: strin
 }
 
 export function assertChildModelState(value: unknown, expected: { provider: string; model: string }): void {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error("Subagent child model attestation returned invalid state.");
-  }
-  assertChildModelPair((value as { model?: unknown }).model, expected);
+  if (!isRecord(value)) throw new Error("Subagent child model attestation returned invalid state.");
+  assertChildModelPair(value.model, expected);
 }
 
 export function parseReadinessFrame(buffer: Buffer, expectedToolCount: number): ChildReadinessFrame {
@@ -60,10 +54,8 @@ export function parseReadinessFrame(buffer: Buffer, expectedToolCount: number): 
   } catch {
     throw new Error("Subagent readiness pipe returned malformed JSON.");
   }
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error("Subagent readiness pipe returned an invalid result.");
-  }
-  const record = value as Record<string, unknown>;
+  if (!isRecord(value)) throw new Error("Subagent readiness pipe returned an invalid result.");
+  const record = value;
   if (
     record.ok === true &&
     Object.keys(record).length === 3 &&
@@ -89,8 +81,8 @@ export function parseReadinessFrame(buffer: Buffer, expectedToolCount: number): 
 
 export function assertTrustedChildResources(value: unknown, cwd: string): void {
   const invalid = () => new Error("Subagent child resource attestation returned invalid commands.");
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw invalid();
-  const commands = (value as { commands?: unknown }).commands;
+  if (!isRecord(value)) throw invalid();
+  const commands = value.commands;
   if (!Array.isArray(commands)) throw invalid();
   let canonicalCwd: string;
   try {
@@ -99,7 +91,7 @@ export function assertTrustedChildResources(value: unknown, cwd: string): void {
     throw invalid();
   }
   for (const command of commands) {
-    if (!command || typeof command !== "object" || Array.isArray(command)) throw invalid();
+    if (!isRecord(command)) throw invalid();
     const entry = command as { source?: unknown; sourceInfo?: { path?: unknown } };
     if (entry.source !== "skill" && entry.source !== "prompt") continue;
     const resourcePath = entry.sourceInfo?.path;

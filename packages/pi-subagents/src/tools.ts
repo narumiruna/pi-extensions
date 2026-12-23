@@ -10,6 +10,7 @@ import {
   resolveToolName,
 } from "./attachment-metadata.js";
 import { MAX_BOOTSTRAP_BYTES } from "./broker-credentials.js";
+import { throwIfAborted } from "./cancellation.js";
 import { MAX_MCP_SERVER_NAME_LENGTH, MAX_MCP_SERVERS, resolveMcpServers } from "./mcp-selection.js";
 import {
   type BrokerInboundMessage,
@@ -27,6 +28,7 @@ import { type RuntimeDependencies, type SubagentModelOverrides, SubagentRuntime 
 import { prepareTimeoutArguments, resolveTimeoutMs } from "./timeout.js";
 import { subagentToolProgress, subagentToolRenderers } from "./tool-renderers.js";
 import { CHILD_COMMUNICATION_TOOL_NAMES, SUBAGENT_THINKING_LEVELS, type SubagentThinkingLevel } from "./types.js";
+import { hasControlCharacter } from "./validation.js";
 
 const MAX_TASK_BYTES = 50 * 1024;
 const MAX_TOOLS = MAX_SELECTED_TOOLS;
@@ -281,6 +283,8 @@ export function registerSubagentTools(
         { provider, model, thinkingLevel },
         mcpServers.length ? { servers: mcpServers, projectTrusted } : undefined,
       );
+      const useIpc = !dependencies.runChild && launch.canUseIpc(piExecutablePath);
+      if (!useIpc) await broker.start().catch(() => broker.assertReady());
       assertCurrent();
       return toolResult(
         runtime.start(
@@ -301,7 +305,7 @@ export function registerSubagentTools(
             timeout: params.timeout,
             projectTrusted,
           },
-          launch.runChild,
+          { runChild: launch.runChild, useIpc },
         ),
       );
     },
@@ -389,7 +393,6 @@ export function registerSubagentTools(
       }
       if (!next || next.controller.signal.aborted) return;
       runtime.beginSession();
-      await broker.start().catch(() => undefined);
       if (!next.controller.signal.aborted) next.ready = true;
     });
     lifecycle = work.catch(() => undefined);
@@ -503,10 +506,7 @@ function validateModelIdentifier(value: unknown, field: "provider" | "model"): s
   if (
     typeof value !== "string" ||
     !value.trim() ||
-    [...value].some((character) => {
-      const codePoint = character.codePointAt(0) ?? 0;
-      return codePoint <= 0x1f || (codePoint >= 0x7f && codePoint <= 0x9f);
-    }) ||
+    hasControlCharacter(value) ||
     sanitizeTerminalText(value) !== value
   ) {
     throw new Error(`Subagent ${field} must be a non-empty exact ID without control characters.`);
@@ -550,16 +550,6 @@ function assertNotNested(): void {
   if ((Number.parseInt(process.env.PI_SUBAGENT_DEPTH ?? "0", 10) || 0) > 0) {
     throw new Error("Nested subagents are not supported by pi-subagents.");
   }
-}
-
-function throwIfAborted(signal: AbortSignal | undefined, message: string): void {
-  if (signal?.aborted) throw abortError(message);
-}
-
-function abortError(message: string): Error {
-  const error = new Error(message);
-  error.name = "AbortError";
-  return error;
 }
 
 function toolResult<T>(value: T): {

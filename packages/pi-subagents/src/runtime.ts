@@ -1,4 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { abortError, throwIfAborted, waitForPromise } from "./cancellation.js";
 import { DEFAULT_ACTIVE_JOB_LIMIT } from "./job-limits.js";
 import { type BrokerSendAcknowledgement, type MessageBroker, sanitizeTerminalText } from "./message-broker.js";
 import { COMPLETION_MESSAGE_TYPE } from "./message-renderers.js";
@@ -44,6 +45,10 @@ interface InternalJob extends JobSummary {
 }
 
 type ChildRunner = (request: ChildRequest) => Promise<ChildResult>;
+
+function bindChild<T>(run: (request: ChildRequest<T>) => Promise<ChildResult>, communication: T) {
+  return (request: Omit<ChildRequest, "communication">) => run({ ...request, communication });
+}
 
 export interface RuntimeDependencies {
   runChild?: ChildRunner;
@@ -143,13 +148,15 @@ export class SubagentRuntime {
       }));
   }
 
-  start(input: StartJobInput, defaultRunChild?: ChildRunner): { jobId: string; state: "queued"; timeout?: number } {
+  start(
+    input: StartJobInput,
+    launch?: { runChild: typeof import("./process.js").runChild; useIpc: boolean },
+  ): { jobId: string; state: "queued"; timeout?: number } {
     if (!this.sessionActive) {
       throw new Error("Subagent runtime is unavailable because the session is not active.");
     }
-    this.broker.assertReady();
-    const runChild = this.runChild ?? defaultRunChild;
-    if (!runChild) throw new Error("Subagent child launcher is unavailable.");
+    const runner = this.runChild ?? launch?.runChild;
+    if (!runner) throw new Error("Subagent child launcher is unavailable.");
     const limit = this.getActiveJobLimit();
     this.prune();
     const active = [...this.jobs.values()].filter((job) => !isTerminal(job.state)).length;
@@ -158,10 +165,10 @@ export class SubagentRuntime {
     }
     const { provider, model } = input;
     const jobId = `job_${this.now().toString(36)}_${(++this.counter).toString(36)}`;
-    const communication = this.broker.issueCredentials({
-      jobId,
-      generation: this.generation,
-    });
+    const identity = { jobId, generation: this.generation };
+    const runChild = launch?.useIpc
+      ? bindChild(launch.runChild, this.broker.registerIpcJob(identity))
+      : bindChild(runner, this.broker.issueCredentials(identity));
     let resolveTerminal!: () => void;
     const terminal = new Promise<void>((resolve) => {
       resolveTerminal = resolve;
@@ -227,7 +234,6 @@ export class SubagentRuntime {
           cwd: input.cwd,
           timeout: input.timeout,
           projectTrusted: input.projectTrusted,
-          communication,
           signal: controller.signal,
           onControl: (control) => {
             if (job.state !== "running" || job.stopRequest || job.generation !== this.generation) return;
@@ -530,33 +536,6 @@ function mainRequestMessage(jobId: string, requestId: string, message: string): 
   );
 }
 
-async function waitForPromise<T>(promise: Promise<T>, signal: AbortSignal | undefined, message: string): Promise<T> {
-  if (!signal) return promise;
-  if (signal.aborted) throw abortError(message);
-  let onAbort: (() => void) | undefined;
-  try {
-    return await Promise.race([
-      promise,
-      new Promise<T>((_resolve, reject) => {
-        onAbort = () => reject(abortError(message));
-        signal.addEventListener("abort", onAbort, { once: true });
-      }),
-    ]);
-  } finally {
-    if (onAbort) signal.removeEventListener("abort", onAbort);
-  }
-}
-
-function throwIfAborted(signal: AbortSignal | undefined, message: string): void {
-  if (signal?.aborted) throw abortError(message);
-}
-
 function isTerminal(state: SubagentJobState): boolean {
   return TERMINAL_JOB_STATES.has(state);
-}
-
-function abortError(message: string): Error {
-  const error = new Error(message);
-  error.name = "AbortError";
-  return error;
 }

@@ -3,8 +3,14 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { fileURLToPath } from "node:url";
-import { getPackageDir } from "@earendil-works/pi-coding-agent";
+import {
+  getPackageDir,
+  type JsonAgentSessionEvent,
+  type RpcCommand,
+  type RpcResponse,
+} from "@earendil-works/pi-coding-agent";
 import { toolSourceId } from "./attachment-utils.js";
+import { truncateText } from "./bounded-text.js";
 import {
   assertChildBootstrapCapacity,
   BROKER_CREDENTIAL_FD,
@@ -13,6 +19,7 @@ import {
   MAX_READINESS_FRAME_BYTES,
   serializeChildBootstrap,
 } from "./broker-credentials.js";
+import { abortError } from "./cancellation.js";
 import {
   assertChildModelPair,
   assertChildModelState,
@@ -20,10 +27,17 @@ import {
   type ChildReadinessFrame,
   parseReadinessFrame,
 } from "./child-readiness.js";
-import { sanitizeTerminalText } from "./message-broker.js";
+import { type IpcJob, sanitizeTerminalText } from "./message-broker.js";
 import { JsonLineDecoder } from "./rpc-line-decoder.js";
 import { resolveTimeoutMs } from "./timeout.js";
-import { CHILD_COMMUNICATION_TOOL_NAMES, type ChildControl, type ChildRequest, type ChildResult } from "./types.js";
+import {
+  type BrokerCredentials,
+  CHILD_COMMUNICATION_TOOL_NAMES,
+  type ChildControl,
+  type ChildRequest,
+  type ChildResult,
+} from "./types.js";
+import { textContent } from "./validation.js";
 
 export { resolveTimeoutMs };
 
@@ -44,40 +58,53 @@ interface ProcessSettlement {
   launchError?: string;
 }
 
-interface AssistantEvent {
-  type?: string;
-  command?: string;
-  id?: string;
-  success?: boolean;
-  error?: string;
-  event?: string;
-  data?: unknown;
-  message?: {
-    role?: string;
-    content?: Array<{ type?: string; text?: string }>;
-    stopReason?: string;
-    errorMessage?: string;
-  };
-}
+type ChildRpcCommand = Extract<RpcCommand, { type: "get_state" | "get_commands" | "prompt" | "steer" }>;
+type ChildResponse = Extract<RpcResponse, { command: ChildRpcCommand["type"]; success: true }>;
+type ChildEvent =
+  | JsonAgentSessionEvent
+  | ChildResponse
+  | Extract<RpcResponse, { success: false }>
+  | { type: "extension_error"; event?: string; error?: string };
 
 interface PendingRpcCommand {
-  command: string;
+  command: ChildRpcCommand["type"];
   resolve: () => void;
   reject: (error: Error) => void;
   timer: NodeJS.Timeout;
-  onAccepted?: (response: AssistantEvent) => void;
+  onAccepted?: (response: ChildResponse) => void;
   signal?: AbortSignal;
   onAbort?: () => void;
 }
 
-type ChildRpcCommand = { type: "get_state" | "get_commands" } | { type: "prompt" | "steer"; message: string };
+type LaunchRequest = ChildRequest<BrokerCredentials | IpcJob>;
 
-export async function runChild(request: ChildRequest): Promise<ChildResult> {
+async function startMessaging(job: IpcJob) {
+  const { createMessagingServer } = await import("./chord-messaging.js");
+  return createMessagingServer(job);
+}
+
+export function canUseIpc(piExecutablePath?: string): boolean {
+  return (
+    piExecutablePath === undefined &&
+    process.release?.name === "node" &&
+    !process.versions.bun &&
+    !process.versions.deno &&
+    /^node(?:\.exe)?$/iu.test(path.basename(process.execPath)) &&
+    process.getBuiltinModule?.("node:sea")?.isSea() === false
+  );
+}
+
+export async function runChild(request: LaunchRequest): Promise<ChildResult> {
   if (request.signal.aborted) return cancelledResult();
   try {
     assertChildCommandCapacity(request);
     const invocation = resolvePiInvocation(request);
-    return await executeProcess(invocation, request);
+    const server = "jobId" in request.communication ? startMessaging(request.communication) : undefined;
+    try {
+      return await executeProcess(invocation, request, server);
+    } finally {
+      await (await server)?.close();
+    }
   } catch (error) {
     if (request.signal.aborted) return cancelledResult();
     return {
@@ -170,7 +197,8 @@ export function selectedChildTools(request: Pick<ChildRequest, "tools" | "extens
 
 async function executeProcess(
   invocation: { command: string; args: string[] },
-  request: ChildRequest,
+  request: LaunchRequest,
+  server?: ReturnType<typeof startMessaging>,
 ): Promise<ChildResult> {
   const timeoutMs = resolveTimeoutMs(request.timeout);
   const expectedTools = selectedChildTools(request);
@@ -192,7 +220,7 @@ async function executeProcess(
   let truncated = false;
   const appendStderr = (value: string) => {
     if (!value) return;
-    const limited = truncateTail(`${stderr}${value}`, MAX_ERROR_BYTES);
+    const limited = truncateText(`${stderr}${value}`, MAX_ERROR_BYTES, "tail");
     stderr = limited.text;
     truncated ||= limited.truncated;
   };
@@ -222,7 +250,7 @@ async function executeProcess(
   let rpcInputError: Error | undefined;
   let sendCommand: (
     command: ChildRpcCommand,
-    onAccepted?: (response: AssistantEvent) => void,
+    onAccepted?: (response: ChildResponse) => void,
     signal?: AbortSignal,
   ) => Promise<void> = () => Promise.reject(new Error("Subagent RPC process is unavailable."));
   let onAgentSettled: () => void = () => undefined;
@@ -243,7 +271,7 @@ async function executeProcess(
   const rejectPendingCommands = (error: Error) => {
     for (const id of [...pendingCommands.keys()]) rejectPendingCommand(id, error);
   };
-  const resolvePendingCommand = (id: string, response: AssistantEvent) => {
+  const resolvePendingCommand = (id: string, response: ChildResponse) => {
     const pending = takePendingCommand(id);
     if (!pending) return;
     try {
@@ -260,7 +288,7 @@ async function executeProcess(
 
   const decoder = new JsonLineDecoder(
     (value) => {
-      const event = value as AssistantEvent;
+      const event = value as ChildEvent;
       if (
         event.type === "extension_error" &&
         ["session_start", "resources_discover", "model_select", "thinking_level_select"].includes(
@@ -301,11 +329,9 @@ async function executeProcess(
         return;
       }
       if (event.type === "message_end" && event.message?.role === "assistant") {
-        const text = (event.message.content ?? [])
-          .filter((part) => part.type === "text" && typeof part.text === "string")
-          .map((part) => part.text)
-          .join("\n")
-          .trim();
+        const content = event.message.content ?? [];
+        if (!Array.isArray(content)) throw new Error("Invalid subagent assistant content.");
+        const text = textContent(content).trim();
         if (text) {
           const limited = truncateText(text, MAX_OUTPUT_BYTES);
           latestOutput = limited.text;
@@ -374,6 +400,7 @@ async function executeProcess(
     const terminate = (code: number) => {
       if (settled || terminating) return;
       terminating = true;
+      if ("jobId" in request.communication) request.communication.revoke();
       rejectPendingCommands(new Error("Subagent RPC process is terminating."));
       if (startupDeadline) clearTimeout(startupDeadline);
       if (deadline) {
@@ -419,7 +446,8 @@ async function executeProcess(
         cwd: request.cwd,
         detached: globalThis.process.platform !== "win32",
         shell: false,
-        stdio: ["pipe", "pipe", "pipe", "pipe", "pipe"],
+        stdio: server ? ["pipe", "pipe", "pipe", "pipe", "pipe", "ipc"] : ["pipe", "pipe", "pipe", "pipe", "pipe"],
+        ...(server ? { serialization: "advanced" } : {}),
         env: environment,
       });
     } catch (error) {
@@ -548,6 +576,7 @@ async function executeProcess(
           }
           if (settled || terminating || request.signal.aborted) return;
           if (attachmentStartupError) throw new Error(attachmentStartupError);
+          if (server && !(await server).ready) throw new Error("Subagent IPC messaging is not ready.");
           attachmentReady = true;
           startPrompt();
         })
@@ -643,6 +672,13 @@ async function executeProcess(
       if (spawned) terminate(1);
       else finish(1, error.message);
     });
+    if (server) {
+      process.once("disconnect", () => {
+        if (settled || terminating) return;
+        errorMessage = "Subagent IPC channel closed.";
+        terminate(1);
+      });
+    }
     const credentialPipe = process.stdio[BROKER_CREDENTIAL_FD];
     if (!credentialPipe || !("end" in credentialPipe)) {
       errorMessage = "Subagent broker credential pipe is unavailable.";
@@ -659,18 +695,29 @@ async function executeProcess(
       };
       credentialPipe.on("error", onCredentialError);
       credentialPipe.once("close", removeCredentialListeners);
-      try {
-        credentialPipe.end(
-          serializeChildBootstrap({
-            communication: request.communication,
-            expectedTools,
-            selection,
-            mcp,
-          }),
-        );
-      } catch {
-        onCredentialError();
-      }
+      const transfer = () => {
+        try {
+          credentialPipe.end(
+            serializeChildBootstrap({
+              communication: "jobId" in request.communication ? "ipc" : request.communication,
+              expectedTools,
+              selection,
+              mcp,
+            }),
+          );
+        } catch {
+          onCredentialError();
+        }
+      };
+      if (!server) transfer();
+      else
+        void server
+          .then((messaging) => {
+            if (settled || terminating) return;
+            messaging.accept(process);
+            transfer();
+          })
+          .catch(() => failReadiness("Subagent IPC connection failed."));
     }
   });
 
@@ -690,7 +737,7 @@ async function executeProcess(
       truncated,
     };
   }
-  const redactedStderr = truncateTail(redactAttachmentPaths(stderr.trim(), request), MAX_ERROR_BYTES);
+  const redactedStderr = truncateText(redactAttachmentPaths(stderr.trim(), request), MAX_ERROR_BYTES, "tail");
   const combinedError = combineErrors(
     redactAttachmentPaths(settlement.launchError ?? "", request),
     redactAttachmentPaths(errorMessage, request),
@@ -878,12 +925,6 @@ function combineErrors(...messages: Array<string | undefined>): { text: string; 
   return truncateText(unique.join("\n"), MAX_ERROR_BYTES);
 }
 
-function abortError(message: string): Error {
-  const error = new Error(message);
-  error.name = "AbortError";
-  return error;
-}
-
 function cancelledResult(result?: string, limitations: string[] = [], truncated = false): ChildResult {
   return {
     state: "cancelled",
@@ -891,29 +932,5 @@ function cancelledResult(result?: string, limitations: string[] = [], truncated 
     error: "Subagent execution was cancelled.",
     limitations,
     truncated,
-  };
-}
-
-function truncateText(text: string, maxBytes: number): { text: string; truncated: boolean } {
-  const bytes = Buffer.from(text, "utf8");
-  if (bytes.length <= maxBytes) return { text, truncated: false };
-  return {
-    text: `${bytes
-      .subarray(0, Math.max(0, maxBytes - 18))
-      .toString("utf8")
-      .replace(/�+$/gu, "")}\n… [truncated]`,
-    truncated: true,
-  };
-}
-
-function truncateTail(text: string, maxBytes: number): { text: string; truncated: boolean } {
-  const bytes = Buffer.from(text, "utf8");
-  if (bytes.length <= maxBytes) return { text, truncated: false };
-  return {
-    text: `… [truncated]\n${bytes
-      .subarray(bytes.length - Math.max(0, maxBytes - 18))
-      .toString("utf8")
-      .replace(/^�+/gu, "")}`,
-    truncated: true,
   };
 }
