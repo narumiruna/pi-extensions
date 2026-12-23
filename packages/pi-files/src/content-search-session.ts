@@ -1,8 +1,9 @@
 import type { KeybindingsManager, Theme } from "@earendil-works/pi-coding-agent";
-import { getSelectPageIndex, Input, Key, matchesKey, type TUI, visibleWidth } from "@earendil-works/pi-tui";
+import { Input, Key, matchesKey, type TUI, visibleWidth } from "@earendil-works/pi-tui";
 import { type ContentSearchMatch, searchProjectContents } from "./content-search.js";
 import { contentSearchCardCapacity, renderContentSearchScreen } from "./content-search-ui.js";
 import type { LoadedProjectTextFile } from "./file-context.js";
+import { getExplorerPageIndex } from "./file-context-paging.js";
 
 interface ContentSearchSessionOptions {
   tui: TUI;
@@ -102,7 +103,7 @@ export class ContentSearchSession {
       this.selectedIndex = Math.min(Math.max(0, this.matches.length - 1), this.selectedIndex + 1);
       return;
     }
-    const pageIndex = getSelectPageIndex(this.options.keybindings, data, this.selectedIndex, this.matches.length, 10);
+    const pageIndex = getExplorerPageIndex(this.options.keybindings, data, this.selectedIndex, this.matches.length);
     if (pageIndex !== undefined) {
       this.selectedIndex = pageIndex;
       return;

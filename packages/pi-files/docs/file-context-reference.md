@@ -38,6 +38,8 @@ With fullscreen mouse input:
 7. Press `?` in preview to review actions. In a Git worktree, `[`/`]` selects changed hunks, `b` shows current-line blame, `h` opens file history, `r` opens a commit/branch/tag, and `d` reviews and adds explicit diff context. Historical previews are read-only.
 8. Open `/files` → **Review queued context**. Press Enter on a snapshot to inspect the exact text and access **Remove from next prompt**. Removing a snapshot does not delete the file. Submit the question normally to attach queued snippets once, in order, then clear the queue.
 
+The configured Page Up and Page Down keys move by 10 items in the file list and search results, or by 10 lines in a preview or diff. This also works on Pi TUI hosts that do not export `getSelectPageIndex`.
+
 While Pi is busy or has pending messages, you can still browse, select lines, insert a Tab reference, review snapshots, and remove them. Pi Files rejects attempts to add lines or a diff hunk. Retry when Pi is idle with no pending messages. If the preview has closed, reopen it with `/files browse`.
 
 The explorer and the scope checked-file picker are separate components. In the explorer, Tab inserts a whole-file reference; it does not check an allowed edit target. No action both queues context and authorizes editing.

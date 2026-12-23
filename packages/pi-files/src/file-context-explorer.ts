@@ -2,7 +2,6 @@ import type { KeybindingsManager, Theme } from "@earendil-works/pi-coding-agent"
 import {
   type Component,
   type Focusable,
-  getSelectPageIndex,
   Input,
   Key,
   matchesKey,
@@ -25,6 +24,7 @@ import {
   type FileQuote,
   type LoadedProjectTextFile,
 } from "./file-context.js";
+import { getExplorerPageIndex } from "./file-context-paging.js";
 import {
   fitRows,
   renderFileHistory,
@@ -346,12 +346,11 @@ export class FileQuoteExplorer implements Component, Focusable {
       this.selectedFileIndex = Math.min(Math.max(0, this.fileItems.length - 1), this.selectedFileIndex + 1);
       return;
     }
-    const pageIndex = getSelectPageIndex(
+    const pageIndex = getExplorerPageIndex(
       this.options.keybindings,
       data,
       this.selectedFileIndex,
       this.fileItems.length,
-      10,
     );
     if (pageIndex !== undefined) {
       this.selectedFileIndex = pageIndex;
@@ -471,7 +470,7 @@ export class FileQuoteExplorer implements Component, Focusable {
       this.movePreviewCursor(Math.min(Math.max(0, lines.length - 1), this.previewCursor + 1));
       return;
     }
-    const pageIndex = getSelectPageIndex(this.options.keybindings, data, this.previewCursor, lines.length, 10);
+    const pageIndex = getExplorerPageIndex(this.options.keybindings, data, this.previewCursor, lines.length);
     if (pageIndex !== undefined) {
       this.movePreviewCursor(pageIndex);
       return;
@@ -548,7 +547,7 @@ export class FileQuoteExplorer implements Component, Focusable {
       this.diffScrollOffset = Math.min(Math.max(0, hunkLines.length - 1), this.diffScrollOffset + 1);
       return;
     }
-    const pageIndex = getSelectPageIndex(this.options.keybindings, data, this.diffScrollOffset, hunkLines.length, 10);
+    const pageIndex = getExplorerPageIndex(this.options.keybindings, data, this.diffScrollOffset, hunkLines.length);
     if (pageIndex !== undefined) {
       this.diffScrollOffset = pageIndex;
       return;
