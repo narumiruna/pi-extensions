@@ -1,3 +1,4 @@
+import { asObject } from "../as-object.js";
 import { sanitizeDisplayText } from "../core.js";
 import type { KimiCodingUsagePayload, UsageBucket, UsageMetric, UsageReport } from "../types.js";
 
@@ -232,11 +233,6 @@ function fixedPointToMajor(value: number): number | undefined {
   const roundedCents = cents > 0 && cents < 1 ? 1 : Math.round(cents);
   const major = roundedCents / 100;
   return Number.isSafeInteger(roundedCents) && Number.isFinite(major) ? major : undefined;
-}
-
-function asObject(value: unknown): Record<string, unknown> | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
-  return value as Record<string, unknown>;
 }
 
 function asNonnegativeInteger(value: unknown): number | undefined {

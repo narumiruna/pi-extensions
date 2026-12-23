@@ -10,6 +10,13 @@ test("sanitizes untrusted terminal display text without changing printable ident
   assert.equal(sanitizeTerminalText("safe\u202eevil\u2066text"), "safeeviltext");
 });
 
+test("keeps mixed control sequences on one display line", () => {
+  const input =
+    "🙂\u202eA\r\nB\tC\u0000D\u0085E\u2028F\u2029G" +
+    "\u001b[31\u009dtitle\u0007H\u001bPdata\u0007hidden\u009cI\u009b0mJ\u001b]unfinished";
+  assert.equal(sanitizeTerminalText(input), "🙂A  B CD E F GHIJ");
+});
+
 test("removes complete and unterminated terminal control sequences as units", () => {
   assert.equal(sanitizeTerminalText("before\u001b[31mred\u001b[0mafter"), "beforeredafter");
   assert.equal(sanitizeTerminalText("before\u009b31mred\u009b0mafter"), "beforeredafter");

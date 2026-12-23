@@ -131,6 +131,15 @@ for (const [name, statement] of [
   });
 }
 
+test("Git Kit preparation rejects a terminal-text runtime dependency before publication", async () => {
+  await fixture(async (root) => {
+    await previousOutput(root);
+    await writeFile(join(root, "src/terminal-text.ts"), 'export { basename } from "node:path";');
+    await assert.rejects(prepareKitRuntime(root), /terminal-text must not load runtime dependencies/u);
+    await assertPrevious(root);
+  });
+});
+
 test("Kit compilation failure preserves the prior output and removes staging", async () => {
   await fixture(async (root) => {
     await previousOutput(root);
@@ -265,6 +274,10 @@ describe.for(["files", "sync"] as const)("clean production Git preparation: %s",
     assert.equal(result.status, 0, result.stderr);
     const generated = await inventory(join(kit, "dist"));
     assert.ok(generated["index.js"]);
+    assert.ok(generated["terminal-text.js"]);
+    assert.doesNotMatch(generated["terminal-text.js"], /\b(?:import\s|import\(|require\(|from\s+["'])/u);
+    const map = JSON.parse(generated["terminal-text.js.map"] ?? "{}");
+    assert.deepEqual(map.sources.sort(), ["../src/terminal-sequences.ts", "../src/terminal-text.ts"]);
     assert.equal(existsSync(join(testedRoot, "dist")), false);
     assert.equal(
       Object.keys(generated).some((file) => file.endsWith(".ts")),

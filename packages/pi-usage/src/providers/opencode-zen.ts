@@ -1,3 +1,4 @@
+import { asObject } from "../as-object.js";
 import { sanitizeDisplayText } from "../core.js";
 import type { OpenCodeZenPayload, UsageBucket, UsageReport } from "../types.js";
 
@@ -51,11 +52,6 @@ export function normalizeOpenCodeZenPayload(payload: OpenCodeZenPayload, capture
     metrics: [],
     ...(notes.length > 0 ? { notes } : {}),
   };
-}
-
-function asObject(value: unknown): Record<string, unknown> | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
-  return value as Record<string, unknown>;
 }
 
 function asString(value: unknown): string | undefined {

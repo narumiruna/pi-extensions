@@ -1,3 +1,4 @@
+import { asObject } from "../as-object.js";
 import { sanitizeDisplayText } from "../core.js";
 import type {
   CommandCodeAccountPayload,
@@ -188,11 +189,6 @@ function planLabel(value: unknown): string | undefined {
     .replace(/[-_]+/gu, " ")
     .trim();
   return words ? capitalize(words) : raw;
-}
-
-function asObject(value: unknown): Record<string, unknown> | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
-  return value as Record<string, unknown>;
 }
 
 function asString(value: unknown, maxLength = 80): string | undefined {

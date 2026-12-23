@@ -21,6 +21,9 @@ The shared tool does not own runtime source, settings, commands, UI, model-visib
 
 Pi Git installs omit development dependencies, so [Kit runtime preparation](../scripts/prepare-kit-runtime.mjs) runs without TypeScript tooling. It does not replace the Kit package build or prepack for library declarations. Git hook installation is a separate `prek install` step. Concurrent preparation and crash recovery are not supported.
 
+Both Git preparation and the Kit package build inline the private terminal scanner in `terminal-text.js`.
+This keeps the single-line sanitizer import-free for Stamp. The document entrypoint imports the same scanner from its private module.
+
 <a id="pi-syncs-embedded-daemon"></a>
 
 ## Legacy Pi Sync embedded daemon
