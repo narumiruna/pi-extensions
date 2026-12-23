@@ -1,5 +1,11 @@
 # @narumitw/pi-codex-compact
 
+## 0.57.0
+
+### Minor Changes
+
+- [#2373](https://github.com/narumiruna/pi-extensions/pull/2373) [`e3b3a08`](https://github.com/narumiruna/pi-extensions/commit/e3b3a084a027785e5873b0719d105da0b487e371) Thanks [@narumiruna](https://github.com/narumiruna)! - Add opt-in async compaction for Remote V2. Prepare a checkpoint while work continues and reuse it at Pi's automatic threshold without losing later messages or tool results. Background requests can consume quota even when discarded. Keep a v4-compatible version for replay after turning async compaction off.
+
 ## 0.56.18
 
 ### Patch Changes
