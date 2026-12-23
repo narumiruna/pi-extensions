@@ -112,6 +112,14 @@ test("eager graph validation keeps child-only entries separate and packages exte
     /Child-process entry is eager: src\/child-readiness-probe\.ts/u,
   );
 
+  const eagerChord = validMetadata();
+  requireOutput(eagerChord, "dist/index.js").imports?.push({
+    path: "@earendil-works/chord",
+    kind: "import-statement",
+    external: true,
+  });
+  assert.throws(() => builder.validateEagerGraph(eagerChord), /Eager external dependency: @earendil-works\/chord/u);
+
   const bundledDependency = validMetadata();
   requireOutput(bundledDependency, "dist/index.js").inputs = {
     "node_modules/example/index.js": {},
@@ -280,6 +288,12 @@ describe("generated Jiti entrypoints", { concurrent: false, shuffle: false }, ()
             installFakePi(
               root,
               `
+import { createRequire } from "node:module";
+if (brokerCredentials === "ipc") {
+  const { createJiti } = createRequire(${JSON.stringify(import.meta.resolve("@earendil-works/pi-coding-agent"))})("jiti");
+  const { childLink, connectMessaging } = await createJiti(import.meta.url).import(${JSON.stringify(join(packageRoot, "src/chord-messaging.ts"))});
+  await connectMessaging(childLink());
+}
 const childFiles = process.argv.flatMap((arg, i) => arg === "-e" ? [process.argv[i + 1]] : []);
 if (JSON.stringify(childFiles) !== ${JSON.stringify(JSON.stringify(childFiles))} || !childFiles.every(fs.existsSync)) {
   throw new Error("Invalid child entry paths");

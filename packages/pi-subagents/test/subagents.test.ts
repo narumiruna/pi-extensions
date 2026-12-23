@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { DefaultPackageManager, type ExtensionContext, type Theme } from "@earendil-works/pi-coding-agent";
@@ -1635,6 +1636,24 @@ test("admits only 32 jobs from a parallel batch when the saved limit is 32", asy
   const inspected = await tool(mock, "subagent_inspect").execute("inspect", {}, undefined, undefined, context.ctx);
   assert.ok(Array.isArray(inspected.details.jobs));
   assert.equal(inspected.details.jobs.length, 32);
+});
+
+test("legacy launches share one TCP listener and do not bind at session start", async () => {
+  let bindings = 0;
+  const { mock, context } = await setup({
+    runChild: async () => completed("ok"),
+    createBroker: (onMessage) =>
+      new MessageBroker({
+        onMessage,
+        createServer: (listener) => {
+          bindings++;
+          return createServer(listener);
+        },
+      }),
+  });
+  assert.equal(bindings, 0);
+  await Promise.all([spawnJob(mock, context, "one"), spawnJob(mock, context, "two")]);
+  assert.equal(bindings, 1);
 });
 
 test("broker startup failure leaves inspect available and prevents child launch", async () => {

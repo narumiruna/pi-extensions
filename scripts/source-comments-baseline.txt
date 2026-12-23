@@ -685,7 +685,6 @@
 "packages/pi-subagents/src/display-text.ts"	e5675fad91f64df92fba0eba3ec799556aa2a0e5eeaa14bb5b77ccaa03c8af58
 "packages/pi-subagents/src/message-broker.ts"	048fd670e9c1df874fdc79ee07b15aa737ea64fdabcb893d91b391633fd5bca7
 "packages/pi-subagents/src/message-broker.ts"	549ec1bcc0198c259070e0b2e172554603071bbc8630b2721679ecb83b762777
-"packages/pi-subagents/src/message-broker.ts"	b170fe6fe0e421e0e4821618a39a91979e3fc706bdef8550d03cc0051652b2c2
 "packages/pi-subagents/src/process.ts"	347ae389948181cd6c8e6e812d3b9a60ba97ba00d79c1eaa41d72a69111dc506
 "packages/pi-subagents/src/process.ts"	347ae389948181cd6c8e6e812d3b9a60ba97ba00d79c1eaa41d72a69111dc506
 "packages/pi-subagents/src/resource-attachments.ts"	8f62145f406672f70dc63f97c4c70bd4aa953cd4b0f32b4baff903f384f0fce7

@@ -1,3 +1,4 @@
+import { contentText } from "@earendil-works/pi-ai";
 import type { AgentToolResult, ToolRenderResultOptions } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth } from "@earendil-works/pi-tui";
 import { sanitizeChromeDevtoolsDisplay } from "./display.js";
@@ -27,7 +28,7 @@ export function renderTextResult(
   options: ToolRenderResultOptions,
   theme: RenderTheme,
 ) {
-  const output = formatCollapsibleOutput(textContent(result), options);
+  const output = formatCollapsibleOutput(contentText(result.content), options);
   return new PiTextComponent(output.text, theme, output.color);
 }
 
@@ -40,12 +41,8 @@ export function renderScreenshotResult(
   return new PiTextComponent(output.text, theme, output.color);
 }
 
-function textContent(result: AgentToolResult<unknown>) {
-  return result.content.flatMap((content) => (content.type === "text" ? [content.text] : [])).join("\n");
-}
-
 function screenshotTextContent(result: AgentToolResult<unknown>) {
-  const text = textContent(result);
+  const text = contentText(result.content);
   if (text.trim()) return text;
 
   const details = result.details as { savedPath?: unknown; bytes?: unknown } | undefined;

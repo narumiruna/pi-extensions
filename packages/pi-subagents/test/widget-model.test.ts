@@ -3,6 +3,7 @@ import type { Theme } from "@earendil-works/pi-coding-agent";
 import { type Component, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { afterEach, beforeEach, test, vi } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
+import { MessageBroker } from "../src/message-broker.js";
 import * as resources from "../src/resource-attachments.js";
 import type { ActiveJobDisplay, SubagentModelOverrides } from "../src/runtime.js";
 import { DEFAULT_SUBAGENT_SETTINGS } from "../src/settings.js";
@@ -207,6 +208,7 @@ test("copies local model overrides for queued and running snapshots without chan
   const f = await fixture();
   const modelOverrides = { provider: "other-provider", model: "other-model" };
   const selected = { ...modelOverrides };
+  await f.broker.start();
   f.session.runtime.start({
     task: "Check selection",
     tools: [],
@@ -253,7 +255,9 @@ async function fixture(options: { parent?: Pair } = {}) {
     },
   });
   const requests: ChildRequest[] = [];
+  let broker!: MessageBroker;
   const session = registerSubagentTools(mock.pi, {
+    createBroker: (onMessage) => (broker = new MessageBroker({ onMessage })),
     now: () => 0,
     runChild: (request) =>
       new Promise<ChildResult>((resolve) => {
@@ -288,6 +292,7 @@ async function fixture(options: { parent?: Pair } = {}) {
   return {
     mock,
     context,
+    broker,
     session,
     requests,
     component,

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, test, vi } from "vitest";
 import { createMockPi } from "../../../test/support.js";
+import { waitForPromise } from "../src/cancellation.js";
 import { MessageBroker } from "../src/message-broker.js";
 import { COMPLETION_MESSAGE_TYPE } from "../src/message-renderers.js";
 import { type StartJobInput, SubagentRuntime } from "../src/runtime.js";
@@ -26,6 +27,18 @@ afterEach(async () => {
     for (const release of cleanup.splice(0).reverse()) await release();
   } finally {
     vi.restoreAllMocks();
+  }
+});
+
+test("abandoning a send hides the abort reason and observes late failures", async () => {
+  for (const early of [true, false]) {
+    const controller = new AbortController();
+    const operation = Promise.withResolvers<void>();
+    if (early) controller.abort(new Error("private"));
+    const wait = waitForPromise(operation.promise, controller.signal, "cancelled");
+    if (!early) controller.abort(new Error("private"));
+    await assert.rejects(wait, { name: "AbortError", message: "cancelled" });
+    operation.reject(new Error("late"));
   }
 });
 

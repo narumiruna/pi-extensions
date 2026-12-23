@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import type { AgentToolResult } from "@earendil-works/pi-coding-agent";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { test } from "vitest";
-import { renderTextResult, renderToolCall, withStatus } from "../src/render.js";
+import { renderScreenshotResult, renderTextResult, renderToolCall, withStatus } from "../src/render.js";
 
 const plainTheme = {
   bold: (text: string) => text,
@@ -20,6 +20,22 @@ function textResult(text: string): AgentToolResult<unknown> {
 function renderExpanded(text: string, width: number) {
   return renderTextResult(textResult(text), { expanded: true, isPartial: false }, theme).render(width);
 }
+
+test("renderers separate text blocks and use screenshot details only when text is absent", () => {
+  const image = { type: "image" as const, data: "aW1hZ2U=", mimeType: "image/png" };
+  const details = { savedPath: "shot.png", bytes: 5 };
+  const options = { expanded: true, isPartial: false };
+  const result: AgentToolResult<unknown> = {
+    content: [{ type: "text", text: "first" }, image, { type: "text", text: "second" }],
+    details,
+  };
+  for (const render of [renderTextResult, renderScreenshotResult]) {
+    assert.deepEqual(render(result, options, plainTheme).render(80), ["first", "second"]);
+  }
+  assert.deepEqual(renderScreenshotResult({ content: [image], details }, options, plainTheme).render(80), [
+    "Saved screenshot to shot.png (5 bytes)",
+  ]);
+});
 
 test("expanded evaluation output stays within the supplied terminal width", () => {
   const value = "一一一一一".repeat(50);

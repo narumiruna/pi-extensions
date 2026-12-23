@@ -1,12 +1,16 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import net, { type Socket } from "node:net";
-import { afterEach, test } from "vitest";
+import { createHost, hostKind, memoryLinkPair, method, remote } from "@earendil-works/chord";
+import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
+import { afterEach, test, vi } from "vitest";
 import { createBrokerClient } from "../src/child-communication-bridge.js";
+import { connectMessaging, createMessagingServer } from "../src/chord-messaging.js";
 import { MAX_ACTIVE_JOB_LIMIT } from "../src/job-limits.js";
 import {
   type BrokerInboundMessage,
   type BrokerRequestOrigin,
+  type IpcJob,
   MAX_FRAME_BYTES,
   MAX_MESSAGE_BYTES,
   MAX_MESSAGE_LINES,
@@ -16,15 +20,42 @@ import {
 import type { BrokerCredentials } from "../src/types.js";
 
 const brokers: MessageBroker[] = [];
+const cleanup: Array<() => Promise<void>> = [];
+const transports = ["tcp", "ipc"] as const;
+
+async function ipcClient(job: IpcJob) {
+  const [parent, child] = memoryLinkPair();
+  const server = await createMessagingServer(job);
+  cleanup.push(server.close);
+  server.accept(parent);
+  const client = await connectMessaging(child);
+  cleanup.push(client.close);
+  assert.ok(server.ready);
+  return { client, child, parent };
+}
+
+async function setupTransport(
+  transport: (typeof transports)[number],
+  onMessage: (message: BrokerInboundMessage) => void,
+) {
+  if (transport === "tcp") {
+    const { broker, credentials } = await setup(onMessage);
+    return { broker, client: createBrokerClient(credentials) };
+  }
+  const broker = new MessageBroker({ onMessage });
+  brokers.push(broker);
+  const { client } = await ipcClient(broker.registerIpcJob({ jobId: "job_1", generation: 1 }));
+  return { broker, client };
+}
 
 afterEach(async () => {
+  await Promise.all(cleanup.splice(0).map((close) => close()));
   await Promise.all(brokers.splice(0).map((broker) => broker.shutdown()));
 });
 
-test("authenticates a child request and preserves the first main response", async () => {
+test.each(transports)("%s: authenticates a child request and preserves the first main response", async (transport) => {
   const messages: BrokerInboundMessage[] = [];
-  const { broker, credentials } = await setup((message) => messages.push(message));
-  const client = createBrokerClient(credentials);
+  const { broker, client } = await setupTransport(transport, (message) => messages.push(message));
   const sent = await client.send({ recipient: "main", message: "Which option?" }, undefined);
   assert.deepEqual(sent, { requestId: sent.requestId, accepted: true, duplicate: false });
   assert.deepEqual(messages[0], {
@@ -33,6 +64,7 @@ test("authenticates a child request and preserves the first main response", asyn
     jobId: "job_1",
     message: "Which option?",
   });
+  await assert.rejects(client.wait(sent.requestId, 0.5), /wait timed out/i);
   assert.deepEqual(broker.replyFromMain(sent.requestId, "Option A"), {
     requestId: sent.requestId,
     accepted: true,
@@ -47,32 +79,34 @@ test("authenticates a child request and preserves the first main response", asyn
   assert.equal(await client.wait(sent.requestId, undefined, undefined), "Option A");
 });
 
-test("accepts one child response to a main request and delivers it asynchronously", async () => {
-  const messages: BrokerInboundMessage[] = [];
-  const { broker, credentials } = await setup((message) => messages.push(message));
-  const client = createBrokerClient(credentials);
-  const requested = broker.createMainRequest("job_1", "What did you find?");
-  const response = await client.send({ requestId: requested.requestId, message: "Two race conditions." }, undefined);
-  assert.deepEqual(response, {
-    requestId: requested.requestId,
-    accepted: true,
-    duplicate: false,
-  });
-  assert.deepEqual(messages, [
-    {
-      kind: "response",
+test.each(transports)(
+  "%s: accepts one child response to a main request and delivers it asynchronously",
+  async (transport) => {
+    const messages: BrokerInboundMessage[] = [];
+    const { broker, client } = await setupTransport(transport, (message) => messages.push(message));
+    const requested = broker.createMainRequest("job_1", "What did you find?");
+    const response = await client.send({ requestId: requested.requestId, message: "Two race conditions." }, undefined);
+    assert.deepEqual(response, {
       requestId: requested.requestId,
-      jobId: "job_1",
-      message: "Two race conditions.",
-    },
-  ]);
-  assert.deepEqual(await client.send({ requestId: requested.requestId, message: "replacement" }, undefined), {
-    requestId: requested.requestId,
-    accepted: false,
-    duplicate: true,
-  });
-  await assert.rejects(() => client.wait(requested.requestId, 1, undefined), /unknown or expired/i);
-});
+      accepted: true,
+      duplicate: false,
+    });
+    assert.deepEqual(messages, [
+      {
+        kind: "response",
+        requestId: requested.requestId,
+        jobId: "job_1",
+        message: "Two race conditions.",
+      },
+    ]);
+    assert.deepEqual(await client.send({ requestId: requested.requestId, message: "replacement" }, undefined), {
+      requestId: requested.requestId,
+      accepted: false,
+      duplicate: true,
+    });
+    await assert.rejects(() => client.wait(requested.requestId, 1, undefined), /unknown or expired/i);
+  },
+);
 
 test.each(
   (["main", "child"] as const).flatMap((origin) =>
@@ -159,32 +193,37 @@ test("interrupts child waits for queued main requests without consuming the orig
   assert.equal(broker.interruptChildWaits("job_1"), 0);
 });
 
-test("enforces four combined outstanding requests and limits consumed replay", async () => {
-  const { broker, credentials } = await setup(() => undefined);
-  const client = createBrokerClient(credentials);
-  const requestIds: string[] = [];
-  for (let index = 0; index < 2; index++) {
-    requestIds.push((await client.send({ recipient: "main", message: `Child ${index}` }, undefined)).requestId);
-    requestIds.push(broker.createMainRequest("job_1", `Main ${index}`).requestId);
-  }
-  await assert.rejects(() => client.send({ recipient: "main", message: "Fifth" }, undefined), /at most 4 outstanding/i);
-  for (const requestId of requestIds.filter((_requestId, index) => index % 2 === 0)) {
-    broker.replyFromMain(requestId, "Response");
-    await client.wait(requestId, undefined, undefined);
-  }
-  for (const requestId of requestIds.filter((_requestId, index) => index % 2 === 1)) {
-    await client.send({ requestId, message: "Response" }, undefined);
-  }
-  const newer: string[] = [];
-  for (let index = 0; index < 5; index++) {
-    const sent = await client.send({ recipient: "main", message: `New ${index}` }, undefined);
-    newer.push(sent.requestId);
-    broker.replyFromMain(sent.requestId, `New response ${index}`);
-    await client.wait(sent.requestId, undefined, undefined);
-  }
-  await assert.rejects(() => client.wait(requestIds[0] ?? "missing", undefined, undefined), /unknown or expired/i);
-  assert.equal(await client.wait(newer.at(-1) ?? "missing", undefined, undefined), "New response 4");
-});
+test.each(transports)(
+  "%s: enforces four combined outstanding requests and limits consumed replay",
+  async (transport) => {
+    const { broker, client } = await setupTransport(transport, () => undefined);
+    const requestIds: string[] = [];
+    for (let index = 0; index < 2; index++) {
+      requestIds.push((await client.send({ recipient: "main", message: `Child ${index}` }, undefined)).requestId);
+      requestIds.push(broker.createMainRequest("job_1", `Main ${index}`).requestId);
+    }
+    await assert.rejects(
+      () => client.send({ recipient: "main", message: "Fifth" }, undefined),
+      /at most 4 outstanding/i,
+    );
+    for (const requestId of requestIds.filter((_requestId, index) => index % 2 === 0)) {
+      broker.replyFromMain(requestId, "Response");
+      await client.wait(requestId, undefined, undefined);
+    }
+    for (const requestId of requestIds.filter((_requestId, index) => index % 2 === 1)) {
+      await client.send({ requestId, message: "Response" }, undefined);
+    }
+    const newer: string[] = [];
+    for (let index = 0; index < 5; index++) {
+      const sent = await client.send({ recipient: "main", message: `New ${index}` }, undefined);
+      newer.push(sent.requestId);
+      broker.replyFromMain(sent.requestId, `New response ${index}`);
+      await client.wait(sent.requestId, undefined, undefined);
+    }
+    await assert.rejects(() => client.wait(requestIds[0] ?? "missing", undefined, undefined), /unknown or expired/i);
+    assert.equal(await client.wait(newer.at(-1) ?? "missing", undefined, undefined), "New response 4");
+  },
+);
 
 test("rejects cross-job responses, concurrent waits, wrong recipients, and revoked tokens", async () => {
   const { broker, credentials, observeNextFrame } = await setup(() => undefined);
@@ -216,12 +255,11 @@ test("rejects cross-job responses, concurrent waits, wrong recipients, and revok
   await assert.rejects(() => first.send({ recipient: "main", message: "stale" }, undefined), /unauthenticated/i);
 });
 
-test("rolls back child requests and responses when main delivery fails", async () => {
+test.each(transports)("%s: rolls back child requests and responses when main delivery fails", async (transport) => {
   let fail = true;
-  const { broker, credentials } = await setup(() => {
+  const { broker, client } = await setupTransport(transport, () => {
     if (fail) throw new Error("delivery unavailable");
   });
-  const client = createBrokerClient(credentials);
   await assert.rejects(
     () => client.send({ recipient: "main", message: "Question" }, undefined),
     /delivery unavailable/i,
@@ -352,9 +390,8 @@ test("rejects incomplete, malformed, unauthenticated, and oversized frames", asy
   assert.match(String((await raw(credentials, `${"x".repeat(MAX_FRAME_BYTES + 1)}\n`)).error), /size limit/i);
 });
 
-test("bounds message bytes and lines for intact protocol envelopes", async () => {
-  const { broker, credentials } = await setup(() => undefined);
-  const client = createBrokerClient(credentials);
+test.each(transports)("%s: bounds message bytes and lines for intact protocol envelopes", async (transport) => {
+  const { broker, client } = await setupTransport(transport, () => undefined);
   await assert.rejects(
     () => client.send({ recipient: "main", message: "x".repeat(MAX_MESSAGE_BYTES + 1) }, undefined),
     /48 KiB|49152/i,
@@ -364,12 +401,150 @@ test("bounds message bytes and lines for intact protocol envelopes", async () =>
     () => client.send({ recipient: "main", message: tooManyLines }, undefined),
     /at most 1992 lines/i,
   );
-  const sent = await client.send({ recipient: "main", message: "Question" }, undefined);
+  const maximum = "\n".repeat(MAX_MESSAGE_LINES - 1) + "x".repeat(MAX_MESSAGE_BYTES - MAX_MESSAGE_LINES + 1);
+  const sent = await client.send({ recipient: "main", message: maximum }, undefined);
   assert.throws(() => broker.replyFromMain(sent.requestId, tooManyLines), /at most 1992 lines/i);
   const mainRequest = broker.createMainRequest("job_1", "Question");
   await assert.rejects(
     () => client.send({ requestId: mainRequest.requestId, message: tooManyLines }, undefined),
     /at most 1992 lines/i,
+  );
+});
+
+test("a mismatched IPC contract cannot declare the child ready", async () => {
+  const broker = new MessageBroker({ onMessage: () => {} });
+  brokers.push(broker);
+  const server = await createMessagingServer(broker.registerIpcJob({ jobId: "one", generation: 1 }));
+  cleanup.push(server.close);
+  const [parent, child] = memoryLinkPair();
+  server.accept(parent);
+  const host = createHost({ onError: () => child.close() });
+  cleanup.push(() => host.close(BACKGROUND_CONTEXT));
+  host.connect(child, { principal: { kind: "main" } }, BACKGROUND_CONTEXT);
+  await host.load([], BACKGROUND_CONTEXT);
+  const wrong = remote("subagents.messaging", {
+    version: 2,
+    params: {},
+    hostAddress: () => hostKind("subagents")(),
+    methods: { ready: method() },
+  });
+  const startup = withAbortSignal(AbortSignal.timeout(100), BACKGROUND_CONTEXT);
+  await assert.rejects(async () => {
+    const ref = await host.get(wrong, {}, startup);
+    await ref.ready(startup);
+  });
+  assert.equal(server.ready, false);
+});
+
+test("IPC requires receipt before freeing a slot and retains the original response for retries", async () => {
+  const broker = new MessageBroker({ onMessage: () => {} });
+  brokers.push(broker);
+  const job = broker.registerIpcJob({ jobId: "one", generation: 1 });
+  const { client } = await ipcClient(job);
+  const { requestId } = await client.send({ recipient: "main", message: "A" }, undefined);
+  for (let i = 1; i < MAX_OUTSTANDING_REQUESTS; i++) broker.createMainRequest("one", "B");
+  broker.replyFromMain(requestId, "Original");
+  assert.equal(await job.wait(requestId), "Original");
+  assert.throws(() => broker.createMainRequest("one", "Full"), /outstanding/);
+  assert.equal(await client.wait(requestId, undefined, undefined), "Original");
+  broker.createMainRequest("one", "Free");
+  job.received(requestId);
+  assert.equal(await client.wait(requestId, undefined, undefined), "Original");
+});
+
+test("cancelling a wait stops a stalled receipt acknowledgement and preserves replay", async () => {
+  const broker = new MessageBroker({ onMessage: () => {} });
+  brokers.push(broker);
+  const job = broker.registerIpcJob({ jobId: "one", generation: 1 });
+  const { client, parent } = await ipcClient(job);
+  const { requestId } = await client.send({ recipient: "main", message: "Question" });
+  broker.replyFromMain(requestId, "Original");
+
+  const held = Promise.withResolvers<() => void>();
+  const receive = job.received;
+  const send = parent.send.bind(parent);
+  vi.spyOn(job, "received").mockImplementationOnce((id) => {
+    receive(id);
+    vi.spyOn(parent, "send").mockImplementationOnce((frame) => held.resolve(() => send(frame)));
+  });
+  const controller = new AbortController();
+  const pending = client.wait(requestId, undefined, controller.signal);
+  const release = await held.promise;
+  controller.abort(new Error("private reason"));
+  try {
+    await assert.rejects(pending, { name: "AbortError", message: "Subagent broker request was cancelled." });
+  } finally {
+    release();
+  }
+  assert.equal(await client.wait(requestId, undefined), "Original");
+});
+
+test("IPC limits a pending wait to its own call, link and session generation", async () => {
+  const broker = new MessageBroker({ onMessage: () => {} });
+  brokers.push(broker);
+  const job = broker.registerIpcJob({ jobId: "one", generation: 1 });
+  const { client, child } = await ipcClient(job);
+  const other = await ipcClient(broker.registerIpcJob({ jobId: "two", generation: 1 }));
+  const { requestId } = await client.send({ recipient: "main", message: "A" }, undefined);
+  const question = broker.createMainRequest("one", "B");
+  await assert.rejects(other.client.wait(requestId, 1, undefined), /unknown or expired/i);
+  await assert.rejects(other.client.send({ requestId: question.requestId, message: "C" }, undefined), /unauthorized/i);
+  await assert.rejects(client.wait(requestId, 1, undefined), /wait timed out/i);
+  const controller = new AbortController();
+  const wait = client.wait(requestId, undefined, controller.signal);
+  await assert.rejects(client.wait(requestId, 1, undefined), /already active/i);
+  controller.abort(new Error("private reason"));
+  await assert.rejects(wait, { name: "AbortError", message: "Subagent broker request was cancelled." });
+  const retry = client.wait(requestId, undefined, undefined);
+  await assert.rejects(client.wait(requestId, 1, undefined), /already active/i);
+  broker.markMainRequestQueued(question.requestId);
+  assert.equal(broker.interruptChildWaits("one"), 1);
+  await assert.rejects(retry, /original request remains active/i);
+  await client.send({ requestId: question.requestId, message: "C" }, undefined);
+  broker.replyFromMain(requestId, "Original");
+  assert.equal(await client.wait(requestId, undefined, undefined), "Original");
+  job.revoke();
+  const fresh = broker.registerIpcJob({ jobId: "one", generation: 2 });
+  await assert.rejects(client.send({ recipient: "main", message: "stale" }, undefined), /inactive/i);
+  child.close();
+  job.revoke();
+  const active = await ipcClient(fresh);
+  const pending = await active.client.send({ recipient: "main", message: "D" }, undefined);
+  const lost = active.client.wait(pending.requestId, undefined, undefined);
+  await assert.rejects(active.client.wait(pending.requestId, 1, undefined), /already active/i);
+  active.child.close();
+  await assert.rejects(lost);
+  assert.equal((await other.client.send({ recipient: "main", message: "still active" }, undefined)).accepted, true);
+});
+
+test("IPC leaves room for short calls with four waits on each of 32 jobs", async () => {
+  const broker = new MessageBroker({ onMessage: () => {} });
+  brokers.push(broker);
+  const jobs = await Promise.all(
+    Array.from({ length: MAX_ACTIVE_JOB_LIMIT }, async (_, i) => {
+      const jobId = String(i);
+      const { client } = await ipcClient(broker.registerIpcJob({ jobId, generation: 1 }));
+      const { requestId } = broker.createMainRequest(jobId, "initial");
+      const response = { requestId, message: "replay" };
+      await client.send(response, undefined);
+      const requests = await Promise.all(
+        Array.from({ length: MAX_OUTSTANDING_REQUESTS }, () =>
+          client.send({ recipient: "main", message: "pending" }, undefined),
+        ),
+      );
+      const waits = requests.map(({ requestId }) => ({
+        requestId,
+        result: client.wait(requestId, undefined, undefined),
+      }));
+      assert.equal((await client.send(response, undefined)).duplicate, true);
+      return waits;
+    }),
+  );
+  await Promise.all(
+    jobs.flat().map(async ({ requestId, result }) => {
+      broker.replyFromMain(requestId, requestId);
+      assert.equal(await result, requestId);
+    }),
   );
 });
 

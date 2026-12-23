@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Agent } from "@earendil-works/pi-agent-core";
+import { contentText } from "@earendil-works/pi-ai";
 import { type ExtensionCommandContext, truncateHead } from "@earendil-works/pi-coding-agent";
 import type { SettingsDraft } from "./settings-draft.js";
 
@@ -51,13 +52,7 @@ export function createSettingsAgent(ctx: ExtensionCommandContext, draft: Setting
     sessionId: randomUUID(),
     toolExecution: "sequential",
     afterToolCall: async ({ result }) => {
-      const output = truncateHead(
-        result.content
-          .filter((part) => part.type === "text")
-          .map((part) => part.text)
-          .join("\n"),
-        { maxBytes: 48 * 1024, maxLines: 1900 },
-      );
+      const output = truncateHead(contentText(result.content), { maxBytes: 48 * 1024, maxLines: 1900 });
       return {
         content: [
           {

@@ -1,7 +1,10 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import net, { type AddressInfo, type Server, type Socket } from "node:net";
+import { truncateText } from "./bounded-text.js";
 import { MAX_ACTIVE_JOB_LIMIT } from "./job-limits.js";
+import { MAX_TIMEOUT_MS } from "./timeout.js";
 import type { BrokerCredentials } from "./types.js";
+import { hasControlCharacter, isRecord } from "./validation.js";
 
 export const BROKER_HOST = "127.0.0.1" as const;
 export const MAX_MESSAGE_BYTES = 48 * 1024;
@@ -10,10 +13,10 @@ export const MAX_FRAME_BYTES = 384 * 1024;
 export const MAX_ERROR_BYTES = 8 * 1024;
 export const MAX_OUTSTANDING_REQUESTS = 4;
 export const MAX_IDENTIFIER_LENGTH = 128;
+export const BROKER_CALL_TIMEOUT_MS = 5_000;
 
 const MAX_CONNECTIONS = MAX_ACTIVE_JOB_LIMIT * (MAX_OUTSTANDING_REQUESTS + 1);
 const REQUEST_FRAME_TIMEOUT_MS = 2_000;
-const MAX_TIMEOUT_MS = 2_147_483_647;
 const MAX_RETAINED_CONSUMED_REQUESTS = 4;
 const CHILD_WAIT_INTERRUPTED_ERROR =
   "Subagent wait was interrupted by an incoming main-agent request. The original request remains active.";
@@ -43,11 +46,24 @@ export interface MessageBrokerOptions {
 interface JobRecord {
   jobId: string;
   generation: number;
+  token?: string;
+}
+
+type SendParams = { message: string; recipient?: string; requestId?: string };
+
+export interface IpcJob {
+  jobId: string;
+  generation: number;
+  send(params: SendParams): BrokerSendAcknowledgement;
+  wait(requestId: string, timeoutMs?: number, signal?: AbortSignal): Promise<string>;
+  received(requestId: string): void;
+  revoke(): void;
 }
 
 interface RequestWaiter {
-  socket: Socket;
-  timer?: NodeJS.Timeout;
+  resolve(response: string): void;
+  reject(error: Error): void;
+  cleanup(): void;
 }
 
 interface RequestRecord {
@@ -71,7 +87,6 @@ type BrokerRequest =
     }
   | { type: "wait"; token: string; requestId: string; timeoutMs?: number };
 
-/** Session-scoped authenticated loopback transport for bidirectional requests and responses. */
 export class MessageBroker {
   private server?: Server;
   private starting?: Promise<void>;
@@ -80,7 +95,7 @@ export class MessageBroker {
   private generation = 0;
   private readonly sockets = new Set<Socket>();
   private readonly jobsByToken = new Map<string, JobRecord>();
-  private readonly tokenByJob = new Map<string, string>();
+  private readonly jobs = new Map<string, JobRecord>();
   private readonly requests = new Map<string, RequestRecord>();
   private readonly inboundMessageListeners = new Set<() => void>();
   private pendingInboundResponse = false;
@@ -150,26 +165,47 @@ export class MessageBroker {
     );
   }
 
+  private addJob(input: { jobId: string; generation: number }): JobRecord {
+    if (this.jobs.has(input.jobId)) throw new Error(`Subagent messaging credentials already exist for ${input.jobId}.`);
+    const record = { ...input };
+    this.jobs.set(record.jobId, record);
+    return record;
+  }
+
   issueCredentials(input: { jobId: string; generation: number }): BrokerCredentials {
     this.assertReady();
-    if (this.tokenByJob.has(input.jobId)) {
-      throw new Error(`Subagent messaging credentials already exist for ${input.jobId}.`);
-    }
+    const record = this.addJob(input);
     const token = randomBytes(32).toString("hex");
-    const record: JobRecord = { ...input };
+    record.token = token;
     this.jobsByToken.set(token, record);
-    this.tokenByJob.set(input.jobId, token);
     return { host: BROKER_HOST, port: this.address?.port ?? 0, token };
   }
 
+  registerIpcJob(input: { jobId: string; generation: number }): IpcJob {
+    const record = this.addJob(input);
+    const active = () => {
+      if (this.jobs.get(record.jobId) !== record) throw new Error("Unknown or inactive subagent job.");
+      return record;
+    };
+    return {
+      ...input,
+      send: (params) => this.handleSend(active(), params),
+      wait: async (requestId, timeoutMs, signal) =>
+        this.handleWait(this.childRequest(active(), requestId), timeoutMs, signal),
+      received: (requestId) => this.markConsumed(this.childRequest(active(), requestId)),
+      revoke: () => {
+        if (this.jobs.get(record.jobId) === record) this.revokeJob(record.jobId);
+      },
+    };
+  }
+
   createMainRequest(jobId: string, message: string): BrokerSendAcknowledgement {
-    this.assertReady();
-    const job = this.requireJob(jobId);
+    const job = this.jobs.get(jobId);
+    if (!job) throw new Error("Unknown or inactive subagent job.");
     return this.createRequest(job, "main", message);
   }
 
   replyFromMain(requestId: string, message: string): BrokerSendAcknowledgement {
-    this.assertReady();
     return this.acceptResponse("main", undefined, requestId, message);
   }
 
@@ -182,14 +218,12 @@ export class MessageBroker {
   }
 
   revokeJob(jobId: string, reason = "Subagent job is no longer active."): void {
-    const token = this.tokenByJob.get(jobId);
-    if (token) {
-      this.tokenByJob.delete(jobId);
-      this.jobsByToken.delete(token);
-    }
+    const token = this.jobs.get(jobId)?.token;
+    this.jobs.delete(jobId);
+    if (token) this.jobsByToken.delete(token);
     for (const request of [...this.requests.values()]) {
       if (request.jobId !== jobId) continue;
-      if (request.waiter) this.respondError(request.waiter.socket, reason);
+      request.waiter?.reject(new Error(reason));
       this.clearWaiter(request);
       this.requests.delete(request.requestId);
     }
@@ -218,9 +252,8 @@ export class MessageBroker {
     let interrupted = 0;
     for (const request of this.requests.values()) {
       if (request.jobId !== jobId || request.origin !== "child" || !request.waiter) continue;
-      const socket = request.waiter.socket;
+      request.waiter.reject(new Error(CHILD_WAIT_INTERRUPTED_ERROR));
       this.clearWaiter(request);
-      this.respondError(socket, CHILD_WAIT_INTERRUPTED_ERROR);
       interrupted++;
     }
     return interrupted;
@@ -235,10 +268,10 @@ export class MessageBroker {
   async shutdown(): Promise<void> {
     ++this.generation;
     const starting = this.starting;
-    if (starting) await starting.catch(() => undefined);
-    for (const jobId of [...this.tokenByJob.keys()]) {
+    for (const jobId of this.jobs.keys()) {
       this.revokeJob(jobId, "Subagent session shut down.");
     }
+    if (starting) await starting.catch(() => undefined);
     this.requests.clear();
     this.inboundMessageListeners.clear();
     this.pendingInboundResponse = false;
@@ -250,13 +283,6 @@ export class MessageBroker {
     this.failure = undefined;
     if (!server?.listening) return;
     await new Promise<void>((resolve) => server.close(() => resolve()));
-  }
-
-  private requireJob(jobId: string): JobRecord {
-    const token = this.tokenByJob.get(jobId);
-    const job = token ? this.jobsByToken.get(token) : undefined;
-    if (!job) throw new Error("Unknown or inactive subagent job.");
-    return job;
   }
 
   private hasQueuedRequestForChild(jobId: string): boolean {
@@ -334,9 +360,8 @@ export class MessageBroker {
         throw error;
       }
     } else if (request.waiter) {
-      const socket = request.waiter.socket;
+      request.waiter.resolve(message);
       this.clearWaiter(request);
-      this.respond(socket, { ok: true, response: message }, () => this.markConsumed(request));
     }
     return { requestId, accepted: true, duplicate: false };
   }
@@ -373,9 +398,6 @@ export class MessageBroker {
     const cleanup = () => {
       clearTimeout(frameTimer);
       this.sockets.delete(socket);
-      for (const request of this.requests.values()) {
-        if (request.waiter?.socket === socket) this.clearWaiter(request);
-      }
     };
     socket.on("data", (chunk: Buffer) => {
       if (handled) return;
@@ -422,11 +444,17 @@ export class MessageBroker {
     }
     try {
       if (request.type === "send") {
-        this.handleSend(socket, job, request);
+        this.respond(socket, { ok: true, ...this.handleSend(job, request) });
         return;
       }
       if (request.type === "wait") {
-        this.handleWait(socket, job, request);
+        const controller = new AbortController();
+        socket.once("close", () => controller.abort());
+        const record = this.childRequest(job, request.requestId);
+        void this.handleWait(record, request.timeoutMs, controller.signal).then(
+          (response) => this.respond(socket, { ok: true, response }, () => this.markConsumed(record)),
+          (error) => this.respondError(socket, error instanceof Error ? error.message : String(error)),
+        );
         return;
       }
       throw new Error("Unsupported subagent broker request.");
@@ -435,7 +463,7 @@ export class MessageBroker {
     }
   }
 
-  private handleSend(socket: Socket, job: JobRecord, request: Extract<BrokerRequest, { type: "send" }>): void {
+  private handleSend(job: JobRecord, request: SendParams): BrokerSendAcknowledgement {
     if (typeof request.message !== "string") {
       throw new Error("subagent_send requires a message string.");
     }
@@ -444,51 +472,48 @@ export class MessageBroker {
     if (hasRecipient === hasRequestId) {
       throw new Error("subagent_send requires exactly one of recipient or requestId.");
     }
-    const acknowledgement = hasRecipient
-      ? request.recipient === "main"
-        ? this.createRequest(job, "child", request.message)
-        : (() => {
-            throw new Error('A subagent may send new requests only to recipient "main".');
-          })()
-      : this.acceptResponse("child", job, request.requestId ?? "", request.message);
-    this.respond(socket, { ok: true, ...acknowledgement });
+    if (!hasRecipient) return this.acceptResponse("child", job, request.requestId ?? "", request.message);
+    if (request.recipient !== "main") throw new Error('A subagent may send new requests only to recipient "main".');
+    return this.createRequest(job, "child", request.message);
   }
 
-  private handleWait(socket: Socket, job: JobRecord, request: Extract<BrokerRequest, { type: "wait" }>): void {
-    if (typeof request.requestId !== "string") {
-      throw new Error("Subagent wait requires a request ID.");
-    }
-    validateRequestId(request.requestId);
-    if (request.timeoutMs !== undefined) validateTimeout(request.timeoutMs);
-    const record = this.requests.get(request.requestId);
+  private childRequest(job: JobRecord, requestId: string): RequestRecord {
+    if (typeof requestId !== "string") throw new Error("Subagent wait requires a request ID.");
+    validateRequestId(requestId);
+    const record = this.requests.get(requestId);
     if (record?.origin !== "child" || record.jobId !== job.jobId || record.generation !== job.generation) {
       throw new Error("Unknown or expired subagent request.");
     }
-    if (record.consumedAt !== undefined && record.response !== undefined) {
-      this.respond(socket, { ok: true, response: record.response });
-      return;
-    }
-    if (record.response !== undefined) {
-      this.respond(socket, { ok: true, response: record.response }, () => this.markConsumed(record));
-      return;
-    }
-    if (this.hasQueuedRequestForChild(job.jobId)) {
-      this.respondError(socket, CHILD_WAIT_INTERRUPTED_ERROR);
-      return;
-    }
-    if (record.waiter) {
-      throw new Error(`A wait is already active for subagent request ${request.requestId}.`);
-    }
-    const waiter: RequestWaiter = { socket };
-    record.waiter = waiter;
-    if (request.timeoutMs !== undefined) {
-      waiter.timer = setTimeout(() => {
-        if (record.waiter !== waiter) return;
+    return record;
+  }
+
+  private async handleWait(record: RequestRecord, timeoutMs?: number, signal?: AbortSignal): Promise<string> {
+    signal?.throwIfAborted();
+    if (timeoutMs !== undefined) validateTimeout(timeoutMs);
+    if (record.response !== undefined) return record.response;
+    if (this.hasQueuedRequestForChild(record.jobId)) throw new Error(CHILD_WAIT_INTERRUPTED_ERROR);
+    if (record.waiter) throw new Error(`A wait is already active for subagent request ${record.requestId}.`);
+    return new Promise<string>((resolve, reject) => {
+      const stop = (error: Error) => {
         this.clearWaiter(record);
-        this.respondError(socket, "Subagent response wait timed out.");
-      }, request.timeoutMs);
-      waiter.timer.unref();
-    }
+        reject(error);
+      };
+      const onAbort = () => stop(new Error("Subagent response wait cancelled."));
+      const timer =
+        timeoutMs === undefined
+          ? undefined
+          : setTimeout(() => stop(new Error("Subagent response wait timed out.")), timeoutMs);
+      timer?.unref();
+      signal?.addEventListener("abort", onAbort, { once: true });
+      record.waiter = {
+        resolve,
+        reject,
+        cleanup: () => {
+          clearTimeout(timer);
+          signal?.removeEventListener("abort", onAbort);
+        },
+      };
+    });
   }
 
   private markConsumed(request: RequestRecord): void {
@@ -503,7 +528,7 @@ export class MessageBroker {
   }
 
   private clearWaiter(request: RequestRecord): void {
-    if (request.waiter?.timer) clearTimeout(request.waiter.timer);
+    request.waiter?.cleanup();
     request.waiter = undefined;
   }
 
@@ -522,8 +547,8 @@ export class MessageBroker {
 
   private fail(error: Error): void {
     this.failure = truncateError(error.message);
-    for (const jobId of [...this.tokenByJob.keys()]) {
-      this.revokeJob(jobId, "Subagent message broker failed.");
+    for (const job of this.jobsByToken.values()) {
+      this.revokeJob(job.jobId, "Subagent message broker failed.");
     }
     for (const socket of this.sockets) socket.destroy();
     this.sockets.clear();
@@ -539,13 +564,7 @@ export function optionalIdentifier(value: unknown, field: string): string | unde
 export function requiredIdentifier(value: unknown, field: string): string {
   if (typeof value !== "string" || !value.trim()) throw new Error(`Subagent ${field} is required.`);
   const identifier = value.trim();
-  if (
-    identifier.length > MAX_IDENTIFIER_LENGTH ||
-    [...identifier].some((character) => {
-      const codePoint = character.codePointAt(0) ?? 0;
-      return codePoint <= 0x1f || (codePoint >= 0x7f && codePoint <= 0x9f);
-    })
-  ) {
+  if (identifier.length > MAX_IDENTIFIER_LENGTH || hasControlCharacter(identifier)) {
     throw new Error(`Subagent ${field} is invalid.`);
   }
   return identifier;
@@ -595,16 +614,7 @@ function lineCount(value: string): number {
 }
 
 function truncateError(error: string): string {
-  const bytes = Buffer.from(error, "utf8");
-  if (bytes.length <= MAX_ERROR_BYTES) return error;
-  return `${bytes
-    .subarray(0, Math.max(0, MAX_ERROR_BYTES - 18))
-    .toString("utf8")
-    .replace(/�+$/gu, "")}\n… [truncated]`;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+  return truncateText(error, MAX_ERROR_BYTES).text;
 }
 
 function isLoopbackAddress(address: AddressInfo | string | null): address is AddressInfo {

@@ -2,11 +2,7 @@
 
 ## Status
 
-This document records an unverified implementation idea for later evaluation.
-
-The current loopback TCP broker with private inherited-pipe credential bootstrap remains the implemented and authoritative transport.
-
-Do not treat this document as an approved migration plan or compatibility guarantee.
+This is the original proposal, not the current specification. The implementation uses Chord IPC for the standard Node.js launcher and retains authenticated TCP for other launchers. See [Transport selection](./messaging.md#transport-selection) for the supported behavior. The alternatives and criteria below are historical.
 
 ## Motivation
 

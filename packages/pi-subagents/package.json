@@ -54,6 +54,8 @@
     "directory": "packages/pi-subagents"
   },
   "dependencies": {
+    "@earendil-works/chord": "1.10.0",
+    "@earendil-works/pi-mcp": "1.10.0",
     "@narumitw/pi-tui-kit": "^0.80.0",
     "ignore": "^7.0.18"
   }

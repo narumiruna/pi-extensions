@@ -44,7 +44,7 @@ export interface ChildControl {
   send(message: string, signal?: AbortSignal): Promise<void>;
 }
 
-export interface ChildRequest {
+export interface ChildRequest<Communication = BrokerCredentials> {
   piExecutablePath?: string;
   task: string;
   tools: string[];
@@ -58,7 +58,7 @@ export interface ChildRequest {
   cwd: string;
   timeout?: number;
   projectTrusted: boolean;
-  communication: BrokerCredentials;
+  communication: Communication;
   signal: AbortSignal;
   onControl?: (control: ChildControl) => void;
 }

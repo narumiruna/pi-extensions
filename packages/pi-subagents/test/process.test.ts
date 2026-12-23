@@ -1,15 +1,26 @@
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { Socket } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, test, vi } from "vitest";
 import { toolSourceId } from "../src/attachment-utils.js";
+import { MessageBroker } from "../src/message-broker.js";
 import {
   assertChildCommandCapacity,
   buildPiArgs,
+  canUseIpc,
   childCommunicationBridgePath,
   childReadinessProbePath,
   resolveTimeoutMs,
@@ -44,6 +55,21 @@ afterEach(() => {
   rmSync(directory, { recursive: true, force: true });
   vi.useRealTimers();
   vi.restoreAllMocks();
+});
+
+test("only an unbundled Node launch without an explicit executable selects IPC", () => {
+  process.execPath = path.join(directory, "node-custom");
+  assert.equal(canUseIpc(), false);
+  for (const name of ["node", "NODE.EXE"]) {
+    process.execPath = path.join(directory, name);
+    assert.equal(canUseIpc(), true);
+  }
+  assert.equal(canUseIpc(process.execPath), false);
+  process.versions.bun = "1.3.0";
+  assert.equal(canUseIpc(), false);
+  delete process.versions.bun;
+  process.execPath = path.join(directory, "pi");
+  assert.equal(canUseIpc(), false);
 });
 
 test("buildPiArgs isolates the RPC child and preserves selected communication tools", () => {
@@ -208,6 +234,28 @@ async function handle(command) {
   assert.equal(result.result, "bundled Pi child completed");
 });
 
+test.each(["disconnect", "missing"] as const)(
+  "IPC %s during startup fails without prompting or relaunching",
+  async (mode) => {
+    const marker = path.join(directory, "starts");
+    installFakePi(
+      `
+fs.appendFileSync(${JSON.stringify(marker)}, String(process.connected) + ":" + brokerCredentials);
+${mode === "disconnect" ? "process.disconnect();" : ""}
+async function handle() {fs.appendFileSync(${JSON.stringify(marker)},"prompt");}
+`,
+      { readiness: mode === "disconnect" ? "manual" : "success" },
+    );
+    const broker = new MessageBroker({ onMessage: () => {} });
+    const communication = broker.registerIpcJob({ jobId: "one", generation: 1 });
+    const result = await runChild({ ...childRequest(), communication });
+    assert.equal(result.state, "failed");
+    assert.match(result.error ?? "", /IPC channel closed|IPC messaging is not ready/);
+    assert.equal(readFileSync(marker, "utf8"), "true:ipc");
+    assert.throws(() => broker.createMainRequest("one", "stale"), /inactive/);
+  },
+);
+
 test("runChild classifies completed and partial RPC output", async () => {
   installFakePi(`
 async function handle(command) {
@@ -239,7 +287,10 @@ async function handle(command) {
   respond(command);
   if (command.message.includes("length")) event(message("cut-off evidence", "length"));
   else if (command.message.includes("nonterminal")) event(message("intermediate evidence", "toolUse"));
-  else process.stdout.write("{malformed\\n");
+  else {
+    event({type:"message_end",message:{role:"assistant",content:"not an array",stopReason:"stop"}});
+    process.stdout.write("{malformed\\n");
+  }
   event({ type: "agent_settled" });
 }
 `);

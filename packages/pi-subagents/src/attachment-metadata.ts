@@ -1,3 +1,5 @@
+import { hasControlCharacter } from "./validation.js";
+
 export const MAX_ATTACHED_SKILLS = 16;
 export const MAX_ATTACHED_EXTENSIONS = 16;
 export const MAX_SELECTED_TOOLS = 64;
@@ -13,11 +15,4 @@ export function resolveToolName(value: unknown, kind: "work" | "extension"): str
     );
   }
   return name;
-}
-
-export function hasControlCharacter(value: string): boolean {
-  return [...value].some((character) => {
-    const codePoint = character.codePointAt(0) ?? 0;
-    return codePoint <= 0x1f || (codePoint >= 0x7f && codePoint <= 0x9f);
-  });
 }

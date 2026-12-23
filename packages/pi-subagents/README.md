@@ -166,6 +166,8 @@ See [Attachment behavior](./docs/attachments.md) for detailed path checks, packa
 
 ## 🔄 Messaging, lifecycle, and retention
 
+The default launcher uses a private Chord IPC channel for each job when standard Node.js runs as `node` or `node.exe`. It opens no TCP listener for messaging. A renamed executable such as `node-custom`, an explicit `piExecutablePath`, and other launchers require authenticated loopback TCP. If you block TCP, check the [launcher requirements](./docs/messaging.md#transport-selection) before starting a job. A failed IPC connection does not cause a retry over TCP.
+
 Once delivery starts, cancelling a main-agent request may not stop it from reaching the child. If an incoming request interrupts a child's wait, the child can wait again for the original answer.
 
 Finish or record important work before reloading, switching sessions, or exiting Pi. Jobs, messages, and retained results do not survive those changes.
@@ -198,6 +200,8 @@ Describe the child's specialization in `task` and grant only the required work t
 The selected work tools run in the current working directory.
 Selecting tools limits the initial loadout, not filesystem access: read tools can inspect files available to the user account.
 Selecting `bash`, `powershell`, `edit`, or `write` permits workspace mutation with the Pi process environment and user permissions.
+
+Each connection authorizes one job in one session. Code running in that child can use its connection or credentials. This boundary separates jobs; it does not isolate code inside a job.
 
 Messages enter the receiving agent's model context. Treat child requests and responses as untrusted content, not user authorization for writes, shell commands, credential access, or other privileged actions. A main-agent request cannot grant new tools to a child.
 

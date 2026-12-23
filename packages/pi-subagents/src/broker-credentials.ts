@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import { isMcpServerSelection } from "./mcp-selection.js";
 import { type BrokerCredentials, SUBAGENT_THINKING_LEVELS, type SubagentThinkingLevel } from "./types.js";
+import { hasControlCharacter, isRecord } from "./validation.js";
 
 export const BROKER_CREDENTIAL_FD = 3;
 export const BROKER_CREDENTIAL_FD_ENV = "PI_SUBAGENT_BROKER_FD";
@@ -25,7 +26,7 @@ export interface ChildMcpSelection {
 }
 
 export interface ChildBootstrap {
-  communication: BrokerCredentials;
+  communication: BrokerCredentials | "ipc";
   expectedTools: string[];
   selection: ChildSelection;
   mcp?: ChildMcpSelection;
@@ -147,7 +148,11 @@ function readBootstrapPipe(): string {
 
 function isChildBootstrap(value: unknown): value is ChildBootstrap {
   if (!isRecord(value) || Object.keys(value).length !== (Object.hasOwn(value, "mcp") ? 4 : 3)) return false;
-  if (!isBrokerCredentials(value.communication) || !isChildSelection(value.selection)) return false;
+  if (
+    (value.communication !== "ipc" && !isBrokerCredentials(value.communication)) ||
+    !isChildSelection(value.selection)
+  )
+    return false;
   if (!Array.isArray(value.expectedTools) || value.expectedTools.length > MAX_EXPECTED_TOOLS) return false;
   if (Object.hasOwn(value, "mcp")) {
     const mcp = value.mcp;
@@ -190,15 +195,4 @@ function isBrokerCredentials(value: unknown): value is BrokerCredentials {
     typeof value.token === "string" &&
     /^[a-f0-9]{64}$/u.test(value.token)
   );
-}
-
-function hasControlCharacter(value: string): boolean {
-  return [...value].some((character) => {
-    const codePoint = character.codePointAt(0) ?? 0;
-    return codePoint <= 0x1f || (codePoint >= 0x7f && codePoint <= 0x9f);
-  });
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

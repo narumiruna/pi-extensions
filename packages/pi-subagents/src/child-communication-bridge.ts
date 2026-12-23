@@ -1,18 +1,38 @@
 import net from "node:net";
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { captureChildBootstrap } from "./broker-credentials.js";
+import { abortError } from "./cancellation.js";
 import { type ChildCommunicationClient, createChildCommunicationExtension } from "./child-communication-tools.js";
-import { MAX_FRAME_BYTES, MAX_IDENTIFIER_LENGTH } from "./message-broker.js";
+import { BROKER_CALL_TIMEOUT_MS, MAX_FRAME_BYTES, MAX_IDENTIFIER_LENGTH } from "./message-broker.js";
 import type { BrokerCredentials } from "./types.js";
+import { isRecord } from "./validation.js";
 
 const CONNECT_TIMEOUT_MS = 2_000;
-const SEND_RESPONSE_TIMEOUT_MS = 5_000;
 
 const captured = captureChildBootstrap();
 
-const childCommunicationBridge: ExtensionFactory = captured
-  ? createChildCommunicationExtension(createBrokerClient(captured.communication))
-  : () => undefined;
+const childCommunicationBridge: ExtensionFactory = (pi) => {
+  if (!captured) return;
+  if (captured.communication !== "ipc")
+    return createChildCommunicationExtension(createBrokerClient(captured.communication))(pi);
+  let connection: Awaited<ReturnType<typeof import("./chord-messaging.js").connectMessaging>> | undefined;
+  pi.on("resources_discover", async (_event, ctx) => {
+    if (connection) return;
+    const { childLink, connectMessaging } = await import("./chord-messaging.js");
+    connection = await connectMessaging(childLink(), ctx.signal);
+  });
+  pi.on("session_shutdown", async () => {
+    await connection?.close();
+  });
+  function active() {
+    if (!connection) throw new Error("Subagent messaging is unavailable.");
+    return connection;
+  }
+  return createChildCommunicationExtension({
+    send: (args, signal) => active().send(args, signal),
+    wait: (requestId, timeoutMs, signal) => active().wait(requestId, timeoutMs, signal),
+  })(pi);
+};
 
 export default childCommunicationBridge;
 
@@ -23,7 +43,7 @@ export function createBrokerClient(credentials: BrokerCredentials): ChildCommuni
         credentials,
         { type: "send", token: credentials.token, ...params },
         signal,
-        SEND_RESPONSE_TIMEOUT_MS,
+        BROKER_CALL_TIMEOUT_MS,
       );
       if (response.ok !== true) throw brokerError(response);
       if (
@@ -132,14 +152,4 @@ function requestBroker(
 
 function brokerError(response: Record<string, unknown>): Error {
   return new Error(typeof response.error === "string" ? response.error : "Subagent broker rejected the request.");
-}
-
-function abortError(message: string): Error {
-  const error = new Error(message);
-  error.name = "AbortError";
-  return error;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
