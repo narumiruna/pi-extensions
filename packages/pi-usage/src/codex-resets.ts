@@ -1,5 +1,6 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { readStoredCredential } from "@earendil-works/pi-coding-agent";
+import { asObject } from "./as-object.js";
 import { fingerprintResolvedAuth, sanitizeDisplayText } from "./core.js";
 import { fallbackOAuthCredentialCandidates, type OAuthCredentialCandidateReader } from "./oauth-credential-source.js";
 import { AUTH_FINGERPRINT_SALT, adapterForProvider, fetchProviderJson, resolveUsageAuth } from "./query.js";
@@ -298,11 +299,6 @@ function normalizeResetOption(credit: Record<string, unknown>): CodexResetOption
 
 function isCodexResetOutcomeCode(value: unknown): value is CodexResetOutcomeCode {
   return value === "reset" || value === "nothing_to_reset" || value === "no_credit" || value === "already_redeemed";
-}
-
-function asObject(value: unknown): Record<string, unknown> | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
-  return value as Record<string, unknown>;
 }
 
 function asNonemptyString(value: unknown): string | undefined {

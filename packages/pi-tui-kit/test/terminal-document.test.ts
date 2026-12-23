@@ -9,6 +9,13 @@ test("sanitizes multiline terminal documents without losing line feeds or tabs",
   assert.equal(sanitizeTerminalDocument("left\u202eright\u2066end"), "leftrightend");
 });
 
+test("preserves document whitespace around interrupted control sequences", () => {
+  const input =
+    "🙂\u202eA\r\nB\tC\u0000D\u0085E\u2028F\u2029G" +
+    "\u001b[31\u009dtitle\u0007H\u001bPdata\u0007hidden\u009cI\u009b0mJ\u001b]unfinished";
+  assert.equal(sanitizeTerminalDocument(input), "🙂A\nB\tC D E\u2028F\u2029GHIJ");
+});
+
 test("removes complete and unterminated terminal sequences", () => {
   assert.equal(sanitizeTerminalDocument("a\u001b[31mred\u001b[0mz"), "aredz");
   assert.equal(sanitizeTerminalDocument("a\u001b]8;;https://example.test\u0007link"), "alink");

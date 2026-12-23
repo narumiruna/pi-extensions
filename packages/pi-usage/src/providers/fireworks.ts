@@ -1,3 +1,4 @@
+import { asObject } from "../as-object.js";
 import { sanitizeDisplayText } from "../core.js";
 import type {
   FireworksAccountsPayload,
@@ -283,9 +284,4 @@ function remainingTimeout(timeoutMs: number, startedAt: number, description: str
   const remaining = timeoutMs - (Date.now() - startedAt);
   if (remaining <= 0) throw new Error(`Timed out while ${description}.`);
   return remaining;
-}
-
-function asObject(value: unknown): Record<string, unknown> | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
-  return value as Record<string, unknown>;
 }

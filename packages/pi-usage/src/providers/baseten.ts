@@ -1,3 +1,4 @@
+import { asObject } from "../as-object.js";
 import type { BasetenBillingUsagePayload, UsageMetric, UsageReport } from "../types.js";
 
 const DECIMAL_AMOUNT = /^(?:0|[1-9]\d*)(?:\.\d+)?$/u;
@@ -43,9 +44,4 @@ function decimalAmount(value: unknown, label: string): string {
     throw new Error(`Baseten ${label.toLowerCase()} was not a valid nonnegative amount.`);
   }
   return normalized;
-}
-
-function asObject(value: unknown): Record<string, unknown> | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
-  return value as Record<string, unknown>;
 }

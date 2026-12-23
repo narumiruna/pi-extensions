@@ -1,3 +1,4 @@
+import { asObject } from "../as-object.js";
 import { sanitizeDisplayText } from "../core.js";
 import type { OpenRouterKeyPayload, UsageBucket, UsageMetric, UsageReport } from "../types.js";
 
@@ -52,11 +53,6 @@ function addUsageMetric(metrics: UsageMetric[], id: string, label: string, value
   const amount = typeof value === "number" ? asNonnegativeNumber(value) : undefined;
   if (amount === undefined) return;
   metrics.push({ id, label, value: amount, unit: "usd" });
-}
-
-function asObject(value: unknown): Record<string, unknown> | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
-  return value as Record<string, unknown>;
 }
 
 function asString(value: unknown): string | undefined {

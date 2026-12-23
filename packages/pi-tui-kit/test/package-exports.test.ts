@@ -21,7 +21,7 @@ test("passive widget entry keeps its eager graph limited to display helpers and 
     Object.keys(result.metafile.inputs)
       .map((input) => path.basename(input))
       .sort(),
-    ["editor-status-widget.js", "horizontal-rule.js", "terminal-text.js"],
+    ["editor-status-widget.js", "horizontal-rule.js", "terminal-sequences.js", "terminal-text.js"],
   );
   const external = Object.values(result.metafile.outputs).flatMap((output) => output.imports);
   assert.ok(external.length > 0);
