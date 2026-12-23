@@ -27,13 +27,7 @@ for (const [entry, name] of helpers) {
         .map((input) => path.basename(input))
         .sort(),
       entry === "editor-status-publisher"
-        ? [
-            "editor-status-publisher.js",
-            "editor-status-widget.js",
-            "horizontal-rule.js",
-            "terminal-sequences.js",
-            "terminal-text.js",
-          ]
+        ? ["editor-status-publisher.js", "editor-status-widget.js", "horizontal-rule.js", "terminal-text.js"]
         : [`${entry}.js`],
     );
     const imports = Object.values(result.metafile.outputs).flatMap((output) => output.imports);

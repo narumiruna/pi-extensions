@@ -49,7 +49,7 @@ async function validateRuntime(packageRoot, staging, metadata) {
 }
 
 // Git installs need runtime JavaScript only; the package build still owns declarations and prepack.
-export async function prepareWorkspaceRuntime(packageRoot, { renamePath = rename } = {}) {
+export async function prepareWorkspaceRuntime(packageRoot, { renamePath = rename, finalize } = {}) {
   packageRoot = await realpath(packageRoot);
   const output = join(packageRoot, "dist");
   await outputExists(output);
@@ -73,6 +73,7 @@ export async function prepareWorkspaceRuntime(packageRoot, { renamePath = rename
       metafile: true,
       logLevel: "silent",
     });
+    await finalize?.(packageRoot, staging, sources);
     await validateRuntime(packageRoot, staging, result.metafile);
     // Same-filesystem rename publication; simultaneous writers and crash recovery are not supported.
     const backup = join(packageRoot, `.workspace-runtime-backup-${randomUUID()}`);
