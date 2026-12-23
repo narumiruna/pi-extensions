@@ -247,6 +247,26 @@ it("returns the completed record and requested model image beyond 64 local previ
   expect(component.render(82).join("")).toContain("preview limit");
 });
 
+it("renders only text in the fallback and sanitizes separators after joining", () => {
+  const { renderResult } = getTool("illustrate_svg");
+  assert.ok(renderResult);
+  const component = renderResult(
+    {
+      content: [
+        { type: "text", text: "A" },
+        { type: "image", data: png, mimeType: "image/png" },
+        { type: "text", text: "" },
+        { type: "text", text: "\u001b[31mB" },
+      ],
+      details: undefined,
+    },
+    { expanded: false, isPartial: false },
+    ctx.ui.theme,
+    { toolCallId: "fallback", showImages: false } as Parameters<typeof renderResult>[3],
+  );
+  expect(component.render(32)[0]?.trimEnd()).toBe("A  B");
+});
+
 it("makes the model opt-in explicit and preserves text-only stored content", async () => {
   await getHandler("session_start")({}, ctx);
   const ordinary = (await run()) as { content: { type: string }[]; details: { modelImage?: unknown } };

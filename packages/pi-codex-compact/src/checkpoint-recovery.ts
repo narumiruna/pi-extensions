@@ -1,5 +1,10 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import { type AssistantMessage, type AssistantMessageEventStream, normalizeContext } from "@earendil-works/pi-ai";
+import {
+  type AssistantMessage,
+  type AssistantMessageEventStream,
+  contentText,
+  normalizeContext,
+} from "@earendil-works/pi-ai";
 import type { SessionBeforeCompactEvent } from "@earendil-works/pi-coding-agent";
 import { expandRemoteCompactionPayload, MAX_COMPACTION_ITEM_BYTES, MAX_SSE_BYTES } from "./protocol.js";
 import {
@@ -199,7 +204,7 @@ export async function summarizeCheckpoint(
       }
       if (!completed || !payloadSeen || successes !== 1 || !terminalSeen)
         throw new Error("Checkpoint recovery ended without validated completion");
-      const summary = completed.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
+      const summary = contentText(completed.content);
       if (summary !== terminalText)
         throw new Error("Checkpoint recovery terminal text conflicts with provider completion");
       if (!summary.trim() || Buffer.byteLength(summary) > MAX_COMPACTION_ITEM_BYTES)

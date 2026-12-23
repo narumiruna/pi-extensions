@@ -3,7 +3,12 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { fileURLToPath } from "node:url";
-import { getPackageDir } from "@earendil-works/pi-coding-agent";
+import {
+  getPackageDir,
+  type JsonAgentSessionEvent,
+  type RpcCommand,
+  type RpcResponse,
+} from "@earendil-works/pi-coding-agent";
 import { toolSourceId } from "./attachment-utils.js";
 import {
   assertChildBootstrapCapacity,
@@ -44,33 +49,23 @@ interface ProcessSettlement {
   launchError?: string;
 }
 
-interface AssistantEvent {
-  type?: string;
-  command?: string;
-  id?: string;
-  success?: boolean;
-  error?: string;
-  event?: string;
-  data?: unknown;
-  message?: {
-    role?: string;
-    content?: Array<{ type?: string; text?: string }>;
-    stopReason?: string;
-    errorMessage?: string;
-  };
-}
+type ChildRpcCommand = Extract<RpcCommand, { type: "get_state" | "get_commands" | "prompt" | "steer" }>;
+type ChildResponse = Extract<RpcResponse, { command: ChildRpcCommand["type"]; success: true }>;
+type ChildEvent =
+  | JsonAgentSessionEvent
+  | ChildResponse
+  | Extract<RpcResponse, { success: false }>
+  | { type: "extension_error"; event?: string; error?: string };
 
 interface PendingRpcCommand {
-  command: string;
+  command: ChildRpcCommand["type"];
   resolve: () => void;
   reject: (error: Error) => void;
   timer: NodeJS.Timeout;
-  onAccepted?: (response: AssistantEvent) => void;
+  onAccepted?: (response: ChildResponse) => void;
   signal?: AbortSignal;
   onAbort?: () => void;
 }
-
-type ChildRpcCommand = { type: "get_state" | "get_commands" } | { type: "prompt" | "steer"; message: string };
 
 export async function runChild(request: ChildRequest): Promise<ChildResult> {
   if (request.signal.aborted) return cancelledResult();
@@ -222,7 +217,7 @@ async function executeProcess(
   let rpcInputError: Error | undefined;
   let sendCommand: (
     command: ChildRpcCommand,
-    onAccepted?: (response: AssistantEvent) => void,
+    onAccepted?: (response: ChildResponse) => void,
     signal?: AbortSignal,
   ) => Promise<void> = () => Promise.reject(new Error("Subagent RPC process is unavailable."));
   let onAgentSettled: () => void = () => undefined;
@@ -243,7 +238,7 @@ async function executeProcess(
   const rejectPendingCommands = (error: Error) => {
     for (const id of [...pendingCommands.keys()]) rejectPendingCommand(id, error);
   };
-  const resolvePendingCommand = (id: string, response: AssistantEvent) => {
+  const resolvePendingCommand = (id: string, response: ChildResponse) => {
     const pending = takePendingCommand(id);
     if (!pending) return;
     try {
@@ -260,7 +255,7 @@ async function executeProcess(
 
   const decoder = new JsonLineDecoder(
     (value) => {
-      const event = value as AssistantEvent;
+      const event = value as ChildEvent;
       if (
         event.type === "extension_error" &&
         ["session_start", "resources_discover", "model_select", "thinking_level_select"].includes(
@@ -302,8 +297,7 @@ async function executeProcess(
       }
       if (event.type === "message_end" && event.message?.role === "assistant") {
         const text = (event.message.content ?? [])
-          .filter((part) => part.type === "text" && typeof part.text === "string")
-          .map((part) => part.text)
+          .flatMap((part) => (part.type === "text" && typeof part.text === "string" ? [part.text] : []))
           .join("\n")
           .trim();
         if (text) {

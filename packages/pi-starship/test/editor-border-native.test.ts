@@ -87,6 +87,7 @@ for (const mode of ["regular", "fullscreen"] as const) {
         role: "user",
         content: [
           { type: "text", text: "earlier" },
+          { type: "text", text: "" },
           { type: "text", text: " prompt" },
         ],
         timestamp: 1,

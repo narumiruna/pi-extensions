@@ -1,4 +1,4 @@
-import { StringEnum } from "@earendil-works/pi-ai";
+import { contentText, StringEnum } from "@earendil-works/pi-ai";
 import type {
   ExtensionAPI,
   ExtensionContext,
@@ -15,7 +15,8 @@ import { LIMITS, rasterWidth } from "./rasterizer.js";
 import { createRecord, isIllustrateTool, projectModelImages, readRecord } from "./records.js";
 import { SettingsStore, validCols } from "./settings.js";
 
-type ToolRenderContext = Parameters<NonNullable<ToolDefinition["renderResult"]>>[3];
+type RenderResultArgs = Parameters<NonNullable<ToolDefinition["renderResult"]>>;
+type ToolRenderContext = RenderResultArgs[3];
 
 interface SessionOwner {
   ctx: ExtensionContext;
@@ -129,7 +130,7 @@ export default function illustrateExtension(pi: ExtensionAPI): void {
 
   function renderResult(
     kind: "svg" | "mermaid",
-    result: { content: Array<{ type: string; text?: string }>; details?: unknown },
+    result: RenderResultArgs[0],
     _options: ToolRenderResultOptions,
     theme: Theme,
     context: ToolRenderContext,
@@ -138,10 +139,7 @@ export default function illustrateExtension(pi: ExtensionAPI): void {
     const record = readRecord(result.details);
     if (!record || record.layout.kind !== kind || context.isError || !owner?.isCurrent() || !context.showImages) {
       owner?.preview.release(context.toolCallId);
-      const text = result.content
-        .filter((item) => item.type === "text")
-        .map((item) => item.text ?? "")
-        .join("\n");
+      const text = contentText(result.content);
       return new Text(sanitizeTerminalText(text).slice(0, 2000), 0, 0);
     }
     return owner.preview.component(context.toolCallId, record, theme, context.invalidate);
