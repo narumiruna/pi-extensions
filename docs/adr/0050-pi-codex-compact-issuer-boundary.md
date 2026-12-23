@@ -37,7 +37,7 @@ and [provider-switch regressions](../../packages/pi-codex-compact/test/provider-
 
 ## Evidence
 
-The October 18, 2026 tests used Pi 1.3.0, the fixes to `pi-codex-compact`
+The October 18, 2026, tests used Pi 1.3.0, the fixes to `pi-codex-compact`
 0.56.1 and synthetic conversations. These results apply to the tested models,
 providers and accounts, not to every backend with the same API or profile.
 

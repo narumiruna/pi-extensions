@@ -5,7 +5,9 @@ Choose one way to change settings:
 1. **TUI:** Run `/codex-compact` and select **Settings**.
 2. **JSON:** Edit the global file `<getAgentDir()>/pi-codex-compact.json` (normally `~/.pi/agent/pi-codex-compact.json`), then run `/reload`.
 
-The global file overrides the defaults below. There are no project overrides. Menu saves take effect immediately. Pi reads the file at session start and on `/reload`. Keep credentials with Pi and the selected provider.
+A valid global file overrides the defaults below. There are no project overrides. Menu saves take effect immediately. Pi reads the file at session start and on `/reload`. Keep credentials with Pi and the selected provider.
+
+**If a setting has an invalid value, the extension ignores the entire file and uses the defaults.** For example, `"requestTimeoutMs": 29999` is below the minimum. The extension then uses `"summarize"` even if you set `"checkpointRecovery": "cancel"`. It does not overwrite the file.
 
 ## Fields and persistence
 
