@@ -1,5 +1,13 @@
 # @narumitw/pi-chrome-devtools
 
+## 0.54.12
+
+### Patch Changes
+
+- [#2377](https://github.com/narumiruna/pi-extensions/pull/2377) [`3b626b2`](https://github.com/narumiruna/pi-extensions/commit/3b626b2a0393e6ab0d18058961d5a5e7b8d8d772) Thanks [@narumiruna](https://github.com/narumiruna)! - Use a private Chord IPC channel for each standard Node.js Pi subagent instead of opening a local TCP listener. Other launchers continue to use authenticated loopback TCP on demand. Preserve the existing tools, message limits, and retry behavior.
+  
+  Reuse Pi's output limits and text extraction in AgentFS, Chrome DevTools, Starship, Subagents, and Sync. Share cancellation handling across Chat's network operations and preserve split Unicode output in Subagents.
+
 ## 0.54.11
 
 ### Patch Changes
