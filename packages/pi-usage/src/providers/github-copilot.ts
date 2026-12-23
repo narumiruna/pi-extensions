@@ -1,3 +1,4 @@
+import { asObject } from "../as-object.js";
 import { sanitizeDisplayText } from "../core.js";
 import type { GitHubCopilotUsagePayload, UsageBucket, UsageReport } from "../types.js";
 
@@ -91,11 +92,6 @@ function resetTimestamp(payload: GitHubCopilotUsagePayload): { resetsAt?: number
   if (!raw) return {};
   const milliseconds = Date.parse(raw);
   return Number.isNaN(milliseconds) ? {} : { resetsAt: Math.floor(milliseconds / 1000) };
-}
-
-function asObject(value: unknown): Record<string, unknown> | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
-  return value as Record<string, unknown>;
 }
 
 function asString(value: unknown): string | undefined {

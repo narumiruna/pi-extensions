@@ -1,3 +1,4 @@
+import { asObject } from "../as-object.js";
 import { sanitizeDisplayText } from "../core.js";
 import type { CodexBackendPayload, UsageBucket, UsageMetric, UsageReport } from "../types.js";
 
@@ -105,11 +106,6 @@ function addWindow(
     ...(seconds !== undefined && seconds > 0 ? { windowMinutes: Math.ceil(seconds / 60) } : {}),
     ...(resetsAt !== undefined ? { resetsAt } : {}),
   });
-}
-
-function asObject(value: unknown): Record<string, unknown> | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
-  return value as Record<string, unknown>;
 }
 
 function asString(value: unknown): string | undefined {

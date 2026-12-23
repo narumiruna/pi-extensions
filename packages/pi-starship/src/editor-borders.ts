@@ -1,3 +1,4 @@
+import { contentText } from "@earendil-works/pi-ai";
 import { CustomEditor, type ExtensionContext, type ExtensionUIContext } from "@earendil-works/pi-coding-agent";
 import { getCapabilities, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { activePalette, type EditorBorderConfig, type StarshipConfig } from "./config.js";
@@ -181,12 +182,7 @@ export function createEditorBorders() {
           );
           for (const entry of ctx.sessionManager.buildContextEntries()) {
             if (entry.type !== "message" || entry.message.role !== "user") continue;
-            const { content } = entry.message;
-            editor.addToHistory(
-              typeof content === "string"
-                ? content
-                : content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join(""),
-            );
+            editor.addToHistory(contentText(entry.message.content, ""));
           }
           return editor;
         },

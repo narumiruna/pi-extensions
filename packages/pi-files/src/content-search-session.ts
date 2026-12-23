@@ -3,6 +3,7 @@ import { Input, Key, matchesKey, type TUI, visibleWidth } from "@earendil-works/
 import { type ContentSearchMatch, searchProjectContents } from "./content-search.js";
 import { contentSearchCardCapacity, renderContentSearchScreen } from "./content-search-ui.js";
 import type { LoadedProjectTextFile } from "./file-context.js";
+import { getExplorerPageIndex } from "./file-context-paging.js";
 
 interface ContentSearchSessionOptions {
   tui: TUI;
@@ -102,12 +103,9 @@ export class ContentSearchSession {
       this.selectedIndex = Math.min(Math.max(0, this.matches.length - 1), this.selectedIndex + 1);
       return;
     }
-    if (this.options.keybindings.matches(data, "tui.select.pageUp")) {
-      this.selectedIndex = Math.max(0, this.selectedIndex - 10);
-      return;
-    }
-    if (this.options.keybindings.matches(data, "tui.select.pageDown")) {
-      this.selectedIndex = Math.min(Math.max(0, this.matches.length - 1), this.selectedIndex + 10);
+    const pageIndex = getExplorerPageIndex(this.options.keybindings, data, this.selectedIndex, this.matches.length);
+    if (pageIndex !== undefined) {
+      this.selectedIndex = pageIndex;
       return;
     }
     if (this.options.keybindings.matches(data, "tui.select.confirm")) {

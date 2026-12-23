@@ -286,6 +286,17 @@ test("OpenRouter adapter rejects malformed or empty documented responses", () =>
   assert.throws(() => normalizeOpenRouterKeyPayload({ data: { label: "empty" } }, 0), /no displayable usage data/);
 });
 
+test("Codex adapter accepts object credits regardless of prototype but rejects arrays", () => {
+  for (const prototype of [Object.prototype, null, { extra: true }]) {
+    const credits = Object.assign(Object.create(prototype), { has_credits: true });
+    const report = normalizeCodexBackendPayload({ credits }, 0);
+    assert.deepEqual(report.metrics, [{ id: "credits", label: "Credits", value: "available" }]);
+  }
+  for (const credits of [undefined, null, "invalid", Object.assign([], { has_credits: true })]) {
+    assert.throws(() => normalizeCodexBackendPayload({ credits }, 0), /no displayable usage data/);
+  }
+});
+
 test("Codex adapter preserves credit availability without a numeric balance", () => {
   const report = normalizeCodexBackendPayload(
     {

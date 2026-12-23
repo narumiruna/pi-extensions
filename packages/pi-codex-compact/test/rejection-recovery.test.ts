@@ -82,25 +82,27 @@ function history(checkpoint: boolean, model: Model<Api> = baseModel): SessionEnt
     user("tail", 4),
   ]);
 }
-function summaryResponse(codex = false) {
-  const item = {
+function summaryResponse(codex = false, texts = ["Earlier fact: sapphire; recent prefix summarized."]) {
+  const output = texts.map((text, index) => ({
     type: "message",
-    id: "msg",
+    id: `msg_${index}`,
     role: "assistant",
     status: "completed",
-    content: [{ type: "output_text", text: "Earlier fact: sapphire; recent prefix summarized.", annotations: [] }],
-  };
+    content: [{ type: "output_text", text, annotations: [] }],
+  }));
   const response = {
     id: "resp",
     status: "completed",
-    output: [item],
+    output,
     usage: { input_tokens: 10, output_tokens: 2, total_tokens: 12 },
   };
   return new Response(
     [
       { type: "response.created", response: { ...response, status: "in_progress", output: [] } },
-      { type: "response.output_item.added", output_index: 0, item },
-      { type: "response.output_item.done", output_index: 0, item },
+      ...output.flatMap((item, output_index) => [
+        { type: "response.output_item.added", output_index, item },
+        { type: "response.output_item.done", output_index, item },
+      ]),
       { type: codex ? "response.done" : "response.completed", response },
     ]
       .map((raw) => `data: ${JSON.stringify(raw)}\n\n`)
@@ -269,6 +271,17 @@ for (const body of [{ ...rejection, code: "other" }, { message: JSON.stringify(r
     assert.equal(h.payloads.length, 2);
   });
 }
+
+test("recovery preserves empty text blocks between completed messages", async () => {
+  let calls = 0;
+  const h = await harness({
+    checkpoint: true,
+    response: async () =>
+      ++calls === 1 ? Response.json({ error: rejection }, { status: 401 }) : summaryResponse(false, ["A", "", "B"]),
+  });
+  const result = (await h.run()) as { compaction: { summary: string } };
+  assert.equal(result.compaction.summary, "A\n\nB");
+});
 
 test("default recovery carries encrypted history but not the retained tail, and publishes a native summary", async () => {
   const h = await harness({ checkpoint: true });

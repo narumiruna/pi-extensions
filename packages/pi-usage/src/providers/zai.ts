@@ -1,3 +1,4 @@
+import { asObject } from "../as-object.js";
 import { sanitizeDisplayText } from "../core.js";
 import { formatZaiSessionWindow } from "../format.js";
 import type {
@@ -193,11 +194,6 @@ function addUsageDetailMetrics(metrics: UsageMetric[], value: unknown): void {
     if (!label || usage === undefined) continue;
     metrics.push({ id: `mcp-${kebabCase(label)}`, label, value: usage, unit: "count" });
   }
-}
-
-function asObject(value: unknown): Record<string, unknown> | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
-  return value as Record<string, unknown>;
 }
 
 function asString(value: unknown): string | undefined {

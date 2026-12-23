@@ -24,6 +24,7 @@ import {
   type FileQuote,
   type LoadedProjectTextFile,
 } from "./file-context.js";
+import { getExplorerPageIndex } from "./file-context-paging.js";
 import {
   fitRows,
   renderFileHistory,
@@ -345,12 +346,14 @@ export class FileQuoteExplorer implements Component, Focusable {
       this.selectedFileIndex = Math.min(Math.max(0, this.fileItems.length - 1), this.selectedFileIndex + 1);
       return;
     }
-    if (this.options.keybindings.matches(data, "tui.select.pageUp")) {
-      this.selectedFileIndex = Math.max(0, this.selectedFileIndex - 10);
-      return;
-    }
-    if (this.options.keybindings.matches(data, "tui.select.pageDown")) {
-      this.selectedFileIndex = Math.min(Math.max(0, this.fileItems.length - 1), this.selectedFileIndex + 10);
+    const pageIndex = getExplorerPageIndex(
+      this.options.keybindings,
+      data,
+      this.selectedFileIndex,
+      this.fileItems.length,
+    );
+    if (pageIndex !== undefined) {
+      this.selectedFileIndex = pageIndex;
       return;
     }
     if (this.options.keybindings.matches(data, "tui.select.confirm")) {
@@ -467,12 +470,9 @@ export class FileQuoteExplorer implements Component, Focusable {
       this.movePreviewCursor(Math.min(Math.max(0, lines.length - 1), this.previewCursor + 1));
       return;
     }
-    if (this.options.keybindings.matches(data, "tui.select.pageUp")) {
-      this.movePreviewCursor(Math.max(0, this.previewCursor - 10));
-      return;
-    }
-    if (this.options.keybindings.matches(data, "tui.select.pageDown")) {
-      this.movePreviewCursor(Math.min(Math.max(0, lines.length - 1), this.previewCursor + 10));
+    const pageIndex = getExplorerPageIndex(this.options.keybindings, data, this.previewCursor, lines.length);
+    if (pageIndex !== undefined) {
+      this.movePreviewCursor(pageIndex);
       return;
     }
     if (data === "]" || data === "[") {
@@ -547,12 +547,9 @@ export class FileQuoteExplorer implements Component, Focusable {
       this.diffScrollOffset = Math.min(Math.max(0, hunkLines.length - 1), this.diffScrollOffset + 1);
       return;
     }
-    if (this.options.keybindings.matches(data, "tui.select.pageUp")) {
-      this.diffScrollOffset = Math.max(0, this.diffScrollOffset - 10);
-      return;
-    }
-    if (this.options.keybindings.matches(data, "tui.select.pageDown")) {
-      this.diffScrollOffset = Math.min(Math.max(0, hunkLines.length - 1), this.diffScrollOffset + 10);
+    const pageIndex = getExplorerPageIndex(this.options.keybindings, data, this.diffScrollOffset, hunkLines.length);
+    if (pageIndex !== undefined) {
+      this.diffScrollOffset = pageIndex;
       return;
     }
     if (data === "]" || data === "[") {

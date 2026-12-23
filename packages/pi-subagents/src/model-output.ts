@@ -1,7 +1,10 @@
+import {
+  DEFAULT_MAX_BYTES as MAX_MODEL_TEXT_BYTES,
+  DEFAULT_MAX_LINES as MAX_MODEL_TEXT_LINES,
+} from "@earendil-works/pi-coding-agent";
 import { sanitizeTerminalText } from "./message-broker.js";
 
-export const MAX_MODEL_TEXT_BYTES = 50 * 1024;
-export const MAX_MODEL_TEXT_LINES = 2_000;
+export { MAX_MODEL_TEXT_BYTES, MAX_MODEL_TEXT_LINES };
 
 const TRUNCATION_MARKER = "… [truncated]";
 

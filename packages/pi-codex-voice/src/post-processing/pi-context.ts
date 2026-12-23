@@ -1,4 +1,5 @@
 import { win32 } from "node:path";
+import { contentText } from "@earendil-works/pi-ai";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 const MAX_CHARACTERS = 2_000;
@@ -19,12 +20,7 @@ export function getContext(
     if (entry.type !== "message") continue;
     const { role } = entry.message;
     if (role !== "user" && role !== "assistant") continue;
-    const { content } = entry.message;
-    const visible =
-      typeof content === "string"
-        ? content
-        : content.flatMap((part) => (part.type === "text" ? part.text : [])).join("\n");
-    const text = visible.trim();
+    const text = contentText(entry.message.content).trim();
     if (!text) continue;
 
     const prefix = `${role}: `;

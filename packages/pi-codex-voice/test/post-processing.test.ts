@@ -77,6 +77,15 @@ test("sends only the current directory name and four visible branch messages in 
   expect(ctx.thinkingLevel).toBe("medium");
 });
 
+test("keeps empty text blocks between visible parts but skips empty messages", () => {
+  const { ctx } = setup([
+    message("user", "你好"),
+    message("user", ""),
+    message("assistant", [text("A"), text(""), { type: "thinking", thinking: "private" }, text("B")]),
+  ]);
+  expect(getContext(ctx, "recent")).toBe("Directory: example\nuser: 你好\nassistant: A\n\nB");
+});
+
 test("None reads neither the working directory nor the session", () => {
   const fail = () => {
     throw new Error("unexpected context access");

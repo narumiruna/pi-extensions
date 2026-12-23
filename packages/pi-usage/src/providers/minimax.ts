@@ -1,3 +1,4 @@
+import { asObject } from "../as-object.js";
 import { sanitizeDisplayText } from "../core.js";
 import type { MiniMaxUsagePayload, UsageBucket, UsageMetric, UsageReport } from "../types.js";
 
@@ -223,11 +224,6 @@ function balanceMetric(
     throw new Error(`MiniMax ${label.toLowerCase()} was not a valid amount.`);
   }
   return { id, label, value, unit: "currency", currency };
-}
-
-function asObject(value: unknown): Record<string, unknown> | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
-  return value as Record<string, unknown>;
 }
 
 function safeLabel(value: unknown, fallback: string): string {

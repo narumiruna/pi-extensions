@@ -1,3 +1,4 @@
+import { asObject } from "../as-object.js";
 import type { MoonshotBalancePayload, UsageMetric, UsageReport } from "../types.js";
 
 export type MoonshotProviderId = "moonshotai" | "moonshotai-cn";
@@ -39,11 +40,6 @@ export function normalizeMoonshotBalancePayload(
 
 function currencyMetric(id: string, label: string, value: string, currency: "CNY" | "USD"): UsageMetric {
   return { id, label, value, unit: "currency", currency };
-}
-
-function asObject(value: unknown): Record<string, unknown> | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
-  return value as Record<string, unknown>;
 }
 
 function amount(value: unknown, label: string, allowNegative: boolean): string {

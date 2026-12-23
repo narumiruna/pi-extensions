@@ -1,3 +1,4 @@
+import { asObject } from "../as-object.js";
 import type { DeepSeekBalancePayload, UsageMetric, UsageReport } from "../types.js";
 
 const CURRENCIES = ["CNY", "USD"] as const;
@@ -64,11 +65,6 @@ export function normalizeDeepSeekBalancePayload(payload: DeepSeekBalancePayload,
     buckets: [],
     metrics,
   };
-}
-
-function asObject(value: unknown): Record<string, unknown> | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
-  return value as Record<string, unknown>;
 }
 
 function deepSeekCurrency(value: unknown): DeepSeekCurrency | undefined {
