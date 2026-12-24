@@ -118,6 +118,35 @@ test("native case-insensitive filesystem installs and recovers a case replacemen
     }
   }));
 
+for (const logicalFirst of [true, false])
+  test(`case aliases keep the reviewed file hash regardless of insertion order (logical first: ${logicalFirst})`, async () =>
+    withTempHome(async (root) => {
+      const original = path.join(root, "append_system.md");
+      const logical = path.join(root, "APPEND_SYSTEM.md");
+      await fs.writeFile(original, "before");
+      const restore = await caseInsensitiveLookup(root);
+      const apply = (physicalImage: string, logicalImage: string) => {
+        const entries: [string, string][] = [
+          [logical, logicalImage],
+          [original, physicalImage],
+        ];
+        return applySnapshotTransaction(
+          { deletes: [original], writes: [{ target: logical, content: Buffer.from("after") }] },
+          { expectedPreimages: new Map(logicalFirst ? entries : entries.reverse()) },
+        );
+      };
+      try {
+        await assert.rejects(apply(image("different"), image("before")), /preimage/i);
+        await assert.rejects(apply("missing", image("outdated")), /preimage/i);
+        assert.equal(await fs.readFile(original, "utf8"), "before");
+        await apply("missing", image("before"));
+        assert.equal(await fs.readFile(logical, "utf8"), "after");
+        assert.ok((await fs.readdir(root)).includes("APPEND_SYSTEM.md"));
+      } finally {
+        restore();
+      }
+    }));
+
 for (const content of ["after", "before"])
   test(`case replacement installs canonical spelling with ${content === "before" ? "equal" : "changed"} bytes`, async () =>
     withTempHome(async (root) => {

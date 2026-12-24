@@ -1,6 +1,16 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
-import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync, type Stats } from "node:fs";
+import {
+  type BigIntStats,
+  closeSync,
+  constants,
+  fstatSync,
+  lstatSync,
+  openSync,
+  readSync,
+  realpathSync,
+  type Stats,
+} from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import lockfile from "proper-lockfile";
@@ -434,20 +444,22 @@ function guardFilesystem(assertGuard: () => void, created: () => void, beforeRem
 async function acquireGuard(file: string, assertLocation: () => void): Promise<Guard> {
   let compromisedError: Error | undefined;
   const guardPath = `${file}.guard`;
-  let identity: string | undefined;
+  let ownedIdentity: (() => string) | undefined;
+  let unpin: (() => void) | undefined;
+  const stamp = (info: BigIntStats) => `${info.dev}:${info.ino}:${info.birthtimeNs}`;
   const guardIdentity = (requireExpired = false) => {
     const info = lstatSync(guardPath, { bigint: true, throwIfNoEntry: false });
     if (requireExpired && (!info || Number(info.mtimeMs) >= Date.now() - LOCK_GUARD_STALE_MS))
       throw Object.assign(new Error("Pi Sync operation guard is active."), { code: "ELOCKED" });
     if (!info?.isDirectory()) throw new Error("Pi Sync lost its operation guard.");
-    return `${info.dev}:${info.ino}:${info.birthtimeNs}`;
+    return stamp(info);
   };
   const assertGuard = () => {
     assertLocation();
-    if (identity !== undefined && guardIdentity() !== identity) throw new Error("Pi Sync operation guard changed.");
+    if (ownedIdentity && guardIdentity() !== ownedIdentity()) throw new Error("Pi Sync operation guard changed.");
   };
   const beforeRemoval = async () => {
-    if (identity !== undefined) return;
+    if (ownedIdentity) return;
     assertLocation();
     const expired = guardIdentity(true);
     const current = await inspectLockAt(file);
@@ -456,10 +468,17 @@ async function acquireGuard(file: string, assertLocation: () => void): Promise<G
   };
   const created = () => {
     assertLocation();
-    identity = guardIdentity();
+    if (process.platform === "darwin") {
+      const fd = openSync(guardPath, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+      ownedIdentity = () => stamp(fstatSync(fd, { bigint: true }));
+      unpin = () => closeSync(fd);
+    } else {
+      const identity = guardIdentity();
+      ownedIdentity = () => identity;
+    }
   };
   const { adapter, waitForProbeCleanup } = guardFilesystem(assertGuard, created, beforeRemoval);
-  const release = await lockfile
+  const unlock = await lockfile
     .lock(file, {
       fs: adapter,
       lockfilePath: guardPath,
@@ -472,8 +491,10 @@ async function acquireGuard(file: string, assertLocation: () => void): Promise<G
     })
     .catch(async (error) => {
       await waitForProbeCleanup();
+      unpin?.();
       throw error;
     });
+  const release = () => unlock().finally(unpin);
   try {
     assertGuard();
   } catch (error) {

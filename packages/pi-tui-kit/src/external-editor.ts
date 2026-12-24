@@ -10,7 +10,10 @@ const execFile = promisify(childProcess.execFile);
 const FORCE_KILL_DELAY_MS = 250;
 const psOptions = { env: { PATH: "/bin:/usr/bin", LC_ALL: "C" }, timeout: FORCE_KILL_DELAY_MS };
 const psFields = "pid=,ppid=,stat=,lstart=";
-const psRow = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.+)$/u;
+
+function parsePsRow(row: string) {
+  return /^(\d+)\s+(\d+)\s+(\S+)\s+(.+)$/u.exec(row.trim());
+}
 
 export async function editInExternalEditor(
   content: string,
@@ -146,7 +149,7 @@ function currentStart(id: number, parent?: number): string | undefined {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],
   });
-  const match = psRow.exec(row.trim());
+  const match = parsePsRow(row);
   if (match && Number(match[1]) === id && !match[3].startsWith("Z")) return match[4];
 }
 
@@ -163,7 +166,7 @@ async function refreshDescendants(child: ChildProcess, tracked: Map<number, stri
   const starts = new Map<number, string>();
   const children = new Map<number, number[]>();
   for (const row of output.split("\n")) {
-    const match = psRow.exec(row);
+    const match = parsePsRow(row);
     if (!match || match[3].startsWith("Z")) continue;
     const id = Number(match[1]);
     if (id <= 1 || id === process.pid) continue;

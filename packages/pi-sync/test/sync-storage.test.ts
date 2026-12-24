@@ -771,6 +771,7 @@ test("a clock jump cannot cost a live owner its guard", async () => {
       assert.equal((await readLock())?.pid, process.pid);
     });
     assert.equal(await lockFileExists(), false);
+    await assert.rejects(fs.lstat(`${lockPath()}.guard`), { code: "ENOENT" });
   });
 });
 

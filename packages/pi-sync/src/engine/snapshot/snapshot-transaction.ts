@@ -111,11 +111,16 @@ export async function applySnapshotTransaction(
       await recheckUnchangedFile(target, stat, options, "Selected deletion");
     const originalTargets = new Map([...coalesced.replacements].map(([before, after]) => [after, before]));
     const scoped = options.scope === "agent-directory";
-    const expectedPreimages = new Map(
-      [...(options.expectedPreimages ?? [])]
-        .filter(([target]) => !scoped || !originalTargets.has(target))
-        .map(([target, expected]) => [originalTargets.get(target) ?? target, expected]),
-    );
+    const expectedPreimages = new Map(options.expectedPreimages);
+    for (const [original, target] of coalesced.replacements) {
+      const logical = expectedPreimages.get(target);
+      expectedPreimages.delete(target);
+      if (scoped || logical === undefined) continue;
+      const physical = expectedPreimages.get(original);
+      if (physical !== undefined && physical !== "missing" && physical !== logical)
+        throw new Error("Conflicting reviewed preimages for a case replacement.");
+      expectedPreimages.set(original, logical);
+    }
     const deleted = new Set(coalesced.plan.deletes);
     for (const [target, expected] of scoped ? [] : (options.expectedPreimages ?? [])) {
       if (deleted.has(target) || originalTargets.has(target) || options.selectedDeletions?.has(target)) continue;
