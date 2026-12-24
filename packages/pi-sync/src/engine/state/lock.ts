@@ -445,7 +445,6 @@ async function acquireGuard(file: string, assertLocation: () => void): Promise<G
   let compromisedError: Error | undefined;
   const guardPath = `${file}.guard`;
   let ownedIdentity: (() => string) | undefined;
-  let unpin: (() => void) | undefined;
   const stamp = (info: BigIntStats) => `${info.dev}:${info.ino}:${info.birthtimeNs}`;
   const guardIdentity = (requireExpired = false) => {
     const info = lstatSync(guardPath, { bigint: true, throwIfNoEntry: false });
@@ -468,14 +467,8 @@ async function acquireGuard(file: string, assertLocation: () => void): Promise<G
   };
   const created = () => {
     assertLocation();
-    if (process.platform === "darwin") {
-      const fd = openSync(guardPath, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
-      ownedIdentity = () => stamp(fstatSync(fd, { bigint: true }));
-      unpin = () => closeSync(fd);
-    } else {
-      const identity = guardIdentity();
-      ownedIdentity = () => identity;
-    }
+    const identity = guardIdentity();
+    ownedIdentity = () => identity;
   };
   const { adapter, waitForProbeCleanup } = guardFilesystem(assertGuard, created, beforeRemoval);
   const unlock = await lockfile
@@ -491,12 +484,20 @@ async function acquireGuard(file: string, assertLocation: () => void): Promise<G
     })
     .catch(async (error) => {
       await waitForProbeCleanup();
-      unpin?.();
       throw error;
     });
+  let unpin: (() => void) | undefined;
   const release = () => unlock().finally(unpin);
   try {
     assertGuard();
+    if (process.platform === "darwin") {
+      const fd = openSync(guardPath, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+      unpin = () => closeSync(fd);
+      const pinned = () => stamp(fstatSync(fd, { bigint: true }));
+      if (pinned() !== ownedIdentity?.()) throw new Error("Pi Sync operation guard changed.");
+      ownedIdentity = pinned;
+      assertGuard();
+    }
   } catch (error) {
     await release().catch(() => {});
     throw error;
