@@ -51,6 +51,19 @@ See the [menu design decision](https://github.com/narumiruna/pi-extensions/blob/
 
 **Warning:** `/ticker <SYMBOL ...>` replaces the entire watchlist. Use **Add custom ticker…** to keep the other symbols.
 
+## 🔄 Quote refreshes
+
+On macOS and Linux, Pi processes running as the same user with the same Pi agent directory can share quotes.
+On other platforms, including Windows, each process fetches its own quotes.
+
+Each widget keeps its own watchlist and display order. If two widgets request the same symbol at once,
+one process fetches it for both. Automatic refreshes can reuse the result for 30 seconds from when it was fetched.
+
+In TUI or RPC mode, use `/ticker refresh` or **Refresh now** to bypass cached results.
+A manual refresh can still join a request already in progress. If the process sharing quotes exits,
+another process can take over on the next request. During recovery, or when sharing is unavailable,
+Pi may make separate requests.
+
 ## ⚙️ Settings
 
 To share a watchlist across projects, edit `pi-ticker.json` in your Pi agent directory (normally `~/.pi/agent/`):
@@ -67,6 +80,10 @@ Run `/reload` after editing. Avoid editing the watchlist in multiple Pi processe
 ## 🔒 Security and privacy
 
 Yahoo Finance can see the requested symbols and your host's network address.
+
+Quote data stays in memory. Local sharing uses a Unix socket in a private directory under `/tmp`
+and a temporary Chord lock. Other programs running as your user can access the socket.
+Sharing does not coordinate edits to `pi-ticker.json`.
 
 ## 🚧 Limitations
 

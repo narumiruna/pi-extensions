@@ -8,7 +8,9 @@ import {
 import type { AutocompleteItem } from "@earendil-works/pi-tui";
 import { EditorStatusWidget, type EditorStatusWidgetState } from "@narumitw/pi-tui-kit/editor-status-widget";
 import { sanitizeTerminalText } from "@narumitw/pi-tui-kit/terminal-text";
-import { fetchQuotes, QuoteRequestTimeoutError } from "./quotes.js";
+import { POLL_INTERVAL_MS, REQUEST_TIMEOUT_MS } from "./quote-cache.js";
+import { SharedQuotes } from "./quote-ipc.js";
+import { fetchQuotes, QuoteRequestTimeoutError, type QuoteSource } from "./quotes.js";
 import {
   formatTickerPlain,
   mergeQuoteResults,
@@ -20,14 +22,14 @@ import {
 import { createSettingsWriter, loadSettings, normalizeSymbols, parseSymbols } from "./settings.js";
 
 export interface StockTickerDependencies {
+  createQuoteSource: (agentDir: string) => QuoteSource;
   createSettingsWriter: typeof createSettingsWriter;
   loadSettings: typeof loadSettings;
 }
 
 export const WIDGET_KEY = "ticker";
 export const SETTINGS_FILE_NAME = "pi-ticker.json";
-export const POLL_INTERVAL_MS = 30_000;
-export const REQUEST_TIMEOUT_MS = 10_000;
+export { POLL_INTERVAL_MS, REQUEST_TIMEOUT_MS };
 
 const HELP = "Usage: /ticker [SYMBOL ...] | /ticker refresh | /ticker reset | /ticker help";
 const COMPLETIONS: AutocompleteItem[] = [
@@ -42,6 +44,10 @@ export default function stockTicker(pi: ExtensionAPI, dependencies: Partial<Stoc
   let cycleVersion = 0;
   let pollTimer: ReturnType<typeof setTimeout> | undefined;
   let requestController: AbortController | undefined;
+  const nextPoll = new Map<string, number>();
+  let source: QuoteSource | undefined;
+  let closing = Promise.resolve();
+  const createSource = dependencies.createQuoteSource ?? ((dir: string) => new SharedQuotes(dir));
   let sessionController: AbortController | undefined;
   const activeMenus = new Set<Promise<void>>();
   let symbols: string[] = [];
@@ -84,15 +90,25 @@ export default function stockTicker(pi: ExtensionAPI, dependencies: Partial<Stoc
     cycleVersion += 1;
     if (pollTimer) clearTimeout(pollTimer);
     pollTimer = undefined;
+    nextPoll.clear();
     requestController?.abort();
     requestController = undefined;
+    if (source) {
+      closing = Promise.resolve(source.close());
+      source = undefined;
+    }
   };
 
   const clearWidget = (ctx: ExtensionContext): void => {
     if (ctx.hasUI) ctx.ui.setWidget(WIDGET_KEY, undefined);
   };
 
-  const runCycle = async (ctx: ExtensionContext, expectedGeneration: number, expectedCycle: number): Promise<void> => {
+  const runCycle = async (
+    ctx: ExtensionContext,
+    expectedGeneration: number,
+    expectedCycle: number,
+    force: boolean,
+  ): Promise<number | undefined> => {
     if (!ownsSession(ctx, expectedGeneration) || expectedCycle !== cycleVersion) return;
     view = { ...view, loading: true };
     publish(ctx);
@@ -104,14 +120,28 @@ export default function stockTicker(pi: ExtensionAPI, dependencies: Partial<Stoc
     }, REQUEST_TIMEOUT_MS);
     timeout.unref();
     try {
-      const results = await fetchQuotes(symbols, controller.signal);
+      source ??= createSource(getAgentDir());
+      const started = Date.now();
+      const due = symbols.filter((symbol) => {
+        const delay = (nextPoll.get(symbol) ?? started) - started;
+        return delay <= 0 || delay > POLL_INTERVAL_MS;
+      });
+      const results = await fetchQuotes(due, controller.signal, source, force);
       if (!ownsSession(ctx, expectedGeneration) || expectedCycle !== cycleVersion) return;
+      const finished = Date.now();
+      let updatedAt = view.updatedAt;
+      for (const { symbol, fetchedAt } of results) {
+        const base = fetchedAt !== undefined && fetchedAt < started ? fetchedAt : finished;
+        nextPoll.set(symbol, base + POLL_INTERVAL_MS);
+        if (fetchedAt !== undefined) updatedAt = Math.max(updatedAt ?? fetchedAt, fetchedAt);
+      }
       view = {
         items: mergeQuoteResults(view.items, results),
         loading: false,
-        updatedAt: results.some((result) => result.quote) ? Date.now() : view.updatedAt,
+        updatedAt,
       };
       publish(ctx);
+      return Math.max(0, Math.min(...nextPoll.values()) - finished);
     } catch {
       if (!controller.signal.aborted && ownsSession(ctx, expectedGeneration) && expectedCycle === cycleVersion) {
         view = {
@@ -131,7 +161,11 @@ export default function stockTicker(pi: ExtensionAPI, dependencies: Partial<Stoc
     }
   };
 
-  const startCycle = (ctx: ExtensionContext, expectedGeneration = generation): void => {
+  const startCycle = (
+    ctx: ExtensionContext,
+    expectedGeneration = generation,
+    reason: "start" | "poll" | "refresh" = "start",
+  ): void => {
     if (!ownsSession(ctx, expectedGeneration)) return;
     if (!widgetEnabled || symbols.length === 0) {
       stopPolling();
@@ -140,10 +174,11 @@ export default function stockTicker(pi: ExtensionAPI, dependencies: Partial<Stoc
     }
     if (pollTimer) clearTimeout(pollTimer);
     requestController?.abort();
+    if (reason !== "poll") nextPoll.clear();
     const expectedCycle = ++cycleVersion;
-    void runCycle(ctx, expectedGeneration, expectedCycle).finally(() => {
+    void runCycle(ctx, expectedGeneration, expectedCycle, reason === "refresh").then((delay) => {
       if (!ownsSession(ctx, expectedGeneration) || expectedCycle !== cycleVersion) return;
-      pollTimer = setTimeout(() => startCycle(ctx, expectedGeneration), POLL_INTERVAL_MS);
+      pollTimer = setTimeout(() => startCycle(ctx, expectedGeneration, "poll"), delay ?? POLL_INTERVAL_MS);
       pollTimer.unref();
     });
   };
@@ -187,7 +222,7 @@ export default function stockTicker(pi: ExtensionAPI, dependencies: Partial<Stoc
             return;
           }
           widgetState.collapsed = false;
-          startCycle(ctx, expectedGeneration);
+          startCycle(ctx, expectedGeneration, "refresh");
         },
       });
     })();
@@ -211,7 +246,7 @@ export default function stockTicker(pi: ExtensionAPI, dependencies: Partial<Stoc
     view = createInitialView(symbols);
     publish(ctx);
 
-    await settingsWriter.flush();
+    await Promise.all([closing, settingsWriter.flush()]);
     if (!ownsSession(ctx, expectedGeneration)) return;
     const loaded = await readSettings(settingsPath());
     if (!ownsSession(ctx, expectedGeneration)) return;
@@ -232,7 +267,7 @@ export default function stockTicker(pi: ExtensionAPI, dependencies: Partial<Stoc
     activeSession = undefined;
     sessionController = undefined;
     generation += 1;
-    await Promise.allSettled([...activeMenus]);
+    await Promise.allSettled([closing, ...activeMenus]);
     await settingsWriter.flush();
   });
 
@@ -266,7 +301,7 @@ export default function stockTicker(pi: ExtensionAPI, dependencies: Partial<Stoc
         }
         if (ownsSession(ctx)) {
           widgetState.collapsed = false;
-          startCycle(ctx);
+          startCycle(ctx, generation, "refresh");
         }
         notify(ctx, "Refreshing stock quotes.");
         return;
