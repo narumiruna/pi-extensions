@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { processLock, processLockState } from "@earendil-works/chord/workers/child";
 import { afterEach, test, vi } from "vitest";
+import { QuoteCache } from "../src/quote-cache.js";
 import { quoteEndpoint, SharedQuotes } from "../src/quote-ipc.js";
 import { fetchQuotes, QuoteRequestTimeoutError } from "../src/quotes.js";
 
@@ -142,6 +143,37 @@ ipc("a leader shutting down during a fetch lets the client finish with one direc
 });
 
 for (const force of [false, true]) {
+  ipc(`a late joiner can fetch directly when the shared request times out (force=${force})`, async () => {
+    const { leader, client, fetchMock } = fixture();
+    await leader.get("NVDA", signal);
+    const expired = new AbortController();
+    const timer = vi.spyOn(AbortSignal, "timeout").mockReturnValueOnce(expired.signal);
+    const reads = vi.spyOn(QuoteCache.prototype, "get");
+    try {
+      fetchMock.mockImplementationOnce(
+        (_input, init) =>
+          new Promise((_, reject) => {
+            init?.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), {
+              once: true,
+            });
+          }),
+      );
+      const original = assert.rejects(leader.get("AAPL", signal), QuoteRequestTimeoutError);
+      const deadline = AbortSignal.timeout(1500);
+      const late = client.get("AAPL", deadline, force);
+      await vi.waitFor(() => assert.equal(reads.mock.calls.length, 2));
+      assert.equal(fetchMock.mock.calls.length, 2);
+      expired.abort(new DOMException("Timed out", "TimeoutError"));
+      await original;
+      assert.equal((await late).quote.price, 110);
+      assert.equal(fetchMock.mock.calls.length, 3);
+      assert.equal(deadline.aborted, false);
+    } finally {
+      reads.mockRestore();
+      timer.mockRestore();
+    }
+  });
+
   ipc(`a peer that stalls after the greeting leaves time for a direct read (force=${force})`, async () => {
     const { path, client, fetchMock } = fixture();
     const stalled = new AbortController();

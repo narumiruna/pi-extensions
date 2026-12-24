@@ -1,4 +1,4 @@
-import { fetchQuote, type QuoteSource, type TimedQuote } from "./quotes.js";
+import { fetchQuote, QuoteRequestTimeoutError, type QuoteSource, type TimedQuote } from "./quotes.js";
 
 export const POLL_INTERVAL_MS = 30_000;
 export const REQUEST_TIMEOUT_MS = 10_000;
@@ -48,7 +48,8 @@ export class QuoteCache implements QuoteSource {
 
   private start(symbol: string): Flight {
     const controller = new AbortController();
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]);
+    const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+    const signal = AbortSignal.any([controller.signal, timeout]);
     const promise = this.load(symbol, signal)
       .then((result) => {
         signal.throwIfAborted();
@@ -63,6 +64,10 @@ export class QuoteCache implements QuoteSource {
         }
         this.entries.set(symbol, result);
         return result;
+      })
+      .catch((error) => {
+        if (timeout.aborted) throw new QuoteRequestTimeoutError();
+        throw error;
       })
       .finally(() => {
         if (this.pending.get(symbol)?.controller === controller) this.pending.delete(symbol);

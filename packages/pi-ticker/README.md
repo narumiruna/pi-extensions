@@ -63,7 +63,8 @@ In TUI or RPC mode, use `/ticker refresh` or **Refresh now** to bypass cached re
 A manual refresh can still join a request already in progress. If the process sharing quotes exits,
 another process can take over on the next request. If the process stops responding after it connects,
 Pi waits up to 8 seconds in total before it tries Yahoo Finance directly within the same 10-second timeout.
-Pi does not retry a reported Yahoo Finance error. During recovery, Pi may make separate requests.
+If a shared request times out, a waiting process can use its remaining time to fetch directly.
+Pi does not retry a reported Yahoo Finance error.
 
 ## ⚙️ Settings
 
@@ -83,8 +84,11 @@ Run `/reload` after editing. Avoid editing the watchlist in multiple Pi processe
 Yahoo Finance can see the requested symbols and your host's network address.
 
 Quote data stays in memory. Local sharing uses a Unix socket in a private directory under `/tmp`
-and a temporary Chord lock. Other programs running as your user can access the socket.
-Sharing does not coordinate edits to `pi-ticker.json`.
+and a temporary Chord lock. If Pi cannot verify the directory owner or permissions, it fetches directly.
+
+Only share an OS account with programs you trust. Other programs running as your user can supply
+prices to the widget or ask Pi to fetch symbols outside your watchlist. These requests can count
+toward Yahoo Finance rate limits. Sharing does not coordinate edits to `pi-ticker.json`.
 
 ## 🚧 Limitations
 

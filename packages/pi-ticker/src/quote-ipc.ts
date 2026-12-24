@@ -3,7 +3,7 @@ import { lstat, mkdir, unlink } from "node:fs/promises";
 import { createConnection, createServer, type Server, type Socket } from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { isFresh, QuoteCache, REQUEST_TIMEOUT_MS } from "./quote-cache.js";
-import { fetchQuote, type QuoteSource, type TimedQuote } from "./quotes.js";
+import { fetchQuote, QuoteRequestTimeoutError, type QuoteSource, type TimedQuote } from "./quotes.js";
 import { normalizeSymbols } from "./settings.js";
 
 const VERSION = 1;
@@ -232,7 +232,10 @@ export class SharedQuotes implements QuoteSource {
         throw new Error("Invalid ticker request");
       }
       const signal = AbortSignal.any([peer.signal, this.lifetime.signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]);
-      const result = await this.cache.get(symbol, signal, force).catch(() => ({ unavailable: true }));
+      const result = await this.cache.get(symbol, signal, force).catch((error) => {
+        if (signal.aborted || error instanceof QuoteRequestTimeoutError) throw error;
+        return { unavailable: true };
+      });
       if (!socket.destroyed) {
         socket.end(`${JSON.stringify({ version: VERSION, symbol, ...result })}\n`, () => socket.destroy());
       }
