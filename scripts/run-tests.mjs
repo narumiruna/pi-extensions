@@ -41,8 +41,8 @@ export function runTests({
       return 1;
     }
     if (part) return runVitest([`--shard=${part}`], directory);
-    // Keep render and build subprocesses from competing for CPU on hosted runners.
-    const serial = shard === "pi-illustrate" || shard === "pi-inspect";
+    // Keep subprocess-heavy tests from competing for CPU on hosted runners.
+    const serial = ["pi-illustrate", "pi-inspect", "pi-ticker"].includes(shard);
     return runVitest(serial ? ["--no-file-parallelism"] : [], directory);
   }
   if (args.length > 0 && !prepareCI) {

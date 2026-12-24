@@ -391,6 +391,7 @@ for (const [shard, directory, vitestArgs] of [
   ["pi-sync:3/3", "packages/pi-sync/test", ["--shard=3/3"]],
   ["pi-illustrate", "packages/pi-illustrate/test", ["--no-file-parallelism"]],
   ["pi-inspect", "packages/pi-inspect/test", ["--no-file-parallelism"]],
+  ["pi-ticker", "packages/pi-ticker/test", ["--no-file-parallelism"]],
 ] as const) {
   test(`CI shard ${shard} only runs Vitest and leaves restored inputs intact`, () => {
     mkdirSync(path.join(root, directory), { recursive: true });
