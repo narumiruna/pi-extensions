@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import fsSync, { mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import fs from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { gunzipSync } from "node:zlib";
@@ -723,6 +724,50 @@ test.each(["push", "pull", "sync", "rollback", "sync-check", "recovery"])(
 );
 
 for (const replaced of [false, true]) {
+  const assertGuardCleanup = async (guard: string) => {
+    assert.equal(await readLock(), undefined);
+    if (replaced) {
+      assert.ok((await fs.lstat(guard)).isDirectory());
+      await assert.rejects(
+        withLock("sync", async () => assert.fail()),
+        { code: "ELOCKED" },
+      );
+    } else {
+      await assert.rejects(fs.lstat(guard), { code: "ENOENT" });
+      await withLock("sync", async () => assert.equal((await readLock())?.command, "sync"));
+    }
+  };
+
+  test(`failed macOS guard pin cleans up only its own directory (replaced=${replaced})`, () =>
+    withTempHome(async () => {
+      await ensureStateDir();
+      const guard = `${lockPath()}.guard`;
+      const platform = Object.getOwnPropertyDescriptor(process, "platform");
+      assert.ok(platform);
+      const open = fsSync.openSync;
+      const pin = vi.spyOn(fsSync, "openSync").mockImplementation((file, flags, mode) => {
+        if (file !== guard) return open(file, flags, mode);
+        if (replaced) {
+          renameSync(guard, `${guard}.old`);
+          mkdirSync(guard);
+        }
+        throw Object.assign(new Error("Too many open files"), { code: "EMFILE" });
+      });
+      try {
+        Object.defineProperty(process, "platform", { value: "darwin" });
+        syncBuiltinESMExports();
+        await assert.rejects(
+          withLock("push", async () => assert.fail()),
+          { code: "EMFILE" },
+        );
+      } finally {
+        Object.defineProperty(process, "platform", platform);
+        pin.mockRestore();
+        syncBuiltinESMExports();
+      }
+      await assertGuardCleanup(guard);
+    }));
+
   test(`failed guard probe cleans up only its own directory (replaced=${replaced})`, () =>
     withTempHome(async () => {
       await ensureStateDir();
@@ -742,17 +787,7 @@ for (const replaced of [false, true]) {
       } finally {
         probe.mockRestore();
       }
-      assert.equal(await readLock(), undefined);
-      if (replaced) {
-        assert.ok((await fs.lstat(guard)).isDirectory());
-        await assert.rejects(
-          withLock("sync", async () => assert.fail()),
-          { code: "ELOCKED" },
-        );
-      } else {
-        await assert.rejects(fs.lstat(guard), { code: "ENOENT" });
-        await withLock("sync", async () => assert.equal((await readLock())?.command, "sync"));
-      }
+      await assertGuardCleanup(guard);
     }));
 }
 
@@ -771,6 +806,7 @@ test("a clock jump cannot cost a live owner its guard", async () => {
       assert.equal((await readLock())?.pid, process.pid);
     });
     assert.equal(await lockFileExists(), false);
+    await assert.rejects(fs.lstat(`${lockPath()}.guard`), { code: "ENOENT" });
   });
 });
 

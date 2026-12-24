@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DefaultResourceLoader, type ExtensionContext, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { createRpcHarness } from "@narumitw/pi-tui-kit/testing";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 import { type BuildMetadata, registerRuntimeBuilderContract } from "../../../test/runtime-builder-contract.js";
+import { quoteEndpoint } from "../src/quote-ipc.js";
 
 const { packageRoot, loadBuilder } = registerRuntimeBuilderContract({
   packageId: "pi-ticker",
@@ -97,12 +98,13 @@ test("generated runtime loads with Pi Jiti and exercises lifecycle and a lazy me
   try {
     await builder.buildRuntime({ outputDirectory: output });
     await mkdir(agentDir, { recursive: true });
+    await writeFile(join(root, "package.json"), JSON.stringify({ pi: { extensions: ["./dist/index.ts"] } }));
     process.env.PI_CODING_AGENT_DIR = agentDir;
     const loader = new DefaultResourceLoader({
       cwd: root,
       agentDir,
       settingsManager: SettingsManager.inMemory({}),
-      additionalExtensionPaths: [join(output, "index.ts")],
+      additionalExtensionPaths: [root],
     });
     await loader.reload();
     const loaded = loader.getExtensions();
@@ -131,6 +133,17 @@ test("generated runtime loads with Pi Jiti and exercises lifecycle and a lazy me
     await emit(extension.handlers, "session_start", ctx);
     assert.deepEqual(widgets.at(-1), { key: "ticker", content: undefined });
 
+    const quote = vi.fn(async () =>
+      Response.json({ chart: { result: [{ meta: { regularMarketPrice: 110, previousClose: 100 } }] } }),
+    );
+    vi.stubGlobal("fetch", quote);
+    await writeFile(join(agentDir, "pi-ticker.json"), JSON.stringify({ symbols: ["NVDA"] }));
+    await emit(extension.handlers, "session_start", ctx);
+    await vi.waitFor(() => assert.match(String(widgets.at(-1)?.content), /NVDA 110\.00/));
+    const endpoint = quoteEndpoint(agentDir);
+    if (endpoint) assert.ok((await lstat(endpoint)).isSocket());
+    assert.equal(quote.mock.calls.length, 1);
+
     const command = extension.commands.get("ticker");
     assert.ok(command);
     await command.handler("", ctx as never);
@@ -138,7 +151,9 @@ test("generated runtime loads with Pi Jiti and exercises lifecycle and a lazy me
 
     await emit(extension.handlers, "session_shutdown", ctx);
     assert.deepEqual(widgets.at(-1), { key: "ticker", content: undefined });
+    if (endpoint) await assert.rejects(lstat(endpoint), { code: "ENOENT" });
   } finally {
+    vi.unstubAllGlobals();
     if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
     else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
     await rm(root, { force: true, recursive: true });

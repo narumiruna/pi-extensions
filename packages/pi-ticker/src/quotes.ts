@@ -10,10 +10,19 @@ export interface Quote {
   marketTime?: number;
 }
 
-export interface QuoteResult {
-  symbol: string;
-  quote?: Quote;
-  error?: string;
+export interface TimedQuote {
+  quote: Quote;
+  fetchedAt: number;
+}
+
+export type QuoteResult = { symbol: string } & (
+  | (TimedQuote & { error?: undefined })
+  | { error: string; quote?: undefined; fetchedAt?: undefined }
+);
+
+export interface QuoteSource {
+  get(symbol: string, signal: AbortSignal, force?: boolean): Promise<TimedQuote>;
+  close(): void | Promise<void>;
 }
 
 export class QuoteRequestTimeoutError extends Error {
@@ -26,13 +35,13 @@ export class QuoteRequestTimeoutError extends Error {
 export async function fetchQuotes(
   symbols: readonly string[],
   signal: AbortSignal,
-  fetchImplementation: typeof fetch = fetch,
+  source: Pick<QuoteSource, "get">,
+  force = false,
 ): Promise<QuoteResult[]> {
   return Promise.all(
     symbols.map(async (symbol): Promise<QuoteResult> => {
       try {
-        const quote = await fetchQuote(symbol, signal, fetchImplementation);
-        return { symbol, quote };
+        return { symbol, ...(await source.get(symbol, signal, force)) };
       } catch (error) {
         if (signal.aborted) {
           if (!(signal.reason instanceof QuoteRequestTimeoutError)) throw error;
@@ -44,14 +53,19 @@ export async function fetchQuotes(
   );
 }
 
-async function fetchQuote(symbol: string, signal: AbortSignal, fetchImplementation: typeof fetch): Promise<Quote> {
+export async function fetchQuote(
+  symbol: string,
+  signal: AbortSignal,
+  fetchImplementation: typeof fetch = fetch,
+): Promise<TimedQuote> {
   const url = `${QUOTE_ENDPOINT}/${encodeURIComponent(symbol)}?interval=1m&range=1d`;
   const response = await fetchImplementation(url, {
     headers: { "User-Agent": "pi-ticker/1.0" },
     signal,
   });
   if (!response.ok) throw new Error(`Quote request failed with HTTP ${response.status}.`);
-  return parseQuote(symbol, await response.json());
+  const quote = parseQuote(symbol, await response.json());
+  return { quote, fetchedAt: Date.now() };
 }
 
 export function parseQuote(requestedSymbol: string, payload: unknown): Quote {

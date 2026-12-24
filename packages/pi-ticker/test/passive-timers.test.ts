@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, expect, test, vi } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
+import { QuoteCache } from "../src/quote-cache.js";
 
 const directory = mkdtempSync(join(tmpdir(), "ticker-passive-timers-"));
 vi.stubEnv("PI_CODING_AGENT_DIR", directory);
@@ -55,7 +56,9 @@ test("detached requests and every rearmed poll use unreferenced Node timers and 
       call[1] === delay ? [{ callback: call[0], handle: timeouts.mock.results[index]?.value as NodeJS.Timeout }] : [],
     );
   try {
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_800_000_000_000);
     stockTicker(mock.pi, {
+      createQuoteSource: () => new QuoteCache(),
       loadSettings: async () => ({ settings: { symbols: ["NVDA"], widgetEnabled: true } }),
     });
     expect(timeouts).not.toHaveBeenCalled();
@@ -73,6 +76,7 @@ test("detached requests and every rearmed poll use unreferenced Node timers and 
     expect(firstPoll?.handle.hasRef()).toBe(false);
 
     clearTimeout(firstPoll?.handle);
+    now.mockReturnValue(1_800_000_030_000);
     firstPoll?.callback();
     expect(timers(10_000)[1]?.handle.hasRef()).toBe(false);
     expect(requests).toHaveLength(2);

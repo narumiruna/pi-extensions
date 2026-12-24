@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
@@ -11,8 +11,10 @@ import {
   visibleWidth,
 } from "@earendil-works/pi-tui";
 import { EditorStatusWidget } from "@narumitw/pi-tui-kit/editor-status-widget";
-import { createRpcHarness } from "@narumitw/pi-tui-kit/testing";
+import { createRpcHarness, createTuiHarness } from "@narumitw/pi-tui-kit/testing";
 import { afterEach, test, vi } from "vitest";
+import { QuoteCache } from "../src/quote-cache.js";
+import { quoteEndpoint } from "../src/quote-ipc.js";
 import type { SettingsWriter } from "../src/settings.js";
 import stockTicker, {
   POLL_INTERVAL_MS,
@@ -60,7 +62,10 @@ function createHarness(dependencies: Partial<StockTickerDependencies> = {}) {
       command = registered;
     },
   } as unknown as ExtensionAPI;
-  stockTicker(pi, dependencies);
+  stockTicker(pi, {
+    ...(vi.isFakeTimers() ? { createQuoteSource: () => new QuoteCache() } : {}),
+    ...dependencies,
+  });
   return {
     get command(): Command {
       assert.ok(command);
@@ -602,6 +607,136 @@ test("waits for queued saves before a replacement session loads settings", async
   assert.deepEqual(savedSymbols, ["MSFT"]);
   await vi.waitFor(() => assert.equal(fetchMock.mock.calls.length, 1));
   await harness.emit("session_shutdown", replacement);
+});
+
+test("staggered cache hits keep their fetch time without advancing failed symbols' retries", async () => {
+  vi.useFakeTimers();
+  const start = 1_800_000_000_000;
+  vi.setSystemTime(start);
+  const fetchMock = vi.fn(successfulResponse);
+  vi.stubGlobal("fetch", fetchMock);
+  const source = new QuoteCache();
+  await source.get("NVDA", new AbortController().signal);
+  vi.setSystemTime(start + 25_000);
+  fetchMock.mockImplementationOnce(async () => new Response(null, { status: 503 }));
+  const harness = createHarness({
+    createQuoteSource: () => source,
+    loadSettings: async () => ({ settings: { symbols: ["NVDA", "SPY"], widgetEnabled: true } }),
+  });
+  const current = await createContext("rpc");
+  await harness.emit("session_start", current.ctx);
+  await vi.advanceTimersByTimeAsync(0);
+  const lines = () => render(current.widgets.at(-1));
+  assert.equal(lines()?.[0], `Stocks · updated ${new Date(start).toLocaleTimeString()}`);
+  assert.equal(lines()?.[2], "SPY unavailable");
+  await vi.advanceTimersByTimeAsync(4999);
+  assert.equal(fetchMock.mock.calls.length, 2);
+  await vi.advanceTimersByTimeAsync(1);
+  assert.match(String(fetchMock.mock.calls[2][0]), /NVDA/);
+  assert.equal(lines()?.[2], "SPY unavailable");
+  await vi.advanceTimersByTimeAsync(25_000);
+  assert.match(String(fetchMock.mock.calls[3][0]), /SPY/);
+  assert.match(lines()?.[2] ?? "", /SPY \$110/);
+  assert.equal(fetchMock.mock.calls.length, 4);
+  await harness.emit("session_shutdown", current.ctx);
+  assert.equal(vi.getTimerCount(), 0);
+});
+
+for (const mode of ["tui", "rpc"] as const) {
+  test(`${mode} command and menu refresh bypass fresh results and release the endpoint on shutdown`, async () => {
+    const fetchMock = vi.fn(successfulResponse);
+    vi.stubGlobal("fetch", fetchMock);
+    const current = await createContext(mode);
+    const harness = createHarness({
+      loadSettings: async () => ({ settings: { symbols: ["NVDA"], widgetEnabled: true } }),
+    });
+    const settled = async (calls: number) => {
+      await vi.waitFor(() => {
+        assert.equal(fetchMock.mock.calls.length, calls);
+        assert.doesNotMatch(render(current.widgets.at(-1))?.[0] ?? "", /updating/i);
+      });
+    };
+    try {
+      await harness.emit("session_start", current.ctx);
+      await settled(1);
+      await harness.command.handler("refresh", current.ctx);
+      await settled(2);
+      if (mode === "rpc") {
+        const rpc = createRpcHarness([
+          { kind: "select", response: "Refresh now" },
+          { kind: "select", response: "Close" },
+        ]);
+        Object.assign(current.ctx.ui, rpc.ui);
+        await harness.command.handler("", current.ctx);
+        rpc.assertConsumed();
+      } else {
+        const tui = createTuiHarness({ width: 72, rows: 22 });
+        current.ctx.ui.custom = tui.custom;
+        const menu = harness.command.handler("", current.ctx);
+        await tui.waitForOpen();
+        for (let i = 0; i < 3; i++) tui.press("tui.select.down");
+        tui.press("tui.select.confirm");
+        tui.press("ctrl+c");
+        await menu;
+      }
+      await settled(3);
+    } finally {
+      await harness.emit("session_shutdown", current.ctx);
+    }
+    const endpoint = quoteEndpoint(current.cwd);
+    if (endpoint) await assert.rejects(lstat(endpoint), { code: "ENOENT" });
+  });
+}
+
+test("inactive tickers never initialize IPC; disabling, clearing, and replacing release the source", async () => {
+  const fetchMock = vi.fn(successfulResponse);
+  vi.stubGlobal("fetch", fetchMock);
+  let symbols: string[] = [];
+  let widgetEnabled = true;
+  const release = vi.fn();
+  const createQuoteSource = vi.fn(() => {
+    const cache = new QuoteCache();
+    return {
+      get: cache.get.bind(cache),
+      close() {
+        cache.close();
+        release();
+      },
+    };
+  });
+  const harness = createHarness({
+    createQuoteSource,
+    loadSettings: async () => ({ settings: { symbols, widgetEnabled } }),
+  });
+  const { ctx } = await createContext("rpc");
+  await harness.emit("session_start", ctx);
+  symbols = ["NVDA"];
+  widgetEnabled = false;
+  await harness.emit("session_start", ctx);
+  widgetEnabled = true;
+  for (const mode of ["print", "json"] as const) {
+    await harness.emit("session_start", { ...ctx, mode, hasUI: false });
+  }
+  assert.equal(createQuoteSource.mock.calls.length, 0);
+  assert.equal(fetchMock.mock.calls.length, 0);
+  await harness.emit("session_start", ctx);
+  await harness.emit("session_start", ctx);
+  assert.equal(release.mock.calls.length, 1);
+  for (const action of ["Widget: On", "[x] NVDA"]) {
+    const rpc = createRpcHarness([
+      { kind: "select", response: action },
+      { kind: "select", response: "Close" },
+    ]);
+    Object.assign(ctx.ui, rpc.ui);
+    await harness.command.handler("", ctx);
+    rpc.assertConsumed();
+    assert.equal(release.mock.calls.length, createQuoteSource.mock.calls.length);
+    await harness.emit("session_start", ctx);
+  }
+  await harness.emit("session_shutdown", ctx);
+  await harness.emit("session_shutdown", ctx);
+  assert.equal(createQuoteSource.mock.calls.length, 4);
+  assert.equal(release.mock.calls.length, 4);
 });
 
 test("opens the Kit menu for bare commands and drains it during shutdown", async () => {

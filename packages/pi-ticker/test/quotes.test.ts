@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test, vi } from "vitest";
-import { fetchQuotes, parseQuote, QUOTE_ENDPOINT, QuoteRequestTimeoutError } from "../src/quotes.js";
+import { fetchQuote, fetchQuotes, parseQuote, QUOTE_ENDPOINT, QuoteRequestTimeoutError } from "../src/quotes.js";
+
+function source(implementation: typeof fetch) {
+  return { get: (symbol: string, signal: AbortSignal) => fetchQuote(symbol, signal, implementation) };
+}
 
 function response(payload: unknown, status = 200): Response {
   return new Response(JSON.stringify(payload), {
@@ -48,7 +52,7 @@ test("fetches symbols independently and retains partial failures", async () => {
     input === `${QUOTE_ENDPOINT}/AAPL?interval=1m&range=1d` ? response({}, 503) : response(quotePayload("NVDA")),
   );
   const controller = new AbortController();
-  const results = await fetchQuotes(["NVDA", "AAPL"], controller.signal, fetchImplementation);
+  const results = await fetchQuotes(["NVDA", "AAPL"], controller.signal, source(fetchImplementation));
 
   assert.deepEqual(
     fetchImplementation.mock.calls.map(([input]) => input),
@@ -66,7 +70,7 @@ test("retains settled quotes when another request reaches the shared timeout", a
       init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
     });
   });
-  const pending = fetchQuotes(["NVDA", "AAPL"], controller.signal, fetchImplementation);
+  const pending = fetchQuotes(["NVDA", "AAPL"], controller.signal, source(fetchImplementation));
   controller.abort(new QuoteRequestTimeoutError());
   const results = await pending;
 
@@ -89,7 +93,7 @@ test("propagates cancellation instead of converting it into quote errors", async
         init?.signal?.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
       }),
   );
-  const pending = fetchQuotes(["NVDA"], controller.signal, fetchImplementation);
+  const pending = fetchQuotes(["NVDA"], controller.signal, source(fetchImplementation));
   controller.abort();
   await assert.rejects(pending, new Error("aborted"));
 });

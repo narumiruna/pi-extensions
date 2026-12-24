@@ -608,6 +608,7 @@ An explicit array opts that setup into at least snapshot version 2; exclusion-en
 Older clients must refuse portable data rather than replace local-only values.
 
 Local overlay preserves machine-local fields, including their absence. If one changes during Pull or rollback, review the new local file before retrying.
+In selected-path setups, if `Settings.json` and `settings.json` refer to the same file, Pull and rollback check the reviewed contents before installing the canonical `settings.json` name.
 A portable whole-file deletion is allowed when no excluded root field is present; a present excluded value (including null) or unsupported local document blocks deletion for review.
 No override file is loaded and no resources are automatically activated.
 Portable remote snapshots must actually omit every declared excluded root field; inconsistent or unsupported settings documents fail closed before acceptance, without displaying payload values.

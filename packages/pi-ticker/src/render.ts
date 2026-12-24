@@ -45,13 +45,14 @@ export function mergeQuoteResults(
   current: readonly TickerItem[],
   results: ReadonlyArray<{ symbol: string; quote?: Quote; error?: string }>,
 ): TickerItem[] {
-  const previous = new Map(current.map((item) => [item.symbol, item]));
-  return results.map((result) => {
-    if (result.quote) return { symbol: result.symbol, quote: result.quote };
-    const existing = previous.get(result.symbol);
-    return existing?.quote
-      ? { symbol: result.symbol, quote: existing.quote, error: result.error, stale: true }
-      : { symbol: result.symbol, error: result.error };
+  const updates = new Map(results.map((result) => [result.symbol, result]));
+  return current.map((item) => {
+    const result = updates.get(item.symbol);
+    if (!result) return item;
+    if (result.quote) return { symbol: item.symbol, quote: result.quote };
+    return item.quote
+      ? { symbol: item.symbol, quote: item.quote, error: result.error, stale: true }
+      : { symbol: item.symbol, error: result.error };
   });
 }
 
