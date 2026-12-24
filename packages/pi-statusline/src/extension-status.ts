@@ -34,9 +34,14 @@ export function formatExtensionStatuses(
   runtime: ExtensionStatusRuntime,
   hiddenKeys: ReadonlySet<string> = new Set(),
   trueColor = true,
+  inherit = false,
 ): string {
   runtime.extensionStatusMetadata?.reconcile(statuses);
-  const separator = extensionStatusSeparator(config, theme, trueColor);
+  const separator = inherit ? " • " : extensionStatusSeparator(config, theme, trueColor);
+  const statusTheme: Pick<Theme, "fg"> = inherit
+    ? { fg: (color, text) => (color === "muted" ? text : theme.fg(color, text)) }
+    : theme;
+  const aliases = runtime.extensionStatusIconAliases;
   const visibleStatuses = [
     ...formatDuplicateExtensionStatus(runtime, theme),
     ...[...statuses.entries()]
@@ -44,8 +49,8 @@ export function formatExtensionStatuses(
       .map(([key, value]) => {
         const presentation = runtime.extensionStatusMetadata?.get(key, value);
         return presentation
-          ? formatCompactExtensionStatus(key, value, presentation, theme, config, runtime.extensionStatusIconAliases)
-          : formatExtensionStatus(key, value, theme, config, runtime.extensionStatusIconAliases);
+          ? formatCompactExtensionStatus(key, value, presentation, statusTheme, config, aliases)
+          : formatExtensionStatus(key, value, statusTheme, config, aliases);
       })
       .filter((status) => status.length > 0),
   ].slice(0, 5);
@@ -56,7 +61,7 @@ export function formatExtensionStatuses(
 export function formatExtensionStatus(
   key: string,
   value: string,
-  theme: Theme,
+  theme: Pick<Theme, "fg">,
   config: Pick<StatuslineConfig, "extensionStatusIcons">,
   extensionStatusIconAliases: ExtensionStatusIconAliasMap = EMPTY_EXTENSION_STATUS_ICON_ALIASES,
 ): string {
@@ -73,7 +78,7 @@ function formatCompactExtensionStatus(
   key: string,
   value: string,
   presentation: ExtensionStatusPresentation,
-  theme: Theme,
+  theme: Pick<Theme, "fg">,
   config: Pick<StatuslineConfig, "extensionStatusIcons">,
   aliases: ExtensionStatusIconAliasMap,
 ): string {
@@ -146,11 +151,20 @@ function statusKeyMatchesStatusBase(key: string, statusBase: string): boolean {
   return key === statusBase || key.startsWith(`${statusBase}:`) || key.startsWith(`${statusBase}/`);
 }
 
-export function wrapExtensionStatusline(status: string, width: number): string[] {
+export function wrapExtensionStatusline(
+  status: string,
+  width: number,
+  block?: (text: string, framed?: boolean) => string,
+): string[] {
   if (!status || width <= 0) return [];
-  return wrapTextWithAnsi(status, width).map((line) =>
-    visibleWidth(line) > width ? truncateToWidth(line, width, "") : line,
+  const available = block ? width - visibleWidth(block("")) : width;
+  const framed = available >= 2;
+  const contentWidth = framed ? available : width;
+  const lines = wrapTextWithAnsi(status, contentWidth).map((line) =>
+    visibleWidth(line) > contentWidth ? truncateToWidth(line, contentWidth, "") : line,
   );
+  if (!block) return lines;
+  return lines.filter((line) => sanitizeTerminalText(line).trim()).map((line) => block(line, framed));
 }
 
 function formatDuplicateExtensionStatus(runtime: ExtensionStatusRuntime, theme: Theme): string[] {

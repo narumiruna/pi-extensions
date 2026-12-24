@@ -32,7 +32,9 @@ If both files exist, `pi-statusline.json` wins.
 | `palettePreset` | `tokyo-night`, `ocean`, `sunset`, `forest`, `candy`, `neon`, `mono`, `custom` | Select the active color preset |
 | `palette` | Per-segment `fg`/`bg` `#RRGGBB` colors | Define colors used by `custom` |
 | `density` | `compact`, `cozy` | Control horizontal padding |
-| `separator` | `none`, `dot`, `bar`, `powerline`, `round` | Separate adjacent segments in one color block |
+| `separator` | `none`, `dot`, `bar`, `powerline`, `round` | Separate adjacent segments within a block or across blocks when decorations are off |
+| `powerlineDecorations` | `true` (default), `false` | Show the `░▒▓` lead-in and `` transitions and end caps |
+| `extensionStatusStyle` | `default` (default), `inherit` | Keep extension statuses separate in style or match the first configured data segment |
 | `segments` | Ordered unique segment names and `line_break` | Control visibility, order, and rows |
 | `segmentText` | Per-segment `prefix` and `suffix`; model truncation fields | Format Pi-owned dynamic values |
 | `extensionStatusIcons` | Raw status key or `namespace:*` to icon string | Customize extension status icons |
@@ -90,7 +92,8 @@ When `palettePreset` is `custom`, `palette` maps segment names to foreground/bac
 - A `palette` object without `palettePreset` selects `custom`.
 - Legacy string palettes such as `"palette": "ocean"` remain accepted.
 - Missing custom colors remain unstyled instead of inheriting Tokyo Night.
-- Adjacent segments with identical colors share one block; transitions use ``.
+- A custom color with only `fg` keeps the terminal background.
+- Adjacent segments with identical colors share one block. With `powerlineDecorations: false`, even different blocks use `separator` (including an explicit `powerline` separator). Colors, padding, icons, and narrow-screen priorities stay the same.
 - Hex palette colors render as ANSI-256 when Pi's effective terminal capabilities disable true color.
 
 `segmentText` values must be single-line text without terminal control characters.
@@ -170,6 +173,9 @@ An empty `segments` array hides the main powerline while extension statuses can 
 ## 🔌 Extension statuses and icons
 
 Other extension statuses appear below the main powerline, wrap to terminal width, and are limited to five items.
+With `"extensionStatusStyle": "inherit"`, each status row forms one block using the footer's density and decorations. Plain text takes the active colors of the first configured data segment, skipping `line_break` but counting `tools` even when idle. Warnings, links, and icons retain their styling.
+Statuses wrap within the remaining width after padding and decorations. Without a data segment, statuses keep their default style.
+
 Icons use this order:
 
 1. Exact configured raw key, such as `goal` or `foo:server`.

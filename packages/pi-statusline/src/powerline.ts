@@ -1,7 +1,7 @@
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { ansiStyle } from "./ansi.js";
-import { resolvePreset } from "./presets/index.js";
+import { resolvePreset, SEGMENT_BLOCKS } from "./presets/index.js";
 import type { BlockColors, PowerlinePreset } from "./presets/types.js";
 import {
   LINE_BREAK_SEGMENT_NAME,
@@ -14,6 +14,9 @@ import {
   type StatuslineConfig,
 } from "./types.js";
 
+type PowerlineConfig = Pick<StatuslineConfig, "palettePreset" | "palette" | "density" | "separator"> &
+  Partial<Pick<StatuslineConfig, "powerlineDecorations">>;
+
 interface PowerlineBlock {
   baseBlock: PowerlineBlockName;
   colors: BlockColors;
@@ -23,7 +26,7 @@ interface PowerlineBlock {
 export function renderPowerlineStatusline(
   width: number,
   items: RenderItem[],
-  config: Pick<StatuslineConfig, "palettePreset" | "palette" | "density" | "separator">,
+  config: PowerlineConfig,
   trueColor = true,
 ): string {
   if (items.length === 0 || width <= 0) return "";
@@ -60,7 +63,7 @@ const SEGMENT_RETENTION_PRIORITY: Readonly<Record<RenderSegment["name"], number>
 function fitPowerlineSegments(
   segments: readonly RenderSegment[],
   width: number,
-  config: Pick<StatuslineConfig, "palettePreset" | "palette" | "density" | "separator">,
+  config: PowerlineConfig,
   trueColor: boolean,
 ): string {
   if (segments.length === 0) return "";
@@ -94,25 +97,51 @@ export function powerlineExtensionSeparator(
   return ansiStyle(" • ", { fg: resolvePreset(palettePreset).extensionSeparator }, trueColor);
 }
 
-function joinPowerlineSegments(
-  segments: RenderSegment[],
-  config: Pick<StatuslineConfig, "palettePreset" | "palette" | "density" | "separator">,
-  trueColor: boolean,
-): string {
+function joinPowerlineSegments(segments: RenderSegment[], config: PowerlineConfig, trueColor: boolean): string {
   const preset = resolvePreset(config.palettePreset);
   const blocks = contiguousBlocks(segments, preset, config.palettePreset, config.palette);
-  let line = ansiStyle("░▒▓", { fg: preset.lead }, trueColor);
+  const separator = separatorText(config.separator, config.density === "cozy");
+  return renderBlocks(
+    blocks.map(({ colors, segments }) => ({ colors, text: segments.map(formatSegmentText).join(separator) })),
+    config,
+    trueColor,
+  );
+}
 
-  for (const [index, block] of blocks.entries()) {
-    const previous = index === 0 ? undefined : blocks[index - 1]?.colors;
-    if (previous) {
-      line += ansiStyle("", { fg: previous.bg, bg: block.colors.bg }, trueColor);
+export function powerlineExtensionBlock(config: StatuslineConfig, trueColor: boolean) {
+  if (config.extensionStatusStyle !== "inherit") return undefined;
+  const first = config.segments.find((name) => name !== LINE_BREAK_SEGMENT_NAME);
+  if (!first) return undefined;
+  const colors =
+    config.palettePreset === "custom"
+      ? (config.palette[first] ?? {})
+      : resolvePreset(config.palettePreset).blocks[SEGMENT_BLOCKS[first]];
+  return (text: string, framed = true) =>
+    framed ? renderBlocks([{ colors, text }], config, trueColor, true) : ansiStyle(text, colors, trueColor, true);
+}
+
+function renderBlocks(
+  blocks: { colors: BlockColors; text: string }[],
+  config: PowerlineConfig,
+  trueColor: boolean,
+  nested = false,
+): string {
+  const decorated = config.powerlineDecorations !== false;
+  const cozy = config.density === "cozy";
+  const leading = cozy ? "  " : " ";
+  const trailing = cozy ? " " : "";
+  let line = decorated ? ansiStyle("░▒▓", { fg: resolvePreset(config.palettePreset).lead }, trueColor) : "";
+  for (const [index, { colors, text }] of blocks.entries()) {
+    const previous = blocks[index - 1];
+    if (decorated && previous) {
+      line += ansiStyle("", { fg: previous.colors.bg, bg: colors.bg }, trueColor);
     }
-    line += ansiStyle(formatBlockText(block, config), block.colors, trueColor);
+    const prefix = decorated || !previous ? leading : separatorText(config.separator, cozy);
+    const suffix = decorated || index === blocks.length - 1 ? trailing : "";
+    line += ansiStyle(`${prefix}${text}${suffix}`, colors, trueColor, nested);
   }
-
   const lastBlock = blocks.at(-1);
-  if (lastBlock) line += ansiStyle("", { fg: lastBlock.colors.bg }, trueColor);
+  if (decorated && lastBlock) line += ansiStyle("", { fg: lastBlock.colors.bg }, trueColor);
   return line;
 }
 
@@ -138,14 +167,6 @@ function contiguousBlocks(
 
 function colorsEqual(left: BlockColors, right: BlockColors): boolean {
   return left.fg === right.fg && left.bg === right.bg;
-}
-
-function formatBlockText(block: PowerlineBlock, config: Pick<StatuslineConfig, "density" | "separator">): string {
-  const texts = block.segments.map(formatSegmentText);
-  const separator = separatorText(config.separator, config.density === "cozy");
-  const leading = config.density === "cozy" ? "  " : " ";
-  const trailing = config.density === "cozy" ? " " : "";
-  return `${leading}${texts.join(separator)}${trailing}`;
 }
 
 function formatSegmentText(segment: RenderSegment): string {

@@ -11,7 +11,7 @@ import { sanitizeTerminalText } from "@narumitw/pi-tui-kit/terminal-text";
 import { formatDirectoryPath } from "./directory.js";
 import { type ExtensionStatusRuntime, formatExtensionStatuses, wrapExtensionStatusline } from "./extension-status.js";
 import { formatGitBranchValue, type GitStatusSummary } from "./git-status.js";
-import { renderPowerlineStatusline } from "./powerline.js";
+import { powerlineExtensionBlock, renderPowerlineStatusline } from "./powerline.js";
 import {
   LINE_BREAK_SEGMENT_NAME,
   type PowerlineBlockName,
@@ -92,6 +92,7 @@ export function renderExtensionStatusline(
   const statuses = footerData.getExtensionStatuses();
   const prContext = prContextFromStatuses(legacyInlineStatuses(statuses, runtime));
   const rendersPrInline = prContext !== undefined && mainLine.includes(prContext);
+  const block = powerlineExtensionBlock(config, trueColor);
   const status = formatExtensionStatuses(
     statuses,
     theme,
@@ -99,8 +100,9 @@ export function renderExtensionStatusline(
     runtime,
     rendersPrInline ? GITHUB_PR_STATUS_KEYS : undefined,
     trueColor,
+    block !== undefined,
   );
-  return wrapExtensionStatusline(status, width);
+  return wrapExtensionStatusline(status, width, block);
 }
 
 function legacyInlineStatuses(

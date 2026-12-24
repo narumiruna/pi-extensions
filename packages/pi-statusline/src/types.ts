@@ -32,6 +32,9 @@ export type Density = (typeof DENSITIES)[number];
 export const SEPARATOR_NAMES = ["none", "dot", "bar", "powerline", "round"] as const;
 export type SeparatorName = (typeof SEPARATOR_NAMES)[number];
 
+export const EXTENSION_STATUS_STYLES = ["default", "inherit"] as const;
+export type ExtensionStatusStyle = (typeof EXTENSION_STATUS_STYLES)[number];
+
 export const TRUNCATION_DIRECTIONS = ["start", "middle", "end"] as const;
 export type TruncationDirection = (typeof TRUNCATION_DIRECTIONS)[number];
 
@@ -60,6 +63,8 @@ export interface StatuslineConfig {
   palette: SegmentPalette;
   density: Density;
   separator: SeparatorName;
+  powerlineDecorations: boolean;
+  extensionStatusStyle: ExtensionStatusStyle;
   segments: ConfigSegmentName[];
   segmentText: Record<SegmentName, SegmentTextConfig> & { model: ModelSegmentTextConfig };
   extensionStatusIcons: Record<string, string>;
