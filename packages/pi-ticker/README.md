@@ -61,8 +61,9 @@ one process fetches it for both. Automatic refreshes can reuse the result for 30
 
 In TUI or RPC mode, use `/ticker refresh` or **Refresh now** to bypass cached results.
 A manual refresh can still join a request already in progress. If the process sharing quotes exits,
-another process can take over on the next request. During recovery, or when sharing is unavailable,
-Pi may make separate requests.
+another process can take over on the next request. If the process stops responding after it connects,
+Pi waits up to 8 seconds in total before it tries Yahoo Finance directly within the same 10-second timeout.
+Pi does not retry a reported Yahoo Finance error. During recovery, Pi may make separate requests.
 
 ## ⚙️ Settings
 

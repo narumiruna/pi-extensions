@@ -8,6 +8,7 @@ import { normalizeSymbols } from "./settings.js";
 
 const VERSION = 1;
 const SETUP_TIMEOUT_MS = 1_000;
+const DIRECT_FALLBACK_RESERVE_MS = 2_000;
 const MAX_FRAME_BYTES = 2048;
 
 export function quoteEndpoint(agentDir: string): string | undefined {
@@ -142,7 +143,8 @@ export class SharedQuotes implements QuoteSource {
     if (this.server) return this.cache.get(symbol, request, force);
     let socket: Socket | undefined;
     try {
-      const setup = AbortSignal.any([request, AbortSignal.timeout(SETUP_TIMEOUT_MS)]);
+      const peer = AbortSignal.any([request, AbortSignal.timeout(REQUEST_TIMEOUT_MS - DIRECT_FALLBACK_RESERVE_MS)]);
+      const setup = AbortSignal.any([peer, AbortSignal.timeout(SETUP_TIMEOUT_MS)]);
       await mkdir(dirname(this.path), { mode: 0o700, recursive: true });
       if (await inspect(this.path)) socket = await connect(this.path, setup);
       if (!socket) {
@@ -156,7 +158,7 @@ export class SharedQuotes implements QuoteSource {
       }
       if (!socket || (await readFrame(socket, setup)) !== VERSION) throw new Error("No compatible ticker peer");
       socket.write(`${JSON.stringify({ version: VERSION, symbol, force })}\n`);
-      return response(await readFrame(socket, request), symbol);
+      return response(await readFrame(socket, peer), symbol);
     } catch (error) {
       request.throwIfAborted();
       if (error instanceof Unavailable) throw error;

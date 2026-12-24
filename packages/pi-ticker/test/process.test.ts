@@ -10,6 +10,18 @@ import { quoteEndpoint } from "../src/quote-ipc.js";
 const ipc = test.runIf((process.platform === "darwin" || process.platform === "linux") && process.getuid !== undefined);
 const wait = (condition: () => void) => vi.waitFor(condition, { timeout: 2000, interval: 10 });
 
+async function poll(processes: { child: ChildProcess }[]) {
+  await Promise.all(
+    processes.map(async ({ child }) => {
+      const ack = once(child, "message");
+      child.send({ advance: 30_000 });
+      const [message] = await ack;
+      assert.deepEqual(message, { advanced: 30_000 });
+    }),
+  );
+  for (const { child } of processes) child.send({ poll: true });
+}
+
 async function fixture() {
   const dir = await mkdtemp(join(tmpdir(), "ticker-process-"));
   const children: ChildProcess[] = [];
@@ -98,7 +110,7 @@ ipc(
     assert.equal(calls.length, 3);
 
     calls.length = 0;
-    for (const { child } of [a, b, c]) child.send({ poll: 30_000 });
+    await poll([a, b, c]);
     await wait(() => assert.ok([a, b, c].every(({ widgets }) => widgets.length === 2)));
     assert.deepEqual(calls.sort(), ["AAPL", "MSFT", "NVDA"]);
     assert.equal(providers.size, 1);
@@ -109,7 +121,7 @@ ipc(
     await exit;
     calls.length = 0;
     const remaining = [a, b, c].filter(({ child }) => child !== leader);
-    for (const { child } of remaining) child.send({ poll: 30_000 });
+    await poll(remaining);
     await wait(() => assert.ok(remaining.every(({ widgets }) => widgets.length === 3)));
     assert.deepEqual(calls.sort(), remaining.includes(a) ? ["AAPL", "MSFT", "NVDA"] : ["MSFT", "NVDA"]);
     assert.equal(providers.size, 1);

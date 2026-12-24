@@ -67,8 +67,10 @@ process.on("message", async (message) => {
     await handlers.get("session_start")({}, ctx);
   } else if (message.id) {
     requests.get(message.id)?.(message.price);
+  } else if (message.advance) {
+    now += message.advance;
+    process.send({ advanced: message.advance });
   } else if (message.poll) {
-    now += message.poll;
     poll();
   } else {
     if (message.shutdown) await handlers.get("session_shutdown")({}, ctx);

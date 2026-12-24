@@ -141,6 +141,32 @@ ipc("a leader shutting down during a fetch lets the client finish with one direc
   assert.equal(fetchMock.mock.calls.length, 3);
 });
 
+for (const force of [false, true]) {
+  ipc(`a peer that stalls after the greeting leaves time for a direct read (force=${force})`, async () => {
+    const { path, client, fetchMock } = fixture();
+    const stalled = new AbortController();
+    const deadline = AbortSignal.timeout(1500);
+    const timeout = AbortSignal.timeout;
+    const timer = vi
+      .spyOn(AbortSignal, "timeout")
+      .mockImplementation((ms) => (ms === 8_000 ? stalled.signal : timeout(ms)));
+    try {
+      await listen(path, (socket) => {
+        socket.write("1\n");
+        socket.once("data", () => stalled.abort());
+      });
+      const result = await client.get("NVDA", deadline, force);
+      assert.ok(stalled.signal.aborted);
+      assert.equal(result.quote.price, 110);
+      assert.equal(fetchMock.mock.calls.length, 1);
+      assert.equal(fetchMock.mock.calls[0][1]?.signal?.aborted, false);
+      assert.equal(deadline.aborted, false);
+    } finally {
+      timer.mockRestore();
+    }
+  });
+}
+
 ipc("a contended lock respects cancellation and otherwise falls back within the cycle budget", async () => {
   const { path, client, fetchMock } = fixture();
   const lock = await processLock(path, BACKGROUND_CONTEXT);
