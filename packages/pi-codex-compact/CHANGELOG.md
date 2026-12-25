@@ -1,5 +1,11 @@
 # @narumitw/pi-codex-compact
 
+## 0.57.2
+
+### Patch Changes
+
+- [#2389](https://github.com/narumiruna/pi-extensions/pull/2389) [`dd22f21`](https://github.com/narumiruna/pi-extensions/commit/dd22f2191fa106f0a2ebe45d1fae0ee2b429999c) Thanks [@narumiruna](https://github.com/narumiruna)! - Bound the account check for ready async checkpoints and stop waiting for credentials or a stalled provider when compaction is cancelled or times out. Keep checkpoint recovery available after a foreground request times out.
+
 ## 0.57.1
 
 ### Patch Changes

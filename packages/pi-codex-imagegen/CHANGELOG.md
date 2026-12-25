@@ -1,5 +1,11 @@
 # @narumitw/pi-codex-imagegen
 
+## 0.4.0
+
+### Minor Changes
+
+- [#2392](https://github.com/narumiruna/pi-extensions/pull/2392) [`7aa6a04`](https://github.com/narumiruna/pi-extensions/commit/7aa6a0443a1a16462a49353d933fa3d7b37c7451) Thanks [@narumiruna](https://github.com/narumiruna)! - Enable **Image uploads** by default, including on upgrades where `allowImageUploads` is unset. The model can upload local or recent conversation images to ChatGPT for edits without asking each time. To block edits, turn off **Image uploads** in `/codex-imagegen` → Settings. Existing `allowImageUploads: false` and Pi's `images.blockImages` still block uploads.
+
 ## 0.3.0
 
 ### Minor Changes
