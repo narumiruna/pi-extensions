@@ -1,5 +1,13 @@
 # @narumitw/pi-tui-kit
 
+## 0.80.1
+
+### Patch Changes
+
+- [#2384](https://github.com/narumiruna/pi-extensions/pull/2384) [`f830362`](https://github.com/narumiruna/pi-extensions/commit/f830362deb079215b7b76ec9835ff57c738f9119) Thanks [@narumiruna](https://github.com/narumiruna)! - Fix macOS issues with case-only settings renames during Pull and rollback, operation lock cleanup after a clock change, and cancellation of external editors launched through a wrapper.
+
+- [#2383](https://github.com/narumiruna/pi-extensions/pull/2383) [`cabdf09`](https://github.com/narumiruna/pi-extensions/commit/cabdf098c0ed3ac21f61016a2e56575bc8dbf295) Thanks [@narumiruna](https://github.com/narumiruna)! - Share terminal sequence handling between the single-line and document sanitizers in TUI Kit. Reuse the same object check across matching Usage providers without changing how they interpret responses.
+
 ## 0.80.0
 
 ### Minor Changes

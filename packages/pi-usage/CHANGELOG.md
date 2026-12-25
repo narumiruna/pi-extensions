@@ -1,5 +1,13 @@
 # @narumitw/pi-usage
 
+## 0.72.1
+
+### Patch Changes
+
+- [#2383](https://github.com/narumiruna/pi-extensions/pull/2383) [`cabdf09`](https://github.com/narumiruna/pi-extensions/commit/cabdf098c0ed3ac21f61016a2e56575bc8dbf295) Thanks [@narumiruna](https://github.com/narumiruna)! - Share terminal sequence handling between the single-line and document sanitizers in TUI Kit. Reuse the same object check across matching Usage providers without changing how they interpret responses.
+- Updated dependencies [[`f830362`](https://github.com/narumiruna/pi-extensions/commit/f830362deb079215b7b76ec9835ff57c738f9119), [`cabdf09`](https://github.com/narumiruna/pi-extensions/commit/cabdf098c0ed3ac21f61016a2e56575bc8dbf295)]:
+  - @narumitw/pi-tui-kit@0.80.1
+
 ## 0.72.0
 
 ### Minor Changes
