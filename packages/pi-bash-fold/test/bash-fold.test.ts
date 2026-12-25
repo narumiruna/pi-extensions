@@ -1,14 +1,47 @@
 import { join } from "node:path";
 import { fauxAssistantMessage, fauxProvider, InMemoryCredentialStore } from "@earendil-works/pi-ai";
-import { type Container, stripTerminalSequences, type TuiAltScreen, visibleWidth } from "@earendil-works/pi-tui";
+import { Container, stripTerminalSequences, type TuiAltScreen, visibleWidth } from "@earendil-works/pi-tui";
 import { FullscreenTerminal } from "@narumitw/pi-tui-kit/testing";
 import { expect, test, vi } from "vitest";
+import { createMockPi } from "../../../test/support.js";
+import bashFold from "../src/index.js";
 
 const pi: typeof import("@earendil-works/pi-coding-agent") = await import(
   new URL("./bundle/index.js", import.meta.resolve("@earendil-works/pi-coding-agent")).href
 );
 
 const modes = ["regular", "fullscreen"] as const;
+
+function startSession(mode: string, ui: unknown) {
+  const mock = createMockPi();
+  bashFold(mock.pi);
+  const start = mock.events.get("session_start")?.[0];
+  if (!start) throw new Error("Missing session_start handler");
+  return start({ type: "session_start" }, { mode, ui });
+}
+
+test.each(["rpc", "print", "json"])("leaves the UI alone in %s mode", async (mode) => {
+  const ui = { setWidget: vi.fn(), notify: vi.fn() };
+  await startSession(mode, ui);
+  expect(ui.setWidget).not.toHaveBeenCalled();
+  expect(ui.notify).not.toHaveBeenCalled();
+});
+
+test("warns and leaves an unrecognized Pi layout untouched", async () => {
+  const document = new Container();
+  const pending = new Container();
+  const addPending = pending.addChild;
+  const tui = { children: [document, pending] };
+  const ui = {
+    setWidget: vi.fn((_key: string, factory?: (tui: unknown) => void) => factory?.(tui)),
+    notify: vi.fn(),
+  };
+  await startSession("tui", ui);
+  expect(ui.notify).toHaveBeenCalledWith(expect.stringContaining("default Bash display"), "warning");
+  expect(ui.setWidget).toHaveBeenLastCalledWith("pi-bash-fold", undefined);
+  expect(pending.addChild).toBe(addPending);
+  expect(document.children).toEqual([]);
+});
 
 async function createApp(tuiMode: (typeof modes)[number]) {
   const cwd = process.env.PI_CODING_AGENT_DIR;
@@ -48,7 +81,7 @@ async function createApp(tuiMode: (typeof modes)[number]) {
           noPromptTemplates: true,
           noContextFiles: true,
           noThemes: true,
-          additionalExtensionPaths: [join(import.meta.dirname, "index.ts")],
+          additionalExtensionPaths: [join(import.meta.dirname, "..")],
           extensionFactories: [
             (api) => {
               api.on("message_update", () => messageGate.promise);

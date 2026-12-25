@@ -16,7 +16,6 @@ import {
   wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
 
-// Pi exposes the Bash component but not a renderer for user-entered ! / !! commands.
 interface BashDisplay {
   expanded: boolean;
   colorKey: "bashMode" | "dim";
@@ -79,7 +78,6 @@ class BashRow implements Component {
     const key = keyText("app.tools.expand");
     if (!key) return lines;
 
-    // Pi already puts the shortcut in the footer of long, completed results.
     const shortcut = this.theme.fg("dim", key);
     if (state.status !== "running" && lines.findLast((line) => line.includes(shortcut))) return lines;
 
@@ -117,7 +115,6 @@ class BashRow implements Component {
 }
 
 function attach(tui: TUI, theme: Theme) {
-  // Both regular and fullscreen Pi put the transcript in the document and the queue in the dock.
   const [document, pending] = tui.children;
   if (!(document instanceof Container) || !(pending instanceof Container) || document.children.length !== 3) return;
   const chat = document.children[2];
@@ -130,7 +127,6 @@ function attach(tui: TUI, theme: Theme) {
   const fold = (child: Component) => (child instanceof BashExecutionComponent ? new BashRow(child, theme) : child);
 
   const appendChat = (child: Component) => {
-    // Pi flushes the same instances when the agent settles. Compaction may have rebuilt the chat meanwhile.
     if (child instanceof BashExecutionComponent) {
       const row = moved.get(child);
       moved.delete(child);
@@ -145,7 +141,6 @@ function attach(tui: TUI, theme: Theme) {
     if (existing && chat.children.includes(existing)) return;
     const row = existing ?? new BashRow(child, theme);
     moved.set(child, row);
-    // Like Pi's custom entries, stay above the reply that is still growing in place.
     const reply = chat.children.findLastIndex(
       (item) => item instanceof AssistantMessageComponent && Reflect.get(item, "isStreaming"),
     );
@@ -156,7 +151,6 @@ function attach(tui: TUI, theme: Theme) {
   const clearForRebuild = () => {
     clearChat.call(chat);
     if (!moved.size) return;
-    // Both compaction paths rebuild history synchronously. Pending commands aren't in that history yet.
     queueMicrotask(() => {
       for (const bash of moved.keys()) appendPending(bash);
       if (moved.size) tui.requestRender();
@@ -186,17 +180,16 @@ function attach(tui: TUI, theme: Theme) {
   };
 }
 
-export default function foldBashCalls(pi: ExtensionAPI) {
+export default function bashFold(pi: ExtensionAPI) {
   let detach: (() => void) | undefined;
   pi.on("session_start", (_event, ctx) => {
     if (ctx.mode !== "tui") return;
-    // Borrow the session's TUI without leaving a widget in the input dock.
-    ctx.ui.setWidget("fold-bash-calls", (tui, theme) => {
+    ctx.ui.setWidget("pi-bash-fold", (tui, theme) => {
       detach = attach(tui, theme);
       return new Container();
     });
-    ctx.ui.setWidget("fold-bash-calls", undefined);
-    if (!detach) ctx.ui.notify("Fold Bash Calls: unrecognized Pi layout. Using the default Bash display.", "warning");
+    ctx.ui.setWidget("pi-bash-fold", undefined);
+    if (!detach) ctx.ui.notify("pi-bash-fold: unrecognized Pi layout. Using the default Bash display.", "warning");
   });
   pi.on("session_shutdown", () => {
     detach?.();
