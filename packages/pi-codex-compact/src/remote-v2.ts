@@ -40,12 +40,15 @@ export async function requestRemoteCompactionV2(request: RemoteCompactionRequest
 
   const socket = request.transport === "websocket" ? createCompactionCollector() : undefined;
   let socketBytes = 0;
-  const stream = request.provider.stream(request.model, normalizeContext(request.context), {
+  const context = normalizeContext(request.context);
+  const reasoningEffort = codexReasoningEffort(request);
+  if (socket) request.onSocketDispatch?.();
+  const stream = request.provider.stream(request.model, context, {
     apiKey: request.apiKey,
     headers: request.headers,
     env: request.env,
     signal: request.signal,
-    reasoningEffort: codexReasoningEffort(request),
+    reasoningEffort,
     transport: request.transport ?? "sse",
     sessionId: request.sessionId,
     cacheRetention: request.sessionId ? undefined : "none",

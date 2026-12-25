@@ -279,8 +279,6 @@ async function compactRemotely(
       );
       clearTimeout(timer);
       if (!stillOwned()) return { cancel: true };
-      const remaining = settings.requestTimeoutMs - Math.floor(performance.now() - started);
-      if (remaining <= 0) return cancelOnTimeout();
       requestValues = [
         ...requestValues,
         auth.apiKey,
@@ -289,12 +287,15 @@ async function compactRemotely(
       ].filter((value): value is string => typeof value === "string" && value.length > 0);
       const provider = ctx.modelRegistry.getProvider(model.provider);
       if (!provider) throw new Error("The active Responses provider is unavailable");
+      const context = { systemPrompt: ctx.getSystemPrompt(), messages: convertToLlm(messages), tools: [] };
       ctx.ui.setStatus(STATUS_KEY, "Checkpoint recovery summary…");
+      const remaining = settings.requestTimeoutMs - Math.floor(performance.now() - started);
+      if (remaining <= 0) return cancelOnTimeout();
       const compaction = await recoverCheckpoint(
         {
           provider,
           model,
-          context: { systemPrompt: ctx.getSystemPrompt(), messages: convertToLlm(messages), tools: [] },
+          context,
           profile: route.profile,
           protocol: route.protocol,
           thinkingLevel: ctx.thinkingLevel,

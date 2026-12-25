@@ -40,7 +40,7 @@ If you cannot save settings:
 
 1. At the automatic threshold, Pi waits for the remaining time on a pending background request, including its final account check. If the result was ready before the threshold, the account check gets one full timeout starting at the threshold. A timeout here discards the result and allows foreground compaction.
 2. Foreground compaction gets one timeout for authentication, the remote request and retries. Manual compaction starts here. If a dispatched request times out, **Summarize** can still recover a compatible checkpoint through the same provider. Otherwise, a foreground timeout cancels compaction and preserves history.
-3. Checkpoint recovery gets a separate timeout for authentication and the summary request together. If authentication times out, the extension preserves history. If the summary request fails or times out, [Pi-native compaction](../README.md#checkpoint-recovery) can take over.
+3. Checkpoint recovery gets a separate timeout for authentication, setup and the summary request together. If this timeout expires before the summary request starts, the extension preserves history. If the summary request fails or times out, [Pi-native compaction](../README.md#checkpoint-recovery) can take over.
 
 If all three stages are needed, the extension can wait up to three timeout periods at the automatic threshold (15 minutes by default). Transferring a checkpoint through its issuer uses a single timeout for authentication and transfer. These limits assume a responsive event loop. They do not cover Pi-native compaction or other extensions.
 

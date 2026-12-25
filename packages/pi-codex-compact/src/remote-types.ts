@@ -33,6 +33,7 @@ export interface RemoteCompactionRequest {
   requestTimeoutMs?: number;
   maxRetries?: number;
   fetch?: typeof globalThis.fetch;
+  onSocketDispatch?: () => void;
   onProviderStreamEvent?: (event: unknown) => void;
   onUsage?: (usage: Usage) => void;
 }

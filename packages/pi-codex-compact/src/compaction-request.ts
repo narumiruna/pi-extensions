@@ -215,7 +215,6 @@ export async function requestCheckpoint(options: RequestOptions) {
     if (useSocket) {
       attempt.paused = rejected.isPaused(publicRouteKey);
       if (attempt.paused) throw new Error("Remote compaction route is paused after an OAuth operation rejection");
-      attempt.sent = true;
     }
     const request: RemoteCompactionRequest = {
       provider,
@@ -239,6 +238,9 @@ export async function requestCheckpoint(options: RequestOptions) {
       requestTimeoutMs: settings.requestTimeoutMs,
       maxRetries: settings.maxRetries,
       onUsage: background?.onUsage,
+      onSocketDispatch: () => {
+        attempt.sent = true;
+      },
       onProviderStreamEvent: (raw) => {
         const error = streamOperationRejection(raw);
         if (error) recordRejection(error);

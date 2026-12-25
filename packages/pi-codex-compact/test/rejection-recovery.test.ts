@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import * as zlib from "node:zlib";
-import type { Api, Model, Provider } from "@earendil-works/pi-ai";
+import { type Api, createAssistantMessageEventStream, type Model, type Provider } from "@earendil-works/pi-ai";
 import {
   buildSessionContext,
+  type ExtensionContext,
   type SessionBeforeCompactEvent,
   type SessionEntry,
 } from "@earendil-works/pi-coding-agent";
@@ -118,6 +119,7 @@ async function harness(
     body?: unknown;
     azure?: boolean;
     codex?: boolean;
+    socket?: boolean;
     custom?: boolean;
     onAuth?: (call: number) => void | Promise<void>;
   } = {},
@@ -158,19 +160,16 @@ async function harness(
   };
   const mock = createMockPi();
   const payloads: Array<{ url: string; payload: Record<string, unknown> }> = [];
-  createCodexCompactExtension({
-    settingsRuntime: runtime,
-    fetch: async (url, init) => {
-      const payload = JSON.parse(
-        typeof init?.body === "string" ? init.body : zlib.zstdDecompressSync(init?.body as Uint8Array).toString("utf8"),
-      ) as Record<string, unknown>;
-      payloads.push({ url: String(url), payload });
-      if (options.response) return options.response();
-      if (JSON.stringify(payload).includes("Summarize the preceding conversation"))
-        return summaryResponse(options.codex);
-      return Response.json({ error: options.body ?? rejection }, { status: 401 });
-    },
-  })(mock.pi);
+  const fetch: typeof globalThis.fetch = async (url, init) => {
+    const payload = JSON.parse(
+      typeof init?.body === "string" ? init.body : zlib.zstdDecompressSync(init?.body as Uint8Array).toString("utf8"),
+    ) as Record<string, unknown>;
+    payloads.push({ url: String(url), payload });
+    if (options.response) return options.response();
+    if (JSON.stringify(payload).includes("Summarize the preceding conversation")) return summaryResponse(options.codex);
+    return Response.json({ error: options.body ?? rejection }, { status: 401 });
+  };
+  createCodexCompactExtension({ settingsRuntime: runtime, fetch: options.socket ? undefined : fetch })(mock.pi);
   let model: Model<Api> = options.codex
     ? {
         ...baseModel,
@@ -421,6 +420,78 @@ test("Cancel setting avoids summary quota and preserves replay across repeated r
   assert.deepEqual(replay, { input: [{ type: "compaction", encrypted_content: "opaque-assistant-only-fact" }] });
 });
 
+test("a WebSocket timeout permits recovery only after the transport loads and calls the provider", async () => {
+  const h = await harness({ checkpoint: true, codex: true, socket: true });
+  h.setModel({ baseUrl: "https://chatgpt.com/backend-api" });
+  const model = (h.ctx as ExtensionContext).model;
+  assert.ok(model);
+  h.entries.push({
+    type: "message",
+    id: "image",
+    parentId: "tail",
+    timestamp: new Date(5).toISOString(),
+    message: {
+      role: "toolResult",
+      toolCallId: "call",
+      toolName: "read",
+      timestamp: 5,
+      isError: false,
+      content: [{ type: "image", data: "AQ==", mimeType: "image/png" }],
+    },
+  });
+  await h.mock.events.get("provider_stream_event")?.[0](
+    {
+      type: "provider_stream_event",
+      provider: model.provider,
+      api: model.api,
+      model: model.id,
+      data: { type: "response.completed", response: { image: { context_compression: "enabled" } } },
+    },
+    h.ctx,
+  );
+  const loading = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  vi.doMock("../src/remote-v2.js", async (importOriginal) => {
+    loading.resolve();
+    await release.promise;
+    return importOriginal();
+  });
+  const dispatched = Promise.withResolvers<void>();
+  const socket = createAssistantMessageEventStream();
+  vi.spyOn(globalThis, "fetch").mockImplementation(async () => summaryResponse(true));
+  const stream = h.provider.stream.bind(h.provider);
+  const calls = vi.spyOn(h.provider, "stream").mockImplementation((m, context, options) => {
+    if (options?.transport !== "websocket") return stream(m, context, options);
+    dispatched.resolve();
+    return socket;
+  });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const early = h.run();
+    await loading.promise;
+    await vi.advanceTimersByTimeAsync(DEFAULT_CODEX_COMPACT_SETTINGS.requestTimeoutMs);
+    assert.deepEqual(await early, { cancel: true });
+    release.resolve();
+    await vi.dynamicImportSettled();
+    assert.equal(calls.mock.calls.length, 0);
+
+    const late = h.run();
+    await dispatched.promise;
+    await vi.advanceTimersByTimeAsync(DEFAULT_CODEX_COMPACT_SETTINGS.requestTimeoutMs);
+    const result = (await late) as { compaction?: { summary: string } };
+    assert.match(result.compaction?.summary ?? "", /sapphire/);
+    assert.deepEqual(
+      calls.mock.calls.map((call) => call[2]?.transport),
+      ["websocket", "sse"],
+    );
+  } finally {
+    release.resolve();
+    socket.end();
+    vi.doUnmock("../src/remote-v2.js");
+    vi.useRealTimers();
+  }
+});
+
 for (const stop of ["timeout", "abort", "cancel policy"] as const) {
   test(`stalled foreground transport with an active checkpoint: ${stop}`, async () => {
     const started = Promise.withResolvers<void>();
@@ -494,6 +565,29 @@ test("a slow credential read leaves only the rest of the recovery timeout for th
     assert.equal(h.payloads.length, 2);
     assert.equal(await pending, undefined);
     assert.match(h.notifications.at(-1)?.message ?? "", /using Pi native compaction.*timed out/);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("recovery cannot dispatch if provider setup consumes the remaining timeout", async () => {
+  const h = await harness({
+    checkpoint: true,
+    onAuth: (call) => {
+      if (call === 2) vi.advanceTimersByTime(DEFAULT_CODEX_COMPACT_SETTINGS.requestTimeoutMs - 1);
+    },
+  });
+  vi.useFakeTimers();
+  try {
+    vi.spyOn((h.ctx as ExtensionContext).modelRegistry, "getProvider")
+      .mockReturnValueOnce(h.provider)
+      .mockImplementationOnce(() => {
+        vi.advanceTimersByTime(1);
+        return h.provider;
+      });
+    assert.deepEqual(await h.run(), { cancel: true });
+    assert.equal(h.payloads.length, 1);
+    assert.match(h.notifications.at(-1)?.message ?? "", /timed out.*history preserved/);
   } finally {
     vi.useRealTimers();
   }
