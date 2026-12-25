@@ -1,3 +1,6 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import {
@@ -13,6 +16,7 @@ import { createTuiHarness } from "@narumitw/pi-tui-kit/testing";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createMockContext } from "../../../test/support.js";
 import type { ImagegenMenuOwner } from "../src/menu.js";
+import { SettingsStore } from "../src/settings.js";
 import { showImagegenSettings } from "../src/settings-screen.js";
 
 const originalKeys = getKeybindings();
@@ -131,11 +135,42 @@ it.each([false, true])("outer list captures viewport input and pages (remapped: 
   }
 });
 
+it("refreshes Image uploads when saving Tool access after a settings repair", async ({ onTestFinished }) => {
+  const dir = await mkdtemp(join(tmpdir(), "pi-imagegen-repair-"));
+  onTestFinished(() => rm(dir, { recursive: true, force: true }));
+  const store = new SettingsStore(dir);
+  await writeFile(store.path, "{");
+  expect((await store.load()).warning).toBeDefined();
+
+  const tui = createTuiHarness();
+  const { ctx } = createMockContext({ mode: "tui", custom: tui.custom });
+  const running = showImagegenSettings(ctx, {
+    ...fixture().owner,
+    settingsPath: store.path,
+    getSettings: () => store.settings,
+    saveSettings: async (patch) => {
+      await store.save(patch);
+    },
+  });
+  await tui.waitForOpen();
+  expect(plain(tui.render())).toMatch(/Image uploads\s+false/);
+  await writeFile(store.path, "{}");
+  tui.send("\r");
+  await tui.waitForPending();
+  const frame = plain(tui.render());
+  tui.press("ctrl+c");
+  expect(await running).toBe("close");
+  expect(store.settings).toMatchObject({ toolEnabled: true, allowImageUploads: true });
+  expect(frame).toMatch(/→ Tool access\s+true/);
+  expect(frame).toMatch(/Image uploads\s+true/);
+});
+
 it("serializes immediate saves, rolls back failures without resetting cursor, and recovers the queue", async () => {
   const tui = createTuiHarness();
   const { owner, apply } = fixture();
   const { ctx, notifications } = createMockContext({ mode: "tui", custom: tui.custom });
   let rejectFirst!: () => void;
+  let pendingFrame = "";
   const calls: unknown[] = [];
   owner.saveSettings = vi.fn(async (patch) => {
     calls.push(patch);
@@ -143,7 +178,10 @@ it("serializes immediate saves, rolls back failures without resetting cursor, an
       await new Promise<void>((_resolve, reject) => {
         rejectFirst = () => reject(new Error("secret failure"));
       });
-    else apply(patch);
+    else {
+      pendingFrame = plain(tui.render());
+      apply(patch);
+    }
   });
   const running = showImagegenSettings(ctx, owner);
   await tui.waitForOpen();
@@ -155,6 +193,7 @@ it("serializes immediate saves, rolls back failures without resetting cursor, an
   rejectFirst();
   await tui.waitForPending();
   expect(calls).toEqual([{ toolEnabled: true }, { transparentBackground: true }]);
+  expect(pendingFrame).toMatch(/→ Transparent background\s+true/);
   expect(owner.getSettings()).toMatchObject({ toolEnabled: false, transparentBackground: true });
   const frame = plain(tui.render());
   expect(frame).toMatch(/Tool access\s+false/);

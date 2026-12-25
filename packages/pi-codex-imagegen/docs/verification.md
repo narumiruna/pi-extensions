@@ -8,6 +8,8 @@ Package tests cover synthetic OAuth metadata/resolution, golden HTTP payloads, f
 
 Offline edit tests check that uploads work by default and that disabling uploads or enabling Pi's image block prevents edits. They also cover conflicting selectors, missing or invalid references, combined size, request ordering and both background options. Session fixtures cover branch selection, compaction, context edits and multi-image messages. A synthetic SDK turn edits an attachment and reuses the result with the same tool.
 
+Settings tests verify that saving **Tool access** after a file repair refreshes **Image uploads** and that a save does not overwrite pending changes on other rows.
+
 Real Pi SDK fixtures exercise explicitly disabled tool behavior through direct activation, codemode, tool search, and nested execution; default-enabled generation; normalized model-visible prefixes and toggle transitions; command modes; direct SDK disposal; and the package entrypoint through Pi's Jiti loader. All credentials, model streams, and image responses in those tests are synthetic.
 
 Regression coverage includes required exact paths, native `write` path equivalence, overwrites, symlink and permission branches, partial write behavior, destination input cancellation, release-then-click mouse dispatch without a render boundary, save failures after normal Settings closure, partial tool-application rollback, bounded filesystem error text, terminal-marker injection, and transport results returned after SDK invalidation.

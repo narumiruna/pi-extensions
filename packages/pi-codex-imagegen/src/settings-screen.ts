@@ -97,10 +97,11 @@ export async function showImagegenSettings(
             }
           })
           .finally(() => {
-            const remaining = (counts.get(id) ?? 1) - 1;
-            counts.set(id, remaining);
-            if (current() && !disposed && remaining === 0) {
-              list.updateValue(id, sanitizeTerminalText(String(owner.getSettings()[id])));
+            counts.set(id, (counts.get(id) ?? 1) - 1);
+            if (current() && !disposed) {
+              for (const [key, saved] of Object.entries(owner.getSettings())) {
+                if (!counts.get(key)) list.updateValue(key, sanitizeTerminalText(String(saved)));
+              }
               list.invalidate();
               clearGeometry();
               tui.requestRender();
