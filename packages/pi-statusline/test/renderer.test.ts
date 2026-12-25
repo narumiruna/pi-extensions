@@ -154,7 +154,7 @@ function extensionFixture() {
     extensionStatusIconAliases: new Map(),
   };
   const render = (width = 80, main = "") => renderExtensionStatusline(width, footerData, theme, config, runtime, main);
-  return { config, statuses, render };
+  return { config, statuses, render, runtime };
 }
 
 test("extension status defaults stay independent of decorations and apply when no data segment exists", () => {
@@ -193,6 +193,25 @@ test("inherited rows use the first configured block even when tools are idle and
   assert.doesNotMatch(row, /48;/u);
 });
 
+test("cozy padding keeps its inherited background after an unclosed status color", () => {
+  const { config, statuses, render } = extensionFixture();
+  config.extensionStatusStyle = "inherit";
+  config.density = "cozy";
+  statuses.set("build", `${ESCAPE}[41mwaiting`);
+  const colors = `${ESCAPE}[38;2;9;12;12;48;2;163;174;210m`;
+  for (const decorated of [true, false]) {
+    config.powerlineDecorations = decorated;
+    const width = decorated ? 14 : 10;
+    const [line] = render(width);
+    assert.equal(visibleWidth(line), width);
+    assert.ok(line.includes(`${ESCAPE}[41mwaiting${ESCAPE}[0m${colors} ${ESCAPE}[0m`));
+  }
+
+  config.palettePreset = "custom";
+  config.palette.model = {};
+  assert.deepEqual(render(), [`  ${ESCAPE}[41mwaiting${ESCAPE}[0m `]);
+});
+
 test("inherited blocks restore colors after warnings and separators and keep inline PR links hidden", () => {
   const { config, statuses, render } = extensionFixture();
   config.extensionStatusStyle = "inherit";
@@ -205,7 +224,65 @@ test("inherited blocks restore colors after warnings and separators and keep inl
   const [line = ""] = render(80, `${link} · merged`);
   assert.equal(plain(line), "░▒▓ waiting • ! error");
   const colors = `${ESCAPE}[38;2;9;12;12;48;2;163;174;210m`;
-  assert.ok(line.includes(`waiting${ESCAPE}[0m${colors} • ${ESCAPE}[33m!${ESCAPE}[39m${colors} ${ESCAPE}[33merror`));
+  const foreground = `${ESCAPE}[38;2;9;12;12m`;
+  assert.ok(
+    line.includes(`waiting${ESCAPE}[0m${colors} • ${ESCAPE}[33m!${ESCAPE}[39m${foreground} ${ESCAPE}[33merror`),
+  );
+});
+
+test("an inherited status cannot color the separator or the next status", () => {
+  const { config, statuses, render } = extensionFixture();
+  config.extensionStatusStyle = "inherit";
+  statuses.set("build", `${ESCAPE}[41merror`);
+  statuses.set("check", "running");
+
+  const [line] = render();
+  assert.equal(plain(line), "░▒▓ error • ! running");
+  const colors = `${ESCAPE}[38;2;9;12;12;48;2;163;174;210m`;
+  assert.ok(line.includes(`${ESCAPE}[0m${colors} • ${ESCAPE}[90m!`));
+});
+
+test("inherited rows keep muted icon colors for plain and compact statuses", () => {
+  const { config, render, runtime } = extensionFixture();
+  config.extensionStatusStyle = "inherit";
+  config.extensionStatusIcons.build = "◎";
+  const icon = `${ESCAPE}[90m◎${ESCAPE}[39m${ESCAPE}[38;2;9;12;12m`;
+  assert.ok(render()[0].includes(`${icon} waiting`));
+
+  runtime.extensionStatusMetadata = {
+    get: (_key, value) => ({ value, activity: "checking" }),
+    reconcile: vi.fn(),
+    dispose: vi.fn(),
+  };
+  assert.ok(render()[0].includes(`${icon} …`));
+});
+
+test("inherited rows restore only the colors reset by each SGR sequence", () => {
+  const { config, statuses, render } = extensionFixture();
+  config.extensionStatusStyle = "inherit";
+  const fg = "38;2;9;12;12";
+  const bg = "48;2;163;174;210";
+  const both = `${fg};${bg}`;
+  for (const [params, restored] of [
+    ["39;49", both],
+    ["49;22;39", both],
+    ["", both],
+    ["22;39", fg],
+    ["0;31", bg],
+    ["49;44", ""],
+    ["39;48;2;0;39;49", fg],
+    ["38;5;49", ""],
+    ["58;2;0;39;49", ""],
+    ["0;38:2::39:49:0", bg],
+  ]) {
+    const sequence = `${ESCAPE}[${params}m`;
+    statuses.set("build", `waiting${sequence} next`);
+    const expected = restored ? `${ESCAPE}[${restored}m` : "";
+    assert.ok(render()[0].includes(`waiting${sequence}${expected} next`), params);
+  }
+
+  statuses.set("build", `error ${ESCAPE}[44mhighlight${ESCAPE}[49m tail`);
+  assert.ok(render()[0].includes(`${ESCAPE}[33merror ${ESCAPE}[44mhighlight${ESCAPE}[49m${ESCAPE}[${bg}m tail`));
 });
 
 test("inherited rows preserve wide glyphs when framing would leave too little space", () => {

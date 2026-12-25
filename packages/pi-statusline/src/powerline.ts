@@ -1,6 +1,6 @@
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
-import { ansiStyle } from "./ansi.js";
+import { ansiStyle, closeStatusStyle } from "./ansi.js";
 import { resolvePreset, SEGMENT_BLOCKS } from "./presets/index.js";
 import type { BlockColors, PowerlinePreset } from "./presets/types.js";
 import {
@@ -138,7 +138,8 @@ function renderBlocks(
     }
     const prefix = decorated || !previous ? leading : separatorText(config.separator, cozy);
     const suffix = decorated || index === blocks.length - 1 ? trailing : "";
-    line += ansiStyle(`${prefix}${text}${suffix}`, colors, trueColor, nested);
+    const body = nested && suffix ? closeStatusStyle(text) : text;
+    line += ansiStyle(`${prefix}${body}${suffix}`, colors, trueColor, nested);
   }
   const lastBlock = blocks.at(-1);
   if (decorated && lastBlock) line += ansiStyle("", { fg: lastBlock.colors.bg }, trueColor);

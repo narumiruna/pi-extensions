@@ -173,7 +173,9 @@ An empty `segments` array hides the main powerline while extension statuses can 
 ## 🔌 Extension statuses and icons
 
 Other extension statuses appear below the main powerline, wrap to terminal width, and are limited to five items.
-With `"extensionStatusStyle": "inherit"`, each status row forms one block using the footer's density and decorations. Plain text takes the active colors of the first configured data segment, skipping `line_break` but counting `tools` even when idle. Warnings, links, and icons retain their styling.
+With `"extensionStatusStyle": "inherit"`, each status row forms one block using the footer's density and decorations. Plain text takes the active colors of the first configured data segment, skipping `line_break` but counting `tools` even when idle. Warnings and links retain their styling. Icons keep their theme colors in both regular and compact statuses.
+An ANSI reset restores only the colors it clears. For example, a background reset keeps the warning text color, and a combined foreground and background reset restores both inherited colors.
+An extension's colors stop at the end of its status. Separators and the trailing space in `cozy` mode use the inherited colors.
 Statuses wrap within the remaining width after padding and decorations. Without a data segment, statuses keep their default style.
 
 Icons use this order:
