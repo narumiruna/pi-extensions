@@ -1,6 +1,6 @@
 {
   "name": "@narumitw/pi-bash-fold",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Collapse and expand manual Bash command output in Pi's scrolling transcript.",
   "type": "module",
   "license": "MIT",
