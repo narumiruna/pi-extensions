@@ -205,7 +205,38 @@ test("inherited blocks restore colors after warnings and separators and keep inl
   const [line = ""] = render(80, `${link} · merged`);
   assert.equal(plain(line), "░▒▓ waiting • ! error");
   const colors = `${ESCAPE}[38;2;9;12;12;48;2;163;174;210m`;
-  assert.ok(line.includes(`waiting${ESCAPE}[0m${colors} • ${ESCAPE}[33m!${ESCAPE}[39m${colors} ${ESCAPE}[33merror`));
+  const foreground = `${ESCAPE}[38;2;9;12;12m`;
+  assert.ok(
+    line.includes(`waiting${ESCAPE}[0m${colors} • ${ESCAPE}[33m!${ESCAPE}[39m${foreground} ${ESCAPE}[33merror`),
+  );
+});
+
+test("inherited rows restore only the colors reset by each SGR sequence", () => {
+  const { config, statuses, render } = extensionFixture();
+  config.extensionStatusStyle = "inherit";
+  const fg = "38;2;9;12;12";
+  const bg = "48;2;163;174;210";
+  const both = `${fg};${bg}`;
+  for (const [params, restored] of [
+    ["39;49", both],
+    ["49;22;39", both],
+    ["", both],
+    ["22;39", fg],
+    ["0;31", bg],
+    ["49;44", ""],
+    ["39;48;2;0;39;49", fg],
+    ["38;5;49", ""],
+    ["58;2;0;39;49", ""],
+    ["0;38:2::39:49:0", bg],
+  ]) {
+    const sequence = `${ESCAPE}[${params}m`;
+    statuses.set("build", `waiting${sequence} next`);
+    const expected = restored ? `${ESCAPE}[${restored}m` : "";
+    assert.ok(render()[0].includes(`waiting${sequence}${expected} next`), params);
+  }
+
+  statuses.set("build", `error ${ESCAPE}[44mhighlight${ESCAPE}[49m tail`);
+  assert.ok(render()[0].includes(`${ESCAPE}[33merror ${ESCAPE}[44mhighlight${ESCAPE}[49m${ESCAPE}[${bg}m tail`));
 });
 
 test("inherited rows preserve wide glyphs when framing would leave too little space", () => {
