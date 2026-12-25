@@ -6,7 +6,9 @@ The request contract is confirmed against [OpenAI Codex source](./protocol.md#so
 
 Package tests cover synthetic OAuth metadata/resolution, golden HTTP payloads, fixed destination and header filtering, redaction, redirects, quota/status errors, deadlines, bounded/chunked streams, socket cancellation, image validation, path preflight, native-style binary writes, settings transactions, UI, and lifecycle cleanup.
 
-Offline edit tests check the upload opt-in, Pi's image block, conflicting selectors, missing or invalid references, combined size, request ordering and both background options. Session fixtures cover branch selection, compaction, context edits and multi-image messages. A synthetic SDK turn edits an attachment and reuses the result with the same tool.
+Offline edit tests check that uploads work by default and that disabling uploads or enabling Pi's image block prevents edits. They also cover conflicting selectors, missing or invalid references, combined size, request ordering and both background options. Session fixtures cover branch selection, compaction, context edits and multi-image messages. A synthetic SDK turn edits an attachment and reuses the result with the same tool.
+
+Settings tests verify that saving **Tool access** after a file repair refreshes **Image uploads** and that a save does not overwrite pending changes on other rows.
 
 Real Pi SDK fixtures exercise explicitly disabled tool behavior through direct activation, codemode, tool search, and nested execution; default-enabled generation; normalized model-visible prefixes and toggle transitions; command modes; direct SDK disposal; and the package entrypoint through Pi's Jiti loader. All credentials, model streams, and image responses in those tests are synthetic.
 
@@ -52,7 +54,7 @@ Stop after one clear entitlement, unsupported-endpoint, or external failure. Rec
 
 ### Live edit smoke
 
-Each edit requires separate permission to upload the selected images and consume quota. Use a disposable session and synthetic, non-sensitive files. Enable **Tool access** and **Image uploads** in the controlled settings and make sure Pi permits images. Avoid real project files and unrelated conversation images.
+Each edit requires separate permission to upload the selected images and consume quota. Use a disposable session and synthetic, non-sensitive files. Check that **Tool access** and **Image uploads** are enabled in the controlled settings and that Pi permits images. Avoid real project files and unrelated conversation images.
 
 1. Call `codex_imagegen` with one `referencedImagePaths` entry, a visible change and a different output path. Check the original is unchanged and the output shows the edit.
 2. If separately authorized, attach a disposable image and call the same tool with `numLastImagesToInclude: 1` instead of paths. Verify the correct image changed.

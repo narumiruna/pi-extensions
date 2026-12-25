@@ -12,7 +12,7 @@ export interface ImagegenSettings {
 export function defaultSettings(): ImagegenSettings {
   return {
     toolEnabled: true,
-    allowImageUploads: false,
+    allowImageUploads: true,
     transparentBackground: false,
   };
 }
@@ -114,7 +114,7 @@ export class SettingsStore {
         return { settings: this.settings };
       } catch {
         // Invalid or unreadable settings must not grant model access.
-        this.current = { ...this.defaults, toolEnabled: false };
+        this.current = { ...this.defaults, toolEnabled: false, allowImageUploads: false };
         return {
           settings: this.settings,
           warning: "Image generation settings could not be loaded. Repair the file before saving.",

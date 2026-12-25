@@ -172,8 +172,8 @@ it("writes original bytes to the exact session-relative path with default-enable
   await h.emit("session_shutdown");
 });
 
-it("requires upload opt-in even for existing tool users and respects Pi's image block", async () => {
-  const h = await setup({ document: { toolEnabled: true } });
+it("blocks both edit sources when uploads are disabled in the extension or Pi", async () => {
+  const h = await setup({ document: { allowImageUploads: false } });
   await h.emit("session_start");
   const args = { prompt: "edit", path: "new/result.png" };
   const local = { ...args, referencedImagePaths: ["missing.png"] };
@@ -211,7 +211,7 @@ it("rejects ambiguous or invalid references without falling back to generation",
 });
 
 it("validates all local references before HTTP and keeps the captured paths and destination separate", async () => {
-  const h = await setup({ document: { allowImageUploads: true } });
+  const h = await setup({ document: { toolEnabled: true } });
   await h.emit("session_start");
   const original = join(h.root, "source.jpg");
   await fs.writeFile(original, Buffer.from(IMAGE, "base64"));

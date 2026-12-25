@@ -20,7 +20,7 @@ Reference source: [OpenAI Codex](https://github.com/openai/codex/tree/bfefb0f2f1
 
 ## Reference selection
 
-The existing `codex_imagegen` tool keeps its required destination `path`. With no references it sends a generation request. Either option below selects edits; supplying both, an empty list or an out-of-range count fails. Uploads require `allowImageUploads: true` and must not be blocked by Pi's `images.blockImages`.
+The existing `codex_imagegen` tool keeps its required destination `path`. With no references it sends a generation request. Either option below selects edits; supplying both, an empty list or an out-of-range count fails. `allowImageUploads` defaults to `true`. Setting it to `false` or enabling Pi's `images.blockImages` blocks both edit options.
 
 - `referencedImagePaths` corresponds to Codex's `referenced_image_paths`. Resolve each literal path against the session cwd. Inputs do not expand `~` or file URLs. A leading `@` is literal. Read non-empty regular files in order without resizing.
 - `numLastImagesToInclude` corresponds to `num_last_images_to_include`. Use the image blocks from user, tool result and custom messages in `sessionManager.buildSessionProjection()`. Pi applies branch selection, compaction and context edits. This is not a recording of the final provider payload after other extensions' transformations. Take the last N blocks, then preserve chronological order. Never read paths from message text or metadata.
