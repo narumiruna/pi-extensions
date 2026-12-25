@@ -55,6 +55,7 @@ These extensions are part of my daily Pi setup:
 
 | Package | Use it for | Install |
 | --- | --- | --- |
+| [`pi-bash-fold`](./packages/pi-bash-fold) | Collapse output from manual `!` and `!!` commands in the scrolling transcript. | [Install locally](./packages/pi-bash-fold#-install); not yet published |
 | [`pi-codex-compact`](./packages/pi-codex-compact) | Use OpenAI Codex Remote Compaction V2 to persist and replay bounded opaque checkpoints, with `/codex-compact` manual controls and safe Pi-native fallback. | `pi install npm:@narumitw/pi-codex-compact` |
 | [`pi-codex-imagegen`](./packages/pi-codex-imagegen) | Generate images through `/codex-imagegen` or the Codex tool. Opt in to tool edits with local or recent conversation images. | `pi install npm:@narumitw/pi-codex-imagegen` |
 | [`pi-codex-voice`](./packages/pi-codex-voice) | Dictate into the Pi editor with `F8` or the `/codex-voice` menu on macOS, Windows, or WSL2 using your OpenAI Codex login. | [Install locally](./packages/pi-codex-voice#-install); not yet published |
