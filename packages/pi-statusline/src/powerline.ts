@@ -138,7 +138,8 @@ function renderBlocks(
     }
     const prefix = decorated || !previous ? leading : separatorText(config.separator, cozy);
     const suffix = decorated || index === blocks.length - 1 ? trailing : "";
-    line += ansiStyle(`${prefix}${text}${suffix}`, colors, trueColor, nested);
+    const resetBeforePadding = nested && suffix && text.includes("\u001b[") ? "\u001b[0m" : "";
+    line += ansiStyle(`${prefix}${text}${resetBeforePadding}${suffix}`, colors, trueColor, nested);
   }
   const lastBlock = blocks.at(-1);
   if (decorated && lastBlock) line += ansiStyle("", { fg: lastBlock.colors.bg }, trueColor);

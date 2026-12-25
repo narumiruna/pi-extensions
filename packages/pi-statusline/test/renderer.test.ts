@@ -193,6 +193,25 @@ test("inherited rows use the first configured block even when tools are idle and
   assert.doesNotMatch(row, /48;/u);
 });
 
+test("cozy padding keeps its inherited background after an unclosed status color", () => {
+  const { config, statuses, render } = extensionFixture();
+  config.extensionStatusStyle = "inherit";
+  config.density = "cozy";
+  statuses.set("build", `${ESCAPE}[41mwaiting`);
+  const colors = `${ESCAPE}[38;2;9;12;12;48;2;163;174;210m`;
+  for (const decorated of [true, false]) {
+    config.powerlineDecorations = decorated;
+    const width = decorated ? 14 : 10;
+    const [line] = render(width);
+    assert.equal(visibleWidth(line), width);
+    assert.ok(line.includes(`${ESCAPE}[41mwaiting${ESCAPE}[0m${colors} ${ESCAPE}[0m`));
+  }
+
+  config.palettePreset = "custom";
+  config.palette.model = {};
+  assert.deepEqual(render(), [`  ${ESCAPE}[41mwaiting${ESCAPE}[0m `]);
+});
+
 test("inherited blocks restore colors after warnings and separators and keep inline PR links hidden", () => {
   const { config, statuses, render } = extensionFixture();
   config.extensionStatusStyle = "inherit";
