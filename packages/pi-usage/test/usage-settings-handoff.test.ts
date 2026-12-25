@@ -14,7 +14,7 @@ initTheme("dark");
 // Exercise Pi's real screen replacement methods without starting a terminal or session.
 function createHost() {
   let focused: Component | undefined;
-  const editor = { getText: () => "draft", setText() {} };
+  const editor = { getText: () => "draft", setText() {}, invalidate() {} };
   const extensionDialogs: { component: Component }[] = [];
   const container = {
     children: [] as Component[],

@@ -36,7 +36,7 @@
     "prepack": "npm run build"
   },
   "dependencies": {
-    "@earendil-works/chord": "1.10.0",
+    "@earendil-works/chord": "1.11.0",
     "@narumitw/pi-tui-kit": "^0.80.0"
   },
   "peerDependencies": {
@@ -44,11 +44,11 @@
     "@earendil-works/pi-tui": "*"
   },
   "devDependencies": {
-    "@earendil-works/pi-coding-agent": "1.10.0",
-    "@earendil-works/pi-tui": "1.10.0",
+    "@earendil-works/pi-coding-agent": "1.11.0",
+    "@earendil-works/pi-tui": "1.11.0",
     "@types/node": "26.6.12",
     "esbuild": "0.28.2",
-    "typescript": "7.0.2"
+    "typescript": "7.1.2"
   },
   "repository": {
     "type": "git",

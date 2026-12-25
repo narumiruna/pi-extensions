@@ -12,8 +12,6 @@ it("resolves just-bash's formatter to the replacement package", () => {
   expect(manifest.name).toBe("@lvcabral/sprintf");
 });
 
-// Cover just-bash's native conversion branches and the formatter-backed fallbacks,
-// including the JS-specific conversions that a POSIX-only replacement would lose.
 describe.each([
   ["ESM", Bash],
   ["CommonJS", commonjs.Bash],
@@ -30,12 +28,6 @@ describe.each([
     ["printf '%.2e %.2f %.2g' 1.25 1.25 1.25", "1.25e+00 1.25 1.3"],
     ["printf '%c %q %b' x 'a b' 'a\\nb'", "x a\\ b a\nb"],
     ["printf '%%'", "%"],
-    ["printf '%j' value", '"value"'],
-    ["printf '%5j' value", '"value"'],
-    ["printf '%t' value", "true"],
-    ["printf '%.2t' value", "tr"],
-    ["printf '%T' value", "string"],
-    ["printf '%v' value", "value"],
     ["printf '%*.*f' 8 2 1.25", "    1.25"],
     ["printf '%.0g' 1", "1"],
     ["printf '%.100f' 1", `1.${"0".repeat(100)}`],
@@ -50,6 +42,13 @@ describe.each([
     "printf '%.999999999999f' 1",
     "printf '%999999999999s' x",
     "printf '%z' value",
+    // just-bash rejects JavaScript-only conversions instead of forwarding them to sprintf.
+    "printf '%j' value",
+    "printf '%5j' value",
+    "printf '%t' value",
+    "printf '%.2t' value",
+    "printf '%T' value",
+    "printf '%v' value",
   ])("contains invalid input from %s", async (command) => {
     const shell = new Shell();
     const result = await shell.exec(command);

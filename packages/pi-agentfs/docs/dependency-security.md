@@ -14,7 +14,8 @@ The [authoritative CVE record](https://cveawg.mitre.org/api/cve/CVE-2026-97058) 
 
 Invalid precision can still raise JavaScript exceptions.
 `just-bash` must contain those exceptions and return command failures.
-`packages/pi-agentfs/test/formatter-compatibility.test.ts` verifies that behavior, recovery after failure, and the relevant native and formatter-backed conversions through both ESM and CommonJS entrypoints.
+`just-bash` 3.6.5 rejects JavaScript-only conversions such as `%j`, `%t`, `%T`, and `%v` instead of passing them to `sprintf`.
+`packages/pi-agentfs/test/formatter-compatibility.test.ts` verifies supported conversions, failed commands, and recovery through both ESM and CommonJS entrypoints.
 
 AgentFS does not expose `printf` or `awk` in its restricted shell.
 `packages/pi-agentfs/test/workspace.test.ts` verifies that the reported precision inputs cannot reach either command and that the workspace remains usable after rejection.

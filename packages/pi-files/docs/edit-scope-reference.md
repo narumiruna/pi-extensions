@@ -50,7 +50,9 @@ Manually added files must still exist at selection completion and final commit. 
 
 **New file…** / **Use only a new file…** replaces the complete allowed-file set with one reviewed target. Relative input uses cwd. Existing targets are rejected without discarding the input draft. Review marks both canonical redirects and outside-cwd lexical or canonical paths. Selection only reserves the target: the first normal stock `write` creates the file and required parents. Opening or cancelling this flow creates no target content.
 
-Target resolution follows native `write` and `edit` behavior for dot segments, leading `@`, `~`, file URLs, and Unicode whitespace. Exact unusual filenames use file URLs, which model notices supply. Escaped display labels do not change raw targets. Read-only macOS filename fallbacks do not apply to mutation targets.
+Scope resolves dot segments, `~`, and file URLs like Pi's `write` tool. Pi 1.11 preserves a leading `@` and Unicode spaces. Earlier versions remove one leading `@` and convert certain Unicode spaces to ordinary spaces. Model notices supply file URLs for exact filenames. Escaped display labels do not change raw targets.
+
+While scope is active, `edit` requires the exact path to exist. This prevents Pi from choosing another spelling of a missing file. Use `write` to create a reserved file before editing it.
 
 ## Target validation and recovery
 

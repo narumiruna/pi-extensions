@@ -48,19 +48,19 @@
   "dependencies": {
     "@narumitw/pi-tui-kit": "^0.80.0",
     "fast-xml-parser": "^5.12.1",
-    "minimatch": "^11.0.13",
+    "minimatch": "^11.0.20",
     "proper-lockfile": "^4.1.2",
     "semver": "^7.8.6"
   },
   "devDependencies": {
-    "@earendil-works/pi-ai": "1.10.0",
-    "@earendil-works/pi-coding-agent": "1.10.0",
-    "@earendil-works/pi-tui": "1.10.0",
+    "@earendil-works/pi-ai": "1.11.0",
+    "@earendil-works/pi-coding-agent": "1.11.0",
+    "@earendil-works/pi-tui": "1.11.0",
     "@types/proper-lockfile": "^4.1.4",
     "@types/semver": "^7.8.0",
     "esbuild": "0.28.2",
-    "typebox": "1.4.9",
-    "typescript": "7.0.2"
+    "typebox": "1.4.10",
+    "typescript": "7.1.2"
   },
   "peerDependencies": {
     "@earendil-works/pi-ai": "*",

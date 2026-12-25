@@ -267,7 +267,8 @@ export function registerScope(pi: ExtensionAPI, options: ScopeOptions = {}): Sco
         throw new Error("Invalid Scope write/edit call");
       check(owner, ctx);
       const signal = ctx.signal ? AbortSignal.any([owner.controller.signal, ctx.signal]) : owner.controller.signal;
-      work = assertScopeTarget(path, ctx.cwd, scope.snapshot.targets, signal);
+      const requirement = event.toolName === "edit" ? "existing" : "either";
+      work = assertScopeTarget(path, ctx.cwd, scope.snapshot.targets, signal, requirement);
       owner.checks.add(work);
       await work;
       check(owner, ctx);
