@@ -11,7 +11,7 @@ Generate and edit images from Pi through the Codex image endpoints, without star
 ## ✨ Features
 
 - Generate an image manually or let the model generate one as part of a coding task.
-- Edit up to five local or recent conversation images together with the same tool after you enable uploads.
+- Edit up to five local or recent conversation images together with the same tool.
 - Save the original image to a path you choose, even when Pi resizes the preview.
 
 ## 📦 Install
@@ -69,7 +69,9 @@ To generate a new image, call `codex_imagegen` without references:
 }
 ```
 
-To edit an image, enable **Image uploads** in `/codex-imagegen` → Settings (`"allowImageUploads": true` for headless use). This is **off by default**. Pi's `images.blockImages` also blocks edits. Only the tool can edit images; the manual action generates new ones.
+**Image uploads are enabled by default**, including after an upgrade if `allowImageUploads` is missing. To prevent edits, turn off **Image uploads** in `/codex-imagegen` → Settings or set `"allowImageUploads": false`. Existing `false` settings stay in effect. Pi's `images.blockImages` also blocks edits.
+
+Only the tool can edit images. For example, to edit a local file:
 
 ```json
 {
@@ -108,7 +110,7 @@ Use `transparentBackground` to request transparency. Actual alpha support depend
 
 Generation sends the prompt and options to `https://chatgpt.com/backend-api/codex/images/generations`. Edits send those fields and the selected image bytes, including any embedded metadata, to `https://chatgpt.com/backend-api/codex/images/edits`. Neither request adds local paths or conversation text. Pi OAuth supplies the token and account header. Provider denials are not a reason to bypass policy.
 
-Enabling uploads lets the model choose images without a per-call prompt. Local reads follow symlinks and can reach files outside the project. Recent images come from Pi's active session context, not the entire session file, and may be resized previews. Use a local path when original bytes matter.
+By default, the model can select and upload images to ChatGPT for edits without asking each time. Local reads follow symlinks and can reach files outside the project. Recent images come from Pi's active session context, not the entire session file, and may be resized previews. Use a local path when original bytes matter.
 
 Output follows Pi's `write` behavior. Existing files are overwritten and symlinks can direct writes outside the project. Parent directories can be created even if generation fails.
 

@@ -377,7 +377,7 @@ it("executes the default-enabled tool headlessly with a non-Codex primary model 
 
 it("edits a user attachment and then both the attachment and the returned image via the same SDK tool", async () => {
   const request = vi.fn<NonNullable<Dependencies["request"]>>(async () => ({ base64: IMAGE }));
-  const f = await fixture({ allowImageUploads: true, dependencies: { request } });
+  const f = await fixture({ dependencies: { request } });
   const image = {
     type: "image" as const,
     mimeType: "image/png",

@@ -41,7 +41,7 @@ afterEach(async () => {
 it("uses the supplied agent directory and loads missing defaults without filesystem changes", async () => {
   const expected = {
     toolEnabled: true,
-    allowImageUploads: false,
+    allowImageUploads: true,
     transparentBackground: false,
   };
   expect(defaultSettings()).toEqual(expected);
@@ -107,7 +107,7 @@ it.each([
 ])("warns on invalid loads and protects existing invalid bytes: %s", async (bytes) => {
   await seed(bytes);
   const loaded = await store.load();
-  expect(loaded.settings).toEqual({ ...defaultSettings(), toolEnabled: false });
+  expect(loaded.settings).toEqual({ ...defaultSettings(), toolEnabled: false, allowImageUploads: false });
   expect(loaded.warning).toMatch(/Repair/);
   expect(loaded.warning).not.toContain("raw-secret");
   await expect(store.save({ toolEnabled: true })).rejects.toThrow("Repair");
