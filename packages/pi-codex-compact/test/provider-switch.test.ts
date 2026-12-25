@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { type Api, createAssistantMessageEventStream, type Model, type Provider } from "@earendil-works/pi-ai";
 import { buildSessionContext, type SessionEntry } from "@earendil-works/pi-coding-agent";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
 import { createCheckpointDetails, fallbackSummary } from "../src/checkpoint.js";
 import { createCodexCompactExtension } from "../src/codex-compact.js";
@@ -30,7 +30,7 @@ const usage = {
   cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 };
 
-function harness(options: { branch?: SessionEntry[]; cancelRecovery?: boolean } = {}) {
+function harness(options: { branch?: SessionEntry[]; cancelRecovery?: boolean; auth?: Promise<void> } = {}) {
   const mock = createMockPi();
   const kept: AgentMessage = { role: "user", content: "recent work", timestamp: 2 };
   const details = createCheckpointDetails({
@@ -189,7 +189,10 @@ function harness(options: { branch?: SessionEntry[]; cancelRecovery?: boolean } 
         issuer.available && providerId === source.provider && modelId === source.id ? source : undefined,
       getProvider: (providerId: string) =>
         providerId === source.provider || providerId === target.provider ? provider : undefined,
-      getApiKeyAndHeaders: async (model: Model<Api>) => ({ ok: true, apiKey: `${model.provider}-fixture-key` }),
+      getApiKeyAndHeaders: async (model: Model<Api>) => {
+        if (model.provider === source.provider) await options.auth;
+        return { ok: true, apiKey: `${model.provider}-fixture-key` };
+      },
     },
   });
   const replay = async () => {
@@ -305,6 +308,30 @@ for (const failure of ["unavailable", "request", "disabled"] as const) {
     assert.deepEqual(h.entries, before);
     assert.equal(h.mock.entries.length, 0);
     assert.ok(h.notifications.some(({ message }) => message.includes("request stopped and history preserved")));
+  });
+}
+
+for (const stop of ["cancel", "deadline"] as const) {
+  test(`blocked issuer authentication stops replay on ${stop} without publishing a transfer`, async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const auth = Promise.withResolvers<void>();
+    try {
+      const h = harness({ auth: auth.promise });
+      const replay = h.replay();
+      if (stop === "cancel") h.controller.abort();
+      else await vi.advanceTimersByTimeAsync(DEFAULT_CODEX_COMPACT_SETTINGS.requestTimeoutMs);
+      await replay;
+      assert.equal(h.aborted, true);
+      if (stop === "deadline") assert.match(h.notifications.at(-1)?.message ?? "", /history preserved/);
+      else assert.deepEqual(h.notifications, []);
+      assert.equal(vi.getTimerCount(), 0);
+      auth.resolve();
+      await vi.advanceTimersByTimeAsync(0);
+      assert.equal(h.calls.length, 0);
+      assert.equal(h.mock.entries.length, 0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 }
 

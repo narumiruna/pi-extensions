@@ -189,7 +189,7 @@ export function createCodexCompactMenu(
           {
             id: "requestTimeoutMs",
             label: "Request timeout",
-            description: "Maximum time for the extension-owned remote compaction request.",
+            description: "Limits async preparation or adoption, foreground compaction, and recovery separately.",
             currentValue: timeoutLabel(state.settings.requestTimeoutMs),
             values: ["2 min", "5 min", "10 min"],
             action: "set-timeout",

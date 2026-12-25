@@ -13,6 +13,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { createCheckpointDetails, fallbackSummary, hasActiveCheckpointClaim } from "./checkpoint.js";
 import { asyncCheckpointCut } from "./checkpoint-projection.js";
+import { waitForCompaction } from "./compaction-ownership.js";
 import {
   activeTools,
   type CodexRequestState,
@@ -121,12 +122,7 @@ function matchesPrefix(job: Job, branch: SessionEntry[]): boolean {
 }
 
 function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T | undefined> {
-  return new Promise((resolve) => {
-    const cancel = () => resolve(undefined);
-    signal.addEventListener("abort", cancel, { once: true });
-    if (signal.aborted) cancel();
-    void work.then(resolve, cancel).finally(() => signal.removeEventListener("abort", cancel));
-  });
+  return waitForCompaction(work, signal).catch(() => undefined);
 }
 
 export class AsyncCompaction {
@@ -311,6 +307,7 @@ export class AsyncCompaction {
     const job = this.job;
     if (!job || job.claimed) return;
     job.claimed = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       if (
         event.reason !== "threshold" ||
@@ -321,8 +318,10 @@ export class AsyncCompaction {
       )
         return;
       const model = ctx.model;
-      const route = resolveCompactionRoute(model, this.runtime.get().settings);
+      const { settings } = this.runtime.get();
+      const route = resolveCompactionRoute(model, settings);
       if (!model || route.kind !== "remote" || route.protocol !== "remote-v2") return;
+      if (job.ready) timer = setTimeout(() => job.controller.abort(), settings.requestTimeoutMs);
       const wait = AbortSignal.any([signal, job.controller.signal, this.owner.controller.signal]);
       const sameAccount = async () => digest(await resolveCompactionAuth(ctx, model)) === job.authKey;
       if (
@@ -371,6 +370,7 @@ export class AsyncCompaction {
         details,
       };
     } finally {
+      clearTimeout(timer);
       if (this.job === job) this.cancel();
     }
   }

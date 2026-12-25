@@ -1,5 +1,14 @@
 import { buildSessionContext, type SessionEntry } from "@earendil-works/pi-coding-agent";
 
+export function waitForCompaction<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    if (signal.aborted) abort();
+    else signal.addEventListener("abort", abort, { once: true });
+    void work.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+  });
+}
+
 /** Allow bookkeeping descendants without accepting a different branch or compaction input. */
 export function captureCompactionBranch(entries: SessionEntry[]): (current: SessionEntry[]) => boolean {
   // getBranch() returns a new array, not immutable entries. Capture persisted

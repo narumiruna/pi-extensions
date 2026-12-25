@@ -28,7 +28,7 @@ import {
 import { projectedKeptMessages, projectSessionCheckpointContext } from "./checkpoint-projection.js";
 import { recoverCheckpoint, summarizeCheckpoint, summaryPrefix } from "./checkpoint-recovery.js";
 import { compactionFailureDetail, compactionFailureMessage } from "./compaction-failure.js";
-import { captureCompactionBranch } from "./compaction-ownership.js";
+import { captureCompactionBranch, waitForCompaction } from "./compaction-ownership.js";
 import {
   type Attempt,
   activeTools,
@@ -142,7 +142,9 @@ async function compactRemotely(
 ) {
   const model = ctx.model;
   const route = resolveCompactionRoute(model, settings);
-  const signal = AbortSignal.any([event.signal, ownerSignal]);
+  const deadline = new AbortController();
+  const signal = AbortSignal.any([event.signal, ownerSignal, deadline.signal]);
+  let timer: ReturnType<typeof setTimeout> | undefined;
   if (signal.aborted || route.kind === "native" || !model) background?.cancel();
   if (signal.aborted) return { cancel: true };
   if (route.kind === "native" || !model)
@@ -177,7 +179,8 @@ async function compactRemotely(
       if (!stillCurrent()) return { cancel: true };
       if (compaction) return { compaction };
     }
-    const auth = await resolveCompactionAuth(ctx, model);
+    timer = setTimeout(() => deadline.abort(), settings.requestTimeoutMs);
+    const auth = await waitForCompaction(resolveCompactionAuth(ctx, model), signal);
     if (!stillCurrent()) return { cancel: true };
     // Keep resolved request values local and redact them if the provider echoes them in an error.
     requestValues = [auth.apiKey, ...Object.values(auth.headers ?? {}), ...Object.values(auth.env ?? {})].filter(
@@ -259,9 +262,8 @@ async function compactRemotely(
       const messages = summaryPrefix(current.messages, keptMessages(event), fingerprintMessage);
       // Native fallback is intentionally lossy, but never bypass projection or ownership checks.
       nativeFallbackAllowed = true;
-      const auth = await ctx.modelRegistry.getApiKeyAndHeaders(model);
+      const auth = await waitForCompaction(resolveCompactionAuth(ctx, model), signal);
       if (!stillCurrent()) return { cancel: true };
-      if (!auth.ok) throw new Error(auth.error);
       requestValues = [
         ...requestValues,
         auth.apiKey,
@@ -271,6 +273,7 @@ async function compactRemotely(
       const provider = ctx.modelRegistry.getProvider(model.provider);
       if (!provider) throw new Error("The active Responses provider is unavailable");
       ctx.ui.setStatus(STATUS_KEY, "Checkpoint recovery summary…");
+      clearTimeout(timer);
       const compaction = await recoverCheckpoint(
         {
           provider,
@@ -323,8 +326,11 @@ async function compactRemotely(
       return nativeFallbackAllowed ? undefined : { cancel: true };
     }
   } finally {
+    clearTimeout(timer);
     if (!ownerSignal.aborted && ctx.sessionManager.getSessionId() === sessionId && ownsStatus()) {
       ctx.ui.setStatus(STATUS_KEY, undefined);
+      if (deadline.signal.aborted && !event.signal.aborted && ctx.hasUI && settings.notifyOnFallback)
+        ctx.ui.notify("Responses compaction timed out; compaction cancelled and history preserved.", "warning");
     }
   }
 }
@@ -715,6 +721,8 @@ export function createCodexCompactExtension(
         branchIsCurrent(ctx.sessionManager.getBranch());
       let transferred = false;
       ctx.ui.setStatus(STATUS_KEY, "Transferring checkpoint through its issuing provider…");
+      const deadline = new AbortController();
+      const timer = setTimeout(() => deadline.abort(), settings.requestTimeoutMs);
       try {
         if (settings.checkpointRecovery === "cancel") throw new Error("Checkpoint recovery is disabled");
         const marker = messages.find(
@@ -731,7 +739,7 @@ export function createCodexCompactExtension(
           checkpoint,
           [marker],
           settings,
-          signal,
+          AbortSignal.any([signal, deadline.signal]),
           stillCurrent,
           options.fetch,
         );
@@ -763,6 +771,7 @@ export function createCodexCompactExtension(
         }
         return undefined;
       } finally {
+        clearTimeout(timer);
         if (
           !transferred &&
           owners.get(ctx.sessionManager) === owner &&

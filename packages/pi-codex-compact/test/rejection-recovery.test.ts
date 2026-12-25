@@ -119,7 +119,7 @@ async function harness(
     azure?: boolean;
     codex?: boolean;
     custom?: boolean;
-    onAuth?: (call: number) => void;
+    onAuth?: (call: number) => void | Promise<void>;
   } = {},
 ) {
   const specifier = options.codex
@@ -200,7 +200,7 @@ async function harness(
       modelRegistry: {
         getProvider: () => provider,
         getApiKeyAndHeaders: async () => {
-          options.onAuth?.(++authCalls);
+          await options.onAuth?.(++authCalls);
           return {
             ok: true,
             apiKey: options.codex
@@ -419,6 +419,26 @@ test("Cancel setting avoids summary quota and preserves replay across repeated r
     h.ctx,
   );
   assert.deepEqual(replay, { input: [{ type: "compaction", encrypted_content: "opaque-assistant-only-fact" }] });
+});
+
+test("stalled recovery auth uses the foreground deadline and cannot start a late summary", async () => {
+  const auth = Promise.withResolvers<void>();
+  const h = await harness({ checkpoint: true, onAuth: (call) => (call === 2 ? auth.promise : undefined) });
+  const before = structuredClone(h.entries);
+  vi.useFakeTimers();
+  try {
+    const result = h.run();
+    await vi.advanceTimersByTimeAsync(DEFAULT_CODEX_COMPACT_SETTINGS.requestTimeoutMs);
+    assert.deepEqual(await result, { cancel: true });
+    assert.match(h.notifications.at(-1)?.message ?? "", /timed out.*history preserved/);
+    assert.equal(h.statuses.get("codex-compact"), undefined);
+    auth.resolve();
+    await vi.advanceTimersByTimeAsync(0);
+    assert.equal(h.payloads.length, 1);
+    assert.deepEqual(h.entries, before);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test("summary recovery failure hands off to Pi native without prematurely changing opaque history", async () => {
