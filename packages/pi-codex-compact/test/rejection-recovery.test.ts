@@ -421,13 +421,100 @@ test("Cancel setting avoids summary quota and preserves replay across repeated r
   assert.deepEqual(replay, { input: [{ type: "compaction", encrypted_content: "opaque-assistant-only-fact" }] });
 });
 
-test("stalled recovery auth uses the foreground deadline and cannot start a late summary", async () => {
+for (const stop of ["timeout", "abort", "cancel policy"] as const) {
+  test(`stalled foreground transport with an active checkpoint: ${stop}`, async () => {
+    const started = Promise.withResolvers<void>();
+    const stalled = Promise.withResolvers<Response>();
+    const summary = Promise.withResolvers<Response>();
+    let calls = 0;
+    const h = await harness({
+      checkpoint: true,
+      settings: {
+        protocol: "context-management",
+        checkpointRecovery: stop === "cancel policy" ? "cancel" : "summarize",
+      },
+      response: async () => {
+        if (++calls > 1) return summary.promise;
+        started.resolve();
+        return stalled.promise;
+      },
+    });
+    const controller = new AbortController();
+    const timeout = DEFAULT_CODEX_COMPACT_SETTINGS.requestTimeoutMs;
+    vi.useFakeTimers();
+    try {
+      const pending = h.run(h.ctx, controller.signal);
+      await started.promise;
+      await vi.advanceTimersByTimeAsync(timeout - 1);
+      assert.equal(h.payloads.length, 1);
+      if (stop === "abort") controller.abort();
+      await vi.advanceTimersByTimeAsync(1);
+      if (stop === "timeout") {
+        assert.equal(h.payloads.length, 2);
+        assert.match(JSON.stringify(h.payloads[1].payload), /opaque-assistant-only-fact/);
+        await vi.advanceTimersByTimeAsync(timeout - 1);
+        summary.resolve(summaryResponse());
+        const result = (await pending) as { compaction?: { summary: string } };
+        assert.match(result.compaction?.summary ?? "", /sapphire/);
+        assert.doesNotMatch(h.notifications.at(-1)?.message ?? "", /cancelled/);
+      } else {
+        assert.deepEqual(await pending, { cancel: true });
+        assert.equal(h.payloads.length, 1);
+        if (stop === "abort") assert.deepEqual(h.notifications, []);
+        else assert.match(h.notifications.at(-1)?.message ?? "", /timed out.*history preserved/);
+      }
+      assert.equal(h.statuses.get("codex-compact"), undefined);
+    } finally {
+      stalled.resolve(Response.json({ error: rejection }, { status: 401 }));
+      vi.useRealTimers();
+    }
+  });
+}
+
+test("a slow credential read leaves only the rest of the recovery timeout for the summary", async () => {
+  const started = Promise.withResolvers<void>();
   const auth = Promise.withResolvers<void>();
-  const h = await harness({ checkpoint: true, onAuth: (call) => (call === 2 ? auth.promise : undefined) });
+  const timeout = DEFAULT_CODEX_COMPACT_SETTINGS.requestTimeoutMs;
+  const h = await harness({
+    checkpoint: true,
+    onAuth: (call) => (call === 2 ? auth.promise : undefined),
+    response: async () => {
+      started.resolve();
+      return new Promise<Response>(() => {});
+    },
+  });
+  vi.useFakeTimers();
+  try {
+    const pending = h.run();
+    await started.promise;
+    await vi.advanceTimersByTimeAsync(2 * timeout - 1);
+    assert.equal(h.payloads.length, 1);
+    auth.resolve();
+    await vi.advanceTimersByTimeAsync(1);
+    assert.equal(h.payloads.length, 2);
+    assert.equal(await pending, undefined);
+    assert.match(h.notifications.at(-1)?.message ?? "", /using Pi native compaction.*timed out/);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("stalled recovery auth times out and cannot start a late summary", async () => {
+  const started = Promise.withResolvers<void>();
+  const auth = Promise.withResolvers<void>();
+  const h = await harness({
+    checkpoint: true,
+    onAuth: (call) => {
+      if (call !== 2) return;
+      started.resolve();
+      return auth.promise;
+    },
+  });
   const before = structuredClone(h.entries);
   vi.useFakeTimers();
   try {
     const result = h.run();
+    await started.promise;
     await vi.advanceTimersByTimeAsync(DEFAULT_CODEX_COMPACT_SETTINGS.requestTimeoutMs);
     assert.deepEqual(await result, { cancel: true });
     assert.match(h.notifications.at(-1)?.message ?? "", /timed out.*history preserved/);

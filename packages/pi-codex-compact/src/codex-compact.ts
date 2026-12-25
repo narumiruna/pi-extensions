@@ -142,8 +142,9 @@ async function compactRemotely(
 ) {
   const model = ctx.model;
   const route = resolveCompactionRoute(model, settings);
+  const ownership = AbortSignal.any([event.signal, ownerSignal]);
   const deadline = new AbortController();
-  const signal = AbortSignal.any([event.signal, ownerSignal, deadline.signal]);
+  const signal = AbortSignal.any([ownership, deadline.signal]);
   let timer: ReturnType<typeof setTimeout> | undefined;
   if (signal.aborted || route.kind === "native" || !model) background?.cancel();
   if (signal.aborted) return { cancel: true };
@@ -156,12 +157,18 @@ async function compactRemotely(
   const branchIsCurrent = captureCompactionBranch(event.branchEntries);
   const systemPrompt = ctx.getSystemPrompt?.();
   const tools = JSON.stringify([pi.getActiveTools(), activeTools(pi)]);
-  const stillCurrent = () =>
-    sessionStillOwned(ctx, sessionId, signal) &&
+  const stillOwned = () =>
+    sessionStillOwned(ctx, sessionId, ownership) &&
     isCurrent() &&
     ctx.getSystemPrompt?.() === systemPrompt &&
     JSON.stringify([pi.getActiveTools(), activeTools(pi)]) === tools &&
     branchIsCurrent(ctx.sessionManager.getBranch());
+  const stillCurrent = () => !deadline.signal.aborted && stillOwned();
+  const cancelOnTimeout = () => {
+    if (ctx.hasUI && settings.notifyOnFallback)
+      ctx.ui.notify("Responses compaction timed out; compaction cancelled and history preserved.", "warning");
+    return { cancel: true };
+  };
   let requestValues: string[] = [];
   ctx.ui.setStatus(
     STATUS_KEY,
@@ -179,7 +186,7 @@ async function compactRemotely(
       if (!stillCurrent()) return { cancel: true };
       if (compaction) return { compaction };
     }
-    timer = setTimeout(() => deadline.abort(), settings.requestTimeoutMs);
+    timer = setTimeout(() => deadline.abort(new Error("Responses compaction timed out")), settings.requestTimeoutMs);
     const auth = await waitForCompaction(resolveCompactionAuth(ctx, model), signal);
     if (!stillCurrent()) return { cancel: true };
     // Keep resolved request values local and redact them if the provider echoes them in an error.
@@ -240,7 +247,10 @@ async function compactRemotely(
       },
     };
   } catch (error) {
-    if (!stillCurrent()) return { cancel: true };
+    clearTimeout(timer);
+    if (!stillOwned()) return { cancel: true };
+    const canRecover = checkpoint?.details.provider === model.provider && settings.checkpointRecovery === "summarize";
+    if (deadline.signal.aborted && (!attempt.sent || !canRecover)) return cancelOnTimeout();
 
     if (!attempt.paused || attempt.sent)
       notifyFailure(
@@ -252,9 +262,8 @@ async function compactRemotely(
         rejected.has(attempt.endpointKey ?? rejectionRouteKey(model, route)),
       );
     if (!checkpointPresent) return undefined;
-    if (!checkpoint) return { cancel: true };
-    if (checkpoint.details.provider !== model.provider) return { cancel: true };
-    if (settings.checkpointRecovery === "cancel") return { cancel: true };
+    if (!canRecover) return { cancel: true };
+    const recoveryAuth = new AbortController();
     let nativeFallbackAllowed = false;
     try {
       const current = projectedCurrentMessages(event.branchEntries, route);
@@ -262,8 +271,16 @@ async function compactRemotely(
       const messages = summaryPrefix(current.messages, keptMessages(event), fingerprintMessage);
       // Native fallback is intentionally lossy, but never bypass projection or ownership checks.
       nativeFallbackAllowed = true;
-      const auth = await waitForCompaction(resolveCompactionAuth(ctx, model), signal);
-      if (!stillCurrent()) return { cancel: true };
+      const started = performance.now();
+      timer = setTimeout(() => recoveryAuth.abort(), settings.requestTimeoutMs);
+      const auth = await waitForCompaction(
+        resolveCompactionAuth(ctx, model),
+        AbortSignal.any([ownership, recoveryAuth.signal]),
+      );
+      clearTimeout(timer);
+      if (!stillOwned()) return { cancel: true };
+      const remaining = settings.requestTimeoutMs - Math.floor(performance.now() - started);
+      if (remaining <= 0) return cancelOnTimeout();
       requestValues = [
         ...requestValues,
         auth.apiKey,
@@ -273,7 +290,6 @@ async function compactRemotely(
       const provider = ctx.modelRegistry.getProvider(model.provider);
       if (!provider) throw new Error("The active Responses provider is unavailable");
       ctx.ui.setStatus(STATUS_KEY, "Checkpoint recovery summary…");
-      clearTimeout(timer);
       const compaction = await recoverCheckpoint(
         {
           provider,
@@ -285,15 +301,15 @@ async function compactRemotely(
           apiKey: auth.apiKey,
           headers: auth.headers,
           env: auth.env,
-          signal,
+          signal: ownership,
           priorCheckpoint: {
             marker: checkpointMarker(current.prior.checkpointId),
             replacementHistory: current.prior.replacementHistory,
           },
-          requestTimeoutMs: settings.requestTimeoutMs,
+          requestTimeoutMs: remaining,
           maxRetries: settings.maxRetries,
           fetch: async (input, init) => {
-            if (!stillCurrent()) throw new Error("Checkpoint recovery ownership changed before dispatch");
+            if (!stillOwned()) throw new Error("Checkpoint recovery ownership changed before dispatch");
             const endpoint = new URL(input instanceof Request ? input.url : String(input));
             // Unary compaction derives /responses/compact from the provider's
             // inference endpoint. Compare that exact public dispatch identity.
@@ -310,10 +326,11 @@ async function compactRemotely(
         },
         event,
       );
-      if (!stillCurrent()) return { cancel: true };
+      if (!stillOwned()) return { cancel: true };
       return { compaction };
     } catch (recoveryError) {
-      if (!stillCurrent()) return { cancel: true };
+      if (!stillOwned()) return { cancel: true };
+      if (recoveryAuth.signal.aborted) return cancelOnTimeout();
       if (ctx.hasUI && settings.notifyOnFallback) {
         const outcome = nativeFallbackAllowed
           ? "using Pi native compaction. Older context stored only in the opaque checkpoint may be lost."
@@ -327,11 +344,8 @@ async function compactRemotely(
     }
   } finally {
     clearTimeout(timer);
-    if (!ownerSignal.aborted && ctx.sessionManager.getSessionId() === sessionId && ownsStatus()) {
+    if (!ownerSignal.aborted && ctx.sessionManager.getSessionId() === sessionId && ownsStatus())
       ctx.ui.setStatus(STATUS_KEY, undefined);
-      if (deadline.signal.aborted && !event.signal.aborted && ctx.hasUI && settings.notifyOnFallback)
-        ctx.ui.notify("Responses compaction timed out; compaction cancelled and history preserved.", "warning");
-    }
   }
 }
 
