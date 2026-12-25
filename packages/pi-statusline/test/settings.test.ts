@@ -25,6 +25,8 @@ test("initial JSON exposes active defaults without materializing an inactive pal
   });
   assert.equal(DEFAULT_STATUSLINE_CONFIG.density, "compact");
   assert.equal(DEFAULT_STATUSLINE_CONFIG.separator, "none");
+  assert.equal(DEFAULT_STATUSLINE_CONFIG.powerlineDecorations, true);
+  assert.equal(DEFAULT_STATUSLINE_CONFIG.extensionStatusStyle, "default");
   assert.deepEqual(DEFAULT_STATUSLINE_CONFIG.segments, [
     "model",
     "thinking",
@@ -49,6 +51,8 @@ test("initial JSON exposes active defaults without materializing an inactive pal
     palettePreset: "tokyo-night",
     density: "compact",
     separator: "none",
+    powerlineDecorations: true,
+    extensionStatusStyle: "default",
     segments: ["model", "thinking", "cwd", "branch", "tools", "context", "time"],
     segmentText: DEFAULT_STATUSLINE_CONFIG.segmentText,
     extensionStatusIcons: {
@@ -74,6 +78,43 @@ test("initial JSON exposes active defaults without materializing an inactive pal
   assert.equal(DEFAULT_STATUSLINE_DOCUMENT.includes('"segmentText"'), true);
   assert.equal(DEFAULT_STATUSLINE_DOCUMENT.includes('"extensionStatusIcons"'), true);
   assert.equal(DEFAULT_STATUSLINE_DOCUMENT.endsWith("\n"), true);
+});
+
+test("Powerline decorations and extension status styling normalize independently", () => {
+  for (const settings of [{}, { powerlineDecorations: false }, { extensionStatusStyle: "inherit" }]) {
+    const normalized = normalizeStatuslineConfig(settings);
+    assert.deepEqual(normalized.config, { ...DEFAULT_STATUSLINE_CONFIG, ...settings });
+    assert.deepEqual(normalized.diagnostics, []);
+  }
+});
+
+test("Powerline and extension status settings round-trip and reject invalid edits", () => {
+  const root = mkdtempSync(join(tmpdir(), "pi-statusline-settings-"));
+  const path = settingsFilePath(root);
+  try {
+    const settings = { powerlineDecorations: false, extensionStatusStyle: "inherit" };
+    const raw = JSON.stringify(settings);
+    saveStatuslineSettingsDocument(path, raw);
+    const loaded = loadStatuslineSettingsForAgent(root);
+    assert.deepEqual(loaded.config, { ...DEFAULT_STATUSLINE_CONFIG, ...settings });
+    assert.deepEqual(loaded.diagnostics, []);
+
+    for (const invalid of [
+      { powerlineDecorations: "false" },
+      { extensionStatusStyle: true },
+      { extensionStatusStyle: "custom" },
+    ]) {
+      const normalized = normalizeStatuslineConfig(invalid);
+      assert.deepEqual(normalized.config, DEFAULT_STATUSLINE_CONFIG);
+      const field = Object.keys(invalid)[0];
+      assert.equal(normalized.diagnostics[0]?.path, field);
+      assert.equal(normalized.diagnostics[0]?.code, "invalid");
+      assert.throws(() => saveStatuslineSettingsDocument(path, JSON.stringify(invalid)), new RegExp(`${field}:`));
+    }
+    assert.equal(readFileSync(path, "utf8"), raw);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test("normalization supports partial icon-only settings and structured overrides", () => {

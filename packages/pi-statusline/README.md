@@ -64,16 +64,18 @@ By default, **Ctrl+G** opens Pi's configured external editor. Returning from it 
 On all platforms, use an editor command that waits until you finish editing. The dialog reads and removes the temporary file when the command exits. On Windows, use an `.exe` instead of a `.cmd` or `.bat` wrapper. If launch fails, the dialog keeps the draft without trying another editor.
 Press **Enter** in the dialog to validate, save, and apply the settings. **Esc** or **Ctrl+C** discards the draft.
 
-For example:
+For a minimal footer without Powerline decorations, match extension statuses to the model color and keep the terminal background:
 
 ```json
 {
-  "palettePreset": "ocean",
-  "segments": ["model", "cwd", "branch", "context"]
+  "powerlineDecorations": false,
+  "extensionStatusStyle": "inherit",
+  "segments": ["model", "context"],
+  "palette": { "model": { "fg": "#7aa2f7" } }
 }
 ```
 
-After editing the file manually, run `/reload`.
+After editing the user settings file `<getAgentDir()>/pi-statusline.json` manually, run `/reload`.
 See the [configuration reference](./docs/configuration.md) for layout examples and legacy-file handling.
 
 Extensions can supply [semantic status metadata v1](./docs/extension-status-protocol.md) for compact activity indicators.
@@ -81,7 +83,7 @@ This changes display only, not the publisher's work, authorization, or recovery 
 
 ## 🛠️ Troubleshooting
 
-- **Powerline symbols look wrong:** use a font with Powerline glyphs and emoji support.
+- **Powerline symbols look wrong:** use a font with Powerline glyphs and emoji support or set `powerlineDecorations` to `false`.
 - **The footer reports settings warnings:** run `/statusline status`, then `/statusline settings` to fix invalid recognized fields.
 - **The footer appears to be replaced:** Pi does not arbitrate footer ownership. Disable `pi-starship` or another footer extension.
 - **A custom segment disappears on a narrow terminal:** add an explicit `line_break` to split the row.

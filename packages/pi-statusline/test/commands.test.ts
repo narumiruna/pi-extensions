@@ -1405,7 +1405,7 @@ test("status distinguishes the loaded legacy path from the canonical save target
 test("the menu shows status and direct help describes the current menu", async () => {
   const root = mkdtempSync(join(tmpdir(), "pi-statusline-command-"));
   const path = settingsFilePath(root);
-  writeFileSync(path, DEFAULT_STATUSLINE_DOCUMENT);
+  writeFileSync(path, JSON.stringify({ powerlineDecorations: false, extensionStatusStyle: "inherit" }));
   try {
     const mock = createMockPi();
     const loaded = loadStatuslineSettings(path);
@@ -1419,8 +1419,12 @@ test("the menu shows status and direct help describes the current menu", async (
     await mock.commands.get("statusline")?.handler("", context.ctx);
     assert.match(context.notifications.at(-1)?.message ?? "", /source: user/u);
     assert.match(context.notifications.at(-1)?.message ?? "", /palette preset: tokyo-night/u);
+    assert.match(context.notifications.at(-1)?.message ?? "", /powerline decorations: false/u);
+    assert.match(context.notifications.at(-1)?.message ?? "", /extension status style: inherit/u);
 
     await mock.commands.get("statusline")?.handler("help", context.ctx);
+    assert.match(context.notifications.at(-1)?.message ?? "", /powerlineDecorations/u);
+    assert.match(context.notifications.at(-1)?.message ?? "", /extensionStatusStyle/u);
     assert.doesNotMatch(context.notifications.at(-1)?.message ?? "", /Status, (?:and )?Help/u);
     assert.match(context.notifications.at(-1)?.message ?? "", /segmentText/u);
     assert.match(context.notifications.at(-1)?.message ?? "", /truncationDirection/u);

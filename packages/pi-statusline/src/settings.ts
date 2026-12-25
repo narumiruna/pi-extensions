@@ -7,6 +7,7 @@ import { segmentPaletteForPreset } from "./presets/index.js";
 import {
   type ConfigSegmentName,
   DENSITIES,
+  EXTENSION_STATUS_STYLES,
   LINE_BREAK_SEGMENT_NAME,
   PALETTE_NAMES,
   PALETTE_PRESET_NAMES,
@@ -57,6 +58,8 @@ export const DEFAULT_STATUSLINE_CONFIG: StatuslineConfig = {
   palette: segmentPaletteForPreset("tokyo-night"),
   density: "compact",
   separator: "none",
+  powerlineDecorations: true,
+  extensionStatusStyle: "default",
   segments: DEFAULT_SEGMENTS,
   segmentText: {
     brand: { prefix: "", suffix: "" },
@@ -86,6 +89,8 @@ const DEFAULT_STATUSLINE_DOCUMENT_CONFIG = {
   palettePreset: DEFAULT_STATUSLINE_CONFIG.palettePreset,
   density: DEFAULT_STATUSLINE_CONFIG.density,
   separator: DEFAULT_STATUSLINE_CONFIG.separator,
+  powerlineDecorations: DEFAULT_STATUSLINE_CONFIG.powerlineDecorations,
+  extensionStatusStyle: DEFAULT_STATUSLINE_CONFIG.extensionStatusStyle,
   segments: DEFAULT_SEGMENTS,
   segmentText: DEFAULT_STATUSLINE_CONFIG.segmentText,
   extensionStatusIcons: DEFAULT_DOCUMENT_EXTENSION_STATUS_ICONS,
@@ -143,6 +148,8 @@ export function normalizeStatuslineConfig(value: unknown): {
     "palette",
     "density",
     "separator",
+    "powerlineDecorations",
+    "extensionStatusStyle",
     "segments",
     "segmentText",
     "extensionStatusIcons",
@@ -158,6 +165,12 @@ export function normalizeStatuslineConfig(value: unknown): {
   }
   normalizeEnum(value, "density", DENSITIES, config, diagnostics);
   normalizeEnum(value, "separator", SEPARATOR_NAMES, config, diagnostics);
+  if (typeof value.powerlineDecorations === "boolean") {
+    config.powerlineDecorations = value.powerlineDecorations;
+  } else if (value.powerlineDecorations !== undefined) {
+    diagnostics.push(invalidDiagnostic("powerlineDecorations", "Expected a boolean"));
+  }
+  normalizeEnum(value, "extensionStatusStyle", EXTENSION_STATUS_STYLES, config, diagnostics);
 
   if (value.segments !== undefined) {
     if (!Array.isArray(value.segments)) {
@@ -521,7 +534,10 @@ function isSafeSegmentText(value: unknown, path: string, diagnostics: Statusline
   return true;
 }
 
-function normalizeEnum<K extends "palettePreset" | "density" | "separator", T extends StatuslineConfig[K]>(
+function normalizeEnum<
+  K extends "palettePreset" | "density" | "separator" | "extensionStatusStyle",
+  T extends StatuslineConfig[K],
+>(
   value: Record<string, unknown>,
   field: K,
   accepted: readonly T[],

@@ -1,10 +1,19 @@
-export function ansiStyle(text: string, colors: { fg?: string; bg?: string }, trueColor = true): string {
+const COLOR_RESET = new RegExp(`${String.fromCharCode(27)}\\[(?:0|39|49|22;39)?m`, "gu");
+
+export function ansiStyle(
+  text: string,
+  colors: { fg?: string; bg?: string },
+  trueColor = true,
+  nested = false,
+): string {
   const codes = [
     colors.fg ? colorCode("38", colors.fg, trueColor) : undefined,
     colors.bg ? colorCode("48", colors.bg, trueColor) : undefined,
   ].filter((code): code is string => code !== undefined);
   if (codes.length === 0) return text;
-  return `\u001b[${codes.join(";")}m${text}\u001b[0m`;
+  const start = `\u001b[${codes.join(";")}m`;
+  const body = nested ? text.replaceAll(COLOR_RESET, `$&${start}`) : text;
+  return `${start}${body}\u001b[0m`;
 }
 
 export function ansiFg(hex: string, text: string, trueColor = true): string {

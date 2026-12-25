@@ -27,7 +27,7 @@ const PRESETS = {
   custom: CUSTOM_PRESET,
 } satisfies Record<PalettePreset, PowerlinePreset>;
 
-const SEGMENT_BLOCKS: Record<SegmentName, PowerlineBlockName> = {
+export const SEGMENT_BLOCKS: Readonly<Record<SegmentName, PowerlineBlockName>> = {
   brand: "header",
   provider: "header",
   model: "header",
