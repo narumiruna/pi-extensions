@@ -13,6 +13,7 @@ import { createSlackProvider } from "../src/providers/slack.js";
 import { createTelegramProvider } from "../src/providers/telegram.js";
 import { providers } from "../src/providers.js";
 import { SettingsStore, saveDestination, savePolicy } from "../src/settings.js";
+import { menuTransitions } from "./menu-transitions.js";
 
 let directory: string;
 let store: SettingsStore;
@@ -79,24 +80,14 @@ function harness(remap = false) {
       signal: owner.signal,
       isCurrent: () => !owner.signal.aborted,
     });
-  const transition = async (perform: () => unknown) => {
-    const count = tui.openCount;
-    perform();
-    await vi.waitFor(
-      () => {
-        expect(tui.openCount).toBeGreaterThan(count);
-        expect(tui.isOpen).toBe(true);
-      },
-      { interval: 1 },
-    );
-  };
+  const { transition, confirmTest } = menuTransitions(tui);
   const down = () => (remap ? tui.send("\x0e") : tui.press("tui.select.down"));
   const choose = async (index: number) => {
     tui.press("home");
     for (let n = 0; n < index; n++) down();
     await transition(() => tui.press("tui.select.confirm"));
   };
-  return { tui, ctx, notify, run, choose, transition, theme, zeroFrames, down };
+  return { tui, ctx, notify, run, choose, transition, confirmTest, theme, zeroFrames, down };
 }
 it("frames main/settings/detail screens, bounds sizes, and uses callback theme", async () => {
   const h = harness();
@@ -341,9 +332,8 @@ it("previews literal text without rich rendering and sends the same text only af
   await h.choose(0);
   const preview = h.tui.resize({ width: 512, rows: 50 }).join("\n");
   const sentBeforeConfirmation = fetcher.mock.calls.length;
-  await h.transition(() => h.tui.press("tui.select.confirm"));
-  await vi.waitFor(() => expect(sending).toHaveBeenCalledTimes(1), { interval: 1 });
-  await vi.waitFor(() => expect(h.tui.render().join("\n")).toContain("Destinations"), { interval: 1 });
+  await h.confirmTest();
+  expect(sending).toHaveBeenCalledTimes(1);
   h.tui.press("ctrl+c");
   await running;
   expect(sentBeforeConfirmation).toBe(0);
@@ -589,10 +579,8 @@ it("shows mixed destinations and sends a confirmed preview only through Gotify",
   expect(preview).toContain("Send test to Gotify");
   expect(preview).not.toContain(gotifyToken);
   expect(fetcher).not.toHaveBeenCalled();
-  await h.transition(() => h.tui.press("tui.select.confirm"));
-  await vi.waitFor(() => expect(h.notify).toHaveBeenCalledWith("Gotify accepted the test notification.", "info"), {
-    interval: 1,
-  });
+  await h.confirmTest();
+  expect(h.notify).toHaveBeenCalledWith("Gotify accepted the test notification.", "info");
   h.tui.press("ctrl+c");
   await running;
   expect(telegramSend).not.toHaveBeenCalled();
@@ -617,9 +605,8 @@ it("redacts raw delivery errors from Gotify test notices", async () => {
   await h.tui.waitForOpen();
   await h.choose(1);
   await h.choose(0);
-  await h.transition(() => h.tui.press("tui.select.confirm"));
-  await vi.waitFor(() => expect(h.notify).toHaveBeenCalled(), { interval: 1 });
-  await vi.waitFor(() => expect(h.tui.render().join("\n")).toContain("Destinations"), { interval: 1 });
+  await h.confirmTest();
+  expect(h.notify).toHaveBeenCalled();
   h.tui.press("ctrl+c");
   await running;
   expect(JSON.stringify(h.notify.mock.calls)).not.toContain(gotifyToken);
@@ -896,10 +883,8 @@ it("redacts Slack routing, previews metadata, and sends only after confirmation"
   expect(preview).toContain("Send test to Slack");
   expect(preview).not.toContain(webhookUrl);
   expect(fetcher).not.toHaveBeenCalled();
-  await h.transition(() => h.tui.press("tui.select.confirm"));
-  await vi.waitFor(() => expect(h.notify).toHaveBeenCalledWith("Slack accepted the test notification.", "info"), {
-    interval: 1,
-  });
+  await h.confirmTest();
+  expect(h.notify).toHaveBeenCalledWith("Slack accepted the test notification.", "info");
   h.tui.press("ctrl+c");
   await running;
   expect(fetcher).toHaveBeenCalledTimes(1);
