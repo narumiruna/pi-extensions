@@ -421,7 +421,7 @@ describe("manual existing-file selection", () => {
       "config/a\u202fb.json",
       (root: string): string => pathToFileURL(join(root, "config/a\u202fb.json")).href,
     ],
-    ["@ absolute config", "config/editor.json", (root: string): string => `@${join(root, "config/editor.json")}`],
+    ["literal Unicode space", "config/a\u202fb.json", (root: string): string => join(root, "config/a\u202fb.json")],
   ] as const)("adds %s only to the checked draft until Enter applies", async (_name, name, input) => {
     const h = await setup(true);
     const target = await fixtureFile(h.root, name);
@@ -490,6 +490,7 @@ describe("manual existing-file selection", () => {
 
   it.each([
     ["missing", /does not exist/u],
+    ["literal @ prefix", /does not exist/u],
     ["directory", /regular file/u],
     ["hard link", /hard-linked/u],
     ["dangling link", /ENOENT/u],
@@ -497,7 +498,8 @@ describe("manual existing-file selection", () => {
   ] as const)("rejects a %s without creating files or losing the independent drafts", async (kind, error) => {
     const h = await setup(true);
     let raw = join(h.root, "missing", "nested", "target.json");
-    if (kind === "directory") {
+    if (kind === "literal @ prefix") raw = "@b.ts";
+    else if (kind === "directory") {
       raw = join(h.root, "directory");
       await mkdir(raw);
     } else if (kind === "hard link") {
@@ -549,7 +551,7 @@ describe("manual existing-file selection", () => {
       target.path,
       "~/src/another_project/./AGENTS.md",
       pathToFileURL(target.path).href,
-      `@${target.path}`,
+      pathToFileURL(target.path).href.replace("file:///", "file://localhost/"),
     ]) {
       await submitPath(h, raw);
       const draft = h.text();

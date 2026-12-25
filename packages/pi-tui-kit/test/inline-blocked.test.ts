@@ -23,8 +23,8 @@ function createInlineHost() {
   const options: CustomOptions[] = [];
   let text = "original draft";
   let doneCalls = 0;
-  const editor = { getText: () => text, setText: (value: string) => (text = value) };
   const noop = () => {};
+  const editor = { getText: () => text, setText: (value: string) => (text = value), invalidate: noop };
   const host = Object.assign(Object.create(InteractiveMode.prototype), {
     editor,
     defaultEditor: {},

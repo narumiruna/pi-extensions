@@ -253,11 +253,12 @@ describe("native WRITE path equivalence", () => {
     ["tilde alone", "~", () => homedir()],
     ["tilde slash", "~/image", () => join(homedir(), "image")],
     ["other user is literal", "~other/image", "~other/image"],
-    ["at prefix", "@nested/image", "nested/image"],
-    ["one at prefix only", "@@image", "@image"],
-    ["at before tilde", "@~/image", () => join(homedir(), "image")],
+    ["at prefix", "@nested/image", "@nested/image"],
+    ["multiple at signs", "@@image", "@@image"],
+    ["at before tilde", "@~/image", "@~/image"],
+    ["at before file URL", "@file:///tmp/image%20name", "@file:///tmp/image%20name"],
     ["interior at", "nested/@image", "nested/@image"],
-    ["space before at stays literal", "\u00a0@image", " @image"],
+    ["space before at stays literal", "\u00a0@image", "\u00a0@image"],
     ["interior tilde", "nested/~/image", "nested/~/image"],
     ["spaces are not trimmed", " image ", " image "],
     ["tabs and controls are not sanitized", "a\t\n\u001b\u202eb", "a\t\n\u001b\u202eb"],
@@ -266,9 +267,10 @@ describe("native WRITE path equivalence", () => {
     ["quotes and globs are literal", "'image'\"*?[]", "'image'\"*?[]"],
     ["Unicode normalization is not applied", "e\u0301.png", "e\u0301.png"],
     ["file without URL slashes is literal", "file:image", "file:image"],
-    ...[0xa0, ...Array.from({ length: 11 }, (_, index) => 0x2000 + index), 0x202f, 0x205f, 0x3000].map(
-      (code) => [`Unicode space ${code.toString(16)}`, `a${String.fromCharCode(code)}b`, "a b"] as const,
-    ),
+    ...[0xa0, ...Array.from({ length: 11 }, (_, index) => 0x2000 + index), 0x202f, 0x205f, 0x3000].map((code) => {
+      const name = `a${String.fromCharCode(code)}b`;
+      return [`Unicode space ${code.toString(16)}`, name, name] as const;
+    }),
     ["non-normalized Unicode whitespace", "a\u1680\u200bb", "a\u1680\u200bb"],
   ] as const;
 
@@ -285,20 +287,18 @@ describe("native WRITE path equivalence", () => {
     expect(fs.writeFile).toHaveBeenCalledWith(target, PNG, { signal: undefined });
   });
 
-  it.each(["file URL", "localhost file URL", "at file URL", "encoded Unicode space", "URL query and hash"])(
+  it.each(["file URL", "localhost file URL", "encoded Unicode space", "URL query and hash"])(
     "matches %s",
     async (kind) => {
       const url = pathToFileURL(join(directory, "URL image 日本語")).href;
       const path =
         kind === "localhost file URL"
           ? url.replace("file:///", "file://localhost/")
-          : kind === "at file URL"
-            ? `@${url}`
-            : kind === "encoded Unicode space"
-              ? pathToFileURL(join(directory, "a\u00a0b")).href
-              : kind === "URL query and hash"
-                ? `${url}?ignored#ignored`
-                : url;
+          : kind === "encoded Unicode space"
+            ? pathToFileURL(join(directory, "a\u00a0b")).href
+            : kind === "URL query and hash"
+              ? `${url}?ignored#ignored`
+              : url;
       const expected = join(directory, kind === "encoded Unicode space" ? "a\u00a0b" : "URL image 日本語");
       expect(await nativeDestination(directory, path)).toBe(expected);
       await preflightOutput(options(path));
@@ -352,7 +352,15 @@ describe("native WRITE path equivalence", () => {
     expect(await fs.readdir(directory)).toEqual([]);
   });
 
-  it.each([".", "..", "~", "@", "@~"])("treats %s as its native directory destination", async (path) => {
+  it.each(["@", "@~"])("writes %s as a literal filename", async (path) => {
+    const expected = join(directory, path);
+    expect(await nativeDestination(directory, path)).toBe(expected);
+    await preflightOutput(options(path));
+    expect(await publishImage(decode(PNG), options(path))).toEqual({ path: expected });
+    expect(await fs.readFile(expected)).toEqual(PNG);
+  });
+
+  it.each([".", "..", "~"])("treats %s as its native directory destination", async (path) => {
     await expect(preflightOutput(options(path))).rejects.toMatchObject({ code: "EISDIR" });
     await expect(publishImage(decode(PNG), options(path))).rejects.toMatchObject({ code: "EISDIR" });
   });

@@ -16,6 +16,7 @@ import { afterAll, expect, test, vi } from "vitest";
 import { agentDir, cleanupSmokeRoot, disposeNativeSession, sdk } from "../packages/pi-files/test/smoke-fixture.js";
 import { createScopeUIHost, nativeKeys } from "../packages/pi-files/test/ui-host.js";
 import { stubRawInput } from "../packages/pi-inline/test/inline-session-fixture.js";
+import { interactiveMarkdownTheme } from "./interactive-markdown.js";
 
 vi.mock("@earendil-works/pi-coding-agent", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@earendil-works/pi-coding-agent")>()),
@@ -96,10 +97,11 @@ for (const order of [["inline", "files"], ["files", "inline"], ["inline"], ["fil
     });
     await session.bindExtensions({ mode: "tui", uiContext: host.ui });
     const copy = vi.mocked(sdk.copyToClipboard).mockClear();
+    const markdownTheme = await interactiveMarkdownTheme(cwd);
     const draw = () => {
       document.clear();
       const transformers = session.extensionRunner.getMarkdownTransformers();
-      document.addChild(new sdk.UserMessageComponent(`[Notes](${href})`, undefined, 0, transformers));
+      document.addChild(new sdk.UserMessageComponent(`[Notes](${href})`, markdownTheme, 0, transformers));
     };
     const frame = () => host.screen().map(stripTerminalSequences).join("\n");
     function point(text: string) {
@@ -158,10 +160,12 @@ for (const order of [["inline", "files"], ["files", "inline"], ["inline"], ["fil
       requests.mockClear();
     }
     const label = point("Notes");
-    const target = inline ? pathToFileURL(file).href : href;
+    // Pi looks up the literal %20 path. Only Inline decodes it to the existing file.
+    const target = inline ? pathToFileURL(file).href : undefined;
     expect(getOsc8LinkAtColumn(label.line, label.col)).toBe(target);
     await click("Notes");
-    expect(openUrl).toHaveBeenCalledExactlyOnceWith(target);
+    if (inline) expect(openUrl).toHaveBeenCalledExactlyOnceWith(target);
+    else expect(openUrl).not.toHaveBeenCalled();
     expect(requests).not.toHaveBeenCalled();
     expect(host.calls).toHaveLength(0);
 
@@ -185,7 +189,7 @@ for (const order of [["inline", "files"], ["files", "inline"], ["inline"], ["fil
       expect(host.tui.getFocusedComponent()).toBe(host.prompt);
     }
     expect(copy).toHaveBeenCalledTimes(inline ? 1 : 0);
-    expect(openUrl).toHaveBeenCalledTimes(1);
+    expect(openUrl).toHaveBeenCalledTimes(inline ? 1 : 0);
     expect(host.prompt.getText()).toBe("native prompt");
   });
 }

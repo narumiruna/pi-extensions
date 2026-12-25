@@ -1,6 +1,7 @@
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setImmediate as nextTurn } from "node:timers/promises";
+import { pathToFileURL } from "node:url";
 import { stripVTControlCharacters } from "node:util";
 import type { ExtensionCommandContext, ExtensionUIContext, Theme } from "@earendil-works/pi-coding-agent";
 import {
@@ -17,6 +18,7 @@ import {
 } from "@earendil-works/pi-tui";
 import { runTask } from "@narumitw/pi-tui-kit";
 import { afterAll, afterEach, expect, it, vi } from "vitest";
+import { interactiveMarkdownTheme } from "../../../test/interactive-markdown.js";
 import { scopeOverlayContext } from "../src/scope/ui.js";
 import {
   agentDir,
@@ -95,11 +97,16 @@ it.for(["user", "assistant"])(
     const keys = nativeKeys();
     setKeybindings(keys);
     const openUrl = vi.fn();
+    const fixture = createFixture();
+    const file = join(fixture.cwd, "README.md");
+    writeFileSync(file, "# Local guide\n\nRead this document.");
+    const fileUrl = pathToFileURL(file).href;
+    const markdownTheme = await interactiveMarkdownTheme(fixture.cwd);
     const source = "See [README](./README.md) and [Web](https://example.test)";
     const document =
       role === "user"
-        ? new sdk.UserMessageComponent(source)
-        : new sdk.AssistantMessageComponent(assistant([{ type: "text", text: source }]));
+        ? new sdk.UserMessageComponent(source, markdownTheme)
+        : new sdk.AssistantMessageComponent(assistant([{ type: "text", text: source }]), false, markdownTheme);
     const copySelection = vi.fn(async () => true);
     const host = createScopeUIHost("fullscreen", keys, theme, { document, openUrl, copySelection });
     const regular = createScopeUIHost("regular", keys, theme);
@@ -113,8 +120,6 @@ it.for(["user", "assistant"])(
       if (typeof content === "function") setWidget(key, () => content(reference, theme), options);
       else setWidget(key, content, options);
     };
-    const fixture = createFixture();
-    writeFileSync(join(fixture.cwd, "README.md"), "# Local guide\n\nRead this document.");
     const { session, errors } = await createNativeSession(fixture, { mode: "tui", uiContext: host.ui });
     try {
       host.attach(session, 1);
@@ -129,7 +134,7 @@ it.for(["user", "assistant"])(
       };
       expect(Reflect.get(host.tui, "openUrl")).toBe(openUrl);
       expect(host.widgets.has("files.links")).toBe(false);
-      const readme = link("README", "./README.md");
+      const readme = link("README", fileUrl);
       const web = link("Web", "https://example.test");
       readme("0", "M");
       readme("32", "M", 4);
@@ -139,7 +144,7 @@ it.for(["user", "assistant"])(
       expect(openUrl).toHaveBeenCalledExactlyOnceWith("https://example.test");
       readme("0", "M");
       readme("0", "m");
-      expect(openUrl.mock.calls).toEqual([["https://example.test"], ["./README.md"]]);
+      expect(openUrl.mock.calls).toEqual([["https://example.test"], [fileUrl]]);
       current = regular.tui;
       host.screen();
       expect(Reflect.get(host.tui, "openUrl")).toBe(openUrl);
@@ -152,10 +157,10 @@ it.for(["user", "assistant"])(
       expect(host.prompt.getText()).toBe("native Xprompt");
       await session.reload();
       expect(Reflect.get(host.tui, "openUrl")).toBe(openUrl);
-      const reloaded = link("README", "./README.md");
+      const reloaded = link("README", fileUrl);
       reloaded("0", "M");
       reloaded("0", "m");
-      expect(openUrl.mock.calls).toEqual([["https://example.test"], ["./README.md"], ["./README.md"]]);
+      expect(openUrl.mock.calls).toEqual([["https://example.test"], [fileUrl], [fileUrl]]);
       await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
       expect(host.calls).toEqual([]);
       expect(host.tui.hasOverlay()).toBe(false);

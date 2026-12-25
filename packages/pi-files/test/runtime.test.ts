@@ -186,6 +186,27 @@ describe("native Jiti runtime", () => {
     expect(errors).toEqual([]);
   });
 
+  it("allows a write to the literal reservation but never an edit of a fallback spelling", async () => {
+    const fixture = createFixture();
+    const name = "@release\u202fnotes.txt";
+    const path = join(fixture.cwd, name);
+    const fallback = join(fixture.cwd, "@release notes.txt");
+    writeFileSync(fallback, "original");
+    fixture.manager.appendCustomEntry("scope-state", {
+      ...fixture.snapshot,
+      targets: [{ path, canonical: path }],
+    });
+    const { session } = await open(fixture);
+    const edit = () => callTool(session, "edit", { path: name, edits: [{ oldText: "original", newText: "edited" }] });
+    const missing = await edit();
+    expect(missing.isError).toBe(true);
+    expect(resultText(missing)).toContain("Scope target does not exist");
+    expect((await callTool(session, "write", { path: name, content: "original" })).isError).toBe(false);
+    expect((await edit()).isError).toBe(false);
+    expect(readFileSync(path, "utf8")).toBe("edited");
+    expect(readFileSync(fallback, "utf8")).toBe("original");
+  });
+
   it("blocks unselected mutation, shell, and opaque tools before side effects", async () => {
     const fixture = createFixture();
     let opaqueCalls = 0;

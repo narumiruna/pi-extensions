@@ -592,7 +592,7 @@ it("settles locally during Pi host reset without changing its dialog iteration o
   // Exercise the installed Pi stack, custom completion, and reset implementations.
   // Mock only unrelated host services; do not simulate the reset iteration.
   const host = Object.assign(Object.create(InteractiveMode.prototype), {
-    editor: { getText: () => draft, setText },
+    editor: { getText: () => draft, setText, invalidate: noop },
     defaultEditor: {},
     keybindings: getKeybindings(),
     extensionDialogs: [],

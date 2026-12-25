@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { VERSION } from "@earendil-works/pi-coding-agent";
 
 export interface ScopeTarget {
   /** Normalized absolute lexical path; do not apply tool input normalization again. */
@@ -13,11 +14,7 @@ export interface ResolvedScopeTarget extends ScopeTarget {
   exists: boolean;
 }
 
-// Mirrors Pi's installed utils/paths.js and tools/path-utils.js write/edit path.
-// Do not trim, normalize Unicode composition, or use the read-only macOS fallbacks.
-function normalizePath(input: string, toolPath: boolean): string {
-  let normalized = toolPath ? input.replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, " ") : input;
-  if (toolPath && normalized.startsWith("@")) normalized = normalized.slice(1);
+function normalizePath(normalized: string): string {
   if (
     process.platform === "win32" &&
     normalized.startsWith("/") &&
@@ -35,10 +32,13 @@ function normalizePath(input: string, toolPath: boolean): string {
   return /^file:\/\//.test(normalized) ? fileURLToPath(normalized) : normalized;
 }
 
-/** The lexical target used by built-in write/edit; this does not access the filesystem. */
-export function resolveWritePath(raw: string, cwd: string): string {
-  const normalized = normalizePath(raw, true);
-  const base = normalizePath(cwd, false);
+export function resolveWritePath(raw: string, cwd: string, version = VERSION): string {
+  const [major, minor] = version.split(".").map(Number);
+  if (major === 0 || (major === 1 && minor < 11)) {
+    raw = raw.replace(/^@/, "").replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, " ");
+  }
+  const normalized = normalizePath(raw);
+  const base = normalizePath(cwd);
   return isAbsolute(normalized) ? resolve(normalized) : resolve(base, normalized);
 }
 
@@ -122,8 +122,9 @@ export async function assertScopeTarget(
   cwd: string,
   targets: readonly ScopeTarget[],
   signal?: AbortSignal,
+  requirement: "existing" | "either" = "either",
 ): Promise<void> {
-  const candidate = await resolveScopeTarget(raw, cwd, "either", signal);
+  const candidate = await resolveScopeTarget(raw, cwd, requirement, signal);
   signal?.throwIfAborted();
   const selected = targets.find((target) => target.canonical === candidate.canonical);
   if (!selected) throw new Error("Scope blocks this target: it is not an allowed file.");
@@ -132,7 +133,7 @@ export async function assertScopeTarget(
   if (refreshed.canonical !== selected.canonical) {
     throw new Error("Scope target changed since selection. Select the allowed files again.");
   }
-  const rechecked = await resolveScopeTarget(raw, cwd, "either", signal);
+  const rechecked = await resolveScopeTarget(raw, cwd, requirement, signal);
   signal?.throwIfAborted();
   if (rechecked.canonical !== selected.canonical) {
     throw new Error("Scope mutation target changed during validation. Try again.");

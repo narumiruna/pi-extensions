@@ -20,6 +20,7 @@ import {
 } from "@earendil-works/pi-tui";
 import sharp from "sharp";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
+import { interactiveMarkdownTheme } from "../../../test/interactive-markdown.js";
 import { classifyLinkPath, parseLineRange, readExcerpt, renderFilePreview } from "../src/filelinks.js";
 import { prepareImagePreview, previewImageMime } from "../src/image-preview.js";
 import type { showInlineSettings } from "../src/settings-menu.js";
@@ -191,32 +192,40 @@ test("compares native and decorated click destinations for README links", async 
   onTestFinished(session.stop);
   const path = join(fixtureRoot, "README.md");
   const fileUrl = pathToFileURL(path).href;
-  for (const [href, expected] of [
-    ["./README.md#快速開始", fileUrl],
-    ["./README.md#L5", fileUrl],
-    ["./README.md", "./README.md"],
-    [`${path}#快速開始`, fileUrl],
-    [path, path],
-    [fileUrl, fileUrl],
-    [`${fileUrl}#L5`, fileUrl],
-    ["./README.md#", "./README.md#"],
-    ["./README.md?view=source#L5", "./README.md?view=source#L5"],
-    ["./README.md?#L5", "./README.md?#L5"],
-    ["#L5", "#L5"],
-    ["https://example.test/README.md#L5", "https://example.test/README.md#L5"],
-    ["//example.test/README.md#L5", "//example.test/README.md#L5"],
-    ["custom:README.md#L5", "custom:README.md#L5"],
-    ["./node_modules/README.md#L5", "./node_modules/README.md#L5"],
-    ["./\uD800.md#L5", "./\uD800.md#L5"],
-    ["./notes%20%E7%AD%86%E8%A8%98%23v1.md#heading?literal", pathToFileURL(join(fixtureRoot, "notes 筆記#v1.md")).href],
-  ]) {
+  const theme = await interactiveMarkdownTheme(fixtureRoot);
+  const clickUrl = (markdown: string) => {
+    const [row] = new Markdown(markdown, 0, 0, theme).render(180);
+    return getOsc8LinkAtColumn(row, 0);
+  };
+  const web = "https://example.test/README.md#L5";
+  for (const [href, native, expected] of [
+    ["./README.md#快速開始", undefined, fileUrl],
+    ["./README.md#L5", fileUrl, fileUrl],
+    ["./README.md", fileUrl, "./README.md"],
+    [`${path}#快速開始`, undefined, fileUrl],
+    [path, fileUrl, path],
+    [fileUrl, fileUrl, fileUrl],
+    [`${fileUrl}#L5`, `${fileUrl}#L5`, fileUrl],
+    ["./README.md#", undefined, "./README.md#"],
+    ["./README.md?view=source#L5", undefined, "./README.md?view=source#L5"],
+    ["./README.md?#L5", undefined, "./README.md?#L5"],
+    ["#L5", undefined, undefined],
+    [web, web, web],
+    ["//example.test/README.md#L5", undefined, undefined],
+    ["custom:README.md#L5", undefined, undefined],
+    ["./node_modules/README.md#L5", undefined, undefined],
+    ["./\uD800.md#L5", undefined, "./\uD800.md#L5"],
+    [
+      "./notes%20%E7%AD%86%E8%A8%98%23v1.md#heading?literal",
+      undefined,
+      pathToFileURL(join(fixtureRoot, "notes 筆記#v1.md")).href,
+    ],
+  ] as const) {
     const source = `[Note](${href})`;
-    const clickUrl = (markdown: string) => {
-      const [row] = new Markdown(markdown, 0, 0, getMarkdownTheme()).render(180);
-      return getOsc8LinkAtColumn(row, 0);
-    };
-    expect(clickUrl(source), href).toBe(href);
-    expect(clickUrl(session.render(source)), href).toBe(expected);
+    expect(clickUrl(source), href).toBe(native);
+    const decorated = session.render(source);
+    if (expected === undefined) expect(decorated).toBe(source);
+    expect(clickUrl(decorated), href).toBe(expected);
   }
 });
 

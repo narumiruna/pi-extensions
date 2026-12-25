@@ -44,12 +44,12 @@
     "typebox": "*"
   },
   "devDependencies": {
-    "@earendil-works/pi-ai": "1.10.0",
-    "@earendil-works/pi-coding-agent": "1.10.0",
-    "@earendil-works/pi-tui": "1.10.0",
+    "@earendil-works/pi-ai": "1.11.0",
+    "@earendil-works/pi-coding-agent": "1.11.0",
+    "@earendil-works/pi-tui": "1.11.0",
     "esbuild": "0.28.2",
-    "typebox": "1.4.9",
-    "typescript": "7.0.2"
+    "typebox": "1.4.10",
+    "typescript": "7.1.2"
   },
   "dependencies": {
     "@narumitw/pi-tui-kit": "^0.80.0"

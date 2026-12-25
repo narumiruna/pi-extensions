@@ -20,7 +20,7 @@ afterEach(async () => {
 });
 
 // Branch inventory from installed tools/{write,edit,path-utils}.js and utils/paths.js:
-// no trim; each Unicode-space replacement; exactly one leading @; native Windows
+// no trim; literal Unicode spaces and leading @ signs; native Windows
 // shell-path conditions; bare/prefixed/non-leading tilde; case-sensitive file://;
 // URL decoding/errors; absolute/relative resolution; separate cwd normalization.
 const unicodeSpaces = [
@@ -147,11 +147,17 @@ describe("built-in write/edit lexical conformance", () => {
       expect(actual.written).toEqual([expected]);
       expect(actual.edited).toEqual([expected, expected, expected]);
     }
-    // Percent decoding occurs after Unicode-space normalization, so these differ.
+    expect(resolveWritePath("a\u202fb.txt", root)).toBe(join(root, "a\u202fb.txt"));
     expect(resolveWritePath(pathToFileURL(join(root, "a\u202fb.txt")).href, root)).toBe(join(root, "a\u202fb.txt"));
     expect(resolveWritePath(" a.txt ", root)).toBe(join(root, " a.txt "));
-    expect(resolveWritePath("@@a.txt", root)).toBe(join(root, "@a.txt"));
+    expect(resolveWritePath("@@a.txt", root)).toBe(join(root, "@@a.txt"));
     expect(resolveWritePath("~", root)).toBe(resolve(homedir()));
+  });
+
+  it("matches pre-1.11 tool spelling without rewriting the working directory", () => {
+    const cwd = join(root, "@base\u202fdir");
+    expect(resolveWritePath("@@a\u202fb.txt", cwd, "1.10.0")).toBe(join(cwd, "@a b.txt"));
+    expect(resolveWritePath("@~/a.txt", cwd, "1.10.0")).toBe(join(homedir(), "a.txt"));
   });
 
   it.each(["file:///bad%xx", "file:///bad%2Fseparator"])("matches invalid URL errors for %s", async (raw) => {
@@ -236,7 +242,7 @@ describe("canonical targets", () => {
     await expect(resolveScopeTarget("a\0b", root, "either")).rejects.toThrow();
   });
 
-  it("uses native filename matching without read-only macOS fallbacks", async () => {
+  it("selects only the exact filename, without edit fallback spellings", async () => {
     for (const [typed, actual] of [
       ["Screenshot 9 PM.png", "Screenshot 9\u202fPM.png"],
       ["caf\u00e9.txt", "cafe\u0301.txt"],

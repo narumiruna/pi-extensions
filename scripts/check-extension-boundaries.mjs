@@ -14,8 +14,8 @@ import {
   isNoSubstitutionTemplateLiteral,
   isStringLiteral,
   SyntaxKind,
-} from "typescript/unstable/ast";
-import { API } from "typescript/unstable/sync";
+} from "typescript/ast";
+import { API } from "typescript/sync";
 
 const EXTENSION_PACKAGE_RE = /^@narumitw\/pi-/;
 const SUPPORTED_EXTENSION_ENTRIES = new Set(["./src/index.ts", "./dist/index.ts"]);
@@ -47,7 +47,7 @@ const sourcePaths = activePackages.flatMap((extensionPackage) => {
   return fs.existsSync(sourceDirectory) ? listSourceFiles(sourceDirectory) : [];
 });
 const compilerApi = new API({ cwd: rootDirectory });
-const compilerSnapshot = compilerApi.updateSnapshot({
+const compilerSnapshot = compilerApi.createSnapshot({
   openFiles: sourcePaths,
   openProjects: [path.join(rootDirectory, "tsconfig.json")],
 });
