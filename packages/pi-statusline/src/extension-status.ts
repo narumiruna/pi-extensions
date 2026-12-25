@@ -38,7 +38,7 @@ export function formatExtensionStatuses(
 ): string {
   runtime.extensionStatusMetadata?.reconcile(statuses);
   const separator = inherit ? " • " : extensionStatusSeparator(config, theme, trueColor);
-  const statusTheme: Pick<Theme, "fg"> = inherit
+  const bodyTheme: Pick<Theme, "fg"> = inherit
     ? { fg: (color, text) => (color === "muted" ? text : theme.fg(color, text)) }
     : theme;
   const aliases = runtime.extensionStatusIconAliases;
@@ -49,8 +49,8 @@ export function formatExtensionStatuses(
       .map(([key, value]) => {
         const presentation = runtime.extensionStatusMetadata?.get(key, value);
         return presentation
-          ? formatCompactExtensionStatus(key, value, presentation, statusTheme, config, aliases)
-          : formatExtensionStatus(key, value, statusTheme, config, aliases);
+          ? formatCompactExtensionStatus(key, value, presentation, theme, config, aliases, bodyTheme)
+          : formatExtensionStatus(key, value, theme, config, aliases, bodyTheme);
       })
       .filter((status) => status.length > 0),
   ].slice(0, 5);
@@ -64,13 +64,14 @@ export function formatExtensionStatus(
   theme: Pick<Theme, "fg">,
   config: Pick<StatuslineConfig, "extensionStatusIcons">,
   extensionStatusIconAliases: ExtensionStatusIconAliasMap = EMPTY_EXTENSION_STATUS_ICON_ALIASES,
+  bodyTheme: Pick<Theme, "fg"> = theme,
 ): string {
   const status = splitExtensionStatusIcon(stripExtensionStatusPrefix(key, value));
   const text = simplifyExtensionStatusText(status.text);
   const color = extensionColor(key, value);
   const textColor = color === "warning" ? "warning" : "muted";
   const icon = extensionStatusIcon(key, status.icon, config.extensionStatusIcons, extensionStatusIconAliases);
-  const renderedText = theme.fg(textColor, text);
+  const renderedText = bodyTheme.fg(textColor, text);
   return icon ? `${theme.fg(color, icon)} ${renderedText}` : renderedText;
 }
 
@@ -81,6 +82,7 @@ function formatCompactExtensionStatus(
   theme: Pick<Theme, "fg">,
   config: Pick<StatuslineConfig, "extensionStatusIcons">,
   aliases: ExtensionStatusIconAliasMap,
+  bodyTheme: Pick<Theme, "fg">,
 ): string {
   if (presentation.activity === "idle") return "";
   const status = splitExtensionStatusIcon(
@@ -101,7 +103,7 @@ function formatCompactExtensionStatus(
   };
   const warning = presentation.activity === "blocked" || presentation.activity === "retry";
   const color = warning ? "warning" : extensionColor(key, value);
-  const body = theme.fg(warning ? "warning" : "muted", bodies[presentation.activity]);
+  const body = bodyTheme.fg(warning ? "warning" : "muted", bodies[presentation.activity]);
   return icon ? `${theme.fg(color, icon)} ${body}` : body;
 }
 

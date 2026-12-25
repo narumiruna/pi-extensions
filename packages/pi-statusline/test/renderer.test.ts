@@ -154,7 +154,7 @@ function extensionFixture() {
     extensionStatusIconAliases: new Map(),
   };
   const render = (width = 80, main = "") => renderExtensionStatusline(width, footerData, theme, config, runtime, main);
-  return { config, statuses, render };
+  return { config, statuses, render, runtime };
 }
 
 test("extension status defaults stay independent of decorations and apply when no data segment exists", () => {
@@ -209,6 +209,21 @@ test("inherited blocks restore colors after warnings and separators and keep inl
   assert.ok(
     line.includes(`waiting${ESCAPE}[0m${colors} • ${ESCAPE}[33m!${ESCAPE}[39m${foreground} ${ESCAPE}[33merror`),
   );
+});
+
+test("inherited rows keep muted icon colors for plain and compact statuses", () => {
+  const { config, render, runtime } = extensionFixture();
+  config.extensionStatusStyle = "inherit";
+  config.extensionStatusIcons.build = "◎";
+  const icon = `${ESCAPE}[90m◎${ESCAPE}[39m${ESCAPE}[38;2;9;12;12m`;
+  assert.ok(render()[0].includes(`${icon} waiting`));
+
+  runtime.extensionStatusMetadata = {
+    get: (_key, value) => ({ value, activity: "checking" }),
+    reconcile: vi.fn(),
+    dispose: vi.fn(),
+  };
+  assert.ok(render()[0].includes(`${icon} …`));
 });
 
 test("inherited rows restore only the colors reset by each SGR sequence", () => {
