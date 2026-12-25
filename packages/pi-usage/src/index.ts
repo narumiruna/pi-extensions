@@ -36,6 +36,10 @@ export {
 export { formatProviderStates, formatUsageReport, formatUsageStatusline } from "./format.js";
 export type { AnthropicUsagePayload } from "./providers/anthropic.js";
 export { normalizeAnthropicUsagePayload } from "./providers/anthropic.js";
+export {
+  type AntigravityUsagePayload,
+  normalizeAntigravityUsagePayload,
+} from "./providers/antigravity.js";
 export { normalizeBasetenBillingUsagePayload } from "./providers/baseten.js";
 export { normalizeCodexBackendPayload } from "./providers/codex.js";
 export { commandCodeOrgId, normalizeCommandCodeUsagePayload } from "./providers/command-code.js";

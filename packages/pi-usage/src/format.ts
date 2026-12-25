@@ -146,6 +146,7 @@ function formatStatusline(
       decorateCodexPrefix,
     );
   }
+  if (report.providerId === "antigravity") return formatAntigravityStatusline(report, countdown);
   if (report.providerId === "deepseek") return formatDeepSeekStatusline(report);
   if (report.providerId === "fireworks") return formatFireworksStatusline(report);
   if (report.providerId === "vercel-ai-gateway") return formatVercelAIGatewayStatusline(report);
@@ -170,6 +171,38 @@ function formatStatusline(
     return formatZaiStatusline(report, countdown);
   }
   return undefined;
+}
+
+function formatAntigravityStatusline(report: UsageReport, countdown: StatusCountdown): string | undefined {
+  const groups = new Map<string, { label: string; buckets: UsageBucket[] }>();
+  for (const bucket of report.buckets) {
+    if (bucket.remaining === undefined) continue;
+    const groupKey = bucket.groupId ?? "default";
+    const rawGroupLabel = (bucket.groupLabel ?? "").toLowerCase();
+    const shortLabel = rawGroupLabel.includes("gemini")
+      ? "gemini"
+      : rawGroupLabel.includes("claude") || rawGroupLabel.includes("gpt")
+        ? "other"
+        : groupKey.slice(0, 6);
+    const entry = groups.get(groupKey) ?? { label: shortLabel, buckets: [] };
+    entry.buckets.push(bucket);
+    groups.set(groupKey, entry);
+  }
+  const groupParts: string[] = [];
+  for (const entry of groups.values()) {
+    const windows = entry.buckets
+      .filter((bucket) => bucket.windowMinutes === 300 || bucket.windowMinutes === 10_080)
+      .map((bucket) => {
+        const remaining = `${Math.round(clampPercent(bucket.remaining ?? 0))}%`;
+        const fallback = bucket.windowMinutes === 10_080 ? "weekly" : "5h";
+        const window = formatWindowLabel(bucket.windowMinutes, fallback, true);
+        return formatQuotaWindow(bucket, remaining, window, countdown);
+      });
+    if (windows.length > 0) {
+      groupParts.push(`${entry.label} ${windows.join(" ")}`);
+    }
+  }
+  return groupParts.length > 0 ? renderQuotaStatusline("agy", groupParts, countdown.display) : undefined;
 }
 
 export function formatProviderStates(states: readonly ProviderUsageState[]): string {

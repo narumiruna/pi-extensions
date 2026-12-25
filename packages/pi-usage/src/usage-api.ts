@@ -21,6 +21,7 @@ export type { UsageApi, UsageApiCallbacks, UsageQueryResultV1 } from "./usage-ap
 
 const DEADLINE_MS = 15_000;
 const measurements: Readonly<Record<string, readonly UsageMeasurementV1[]>> = {
+  antigravity: ["quota", "reset-time"],
   anthropic: ["quota", "spend"],
   baseten: ["spend"],
   openai: ["quota", "reset-time"],

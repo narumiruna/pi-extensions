@@ -7,6 +7,7 @@ import { abortError, errorMessage, fingerprintResolvedAuth, redactUsageError } f
 import { fallbackOAuthCredentialCandidates, type OAuthCredentialCandidateReader } from "./oauth-credential-source.js";
 import { isBoundedProviderId } from "./provider-id.js";
 import { type AnthropicUsagePayload, normalizeAnthropicUsagePayload } from "./providers/anthropic.js";
+import { fetchAntigravityUsage } from "./providers/antigravity.js";
 import { normalizeBasetenBillingUsagePayload } from "./providers/baseten.js";
 import { normalizeCodexBackendPayload } from "./providers/codex.js";
 import { commandCodeOrgId, normalizeCommandCodeUsagePayload } from "./providers/command-code.js";
@@ -419,6 +420,17 @@ export const SUPPORTED_ADAPTERS: readonly UsageProviderAdapter[] = [
       return normalizeMistralBillingPayload(subscription, budget as MistralBudgetPayload | undefined, Date.now());
     },
   },
+  {
+    id: "antigravity",
+    displayName: "Antigravity",
+    semantics: { kind: "consumer-subscription", label: "Antigravity 5h and weekly quota" },
+    async query(_auth, signal, timeoutMs, guard) {
+      await guard?.();
+      const report = await fetchAntigravityUsage(signal, timeoutMs);
+      await guard?.();
+      return report;
+    },
+  },
 ];
 
 export const XAI_ADAPTER: UsageProviderAdapter = {
@@ -528,6 +540,18 @@ export async function resolveUsageAuth(
   const pid = options.providerId ?? adapter.id;
   const currentSelection = ctx.model;
   const selectedModel = currentSelection?.provider === pid ? currentSelection : undefined;
+  if (adapter.id === "antigravity") {
+    const model = selectedModel ?? candidateModels(ctx, pid)[0];
+    if (!model) return undefined;
+    const fingerprint = fingerprintResolvedAuth({ source: "agy-cli" }, salt);
+    return {
+      headers: {},
+      fingerprint,
+      secrets: [],
+      model,
+      source: "agy-cli",
+    };
+  }
   // SAFETY: Pi exposes the required auth methods at runtime, and checks below narrow them before use.
   const registry = ctx.modelRegistry as unknown as UsageAuthRegistry;
   const isAlias = pid !== adapter.id;
