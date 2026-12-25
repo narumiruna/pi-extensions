@@ -29,6 +29,10 @@ function resetColors(parameters: string, fg?: string, bg?: string): string {
   return colorSequence(restoreFg ? fg : undefined, restoreBg ? bg : undefined);
 }
 
+export function closeStatusStyle(text: string): string {
+  return text.includes("\u001b[") && !text.endsWith("\u001b[0m") ? `${text}\u001b[0m` : text;
+}
+
 export function ansiStyle(
   text: string,
   colors: { fg?: string; bg?: string },

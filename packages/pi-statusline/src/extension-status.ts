@@ -3,6 +3,7 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { getAgentDir, type Theme, type ThemeColor } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { sanitizeTerminalText } from "@narumitw/pi-tui-kit/terminal-text";
+import { closeStatusStyle } from "./ansi.js";
 import type { ExtensionStatusMetadata, ExtensionStatusPresentation } from "./extension-status-metadata.js";
 import { powerlineExtensionSeparator } from "./powerline.js";
 import { DEFAULT_EXTENSION_STATUS_ICONS } from "./settings.js";
@@ -55,7 +56,7 @@ export function formatExtensionStatuses(
       .filter((status) => status.length > 0),
   ].slice(0, 5);
 
-  return visibleStatuses.join(separator);
+  return (inherit ? visibleStatuses.map(closeStatusStyle) : visibleStatuses).join(separator);
 }
 
 export function formatExtensionStatus(

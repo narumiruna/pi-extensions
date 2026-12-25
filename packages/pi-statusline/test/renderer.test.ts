@@ -230,6 +230,18 @@ test("inherited blocks restore colors after warnings and separators and keep inl
   );
 });
 
+test("an inherited status cannot color the separator or the next status", () => {
+  const { config, statuses, render } = extensionFixture();
+  config.extensionStatusStyle = "inherit";
+  statuses.set("build", `${ESCAPE}[41merror`);
+  statuses.set("check", "running");
+
+  const [line] = render();
+  assert.equal(plain(line), "░▒▓ error • ! running");
+  const colors = `${ESCAPE}[38;2;9;12;12;48;2;163;174;210m`;
+  assert.ok(line.includes(`${ESCAPE}[0m${colors} • ${ESCAPE}[90m!`));
+});
+
 test("inherited rows keep muted icon colors for plain and compact statuses", () => {
   const { config, render, runtime } = extensionFixture();
   config.extensionStatusStyle = "inherit";
