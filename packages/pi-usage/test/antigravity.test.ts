@@ -78,13 +78,13 @@ describe("antigravity usage provider", () => {
     );
   });
 
-  it("formats statusline with gemini and other groups", () => {
+  it("formats statusline with gemini and 3rd-party groups", () => {
     const report = normalizeAntigravityUsagePayload(samplePayload, 0);
     const line = formatUsageStatusline(report, undefined);
     expect(line).toBeDefined();
     expect(line).toContain("agy");
     expect(line).toContain("gemini");
-    expect(line).toContain("other");
+    expect(line).toContain("3rd-party");
     expect(line).toContain("94%");
     expect(line).toContain("78%");
   });

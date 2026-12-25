@@ -178,8 +178,8 @@ function formatAntigravityStatusline(report: UsageReport, countdown: StatusCount
   for (const bucket of report.buckets) {
     if (bucket.remaining === undefined) continue;
     const groupKey = bucket.groupId ?? "default";
-    const rawGroupLabel = (bucket.groupLabel ?? "").toLowerCase();
-    const shortLabel = rawGroupLabel.includes("gemini") ? "gemini" : "other";
+    const prefix = bucket.id.replace(/-(?:5h|weekly|daily|monthly)$/u, "");
+    const shortLabel = prefix === "3p" ? "3rd-party" : prefix || groupKey;
     const entry = groups.get(groupKey) ?? { label: shortLabel, buckets: [] };
     entry.buckets.push(bucket);
     groups.set(groupKey, entry);
