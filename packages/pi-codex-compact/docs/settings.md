@@ -21,7 +21,7 @@ Use JSON booleans for switches and integers for numeric settings. The ranges bel
 | `asyncCompaction` | `false` | Opt in to [background preparation](#async-compaction) for Remote V2. |
 | `modelAsyncCompactThresholdPercent` | `65` | Choose 1–100% of the full context window. |
 | `asyncCompactionRootOnly` | `false` | Exclude detected subagents from background preparation. |
-| `requestTimeoutMs` | `300000` | Increase only for a consistently slow connection (30,000–600,000 ms). |
+| `requestTimeoutMs` | `300000` | [Timeout per stage](#timeouts), in milliseconds (30,000–600,000). |
 | `maxRetries` | `2` | Choose 0–2 retries. Use zero to diagnose the first transport failure. |
 | `replacementTokenBudget` | `64000` | Allow 8,000–128,000 tokens. Context Management needs room for the entire output after the checkpoint. |
 | `notifyOnFallback` | `true` | Keep warnings on so fallback does not hide protocol or permission problems. |
@@ -33,6 +33,18 @@ If you cannot save settings:
 
 - **Read-only menu:** Repair the settings file and run `/reload`.
 - **Conflicting edit:** Reopen Settings before retrying the save. [Separate processes do not share a write lock](./architecture.md#ownership-and-cancellation).
+
+## Timeouts
+
+**Request timeout** limits each of these waits, not the entire Pi session:
+
+1. At the automatic threshold, Pi waits for the remaining time on a pending background request, including its final account check. If the result was ready before the threshold, the account check gets one full timeout starting at the threshold. A timeout here discards the result and allows foreground compaction.
+2. Foreground compaction gets one timeout for authentication, the remote request and retries. Manual compaction starts here. If a dispatched request times out, **Summarize** can still recover a compatible checkpoint through the same provider. Otherwise, a foreground timeout cancels compaction and preserves history.
+3. Checkpoint recovery gets a separate timeout for authentication, setup and the summary request together. If this timeout expires before the summary request starts, the extension preserves history. If the summary request fails or times out, [Pi-native compaction](../README.md#checkpoint-recovery) can take over.
+
+If all three stages are needed, the extension can wait up to three timeout periods at the automatic threshold (15 minutes by default). Transferring a checkpoint through its issuer uses a single timeout for authentication and transfer. These limits assume a responsive event loop. They do not cover Pi-native compaction or other extensions.
+
+Cancelling stops the extension from waiting. It cannot guarantee that an underlying credential read or provider request stops, or prevent charges for a dispatched request.
 
 ## Custom APIs
 

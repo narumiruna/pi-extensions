@@ -2,6 +2,7 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { convertToLlm, type ExtensionContext, type SessionEntry } from "@earendil-works/pi-coding-agent";
 import { checkpointMarker, type latestCheckpoint } from "./checkpoint.js";
 import { compactionFailureDetail } from "./compaction-failure.js";
+import { waitForCompaction } from "./compaction-ownership.js";
 import { resolveCompactionRoute } from "./model-api.js";
 import { MAX_COMPACTION_ITEM_BYTES } from "./protocol.js";
 import type { RemoteCompactionRequest } from "./remote-types.js";
@@ -71,7 +72,7 @@ export async function checkpointIssuerRequest(
     throw new Error("The checkpoint's issuing model/API/profile is unavailable; switch back to its original provider");
   const provider = ctx.modelRegistry.getProvider(model.provider);
   if (!provider) throw new Error("The checkpoint's issuing provider is unavailable");
-  const auth = await ctx.modelRegistry.getApiKeyAndHeaders(model);
+  const auth = await waitForCompaction(ctx.modelRegistry.getApiKeyAndHeaders(model), signal);
   if (!isCurrent() || signal.aborted) throw new Error("Checkpoint transfer ownership changed");
   if (!auth.ok) throw new Error("The checkpoint's issuing provider requires authentication");
   const secrets = [auth.apiKey, ...Object.values(auth.headers ?? {}), ...Object.values(auth.env ?? {})].filter(

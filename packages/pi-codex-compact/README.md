@@ -90,7 +90,9 @@ Turn on **Async compaction** in `/codex-compact` → **Settings**, or use this J
 
 With Pi's automatic compaction enabled, preparation can start at [65% of the full context window](./docs/settings.md#async-compaction). Routing does not change: `auto` selects Remote V2 for `openai-codex-responses`. For `openai-responses`, select `remote-v2` explicitly on a compatible backend. Azure and custom API labels are not eligible for background requests.
 
-At its threshold, Pi can reuse a verified result or wait for the original request. If the extension cannot verify [request isolation, authentication identity, image handling, or replay safety](./docs/architecture.md#background-preparation), it skips preparation or discards the result. Normal foreground and [checkpoint recovery](#checkpoint-recovery) rules apply. Manual `/compact` and overflow handling stay in the foreground.
+At its threshold, Pi waits before sending the next model request. A pending job keeps its original deadline. If the job finished before the threshold, the final account check gets its own [request timeout](./docs/settings.md#timeouts). Foreground compaction can still take additional time.
+
+If the extension cannot verify [request isolation, authentication identity, image handling, or replay safety](./docs/architecture.md#background-preparation), it skips preparation or discards the result. Normal foreground and [checkpoint recovery](#checkpoint-recovery) rules apply. Manual `/compact` and overflow handling stay in the foreground.
 
 To stop preparation, turn off **Async compaction**, not **Remote compaction**. If Pi adopts a snapshot after new messages arrive, it saves a v4 checkpoint so those messages replay once in order. Older versions without v4 support cannot replay these sessions.
 

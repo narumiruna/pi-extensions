@@ -30,6 +30,7 @@ import {
   observeSseRejections,
   streamOperationRejection,
 } from "./compaction-failure.js";
+import { waitForCompaction } from "./compaction-ownership.js";
 import { validateContextManagementHistory } from "./context-management.js";
 import type { CompactionRoute } from "./model-api.js";
 import { type RejectedRoutes, rejectionRouteKey } from "./rejection-state.js";
@@ -214,7 +215,6 @@ export async function requestCheckpoint(options: RequestOptions) {
     if (useSocket) {
       attempt.paused = rejected.isPaused(publicRouteKey);
       if (attempt.paused) throw new Error("Remote compaction route is paused after an OAuth operation rejection");
-      attempt.sent = true;
     }
     const request: RemoteCompactionRequest = {
       provider,
@@ -238,6 +238,9 @@ export async function requestCheckpoint(options: RequestOptions) {
       requestTimeoutMs: settings.requestTimeoutMs,
       maxRetries: settings.maxRetries,
       onUsage: background?.onUsage,
+      onSocketDispatch: () => {
+        attempt.sent = true;
+      },
       onProviderStreamEvent: (raw) => {
         const error = streamOperationRejection(raw);
         if (error) recordRejection(error);
@@ -280,7 +283,7 @@ export async function requestCheckpoint(options: RequestOptions) {
           : observeSseRejections(failure.response, requestSignal, recordRejection);
       },
     };
-    const response = await requestRemoteCompaction(request, stillCurrent);
+    const response = await waitForCompaction(requestRemoteCompaction(request, stillCurrent), signal);
     if (!stillCurrent()) throw new Error("Compaction ownership changed");
     const replacementHistory =
       route.protocol === "context-management"

@@ -51,7 +51,13 @@ sequenceDiagram
     Note over Pi,Ext: Pi can still reject the proposal
 ```
 
-If Pi reaches the threshold first, it can wait until the original request deadline. Cancellation must leave the active checkpoint intact. See [ADR 0051](https://github.com/narumiruna/pi-extensions/blob/main/docs/adr/0051-pi-codex-compact-async-adoption.md) for the adoption and replay boundary.
+If Pi reaches the threshold first, the original job timer covers the wait and the final account check. If the job finishes first, it clears that timer. Claiming the ready job starts a new timer for the account check. Either job timeout discards the proposal and permits foreground compaction. Cancelling the Pi operation instead stops the wait without starting fallback.
+
+Foreground authentication and transport share a [deadline](./settings.md#timeouts). A timeout ends the foreground wait but does not revoke ownership. A timeout while the transport loads cancels compaction. After dispatch, a timeout can still lead to same-provider checkpoint recovery. For HTTP, dispatch means calling `fetch`. For WebSocket, it means calling the provider's `stream` method. Neither confirms that the server received the request.
+
+Recovery starts a separate timeout. The summary request gets the time left after authentication and request setup.
+
+Pi does not take the compaction signal for credential reads, so the extension stops waiting on abort and observes late rejections without using late results. Cancelling the operation stops both stages and leaves the active checkpoint intact. See [ADR 0051](https://github.com/narumiruna/pi-extensions/blob/main/docs/adr/0051-pi-codex-compact-async-adoption.md) for the adoption and replay boundary.
 
 ### Model and provider changes
 

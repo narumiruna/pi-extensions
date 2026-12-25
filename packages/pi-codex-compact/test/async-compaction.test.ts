@@ -101,7 +101,7 @@ function fixture() {
   const getApiKeyAndHeaders = vi.fn(async () => ({ ok: true, apiKey: "first" }));
   const getSystemPrompt = vi.fn(() => "prompt");
   const getContextUsage = vi.fn(() => usage);
-  const { ctx, notifications } = createMockContext({
+  const { ctx, notifications, statuses } = createMockContext({
     model,
     sessionManager: manager,
     getContextUsage,
@@ -190,6 +190,7 @@ function fixture() {
     signals,
     fetch,
     notifications,
+    statuses,
     started: started.promise,
     billed: billed.promise,
     release: release.resolve,
@@ -520,6 +521,74 @@ test("the original deadline also bounds a stalled final identity check", async (
   assert.equal(f.fetch.mock.calls.length, 2);
   assert.equal(f.appendUsage.mock.calls.length, 1);
   stalled.resolve({ ok: true, apiKey: "first" });
+});
+
+test("a ready job gets a bounded identity check even long after preparation finished", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const f = fixture();
+  await f.ready();
+  await vi.advanceTimersByTimeAsync(2 * f.settings.requestTimeoutMs);
+  const stalled = Promise.withResolvers<{ ok: boolean; apiKey: string }>();
+  f.getApiKeyAndHeaders.mockReturnValueOnce(stalled.promise);
+  const result = f.compact();
+  await vi.advanceTimersByTimeAsync(f.settings.requestTimeoutMs - 1);
+  assert.equal(f.getApiKeyAndHeaders.mock.calls.length, 2);
+  assert.equal(f.fetch.mock.calls.length, 1);
+  await vi.advanceTimersByTimeAsync(1);
+  assert.equal(f.fetch.mock.calls.length, 2);
+  assert.equal((await result)?.compaction?.usage?.totalTokens, 10);
+  stalled.resolve({ ok: true, apiKey: "first" });
+  await setImmediate();
+  assert.equal(f.fetch.mock.calls.length, 2);
+  assert.equal(f.statuses.get("codex-compact"), undefined);
+});
+
+for (const stop of ["cancel", "deadline"] as const) {
+  test(`a pending claim times out into blocked foreground auth: ${stop} releases the hook`, async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const f = fixture();
+    f.turn();
+    await f.started;
+    const controller = new AbortController();
+    const result = f.compact({ signal: controller.signal });
+    await setImmediate();
+    const stalled = Promise.withResolvers<{ ok: boolean; apiKey: string }>();
+    f.getApiKeyAndHeaders.mockReturnValue(stalled.promise);
+    f.release(completed("background"));
+    await f.billed;
+    await setImmediate();
+    assert.equal(f.getApiKeyAndHeaders.mock.calls.length, 3);
+    await vi.advanceTimersByTimeAsync(f.settings.requestTimeoutMs);
+    assert.equal(f.getApiKeyAndHeaders.mock.calls.length, 4);
+    assert.ok(f.statuses.get("codex-compact"));
+    if (stop === "cancel") controller.abort();
+    else await vi.advanceTimersByTimeAsync(f.settings.requestTimeoutMs);
+    assert.deepEqual(await Promise.race([result, setImmediate("still waiting")]), { cancel: true });
+    assert.equal(f.statuses.get("codex-compact"), undefined);
+    assert.equal(vi.getTimerCount(), 0);
+    stalled.resolve({ ok: true, apiKey: "first" });
+    await setImmediate();
+    assert.equal(f.fetch.mock.calls.length, 1);
+  });
+}
+
+test("foreground auth and an unresponsive provider share one deadline", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const f = fixture();
+  const auth = Promise.withResolvers<{ ok: boolean; apiKey: string }>();
+  f.getApiKeyAndHeaders.mockReturnValueOnce(auth.promise);
+  const result = f.compact({ reason: "manual" });
+  await vi.advanceTimersByTimeAsync(f.settings.requestTimeoutMs - 1);
+  auth.resolve({ ok: true, apiKey: "first" });
+  await f.started;
+  assert.equal(f.signals[0].aborted, false);
+  await vi.advanceTimersByTimeAsync(1);
+  assert.deepEqual(await Promise.race([result, setImmediate("still waiting")]), { cancel: true });
+  assert.equal(f.signals[0].aborted, true);
+  assert.equal(f.statuses.get("codex-compact"), undefined);
+  f.release(completed("late"));
+  await setImmediate();
+  assert.equal(f.fetch.mock.calls.length, 1);
 });
 
 for (const policy of ["cancel", "summarize"] as const) {
