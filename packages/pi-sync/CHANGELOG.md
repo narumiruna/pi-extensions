@@ -1,5 +1,17 @@
 # @narumitw/pi-sync
 
+## 0.73.1
+
+### Patch Changes
+
+- [#2384](https://github.com/narumiruna/pi-extensions/pull/2384) [`f830362`](https://github.com/narumiruna/pi-extensions/commit/f830362deb079215b7b76ec9835ff57c738f9119) Thanks [@narumiruna](https://github.com/narumiruna)! - Fix macOS issues with case-only settings renames during Pull and rollback, operation lock cleanup after a clock change, and cancellation of external editors launched through a wrapper.
+
+- [#2387](https://github.com/narumiruna/pi-extensions/pull/2387) [`25e5de1`](https://github.com/narumiruna/pi-extensions/commit/25e5de1da7e7b555f9244acfbbacb7db4f7d8276) Thanks [@narumiruna](https://github.com/narumiruna)! - Update Pi AgentFS to `just-bash` 3.6.5, Pi Inspect to Radix Collapsible 1.2.6, Pi OTel to OpenTelemetry SDK 3.2 and OTLP 0.303, Pi Sync to `minimatch` ^11.0.20, and Pi Ticker to `@earendil-works/chord` 1.11.0.
+
+- [#2380](https://github.com/narumiruna/pi-extensions/pull/2380) [`3a4cda3`](https://github.com/narumiruna/pi-extensions/commit/3a4cda35aecf3de29a84d04d52b9c1757e89af50) Thanks [@narumiruna](https://github.com/narumiruna)! - Reuse Pi's output limits in AgentFS and its text extraction helper in AgentFS, Chrome DevTools, Starship, and Sync. Keep the existing text separators and truncation notices. Share cancellation handling between Chat's room and directory network operations.
+- Updated dependencies [[`f830362`](https://github.com/narumiruna/pi-extensions/commit/f830362deb079215b7b76ec9835ff57c738f9119), [`cabdf09`](https://github.com/narumiruna/pi-extensions/commit/cabdf098c0ed3ac21f61016a2e56575bc8dbf295)]:
+  - @narumitw/pi-tui-kit@0.80.1
+
 ## 0.73.0
 
 ### Minor Changes

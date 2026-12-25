@@ -1,5 +1,13 @@
 # @narumitw/pi-chrome-devtools
 
+## 0.54.12
+
+### Patch Changes
+
+- [#2380](https://github.com/narumiruna/pi-extensions/pull/2380) [`3a4cda3`](https://github.com/narumiruna/pi-extensions/commit/3a4cda35aecf3de29a84d04d52b9c1757e89af50) Thanks [@narumiruna](https://github.com/narumiruna)! - Reuse Pi's output limits in AgentFS and its text extraction helper in AgentFS, Chrome DevTools, Starship, and Sync. Keep the existing text separators and truncation notices. Share cancellation handling between Chat's room and directory network operations.
+- Updated dependencies [[`f830362`](https://github.com/narumiruna/pi-extensions/commit/f830362deb079215b7b76ec9835ff57c738f9119), [`cabdf09`](https://github.com/narumiruna/pi-extensions/commit/cabdf098c0ed3ac21f61016a2e56575bc8dbf295)]:
+  - @narumitw/pi-tui-kit@0.80.1
+
 ## 0.54.11
 
 ### Patch Changes
