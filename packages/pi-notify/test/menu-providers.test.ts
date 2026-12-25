@@ -11,6 +11,7 @@ import { showNotifyMenu } from "../src/menu.js";
 import type { Destination } from "../src/provider.js";
 import { providers } from "../src/providers.js";
 import { SettingsStore, saveDestination } from "../src/settings.js";
+import { menuTransitions } from "./menu-transitions.js";
 
 let directory: string;
 let store: SettingsStore;
@@ -60,17 +61,7 @@ function harness(remap = false) {
     ui: { custom, notify },
   } as unknown as ExtensionCommandContext;
   const text = () => tui.render().join("\n");
-  const transition = async (perform: () => unknown) => {
-    const count = tui.openCount;
-    perform();
-    await vi.waitFor(
-      () => {
-        expect(tui.openCount).toBeGreaterThan(count);
-        expect(tui.isOpen).toBe(true);
-      },
-      { interval: 1 },
-    );
-  };
+  const { transition, confirmTest } = menuTransitions(tui);
   const choose = async (label: string) => {
     tui.press("home");
     for (let i = 0; i < 40; i++) {
@@ -104,7 +95,7 @@ function harness(remap = false) {
       signal: owner.signal,
       isCurrent: () => !owner.signal.aborted,
     });
-  return { tui, text, choose, input, transition, run, notify, theme, zeroFrames };
+  return { tui, text, choose, input, transition, confirmTest, run, notify, theme, zeroFrames };
 }
 
 const teamsWebhookUrl =
@@ -269,7 +260,7 @@ it("previews ntfy tests without secrets, confirms delivery, and bounds review re
       expect(frame.every((line) => visibleWidth(line) <= width)).toBe(true);
     }
   h.tui.resize({ width: 100, rows: 40 });
-  await h.transition(() => h.tui.press("tui.select.confirm"));
+  await h.confirmTest();
   expect(send).toHaveBeenCalledTimes(1);
   expect(JSON.stringify(h.notify.mock.calls)).not.toContain("ntfy-secret");
   h.tui.press("ctrl+c");
@@ -323,7 +314,7 @@ it.each(examples.flatMap((destination) => [false, true].map((use) => ({ destinat
     await h.choose("Changed");
     expect(send).not.toHaveBeenCalled();
     for (const secret of secrets) expect(h.text()).not.toContain(secret);
-    await h.transition(() => h.tui.press("tui.select.confirm"));
+    await h.confirmTest();
     expect(send).toHaveBeenCalledOnce();
     expect(send.mock.calls[0]?.[1]).toMatchObject({ ...destination, label: "Changed" });
     await h.choose("Destinations");
