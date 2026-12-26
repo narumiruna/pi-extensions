@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
 import {
   assertContinuations,
+  assertRequestsWithOptionalCleanup,
   completionResponse,
   createHarness,
   goalIdFromContext,
   managedRunStatuses,
   modelMessageText,
   persistedGoalStatus,
+  waitFor,
   waitForSettlement,
 } from "./goal-runtime-harness.mjs";
 
@@ -64,19 +66,54 @@ export async function verificationScenarios() {
     await harness.cleanup();
   }
 
+  for (const mixed of [false, true]) {
+    for (const queued of [undefined, "steer", "followUp"]) {
+      await verificationFault(mixed, queued);
+    }
+  }
+}
+
+async function verificationFault(mixed, queued) {
   let attempts = 0;
-  const fault = await verificationHarness([completionResponse, completionResponse], async () => {
-    attempts++;
-    throw new Error("Verifier unavailable");
-  });
+  const release = Promise.withResolvers();
+  const prompt = "Describe the experiment files.";
+  const fault = await verificationHarness(
+    [mixed ? mixedCompletion : completionResponse, fauxAssistantMessage("File description.")],
+    async () => {
+      attempts++;
+      await release.promise;
+      throw new Error("Verifier unavailable");
+    },
+  );
   try {
+    await waitFor(() => attempts > 0, "verification to start");
+    if (queued) await fault.session.prompt(prompt, { streamingBehavior: queued });
+    release.resolve();
     await waitForSettlement(fault, "verification fault");
     assert.equal(attempts, 1);
     assert.deepEqual(managedRunStatuses(fault), ["active", "paused"]);
     assert.equal(persistedGoalStatus(fault.session), "paused");
-    assert.equal(fault.requests.length, 1);
-    assertContinuations(fault, []);
+    if (mixed) assert.ok(fault.lifecycleEvents.includes("budget_probe_execute"));
+    const delivered = queued && fault.session.pendingMessageCount === 0;
+    if (delivered) {
+      assertRequestsWithOptionalCleanup(fault, 2);
+      assert.ok(fault.requests[1].messages.includes(prompt));
+    } else {
+      assertRequestsWithOptionalCleanup(fault, 1);
+      // Pi may retain a follow-up when the mixed batch is aborted before delivery.
+      if (queued) assert.deepEqual(fault.session.getFollowUpMessages(), [prompt]);
+    }
+    if (!mixed) assert.equal(fault.requests.length, queued ? 2 : 1);
+    assertContinuations(fault, [], delivered ? 2 : 1);
   } finally {
+    release.resolve();
     await fault.cleanup();
   }
+}
+
+function mixedCompletion(context) {
+  return fauxAssistantMessage([
+    fauxToolCall("budget_probe", {}),
+    fauxToolCall("goal_complete", { goal_id: goalIdFromContext(context), summary: "Verified all outputs." }),
+  ]);
 }

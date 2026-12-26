@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, test, vi } from "vitest";
+import { goalCompletionMarkdown } from "../src/tools.js";
 import type {
   VerificationEvent,
   VerificationHook,
@@ -102,6 +103,25 @@ test("discovery ends before verification; the hook gets all evidence and a fresh
   assert.deepEqual(order, ["dispatch", "verify", "dispatch", "verify"]);
   assert.notEqual(events[0], events[1]);
   assert.equal(lastGoalStatus(f.mock), null);
+});
+
+test("negative feedback cannot render as success even with the completion prefix", async () => {
+  const f = await startGoalForTest();
+  const message = "Goal complete: no — output 12 is missing.";
+  offer(f, async () => ({ verified: false, message }));
+  const result = await complete(f);
+  assert.equal(goalCompletionMarkdown({ content: result.content ?? [], details: result.details }), message);
+  assert.equal(lastGoalStatus(f.mock), "active");
+});
+
+test("oversized single-line feedback still gives the worker a bounded diagnostic", async () => {
+  const f = await startGoalForTest();
+  offer(f, async () => ({ verified: false, message: `Missing outputs: ${"缺".repeat(20_000)}` }));
+  const result = await complete(f);
+  const text = result.content?.[0]?.text ?? "";
+  assert.match(text, /^Missing outputs: 缺/);
+  assert.ok(Buffer.byteLength(text) <= 51_200);
+  assert.equal(lastGoalStatus(f.mock), "active");
 });
 
 test("late offers and listener failures before provide are not verification attempts", async () => {

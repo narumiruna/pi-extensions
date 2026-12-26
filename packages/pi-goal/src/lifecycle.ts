@@ -674,7 +674,11 @@ export function registerGoalLifecycle(
 
   function beginQueuedInput(ctx: StatusContext, prompt: string, allowDeliveryFallback: boolean) {
     const input = runtime.consumeQueuedNonGoalInput(prompt, allowDeliveryFallback);
-    if (input?.behavior === "followUp") {
+    const goal = runtime.activeGoal;
+    const verificationPaused =
+      goal?.status === "paused" && !goal.safetyPauseCause && runtime.guardAbortGoalId === goal.id;
+    if (input && (verificationPaused || input.behavior === "followUp")) {
+      if (verificationPaused) runtime.guardAbortGoalId = undefined;
       beginNonGoalFollowUp(ctx, input.resetSafetyEpoch);
     } else if (input?.resetSafetyEpoch) {
       runtime.resetActiveSafetyEpoch(ctx);

@@ -824,6 +824,7 @@ export class GoalRuntime {
         this.clearBudgetWrapUp();
         this.clearGoalRecoveryForGoal(goal.id);
         this.blockStaleGoalToolCalls();
+        if (request.kind === "verification_failed") this.guardAbortGoalId = goal.id;
         status = request.kind === "verification_failed" ? "paused" : "blocked";
         terminalReason = request.reason;
         break;

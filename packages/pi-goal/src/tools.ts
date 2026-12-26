@@ -36,6 +36,7 @@ interface GoalCompleteDetails {
   goal: string;
   goal_id: string;
   summary: string;
+  verified?: false;
 }
 
 interface GoalBlockedDetails {
@@ -206,8 +207,8 @@ export function registerGoalTools(pi: ExtensionAPI, runtime: GoalRuntime) {
         if (runtime.activeGoal === completedGoal) runtime.updateStatus(ctx, completedGoal);
         if (completingDuringBudgetWrapUp) runtime.clearBudgetWrapUp();
         return {
-          content: toolContent(verdict.message),
-          details: completionDetails(goal, requestedGoalId, summary),
+          content: verificationFeedback(verdict.message),
+          details: { ...completionDetails(goal, requestedGoalId, summary), verified: false as const },
           terminate: completingDuringBudgetWrapUp || undefined,
         };
       }
@@ -431,10 +432,11 @@ export function goalCompletionMarkdown(result: GoalCompletionRenderResult) {
     .map((block) => block.text)
     .join("\n")
     .trim();
+  const details = result.details;
+  if (details && typeof details === "object" && "verified" in details && details.verified === false) return content;
   const completionPrefix = "Goal complete:";
   if (!content.startsWith(completionPrefix)) return content;
 
-  const details = result.details;
   const summary =
     details && typeof details === "object" && "summary" in details && typeof details.summary === "string"
       ? details.summary
@@ -445,6 +447,12 @@ export function goalCompletionMarkdown(result: GoalCompletionRenderResult) {
 
 export function renderGoalCompletion(result: GoalCompletionRenderResult) {
   return new Markdown(goalCompletionMarkdown(result), 0, 0, getMarkdownTheme());
+}
+
+function verificationFeedback(message: string) {
+  const content = toolContent(message);
+  if (content[0]?.text) return content;
+  return toolContent(truncateNotification(message) || "The verifier rejected the completion.");
 }
 
 function toolContent(text: string) {

@@ -8,11 +8,12 @@ summary and can incur costs outside the Goal budget.
 ## Example: check 30 experiment outputs
 
 This extension checks a specific objective. Each output must be a nonempty
-`results/<id>.txt` file in the working directory. For other objectives it
+`results/<id>.txt` file in the Pi session's working directory. For other objectives it
 returns approval without extra checks. Adapt that policy to your project.
 
 ```ts
 import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 type Request = {
@@ -25,12 +26,22 @@ type Result = { readonly verified: boolean; readonly message: string };
 type VerificationEvent = { provide(hook: (request: Request) => Promise<Result>): void };
 
 export default function verifyOutputs(pi: ExtensionAPI) {
+  let cwd: string | undefined;
+  pi.on("session_start", (_event, ctx) => {
+    cwd = ctx.cwd;
+  });
+  pi.on("session_shutdown", () => {
+    cwd = undefined;
+  });
+
   pi.events.on("pi-goal:verify:v1", (data) => {
     const event = data as VerificationEvent;
+    const directory = cwd;
     event.provide(async ({ objective, signal, renew }) => {
       if (objective !== "Produce outputs for all 30 experiments.") {
         return { verified: true, message: "No experiment checks required." };
       }
+      if (!directory) throw new Error("Pi session directory is unavailable.");
       const missing: number[] = [];
       let nextRenewal = performance.now() + 5_000;
       for (let id = 1; id <= 30; id++) {
@@ -40,7 +51,7 @@ export default function verifyOutputs(pi: ExtensionAPI) {
           nextRenewal = performance.now() + 5_000;
         }
         try {
-          const text = await readFile(`results/${id}.txt`, { encoding: "utf8", signal });
+          const text = await readFile(join(directory, "results", `${id}.txt`), { encoding: "utf8", signal });
           if (!text.trim()) missing.push(id);
         } catch (error) {
           if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
@@ -82,6 +93,7 @@ Return a boolean `verified` and a nonblank `message` in both cases.
 | `verified: false` | Keep the Goal active and return `message` to the worker. Identify what needs correction. A new `goal_complete` starts a fresh attempt. |
 | Invalid response, thrown error, rejected promise or expired lease | Pause and report the error. Fix the verifier before resuming. No automatic retry. |
 
+Keep feedback concise. Pi sanitizes terminal text and truncates long tool results.
 Missing outputs are a negative verdict. Failure to inspect the outputs is a
 verifier error. Keep error messages free of secrets: they can appear in the
 terminal, tool result and managed-run event.
