@@ -99,6 +99,7 @@ export type GoalStopRequest =
       recordUsage: boolean;
     }
   | { kind: "blocker_report"; expectedGoalId: string; reason: string }
+  | { kind: "verification_failed"; expectedGoalId: string; reason: string }
   | {
       kind: "agent_interruption";
       expectedGoalId: string;
@@ -212,7 +213,8 @@ const CONTRADICTORY_COMPLETION_PATTERNS = [
 export class GoalRuntime {
   settings: GoalSettings = DEFAULT_GOAL_SETTINGS;
   settingsLoadIssue?: GoalSettingsLoadIssue;
-  activeGoal?: ActiveGoal;
+  private goal?: ActiveGoal;
+  private verification?: AbortController;
   private terminalDetails?: GoalTerminalDetails;
   private goalStateSink?: (snapshot: GoalStateSnapshot) => void;
   private settingsStatePublications?: GoalStateSnapshot[];
@@ -264,6 +266,43 @@ export class GoalRuntime {
     this.usageLimitRecovery = new UsageLimitRecovery(this);
   }
 
+  get activeGoal() {
+    return this.goal;
+  }
+
+  set activeGoal(goal: ActiveGoal | undefined) {
+    if (goal !== this.goal) this.cancelVerification();
+    this.goal = goal;
+  }
+
+  beginVerification(ctx: StatusContext, goal: ActiveGoal, caller?: AbortSignal) {
+    if (this.verification || caller?.aborted) return undefined;
+    const attempt = new AbortController();
+    this.verification = attempt;
+    const signal = caller ? AbortSignal.any([caller, attempt.signal]) : attempt.signal;
+    const ownsSession = this.captureWorkflowOwnership(ctx);
+    const wrapUp = this.hasActiveBudgetWrapUp() ? this.budgetWrapUp : undefined;
+    return {
+      signal,
+      current: () =>
+        this.verification === attempt &&
+        !signal.aborted &&
+        this.activeGoal === goal &&
+        (wrapUp
+          ? this.budgetWrapUp === wrapUp && this.hasActiveBudgetWrapUp() && this.matchesSession(ctx)
+          : this.canRecordGoalUsage(goal.id) && goal.status === "active" && ownsSession()),
+      finish: () => {
+        if (this.verification === attempt) this.verification = undefined;
+      },
+    };
+  }
+
+  private cancelVerification() {
+    const attempt = this.verification;
+    this.verification = undefined;
+    attempt?.abort();
+  }
+
   goalToolsAvailable() {
     return goalToolsAvailable(this.pi);
   }
@@ -273,6 +312,7 @@ export class GoalRuntime {
   }
 
   bindWorkflowSession(session: object) {
+    this.cancelVerification();
     this.pendingGoalContract = undefined;
     this.workflowSession = session;
     this.workflowSessionId = goalWaitSessionId(session);
@@ -282,6 +322,7 @@ export class GoalRuntime {
 
   unbindWorkflowSession(session: object) {
     if (this.workflowSession !== session) return;
+    this.cancelVerification();
     this.pendingGoalContract = undefined;
     this.workflowMutex.unbindSession(session);
     this.workflowOwner = undefined;
@@ -314,9 +355,12 @@ export class GoalRuntime {
   }
 
   private ownsWorkflowSession(owner: WorkflowMutexOwner | undefined, ctx?: StatusContext) {
+    return this.workflowMutex.isOwner(owner) && this.matchesSession(ctx);
+  }
+
+  private matchesSession(ctx?: StatusContext) {
     try {
       return (
-        this.workflowMutex.isOwner(owner) &&
         (!ctx || ctx.sessionManager === this.workflowSession) &&
         this.workflowSessionId === goalWaitSessionId(this.workflowSession)
       );
@@ -326,6 +370,7 @@ export class GoalRuntime {
   }
 
   releaseWorkflow() {
+    this.cancelVerification();
     const owner = this.workflowOwner;
     this.workflowMutex.release(owner);
     if (!this.workflowMutex.isOwner(owner)) this.workflowOwner = undefined;
@@ -419,6 +464,7 @@ export class GoalRuntime {
     origin: GoalRunOrigin | undefined,
     usageLimitRetry?: UsageLimitScope,
   ) {
+    this.cancelVerification();
     this.agentRunGoalId = goalId;
     this.agentRunOrigin = origin;
     this.agentRunToolAttempted = false;
@@ -450,6 +496,7 @@ export class GoalRuntime {
   }
 
   clearAgentRun() {
+    this.cancelVerification();
     this.interruptedContinuation = false;
     this.agentRunGoalId = undefined;
     this.agentRunOrigin = undefined;
@@ -770,13 +817,15 @@ export class GoalRuntime {
         }
         status = "paused";
         break;
+      case "verification_failed":
       case "blocker_report":
         this.recordGoalUsage(goal, ctx);
         this.cancelContinuationWork();
         this.clearBudgetWrapUp();
         this.clearGoalRecoveryForGoal(goal.id);
         this.blockStaleGoalToolCalls();
-        status = "blocked";
+        if (request.kind === "verification_failed") this.guardAbortGoalId = goal.id;
+        status = request.kind === "verification_failed" ? "paused" : "blocked";
         terminalReason = request.reason;
         break;
       case "agent_interruption":
@@ -827,6 +876,7 @@ export class GoalRuntime {
   }
 
   clearBudgetWrapUp() {
+    if (this.budgetWrapUp) this.cancelVerification();
     this.budgetWrapUp = undefined;
   }
 

@@ -405,6 +405,9 @@ export function registerGoalLifecycle(
         reason: "Goal token budget is exhausted; only goal_complete is allowed during wrap-up.",
       };
     }
+    if (hasVerificationPauseGuard()) {
+      return { block: true, terminate: true, reason: "Blocked stale goal tool call after verification failed." };
+    }
     if (!runtime.staleGoalToolCallsBlocked) return;
     if (!runtime.activeGoal || !blocksStaleGoalToolCalls(runtime.activeGoal.status)) {
       runtime.clearStaleGoalToolCallBlock();
@@ -672,9 +675,16 @@ export function registerGoalLifecycle(
     return message ? { message } : undefined;
   }
 
+  function hasVerificationPauseGuard() {
+    const goal = runtime.activeGoal;
+    return goal?.status === "paused" && !goal.safetyPauseCause && runtime.guardAbortGoalId === goal.id;
+  }
+
   function beginQueuedInput(ctx: StatusContext, prompt: string, allowDeliveryFallback: boolean) {
     const input = runtime.consumeQueuedNonGoalInput(prompt, allowDeliveryFallback);
-    if (input?.behavior === "followUp") {
+    const verificationPaused = hasVerificationPauseGuard();
+    if (input && (verificationPaused || input.behavior === "followUp")) {
+      if (verificationPaused) runtime.guardAbortGoalId = undefined;
       beginNonGoalFollowUp(ctx, input.resetSafetyEpoch);
     } else if (input?.resetSafetyEpoch) {
       runtime.resetActiveSafetyEpoch(ctx);

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { type Tool, validateToolArguments } from "@earendil-works/pi-ai";
 import { describe, test } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
 import {
@@ -54,6 +55,24 @@ test.each([
   assert.equal(emit("tool_call", { toolName: first, toolCallId: "0" }), undefined);
 });
 
+test("Pi validates the expanded completion summary limit before dispatch", () => {
+  const mock = createMockPi();
+  registerGoal(mock.pi);
+  const tool = mock.tools.find((candidate) => candidate.name === "goal_complete") as unknown as Tool;
+  const validate = (summary: string) =>
+    validateToolArguments(tool, {
+      id: "done",
+      type: "toolCall",
+      name: "goal_complete",
+      arguments: { goal_id: "test", summary },
+    });
+  for (const summary of ["s".repeat(4_001), "s".repeat(16_000), `${"s".repeat(15_999)}🎯`]) {
+    assert.equal(validate(summary).summary, summary);
+  }
+  assert.throws(() => validate("s".repeat(16_001)), /summary/);
+  assert.throws(() => validate("🎯".repeat(16_001)), /summary/);
+});
+
 test("goal registers command, status tools, and lifecycle hooks", () => {
   // Production leaves extension tools active until session_start; factory registration
   // itself does not call setActiveTools (actions may still be unbound).
@@ -90,7 +109,7 @@ test("goal registers command, status tools, and lifecycle hooks", () => {
   assert.equal(completionParameters?.properties?.goal_id?.minLength, 1);
   assert.equal(completionParameters?.properties?.goal_id?.maxLength, 128);
   assert.equal(completionParameters?.properties?.summary?.minLength, 1);
-  assert.equal(completionParameters?.properties?.summary?.maxLength, 4_000);
+  assert.equal(completionParameters?.properties?.summary?.maxLength, 16_000);
   const blockerDefinition = mock.tools.find((tool) => tool.name === "goal_blocked");
   const blockedParameters = blockerDefinition?.parameters as
     | {

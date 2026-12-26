@@ -6,6 +6,7 @@ import { afterAll, test } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
 import goal from "../src/goal.js";
 import type { ActiveGoal } from "../src/persistence.js";
+import type { VerificationEvent } from "../src/verification.js";
 import { continuationMessages, goalPromptCount } from "./support/goal-fixture.js";
 
 const START_CHANNEL = "pi-goal:start";
@@ -483,6 +484,52 @@ test("completion emits one terminal event with summary and suppresses clear dupl
     ["RUN_ID_IN_USE"],
   );
 });
+
+test.each(["approved", "failed", "cancelled", "conflict"])(
+  "managed completion with a %s verification",
+  async (mode) => {
+    const mock = createMockPi();
+    registerGoal(mock);
+    const { ctx } = bindSession(mock);
+    const events = observeRun(mock, mode);
+    startRun(mock, mode);
+    await flush();
+    const goalId = states(events)[0]?.goalId;
+    assert.ok(goalId);
+    let calls = 0;
+    mock.eventBus.on("pi-goal:verify:v1", (data) => {
+      const event = data as VerificationEvent;
+      const verify = async () => {
+        calls++;
+        if (mode === "failed") throw new Error("Verifier offline");
+        return { verified: true, message: "Verifier approved." };
+      };
+      event.provide(verify);
+      if (mode === "conflict") event.provide(verify);
+      if (mode === "cancelled") cancelRun(mock, mode, { reason: "Cancelled during discovery" });
+    });
+    const summary = "Worker evidence.";
+    await requireGoalTool(mock, "goal_complete").execute(
+      "done",
+      { goal_id: goalId, summary },
+      undefined,
+      undefined,
+      ctx,
+    );
+    await flush();
+    const approved = mode === "approved";
+    assert.equal(calls, approved || mode === "failed" ? 1 : 0);
+    assert.deepEqual(
+      states(events).map((state) => state.status),
+      ["active", approved ? "complete" : "paused"],
+    );
+    const terminal = states(events).at(-1);
+    assert.equal(terminal?.summary, approved ? summary : undefined);
+    if (mode === "failed") assert.match(terminal?.reason ?? "", /Verifier offline/);
+    if (mode === "conflict") assert.match(terminal?.reason ?? "", /multiple/i);
+    if (mode === "cancelled") assert.equal(terminal?.reason, "Cancelled during discovery");
+  },
+);
 
 test("a completion listener can start the next managed run", async () => {
   const mock = createMockPi({ activeTools: ["read", "bash"] });

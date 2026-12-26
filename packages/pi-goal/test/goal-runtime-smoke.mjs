@@ -31,6 +31,7 @@ import {
   waitForSettlement,
 } from "./support/goal-runtime-harness.mjs";
 import { usageLimitRecoveryScenario } from "./support/goal-usage-recovery-runtime.mjs";
+import { verificationScenarios } from "./support/goal-verification-runtime.mjs";
 
 async function agentDirectoryIsolationScenario() {
   const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
@@ -946,6 +947,7 @@ async function manualCompactionScenario() {
 
 await agentDirectoryIsolationScenario();
 await completionSummaryScenario();
+await verificationScenarios();
 await normalContinuationScenario();
 await continuationRaceScenarios();
 await runawayNoProgressScenario();

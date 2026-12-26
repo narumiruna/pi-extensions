@@ -614,6 +614,24 @@ test("goal_complete renders successful summaries as sanitized Markdown", async (
   }
 });
 
+test.each([4_001, 16_000])(
+  "goal_complete accepts %i characters of evidence without truncating the summary",
+  async (length) => {
+    const { mock, ctx } = await startGoalForTest();
+    const summary = "s".repeat(length);
+    const result = await requireGoalTool(mock, "goal_complete").execute(
+      "long-summary",
+      { goal_id: requireLastGoal(mock).id, summary },
+      undefined,
+      undefined,
+      ctx,
+    );
+    assert.equal(result.terminate, true);
+    assert.equal(result.details?.summary, summary);
+    assert.equal(lastGoalStatus(mock), null);
+  },
+);
+
 test("terminal tools reject post-schema oversized fields and bound every echoed result", async () => {
   const oversized = await startGoalForTest();
   const completionTool = requireGoalTool(oversized.mock, "goal_complete");
@@ -632,7 +650,7 @@ test("terminal tools reject post-schema oversized fields and bound every echoed 
   assert.ok((stale.details?.goal_id?.length ?? 0) <= 128);
   assert.equal(lastGoalStatus(oversized.mock), "active");
 
-  const longSummary = "s".repeat(4_001);
+  const longSummary = "s".repeat(16_001);
   const rejectedSummary = await completionTool.execute(
     "oversized-completion-summary",
     { goal_id: goalId, summary: longSummary },
@@ -641,7 +659,7 @@ test("terminal tools reject post-schema oversized fields and bound every echoed 
     oversized.ctx,
   );
   assert.match(rejectedSummary.content?.[0]?.text ?? "", /summary is too long/i);
-  assert.ok((rejectedSummary.details?.summary?.length ?? 0) <= 4_000);
+  assert.equal(rejectedSummary.details?.summary?.length, 16_000);
   assert.equal(lastGoalStatus(oversized.mock), "active");
 
   const rejectedBlocker = await blockerTool.execute(
