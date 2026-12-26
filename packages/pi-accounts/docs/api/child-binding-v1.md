@@ -59,7 +59,7 @@ When the credential needs renewal, the child calls its `refresh(signal)` callbac
 
 The parent checks the pinned ID and expiry under the store lock. It renews only when necessary, even if the parent now uses another account. It saves the result under the same ID without activating the account in the parent. The child rereads the store and checks the binding and effective authentication before dispatch.
 
-Cancellation and job timeouts stop the child's wait, not a renewal accepted by the parent. The parent gives the provider 60 seconds to return the new credential. This timer starts after the parent acquires the store lock. The child does not count time in the store queue, lock acquisition or persistence against this provider deadline. A parent crash, lost provider response or storage failure can still require a new login. A new login requires new jobs.
+Cancellation and job timeouts stop the child's wait, not a renewal accepted by the parent. The parent gives the provider 60 seconds to return the new credential. This timer starts after the parent acquires the store lock. The child does not count time in the store queue, lock acquisition or persistence against this provider deadline. On graceful shutdown, Pi Subagents closes child connections and waits for accepted renewals to finish, including the store write. A forced exit, parent crash, lost provider response or storage failure can still require a new login. A new login requires new jobs.
 
 ## Limits and recovery
 

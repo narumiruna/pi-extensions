@@ -84,6 +84,7 @@ export class MessageBroker {
   private readonly jobsByToken = new Map<string, JobRecord>();
   private readonly tokenByJob = new Map<string, string>();
   private readonly requests = new Map<string, RequestRecord>();
+  private readonly pendingRenewals = new Set<Promise<void>>();
   private readonly inboundMessageListeners = new Set<() => void>();
   private pendingInboundResponse = false;
   private readonly createServer: (listener: (socket: Socket) => void) => Server;
@@ -250,8 +251,8 @@ export class MessageBroker {
     this.server = undefined;
     this.address = undefined;
     this.failure = undefined;
-    if (!server?.listening) return;
-    await new Promise<void>((resolve) => server.close(() => resolve()));
+    if (server?.listening) await new Promise<void>((resolve) => server.close(() => resolve()));
+    await Promise.allSettled(this.pendingRenewals);
   }
 
   private requireJob(jobId: string): JobRecord {
@@ -424,7 +425,10 @@ export class MessageBroker {
     }
     try {
       if (request.type === "refresh-account") {
-        void this.handleRefresh(socket, job, request.token);
+        const renewal = this.handleRefresh(socket, job, request.token);
+        this.pendingRenewals.add(renewal);
+        const release = () => this.pendingRenewals.delete(renewal);
+        void renewal.then(release, release);
         return;
       }
       if (request.type === "send") {

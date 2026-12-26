@@ -22,7 +22,7 @@ Cancelling or terminalizing a job revokes its communication token and rejects pe
 
 The session starts one loopback TCP broker on `127.0.0.1` with an ephemeral port. Each job receives a random token bound to its job identity and session generation. The parent passes credentials through a private inherited pipe rather than the child's initial environment or command line. Child broker calls use request-scoped connections; response waits use abortable long polling.
 
-For a bound account, the child can send a private `refresh-account` request on the same broker. The job token identifies the binding. No provider, account name, binding ID or OAuth credential travels in this request or its boolean reply. It is not a model message and does not interrupt `subagent_wait`. Revocation blocks new requests. It does not interrupt an accepted refresh in the parent.
+For a bound account, the child can send a private `refresh-account` request on the same broker. The job token identifies the binding. No provider, account name, binding ID or OAuth credential travels in this request or its boolean reply. It is not a model message and does not interrupt `subagent_wait`. Revocation blocks new requests. It does not interrupt an accepted refresh in the parent. On session replacement or graceful shutdown, the broker closes child connections and waits for all accepted renewals to finish. This includes saving the new credentials for jobs that have already stopped.
 
 After connecting, the child waits for the parent to acquire the account lock, renew the credential if needed, and save it. This wait has no separate broker response timer. The readiness deadline, any job timeout, cancellation, and socket closure still stop the wait.
 

@@ -149,6 +149,39 @@ test("child renewal stays pinned after a parent switch and never follows a same-
   assert.equal(await reply.refresh(), false);
 });
 
+test("session shutdown preserves the result of an accepted child renewal but refuses new requests", async () => {
+  const started = Promise.withResolvers<void>();
+  const grant = Promise.withResolvers<void>();
+  const { start, query, store, stop } = await fixture([
+    {
+      ...openai,
+      oauth: {
+        ...openai.oauth,
+        refresh: async () => {
+          started.resolve();
+          await grant.promise;
+          return { ...oauth, refresh: "rotated" };
+        },
+      },
+    },
+  ]);
+  await start();
+  const reply = bound(await query(), "work");
+  await store.updateProvider("openai", (state) => ({
+    ...state,
+    accounts: { ...state.accounts, work: { ...oauth, bindingId: reply.binding.bindingId, expires: 1 } },
+  }));
+  const renewal = reply.refresh();
+  await started.promise;
+  await stop();
+  grant.resolve();
+  assert.equal(await renewal, true);
+  const saved = store.read().providers.openai.accounts.work;
+  assert.equal(saved.bindingId, reply.binding.bindingId);
+  assert.equal(saved.refresh, "rotated");
+  assert.equal(await reply.refresh(), false);
+});
+
 for (const method of ["Login new account", "Add API key account"]) {
   test(`${method} rotates the ID on identical manual saves`, async () => {
     const { start, query, menu, store } = await fixture();

@@ -71,6 +71,36 @@ test("the child can cancel its wait without cancelling an accepted renewal", asy
   await finished.promise;
 });
 
+test("shutdown closes the child connection but waits for accepted renewal after job revocation", async () => {
+  const { broker } = await setup(() => {});
+  const started = Promise.withResolvers<void>();
+  const persist = Promise.withResolvers<void>();
+  const events: string[] = [];
+  const credentials = broker.issueCredentials({
+    jobId: "renewing",
+    generation: 1,
+    refreshAccount: async () => {
+      started.resolve();
+      await persist.promise;
+      events.push("saved");
+      return true;
+    },
+  });
+  const disconnected = assert.rejects(requestAccountRefresh(credentials, new AbortController().signal));
+  await started.promise;
+  broker.revokeJob("renewing");
+  const shutdown = broker.shutdown().then(() => events.push("shutdown"));
+  try {
+    await disconnected;
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.deepEqual(events, []);
+  } finally {
+    persist.resolve();
+    await shutdown;
+  }
+  assert.deepEqual(events, ["saved", "shutdown"]);
+});
+
 test("renewal only invokes the authenticated job's callback and never returns its errors or sends messages", async () => {
   const messages: BrokerInboundMessage[] = [];
   const { broker, credentials } = await setup((message) => messages.push(message));
