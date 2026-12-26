@@ -1,5 +1,11 @@
 # @narumitw/pi-usage
 
+## 0.73.0
+
+### Minor Changes
+
+- [#2396](https://github.com/narumiruna/pi-extensions/pull/2396) [`518c62f`](https://github.com/narumiruna/pi-extensions/commit/518c62f2aa7ad0de073fd6b394192ea25bd94c61) Thanks [@narumiruna](https://github.com/narumiruna)! - Show Antigravity five-hour and weekly quotas and resets by model pool in `/usage` and the statusline. Query the current `agy` CLI login without reusing earlier reports. If you used `antigravity` as a same-origin alias, rename it and verify the account and billing target before upgrading. For a nonstandard CLI location or Windows, set `AGY_BIN` to the absolute path of a trusted executable.
+
 ## 0.72.1
 
 ### Patch Changes

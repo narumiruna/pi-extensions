@@ -1,5 +1,15 @@
 # @narumitw/pi-statusline
 
+## 0.52.0
+
+### Minor Changes
+
+- [#2385](https://github.com/narumiruna/pi-extensions/pull/2385) [`c257b4b`](https://github.com/narumiruna/pi-extensions/commit/c257b4bd4a21b543872ca0cea82d802185c476f8) Thanks [@zhangrunhao](https://github.com/zhangrunhao)! - Add independent settings to hide Powerline decorations and match extension statuses to the first configured data segment. Both settings preserve the existing appearance by default.
+
+### Patch Changes
+
+- [#2393](https://github.com/narumiruna/pi-extensions/pull/2393) [`0f28301`](https://github.com/narumiruna/pi-extensions/commit/0f283013f086e866f0d6a85f22f549475918950c) Thanks [@narumiruna](https://github.com/narumiruna)! - Keep inherited extension colors after ANSI resets, preserve icon and warning colors, and prevent status backgrounds from coloring adjacent statuses or the trailing space in cozy mode.
+
 ## 0.51.11
 
 ### Patch Changes
