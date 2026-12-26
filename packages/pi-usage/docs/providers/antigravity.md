@@ -34,6 +34,6 @@ Gemini and third-party models such as Claude and GPT can have separate five-hour
 agy gemini 5h:94% · wk:97% · 3rd-party 5h:100% · wk:78%
 ```
 
-Future resets use the [countdown template](../statusline-display.md). An empty countdown template hides those windows. Minute updates run locally only when `template` includes `{windows}` and `countdown` includes `{reset}`. At a reset, Pi Usage runs the CLI once if a quota percentage or countdown is visible before or after the reset. A provider-only template updates locally. A reset does not close an open `/usage` menu. If you choose **Refresh current usage** during a reset check, the manual check takes priority.
+Future resets use the [countdown template](../statusline-display.md). An empty countdown template hides those windows. Minute updates run locally only when `template` includes `{windows}` and `countdown` includes `{reset}`. At a reset, Pi Usage runs the CLI once if a quota percentage or countdown is visible before or after the reset. A provider-only template updates locally. A reset does not close an open `/usage` menu. If you choose **Refresh current usage** during a reset check, the manual check takes priority. If you cancel it, the menu asks you to refresh instead of showing the pre-reset quota.
 
 Other window types appear only in the menu and API. The parser is tested with sample CLI responses, not a live account.

@@ -425,6 +425,57 @@ test("an explicit menu refresh supersedes a pending reset check", async () => {
   }
 });
 
+test("cancelling a manual replacement of a reset check cannot restore the expired menu quota", async () => {
+  const runtime = await usageApiRuntime({ model, mode: "tui" });
+  const tui = createTuiHarness({ width: 120, rows: 40 });
+  const screens: string[] = [];
+  const manualStarted = Promise.withResolvers<void>();
+  let aborted = 0;
+  vi.useFakeTimers();
+  try {
+    Object.assign(runtime.currentModel, model);
+    setCliUsage(0.94, new Date(Date.now() + 90_000).toISOString());
+    const custom: typeof tui.custom = async (factory, options) => {
+      const running = tui.custom(factory, options);
+      await tui.waitForOpen();
+      const frame = tui.render().join("\n");
+      if (frame.includes("Provider usage")) {
+        screens.push(frame);
+        if (screens.length === 1) {
+          execFile.mockImplementation((_file, _args, options, callback) => {
+            options.signal.addEventListener("abort", () => {
+              aborted++;
+              callback(options.signal.reason);
+            });
+            if (execFile.mock.calls.length === 3) manualStarted.resolve();
+            return {};
+          });
+          await vi.advanceTimersByTimeAsync(90_000);
+          tui.press("tui.select.confirm");
+        } else tui.press("ctrl+c");
+      } else if (frame.includes("Refreshing current usage")) {
+        await manualStarted.promise;
+        tui.press("ctrl+c");
+      }
+      return running;
+    };
+    Object.assign(runtime.ctx.ui, { custom });
+    await runtime.mock.commands.get("usage")?.handler("", runtime.ctx);
+    expect(aborted).toBe(2);
+    expect(screens[0]).toContain("94% left");
+    expect(screens[1]).not.toContain("94% left");
+    expect(screens[1]).toContain("quota window reset");
+    expect(runtime.context.statuses.get("usage")).toBeUndefined();
+    setCliUsage(0.12);
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(runtime.context.statuses.get("usage")).toBe("agy gemini 5h:12%");
+    expect(execFile).toHaveBeenCalledTimes(4);
+  } finally {
+    vi.useRealTimers();
+    await runtime.close();
+  }
+});
+
 test.each(["on time", "late"])("a countdown refreshes only when the reset is reached: %s", async (timing) => {
   const runtime = await usageApiRuntime({ model, mode: "rpc" });
   vi.useFakeTimers();

@@ -112,6 +112,25 @@ function changedAccountOutcome(outcome: QueryOutcome): QueryOutcome {
   };
 }
 
+function antigravityMenuState(state: ProviderUsageState, now: number): ProviderUsageState {
+  if (state.providerId !== "antigravity" || state.status !== "ready") return state;
+  const { buckets, capturedAt } = state.report;
+  const expired = buckets.some(({ resetsAt }) => {
+    if (resetsAt === undefined) return false;
+    const reset = resetsAt * 1_000;
+    return capturedAt < reset && reset <= now;
+  });
+  if (!expired) return state;
+  const { providerId, providerName, displayState } = state;
+  return {
+    providerId,
+    providerName,
+    displayState,
+    status: "query-failed",
+    message: "A quota window reset. Refresh usage to check again.",
+  };
+}
+
 function isUnsupportedUsageAuthError(error: unknown): boolean {
   return error instanceof UnsupportedOpenAIUsageAuthError || error instanceof UnsupportedAnthropicUsageAuthError;
 }
@@ -1563,8 +1582,9 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         screens: {
           main: () => {
             const currentState = reportStillCurrent(current) ? current.state : changedAccountOutcome(current).state;
+            const now = Date.now();
             const displayStates = visibleStates.map((state) => {
-              if (state === current.state) return currentState;
+              if (state === current.state) return antigravityMenuState(currentState, now);
               if (
                 state.providerId === "antigravity" &&
                 configuredAntigravity &&
@@ -1572,7 +1592,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
               ) {
                 return changedAccountOutcome(configuredAntigravity).state;
               }
-              return state;
+              return antigravityMenuState(state, now);
             });
             if (currentState !== current.state && statusGeneration === menuGeneration) clearStaleAliasStatus(ctx);
             const fastAvailability = fastRuntime.availability(ctx.model);
@@ -1788,6 +1808,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
                 if (
                   (id === "codexStatusResetCountdown" || id === "codexStatusPercentage") &&
                   stableCurrent &&
+                  stableCurrent.outcome.state.providerId !== "antigravity" &&
                   statusGeneration === menuGeneration &&
                   !controller.signal.aborted
                 ) {
