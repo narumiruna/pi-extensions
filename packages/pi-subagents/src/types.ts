@@ -44,6 +44,17 @@ export interface ChildControl {
   send(message: string, signal?: AbortSignal): Promise<void>;
 }
 
+export type AccountBinding = {
+  readonly version: 1;
+  readonly name: string;
+  readonly bindingId: string;
+};
+
+export type ChildAccount = {
+  readonly entry: string;
+  readonly binding: AccountBinding;
+};
+
 export interface ChildRequest {
   piExecutablePath?: string;
   task: string;
@@ -54,6 +65,7 @@ export interface ChildRequest {
   toolSources: Record<string, string[]>;
   provider: string;
   model: string;
+  account?: ChildAccount;
   thinkingLevel: SubagentThinkingLevel;
   cwd: string;
   timeout?: number;

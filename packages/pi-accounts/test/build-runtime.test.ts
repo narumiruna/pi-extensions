@@ -27,7 +27,8 @@ function codexCredential(accountId: string) {
 
 const { packageRoot, loadBuilder } = registerRuntimeBuilderContract({
   packageId: "pi-accounts",
-  forbiddenEagerInputs: ["src/account-menu.ts"],
+  forbiddenEagerInputs: ["src/account-menu.ts", "src/child-auth.ts"],
+  entries: { index: "src/index.ts", "child-auth": "src/child-auth.ts" },
   forbiddenEagerExternals: ["@narumitw/pi-tui-kit"],
 });
 

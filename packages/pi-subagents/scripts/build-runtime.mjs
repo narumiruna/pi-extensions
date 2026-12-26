@@ -16,6 +16,7 @@ export const { buildRuntime, validateEagerGraph, validateGeneratedFiles, publish
     "src/menu.ts",
     "src/settings-ui.ts",
     "src/spawn-implementation.ts",
+    "src/account-binding.ts",
     "src/process.ts",
     "src/rpc-line-decoder.ts",
     "src/resource-attachments.ts",

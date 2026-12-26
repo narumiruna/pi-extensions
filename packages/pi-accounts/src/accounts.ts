@@ -6,12 +6,14 @@ import {
   defineOwn,
   defineOwnMap,
   getOwnCredential,
+  newAccountBinding,
   normalizeApiKeyCredential,
   normalizeStoredCredential,
   parseAccountName,
   type StoredCredential,
 } from "./account-store.js";
 import { ACCOUNTS_SELECTION_COMMITTED_CHANNEL, registerAccountsProtocol } from "./accounts-protocol.js";
+import { createChildBinding } from "./child-binding.js";
 import {
   type AccountProviderAdapter,
   type AccountProviderId,
@@ -476,6 +478,7 @@ export default function accountsExtension(pi: ExtensionAPI, dependencies: Accoun
     },
   ]);
 
+  const getOwner = (session: object) => sessionOwners.get(session as ExtensionContext["sessionManager"]);
   registerAccountsProtocol(
     pi,
     async () => {
@@ -495,14 +498,8 @@ export default function accountsExtension(pi: ExtensionAPI, dependencies: Accoun
         }),
       };
     },
-    createAccountActivation(
-      store,
-      adapters,
-      (session) => sessionOwners.get(session as ExtensionContext["sessionManager"]),
-      isOwnerCurrent,
-      persistSelection,
-      syncProvider,
-    ),
+    createAccountActivation(store, adapters, getOwner, isOwnerCurrent, persistSelection, syncProvider),
+    createChildBinding(store, getOwner, isOwnerCurrent, startupProvider),
   );
 
   pi.registerCommand(
@@ -721,7 +718,7 @@ async function loginAccount(
       isCurrent()
         ? {
             ...state,
-            accounts: defineOwn(state.accounts, parsed.name, credential),
+            accounts: defineOwn(state.accounts, parsed.name, newAccountBinding(credential)),
           }
         : state,
     );

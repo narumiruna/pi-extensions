@@ -42,19 +42,29 @@ Direct tools are available to the model according to the configured exposure. Ad
 
 ### Model selection
 
-Each omitted field inherits independently from one effective parent-model snapshot after attachment preflight, immediately before job admission. Supplying only `provider` keeps the parent's model ID; it never selects the new provider's default. Supplying only `model` keeps the parent's provider. Supplying both fields does not require a selected parent model. Later parent changes do not alter the admitted pair.
+Each omitted field inherits independently from one effective parent-model snapshot after attachment preflight, before account verification. Supplying only `provider` keeps the parent's model ID; it never selects the new provider's default. Supplying only `model` keeps the parent's provider. Supplying both fields does not require a selected parent model. Later parent changes do not alter the admitted pair.
 
 IDs are literal and case-sensitive. No trimming, aliases, fuzzy matches, combined provider/model syntax, thinking suffixes, or default fallback are applied. `/` and `:` remain part of a legitimate model ID. Listed IDs that differ only by case or contain provider-like prefixes select their exact entries, not Pi CLI pattern matches. Empty, whitespace-only, non-string, or control-containing values are rejected rather than inherited.
 
-Only the child checks model registration and availability. Every job requires the exact pair to be a registered, available chat model in that child. The parent's model list does not limit the selection. Image and classifier models cannot run a subagent. Registered virtual chat models are supported when the child independently registers the same selection; parent-only routing state is not inherited. A trusted attached extension can register the pair before the child's readiness check.
+Only the child checks model registration and availability. Every job requires the exact pair to be a registered, available chat model in that child. The parent's model list does not limit the selection. Image and classifier models cannot run a subagent. Without a named account binding, virtual chat models are supported when the child independently registers the same selection; parent-only routing state is not inherited. A trusted attached extension can register the pair before the child's readiness check.
 
 The parent validates arguments, session state, attachments, and credential portability before job admission. These errors throw from `subagent_spawn`. Model registration and availability errors occur in the child after `subagent_spawn` returns a `jobId`; the job fails without sending its task to any model. Use `subagent_wait` to read the failure. Availability checks use Pi's current provider authentication and model filtering, not the remote service's entitlement checks; a later provider request can still fail. `thinkingLevel` remains a separate parameter and Pi clamps it to the selected model's capabilities.
 
 **Compatibility:** unlisted custom model IDs that Pi's CLI previously accepted now fail, including inherited IDs. Add an exact chat-model entry to Pi's `models.json` or attach a trusted extension that registers it in the child. Reload the extension or start a new session after upgrading so the model receives the new fixed tool schema; per-job choices do not change that schema during ordinary turns.
 
+### Account selection
+
+There is no account parameter. With compatible Pi Accounts loaded, `subagent_spawn` checks the parent session's selection for the resolved provider, including a `PI_ACCOUNT` override. It does not choose the new-session default or copy the account from another provider.
+
+- **Before admission:** A loaded `/accounts` command without a compatible response, an unverified selection, or a conflicting runtime key rejects the call. With no Pi Accounts integration, an unmanaged provider, or Pi's built-in login, the usual credential checks still apply.
+- **After admission:** A job bound to a named account keeps it even while queued. The child checks it before and after exact model selection. If the check fails, the job stops before the task reaches a model.
+- **During work:** The child checks again for each chat request. Normal OAuth refresh preserves the binding. Removing or replacing the account, even under the same name, blocks the next request without cancelling one already in flight. The job never switches to a replacement or default login.
+
+Use `subagent_wait` to see a failure after admission. Verify the parent's account and start a new job. See [Pi Accounts companion](./attachments.md#pi-accounts-companion) for loading and trust requirements.
+
 ## `subagent_inspect`
 
-No parameters. Returns privacy-filtered retained-job metadata without task text, output, selected tools, attachment paths, credentials, or messages.
+No parameters. Returns privacy-filtered retained-job metadata without task text, output, selected tools, attachment paths, account bindings, credentials, or messages.
 
 ## `subagent_cancel`
 

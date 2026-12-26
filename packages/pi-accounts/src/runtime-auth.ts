@@ -1,13 +1,14 @@
+import { isDeepStrictEqual } from "node:util";
 import type { ModelAuth, OAuthCredential, ProviderHeaders } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import type { StoredCredential } from "./account-store.js";
+import { defineOwn, getOwnCredential, isBindingId, type StoredCredential } from "./account-store.js";
 import type { AccountActivationErrorCode } from "./accounts-protocol.js";
 import { EffectiveAuthConflictError, verifyModelApiKeyAuth } from "./model-auth-verification.js";
 import { type AccountProviderAdapter, type AccountProviderId, resolveProviderOAuth } from "./oauth.js";
 import { cloneOAuthCredential, parseCredentialRequest } from "./oauth-credential-source.js";
 
 export const RUNTIME_FAIL_CLOSED_API_KEY = "pi-accounts-auth-failed";
-const RUNTIME_HEADER_AUTH_SELECTOR = "pi-accounts-header-auth";
+export const RUNTIME_HEADER_AUTH_SELECTOR = "pi-accounts-header-auth";
 const REFRESH_SKEW_MS = 5 * 60 * 1000;
 const SHUTDOWN_CATALOG_REFRESH_TIMEOUT_MS = 3_000;
 
@@ -36,15 +37,10 @@ type ProviderAccountState = {
   accounts: Record<string, StoredCredential>;
 };
 
-type PendingCredentialOffer = {
+type VerifiedCredential = {
   accountName: string;
   credential: StoredCredential;
   operation: number;
-  session: object;
-};
-
-type ActiveCredentialOffer = {
-  credential: OAuthCredential;
   session: object;
 };
 
@@ -74,8 +70,8 @@ export class RuntimeAuthCoordinator {
   private availableModelIds: ReadonlySet<string> | undefined;
   private refreshController = new AbortController();
   private catalogAuthIdentity: string | undefined;
-  private pendingCredentialOffer: PendingCredentialOffer | undefined;
-  private activeCredentialOffer: ActiveCredentialOffer | undefined;
+  private pendingCredentialOffer: VerifiedCredential | undefined;
+  private activeCredentialOffer: VerifiedCredential | undefined;
 
   constructor(
     _pi: ExtensionAPI,
@@ -92,17 +88,20 @@ export class RuntimeAuthCoordinator {
     selectedAccount: string | null,
     now = Date.now(),
     ownerSignal?: AbortSignal,
+    expectedBindingId?: string,
   ): Promise<EnsureActiveProviderAuthResult> {
     this.clearCredentialOffer();
     const operation = this.overlay.beginOperation();
     const runtimeOverride = this.controller.begin(ctx);
     const operationSignal = this.beginRefreshOperation();
     const refreshSignal = ownerSignal ? AbortSignal.any([operationSignal, ownerSignal]) : operationSignal;
-    let state: ProviderAccountState;
+    let credential: StoredCredential | undefined;
     try {
       refreshSignal.throwIfAborted();
-      state = await store.readProviderAsync(this.provider.id, refreshSignal);
+      const state = await store.readProviderAsync(this.provider.id, refreshSignal);
       refreshSignal.throwIfAborted();
+      credential = selectedAccount === null ? undefined : getOwnCredential(state.accounts, selectedAccount);
+      requireBinding(credential, expectedBindingId);
     } catch (error) {
       return this.failClosed(
         ctx,
@@ -136,7 +135,6 @@ export class RuntimeAuthCoordinator {
     }
 
     const active = selectedAccount;
-    let credential = getOwnCredential(state.accounts, active);
     if (!credential) {
       if (!this.overlay.isCurrent(operation)) {
         return { status: "inactive", providerId: this.provider.id };
@@ -152,79 +150,49 @@ export class RuntimeAuthCoordinator {
       );
     }
 
-    if (credential.type === "oauth" && credential.expires <= now + REFRESH_SKEW_MS) {
-      let refreshError: unknown;
-      let current = state;
+    const bindingId = expectedBindingId ?? credential.bindingId;
+    const recheck = async (expected: StoredCredential): Promise<EnsureActiveProviderAuthResult | undefined> => {
       try {
-        current = await store.updateProviderAsync(
+        const latest = await store.readProviderAsync(this.provider.id, refreshSignal);
+        const current = getOwnCredential(latest.accounts, active);
+        requireBinding(current, bindingId);
+        if (isDeepStrictEqual(current, expected)) return;
+      } catch (error) {
+        return this.failClosed(ctx, operation, runtimeOverride, active, error, expected, "store_unavailable");
+      }
+      if (!this.overlay.isCurrent(operation)) return { status: "inactive", providerId: this.provider.id };
+      return this.ensureActive(ctx, store, active, now, ownerSignal, bindingId);
+    };
+
+    if (credential.type === "oauth" && credential.expires <= now + REFRESH_SKEW_MS) {
+      try {
+        const current = await store.updateProviderAsync(
           this.provider.id,
           async (latest) => {
-            const latestCredential = getOwnCredential(latest.accounts, active);
-            if (!latestCredential) return latest;
-            credential = latestCredential;
-            if (latestCredential.type !== "oauth" || latestCredential.expires > now + REFRESH_SKEW_MS) return latest;
-            try {
-              refreshSignal.throwIfAborted();
-              const refreshed = await resolveProviderOAuth(this.provider, ctx).refresh(latestCredential, refreshSignal);
-              refreshSignal.throwIfAborted();
-              credential = refreshed;
-              return {
-                ...latest,
-                accounts: defineOwn(latest.accounts, active, refreshed),
-              };
-            } catch (error) {
-              refreshError = error;
-              return latest;
-            }
+            const locked = getOwnCredential(latest.accounts, active);
+            requireBinding(locked, bindingId);
+            if (locked?.type !== "oauth" || locked.expires > now + REFRESH_SKEW_MS) return latest;
+            refreshSignal.throwIfAborted();
+            const refreshed = await resolveProviderOAuth(this.provider, ctx).refresh(
+              withoutBinding(locked),
+              refreshSignal,
+            );
+            refreshSignal.throwIfAborted();
+            const next = { ...refreshed };
+            if (locked.bindingId === undefined) delete next.bindingId;
+            else next.bindingId = locked.bindingId;
+            return { ...latest, accounts: defineOwn(latest.accounts, active, next) };
           },
           refreshSignal,
         );
+        const updated = getOwnCredential(current.accounts, active);
+        requireBinding(updated, bindingId);
+        if (!updated) throw new Error(`${this.provider.displayName} account "${active}" is no longer available.`);
+        credential = updated;
       } catch (error) {
-        refreshError = error;
-        credential = getOwnCredential(current.accounts, active) ?? credential;
-      }
-      if (!getOwnCredential(current.accounts, active)) {
-        if (!this.overlay.isCurrent(operation)) {
-          return { status: "inactive", providerId: this.provider.id };
-        }
-        return this.failClosed(
-          ctx,
-          operation,
-          runtimeOverride,
-          active,
-          new Error(`${this.provider.displayName} account "${active}" is no longer available.`),
-          undefined,
-          "account_not_found",
-        );
-      }
-      if (refreshError !== undefined) {
-        const selection = await this.selectedCredentialMatches(store, active, credential, refreshSignal);
-        if (selection.error !== undefined) {
-          return this.failClosed(
-            ctx,
-            operation,
-            runtimeOverride,
-            active,
-            selection.error,
-            credential,
-            "store_unavailable",
-          );
-        }
-        if (!selection.matches) {
-          if (!this.overlay.isCurrent(operation)) {
-            return { status: "inactive", providerId: this.provider.id };
-          }
-          return this.ensureActive(ctx, store, active, now, ownerSignal);
-        }
-        return this.failClosed(
-          ctx,
-          operation,
-          runtimeOverride,
-          active,
-          refreshError,
-          credential,
-          "authentication_failed",
-        );
+        const retry = await recheck(credential);
+        if (retry) return retry;
+        return this.failClosed(ctx, operation, runtimeOverride, active, error, credential, "authentication_failed");
       }
     }
 
@@ -236,41 +204,17 @@ export class RuntimeAuthCoordinator {
         auth = { apiKey: credential.key };
         runtimeApiKey = credential.key;
       } else {
-        auth = await resolveProviderOAuth(this.provider, ctx).toAuth(credential);
+        auth = await resolveProviderOAuth(this.provider, ctx).toAuth(withoutBinding(credential));
         runtimeApiKey = validateModelAuth(auth, this.provider);
       }
     } catch (error) {
-      const selection = await this.selectedCredentialMatches(store, active, credential, refreshSignal);
-      if (selection.error !== undefined) {
-        return this.failClosed(
-          ctx,
-          operation,
-          runtimeOverride,
-          active,
-          selection.error,
-          credential,
-          "store_unavailable",
-        );
-      }
-      if (!selection.matches) {
-        if (!this.overlay.isCurrent(operation)) {
-          return { status: "inactive", providerId: this.provider.id };
-        }
-        return this.ensureActive(ctx, store, active, now, ownerSignal);
-      }
+      const retry = await recheck(credential);
+      if (retry) return retry;
       return this.failClosed(ctx, operation, runtimeOverride, active, error, credential, "authentication_failed");
     }
 
-    const selection = await this.selectedCredentialMatches(store, active, credential, refreshSignal);
-    if (selection.error !== undefined) {
-      return this.failClosed(ctx, operation, runtimeOverride, active, selection.error, credential, "store_unavailable");
-    }
-    if (!selection.matches) {
-      if (!this.overlay.isCurrent(operation)) {
-        return { status: "inactive", providerId: this.provider.id };
-      }
-      return this.ensureActive(ctx, store, active, now, ownerSignal);
-    }
+    const retry = await recheck(credential);
+    if (retry) return retry;
 
     try {
       refreshSignal.throwIfAborted();
@@ -295,24 +239,8 @@ export class RuntimeAuthCoordinator {
       if (!this.overlay.isCurrent(operation)) {
         return { status: "inactive", providerId: this.provider.id };
       }
-      const refreshedSelection = await this.selectedCredentialMatches(store, active, credential, refreshSignal);
-      if (refreshedSelection.error !== undefined) {
-        return this.failClosed(
-          ctx,
-          operation,
-          runtimeOverride,
-          active,
-          refreshedSelection.error,
-          credential,
-          "store_unavailable",
-        );
-      }
-      if (!refreshedSelection.matches) {
-        if (!this.overlay.isCurrent(operation)) {
-          return { status: "inactive", providerId: this.provider.id };
-        }
-        return this.ensureActive(ctx, store, active, now, ownerSignal);
-      }
+      const changed = await recheck(credential);
+      if (changed) return changed;
       refreshSignal.throwIfAborted();
       await this.verifyOverlay(ctx, auth, refreshSignal, availableModelIds);
       refreshSignal.throwIfAborted();
@@ -320,10 +248,16 @@ export class RuntimeAuthCoordinator {
         await verifyModelApiKeyAuth(ctx, this.provider, auth.apiKey, refreshSignal, availableModelIds);
         refreshSignal.throwIfAborted();
       }
+      if (bindingId !== undefined) {
+        const replaced = await recheck(credential);
+        if (replaced) return replaced;
+      }
       if (!this.overlay.isCurrent(operation)) {
         return { status: "inactive", providerId: this.provider.id };
       }
-      const credentialClone = credential.type === "api_key" ? { ...credential } : cloneOAuthCredential(credential);
+      refreshSignal.throwIfAborted();
+      const credentialClone =
+        credential.type === "api_key" ? structuredClone(credential) : cloneOAuthCredential(credential);
       if (!credentialClone) {
         throw new Error(`${this.provider.displayName} credential could not be cloned safely.`);
       }
@@ -375,19 +309,28 @@ export class RuntimeAuthCoordinator {
     if (pending.session !== ctx.sessionManager || pending.accountName !== result.accountName) return;
     if (!this.overlay.isCurrent(pending.operation)) return;
     if (activeIdentity !== `${pending.accountName}:${credentialSecret(pending.credential)}`) return;
-    if (pending.credential.type !== "oauth") return;
-    const credential = cloneOAuthCredential(pending.credential);
-    if (!credential) return;
-    this.activeCredentialOffer = { credential, session: pending.session };
+    this.activeCredentialOffer = pending;
+  }
+
+  verifiedCredential(ctx: ExtensionContext, name: string): StoredCredential | undefined {
+    const active = this.activeCredentialOffer;
+    if (!active || active.session !== ctx.sessionManager || active.accountName !== name) return;
+    if (!this.overlay.isCurrent(active.operation)) return;
+    return structuredClone(active.credential);
+  }
+
+  ownsProviderConfig(ctx: ExtensionContext): boolean {
+    return this.overlay.ownsProviderConfig(ctx);
   }
 
   offerCredential(data: unknown): void {
     const request = parseCredentialRequest(data);
     const active = this.activeCredentialOffer;
-    if (!request || !active) return;
+    if (!request || !active || active.credential.type !== "oauth") return;
     if (request.session !== active.session || request.provider !== this.provider.id) return;
     const credential = cloneOAuthCredential(active.credential);
     if (!credential) return;
+    delete credential.bindingId;
     try {
       request.offer(credential);
     } catch {}
@@ -536,23 +479,6 @@ export class RuntimeAuthCoordinator {
     };
   }
 
-  private async selectedCredentialMatches(
-    store: RuntimeAccountStore,
-    accountName: string,
-    expected: StoredCredential,
-    signal?: AbortSignal,
-  ): Promise<{ matches: boolean; error?: unknown }> {
-    try {
-      const latest = await store.readProviderAsync(this.provider.id, signal);
-      const current = getOwnCredential(latest.accounts, accountName);
-      return {
-        matches: current !== undefined && JSON.stringify(current) === JSON.stringify(expected),
-      };
-    } catch (error) {
-      return { matches: false, error };
-    }
-  }
-
   private async verifyOverlay(
     ctx: ExtensionContext,
     auth: ModelAuth,
@@ -608,6 +534,7 @@ export class RuntimeProviderOverlay {
   private owned = false;
   private previous: RuntimeProviderConfig | undefined;
   private applied: RuntimeProviderConfig | undefined;
+  private registration: RuntimeProviderConfig | undefined;
   private baseModels: NonNullable<RuntimeProviderConfig["models"]> | undefined;
 
   constructor(
@@ -622,6 +549,20 @@ export class RuntimeProviderOverlay {
 
   isCurrent(generation: number): boolean {
     return generation === this.generation;
+  }
+
+  ownsProviderConfig(ctx: ExtensionContext): boolean {
+    const registry = ctx.modelRegistry;
+    const current = getRegisteredProviderConfig(ctx, this.provider.id);
+    if (registry.getRegisteredNativeProvider?.(this.provider.id) || this.previous !== undefined) return false;
+    if (this.owned) return this.matchesRegistration(current);
+    if (current !== undefined) return false;
+    if (registry.getRegisteredProviderIds) return !registry.getRegisteredProviderIds().includes(this.provider.id);
+    return typeof registry.getRegisteredProviderConfig === "function" || "registeredProviders" in registry;
+  }
+
+  private matchesRegistration(current: RuntimeProviderConfig | undefined): boolean {
+    return current !== undefined && current === this.registration && isDeepStrictEqual(current, this.applied);
   }
 
   apply(
@@ -643,8 +584,10 @@ export class RuntimeProviderOverlay {
       return true;
     }
     const current = getRegisteredProviderConfig(ctx, this.provider.id);
-    if (this.owned && !shallowConfigEqual(current, this.applied)) {
-      this.reset();
+    if (ctx.modelRegistry.getRegisteredNativeProvider?.(this.provider.id)) {
+      throw new Error(`${this.provider.displayName} already has a native extension provider.`);
+    }
+    if (this.owned && !this.matchesRegistration(current)) {
       throw new Error(
         `${this.provider.displayName} provider configuration changed while pi-accounts owned its auth overlay.`,
       );
@@ -656,16 +599,21 @@ export class RuntimeProviderOverlay {
 
     const next = this.buildConfig(auth, availableModelIds, availableClassifierModelIds);
     if (Object.keys(next).length === 0 && !this.owned) return true;
+    if (this.owned && isDeepStrictEqual(next, this.applied)) return true;
+    const applied = { ...next };
+    if (next.headers) applied.headers = { ...next.headers };
+    if (next.models) applied.models = structuredClone(next.models);
     this.replaceConfig(ctx, this.owned ? this.applied : current, next);
     this.owned = true;
-    this.applied = next;
+    this.registration = getRegisteredProviderConfig(ctx, this.provider.id);
+    this.applied = applied;
     return true;
   }
 
   remove(ctx: ExtensionContext, generation: number): void {
     if (generation !== this.generation || !this.owned) return;
     const current = getRegisteredProviderConfig(ctx, this.provider.id);
-    if (!shallowConfigEqual(current, this.applied)) {
+    if (!this.matchesRegistration(current)) {
       this.reset();
       return;
     }
@@ -720,6 +668,7 @@ export class RuntimeProviderOverlay {
     this.owned = false;
     this.previous = undefined;
     this.applied = undefined;
+    this.registration = undefined;
     this.baseModels = undefined;
   }
 }
@@ -1013,23 +962,19 @@ async function getApiKeyAndHeaders(
   return typeof registry.getApiKeyAndHeaders === "function" ? registry.getApiKeyAndHeaders(model) : undefined;
 }
 
-function defineOwn(
-  accounts: Record<string, StoredCredential>,
-  name: string,
-  credential: StoredCredential,
-): Record<string, StoredCredential> {
-  const next = Object.assign(Object.create(null), accounts) as Record<string, StoredCredential>;
-  Object.defineProperty(next, name, {
-    configurable: true,
-    enumerable: true,
-    value: credential,
-    writable: true,
-  });
-  return next;
+function requireBinding(credential: StoredCredential | undefined, expectedBindingId?: string): void {
+  if (
+    expectedBindingId !== undefined &&
+    (!isBindingId(expectedBindingId) || credential?.bindingId !== expectedBindingId)
+  ) {
+    throw new Error("The verified account binding is no longer available.");
+  }
 }
 
-function getOwnCredential(accounts: Record<string, StoredCredential>, name: string): StoredCredential | undefined {
-  return Object.hasOwn(accounts, name) ? accounts[name] : undefined;
+function withoutBinding(credential: OAuthCredential): OAuthCredential {
+  const clone = structuredClone(credential);
+  delete clone.bindingId;
+  return clone;
 }
 
 function getRegisteredProviderConfig(ctx: ExtensionContext, providerId: string): RuntimeProviderConfig | undefined {
@@ -1041,22 +986,6 @@ function getRegisteredProviderConfig(ctx: ExtensionContext, providerId: string):
     return registry.getRegisteredProviderConfig(providerId);
   }
   return registry.registeredProviders instanceof Map ? registry.registeredProviders.get(providerId) : undefined;
-}
-
-function shallowConfigEqual(
-  left: RuntimeProviderConfig | undefined,
-  right: RuntimeProviderConfig | undefined,
-): boolean {
-  if (left === right) return true;
-  if (!left || !right) return !left && !right;
-  const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
-  for (const key of keys) {
-    if (
-      !Object.is((left as unknown as Record<string, unknown>)[key], (right as unknown as Record<string, unknown>)[key])
-    )
-      return false;
-  }
-  return true;
 }
 
 function enqueueMutation<T>(state: RuntimeOverrideState, mutate: () => Promise<T>): Promise<T> {

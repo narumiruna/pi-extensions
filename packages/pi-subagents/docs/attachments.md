@@ -1,6 +1,6 @@
 # Pi Subagents attachment behavior
 
-`subagent_spawn` accepts explicit local `skills` and `extensions` for one child job. Automatic resource discovery and inheritance from the parent session remain disabled. File-configured MCP servers can be selected separately with [`mcpServers`](./tools.md#mcp-server-selection). See [Tools](./tools.md) for argument shapes and [Security and privacy](../README.md#-security-and-privacy) before attaching executable code.
+`subagent_spawn` accepts explicit local `skills` and `extensions` for one child job. Automatic resource discovery remains disabled. A [Pi Accounts companion](#pi-accounts-companion) can verify a named account without loading the parent's extensions. File-configured MCP servers can be selected separately with [`mcpServers`](./tools.md#mcp-server-selection). See [Tools](./tools.md) for argument shapes and [Security and privacy](../README.md#-security-and-privacy) before attaching executable code.
 
 ## Skills
 
@@ -28,16 +28,24 @@ An attached extension executes trusted code with the child process's user permis
 
 Attachment paths may be absolute or relative to the child working directory. They must already refer to regular files or directories and are canonicalized before launch. npm, Git, URL, and other nonlocal sources are not accepted. Repeated extension paths merge their selected tools in first-use order.
 
-A job accepts at most 16 skill paths, 16 extension entries, and 64 selected core and extension tool names. Each path is limited to 4 KiB of UTF-8 text; each tool name is limited to 128 characters and must follow the [exact-name rules](./tools.md#subagent_spawn). The serialized child bootstrap, including selected tools, communication tools, MCP server names, and the requested provider, model, and thinking level, must fit 16 KiB of UTF-8 JSON. On Windows, the child command line must fit the 32,767 UTF-16 code-unit process limit.
+A job accepts at most 16 skill paths, 16 extension entries, and 64 selected core and extension tool names. Each path is limited to 4 KiB of UTF-8 text; each tool name is limited to 128 characters and must follow the [exact-name rules](./tools.md#subagent_spawn). The serialized child bootstrap, including selected tools, communication tools, MCP server names, the requested provider, model, thinking level, and any account binding, must fit 16 KiB of UTF-8 JSON. On Windows, the child command line must fit the 32,767 UTF-16 code-unit process limit.
 
 When the project is untrusted, both lexical and symlink-resolved paths inside the child working directory are rejected for attachments and resources resolved from their extension packages. Explicit external paths remain available. Only attach code you trust: attachments are not permission boundaries.
 
 The child inherits each omitted `provider` or `model` independently from the main agent at spawn time. Explicit values select exact IDs without fallback; see [Model selection](./tools.md#model-selection). Unlisted custom IDs, including inherited ones, require explicit model registration. Invalid attachments or an unavailable session broker fail before launch. Unavailable core tools fail child readiness before the task is sent.
 
-Without an attached extension, a provider registered only in the parent by an extension is unavailable to the child and spawn rejects it. This is a provider portability check, not a model-list lookup. Only the child checks exact model registration and availability. An attached extension can register a pair absent from the parent's catalog. A missing or unavailable pair fails the admitted job before the task is sent. Registered virtual models follow the same rule.
+Except for verified Pi Accounts authentication, spawn rejects a provider registered only by a parent extension unless the job includes an attached extension. This is a provider portability check, not a model-list lookup. Only the child checks exact model registration and availability. An attached extension can register a pair absent from the parent's catalog. A missing or unavailable pair fails the admitted job before the task is sent. Virtual models cannot use a named account binding.
 
 The requested pair is sent through the private bootstrap, not Pi's CLI model-pattern parser. Any initial default model is provisional and receives no task. The child binds the exact requested registration through Pi's public API before readiness. Attached code must finish registering the pair before that check; factory, `session_start`, or earlier `resources_discover` hooks can register it.
 
 Exact child selection can run `model_select` hooks. Pi does not await asynchronous `thinking_level_select` handlers, so attached code can still change behavior after the initial check. Process-local runtime API keys, including a parent-only `--api-key`, cannot be forwarded. Attached providers must use stored credentials or inherited environment credentials the child can read independently.
 
 Canonical attachment paths are passed to Pi as child-process arguments. Parent-generated inspection, completion, and broker metadata omit them; child diagnostic errors redact requested attachment roots before publication. Attached code and model output can still disclose accessible paths.
+
+## Pi Accounts companion
+
+Do not attach Pi Accounts yourself. For a verified named account, the parent requires exactly one loaded `/accounts` command. Its source must resolve to `src/index.ts` or `dist/index.ts`. The parent checks canonical paths, the `@narumitw/pi-accounts` package manifest and project trust before loading the adjacent `child-auth.ts`. It never searches the working directory or executes a path from an event reply. A missing or untrusted companion or a duplicate attachment from that package fails admission.
+
+The child keeps `--no-extensions` and loads the authentication entry explicitly, not the full extension, menus or startup defaults. The entry path appears on the command line. The parent removes `PI_ACCOUNT` from this child's environment and sends only `{ version: 1, name, bindingId }` as `selection.account` through the private bootstrap. The bootstrap never contains the account's API key or OAuth tokens. Pi Subagents does not put the binding in CLI arguments, environment variables, prompts or public job metadata.
+
+The child must read the same account store and use the exact, non-virtual chat model. A foreign provider registration or runtime key cannot supply the binding. Only the selected chat requests have this protection. Other endpoints, attached code, MCP servers and codemode model calls can use credentials available in the child.

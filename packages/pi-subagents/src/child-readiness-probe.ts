@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
+import { requestAccount } from "./account-request.js";
 import { toolSourceId } from "./attachment-utils.js";
 import { type ChildSelection, MAX_READINESS_FRAME_BYTES, takeCapturedReadiness } from "./broker-credentials.js";
 import { type ChildReadinessFrame, isChildModelPair } from "./child-readiness.js";
@@ -83,6 +84,21 @@ export function createChildReadinessProbe(
         const mcpError = getMcpError?.();
         if (mcpError) throw new ReadinessError(mcpError);
         const tools = toolState();
+        const { account, provider, model } = readiness.selection;
+        const verifyAccount = async () => {
+          const response = await requestAccount(pi, "accounts:child-activate:v1", {
+            session: ctx.sessionManager,
+            provider,
+            model,
+            binding: account,
+            signal,
+          });
+          if (response?.reply !== true) {
+            throw new ReadinessError("Subagent child account binding could not be verified.");
+          }
+          signal.throwIfAborted();
+        };
+        if (account) await verifyAccount();
         const initialModel = ctx.model;
         const initialDefinition = JSON.stringify(initialModel);
         const pair = { provider: readiness.selection.provider, id: readiness.selection.model };
@@ -170,6 +186,7 @@ export function createChildReadinessProbe(
         assertSelected();
         const availableAfterSelection = await registry.getAvailableOfType("chat", pair.provider, { signal });
         if (settled) return;
+        if (account) await verifyAccount();
         const selectedTools = assertSelected();
         if (!availableAfterSelection.some((entry) => entry.provider === pair.provider && entry.id === pair.id)) {
           throw new ReadinessError(

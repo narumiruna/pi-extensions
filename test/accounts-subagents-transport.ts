@@ -1,0 +1,96 @@
+import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { Socket } from "node:net";
+import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { zstdDecompressSync } from "node:zlib";
+
+// Node preloads this in both Pi processes. Neither an extension nor a replacement provider is needed.
+export interface Script {
+  target: { provider: string; model: string };
+  work: string;
+  forbidden: string[];
+  switchParent: boolean;
+  accountsOnly: boolean;
+  update?: object;
+}
+
+export interface Observation {
+  child: boolean;
+  model: string;
+  identity?: string;
+  codexAccount: string | null;
+  leaked: boolean;
+  readResult: boolean;
+}
+
+if (!process.env.PI_CODING_AGENT_DIR) throw new Error("Missing test directory");
+const directory = process.env.PI_CODING_AGENT_DIR;
+const script: Script = JSON.parse(readFileSync(join(directory, "script.json"), "utf8"));
+const child = process.env.PI_SUBAGENT_DEPTH !== undefined;
+let turn = 0;
+let jobId: string | undefined;
+
+function call(name: string, args: object) {
+  return { type: "function_call", id: `fc_${turn}`, call_id: `call_${turn}`, name, arguments: JSON.stringify(args) };
+}
+
+async function nextItem(output: string | undefined) {
+  if (child && turn === 1) {
+    // Change the store only after the first real request, before Pi gets the tool call that forces another turn.
+    if (script.update) {
+      const file = join(directory, "pi-accounts.json");
+      const store = JSON.parse(readFileSync(file, "utf8"));
+      store.providers[script.target.provider].accounts[script.work] = script.update;
+      writeFileSync(`${file}.new`, JSON.stringify(store), { mode: 0o600 });
+      renameSync(`${file}.new`, file);
+    }
+    if (script.switchParent) {
+      const signal = AbortSignal.timeout(3_000);
+      while (!existsSync(join(directory, "switched"))) await delay(10, undefined, { signal });
+    }
+    return call("read", { path: "example.txt" });
+  }
+  if (!child && !script.accountsOnly) {
+    if (turn === 1) return call("subagent_spawn", { ...script.target, task: "Read example.txt.", tools: ["read"] });
+    if (turn === 2 && output?.startsWith("{")) jobId = JSON.parse(output).jobId;
+    if (jobId && turn === (script.switchParent ? 3 : 2)) return call("subagent_wait", { jobId });
+  }
+  const text = child ? "Synthetic child answer" : "Synthetic parent answer";
+  return { type: "message", id: `msg_${turn}`, role: "assistant", content: [{ type: "output_text", text }] };
+}
+
+const mockFetch: typeof fetch = async (input, init) => {
+  const request = new Request(input, init);
+  if (!request.url.endsWith("/responses")) throw new Error("Unexpected offline request");
+  const body =
+    request.headers.get("content-encoding") === "zstd"
+      ? zstdDecompressSync(Buffer.from(await request.arrayBuffer())).toString()
+      : await request.text();
+  const { model, input: messages } = JSON.parse(body);
+  const output = messages.at(-1)?.output;
+  const visible = child ? body + JSON.stringify([process.argv, process.env]) : body;
+  const observation: Observation = {
+    child,
+    model,
+    identity: request.headers.get("authorization")?.match(/^Bearer synthetic-(\w+)(?:\.|$)/u)?.[1],
+    codexAccount: request.headers.get("chatgpt-account-id"),
+    leaked: script.forbidden.some((marker) => visible.includes(marker)),
+    readResult: output === "example content",
+  };
+  appendFileSync(join(directory, "requests.jsonl"), `${JSON.stringify(observation)}\n`);
+  turn++;
+  const item = await nextItem(output);
+  const events = [
+    { type: "response.output_item.done", output_index: 0, item },
+    { type: "response.completed", response: { id: `resp_${turn}`, status: "completed", output: [item] } },
+  ];
+  return new Response(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""), {
+    headers: { "content-type": "text/event-stream" },
+  });
+};
+
+// The CLI calls undici.install() at startup. Keep the mock installed and block any other socket transport.
+Object.defineProperty(globalThis, "fetch", { get: () => mockFetch, set() {} });
+Socket.prototype.connect = () => {
+  throw new Error("Network disabled in offline Pi test");
+};

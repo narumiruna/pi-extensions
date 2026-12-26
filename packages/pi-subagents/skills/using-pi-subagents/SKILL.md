@@ -57,7 +57,7 @@ Attaching a skill does not inject its complete body, add `read` or `bash`, or fo
 Attach `extensions` only from existing local files or directories that you trust as executable code with the child process's full user permissions.
 
 Name only the extension tools that must be active initially, and use an empty extension tool list only for required provider or lifecycle behavior.
-Keep names concise because selected tools, communication tools, MCP server names, and model selection share the child's 16 KiB startup bootstrap.
+Keep names concise because selected tools, communication tools, MCP server names, model selection, and any account binding share the child's 16 KiB startup bootstrap.
 
 Treat the extension tool list as a least-privilege initial loadout, not a sandbox, because trusted extension code can modify prompts, tool behavior, providers, and active tools.
 
@@ -67,17 +67,17 @@ Project-local attachments require a trusted project, including when an external 
 
 The parent verifies requested extension tools and startup hooks before sending the task, so a missing tool or failed extension startup fails the job without a model request.
 
-The child inherits the main agent's effective provider and model at spawn time.
+By default, the child inherits the main agent's effective provider and model at spawn time. If you specify only one ID, the child inherits the other.
 
-Spawn rejects providers registered only by a parent extension unless an attached extension can recreate the provider in the child.
+With compatible Pi Accounts, the job keeps the main session's verified named account for the selected provider. Do not attach Pi Accounts or pass account details in tasks or messages. If the binding fails, ask the user to verify their selection before spawning again. Do not work around the failure by changing logins.
 
-Spawn always rejects process-local runtime API keys, and attached providers must resolve Pi's stored credentials or inherited environment credentials independently.
+Other parent-only extension providers require an attached extension that can recreate them in the child. Process-local runtime keys such as `--api-key` are not forwarded. Attached providers must resolve stored or inherited environment credentials independently.
 
 Omit `thinkingLevel` to follow the main agent's effective thinking level.
 
 Set `thinkingLevel` explicitly only when the task justifies a different level.
 
-The job returns a job ID immediately and publishes one terminal completion.
+After validation, spawn returns a job ID without waiting for child startup. The job publishes one terminal completion.
 
 Prefer delegation when the main agent can perform concrete non-overlapping work before the result is required.
 

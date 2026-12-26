@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   closeSync,
   constants,
@@ -10,6 +11,7 @@ import {
   rmSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import type { OAuthCredential } from "@earendil-works/pi-ai";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { type AccountProviderId, SUPPORTED_PROVIDER_IDS } from "./oauth.js";
@@ -19,14 +21,16 @@ export const ACCOUNTS_FILE = "pi-accounts.json";
 export const LEGACY_CODEX_ACCOUNTS_FILE = "pi-codex-accounts.json";
 const OLDEST_CODEX_ACCOUNTS_FILE = "codex-accounts.json";
 const ACCOUNT_NAME_RE = /^[A-Za-z0-9._-]{1,64}$/;
+const BINDING_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 const MIGRATION_LOCK_TIMEOUT_MS = 30_000;
 const MIGRATION_TEMP_STALE_MS = 30_000;
 
-export type StoredOAuthCredential = OAuthCredential;
+export type StoredOAuthCredential = OAuthCredential & { bindingId?: string };
 
 export type StoredApiKeyCredential = {
   type: "api_key";
   key: string;
+  bindingId?: string;
   access?: never;
   refresh?: never;
   expires?: never;
@@ -34,6 +38,14 @@ export type StoredApiKeyCredential = {
 };
 
 export type StoredCredential = StoredOAuthCredential | StoredApiKeyCredential;
+
+export function isBindingId(value: unknown): value is string {
+  return typeof value === "string" && BINDING_ID_RE.test(value);
+}
+
+export function newAccountBinding(credential: StoredCredential): StoredCredential & { bindingId: string } {
+  return { ...credential, bindingId: randomUUID() };
+}
 
 export function normalizeApiKeyCredential(key: string): StoredApiKeyCredential {
   if (!key.trim() || /[\s\p{Cc}\p{Cf}]/u.test(key)) {
@@ -43,6 +55,9 @@ export function normalizeApiKeyCredential(key: string): StoredApiKeyCredential {
 }
 
 function normalizeAccountCredential(value: unknown, name: string): StoredCredential {
+  if (isRecord(value) && Object.hasOwn(value, "bindingId") && !isBindingId(value.bindingId)) {
+    throw new Error("Invalid accounts data: credential has an invalid binding ID.");
+  }
   if (isRecord(value) && value.type === "api_key") {
     const cloned = cloneJsonValue(value, new Set(), `${name} credential`) as Record<string, unknown>;
     if (typeof cloned.key !== "string") throw new Error("API key credential is missing key.");
@@ -106,6 +121,34 @@ export class AccountStore {
   async readProviderAsync(providerId: AccountProviderId, signal?: AbortSignal): Promise<ProviderAccountsData> {
     const data = await this.readAsync(signal);
     return cloneProviderState(data.providers[providerId]);
+  }
+
+  async ensureBinding(
+    providerId: AccountProviderId,
+    name: string,
+    expected: StoredCredential,
+    signal?: AbortSignal,
+  ): Promise<string> {
+    const snapshot = normalizeAccountCredential(expected, name);
+    return this.serialized(
+      () =>
+        this.backend.withLockAsync(async (raw) => {
+          const data = parseAccountsData(raw);
+          const state = data.providers[providerId];
+          const current = state && getOwnCredential(state.accounts, name);
+          if (snapshot.bindingId === undefined && current?.bindingId !== undefined) {
+            snapshot.bindingId = current.bindingId;
+          }
+          if (!current || !isDeepStrictEqual(current, snapshot)) {
+            throw new Error("The verified account is no longer available.");
+          }
+          if (current.bindingId !== undefined) return { result: current.bindingId };
+          const bound = newAccountBinding(current);
+          state.accounts[name] = bound;
+          return { result: bound.bindingId, next: stringifyAccountsData(data) };
+        }, signal),
+      signal,
+    );
   }
 
   async updateProvider(

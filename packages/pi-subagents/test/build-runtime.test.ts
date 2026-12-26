@@ -24,6 +24,7 @@ const { packageRoot, loadBuilder } = registerRuntimeBuilderContract({
     "src/menu.ts",
     "src/settings-ui.ts",
     "src/spawn-implementation.ts",
+    "src/account-binding.ts",
     "src/process.ts",
     "src/rpc-line-decoder.ts",
     "src/resource-attachments.ts",
@@ -259,6 +260,8 @@ describe("generated Jiti entrypoints", { concurrent: false, shuffle: false }, ()
           assert.deepEqual(loaded.errors, []);
           const main = loaded.extensions[0];
           assert.ok(main);
+          // This fixture calls tools directly without attaching a session runner.
+          loaded.runtime.getCommands = () => [];
           const spawnTool = main.tools.get("subagent_spawn")?.definition;
           const waitTool = main.tools.get("subagent_wait")?.definition;
           assert.ok(spawnTool?.execute && waitTool?.execute);
