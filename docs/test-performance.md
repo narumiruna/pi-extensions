@@ -22,6 +22,8 @@ See [the CI workflow](../.github/workflows/ci.yml) for job dependencies and
 [the test selector](../scripts/select-affected-tests.mjs) for affected workspaces. Only `check`
 fetches full Git history to compare the base and head. Test jobs check out one commit and restore
 the shared build artifact, removing files generated only by npm's `prepare` hook.
+Changes to `.github/workflows/ci.yml` or `.github/workflows/publish.yml` select the root tests
+that check those workflows. These files alone do not select package tests.
 
 When selected, `pi-sync` runs in three parallel jobs. Vitest partitions the package's files across
 both test projects. This adds two job setups but keeps the longest suite from running on one runner.
@@ -32,11 +34,11 @@ partition packages.
 Measure the time from the first partition's start to the last partition's finish, including any
 staggered starts. Sum job durations only when measuring runner use.
 
-Run test files one at a time within the `pi-illustrate`, `pi-inspect`, and `pi-ticker` CI jobs.
+The `pi-illustrate`, `pi-inspect`, `pi-starship`, and `pi-ticker` CI jobs run test files one at a time.
 This keeps native render processes from competing for CPU in `pi-illustrate`. In `pi-inspect`, it
 prevents the npm build tests from running alongside the runtime build and first-use benchmark.
-In `pi-ticker`, the child processes still run together, but they do not compete with other test
-files while loading Pi. The five-second limit per test is unchanged.
+In `pi-starship` and `pi-ticker`, child processes do not compete with other test files while
+loading Pi. Processes within a test can still run together. The five-second limit per test is unchanged.
 
 Keep `ci` as the required check. If the shared artifact has expired, rerun all jobs so `check` can
 recreate it.

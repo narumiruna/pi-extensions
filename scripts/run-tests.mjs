@@ -42,7 +42,7 @@ export function runTests({
     }
     if (part) return runVitest([`--shard=${part}`], directory);
     // Keep subprocess-heavy tests from competing for CPU on hosted runners.
-    const serial = ["pi-illustrate", "pi-inspect", "pi-ticker"].includes(shard);
+    const serial = ["pi-illustrate", "pi-inspect", "pi-starship", "pi-ticker"].includes(shard);
     return runVitest(serial ? ["--no-file-parallelism"] : [], directory);
   }
   if (args.length > 0 && !prepareCI) {
