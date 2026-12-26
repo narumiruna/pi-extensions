@@ -6,7 +6,7 @@ import { createConnection, createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { processLock, processLockState } from "@earendil-works/chord/workers/child";
+import { processLock, processLockState } from "@earendil-works/chord/workers";
 import { afterEach, test, vi } from "vitest";
 import { QuoteCache } from "../src/quote-cache.js";
 import { quoteEndpoint, SharedQuotes } from "../src/quote-ipc.js";
