@@ -76,6 +76,60 @@ test("a pre-existing same-origin alias cannot silently switch to the CLI login",
   }
 });
 
+test.each(["", "{value} ↻ {reset}"])("a registration change suppresses later %j status updates", async (countdown) => {
+  const alias = { ...openRouterModel, provider: "antigravity" };
+  const runtime = await usageApiRuntime({ model: alias, mode: "rpc" });
+  try {
+    const registration = { baseUrl: "https://cli.example.com" };
+    Object.assign(runtime.currentModel, alias);
+    Object.assign(runtime.ctx.modelRegistry, { getProvider: () => registration });
+    writeFileSync(join(runtime.directory, "pi-usage.json"), JSON.stringify({ statuslineDisplay: { countdown } }));
+    await runtime.settings.reload();
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-26T00:00:00Z"));
+    setCliUsage(0.94, new Date(Date.now() + 90_000).toISOString());
+    runtime.ctx.ui.select = async () => "Close";
+    await runtime.mock.commands.get("usage")?.handler("", runtime.ctx);
+    expect(runtime.context.statuses.get("usage")).toBe(countdown ? "agy gemini 94% ↻ 2m" : undefined);
+    registration.baseUrl = "https://openrouter.ai";
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect(runtime.context.statuses.get("usage")).toBeUndefined();
+    expect(execFile).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+    await runtime.close();
+  }
+});
+
+test("a configured CLI report must still match its registration when the menu reopens", async () => {
+  const alias = { ...openRouterModel, provider: "antigravity" };
+  const runtime = await usageApiRuntime({ model: alias, mode: "rpc" });
+  try {
+    const registration = { baseUrl: "https://cli.example.com" };
+    Object.assign(runtime.currentModel, openRouterModel);
+    Object.assign(runtime.ctx.modelRegistry, {
+      getProvider: (id: string) => (id === alias.provider ? registration : undefined),
+    });
+    setCliUsage(0.94);
+    const choices = ["View another configured provider…", "antigravity", "Close"];
+    const screens: string[] = [];
+    runtime.ctx.ui.select = async (title) => {
+      screens.push(title);
+      return choices.shift();
+    };
+    runtime.onAuth(async () => {
+      if (execFile.mock.calls.length) registration.baseUrl = "https://openrouter.ai";
+    });
+    await runtime.mock.commands.get("usage")?.handler("", runtime.ctx);
+    expect(execFile).toHaveBeenCalledTimes(1);
+    expect(registration.baseUrl).toBe("https://openrouter.ai");
+    expect(screens.at(-1)).not.toContain("94% left");
+    expect(screens.at(-1)).toContain("account changed");
+  } finally {
+    await runtime.close();
+  }
+});
+
 test("a registration change during a CLI refresh invalidates the request without failure backoff", async () => {
   const alias = { ...openRouterModel, provider: "antigravity" };
   const runtime = await usageApiRuntime({ model: alias });

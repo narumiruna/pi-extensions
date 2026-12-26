@@ -506,7 +506,13 @@ export function resolveUsageAdapter(
 export function snapshotAliasRegistration(ctx: ExtensionContext, providerId: string) {
   const readBaseUrl = () => ctx.modelRegistry.getProvider?.(providerId)?.baseUrl;
   const baseUrl = readBaseUrl();
-  return { baseUrl, isCurrent: () => readBaseUrl() === baseUrl };
+  const origin = providerId === "antigravity" ? httpsOrigin(baseUrl) : undefined;
+  const hasCollision =
+    origin && usageAdapters().some((candidate) => allowsAliasOrigin(candidate.id, origin))
+      ? () => candidateModels(ctx, providerId).some((model) => aliasModelOrigin(model) === origin)
+      : undefined;
+  const conflict = hasCollision?.();
+  return { baseUrl, conflict, isCurrent: () => readBaseUrl() === baseUrl && hasCollision?.() === conflict };
 }
 
 export class UsageAliasRegistrationChangedError extends Error {
@@ -544,12 +550,7 @@ export async function resolveUsageAuth(
   if (adapter.id === "antigravity") {
     const model = selectedModel ?? candidateModels(ctx, pid)[0];
     if (!model) return undefined;
-    const origin = httpsOrigin(ctx.modelRegistry.getProvider?.(pid)?.baseUrl);
-    if (
-      origin &&
-      usageAdapters().some((candidate) => allowsAliasOrigin(candidate.id, origin)) &&
-      candidateModels(ctx, pid).some((candidate) => aliasModelOrigin(candidate) === origin)
-    ) {
+    if (snapshotAliasRegistration(ctx, pid).conflict) {
       throw new Error("Rename the antigravity alias and reselect its model. This ID now uses the agy CLI login.");
     }
     const fingerprint = fingerprintResolvedAuth({ source: "agy-cli" }, salt);

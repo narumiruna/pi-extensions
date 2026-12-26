@@ -435,7 +435,8 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     const expectedTargetId = adapter.targets ? selectedTarget(identityProviderId) : undefined;
     const providerName = providerDisplayName(ctx, identityProviderId);
     const alias = identityProviderId !== adapter.id;
-    const aliasRegistration = alias ? snapshotAliasRegistration(ctx, identityProviderId) : undefined;
+    const aliasRegistration =
+      alias || adapter.id === "antigravity" ? snapshotAliasRegistration(ctx, identityProviderId) : undefined;
     const queryId = ++querySequence;
     setBoundedMap(providerQueries, identityProviderId, queryId, MAX_ACCOUNT_STATES);
     const checkOwnership = () => {
@@ -451,7 +452,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         if (apiRequest) throw staleUsageQuery();
         throw abortError();
       }
-      if (displayState === "current" || alias) {
+      if (displayState === "current" || aliasRegistration) {
         const model = ctx.model;
         if (aliasRegistration?.isCurrent() === false && modelIdentity(model) === expectedModelIdentity) {
           throw new UsageAliasRegistrationChangedError("Usage alias registration changed.");
@@ -578,8 +579,9 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       JSON.stringify({ auth: auth.fingerprint, target: expectedTargetId, policy: expectedPolicy }),
     );
     if (adapter.id === "openai" && !auth.openaiCompanion) invalidateProviderState(identityProviderId);
-    const aliasObservation = auth.sameOriginAlias && {
-      registrationIsCurrent: auth.sameOriginAlias.registrationIsCurrent,
+    const registrationIsCurrent = auth.sameOriginAlias?.registrationIsCurrent ?? aliasRegistration?.isCurrent;
+    const aliasObservation = registrationIsCurrent && {
+      registrationIsCurrent,
       identity: providerIdentities.get(identityProviderId),
     };
     let retryableAuthChanged = false;
@@ -1022,7 +1024,9 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       return;
     }
     const aliasRegistration =
-      model.provider === adapter.id ? undefined : snapshotAliasRegistration(ctx, model.provider);
+      model.provider !== adapter.id || adapter.id === "antigravity"
+        ? snapshotAliasRegistration(ctx, model.provider)
+        : undefined;
     statusGeneration += 1;
     const generation = statusGeneration;
     clearStatusCountdownTimer();
@@ -1286,6 +1290,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       publishStableCurrent(ctx, stableCurrent);
       let current = stableCurrent.outcome;
       let visibleStates: ProviderUsageState[] = [current.state];
+      let configuredAntigravity: QueryOutcome | undefined;
       const replaceVisibleAntigravity = (next: ProviderUsageState) => {
         visibleStates = visibleStates.map((state) => (usageStateIdentity(state) === "antigravity" ? next : state));
       };
@@ -1303,6 +1308,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
           !controller.signal.aborted &&
           statusGeneration === menuGeneration
         ) {
+          configuredAntigravity = outcome;
           replaceVisibleAntigravity(outcome.state);
         }
         return outcome;
@@ -1489,7 +1495,17 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         screens: {
           main: () => {
             const currentState = reportStillCurrent(current) ? current.state : changedAccountOutcome(current).state;
-            const displayStates = visibleStates.map((state) => (state === current.state ? currentState : state));
+            const displayStates = visibleStates.map((state) => {
+              if (state === current.state) return currentState;
+              if (
+                state.providerId === "antigravity" &&
+                configuredAntigravity &&
+                !reportStillCurrent(configuredAntigravity)
+              ) {
+                return changedAccountOutcome(configuredAntigravity).state;
+              }
+              return state;
+            });
             if (currentState !== current.state && statusGeneration === menuGeneration) clearStaleAliasStatus(ctx);
             const fastAvailability = fastRuntime.availability(ctx.model);
             const targetState = actionableTargetState();
