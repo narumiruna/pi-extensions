@@ -1265,6 +1265,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     historyController?.abort();
     const controller = new AbortController();
     const menuSessionGeneration = sessionGeneration;
+    let menuGeneration = -1;
     activeControllers.add(controller);
     try {
       if (isOfficialCodexModel(ctx.model)) {
@@ -1281,7 +1282,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       }
       // Capability updates can refresh status; take menu ownership after discovery.
       statusGeneration += 1;
-      const menuGeneration = statusGeneration;
+      menuGeneration = statusGeneration;
       statusController?.abort();
       statusController = undefined;
       clearStatusTimers();
@@ -2119,6 +2120,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     } finally {
       controller.abort(new DOMException("Usage menu closed", "AbortError"));
       activeControllers.delete(controller);
+      if (menuGeneration === statusGeneration) clearStaleAliasStatus(ctx);
     }
   };
 

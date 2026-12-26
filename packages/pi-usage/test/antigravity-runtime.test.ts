@@ -101,6 +101,32 @@ test.each(["", "{value} ↻ {reset}"])("a registration change suppresses later %
   }
 });
 
+test("an interrupted initial menu query clears a previous registration's status", async () => {
+  const alias = { ...openRouterModel, provider: "antigravity" };
+  const runtime = await usageApiRuntime({ model: alias, mode: "rpc" });
+  try {
+    const registration = { baseUrl: "https://cli.example.com" };
+    Object.assign(runtime.currentModel, alias);
+    Object.assign(runtime.ctx.modelRegistry, { getProvider: () => registration });
+    setCliUsage(0.94);
+    await runtime.emit("turn_start");
+    await vi.waitFor(() => expect(runtime.context.statuses.get("usage")).toBe("agy gemini 5h:94%"));
+    const started = Promise.withResolvers<() => void>();
+    execFile.mockImplementationOnce((_file, _args, _options, callback) => {
+      started.resolve(() => callback(null, JSON.stringify(usage(0.12))));
+      return {};
+    });
+    const pending = runtime.mock.commands.get("usage")?.handler("", runtime.ctx);
+    const finish = await started.promise;
+    registration.baseUrl = "https://openrouter.ai";
+    finish();
+    await pending;
+    expect(runtime.context.statuses.get("usage")).toBeUndefined();
+  } finally {
+    await runtime.close();
+  }
+});
+
 test("a configured CLI report must still match its registration when the menu reopens", async () => {
   const alias = { ...openRouterModel, provider: "antigravity" };
   const runtime = await usageApiRuntime({ model: alias, mode: "rpc" });
