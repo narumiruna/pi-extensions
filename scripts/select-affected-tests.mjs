@@ -12,6 +12,11 @@ const ROOT_FULL_TEST_FILES = new Set([
   "tsconfig.json",
   "tsconfig.test.json",
 ]);
+const ROOT_TEST_FILES = new Set([
+  ".changeset/config.json",
+  ".github/workflows/ci.yml",
+  ".github/workflows/publish.yml",
+]);
 const ROOT_IGNORED_PREFIXES = [".github/", "docs/"];
 
 export function changedFilesSince(root, base, head = "HEAD") {
@@ -60,7 +65,7 @@ export function selectAffectedTests(root, changedFiles) {
       break;
     }
 
-    if (normalized.startsWith("test/") || normalized === ".changeset/config.json") {
+    if (normalized.startsWith("test/") || ROOT_TEST_FILES.has(normalized)) {
       includeRootTests = true;
       continue;
     }

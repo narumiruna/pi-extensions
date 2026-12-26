@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import childProcess, { type ChildProcess } from "node:child_process";
+import { appendFileSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -176,16 +177,27 @@ test.for(["abort", "stale", "dispose", "quit", "invalidated", "replaced"])(
     const dir = mkdtempSync(join(tmpdir(), "kit-handoff-"));
     t.onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
     const script = join(dir, "external.cjs");
-    const ready = join(dir, "ready");
     writeFileSync(
       script,
-      `const fs=require('node:fs');const file=process.argv[2];
-      fs.writeFileSync(file,'late draft');fs.writeFileSync(${JSON.stringify(ready)},file);
-      const timer=setInterval(()=>{if(fs.existsSync(${JSON.stringify(join(dir, "exit"))}))clearInterval(timer)},10);
-      setTimeout(()=>process.exit(1),5000).unref();`,
+      `const file = process.argv[2];
+      require("node:fs").writeFileSync(file, "late draft");
+      process.once("message", () => process.exit(0));
+      process.send(file);`,
     );
+    const ready = Promise.withResolvers<{ child: ChildProcess; file: string }>();
+    const { spawn } = childProcess;
+    vi.spyOn(childProcess, "spawn").mockImplementationOnce((command, args, options) => {
+      const child = spawn(command, args, { ...options, stdio: ["inherit", "inherit", "inherit", "ipc"] });
+      child.once("message", (file: string) => ready.resolve({ child, file }));
+      child.once("close", () => ready.reject(new Error("Editor closed before writing the draft")));
+      return child;
+    });
     const owner = new AbortController();
     const handoff: EditorHandoff = {};
+    t.onTestFinished(async () => {
+      owner.abort();
+      await handoff.pending;
+    });
     let current = true;
     const start = vi.spyOn(f.host, "start");
     const result = runEditor(f.ctx, {
@@ -198,10 +210,9 @@ test.for(["abort", "stale", "dispose", "quit", "invalidated", "replaced"])(
     });
     await f.waitForOpen();
     f.send("\x07");
-    await vi.waitFor(() => assert.ok(existsSync(ready)));
-    const file = readFileSync(ready, "utf8");
     const pending = handoff.pending;
     expect(pending).toBeInstanceOf(Promise);
+    const { child, file } = await ready.promise;
     expect(start).not.toHaveBeenCalled();
     if (scenario === "abort" || scenario === "quit") {
       if (scenario === "quit") handoff.retired = true;
@@ -216,7 +227,7 @@ test.for(["abort", "stale", "dispose", "quit", "invalidated", "replaced"])(
           },
         });
       if (scenario === "replaced") Object.defineProperty(f.ctx, "ui", { value: {} });
-      writeFileSync(join(dir, "exit"), "");
+      child.send("exit");
     }
     await pending;
     expect(existsSync(file)).toBe(false);
@@ -261,7 +272,9 @@ test.for(["accept", "unchanged", "cancel", "undo", "fail", "abort"])(
     const stop = vi.spyOn(f.host, "stop");
     const start = vi.spyOn(f.host, "start");
     const controller = new AbortController();
+    const handoff: EditorHandoff = {};
     const result = runEditor(f.ctx as ExtensionCommandContext, {
+      handoff,
       title: "Prompt",
       prefill: "first\n",
       externalEditorCommand: `"${process.execPath}" "${script}"`,
@@ -282,11 +295,13 @@ test.for(["accept", "unchanged", "cancel", "undo", "fail", "abort"])(
       expect(f.editor.getValue()).toBe("main draft!");
       return;
     }
-    await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(1));
+    await handoff.pending;
+    expect(start).toHaveBeenCalledTimes(1);
     expect(f.frame().join("").includes("unchanged")).toBe(scenario === "fail");
     if (scenario === "accept") {
       f.component.handleInput?.("\x14");
-      await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(2));
+      await handoff.pending;
+      expect(start).toHaveBeenCalledTimes(2);
       for (const width of [1, 2, 3]) expect(f.frame(width).every((line) => visibleWidth(line) <= width)).toBe(true);
     }
     if (scenario === "undo") f.send("\x15");

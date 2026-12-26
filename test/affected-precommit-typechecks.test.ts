@@ -161,11 +161,15 @@ test("GitHub Actions scripts retain full test selection", () => {
   }
 });
 
-test("workflow-only changes retain skipped test selection", () => {
-  const selection = testSelector.selectAffectedTests(fixtureRoot, [
-    ".github/workflows/ci.yml",
-    ".github/workflows/publish.yml",
-  ]);
+test.each(["ci.yml", "publish.yml"])("changes to %s run the root workflow tests", (name) => {
+  const selection = testSelector.selectAffectedTests(fixtureRoot, [`.github/workflows/${name}`]);
+  assert.equal(selection.mode, "affected");
+  assert.equal(selection.includeRootTests, true);
+  assert.deepEqual(selection.workspaceDirectories, []);
+});
+
+test("unrelated workflow changes skip tests", () => {
+  const selection = testSelector.selectAffectedTests(fixtureRoot, [".github/workflows/triage.yml"]);
   assert.equal(selection.mode, "skip");
   assert.equal(selection.includeRootTests, false);
   assert.deepEqual(selection.workspaceDirectories, []);
