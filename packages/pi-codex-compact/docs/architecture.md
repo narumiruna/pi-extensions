@@ -81,11 +81,13 @@ Selecting a model alone does not trigger inference. Either an ordinary request (
 3. For ordinary work, replace the marker with the recovered text in the request only. The model can be on another provider. Never send it the opaque items or issuer credentials. If recovery is not authorized, keep the marker and recent messages. Ordinary work never asks about losing history.
 4. For compaction, call Pi's `compact` with a copy of the preparation and no fallback `previousSummary`. Prefix the native summary with the exact recovered text and one blank line. Keep Pi's cut point and retained messages. If the request or combined result cannot safely fit the target context, cancel rather than truncate.
 
+Pi can refresh its prompt cache by resending a captured request without running the ordinary context hook. While the checkpoint is active, the extension asks Pi to stop native cache warming if permission is revoked or the request no longer matches the session, target and recovered text. This applies during a run and while idle.
+
 Issuer recovery stops if authentication redirects to a different base URL. For native summarization, the extension uses Pi's model registry for target authentication and endpoint selection. It cannot forward custom session stream wrappers or other extensions' `before_provider_headers` hooks. The budget is an estimate that includes the prompt, tools, retained messages and reserve, not a guarantee of provider acceptance.
 
 Only Pi can commit the replacement. A failure or veto leaves the checkpoint active. Later native compactions can rewrite the combined summary normally. The prefix preserves what the issuer returned, not every original fact.
 
-**Outage exception:** Only a confirmed HTTP 503 from the issuer can offer visible-only compaction. Authentication failures, timeouts, unknown errors and failed safety checks do not qualify. The TUI offers to keep the checkpoint first. The user must explicitly accept loss for this attempt. Dismissal cancels without another prompt in that run; a manual retry can ask again. RPC, JSON and print modes allow authorized recovery but never prompt or accept loss.
+**Outage exception:** Only a confirmed HTTP 503 from the issuer can offer visible-only compaction. Authentication failures, timeouts, unknown errors and failed safety checks do not qualify. The TUI offers to keep the checkpoint first. The user must explicitly accept loss for this attempt. Dismissal cancels without another prompt in that run, even after an unrelated settings change. A manual retry can ask again. RPC, JSON and print modes allow authorized recovery but never prompt or accept loss.
 
 After Pi commits a visible-only summary, the old checkpoint is no longer active. Restoring issuer access does not restore omitted history. See [branch and backup recovery](../README.md#checkpoint-recovery).
 

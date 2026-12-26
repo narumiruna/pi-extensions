@@ -39,7 +39,7 @@ import {
   resolveCompactionAuth,
 } from "./compaction-request.js";
 import { resolveCompactionRoute } from "./model-api.js";
-import { NativeHandoff } from "./native-handoff.js";
+import { NativeHandoff, type NativeHandoffOwner, stopNativeCacheWarm } from "./native-handoff.js";
 import { hasCheckpointMarker, rewriteCheckpointMarker } from "./protocol.js";
 import { RejectedRoutes, rejectionRouteKey } from "./rejection-state.js";
 import { isJsonObject } from "./remote-types.js";
@@ -367,19 +367,19 @@ export function createCodexCompactExtension(
         entryId?: string;
       };
     };
-    type Owner = CodexRequestState & {
-      controller: AbortController;
-      rejected: RejectedRoutes;
-      sessionId: string;
-      pendingPrompt?: WeakRef<BeforeAgentStartEvent["systemPromptOptions"]>;
-      operation?: AbortController;
-      background?: AsyncCompaction;
-      native?: NativeHandoff;
-      turnModel?: Model<Api>;
-      run?: ContinuationRun;
-    };
+    type Owner = CodexRequestState &
+      NativeHandoffOwner & {
+        rejected: RejectedRoutes;
+        sessionId: string;
+        pendingPrompt?: WeakRef<BeforeAgentStartEvent["systemPromptOptions"]>;
+        operation?: AbortController;
+        background?: AsyncCompaction;
+        native?: NativeHandoff;
+        turnModel?: Model<Api>;
+        run?: ContinuationRun;
+      };
     const handoff = (owner: Owner) => {
-      owner.native ??= new NativeHandoff(pi, settingsRuntime, owner.controller.signal, options.fetch);
+      owner.native ??= new NativeHandoff(pi, settingsRuntime, owner, options.fetch);
       return owner.native;
     };
     const cancelHandoff = (owner: Owner) => {
@@ -388,6 +388,7 @@ export function createCodexCompactExtension(
     };
     const clearRun = (owner: Owner) => {
       cancelHandoff(owner);
+      owner.nativeLossOffered = false;
       owner.turnModel = undefined;
       owner.run = undefined;
       owner.pendingPrompt = undefined;
@@ -711,6 +712,17 @@ export function createCodexCompactExtension(
     pi.on("agent_settled", (_event, ctx) => {
       const owner = owners.get(ctx.sessionManager);
       if (owner) clearRun(owner);
+    });
+
+    pi.on("cache_warming_decision", (_event, ctx) => {
+      const state = settingsRuntime.get();
+      if (resolveCompactionRoute(ctx.model, state.settings).kind !== "native") return;
+      try {
+        if (stopNativeCacheWarm(ctx, owners.get(ctx.sessionManager), allowsNativeRecovery(state)))
+          return { action: "stop" };
+      } catch {
+        return { action: "stop" };
+      }
     });
 
     pi.on("context_with_system", async (event, ctx) => {

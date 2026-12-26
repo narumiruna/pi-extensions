@@ -170,7 +170,9 @@ function harness(options: { branch?: SessionEntry[]; cancelRecovery?: boolean; a
       async reload() {
         return state;
       },
-      async update() {
+      async update(patch) {
+        state.settings = { ...state.settings, ...patch };
+        state.document = { ...state.document, ...patch };
         return state;
       },
       async flush() {},
@@ -495,7 +497,12 @@ function nativeFixture(branch?: SessionEntry[], auth?: Promise<void>) {
       },
     });
   };
-  return { ...h, ctx, invoke, compact, select, streamSimple };
+  const changeSetting = async (label: string) => {
+    const choices = ["Settings", label];
+    const { ui } = createMockContext({ select: async () => choices.shift() }).ctx;
+    await h.mock.commands.get("codex-compact")?.handler("", { ...ctx, ui });
+  };
+  return { ...h, ctx, invoke, compact, select, streamSimple, changeSetting };
 }
 
 test("native consumers share one checkpoint-only request and a stable projected prefix", async () => {
@@ -726,6 +733,52 @@ test("invalid recovery is not retried within the same run and cannot prompt for 
   await h.invoke("agent_settled");
   h.issuer.invalid = false;
   assert.match(JSON.stringify(await h.replay()), /VIOLET/);
+  assert.equal(h.calls.length, 2);
+});
+
+for (const idle of [false, true]) {
+  test(`revoking native recovery blocks a captured ${idle ? "idle" : "streaming"} cache refresh`, async () => {
+    const h = nativeFixture();
+    const warm = () => h.invoke("cache_warming_decision", { action: "warm" });
+    assert.match(JSON.stringify(await h.replay()), /VIOLET/);
+    h.persist();
+    if (idle) await h.invoke("agent_settled");
+    assert.equal(await warm(), undefined);
+    await h.changeSetting("Checkpoint recovery");
+    assert.equal(h.state.settings.checkpointRecovery, "cancel");
+    assert.deepEqual(await warm(), { action: "stop" });
+    assert.equal(h.calls.length, 1);
+    h.entries.splice(2);
+    assert.equal(await warm(), undefined);
+  });
+}
+
+test("cache warming cannot resend a native projection to a changed target", async () => {
+  const h = nativeFixture();
+  await h.replay();
+  h.persist();
+  const cached = h.entries.pop();
+  assert.ok(cached);
+  assert.deepEqual(await h.invoke("cache_warming_decision", { action: "warm" }), { action: "stop" });
+  h.entries.push(cached);
+  assert.ok(h.ctx.model);
+  h.ctx.model.baseUrl = "https://other.example.test/v1";
+  assert.deepEqual(await h.invoke("cache_warming_decision", { action: "warm" }), { action: "stop" });
+});
+
+test("a settings save does not reissue recovery or reopen a dismissed 503 prompt in the same run", async () => {
+  const h = nativeFixture();
+  h.issuer.status = 503;
+  assert.deepEqual(await h.compact("threshold"), { cancel: true });
+  await h.changeSetting("Fallback notifications");
+  assert.equal(h.state.settings.notifyOnFallback, false);
+  await h.replay();
+  assert.deepEqual(await h.compact("overflow"), { cancel: true });
+  assert.equal(h.select.mock.calls.length, 1);
+  assert.equal(h.calls.length, 1);
+  await h.invoke("agent_settled");
+  assert.deepEqual(await h.compact("threshold"), { cancel: true });
+  assert.equal(h.select.mock.calls.length, 2);
   assert.equal(h.calls.length, 2);
 });
 

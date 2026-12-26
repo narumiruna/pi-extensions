@@ -22,8 +22,14 @@ import { nativeSummary } from "./native-summary.js";
 import { allowsNativeRecovery, type CodexCompactSettingsRuntime } from "./settings.js";
 
 type Checkpoint = NonNullable<ReturnType<typeof latestCheckpoint>>;
-type Outage = { asked: boolean; sameIssuer: () => boolean };
+type Outage = { sameIssuer: () => boolean };
 type Recovery = string | Outage;
+
+export interface NativeHandoffOwner {
+  controller: AbortController;
+  nativeLossOffered?: boolean;
+  nativeCache?: { key: string; target: NonNullable<ReturnType<typeof verifiedTarget>> };
+}
 
 function safeText(checkpoint: Checkpoint, summary: string) {
   return (
@@ -61,6 +67,35 @@ function verifiedTarget(ctx: ExtensionContext) {
     typeof ctx.modelRegistry.streamSimple === "function"
   )
     return provider;
+}
+
+function cacheKey(ctx: ExtensionContext, checkpoint: Checkpoint, summary: string) {
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        ctx.sessionManager.getSessionId(),
+        ctx.model,
+        checkpoint.entry.id,
+        checkpoint.details.checkpointId,
+        summary,
+      ]),
+    )
+    .digest("hex");
+}
+
+export function stopNativeCacheWarm(ctx: ExtensionContext, owner: NativeHandoffOwner | undefined, authorized: boolean) {
+  const entries = ctx.sessionManager.getBranch();
+  const checkpoint = latestCheckpoint(entries);
+  if (!checkpoint) return false;
+  const summary = savedPlaintextCheckpoint(entries, checkpoint);
+  if (!summary) return !!owner?.nativeCache;
+  return (
+    !authorized ||
+    !owner?.nativeCache ||
+    owner.controller.signal.aborted ||
+    owner.nativeCache.target !== verifiedTarget(ctx) ||
+    owner.nativeCache.key !== cacheKey(ctx, checkpoint, summary)
+  );
 }
 
 function verifiedPreparation(event: SessionBeforeCompactEvent, messages: AgentMessage[], checkpoint: Checkpoint) {
@@ -102,7 +137,7 @@ export class NativeHandoff {
   constructor(
     private readonly pi: ExtensionAPI,
     private readonly runtime: CodexCompactSettingsRuntime,
-    private readonly ownerSignal: AbortSignal,
+    private readonly owner: NativeHandoffOwner,
     private readonly fetch?: typeof globalThis.fetch,
   ) {}
 
@@ -155,7 +190,7 @@ export class NativeHandoff {
       });
     } catch (error) {
       if (!(error instanceof CheckpointUnavailableError) || !owned()) throw error;
-      return { asked: false, sameIssuer };
+      return { sameIssuer };
     }
     const { summary, usage } = result;
     const secrets = Object.values({ ...request.headers, ...request.env });
@@ -193,7 +228,7 @@ export class NativeHandoff {
     );
     if (markers.length !== 1) return;
     const signal = AbortSignal.any([
-      this.ownerSignal,
+      this.owner.controller.signal,
       this.controller.signal,
       ...(ctx.signal ? [ctx.signal] : []),
       ...(event ? [event.signal] : []),
@@ -222,10 +257,13 @@ export class NativeHandoff {
     if (summary !== undefined) {
       if (!safeText(checkpoint, summary)) return;
     } else {
+      if (event?.reason === "manual") {
+        this.failed = undefined;
+        this.owner.nativeLossOffered = false;
+      } else if (this.owner.nativeLossOffered) return;
       const key = createHash("sha256")
         .update(JSON.stringify([checkpoint.entry, ctx.model, state.settings]))
         .digest("hex");
-      if (event?.reason === "manual") this.failed = undefined;
       if (this.failed?.key === key) {
         if (!this.failed.outage?.sameIssuer()) return;
         summary = this.failed.outage;
@@ -252,24 +290,27 @@ export class NativeHandoff {
       }
     }
     if (!current()) return;
-    return { summary, projected, checkpoint, current, signal, timeout };
+    return { summary, projected, checkpoint, current, signal, timeout, target };
   }
 
   async context(ctx: ExtensionContext, messages: AgentMessage[]) {
     const result = await this.resolve(ctx, messages).catch(() => undefined);
     if (!result || typeof result.summary !== "string" || !result.current()) return;
+    this.owner.nativeCache = { key: cacheKey(ctx, result.checkpoint, result.summary), target: result.target };
     return { messages: plaintextCheckpointMessages(result.projected, result.checkpoint, result.summary) };
   }
 
   async compact(ctx: ExtensionContext, event: SessionBeforeCompactEvent) {
     const cancel = { cancel: true };
+    const canNotify = () =>
+      ctx.hasUI && !event.signal.aborted && !this.controller.signal.aborted && !this.owner.controller.signal.aborted;
     if (this.compacting) return cancel;
     this.compacting = true;
     try {
       const messages = buildSessionContext(event.branchEntries).messages;
       const result = await this.resolve(ctx, messages, event);
       if (!result) {
-        if (ctx.hasUI && !event.signal.aborted && !this.controller.signal.aborted && !this.ownerSignal.aborted)
+        if (canNotify())
           ctx.ui.notify(
             "Compaction cancelled. Check recovery settings and the selected model, switch back to the issuer, or use /tree before the checkpoint.",
             "warning",
@@ -279,10 +320,10 @@ export class NativeHandoff {
       const { signal, current, summary, timeout } = result;
       if (!current()) return cancel;
       if (typeof summary !== "string") {
-        if (!summary.sameIssuer() || summary.asked || !ctx.hasUI || ctx.mode !== "tui") return cancel;
+        if (!summary.sameIssuer() || this.owner.nativeLossOffered || !ctx.hasUI || ctx.mode !== "tui") return cancel;
         const noRecovery = () => !savedPlaintextCheckpoint(ctx.sessionManager.getBranch(), result.checkpoint);
         if (!noRecovery()) return cancel;
-        summary.asked = true;
+        if (event.reason !== "manual") this.owner.nativeLossOffered = true;
         const accept = "Compact visible messages only";
         const choice = await waitForCompaction(
           ctx.ui.select(
@@ -299,7 +340,7 @@ export class NativeHandoff {
       );
       return current() ? { compaction } : cancel;
     } catch {
-      if (ctx.hasUI && !event.signal.aborted && !this.controller.signal.aborted && !this.ownerSignal.aborted)
+      if (canNotify())
         ctx.ui.notify(
           "Native handoff failed or exceeded the context budget. Checkpoint preserved; switch back to the issuer or use /tree before the checkpoint.",
           "warning",
