@@ -7,7 +7,7 @@ Choose one way to change settings:
 
 A valid global file overrides the defaults below. There are no project overrides. Menu saves take effect immediately. Pi reads the file at session start and on `/reload`. Keep credentials with Pi and the selected provider.
 
-**If a setting has an invalid value, the extension ignores the entire file and uses the defaults.** For example, `"requestTimeoutMs": 29999` is below the minimum. The extension then uses `"summarize"` even if you set `"checkpointRecovery": "cancel"`. It does not overwrite the file.
+**If a setting has an invalid value, the extension ignores the entire file and uses the defaults.** For example, `"requestTimeoutMs": 29999` is below the minimum. The extension then uses `"summarize"` for Responses even if you set `"checkpointRecovery": "cancel"`. An invalid file never authorizes native recovery. The extension does not overwrite it.
 
 ## Fields and persistence
 
@@ -25,24 +25,46 @@ Use JSON booleans for switches and integers for numeric settings. The ranges bel
 | `maxRetries` | `2` | Choose 0–2 retries. Use zero to diagnose the first transport failure. |
 | `replacementTokenBudget` | `64000` | Allow 8,000–128,000 tokens. Context Management needs room for the entire output after the checkpoint. |
 | `notifyOnFallback` | `true` | Keep warnings on so fallback does not hide protocol or permission problems. |
-| `checkpointRecovery` | `"summarize"` | Keep `"summarize"` to prioritize progress, or choose `"cancel"` to preserve the checkpoint without paying for summary requests. |
-
-**Recovery costs:** Recovery and native summarization can both consume quota. Native fallback can also lose older context. See [checkpoint recovery](../README.md#checkpoint-recovery) and [provider changes](./architecture.md#model-and-provider-changes).
+| `checkpointRecovery` | `"summarize"` (Responses only) | Explicitly select `"summarize"` to also allow [native recovery](#checkpoint-recovery), or `"cancel"` to prevent new recovery requests. |
 
 If you cannot save settings:
 
 - **Read-only menu:** Repair the settings file and run `/reload`.
 - **Conflicting edit:** Reopen Settings before retrying the save. [Separate processes do not share a write lock](./architecture.md#ownership-and-cancellation).
 
+## Checkpoint recovery
+
+Keep **Remote compaction** on. In **Settings** → **Checkpoint recovery**:
+
+- **Default (Responses only)** means the file or key is missing. Responses routes still use `"summarize"`. Pi-native models do not get a recovered summary, even if one is saved.
+- **Summarize** also permits recovery on verified Pi-native models. From the default, press Enter once to save this choice. It applies in all modes, without a first-use prompt.
+- **Cancel** prevents new recovery requests. On a native route it also blocks use of a saved summary and cancels compaction to keep the checkpoint.
+
+The equivalent JSON for **Summarize** is:
+
+```json
+{
+  "checkpointRecovery": "summarize"
+}
+```
+
+Remove the key and run `/reload` to restore the default. In RPC, `/codex-compact` only reports the settings path. JSON and print modes have no menu.
+
+Choosing a model does not start inference. On first use, recovery can cost an extra request to the issuing provider, store plaintext in the session and send it to another provider. Native summarization can also consume quota. See [Responses fallback risks](../README.md#checkpoint-recovery).
+
+Recovery permission does not authorize dropping the checkpoint's history. Only a confirmed issuer outage (HTTP 503) during [native compaction](./architecture.md#native-handoff) can prompt in the TUI. Keep the checkpoint (first option), or accept visible-only compaction for this attempt. Missing history will not return automatically. RPC, JSON and print modes never prompt and cancel instead. Authentication errors, unknown failures and oversized summaries do not offer this choice.
+
 ## Timeouts
 
-**Request timeout** limits each of these waits, not the entire Pi session:
+On Responses routes, **Request timeout** limits each of these waits, not the entire Pi session:
 
 1. At the automatic threshold, Pi waits for the remaining time on a pending background request, including its final account check. If the result was ready before the threshold, the account check gets one full timeout starting at the threshold. A timeout here discards the result and allows foreground compaction.
 2. Foreground compaction gets one timeout for authentication, the remote request and retries. Manual compaction starts here. If a dispatched request times out, **Summarize** can still recover a compatible checkpoint through the same provider. Otherwise, a foreground timeout cancels compaction and preserves history.
-3. Checkpoint recovery gets a separate timeout for authentication, setup and the summary request together. If this timeout expires before the summary request starts, the extension preserves history. If the summary request fails or times out, [Pi-native compaction](../README.md#checkpoint-recovery) can take over.
+3. Same-provider checkpoint recovery gets a separate timeout for authentication, setup and the summary request together. If this timeout expires before the summary request starts, the extension preserves history. If the summary request fails or times out, [Pi-native compaction](../README.md#checkpoint-recovery) can take over.
 
-If all three stages are needed, the extension can wait up to three timeout periods at the automatic threshold (15 minutes by default). Transferring a checkpoint through its issuer uses a single timeout for authentication and transfer. These limits assume a responsive event loop. They do not cover Pi-native compaction or other extensions.
+If all three stages are needed, the extension can wait up to three timeout periods at the automatic threshold (15 minutes by default). Transferring a checkpoint through its issuer uses a single timeout for authentication and transfer.
+
+After a switch to Pi native, the issuer request and authentication share one timeout. The native summary gets a separate timeout. A timeout does not qualify as an outage. The TUI choice stays open until you respond or the operation is cancelled. These limits assume a responsive event loop. They do not cover ordinary Pi-native compaction or other extensions.
 
 Cancelling stops the extension from waiting. It cannot guarantee that an underlying credential read or provider request stops, or prevent charges for a dispatched request.
 

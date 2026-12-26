@@ -1,11 +1,16 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { resolveMenuScreen } from "@narumitw/pi-tui-kit";
 import { test } from "vitest";
 import { createCustomSelectorHarness, createMockContext } from "../../../test/support.js";
 import {
+  allowsNativeRecovery,
   type CodexCompactSettingsRuntime,
   type CodexCompactSettingsState,
+  createCodexCompactSettingsRuntime,
   DEFAULT_CODEX_COMPACT_SETTINGS,
 } from "../src/settings.js";
 import { compactMenuStatus, createCodexCompactMenu, showCodexCompactMenu } from "../src/settings-menu.js";
@@ -25,7 +30,12 @@ function memoryRuntime(kind: CodexCompactSettingsState["kind"] = "missing") {
     },
     async update(patch) {
       patches.push(patch);
-      state = { ...state, kind: "loaded", settings: { ...state.settings, ...patch } };
+      state = {
+        ...state,
+        kind: "loaded",
+        settings: { ...state.settings, ...patch },
+        document: { ...state.document, ...patch },
+      };
       return structuredClone(state);
     },
     async flush() {},
@@ -120,7 +130,7 @@ test("settings screen exposes bounded controls and invalid files remain repairab
       ["asyncCompaction", "Off"],
       ["modelAsyncCompactThresholdPercent", "65%"],
       ["asyncCompactionRootOnly", "Off"],
-      ["checkpointRecovery", "Summarize"],
+      ["checkpointRecovery", "Default (Responses only)"],
       ["requestTimeoutMs", "5 min"],
       ["maxRetries", "2"],
       ["replacementTokenBudget", "64K tokens"],
@@ -130,7 +140,7 @@ test("settings screen exposes bounded controls and invalid files remain repairab
 
   assert.match(
     screen.items.find((item) => item.id === "checkpointRecovery")?.description ?? "",
-    /Pi native may lose older context.*Integrity failures cancel.*Cancel preserves history/,
+    /Summarize.*native recovery.*cost.*plaintext in the session.*another provider.*Cancel keeps the checkpoint/,
   );
   assert.ok(screen.items.find((item) => item.id === "protocol")?.values?.includes("Context Management (experimental)"));
   assert.match(screen.items.find((item) => item.id === "asyncCompaction")?.description ?? "", /Remote V2.*quota/);
@@ -354,6 +364,51 @@ test("non-TUI command reports through RPC and rejects print and JSON modes", asy
   assert.equal(compactions, 0);
 });
 
+test("one TUI change opts in from a missing file or an omitted policy and survives reload", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "pi-codex-compact-menu-"));
+  t.onTestFinished(() => rm(directory, { recursive: true, force: true }));
+  for (const kind of ["missing", "loaded"]) {
+    const runtime = createCodexCompactSettingsRuntime(join(directory, `${kind}.json`));
+    if (kind === "loaded") await runtime.update({ maxRetries: 0 });
+    assert.equal((await runtime.reload()).kind, kind);
+    const changes: boolean[] = [];
+    const { ctx } = createMockContext({
+      mode: "tui",
+      custom: async (factory: unknown) => {
+        const ui = createCustomSelectorHarness(factory);
+        if (ui.render().some((line) => line.includes("Compact now"))) {
+          ui.handleInput("tui.select.down");
+          ui.handleInput("tui.select.confirm");
+        } else {
+          for (const key of "recovery") ui.handleInput(key);
+          ui.handleInput("tui.select.confirm");
+          if (kind === "loaded") {
+            // Before Kit refreshes, fast toggles must cycle back to Summarize, never to the implicit default.
+            ui.handleInput(" ");
+            ui.handleInput("tui.select.confirm");
+          }
+          ui.handleInput("\u0003");
+          await ui.waitForPending();
+        }
+        return ui.result;
+      },
+    });
+    await showCodexCompactMenu(runtime, ctx, {
+      signal: new AbortController().signal,
+      isCurrent: () => true,
+      onSettingsChanged: () => changes.push(allowsNativeRecovery(runtime.get())),
+    });
+    assert.deepEqual(changes, kind === "missing" ? [true] : [true, false, true]);
+    const saved = await runtime.reload();
+    assert.equal(allowsNativeRecovery(saved), true);
+    const screen = resolveMenuScreen(createCodexCompactMenu(runtime), "settings", saved);
+    if (screen.kind !== "settings") assert.fail("Expected settings screen");
+    const row = screen.items.find((item) => item.id === "checkpointRecovery");
+    assert.equal(row?.currentValue, "Summarize");
+    assert.deepEqual(row.values, ["Summarize", "Cancel"]);
+  }
+});
+
 test("checkpoint recovery menu applies exact patches and paused status distinguishes recovery modes", async () => {
   const memory = memoryRuntime();
   const menu = createCodexCompactMenu(memory.runtime, {
@@ -370,6 +425,7 @@ test("checkpoint recovery menu applies exact patches and paused status distingui
       itemId: "checkpointRecovery",
       value,
     });
+  assert.deepEqual(await invoke("Default (Responses only)"), { kind: "rejected" });
   await invoke("Cancel");
   assert.deepEqual(memory.patches, [{ checkpointRecovery: "cancel" }]);
   const cancel = resolveMenuScreen(menu, "main", memory.runtime.get());
@@ -405,10 +461,11 @@ test("checkpoint recovery failed save preserves displayed value and reports fail
     state: runtime.get(),
     signal: new AbortController().signal,
     itemId: "checkpointRecovery",
-    value: "Cancel",
+    value: "Summarize",
   });
   assert.deepEqual(result, { kind: "rejected" });
   assert.equal(runtime.get().settings.checkpointRecovery, "summarize");
+  assert.equal(allowsNativeRecovery(runtime.get()), false);
   assert.equal(changes, 0);
   assert.match(context.notifications[0].message, /disk failure/);
 });
@@ -498,17 +555,35 @@ test("route status revalidates model metadata after loading menu state", async (
   assert.doesNotMatch(output, /openai\/old/);
 });
 
-test("menu reports mandatory cancellation for incompatible checkpoint routes and does not promise summary recovery", () => {
+test("native checkpoint status distinguishes automatic recovery, outage consent and cancellation", async () => {
+  const { runtime } = memoryRuntime();
+  const status = (api?: string) => {
+    const menu = createCodexCompactMenu(runtime, {
+      status: { model: api ? "provider/model" : "none", api },
+      hasCheckpoint: () => true,
+      canReplayCheckpoint: () => false,
+    });
+    return resolveMenuScreen(menu, "main", runtime.get()).lines?.join("\n") ?? "";
+  };
+  assert.match(status("anthropic-messages"), /Compaction cancels:.*explicit Summarize.*\n.*\/tree/);
+  await runtime.update({ checkpointRecovery: "summarize" });
+  for (const api of ["anthropic-messages", "openai-completions"]) {
+    const text = status(api);
+    assert.match(text, /automatic plaintext transfer.*verified model/);
+    assert.match(text, /issuer outage \(HTTP 503\) during compaction.*TUI/);
+    assert.match(text, /Keep the checkpoint.*omit older history.*No automatic restore/);
+    assert.doesNotMatch(text, /Compaction cancels/);
+  }
+  assert.doesNotMatch(status(), /plaintext transfer|HTTP 503/);
+  assert.doesNotMatch(status("pi-virtual"), /plaintext transfer|HTTP 503/);
+  await runtime.update({ checkpointRecovery: "cancel" });
+  assert.match(status("anthropic-messages"), /Compaction cancels/);
+  await runtime.update({ enabled: false, checkpointRecovery: "summarize" });
+  assert.doesNotMatch(status("anthropic-messages"), /plaintext transfer|HTTP 503/);
+});
+
+test("incompatible Responses routes still warn that compaction cancels", () => {
   const memory = memoryRuntime();
-  const menu = createCodexCompactMenu(memory.runtime, {
-    status: { model: "anthropic/model", api: "anthropic-messages" },
-    hasCheckpoint: () => true,
-    canReplayCheckpoint: () => false,
-  });
-  const main = resolveMenuScreen(menu, "main", memory.runtime.get());
-  assert.equal(main.kind, "actions");
-  if (main.kind !== "actions") throw new Error("expected actions");
-  assert.match(main.lines?.join("\n") ?? "", /Compaction cancels:.*checkpoint cannot replay/);
   const paused = createCodexCompactMenu(memory.runtime, {
     status: { model: "openai/model", api: "openai-responses" },
     isPaused: () => true,
@@ -518,6 +593,7 @@ test("menu reports mandatory cancellation for incompatible checkpoint routes and
   const pausedMain = resolveMenuScreen(paused, "main", memory.runtime.get());
   assert.equal(pausedMain.kind, "actions");
   if (pausedMain.kind !== "actions") throw new Error("expected actions");
+  assert.match(pausedMain.lines?.join("\n") ?? "", /Compaction cancels:.*checkpoint cannot replay/);
   assert.match(pausedMain.lines?.join("\n") ?? "", /Recovery: cancel compaction; preserve checkpoint history/);
   assert.doesNotMatch(pausedMain.lines?.join("\n") ?? "", /Recovery: checkpoint-aware summary/);
   assert.equal(

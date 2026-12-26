@@ -3,7 +3,7 @@
 ## System context
 
 - **Pi** decides when to compact and which entry to save in its append-only session tree. It also handles overflow retries and delivers pending input.
-- **The extension** prepares a replacement for older messages and reconstructs the input for later Responses requests.
+- **The extension** prepares a replacement for older messages, reconstructs later Responses requests and can recover a summary for a Pi-native model.
 - **The backend** creates and interprets the opaque checkpoint. Neither Pi nor the extension can decode it locally.
 
 The extension does not run Codex CLI or implement its context-window lineage, model-directed window changes or summary-free resets.
@@ -66,10 +66,28 @@ The effect of a switch depends on whether Pi has committed the checkpoint:
 | When the switch happens | Effect |
 | --- | --- |
 | During compaction | Changing the model invalidates the work in progress. |
-| After commit, same provider | The backend decides whether a different model can use the opaque state. |
-| After commit, different provider | Matching API and profile labels do not establish compatibility. The issuer can supply a lossy **plaintext** summary to a compatible target. |
+| After commit, same Responses provider and compatible API/profile | The backend decides whether a different model can use the opaque state. |
+| After commit, different Responses provider | Matching API and profile labels do not establish compatibility. The issuer can supply a lossy **plaintext** summary to a compatible target. |
+| After commit, Pi-native model | Only an explicit `"checkpointRecovery": "summarize"` permits [native handoff](#native-handoff). |
 
 Keep the opaque state and credentials with the issuing provider. Transferring a summary for an ordinary request preserves the original checkpoint for a switch back. Compacting on the new provider can replace it. See the [evidence for both switches in ADR 0050](https://github.com/narumiruna/pi-extensions/blob/main/docs/adr/0050-pi-codex-compact-issuer-boundary.md#evidence).
+
+### Native handoff
+
+Selecting a model alone does not trigger inference. Either an ordinary request (`context_with_system`) or compaction (`session_before_compact`) can need the summary first. Manual, threshold and overflow compaction use the same checks. See [ADR 0053](https://github.com/narumiruna/pi-extensions/blob/main/docs/adr/0053-pi-codex-compact-native-handoff.md).
+
+1. Check the active branch, checkpoint and retained messages. Require the extension to be enabled and [Summarize explicitly saved](./settings.md#checkpoint-recovery) in a valid settings file. Verify the selected model against the registry, even for a saved summary. Directly registered models using APIs such as `anthropic-messages` and `openai-completions` can qualify. A virtual model (`pi-virtual`), missing model or registry mismatch does not.
+2. Reuse a `codex-compact:plaintext-v1` entry only if both the compaction entry ID and checkpoint ID match on the active branch. Otherwise ask the issuer to summarize only its checkpoint. Do not send newer work, the current system prompt, tools or custom compaction instructions. This request can incur charges and saves validated plaintext in the session. Discard stale results if ownership or permission changes.
+3. For ordinary work, replace the marker with the recovered text in the request only. The model can be on another provider. Never send it the opaque items or issuer credentials. If recovery is not authorized, keep the marker and recent messages. Ordinary work never asks about losing history.
+4. For compaction, call Pi's `compact` with a copy of the preparation and no fallback `previousSummary`. Prefix the native summary with the exact recovered text and one blank line. Keep Pi's cut point and retained messages. If the request or combined result cannot safely fit the target context, cancel rather than truncate.
+
+Issuer recovery stops if authentication redirects to a different base URL. For native summarization, the extension uses Pi's model registry for target authentication and endpoint selection. It cannot forward custom session stream wrappers or other extensions' `before_provider_headers` hooks. The budget is an estimate that includes the prompt, tools, retained messages and reserve, not a guarantee of provider acceptance.
+
+Only Pi can commit the replacement. A failure or veto leaves the checkpoint active. Later native compactions can rewrite the combined summary normally. The prefix preserves what the issuer returned, not every original fact.
+
+**Outage exception:** Only a confirmed HTTP 503 from the issuer can offer visible-only compaction. Authentication failures, timeouts, unknown errors and failed safety checks do not qualify. The TUI offers to keep the checkpoint first. The user must explicitly accept loss for this attempt. Dismissal cancels without another prompt in that run; a manual retry can ask again. RPC, JSON and print modes allow authorized recovery but never prompt or accept loss.
+
+After Pi commits a visible-only summary, the old checkpoint is no longer active. Restoring issuer access does not restore omitted history. See [branch and backup recovery](../README.md#checkpoint-recovery).
 
 ### Context Management continuation
 

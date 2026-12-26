@@ -2,7 +2,13 @@ import type { Api } from "@earendil-works/pi-ai";
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { type MenuDefinition, runMenu } from "@narumitw/pi-tui-kit";
 import { resolveCompactionRouteForApi } from "./model-api.js";
-import type { CodexCompactSettings, CodexCompactSettingsRuntime, CodexCompactSettingsState } from "./settings.js";
+import {
+  allowsNativeRecovery,
+  type CodexCompactSettings,
+  type CodexCompactSettingsRuntime,
+  type CodexCompactSettingsState,
+  savedCheckpointRecovery,
+} from "./settings.js";
 import { terminalText as safeText } from "./terminal.js";
 
 type Screen = "main" | "settings" | "invalid";
@@ -31,6 +37,14 @@ export interface SettingsMenuOwner {
 interface CompactMenuStatus {
   model: string;
   api?: Api;
+}
+
+function recoveryChoices(state: Readonly<CodexCompactSettingsState>) {
+  const policy = savedCheckpointRecovery(state);
+  const cycle = ["Summarize", "Cancel"];
+  if (policy) return { currentValue: policy === "summarize" ? "Summarize" : "Cancel", values: cycle };
+  const currentValue = "Default (Responses only)";
+  return { currentValue, values: [currentValue, ...cycle, cycle[0]] };
 }
 
 function timeoutLabel(milliseconds: number): string {
@@ -71,6 +85,25 @@ export function createCodexCompactMenu(
     return [...thresholds].sort((a, b) => a - b).map((percent) => `${percent}%`);
   }
 
+  function checkpointStatus(state: Readonly<CodexCompactSettingsState>): string[] {
+    if (!state.settings.enabled || !options.hasCheckpoint?.() || options.canReplayCheckpoint?.() !== false) return [];
+    const api = options.status?.api;
+    if (!api || api === "pi-virtual" || resolveCompactionRouteForApi(api, state.settings).kind !== "native") {
+      return ["Compaction cancels: the active checkpoint cannot replay on this model/route."];
+    }
+    if (!allowsNativeRecovery(state)) {
+      return [
+        "Compaction cancels: native recovery requires an explicit Summarize setting.",
+        "Switch back or use /tree before the checkpoint.",
+      ];
+    }
+    return [
+      "On first use: try automatic plaintext transfer to a verified model.",
+      "Only a confirmed issuer outage (HTTP 503) during compaction prompts in the TUI:",
+      "Keep the checkpoint (default) or omit older history once. No automatic restore.",
+    ];
+  }
+
   async function update(ctx: ExtensionCommandContext, patch: Partial<CodexCompactSettings>, signal: AbortSignal) {
     try {
       await runtime.update(patch, signal);
@@ -99,9 +132,7 @@ export function createCodexCompactMenu(
           `Protocol setting: ${protocolLabel(state.settings.protocol)}`,
           `Active model: ${safeText(options.status?.model ?? "none")}`,
           `Compact route: ${safeText(compactRoute(state, options.status))}`,
-          ...(state.settings.enabled && options.hasCheckpoint?.() && options.canReplayCheckpoint?.() === false
-            ? ["Compaction cancels: the active checkpoint cannot replay on this model/route."]
-            : []),
+          ...checkpointStatus(state),
           ...(options.isPaused?.()
             ? [
                 "Last observed remote operation paused after OAuth rejection; /reload retries it.",
@@ -181,9 +212,8 @@ export function createCodexCompactMenu(
             id: "checkpointRecovery",
             label: "Checkpoint recovery",
             description:
-              "Summarize uses inference quota; on failure, Pi native may lose older context. Integrity failures cancel. Cancel preserves history without a summary request.",
-            currentValue: state.settings.checkpointRecovery === "cancel" ? "Cancel" : "Summarize",
-            values: ["Summarize", "Cancel"],
+              "Summarize also enables native recovery. Recovery may cost extra, save plaintext in the session and send it to another provider. Remote fallback can lose history. Cancel keeps the checkpoint.",
+            ...recoveryChoices(state),
             action: "set-recovery",
           },
           {
@@ -257,8 +287,10 @@ export function createCodexCompactMenu(
         update(ctx, { modelAsyncCompactThresholdPercent: Number(value?.replace(/%$/, "")) }, signal),
       "set-async-root-only": ({ ctx, value, signal }) =>
         update(ctx, { asyncCompactionRootOnly: value === "On" }, signal),
-      "set-recovery": ({ ctx, value, signal }) =>
-        update(ctx, { checkpointRecovery: value === "Cancel" ? "cancel" : "summarize" }, signal),
+      "set-recovery": ({ ctx, value, signal }) => {
+        if (value !== "Summarize" && value !== "Cancel") return { kind: "rejected" };
+        return update(ctx, { checkpointRecovery: value === "Summarize" ? "summarize" : "cancel" }, signal);
+      },
       "set-timeout": ({ ctx, value, signal }) =>
         update(ctx, { requestTimeoutMs: Number.parseInt(value ?? "5", 10) * 60_000 }, signal),
       "set-retries": ({ ctx, value, signal }) => update(ctx, { maxRetries: Number.parseInt(value ?? "2", 10) }, signal),

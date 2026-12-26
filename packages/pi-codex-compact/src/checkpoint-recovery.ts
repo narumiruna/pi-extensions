@@ -31,6 +31,8 @@ export function summaryPrefix(
   return messages.slice(0, prefixLength);
 }
 
+export class CheckpointUnavailableError extends Error {}
+
 // This is an inference request, not another remote compaction protocol. The caller
 // owns the lossy native-fallback policy after this request releases its resources.
 export async function summarizeCheckpoint(
@@ -55,6 +57,8 @@ export async function summarizeCheckpoint(
   let stream: AssistantMessageEventStream | undefined;
   let payloadSeen = false;
   let successes = 0;
+  let requests = 0;
+  let unavailable = 0;
   let terminalSeen = false;
   let terminalText: string | undefined;
   const baseFetch = request.fetch ?? globalThis.fetch;
@@ -71,6 +75,7 @@ export async function summarizeCheckpoint(
       maxRetries: request.maxRetries,
       timeoutMs: request.requestTimeoutMs,
       fetch: async (input, init) => {
+        requests++;
         const response = await baseFetch(input, {
           ...init,
           signal: AbortSignal.any([signal, ...(init?.signal ? [init.signal] : [])]),
@@ -79,6 +84,7 @@ export async function summarizeCheckpoint(
           void response.body?.cancel().catch(() => undefined);
           throw abortError();
         }
+        if (response.status === 503) unavailable++;
         if (!response.body) return response;
         if (response.ok) successes += 1;
         let bytes = 0;
@@ -190,7 +196,12 @@ export async function summarizeCheckpoint(
       let completed: AssistantMessage | undefined;
       for await (const item of activeStream) {
         if (signal.aborted) throw abortError();
-        if (item.type === "error") throw new Error(item.error.errorMessage ?? "Checkpoint recovery failed");
+        if (item.type === "error") {
+          const message = item.error.errorMessage ?? "Checkpoint recovery failed";
+          if (item.reason === "error" && payloadSeen && !terminalSeen && requests > 0 && requests === unavailable)
+            throw new CheckpointUnavailableError(message);
+          throw new Error(message);
+        }
         if (item.type === "done") {
           if (
             completed ||

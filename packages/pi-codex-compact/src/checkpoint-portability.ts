@@ -64,6 +64,7 @@ export async function checkpointIssuerRequest(
   signal: AbortSignal,
   isCurrent: () => boolean,
   fetch?: typeof globalThis.fetch,
+  purpose: "transfer" | "native-handoff" = "transfer",
 ): Promise<RemoteCompactionRequest> {
   const details = checkpoint.details;
   const model = ctx.modelRegistry.find(details.provider, details.modelId);
@@ -75,6 +76,8 @@ export async function checkpointIssuerRequest(
   const auth = await waitForCompaction(ctx.modelRegistry.getApiKeyAndHeaders(model), signal);
   if (!isCurrent() || signal.aborted) throw new Error("Checkpoint transfer ownership changed");
   if (!auth.ok) throw new Error("The checkpoint's issuing provider requires authentication");
+  if (purpose === "native-handoff" && auth.baseUrl && auth.baseUrl !== model.baseUrl)
+    throw new Error("The checkpoint issuer uses an unverified authentication endpoint");
   const secrets = [auth.apiKey, ...Object.values(auth.headers ?? {}), ...Object.values(auth.env ?? {})].filter(
     (value): value is string => typeof value === "string" && value.length > 0,
   );
@@ -84,7 +87,11 @@ export async function checkpointIssuerRequest(
     profile: route.profile,
     protocol: details.protocol,
     thinkingLevel: ctx.thinkingLevel,
-    context: { systemPrompt: ctx.getSystemPrompt(), messages: convertToLlm(messages), tools: [] },
+    context: {
+      ...(purpose === "transfer" ? { systemPrompt: ctx.getSystemPrompt() } : {}),
+      messages: convertToLlm(messages),
+      tools: [],
+    },
     apiKey: auth.apiKey,
     headers: auth.headers,
     env: auth.env,
