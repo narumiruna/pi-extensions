@@ -101,6 +101,43 @@ test.each(["", "{value} ↻ {reset}"])("a registration change suppresses later %
   }
 });
 
+test("cancelling initial CLI loading clears the old countdown and keeps periodic checks", async () => {
+  const runtime = await usageApiRuntime({ model, mode: "tui" });
+  const tui = createTuiHarness({ width: 120, rows: 40 });
+  vi.useFakeTimers();
+  try {
+    Object.assign(runtime.currentModel, model);
+    vi.setSystemTime(new Date("2026-12-26T00:00:00Z"));
+    setCliUsage(0.94, new Date(Date.now() + 90_000).toISOString());
+    await runtime.emit("turn_start");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(runtime.context.statuses.get("usage")).toBe("agy gemini 94% ↻ 2m");
+    const started = Promise.withResolvers<void>();
+    execFile.mockImplementationOnce((_file, _args, options, callback) => {
+      options.signal.addEventListener("abort", () => callback(options.signal.reason));
+      started.resolve();
+      return {};
+    });
+    Object.assign(runtime.ctx.ui, { custom: tui.custom });
+    const pending = runtime.mock.commands.get("usage")?.handler("", runtime.ctx);
+    await tui.waitForOpen();
+    await started.promise;
+    tui.press("ctrl+c");
+    await pending;
+    expect(runtime.context.statuses.get("usage")).toBeUndefined();
+    setCliUsage(0.12);
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect(runtime.context.statuses.get("usage")).toBeUndefined();
+    expect(execFile).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(210_000);
+    expect(runtime.context.statuses.get("usage")).toBe("agy gemini 5h:12%");
+    expect(execFile).toHaveBeenCalledTimes(3);
+  } finally {
+    vi.useRealTimers();
+    await runtime.close();
+  }
+});
+
 test("an interrupted initial menu query clears a previous registration's status", async () => {
   const alias = { ...openRouterModel, provider: "antigravity" };
   const runtime = await usageApiRuntime({ model: alias, mode: "rpc" });

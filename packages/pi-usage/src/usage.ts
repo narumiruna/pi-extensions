@@ -1266,6 +1266,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     const controller = new AbortController();
     const menuSessionGeneration = sessionGeneration;
     let menuGeneration = -1;
+    let initialLoad = true;
     activeControllers.add(controller);
     try {
       if (isOfficialCodexModel(ctx.model)) {
@@ -1289,6 +1290,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       let stableCurrent = await queryStableCurrent(ctx, false, controller, "Checking current usage…");
       if (!stableCurrent) return;
       publishStableCurrent(ctx, stableCurrent);
+      initialLoad = false;
       let current = stableCurrent.outcome;
       let visibleStates: ProviderUsageState[] = [current.state];
       let configuredAntigravity: QueryOutcome | undefined;
@@ -2120,7 +2122,12 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     } finally {
       controller.abort(new DOMException("Usage menu closed", "AbortError"));
       activeControllers.delete(controller);
-      if (menuGeneration === statusGeneration) clearStaleAliasStatus(ctx);
+      if (menuGeneration === statusGeneration) {
+        if (initialLoad && ctx.model?.provider === "antigravity") {
+          clearStatusValue(ctx);
+          if (sessionActive && menuGeneration === statusGeneration) scheduleStatusRefresh(ctx, ctx.model);
+        } else clearStaleAliasStatus(ctx);
+      }
     }
   };
 

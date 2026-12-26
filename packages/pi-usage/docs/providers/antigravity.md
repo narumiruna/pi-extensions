@@ -20,7 +20,7 @@ Usage comes from the **CLI login**, not a Pi API key. Check that your model exte
 
 Set `AGY_BIN` to the absolute path of a trusted executable outside the project. On Windows, use the full path to `agy.exe`. On other systems, if `AGY_BIN` is unset, Pi Usage checks `~/.local/bin/agy` and then `/usr/local/bin/agy`. It does not search `PATH` or the current directory. The executable runs with Pi's process permissions and inherits its environment.
 
-The statusline can run the CLI automatically, including at session start and on each turn with an Antigravity model. A usage query runs the CLI with a timeout. It does not reuse earlier reports or read the bridge cache because those reports cannot be matched to the active login. Cache-only usage API calls do not start the CLI.
+The statusline can run the CLI automatically, including at session start and on each turn with an Antigravity model. A usage query runs the CLI with a timeout. It does not reuse earlier reports or read the bridge cache because those reports cannot be matched to the active login. Cache-only usage API calls do not start the CLI. If you cancel the initial `/usage` check for the current Antigravity model, Pi Usage clears the previous quota and schedules another check in five minutes.
 
 For 30 seconds after a failed CLI query, ordinary turn checks and usage API refreshes return the failure without running the CLI again. Changing the CLI login does not clear this delay. Forced checks, including the scheduled five-minute status refresh, can retry sooner. To retry immediately, select an Antigravity model and choose **Refresh current usage** in `/usage`.
 
