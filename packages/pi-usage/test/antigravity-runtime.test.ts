@@ -95,6 +95,50 @@ test.each(["", "{value} ↻ {reset}"])("a registration change suppresses later %
     await vi.advanceTimersByTimeAsync(90_000);
     expect(runtime.context.statuses.get("usage")).toBeUndefined();
     expect(execFile).toHaveBeenCalledTimes(1);
+    registration.baseUrl = "https://cli.example.com";
+    setCliUsage(0.12);
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(runtime.context.statuses.get("usage")).toBe("agy gemini 5h:12%");
+    expect(execFile).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+    await runtime.close();
+  }
+});
+
+test.each(["menu close", "status query"])("periodic checks resume after a registration change at %s", async (phase) => {
+  const alias = { ...openRouterModel, provider: "antigravity" };
+  const runtime = await usageApiRuntime({ model: alias, mode: "rpc" });
+  vi.useFakeTimers();
+  try {
+    const registration = { baseUrl: "https://cli.example.com" };
+    Object.assign(runtime.currentModel, alias);
+    Object.assign(runtime.ctx.modelRegistry, { getProvider: () => registration });
+    setCliUsage(0.94);
+    if (phase === "menu close") {
+      runtime.ctx.ui.select = async () => {
+        expect(runtime.context.statuses.get("usage")).toBe("agy gemini 5h:94%");
+        registration.baseUrl = "https://openrouter.ai";
+        return "Close";
+      };
+      await runtime.mock.commands.get("usage")?.handler("", runtime.ctx);
+    } else {
+      execFile.mockImplementationOnce((_file, _args, _options, callback) => {
+        registration.baseUrl = "https://openrouter.ai";
+        callback(null, JSON.stringify(usage(0.94)));
+        return {};
+      });
+      await runtime.emit("turn_start");
+      await vi.advanceTimersByTimeAsync(0);
+    }
+    expect(runtime.context.statuses.get("usage")).toBeUndefined();
+    registration.baseUrl = "https://cli.example.com";
+    setCliUsage(0.12);
+    await vi.advanceTimersByTimeAsync(299_999);
+    expect(execFile).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(runtime.context.statuses.get("usage")).toBe("agy gemini 5h:12%");
+    expect(execFile).toHaveBeenCalledTimes(2);
   } finally {
     vi.useRealTimers();
     await runtime.close();
@@ -225,10 +269,11 @@ test("a registration change during a CLI refresh invalidates the request without
 });
 
 test.each([
-  { countdown: "", template: "{provider} {windows}", expected: "agy gemini 5h:94%" },
-  { countdown: "{value}", template: "{provider} {windows}", expected: "agy gemini 5h:94%" },
-  { countdown: "", template: "{provider}", expected: "agy" },
-])("repaints a static window once at expiry: %j", async ({ countdown, template, expected }) => {
+  { countdown: "", template: "{provider} {windows}" },
+  { countdown: "{value}", template: "{provider} {windows}" },
+  { countdown: "{window}:{value}", template: "{provider} {windows}" },
+  { countdown: "", template: "{provider}" },
+])("updates hidden resets once at expiry: %j", async ({ countdown, template }) => {
   const runtime = await usageApiRuntime({ model, mode: "rpc" });
   try {
     Object.assign(runtime.currentModel, model);
@@ -243,13 +288,47 @@ test.each([
     runtime.ctx.ui.select = async () => "Close";
     await runtime.mock.commands.get("usage")?.handler("", runtime.ctx);
     const repaint = vi.spyOn(runtime.ctx.ui, "setStatus");
+    setCliUsage(0.12);
     await vi.advanceTimersByTimeAsync(89_999);
     expect(repaint).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(1);
-    expect(runtime.context.statuses.get("usage")).toBe(expected);
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(repaint).toHaveBeenCalledTimes(1);
     expect(execFile).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    const providerOnly = template === "{provider}";
+    expect(runtime.context.statuses.get("usage")).toBe(providerOnly ? "agy" : "agy gemini 5h:12%");
+    repaint.mockClear();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(repaint).not.toHaveBeenCalled();
+    expect(execFile).toHaveBeenCalledTimes(providerOnly ? 1 : 2);
+  } finally {
+    vi.useRealTimers();
+    await runtime.close();
+  }
+});
+
+test.each(["on time", "late"])("a countdown refreshes only when the reset is reached: %s", async (timing) => {
+  const runtime = await usageApiRuntime({ model, mode: "rpc" });
+  vi.useFakeTimers();
+  try {
+    Object.assign(runtime.currentModel, model);
+    vi.setSystemTime(new Date("2026-12-26T00:00:00Z"));
+    const reset = new Date(Date.now() + 150_000).toISOString();
+    setCliUsage(0.94, reset);
+    await runtime.emit("turn_start");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(runtime.context.statuses.get("usage")).toBe("agy gemini 94% ↻ 2m");
+    expect(execFile).toHaveBeenCalledTimes(1);
+    setCliUsage(0.12, reset);
+    if (timing === "late") {
+      vi.setSystemTime(Date.now() + 60_000);
+      await vi.advanceTimersByTimeAsync(60_000);
+    } else {
+      await vi.advanceTimersByTimeAsync(89_999);
+      expect(execFile).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+    }
+    expect(runtime.context.statuses.get("usage")).toBe("agy gemini 5h:12%");
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(execFile).toHaveBeenCalledTimes(2);
   } finally {
     vi.useRealTimers();
     await runtime.close();

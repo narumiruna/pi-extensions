@@ -12,7 +12,7 @@ Use a Pi extension that registers models under the provider ID `antigravity`. In
 
 The provider ID `antigravity` now refers to the CLI login. If you used that ID for a [same-origin alias](./README.md#same-origin-alias-providers), rename the alias in its provider registration, configure its credential under the new ID, and reselect the model. Check the billing target in `/usage`. Pi Usage does not migrate credentials or saved targets.
 
-If the registration and a listed model still match a supported alias origin, `/usage` asks you to rename the alias instead of running `agy`. The usage API returns `auth-unavailable` on refresh. If the provider registration changes, the next menu display or statusline update discards figures from the earlier registration.
+If the registration and a listed model still match a supported alias origin, `/usage` asks you to rename the alias instead of running `agy`. The usage API returns `auth-unavailable` on refresh. If the provider registration changes, the next menu display or statusline update discards figures from the earlier registration. If an Antigravity model is still active, the statusline checks again in five minutes.
 
 ## Account and refresh behavior
 
@@ -22,7 +22,7 @@ Set `AGY_BIN` to the absolute path of a trusted executable outside the project. 
 
 The statusline can run the CLI automatically, including at session start and on each turn with an Antigravity model. A usage query runs the CLI with a timeout. It does not reuse earlier reports or read the bridge cache because those reports cannot be matched to the active login. Cache-only usage API calls do not start the CLI. If you cancel the initial `/usage` check for the current Antigravity model, Pi Usage clears the previous quota and schedules another check in five minutes.
 
-For 30 seconds after a failed CLI query, ordinary turn checks and usage API refreshes return the failure without running the CLI again. Changing the CLI login does not clear this delay. Forced checks, including the scheduled five-minute status refresh, can retry sooner. To retry immediately, select an Antigravity model and choose **Refresh current usage** in `/usage`.
+For 30 seconds after a failed CLI query, ordinary turn checks and usage API refreshes return the failure without running the CLI again. Changing the CLI login does not clear this delay. Forced checks, including quota resets and the scheduled five-minute status refresh, can retry sooner. To retry immediately, select an Antigravity model and choose **Refresh current usage** in `/usage`.
 
 ## Quota pools
 
@@ -34,4 +34,6 @@ Gemini and third-party models such as Claude and GPT can have separate five-hour
 agy gemini 5h:94% · wk:97% · 3rd-party 5h:100% · wk:78%
 ```
 
-Future resets use the [countdown template](../statusline-display.md). An empty countdown template hides those windows. Minute updates run only when `template` includes `{windows}` and `countdown` includes `{reset}`. If the reset time is hidden, Pi Usage still switches to the static window at expiry when that changes the display. This local update does not run the CLI. Other window types appear only in the menu and API. The parser is tested with sample CLI responses, not a live account.
+Future resets use the [countdown template](../statusline-display.md). An empty countdown template hides those windows. Minute updates run locally only when `template` includes `{windows}` and `countdown` includes `{reset}`. At a reset, Pi Usage runs the CLI once if a quota percentage or countdown is visible before or after the reset. A provider-only template updates locally.
+
+Other window types appear only in the menu and API. The parser is tested with sample CLI responses, not a live account.

@@ -97,6 +97,7 @@ Reads remain side-effect free. Existing ordered, private temporary-file-plus-ren
 
 Eligible countdowns repaint locally every minute while a displayed reset remains in the future, without additional provider requests.
 Hidden windows and unselected model groups do not activate this repaint for Antigravity, Kimi, MiniMax Token Plan, Z.AI, Command Code, OpenCode Go, or GitHub Copilot.
+At a reset, [Antigravity](./providers/antigravity.md#quota-pools) checks the CLI for new quota values if the statusline shows a percentage or countdown before or after the reset.
 Balance and spend reports do not show reset countdowns.
 See the [provider guides](./providers/README.md) for provider-specific status examples and availability.
 

@@ -121,19 +121,19 @@ describe("antigravity usage provider", () => {
   it("schedules countdown repaints only for visible Antigravity windows", () => {
     const report = normalizeAntigravityUsagePayload(samplePayload, 0);
     const hidden = { countdown: "" };
-    const nextChangeAt = Date.parse("2026-12-26T02:09:39Z");
+    const refreshAt = Date.parse("2026-12-26T02:09:39Z");
     expect(formatUsageStatuslineWithCountdown(report, undefined, 0, true, "remaining", hidden)).toEqual({
       value: "agy 3rd-party 5h:100%",
       hasCountdown: false,
-      nextChangeAt,
+      refreshAt,
     });
     const onlyResets = { ...report, buckets: report.buckets.filter((bucket) => bucket.resetsAt !== undefined) };
     expect(formatUsageStatuslineWithCountdown(onlyResets, undefined, 0, true, "remaining", hidden)).toEqual({
       value: undefined,
       hasCountdown: false,
-      nextChangeAt,
+      refreshAt,
     });
-    expect(formatUsageStatuslineWithCountdown(report, undefined, 0).hasCountdown).toBe(true);
+    expect(formatUsageStatuslineWithCountdown(report, undefined, 0)).toMatchObject({ hasCountdown: true, refreshAt });
   });
 
   it.each([{ template: "{provider}" }, { template: "" }, { countdown: "{window}:{value}" }])(
@@ -143,6 +143,7 @@ describe("antigravity usage provider", () => {
       const status = formatUsageStatuslineWithCountdown(report, undefined, 0, true, "remaining", display);
       expect(status.hasCountdown).toBe(false);
       expect(status.nextChangeAt).toBeUndefined();
+      expect(status.refreshAt).toBe(display.countdown ? Date.parse("2026-12-26T02:09:39Z") : undefined);
     },
   );
 

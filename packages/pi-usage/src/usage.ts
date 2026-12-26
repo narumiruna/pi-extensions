@@ -255,23 +255,32 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     }
   };
 
-  const clearStatusValue = (ctx: ExtensionContext) => {
+  const clearStatusValue = (ctx: ExtensionContext, retryProviderId?: string) => {
+    const generation = statusGeneration;
     clearStatusTimers();
-    safeSetStatus(ctx, undefined);
+    if (!safeSetStatus(ctx, undefined)) return;
+    if (
+      retryProviderId === "antigravity" &&
+      sessionActive &&
+      generation === statusGeneration &&
+      ctx.model?.provider === retryProviderId
+    ) {
+      scheduleStatusRefresh(ctx, ctx.model);
+    }
   };
 
-  const clearStatus = (ctx: ExtensionContext) => {
+  const clearStatus = (ctx: ExtensionContext, retryProviderId?: string) => {
     historyController?.abort();
     statusGeneration += 1;
     statusController?.abort();
     statusController = undefined;
-    clearStatusValue(ctx);
+    clearStatusValue(ctx, retryProviderId);
   };
 
   const clearStaleAliasStatus = (ctx: ExtensionContext, rejectedIdentity?: ProviderIdentity) => {
     if (!publishedAlias) return;
     const rejected = rejectedIdentity !== undefined && rejectedIdentity === publishedAlias.aliasObservation?.identity;
-    if (rejected || !reportStillCurrent(publishedAlias)) clearStatusValue(ctx);
+    if (rejected || !reportStillCurrent(publishedAlias)) clearStatusValue(ctx, publishedAlias.state.providerId);
   };
 
   const scheduleStatusRefresh = (ctx: ExtensionContext, model: PiModel) => {
@@ -326,12 +335,13 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       (prefix) => fastRuntime.decorateStatus(model, prefix),
     );
     if (!reportStillCurrent(outcome)) {
-      clearStatusValue(ctx);
+      clearStatusValue(ctx, outcome.state.providerId);
       return;
     }
     if (!safeSetStatus(ctx, status.value, outcome)) return;
     if (shouldSchedule && sessionActive) scheduleStatusRefresh(ctx, model);
-    const expiryDelay = status.nextChangeAt === undefined ? undefined : status.nextChangeAt - now;
+    const expiry = status.refreshAt ?? status.nextChangeAt;
+    const expiryDelay = expiry === undefined ? undefined : expiry - now;
     if (
       sessionActive &&
       ((expiryDelay !== undefined && expiryDelay < CACHE_TTL_MS) ||
@@ -346,11 +356,17 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
           )))
     ) {
       const generation = statusGeneration;
+      const deadlineDelay = expiryDelay ?? STATUS_COUNTDOWN_REFRESH_MS;
+      const delay = status.hasCountdown ? Math.min(deadlineDelay, STATUS_COUNTDOWN_REFRESH_MS) : deadlineDelay;
       statusCountdownTimer = setTimeout(() => {
         if (!sessionActive || generation !== statusGeneration) return;
         statusCountdownTimer = undefined;
+        if (status.refreshAt !== undefined && Date.now() >= status.refreshAt && reportStillCurrent(outcome)) {
+          startStatusRefresh(ctx, model, true);
+          return;
+        }
         publishStatus(ctx, outcome, model, false);
-      }, expiryDelay ?? STATUS_COUNTDOWN_REFRESH_MS);
+      }, delay);
       statusCountdownTimer.unref?.();
     }
   };
@@ -1055,7 +1071,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         aliasRegistration &&
         (error instanceof UsageAliasRegistrationChangedError || !aliasRegistration.isCurrent())
       ) {
-        clearStatus(ctx);
+        clearStatus(ctx, adapter.id);
         return;
       }
       throw error;
@@ -2124,8 +2140,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       activeControllers.delete(controller);
       if (menuGeneration === statusGeneration) {
         if (initialLoad && ctx.model?.provider === "antigravity") {
-          clearStatusValue(ctx);
-          if (sessionActive && menuGeneration === statusGeneration) scheduleStatusRefresh(ctx, ctx.model);
+          clearStatusValue(ctx, ctx.model.provider);
         } else clearStaleAliasStatus(ctx);
       }
     }

@@ -85,6 +85,7 @@ interface StatusCountdown {
   now: number;
   active: boolean;
   nextChangeAt?: number;
+  refreshAt?: number;
   display: StatuslineDisplay;
 }
 
@@ -98,7 +99,7 @@ export function formatUsageStatuslineWithCountdown(
   codexStatusPercentage: CodexStatusPercentage = "remaining",
   display: Partial<StatuslineDisplay> = {},
   decorateCodexPrefix: (prefix: string) => string = (prefix) => prefix,
-): { value: string | undefined; hasCountdown: boolean; nextChangeAt?: number } {
+): { value: string | undefined; hasCountdown: boolean; nextChangeAt?: number; refreshAt?: number } {
   const countdown: StatusCountdown = { now, active: false, display: resolveStatuslineDisplay(display) };
   const value = formatStatusline(
     report,
@@ -113,6 +114,7 @@ export function formatUsageStatuslineWithCountdown(
     value,
     hasCountdown: countdown.active,
     ...(countdown.nextChangeAt !== undefined ? { nextChangeAt: countdown.nextChangeAt } : {}),
+    ...(countdown.refreshAt !== undefined ? { refreshAt: countdown.refreshAt } : {}),
   };
 }
 
@@ -209,6 +211,8 @@ function formatAntigravityStatusline(report: UsageReport, countdown: StatusCount
   const { display } = countdown;
   const showWindows = display.template.includes("{windows}");
   const showReset = showWindows && display.countdown.includes("{reset}");
+  const refreshOnReset =
+    showWindows && (showReset || display.countdown.includes("{value}") || display.window.includes("{value}"));
   let firstChange: number | undefined;
   let lastChange: number | undefined;
   for (const { label, buckets } of antigravityPools(report)) {
@@ -219,9 +223,12 @@ function formatAntigravityStatusline(report: UsageReport, countdown: StatusCount
       const tag = bucket.windowMinutes === 300 ? "5h" : "wk";
       const window = formatQuotaWindow(bucket, remaining, tag, countdown);
       if (window) windows.push(window);
-      if (!showReset && bucket.resetsAt !== undefined) {
+      if (bucket.resetsAt !== undefined) {
         const expiry = bucket.resetsAt * 1000;
-        if (expiry > countdown.now && window !== renderQuotaWindow(remaining, tag, undefined, display)) {
+        if (
+          expiry > countdown.now &&
+          (refreshOnReset || window !== renderQuotaWindow(remaining, tag, undefined, display))
+        ) {
           firstChange = Math.min(firstChange ?? expiry, expiry);
           lastChange = Math.max(lastChange ?? expiry, expiry);
         }
@@ -230,7 +237,8 @@ function formatAntigravityStatusline(report: UsageReport, countdown: StatusCount
     if (windows.length) parts.push(`${label} ${windows.join(countdown.display.separator)}`);
   }
   countdown.active &&= showReset;
-  if (showWindows || (display.template && !parts.length)) countdown.nextChangeAt = firstChange;
+  if (refreshOnReset) countdown.refreshAt = firstChange;
+  else if (showWindows || (display.template && !parts.length)) countdown.nextChangeAt = firstChange;
   else if (display.template && !display.window) countdown.nextChangeAt = lastChange;
   return parts.length > 0 ? renderQuotaStatusline("agy", parts, display) : undefined;
 }
