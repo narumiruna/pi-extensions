@@ -93,7 +93,8 @@ function install(pi: ExtensionAPI, ctx: ExtensionContext, request: Request) {
     if (!owns()) throw new Error(failure);
     if (verified && (await registry.getApiKeyForProvider(provider)) !== verified.apiKey) throw new Error(failure);
     if (!owns()) throw new Error(failure);
-    const result = await coordinator.ensureActive(ctx, store, name, Date.now(), signal, bindingId);
+    const activationContext: ExtensionContext = api ? ctx : Object.create(ctx, { model: { value: undefined } });
+    const result = await coordinator.ensureActive(activationContext, store, name, Date.now(), signal, bindingId);
     ownedConfig = registry.getRegisteredProviderConfig(provider);
     if (!owns() || result.status !== "active" || result.accountName !== name || !coordinator.isModelAvailable(model))
       throw new Error(failure);

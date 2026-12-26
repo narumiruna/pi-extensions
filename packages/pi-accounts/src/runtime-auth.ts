@@ -627,7 +627,7 @@ export class RuntimeProviderOverlay {
     const applied = { ...next };
     if (next.headers) applied.headers = { ...next.headers };
     if (next.models) applied.models = structuredClone(next.models);
-    this.replaceConfig(ctx, this.owned ? this.applied : current, next);
+    this.replaceConfig(ctx, current, next);
     this.owned = true;
     this.registration = getRegisteredProviderConfig(ctx, this.provider.id);
     this.applied = applied;
@@ -683,6 +683,7 @@ export class RuntimeProviderOverlay {
     } catch (error) {
       if (fallback && Object.keys(fallback).length > 0) {
         ctx.modelRegistry.registerProvider(this.provider.id, fallback);
+        if (this.owned) this.registration = getRegisteredProviderConfig(ctx, this.provider.id);
       }
       throw error;
     }

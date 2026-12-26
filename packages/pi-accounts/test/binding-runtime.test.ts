@@ -244,6 +244,50 @@ test("a replacement while validating effective model auth fails closed before pu
   assert.equal(applied.at(-1), RUNTIME_FAIL_CLOSED_API_KEY);
 });
 
+test("failed Kimi overlay replacement cleans up the restored bearer before default authentication", async () => {
+  const runtime = await ModelRuntime.create({
+    credentials: new InMemoryCredentialStore(),
+    modelsPath: null,
+    refreshOnCreate: false,
+    allowModelNetwork: false,
+  });
+  try {
+    const registry = new ModelRegistry(runtime);
+    const { store, provider } = await fixture(bound);
+    const id = "kimi-coding";
+    const second = { ...bound, access: "second", bindingId: randomUUID() };
+    await store.updateProvider(id, () => ({ accounts: { first: bound, second } }));
+    const ctx = { sessionManager: {}, modelRegistry: registry } as ExtensionContext;
+    const coordinator = new RuntimeAuthCoordinator({} as never, {
+      ...provider,
+      id,
+      runtimeAuthMode: "authorization-header",
+      oauth: { ...provider.oauth, toAuth: async (value) => ({ headers: { Authorization: `Bearer ${value.access}` } }) },
+    });
+    const sync = (name: string | null) => coordinator.ensureActive(ctx, store, name, 1);
+    assert.equal((await sync("first")).status, "active");
+    const before = registry.getRegisteredProviderConfig(id);
+    assert.equal(before?.headers?.Authorization, `Bearer ${bound.access}`);
+    const register = registry.registerProvider.bind(registry);
+    let restored = false;
+    Object.assign(registry, {
+      registerProvider: (name: string, config: NonNullable<typeof before>) => {
+        if (config.headers?.Authorization === "Bearer second") throw new Error("rejected");
+        register(name, config);
+        restored =
+          registry.getRegisteredProviderConfig(id) !== before &&
+          config.headers?.Authorization === `Bearer ${bound.access}`;
+      },
+    });
+    assert.equal((await sync("second")).status, "error");
+    assert.equal(restored, true);
+    assert.equal((await sync(null)).status, "inactive");
+    assert.equal(registry.getRegisteredProviderConfig(id), undefined);
+  } finally {
+    await runtime.dispose();
+  }
+});
+
 test("an unchanged Codex bridge keeps the Pi registry reference stable", async () => {
   const runtime = await ModelRuntime.create({
     credentials: new InMemoryCredentialStore(),

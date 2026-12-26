@@ -56,7 +56,10 @@ for (const available of [true, false]) {
       await new AccountStore().updateProvider("radius", () => ({ accounts: { work } }));
       const mock = createMockPi();
       Object.assign(mock.pi, { getCommands: () => [] });
-      const { ctx } = createMockContext({ modelRegistry: registry });
+      const { ctx } = createMockContext({
+        modelRegistry: registry,
+        model: available ? { provider: "radius", id: "provisional-other-account" } : undefined,
+      });
       childAuth(mock.pi);
       try {
         await mock.events.get("session_start")?.[0]?.({}, ctx);
