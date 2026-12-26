@@ -7,8 +7,6 @@ import {
   matchesKey,
   type SelectItem,
   type SelectList,
-  type TuiMouseEvent,
-  type TuiMouseEventResult,
   truncateToWidth,
   visibleWidth,
   wrapTextWithAnsi,
@@ -24,6 +22,7 @@ import type {
 } from "./contracts.js";
 import { componentKeyAvailable, componentKeybindings } from "./host-input.js";
 import { createInputComponent, type InputOptions } from "./input.js";
+import { createListMouseRouter } from "./list-mouse.js";
 import { createMultiSelectComponent } from "./multi-select.js";
 import {
   actionMenuItemPresentation,
@@ -95,7 +94,11 @@ export function createMenuScreenComponent<ScreenId extends string, ActionId exte
   }
   if (capturesViewportInput) component.capturesViewportInput = true;
   const render = component.render.bind(component);
-  component.render = (width) => (Number.isFinite(width) && width > 0 ? render(Math.floor(width)) : []);
+  component.render = (width) => {
+    if (Number.isFinite(width) && width >= 1) return render(Math.floor(width));
+    if (capturesViewportInput) component.invalidate();
+    return [];
+  };
   Object.defineProperty(component, "__piTuiKitScreen", { value: true });
   return component;
 }
@@ -226,8 +229,7 @@ function createChoiceComponent<ScreenId extends string, ActionId extends string>
   let disposed = false;
   let searchPasteActive = false;
   let searchPasteEndPrefix = "";
-  let mousePressedIndex: number | undefined;
-  let mouseLayout: ListMouseLayout | undefined;
+  const mouse = createListMouseRouter(options.tui, searchInput, 8);
   let list = createList();
 
   function pageSize() {
@@ -261,7 +263,6 @@ function createChoiceComponent<ScreenId extends string, ActionId extends string>
   const move = (delta: number) => setSelectedIndex(selectedIndex + delta, true, true);
   const applyFilter = () => {
     if (!options.screen.enableSearch) return;
-    mousePressedIndex = undefined;
     const previouslySelectedId = selected()?.id;
     filteredItems = fuzzyFilter(allItems, searchInput.getValue(), (candidate) => candidate.searchText);
     if (filteredItems.length === 0) {
@@ -400,36 +401,33 @@ function createChoiceComponent<ScreenId extends string, ActionId extends string>
       const listContentStart = options.screen.enableSearch ? 2 : 0;
       const visibleCount = Math.min(filteredItems.length, options.screen.viewportSize ?? 10);
       const viewportStart = listWindowStart(selectedIndex, filteredItems.length, visibleCount);
-      mouseLayout = {
+      mouse.setLayout({
         width: safeWidth,
         inputFrameRow: options.screen.enableSearch ? frameRowForContent(frame, 0) : undefined,
         itemByFrameRow: itemRowsForFrame(frame, listContentStart, viewportStart, visibleCount),
-      };
+      });
       return frame.lines;
     },
     invalidate() {
-      mouseLayout = undefined;
+      mouse.invalidate();
       list.invalidate();
       if (options.screen.enableSearch) searchInput.invalidate();
     },
     handleInput(data) {
       if (disposed) return;
-      mousePressedIndex = undefined;
+      mouse.invalidate();
       dispatchInput(data);
       options.tui.requestRender();
     },
     handleMouse(event) {
       if (disposed) return undefined;
-      const inputResult = routeInputMouse(searchInput, event, mouseLayout, options.screen.enableSearch ? 8 : 0);
-      if (inputResult) return inputResult;
-      return routeListMouse(event, mouseLayout, {
+      return mouse.handleMouse(event, {
         selectedIndex,
         itemCount: filteredItems.length,
         onSelect: (index) => setSelectedIndex(index, false, true),
-        onActivate: activate,
-        getPressedIndex: () => mousePressedIndex,
-        setPressedIndex: (index) => {
-          mousePressedIndex = index;
+        onActivate: () => {
+          activate();
+          return { handled: true };
         },
       });
     },
@@ -439,8 +437,7 @@ function createChoiceComponent<ScreenId extends string, ActionId extends string>
       disposed = true;
       searchPasteActive = false;
       searchPasteEndPrefix = "";
-      mousePressedIndex = undefined;
-      mouseLayout = undefined;
+      mouse.invalidate();
       options.onDispose?.();
     },
   };
@@ -490,8 +487,7 @@ function createSettingsComponent<ScreenId extends string, ActionId extends strin
     filteredItems.findIndex(({ item }) => item.id === options.selectedItemId),
   );
   const saves = createSaveQueue(options);
-  let mousePressedIndex: number | undefined;
-  let mouseLayout: ListMouseLayout | undefined;
+  const mouse = createListMouseRouter(options.tui, searchInput);
   const selectedItem = () => filteredItems[selectedIndex]?.item;
   const select = (index: number) => {
     if (filteredItems.length === 0) return;
@@ -500,7 +496,6 @@ function createSettingsComponent<ScreenId extends string, ActionId extends strin
     if (item) options.onSelectionChange?.(item.id);
   };
   const applyFilter = () => {
-    mousePressedIndex = undefined;
     filteredItems = fuzzyFilter(searchableItems, searchInput.getValue(), (candidate) => candidate.label);
     options.onSearchQueryChange?.(searchInput.getValue());
     selectedIndex = 0;
@@ -566,20 +561,20 @@ function createSettingsComponent<ScreenId extends string, ActionId extends strin
           priorityTailRows: settingsRows.priorityTailRows,
         },
       );
-      mouseLayout = {
+      mouse.setLayout({
         width: safeWidth,
         inputFrameRow: frameRowForContent(frame, 0),
         itemByFrameRow: itemRowsForFrame(frame, 2, settingsRows.viewportStart, settingsRows.visibleCount),
-      };
+      });
       return frame.lines;
     },
     invalidate() {
-      mouseLayout = undefined;
+      mouse.invalidate();
       searchInput.invalidate();
     },
     handleInput(data) {
       if (saves.closed) return;
-      mousePressedIndex = undefined;
+      mouse.invalidate();
       if (matchesKey(data, Key.ctrl("c"))) saves.finish({ kind: "close" });
       else if (options.keybindings.matches(data, "tui.select.cancel")) {
         saves.finish({ kind: "back" });
@@ -600,23 +595,19 @@ function createSettingsComponent<ScreenId extends string, ActionId extends strin
     },
     handleMouse(event) {
       if (saves.closed) return undefined;
-      const inputResult = routeInputMouse(searchInput, event, mouseLayout, 0);
-      if (inputResult) return inputResult;
-      return routeListMouse(event, mouseLayout, {
+      return mouse.handleMouse(event, {
         selectedIndex,
         itemCount: filteredItems.length,
         onSelect: select,
-        onActivate: activate,
-        getPressedIndex: () => mousePressedIndex,
-        setPressedIndex: (index) => {
-          mousePressedIndex = index;
+        onActivate: () => {
+          activate();
+          return { handled: true };
         },
       });
     },
     waitForPending: saves.waitForPending,
     dispose() {
-      mousePressedIndex = undefined;
-      mouseLayout = undefined;
+      mouse.invalidate();
       saves.dispose();
     },
   };
@@ -651,23 +642,8 @@ function displayHintKey(key: string) {
   return safeMenuText(key);
 }
 
-interface ListMouseLayout {
-  width: number;
-  inputFrameRow?: number;
-  itemByFrameRow: ReadonlyMap<number, number>;
-}
-
 interface FrameContentLayout {
   contentRows: readonly { contentIndex: number; frameIndex: number }[];
-}
-
-interface ListMouseActions {
-  selectedIndex: number;
-  itemCount: number;
-  onSelect(index: number): void;
-  onActivate(): void;
-  getPressedIndex(): number | undefined;
-  setPressedIndex(index: number | undefined): void;
 }
 
 function frameRowForContent(frame: FrameContentLayout, contentIndex: number) {
@@ -693,51 +669,6 @@ function listWindowStart(selectedIndex: number, itemCount: number, viewportSize:
   return Math.max(0, Math.min(selectedIndex - Math.floor(viewportSize / 2), itemCount - viewportSize));
 }
 
-function routeInputMouse(
-  input: Input,
-  event: TuiMouseEvent,
-  layout: ListMouseLayout | undefined,
-  xOffset: number,
-): TuiMouseEventResult | undefined {
-  if (!layout || event.width !== layout.width || event.y !== layout.inputFrameRow) return undefined;
-  const inputWidth = Math.max(1, layout.width - xOffset);
-  if (event.x < xOffset || event.x >= xOffset + inputWidth) return undefined;
-  return input.handleMouse({ ...event, x: event.x - xOffset, y: 0, width: inputWidth, height: 1 });
-}
-
-function routeListMouse(
-  event: TuiMouseEvent,
-  layout: ListMouseLayout | undefined,
-  actions: ListMouseActions,
-): TuiMouseEventResult | undefined {
-  if (!layout || event.width !== layout.width || actions.itemCount === 0) return undefined;
-  const mappedIndex = layout.itemByFrameRow.get(event.y);
-  if (mappedIndex === undefined) return undefined;
-  const itemIndex = event.type === "click" ? (actions.getPressedIndex() ?? mappedIndex) : mappedIndex;
-  if (itemIndex < 0 || itemIndex >= actions.itemCount) return undefined;
-  if (event.type === "wheel" && event.wheelDelta) {
-    const next = Math.max(0, Math.min(actions.itemCount - 1, actions.selectedIndex + (event.wheelDelta < 0 ? -1 : 1)));
-    const changed = next !== actions.selectedIndex;
-    if (changed) actions.onSelect(next);
-    return { handled: true, render: changed };
-  }
-  if (event.type === "move") return { handled: true };
-  if (event.button !== "left") return undefined;
-  if (event.type === "press") {
-    actions.setPressedIndex(itemIndex);
-    const changed = itemIndex !== actions.selectedIndex;
-    if (changed) actions.onSelect(itemIndex);
-    return { handled: true, focus: true, render: changed };
-  }
-  if (event.type === "click") {
-    actions.setPressedIndex(undefined);
-    if (itemIndex !== actions.selectedIndex) actions.onSelect(itemIndex);
-    actions.onActivate();
-    return { handled: true };
-  }
-  return undefined;
-}
-
 function commonListComponent<ScreenId extends string, ActionId extends string>(
   options: MenuScreenComponentOptions<ScreenId, ActionId>,
   list: SelectList,
@@ -753,8 +684,7 @@ function commonListComponent<ScreenId extends string, ActionId extends string>(
   );
   let selectedIndex = initialIndex;
   let disposed = false;
-  let mousePressedIndex: number | undefined;
-  let mouseLayout: ListMouseLayout | undefined;
+  const mouse = createListMouseRouter(options.tui);
   const select = (index: number, wrap: boolean) => {
     if (items.length === 0) return;
     selectedIndex = wrap ? (index + items.length) % items.length : Math.max(0, Math.min(index, items.length - 1));
@@ -787,7 +717,7 @@ function commonListComponent<ScreenId extends string, ActionId extends string>(
         priorityTailRows: detailRows.length,
       });
       const visibleCount = Math.min(items.length, 10);
-      mouseLayout = {
+      mouse.setLayout({
         width: safeWidth,
         itemByFrameRow: itemRowsForFrame(
           frame,
@@ -795,16 +725,16 @@ function commonListComponent<ScreenId extends string, ActionId extends string>(
           listWindowStart(selectedIndex, items.length, visibleCount),
           visibleCount,
         ),
-      };
+      });
       return frame.lines;
     },
     invalidate() {
-      mouseLayout = undefined;
+      mouse.invalidate();
       list.invalidate();
     },
     handleInput(data) {
       if (disposed) return;
-      mousePressedIndex = undefined;
+      mouse.invalidate();
       if (matchesKey(data, Key.ctrl("c"))) {
         options.onEvent({ kind: "close" });
         return;
@@ -830,17 +760,14 @@ function commonListComponent<ScreenId extends string, ActionId extends string>(
     },
     handleMouse(event) {
       if (disposed) return undefined;
-      return routeListMouse(event, mouseLayout, {
+      return mouse.handleMouse(event, {
         selectedIndex,
         itemCount: items.length,
         onSelect: (index) => select(index, false),
         onActivate: () => {
           const itemId = items[selectedIndex]?.value;
           if (itemId) onActivate(itemId);
-        },
-        getPressedIndex: () => mousePressedIndex,
-        setPressedIndex: (index) => {
-          mousePressedIndex = index;
+          return { handled: true };
         },
       });
     },
@@ -848,8 +775,7 @@ function commonListComponent<ScreenId extends string, ActionId extends string>(
     dispose() {
       if (disposed) return;
       disposed = true;
-      mousePressedIndex = undefined;
-      mouseLayout = undefined;
+      mouse.invalidate();
       options.onDispose?.();
     },
   };

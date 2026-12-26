@@ -118,6 +118,8 @@ In fullscreen TUI, click **Sync** to collapse or expand the widget, or open and 
 
 ## ⚙️ Settings
 
+In a terminal with fewer than six rows, **Settings** shows the selected setting or, if nothing matches, the search field. If you resize the terminal while holding the mouse button, click again to change a setting.
+
 Run `/sync` → **Set up sync** to create the private user file at `<getAgentDir()>/pi-sync.json` (normally `~/.pi/agent/pi-sync.json`). Use **Settings** for routine changes. Pi Sync's settings lock does not cover external editors. Version 1, version 2, and non-empty unversioned settings require manual recovery rather than automatic migration.
 
 Existing setups keep their selected paths. Review [Agent-directory scope](./skills/configure-pi-sync/references/configuration.md#agent-directory-scope) before widening the selection.

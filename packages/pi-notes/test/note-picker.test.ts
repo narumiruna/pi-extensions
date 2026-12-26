@@ -11,6 +11,7 @@ import {
   TUI_KEYBINDINGS,
   TuiAltScreen,
   TuiMainScreen,
+  type TuiMouseEvent,
   visibleWidth,
 } from "@earendil-works/pi-tui";
 import { FullscreenTerminal } from "@narumitw/pi-tui-kit/testing";
@@ -66,12 +67,10 @@ function createPicker(
 ) {
   let result: unknown;
   let renders = 0;
+  const terminal = { rows: options.rows ?? 24, modifyOtherKeysActive: options.modifyOtherKeysActive };
   const picker = new NotePicker({
     tui: {
-      terminal: {
-        rows: options.rows ?? 24,
-        modifyOtherKeysActive: options.modifyOtherKeysActive,
-      },
+      terminal,
       requestRender: () => {
         renders += 1;
       },
@@ -88,7 +87,33 @@ function createPicker(
       result = value;
     },
   });
-  return { picker, result: () => result, renders: () => renders };
+  return { picker, terminal, result: () => result, renders: () => renders };
+}
+
+function renderPicker(picker: NotePicker, width = 100) {
+  const lines = picker.render(width);
+  function row(text: string) {
+    const index = lines.findIndex((line) => line.includes(text));
+    assert.notEqual(index, -1, `Missing row: ${text}`);
+    return index;
+  }
+  function mouse(type: TuiMouseEvent["type"], y: number, x = 3) {
+    return picker.handleMouse({
+      type,
+      button: type === "wheel" ? "none" : "left",
+      wheelDelta: type === "wheel" ? 1 : undefined,
+      x,
+      y,
+      screenX: x,
+      screenY: y,
+      width,
+      height: lines.length,
+      shift: false,
+      alt: false,
+      ctrl: false,
+    });
+  }
+  return { lines, row, mouse };
 }
 
 test("renders a width-safe note picker with effective open, delete, Back, and hard-close hints", () => {
@@ -250,23 +275,135 @@ test.each([
   assert.deepEqual(result(), { kind: "delete", notePath: "one.md", nextSelectedPath: "two.md", query: "" });
 });
 
-test("mouse selection and activation preserve the standard open-note behavior", () => {
-  const { picker, result } = createPicker([note("one.md"), note("two.md"), note("three.md")]);
-  const width = 100;
-  const frame = picker.render(width);
-  const y = frame.findIndex((line) => line.includes("two.md"));
-  assert.notEqual(y, -1);
-
-  assert.deepEqual(
-    picker.handleMouse({ type: "press", x: 3, y, width, height: frame.length, button: "left" } as never),
-    { handled: true, focus: true, render: true },
-  );
-  assert.deepEqual(
-    picker.handleMouse({ type: "click", x: 3, y, width, height: frame.length, button: "left" } as never),
-    { handled: true },
-  );
+test.each([24, 9])("selects a visible note without search at %i rows", (rows) => {
+  const { picker, result } = createPicker([note("one.md"), note("two.md"), note("three.md")], { rows });
+  const { row, mouse } = renderPicker(picker);
+  const y = row("two.md");
+  assert.deepEqual(mouse("press", y), { handled: true, focus: true, render: true });
+  mouse("release", y);
+  assert.deepEqual(mouse("click", y), { handled: true });
   assert.deepEqual(result(), { kind: "open", notePath: "two.md", query: "" });
 });
+
+test("compact selection redraws keep the pressed note under the pointer", () => {
+  const { picker, result } = createPicker(
+    ["a.md", "b.md", "c.md", "d.md"].map((path) => note(path)),
+    { rows: 10 },
+  );
+  const frame = renderPicker(picker);
+  const row = frame.row("c.md");
+  assert.doesNotMatch(frame.lines.join("\n"), /d\.md/u);
+  frame.mouse("press", row);
+  const selected = renderPicker(picker);
+  assert.match(selected.lines[row], /→ c\.md/u);
+  selected.mouse("release", row);
+  renderPicker(picker).mouse("click", row);
+  assert.deepEqual(result(), { kind: "open", notePath: "c.md", query: "" });
+});
+
+test("a standalone click opens the visible note in a one-row frame", () => {
+  const { picker, result } = createPicker([note("one.md"), note("two.md")], { rows: 4 });
+  picker.handleInput("\u001b[B");
+  const { lines, mouse } = renderPicker(picker);
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /two.md/u);
+  mouse("click", 0);
+  assert.deepEqual(result(), { kind: "open", notePath: "two.md", query: "" });
+});
+
+test("compact scrolling opens the raw path behind identical truncated labels", () => {
+  const notes = Array.from({ length: 15 }, (_, index) => ({
+    ...note(`raw-\u202e${index}.md`),
+    displayPath: `${"界".repeat(50)}-${index}.md`,
+  }));
+  const { picker, result } = createPicker(notes, { rows: 12 });
+  picker.handleInput("\u001b[6~");
+  const page = renderPicker(picker);
+  assert.deepEqual(page.mouse("wheel", page.row("→")), { handled: true, render: true });
+  const { lines, row, mouse } = renderPicker(picker);
+  const y = row("→") - 1;
+  assert.match(lines[y], /界.*…/u);
+  assert.equal(lines[y], lines[y - 1]);
+  mouse("press", y);
+  picker.render(100);
+  mouse("release", y);
+  mouse("click", y);
+  assert.deepEqual(result(), { kind: "open", notePath: notes[3].relativePath, query: "" });
+});
+
+test.each([24, 10, 4])("routes only the visible search input and keeps keyboard navigation at %i rows", (rows) => {
+  const notes = Array.from({ length: 9 }, (_, index) => note(`abcXef-${index}.md`));
+  const { picker, result } = createPicker(notes, { rows, query: "abcdef" });
+  picker.focused = true;
+  const { lines, row, mouse } = renderPicker(picker);
+  const y = row("Search:");
+  assert.ok(lines[y].includes(CURSOR_MARKER));
+  if (rows > 4) assert.match(lines.join("\n"), /No matching notes/u);
+  for (const index of lines.keys()) {
+    assert.equal(mouse("press", index), undefined);
+    assert.equal(mouse("click", index), undefined);
+  }
+  assert.deepEqual(mouse("press", y, 14), { handled: true, focus: true });
+  picker.handleInput("\u007f");
+  picker.handleInput("X");
+  picker.handleInput("\u001b[B");
+  assert.ok(picker.render(100).join("\n").includes(CURSOR_MARKER));
+  picker.handleInput("\r");
+  assert.deepEqual(result(), { kind: "open", notePath: "abcXef-1.md", query: "abcXef" });
+});
+
+const searchableNotes = Array.from({ length: 9 }, (_, index) => note(`note-${index}.md`));
+
+test("zero width, prefix-only rows and out-of-bounds cells are not mouse targets", () => {
+  const { picker, result } = createPicker(searchableNotes);
+  const frame = renderPicker(picker);
+  const y = frame.row("note-0.md");
+  assert.equal(frame.mouse("click", y, 100), undefined);
+  assert.equal(frame.mouse("click", y, -1), undefined);
+  assert.deepEqual(picker.render(0), []);
+  assert.equal(frame.mouse("click", y), undefined);
+  const prefix = renderPicker(picker, 2);
+  assert.equal(prefix.mouse("click", prefix.row("→"), 0), undefined);
+  const narrow = renderPicker(picker, 10);
+  assert.equal(narrow.mouse("press", narrow.row("Search:"), 9), undefined);
+  picker.handleInput("\r");
+  assert.deepEqual(result(), { kind: "open", notePath: "note-0.md", query: "" });
+});
+
+for (const rerender of [false, true]) {
+  test.each([
+    { rows: 12, target: "note-2.md", replacement: "note-0.md" },
+    { rows: 12, target: "(1/9)", replacement: "note-1.md" },
+    { rows: 24, target: "Search:", replacement: "note-0.md" },
+  ])(`resize after pressing $target (rerender: ${rerender})`, ({ rows, target, replacement }) => {
+    const { picker, terminal, result } = createPicker(searchableNotes, { rows });
+    const frame = renderPicker(picker);
+    const y = frame.row(target);
+    frame.mouse("press", y, 12);
+    terminal.rows = rows === 12 ? 24 : 12;
+    const current = rerender ? renderPicker(picker) : frame;
+    if (rerender) assert.ok(current.lines[y].includes(replacement));
+    current.mouse("release", y, 12);
+    current.mouse("click", y, 12);
+    const shouldOpen = target === "note-2.md" && !rerender;
+    assert.deepEqual(result(), shouldOpen ? { kind: "open", notePath: target, query: "" } : undefined);
+  });
+
+  test(`a fragmented paste cannot redirect a pending click (rerender: ${rerender})`, () => {
+    const { picker, result } = createPicker(searchableNotes);
+    const { row, mouse } = renderPicker(picker);
+    const y = row("note-0.md");
+    mouse("press", y);
+    picker.handleInput("\u001b[200~note-");
+    picker.handleInput("7\u001b[201~");
+    if (rerender) assert.match(picker.render(100)[y], /note-7.md/u);
+    mouse("release", y);
+    mouse("click", y);
+    assert.equal(result(), undefined);
+    picker.handleInput("\r");
+    assert.deepEqual(result(), { kind: "open", notePath: "note-7.md", query: "note-7" });
+  });
+}
 
 test("every split paste-marker boundary keeps controls out of delete and hard-close shortcuts", () => {
   const notes = Array.from({ length: 9 }, (_, index) => note(`note-${index}.md`));
@@ -296,14 +433,8 @@ test("sanitizes pasted search text before Input advances the cursor", () => {
   const notes = Array.from({ length: 9 }, (_, index) => note(`abcdXYZef-${index}.md`));
   const { picker, result } = createPicker(notes, { query: "abcdef" });
   picker.focused = true;
-  const width = 100;
-  const frame = picker.render(width);
-  const searchRow = frame.findIndex((line) => line.includes("Search:"));
-  assert.notEqual(searchRow, -1);
-  assert.deepEqual(
-    picker.handleMouse({ type: "press", x: 14, y: searchRow, width, height: frame.length, button: "left" } as never),
-    { handled: true, focus: true },
-  );
+  const { row, mouse } = renderPicker(picker);
+  assert.deepEqual(mouse("press", row("Search:"), 14), { handled: true, focus: true });
 
   picker.handleInput("\u001b[200~\u001b[31mXY\u001b[0m\u001b[201~");
   picker.handleInput("Z");
@@ -349,14 +480,8 @@ test.each([
     modifyOtherKeysActive: modifyOtherKeys,
   });
   picker.focused = true;
-  const width = 100;
-  const frame = picker.render(width);
-  const searchRow = frame.findIndex((line) => line.includes("Search:"));
-  assert.notEqual(searchRow, -1);
-  assert.deepEqual(
-    picker.handleMouse({ type: "press", x: 14, y: searchRow, width, height: frame.length, button: "left" } as never),
-    { handled: true, focus: true },
-  );
+  const { row, mouse } = renderPicker(picker);
+  assert.deepEqual(mouse("press", row("Search:"), 14), { handled: true, focus: true });
 
   picker.handleInput(data);
   picker.handleInput("Z");

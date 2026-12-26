@@ -42,7 +42,7 @@ Run Pi in TUI mode, then open the manager:
 ```
 
 - Choose **Create a note…** to start blank or from a template. Describe the note's purpose so the assistant can give it a meaningful filename.
-- In **Open a note…**, use the `app.session.delete` binding to review a note before deleting it.
+- In **Open a note…**, click a visible note or select it with the arrow keys and press Enter. In a short terminal, you can still use the keyboard when only the search field fits. Use the `app.session.delete` binding to review a note before deleting it.
 - Choose **Paste a note path…** to insert a note's absolute path into your parent draft. Avoid terminal or display-direction controls in paths because Pi cannot paste them safely.
 
 ## Templates

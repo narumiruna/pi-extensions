@@ -1368,6 +1368,108 @@ test("mouse routes stable action and choice rows while hover and disabled rows s
   assert.match(plainRender(disabled.component, 80).join("\n"), /Unavailable here/u);
 });
 
+for (const screen of [
+  actionScreen,
+  { ...choiceScreen, enableSearch: true },
+  settingsScreen,
+  { ...multiSelectScreen, enableSearch: true },
+  { kind: "browse", title: "Browse", items: [{ id: "a", label: "Alpha", details: ["Body"] }] },
+] satisfies MenuScreen<ScreenId, ActionId>[]) {
+  test(`${screen.kind} ignores a press on a passive row after it becomes a list item`, async () => {
+    const changes: string[] = [];
+    const record = async ({ itemId }: { itemId: string }) => {
+      changes.push(itemId);
+      return false;
+    };
+    const { component, terminal, events } = componentHarness(screen, {
+      plainTheme: true,
+      onSettingChange: record,
+      onMultiSelectChange: record,
+    });
+    const frame = plainRender(component, 80);
+    assert.match(frame[0], /^─/u);
+    dispatchMouse(component, frame, { type: "press", row: 0 });
+    terminal.rows = 4;
+    const compact = plainRender(component, 80);
+    assert.match(compact[0], /^[→›]/u);
+    dispatchMouse(component, compact, { type: "release", row: 0 });
+    assert.equal(dispatchMouse(component, compact, { type: "click", row: 0 }), undefined);
+    await component.waitForPending();
+    assert.deepEqual(events, []);
+    assert.deepEqual(changes, []);
+    assert.ok(dispatchMouse(component, compact, { type: "click", row: 0 })?.handled);
+    await component.waitForPending();
+    component.dispose?.();
+  });
+}
+
+for (const interrupt of ["filter", "invalidate", "zero width", "wheel", "height", "width"] as const) {
+  test(`settings cancels pending clicks on ${interrupt} and accepts the next click`, async () => {
+    const changes: string[] = [];
+    const { component, terminal } = componentHarness(settingsScreen, {
+      plainTheme: true,
+      rows: 4,
+      keybindings: inputFriendlyKeybindings,
+      onSettingChange: async ({ itemId }) => {
+        changes.push(itemId);
+        return false;
+      },
+    });
+    const frame = plainRender(component, 80);
+    assert.match(frame[0], /Automatic start/u);
+    dispatchMouse(component, frame, { type: "press", row: 0 });
+    if (interrupt === "filter") component.handleInput("Manual");
+    if (interrupt === "invalidate") component.invalidate();
+    if (interrupt === "zero width") assert.deepEqual(component.render(0), []);
+    if (interrupt === "wheel") dispatchMouse(component, frame, { type: "wheel", row: 0, wheelDelta: 1 });
+    if (interrupt === "height") terminal.rows = 5;
+    const width = interrupt === "width" ? 48 : 80;
+    // The host can send release and click before it redraws the screen.
+    const current =
+      interrupt === "width" || interrupt === "wheel" || interrupt === "invalidate"
+        ? plainRender(component, width)
+        : frame;
+    dispatchMouse(component, current, { type: "release", row: 0 }, width);
+    dispatchMouse(component, current, { type: "click", row: 0 }, width);
+    await component.waitForPending();
+    assert.deepEqual(changes, []);
+    const fresh = plainRender(component, width);
+    dispatchMouse(component, fresh, { type: "click", row: 0 }, width);
+    await component.waitForPending();
+    assert.deepEqual(changes, [interrupt === "filter" || interrupt === "wheel" ? "manual" : "automatic"]);
+    component.dispose?.();
+  });
+}
+
+for (const origin of ["list", "detail"] as const) {
+  test(`browse consumes a ${origin} press across keyboard view changes before a standalone click`, () => {
+    const { component } = componentHarness(
+      { kind: "browse", title: "Browse", items: [{ id: "a", label: "Alpha", details: ["Detail body"] }] },
+      { plainTheme: true, keybindings: inputFriendlyKeybindings },
+    );
+    const list = plainRender(component, 80);
+    const row = list.findIndex((line) => line.includes("› Alpha"));
+    assert.ok(row >= 0);
+    if (origin === "list") dispatchMouse(component, list, { type: "press", row });
+    component.handleInput("\r");
+    const detail = plainRender(component, 80);
+    assert.match(detail.join("\n"), /Detail body/u);
+    if (origin === "detail") {
+      dispatchMouse(component, detail, { type: "press", row });
+      component.handleInput("\u001b");
+    }
+    const current = plainRender(component, 80);
+    dispatchMouse(component, current, { type: "release", row });
+    dispatchMouse(component, current, { type: "click", row });
+    if (origin === "list") component.handleInput("\u001b");
+    const restored = plainRender(component, 80);
+    assert.deepEqual(restored, list);
+    dispatchMouse(component, restored, { type: "click", row });
+    assert.match(plainRender(component, 80).join("\n"), /Detail body/u);
+    component.dispose?.();
+  });
+}
+
 test("mouse wheels list selection and rejected settings clicks restore committed state", async () => {
   const actions = componentHarness(actionScreen, { plainTheme: true, selectedItemId: "run" });
   let frame = plainRender(actions.component, 80);
@@ -1467,7 +1569,7 @@ function plainRender(component: MenuScreenComponent, width: number) {
 function dispatchMouse(
   component: MenuScreenComponent,
   frame: readonly string[],
-  options: { type: "move" | "press" | "click" | "wheel"; row: number; wheelDelta?: number },
+  options: { type: "move" | "press" | "release" | "click" | "wheel"; row: number; wheelDelta?: number },
   width = 80,
 ) {
   return component.handleMouse?.({
@@ -1513,10 +1615,11 @@ function componentHarness(
   const transitions: MenuTransition<ScreenId>[] = [];
   const selectionChanges: string[] = [];
   const themePrefix = options.themePrefix ?? (() => "accent");
+  const terminal = { rows: options.rows ?? 24 };
   const component = createMenuScreenComponent({
     screen,
     selectedItemId: options.selectedItemId,
-    tui: { terminal: { rows: options.rows ?? 24 }, requestRender() {} },
+    tui: { terminal, requestRender() {} },
     theme: {
       fg(color: string, text: string) {
         if (options.plainTheme) return text;
@@ -1533,5 +1636,5 @@ function componentHarness(
     onMultiSelectChange: options.onMultiSelectChange,
     onTransition: (transition) => transitions.push(transition),
   });
-  return { component, events, transitions, selectionChanges };
+  return { component, terminal, events, transitions, selectionChanges };
 }

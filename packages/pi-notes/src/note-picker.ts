@@ -20,7 +20,7 @@ import {
   canonicalizeConfiguredKey,
   formatInteractionHints,
   HorizontalRule,
-  renderBoundedFrame,
+  renderBoundedFrameLayout,
   sanitizeTerminalText,
 } from "@narumitw/pi-tui-kit";
 import type { MarkdownEntry } from "./storage.js";
@@ -30,6 +30,7 @@ const BRACKETED_PASTE_END = "\u001b[201~";
 const INPUT_PREFIX_TIMEOUT_MS = 10;
 const MAX_SEARCH_QUERY_LENGTH = 256;
 const MAX_VISIBLE_NOTES = 12;
+const INPUT_PROMPT_WIDTH = 2;
 
 type KeyboardProtocolTerminal = TUI["terminal"] & {
   readonly modifyOtherKeysActive?: boolean;
@@ -117,6 +118,8 @@ interface NotePickerOptions {
 
 interface MouseLayout {
   width: number;
+  maxRows: number;
+  focusedRow?: number;
   inputFrameRow?: number;
   noteByFrameRow: ReadonlyMap<number, number>;
 }
@@ -132,7 +135,7 @@ export class NotePicker implements Component, Focusable {
   private pasteStartBuffer = "";
   private pasteBuffer: string | undefined;
   private pasteStartTimer: ReturnType<typeof setTimeout> | undefined;
-  private mousePressedIndex: number | undefined;
+  private mousePressedPath: string | null | undefined;
   private mouseLayout: MouseLayout | undefined;
   private disposed = false;
   private completed = false;
@@ -158,7 +161,11 @@ export class NotePicker implements Component, Focusable {
   }
 
   render(width: number): string[] {
-    const safeWidth = Math.max(1, Math.floor(width));
+    const safeWidth = Math.floor(width);
+    if (!Number.isFinite(safeWidth) || safeWidth < 1) {
+      this.mouseLayout = undefined;
+      return [];
+    }
     const viewportSize = this.viewportSize();
     this.keepSelectionVisible(viewportSize);
     const visible = this.filteredNotes.slice(this.scrollOffset, this.scrollOffset + viewportSize);
@@ -206,7 +213,13 @@ export class NotePicker implements Component, Focusable {
       ...(selectedContentIndex === undefined ? [] : [selectedContentIndex]),
     ];
     const maxRows = Math.max(1, Math.floor(this.options.tui.terminal.rows) - 3);
-    const frame = renderBoundedFrame({
+    const focusedRow =
+      this.mousePressedPath === this.selectedPath &&
+      this.mouseLayout?.width === safeWidth &&
+      this.mouseLayout.maxRows === maxRows
+        ? this.mouseLayout.focusedRow
+        : selectedContentIndex;
+    const { lines, contentRows } = renderBoundedFrameLayout({
       width: safeWidth,
       maxRows,
       rule,
@@ -216,20 +229,18 @@ export class NotePicker implements Component, Focusable {
       hints: hintRows,
       compactHint: truncateToWidth(this.options.theme.fg("dim", hint), safeWidth, ""),
       priorityRows: priorities,
-      focusedRow: selectedContentIndex,
+      focusedRow,
     });
-    const fullFrameRows = context.length + content.length + hintRows.length + 4;
-    if (fullFrameRows <= maxRows) {
-      const contentFrameStart = context.length + 3;
-      this.mouseLayout = {
-        width: safeWidth,
-        ...(this.searchEnabled ? { inputFrameRow: contentFrameStart } : {}),
-        noteByFrameRow: new Map(
-          visible.map((_, index) => [contentFrameStart + listStart + index, this.scrollOffset + index]),
-        ),
-      };
-    } else this.mouseLayout = undefined;
-    return frame;
+    const noteByFrameRow = new Map<number, number>();
+    const hasLabelSpace = safeWidth > visibleWidth("→ ");
+    let inputFrameRow: number | undefined;
+    for (const { contentIndex, frameIndex } of contentRows) {
+      if (this.searchEnabled && contentIndex === 0) inputFrameRow = frameIndex;
+      const index = contentIndex - listStart;
+      if (hasLabelSpace && visible[index]) noteByFrameRow.set(frameIndex, this.scrollOffset + index);
+    }
+    this.mouseLayout = { width: safeWidth, maxRows, focusedRow, inputFrameRow, noteByFrameRow };
+    return lines;
   }
 
   handleInput(data: string): void {
@@ -238,13 +249,19 @@ export class NotePicker implements Component, Focusable {
   }
 
   handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
-    if (this.disposed || this.completed || !this.mouseLayout || event.width !== this.mouseLayout.width) {
+    if (this.disposed || this.completed) return undefined;
+    const pressedPath = this.mousePressedPath;
+    if (event.button === "left") {
+      if (event.type === "press") this.mousePressedPath = null;
+      if (event.type === "click") this.mousePressedPath = undefined;
+    }
+    if (!this.mouseLayout || event.width !== this.mouseLayout.width || event.x < 0 || event.x >= event.width) {
       return undefined;
     }
     if (event.y === this.mouseLayout.inputFrameRow) {
       const labelWidth = visibleWidth("Search: ");
-      const inputWidth = Math.max(1, event.width - labelWidth);
-      if (event.x < labelWidth || event.x >= labelWidth + inputWidth) return undefined;
+      const inputWidth = event.width - labelWidth;
+      if (event.x < labelWidth || inputWidth <= INPUT_PROMPT_WIDTH) return undefined;
       return this.searchInput.handleMouse({
         ...event,
         x: event.x - labelWidth,
@@ -253,10 +270,10 @@ export class NotePicker implements Component, Focusable {
         height: 1,
       });
     }
-    const mappedIndex = this.mouseLayout.noteByFrameRow.get(event.y);
-    if (mappedIndex === undefined) return undefined;
-    const noteIndex = event.type === "click" ? (this.mousePressedIndex ?? mappedIndex) : mappedIndex;
-    if (noteIndex < 0 || noteIndex >= this.filteredNotes.length) return undefined;
+    const noteIndex = this.mouseLayout.noteByFrameRow.get(event.y);
+    if (noteIndex === undefined) return undefined;
+    const note = this.filteredNotes[noteIndex];
+    if (!note) return undefined;
     if (event.type === "wheel" && event.wheelDelta) {
       const next = Math.max(
         0,
@@ -269,13 +286,13 @@ export class NotePicker implements Component, Focusable {
     if (event.type === "move") return { handled: true };
     if (event.button !== "left") return undefined;
     if (event.type === "press") {
-      this.mousePressedIndex = noteIndex;
+      this.mousePressedPath = note.relativePath;
       const changed = this.selectedIndex() !== noteIndex;
       if (changed) this.selectAt(noteIndex);
       return { handled: true, focus: true, render: changed };
     }
     if (event.type === "click") {
-      this.mousePressedIndex = undefined;
+      if (pressedPath !== undefined && pressedPath !== note.relativePath) return undefined;
       if (this.selectedIndex() !== noteIndex) this.selectAt(noteIndex);
       this.openSelected();
       return { handled: true };
@@ -293,7 +310,7 @@ export class NotePicker implements Component, Focusable {
     this.clearPasteStartTimer();
     this.pasteStartBuffer = "";
     this.pasteBuffer = undefined;
-    this.mousePressedIndex = undefined;
+    this.mousePressedPath = undefined;
     this.mouseLayout = undefined;
     this.isFocused = false;
     this.searchInput.focused = false;
@@ -359,6 +376,7 @@ export class NotePicker implements Component, Focusable {
     const safeQuery = sanitizeTerminalText(this.searchInput.getValue());
     if (safeQuery !== this.searchInput.getValue()) this.searchInput.setValue(safeQuery);
     if (safeQuery === previousQuery) return;
+    this.mouseLayout = undefined;
     const previousSelection = this.selectedPath;
     this.filteredNotes = this.filterNotes();
     const restored = this.filteredNotes.find(({ relativePath }) => relativePath === this.restoreSelectedPath);
@@ -432,7 +450,6 @@ export class NotePicker implements Component, Focusable {
 
   private handleNonPasteInput(data: string): void {
     if (this.disposed || this.completed) return;
-    this.mousePressedIndex = undefined;
     this.mouseLayout = undefined;
     if (matchesKey(data, Key.ctrl("c"))) {
       this.finish({ kind: "close", ...this.pickerState() });
@@ -570,7 +587,7 @@ function decodeModifyOtherKeysPrintable(data: string): string | undefined {
 
 function initializeSearchInput(input: Input, value: string): void {
   input.setValue(value);
-  const x = visibleWidth(value) + 2;
+  const x = visibleWidth(value) + INPUT_PROMPT_WIDTH;
   input.handleMouse({
     type: "press",
     button: "left",

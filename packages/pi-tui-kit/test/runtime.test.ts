@@ -3,6 +3,7 @@ import { type ExtensionContext, initTheme } from "@earendil-works/pi-coding-agen
 import { test } from "vitest";
 import { createCustomSelectorHarness, createMockContext, driveCustomSelector } from "../../../test/support.js";
 import { defineMenu, type MenuDefinition, type MenuScreen, type RunMenuResult, runMenu } from "../src/index.js";
+import { createTuiHarness } from "../src/testing/index.js";
 
 initTheme("dark", false);
 
@@ -57,6 +58,51 @@ function runtimeMenu(
     },
   });
 }
+
+test("a search press cannot save a setting that replaces it after a resize", async () => {
+  const tui = createTuiHarness({ width: 80, rows: 6 });
+  const context = createMockContext({ mode: "tui", custom: tui.custom });
+  const saves: string[] = [];
+  const menu = defineMenu<undefined, "settings", "save">({
+    start: "settings",
+    screens: {
+      settings: () => ({
+        kind: "settings",
+        title: "Settings",
+        items: [{ id: "a", label: "Alpha", currentValue: "Off", values: ["Off", "On"], action: "save" }],
+      }),
+    },
+    actions: {
+      save: async ({ itemId, value }) => {
+        saves.push(`${itemId}=${value}`);
+        return { kind: "close" };
+      },
+    },
+  });
+  const running = runMenu(context.ctx, menu, { getState: () => undefined });
+  try {
+    await tui.waitForOpen();
+    const mouse = (type: "press" | "release" | "click") => tui.mouse({ type, x: 2, y: 0 });
+    assert.match(tui.render()[0], /^>/u);
+    mouse("press");
+    assert.ok(tui.focused);
+    assert.match(tui.resize({ rows: 4 })[0], /^→ Alpha/u);
+    mouse("release");
+    mouse("click");
+    await tui.waitForPending();
+    assert.deepEqual(saves, []);
+
+    mouse("press");
+    mouse("release");
+    mouse("click");
+    await tui.waitForPending();
+    assert.deepEqual(saves, ["a=On"]);
+    assert.deepEqual(await running, { kind: "closed", reason: "close" });
+  } finally {
+    tui.dispose();
+    await running;
+  }
+});
 
 function terminalDetailMenu(hint: "back" | "close") {
   return defineMenu<undefined, "main", "unused">({

@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { initTheme } from "@earendil-works/pi-coding-agent";
-import { visibleWidth } from "@earendil-works/pi-tui";
+import { type Component, stripTerminalSequences, type TuiMouseEvent, visibleWidth } from "@earendil-works/pi-tui";
 import { createTuiHarness } from "@narumitw/pi-tui-kit/testing";
 import { test } from "vitest";
 import { createCustomSelectorHarness, createMockContext } from "../../../test/support.js";
 import { loadConfig } from "../src/engine/settings/config.js";
-import { localConfigPath } from "../src/engine/settings/config-file.js";
+import { localConfigPath, withConfigFilePublicationForTest } from "../src/engine/settings/config-file.js";
 import { showSyncManager } from "../src/ui/manager-ui.js";
 import { boundedSettingsUI } from "../src/ui/settings-frame.js";
 import { showSyncSettings } from "../src/ui/settings-ui.js";
@@ -18,7 +18,7 @@ for (const asynchronous of [false, true]) {
   test(`settings frame guards zero width, compact mouse mapping and ${asynchronous ? "async" : "sync"} factories`, async () => {
     const tui = createTuiHarness({ width: 48, rows: 4 });
     const context = createMockContext({ mode: "tui", custom: tui.custom });
-    const mouseRows: number[] = [];
+    const mouseRows: [TuiMouseEvent["type"], number][] = [];
     let matches = true;
     const component = {
       render: (_width: number) => [
@@ -29,9 +29,9 @@ for (const asynchronous of [false, true]) {
         "rule",
       ],
       invalidate() {},
-      handleMouse(event: import("@earendil-works/pi-tui").TuiMouseEvent) {
-        mouseRows.push(event.y);
-        return { handled: true };
+      handleMouse(event: TuiMouseEvent) {
+        mouseRows.push([event.type, event.y]);
+        return { handled: event.y === 3 };
       },
     };
     const running = boundedSettingsUI(context.ctx).custom((_tui, _theme, _keys, done) => {
@@ -45,19 +45,233 @@ for (const asynchronous of [false, true]) {
       assert.deepEqual(component.render(0), []);
       assert.deepEqual(tui.render(), ["→ Active setting"]);
       tui.mouse({ type: "click", x: 1, y: 0 });
-      assert.deepEqual(mouseRows, [3]);
+      assert.deepEqual(mouseRows.splice(0), [
+        ["press", 3],
+        ["click", 3],
+      ]);
       matches = false;
       assert.deepEqual(tui.render(), ["> search"]);
       matches = true;
       tui.resize({ width: 48, rows: 24 });
+      tui.mouse({ type: "press", x: 1, y: 0 });
       tui.mouse({ type: "click", x: 1, y: 3 });
-      assert.deepEqual(mouseRows, [3, 3]);
+      assert.deepEqual(mouseRows.splice(0), [["press", 0]]);
+      tui.mouse({ type: "click", x: 1, y: 3 });
+      assert.deepEqual(mouseRows, [
+        ["press", 3],
+        ["click", 3],
+      ]);
       tui.press("ctrl+c");
       await running;
     } finally {
       tui.dispose();
     }
   });
+}
+
+for (const rows of [4, 5, 6, 7, 8, 40]) {
+  test(`Settings keeps search editable without matches and routes the scrolled selection at ${rows} rows`, async () =>
+    withTempHome(async (root) => {
+      mkdirSync(root, { recursive: true });
+      const before = JSON.stringify(v3S3Settings());
+      writeFileSync(localConfigPath(), before);
+      const tui = createTuiHarness({ width: 48, rows });
+      const context = createMockContext({ mode: "tui", custom: tui.custom });
+      const owner = new AbortController();
+      const running = showSyncSettings(context.ctx, async () => assert.fail("Unexpected route"), owner.signal);
+      try {
+        await tui.waitForOpen();
+        assert.ok(tui.isFocusable);
+        const empty = tui.send("\u001b[200~界x\u001b[201~");
+        const search = empty.findIndex((line) => line.includes("> 界x"));
+        assert.ok(search >= 0, empty.join("\n"));
+        tui.mouse({ type: "press", x: 4, y: search });
+        assert.ok(tui.focused);
+        tui.mouse({ type: "release", x: 4, y: search });
+        tui.mouse({ type: "click", x: 4, y: search });
+        assert.match(stripTerminalSequences(tui.send("z").join("\n")), /> 界zx/u);
+        tui.press("tui.select.confirm");
+        await tui.waitForPending();
+        assert.equal(context.notifications.length, 0);
+
+        tui.mouse({ type: "press", x: 9, y: search });
+        tui.send("\u0015");
+        tui.mouse({ type: "release", x: 9, y: search });
+        tui.mouse({ type: "click", x: 9, y: search });
+        await tui.waitForPending();
+        assert.equal(tui.openCount, 1);
+        assert.equal(context.notifications.length, 0);
+        const last = tui.press("tui.select.pageDown");
+        const y = last.findIndex((line) => line.includes("→ Debug mode"));
+        assert.ok(y >= 0, last.join("\n"));
+        tui.mouse({ type: "press", x: 3, y });
+        const scrolled = tui.mouse({ type: "wheel", x: 3, y, wheelDelta: -1 });
+        assert.match(scrolled.join("\n"), /→ Show sync status/u);
+        tui.mouse({ type: "release", x: 3, y });
+        tui.mouse({ type: "click", x: 3, y });
+        await tui.waitForPending();
+        assert.equal(context.notifications.length, 0);
+        const selected = tui.press("tui.select.down");
+        const target = selected.findIndex((line) => line.includes("→ Debug mode"));
+        assert.ok(target >= 0, selected.join("\n"));
+        const toggle = async () => {
+          tui.mouse({ type: "press", x: 3, y: target });
+          tui.mouse({ type: "release", x: 3, y: target });
+          const optimistic = tui.mouse({ type: "click", x: 3, y: target });
+          assert.match(optimistic.join("\n"), /→ Debug mode\s+On/u);
+          await tui.waitForPending();
+          await tui.waitForOpen();
+        };
+        await withConfigFilePublicationForTest(async () => {
+          throw new Error("publication failed");
+        }, toggle);
+        assert.match(context.notifications.at(-1)?.message ?? "", /save failed: publication failed/u);
+        assert.match(tui.render().join("\n"), /→ Debug mode\s+Off/u);
+        assert.equal(readFileSync(localConfigPath(), "utf8"), before);
+        await toggle();
+        assert.equal(tui.openCount, 2);
+        assert.match(tui.render().join("\n"), /→ Debug mode\s+On/u);
+        const saved = await loadConfig();
+        assert.equal(saved.debug, true);
+        assert.equal(saved.showStatus, true);
+        tui.press("tui.select.cancel");
+        assert.equal(await running, "back");
+      } finally {
+        owner.abort();
+        tui.dispose();
+        await running;
+      }
+    }));
+}
+
+test("Settings cancels a press when a boundary wheel leaves a different setting under the pointer", async () =>
+  withTempHome(async (root) => {
+    mkdirSync(root, { recursive: true });
+    const before = JSON.stringify(v3S3Settings());
+    writeFileSync(localConfigPath(), before);
+    const tui = createTuiHarness({ width: 52, rows: 18 });
+    const context = createMockContext({ mode: "tui", custom: tui.custom });
+    const owner = new AbortController();
+    const running = showSyncSettings(context.ctx, async () => assert.fail("Unexpected route"), owner.signal);
+    try {
+      await tui.waitForOpen();
+      tui.press("tui.select.pageDown");
+      const frame = tui.press("tui.select.up");
+      assert.match(frame.join("\n"), /→ Show sync status/u);
+      const y = frame.findIndex((line) => line.includes("Debug mode"));
+      assert.ok(y >= 0);
+      const moved = tui.mouse({ type: "press", x: 3, y });
+      assert.match(moved[y], /Show sync status/u);
+      assert.match(moved.join("\n"), /→ Debug mode/u);
+      tui.mouse({ type: "wheel", x: 3, y, wheelDelta: 1 });
+      tui.mouse({ type: "release", x: 3, y });
+      tui.mouse({ type: "click", x: 3, y });
+      await tui.waitForPending();
+      assert.equal(readFileSync(localConfigPath(), "utf8"), before);
+      assert.equal(tui.openCount, 1);
+      assert.deepEqual(context.notifications, []);
+    } finally {
+      owner.abort();
+      tui.dispose();
+      await running;
+    }
+  }));
+
+for (const redraw of [false, true]) {
+  test(`Settings cancels resized presses ${redraw ? "after redraw" : "before redraw"} and ignores hidden rows`, async () =>
+    withTempHome(async (root) => {
+      mkdirSync(root, { recursive: true });
+      const before = JSON.stringify(v3S3Settings());
+      writeFileSync(localConfigPath(), before);
+      const tui = createTuiHarness({ width: 48 });
+      let screen!: Component;
+      let rows = 40;
+      // The harness normally renders on every resize and mouse event, and rejects width zero.
+      const custom: typeof tui.custom = (factory, options) =>
+        tui.custom(async (host, ...args) => {
+          Object.defineProperty(host.terminal, "rows", { get: () => rows });
+          screen = await factory(host, ...args);
+          return screen;
+        }, options);
+      const context = createMockContext({ mode: "tui", custom });
+      const owner = new AbortController();
+      const running = showSyncSettings(context.ctx, async () => assert.fail("Unexpected route"), owner.signal);
+      try {
+        await tui.waitForOpen();
+        tui.press("tui.select.pageDown");
+        const mouse = (type: TuiMouseEvent["type"], y: number, width = 48) =>
+          screen.handleMouse?.({
+            type,
+            button: type === "wheel" ? "none" : "left",
+            wheelDelta: type === "wheel" ? -1 : undefined,
+            x: 3,
+            y,
+            screenX: 3,
+            screenY: y,
+            width,
+            height: 1,
+            shift: false,
+            alt: false,
+            ctrl: false,
+          });
+        const debug = tui.render().findIndex((line) => line.includes("→ Debug mode"));
+        assert.ok(debug >= 0);
+        assert.ok(mouse("wheel", debug)?.handled);
+        assert.ok(mouse("wheel", debug)?.handled);
+        assert.match(tui.render().join("\n"), /→ Skip secret scan/u);
+        tui.press("tui.select.pageDown");
+        for (const [height, origin] of [
+          [40, /^─/u],
+          [6, /^>/u],
+        ] as const) {
+          rows = height;
+          assert.match(tui.render()[0] ?? "", origin);
+          mouse("press", 0);
+          rows = 4;
+          if (redraw) assert.match(tui.render()[0] ?? "", /→ Debug mode/u);
+          mouse("release", 0);
+          mouse("click", 0);
+          await tui.waitForPending();
+          assert.deepEqual(context.notifications, []);
+        }
+        rows = 40;
+        const y = tui.render().findIndex((line) => line.includes("→ Debug mode"));
+        assert.ok(y >= 0);
+        mouse("press", y);
+        if (redraw) assert.match(screen.render(32)[y] ?? "", /Show sync/u);
+        mouse("release", y, 32);
+        mouse("click", y, 32);
+        await tui.waitForPending();
+        assert.deepEqual(context.notifications, []);
+
+        rows = 4;
+        assert.match(tui.render()[0] ?? "", /→ Debug mode/u);
+        mouse("click", 1);
+        assert.deepEqual(screen.render(0), []);
+        mouse("click", 0, 0);
+        mouse("click", 0);
+        await tui.waitForPending();
+        assert.deepEqual(context.notifications, []);
+        assert.equal(readFileSync(localConfigPath(), "utf8"), before);
+
+        // A cancelled Debug press must not override a fresh standalone click.
+        rows = 40;
+        const status = tui.render().findIndex((line) => line.includes("Show sync status"));
+        assert.ok(status >= 0);
+        mouse("click", status);
+        await tui.waitForPending();
+        await tui.waitForOpen();
+        const saved = await loadConfig();
+        assert.equal(saved.showStatus, false);
+        assert.equal(saved.debug, false);
+        tui.press("ctrl+c");
+        await running;
+      } finally {
+        owner.abort();
+        tui.dispose();
+        await running;
+      }
+    }));
 }
 
 for (const [before, expected] of [
@@ -277,7 +491,7 @@ test("flat Settings uses the callback theme and retains the active row through r
       assert.match(initial.at(-1) ?? "", /^─+$/u);
       assert.ok(roles.has("border"));
       assert.ok(roles.has("dim"));
-      for (const rows of [4, 8, 16, 24]) {
+      for (const rows of [4, 5, 6, 7, 8, 16, 24]) {
         for (const width of [1, 12, 48, 100]) {
           tui.resize({ width, rows });
           tui.invalidate();

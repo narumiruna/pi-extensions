@@ -4,13 +4,12 @@ import {
   Input,
   Key,
   matchesKey,
-  type TuiMouseEvent,
-  type TuiMouseEventResult,
   truncateToWidth,
   wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
 import type { ActionMenuItem, MenuMultiSelectItem } from "../types.js";
 import type { MenuScreenComponent, MultiSelectOptions } from "./contracts.js";
+import { createListMouseRouter } from "./list-mouse.js";
 import {
   actionMenuItemPresentation,
   actionMenuUnavailableDescription,
@@ -50,14 +49,7 @@ export function createMultiSelectComponent<ScreenId extends string, ActionId ext
   );
   let restoreItemId: string | undefined;
   const saves = createSaveQueue(options);
-  let mousePressedIndex: number | undefined;
-  let mouseLayout:
-    | {
-        width: number;
-        inputFrameRow?: number;
-        itemByFrameRow: ReadonlyMap<number, number>;
-      }
-    | undefined;
+  const mouse = createListMouseRouter(options.tui, searchInput);
   const selectedRow = () => rows[selectedIndex];
   const setSelectedIndex = (index: number, rememberUserSelection: boolean) => {
     if (rows.length === 0) {
@@ -77,7 +69,6 @@ export function createMultiSelectComponent<ScreenId extends string, ActionId ext
   };
   const applyFilter = () => {
     if (!options.screen.enableSearch) return;
-    mousePressedIndex = undefined;
     const previouslySelectedId = selectedRow()?.item.id;
     const filteredRows = fuzzyFilter(searchableRows, searchInput.getValue(), (candidate) => candidate.text).map(
       (candidate) => candidate.row,
@@ -195,7 +186,7 @@ export function createMultiSelectComponent<ScreenId extends string, ActionId ext
         },
       );
       const rowContentStart = options.screen.enableSearch ? 2 + searchEmptyStateRows : 0;
-      mouseLayout = {
+      mouse.setLayout({
         width: safeWidth,
         inputFrameRow: options.screen.enableSearch
           ? frame.contentRows.find(({ contentIndex }) => contentIndex === 0)?.frameIndex
@@ -208,16 +199,16 @@ export function createMultiSelectComponent<ScreenId extends string, ActionId ext
             return frameRow === undefined ? [] : [[frameRow, viewportStart + offset] as const];
           }),
         ),
-      };
+      });
       return frame.lines;
     },
     invalidate() {
-      mouseLayout = undefined;
+      mouse.invalidate();
       if (options.screen.enableSearch) searchInput.invalidate();
     },
     handleInput(data) {
       if (saves.closed) return;
-      mousePressedIndex = undefined;
+      mouse.invalidate();
       if (matchesKey(data, Key.ctrl("c"))) saves.finish({ kind: "close" });
       else if (options.keybindings.matches(data, "tui.select.cancel")) {
         saves.finish({ kind: options.screen.hint ?? "back" });
@@ -236,16 +227,20 @@ export function createMultiSelectComponent<ScreenId extends string, ActionId ext
       options.tui.requestRender();
     },
     handleMouse(event) {
-      if (saves.closed || !mouseLayout || event.width !== mouseLayout.width) return undefined;
-      if (options.screen.enableSearch && event.y === mouseLayout.inputFrameRow) {
-        return searchInput.handleMouse({ ...event, y: 0, width: mouseLayout.width, height: 1 });
-      }
-      return routeRowsMouse(event);
+      if (saves.closed) return undefined;
+      return mouse.handleMouse(event, {
+        selectedIndex,
+        itemCount: rows.length,
+        onSelect: selectIndex,
+        onActivate: () => {
+          activate();
+          return { handled: true };
+        },
+      });
     },
     waitForPending: saves.waitForPending,
     dispose() {
-      mousePressedIndex = undefined;
-      mouseLayout = undefined;
+      mouse.invalidate();
       saves.dispose();
     },
   };
@@ -257,34 +252,5 @@ export function createMultiSelectComponent<ScreenId extends string, ActionId ext
       },
     });
   }
-  function routeRowsMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
-    if (!mouseLayout || rows.length === 0) return undefined;
-    const mappedIndex = mouseLayout.itemByFrameRow.get(event.y);
-    if (mappedIndex === undefined) return undefined;
-    const itemIndex = event.type === "click" ? (mousePressedIndex ?? mappedIndex) : mappedIndex;
-    if (itemIndex < 0 || itemIndex >= rows.length) return undefined;
-    if (event.type === "wheel" && event.wheelDelta) {
-      const next = Math.max(0, Math.min(rows.length - 1, selectedIndex + (event.wheelDelta < 0 ? -1 : 1)));
-      const changed = next !== selectedIndex;
-      if (changed) selectIndex(next);
-      return { handled: true, render: changed };
-    }
-    if (event.type === "move") return { handled: true };
-    if (event.button !== "left") return undefined;
-    if (event.type === "press") {
-      mousePressedIndex = itemIndex;
-      const changed = itemIndex !== selectedIndex;
-      if (changed) selectIndex(itemIndex);
-      return { handled: true, focus: true, render: changed };
-    }
-    if (event.type === "click") {
-      mousePressedIndex = undefined;
-      if (itemIndex !== selectedIndex) selectIndex(itemIndex);
-      activate();
-      return { handled: true };
-    }
-    return undefined;
-  }
-
   return component;
 }
