@@ -112,6 +112,25 @@ function changedAccountOutcome(outcome: QueryOutcome): QueryOutcome {
   };
 }
 
+function antigravityMenuState(state: ProviderUsageState, now: number): ProviderUsageState {
+  if (state.providerId !== "antigravity" || state.status !== "ready") return state;
+  const { buckets, capturedAt } = state.report;
+  const expired = buckets.some(({ resetsAt }) => {
+    if (resetsAt === undefined) return false;
+    const reset = resetsAt * 1_000;
+    return capturedAt < reset && reset <= now;
+  });
+  if (!expired) return state;
+  const { providerId, providerName, displayState } = state;
+  return {
+    providerId,
+    providerName,
+    displayState,
+    status: "query-failed",
+    message: "A quota window reset. Refresh usage to check again.",
+  };
+}
+
 function isUnsupportedUsageAuthError(error: unknown): boolean {
   return error instanceof UnsupportedOpenAIUsageAuthError || error instanceof UnsupportedAnthropicUsageAuthError;
 }
@@ -224,6 +243,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
   let statusController: AbortController | undefined;
   let historyController: AbortController | undefined;
   let publishedAlias: QueryOutcome | undefined;
+  let antigravityMenu: { generation: number; update: (next: StableCurrent) => void } | undefined;
   let fastRuntime: ReturnType<typeof registerCodexFastMode>;
 
   const clearStatusRefreshTimer = () => {
@@ -255,23 +275,35 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     }
   };
 
-  const clearStatusValue = (ctx: ExtensionContext) => {
+  const clearStatusValue = (ctx: ExtensionContext, retryProviderId?: string) => {
+    const generation = statusGeneration;
     clearStatusTimers();
-    safeSetStatus(ctx, undefined);
+    if (!safeSetStatus(ctx, undefined)) return;
+    if (
+      retryProviderId === "antigravity" &&
+      sessionActive &&
+      generation === statusGeneration &&
+      ctx.model?.provider === retryProviderId
+    ) {
+      scheduleStatusRefresh(ctx, ctx.model);
+    }
   };
 
-  const clearStatus = (ctx: ExtensionContext) => {
+  const clearStatus = (ctx: ExtensionContext, retryProviderId?: string) => {
     historyController?.abort();
     statusGeneration += 1;
     statusController?.abort();
     statusController = undefined;
-    clearStatusValue(ctx);
+    clearStatusValue(ctx, retryProviderId);
   };
 
   const clearStaleAliasStatus = (ctx: ExtensionContext, rejectedIdentity?: ProviderIdentity) => {
-    if (!publishedAlias) return;
-    const rejected = rejectedIdentity !== undefined && rejectedIdentity === publishedAlias.aliasObservation?.identity;
-    if (rejected || !reportStillCurrent(publishedAlias)) clearStatusValue(ctx);
+    const published = publishedAlias;
+    if (!published) return;
+    const rejected = rejectedIdentity !== undefined && rejectedIdentity === published.aliasObservation?.identity;
+    if ((rejected || !reportStillCurrent(published)) && published === publishedAlias) {
+      clearStatusValue(ctx, published.state.providerId);
+    }
   };
 
   const scheduleStatusRefresh = (ctx: ExtensionContext, model: PiModel) => {
@@ -325,15 +357,19 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       settings.statuslineDisplay,
       (prefix) => fastRuntime.decorateStatus(model, prefix),
     );
+    const owner = statusGeneration;
     if (!reportStillCurrent(outcome)) {
-      clearStatusValue(ctx);
+      if (owner === statusGeneration) clearStatusValue(ctx, outcome.state.providerId);
       return;
     }
     if (!safeSetStatus(ctx, status.value, outcome)) return;
     if (shouldSchedule && sessionActive) scheduleStatusRefresh(ctx, model);
+    const expiry = status.refreshAt ?? status.nextChangeAt;
+    const expiryDelay = expiry === undefined ? undefined : expiry - now;
     if (
       sessionActive &&
-      (status.hasCountdown ||
+      ((expiryDelay !== undefined && expiryDelay < CACHE_TTL_MS) ||
+        status.hasCountdown ||
         ((showCodexResetCountdown || isCompanionReport) &&
           outcome.state.report.buckets.some(
             (bucket) =>
@@ -344,11 +380,18 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
           )))
     ) {
       const generation = statusGeneration;
+      const deadlineDelay = expiryDelay ?? STATUS_COUNTDOWN_REFRESH_MS;
+      const delay = status.hasCountdown ? Math.min(deadlineDelay, STATUS_COUNTDOWN_REFRESH_MS) : deadlineDelay;
       statusCountdownTimer = setTimeout(() => {
         if (!sessionActive || generation !== statusGeneration) return;
         statusCountdownTimer = undefined;
+        if (status.refreshAt !== undefined && Date.now() >= status.refreshAt) {
+          if (reportStillCurrent(outcome)) startStatusRefresh(ctx, model, true);
+          else if (generation === statusGeneration) clearStatusValue(ctx, outcome.state.providerId);
+          return;
+        }
         publishStatus(ctx, outcome, model, false);
-      }, STATUS_COUNTDOWN_REFRESH_MS);
+      }, delay);
       statusCountdownTimer.unref?.();
     }
   };
@@ -399,17 +442,23 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     return Object.hasOwn(targets, providerId) ? targets[providerId] : undefined;
   };
 
+  const invalidateAntigravityRegistration = (providerId: string) => {
+    if (providerId !== "antigravity") return;
+    providerIdentities.delete(providerId);
+    invalidateProviderState(providerId);
+  };
+
   const reportStillCurrent = (outcome: QueryOutcome): boolean => {
     if (outcome.state.status !== "ready") return true;
     const accountId = usageStateIdentity(outcome.state);
     const observation = outcome.aliasObservation;
-    if (
-      observation &&
-      (!observation.identity ||
-        providerIdentities.get(accountId) !== observation.identity ||
-        !observation.registrationIsCurrent())
-    )
-      return false;
+    if (observation) {
+      if (!observation.identity || providerIdentities.get(accountId) !== observation.identity) return false;
+      if (!observation.registrationIsCurrent()) {
+        invalidateAntigravityRegistration(accountId);
+        return false;
+      }
+    }
     const targets = adapterForProvider(outcome.state.providerId)?.targets;
     return !targets || selectedTarget(accountId) === outcome.rememberedTargetId;
   };
@@ -433,7 +482,8 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     const expectedTargetId = adapter.targets ? selectedTarget(identityProviderId) : undefined;
     const providerName = providerDisplayName(ctx, identityProviderId);
     const alias = identityProviderId !== adapter.id;
-    const aliasRegistration = alias ? snapshotAliasRegistration(ctx, identityProviderId) : undefined;
+    const aliasRegistration =
+      alias || adapter.id === "antigravity" ? snapshotAliasRegistration(ctx, identityProviderId) : undefined;
     const queryId = ++querySequence;
     setBoundedMap(providerQueries, identityProviderId, queryId, MAX_ACCOUNT_STATES);
     const checkOwnership = () => {
@@ -449,9 +499,10 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         if (apiRequest) throw staleUsageQuery();
         throw abortError();
       }
-      if (displayState === "current" || alias) {
+      if (displayState === "current" || aliasRegistration) {
         const model = ctx.model;
         if (aliasRegistration?.isCurrent() === false && modelIdentity(model) === expectedModelIdentity) {
+          invalidateAntigravityRegistration(identityProviderId);
           throw new UsageAliasRegistrationChangedError("Usage alias registration changed.");
         }
         if (JSON.stringify(model) !== expectedModel) {
@@ -524,6 +575,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       adapter.targets !== undefined ||
       [
         "anthropic",
+        "antigravity",
         "baseten",
         "command-code",
         "deepseek",
@@ -572,11 +624,17 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     observeProviderIdentity(
       identityProviderId,
       adapter.id,
-      JSON.stringify({ auth: auth.fingerprint, target: expectedTargetId, policy: expectedPolicy }),
+      JSON.stringify({
+        auth: auth.fingerprint,
+        target: expectedTargetId,
+        policy: expectedPolicy,
+        registration: adapter.id === "antigravity" ? aliasRegistration?.baseUrl : undefined,
+      }),
     );
     if (adapter.id === "openai" && !auth.openaiCompanion) invalidateProviderState(identityProviderId);
-    const aliasObservation = auth.sameOriginAlias && {
-      registrationIsCurrent: auth.sameOriginAlias.registrationIsCurrent,
+    const registrationIsCurrent = auth.sameOriginAlias?.registrationIsCurrent ?? aliasRegistration?.isCurrent;
+    const aliasObservation = registrationIsCurrent && {
+      registrationIsCurrent,
       identity: providerIdentities.get(identityProviderId),
     };
     let retryableAuthChanged = false;
@@ -676,7 +734,8 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       }
       checkOwnership();
       setBoundedMap(latestQueries, failureKey, queryId, MAX_ACCOUNT_STATES);
-      const cached = !force ? cache.get(identityProviderId, queryFingerprint) : undefined;
+      const canReuseReport = !force && adapter.id !== "antigravity";
+      const cached = canReuseReport ? cache.get(identityProviderId, queryFingerprint) : undefined;
       checkOwnership();
       if (cached) {
         return {
@@ -848,6 +907,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     const providerId = args[8] ?? args[1].id;
     const apiRequest = args[7];
     if (apiRequest) return executeAdapterState(...args);
+    if (providerId === "antigravity") usageApi?.observeRegistration(args[0], providerId);
     const queries = presentationQueries.get(providerId) ?? new Set<Promise<QueryOutcome>>();
     const pending = executeAdapterState(...args);
     queries.add(pending);
@@ -1018,8 +1078,18 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       return;
     }
     const aliasRegistration =
-      model.provider === adapter.id ? undefined : snapshotAliasRegistration(ctx, model.provider);
-    statusGeneration += 1;
+      model.provider !== adapter.id || adapter.id === "antigravity"
+        ? snapshotAliasRegistration(ctx, model.provider)
+        : undefined;
+    const menu =
+      force && adapter.id === "antigravity" && antigravityMenu?.generation === statusGeneration
+        ? antigravityMenu
+        : undefined;
+    if (menu && presentationQueries.has(adapter.id)) {
+      clearStatusValue(ctx, adapter.id);
+      return;
+    }
+    if (!menu) statusGeneration += 1;
     const generation = statusGeneration;
     clearStatusCountdownTimer();
     statusController?.abort();
@@ -1039,6 +1109,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         });
         return;
       }
+      if (menu && menu === antigravityMenu) menu.update({ outcome, model });
       publishStatus(ctx, outcome, model, true);
     } catch (error) {
       if (
@@ -1047,7 +1118,8 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         aliasRegistration &&
         (error instanceof UsageAliasRegistrationChangedError || !aliasRegistration.isCurrent())
       ) {
-        clearStatus(ctx);
+        if (menu) clearStatusValue(ctx, adapter.id);
+        else clearStatus(ctx, adapter.id);
         return;
       }
       throw error;
@@ -1232,6 +1304,10 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       const model = ctx.model;
       const generation = statusGeneration;
       const result = await runMenuOperation(ctx, label, controller.signal, async (signal) => {
+        if (generation === statusGeneration && antigravityMenu?.generation === generation && statusController) {
+          statusController.abort();
+          clearStatusValue(ctx, "antigravity");
+        }
         const outcome = await queryCurrentState(ctx, model, force, signal);
         return {
           outcome,
@@ -1257,6 +1333,8 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     historyController?.abort();
     const controller = new AbortController();
     const menuSessionGeneration = sessionGeneration;
+    let menuGeneration = -1;
+    let initialLoad = true;
     activeControllers.add(controller);
     try {
       if (isOfficialCodexModel(ctx.model)) {
@@ -1273,15 +1351,67 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       }
       // Capability updates can refresh status; take menu ownership after discovery.
       statusGeneration += 1;
-      const menuGeneration = statusGeneration;
+      menuGeneration = statusGeneration;
       statusController?.abort();
       statusController = undefined;
       clearStatusTimers();
       let stableCurrent = await queryStableCurrent(ctx, false, controller, "Checking current usage…");
       if (!stableCurrent) return;
       publishStableCurrent(ctx, stableCurrent);
+      initialLoad = false;
       let current = stableCurrent.outcome;
       let visibleStates: ProviderUsageState[] = [current.state];
+      let configuredAntigravity: QueryOutcome | undefined;
+      const replaceVisibleAntigravity = (next: ProviderUsageState) => {
+        visibleStates = visibleStates.map((state) => (usageStateIdentity(state) === "antigravity" ? next : state));
+      };
+      const updateAntigravity = (next: StableCurrent) => {
+        stableCurrent = next;
+        current = next.outcome;
+        replaceVisibleAntigravity(current.state);
+      };
+      if (stableCurrent.model?.provider === "antigravity") {
+        antigravityMenu = { generation: menuGeneration, update: updateAntigravity };
+      }
+      const queryMenuAdapter = async (
+        adapter: UsageProviderAdapter,
+        displayState: UsageDisplayState,
+        force: boolean,
+        signal: AbortSignal,
+      ) => {
+        const outcome = await queryStableAdapterState(ctx, adapter, displayState, force, signal);
+        if (
+          adapter.id === "antigravity" &&
+          displayState === "configured" &&
+          !signal.aborted &&
+          !controller.signal.aborted &&
+          statusGeneration === menuGeneration
+        ) {
+          configuredAntigravity = outcome;
+          replaceVisibleAntigravity(outcome.state);
+        }
+        return outcome;
+      };
+      const revalidateCurrent = async (force = false) => {
+        const next = await queryStableCurrent(ctx, force, controller, "Revalidating current usage…");
+        if (!next || controller.signal.aborted || statusGeneration !== menuGeneration) return undefined;
+        if (next.model?.provider === "antigravity" && modelIdentity(ctx.model) === modelIdentity(next.model)) {
+          updateAntigravity(next);
+          publishStableCurrent(ctx, next);
+        }
+        return next;
+      };
+      const showConfiguredProvider = (revalidated: StableCurrent, outcome: QueryOutcome) => {
+        if (revalidated.model?.provider !== "antigravity") {
+          stableCurrent = revalidated;
+          current = revalidated.outcome;
+        }
+        visibleStates = [
+          usageStateIdentity(outcome.state) === usageStateIdentity(current.state)
+            ? current.state
+            : { ...outcome.state, displayState: "configured" },
+        ];
+      };
       let fastState = settingsRuntime.get();
       let resetAvailability: CodexResetAvailability | undefined;
       let selectedReset: CodexResetOption | undefined;
@@ -1453,7 +1583,18 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         screens: {
           main: () => {
             const currentState = reportStillCurrent(current) ? current.state : changedAccountOutcome(current).state;
-            const displayStates = visibleStates.map((state) => (state === current.state ? currentState : state));
+            const now = Date.now();
+            const displayStates = visibleStates.map((state) => {
+              if (state === current.state) return antigravityMenuState(currentState, now);
+              if (
+                state.providerId === "antigravity" &&
+                configuredAntigravity &&
+                !reportStillCurrent(configuredAntigravity)
+              ) {
+                return changedAccountOutcome(configuredAntigravity).state;
+              }
+              return antigravityMenuState(state, now);
+            });
             if (currentState !== current.state && statusGeneration === menuGeneration) clearStaleAliasStatus(ctx);
             const fastAvailability = fastRuntime.availability(ctx.model);
             const targetState = actionableTargetState();
@@ -1621,15 +1762,9 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
                 (signal) => queryStableAdapterState(ctx, adapter, "configured", true, signal),
               );
               if (!outcome) return { kind: "stay" };
-              const revalidated = await queryStableCurrent(ctx, false, controller, "Revalidating current usage…");
+              const revalidated = await revalidateCurrent();
               if (!revalidated) return { kind: "stay" };
-              stableCurrent = revalidated;
-              current = revalidated.outcome;
-              visibleStates = [
-                usageStateIdentity(outcome.state) === usageStateIdentity(current.state)
-                  ? current.state
-                  : { ...outcome.state, displayState: "configured" },
-              ];
+              showConfiguredProvider(revalidated, outcome);
               return { kind: "stay" };
             } catch (error) {
               if (isAbortError(error) || isStaleExtensionContextError(error)) {
@@ -1674,6 +1809,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
                 if (
                   (id === "codexStatusResetCountdown" || id === "codexStatusPercentage") &&
                   stableCurrent &&
+                  stableCurrent.outcome.state.providerId !== "antigravity" &&
                   statusGeneration === menuGeneration &&
                   !controller.signal.aborted
                 ) {
@@ -1879,7 +2015,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
               ctx,
               `Checking ${providerDisplayName(ctx, adapter.id)} usage…`,
               controller.signal,
-              (signal) => queryStableAdapterState(ctx, adapter, "configured", false, signal),
+              (signal) => queryMenuAdapter(adapter, "configured", false, signal),
             );
             if (!outcome) return { kind: "back" };
             if (outcome.state.status === "selection-required") {
@@ -1894,7 +2030,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
               );
               if (!outcome) return { kind: "back" };
             }
-            const revalidated = await queryStableCurrent(ctx, false, controller, "Revalidating current usage…");
+            const revalidated = await revalidateCurrent();
             if (!revalidated) return { kind: "back" };
             if (usagePolicy(adapter.id)) {
               outcome = await runMenuOperation(
@@ -1905,18 +2041,15 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
               );
               if (!outcome) return { kind: "back" };
             }
-            stableCurrent = revalidated;
-            current = revalidated.outcome;
-            visibleStates = [
-              usageStateIdentity(outcome.state) === usageStateIdentity(current.state)
-                ? current.state
-                : { ...outcome.state, displayState: "configured" },
-            ];
+            showConfiguredProvider(revalidated, outcome);
             return { kind: "back" };
           },
           all: async () => {
-            const adapters = configuredAdapters(ctx);
             const currentProviderId = ctx.model?.provider;
+            const queryCurrentSeparately = currentProviderId === "antigravity";
+            const adapters = configuredAdapters(ctx).filter(
+              (adapter) => !queryCurrentSeparately || adapter.id !== currentProviderId,
+            );
             const settled = await runMenuOperation(
               ctx,
               "Checking configured provider usage…",
@@ -1926,8 +2059,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
                   adapters,
                   ALL_PROVIDER_CONCURRENCY,
                   (adapter, _index, workerSignal) =>
-                    queryStableAdapterState(
-                      ctx,
+                    queryMenuAdapter(
                       adapter,
                       adapter.id === currentProviderId ? "current" : "configured",
                       true,
@@ -1951,7 +2083,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
                 message: errorMessage(result.reason),
               };
             });
-            const revalidated = await queryStableCurrent(ctx, false, controller, "Revalidating current usage…");
+            const revalidated = await revalidateCurrent(queryCurrentSeparately);
             if (!revalidated) return { kind: "stay" };
             const gatedAccounts = adapters
               .filter((adapter) => usagePolicy(adapter.id))
@@ -2040,7 +2172,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
               }),
             );
             const latestCurrent = currentProviderId === undefined ? undefined : publishable.get(currentProviderId);
-            const previous = revalidated.outcome;
+            const previous = queryCurrentSeparately ? current : revalidated.outcome;
             const currentOutcome =
               latestCurrent ??
               (previous.usagePolicy || !reportStillCurrent(previous) ? changedAccountOutcome(previous) : previous);
@@ -2065,6 +2197,12 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     } finally {
       controller.abort(new DOMException("Usage menu closed", "AbortError"));
       activeControllers.delete(controller);
+      if (antigravityMenu?.generation === menuGeneration) antigravityMenu = undefined;
+      if (menuGeneration === statusGeneration) {
+        if (initialLoad && ctx.model?.provider === "antigravity") {
+          clearStatusValue(ctx, ctx.model.provider);
+        } else clearStaleAliasStatus(ctx);
+      }
     }
   };
 

@@ -70,7 +70,7 @@ Example: `[5h:89% ↻ 2h30m · wk:97%] codex fast`.
 
 ## Compatibility and validation
 
-Templates apply only to quota windows for Codex, Command Code, Kimi, MiniMax Token Plan Global/China, Z.AI Global/China, and OpenCode Go.
+Templates apply only to quota windows for Antigravity, Codex, Command Code, Kimi, MiniMax Token Plan Global/China, Z.AI Global/China, and OpenCode Go.
 They do not change percentages, window selection or ordering, model groups, or reset calculations.
 One available segment has no separator; unavailable quotas do not create empty segments.
 Unlimited windows use `window`, not `countdown`.
@@ -96,7 +96,8 @@ Reads remain side-effect free. Existing ordered, private temporary-file-plus-ren
 ## Countdown updates
 
 Eligible countdowns repaint locally every minute while a displayed reset remains in the future, without additional provider requests.
-Hidden windows and unselected model groups do not activate this repaint for Kimi, MiniMax Token Plan, Z.AI, Command Code, OpenCode Go, or GitHub Copilot.
+Hidden windows and unselected model groups do not activate this repaint for Antigravity, Kimi, MiniMax Token Plan, Z.AI, Command Code, OpenCode Go, or GitHub Copilot.
+At a reset, [Antigravity](./providers/antigravity.md#quota-pools) checks the CLI for new quota values if the statusline shows a percentage or countdown before or after the reset.
 Balance and spend reports do not show reset countdowns.
 See the [provider guides](./providers/README.md) for provider-specific status examples and availability.
 

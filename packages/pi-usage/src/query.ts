@@ -7,6 +7,7 @@ import { abortError, errorMessage, fingerprintResolvedAuth, redactUsageError } f
 import { fallbackOAuthCredentialCandidates, type OAuthCredentialCandidateReader } from "./oauth-credential-source.js";
 import { isBoundedProviderId } from "./provider-id.js";
 import { type AnthropicUsagePayload, normalizeAnthropicUsagePayload } from "./providers/anthropic.js";
+import { fetchAntigravityUsage } from "./providers/antigravity.js";
 import { normalizeBasetenBillingUsagePayload } from "./providers/baseten.js";
 import { normalizeCodexBackendPayload } from "./providers/codex.js";
 import { commandCodeOrgId, normalizeCommandCodeUsagePayload } from "./providers/command-code.js";
@@ -419,6 +420,18 @@ export const SUPPORTED_ADAPTERS: readonly UsageProviderAdapter[] = [
       return normalizeMistralBillingPayload(subscription, budget as MistralBudgetPayload | undefined, Date.now());
     },
   },
+  {
+    id: "antigravity",
+    displayName: "Antigravity",
+    invalidateCacheOnFailure: true,
+    semantics: { kind: "consumer-subscription", label: "Antigravity 5h and weekly quota" },
+    async query(_auth, signal, timeoutMs, guard) {
+      await guard?.();
+      const report = await fetchAntigravityUsage(signal, timeoutMs);
+      await guard?.();
+      return report;
+    },
+  },
 ];
 
 export const XAI_ADAPTER: UsageProviderAdapter = {
@@ -493,7 +506,17 @@ export function resolveUsageAdapter(
 export function snapshotAliasRegistration(ctx: ExtensionContext, providerId: string) {
   const readBaseUrl = () => ctx.modelRegistry.getProvider?.(providerId)?.baseUrl;
   const baseUrl = readBaseUrl();
-  return { baseUrl, isCurrent: () => readBaseUrl() === baseUrl };
+  const origin = providerId === "antigravity" ? httpsOrigin(baseUrl) : undefined;
+  const matches = (model: PiModel | undefined) => model?.provider === providerId && aliasModelOrigin(model) === origin;
+  const hasCollision =
+    origin && usageAdapters().some((candidate) => allowsAliasOrigin(candidate.id, origin))
+      ? () =>
+          matches(ctx.model) ||
+          ctx.modelRegistry.getAvailable().some(matches) ||
+          ctx.modelRegistry.getAll().some(matches)
+      : undefined;
+  const conflict = hasCollision?.();
+  return { baseUrl, conflict, isCurrent: () => readBaseUrl() === baseUrl && hasCollision?.() === conflict };
 }
 
 export class UsageAliasRegistrationChangedError extends Error {
@@ -528,6 +551,21 @@ export async function resolveUsageAuth(
   const pid = options.providerId ?? adapter.id;
   const currentSelection = ctx.model;
   const selectedModel = currentSelection?.provider === pid ? currentSelection : undefined;
+  if (adapter.id === "antigravity") {
+    const model = selectedModel ?? candidateModels(ctx, pid)[0];
+    if (!model) return undefined;
+    if (snapshotAliasRegistration(ctx, pid).conflict) {
+      throw new Error("Rename the antigravity alias and reselect its model. This ID now uses the agy CLI login.");
+    }
+    const fingerprint = fingerprintResolvedAuth({ source: "agy-cli" }, salt);
+    return {
+      headers: {},
+      fingerprint,
+      secrets: [],
+      model,
+      source: "agy-cli",
+    };
+  }
   // SAFETY: Pi exposes the required auth methods at runtime, and checks below narrow them before use.
   const registry = ctx.modelRegistry as unknown as UsageAuthRegistry;
   const isAlias = pid !== adapter.id;
@@ -871,6 +909,7 @@ export async function queryProviderUsage(
 }
 
 export function providerIsConfigured(ctx: ExtensionContext, providerId: string): boolean {
+  if (providerId === "antigravity") return candidateModels(ctx, providerId).length > 0;
   try {
     const status = ctx.modelRegistry.getProviderAuthStatus(providerId);
     return status.configured && moonshotProviderAuthSourceIsAllowed(ctx, providerId, status.source, status.label);

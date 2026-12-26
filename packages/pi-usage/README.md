@@ -79,11 +79,13 @@ See [target selection](./docs/operations.md#choose-a-provider-target) and [Firew
 For [Z.AI virtual selections](./docs/providers/zai.md#virtual-models), it identifies the configured listing provider's account, not the router's dispatched account.
 `Configured` identifies runtime auth for another supported provider, not an active provider.
 
+[Antigravity](./docs/providers/antigravity.md) is an exception: the report is for the `agy` CLI login. Pi cannot verify that it matches your model's account.
+
 For statusline examples and availability, see the [provider guides](./docs/providers/README.md).
 
 ## 🔒 Security and privacy
 
-Usage requests require credentials that match Pi's runtime authentication. Credentials for custom origins are not forwarded to other origins.
+Direct HTTP usage requests require credentials that match Pi's runtime authentication. Credentials for custom origins are not forwarded to other origins.
 See the [same-origin alias requirements](./docs/providers/README.md#same-origin-alias-providers) before configuring an alias.
 
 Native OpenAI tokens are never forwarded to ChatGPT backend endpoints; optional companion requests use only the independently validated Codex login.

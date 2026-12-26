@@ -289,6 +289,7 @@ describe("usage event adapter offers and validation", () => {
 
 describe("usage potential capabilities and conservative cache reads", () => {
   const expected: Record<string, string[]> = {
+    antigravity: ["quota", "reset-time"],
     baseten: ["spend"],
     openai: ["quota", "reset-time"],
     "openai-codex": ["quota", "balance", "reset-time"],
@@ -317,7 +318,7 @@ describe("usage potential capabilities and conservative cache reads", () => {
         .map((adapter) => adapter.id)
         .sort(),
     );
-    expect(Object.keys(expected)).toHaveLength(20);
+    expect(Object.keys(expected)).toHaveLength(21);
   });
 
   it.each(

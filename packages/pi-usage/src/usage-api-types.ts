@@ -107,6 +107,7 @@ export type UsageApi = {
   start(ctx: ExtensionContext): void;
   ready(ctx: ExtensionContext): void;
   observe(ctx: ExtensionContext): void;
+  observeRegistration(ctx: ExtensionContext, providerId: string): void;
   stop(ctx: ExtensionContext): void;
   changed(providerId: string, reason: UsageChangedV1["reason"]): void;
 };

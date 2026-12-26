@@ -42,6 +42,7 @@ function formatReport(report: UsageReport, displayState: UsageDisplayState, alia
 
   if (report.source === "openai-chatgpt-companion") formatOpenAICompanionReport(lines, report);
   else if (report.providerId === "anthropic") formatAnthropicReport(lines, report);
+  else if (report.providerId === "antigravity") formatAntigravityReport(lines, report);
   else if (report.providerId === "baseten") formatBasetenReport(lines, report);
   else if (report.providerId === "openai-codex") formatCodexReport(lines, report);
   else if (report.providerId === "deepseek") formatDeepSeekReport(lines, report);
@@ -83,6 +84,8 @@ export function formatUsageStatusline(
 interface StatusCountdown {
   now: number;
   active: boolean;
+  nextChangeAt?: number;
+  refreshAt?: number;
   display: StatuslineDisplay;
 }
 
@@ -96,7 +99,7 @@ export function formatUsageStatuslineWithCountdown(
   codexStatusPercentage: CodexStatusPercentage = "remaining",
   display: Partial<StatuslineDisplay> = {},
   decorateCodexPrefix: (prefix: string) => string = (prefix) => prefix,
-): { value: string | undefined; hasCountdown: boolean } {
+): { value: string | undefined; hasCountdown: boolean; nextChangeAt?: number; refreshAt?: number } {
   const countdown: StatusCountdown = { now, active: false, display: resolveStatuslineDisplay(display) };
   const value = formatStatusline(
     report,
@@ -107,7 +110,12 @@ export function formatUsageStatuslineWithCountdown(
     countdown,
     decorateCodexPrefix,
   );
-  return { value, hasCountdown: countdown.active };
+  return {
+    value,
+    hasCountdown: countdown.active,
+    ...(countdown.nextChangeAt !== undefined ? { nextChangeAt: countdown.nextChangeAt } : {}),
+    ...(countdown.refreshAt !== undefined ? { refreshAt: countdown.refreshAt } : {}),
+  };
 }
 
 function formatStatusline(
@@ -146,6 +154,7 @@ function formatStatusline(
       decorateCodexPrefix,
     );
   }
+  if (report.providerId === "antigravity") return formatAntigravityStatusline(report, countdown);
   if (report.providerId === "deepseek") return formatDeepSeekStatusline(report);
   if (report.providerId === "fireworks") return formatFireworksStatusline(report);
   if (report.providerId === "vercel-ai-gateway") return formatVercelAIGatewayStatusline(report);
@@ -170,6 +179,68 @@ function formatStatusline(
     return formatZaiStatusline(report, countdown);
   }
   return undefined;
+}
+
+function antigravityPools(report: UsageReport) {
+  const pools = Map.groupBy(report.buckets, (bucket) => bucket.groupId);
+  return Array.from(pools.values(), (buckets) => {
+    const first = buckets[0];
+    const prefix = first.id.replace(/[-:](?:5h|weekly|daily|monthly)$/u, "");
+    const label = prefix === "3p" ? "3rd-party" : prefix || first.groupId || "default";
+    const name = safeStatuslineText(first.groupLabel ?? first.groupId ?? "Antigravity");
+    return { name, label: safeStatuslineText(label), buckets };
+  });
+}
+
+function formatAntigravityReport(lines: string[], report: UsageReport): void {
+  const pools = antigravityPools(report);
+  const byName = Map.groupBy(pools, (pool) => pool.name);
+  for (const { name, label, buckets } of pools) {
+    lines.push(byName.get(name)?.length === 1 ? `${name}:` : `${name} (${label}):`);
+    for (const bucket of buckets) {
+      const window = `${safeStatuslineText(bucket.label)}:`.padEnd(VALUE_COLUMN);
+      const remaining = bucket.remaining === undefined ? "unavailable" : `${bucket.remaining}% left`;
+      const reset = bucket.resetsAt === undefined ? "" : ` (resets ${formatReset(bucket.resetsAt)})`;
+      lines.push(`${window}${remaining}${reset}`);
+    }
+  }
+}
+
+function formatAntigravityStatusline(report: UsageReport, countdown: StatusCountdown): string | undefined {
+  const parts: string[] = [];
+  const { display } = countdown;
+  const showWindows = display.template.includes("{windows}");
+  const showReset = showWindows && display.countdown.includes("{reset}");
+  const refreshOnReset =
+    showWindows && (showReset || display.countdown.includes("{value}") || display.window.includes("{value}"));
+  let firstChange: number | undefined;
+  let lastChange: number | undefined;
+  for (const { label, buckets } of antigravityPools(report)) {
+    const windows: string[] = [];
+    for (const bucket of buckets) {
+      if (bucket.remaining === undefined || (bucket.windowMinutes !== 300 && bucket.windowMinutes !== 10_080)) continue;
+      const remaining = `${Math.round(clampPercent(bucket.remaining))}%`;
+      const tag = bucket.windowMinutes === 300 ? "5h" : "wk";
+      const window = formatQuotaWindow(bucket, remaining, tag, countdown);
+      if (window) windows.push(window);
+      if (bucket.resetsAt !== undefined) {
+        const expiry = bucket.resetsAt * 1000;
+        if (
+          expiry > countdown.now &&
+          (refreshOnReset || window !== renderQuotaWindow(remaining, tag, undefined, display))
+        ) {
+          firstChange = Math.min(firstChange ?? expiry, expiry);
+          lastChange = Math.max(lastChange ?? expiry, expiry);
+        }
+      }
+    }
+    if (windows.length) parts.push(`${label} ${windows.join(countdown.display.separator)}`);
+  }
+  countdown.active &&= showReset;
+  if (refreshOnReset) countdown.refreshAt = firstChange;
+  else if (showWindows || (display.template && !parts.length)) countdown.nextChangeAt = firstChange;
+  else if (display.template && !display.window) countdown.nextChangeAt = lastChange;
+  return parts.length > 0 ? renderQuotaStatusline("agy", parts, display) : undefined;
 }
 
 export function formatProviderStates(states: readonly ProviderUsageState[]): string {

@@ -1,6 +1,6 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { isBoundedProviderId } from "./provider-id.js";
-import { resolveUsageAdapter } from "./query.js";
+import { resolveUsageAdapter, snapshotAliasRegistration } from "./query.js";
 import type { UsageReport } from "./types.js";
 import type {
   UsageApi,
@@ -21,6 +21,7 @@ export type { UsageApi, UsageApiCallbacks, UsageQueryResultV1 } from "./usage-ap
 
 const DEADLINE_MS = 15_000;
 const measurements: Readonly<Record<string, readonly UsageMeasurementV1[]>> = {
+  antigravity: ["quota", "reset-time"],
   anthropic: ["quota", "spend"],
   baseten: ["spend"],
   openai: ["quota", "reset-time"],
@@ -56,7 +57,7 @@ const reasons = new Set<UsageUnavailableReasonV1>([
 ]);
 
 type ApiResult = UsageQueryResultV1 | UsageCapabilitiesResultV1;
-type Task = { cancel(reason: UsageUnavailableReasonV1): void };
+type Task = { cancel(reason: UsageUnavailableReasonV1): void; checkRegistration?(): void };
 type SessionState = {
   ctx: ExtensionContext;
   session: ExtensionContext["sessionManager"];
@@ -233,7 +234,6 @@ export function registerUsageApi(pi: Pick<ExtensionAPI, "events">, callbacks: Us
         },
       };
       const onAbort = () => task.cancel("cancelled");
-      let aliasRegistrationChanged: (() => boolean) | undefined;
       const checkCurrent = () => {
         if (settled) throw ownershipError(endedReason ?? "stale-context");
         if (request.signal.aborted) task.cancel("cancelled");
@@ -249,10 +249,7 @@ export function registerUsageApi(pi: Pick<ExtensionAPI, "events">, callbacks: Us
             state.policy !== capturedPolicy
           ) {
             task.cancel("stale-context");
-          } else if (providerId !== undefined && aliasRegistrationChanged?.()) {
-            if (state.exposed.delete(providerId)) invalidateProvider(state, providerId, task);
-            task.cancel("stale-context");
-          }
+          } else task.checkRegistration?.();
         }
         if (settled) throw ownershipError(endedReason ?? "stale-context");
       };
@@ -283,7 +280,14 @@ export function registerUsageApi(pi: Pick<ExtensionAPI, "events">, callbacks: Us
           else state.exposed.delete(providerId);
           const refresh = adapter && query && request.refresh;
           if (refresh) {
-            if (aliasBaseUrl) aliasRegistrationChanged = () => aliasBaseUrl() !== baseUrl;
+            const registration = providerId === "antigravity" ? snapshotAliasRegistration(ctx, providerId) : undefined;
+            if (aliasBaseUrl || registration) {
+              task.checkRegistration = () => {
+                if (aliasBaseUrl?.() === baseUrl && registration?.isCurrent() !== false) return;
+                if (state.exposed.delete(providerId)) invalidateProvider(state, providerId, task);
+                task.cancel("stale-context");
+              };
+            }
             state.refreshes.set(providerId, task);
           }
           if (invalidated) invalidateProvider(state, providerId, previousRefresh);
@@ -360,6 +364,9 @@ export function registerUsageApi(pi: Pick<ExtensionAPI, "events">, callbacks: Us
       if (active && matches(active, ctx)) active.ready = true;
     },
     observe,
+    observeRegistration(ctx, providerId) {
+      if (active && matches(active, ctx)) active.refreshes.get(providerId)?.checkRegistration?.();
+    },
     stop(ctx) {
       // A manager can replace its session before shutdown without delivering another start.
       // Release the old saved scope in that case; a different manager cannot stop this one.

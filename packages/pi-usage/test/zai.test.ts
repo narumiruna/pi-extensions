@@ -882,10 +882,10 @@ test.each(
   }
 });
 
-test("Claude, Z.AI, and native ChatGPT adapters opt into failed-query cache invalidation", () => {
+test("Claude, Z.AI, native ChatGPT, and Antigravity opt into failed-query cache invalidation", () => {
   assert.deepEqual(
     SUPPORTED_ADAPTERS.filter((adapter) => adapter.invalidateCacheOnFailure).map((adapter) => adapter.id),
-    ["anthropic", "openai", "zai", "zai-coding-cn"],
+    ["anthropic", "openai", "zai", "zai-coding-cn", "antigravity"],
   );
 });
 
