@@ -1,5 +1,11 @@
 # @narumitw/pi-goal
 
+## 0.59.0
+
+### Minor Changes
+
+- [#2411](https://github.com/narumiruna/pi-extensions/pull/2411) [`0dba203`](https://github.com/narumiruna/pi-extensions/commit/0dba2039945ffeea2f2cb8ef6152a44a26e3ace9) Thanks [@narumiruna](https://github.com/narumiruna)! - Let one trusted extension verify `goal_complete` through `pi-goal:verify:v1` before a Goal ends. Missing work goes back to the agent; verification errors pause the Goal. Without a verifier, the existing completion checks still apply. The `summary` input now accepts up to 16,000 characters.
+
 ## 0.58.4
 
 ### Patch Changes
