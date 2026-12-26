@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import net, { type Socket } from "node:net";
-import { afterEach, test } from "vitest";
-import { createBrokerClient } from "../src/child-communication-bridge.js";
+import { afterEach, test, vi } from "vitest";
+import { createBrokerClient, requestAccountRefresh } from "../src/child-communication-bridge.js";
 import { MAX_ACTIVE_JOB_LIMIT } from "../src/job-limits.js";
 import {
   type BrokerInboundMessage,
@@ -19,6 +19,56 @@ const brokers: MessageBroker[] = [];
 
 afterEach(async () => {
   await Promise.all(brokers.splice(0).map((broker) => broker.shutdown()));
+});
+
+test("the child waits through store contention, provider renewal and persistence", async () => {
+  const { broker } = await setup(() => {});
+  const started = Promise.withResolvers<void>();
+  const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+  const credentials = broker.issueCredentials({
+    jobId: "renewing",
+    generation: 1,
+    refreshAccount: async () => {
+      started.resolve();
+      await delay(20_000);
+      await delay(45_000);
+      await delay(1_000);
+      return true;
+    },
+  });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const result = Promise.allSettled([requestAccountRefresh(credentials, new AbortController().signal)]);
+    await started.promise;
+    await vi.advanceTimersByTimeAsync(66_000);
+    assert.deepEqual(await result, [{ status: "fulfilled", value: true }]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("the child can cancel its wait without cancelling an accepted renewal", async () => {
+  const { broker } = await setup(() => {});
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const finished = Promise.withResolvers<void>();
+  const credentials = broker.issueCredentials({
+    jobId: "renewing",
+    generation: 1,
+    refreshAccount: async () => {
+      started.resolve();
+      await release.promise;
+      finished.resolve();
+      return true;
+    },
+  });
+  const controller = new AbortController();
+  const waiting = requestAccountRefresh(credentials, controller.signal);
+  await started.promise;
+  controller.abort();
+  await assert.rejects(waiting, { name: "AbortError" });
+  release.resolve();
+  await finished.promise;
 });
 
 test("renewal only invokes the authenticated job's callback and never returns its errors or sends messages", async () => {

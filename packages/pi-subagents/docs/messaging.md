@@ -24,4 +24,6 @@ The session starts one loopback TCP broker on `127.0.0.1` with an ephemeral port
 
 For a bound account, the child can send a private `refresh-account` request on the same broker. The job token identifies the binding. No provider, account name, binding ID or OAuth credential travels in this request or its boolean reply. It is not a model message and does not interrupt `subagent_wait`. Revocation blocks new requests. It does not interrupt an accepted refresh in the parent.
 
+After connecting, the child waits for the parent to acquire the account lock, renew the credential if needed, and save it. This wait has no separate broker response timer. The readiness deadline, any job timeout, cancellation, and socket closure still stop the wait.
+
 For authorization boundaries and credential exposure, see [Security and privacy](../README.md#-security-and-privacy).
