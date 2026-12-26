@@ -59,15 +59,18 @@ test("Pi validates the expanded completion summary limit before dispatch", () =>
   const mock = createMockPi();
   registerGoal(mock.pi);
   const tool = mock.tools.find((candidate) => candidate.name === "goal_complete") as unknown as Tool;
-  const validate = (length: number) =>
+  const validate = (summary: string) =>
     validateToolArguments(tool, {
       id: "done",
       type: "toolCall",
       name: "goal_complete",
-      arguments: { goal_id: "test", summary: "s".repeat(length) },
+      arguments: { goal_id: "test", summary },
     });
-  for (const length of [4_001, 16_000]) assert.equal(validate(length).summary.length, length);
-  assert.throws(() => validate(16_001), /summary/);
+  for (const summary of ["s".repeat(4_001), "s".repeat(16_000), `${"s".repeat(15_999)}🎯`]) {
+    assert.equal(validate(summary).summary, summary);
+  }
+  assert.throws(() => validate("s".repeat(16_001)), /summary/);
+  assert.throws(() => validate("🎯".repeat(16_001)), /summary/);
 });
 
 test("goal registers command, status tools, and lifecycle hooks", () => {

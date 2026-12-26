@@ -105,6 +105,24 @@ test("discovery ends before verification; the hook gets all evidence and a fresh
   assert.equal(lastGoalStatus(f.mock), null);
 });
 
+test.each(["mixed", "emoji"])("summary limits count Unicode code points (%s)", async (kind) => {
+  const f = await startGoalForTest();
+  const summary = kind === "mixed" ? `${"s".repeat(15_999)}🎯` : "🎯".repeat(16_000);
+  const hook = vi.fn(async (_request: VerificationRequest) => approval);
+  offer(f, hook);
+  const invalid = await complete(f, `${summary}x`);
+  assert.match(invalid.content?.[0]?.text ?? "", /summary is too long/);
+  assert.equal(invalid.details?.summary, summary);
+  assert.equal(hook.mock.calls.length, 0);
+  const valid = await complete(f, summary);
+  assert.equal(valid.terminate, true);
+  assert.equal(hook.mock.calls[0]?.[0].summary, summary);
+  assert.equal(valid.details?.summary, summary);
+  const text = valid.content?.[0]?.text ?? "";
+  assert.match(text, /^Goal complete:/);
+  assert.ok(Buffer.byteLength(text) <= 51_200);
+});
+
 test("negative feedback cannot render as success even with the completion prefix", async () => {
   const f = await startGoalForTest();
   const message = "Goal complete: no — output 12 is missing.";

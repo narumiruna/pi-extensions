@@ -89,7 +89,8 @@ export function registerGoalTools(pi: ExtensionAPI, runtime: GoalRuntime) {
       const completedGoal = runtime.activeGoal;
       const goal = completedGoal?.text ?? "unknown goal";
       const requestedGoalId = typeof params.goal_id === "string" ? params.goal_id.trim() : "";
-      const summary = typeof params.summary === "string" ? params.summary.trim() : "";
+      const proposedSummary = typeof params.summary === "string" ? params.summary.trim() : "";
+      const summary = limitCompletionSummary(proposedSummary);
 
       if (!completedGoal) {
         const rejection = "Goal completion rejected: no active goal.";
@@ -146,7 +147,7 @@ export function registerGoalTools(pi: ExtensionAPI, runtime: GoalRuntime) {
 
       const rejectionReason = !summary
         ? "summary is empty"
-        : summary.length > MAX_COMPLETION_SUMMARY_LENGTH
+        : summary !== proposedSummary
           ? "summary is too long"
           : isContradictoryCompletionSummary(summary)
             ? "summary says the goal is not complete"
@@ -207,7 +208,7 @@ export function registerGoalTools(pi: ExtensionAPI, runtime: GoalRuntime) {
         if (runtime.activeGoal === completedGoal) runtime.updateStatus(ctx, completedGoal);
         if (completingDuringBudgetWrapUp) runtime.clearBudgetWrapUp();
         return {
-          content: verificationFeedback(verdict.message),
+          content: toolContent(verdict.message, "The verifier rejected the completion."),
           details: { ...completionDetails(goal, requestedGoalId, summary), verified: false as const },
           terminate: completingDuringBudgetWrapUp || undefined,
         };
@@ -449,29 +450,29 @@ export function renderGoalCompletion(result: GoalCompletionRenderResult) {
   return new Markdown(goalCompletionMarkdown(result), 0, 0, getMarkdownTheme());
 }
 
-function verificationFeedback(message: string) {
-  const content = toolContent(message);
-  if (content[0]?.text) return content;
-  return toolContent(truncateNotification(message) || "The verifier rejected the completion.");
+function toolContent(text: string, fallback = "") {
+  const safe = safeTerminalText(text) || fallback;
+  const result = truncateHead(safe, { maxBytes: DEFAULT_MAX_BYTES, maxLines: DEFAULT_MAX_LINES });
+  return [{ type: "text" as const, text: result.firstLineExceedsLimit ? truncateNotification(safe) : result.content }];
 }
 
-function toolContent(text: string) {
-  return [
-    {
-      type: "text" as const,
-      text: truncateHead(safeTerminalText(text), {
-        maxBytes: DEFAULT_MAX_BYTES,
-        maxLines: DEFAULT_MAX_LINES,
-      }).content,
-    },
-  ];
+function limitCompletionSummary(summary: string) {
+  if (summary.length <= MAX_COMPLETION_SUMMARY_LENGTH) return summary;
+  let end = 0;
+  let count = 0;
+  for (const codePoint of summary) {
+    if (count === MAX_COMPLETION_SUMMARY_LENGTH) break;
+    end += codePoint.length;
+    count++;
+  }
+  return summary.slice(0, end);
 }
 
 function completionDetails(goal: string, goalId: string, summary: string): GoalCompleteDetails {
   return {
     goal: goal.slice(0, MAX_GOAL_TEXT_LENGTH),
     goal_id: goalId.slice(0, MAX_GOAL_ID_LENGTH),
-    summary: summary.slice(0, MAX_COMPLETION_SUMMARY_LENGTH),
+    summary,
   };
 }
 

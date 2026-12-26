@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 import {
   assertContinuations,
   assertRequestsWithOptionalCleanup,
@@ -23,7 +24,19 @@ function verificationHarness(responses, verify) {
     { rpc: { enabled: true } },
     {},
     { runId: crypto.randomUUID(), objective },
-    (pi) => pi.events.on("pi-goal:verify:v1", (event) => event.provide(verify)),
+    (pi) => {
+      pi.events.on("pi-goal:verify:v1", (event) => event.provide(verify));
+      pi.registerTool({
+        name: "sequential_probe",
+        label: "Sequential probe",
+        description: "Check stale calls after verification failure",
+        executionMode: "sequential",
+        parameters: Type.Object({}),
+        async execute() {
+          return { content: [{ type: "text", text: "probe executed" }] };
+        },
+      });
+    },
   );
 }
 
@@ -66,19 +79,19 @@ export async function verificationScenarios() {
     await harness.cleanup();
   }
 
-  for (const mixed of [false, true]) {
-    for (const queued of [undefined, "steer", "followUp"]) {
-      await verificationFault(mixed, queued);
+  for (const batch of ["single", "parallel", "sequential"]) {
+    for (const queued of ["steer", "followUp", undefined]) {
+      await verificationFault(batch, queued);
     }
   }
 }
 
-async function verificationFault(mixed, queued) {
+async function verificationFault(batch, queued) {
   let attempts = 0;
   const release = Promise.withResolvers();
   const prompt = "Describe the experiment files.";
   const fault = await verificationHarness(
-    [mixed ? mixedCompletion : completionResponse, fauxAssistantMessage("File description.")],
+    [(context) => faultResponse(context, batch), fauxAssistantMessage("File description.")],
     async () => {
       attempts++;
       await release.promise;
@@ -93,7 +106,7 @@ async function verificationFault(mixed, queued) {
     assert.equal(attempts, 1);
     assert.deepEqual(managedRunStatuses(fault), ["active", "paused"]);
     assert.equal(persistedGoalStatus(fault.session), "paused");
-    if (mixed) assert.ok(fault.lifecycleEvents.includes("budget_probe_execute"));
+    if (batch === "parallel") assert.ok(fault.lifecycleEvents.includes("budget_probe_execute"));
     const delivered = queued && fault.session.pendingMessageCount === 0;
     if (delivered) {
       assertRequestsWithOptionalCleanup(fault, 2);
@@ -103,7 +116,12 @@ async function verificationFault(mixed, queued) {
       // Pi may retain a follow-up when the mixed batch is aborted before delivery.
       if (queued) assert.deepEqual(fault.session.getFollowUpMessages(), [prompt]);
     }
-    if (!mixed) assert.equal(fault.requests.length, queued ? 2 : 1);
+    if (batch !== "parallel") assert.equal(fault.requests.length, queued ? 2 : 1);
+    if (batch === "sequential") {
+      const probe = fault.sdkEvents.find((e) => e.type === "tool_execution_end" && e.toolName === "sequential_probe");
+      assert.equal(probe?.isError, true);
+      assert.match(modelMessageText(probe.result), /blocked stale/i);
+    }
     assertContinuations(fault, [], delivered ? 2 : 1);
   } finally {
     release.resolve();
@@ -111,9 +129,15 @@ async function verificationFault(mixed, queued) {
   }
 }
 
-function mixedCompletion(context) {
-  return fauxAssistantMessage([
-    fauxToolCall("budget_probe", {}),
-    fauxToolCall("goal_complete", { goal_id: goalIdFromContext(context), summary: "Verified all outputs." }),
-  ]);
+function faultResponse(context, batch) {
+  if (batch === "single") return completionResponse(context);
+  const complete = fauxToolCall("goal_complete", {
+    goal_id: goalIdFromContext(context),
+    summary: "Verified all outputs.",
+  });
+  return fauxAssistantMessage(
+    batch === "sequential"
+      ? [complete, fauxToolCall("sequential_probe", {})]
+      : [fauxToolCall("budget_probe", {}), complete],
+  );
 }

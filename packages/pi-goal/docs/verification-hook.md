@@ -69,7 +69,7 @@ export default function verifyOutputs(pi: ExtensionAPI) {
 ## When the hook runs
 
 1. `pi-goal` checks the Goal, workflow, `goal_id` and `summary` first. The
-   summary must be nonblank and at most 16,000 characters. A rejected call
+   summary must be nonblank and at most 16,000 Unicode code points. A rejected call
    does not trigger verification.
 2. For each eligible call, `pi-goal` emits an event containing only `provide`.
    Call `provide` **synchronously**, before the listener's first `await`.
