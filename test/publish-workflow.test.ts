@@ -90,7 +90,7 @@ test("only publishing stages run the pinned native Action with provenance and pu
   ]) {
     const section = job(name);
     assert.match(section, /contents: write.*\n {6}id-token: write/u);
-    assert.match(section, /uses: changesets\/action\/publish@ae32849d5ba541f9ae29e40e22a623bc13562f51/u);
+    assert.match(section, /^ {8}uses: changesets\/action\/publish@8e7ff653316c02f4d48119ea3c54515d9625d65a(?= |$)/mu);
     assert.ok(
       section.includes(
         `script: npm run publish-packages -- --from-pack-dir \${{ runner.temp }}/changeset-pack --stage ${stage}\n`,
