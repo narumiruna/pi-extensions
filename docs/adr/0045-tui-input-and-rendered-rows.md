@@ -45,8 +45,10 @@ a selector's opening key must not type into the new editor.
 The [Notes picker](../../packages/pi-notes/test/note-picker.test.ts) uses
 `renderBoundedFrameLayout().contentRows` for full and compact frames. It
 maps visible rows through the current list offset, not the displayed label.
-A press outside a note cannot open one. If the raw path under a click no
-longer matches the pressed path, the picker ignores the click.
+While a note is pressed, a selection-only redraw keeps the same compact
+window so the note stays under the pointer. A press outside a note cannot
+open one. If the raw path under a click no longer matches the pressed
+path, the picker ignores the click.
 
 Sync uses the Kit settings menu at six or more terminal rows. Below six,
 the menu can retain the no-match message instead of the editable search

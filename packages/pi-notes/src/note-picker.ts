@@ -118,6 +118,8 @@ interface NotePickerOptions {
 
 interface MouseLayout {
   width: number;
+  maxRows: number;
+  focusedRow?: number;
   inputFrameRow?: number;
   noteByFrameRow: ReadonlyMap<number, number>;
 }
@@ -211,6 +213,12 @@ export class NotePicker implements Component, Focusable {
       ...(selectedContentIndex === undefined ? [] : [selectedContentIndex]),
     ];
     const maxRows = Math.max(1, Math.floor(this.options.tui.terminal.rows) - 3);
+    const focusedRow =
+      this.mousePressedPath === this.selectedPath &&
+      this.mouseLayout?.width === safeWidth &&
+      this.mouseLayout.maxRows === maxRows
+        ? this.mouseLayout.focusedRow
+        : selectedContentIndex;
     const { lines, contentRows } = renderBoundedFrameLayout({
       width: safeWidth,
       maxRows,
@@ -221,7 +229,7 @@ export class NotePicker implements Component, Focusable {
       hints: hintRows,
       compactHint: truncateToWidth(this.options.theme.fg("dim", hint), safeWidth, ""),
       priorityRows: priorities,
-      focusedRow: selectedContentIndex,
+      focusedRow,
     });
     const noteByFrameRow = new Map<number, number>();
     const hasLabelSpace = safeWidth > visibleWidth("→ ");
@@ -231,7 +239,7 @@ export class NotePicker implements Component, Focusable {
       const index = contentIndex - listStart;
       if (hasLabelSpace && visible[index]) noteByFrameRow.set(frameIndex, this.scrollOffset + index);
     }
-    this.mouseLayout = { width: safeWidth, inputFrameRow, noteByFrameRow };
+    this.mouseLayout = { width: safeWidth, maxRows, focusedRow, inputFrameRow, noteByFrameRow };
     return lines;
   }
 

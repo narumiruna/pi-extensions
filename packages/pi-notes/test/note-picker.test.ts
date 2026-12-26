@@ -285,6 +285,22 @@ test.each([24, 9])("selects a visible note without search at %i rows", (rows) =>
   assert.deepEqual(result(), { kind: "open", notePath: "two.md", query: "" });
 });
 
+test("compact selection redraws keep the pressed note under the pointer", () => {
+  const { picker, result } = createPicker(
+    ["a.md", "b.md", "c.md", "d.md"].map((path) => note(path)),
+    { rows: 10 },
+  );
+  const frame = renderPicker(picker);
+  const row = frame.row("c.md");
+  assert.doesNotMatch(frame.lines.join("\n"), /d\.md/u);
+  frame.mouse("press", row);
+  const selected = renderPicker(picker);
+  assert.match(selected.lines[row], /→ c\.md/u);
+  selected.mouse("release", row);
+  renderPicker(picker).mouse("click", row);
+  assert.deepEqual(result(), { kind: "open", notePath: "c.md", query: "" });
+});
+
 test("a standalone click opens the visible note in a one-row frame", () => {
   const { picker, result } = createPicker([note("one.md"), note("two.md")], { rows: 4 });
   picker.handleInput("\u001b[B");
