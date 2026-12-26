@@ -1,6 +1,6 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { waitForActivation } from "./account-activation.js";
-import type { AccountStore, StoredCredential } from "./account-store.js";
+import { type AccountStore, BindingRefreshRequired, type StoredCredential } from "./account-store.js";
 import type { SessionSelectionOwner } from "./accounts.js";
 import type { AccountsChildBindingReply, AccountsChildBindingRequest } from "./accounts-protocol.js";
 import { verifyModelApiKeyAuth } from "./model-auth-verification.js";
@@ -22,9 +22,18 @@ export function createChildBinding(
     ctx: ExtensionContext,
     owner: SessionSelectionOwner,
   ) => Promise<EnsureActiveProviderAuthResult>,
+  resync: (
+    providerId: AccountProviderId,
+    owner: SessionSelectionOwner,
+    bindingId: string,
+  ) => Promise<EnsureActiveProviderAuthResult>,
 ): (request: AccountsChildBindingRequest) => Promise<AccountsChildBindingReply> {
   const backfills = new WeakMap<EnsureActiveProviderAuthResult, string>();
-  return async ({ session, sessionId, provider, signal: requestSignal }) => {
+  return async function snapshot(
+    request: AccountsChildBindingRequest,
+    retry = true,
+  ): Promise<AccountsChildBindingReply> {
+    const { session, sessionId, provider, signal: requestSignal } = request;
     const owner = getOwner(session);
     if (!owner || owner.sessionId !== sessionId || requestSignal.aborted) return blocked;
     const providerId = provider as AccountProviderId;
@@ -86,7 +95,17 @@ export function createChildBinding(
     if (!(await matches()) || !current()) return blocked;
     const pinned = backfills.get(result);
     const expected = pinned ? { ...credential, bindingId: pinned } : credential;
-    const bindingId = await waitForActivation(store.ensureBinding(providerId, name, expected, signal), signal);
+    let bindingId: string | undefined;
+    try {
+      bindingId = await waitForActivation(store.ensureBinding(providerId, name, expected, signal), signal);
+    } catch (error) {
+      if (!(error instanceof BindingRefreshRequired) || !retry || !expected.bindingId || !current()) return blocked;
+      if (!(await matches()) || !current()) return blocked;
+      const refresh = resync(providerId, owner, expected.bindingId);
+      const synced = await waitForActivation(refresh, signal);
+      if (!sameOwner() || owner.syncTasks.get(providerId) !== refresh || synced?.status !== "active") return blocked;
+      return snapshot(request, false);
+    }
     if (!bindingId || !current()) return blocked;
     if (!credential.bindingId) {
       const concurrent = backfills.get(result);

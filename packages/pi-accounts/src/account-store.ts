@@ -83,6 +83,8 @@ export type AccountsData = {
   providers: Record<string, ProviderAccountsData>;
 };
 
+export class BindingRefreshRequired extends Error {}
+
 export class AccountStore {
   private operationTail: Promise<void> = Promise.resolve();
 
@@ -140,6 +142,14 @@ export class AccountStore {
             snapshot.bindingId = current.bindingId;
           }
           if (!current || !isDeepStrictEqual(current, snapshot)) {
+            if (
+              expected.bindingId &&
+              current?.bindingId === expected.bindingId &&
+              current.type === "oauth" &&
+              snapshot.type === "oauth"
+            ) {
+              throw new BindingRefreshRequired();
+            }
             throw new Error("The verified account is no longer available.");
           }
           if (current.bindingId !== undefined) return { result: current.bindingId };

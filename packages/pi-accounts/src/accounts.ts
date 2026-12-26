@@ -103,6 +103,7 @@ export type SyncProvider = (
   ownerSignal?: AbortSignal,
   model?: ExtensionContext["model"],
   beforeRequest?: boolean,
+  expectedBindingId?: string,
 ) => Promise<EnsureActiveProviderAuthResult>;
 
 export type PersistSelection = (
@@ -295,6 +296,7 @@ export default function accountsExtension(pi: ExtensionAPI, dependencies: Accoun
     ownerSignal,
     model = ctx.model,
     beforeRequest = false,
+    expectedBindingId,
   ) => {
     let task!: Promise<EnsureActiveProviderAuthResult>;
     task = (async () => {
@@ -313,6 +315,7 @@ export default function accountsExtension(pi: ExtensionAPI, dependencies: Accoun
             owner.environmentAccount ?? owner.selections[providerId] ?? null,
             Date.now(),
             signal,
+            expectedBindingId,
           );
       if (beforeRequest && signal.aborted) return staleResult(providerId);
       let identity: string | undefined;
@@ -499,7 +502,9 @@ export default function accountsExtension(pi: ExtensionAPI, dependencies: Accoun
       };
     },
     createAccountActivation(store, adapters, getOwner, isOwnerCurrent, persistSelection, syncProvider),
-    createChildBinding(store, getOwner, isOwnerCurrent, startupProvider),
+    createChildBinding(store, getOwner, isOwnerCurrent, startupProvider, (providerId, owner, bindingId) =>
+      syncProvider(providerId, owner.context, owner, undefined, undefined, true, bindingId),
+    ),
   );
 
   pi.registerCommand(

@@ -101,7 +101,6 @@ export class RuntimeAuthCoordinator {
       const state = await store.readProviderAsync(this.provider.id, refreshSignal);
       refreshSignal.throwIfAborted();
       credential = selectedAccount === null ? undefined : getOwnCredential(state.accounts, selectedAccount);
-      requireBinding(credential, expectedBindingId);
     } catch (error) {
       return this.failClosed(
         ctx,
@@ -111,6 +110,20 @@ export class RuntimeAuthCoordinator {
         error,
         undefined,
         "store_unavailable",
+      );
+    }
+    if (
+      expectedBindingId !== undefined &&
+      (!credential || !isBindingId(expectedBindingId) || credential.bindingId !== expectedBindingId)
+    ) {
+      return this.failClosed(
+        ctx,
+        operation,
+        runtimeOverride,
+        selectedAccount ?? "unknown",
+        new Error("The verified account is no longer available."),
+        undefined,
+        credential ? "activation_superseded" : "account_not_found",
       );
     }
     if (selectedAccount === null) {
@@ -152,14 +165,25 @@ export class RuntimeAuthCoordinator {
 
     const bindingId = expectedBindingId ?? credential.bindingId;
     const recheck = async (expected: StoredCredential): Promise<EnsureActiveProviderAuthResult | undefined> => {
+      let current: StoredCredential | undefined;
       try {
         const latest = await store.readProviderAsync(this.provider.id, refreshSignal);
-        const current = getOwnCredential(latest.accounts, active);
-        requireBinding(current, bindingId);
-        if (isDeepStrictEqual(current, expected)) return;
+        current = getOwnCredential(latest.accounts, active);
       } catch (error) {
         return this.failClosed(ctx, operation, runtimeOverride, active, error, expected, "store_unavailable");
       }
+      if (!current || (bindingId !== undefined && current.bindingId !== bindingId)) {
+        return this.failClosed(
+          ctx,
+          operation,
+          runtimeOverride,
+          active,
+          new Error("The verified account is no longer available."),
+          expected,
+          current ? "activation_superseded" : "account_not_found",
+        );
+      }
+      if (isDeepStrictEqual(current, expected)) return;
       if (!this.overlay.isCurrent(operation)) return { status: "inactive", providerId: this.provider.id };
       return this.ensureActive(ctx, store, active, now, ownerSignal, bindingId);
     };

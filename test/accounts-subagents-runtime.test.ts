@@ -58,6 +58,7 @@ async function prepare(root: string, scenario: Scenario) {
     target,
     work,
     switchParent: scenario === "switch",
+    spawnAfterRefresh: scenario === "refresh",
     accountsOnly: scenario === "accounts",
     forbidden: [work, personal, bindingId, "synthetic-", "bindingId"],
     update:
@@ -235,7 +236,11 @@ async function exercise(root: string, scenario: Scenario, signal: AbortSignal) {
     assert.equal(wait.result, "Synthetic child answer");
     assert.deepEqual(
       identities,
-      native ? ["builtin", "builtin"] : ["work", scenario === "refresh" ? "renewed" : "work"],
+      native
+        ? ["builtin", "builtin"]
+        : script.spawnAfterRefresh
+          ? ["work", "renewed", "renewed", "renewed"]
+          : ["work", "work"],
     );
     assert.equal(children[1]?.readResult, true);
     if (scenario === "source") {
@@ -245,7 +250,7 @@ async function exercise(root: string, scenario: Scenario, signal: AbortSignal) {
     if (script.target === codex) {
       assert.deepEqual(
         children.map((entry) => entry.codexAccount),
-        ["acct-work", "acct-work"],
+        children.map(() => "acct-work"),
       );
     }
   } finally {

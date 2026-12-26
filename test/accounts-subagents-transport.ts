@@ -10,6 +10,7 @@ export interface Script {
   work: string;
   forbidden: string[];
   switchParent: boolean;
+  spawnAfterRefresh: boolean;
   accountsOnly: boolean;
   update?: object;
 }
@@ -51,9 +52,10 @@ async function nextItem(output: string | undefined) {
     return call("read", { path: "example.txt" });
   }
   if (!child && !script.accountsOnly) {
-    if (turn === 1) return call("subagent_spawn", { ...script.target, task: "Read example.txt.", tools: ["read"] });
-    if (turn === 2 && output?.startsWith("{")) jobId = JSON.parse(output).jobId;
-    if (jobId && turn === (script.switchParent ? 3 : 2)) return call("subagent_wait", { jobId });
+    const step = script.spawnAfterRefresh && turn > 2 ? turn - 2 : turn;
+    if (step === 1) return call("subagent_spawn", { ...script.target, task: "Read example.txt.", tools: ["read"] });
+    if (step === 2 && output?.startsWith("{")) jobId = JSON.parse(output).jobId;
+    if (jobId && step === (script.switchParent ? 3 : 2)) return call("subagent_wait", { jobId });
   }
   const text = child ? "Synthetic child answer" : "Synthetic parent answer";
   return { type: "message", id: `msg_${turn}`, role: "assistant", content: [{ type: "output_text", text }] };

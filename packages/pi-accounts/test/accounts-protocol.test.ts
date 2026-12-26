@@ -6,6 +6,7 @@ import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
 import { initTheme, ModelRegistry, ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
 import { beforeAll, test } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
+import { newAccountBinding } from "../src/account-store.js";
 import accountsExtension, { AccountStore } from "../src/accounts.js";
 import { ACCOUNTS_SELECTION_COMMITTED_CHANNEL } from "../src/accounts-protocol.js";
 import type { AccountProviderAdapter } from "../src/oauth.js";
@@ -571,6 +572,30 @@ for (const event of ["model_select", "before_agent_start"] as const) {
     assert.equal(await current.registry.getApiKeyForProvider("openai"), access);
   });
 }
+
+test("deleting a bound account during activation reports account_not_found, not a storage error", async () => {
+  const adapter = {
+    ...provider,
+    oauth: {
+      ...provider.oauth,
+      toAuth: async () => {
+        await store.updateProvider("openai", (state) => ({ ...state, accounts: { beta: state.accounts.beta } }));
+        return { apiKey: access };
+      },
+    },
+  };
+  const { mock, store, session } = await fixture(adapter);
+  await store.updateProvider("openai", (state) => ({
+    ...state,
+    accounts: { ...state.accounts, alpha: newAccountBinding(credential) },
+  }));
+  const current = await session();
+  await activate(mock, current.manager, "beta");
+  const result = await activate(mock, current.manager, "alpha");
+  assert.equal(result.code, "account_not_found");
+  assert.notEqual(await current.registry.getApiKeyForProvider("openai"), access);
+  safe(result);
+});
 
 test("final credential reread failure is typed as store_unavailable and fails closed", async () => {
   const { mock, store, session } = await fixture();

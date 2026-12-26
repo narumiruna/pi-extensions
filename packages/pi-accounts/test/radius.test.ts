@@ -5,12 +5,94 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { InMemoryCredentialStore, InMemoryModelsStore } from "@earendil-works/pi-ai";
 import { ModelRegistry, ModelRuntime } from "@earendil-works/pi-coding-agent";
-import { test } from "vitest";
-import { createMockContext } from "../../../test/support.js";
-import { AccountStore } from "../src/account-store.js";
+import { test, vi } from "vitest";
+import { createMockContext, createMockPi } from "../../../test/support.js";
+import { AccountStore, newAccountBinding } from "../src/account-store.js";
+import childAuth from "../src/child-auth.js";
 import { createBuiltinProviderAdapters } from "../src/oauth.js";
 import { RuntimeAuthCoordinator } from "../src/runtime-auth.js";
 import { InMemoryAccountStorageBackend } from "../src/storage.js";
+
+for (const available of [true, false]) {
+  test(`child checks the authenticated Radius catalog before exact selection: available=${available}`, async () => {
+    const root = await mkdtemp(join(tmpdir(), "pi-accounts-child-radius-"));
+    vi.stubEnv("PI_CODING_AGENT_DIR", root);
+    const access = "fake-radius-access";
+    const requests: string[] = [];
+    const fetchConfig: typeof fetch = async (input, init) => {
+      const req = new Request(input, init);
+      assert.equal(new URL(req.url).pathname, "/v1/config");
+      requests.push(req.headers.get("authorization") ?? "");
+      return Response.json({
+        baseUrl: "https://inference.radius.test/v1",
+        models: [
+          {
+            id: "radius-model",
+            name: "Radius Model",
+            reasoning: true,
+            input: ["text"],
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+            contextWindow: 128_000,
+            maxTokens: 16_000,
+          },
+        ],
+      });
+    };
+    vi.stubGlobal("fetch", fetchConfig);
+    try {
+      const modelsPath = join(root, "models.json");
+      await writeFile(
+        modelsPath,
+        JSON.stringify({ providers: { radius: { baseUrl: "https://gateway.radius.test/v1", oauth: "radius" } } }),
+      );
+      const runtime = await ModelRuntime.create({
+        credentials: new InMemoryCredentialStore(),
+        modelsPath,
+        modelsStore: new InMemoryModelsStore(),
+        refreshOnCreate: false,
+      });
+      const registry = new ModelRegistry(runtime);
+      const work = newAccountBinding({ type: "oauth", access, refresh: "fake-refresh", expires: Date.now() + 3600000 });
+      await new AccountStore().updateProvider("radius", () => ({ accounts: { work } }));
+      const mock = createMockPi();
+      Object.assign(mock.pi, { getCommands: () => [] });
+      const { ctx } = createMockContext({ modelRegistry: registry });
+      childAuth(mock.pi);
+      try {
+        await mock.events.get("session_start")?.[0]?.({}, ctx);
+        assert.equal(registry.find("radius", "radius-model"), undefined);
+        const ready = () =>
+          new Promise<boolean>((resolve) =>
+            mock.eventBus.emit("accounts:child-activate:v1", {
+              session: (ctx as { sessionManager: object }).sessionManager,
+              provider: "radius",
+              model: available ? "radius-model" : "absent",
+              binding: { version: 1, name: "work", bindingId: work.bindingId },
+              signal: new AbortController().signal,
+              offer: resolve,
+            }),
+          );
+        assert.equal(await ready(), available);
+        assert.deepEqual(requests, [`Bearer ${access}`]);
+        if (available) {
+          await registry.refresh({ providers: ["radius"], allowNetwork: false });
+          Object.assign(ctx, { model: registry.find("radius", "radius-model") });
+          assert.equal(await ready(), true);
+          assert.deepEqual(requests, [`Bearer ${access}`]);
+          assert.ok(registry.getRegisteredProviderConfig("radius")?.streamSimple);
+          assert.equal(registry.find("radius", "radius-model")?.baseUrl, "https://inference.radius.test/v1");
+        }
+      } finally {
+        await mock.events.get("session_shutdown")?.[0]?.({}, ctx);
+        runtime.dispose();
+      }
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+}
 
 test("Radius publishes the selected account catalog through Pi's real model runtime", async () => {
   const requests: string[] = [];

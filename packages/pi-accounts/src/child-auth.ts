@@ -53,12 +53,12 @@ function install(pi: ExtensionAPI, ctx: ExtensionContext, request: Request) {
   const sessionId = ctx.sessionManager.getSessionId();
   const adapter = createBuiltinProviderAdapters().find((item) => item.id === provider);
   const base = registry.getProvider(provider);
-  const registration = registry.find(provider, model);
+  let api = adapter?.refreshModelCatalogAfterAuth ? undefined : registry.find(provider, model)?.api;
   if (
     !adapter ||
     !base ||
-    !registration ||
-    registration.api === "pi-virtual" ||
+    (!api && !adapter.refreshModelCatalogAfterAuth) ||
+    api === "pi-virtual" ||
     binding.version !== 1 ||
     !parsed.ok ||
     parsed.name !== name ||
@@ -69,7 +69,6 @@ function install(pi: ExtensionAPI, ctx: ExtensionContext, request: Request) {
   )
     throw new Error(failure);
 
-  const api = registration.api;
   const coordinator = new RuntimeAuthCoordinator(pi, adapter);
   const store = new AccountStore();
   const lifetime = new AbortController();
@@ -81,13 +80,13 @@ function install(pi: ExtensionAPI, ctx: ExtensionContext, request: Request) {
     ctx.sessionManager.getSessionId() === sessionId &&
     ctx.modelRegistry === registry &&
     registry.getRegisteredProviderConfig(provider) === ownedConfig &&
-    ownedConfig?.streamSimple === guard;
+    (api ? ownedConfig?.streamSimple === guard : !registry.getRegisteredProviderIds().includes(provider));
   const matches = (live: ExtensionContext) =>
     owns() &&
     live.sessionManager === ctx.sessionManager &&
     live.model?.provider === provider &&
     live.model.id === model &&
-    live.model.api === registration.api;
+    live.model.api === api;
 
   async function synchronize(signal: AbortSignal): Promise<Auth> {
     signal.throwIfAborted();
@@ -104,7 +103,12 @@ function install(pi: ExtensionAPI, ctx: ExtensionContext, request: Request) {
     identity = nextIdentity;
     coordinator.publishCredentialOffer(ctx, result, identity);
     const selected = registry.find(provider, model);
-    if (!selected || selected.api !== api) throw new Error(failure);
+    if (!selected || selected.api === "pi-virtual" || !owns()) throw new Error(failure);
+    if (!api) {
+      api = selected.api;
+      registerGuard();
+    }
+    if (selected.api !== api) throw new Error(failure);
     const auth = await registry.getApiKeyAndHeaders(selected);
     const current = await store.readProviderAsync(coordinator.provider.id, signal);
     const credential = coordinator.verifiedCredential(ctx, name);
@@ -141,7 +145,7 @@ function install(pi: ExtensionAPI, ctx: ExtensionContext, request: Request) {
             !matches(ctx) ||
             target.provider !== provider ||
             target.id !== model ||
-            target.api !== registration.api ||
+            target.api !== api ||
             !verified ||
             options?.apiKey !== verified.apiKey ||
             !isDeepStrictEqual({ ...options.headers }, verified.headers)
@@ -161,8 +165,11 @@ function install(pi: ExtensionAPI, ctx: ExtensionContext, request: Request) {
       options?.signal,
     );
 
-  registry.registerProvider(provider, { api, streamSimple: guard });
-  ownedConfig = registry.getRegisteredProviderConfig(provider);
+  function registerGuard() {
+    registry.registerProvider(provider, { api, streamSimple: guard });
+    ownedConfig = registry.getRegisteredProviderConfig(provider);
+  }
+  if (api) registerGuard();
   return {
     matches,
     async validate(next: Request) {
