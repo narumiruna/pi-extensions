@@ -84,7 +84,7 @@ function run(options: Options = {}) {
       mkdirSync(path.join(compilerDirectory, "bin"), { recursive: true });
       writeFileSync(path.join(compilerDirectory, "package.json"), JSON.stringify({ type: "module" }));
       writeFileSync(
-        path.join(compilerDirectory, "bin", "tsc-rs"),
+        path.join(compilerDirectory, "bin", "tsc-rs.js"),
         `${trace}
         record({ kind: "compiler", args: process.argv.slice(2), cwd: process.cwd(), ready: process.env.PI_EXTENSIONS_BUILD_READY });
         if (process.env.TEST_COMPILER_FAILURE === "check") process.exit(2);
