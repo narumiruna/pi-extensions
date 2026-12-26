@@ -93,6 +93,18 @@ describe("antigravity usage provider", () => {
     expect(formatUsageStatusline(report)).toBe("agy gemini-models 5h:12% · wk:70%");
   });
 
+  it("sorts unfamiliar window names after both standard windows", () => {
+    const buckets = ["weekly", "constructor", "5h", "toString"].map((window) => ({ window, remaining_fraction: 0.5 }));
+    const groups = [{ name: "Models", buckets }];
+    const report = normalizeAntigravityUsagePayload({ command: { name: "usage", data: { groups } } }, 0);
+    expect(report.buckets.map((bucket) => bucket.label)).toEqual([
+      "5h limit",
+      "Weekly limit",
+      "constructor",
+      "toString",
+    ]);
+  });
+
   it("rounds quota percentages once so remaining and used add up to the limit", () => {
     const buckets = [
       { id: "gemini-5h", window: "5h", remaining_fraction: 0.7805 },
@@ -109,14 +121,17 @@ describe("antigravity usage provider", () => {
   it("schedules countdown repaints only for visible Antigravity windows", () => {
     const report = normalizeAntigravityUsagePayload(samplePayload, 0);
     const hidden = { countdown: "" };
+    const nextChangeAt = Date.parse("2026-12-26T02:09:39Z");
     expect(formatUsageStatuslineWithCountdown(report, undefined, 0, true, "remaining", hidden)).toEqual({
       value: "agy 3rd-party 5h:100%",
       hasCountdown: false,
+      nextChangeAt,
     });
     const onlyResets = { ...report, buckets: report.buckets.filter((bucket) => bucket.resetsAt !== undefined) };
     expect(formatUsageStatuslineWithCountdown(onlyResets, undefined, 0, true, "remaining", hidden)).toEqual({
       value: undefined,
       hasCountdown: false,
+      nextChangeAt,
     });
     expect(formatUsageStatuslineWithCountdown(report, undefined, 0).hasCountdown).toBe(true);
   });
@@ -127,6 +142,7 @@ describe("antigravity usage provider", () => {
       const report = normalizeAntigravityUsagePayload(samplePayload, 0);
       const status = formatUsageStatuslineWithCountdown(report, undefined, 0, true, "remaining", display);
       expect(status.hasCountdown).toBe(false);
+      expect(status.nextChangeAt).toBeUndefined();
     },
   );
 

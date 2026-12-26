@@ -8,11 +8,17 @@ Use a Pi extension that registers models under the provider ID `antigravity`. In
 2. Verify the login and quota pools with `agy --print /usage --output-format json`.
 3. Select an `antigravity` model in Pi and run `/usage`.
 
+## Upgrading an existing alias
+
+The provider ID `antigravity` now refers to the CLI login. If you used that ID for a [same-origin alias](./README.md#same-origin-alias-providers), rename the alias in its provider registration, configure its credential under the new ID, and reselect the model. Check the billing target in `/usage`. Pi Usage does not migrate credentials or saved targets.
+
+If the registration and a listed model still match a supported alias origin, `/usage` asks you to rename the alias instead of running `agy`. The usage API returns `auth-unavailable` on refresh.
+
 ## Account and refresh behavior
 
 Usage comes from the **CLI login**, not a Pi API key. Check that your model extension uses the same login. Pi cannot verify the match.
 
-The extension runs the executable specified by `AGY_BIN`, or looks for `~/.local/bin/agy`, `/usr/local/bin/agy`, then `agy` on `PATH`. Use a trusted executable. It runs with Pi's process permissions and inherits its environment.
+Set `AGY_BIN` to the absolute path of a trusted executable outside the project. On Windows, use the full path to `agy.exe`. On other systems, if `AGY_BIN` is unset, Pi Usage checks `~/.local/bin/agy` and then `/usr/local/bin/agy`. It does not search `PATH` or the current directory. The executable runs with Pi's process permissions and inherits its environment.
 
 The statusline can run the CLI automatically, including at session start and on each turn with an Antigravity model. A usage query runs the CLI with a timeout. It does not reuse earlier reports or read the bridge cache because those reports cannot be matched to the active login. Cache-only usage API calls do not start the CLI.
 
@@ -28,4 +34,4 @@ Gemini and third-party models such as Claude and GPT can have separate five-hour
 agy gemini 5h:94% · wk:97% · 3rd-party 5h:100% · wk:78%
 ```
 
-Future resets use the [countdown template](../statusline-display.md). An empty countdown template hides those windows. Minute updates run only when `template` includes `{windows}` and `countdown` includes `{reset}`. Other window types appear only in the menu and API. The parser is tested with sample CLI responses, not a live account.
+Future resets use the [countdown template](../statusline-display.md). An empty countdown template hides those windows. Minute updates run only when `template` includes `{windows}` and `countdown` includes `{reset}`. If the reset time is hidden, Pi Usage still switches to the static window at expiry when that changes the display. This local update does not run the CLI. Other window types appear only in the menu and API. The parser is tested with sample CLI responses, not a live account.

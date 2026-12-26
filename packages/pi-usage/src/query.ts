@@ -544,6 +544,14 @@ export async function resolveUsageAuth(
   if (adapter.id === "antigravity") {
     const model = selectedModel ?? candidateModels(ctx, pid)[0];
     if (!model) return undefined;
+    const origin = httpsOrigin(ctx.modelRegistry.getProvider?.(pid)?.baseUrl);
+    if (
+      origin &&
+      usageAdapters().some((candidate) => allowsAliasOrigin(candidate.id, origin)) &&
+      candidateModels(ctx, pid).some((candidate) => aliasModelOrigin(candidate) === origin)
+    ) {
+      throw new Error("Rename the antigravity alias and reselect its model. This ID now uses the agy CLI login.");
+    }
     const fingerprint = fingerprintResolvedAuth({ source: "agy-cli" }, salt);
     return {
       headers: {},

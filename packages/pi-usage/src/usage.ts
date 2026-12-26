@@ -331,9 +331,11 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     }
     if (!safeSetStatus(ctx, status.value, outcome)) return;
     if (shouldSchedule && sessionActive) scheduleStatusRefresh(ctx, model);
+    const expiryDelay = status.nextChangeAt === undefined ? undefined : status.nextChangeAt - now;
     if (
       sessionActive &&
-      (status.hasCountdown ||
+      ((expiryDelay !== undefined && expiryDelay < CACHE_TTL_MS) ||
+        status.hasCountdown ||
         ((showCodexResetCountdown || isCompanionReport) &&
           outcome.state.report.buckets.some(
             (bucket) =>
@@ -348,7 +350,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         if (!sessionActive || generation !== statusGeneration) return;
         statusCountdownTimer = undefined;
         publishStatus(ctx, outcome, model, false);
-      }, STATUS_COUNTDOWN_REFRESH_MS);
+      }, expiryDelay ?? STATUS_COUNTDOWN_REFRESH_MS);
       statusCountdownTimer.unref?.();
     }
   };
@@ -524,6 +526,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       adapter.targets !== undefined ||
       [
         "anthropic",
+        "antigravity",
         "baseten",
         "command-code",
         "deepseek",

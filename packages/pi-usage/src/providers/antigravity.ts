@@ -34,7 +34,6 @@ export interface AntigravityUsagePayload {
 const FIVE_HOUR_WINDOW_MINUTES = 300;
 const WEEKLY_WINDOW_MINUTES = 10_080;
 const MAX_OUTPUT_BYTES = 1024 * 1024;
-const WINDOW_RANK: Record<string, number> = { "5h": 0, weekly: 1 };
 
 function asString(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value : undefined;
@@ -93,7 +92,7 @@ function parseBucket(
   const windowMinutes = windowMinutesForTag(windowTag);
 
   return {
-    rank: WINDOW_RANK[windowTag] ?? 9,
+    rank: windowMinutes ?? Number.MAX_SAFE_INTEGER,
     bucket: {
       id,
       label: windowTag === "5h" ? "5h limit" : windowTag === "weekly" ? "Weekly limit" : label,
@@ -165,15 +164,21 @@ export function normalizeAntigravityUsagePayload(payload: AntigravityUsagePayloa
 }
 
 function resolveAgyBinary(): string {
-  if (process.env.AGY_BIN) return process.env.AGY_BIN;
-  const candidates = [path.join(os.homedir(), ".local", "bin", "agy"), "/usr/local/bin/agy"];
-  for (const candidate of candidates) {
-    try {
-      fs.accessSync(candidate, fs.constants.X_OK);
-      return candidate;
-    } catch {}
+  const configured = process.env.AGY_BIN;
+  if (configured) {
+    if (path.isAbsolute(configured) && (process.platform !== "win32" || path.parse(configured).root.length >= 3)) {
+      return configured;
+    }
+  } else if (process.platform !== "win32") {
+    for (const candidate of [path.join(os.homedir(), ".local", "bin", "agy"), "/usr/local/bin/agy"]) {
+      if (!path.isAbsolute(candidate)) continue;
+      try {
+        fs.accessSync(candidate, fs.constants.X_OK);
+        return candidate;
+      } catch {}
+    }
   }
-  return "agy";
+  throw new Error("Set AGY_BIN to an absolute path to agy.");
 }
 
 export async function fetchAntigravityUsage(signal: AbortSignal, timeoutMs: number): Promise<UsageReport> {
@@ -194,7 +199,7 @@ export async function fetchAntigravityUsage(signal: AbortSignal, timeoutMs: numb
       (error, stdout) => {
         if (error) {
           if (error.name === "AbortError") reject(error);
-          else if (error.code === "ENOENT") reject(new Error("Antigravity CLI not found. Install agy or set AGY_BIN."));
+          else if (error.code === "ENOENT") reject(new Error("Antigravity CLI not found. Check AGY_BIN."));
           else reject(new Error("Failed to run agy /usage. Check your Antigravity CLI login."));
           return;
         }

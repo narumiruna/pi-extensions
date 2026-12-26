@@ -1,4 +1,5 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import fs, { mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createTuiHarness } from "@narumitw/pi-tui-kit/testing";
 import { afterEach, expect, test, vi } from "vitest";
@@ -11,6 +12,7 @@ vi.mock("node:child_process", async (original) => ({
 }));
 
 const model = { id: "gemini", name: "Gemini", provider: "antigravity", baseUrl: "" };
+const mockAgy = join(tmpdir(), "mock-agy");
 
 function usage(fraction: number, reset?: string) {
   const buckets = [{ id: "gemini-5h", window: "5h", remaining_fraction: fraction, reset_time: reset }];
@@ -18,7 +20,7 @@ function usage(fraction: number, reset?: string) {
 }
 
 function setCliUsage(fraction: number, reset?: string) {
-  vi.stubEnv("AGY_BIN", "mock-agy");
+  vi.stubEnv("AGY_BIN", mockAgy);
   execFile.mockImplementation((_file, _args, _options, callback) => {
     callback(null, JSON.stringify(usage(fraction, reset)));
     return {};
@@ -28,6 +30,75 @@ function setCliUsage(fraction: number, reset?: string) {
 afterEach(() => {
   vi.unstubAllEnvs();
   execFile.mockReset();
+});
+
+test.each(["agy", "./agy", undefined])("does not start the CLI through a relative path or PATH: %s", async (bin) => {
+  const runtime = await usageApiRuntime({ model, mode: "rpc" });
+  const access = vi.spyOn(fs, "accessSync").mockImplementation(() => {
+    throw new Error("not installed");
+  });
+  try {
+    Object.assign(runtime.currentModel, model);
+    setCliUsage(0.94);
+    vi.stubEnv("AGY_BIN", bin);
+    await runtime.emit("turn_start");
+    await vi.waitFor(() => expect(runtime.context.statuses.get("usage")).not.toBe("checking"));
+    expect(execFile).not.toHaveBeenCalled();
+    expect(runtime.context.statuses.get("usage")).toContain("AGY_BIN");
+  } finally {
+    access.mockRestore();
+    await runtime.close();
+  }
+});
+
+test("a pre-existing same-origin alias cannot silently switch to the CLI login", async () => {
+  const alias = { ...openRouterModel, provider: "antigravity" };
+  const runtime = await usageApiRuntime({ model: alias, mode: "rpc" });
+  try {
+    Object.assign(runtime.ctx.modelRegistry, {
+      getProvider: (id: string) => (id === alias.provider ? { baseUrl: "https://openrouter.ai" } : undefined),
+    });
+    setCliUsage(0.94);
+    expect(await runtime.query({ refresh: true })).toMatchObject({ status: "unavailable", reason: "auth-unavailable" });
+    Object.assign(runtime.currentModel, alias);
+    const screens: string[] = [];
+    runtime.ctx.ui.select = async (title) => {
+      screens.push(title);
+      return "Close";
+    };
+    await runtime.mock.commands.get("usage")?.handler("", runtime.ctx);
+    expect(screens[0]).toContain("Rename the antigravity alias");
+    expect(runtime.context.statuses.get("usage")).not.toContain("94%");
+    expect(execFile).not.toHaveBeenCalled();
+    expect(runtime.fetches).toHaveLength(0);
+  } finally {
+    await runtime.close();
+  }
+});
+
+test.each(["", "{value}"])("repaints a static window once when %j expires without a CLI call", async (countdown) => {
+  const runtime = await usageApiRuntime({ model, mode: "rpc" });
+  try {
+    Object.assign(runtime.currentModel, model);
+    writeFileSync(join(runtime.directory, "pi-usage.json"), JSON.stringify({ statuslineDisplay: { countdown } }));
+    await runtime.settings.reload();
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-26T00:00:00Z"));
+    setCliUsage(0.94, new Date(Date.now() + 90_000).toISOString());
+    runtime.ctx.ui.select = async () => "Close";
+    await runtime.mock.commands.get("usage")?.handler("", runtime.ctx);
+    const repaint = vi.spyOn(runtime.ctx.ui, "setStatus");
+    await vi.advanceTimersByTimeAsync(89_999);
+    expect(repaint).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(runtime.context.statuses.get("usage")).toBe("agy gemini 5h:94%");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(repaint).toHaveBeenCalledTimes(1);
+    expect(execFile).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+    await runtime.close();
+  }
 });
 
 test.each([usage(0.94), { status: "ERROR" }])("refresh ignores an unverified bridge record: %j", async (record) => {
@@ -45,7 +116,7 @@ test.each([usage(0.94), { status: "ERROR" }])("refresh ignores an unverified bri
     expect(await runtime.query()).toMatchObject({ status: "unavailable", reason: "cache-miss" });
     expect(execFile).toHaveBeenCalledTimes(1);
     expect(execFile).toHaveBeenCalledWith(
-      "mock-agy",
+      mockAgy,
       ["--print", "/usage", "--output-format", "json", "--print-timeout", expect.stringMatching(/^\d+s$/)],
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
       expect.any(Function),
