@@ -80,12 +80,13 @@ function parseBucket(
   if (!record) return undefined;
   const remainingFraction =
     asNumber(record.remaining_fraction) ?? asNumber(record.remainingFraction) ?? asNumber(record.remaining);
-  const label = firstString(record, ["name", "id"]);
+  const label = firstString(record, ["name", "id", "window"]);
   if (remainingFraction === undefined || !label) return undefined;
 
   const clamped = Math.max(0, Math.min(1, remainingFraction));
-  const remaining = Math.round(clamped * 1000) / 10;
-  const used = Math.round((1 - clamped) * 1000) / 10;
+  const remainingTenths = Math.round(clamped * 1000);
+  const remaining = remainingTenths / 10;
+  const used = (1000 - remainingTenths) / 10;
   const windowTag = firstString(record, ["window"]) ?? "unknown";
   const id = asString(record.id) ?? `${groupId}:${windowTag}`;
   const resetsAt = normalizeResetTime(firstString(record, ["reset_time", "resetTime"]));

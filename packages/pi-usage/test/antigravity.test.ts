@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { formatProviderStates, formatUsageReport, formatUsageStatusline } from "../src/format.js";
+import {
+  formatProviderStates,
+  formatUsageReport,
+  formatUsageStatusline,
+  formatUsageStatuslineWithCountdown,
+} from "../src/format.js";
 import { normalizeAntigravityUsagePayload } from "../src/providers/antigravity.js";
 
 describe("antigravity usage provider", () => {
@@ -69,6 +74,51 @@ describe("antigravity usage provider", () => {
     expect(geminiWeekly?.id).toBe("gemini-weekly");
     expect(geminiWeekly?.windowMinutes).toBe(10_080);
     expect(geminiWeekly?.remaining).toBe(96.9);
+  });
+
+  it("uses window tags for buckets without a name or ID", () => {
+    const buckets = [
+      { window: "weekly", remaining_fraction: 0.7 },
+      { window: "5h", remaining_fraction: 0.12 },
+      { window: "daily", remaining_fraction: 0.4 },
+      { window: "weekly" },
+    ];
+    const groups = [{ name: "Gemini Models", buckets }];
+    const report = normalizeAntigravityUsagePayload({ command: { name: "usage", data: { groups } } }, 0);
+    expect(report.buckets).toMatchObject([
+      { id: "gemini-models:5h", label: "5h limit" },
+      { id: "gemini-models:weekly", label: "Weekly limit" },
+      { id: "gemini-models:daily", label: "daily" },
+    ]);
+    expect(formatUsageStatusline(report)).toBe("agy gemini-models 5h:12% · wk:70%");
+  });
+
+  it("rounds quota percentages once so remaining and used add up to the limit", () => {
+    const buckets = [
+      { id: "gemini-5h", window: "5h", remaining_fraction: 0.7805 },
+      { id: "gemini-weekly", window: "weekly", remaining_fraction: 0.0005 },
+    ];
+    const groups = [{ name: "Gemini Models", buckets }];
+    const report = normalizeAntigravityUsagePayload({ command: { name: "usage", data: { groups } } }, 0);
+    expect(report.buckets).toMatchObject([
+      { remaining: 78.1, used: 21.9, limit: 100 },
+      { remaining: 0.1, used: 99.9, limit: 100 },
+    ]);
+  });
+
+  it("schedules countdown repaints only for visible Antigravity windows", () => {
+    const report = normalizeAntigravityUsagePayload(samplePayload, 0);
+    const hidden = { countdown: "" };
+    expect(formatUsageStatuslineWithCountdown(report, undefined, 0, true, "remaining", hidden)).toEqual({
+      value: "agy 3rd-party 5h:100%",
+      hasCountdown: false,
+    });
+    const onlyResets = { ...report, buckets: report.buckets.filter((bucket) => bucket.resetsAt !== undefined) };
+    expect(formatUsageStatuslineWithCountdown(onlyResets, undefined, 0, true, "remaining", hidden)).toEqual({
+      value: undefined,
+      hasCountdown: false,
+    });
+    expect(formatUsageStatuslineWithCountdown(report, undefined, 0).hasCountdown).toBe(true);
   });
 
   it("rejects non-usage payloads and error statuses", () => {

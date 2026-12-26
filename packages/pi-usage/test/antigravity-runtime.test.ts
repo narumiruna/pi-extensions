@@ -189,6 +189,58 @@ test.each([
   }
 });
 
+test.each(["all", "another"])("the %s provider view finds listed CLI models without Pi auth", async (view) => {
+  const runtime = await usageApiRuntime({ mode: "rpc", model });
+  try {
+    Object.assign(runtime.currentModel, openRouterModel);
+    Object.assign(runtime.ctx.modelRegistry, {
+      getAvailable: () => [runtime.currentModel],
+      getProviderAuthStatus: (id: string) => ({ configured: id === "openrouter" }),
+    });
+    setCliUsage(0.12);
+    const choices =
+      view === "all"
+        ? ["View all configured providers…", "Close"]
+        : ["View another configured provider…", "antigravity", "Close"];
+    const screens: string[] = [];
+    runtime.ctx.ui.select = async (title) => {
+      screens.push(title);
+      return choices.shift();
+    };
+    await runtime.mock.commands.get("usage")?.handler("", runtime.ctx);
+    expect(screens.at(-1)).toContain("12% left");
+    expect(execFile).toHaveBeenCalledTimes(1);
+  } finally {
+    await runtime.close();
+  }
+});
+
+test("manual refresh retries the current CLI login during failure backoff", async () => {
+  const runtime = await usageApiRuntime({ mode: "rpc", model });
+  try {
+    Object.assign(runtime.currentModel, model);
+    setCliUsage(0.12);
+    execFile.mockImplementationOnce((_file, _args, _options, callback) => {
+      callback(new Error("login expired"));
+      return {};
+    });
+    const screens: string[] = [];
+    runtime.ctx.ui.select = async (title) => {
+      screens.push(title);
+      return screens.length === 2 ? "Refresh current usage" : "Close";
+    };
+    const command = runtime.mock.commands.get("usage");
+    await command?.handler("", runtime.ctx);
+    await command?.handler("", runtime.ctx);
+    expect(screens[0]).toContain("Failed to run agy");
+    expect(screens[1]).toContain("Failed to run agy");
+    expect(screens[2]).toContain("12% left");
+    expect(execFile).toHaveBeenCalledTimes(2);
+  } finally {
+    await runtime.close();
+  }
+});
+
 test("a new turn reads the current agy login even when the Pi model has not changed", async () => {
   const runtime = await usageApiRuntime({ model, mode: "rpc" });
   try {

@@ -896,6 +896,7 @@ export async function queryProviderUsage(
 }
 
 export function providerIsConfigured(ctx: ExtensionContext, providerId: string): boolean {
+  if (providerId === "antigravity") return candidateModels(ctx, providerId).length > 0;
   try {
     const status = ctx.modelRegistry.getProviderAuthStatus(providerId);
     return status.configured && moonshotProviderAuthSourceIsAllowed(ctx, providerId, status.source, status.label);

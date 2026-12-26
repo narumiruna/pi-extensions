@@ -206,8 +206,11 @@ function formatAntigravityStatusline(report: UsageReport, countdown: StatusCount
     for (const bucket of buckets) {
       if (bucket.remaining === undefined || (bucket.windowMinutes !== 300 && bucket.windowMinutes !== 10_080)) continue;
       const remaining = `${Math.round(clampPercent(bucket.remaining))}%`;
-      const window = formatQuotaWindow(bucket, remaining, bucket.windowMinutes === 300 ? "5h" : "wk", countdown);
-      if (window) windows.push(window);
+      const windowCountdown = { ...countdown, active: false };
+      const window = formatQuotaWindow(bucket, remaining, bucket.windowMinutes === 300 ? "5h" : "wk", windowCountdown);
+      if (!window) continue;
+      countdown.active ||= windowCountdown.active;
+      windows.push(window);
     }
     if (windows.length) parts.push(`${label} ${windows.join(countdown.display.separator)}`);
   }
