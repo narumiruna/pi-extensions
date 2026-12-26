@@ -54,13 +54,13 @@
     "react-dom": "19.3.1"
   },
   "devDependencies": {
-    "@earendil-works/pi-ai": "1.11.0",
-    "@earendil-works/pi-coding-agent": "1.11.0",
+    "@earendil-works/pi-ai": "1.12.0",
+    "@earendil-works/pi-coding-agent": "1.12.0",
     "@playwright/test": "1.66.1",
     "@types/node": "26.6.12",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
-    "typebox": "1.4.10",
+    "typebox": "1.4.12",
     "typescript": "7.1.2",
     "vitest": "5.1.2"
   },
