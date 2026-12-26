@@ -66,7 +66,7 @@ function runWorkspaceTypechecks(workspaceNames) {
   if (selected.length === 0) throw new Error("No typecheck workspaces found.");
 
   // Use Node directly: npm exec turns the Windows executable path into unquoted shell text.
-  const compiler = path.join(root, "node_modules", "tsc-rs", "bin", "tsc-rs");
+  const compiler = path.join(root, "node_modules", "tsc-rs", "bin", "tsc-rs.js");
   for (const { directoryName, name } of selected) {
     console.log(`Typechecking ${name} with tsc-rs.`);
     runCommand(process.execPath, [compiler, "--noEmit"], path.join(root, "packages", directoryName));
