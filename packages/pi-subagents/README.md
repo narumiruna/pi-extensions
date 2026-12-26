@@ -173,7 +173,7 @@ Do not run older writers concurrently. Stop all processes sharing the account fi
 The job keeps the verified selection for its **target provider** at admission, even if the parent switches accounts while the job is queued.
 The child reads its own credentials from the shared Pi Accounts file. Do not attach Pi Accounts or put account details in the task.
 
-Normal OAuth refresh can continue. Replacing or removing the account blocks the next chat request, not one already in flight.
+The parent can finish an OAuth refresh even if the child is cancelled or times out. Replacing or removing the account blocks the next chat request, not one already in flight.
 Check the parent selection and spawn a new job rather than retrying with a different login.
 See [Account selection](./docs/tools.md#account-selection) for failure timing and [Pi Accounts companion](./docs/attachments.md#pi-accounts-companion) for trust and privacy limits.
 

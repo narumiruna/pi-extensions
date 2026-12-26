@@ -8,7 +8,15 @@ import type { BrokerCredentials } from "./types.js";
 const CONNECT_TIMEOUT_MS = 2_000;
 const SEND_RESPONSE_TIMEOUT_MS = 5_000;
 
-const captured = captureChildBootstrap();
+const captured = captureChildBootstrap(undefined, async (credentials, signal) => {
+  const response = await requestBroker(
+    credentials,
+    { type: "refresh-account", token: credentials.token },
+    signal,
+    60_000,
+  );
+  return response.ok === true;
+});
 
 const childCommunicationBridge: ExtensionFactory = captured
   ? createChildCommunicationExtension(createBrokerClient(captured.communication))

@@ -6,6 +6,7 @@ import { type ChildSelection, MAX_READINESS_FRAME_BYTES, takeCapturedReadiness }
 import { type ChildReadinessFrame, isChildModelPair } from "./child-readiness.js";
 
 export interface ChildReadinessState {
+  refresh?: (signal: AbortSignal) => Promise<boolean>;
   fd: number;
   expectedTools: string[];
   selection: ChildSelection;
@@ -92,6 +93,7 @@ export function createChildReadinessProbe(
             provider,
             model,
             binding: account,
+            refresh: readiness.refresh,
             signal,
             confirm() {
               confirmed = ctx.modelRegistry.getRegisteredProviderConfig(provider);

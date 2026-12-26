@@ -45,6 +45,7 @@ function companion(pi: ExtensionAPI, ctx: ExtensionContext, attachments: readonl
 
 export interface AccountAdmission {
   account?: ChildAccount;
+  refresh?: () => Promise<boolean>;
   assertCurrent(): void;
 }
 
@@ -87,10 +88,12 @@ export async function resolveAccountAdmission(
       throw new Error(failure);
     };
     if (result.status === "builtin") return { assertCurrent };
-    if (result.status !== "bound" || !isAccountBinding(result.binding)) throw new Error(failure);
+    const refresh = result.refresh;
+    if (result.status !== "bound" || !isAccountBinding(result.binding) || typeof refresh !== "function")
+      throw new Error(failure);
     const entry = companion(pi, ctx, attachments);
     const binding = Object.freeze({ ...result.binding });
-    return { account: { entry, binding }, assertCurrent };
+    return { account: { entry, binding }, refresh: async () => (await refresh()) === true, assertCurrent };
   } catch {
     timeout.abort();
     throw new Error(failure);

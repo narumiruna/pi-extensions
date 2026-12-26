@@ -4,7 +4,12 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { defineOwn, getOwnCredential, isBindingId, type StoredCredential } from "./account-store.js";
 import type { AccountActivationErrorCode } from "./accounts-protocol.js";
 import { EffectiveAuthConflictError, verifyModelApiKeyAuth } from "./model-auth-verification.js";
-import { type AccountProviderAdapter, type AccountProviderId, resolveProviderOAuth } from "./oauth.js";
+import {
+  type AccountProviderAdapter,
+  type AccountProviderId,
+  type ProviderOwnedOAuth,
+  resolveProviderOAuth,
+} from "./oauth.js";
 import { cloneOAuthCredential, parseCredentialRequest } from "./oauth-credential-source.js";
 
 export const RUNTIME_FAIL_CLOSED_API_KEY = "pi-accounts-auth-failed";
@@ -64,6 +69,33 @@ export type EnsureActiveProviderAuthResult =
       code?: AccountActivationErrorCode;
     };
 
+export async function refreshStoredCredential(
+  store: RuntimeAccountStore,
+  providerId: AccountProviderId,
+  oauth: ProviderOwnedOAuth,
+  active: string,
+  bindingId: string | undefined,
+  now: number,
+  signal?: AbortSignal,
+) {
+  return store.updateProviderAsync(
+    providerId,
+    async (latest) => {
+      const locked = getOwnCredential(latest.accounts, active);
+      requireBinding(locked, bindingId);
+      if (locked?.type !== "oauth" || locked.expires > now + REFRESH_SKEW_MS) return latest;
+      signal?.throwIfAborted();
+      const refreshed = await oauth.refresh(withoutBinding(locked), signal ?? AbortSignal.timeout(60_000));
+      signal?.throwIfAborted();
+      const next = { ...refreshed };
+      if (locked.bindingId === undefined) delete next.bindingId;
+      else next.bindingId = locked.bindingId;
+      return { ...latest, accounts: defineOwn(latest.accounts, active, next) };
+    },
+    signal,
+  );
+}
+
 export class RuntimeAuthCoordinator {
   private readonly controller: RuntimeApiKeyController;
   private readonly overlay: RuntimeProviderOverlay;
@@ -89,6 +121,7 @@ export class RuntimeAuthCoordinator {
     now = Date.now(),
     ownerSignal?: AbortSignal,
     expectedBindingId?: string,
+    requestRefresh?: (signal: AbortSignal) => Promise<boolean>,
   ): Promise<EnsureActiveProviderAuthResult> {
     this.clearCredentialOffer();
     const operation = this.overlay.beginOperation();
@@ -185,33 +218,27 @@ export class RuntimeAuthCoordinator {
       }
       if (isDeepStrictEqual(current, expected)) return;
       if (!this.overlay.isCurrent(operation)) return { status: "inactive", providerId: this.provider.id };
-      return this.ensureActive(ctx, store, active, now, ownerSignal, bindingId);
+      return this.ensureActive(ctx, store, active, now, ownerSignal, bindingId, requestRefresh);
     };
 
     if (credential.type === "oauth" && credential.expires <= now + REFRESH_SKEW_MS) {
       try {
-        const current = await store.updateProviderAsync(
-          this.provider.id,
-          async (latest) => {
-            const locked = getOwnCredential(latest.accounts, active);
-            requireBinding(locked, bindingId);
-            if (locked?.type !== "oauth" || locked.expires > now + REFRESH_SKEW_MS) return latest;
-            refreshSignal.throwIfAborted();
-            const refreshed = await resolveProviderOAuth(this.provider, ctx).refresh(
-              withoutBinding(locked),
+        if (requestRefresh && !(await requestRefresh(refreshSignal))) throw new Error("Account refresh failed.");
+        const current = requestRefresh
+          ? await store.readProviderAsync(this.provider.id, refreshSignal)
+          : await refreshStoredCredential(
+              store,
+              this.provider.id,
+              resolveProviderOAuth(this.provider, ctx),
+              active,
+              bindingId,
+              now,
               refreshSignal,
             );
-            refreshSignal.throwIfAborted();
-            const next = { ...refreshed };
-            if (locked.bindingId === undefined) delete next.bindingId;
-            else next.bindingId = locked.bindingId;
-            return { ...latest, accounts: defineOwn(latest.accounts, active, next) };
-          },
-          refreshSignal,
-        );
         const updated = getOwnCredential(current.accounts, active);
         requireBinding(updated, bindingId);
-        if (!updated) throw new Error(`${this.provider.displayName} account "${active}" is no longer available.`);
+        if (!updated || (requestRefresh && (updated.type !== "oauth" || updated.expires <= Date.now())))
+          throw new Error(`${this.provider.displayName} account "${active}" is no longer available.`);
         credential = updated;
       } catch (error) {
         const retry = await recheck(credential);

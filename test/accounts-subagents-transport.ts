@@ -11,6 +11,8 @@ export interface Script {
   forbidden: string[];
   switchParent: boolean;
   spawnAfterRefresh: boolean;
+  cancelRefresh: boolean;
+  renewedAccess?: string;
   accountsOnly: boolean;
   update?: object;
 }
@@ -38,7 +40,11 @@ function call(name: string, args: object) {
 async function nextItem(output: string | undefined) {
   if (child && turn === 1) {
     // Change the store only after the first real request, before Pi gets the tool call that forces another turn.
-    if (script.update) {
+    if (script.cancelRefresh) {
+      const signal = AbortSignal.timeout(3000);
+      while (!existsSync(join(directory, "waiting"))) await delay(10, undefined, { signal });
+    }
+    if (script.update && !existsSync(join(directory, "grant"))) {
       const file = join(directory, "pi-accounts.json");
       const store = JSON.parse(readFileSync(file, "utf8"));
       store.providers[script.target.provider].accounts[script.work] = script.update;
@@ -55,6 +61,12 @@ async function nextItem(output: string | undefined) {
     const step = script.spawnAfterRefresh && turn > 2 ? turn - 2 : turn;
     if (step === 1) return call("subagent_spawn", { ...script.target, task: "Read example.txt.", tools: ["read"] });
     if (step === 2 && output?.startsWith("{")) jobId = JSON.parse(output).jobId;
+    if (jobId && script.cancelRefresh && turn === 2) {
+      const signal = AbortSignal.timeout(3000);
+      writeFileSync(join(directory, "waiting"), "");
+      while (!existsSync(join(directory, "grant"))) await delay(10, undefined, { signal });
+      return call("subagent_cancel", { jobId });
+    }
     if (jobId && step === (script.switchParent ? 3 : 2)) return call("subagent_wait", { jobId });
   }
   const text = child ? "Synthetic child answer" : "Synthetic parent answer";
@@ -63,6 +75,14 @@ async function nextItem(output: string | undefined) {
 
 const mockFetch: typeof fetch = async (input, init) => {
   const request = new Request(input, init);
+  if (script.renewedAccess && request.url.endsWith("/oauth/token")) {
+    appendFileSync(join(directory, "grant"), child ? "child" : "parent");
+    if (script.cancelRefresh) {
+      const signal = AbortSignal.timeout(3000);
+      while (!existsSync(join(directory, "cancelled"))) await delay(10, undefined, { signal });
+    }
+    return Response.json({ access_token: script.renewedAccess, refresh_token: "synthetic-rotated", expires_in: 3600 });
+  }
   if (!request.url.endsWith("/responses")) throw new Error("Unexpected offline request");
   const body =
     request.headers.get("content-encoding") === "zstd"
@@ -91,8 +111,19 @@ const mockFetch: typeof fetch = async (input, init) => {
   });
 };
 
-// The CLI calls undici.install() at startup. Keep the mock installed and block any other socket transport.
+// The CLI calls undici.install() at startup. Allow only loopback for child renewal tests.
 Object.defineProperty(globalThis, "fetch", { get: () => mockFetch, set() {} });
-Socket.prototype.connect = () => {
+const connect = Socket.prototype.connect;
+Socket.prototype.connect = function (this: Socket, ...args: Parameters<typeof connect>) {
+  const options: unknown = Array.isArray(args[0]) ? args[0][0] : args[0];
+  if (
+    child &&
+    script.renewedAccess &&
+    typeof options === "object" &&
+    options &&
+    "host" in options &&
+    options.host === "127.0.0.1"
+  )
+    return connect.apply(this, args);
   throw new Error("Network disabled in offline Pi test");
-};
+} as typeof connect;

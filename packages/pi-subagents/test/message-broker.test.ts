@@ -21,6 +21,37 @@ afterEach(async () => {
   await Promise.all(brokers.splice(0).map((broker) => broker.shutdown()));
 });
 
+test("renewal only invokes the authenticated job's callback and never returns its errors or sends messages", async () => {
+  const messages: BrokerInboundMessage[] = [];
+  const { broker, credentials } = await setup((message) => messages.push(message));
+  const request = (job: BrokerCredentials) =>
+    raw(job, `${JSON.stringify({ type: "refresh-account", token: job.token })}\n`);
+  let calls = 0;
+  const started = Promise.withResolvers<void>();
+  const complete = Promise.withResolvers<boolean>();
+  const bound = broker.issueCredentials({
+    jobId: "bound",
+    generation: 1,
+    refreshAccount: async () => {
+      if (++calls === 1) throw new Error("private-authorization");
+      started.resolve();
+      return complete.promise;
+    },
+  });
+  assert.deepEqual(await request(credentials), { ok: false });
+  assert.equal(calls, 0);
+  assert.deepEqual(await request(bound), { ok: false });
+  const pending = request(bound);
+  await started.promise;
+  broker.revokeJob("bound");
+  complete.resolve(true);
+  assert.deepEqual(await pending, { ok: false });
+  assert.equal((await request(bound)).ok, false);
+  assert.equal(calls, 2);
+  assert.deepEqual(messages, []);
+  assert.equal(broker.hasPendingMainRequest(), false);
+});
+
 test("authenticates a child request and preserves the first main response", async () => {
   const messages: BrokerInboundMessage[] = [];
   const { broker, credentials } = await setup((message) => messages.push(message));

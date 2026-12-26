@@ -81,6 +81,7 @@ export interface StartJobInput {
   provider: string;
   model: string;
   account?: ChildAccount;
+  refreshAccount?: () => Promise<boolean>;
   modelOverrides?: SubagentModelOverrides;
   thinkingLevel: SubagentThinkingLevel;
   defaultThinkingLevel: SubagentThinkingLevel;
@@ -170,6 +171,7 @@ export class SubagentRuntime {
     const communication = this.broker.issueCredentials({
       jobId,
       generation: this.generation,
+      ...(account ? { refreshAccount: input.refreshAccount } : {}),
     });
     let resolveTerminal!: () => void;
     const terminal = new Promise<void>((resolve) => {

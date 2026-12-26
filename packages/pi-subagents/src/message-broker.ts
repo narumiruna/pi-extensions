@@ -43,6 +43,7 @@ export interface MessageBrokerOptions {
 interface JobRecord {
   jobId: string;
   generation: number;
+  refreshAccount?: () => Promise<boolean>;
 }
 
 interface RequestWaiter {
@@ -62,6 +63,7 @@ interface RequestRecord {
 }
 
 type BrokerRequest =
+  | { type: "refresh-account"; token: string }
   | {
       type: "send";
       token: string;
@@ -150,7 +152,7 @@ export class MessageBroker {
     );
   }
 
-  issueCredentials(input: { jobId: string; generation: number }): BrokerCredentials {
+  issueCredentials(input: JobRecord): BrokerCredentials {
     this.assertReady();
     if (this.tokenByJob.has(input.jobId)) {
       throw new Error(`Subagent messaging credentials already exist for ${input.jobId}.`);
@@ -421,6 +423,10 @@ export class MessageBroker {
       return;
     }
     try {
+      if (request.type === "refresh-account") {
+        void this.handleRefresh(socket, job, request.token);
+        return;
+      }
       if (request.type === "send") {
         this.handleSend(socket, job, request);
         return;
@@ -433,6 +439,14 @@ export class MessageBroker {
     } catch (error) {
       this.respondError(socket, error instanceof Error ? error.message : String(error));
     }
+  }
+
+  private async handleRefresh(socket: Socket, job: JobRecord, token: string): Promise<void> {
+    let ok = false;
+    try {
+      ok = (await job.refreshAccount?.()) === true && this.jobsByToken.get(token) === job;
+    } catch {}
+    this.respond(socket, { ok });
   }
 
   private handleSend(socket: Socket, job: JobRecord, request: Extract<BrokerRequest, { type: "send" }>): void {

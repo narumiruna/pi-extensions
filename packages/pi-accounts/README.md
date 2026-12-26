@@ -78,6 +78,7 @@ Upgrade both packages together. Account inheritance is not available in `pi-acco
 Pi Accounts verifies the parent session's selection for the **child's provider**, which can differ from the parent's provider.
 Once admitted, even a queued job keeps that account. Switching the parent or changing a startup default does not redirect the job.
 
+The parent handles OAuth refresh for the job. Cancelling the job or reaching its timeout does not stop a refresh that the parent has accepted.
 A normal OAuth refresh keeps the job's binding. Removing the account, logging in again, or overwriting its key invalidates the binding, even if you reuse the name or key.
 The child stops at the next check rather than using the replacement or Pi's built-in login. This does not cancel a request already in flight.
 Cancel affected jobs, verify the account in the parent, and start new jobs.

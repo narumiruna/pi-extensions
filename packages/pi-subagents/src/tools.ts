@@ -298,7 +298,7 @@ export function registerSubagentTools(
         runtime.start(
           {
             piExecutablePath,
-            ...(account ? { account } : {}),
+            ...(account ? { account, refreshAccount: admission?.refresh } : {}),
             task,
             tools,
             mcpServers,

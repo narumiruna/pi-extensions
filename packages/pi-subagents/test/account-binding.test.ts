@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
@@ -15,9 +15,9 @@ afterEach(() => {
 });
 
 const binding = { version: 1, name: "private-account", bindingId: "c75d133f-4ad4-432f-b656-2ae22fd44dd3" };
-const bound = { status: "bound", binding, current: () => true };
+const bound = { status: "bound", binding, current: () => true, refresh: async () => true };
 function harness(dir = "dist") {
-  const root = mkdtempSync(join(tmpdir(), "pi-accounts-admission-"));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "pi-accounts-admission-")));
   roots.push(root);
   const baseDir = join(root, "owner");
   const path = join(baseDir, dir, "index.ts");
@@ -104,6 +104,7 @@ for (const failure of [
   "missing owner",
   "blocked",
   "wrong version",
+  "missing renewal",
   "raw error",
 ] as const) {
   test(`account admission fails closed: ${failure}`, async () => {
@@ -117,6 +118,9 @@ for (const failure of [
         break;
       case "blocked":
         f.respond({ status: "blocked" });
+        break;
+      case "missing renewal":
+        f.respond({ ...bound, refresh: undefined });
         break;
       case "wrong version":
         f.respond({ ...bound, binding: { ...binding, version: 2 } });

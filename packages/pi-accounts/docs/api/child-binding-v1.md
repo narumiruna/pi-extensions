@@ -13,7 +13,7 @@ type Binding = { version: 1; name: string; bindingId: string };
 type Reply =
   | { status: "unmanaged" }
   | { status: "builtin"; current(): boolean }
-  | { status: "bound"; binding: Binding; current(): boolean }
+  | { status: "bound"; binding: Binding; current(): boolean; refresh(): Promise<boolean> }
   | { status: "blocked" };
 
 type ParentRequest = {
@@ -45,12 +45,21 @@ type ChildRequest = {
   signal: AbortSignal;
   offer(pending: Promise<boolean>): void;
   confirm?(): void;
+  refresh?(signal: AbortSignal): Promise<boolean>;
 };
 ```
 
 The parent resolves `child-auth.ts` only beside the loaded `/accounts` entry (`src/index.ts` or `dist/index.ts`) after checking the package manifest, canonical paths and project trust. This companion reads the same local store and verifies only that binding. It does not load the account menu, apply startup defaults, persist a selection or publish OAuth credential offers. For providers such as Radius, the companion authenticates and refreshes the account-specific catalog before requiring the exact model. The child's provisional startup model need not appear in this catalog. The probe requires exactly one offer resolving to `true` both before and after exact model selection. The companion calls `confirm()` after checking ownership to let the probe capture any refreshed provider registration. The probe rechecks the exact model, provider registration and availability before sending the task. Otherwise the child receives no task.
 
 For every selected chat request, including retries, the companion checks ownership, the model and the actual key and headers at Pi's public provider `streamSimple` boundary. It revalidates the stored binding and sends only the freshly verified authentication. A missing or changed ID, a conflicting provider or unverifiable authentication stops dispatch. The child never assigns a missing ID or falls back to another login.
+
+## OAuth renewal
+
+When the credential needs renewal, the child calls its `refresh(signal)` callback without holding the file lock. The job broker authenticates the request and calls the **parent's** `refresh()` for that job. The child cannot select another account or provider. The reply is a boolean, not a credential. If the callback is missing or renewal fails, the child cannot renew locally.
+
+The parent checks the pinned ID and expiry under the store lock. It renews only when necessary, even if the parent now uses another account. It saves the result under the same ID without activating the account in the parent. The child rereads the store and checks the binding and effective authentication before dispatch.
+
+Cancellation and job timeouts stop the child's wait, not a renewal accepted by the parent. The parent gives the provider 60 seconds to return the new credential. A parent crash, lost provider response or storage failure can still require a new login. A new login requires new jobs.
 
 ## Limits and recovery
 

@@ -9,7 +9,12 @@ export type AccountsChildBindingReply =
   | { status: "unmanaged" }
   | { status: "blocked" }
   | { status: "builtin"; current(): boolean }
-  | { status: "bound"; binding: { version: 1; name: string; bindingId: string }; current(): boolean };
+  | {
+      status: "bound";
+      binding: { version: 1; name: string; bindingId: string };
+      current(): boolean;
+      refresh(): Promise<boolean>;
+    };
 
 export type AccountsChildBindingRequest = {
   session: object;

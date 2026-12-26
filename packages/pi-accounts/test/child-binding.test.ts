@@ -85,7 +85,12 @@ function bound(reply: AccountsChildBindingReply, name: string) {
   assert.equal(reply.status, "bound");
   const { bindingId } = reply.binding;
   assert.ok(isBindingId(bindingId));
-  assert.deepEqual(reply, { status: "bound", binding: { version: 1, name, bindingId }, current: reply.current });
+  assert.deepEqual(reply, {
+    status: "bound",
+    binding: { version: 1, name, bindingId },
+    current: reply.current,
+    refresh: reply.refresh,
+  });
   assert.equal(reply.current(), true);
   return reply;
 }
@@ -105,6 +110,43 @@ test("concurrent snapshots pin one legacy ID; /accounts and resume use the sessi
   await start();
   assert.equal(other.current(), false);
   assert.deepEqual(bound(await query(), "other").binding, other.binding);
+});
+
+test("child renewal stays pinned after a parent switch and never follows a same-name replacement", async () => {
+  let calls = 0;
+  const { start, query, menu, store, registry, stop } = await fixture([
+    {
+      ...openai,
+      oauth: {
+        ...openai.oauth,
+        refresh: async (value) => {
+          calls++;
+          assert.equal(Object.hasOwn(value, "bindingId"), false);
+          return { ...oauth, access: "renewed", refresh: "rotated" };
+        },
+      },
+    },
+  ]);
+  await start();
+  const reply = bound(await query(), "work");
+  await menu(["Switch OpenAI account", "other"]);
+  const expire = async (bindingId: string) =>
+    store.updateProvider("openai", (state) => ({
+      ...state,
+      accounts: { ...state.accounts, work: { ...oauth, bindingId, expires: 1 } },
+    }));
+  await expire(reply.binding.bindingId);
+  assert.deepEqual(await Promise.all([reply.refresh(), reply.refresh()]), [true, true]);
+  assert.equal(calls, 1);
+  assert.equal(await registry.getApiKeyForProvider("openai"), api.key);
+  const saved = store.read().providers.openai.accounts.work;
+  assert.equal(saved.bindingId, reply.binding.bindingId);
+  assert.equal(saved.refresh, "rotated");
+  await expire(newAccountBinding(oauth).bindingId);
+  assert.equal(await reply.refresh(), false);
+  assert.equal(calls, 1);
+  await stop();
+  assert.equal(await reply.refresh(), false);
 });
 
 for (const method of ["Login new account", "Add API key account"]) {

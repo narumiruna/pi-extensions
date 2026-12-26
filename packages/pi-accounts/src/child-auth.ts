@@ -16,6 +16,7 @@ type Request = {
   signal: AbortSignal;
   offer(result: Promise<boolean>): void;
   confirm?(): void;
+  refresh?(signal: AbortSignal): Promise<boolean>;
 };
 
 type Auth = { apiKey: string; headers: ProviderHeaders };
@@ -48,7 +49,8 @@ export default function childAuth(pi: ExtensionAPI): void {
 }
 
 function install(pi: ExtensionAPI, ctx: ExtensionContext, request: Request) {
-  const { provider, model, binding } = request;
+  const { provider, model, binding, refresh } = request;
+  const requestRefresh = refresh ?? (async () => false);
   const { name, bindingId } = binding;
   const parsed = parseAccountName(name);
   const registry = ctx.modelRegistry;
@@ -98,7 +100,15 @@ function install(pi: ExtensionAPI, ctx: ExtensionContext, request: Request) {
     if (verified && (await registry.getApiKeyForProvider(provider)) !== verified.apiKey) throw new Error(failure);
     if (!owns()) throw new Error(failure);
     const activationContext: ExtensionContext = api ? ctx : Object.create(ctx, { model: { value: undefined } });
-    const result = await coordinator.ensureActive(activationContext, store, name, Date.now(), signal, bindingId);
+    const result = await coordinator.ensureActive(
+      activationContext,
+      store,
+      name,
+      Date.now(),
+      signal,
+      bindingId,
+      requestRefresh,
+    );
     ownedConfig = registry.getRegisteredProviderConfig(provider);
     if (!owns() || result.status !== "active" || result.accountName !== name || !coordinator.isModelAvailable(model))
       throw new Error(failure);

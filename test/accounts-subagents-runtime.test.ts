@@ -41,6 +41,8 @@ const scenarios = {
   installed: "installed user packages use the account companion without CLI extension paths",
   codex: "PI_ACCOUNT preserves the named Codex OAuth overlay in both processes",
   refresh: "a cross-provider Codex child uses renewed OAuth credentials for the same binding",
+  renew: "an expiring child account is renewed by the parent, never by the child",
+  cancelRefresh: "cancelling the child after OAuth rotation does not lose the new refresh token",
   replace: "a same-name replacement stops the second child request instead of using the new or built-in key",
   builtin: "the native login still works with both packages and no named selection",
   subagents: "subagents alone uses the native login despite a named startup default on disk",
@@ -53,16 +55,20 @@ async function prepare(root: string, scenario: Scenario) {
   await mkdir(agent);
   const save = (name: string, value: object) => writeFile(join(agent, name), JSON.stringify(value), { mode: 0o600 });
   const bindingId = randomUUID();
-  const target = scenario === "refresh" || scenario === "codex" ? codex : openai;
+  const renew = scenario === "renew" || scenario === "cancelRefresh";
+  const target = renew || scenario === "refresh" || scenario === "codex" ? codex : openai;
   const script: Script = {
     target,
     work,
     switchParent: scenario === "switch",
-    spawnAfterRefresh: scenario === "refresh",
+    spawnAfterRefresh: scenario === "refresh" || scenario === "cancelRefresh",
+    cancelRefresh: scenario === "cancelRefresh",
+    renewedAccess: renew ? oauth("renewed", "acct-work").access : undefined,
     accountsOnly: scenario === "accounts",
     forbidden: [work, personal, bindingId, "synthetic-", "bindingId"],
-    update:
-      scenario === "refresh"
+    update: renew
+      ? { ...oauth("work", "acct-work"), bindingId, expires: 1 }
+      : scenario === "refresh"
         ? { ...oauth("renewed", "acct-work"), bindingId }
         : scenario === "replace"
           ? { ...apiKey("replacement"), bindingId: randomUUID() }
@@ -127,7 +133,7 @@ async function exercise(root: string, scenario: Scenario, signal: AbortSignal) {
       "--model",
       parent.model,
       ...(scenario === "installed" ? [] : extensions.flatMap((path) => ["-e", entry(path)])),
-      ...(script.accountsOnly ? ["--no-tools"] : ["--tools", "subagent_spawn,subagent_wait"]),
+      ...(script.accountsOnly ? ["--no-tools"] : ["--tools", "subagent_spawn,subagent_wait,subagent_cancel"]),
     ],
     {
       cwd: root,
@@ -191,6 +197,11 @@ async function exercise(root: string, scenario: Scenario, signal: AbortSignal) {
       } else if (record.type === "tool_execution_end") {
         assert.equal(record.isError, false, line);
         assert.ok(!script.forbidden.some((marker) => line.includes(marker)), "Account data in an RPC tool result");
+        if (record.toolName === "subagent_cancel") {
+          assert.equal(record.result.details.state, "cancelled");
+          assert.equal(await readFile(join(agent, "grant"), "utf8"), "parent");
+          await writeFile(join(agent, "cancelled"), "");
+        }
         if (record.toolName === "subagent_wait") wait = record.result.details;
       } else if (record.type === "agent_settled") {
         settled++;
@@ -219,10 +230,17 @@ async function exercise(root: string, scenario: Scenario, signal: AbortSignal) {
       assert.deepEqual(children, []);
       return;
     }
+    if (script.renewedAccess) {
+      assert.equal(await readFile(join(agent, "grant"), "utf8"), "parent");
+      const saved = JSON.parse(await readFile(join(agent, "pi-accounts.json"), "utf8")).providers[codex.provider]
+        .accounts[work];
+      assert.equal(saved.refresh, "synthetic-rotated");
+      assert.equal(saved.bindingId, (script.update as { bindingId: string }).bindingId);
+    }
     assert.ok(wait, diagnostics || "No subagent_wait result");
     assert.equal(wait.timedOut, false);
     const native = scenario === "builtin" || scenario === "subagents";
-    assert.equal(parents[0], native || scenario === "refresh" ? "builtin" : "work");
+    assert.equal(parents[0], native || scenario === "refresh" || script.renewedAccess ? "builtin" : "work");
     if (script.switchParent) assert.equal(parents.at(-1), "personal");
     assert.ok(children.every((request) => request.model === script.target.model));
     const identities = children.map((entry) => entry.identity);
@@ -238,11 +256,16 @@ async function exercise(root: string, scenario: Scenario, signal: AbortSignal) {
       identities,
       native
         ? ["builtin", "builtin"]
-        : script.spawnAfterRefresh
-          ? ["work", "renewed", "renewed", "renewed"]
-          : ["work", "work"],
+        : script.cancelRefresh
+          ? ["work", "renewed", "renewed"]
+          : script.renewedAccess
+            ? ["work", "renewed"]
+            : script.spawnAfterRefresh
+              ? ["work", "renewed", "renewed", "renewed"]
+              : ["work", "work"],
     );
-    assert.equal(children[1]?.readResult, true);
+    assert.equal(children[script.cancelRefresh ? 2 : 1]?.readResult, true);
+    if (script.spawnAfterRefresh) assert.equal(children.at(-1)?.readResult, true);
     if (scenario === "source") {
       const store = JSON.parse(await readFile(join(agent, "pi-accounts.json"), "utf8"));
       assert.ok(store.providers.openai.accounts[work].bindingId);

@@ -4,11 +4,12 @@ import { type AccountStore, BindingRefreshRequired, type StoredCredential } from
 import type { SessionSelectionOwner } from "./accounts.js";
 import type { AccountsChildBindingReply, AccountsChildBindingRequest } from "./accounts-protocol.js";
 import { verifyModelApiKeyAuth } from "./model-auth-verification.js";
-import type { AccountProviderId } from "./oauth.js";
+import { type AccountProviderId, resolveProviderOAuth } from "./oauth.js";
 import {
   type EnsureActiveProviderAuthResult,
   RUNTIME_HEADER_AUTH_SELECTOR,
   type RuntimeAuthCoordinator,
+  refreshStoredCredential,
 } from "./runtime-auth.js";
 
 const blocked = Object.freeze({ status: "blocked" } as const);
@@ -113,7 +114,18 @@ export function createChildBinding(
         backfills.set(result, bindingId);
       }
       if (!(await matches()) || !current()) return blocked;
-      return { status: "bound", binding: Object.freeze({ version: 1, name, bindingId }), current };
+      const binding = Object.freeze({ version: 1, name, bindingId });
+      const oauth = credential.type === "oauth" ? resolveProviderOAuth(coordinator.provider, ctx) : undefined;
+      const refresh = async () => {
+        if (!oauth || !isOwnerCurrent(owner) || owner.sessionManager.getSessionId() !== sessionId) return false;
+        try {
+          await refreshStoredCredential(store, providerId, oauth, name, binding.bindingId, Date.now());
+          return true;
+        } catch {
+          return false;
+        }
+      };
+      return { status: "bound", binding, current, refresh };
     };
     const previous = admissions.get(coordinator) ?? Promise.resolve();
     const pending = previous.then(() => verify(true)).catch(() => blocked);

@@ -39,6 +39,7 @@ export interface ChildBootstrap {
 }
 
 interface CapturedReadiness {
+  refresh?: (signal: AbortSignal) => Promise<boolean>;
   fd: number;
   expectedTools: string[];
   selection: ChildSelection;
@@ -83,6 +84,7 @@ export function assertChildBootstrapCapacity(
 
 export function captureChildBootstrap(
   readBootstrap: () => string = readBootstrapPipe,
+  refresh?: (credentials: BrokerCredentials, signal: AbortSignal) => Promise<boolean>,
 ): CapturedChildBootstrap | undefined {
   const credentialDescriptor = process.env[BROKER_CREDENTIAL_FD_ENV];
   const readinessDescriptor = process.env[CHILD_READINESS_FD_ENV];
@@ -120,6 +122,9 @@ export function captureChildBootstrap(
     }
     setCapturedReadiness({
       fd: CHILD_READINESS_FD,
+      ...(value.selection.account && refresh
+        ? { refresh: (signal: AbortSignal) => refresh(value.communication, signal) }
+        : {}),
       expectedTools: [...value.expectedTools],
       selection: { ...value.selection },
       ...(value.mcp ? { mcp: { ...value.mcp, servers: [...value.mcp.servers] } } : {}),
