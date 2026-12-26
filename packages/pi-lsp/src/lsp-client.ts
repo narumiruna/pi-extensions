@@ -2,6 +2,7 @@ import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { stripVTControlCharacters } from "node:util";
 import { spawn as crossSpawn } from "cross-spawn";
 import { commandPathValue, mergeEnvironment, resolveCommandPath } from "./command.js";
 import { directoryUri } from "./files.js";
@@ -10,6 +11,16 @@ import type { CodeAction, JsonRpcMessage, LspDiagnostic, LspServerAdapter, Serve
 
 const PUBLISHED_DIAGNOSTICS_SETTLE_MS = 800;
 const PROCESS_EXIT_GRACE_MS = 500;
+const MAX_SERVER_MESSAGES = 4;
+const MAX_MESSAGE_CHARS = 1_024;
+const MAX_STDERR_CHARS = 4_096;
+
+function cleanServerOutput(text: string) {
+  return stripVTControlCharacters(text)
+    .replace(/(?![\n\t])\p{Cc}|\p{Bidi_Control}/gu, "")
+    .trim()
+    .toWellFormed();
+}
 
 function documentKey(uri: string) {
   try {
@@ -44,6 +55,7 @@ export class LspClient {
     }>
   >();
   #stderr = "";
+  #serverMessages: string[] = [];
   #serverCapabilities: Record<string, unknown> = {};
   #adapter: LspServerAdapter;
   #command: ServerCommand;
@@ -98,8 +110,9 @@ export class LspClient {
         );
       }
     });
-    child.stderr.on("data", (chunk) => {
-      this.#stderr += chunk.toString();
+    child.stderr.setEncoding("utf8");
+    child.stderr.on("data", (chunk: string) => {
+      this.#stderr = (this.#stderr + chunk).slice(-MAX_STDERR_CHARS);
     });
     child.stdin.on("error", (error) => {
       this.#fail(`${this.#adapter.name} LSP stdin write failed: ${formatErrorMessage(error)}.${this.#formatStderr()}`);
@@ -297,7 +310,11 @@ export class LspClient {
     return new Promise<JsonRpcMessage>((resolve, reject) => {
       const timeout = setTimeout(() => {
         this.#pending.delete(id);
-        reject(new Error(`${this.#adapter.name} LSP request timed out: ${method}.${this.#formatStderr()}`));
+        const context =
+          method === "initialize" || method === "textDocument/diagnostic"
+            ? this.#formatTimeoutContext()
+            : this.#formatStderr();
+        reject(new Error(`${this.#adapter.name} LSP request timed out: ${method}.${context}`));
       }, this.#timeoutMs);
       this.#pending.set(id, { resolve, reject, timeout });
 
@@ -361,6 +378,20 @@ export class LspClient {
       } else {
         pending.resolve(message);
       }
+      return;
+    }
+
+    if (message.method === "window/logMessage" && !Object.hasOwn(message, "id")) {
+      const params = message.params as { type?: unknown; message?: unknown } | undefined;
+      if (params?.type !== 1 && params?.type !== 2) return;
+      if (typeof params.message !== "string") return;
+      const text = cleanServerOutput(params.message.slice(0, MAX_MESSAGE_CHARS));
+      if (!text) return;
+
+      const severity = params.type === 1 ? "error" : "warning";
+      const suffix = params.message.length > MAX_MESSAGE_CHARS ? "…" : "";
+      this.#serverMessages.push(`${severity}: ${text}${suffix}`);
+      if (this.#serverMessages.length > MAX_SERVER_MESSAGES) this.#serverMessages.shift();
       return;
     }
 
@@ -448,7 +479,8 @@ export class LspClient {
         } else if (fallback) {
           settleWith(fallback.diagnostics);
         } else {
-          fail(new Error(`${this.#adapter.name} LSP did not return diagnostics for ${uri} before timeout.`));
+          const reason = `${this.#adapter.name} LSP did not return diagnostics for ${uri} before timeout.`;
+          fail(new Error(reason + this.#formatTimeoutContext()));
         }
       }, this.#timeoutMs);
 
@@ -495,8 +527,13 @@ export class LspClient {
     return this.#adapter.initialization?.[section] ?? {};
   }
 
+  #formatTimeoutContext() {
+    const messages = this.#serverMessages.join("\n");
+    return (messages ? `\nServer warnings and errors:\n${messages}` : "") + this.#formatStderr();
+  }
+
   #formatStderr() {
-    const stderr = this.#stderr.trim();
+    const stderr = cleanServerOutput(this.#stderr);
     return stderr ? `\nServer stderr:\n${stderr}` : "";
   }
 }

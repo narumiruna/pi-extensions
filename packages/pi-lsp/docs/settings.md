@@ -6,6 +6,7 @@
 - [Configuration sources and migration](#configuration-sources-and-migration)
 - [Custom server configurations](#custom-server-configurations)
 - [Server and global options](#server-and-global-options)
+- [Troubleshoot timeouts](#troubleshoot-timeouts)
 
 ## Built-in servers
 
@@ -189,3 +190,16 @@ For example, run the configured Ruff server through the project's uv environment
   }
 }
 ```
+
+## Troubleshoot timeouts
+
+If initialization or diagnostics time out, check the method or file URI in the error.
+When available, pi-lsp includes the last four warnings or errors from `window/logMessage` (up to 1,024 characters each) and the last 4,096 characters of server stderr.
+These messages belong to the server process, not necessarily to the file that timed out.
+Review them for private paths or sensitive data before sharing.
+
+A timeout does not mean the file has no diagnostics.
+If the server did not send a useful message before the deadline, check its own logs and build configuration.
+For example, a custom `fwcd/kotlin-language-server` command is not the built-in `kotlin-lsp --stdio` command.
+For Android projects using fwcd, check Gradle's dependency discovery for the requested variant.
+A longer timeout cannot fix a failed Gradle task.
