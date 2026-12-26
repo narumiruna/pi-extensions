@@ -10,7 +10,7 @@ for the hook proposed in [#2386](https://github.com/narumiruna/pi-extensions/iss
 The worker can claim that all 30 experiments succeeded after checking the
 wrong directory. The [built-in checks](../../packages/pi-goal/src/tools.ts)
 can reject a stale Goal ID or a contradictory claim, but they do not inspect
-the experiment results. The [completion report](../../packages/pi-goal/docs/settings.md#completion-summary)
+the experiment results. The [final report](../../packages/pi-goal/docs/settings.md#final-report)
 runs after the Goal completes, too late to send the work back for correction.
 
 ## Decision
@@ -21,19 +21,21 @@ transitions to `complete`**. Without a hook, use the existing completion path.
 
 ### Tool input and hook contract
 
-Keep `goal_complete({ goal_id, summary })`. Raise the `summary` input limit
-from 4,000 to 16,000 characters so the worker can include more evidence,
-such as artifact paths and test results. The summary must be nonblank.
+[Issue #2409](https://github.com/narumiruna/pi-extensions/issues/2409) revises
+the original `summary` input and verifier request field to `evidence`.
+Use `goal_complete({ goal_id, evidence })`. The worker must describe the work
+and its checks in at most 16,000 Unicode code points. Reject blank evidence.
 Treat it as a claim to check, not proof.
 
-`pi-goal` passes the full validated `summary` and the current Goal's `objective`
-to the hook. It keeps `goal_id` for its own ownership checks. The separate
-`completionSummary` feature stays in place.
+`pi-goal` passes the full validated `evidence` and the current Goal's `objective`
+to the hook. It keeps `goal_id` for its own ownership checks. The optional
+`finalReport` (formerly `completionSummary`) runs after completion. The
+managed-run event still carries the worker's evidence in `summary`.
 
 ```ts
 interface VerificationRequest {
   readonly objective: string;
-  readonly summary: string;
+  readonly evidence: string;
   readonly signal: AbortSignal;
   readonly renew: () => boolean;
 }

@@ -42,7 +42,8 @@ Give Pi the objective and the checks you want it to run. For example:
 /goal --tokens 100k Fix the bug, add a regression test, and run the full test suite.
 ```
 
-Review progress with `/goal` in the TUI. Check the evidence behind `goal_complete`: the summary alone cannot prove the work is done.
+Review progress with `/goal` in the TUI. The worker must describe what it completed and how it checked the result in `goal_complete.evidence`.
+Check the underlying files or test results: the worker’s statement alone is not proof.
 
 A trusted extension can [verify completion](./docs/verification-hook.md) before the Goal ends.
 If it finds missing work, Pi returns its feedback to the agent. If verification fails, the Goal pauses.
@@ -60,8 +61,8 @@ They do not add a user prompt to the session or trigger the `input` hook.
 Starting, editing, or explicitly resuming a Goal still uses the normal prompt path.
 
 **The final assistant report after `goal_complete` can incur charges outside the Goal budget.**
-To stop immediately instead, turn off **Completion summary** in `/goal` → **Settings…**.
-You can also [choose a Markdown template](./docs/settings.md#completion-summary).
+To stop at the tool result, turn off **Final report** in `/goal` → **Settings…**. The worker must still provide evidence.
+You can also [choose a Markdown template](./docs/settings.md#final-report).
 
 - [Command syntax](./src/command.ts) and [tool parameters](./src/tools.ts)
 - [Settings and usage-limit recovery](./docs/settings.md)
@@ -122,7 +123,7 @@ Set `rpc.enabled` to `true` only for trusted extensions that need to manage a Go
 The [managed-run protocol](./src/run-protocol.ts) is intentionally unversioned. It replaces `pi-goal:rpc:start`, `pi-goal:rpc:pause`, request-scoped start replies, and the global `pi-goal:state` broadcast.
 
 1. Generate a session-unique `runId`, preferably a UUID. It identifies the run, not the caller. Without a valid ID there is no safe reply channel.
-2. Subscribe to `pi-goal:event:${runId}` before emitting `pi-goal:start`. Wait for a terminal event, not the return of `emit()`. Only `complete` means success.
+2. Subscribe to `pi-goal:event:${runId}` before emitting `pi-goal:start`. Wait for a terminal event, not the return of `emit()`. Only `complete` means success. Its `summary` field contains the worker’s evidence, not the final report.
 3. Handle errors by `code`, not the diagnostic `message`. If the session is replaced or shuts down, stop waiting for a terminal event. Clean up subscriptions when the run or session ends.
 
 ## 🔎 Keywords

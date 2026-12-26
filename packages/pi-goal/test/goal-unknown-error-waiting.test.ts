@@ -282,7 +282,7 @@ test("the exact published #1821 envelope preserves the active contract, prefix, 
   assert.deepEqual(tools(), schemas);
   const result = await requireGoalTool(fixture.mock, "goal_complete").execute(
     "complete-after-unknown-error",
-    { goal_id: originalId, summary: "Every original requirement is complete and verified after the proxy recovered." },
+    { goal_id: originalId, evidence: "Every original requirement is complete and verified after the proxy recovered." },
     undefined,
     undefined,
     fixture.ctx,
@@ -320,7 +320,7 @@ test.each(["extension", "rpc", "custom", "resume"] as const)(
     assert.equal(requireLastGoal(fixture.mock).id, id);
     const result = await requireGoalTool(fixture.mock, "goal_complete").execute(
       "complete-unknown-error-wake",
-      { goal_id: id, summary: "All requirements are complete and verified after the external service recovered." },
+      { goal_id: id, evidence: "All requirements are complete and verified after the external service recovered." },
       undefined,
       undefined,
       fixture.ctx,

@@ -5,7 +5,7 @@ const LEASE_MS = 15_000;
 
 export interface VerificationRequest {
   readonly objective: string;
-  readonly summary: string;
+  readonly evidence: string;
   readonly signal: AbortSignal;
   readonly renew: () => boolean;
 }
@@ -52,7 +52,7 @@ export function discoverVerifier(pi: ExtensionAPI): VerificationHook | undefined
 export function runVerification(
   hook: VerificationHook,
   objective: string,
-  summary: string,
+  evidence: string,
   attempt: { signal: AbortSignal; current: () => boolean },
 ): Promise<VerificationResult> {
   const controller = new AbortController();
@@ -99,7 +99,7 @@ export function runVerification(
 
   async function invoke() {
     try {
-      const result = await hook({ objective, summary, signal: controller.signal, renew });
+      const result = await hook({ objective, evidence, signal: controller.signal, renew });
       if (done) return;
       const { verified, message } = result ?? {};
       if (!live()) return;

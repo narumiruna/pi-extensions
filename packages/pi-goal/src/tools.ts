@@ -16,7 +16,7 @@ import {
   GOAL_WAIT_TOOL,
   type GoalRuntime,
   goalIdRejectionReason,
-  isContradictoryCompletionSummary,
+  isContradictoryCompletionEvidence,
   MAX_GOAL_ID_LENGTH,
   STATUS_KEY,
   transitionGoal,
@@ -57,7 +57,7 @@ interface GoalWaitDetails {
 }
 
 const MAX_GOAL_TEXT_LENGTH = 4_000;
-const MAX_COMPLETION_SUMMARY_LENGTH = 16_000;
+const MAX_COMPLETION_EVIDENCE_LENGTH = 16_000;
 const MAX_BLOCKER_REASON_LENGTH = 1_000;
 const MAX_BLOCKER_EVIDENCE_LENGTH = 4_000;
 
@@ -75,13 +75,19 @@ export function registerGoalTools(pi: ExtensionAPI, runtime: GoalRuntime) {
         description:
           "The exact goal_id shown in the current active goal prompt. Used only to reject stale completion calls from older turns.",
       }),
-      summary: Type.String({
+      evidence: Type.String({
         minLength: 1,
-        maxLength: MAX_COMPLETION_SUMMARY_LENGTH,
+        maxLength: MAX_COMPLETION_EVIDENCE_LENGTH,
         description:
-          "State what was completed and what evidence verified it. Do not use this tool to report partial progress, blockers, failures, or remaining work.",
+          "Describe what you completed and how you checked it. Include concrete results, not just a claim of success. Do not use this tool to report partial progress, blockers, failures, or remaining work.",
       }),
     }),
+    prepareArguments(args) {
+      const { summary, ...input } = (args ?? {}) as { goal_id: string; evidence?: unknown; summary?: unknown };
+      const evidence = Object.hasOwn(input, "evidence") ? input.evidence : summary;
+      if (typeof evidence !== "string") throw new Error("goal_complete requires evidence as a string.");
+      return { ...input, evidence };
+    },
     renderResult(result) {
       return renderGoalCompletion(result);
     },
@@ -89,8 +95,9 @@ export function registerGoalTools(pi: ExtensionAPI, runtime: GoalRuntime) {
       const completedGoal = runtime.activeGoal;
       const goal = completedGoal?.text ?? "unknown goal";
       const requestedGoalId = typeof params.goal_id === "string" ? params.goal_id.trim() : "";
-      const proposedSummary = typeof params.summary === "string" ? params.summary.trim() : "";
-      const summary = limitCompletionSummary(proposedSummary);
+      const proposedEvidence = typeof params.evidence === "string" ? params.evidence : "";
+      const boundedEvidence = limitCompletionEvidence(proposedEvidence);
+      const evidence = boundedEvidence.trim();
 
       if (!completedGoal) {
         const rejection = "Goal completion rejected: no active goal.";
@@ -98,7 +105,7 @@ export function registerGoalTools(pi: ExtensionAPI, runtime: GoalRuntime) {
 
         return {
           content: toolContent(rejection),
-          details: completionDetails(goal, requestedGoalId, summary),
+          details: completionDetails(goal, requestedGoalId, evidence),
         };
       }
       const completingDuringBudgetWrapUp = runtime.hasActiveBudgetWrapUp();
@@ -107,7 +114,7 @@ export function registerGoalTools(pi: ExtensionAPI, runtime: GoalRuntime) {
         notifyTerminal(ctx.ui, rejection, "warning");
         return {
           content: toolContent(rejection),
-          details: completionDetails(goal, requestedGoalId, summary),
+          details: completionDetails(goal, requestedGoalId, evidence),
         };
       }
       if (!runtime.canRecordGoalUsage() && !completingDuringBudgetWrapUp) {
@@ -115,7 +122,7 @@ export function registerGoalTools(pi: ExtensionAPI, runtime: GoalRuntime) {
         notifyTerminal(ctx.ui, rejection, "warning");
         return {
           content: toolContent(rejection),
-          details: completionDetails(goal, requestedGoalId, summary),
+          details: completionDetails(goal, requestedGoalId, evidence),
         };
       }
       const staleGoalRejection = goalIdRejectionReason(completedGoal, requestedGoalId);
@@ -131,7 +138,7 @@ export function registerGoalTools(pi: ExtensionAPI, runtime: GoalRuntime) {
 
         return {
           content: toolContent(rejection),
-          details: completionDetails(goal, requestedGoalId, summary),
+          details: completionDetails(goal, requestedGoalId, evidence),
           terminate: completingDuringBudgetWrapUp || undefined,
         };
       }
@@ -141,16 +148,16 @@ export function registerGoalTools(pi: ExtensionAPI, runtime: GoalRuntime) {
 
         return {
           content: toolContent(rejection),
-          details: completionDetails(goal, requestedGoalId, summary),
+          details: completionDetails(goal, requestedGoalId, evidence),
         };
       }
 
-      const rejectionReason = !summary
-        ? "summary is empty"
-        : summary !== proposedSummary
-          ? "summary is too long"
-          : isContradictoryCompletionSummary(summary)
-            ? "summary says the goal is not complete"
+      const rejectionReason = !evidence
+        ? "evidence is empty"
+        : boundedEvidence !== proposedEvidence
+          ? "evidence is too long"
+          : isContradictoryCompletionEvidence(evidence)
+            ? "evidence says the goal is not complete"
             : undefined;
       if (rejectionReason) {
         runtime.recordGoalUsage(completedGoal, ctx);
@@ -162,14 +169,14 @@ export function registerGoalTools(pi: ExtensionAPI, runtime: GoalRuntime) {
 
         return {
           content: toolContent(rejection),
-          details: completionDetails(goal, requestedGoalId, summary),
+          details: completionDetails(goal, requestedGoalId, evidence),
           terminate: completingDuringBudgetWrapUp || undefined,
         };
       }
 
       const cancelled = () => ({
         content: toolContent("Goal completion cancelled or superseded."),
-        details: completionDetails(goal, requestedGoalId, summary),
+        details: completionDetails(goal, requestedGoalId, evidence),
         terminate: true,
       });
       const attempt = runtime.beginVerification(ctx, completedGoal, signal);
@@ -180,7 +187,7 @@ export function registerGoalTools(pi: ExtensionAPI, runtime: GoalRuntime) {
         const hook = discoverVerifier(pi);
         if (!attempt.current()) return cancelled();
         if (hook) {
-          verdict = await runVerification(hook, goal, summary, attempt);
+          verdict = await runVerification(hook, goal, evidence, attempt);
           if (!attempt.current()) return cancelled();
         }
       } catch (error) {
@@ -195,7 +202,7 @@ export function registerGoalTools(pi: ExtensionAPI, runtime: GoalRuntime) {
         if (stopped && runtime.activeGoal === stopped) notifyTerminal(ctx.ui, reason, "error");
         return {
           content: toolContent(reason),
-          details: completionDetails(goal, requestedGoalId, summary),
+          details: completionDetails(goal, requestedGoalId, evidence),
           terminate: true,
         };
       } finally {
@@ -209,19 +216,19 @@ export function registerGoalTools(pi: ExtensionAPI, runtime: GoalRuntime) {
         if (completingDuringBudgetWrapUp) runtime.clearBudgetWrapUp();
         return {
           content: toolContent(verdict.message, "The verifier rejected the completion."),
-          details: { ...completionDetails(goal, requestedGoalId, summary), verified: false as const },
+          details: { ...completionDetails(goal, requestedGoalId, evidence), verified: false as const },
           terminate: completingDuringBudgetWrapUp || undefined,
         };
       }
 
       runtime.clearGoalWaitTimer();
       runtime.activeGoal = transitionGoal(completedGoal, "complete");
-      runtime.setCompletionSummary(runtime.activeGoal.id, summary);
-      if (runtime.settings.completionSummary.enabled) {
-        runtime.completionSummary.accept({
+      runtime.setCompletionEvidence(runtime.activeGoal.id, evidence);
+      if (runtime.settings.finalReport.enabled) {
+        runtime.finalReport.accept({
           goalId: completedGoal.id,
           objective: goal,
-          summary,
+          evidence,
           toolCallId,
           session: ctx.sessionManager,
         });
@@ -232,11 +239,11 @@ export function registerGoalTools(pi: ExtensionAPI, runtime: GoalRuntime) {
       ctx.ui.setStatus(STATUS_KEY, formatStatus(runtime.activeGoal));
       runtime.clearCompletedGoal(ctx);
       runtime.showCompletionStatus(ctx);
-      notifyTerminal(ctx.ui, `Goal complete: ${truncateNotification(summary)}`, "info");
+      notifyTerminal(ctx.ui, `Goal complete: ${truncateNotification(evidence)}`, "info");
 
       return {
-        content: toolContent(`Goal complete: ${summary}`),
-        details: completionDetails(goal, requestedGoalId, summary),
+        content: toolContent(`Goal complete: ${evidence}`),
+        details: completionDetails(goal, requestedGoalId, evidence),
         terminate: true,
       };
     },
@@ -456,23 +463,23 @@ function toolContent(text: string, fallback = "") {
   return [{ type: "text" as const, text: result.firstLineExceedsLimit ? truncateNotification(safe) : result.content }];
 }
 
-function limitCompletionSummary(summary: string) {
-  if (summary.length <= MAX_COMPLETION_SUMMARY_LENGTH) return summary;
+function limitCompletionEvidence(evidence: string) {
+  if (evidence.length <= MAX_COMPLETION_EVIDENCE_LENGTH) return evidence;
   let end = 0;
   let count = 0;
-  for (const codePoint of summary) {
-    if (count === MAX_COMPLETION_SUMMARY_LENGTH) break;
+  for (const codePoint of evidence) {
+    if (count === MAX_COMPLETION_EVIDENCE_LENGTH) break;
     end += codePoint.length;
     count++;
   }
-  return summary.slice(0, end);
+  return evidence.slice(0, end);
 }
 
-function completionDetails(goal: string, goalId: string, summary: string): GoalCompleteDetails {
+function completionDetails(goal: string, goalId: string, evidence: string): GoalCompleteDetails {
   return {
     goal: goal.slice(0, MAX_GOAL_TEXT_LENGTH),
     goal_id: goalId.slice(0, MAX_GOAL_ID_LENGTH),
-    summary,
+    summary: evidence,
   };
 }
 

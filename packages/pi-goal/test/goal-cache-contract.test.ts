@@ -137,7 +137,7 @@ function assistantToolCall(toolCallId: string, goalId: string) {
         type: "toolCall",
         id: toolCallId,
         name: "goal_complete",
-        arguments: { goal_id: goalId, summary: "Completed with verified evidence." },
+        arguments: { goal_id: goalId, evidence: "Completed with verified evidence." },
       },
     ],
     api: "openai-responses",
@@ -268,7 +268,7 @@ test("goal_complete persists one real provider output before the inactive contra
   const sentContractsBeforeCompletion = mock.sentMessages.length;
   const completion = await requireGoalTool(mock, "goal_complete").execute(
     toolCallId,
-    { goal_id: goal.id, summary: "Completed with verified evidence." },
+    { goal_id: goal.id, evidence: "Completed with verified evidence." },
     new AbortController().signal,
     () => undefined,
     context.ctx,

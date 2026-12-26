@@ -42,8 +42,8 @@ export async function showGoalSettings(
   const { defineMenu, runMenu, runEditor } = await import("@narumitw/pi-tui-kit");
   if (!isMenuCurrent()) return;
   const invalid = runtime.settingsLoadIssue?.kind === "invalid";
-  const summaryTemplate = () =>
-    safeTerminalText(runtime.settings.completionSummary.template ?? "Default").replaceAll("\n", " ");
+  const reportTemplate = () =>
+    safeTerminalText(runtime.settings.finalReport.template ?? "Default").replaceAll("\n", " ");
 
   let retired = false;
   function retireMenu() {
@@ -112,9 +112,9 @@ export async function showGoalSettings(
     }
   }
 
-  function saveCompletionSummary(completionSummary: GoalSettings["completionSummary"], message: string) {
+  function saveFinalReport(finalReport: GoalSettings["finalReport"], message: string) {
     try {
-      applyGoalSettings(runtime, { ...runtime.settings, completionSummary }, ctx, {
+      applyGoalSettings(runtime, { ...runtime.settings, finalReport }, ctx, {
         save: (settings) => (options.save ?? saveGoalSettings)(settings, settingsPath),
         applyToActiveGoal: false,
       });
@@ -126,7 +126,7 @@ export async function showGoalSettings(
     }
   }
 
-  type Screen = "settings" | "automatic" | "no-progress" | "wait-deadline" | "summary-template" | "invalid";
+  type Screen = "settings" | "automatic" | "no-progress" | "wait-deadline" | "report-template" | "invalid";
   type Action =
     | "open-automatic"
     | "open-no-progress"
@@ -136,9 +136,9 @@ export async function showGoalSettings(
     | "choose-wait-deadline"
     | "set-retry-usage-limits"
     | "set-rpc"
-    | "set-completion-summary"
-    | "open-summary-template"
-    | "choose-summary-template";
+    | "set-final-report"
+    | "open-report-template"
+    | "choose-report-template";
   const menu = defineMenu<undefined, Screen, Action, ExtensionCommandContext>({
     start: invalid ? "invalid" : (options.initialScreen ?? "settings"),
     screens: {
@@ -188,20 +188,20 @@ export async function showGoalSettings(
             action: "open-wait-deadline",
           },
           {
-            id: "completionSummary",
-            label: "Completion summary",
+            id: "finalReport",
+            label: "Final report",
             description:
-              "Summarize a completed Goal in a separate model run. This can incur charges outside the Goal budget.",
-            currentValue: runtime.settings.completionSummary.enabled ? "On" : "Off",
+              "Write a final report in a separate model run after the Goal completes. This can incur charges outside the Goal budget.",
+            currentValue: runtime.settings.finalReport.enabled ? "On" : "Off",
             values: ["Off", "On"],
-            action: "set-completion-summary",
+            action: "set-final-report",
           },
           {
-            id: "summaryTemplate",
-            label: "Summary template",
-            description: "Use the built-in completion summary template or choose a Markdown file.",
-            currentValue: summaryTemplate(),
-            action: "open-summary-template",
+            id: "reportTemplate",
+            label: "Report template",
+            description: "Use the built-in final report template or choose a Markdown file.",
+            currentValue: reportTemplate(),
+            action: "open-report-template",
           },
         ],
       }),
@@ -226,16 +226,16 @@ export async function showGoalSettings(
         ],
         hint: "back",
       }),
-      "summary-template": () => ({
+      "report-template": () => ({
         kind: "actions",
-        title: "Summary template",
+        title: "Report template",
         lines: [
-          `Current: ${summaryTemplate()}`,
+          `Current: ${reportTemplate()}`,
           "Use an absolute path, a path starting with ~/, or a path relative to the settings file.",
         ],
         items: [
-          { id: "custom", label: "Set path…", action: "choose-summary-template" },
-          { id: "default", label: "Reset to default", action: "choose-summary-template" },
+          { id: "custom", label: "Set path…", action: "choose-report-template" },
+          { id: "default", label: "Reset to default", action: "choose-report-template" },
         ],
         hint: "back",
       }),
@@ -249,8 +249,8 @@ export async function showGoalSettings(
           `Retry usage limits: ${runtime.settings.retryUsageLimits ? "On" : "Off"}`,
           `Managed run RPC: ${runtime.settings.rpc.enabled ? "On" : "Off"}`,
           `Default wait deadline: ${formatWaitDeadline(runtime.settings.defaultWaitDelayMs)}`,
-          `Completion summary: ${runtime.settings.completionSummary.enabled ? "On" : "Off"}`,
-          `Summary template: ${summaryTemplate()}`,
+          `Final report: ${runtime.settings.finalReport.enabled ? "On" : "Off"}`,
+          `Report template: ${reportTemplate()}`,
         ],
         hint: "back",
       }),
@@ -301,30 +301,27 @@ export async function showGoalSettings(
           return { kind: "rejected" };
         }
       },
-      "set-completion-summary": async ({ value }) => {
+      "set-final-report": async ({ value }) => {
         const enabled = value === "On";
-        if (enabled === runtime.settings.completionSummary.enabled) return { kind: "stay" };
-        const saved = saveCompletionSummary(
-          { ...runtime.settings.completionSummary, enabled },
-          `Completion summary: ${value}.`,
-        );
+        if (enabled === runtime.settings.finalReport.enabled) return { kind: "stay" };
+        const saved = saveFinalReport({ ...runtime.settings.finalReport, enabled }, `Final report: ${value}.`);
         return { kind: saved ? "stay" : "rejected" };
       },
-      "open-summary-template": async () => ({ kind: "to", screen: "summary-template" }),
-      "choose-summary-template": async ({ itemId }) => {
+      "open-report-template": async () => ({ kind: "to", screen: "report-template" }),
+      "choose-report-template": async ({ itemId }) => {
         if (!isMenuCurrent()) return { kind: "rejected" };
         let template: string | undefined;
         if (itemId === "custom") {
-          const raw = await ctx.ui.input("Summary template path (blank for default)", summaryTemplate());
+          const raw = await ctx.ui.input("Report template path (blank for default)", reportTemplate());
           if (!isMenuCurrent()) return { kind: "rejected" };
           if (raw === undefined) return { kind: "back" };
           template = raw.trim() || undefined;
         } else if (itemId !== "default") return { kind: "rejected" };
-        const { enabled, template: previous } = runtime.settings.completionSummary;
+        const { enabled, template: previous } = runtime.settings.finalReport;
         if (template === previous) return { kind: "back" };
-        const saved = saveCompletionSummary(
+        const saved = saveFinalReport(
           template ? { enabled, template } : { enabled },
-          `Summary template: ${template ?? "Default"}.`,
+          `Report template: ${template ?? "Default"}.`,
         );
         return { kind: saved ? "back" : "rejected" };
       },

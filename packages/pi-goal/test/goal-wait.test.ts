@@ -720,7 +720,7 @@ test("pause, clear, edit, completion, and blocking cancel waiting deadlines", as
     } else if (action === "complete") {
       await requireGoalTool(waiting.mock, "goal_complete").execute(
         "complete-waiting",
-        { goal_id: goal.id, summary: "The monitored work is complete and verified." },
+        { goal_id: goal.id, evidence: "The monitored work is complete and verified." },
         new AbortController().signal,
         () => undefined,
         waiting.ctx,

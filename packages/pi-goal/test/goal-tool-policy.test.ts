@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Tool, validateToolArguments } from "@earendil-works/pi-ai";
+import { type AgentTool, runToolCall } from "@earendil-works/pi-agent-core";
+import { fauxAssistantMessage, type Tool, type ToolCall, validateToolArguments } from "@earendil-works/pi-ai";
+import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { describe, test } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
+import type { VerificationEvent } from "../src/verification.js";
 import {
   assistantUsageEntry,
   GOAL_SETTINGS_DIRECTORY,
@@ -55,22 +58,60 @@ test.each([
   assert.equal(emit("tool_call", { toolName: first, toolCallId: "0" }), undefined);
 });
 
-test("Pi validates the expanded completion summary limit before dispatch", () => {
+test("Pi validates the completion evidence limit before dispatch", () => {
   const mock = createMockPi();
   registerGoal(mock.pi);
   const tool = mock.tools.find((candidate) => candidate.name === "goal_complete") as unknown as Tool;
-  const validate = (summary: string) =>
+  const validate = (evidence: string) =>
     validateToolArguments(tool, {
       id: "done",
       type: "toolCall",
       name: "goal_complete",
-      arguments: { goal_id: "test", summary },
+      arguments: { goal_id: "test", evidence },
     });
-  for (const summary of ["s".repeat(4_001), "s".repeat(16_000), `${"s".repeat(15_999)}🎯`]) {
-    assert.equal(validate(summary).summary, summary);
+  for (const evidence of ["s".repeat(4_001), "s".repeat(16_000), `${"s".repeat(15_999)}🎯`]) {
+    assert.equal(validate(evidence).evidence, evidence);
   }
-  assert.throws(() => validate("s".repeat(16_001)), /summary/);
-  assert.throws(() => validate("🎯".repeat(16_001)), /summary/);
+  assert.throws(() => validate("s".repeat(16_001)), /evidence/);
+  assert.throws(() => validate("🎯".repeat(16_001)), /evidence/);
+});
+
+test.each<{ name: string; input: ToolCall["arguments"]; expected?: string }>([
+  { name: "legacy only", input: { summary: "Old" }, expected: "Old" },
+  { name: "canonical only", input: { evidence: "New" }, expected: "New" },
+  { name: "both", input: { evidence: "New", summary: "Old" }, expected: "New" },
+  { name: "missing", input: {} },
+  { name: "invalid canonical", input: { evidence: null, summary: "Old" } },
+  { name: "invalid legacy", input: { summary: 42 } },
+  { name: "empty", input: { evidence: "", summary: "Old" } },
+  { name: "blank", input: { evidence: "   ", summary: "Old" } },
+  { name: "oversized", input: { evidence: "s".repeat(16_001), summary: "Old" } },
+  { name: "legacy blank", input: { summary: "  " } },
+  { name: "legacy oversized", input: { summary: "s".repeat(16_001) } },
+])("Pi prepares goal_complete before validation: $name", async ({ input, expected }) => {
+  const { mock, ctx } = await startGoalForTest();
+  const tool = mock.tools.find((candidate) => candidate.name === "goal_complete") as unknown as ToolDefinition;
+  const agentTool: AgentTool = {
+    ...tool,
+    execute: (id, args, signal, update) => tool.execute(id, args, signal, update, ctx),
+  };
+  const args = { goal_id: requireLastGoal(mock).id, ...input };
+  const call = { type: "toolCall" as const, id: "done", name: tool.name, arguments: { ...args } };
+  const received: string[] = [];
+  mock.eventBus.on("pi-goal:verify:v1", (event) => {
+    (event as VerificationEvent).provide(async ({ evidence }) => {
+      received.push(evidence);
+      return { verified: true, message: "Verified." };
+    });
+  });
+  await runToolCall(call, {
+    tools: [agentTool],
+    assistantMessage: { ...fauxAssistantMessage(""), content: [call] },
+    context: { messages: [], tools: [agentTool] },
+  });
+  assert.deepEqual(call.arguments, args);
+  assert.deepEqual(received, expected ? [expected] : []);
+  assert.equal(lastGoalStatus(mock), expected ? null : "active");
 });
 
 test("goal registers command, status tools, and lifecycle hooks", () => {
@@ -105,11 +146,12 @@ test("goal registers command, status tools, and lifecycle hooks", () => {
         properties?: Record<string, { minLength?: number; maxLength?: number }>;
       }
     | undefined;
-  assert.deepEqual(completionParameters?.required, ["goal_id", "summary"]);
+  assert.deepEqual(completionParameters?.required, ["goal_id", "evidence"]);
+  assert.deepEqual(Object.keys(completionParameters?.properties ?? {}), ["goal_id", "evidence"]);
   assert.equal(completionParameters?.properties?.goal_id?.minLength, 1);
   assert.equal(completionParameters?.properties?.goal_id?.maxLength, 128);
-  assert.equal(completionParameters?.properties?.summary?.minLength, 1);
-  assert.equal(completionParameters?.properties?.summary?.maxLength, 16_000);
+  assert.equal(completionParameters?.properties?.evidence?.minLength, 1);
+  assert.equal(completionParameters?.properties?.evidence?.maxLength, 16_000);
   const blockerDefinition = mock.tools.find((tool) => tool.name === "goal_blocked");
   const blockedParameters = blockerDefinition?.parameters as
     | {
@@ -315,7 +357,7 @@ test("Goal lifecycle never mutates its stable helper-tool envelope", async () =>
   const started = requireLastGoal(mock);
   await requireGoalTool(mock, "goal_complete").execute(
     "complete-1",
-    { goal_id: started.id, summary: "Verified every requirement against current evidence." },
+    { goal_id: started.id, evidence: "Verified every requirement against current evidence." },
     new AbortController().signal,
     () => undefined,
     context.ctx,

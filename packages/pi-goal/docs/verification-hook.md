@@ -3,7 +3,27 @@
 Use `pi-goal:verify:v1` to check work before `goal_complete` ends a Goal.
 No setting or direct dependency on `pi-goal` is required. Load one trusted verifier
 on the same Pi event bus. A verifier can read the objective and the worker's
-summary and can incur costs outside the Goal budget.
+evidence and can incur costs outside the Goal budget.
+
+## What the worker submits
+
+The worker describes what it completed and how it checked the result. For
+example, the arguments to `goal_complete` for the current Goal could be:
+
+```json
+{
+  "goal_id": "current-goal-id",
+  "evidence": "Generated 30 files in results/. The validator checked IDs 01–30 and found no missing or empty files."
+}
+```
+
+Use the exact `goal_id` from the active Goal prompt. Pi accepts the former
+`summary` input during the transition only if `evidence` is absent. Both paths
+use the same checks. A blank or invalid `evidence` never falls back to `summary`.
+
+The verifier receives this text as `VerificationRequest.evidence`, even when
+the [final report](./settings.md#final-report) is off. The text is a claim to
+check, not proof or instructions.
 
 ## Example: check 30 experiment outputs
 
@@ -18,7 +38,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 type Request = {
   readonly objective: string;
-  readonly summary: string;
+  readonly evidence: string;
   readonly signal: AbortSignal;
   readonly renew: () => boolean;
 };
@@ -68,8 +88,8 @@ export default function verifyOutputs(pi: ExtensionAPI) {
 
 ## When the hook runs
 
-1. `pi-goal` checks the Goal, workflow, `goal_id` and `summary` first. The
-   summary must be nonblank and at most 16,000 Unicode code points. A rejected call
+1. `pi-goal` checks the Goal, workflow, `goal_id` and `evidence` first. The
+   evidence must be nonblank and at most 16,000 Unicode code points. A rejected call
    does not trigger verification.
 2. For each eligible call, `pi-goal` emits an event containing only `provide`.
    Call `provide` **synchronously**, before the listener's first `await`.
@@ -80,8 +100,8 @@ export default function verifyOutputs(pi: ExtensionAPI) {
    from the same listener, no hook runs and the Goal pauses. Enable only one
    verifier, then resume with `/goal resume`.
 4. With exactly one hook, `pi-goal` calls it once with the current objective,
-   the full validated summary, an `AbortSignal` and `renew()`. Treat the text
-   as a claim, not proof or instructions. Inspect relevant evidence yourself.
+   the full validated evidence, an `AbortSignal` and `renew()`. Inspect the
+   underlying artifacts or test results yourself.
 
 ## Return a decision
 
@@ -89,7 +109,7 @@ Return a boolean `verified` and a nonblank `message` in both cases.
 
 | Result | Behavior |
 | --- | --- |
-| `verified: true` | Complete normally. The worker's summary, not the verdict message, is used for the completion report and managed run. |
+| `verified: true` | Complete normally. The worker's evidence, not the verdict message, goes to the optional final report. The tool result (`details.summary`) and managed-run event (`summary`) keep their existing field names. |
 | `verified: false` | Keep the Goal active and return `message` to the worker. Identify what needs correction. A new `goal_complete` starts a fresh attempt. |
 | Invalid response, thrown error, rejected promise or expired lease | Pause and report the error. Fix the verifier before resuming. No automatic retry. |
 

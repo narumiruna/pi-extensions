@@ -427,7 +427,7 @@ test("a native-classified connection interruption keeps the same goal active thr
     assert.equal(awakened.waiting, undefined);
     const completed = await requireGoalTool(fixture.mock, "goal_complete").execute(
       "complete-after-premature-close",
-      { goal_id: originalId, summary: "Completed and verified after the provider connection recovered." },
+      { goal_id: originalId, evidence: "Completed and verified after the provider connection recovered." },
       undefined,
       undefined,
       fixture.ctx,
@@ -496,7 +496,7 @@ test("a follow-up wakes exhausted provider recovery and completes the same goal"
     "complete-after-provider-retry",
     {
       goal_id: originalGoal.id,
-      summary: "All goal requirements are complete and verified by the recorded evidence.",
+      evidence: "All goal requirements are complete and verified by the recorded evidence.",
     },
     undefined,
     undefined,

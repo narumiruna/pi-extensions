@@ -65,7 +65,7 @@ test("tool_execution_end stops budget work, blocks stale tools, and releases the
   assert.equal(aborts, 2);
   const completion = await requireGoalTool(budgeted.mock, "goal_complete").execute(
     "complete-after-budget",
-    { goal_id: goalId, summary: "All requirements were already implemented and verified." },
+    { goal_id: goalId, evidence: "All requirements were already implemented and verified." },
     new AbortController().signal,
     () => undefined,
     budgeted.ctx,
@@ -96,7 +96,7 @@ test("rejected completion cannot revive a budget-limited goal", async () => {
 
   const rejected = await requireGoalTool(budgeted.mock, "goal_complete").execute(
     "rejected-budget-completion",
-    { goal_id: goalId, summary: "Tests are still failing." },
+    { goal_id: goalId, evidence: "Tests are still failing." },
     new AbortController().signal,
     () => undefined,
     budgeted.ctx,
@@ -106,7 +106,7 @@ test("rejected completion cannot revive a budget-limited goal", async () => {
 
   const retry = await requireGoalTool(budgeted.mock, "goal_complete").execute(
     "retry-budget-completion",
-    { goal_id: goalId, summary: "Everything is now complete." },
+    { goal_id: goalId, evidence: "Everything is now complete." },
     new AbortController().signal,
     () => undefined,
     budgeted.ctx,
@@ -131,7 +131,7 @@ test("stale completion cannot revive a budget-limited goal", async () => {
 
   const rejected = await requireGoalTool(budgeted.mock, "goal_complete").execute(
     "stale-budget-completion",
-    { goal_id: "stale-goal-id", summary: "Everything is complete." },
+    { goal_id: "stale-goal-id", evidence: "Everything is complete." },
     new AbortController().signal,
     () => undefined,
     budgeted.ctx,
@@ -142,7 +142,7 @@ test("stale completion cannot revive a budget-limited goal", async () => {
 
   const retry = await requireGoalTool(budgeted.mock, "goal_complete").execute(
     "retry-after-stale-budget-completion",
-    { goal_id: goalId, summary: "Everything is complete." },
+    { goal_id: goalId, evidence: "Everything is complete." },
     new AbortController().signal,
     () => undefined,
     budgeted.ctx,
@@ -196,7 +196,7 @@ test("budget wrap-up permission closes at agent_end and stale context is filtere
 
   const rejected = await requireGoalTool(budgeted.mock, "goal_complete").execute(
     "late-completion",
-    { goal_id: goalId, summary: "Late stale completion." },
+    { goal_id: goalId, evidence: "Late stale completion." },
     new AbortController().signal,
     () => undefined,
     budgeted.ctx,
@@ -247,7 +247,7 @@ test("budget stop preserves a pending transformed follow-up without resuming Goa
   );
   const completion = await requireGoalTool(budgeted.mock, "goal_complete").execute(
     "after-budget-complete",
-    { goal_id: goalId, summary: "All requirements were implemented and verified." },
+    { goal_id: goalId, evidence: "All requirements were implemented and verified." },
     new AbortController().signal,
     () => undefined,
     budgeted.ctx,

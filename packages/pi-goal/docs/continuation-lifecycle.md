@@ -24,7 +24,7 @@ Input already queued at settlement prevents dispatch. Once Pi has started a run,
 
 Submission during settlement keeps Pi's ordering within the current batch. Deferring the send to a timer could overtake an earlier prompt still in input preparation, or miss the end of a print session. The public API cannot reserve the next run or reveal every deferred action. In particular, nested runs can delay an input waiting in an outer batch. The [workflow mutex](../src/workflow-mutex.ts) only coordinates participants.
 
-## Completion report startup
+## Final report startup
 
 Pi can queue a new Goal while it prepares the previous Goal's report. Goal sends the new prompt as a steering message in this case. Pi delivers it before the first model request. Goal removes the old report from context and lets the new prompt take over. Aborting at the start of the report would return the queued prompt to the TUI editor.
 

@@ -65,7 +65,7 @@ function goalObjectiveBlock(goal: GoalPromptContext) {
 }
 
 function goalCompletionGuardBlock(goal: GoalPromptContext) {
-  return `<goal_id>\n${escapeXmlText(goal.id)}\n</goal_id>\nThis goal_id is only the goal_complete tool stale-turn guard, not part of the objective. If and only if the goal is fully complete, pass this exact goal_id to goal_complete with the completion summary.`;
+  return `<goal_id>\n${escapeXmlText(goal.id)}\n</goal_id>\nThis goal_id is only the goal_complete tool stale-turn guard, not part of the objective. If and only if the goal is fully complete, pass this exact goal_id to goal_complete with evidence describing what you completed and how you checked it. Your statement alone is not proof.`;
 }
 
 function goalModeRules(goalLabel: string) {

@@ -447,7 +447,7 @@ test("clear removes goal state without aborting or blocking stale tools", async 
   const tool = requireGoalTool(cleared.mock, "goal_complete");
   const staleCompletion = await tool.execute(
     "call-after-clear",
-    { goal_id: beforeClearGoal.id, summary: "Implemented and verified." },
+    { goal_id: beforeClearGoal.id, evidence: "Implemented and verified." },
     new AbortController().signal,
     () => undefined,
     cleared.ctx,
@@ -504,7 +504,7 @@ test("state changes between agent_end and agent_settled cancel stale continuatio
     } else {
       await requireGoalTool(changed.mock, "goal_complete").execute(
         "complete-before-settled",
-        { goal_id: originalGoal.id, summary: "Implemented and verified." },
+        { goal_id: originalGoal.id, evidence: "Implemented and verified." },
         new AbortController().signal,
         () => undefined,
         changed.ctx,
