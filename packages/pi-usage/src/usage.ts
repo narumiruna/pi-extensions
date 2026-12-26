@@ -1381,6 +1381,17 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         }
         return next;
       };
+      const showConfiguredProvider = (revalidated: StableCurrent, outcome: QueryOutcome) => {
+        if (revalidated.model?.provider !== "antigravity") {
+          stableCurrent = revalidated;
+          current = revalidated.outcome;
+        }
+        visibleStates = [
+          usageStateIdentity(outcome.state) === usageStateIdentity(current.state)
+            ? current.state
+            : { ...outcome.state, displayState: "configured" },
+        ];
+      };
       let fastState = settingsRuntime.get();
       let resetAvailability: CodexResetAvailability | undefined;
       let selectedReset: CodexResetOption | undefined;
@@ -1732,13 +1743,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
               if (!outcome) return { kind: "stay" };
               const revalidated = await revalidateCurrent();
               if (!revalidated) return { kind: "stay" };
-              stableCurrent = revalidated;
-              current = revalidated.outcome;
-              visibleStates = [
-                usageStateIdentity(outcome.state) === usageStateIdentity(current.state)
-                  ? current.state
-                  : { ...outcome.state, displayState: "configured" },
-              ];
+              showConfiguredProvider(revalidated, outcome);
               return { kind: "stay" };
             } catch (error) {
               if (isAbortError(error) || isStaleExtensionContextError(error)) {
@@ -2014,13 +2019,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
               );
               if (!outcome) return { kind: "back" };
             }
-            stableCurrent = revalidated;
-            current = revalidated.outcome;
-            visibleStates = [
-              usageStateIdentity(outcome.state) === usageStateIdentity(current.state)
-                ? current.state
-                : { ...outcome.state, displayState: "configured" },
-            ];
+            showConfiguredProvider(revalidated, outcome);
             return { kind: "back" };
           },
           all: async () => {
@@ -2151,7 +2150,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
               }),
             );
             const latestCurrent = currentProviderId === undefined ? undefined : publishable.get(currentProviderId);
-            const previous = revalidated.outcome;
+            const previous = queryCurrentSeparately ? current : revalidated.outcome;
             const currentOutcome =
               latestCurrent ??
               (previous.usagePolicy || !reportStillCurrent(previous) ? changedAccountOutcome(previous) : previous);

@@ -507,6 +507,44 @@ test.each(["Refresh current usage", "View all configured providers…"])("%s cle
   }
 });
 
+test.each(["success", "failure"])("all providers keeps a reset %s during subscription checks", async (result) => {
+  const runtime = await usageApiRuntime({
+    mode: "rpc",
+    model: { id: "gpt", name: "GPT", provider: "openai", baseUrl: "https://api.openai.com/v1" },
+  });
+  vi.useFakeTimers();
+  try {
+    Object.assign(runtime.currentModel, model);
+    vi.setSystemTime(new Date("2026-12-26T00:00:00Z"));
+    setCliUsage(0.94, new Date(Date.now() + 2_000).toISOString());
+    const screens: string[] = [];
+    runtime.ctx.ui.select = async (title) => {
+      screens.push(title);
+      return screens.length === 1 ? "View all configured providers…" : "Close";
+    };
+    runtime.onAuth(async () => {
+      if (execFile.mock.calls.length !== 2) return;
+      if (result === "success") setCliUsage(0.12);
+      else {
+        execFile.mockImplementationOnce((_file, _args, _options, callback) => {
+          callback(new Error("login expired"));
+          return {};
+        });
+      }
+      await vi.advanceTimersByTimeAsync(2_000);
+    });
+    await runtime.mock.commands.get("usage")?.handler("", runtime.ctx);
+    expect(execFile).toHaveBeenCalledTimes(3);
+    const expected = result === "success" ? "12%" : "Failed to run agy";
+    expect(runtime.context.statuses.get("usage")).toContain(expected);
+    expect(screens.at(-1)).toContain(expected);
+    expect(screens.at(-1)).not.toContain("94% left");
+  } finally {
+    vi.useRealTimers();
+    await runtime.close();
+  }
+});
+
 test.each(["all", "another"])("viewing %s refreshes the current CLI login and its countdown", async (view) => {
   const runtime = await usageApiRuntime({ mode: "rpc" });
   vi.useFakeTimers();
