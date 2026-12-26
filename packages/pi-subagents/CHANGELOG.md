@@ -1,5 +1,11 @@
 # @narumitw/pi-subagents
 
+## 4.4.0
+
+### Minor Changes
+
+- [#2397](https://github.com/narumiruna/pi-extensions/pull/2397) [`82eb3d1`](https://github.com/narumiruna/pi-extensions/commit/82eb3d1d33cdd8cda9d6f6a5fce530ad783403cc) Thanks [@narumiruna](https://github.com/narumiruna)! - Bind each subagent's chat requests to the verified Pi Accounts selection for its provider at spawn time. Parent switches and normal OAuth refresh do not redirect the job. Removing or replacing the account blocks the next request instead of switching logins. Upgrade both packages to use this feature.
+
 ## 4.3.5
 
 ### Patch Changes
