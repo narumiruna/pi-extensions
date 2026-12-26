@@ -174,37 +174,43 @@ function formatStatusline(
   return undefined;
 }
 
+function antigravityPools(report: UsageReport) {
+  const pools = Map.groupBy(report.buckets, (bucket) => bucket.groupId);
+  return Array.from(pools.values(), (buckets) => {
+    const first = buckets[0];
+    const prefix = first.id.replace(/[-:](?:5h|weekly|daily|monthly)$/u, "");
+    const label = prefix === "3p" ? "3rd-party" : prefix || first.groupId || "default";
+    const name = safeStatuslineText(first.groupLabel ?? first.groupId ?? "Antigravity");
+    return { name, label: safeStatuslineText(label), buckets };
+  });
+}
+
 function formatAntigravityReport(lines: string[], report: UsageReport): void {
-  let previousGroup: string | undefined;
-  for (const bucket of report.buckets) {
-    const group = bucket.groupLabel ?? bucket.groupId ?? "Antigravity";
-    if (group !== previousGroup) lines.push(`${safeStatuslineText(group)}:`);
-    previousGroup = group;
-    const label = `${safeStatuslineText(bucket.label)}:`.padEnd(VALUE_COLUMN);
-    const remaining = bucket.remaining === undefined ? "unavailable" : `${bucket.remaining}% left`;
-    const reset = bucket.resetsAt === undefined ? "" : ` (resets ${formatReset(bucket.resetsAt)})`;
-    lines.push(`${label}${remaining}${reset}`);
+  const pools = antigravityPools(report);
+  const byName = Map.groupBy(pools, (pool) => pool.name);
+  for (const { name, label, buckets } of pools) {
+    lines.push(byName.get(name)?.length === 1 ? `${name}:` : `${name} (${label}):`);
+    for (const bucket of buckets) {
+      const window = `${safeStatuslineText(bucket.label)}:`.padEnd(VALUE_COLUMN);
+      const remaining = bucket.remaining === undefined ? "unavailable" : `${bucket.remaining}% left`;
+      const reset = bucket.resetsAt === undefined ? "" : ` (resets ${formatReset(bucket.resetsAt)})`;
+      lines.push(`${window}${remaining}${reset}`);
+    }
   }
 }
 
 function formatAntigravityStatusline(report: UsageReport, countdown: StatusCountdown): string | undefined {
-  const groups = new Map<string, { label: string; windows: string[] }>();
-  for (const bucket of report.buckets) {
-    if (bucket.remaining === undefined || (bucket.windowMinutes !== 300 && bucket.windowMinutes !== 10_080)) continue;
-    const remaining = `${Math.round(clampPercent(bucket.remaining))}%`;
-    const window = formatQuotaWindow(bucket, remaining, bucket.windowMinutes === 300 ? "5h" : "wk", countdown);
-    if (!window) continue;
-    const key = bucket.groupId ?? "default";
-    const prefix = bucket.id.replace(/[-:](?:5h|weekly|daily|monthly)$/u, "");
-    const label = prefix === "3p" ? "3rd-party" : prefix || key;
-    const entry = groups.get(key) ?? { label, windows: [] };
-    entry.windows.push(window);
-    groups.set(key, entry);
+  const parts: string[] = [];
+  for (const { label, buckets } of antigravityPools(report)) {
+    const windows: string[] = [];
+    for (const bucket of buckets) {
+      if (bucket.remaining === undefined || (bucket.windowMinutes !== 300 && bucket.windowMinutes !== 10_080)) continue;
+      const remaining = `${Math.round(clampPercent(bucket.remaining))}%`;
+      const window = formatQuotaWindow(bucket, remaining, bucket.windowMinutes === 300 ? "5h" : "wk", countdown);
+      if (window) windows.push(window);
+    }
+    if (windows.length) parts.push(`${label} ${windows.join(countdown.display.separator)}`);
   }
-  const parts = Array.from(
-    groups.values(),
-    ({ label, windows }) => `${label} ${windows.join(countdown.display.separator)}`,
-  );
   return parts.length > 0 ? renderQuotaStatusline("agy", parts, countdown.display) : undefined;
 }
 

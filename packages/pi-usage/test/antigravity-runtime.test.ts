@@ -11,15 +11,15 @@ vi.mock("node:child_process", async (original) => ({
 
 const model = { id: "gemini", name: "Gemini", provider: "antigravity", baseUrl: "" };
 
-function usage(fraction: number) {
-  const buckets = [{ id: "gemini-5h", window: "5h", remaining_fraction: fraction }];
+function usage(fraction: number, reset?: string) {
+  const buckets = [{ id: "gemini-5h", window: "5h", remaining_fraction: fraction, reset_time: reset }];
   return { command: { name: "usage", data: { groups: [{ name: "Gemini Models", buckets }] } } };
 }
 
-function setCliUsage(fraction: number) {
+function setCliUsage(fraction: number, reset?: string) {
   vi.stubEnv("AGY_BIN", "mock-agy");
   execFile.mockImplementation((_file, _args, _options, callback) => {
-    callback(null, JSON.stringify(usage(fraction)));
+    callback(null, JSON.stringify(usage(fraction, reset)));
     return {};
   });
 }
@@ -54,7 +54,7 @@ test.each([usage(0.94), { status: "ERROR" }])("refresh ignores an unverified bri
   }
 });
 
-test("Refresh current usage runs agy again and hides CLI diagnostics on failure", async () => {
+test.each(["Refresh current usage", "View all configured providers…"])("%s clears stale usage", async (action) => {
   const runtime = await usageApiRuntime({ model, mode: "rpc" });
   try {
     Object.assign(runtime.currentModel, model);
@@ -67,15 +67,46 @@ test("Refresh current usage runs agy again and hides CLI diagnostics on failure"
         callback(new Error("private stderr"));
         return {};
       });
-      return "Refresh current usage";
+      return action;
     };
     await runtime.mock.commands.get("usage")?.handler("", runtime.ctx);
     expect(screens[0]).toContain("94% left");
     expect(screens[1]).toContain("Failed to run agy /usage");
     expect(screens[1]).not.toContain("private stderr");
     expect(screens[1]).not.toContain("94% left");
+    expect(runtime.context.statuses.get("usage")).toContain("usage err: Failed to run agy");
     expect(execFile).toHaveBeenCalledTimes(2);
   } finally {
+    await runtime.close();
+  }
+});
+
+test.each(["all", "another"])("viewing %s refreshes the current CLI login and its countdown", async (view) => {
+  const runtime = await usageApiRuntime({ mode: "rpc" });
+  vi.useFakeTimers();
+  try {
+    Object.assign(runtime.currentModel, model);
+    const reset = new Date(Date.now() + 120_000).toISOString();
+    setCliUsage(0.94, reset);
+    const choices =
+      view === "all"
+        ? ["View all configured providers…", "Close"]
+        : ["View another configured provider…", "openrouter", "Close"];
+    const screens: string[] = [];
+    runtime.ctx.ui.select = async (title) => {
+      screens.push(title);
+      setCliUsage(0.12, reset);
+      return choices.shift();
+    };
+    await runtime.mock.commands.get("usage")?.handler("", runtime.ctx);
+    expect(screens[0]).toContain("94% left");
+    expect(screens.at(-1)).toContain(view === "all" ? "12% left" : "75.00");
+    expect(runtime.context.statuses.get("usage")).toBe("agy gemini 12% ↻ 2m");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(runtime.context.statuses.get("usage")).toBe("agy gemini 12% ↻ 1m");
+    expect(execFile).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
     await runtime.close();
   }
 });

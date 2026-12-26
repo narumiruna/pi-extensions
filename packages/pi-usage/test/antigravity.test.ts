@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatProviderStates, formatUsageStatusline } from "../src/format.js";
+import { formatProviderStates, formatUsageReport, formatUsageStatusline } from "../src/format.js";
 import { normalizeAntigravityUsagePayload } from "../src/providers/antigravity.js";
 
 describe("antigravity usage provider", () => {
@@ -122,6 +122,14 @@ describe("antigravity usage provider", () => {
     ];
     const report = normalizeAntigravityUsagePayload({ command: { name: "usage", data: { groups } } }, 0);
     expect(formatUsageStatusline(report)).toBe("agy gemini 5h:50% · 3rd-party 5h:0%");
+  });
+
+  it("qualifies identical menu headings with the pool labels", () => {
+    const groups = samplePayload.command.data.groups.map((group) => ({ ...group, name: "Models" }));
+    const report = normalizeAntigravityUsagePayload({ command: { name: "usage", data: { groups } } }, 0);
+    const menu = formatUsageReport(report, "current");
+    expect(menu).toMatch(/Models \(gemini\):\n5h limit: +94% left/);
+    expect(menu).toMatch(/Models \(3rd-party\):\n5h limit: +100% left/);
   });
 
   it("formats statusline with gemini and 3rd-party groups", () => {

@@ -18,7 +18,7 @@ The statusline can run the CLI automatically, including at session start and on 
 
 ## Quota pools
 
-The menu shows the remaining percentage and any reset time under each pool name. Gemini and third-party models such as Claude and GPT can have separate five-hour and weekly allowances. The statusline displays the `3p` pool as `3rd-party`. Example without reset times:
+The menu shows the remaining percentage and any reset time under each pool name. If names repeat, the menu adds the short pool label to each heading. Gemini and third-party models such as Claude and GPT can have separate five-hour and weekly allowances. The statusline displays the `3p` pool as `3rd-party`. Example without reset times:
 
 ```text
 agy gemini 5h:94% · wk:97% · 3rd-party 5h:100% · wk:78%
