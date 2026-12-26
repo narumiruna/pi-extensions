@@ -42,11 +42,30 @@ a selector's opening key must not type into the new editor.
 
 ## Consequences
 
-Notes keeps compact frames keyboard-only rather than risk opening a different
-note. Sync shows the active row, or search if nothing matches, and translates
-the mouse row back to the larger frame. At zero width it hides the one-cell
-minimum Kit would render. [#2353](https://github.com/narumiruna/pi-extensions/issues/2353)
-tracks both adaptations.
+The [Notes picker](../../packages/pi-notes/test/note-picker.test.ts) uses
+`renderBoundedFrameLayout().contentRows` for full and compact frames. It
+maps visible rows through the current list offset, not the displayed label.
+A press outside a note cannot open one. If the raw path under a click no
+longer matches the pressed path, the picker ignores the click.
+
+Sync uses the Kit settings menu at six or more terminal rows. Below six,
+the menu can retain the no-match message instead of the editable search
+field. Sync renders the six-row layout and keeps the selected setting, or
+search if nothing matches. It maps that slice back to the rendered menu
+with `createFramedSettingsMouseRouter`. Zero width clears all targets.
+
+A frame map alone cannot identify a press across renders. At six rows,
+a press on search can land on a setting after shrinking to four rows.
+Kit's [menu list router](../../packages/pi-tui-kit/src/components/list-mouse.ts)
+distinguishes a standalone click from a press on search or a passive row.
+A selection-driven redraw keeps the pressed item. A resize, invalidation,
+keyboard input or wheel selection cancels the pending click. Even a click
+outside the list consumes the previous press.
+
+Sync also guards the outer slice. It supports Kit 0.80.1, and the framed
+settings router can synthesize a press for a standalone click after its
+layout is cleared. Sync rejects a cancelled gesture before that recovery
+can select the new row. See [#2353](https://github.com/narumiruna/pi-extensions/issues/2353).
 
 See the [Imagegen](../../packages/pi-codex-imagegen/test/settings-screen.test.ts),
 [Illustrate](../../packages/pi-illustrate/test/settings-screen.test.ts),

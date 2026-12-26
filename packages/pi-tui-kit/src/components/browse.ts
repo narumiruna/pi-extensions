@@ -29,6 +29,7 @@ import {
   documentSearchActivationAvailable,
 } from "./document-search.js";
 import { componentKeyAvailable } from "./host-input.js";
+import { createListMouseRouter } from "./list-mouse.js";
 import { componentRows, handleSearchInput, renderHorizontalRule, safeMenuText } from "./rendering.js";
 import { reviewDialogPages } from "./review.js";
 
@@ -80,13 +81,11 @@ export function createBrowseComponent<ScreenId extends string, ActionId extends 
   let view: BrowseView = "list";
   let focused = false;
   let disposed = false;
-  let mousePressedIndex: number | undefined;
+  const listMouse = createListMouseRouter(options.tui, searchInput, 8);
   let mouseLayout:
     | {
-        view: BrowseView;
         width: number;
         inputFrameRow?: number;
-        itemByFrameRow?: ReadonlyMap<number, number>;
         documentStartRow?: number;
         documentEndRow?: number;
       }
@@ -135,7 +134,6 @@ export function createBrowseComponent<ScreenId extends string, ActionId extends 
   const move = (delta: number) => setSelectedIndex(selectedIndex + delta, true, true);
   const page = (delta: number) => setSelectedIndex(selectedIndex + delta * Math.max(1, listViewportRows), false, true);
   const applyFilter = () => {
-    mousePressedIndex = undefined;
     const previouslySelectedId = selected()?.item.id;
     filteredItems = fuzzyFilter(allItems, searchInput.getValue(), (candidate) =>
       [candidate.label, candidate.statusText, candidate.description, candidate.searchText].filter(Boolean).join(" "),
@@ -162,7 +160,7 @@ export function createBrowseComponent<ScreenId extends string, ActionId extends 
     lastDetailIgnoreLeadingWhitespace = [];
     lastDetailSearchSources = [];
     detailSearch?.close();
-    mousePressedIndex = undefined;
+    listMouse.invalidate();
     syncFocus();
   };
   const component: MenuScreenComponent & Focusable = {
@@ -234,7 +232,6 @@ export function createBrowseComponent<ScreenId extends string, ActionId extends 
         const frameOffset = availableRows >= MIN_FRAMED_ROWS ? 1 : 0;
         const documentStartRow = frameOffset + layout.titleRows + layout.searchRows;
         mouseLayout = {
-          view,
           width: safeWidth,
           inputFrameRow: layout.searchRows ? frameOffset + layout.titleRows : undefined,
           documentStartRow,
@@ -270,8 +267,8 @@ export function createBrowseComponent<ScreenId extends string, ActionId extends 
       ];
       const frameOffset = availableRows >= MIN_FRAMED_ROWS ? 1 : 0;
       const itemStartRow = frameOffset + layout.titleRows + layout.contextRows + layout.searchRows;
-      mouseLayout = {
-        view,
+      mouseLayout = undefined;
+      listMouse.setLayout({
         width: safeWidth,
         inputFrameRow: layout.searchRows ? frameOffset + layout.titleRows + layout.contextRows : undefined,
         itemByFrameRow: new Map(
@@ -280,10 +277,11 @@ export function createBrowseComponent<ScreenId extends string, ActionId extends 
             viewportStart + offset,
           ]),
         ),
-      };
+      });
       return boundedFrame(lines, safeWidth, availableRows, options.theme);
     },
     invalidate() {
+      listMouse.invalidate();
       mouseLayout = undefined;
       detailLineCache.invalidate();
       searchInput.invalidate();
@@ -291,7 +289,7 @@ export function createBrowseComponent<ScreenId extends string, ActionId extends 
     },
     handleInput(data) {
       if (disposed) return;
-      mousePressedIndex = undefined;
+      listMouse.invalidate();
       if (view === "detail" && detailSearch?.active) {
         const routed = detailSearch.routeInput(
           data,
@@ -378,59 +376,33 @@ export function createBrowseComponent<ScreenId extends string, ActionId extends 
       options.tui.requestRender();
     },
     handleMouse(event) {
-      if (disposed || !mouseLayout || event.width !== mouseLayout.width) return undefined;
-      if (mouseLayout.view === "detail") return handleDetailMouse(event);
-      return handleListMouse(event);
+      if (disposed) return undefined;
+      if (view === "detail") return handleDetailMouse(event);
+      return listMouse.handleMouse(event, {
+        selectedIndex,
+        itemCount: filteredItems.length,
+        onSelect: (index) => setSelectedIndex(index, false, true),
+        onActivate: () => {
+          openDetail();
+          options.tui.requestRender();
+          return { handled: true, render: true };
+        },
+      });
     },
     waitForPending: () => copy.waitForPending(),
     dispose() {
       if (disposed) return;
       disposed = true;
       copy.dispose();
-      mousePressedIndex = undefined;
+      listMouse.invalidate();
       mouseLayout = undefined;
       searchInput.focused = false;
       detailSearch?.dispose();
       options.onDispose?.();
     },
   };
-  function handleListMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
-    if (mouseLayout?.view !== "list") return undefined;
-    if (event.y === mouseLayout.inputFrameRow) {
-      const inputWidth = Math.max(1, mouseLayout.width - 8);
-      if (event.x < 8 || event.x >= 8 + inputWidth) return undefined;
-      return searchInput.handleMouse({ ...event, x: event.x - 8, y: 0, width: inputWidth, height: 1 });
-    }
-    const mappedIndex = mouseLayout.itemByFrameRow?.get(event.y);
-    if (mappedIndex === undefined) return undefined;
-    const itemIndex = event.type === "click" ? (mousePressedIndex ?? mappedIndex) : mappedIndex;
-    if (itemIndex < 0 || itemIndex >= filteredItems.length) return undefined;
-    if (event.type === "wheel" && event.wheelDelta) {
-      const next = Math.max(0, Math.min(filteredItems.length - 1, selectedIndex + (event.wheelDelta < 0 ? -1 : 1)));
-      const changed = next !== selectedIndex;
-      if (changed) setSelectedIndex(next, false, true);
-      return { handled: true, render: changed };
-    }
-    if (event.type === "move") return { handled: true };
-    if (event.button !== "left") return undefined;
-    if (event.type === "press") {
-      mousePressedIndex = itemIndex;
-      const changed = itemIndex !== selectedIndex;
-      if (changed) setSelectedIndex(itemIndex, false, true);
-      return { handled: true, focus: true, render: changed };
-    }
-    if (event.type === "click") {
-      mousePressedIndex = undefined;
-      if (itemIndex !== selectedIndex) setSelectedIndex(itemIndex, false, true);
-      openDetail();
-      options.tui.requestRender();
-      return { handled: true, render: true };
-    }
-    return undefined;
-  }
-
   function handleDetailMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
-    if (mouseLayout?.view !== "detail") return undefined;
+    if (!mouseLayout || event.width !== mouseLayout.width) return undefined;
     if (detailSearch?.active && event.y === mouseLayout.inputFrameRow) {
       const inputWidth = Math.max(1, mouseLayout.width - 6);
       if (event.x < 6 || event.x >= 6 + inputWidth) return undefined;

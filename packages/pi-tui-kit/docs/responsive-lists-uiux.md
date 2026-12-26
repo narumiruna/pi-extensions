@@ -34,6 +34,8 @@ The reproducible design brief is: render terminal-only wide and narrow list exam
 
 Action and choice lists still use Pi's public `SelectList`. Its public layout callback controls primary truncation. A current choice keeps `✓ current` when there is room for both a label fragment and the marker; smaller widths keep bounded text and the complete selected-label fallback when height permits. Cursor position remains distinct from current state.
 
+The action, choice, settings, multi-select and browse lists route clicks through the last displayed row map. A press on search or a passive row cannot activate an item after a redraw. A selection redraw can move the list without changing the pressed item. A resize, invalidation, key input or wheel selection cancels the pending click. A new click without a preceding press still targets the visible row.
+
 Settings retain one row and one pointer target per setting. After reserving two cells each for the cursor and column gap, values receive up to half of the available cells, limited by the widest displayed value. Short values leave more space for labels. Labels use their full width when space permits. Both fields use cell-aware truncation. Below six columns, the row prioritizes its cursor and label; full selected information remains secondary context. Description, full-label, and full-value rows are passive and do not become activation targets.
 
 Search counts describe the filtered catalog, not the visible viewport or selected position. They use the existing row between the query and choices. Settings retain their native-style search field. Browse retains its existing adaptive layout and query/selection restoration.
