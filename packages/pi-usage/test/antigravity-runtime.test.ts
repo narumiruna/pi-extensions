@@ -237,6 +237,65 @@ test("a configured CLI report must still match its registration when the menu re
   }
 });
 
+test.each(["menu", "countdown", "replacement"])("stale %s invalidates only its registration", async (phase) => {
+  const alias = { ...openRouterModel, provider: "antigravity" };
+  const runtime = await usageApiRuntime({ model: alias, mode: "rpc" });
+  vi.useFakeTimers();
+  try {
+    const registration = { baseUrl: "https://cli.example.com" };
+    Object.assign(runtime.currentModel, alias);
+    Object.assign(runtime.ctx.modelRegistry, { getProvider: () => registration });
+    setCliUsage(0.94, new Date(Date.now() + 120_000).toISOString());
+    runtime.ctx.ui.select = async () => {
+      expect(await runtime.query({ refresh: true })).toMatchObject({ status: "ready" });
+      runtime.changes.length = 0;
+      if (phase === "replacement") {
+        registration.baseUrl = "https://new.example.com";
+        setCliUsage(0.12);
+        expect(await runtime.query({ refresh: true })).toMatchObject({ status: "ready" });
+      } else if (phase === "menu") registration.baseUrl = "https://openrouter.ai";
+      return "Close";
+    };
+    await runtime.mock.commands.get("usage")?.handler("", runtime.ctx);
+    if (phase === "countdown") {
+      registration.baseUrl = "https://openrouter.ai";
+      await vi.advanceTimersByTimeAsync(60_000);
+    }
+    expect(runtime.context.statuses.get("usage")).toBeUndefined();
+    expect(runtime.changes.map((event) => event.reason)).toEqual(
+      phase === "replacement" ? ["invalidated", "updated"] : ["invalidated"],
+    );
+  } finally {
+    vi.useRealTimers();
+    await runtime.close();
+  }
+});
+
+test("a registration change during a status check invalidates a completed API refresh", async () => {
+  const alias = { ...openRouterModel, provider: "antigravity" };
+  const runtime = await usageApiRuntime({ model: alias, mode: "rpc" });
+  vi.useFakeTimers();
+  try {
+    Object.assign(runtime.currentModel, alias);
+    const registration = { baseUrl: "https://cli.example.com" };
+    Object.assign(runtime.ctx.modelRegistry, { getProvider: () => registration });
+    setCliUsage(0.94);
+    expect(await runtime.query({ refresh: true })).toMatchObject({ status: "ready" });
+    runtime.changes.length = 0;
+    execFile.mockImplementationOnce((_file, _args, _options, callback) => {
+      registration.baseUrl = "https://openrouter.ai";
+      callback(null, JSON.stringify(usage(0.12)));
+      return {};
+    });
+    await runtime.emit("turn_start");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(runtime.changes).toMatchObject([{ providerId: "antigravity", reason: "invalidated" }]);
+  } finally {
+    vi.useRealTimers();
+    await runtime.close();
+  }
+});
+
 test("a registration change during a CLI refresh invalidates the request without failure backoff", async () => {
   const alias = { ...openRouterModel, provider: "antigravity" };
   const runtime = await usageApiRuntime({ model: alias });
@@ -299,6 +358,67 @@ test.each([
     await vi.advanceTimersByTimeAsync(60_000);
     expect(repaint).not.toHaveBeenCalled();
     expect(execFile).toHaveBeenCalledTimes(providerOnly ? 1 : 2);
+  } finally {
+    vi.useRealTimers();
+    await runtime.close();
+  }
+});
+
+test("a quota reset keeps the open menu and its next action current", async () => {
+  const runtime = await usageApiRuntime({ model, mode: "rpc" });
+  vi.useFakeTimers();
+  try {
+    Object.assign(runtime.currentModel, model);
+    setCliUsage(0.94, new Date(Date.now() + 90_000).toISOString());
+    const screens: string[] = [];
+    runtime.ctx.ui.select = async (title) => {
+      screens.push(title);
+      if (screens.length > 1) return "Close";
+      setCliUsage(0.12);
+      await vi.advanceTimersByTimeAsync(90_000);
+      expect(runtime.context.statuses.get("usage")).toBe("agy gemini 5h:12%");
+      setCliUsage(0.23);
+      return "Refresh current usage";
+    };
+    await runtime.mock.commands.get("usage")?.handler("", runtime.ctx);
+    expect(screens).toHaveLength(2);
+    expect(screens[1]).toContain("23% left");
+    expect(runtime.context.statuses.get("usage")).toBe("agy gemini 5h:23%");
+    expect(execFile).toHaveBeenCalledTimes(3);
+  } finally {
+    vi.useRealTimers();
+    await runtime.close();
+  }
+});
+
+test("an explicit menu refresh supersedes a pending reset check", async () => {
+  const runtime = await usageApiRuntime({ model, mode: "rpc" });
+  vi.useFakeTimers();
+  try {
+    Object.assign(runtime.currentModel, model);
+    setCliUsage(0.94, new Date(Date.now() + 90_000).toISOString());
+    const screens: string[] = [];
+    let cancelled = false;
+    runtime.ctx.ui.select = async (title) => {
+      screens.push(title);
+      if (screens.length > 1) return "Close";
+      execFile.mockImplementationOnce((_file, _args, options, callback) => {
+        options.signal.addEventListener("abort", () => {
+          cancelled = true;
+          callback(options.signal.reason);
+        });
+        return {};
+      });
+      await vi.advanceTimersByTimeAsync(90_000);
+      expect(runtime.context.statuses.get("usage")).toBe("checking");
+      setCliUsage(0.23);
+      return "Refresh current usage";
+    };
+    await runtime.mock.commands.get("usage")?.handler("", runtime.ctx);
+    expect(cancelled).toBe(true);
+    expect(screens[1]).toContain("23% left");
+    expect(runtime.context.statuses.get("usage")).toBe("agy gemini 5h:23%");
+    expect(execFile).toHaveBeenCalledTimes(3);
   } finally {
     vi.useRealTimers();
     await runtime.close();

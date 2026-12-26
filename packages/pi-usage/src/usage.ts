@@ -224,6 +224,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
   let statusController: AbortController | undefined;
   let historyController: AbortController | undefined;
   let publishedAlias: QueryOutcome | undefined;
+  let antigravityMenu: { generation: number; update: (next: StableCurrent) => void } | undefined;
   let fastRuntime: ReturnType<typeof registerCodexFastMode>;
 
   const clearStatusRefreshTimer = () => {
@@ -278,9 +279,12 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
   };
 
   const clearStaleAliasStatus = (ctx: ExtensionContext, rejectedIdentity?: ProviderIdentity) => {
-    if (!publishedAlias) return;
-    const rejected = rejectedIdentity !== undefined && rejectedIdentity === publishedAlias.aliasObservation?.identity;
-    if (rejected || !reportStillCurrent(publishedAlias)) clearStatusValue(ctx, publishedAlias.state.providerId);
+    const published = publishedAlias;
+    if (!published) return;
+    const rejected = rejectedIdentity !== undefined && rejectedIdentity === published.aliasObservation?.identity;
+    if ((rejected || !reportStillCurrent(published)) && published === publishedAlias) {
+      clearStatusValue(ctx, published.state.providerId);
+    }
   };
 
   const scheduleStatusRefresh = (ctx: ExtensionContext, model: PiModel) => {
@@ -334,8 +338,9 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       settings.statuslineDisplay,
       (prefix) => fastRuntime.decorateStatus(model, prefix),
     );
+    const owner = statusGeneration;
     if (!reportStillCurrent(outcome)) {
-      clearStatusValue(ctx, outcome.state.providerId);
+      if (owner === statusGeneration) clearStatusValue(ctx, outcome.state.providerId);
       return;
     }
     if (!safeSetStatus(ctx, status.value, outcome)) return;
@@ -361,8 +366,9 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       statusCountdownTimer = setTimeout(() => {
         if (!sessionActive || generation !== statusGeneration) return;
         statusCountdownTimer = undefined;
-        if (status.refreshAt !== undefined && Date.now() >= status.refreshAt && reportStillCurrent(outcome)) {
-          startStatusRefresh(ctx, model, true);
+        if (status.refreshAt !== undefined && Date.now() >= status.refreshAt) {
+          if (reportStillCurrent(outcome)) startStatusRefresh(ctx, model, true);
+          else if (generation === statusGeneration) clearStatusValue(ctx, outcome.state.providerId);
           return;
         }
         publishStatus(ctx, outcome, model, false);
@@ -417,17 +423,23 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     return Object.hasOwn(targets, providerId) ? targets[providerId] : undefined;
   };
 
+  const invalidateAntigravityRegistration = (providerId: string) => {
+    if (providerId !== "antigravity") return;
+    providerIdentities.delete(providerId);
+    invalidateProviderState(providerId);
+  };
+
   const reportStillCurrent = (outcome: QueryOutcome): boolean => {
     if (outcome.state.status !== "ready") return true;
     const accountId = usageStateIdentity(outcome.state);
     const observation = outcome.aliasObservation;
-    if (
-      observation &&
-      (!observation.identity ||
-        providerIdentities.get(accountId) !== observation.identity ||
-        !observation.registrationIsCurrent())
-    )
-      return false;
+    if (observation) {
+      if (!observation.identity || providerIdentities.get(accountId) !== observation.identity) return false;
+      if (!observation.registrationIsCurrent()) {
+        invalidateAntigravityRegistration(accountId);
+        return false;
+      }
+    }
     const targets = adapterForProvider(outcome.state.providerId)?.targets;
     return !targets || selectedTarget(accountId) === outcome.rememberedTargetId;
   };
@@ -471,6 +483,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       if (displayState === "current" || aliasRegistration) {
         const model = ctx.model;
         if (aliasRegistration?.isCurrent() === false && modelIdentity(model) === expectedModelIdentity) {
+          invalidateAntigravityRegistration(identityProviderId);
           throw new UsageAliasRegistrationChangedError("Usage alias registration changed.");
         }
         if (JSON.stringify(model) !== expectedModel) {
@@ -592,7 +605,12 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     observeProviderIdentity(
       identityProviderId,
       adapter.id,
-      JSON.stringify({ auth: auth.fingerprint, target: expectedTargetId, policy: expectedPolicy }),
+      JSON.stringify({
+        auth: auth.fingerprint,
+        target: expectedTargetId,
+        policy: expectedPolicy,
+        registration: adapter.id === "antigravity" ? aliasRegistration?.baseUrl : undefined,
+      }),
     );
     if (adapter.id === "openai" && !auth.openaiCompanion) invalidateProviderState(identityProviderId);
     const registrationIsCurrent = auth.sameOriginAlias?.registrationIsCurrent ?? aliasRegistration?.isCurrent;
@@ -1043,7 +1061,15 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       model.provider !== adapter.id || adapter.id === "antigravity"
         ? snapshotAliasRegistration(ctx, model.provider)
         : undefined;
-    statusGeneration += 1;
+    const menu =
+      force && adapter.id === "antigravity" && antigravityMenu?.generation === statusGeneration
+        ? antigravityMenu
+        : undefined;
+    if (menu && presentationQueries.has(adapter.id)) {
+      clearStatusValue(ctx, adapter.id);
+      return;
+    }
+    if (!menu) statusGeneration += 1;
     const generation = statusGeneration;
     clearStatusCountdownTimer();
     statusController?.abort();
@@ -1063,6 +1089,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         });
         return;
       }
+      if (menu && menu === antigravityMenu) menu.update({ outcome, model });
       publishStatus(ctx, outcome, model, true);
     } catch (error) {
       if (
@@ -1071,7 +1098,8 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         aliasRegistration &&
         (error instanceof UsageAliasRegistrationChangedError || !aliasRegistration.isCurrent())
       ) {
-        clearStatus(ctx, adapter.id);
+        if (menu) clearStatusValue(ctx, adapter.id);
+        else clearStatus(ctx, adapter.id);
         return;
       }
       throw error;
@@ -1256,6 +1284,10 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       const model = ctx.model;
       const generation = statusGeneration;
       const result = await runMenuOperation(ctx, label, controller.signal, async (signal) => {
+        if (generation === statusGeneration && antigravityMenu?.generation === generation && statusController) {
+          statusController.abort();
+          clearStatusValue(ctx, "antigravity");
+        }
         const outcome = await queryCurrentState(ctx, model, force, signal);
         return {
           outcome,
@@ -1313,6 +1345,14 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       const replaceVisibleAntigravity = (next: ProviderUsageState) => {
         visibleStates = visibleStates.map((state) => (usageStateIdentity(state) === "antigravity" ? next : state));
       };
+      const updateAntigravity = (next: StableCurrent) => {
+        stableCurrent = next;
+        current = next.outcome;
+        replaceVisibleAntigravity(current.state);
+      };
+      if (stableCurrent.model?.provider === "antigravity") {
+        antigravityMenu = { generation: menuGeneration, update: updateAntigravity };
+      }
       const queryMenuAdapter = async (
         adapter: UsageProviderAdapter,
         displayState: UsageDisplayState,
@@ -1336,9 +1376,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         const next = await queryStableCurrent(ctx, force, controller, "Revalidating current usage…");
         if (!next || controller.signal.aborted || statusGeneration !== menuGeneration) return undefined;
         if (next.model?.provider === "antigravity" && modelIdentity(ctx.model) === modelIdentity(next.model)) {
-          stableCurrent = next;
-          current = next.outcome;
-          replaceVisibleAntigravity(current.state);
+          updateAntigravity(next);
           publishStableCurrent(ctx, next);
         }
         return next;
@@ -2138,6 +2176,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     } finally {
       controller.abort(new DOMException("Usage menu closed", "AbortError"));
       activeControllers.delete(controller);
+      if (antigravityMenu?.generation === menuGeneration) antigravityMenu = undefined;
       if (menuGeneration === statusGeneration) {
         if (initialLoad && ctx.model?.provider === "antigravity") {
           clearStatusValue(ctx, ctx.model.provider);
