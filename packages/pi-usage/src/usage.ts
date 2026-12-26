@@ -1283,15 +1283,34 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       publishStableCurrent(ctx, stableCurrent);
       let current = stableCurrent.outcome;
       let visibleStates: ProviderUsageState[] = [current.state];
+      const replaceVisibleAntigravity = (next: ProviderUsageState) => {
+        visibleStates = visibleStates.map((state) => (usageStateIdentity(state) === "antigravity" ? next : state));
+      };
+      const queryMenuAdapter = async (
+        adapter: UsageProviderAdapter,
+        displayState: UsageDisplayState,
+        force: boolean,
+        signal: AbortSignal,
+      ) => {
+        const outcome = await queryStableAdapterState(ctx, adapter, displayState, force, signal);
+        if (
+          adapter.id === "antigravity" &&
+          displayState === "configured" &&
+          !signal.aborted &&
+          !controller.signal.aborted &&
+          statusGeneration === menuGeneration
+        ) {
+          replaceVisibleAntigravity(outcome.state);
+        }
+        return outcome;
+      };
       const revalidateCurrent = async (force = false) => {
         const next = await queryStableCurrent(ctx, force, controller, "Revalidating current usage…");
         if (!next || controller.signal.aborted || statusGeneration !== menuGeneration) return undefined;
         if (next.model?.provider === "antigravity" && modelIdentity(ctx.model) === modelIdentity(next.model)) {
           stableCurrent = next;
           current = next.outcome;
-          visibleStates = visibleStates.map((state) =>
-            usageStateIdentity(state) === "antigravity" ? current.state : state,
-          );
+          replaceVisibleAntigravity(current.state);
           publishStableCurrent(ctx, next);
         }
         return next;
@@ -1893,7 +1912,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
               ctx,
               `Checking ${providerDisplayName(ctx, adapter.id)} usage…`,
               controller.signal,
-              (signal) => queryStableAdapterState(ctx, adapter, "configured", false, signal),
+              (signal) => queryMenuAdapter(adapter, "configured", false, signal),
             );
             if (!outcome) return { kind: "back" };
             if (outcome.state.status === "selection-required") {
@@ -1943,8 +1962,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
                   adapters,
                   ALL_PROVIDER_CONCURRENCY,
                   (adapter, _index, workerSignal) =>
-                    queryStableAdapterState(
-                      ctx,
+                    queryMenuAdapter(
                       adapter,
                       adapter.id === currentProviderId ? "current" : "configured",
                       true,

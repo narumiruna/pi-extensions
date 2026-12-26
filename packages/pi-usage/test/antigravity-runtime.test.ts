@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createTuiHarness } from "@narumitw/pi-tui-kit/testing";
 import { afterEach, expect, test, vi } from "vitest";
-import { usageApiRuntime } from "./fixtures/usage-api-runtime.js";
+import { openRouterModel, usageApiRuntime } from "./fixtures/usage-api-runtime.js";
 
 const execFile = vi.hoisted(() => vi.fn());
 vi.mock("node:child_process", async (original) => ({
@@ -112,10 +112,16 @@ test.each(["all", "another"])("viewing %s refreshes the current CLI login and it
   }
 });
 
-test.each(["all", "another"])("cancelling a later %s check keeps the new Antigravity result", async (view) => {
+test.each([
+  ["all", "current"],
+  ["another", "current"],
+  ["all", "configured"],
+  ["another", "configured"],
+])("cancelling a later %s check keeps the new %s Antigravity result", async (view, role) => {
+  const isCurrent = role === "current";
   const runtime = await usageApiRuntime({
     mode: "tui",
-    model: { id: "gpt", name: "GPT", provider: "openai", baseUrl: "https://api.openai.com/v1" },
+    model: isCurrent ? { id: "gpt", name: "GPT", provider: "openai", baseUrl: "https://api.openai.com/v1" } : model,
   });
   const tui = createTuiHarness({ width: 120, rows: 40 });
   const screens: string[] = [];
@@ -123,7 +129,7 @@ test.each(["all", "another"])("cancelling a later %s check keeps the new Antigra
   let cancelled = false;
   vi.useFakeTimers();
   try {
-    Object.assign(runtime.currentModel, model);
+    Object.assign(runtime.currentModel, isCurrent ? model : openRouterModel);
     const reset = new Date(Date.now() + 120_000).toISOString();
     setCliUsage(0.94, reset);
     const custom: typeof tui.custom = async (factory, options) => {
@@ -132,7 +138,11 @@ test.each(["all", "another"])("cancelling a later %s check keeps the new Antigra
       const frame = tui.render().join("\n");
       if (frame.includes("Provider usage")) {
         screens.push(frame);
-        if (screens.length === 1) {
+        if (!isCurrent && screens.length === 1) {
+          tui.press("tui.select.down");
+          tui.press("tui.select.down");
+          tui.press("tui.select.confirm");
+        } else if (screens.length === (isCurrent ? 1 : 2)) {
           if (view === "all") {
             setCliUsage(0.12, reset);
           } else {
@@ -141,15 +151,18 @@ test.each(["all", "another"])("cancelling a later %s check keeps the new Antigra
               return {};
             });
           }
-          const steps = view === "all" ? 3 : 2;
-          for (let i = 0; i < steps; i++) tui.press("tui.select.down");
+          if (isCurrent) {
+            tui.press("tui.select.down");
+            tui.press("tui.select.down");
+          }
+          if (view === "all") tui.press("tui.select.down");
           tui.press("tui.select.confirm");
         } else tui.press("ctrl+c");
       } else if (frame.includes("Select a configured provider")) {
         tui.press("tui.select.confirm");
-      } else if (frame.includes("Revalidating current usage")) {
+      } else if (isCurrent && frame.includes("Revalidating current usage")) {
         runtime.onAuth(() => pendingAuth.promise);
-      } else if (frame.includes("Revalidating")) {
+      } else if (frame.includes("Revalidating") && (isCurrent || screens.length === 2)) {
         tui.press("ctrl+c");
         cancelled = true;
       }
@@ -158,11 +171,16 @@ test.each(["all", "another"])("cancelling a later %s check keeps the new Antigra
     Object.assign(runtime.ctx.ui, { custom });
     await runtime.mock.commands.get("usage")?.handler("", runtime.ctx);
     expect(cancelled).toBe(true);
-    expect(screens[0]).toContain("94% left");
-    expect(screens[1]).not.toContain("94% left");
-    expect(screens[1]).toContain(view === "all" ? "12% left" : "Failed to run agy");
+    expect(execFile).toHaveBeenCalledTimes(2);
+    expect(screens.at(-2)).toContain("94% left");
+    expect(screens.at(-1)).not.toContain("94% left");
+    expect(screens.at(-1)).toContain(view === "all" ? "12% left" : "Failed to run agy");
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(runtime.context.statuses.get("usage")).toContain(view === "all" ? "12% ↻ 1m" : "Failed to run agy");
+    if (isCurrent) {
+      expect(runtime.context.statuses.get("usage")).toContain(view === "all" ? "12% ↻ 1m" : "Failed to run agy");
+    } else {
+      expect(runtime.context.statuses.get("usage")).toContain("75.00");
+    }
   } finally {
     pendingAuth.resolve();
     vi.useRealTimers();
