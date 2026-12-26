@@ -121,6 +121,15 @@ describe("antigravity usage provider", () => {
     expect(formatUsageStatuslineWithCountdown(report, undefined, 0).hasCountdown).toBe(true);
   });
 
+  it.each([{ template: "{provider}" }, { template: "" }, { countdown: "{window}:{value}" }])(
+    "skips minute updates when the template hides resets: %j",
+    (display) => {
+      const report = normalizeAntigravityUsagePayload(samplePayload, 0);
+      const status = formatUsageStatuslineWithCountdown(report, undefined, 0, true, "remaining", display);
+      expect(status.hasCountdown).toBe(false);
+    },
+  );
+
   it("rejects non-usage payloads and error statuses", () => {
     expect(() => normalizeAntigravityUsagePayload({ status: "ERROR" }, 0)).toThrow(/status ERROR/);
     expect(() => normalizeAntigravityUsagePayload({ status: "SUCCESS", command: { name: "models" } }, 0)).toThrow(

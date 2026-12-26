@@ -28,4 +28,4 @@ Gemini and third-party models such as Claude and GPT can have separate five-hour
 agy gemini 5h:94% · wk:97% · 3rd-party 5h:100% · wk:78%
 ```
 
-Future resets use the [countdown template](../statusline-display.md). An empty countdown template hides those windows and disables their minute updates. Other window types appear only in the menu and API. The parser is tested with sample CLI responses, not a live account.
+Future resets use the [countdown template](../statusline-display.md). An empty countdown template hides those windows. Minute updates run only when `template` includes `{windows}` and `countdown` includes `{reset}`. Other window types appear only in the menu and API. The parser is tested with sample CLI responses, not a live account.
