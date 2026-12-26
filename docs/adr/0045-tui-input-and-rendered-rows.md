@@ -64,8 +64,10 @@ outside the list consumes the previous press.
 
 Sync also guards the outer slice. It supports Kit 0.80.1, and the framed
 settings router can synthesize a press for a standalone click after its
-layout is cleared. Sync rejects a cancelled gesture before that recovery
-can select the new row. See [#2353](https://github.com/narumiruna/pi-extensions/issues/2353).
+layout is cleared. A forwarded wheel event also clears the router’s press,
+even at a scroll boundary. Sync cancels the pending click but keeps the
+row map so it can route further wheel events before the next render.
+See [#2353](https://github.com/narumiruna/pi-extensions/issues/2353).
 
 See the [Imagegen](../../packages/pi-codex-imagegen/test/settings-screen.test.ts),
 [Illustrate](../../packages/pi-illustrate/test/settings-screen.test.ts),

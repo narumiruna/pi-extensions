@@ -31,7 +31,7 @@ for (const asynchronous of [false, true]) {
       invalidate() {},
       handleMouse(event: TuiMouseEvent) {
         mouseRows.push([event.type, event.y]);
-        return { handled: true };
+        return { handled: event.y === 3 };
       },
     };
     const running = boundedSettingsUI(context.ctx).custom((_tui, _theme, _keys, done) => {
@@ -53,6 +53,9 @@ for (const asynchronous of [false, true]) {
       assert.deepEqual(tui.render(), ["> search"]);
       matches = true;
       tui.resize({ width: 48, rows: 24 });
+      tui.mouse({ type: "press", x: 1, y: 0 });
+      tui.mouse({ type: "click", x: 1, y: 3 });
+      assert.deepEqual(mouseRows.splice(0), [["press", 0]]);
       tui.mouse({ type: "click", x: 1, y: 3 });
       assert.deepEqual(mouseRows, [
         ["press", 3],
@@ -141,6 +144,39 @@ for (const rows of [4, 5, 6, 7, 8, 40]) {
     }));
 }
 
+test("Settings cancels a press when a boundary wheel leaves a different setting under the pointer", async () =>
+  withTempHome(async (root) => {
+    mkdirSync(root, { recursive: true });
+    const before = JSON.stringify(v3S3Settings());
+    writeFileSync(localConfigPath(), before);
+    const tui = createTuiHarness({ width: 52, rows: 18 });
+    const context = createMockContext({ mode: "tui", custom: tui.custom });
+    const owner = new AbortController();
+    const running = showSyncSettings(context.ctx, async () => assert.fail("Unexpected route"), owner.signal);
+    try {
+      await tui.waitForOpen();
+      tui.press("tui.select.pageDown");
+      const frame = tui.press("tui.select.up");
+      assert.match(frame.join("\n"), /→ Show sync status/u);
+      const y = frame.findIndex((line) => line.includes("Debug mode"));
+      assert.ok(y >= 0);
+      const moved = tui.mouse({ type: "press", x: 3, y });
+      assert.match(moved[y], /Show sync status/u);
+      assert.match(moved.join("\n"), /→ Debug mode/u);
+      tui.mouse({ type: "wheel", x: 3, y, wheelDelta: 1 });
+      tui.mouse({ type: "release", x: 3, y });
+      tui.mouse({ type: "click", x: 3, y });
+      await tui.waitForPending();
+      assert.equal(readFileSync(localConfigPath(), "utf8"), before);
+      assert.equal(tui.openCount, 1);
+      assert.deepEqual(context.notifications, []);
+    } finally {
+      owner.abort();
+      tui.dispose();
+      await running;
+    }
+  }));
+
 for (const redraw of [false, true]) {
   test(`Settings cancels resized presses ${redraw ? "after redraw" : "before redraw"} and ignores hidden rows`, async () =>
     withTempHome(async (root) => {
@@ -166,7 +202,8 @@ for (const redraw of [false, true]) {
         const mouse = (type: TuiMouseEvent["type"], y: number, width = 48) =>
           screen.handleMouse?.({
             type,
-            button: "left",
+            button: type === "wheel" ? "none" : "left",
+            wheelDelta: type === "wheel" ? -1 : undefined,
             x: 3,
             y,
             screenX: 3,
@@ -177,6 +214,12 @@ for (const redraw of [false, true]) {
             alt: false,
             ctrl: false,
           });
+        const debug = tui.render().findIndex((line) => line.includes("→ Debug mode"));
+        assert.ok(debug >= 0);
+        assert.ok(mouse("wheel", debug)?.handled);
+        assert.ok(mouse("wheel", debug)?.handled);
+        assert.match(tui.render().join("\n"), /→ Skip secret scan/u);
+        tui.press("tui.select.pageDown");
         for (const [height, origin] of [
           [40, /^─/u],
           [6, /^>/u],

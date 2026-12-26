@@ -31,9 +31,14 @@ function guardSettingsFrame<T extends Component>(component: T, terminal: TUI["te
   const render = component.render.bind(component);
   const handleInput = component.handleInput?.bind(component);
   const dispatch = component.handleMouse?.bind(component);
-  const mouse = createFramedSettingsMouseRouter((event) => dispatch?.(event));
   let viewport = { width: 0, rows: 0 };
-  let pressed: typeof viewport | undefined;
+  let pressed: typeof viewport | "cancelled" | undefined;
+  const mouse = createFramedSettingsMouseRouter((event) => {
+    if (pressed && (event.type === "wheel" || (event.type === "click" && event.button !== "left"))) {
+      pressed = "cancelled";
+    }
+    return dispatch?.(event);
+  });
   const resized = (width: number) => width !== viewport.width || terminal.rows !== viewport.rows;
   const reset = (width = 0) => {
     viewport = { width, rows: terminal.rows };
@@ -64,7 +69,8 @@ function guardSettingsFrame<T extends Component>(component: T, terminal: TUI["te
     return visible;
   };
   component.handleMouse = (event) => {
-    if (event.button === "left" && event.type === "press") pressed = viewport;
+    const leftPress = event.button === "left" && event.type === "press";
+    if (leftPress) pressed = viewport;
     if (resized(event.width)) reset();
     if (event.button === "left" && event.type === "click") {
       const cancelled = pressed && pressed !== viewport;
@@ -72,7 +78,7 @@ function guardSettingsFrame<T extends Component>(component: T, terminal: TUI["te
       if (cancelled) return;
     }
     const result = mouse.handleMouse(event);
-    if (event.type === "wheel" && result?.render) reset();
+    if (leftPress && !result?.handled && !result?.focus && !result?.capture) pressed = "cancelled";
     return result;
   };
   return component;
