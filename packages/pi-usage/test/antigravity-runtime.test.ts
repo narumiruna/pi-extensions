@@ -76,6 +76,37 @@ test("a pre-existing same-origin alias cannot silently switch to the CLI login",
   }
 });
 
+test("a registration change during a CLI refresh invalidates the request without failure backoff", async () => {
+  const alias = { ...openRouterModel, provider: "antigravity" };
+  const runtime = await usageApiRuntime({ model: alias });
+  try {
+    const registration = { baseUrl: "https://cli.example.com" };
+    Object.assign(runtime.ctx.modelRegistry, {
+      getProvider: (id: string) => (id === alias.provider ? registration : undefined),
+    });
+    setCliUsage(0.12);
+    const started = Promise.withResolvers<() => void>();
+    execFile.mockImplementationOnce((_file, _args, _options, callback) => {
+      started.resolve(() => callback(null, JSON.stringify(usage(0.94))));
+      return {};
+    });
+    const pending = runtime.query({ refresh: true });
+    const finish = await started.promise;
+    registration.baseUrl = "https://openrouter.ai";
+    finish();
+    expect(await pending).toMatchObject({ status: "unavailable", reason: "stale-context" });
+    expect(runtime.changes).toMatchObject([{ providerId: "antigravity", reason: "invalidated" }]);
+    registration.baseUrl = "https://cli.example.com";
+    expect(await runtime.query({ refresh: true })).toMatchObject({
+      status: "ready",
+      report: { buckets: [{ remaining: 12 }] },
+    });
+    expect(execFile).toHaveBeenCalledTimes(2);
+  } finally {
+    await runtime.close();
+  }
+});
+
 test.each([
   { countdown: "", template: "{provider} {windows}", expected: "agy gemini 5h:94%" },
   { countdown: "{value}", template: "{provider} {windows}", expected: "agy gemini 5h:94%" },

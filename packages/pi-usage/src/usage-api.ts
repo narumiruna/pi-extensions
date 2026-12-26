@@ -1,6 +1,6 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { isBoundedProviderId } from "./provider-id.js";
-import { resolveUsageAdapter } from "./query.js";
+import { resolveUsageAdapter, snapshotAliasRegistration } from "./query.js";
 import type { UsageReport } from "./types.js";
 import type {
   UsageApi,
@@ -234,7 +234,7 @@ export function registerUsageApi(pi: Pick<ExtensionAPI, "events">, callbacks: Us
         },
       };
       const onAbort = () => task.cancel("cancelled");
-      let aliasRegistrationChanged: (() => boolean) | undefined;
+      let registrationChanged: (() => boolean) | undefined;
       const checkCurrent = () => {
         if (settled) throw ownershipError(endedReason ?? "stale-context");
         if (request.signal.aborted) task.cancel("cancelled");
@@ -250,7 +250,7 @@ export function registerUsageApi(pi: Pick<ExtensionAPI, "events">, callbacks: Us
             state.policy !== capturedPolicy
           ) {
             task.cancel("stale-context");
-          } else if (providerId !== undefined && aliasRegistrationChanged?.()) {
+          } else if (providerId !== undefined && registrationChanged?.()) {
             if (state.exposed.delete(providerId)) invalidateProvider(state, providerId, task);
             task.cancel("stale-context");
           }
@@ -284,7 +284,11 @@ export function registerUsageApi(pi: Pick<ExtensionAPI, "events">, callbacks: Us
           else state.exposed.delete(providerId);
           const refresh = adapter && query && request.refresh;
           if (refresh) {
-            if (aliasBaseUrl) aliasRegistrationChanged = () => aliasBaseUrl() !== baseUrl;
+            if (aliasBaseUrl) registrationChanged = () => aliasBaseUrl() !== baseUrl;
+            else if (providerId === "antigravity") {
+              const registration = snapshotAliasRegistration(ctx, providerId);
+              registrationChanged = () => !registration.isCurrent();
+            }
             state.refreshes.set(providerId, task);
           }
           if (invalidated) invalidateProvider(state, providerId, previousRefresh);
