@@ -1,5 +1,13 @@
 # @narumitw/pi-sync
 
+## 0.73.2
+
+### Patch Changes
+
+- [#2407](https://github.com/narumiruna/pi-extensions/pull/2407) [`7f13cb3`](https://github.com/narumiruna/pi-extensions/commit/7f13cb3d5ff25385f3aca95da667850811e43297) Thanks [@narumiruna](https://github.com/narumiruna)! - Prevent a press on search or a passive row from activating a menu item after a resize. Pi Notes now routes clicks to visible notes and search fields in short terminals. Pi Sync uses the standard settings layout from six terminal rows up and keeps search accessible when no settings match.
+- Updated dependencies [[`7f13cb3`](https://github.com/narumiruna/pi-extensions/commit/7f13cb3d5ff25385f3aca95da667850811e43297)]:
+  - @narumitw/pi-tui-kit@0.80.2
+
 ## 0.73.1
 
 ### Patch Changes
