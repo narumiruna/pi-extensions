@@ -123,6 +123,66 @@ test("pull diagnostics omit optional params when no values are available", async
   }
 });
 
+for (const scenario of ["timeout-initialize", "timeout-pull", "timeout-push", "push-silent"]) {
+  test(`diagnostics timeout reports only this server's bounded output: ${scenario}`, async () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), "pi-lsp-timeout-"));
+    const paths = scenario === "timeout-push" ? ["ready.go", "missing.go"] : ["main.go"];
+    const adapter = fixtureAdapter(scenario, 30);
+    const ctx = { cwd: root, ui: { setStatus() {} } };
+    try {
+      for (const file of paths) writeFileSync(path.join(root, file), "package main\n");
+      const uri = pathToFileURL(path.join(root, paths[paths.length - 1])).href;
+      const reason =
+        scenario === "timeout-initialize"
+          ? "request timed out: initialize."
+          : scenario === "timeout-pull"
+            ? "request timed out: textDocument/diagnostic."
+            : `did not return diagnostics for ${uri} before timeout.`;
+      const expected = `${adapter.name} LSP ${reason}`;
+      await assert.rejects(runDiagnostics(adapter, { paths }, 500, undefined, ctx, "test"), (error: Error) => {
+        const { message } = error;
+        if (scenario === "push-silent") {
+          assert.equal(message, expected);
+          return true;
+        }
+        assert.equal(message.split("\n")[0], expected);
+        assert.match(message, /warning: Gradle task failed: :app:kotlinLSPProjectDeps\nmissing dependency/);
+        assert.match(message, /error: server error/);
+        assert.match(message, /Server stderr:\n.*stderr marker/);
+        assert.doesNotMatch(message, /ignored|old warning|old stderr|\[33m|\[31m/);
+        assert.doesNotMatch(message.replaceAll("\n", ""), /\p{Cc}/u);
+        if (scenario === "timeout-pull") {
+          assert.equal(message.match(/^warning: w{1024}…$/gm)?.length, 2);
+          assert.ok(message.split("Server stderr:\n")[1].length <= 4_096);
+        }
+        return true;
+      });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+}
+
+test("server warnings do not change successful diagnostics", async () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), "pi-lsp-warnings-"));
+  const adapter = fixtureAdapter("push-with-warning", 30);
+  try {
+    writeFileSync(path.join(root, "main.go"), "package main\n");
+    const result = await runDiagnostics(
+      adapter,
+      { paths: ["main.go"] },
+      1_000,
+      undefined,
+      { cwd: root, ui: { setStatus() {} } },
+      "test",
+    );
+    assert.match(result.content[0].text, /main\.go:1:1: error fixture: Unresolved reference: kotlinx/);
+    assert.doesNotMatch(result.content[0].text, /Gradle|server error|stderr marker/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("advertised pull diagnostic errors propagate", async () => {
   const root = mkdtempSync(path.join(os.tmpdir(), "pi-lsp-pull-error-"));
   const file = path.join(root, "main.go");

@@ -69,6 +69,22 @@ function publish(uri, diagnostics) {
   });
 }
 
+function reportServerOutput() {
+  const log = (type, message) => send({ jsonrpc: "2.0", method: "window/logMessage", params: { type, message } });
+  if (scenario === "timeout-pull") {
+    process.stderr.write(`old stderr${"s".repeat(12_000)}`);
+    log(2, "old warning");
+    for (let i = 0; i < 4; i++) log(2, "w".repeat(12_000));
+  }
+  process.stderr.write("\x1b[31mstderr marker\x1b[0m\n");
+  log(2, "\x1b[33mGradle task failed: :app:kotlinLSPProjectDeps\x1b[0m\r\nmissing dependency");
+  log(1, "server\u202e error\x07");
+  log(3, "ignored info");
+  log(4, "ignored log");
+  log("2", "ignored invalid type");
+  log(1, { message: "ignored invalid message" });
+}
+
 function handle(message) {
   record(message);
   if (lifecycle) {
@@ -145,6 +161,8 @@ function handle(message) {
     }
   }
   if (message.method === "initialize") {
+    if (scenario.startsWith("timeout-") || scenario === "push-with-warning") reportServerOutput();
+    if (scenario === "timeout-initialize") return;
     if (scenario === "require-environment" && process.env.PI_LSP_TEST_ENV !== "forwarded") {
       send({
         jsonrpc: "2.0",
@@ -169,6 +187,7 @@ function handle(message) {
       id: message.id,
       result: {
         capabilities:
+          scenario === "timeout-pull" ||
           scenario === "pull-error" ||
           scenario === "pull-strict-optional-params" ||
           scenario === "pull-empty-then-push" ||
@@ -208,6 +227,11 @@ function handle(message) {
   if (message.method === "textDocument/didOpen") {
     const uri = message.params.textDocument.uri;
     openedUris.push(uri);
+    if (scenario === "timeout-push" && openedUris.length === 2) return;
+    if (scenario === "push-with-warning") {
+      publish(uri, [diagnostic("Unresolved reference: kotlinx")]);
+      return;
+    }
     if (
       scenario !== "push-silent" &&
       scenario !== "push-silent-then-diagnostic" &&
@@ -237,6 +261,7 @@ function handle(message) {
   }
 
   if (message.method === "textDocument/diagnostic") {
+    if (scenario === "timeout-pull") return;
     if (scenario === "pull-strict-optional-params") {
       const hasUnsupportedOptionalParam =
         Object.hasOwn(message.params, "identifier") || Object.hasOwn(message.params, "previousResultId");
