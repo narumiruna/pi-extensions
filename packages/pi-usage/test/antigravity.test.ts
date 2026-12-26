@@ -146,6 +146,16 @@ describe("antigravity usage provider", () => {
     },
   );
 
+  it("keeps a provider-only status until the last visible window disappears", () => {
+    const report = normalizeAntigravityUsagePayload(samplePayload, 0);
+    const display = { template: "{provider}", window: "" };
+    expect(formatUsageStatuslineWithCountdown(report, undefined, 0, true, "remaining", display)).toEqual({
+      value: "agy",
+      hasCountdown: false,
+      nextChangeAt: Date.parse("2027-01-01T00:15:32Z"),
+    });
+  });
+
   it("rejects non-usage payloads and error statuses", () => {
     expect(() => normalizeAntigravityUsagePayload({ status: "ERROR" }, 0)).toThrow(/status ERROR/);
     expect(() => normalizeAntigravityUsagePayload({ status: "SUCCESS", command: { name: "models" } }, 0)).toThrow(

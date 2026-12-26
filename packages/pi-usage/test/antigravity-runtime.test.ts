@@ -76,11 +76,18 @@ test("a pre-existing same-origin alias cannot silently switch to the CLI login",
   }
 });
 
-test.each(["", "{value}"])("repaints a static window once when %j expires without a CLI call", async (countdown) => {
+test.each([
+  { countdown: "", template: "{provider} {windows}", expected: "agy gemini 5h:94%" },
+  { countdown: "{value}", template: "{provider} {windows}", expected: "agy gemini 5h:94%" },
+  { countdown: "", template: "{provider}", expected: "agy" },
+])("repaints a static window once at expiry: %j", async ({ countdown, template, expected }) => {
   const runtime = await usageApiRuntime({ model, mode: "rpc" });
   try {
     Object.assign(runtime.currentModel, model);
-    writeFileSync(join(runtime.directory, "pi-usage.json"), JSON.stringify({ statuslineDisplay: { countdown } }));
+    writeFileSync(
+      join(runtime.directory, "pi-usage.json"),
+      JSON.stringify({ statuslineDisplay: { countdown, template } }),
+    );
     await runtime.settings.reload();
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-12-26T00:00:00Z"));
@@ -91,7 +98,7 @@ test.each(["", "{value}"])("repaints a static window once when %j expires withou
     await vi.advanceTimersByTimeAsync(89_999);
     expect(repaint).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
-    expect(runtime.context.statuses.get("usage")).toBe("agy gemini 5h:94%");
+    expect(runtime.context.statuses.get("usage")).toBe(expected);
     await vi.advanceTimersByTimeAsync(60_000);
     expect(repaint).toHaveBeenCalledTimes(1);
     expect(execFile).toHaveBeenCalledTimes(1);
@@ -282,6 +289,32 @@ test.each(["all", "another"])("the %s provider view finds listed CLI models with
     expect(screens.at(-1)).toContain("12% left");
     expect(execFile).toHaveBeenCalledTimes(1);
   } finally {
+    await runtime.close();
+  }
+});
+
+test("a scheduled status refresh can retry during API failure backoff", async () => {
+  const runtime = await usageApiRuntime({ mode: "rpc", model });
+  try {
+    Object.assign(runtime.currentModel, model);
+    setCliUsage(0.94);
+    vi.useFakeTimers();
+    runtime.ctx.ui.select = async () => "Close";
+    await runtime.mock.commands.get("usage")?.handler("", runtime.ctx);
+    await vi.advanceTimersByTimeAsync(290_000);
+    execFile.mockImplementationOnce((_file, _args, _options, callback) => {
+      callback(new Error("temporary failure"));
+      return {};
+    });
+    expect(await runtime.query({ refresh: true })).toMatchObject({ reason: "query-failed" });
+    setCliUsage(0.12);
+    expect(await runtime.query({ refresh: true })).toMatchObject({ reason: "query-failed" });
+    expect(execFile).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(runtime.context.statuses.get("usage")).toBe("agy gemini 5h:12%");
+    expect(execFile).toHaveBeenCalledTimes(3);
+  } finally {
+    vi.useRealTimers();
     await runtime.close();
   }
 });

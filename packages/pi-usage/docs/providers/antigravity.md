@@ -22,7 +22,7 @@ Set `AGY_BIN` to the absolute path of a trusted executable outside the project. 
 
 The statusline can run the CLI automatically, including at session start and on each turn with an Antigravity model. A usage query runs the CLI with a timeout. It does not reuse earlier reports or read the bridge cache because those reports cannot be matched to the active login. Cache-only usage API calls do not start the CLI.
 
-For 30 seconds after a failed CLI query, automatic checks and usage API refreshes return the failure without running the CLI again. Changing the CLI login does not clear this delay. To retry immediately, select an Antigravity model and choose **Refresh current usage** in `/usage`.
+For 30 seconds after a failed CLI query, ordinary turn checks and usage API refreshes return the failure without running the CLI again. Changing the CLI login does not clear this delay. Forced checks, including the scheduled five-minute status refresh, can retry sooner. To retry immediately, select an Antigravity model and choose **Refresh current usage** in `/usage`.
 
 ## Quota pools
 
