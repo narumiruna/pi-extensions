@@ -170,7 +170,7 @@ export class SharedQuotes implements QuoteSource {
 
   private async elect(path: string, signal: AbortSignal): Promise<void> {
     const [{ processLock }, { BACKGROUND_CONTEXT, withAbortSignal }] = await Promise.all([
-      import("@earendil-works/chord/workers/child"),
+      import("@earendil-works/chord/workers"),
       import("@earendil-works/chord/context"),
     ]);
     const lock = await processLock(path, withAbortSignal(signal, BACKGROUND_CONTEXT));

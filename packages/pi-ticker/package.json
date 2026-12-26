@@ -36,7 +36,7 @@
     "prepack": "npm run build"
   },
   "dependencies": {
-    "@earendil-works/chord": "1.11.0",
+    "@earendil-works/chord": "1.12.0",
     "@narumitw/pi-tui-kit": "^0.80.1"
   },
   "peerDependencies": {
