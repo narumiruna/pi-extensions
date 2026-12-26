@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { test, vi } from "vitest";
+import type { VerificationEvent, VerificationHook } from "../src/verification.js";
 import {
   GOAL_SETTINGS_DIRECTORY,
   lastGoalStatus,
@@ -16,12 +17,16 @@ const template = readFileSync(new URL("../templates/summary.md", import.meta.url
   .replace(/\r\n/g, "\n")
   .trimEnd();
 
-async function finish(options: { settings?: object; overrides?: Record<string, unknown>; reject?: boolean } = {}) {
+async function finish(
+  options: { settings?: object; overrides?: Record<string, unknown>; reject?: boolean; verify?: VerificationHook } = {},
+) {
   const file = settingsPath("completion.json");
   writeFileSync(file, JSON.stringify(options.settings ?? {}));
   const { mock, ctx, notifications } = await startGoalForTest(options.overrides, "Verify <example>", file);
   const emit = (name: string, event: object = {}) => mock.events.get(name)?.[0]?.(event, ctx);
   const goalId = requireLastGoal(mock).id;
+  const verify = options.verify;
+  if (verify) mock.eventBus.on("pi-goal:verify:v1", (data) => (data as VerificationEvent).provide(verify));
   const result = await requireGoalTool(mock, "goal_complete").execute(
     "done",
     { goal_id: options.reject ? "stale" : goalId, summary: "Verified A & B." },
@@ -37,6 +42,25 @@ async function finish(options: { settings?: object; overrides?: Record<string, u
   const settle = (aborted = false) => emit("agent_settled", { aborted });
   return { ctx, mock, notifications, result, turn, emit, settle, reports };
 }
+
+test.each([true, false])(
+  "the worker's completion note is reported only after approval (verified: %s)",
+  async (verified) => {
+    const f = await finish({ verify: async () => ({ verified, message: "Verifier message." }) });
+    f.emit("turn_end", f.turn);
+    f.emit("agent_end", { messages: [] });
+    f.settle();
+    const reports = f
+      .reports()
+      .filter(({ message }) => (message as { customType: string }).customType === "goal-summary");
+    assert.equal(reports.length, verified ? 1 : 0);
+    if (verified) {
+      const { content } = reports[0].message as { content: string };
+      assert.match(content, /Verified A &amp; B\./);
+      assert.doesNotMatch(content, /Verifier message/);
+    }
+  },
+);
 
 test("a bare completion schedules one hidden request after the real result, without touching the active contract", async () => {
   const f = await finish();

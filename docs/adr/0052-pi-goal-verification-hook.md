@@ -2,8 +2,8 @@
 
 ## Status
 
-Design agreed for [#2386](https://github.com/narumiruna/pi-extensions/issues/2386).
-Not yet implemented. Lease duration remains open.
+Accepted. See the [v1 extension guide](../../packages/pi-goal/docs/verification-hook.md)
+for the hook proposed in [#2386](https://github.com/narumiruna/pi-extensions/issues/2386).
 
 ## Context
 
@@ -90,8 +90,9 @@ unavailable reviewer is an error, not evidence that the worker missed a file.
 
 ### Renewable lease and cancellation
 
-Start one in-memory lease when the hook starts. `renew()` returns `true` and
-resets the deadline to one full lease interval from now. It does not add time
+Start one 15-second in-memory lease when the hook starts. A verifier that is
+still working should call `renew()` about every 5 seconds. It returns `true`
+and resets the deadline to 15 seconds from now. It does not add time
 to the old deadline. Once the attempt ends, expires or is cancelled, `renew()`
 returns `false` and cannot revive it. There is no lease ID or progress channel.
 
@@ -112,8 +113,3 @@ The extension owns its verification method, model, evidence access,
 cost limits and any internal retries. Renewal indicates activity, not proof
 of progress or a total spending limit. A worker can submit a new completion
 attempt after correcting rejected work.
-
-## Open questions
-
-- **Lease duration:** 60 seconds is proposed, not confirmed. The minimal API
-  does not expose the duration, so the protocol must document it.

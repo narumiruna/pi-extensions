@@ -22,6 +22,7 @@ import {
   transitionGoal,
   truncateNotification,
 } from "./runtime.js";
+import { discoverVerifier, runVerification, type VerificationResult, verificationFailure } from "./verification.js";
 import {
   createGoalWait,
   MAX_GOAL_WAIT_DELAY_MS,
@@ -55,7 +56,7 @@ interface GoalWaitDetails {
 }
 
 const MAX_GOAL_TEXT_LENGTH = 4_000;
-const MAX_COMPLETION_SUMMARY_LENGTH = 4_000;
+const MAX_COMPLETION_SUMMARY_LENGTH = 16_000;
 const MAX_BLOCKER_REASON_LENGTH = 1_000;
 const MAX_BLOCKER_EVIDENCE_LENGTH = 4_000;
 
@@ -83,7 +84,7 @@ export function registerGoalTools(pi: ExtensionAPI, runtime: GoalRuntime) {
     renderResult(result) {
       return renderGoalCompletion(result);
     },
-    async execute(toolCallId, params, _signal, _onUpdate, ctx) {
+    async execute(toolCallId, params, signal, _onUpdate, ctx) {
       const completedGoal = runtime.activeGoal;
       const goal = completedGoal?.text ?? "unknown goal";
       const requestedGoalId = typeof params.goal_id === "string" ? params.goal_id.trim() : "";
@@ -159,6 +160,53 @@ export function registerGoalTools(pi: ExtensionAPI, runtime: GoalRuntime) {
 
         return {
           content: toolContent(rejection),
+          details: completionDetails(goal, requestedGoalId, summary),
+          terminate: completingDuringBudgetWrapUp || undefined,
+        };
+      }
+
+      const cancelled = () => ({
+        content: toolContent("Goal completion cancelled or superseded."),
+        details: completionDetails(goal, requestedGoalId, summary),
+        terminate: true,
+      });
+      const attempt = runtime.beginVerification(ctx, completedGoal, signal);
+      if (!attempt) return cancelled();
+      let verdict: VerificationResult | undefined;
+      try {
+        if (!attempt.current()) return cancelled();
+        const hook = discoverVerifier(pi);
+        if (!attempt.current()) return cancelled();
+        if (hook) {
+          verdict = await runVerification(hook, goal, summary, attempt);
+          if (!attempt.current()) return cancelled();
+        }
+      } catch (error) {
+        if (!attempt.current()) return cancelled();
+        const reason = verificationFailure(error);
+        if (!attempt.current()) return cancelled();
+        const stopped = runtime.stopActiveGoal(ctx, {
+          kind: "verification_failed",
+          expectedGoalId: completedGoal.id,
+          reason,
+        });
+        if (stopped && runtime.activeGoal === stopped) notifyTerminal(ctx.ui, reason, "error");
+        return {
+          content: toolContent(reason),
+          details: completionDetails(goal, requestedGoalId, summary),
+          terminate: true,
+        };
+      } finally {
+        attempt.finish();
+      }
+
+      if (verdict && !verdict.verified) {
+        runtime.recordGoalUsage(completedGoal, ctx);
+        runtime.persistGoal(completedGoal);
+        if (runtime.activeGoal === completedGoal) runtime.updateStatus(ctx, completedGoal);
+        if (completingDuringBudgetWrapUp) runtime.clearBudgetWrapUp();
+        return {
+          content: toolContent(verdict.message),
           details: completionDetails(goal, requestedGoalId, summary),
           terminate: completingDuringBudgetWrapUp || undefined,
         };

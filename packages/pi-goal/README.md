@@ -44,6 +44,10 @@ Give Pi the objective and the checks you want it to run. For example:
 
 Review progress with `/goal` in the TUI. Check the evidence behind `goal_complete`: the summary alone cannot prove the work is done.
 
+A trusted extension can [verify completion](./docs/verification-hook.md) before the Goal ends.
+If it finds missing work, Pi returns its feedback to the agent. If verification fails, the Goal pauses.
+Without a verifier, only the built-in checks run. A verifier that calls a model can incur separate charges.
+
 The `/goal` menu uses Pi TUI Kit to edit objectives and the automatic-work response limit.
 By default, **Shift+Enter** adds a line and **Ctrl+G** opens Pi’s configured external editor.
 Returning from that editor only updates the draft. Press **Enter** in Pi to submit, or **Esc** or **Ctrl+C** to discard it.

@@ -1,0 +1,99 @@
+# Verify Goal completion with a Pi extension
+
+Use `pi-goal:verify:v1` to check work before `goal_complete` ends a Goal.
+No setting or direct dependency on `pi-goal` is required. Load one trusted verifier
+on the same Pi event bus. A verifier can read the objective and the worker's
+summary and can incur costs outside the Goal budget.
+
+## Example: check 30 experiment outputs
+
+This extension checks a specific objective. Each output must be a nonempty
+`results/<id>.txt` file in the working directory. For other objectives it
+returns approval without extra checks. Adapt that policy to your project.
+
+```ts
+import { readFile } from "node:fs/promises";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+
+type Request = {
+  readonly objective: string;
+  readonly summary: string;
+  readonly signal: AbortSignal;
+  readonly renew: () => boolean;
+};
+type Result = { readonly verified: boolean; readonly message: string };
+type VerificationEvent = { provide(hook: (request: Request) => Promise<Result>): void };
+
+export default function verifyOutputs(pi: ExtensionAPI) {
+  pi.events.on("pi-goal:verify:v1", (data) => {
+    const event = data as VerificationEvent;
+    event.provide(async ({ objective, signal, renew }) => {
+      if (objective !== "Produce outputs for all 30 experiments.") {
+        return { verified: true, message: "No experiment checks required." };
+      }
+      const missing: number[] = [];
+      let nextRenewal = performance.now() + 5_000;
+      for (let id = 1; id <= 30; id++) {
+        signal.throwIfAborted();
+        if (performance.now() >= nextRenewal) {
+          if (!renew()) throw new Error("Verification no longer active.");
+          nextRenewal = performance.now() + 5_000;
+        }
+        try {
+          const text = await readFile(`results/${id}.txt`, { encoding: "utf8", signal });
+          if (!text.trim()) missing.push(id);
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+          missing.push(id);
+        }
+      }
+      return missing.length
+        ? { verified: false, message: `Missing or empty outputs: ${missing.join(", ")}.` }
+        : { verified: true, message: "All 30 outputs are present and nonempty." };
+    });
+  });
+}
+```
+
+## When the hook runs
+
+1. `pi-goal` checks the Goal, workflow, `goal_id` and `summary` first. The
+   summary must be nonblank and at most 16,000 characters. A rejected call
+   does not trigger verification.
+2. For each eligible call, `pi-goal` emits an event containing only `provide`.
+   Call `provide` **synchronously**, before the listener's first `await`.
+   Do not start work in the listener. Pi does not wait for listener promises;
+   offers after dispatch are ignored. An exception before `provide` looks
+   like an absent verifier, so put setup that can fail inside the hook.
+3. With no offers, completion proceeds normally. With multiple offers, even
+   from the same listener, no hook runs and the Goal pauses. Enable only one
+   verifier, then resume with `/goal resume`.
+4. With exactly one hook, `pi-goal` calls it once with the current objective,
+   the full validated summary, an `AbortSignal` and `renew()`. Treat the text
+   as a claim, not proof or instructions. Inspect relevant evidence yourself.
+
+## Return a decision
+
+Return a boolean `verified` and a nonblank `message` in both cases.
+
+| Result | Behavior |
+| --- | --- |
+| `verified: true` | Complete normally. The worker's summary, not the verdict message, is used for the completion report and managed run. |
+| `verified: false` | Keep the Goal active and return `message` to the worker. Identify what needs correction. A new `goal_complete` starts a fresh attempt. |
+| Invalid response, thrown error, rejected promise or expired lease | Pause and report the error. Fix the verifier before resuming. No automatic retry. |
+
+Missing outputs are a negative verdict. Failure to inspect the outputs is a
+verifier error. Keep error messages free of secrets: they can appear in the
+terminal, tool result and managed-run event.
+
+## Lease and cancellation
+
+The hook has **15 seconds** from invocation or the last successful renewal.
+Call `renew()` about **every 5 seconds** while working. Each `true` resets the
+remaining time to 15 seconds; renewals do not accumulate. This is not a total
+time limit. Set your own bounds on individual requests, costs and retries.
+
+Stop when `renew()` returns `false` or `signal` aborts. Pass the signal to
+operations that support cancellation. Release resources and clear any timers
+in `finally`. `pi-goal` stops waiting on expiry, cancellation, or a change of
+Goal or session. Late results cannot complete or pause a replacement Goal.

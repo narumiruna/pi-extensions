@@ -42,6 +42,26 @@ test("stopped transition owner applies explicit-pause invariants once", () => {
   assert.equal(context.statuses.get("goal")?.startsWith("paused"), true);
 });
 
+test("verification failure releases ownership, clears continuation work and preserves a resumable Goal", () => {
+  const { mock, state } = runtime();
+  const goal = createGoal("verify safely", undefined, 0);
+  state.activeGoal = goal;
+  state.requestContinuation(goal);
+  const context = createMockContext();
+  const stopped = state.stopActiveGoal(context.ctx, {
+    kind: "verification_failed",
+    expectedGoalId: goal.id,
+    reason: "Verifier unavailable",
+  });
+  assert.equal(stopped?.status, "paused");
+  assert.equal(stopped?.id, goal.id);
+  assert.equal(state.continuationIntent, undefined);
+  assert.equal(state.staleGoalToolCallsBlocked, true);
+  assert.equal(mock.entries.at(-1)?.customType, "goal-state");
+  assert.equal(state.ownsWorkflow(goal), false);
+  assert.equal(context.statuses.get("goal"), "paused");
+});
+
 test("stopped transition owner rejects stale goal ownership without side effects", () => {
   const { mock, state } = runtime();
   const goal = createGoal("current", undefined, 0);
