@@ -296,6 +296,81 @@ test("a registration change during a status check invalidates a completed API re
   }
 });
 
+test.each(["success", "failure"])("a late API result preserves the replacement status %s", async (result) => {
+  const runtime = await usageApiRuntime({ model, mode: "rpc" });
+  vi.useFakeTimers();
+  try {
+    Object.assign(runtime.currentModel, model);
+    const registration = { baseUrl: "https://cli.example.com" };
+    Object.assign(runtime.ctx.modelRegistry, { getProvider: () => registration });
+    vi.setSystemTime(new Date("2026-12-26T00:00:00Z"));
+    setCliUsage(0.12, new Date(Date.now() + 120_000).toISOString());
+    const started = Promise.withResolvers<() => void>();
+    execFile.mockImplementationOnce((_file, _args, _options, callback) => {
+      started.resolve(() => callback(null, JSON.stringify(usage(0.94))));
+      return {};
+    });
+    const pending = runtime.query({ refresh: true });
+    const finish = await started.promise;
+    registration.baseUrl = "https://replacement.example.com";
+    if (result === "failure") {
+      execFile.mockImplementationOnce((_file, _args, _options, callback) => {
+        callback(new Error("login expired"));
+        return {};
+      });
+    }
+    await runtime.emit("turn_start");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(runtime.context.statuses.get("usage")).toContain(result === "success" ? "12% ↻ 2m" : "Failed to run agy");
+    runtime.changes.length = 0;
+    finish();
+    expect(await pending).toMatchObject({ status: "unavailable", reason: "stale-context" });
+    if (result === "success") {
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(runtime.context.statuses.get("usage")).toBe("agy gemini 12% ↻ 1m");
+    } else {
+      expect(await runtime.query({ refresh: true })).toMatchObject({ reason: "query-failed" });
+    }
+    expect(runtime.changes).toHaveLength(0);
+    expect(execFile).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+    await runtime.close();
+  }
+});
+
+test("an API waiter cannot invalidate a later presentation under another registration", async () => {
+  const runtime = await usageApiRuntime({ model, mode: "rpc" });
+  vi.useFakeTimers();
+  try {
+    Object.assign(runtime.currentModel, model);
+    const registration = { baseUrl: "https://cli.example.com" };
+    Object.assign(runtime.ctx.modelRegistry, { getProvider: () => registration });
+    setCliUsage(0.12, new Date(Date.now() + 120_000).toISOString());
+    const started = Promise.withResolvers<() => void>();
+    execFile.mockImplementationOnce((_file, _args, _options, callback) => {
+      started.resolve(() => callback(null, JSON.stringify(usage(0.94))));
+      return {};
+    });
+    await runtime.emit("turn_start");
+    const finish = await started.promise;
+    const pending = runtime.query({ refresh: true });
+    await vi.advanceTimersByTimeAsync(0);
+    registration.baseUrl = "https://replacement.example.com";
+    await runtime.emit("turn_start");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(runtime.context.statuses.get("usage")).toContain("12% ↻ 2m");
+    finish();
+    expect(await pending).toMatchObject({ reason: "stale-context" });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(runtime.context.statuses.get("usage")).toBe("agy gemini 12% ↻ 1m");
+    expect(execFile).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+    await runtime.close();
+  }
+});
+
 test("a registration change during a CLI refresh invalidates the request without failure backoff", async () => {
   const alias = { ...openRouterModel, provider: "antigravity" };
   const runtime = await usageApiRuntime({ model: alias });

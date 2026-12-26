@@ -907,6 +907,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     const providerId = args[8] ?? args[1].id;
     const apiRequest = args[7];
     if (apiRequest) return executeAdapterState(...args);
+    if (providerId === "antigravity") usageApi?.observeRegistration(args[0], providerId);
     const queries = presentationQueries.get(providerId) ?? new Set<Promise<QueryOutcome>>();
     const pending = executeAdapterState(...args);
     queries.add(pending);
