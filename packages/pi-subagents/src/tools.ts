@@ -244,6 +244,7 @@ export function registerSubagentTools(
       spawnLoads.add(loading);
       const launch = await loading.finally(() => spawnLoads.delete(loading));
       assertCurrent();
+      const admissionSignal = signal ? AbortSignal.any([signal, ownerSignal]) : ownerSignal;
       const attachments = await launch
         .resolveResourceAttachments(
           { skills: params.skills, extensions: params.extensions },
@@ -251,7 +252,7 @@ export function registerSubagentTools(
             cwd,
             projectTrusted,
             coreTools: tools,
-            signal: signal ? AbortSignal.any([signal, ownerSignal]) : ownerSignal,
+            signal: admissionSignal,
           },
         )
         .catch((error: unknown) => {
@@ -259,7 +260,16 @@ export function registerSubagentTools(
           throw error;
         });
       assertCurrent();
-      const { provider, model, modelOverrides } = resolveChildModel(ctx, params, attachments.extensions.length > 0);
+      const { provider, model, modelOverrides } = resolveChildModel(ctx, params);
+      const admission = await launch
+        .resolveAccountAdmission(pi, ctx, provider, attachments.extensionLoadPaths, admissionSignal)
+        .catch((error: unknown) => {
+          assertCurrent();
+          throw error;
+        });
+      assertCurrent();
+      const account = admission?.account;
+      if (!account) assertPortableProvider(ctx, provider, attachments.extensions.length > 0);
       const defaultThinkingLevel = resolveThinkingLevel(ctx.thinkingLevel ?? pi.getThinkingLevel());
       const thinkingLevel = resolveThinkingLevel(params.thinkingLevel ?? defaultThinkingLevel);
       resolveTimeoutMs(params.timeout);
@@ -267,6 +277,7 @@ export function registerSubagentTools(
       launch.assertChildCommandCapacity(
         {
           piExecutablePath,
+          account,
           tools,
           mcpServers,
           skills: attachments.skills,
@@ -278,14 +289,16 @@ export function registerSubagentTools(
       );
       launch.assertChildBootstrapCapacity(
         launch.selectedChildTools({ tools, extensions: attachments.extensions }),
-        { provider, model, thinkingLevel },
+        { provider, model, thinkingLevel, ...(account ? { account: account.binding } : {}) },
         mcpServers.length ? { servers: mcpServers, projectTrusted } : undefined,
       );
       assertCurrent();
+      admission?.assertCurrent();
       return toolResult(
         runtime.start(
           {
             piExecutablePath,
+            ...(account ? { account, refreshAccount: admission?.refresh } : {}),
             task,
             tools,
             mcpServers,
@@ -460,7 +473,6 @@ function resolveTools(value: unknown): string[] {
 function resolveChildModel(
   ctx: ExtensionContext,
   overrides: Pick<SpawnArguments, "provider" | "model">,
-  hasAttachedExtensions: boolean,
 ): { provider: string; model: string; modelOverrides: SubagentModelOverrides } {
   const parent = ctx.model;
   if (!parent && (overrides.provider === undefined || overrides.model === undefined)) {
@@ -471,6 +483,17 @@ function resolveChildModel(
     "provider",
   );
   const model = validateModelIdentifier(overrides.model === undefined ? parent?.id : overrides.model, "model");
+  return {
+    provider,
+    model,
+    modelOverrides: {
+      ...(provider !== parent?.provider ? { provider } : {}),
+      ...(model !== parent?.id ? { model } : {}),
+    },
+  };
+}
+
+function assertPortableProvider(ctx: ExtensionContext, provider: string, hasAttachedExtensions: boolean): void {
   const displayProvider = sanitizeTerminalText(provider).slice(0, 128);
   if (!hasAttachedExtensions && ctx.modelRegistry.getRegisteredProviderIds().includes(provider)) {
     throw new Error(
@@ -482,14 +505,6 @@ function resolveChildModel(
       `Subagent model provider ${displayProvider} uses a process-local runtime API key. Configure stored or environment credentials that child processes can read.`,
     );
   }
-  return {
-    provider,
-    model,
-    modelOverrides: {
-      ...(provider !== parent?.provider ? { provider } : {}),
-      ...(model !== parent?.id ? { model } : {}),
-    },
-  };
 }
 
 function validateModelIdentifier(value: unknown, field: "provider" | "model"): string {

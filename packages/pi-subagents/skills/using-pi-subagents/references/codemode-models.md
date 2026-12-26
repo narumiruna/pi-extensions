@@ -4,6 +4,7 @@ Select `tools: ["codemode"]` for a job that only needs these model calls.
 Neither example needs an MCP server or another work tool.
 Give the child the relevant script in its task and tell it to run the script as raw JavaScript in `codemode`.
 The job's `provider` and `model` select its chat model, not the classifier or image model that the script calls.
+A Pi Accounts binding for chat does not guarantee which account these separate calls use.
 
 Pi's `models` API uses credentials available in the child, such as stored Pi credentials or inherited environment credentials, not a parent-only runtime API key.
 Use `models.getAvailableOfType(type, provider)` to check what the child sees.

@@ -2,7 +2,27 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 export const ACCOUNTS_TOPOLOGY_CHANNEL = "accounts:topology:v1";
 export const ACCOUNTS_ACTIVATION_CHANNEL = "accounts:activation:v1";
+export const ACCOUNTS_CHILD_BINDING_CHANNEL = "accounts:child-binding:v1";
 export const ACCOUNTS_SELECTION_COMMITTED_CHANNEL = "accounts:selection-committed:v1";
+
+export type AccountsChildBindingReply =
+  | { status: "unmanaged" }
+  | { status: "blocked" }
+  | { status: "builtin"; current(): boolean }
+  | {
+      status: "bound";
+      binding: { version: 1; name: string; bindingId: string };
+      current(): boolean;
+      refresh(): Promise<boolean>;
+    };
+
+export type AccountsChildBindingRequest = {
+  session: object;
+  sessionId: string;
+  provider: string;
+  signal: AbortSignal;
+  offer(pending: Promise<AccountsChildBindingReply>): void;
+};
 
 export type AccountsSelectionCommittedEvent = {
   session: object;
@@ -68,11 +88,32 @@ export function parseAccountsActivationRequest(data: unknown): AccountsActivatio
     return;
   }
 }
+export function parseAccountsChildBindingRequest(data: unknown): AccountsChildBindingRequest | undefined {
+  try {
+    if (!data || typeof data !== "object" || Array.isArray(data)) return;
+    const { session, sessionId, provider, signal, offer } = data as AccountsChildBindingRequest;
+    if (!session || typeof session !== "object" || Array.isArray(session)) return;
+    if (typeof sessionId !== "string" || !sessionId || typeof provider !== "string" || !provider) return;
+    if (!(signal instanceof AbortSignal) || typeof offer !== "function") return;
+    return { session, sessionId, provider, signal, offer: offer.bind(data) };
+  } catch {
+    return;
+  }
+}
 export function registerAccountsProtocol(
   pi: ExtensionAPI,
   topology: () => Promise<AccountTopology>,
   activate: (request: AccountsActivationRequest) => Promise<AccountActivationResult>,
+  childBinding: (request: AccountsChildBindingRequest) => Promise<AccountsChildBindingReply>,
 ): void {
+  pi.events.on(ACCOUNTS_CHILD_BINDING_CHANNEL, (data) => {
+    const request = parseAccountsChildBindingRequest(data);
+    if (!request) return;
+    const pending = childBinding(request).catch((): AccountsChildBindingReply => ({ status: "blocked" }));
+    try {
+      request.offer(pending);
+    } catch {}
+  });
   pi.events.on(ACCOUNTS_TOPOLOGY_CHANNEL, (data) => {
     const request = parseAccountsTopologyRequest(data);
     if (request)

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import net, { type Socket } from "node:net";
-import { afterEach, test } from "vitest";
-import { createBrokerClient } from "../src/child-communication-bridge.js";
+import { afterEach, test, vi } from "vitest";
+import { createBrokerClient, requestAccountRefresh } from "../src/child-communication-bridge.js";
 import { MAX_ACTIVE_JOB_LIMIT } from "../src/job-limits.js";
 import {
   type BrokerInboundMessage,
@@ -19,6 +19,117 @@ const brokers: MessageBroker[] = [];
 
 afterEach(async () => {
   await Promise.all(brokers.splice(0).map((broker) => broker.shutdown()));
+});
+
+test("the child waits through store contention, provider renewal and persistence", async () => {
+  const { broker } = await setup(() => {});
+  const started = Promise.withResolvers<void>();
+  const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+  const credentials = broker.issueCredentials({
+    jobId: "renewing",
+    generation: 1,
+    refreshAccount: async () => {
+      started.resolve();
+      await delay(20_000);
+      await delay(45_000);
+      await delay(1_000);
+      return true;
+    },
+  });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const result = Promise.allSettled([requestAccountRefresh(credentials, new AbortController().signal)]);
+    await started.promise;
+    await vi.advanceTimersByTimeAsync(66_000);
+    assert.deepEqual(await result, [{ status: "fulfilled", value: true }]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("the child can cancel its wait without cancelling an accepted renewal", async () => {
+  const { broker } = await setup(() => {});
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const finished = Promise.withResolvers<void>();
+  const credentials = broker.issueCredentials({
+    jobId: "renewing",
+    generation: 1,
+    refreshAccount: async () => {
+      started.resolve();
+      await release.promise;
+      finished.resolve();
+      return true;
+    },
+  });
+  const controller = new AbortController();
+  const waiting = requestAccountRefresh(credentials, controller.signal);
+  await started.promise;
+  controller.abort();
+  await assert.rejects(waiting, { name: "AbortError" });
+  release.resolve();
+  await finished.promise;
+});
+
+test("shutdown closes the child connection but waits for accepted renewal after job revocation", async () => {
+  const { broker } = await setup(() => {});
+  const started = Promise.withResolvers<void>();
+  const persist = Promise.withResolvers<void>();
+  const events: string[] = [];
+  const credentials = broker.issueCredentials({
+    jobId: "renewing",
+    generation: 1,
+    refreshAccount: async () => {
+      started.resolve();
+      await persist.promise;
+      events.push("saved");
+      return true;
+    },
+  });
+  const disconnected = assert.rejects(requestAccountRefresh(credentials, new AbortController().signal));
+  await started.promise;
+  broker.revokeJob("renewing");
+  const shutdown = broker.shutdown().then(() => events.push("shutdown"));
+  try {
+    await disconnected;
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.deepEqual(events, []);
+  } finally {
+    persist.resolve();
+    await shutdown;
+  }
+  assert.deepEqual(events, ["saved", "shutdown"]);
+});
+
+test("renewal only invokes the authenticated job's callback and never returns its errors or sends messages", async () => {
+  const messages: BrokerInboundMessage[] = [];
+  const { broker, credentials } = await setup((message) => messages.push(message));
+  const request = (job: BrokerCredentials) =>
+    raw(job, `${JSON.stringify({ type: "refresh-account", token: job.token })}\n`);
+  let calls = 0;
+  const started = Promise.withResolvers<void>();
+  const complete = Promise.withResolvers<boolean>();
+  const bound = broker.issueCredentials({
+    jobId: "bound",
+    generation: 1,
+    refreshAccount: async () => {
+      if (++calls === 1) throw new Error("private-authorization");
+      started.resolve();
+      return complete.promise;
+    },
+  });
+  assert.deepEqual(await request(credentials), { ok: false });
+  assert.equal(calls, 0);
+  assert.deepEqual(await request(bound), { ok: false });
+  const pending = request(bound);
+  await started.promise;
+  broker.revokeJob("bound");
+  complete.resolve(true);
+  assert.deepEqual(await pending, { ok: false });
+  assert.equal((await request(bound)).ok, false);
+  assert.equal(calls, 2);
+  assert.deepEqual(messages, []);
+  assert.equal(broker.hasPendingMainRequest(), false);
 });
 
 test("authenticates a child request and preserves the first main response", async () => {

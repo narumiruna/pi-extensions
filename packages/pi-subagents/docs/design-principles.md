@@ -22,11 +22,17 @@ Skills add progressively disclosed instructions without automatically adding too
 
 Extensions add fully privileged executable code and may change prompts, providers, tools, or lifecycle behavior, so their initial tool lists are least-privilege loadout declarations rather than a sandbox.
 
-Load only explicit local attachments and connect only named MCP servers from Pi configuration. Require project trust for project-local code and MCP settings. Never infer or inherit parent resources automatically.
+Load only explicit local attachments and connect only named MCP servers from Pi configuration. Require project trust for project-local code and MCP settings. Do not copy the parent's extension list.
 
 Give each subagent a self-contained task containing only the context needed to complete that task.
 
 If work depends on substantial history from the current conversation, continue in the current thread instead of copying that history into a new subagent.
+
+## Bind the account, not the credential
+
+When Pi Accounts manages the target provider, ask it to verify the session's selection once at admission. A saved name alone cannot distinguish an account from its replacement. A fixed token would prevent normal OAuth refresh.
+
+Keep the verified name and binding ID private and immutable for the job. Load only the [authentication companion](./attachments.md#pi-accounts-companion) from Pi Accounts. The child verifies the binding at readiness and again at the public provider `streamSimple` call, where it can check the actual request options. If it cannot verify ownership, stop rather than change accounts.
 
 ## Startup and first spawn
 

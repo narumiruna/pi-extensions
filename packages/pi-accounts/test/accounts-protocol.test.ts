@@ -6,6 +6,7 @@ import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
 import { initTheme, ModelRegistry, ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
 import { beforeAll, test } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
+import { newAccountBinding } from "../src/account-store.js";
 import accountsExtension, { AccountStore } from "../src/accounts.js";
 import { ACCOUNTS_SELECTION_COMMITTED_CHANNEL } from "../src/accounts-protocol.js";
 import type { AccountProviderAdapter } from "../src/oauth.js";
@@ -569,6 +570,38 @@ for (const event of ["model_select", "before_agent_start"] as const) {
       await sync;
     }
     assert.equal(await current.registry.getApiKeyForProvider("openai"), access);
+  });
+}
+
+for (const change of ["delete", "replace"]) {
+  test(`a concurrent store ${change} does not supersede the session's explicit activation`, async () => {
+    const adapter = {
+      ...provider,
+      oauth: {
+        ...provider.oauth,
+        toAuth: async () => {
+          await store.updateProvider("openai", (state) => ({
+            ...state,
+            accounts: {
+              beta: state.accounts.beta,
+              ...(change === "replace" ? { alpha: newAccountBinding(credential) } : {}),
+            },
+          }));
+          return { apiKey: access };
+        },
+      },
+    };
+    const { mock, store, session } = await fixture(adapter);
+    await store.updateProvider("openai", (state) => ({
+      ...state,
+      accounts: { ...state.accounts, alpha: newAccountBinding(credential) },
+    }));
+    const current = await session();
+    await activate(mock, current.manager, "beta");
+    const result = await activate(mock, current.manager, "alpha");
+    assert.equal(result.code, change === "delete" ? "account_not_found" : "activation_failed");
+    assert.notEqual(await current.registry.getApiKeyForProvider("openai"), access);
+    safe(result);
   });
 }
 

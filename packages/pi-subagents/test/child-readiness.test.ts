@@ -96,6 +96,31 @@ function harness(id = "raw/model:high") {
   };
 }
 
+for (const mode of ["missing", "duplicate", "failed", "lost after selection", "verified"] as const) {
+  test(`account readiness requires exactly one owner before and after exact selection: ${mode}`, async () => {
+    const h = harness();
+    h.selection.account = { version: 1, name: "work", bindingId: "bbc15288-404e-42c0-b87d-d6ae9aa9db14" };
+    h.ctx.model = { provider: "default", id: "wrong" };
+    let calls = 0;
+    h.mock.rawPi.events.on("accounts:child-activate:v1", (value) => {
+      const { offer } = value as { offer(result: Promise<boolean>): void };
+      calls++;
+      if (mode === "missing") return;
+      if (mode === "duplicate") offer(Promise.resolve(true));
+      if (mode === "failed") offer(Promise.reject(new Error("secret")));
+      else offer(Promise.resolve(mode !== "lost after selection" || calls === 1));
+    });
+    await h.run();
+    assert.equal(h.frames.length, 1);
+    assert.equal(JSON.parse(h.frames[0]).ok, mode === "verified");
+    assert.doesNotMatch(h.frames[0], /secret|work|bbc15288/u);
+    const passedFirst = mode === "lost after selection" || mode === "verified";
+    assert.equal(calls, passedFirst ? 2 : 1);
+    assert.equal(h.setModel.mock.calls.length, passedFirst ? 1 : 0);
+    assert.equal(h.registry.refresh.mock.calls.length, passedFirst ? 1 : 0);
+  });
+}
+
 for (const id of ["raw/model", "raw:model", "raw/model:high", "virtual"]) {
   test(`readiness attests only the literal selected pair ${id}`, async () => {
     const h = harness(id);

@@ -1,10 +1,12 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { isAccountBinding, redactChildAccount } from "./broker-credentials.js";
 import { DEFAULT_ACTIVE_JOB_LIMIT } from "./job-limits.js";
 import { type BrokerSendAcknowledgement, type MessageBroker, sanitizeTerminalText } from "./message-broker.js";
 import { COMPLETION_MESSAGE_TYPE } from "./message-renderers.js";
 import { modelVisibleJson, requireBoundedModelText } from "./model-output.js";
 import type { ExtensionAttachment } from "./resource-attachments.js";
 import {
+  type ChildAccount,
   type ChildControl,
   type ChildRequest,
   type ChildResult,
@@ -78,6 +80,8 @@ export interface StartJobInput {
   toolSources: Record<string, string[]>;
   provider: string;
   model: string;
+  account?: ChildAccount;
+  refreshAccount?: () => Promise<boolean>;
   modelOverrides?: SubagentModelOverrides;
   thinkingLevel: SubagentThinkingLevel;
   defaultThinkingLevel: SubagentThinkingLevel;
@@ -157,10 +161,17 @@ export class SubagentRuntime {
       throw new Error(`Active subagent job limit reached (${limit}).`);
     }
     const { provider, model } = input;
+    if (input.account !== undefined && !isAccountBinding(input.account?.binding)) {
+      throw new Error("Invalid pi-subagents account binding.");
+    }
+    const account = input.account
+      ? Object.freeze({ entry: input.account.entry, binding: Object.freeze({ ...input.account.binding }) })
+      : undefined;
     const jobId = `job_${this.now().toString(36)}_${(++this.counter).toString(36)}`;
     const communication = this.broker.issueCredentials({
       jobId,
       generation: this.generation,
+      ...(account ? { refreshAccount: input.refreshAccount } : {}),
     });
     let resolveTerminal!: () => void;
     const terminal = new Promise<void>((resolve) => {
@@ -223,6 +234,7 @@ export class SubagentRuntime {
           ),
           provider,
           model,
+          ...(account ? { account } : {}),
           thinkingLevel: input.thinkingLevel,
           cwd: input.cwd,
           timeout: input.timeout,
@@ -244,6 +256,14 @@ export class SubagentRuntime {
         };
       }
       if (job.state !== "running" || job.generation !== this.generation) return;
+      if (account) {
+        child = {
+          ...child,
+          result: child.result && redactChildAccount(child.result, account),
+          error: child.error && redactChildAccount(child.error, account),
+          limitations: child.limitations.map((text) => redactChildAccount(text, account)),
+        };
+      }
       const outcome = job.stopRequest ?? { child, deliver: true };
       this.finish(job, outcome.child, outcome.deliver);
     });

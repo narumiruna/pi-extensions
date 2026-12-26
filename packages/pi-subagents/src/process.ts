@@ -15,7 +15,9 @@ import {
   BROKER_CREDENTIAL_FD,
   CHILD_READINESS_FD,
   childBootstrapEnvironment,
+  isAccountBinding,
   MAX_READINESS_FRAME_BYTES,
+  redactChildAccount,
   serializeChildBootstrap,
 } from "./broker-credentials.js";
 import {
@@ -69,6 +71,9 @@ interface PendingRpcCommand {
 
 export async function runChild(request: ChildRequest): Promise<ChildResult> {
   if (request.signal.aborted) return cancelledResult();
+  if (request.account !== undefined && !isAccountBinding(request.account?.binding)) {
+    return { state: "failed", error: "Invalid pi-subagents account binding.", limitations: [], truncated: false };
+  }
   try {
     assertChildCommandCapacity(request);
     const invocation = resolvePiInvocation(request);
@@ -89,7 +94,7 @@ export async function runChild(request: ChildRequest): Promise<ChildResult> {
 
 type ChildCommandRequest = Pick<
   ChildRequest,
-  "piExecutablePath" | "tools" | "skills" | "extensions" | "mcpServers" | "thinkingLevel" | "projectTrusted"
+  "piExecutablePath" | "tools" | "skills" | "extensions" | "mcpServers" | "account" | "thinkingLevel" | "projectTrusted"
 >;
 
 export function buildPiArgs(request: ChildCommandRequest): string[] {
@@ -105,6 +110,7 @@ export function buildPiArgs(request: ChildCommandRequest): string[] {
   ];
   if (request.tools.includes("codemode")) args.push("-e", "builtin:codemode");
   for (const extension of request.extensions) args.push("-e", extension.path);
+  if (request.account) args.push("-e", request.account.entry);
   args.push("-e", childReadinessProbePath());
   for (const skill of request.skills) args.push("--skill", skill);
   args.push("--thinking", request.thinkingLevel, request.projectTrusted ? "--approve" : "--no-approve");
@@ -169,7 +175,12 @@ async function executeProcess(
 ): Promise<ChildResult> {
   const timeoutMs = resolveTimeoutMs(request.timeout);
   const expectedTools = selectedChildTools(request);
-  const selection = { provider: request.provider, model: request.model, thinkingLevel: request.thinkingLevel };
+  const selection = {
+    provider: request.provider,
+    model: request.model,
+    thinkingLevel: request.thinkingLevel,
+    ...(request.account ? { account: request.account.binding } : {}),
+  };
   const mcp = request.mcpServers?.length
     ? { servers: request.mcpServers, projectTrusted: request.projectTrusted }
     : undefined;
@@ -180,14 +191,19 @@ async function executeProcess(
   let terminalStopReason: "stop" | "length" | undefined;
   let errorMessage = "";
   let assistantFailed = false;
-  let stderr = "";
+  let stderr: string | undefined = "";
   let stderrRedactionCarry = "";
   const stderrDecoder = new StringDecoder("utf8");
   const diagnosticAttachmentPaths = attachmentPathVariants(request);
   let truncated = false;
   const appendStderr = (value: string) => {
-    if (!value) return;
-    const limited = truncateTail(`${stderr}${value}`, MAX_ERROR_BYTES);
+    if (!value || stderr === undefined) return;
+    const combined = `${stderr}${value}`;
+    if (request.account && combined.includes(request.account.binding.bindingId)) {
+      stderr = undefined;
+      return;
+    }
+    const limited = truncateTail(combined, MAX_ERROR_BYTES);
     stderr = limited.text;
     truncated ||= limited.truncated;
   };
@@ -284,7 +300,7 @@ async function executeProcess(
               pending.command === "get_commands"
                 ? "Subagent child resource attestation failed."
                 : typeof event.error === "string"
-                  ? event.error
+                  ? redactAttachmentPaths(event.error, request)
                   : `Subagent RPC ${pending.command} command failed.`,
             ),
           );
@@ -301,7 +317,7 @@ async function executeProcess(
           .join("\n")
           .trim();
         if (text) {
-          const limited = truncateText(text, MAX_OUTPUT_BYTES);
+          const limited = truncateText(redactChildAccount(text, request.account), MAX_OUTPUT_BYTES);
           latestOutput = limited.text;
           truncated ||= limited.truncated;
           if (event.message.stopReason === "stop" || event.message.stopReason === "length") {
@@ -409,6 +425,12 @@ async function executeProcess(
         ...childBootstrapEnvironment(true),
         PI_SUBAGENT_DEPTH: String((Number.parseInt(globalThis.process.env.PI_SUBAGENT_DEPTH ?? "0", 10) || 0) + 1),
       };
+      if (request.account) {
+        for (const key of Object.keys(environment)) {
+          const name = globalThis.process.platform === "win32" ? key.toUpperCase() : key;
+          if (name === "PI_ACCOUNT") delete environment[key];
+        }
+      }
       process = spawn(invocation.command, invocation.args, {
         cwd: request.cwd,
         detached: globalThis.process.platform !== "win32",
@@ -684,7 +706,10 @@ async function executeProcess(
       truncated,
     };
   }
-  const redactedStderr = truncateTail(redactAttachmentPaths(stderr.trim(), request), MAX_ERROR_BYTES);
+  const redactedStderr = truncateTail(
+    redactAttachmentPaths(stderr?.trim() ?? "Private child diagnostics were withheld.", request),
+    MAX_ERROR_BYTES,
+  );
   const combinedError = combineErrors(
     redactAttachmentPaths(settlement.launchError ?? "", request),
     redactAttachmentPaths(errorMessage, request),
@@ -832,8 +857,10 @@ function killImmediateChild(process: ChildProcess): void {
   }
 }
 
-function redactAttachmentPaths(value: string, request: Pick<ChildRequest, "skills" | "extensions">): string {
-  return redactAttachmentPathVariants(value, attachmentPathVariants(request));
+type PrivateResources = Pick<ChildRequest, "skills" | "extensions" | "account">;
+
+function redactAttachmentPaths(value: string, request: PrivateResources): string {
+  return redactChildAccount(redactAttachmentPathVariants(value, attachmentPathVariants(request)), request.account);
 }
 
 function redactAttachmentPathVariants(value: string, candidates: readonly string[]): string {
@@ -854,9 +881,10 @@ function attachmentPathCarryLength(value: string, candidates: readonly string[])
   return 0;
 }
 
-function attachmentPathVariants(request: Pick<ChildRequest, "skills" | "extensions">): string[] {
+function attachmentPathVariants(request: PrivateResources): string[] {
   const variants = new Set<string>();
   const paths = [...request.skills, ...request.extensions.map((extension) => extension.path)];
+  if (request.account) paths.push(request.account.entry);
   for (const resourcePath of paths) {
     for (const spelling of [resourcePath, resourcePath.replaceAll("\\", "/"), resourcePath.replaceAll("/", "\\")]) {
       if (!spelling) continue;

@@ -6,12 +6,14 @@ import {
   defineOwn,
   defineOwnMap,
   getOwnCredential,
+  newAccountBinding,
   normalizeApiKeyCredential,
   normalizeStoredCredential,
   parseAccountName,
   type StoredCredential,
 } from "./account-store.js";
 import { ACCOUNTS_SELECTION_COMMITTED_CHANNEL, registerAccountsProtocol } from "./accounts-protocol.js";
+import { createChildBinding } from "./child-binding.js";
 import {
   type AccountProviderAdapter,
   type AccountProviderId,
@@ -101,6 +103,7 @@ export type SyncProvider = (
   ownerSignal?: AbortSignal,
   model?: ExtensionContext["model"],
   beforeRequest?: boolean,
+  expectedBindingId?: string,
 ) => Promise<EnsureActiveProviderAuthResult>;
 
 export type PersistSelection = (
@@ -293,6 +296,7 @@ export default function accountsExtension(pi: ExtensionAPI, dependencies: Accoun
     ownerSignal,
     model = ctx.model,
     beforeRequest = false,
+    expectedBindingId,
   ) => {
     let task!: Promise<EnsureActiveProviderAuthResult>;
     task = (async () => {
@@ -311,6 +315,7 @@ export default function accountsExtension(pi: ExtensionAPI, dependencies: Accoun
             owner.environmentAccount ?? owner.selections[providerId] ?? null,
             Date.now(),
             signal,
+            expectedBindingId,
           );
       if (beforeRequest && signal.aborted) return staleResult(providerId);
       let identity: string | undefined;
@@ -476,6 +481,7 @@ export default function accountsExtension(pi: ExtensionAPI, dependencies: Accoun
     },
   ]);
 
+  const getOwner = (session: object) => sessionOwners.get(session as ExtensionContext["sessionManager"]);
   registerAccountsProtocol(
     pi,
     async () => {
@@ -495,13 +501,9 @@ export default function accountsExtension(pi: ExtensionAPI, dependencies: Accoun
         }),
       };
     },
-    createAccountActivation(
-      store,
-      adapters,
-      (session) => sessionOwners.get(session as ExtensionContext["sessionManager"]),
-      isOwnerCurrent,
-      persistSelection,
-      syncProvider,
+    createAccountActivation(store, adapters, getOwner, isOwnerCurrent, persistSelection, syncProvider),
+    createChildBinding(store, getOwner, isOwnerCurrent, startupProvider, (providerId, owner, bindingId) =>
+      syncProvider(providerId, owner.context, owner, undefined, undefined, true, bindingId),
     ),
   );
 
@@ -721,7 +723,7 @@ async function loginAccount(
       isCurrent()
         ? {
             ...state,
-            accounts: defineOwn(state.accounts, parsed.name, credential),
+            accounts: defineOwn(state.accounts, parsed.name, newAccountBinding(credential)),
           }
         : state,
     );

@@ -70,6 +70,19 @@ Legacy OpenAI Codex (`openai-codex`) is OAuth-only. Its accounts are separate fr
 
 Before removing an account, switch other sessions using it to another account or `default`. Otherwise, those sessions will block requests for the affected provider.
 
+## 🧩 Pi Subagents
+
+Select an account with `/accounts` or `PI_ACCOUNT`, then use `subagent_spawn` as usual. Do not put account details in the task or attach Pi Accounts to the child.
+Upgrade both packages together. Account inheritance is not available in `pi-accounts` 0.54.16 or `pi-subagents` 4.3.5.
+
+Pi Accounts verifies the parent session's selection for the **child's provider**, which can differ from the parent's provider.
+Once admitted, even a queued job keeps that account. Switching the parent or changing a startup default does not redirect the job.
+
+The parent handles OAuth refresh for the job. Cancelling the job or reaching its timeout does not stop a refresh that the parent has accepted.
+A normal OAuth refresh keeps the job's binding. Removing the account, logging in again, or overwriting its key invalidates the binding, even if you reuse the name or key.
+The child stops at the next check rather than using the replacement or Pi's built-in login. This does not cancel a request already in flight.
+Cancel affected jobs, verify the account in the parent, and start new jobs.
+
 ## ⚙️ Settings
 
 Choose **Pi built-in login** in **Set default account** to clear a provider's startup default.
@@ -89,10 +102,11 @@ Topology and activation replies contain identifiers, but the separate OAuth cred
 Match its token and provider metadata against freshly resolved runtime authentication before use.
 
 - [Named Account Protocols v1](./docs/api/accounts-v1.md): account topology, activation, and selection notifications.
+- [Child Account Binding v1](./docs/api/child-binding-v1.md): verify a subagent's chat account without forwarding credentials.
 - [OAuth Credential Readiness v1](./docs/api/oauth-credential-readiness-v1.md): wait for session-owned authentication sync.
 - [OAuth Credential Source v1](./docs/api/oauth-credential-source-v1.md): collect and verify credential offers.
 
-Protocol activation is unavailable while `PI_ACCOUNT` is set. Otherwise, activation affects the session, not the user-wide default. It can persist a selection even if authentication later fails or the requester cancels, leaving the provider blocked.
+Pi Accounts rejects `accounts:activation:v1` requests while `PI_ACCOUNT` is set. Otherwise, activation affects the session, not the user-wide default. It can persist a selection even if authentication later fails or the requester cancels, leaving the provider blocked.
 Consumers must bound their wait: a missing reply or timeout is not proof that activation
 did not happen, and dependent work must not proceed without confirmation.
 
@@ -119,10 +133,14 @@ The canonical file is:
 When `PI_CODING_AGENT_DIR` is set, the file is stored at `$PI_CODING_AGENT_DIR/pi-accounts.json` instead.
 Keep the canonical, legacy, temporary, and recovery credential files out of Git, sync selections, and exports.
 
+Each new or replaced account gets a fresh, non-secret `bindingId`. When a job first needs a legacy record without an ID, Pi Accounts verifies it under the file lock before adding one.
+Do not edit or copy IDs, restore old records over rotated OAuth tokens, or run older writers against the same file.
+
 If `pi-accounts.json` is absent, the extension imports the accounts and active name from `pi-codex-accounts.json` into `openai-codex` and retains the legacy file for rollback.
 The retained legacy refresh token may become stale after `pi-accounts` rotates it, so rollback can require a new Codex login.
 Older releases reject files that contain provider sections added later.
-Before downgrading, stop Pi, back up the file, and remove provider sections the older release does not support (including `meta` and `openai`).
+Before downgrading, stop all processes sharing the file, including subagents. Back up the latest file and check compatibility on an isolated copy.
+Remove provider sections the older release does not support (including `meta` and `openai`) from that copy.
 Releases without API key profiles also reject accounts with `type: "api_key"`; remove those accounts and any defaults referring to them from the downgrade copy.
 
 ### Rollback
@@ -132,7 +150,7 @@ Releases without API key profiles also reject accounts with `type: "api_key"`; r
 3. Reinstall the deprecated `@narumitw/pi-codex-accounts` package only if necessary.
 4. Reauthenticate Codex if the retained legacy refresh token was rotated.
 
-Older `pi-accounts` releases ignore session selection entries and return to the retained provider-level compatibility default.
+`pi-accounts` releases that predate session selections ignore those entries and return to the retained provider-level compatibility default.
 Select the desired account again after rollback because switches made by this version did not update that global default.
 
 ## 🚧 Limitations

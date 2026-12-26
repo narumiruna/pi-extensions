@@ -48,7 +48,7 @@ Review the source before installing or invoking the extension.
 
 Call `subagent_spawn` with a self-contained task and only the work tools that task needs.
 
-The call returns a `jobId` immediately, and the job continues in the background.
+After validation, the call returns a `jobId` without waiting for child startup. The job continues in the background.
 Continue useful main-agent work until the result is required or a completion arrives.
 A completion starts a new main-agent model turn if the main agent is idle.
 
@@ -159,10 +159,23 @@ Use `extensions` to attach trusted local extensions. To load a provider without 
 
 Attachments must be existing local paths, not npm, Git, or URL sources.
 Project-local attachments and resources resolved from their packages require project trust, including paths that symlink into the project.
-Parent-only extension providers require an attached extension that registers them in the child.
-Process-local runtime API keys, including a parent-only `--api-key`, are unavailable to the child; use stored or inherited environment credentials.
+Outside the Pi Accounts integration, parent-only extension providers require an attachment that registers them in the child.
+Pi Subagents never forwards a process-local runtime API key such as a parent-only `--api-key`. Use stored or inherited environment credentials, or a verified Pi Accounts selection.
 
 See [Attachment behavior](./docs/attachments.md) for detailed path checks, package preflight, tool ownership, and resource limits.
+
+### Named accounts
+
+With Pi Accounts loaded in the parent, choose an account with `/accounts` or `PI_ACCOUNT` and call `subagent_spawn` as usual.
+Upgrade both packages together. This integration is not available in `pi-accounts` 0.54.16 or `pi-subagents` 4.3.5.
+Do not run older writers concurrently. Stop all processes sharing the account file before downgrading.
+
+The job keeps the verified selection for its **target provider** at admission, even if the parent switches accounts while the job is queued.
+The child reads its own credentials from the shared Pi Accounts file. Do not attach Pi Accounts or put account details in the task.
+
+The parent can finish an OAuth refresh even if the child is cancelled or times out. Replacing or removing the account blocks the next chat request, not one already in flight.
+Check the parent selection and spawn a new job rather than retrying with a different login.
+See [Account selection](./docs/tools.md#account-selection) for failure timing and [Pi Accounts companion](./docs/attachments.md#pi-accounts-companion) for trust and privacy limits.
 
 ## 🔄 Messaging, lifecycle, and retention
 
