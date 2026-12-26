@@ -1,5 +1,11 @@
 # @narumitw/pi-sync
 
+## 0.73.3
+
+### Patch Changes
+
+- [#2416](https://github.com/narumiruna/pi-extensions/pull/2416) [`92fce54`](https://github.com/narumiruna/pi-extensions/commit/92fce5469c78c300012f2637d2012198880b72fb) Thanks [@narumiruna](https://github.com/narumiruna)! - Raise the minimum `re2js` version to 2.12.0 in Pi Starship and the minimum `minimatch` version to 11.0.22 in Pi Sync.
+
 ## 0.73.2
 
 ### Patch Changes
