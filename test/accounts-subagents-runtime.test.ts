@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
-import { test } from "vitest";
+import { beforeEach, describe, type TestContext, test } from "vitest";
 import type { Observation, Script } from "./accounts-subagents-transport.js";
 
 const cli = resolve("node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js");
@@ -105,7 +105,9 @@ async function prepare(root: string, scenario: Scenario) {
   return { agent, script };
 }
 
-async function exercise(root: string, scenario: Scenario, signal: AbortSignal) {
+async function startPi(scenario: Scenario, { signal, onTestFinished }: TestContext) {
+  const root = await mkdtemp(join(tmpdir(), "accounts-subagents-"));
+  onTestFinished(() => rm(root, { recursive: true, force: true }));
   const { agent, script } = await prepare(root, scenario);
   const parent = scenario === "codex" ? codex : openai;
   const extensions = scenario === "subagents" ? [subagents] : script.accountsOnly ? [accounts] : [accounts, subagents];
@@ -162,14 +164,40 @@ async function exercise(root: string, scenario: Scenario, signal: AbortSignal) {
   });
   const abort = () => pi.kill("SIGKILL");
   signal.addEventListener("abort", abort, { once: true });
+  onTestFinished(async () => {
+    signal.removeEventListener("abort", abort);
+    if (pi.exitCode === null && pi.signalCode === null) abort();
+    await closed;
+  });
   const send = (command: object) => pi.stdin.write(`${JSON.stringify(command)}\n`);
-  const prompt = (message: string) => send({ type: "prompt", message, id: message });
-  let selection = work;
-  let settled = 0;
-  let wait: { state: string; result?: string; error?: string; timedOut: boolean } | undefined;
-  try {
-    const lines = createInterface({ input: pi.stdout });
-    send({ type: "get_commands", id: "ready" });
+  const lines = createInterface({ input: pi.stdout })[Symbol.asyncIterator]();
+  send({ type: "get_commands", id: "ready" });
+  while (true) {
+    const { done, value: line } = await lines.next();
+    assert.ok(!done, `Pi exited before get_commands: ${diagnostics}`);
+    const record = JSON.parse(line);
+    if (record.type !== "response") {
+      diagnostics += line;
+      continue;
+    }
+    assert.equal(record.id, "ready", line);
+    assert.equal(record.success, true, line);
+    const command = record.data.commands.find((item: { name: string }) => item.name === "accounts");
+    if (scenario === "subagents") assert.equal(command, undefined);
+    else {
+      assert.equal(command?.source, "extension", diagnostics);
+      if (scenario === "installed") assert.equal(command.sourceInfo.origin, "package");
+      assert.equal(command.sourceInfo.path, join(accounts, scenario === "source" ? "src/index.ts" : "dist/index.ts"));
+    }
+    break;
+  }
+
+  return async function exercise() {
+    const prompt = (message: string) => send({ type: "prompt", message, id: message });
+    let selection = work;
+    let settled = 0;
+    let wait: { state: string; result?: string; error?: string; timedOut: boolean } | undefined;
+    prompt(script.switchParent || script.accountsOnly ? "/accounts" : "Run");
     for await (const line of lines) {
       const record = JSON.parse(line);
       if (record.type === "extension_ui_request" && record.method === "select") {
@@ -178,19 +206,7 @@ async function exercise(root: string, scenario: Scenario, signal: AbortSignal) {
         send({ type: "extension_ui_response", id: record.id, value });
       } else if (record.type === "response") {
         assert.equal(record.success, true, line);
-        if (record.id === "ready") {
-          const command = record.data.commands.find((item: { name: string }) => item.name === "accounts");
-          if (scenario === "subagents") assert.equal(command, undefined);
-          else {
-            assert.equal(command?.source, "extension", diagnostics);
-            if (scenario === "installed") assert.equal(command.sourceInfo.origin, "package");
-            assert.equal(
-              command.sourceInfo.path,
-              join(accounts, scenario === "source" ? "src/index.ts" : "dist/index.ts"),
-            );
-          }
-          prompt(script.switchParent || script.accountsOnly ? "/accounts" : "Run");
-        } else if (record.id === "/accounts" || record.id === "new") {
+        if (record.id === "/accounts" || record.id === "new") {
           if (selection === personal) await writeFile(join(agent, "switched"), "");
           prompt(settled ? "Continue" : "Run");
         }
@@ -276,20 +292,15 @@ async function exercise(root: string, scenario: Scenario, signal: AbortSignal) {
         children.map(() => "acct-work"),
       );
     }
-  } finally {
-    signal.removeEventListener("abort", abort);
-    if (pi.exitCode === null && pi.signalCode === null) abort();
-    await closed;
-  }
+  };
 }
 
 for (const scenario of Object.keys(scenarios) as Scenario[]) {
-  test(`Pi RPC: ${scenarios[scenario]}`, async ({ signal }) => {
-    const root = await mkdtemp(join(tmpdir(), "accounts-subagents-"));
-    try {
-      await exercise(root, scenario, signal);
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
+  describe(`Pi RPC: ${scenario}`, () => {
+    let exercise: () => Promise<void>;
+    beforeEach(async (context) => {
+      exercise = await startPi(scenario, context);
+    });
+    test(scenarios[scenario], () => exercise());
   });
 }
