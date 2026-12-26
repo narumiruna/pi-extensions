@@ -2,4 +2,4 @@
 "@narumitw/pi-usage": minor
 ---
 
-Add Antigravity (`agy`) provider support with 5-hour and weekly quota reporting, cache reuse from `<agentDir>/antigravity-bridge/usage-cache.json`, and compact statusline formatting.
+Show Antigravity five-hour and weekly quotas and resets by model pool in `/usage` and the statusline. Query the current `agy` CLI login without reusing earlier reports.

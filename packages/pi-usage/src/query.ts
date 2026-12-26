@@ -423,6 +423,7 @@ export const SUPPORTED_ADAPTERS: readonly UsageProviderAdapter[] = [
   {
     id: "antigravity",
     displayName: "Antigravity",
+    invalidateCacheOnFailure: true,
     semantics: { kind: "consumer-subscription", label: "Antigravity 5h and weekly quota" },
     async query(_auth, signal, timeoutMs, guard) {
       await guard?.();

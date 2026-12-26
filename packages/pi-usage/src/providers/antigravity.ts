@@ -33,7 +33,6 @@ export interface AntigravityUsagePayload {
 
 const FIVE_HOUR_WINDOW_MINUTES = 300;
 const WEEKLY_WINDOW_MINUTES = 10_080;
-const USAGE_CACHE_TTL_MS = 60_000;
 const MAX_OUTPUT_BYTES = 1024 * 1024;
 const WINDOW_RANK: Record<string, number> = { "5h": 0, weekly: 1 };
 
@@ -131,12 +130,15 @@ export function normalizeAntigravityUsagePayload(payload: AntigravityUsagePayloa
   if (!rawGroups) throw new Error("Antigravity /usage payload had no quota groups.");
 
   const buckets: UsageBucket[] = [];
+  const groupIds = new Set<string>();
   for (const rawGroup of rawGroups) {
     const group = asObject(rawGroup);
     if (!group) continue;
     const groupLabel = asString(group.name);
     if (!groupLabel) continue;
-    const groupId = slugify(groupLabel) || "group";
+    const slug = slugify(groupLabel) || "group";
+    const groupId = groupIds.has(slug) ? `${slug}:${groupIds.size}` : slug;
+    groupIds.add(groupId);
     const rawBuckets = Array.isArray(group.buckets) ? group.buckets : [];
     const parsed = rawBuckets
       .map((entry) => parseBucket(entry, groupId, groupLabel))
@@ -161,24 +163,6 @@ export function normalizeAntigravityUsagePayload(payload: AntigravityUsagePayloa
   };
 }
 
-function bridgeUsageCachePath(): string {
-  const agentDir = process.env.PI_CODING_AGENT_DIR || path.join(os.homedir(), ".pi", "agent");
-  return path.join(agentDir, "antigravity-bridge", "usage-cache.json");
-}
-
-function readCachedUsage(now: number): AntigravityUsagePayload | undefined {
-  try {
-    const parsed = JSON.parse(fs.readFileSync(bridgeUsageCachePath(), "utf8")) as unknown;
-    const record = asObject(parsed);
-    if (!record || typeof record.raw !== "string" || typeof record.savedAt !== "number") return undefined;
-    const age = now - record.savedAt;
-    if (age < 0 || age >= USAGE_CACHE_TTL_MS) return undefined;
-    return JSON.parse(record.raw) as AntigravityUsagePayload;
-  } catch {
-    return undefined;
-  }
-}
-
 function resolveAgyBinary(): string {
   if (process.env.AGY_BIN) return process.env.AGY_BIN;
   const candidates = [path.join(os.homedir(), ".local", "bin", "agy"), "/usr/local/bin/agy"];
@@ -186,22 +170,14 @@ function resolveAgyBinary(): string {
     try {
       fs.accessSync(candidate, fs.constants.X_OK);
       return candidate;
-    } catch {
-      /* not installed here */
-    }
+    } catch {}
   }
   return "agy";
 }
 
 export async function fetchAntigravityUsage(signal: AbortSignal, timeoutMs: number): Promise<UsageReport> {
-  const now = Date.now();
-  const cached = readCachedUsage(now);
-  if (cached) {
-    return normalizeAntigravityUsagePayload(cached, now);
-  }
-
   const binary = resolveAgyBinary();
-  const effectiveTimeoutMs = Math.max(1_000, Math.min(timeoutMs, 35_000));
+  const effectiveTimeoutMs = Math.max(1, Math.min(timeoutMs, 35_000));
   const printTimeoutSec = Math.max(1, Math.ceil((effectiveTimeoutMs - 2_000) / 1000));
 
   const raw = await new Promise<string>((resolve, reject) => {
@@ -216,7 +192,9 @@ export async function fetchAntigravityUsage(signal: AbortSignal, timeoutMs: numb
       },
       (error, stdout) => {
         if (error) {
-          reject(new Error(`Failed to run agy /usage: ${error.message}`));
+          if (error.name === "AbortError") reject(error);
+          else if (error.code === "ENOENT") reject(new Error("Antigravity CLI not found. Install agy or set AGY_BIN."));
+          else reject(new Error("Failed to run agy /usage. Check your Antigravity CLI login."));
           return;
         }
         resolve(stdout);
@@ -225,6 +203,11 @@ export async function fetchAntigravityUsage(signal: AbortSignal, timeoutMs: numb
     child.stdin?.end();
   });
 
-  const payload = JSON.parse(raw) as AntigravityUsagePayload;
+  let payload: AntigravityUsagePayload;
+  try {
+    payload = JSON.parse(raw) as AntigravityUsagePayload;
+  } catch {
+    throw new Error("Antigravity CLI returned invalid JSON.");
+  }
   return normalizeAntigravityUsagePayload(payload, Date.now());
 }

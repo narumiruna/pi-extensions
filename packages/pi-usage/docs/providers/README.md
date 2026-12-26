@@ -7,6 +7,7 @@ A subscription allowance, current balance, and rated spend are not interchangeab
 
 | Provider | Reported data |
 | --- | --- |
+| [Antigravity](./antigravity.md) | Five-hour and weekly quotas and resets for the `agy` CLI login, grouped by model pool |
 | [Anthropic (Claude subscription OAuth)](./anthropic.md) | Opt-in extra-usage spend, monthly limit, and remaining allowance |
 | [OpenAI (native ChatGPT OAuth)](./openai.md) | Authentication status by default; optional companion-sourced plan percentages and plan/app resets |
 | [OpenAI Codex (legacy)](./openai-codex.md) | Subscription windows, credits, resets, model buckets, Fast mode, and reset redemption |

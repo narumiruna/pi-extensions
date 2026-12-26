@@ -42,6 +42,7 @@ function formatReport(report: UsageReport, displayState: UsageDisplayState, alia
 
   if (report.source === "openai-chatgpt-companion") formatOpenAICompanionReport(lines, report);
   else if (report.providerId === "anthropic") formatAnthropicReport(lines, report);
+  else if (report.providerId === "antigravity") formatAntigravityReport(lines, report);
   else if (report.providerId === "baseten") formatBasetenReport(lines, report);
   else if (report.providerId === "openai-codex") formatCodexReport(lines, report);
   else if (report.providerId === "deepseek") formatDeepSeekReport(lines, report);
@@ -173,32 +174,38 @@ function formatStatusline(
   return undefined;
 }
 
-function formatAntigravityStatusline(report: UsageReport, countdown: StatusCountdown): string | undefined {
-  const groups = new Map<string, { label: string; buckets: UsageBucket[] }>();
+function formatAntigravityReport(lines: string[], report: UsageReport): void {
+  let previousGroup: string | undefined;
   for (const bucket of report.buckets) {
-    if (bucket.remaining === undefined) continue;
-    const groupKey = bucket.groupId ?? "default";
-    const prefix = bucket.id.replace(/-(?:5h|weekly|daily|monthly)$/u, "");
-    const shortLabel = prefix === "3p" ? "3rd-party" : prefix || groupKey;
-    const entry = groups.get(groupKey) ?? { label: shortLabel, buckets: [] };
-    entry.buckets.push(bucket);
-    groups.set(groupKey, entry);
+    const group = bucket.groupLabel ?? bucket.groupId ?? "Antigravity";
+    if (group !== previousGroup) lines.push(`${safeStatuslineText(group)}:`);
+    previousGroup = group;
+    const label = `${safeStatuslineText(bucket.label)}:`.padEnd(VALUE_COLUMN);
+    const remaining = bucket.remaining === undefined ? "unavailable" : `${bucket.remaining}% left`;
+    const reset = bucket.resetsAt === undefined ? "" : ` (resets ${formatReset(bucket.resetsAt)})`;
+    lines.push(`${label}${remaining}${reset}`);
   }
-  const groupParts: string[] = [];
-  for (const entry of groups.values()) {
-    const windows = entry.buckets
-      .filter((bucket) => bucket.windowMinutes === 300 || bucket.windowMinutes === 10_080)
-      .map((bucket) => {
-        const remaining = `${Math.round(clampPercent(bucket.remaining ?? 0))}%`;
-        const fallback = bucket.windowMinutes === 10_080 ? "weekly" : "5h";
-        const window = formatWindowLabel(bucket.windowMinutes, fallback, true);
-        return formatQuotaWindow(bucket, remaining, window, countdown);
-      });
-    if (windows.length > 0) {
-      groupParts.push(`${entry.label} ${windows.join(" ")}`);
-    }
+}
+
+function formatAntigravityStatusline(report: UsageReport, countdown: StatusCountdown): string | undefined {
+  const groups = new Map<string, { label: string; windows: string[] }>();
+  for (const bucket of report.buckets) {
+    if (bucket.remaining === undefined || (bucket.windowMinutes !== 300 && bucket.windowMinutes !== 10_080)) continue;
+    const remaining = `${Math.round(clampPercent(bucket.remaining))}%`;
+    const window = formatQuotaWindow(bucket, remaining, bucket.windowMinutes === 300 ? "5h" : "wk", countdown);
+    if (!window) continue;
+    const key = bucket.groupId ?? "default";
+    const prefix = bucket.id.replace(/[-:](?:5h|weekly|daily|monthly)$/u, "");
+    const label = prefix === "3p" ? "3rd-party" : prefix || key;
+    const entry = groups.get(key) ?? { label, windows: [] };
+    entry.windows.push(window);
+    groups.set(key, entry);
   }
-  return groupParts.length > 0 ? renderQuotaStatusline("agy", groupParts, countdown.display) : undefined;
+  const parts = Array.from(
+    groups.values(),
+    ({ label, windows }) => `${label} ${windows.join(countdown.display.separator)}`,
+  );
+  return parts.length > 0 ? renderQuotaStatusline("agy", parts, countdown.display) : undefined;
 }
 
 export function formatProviderStates(states: readonly ProviderUsageState[]): string {

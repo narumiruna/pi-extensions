@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatUsageStatusline } from "../src/format.js";
+import { formatProviderStates, formatUsageStatusline } from "../src/format.js";
 import { normalizeAntigravityUsagePayload } from "../src/providers/antigravity.js";
 
 describe("antigravity usage provider", () => {
@@ -76,6 +76,52 @@ describe("antigravity usage provider", () => {
     expect(() => normalizeAntigravityUsagePayload({ status: "SUCCESS", command: { name: "models" } }, 0)).toThrow(
       /not a \/usage/,
     );
+  });
+
+  it("shows the remaining percentage and available resets under each pool in /usage", () => {
+    const report = normalizeAntigravityUsagePayload(samplePayload, 0);
+    const menu = formatProviderStates([
+      {
+        providerId: report.providerId,
+        providerName: report.providerName,
+        displayState: "current",
+        status: "ready",
+        report,
+      },
+    ]);
+    const lines = menu.split("\n").slice(-6);
+    expect(lines).toEqual([
+      "Gemini Models:",
+      expect.stringMatching(/^5h limit: +94% left \(resets \d\d:\d\d/),
+      expect.stringMatching(/^Weekly limit: +96\.9% left \(resets \d\d:\d\d/),
+      "Claude and GPT models:",
+      expect.stringMatching(/^5h limit: +100% left$/),
+      expect.stringMatching(/^Weekly limit: +78% left \(resets \d\d:\d\d/),
+    ]);
+  });
+
+  it("strips the window from a generated ID even when the next bucket has an explicit ID", () => {
+    const group = {
+      name: "Gemini Models",
+      buckets: [
+        { id: "gemini-weekly", window: "weekly", remaining_fraction: 0.7 },
+        { name: "Five Hour Limit", window: "5h", remaining_fraction: 0.12 },
+      ],
+    };
+    const report = normalizeAntigravityUsagePayload({ command: { name: "usage", data: { groups: [group] } } }, 0);
+    expect(formatUsageStatusline(report)).toBe("agy gemini-models 5h:12% · wk:70%");
+    expect(formatUsageStatusline(report, undefined, 0, true, "remaining", { separator: " / " })).toBe(
+      "agy gemini-models 5h:12% / wk:70%",
+    );
+  });
+
+  it("keeps distinct pools separate when their display names produce the same slug", () => {
+    const groups = [
+      { name: "Team A", buckets: [{ id: "gemini-5h", window: "5h", remaining_fraction: 0.5 }] },
+      { name: "Team-A", buckets: [{ id: "3p-5h", window: "5h", remaining_fraction: 0 }] },
+    ];
+    const report = normalizeAntigravityUsagePayload({ command: { name: "usage", data: { groups } } }, 0);
+    expect(formatUsageStatusline(report)).toBe("agy gemini 5h:50% · 3rd-party 5h:0%");
   });
 
   it("formats statusline with gemini and 3rd-party groups", () => {

@@ -64,6 +64,8 @@ type UsageUnavailableV1 = {
 
 `providerId` is a Pi provider ID, not a display name or model ID. For example, `example-provider` and `team:example-provider` show valid ID formats. Use 1 to 128 ASCII characters. The first character must be a letter or digit. The remaining characters can also include `.`, `_`, `~`, `:`, and `-`. If omitted, the service captures the current model's provider when it accepts the request. An explicit ID selects that provider's current configured runtime auth, not a different named account. Each request addresses one provider and its existing selected billing target; there is no all-provider or target-selection operation. The API accepts a [same-origin alias](../providers/README.md#same-origin-alias-providers) only if the current model belongs to that alias provider ID. An exact built-in provider ID always selects its own adapter.
 
+For `antigravity`, the account is the active `agy` CLI login. A refresh runs `agy` rather than resolving a Pi HTTP credential. Pi cannot verify that the CLI login matches a separate model login. See [Antigravity](../providers/antigravity.md).
+
 The service must validate incoming `unknown` payloads before using them. It must ignore malformed payloads and requests for another session. A matching, valid request received before initialization completes returns `not-ready`.
 
 ## Request and response transport

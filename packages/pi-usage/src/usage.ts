@@ -676,7 +676,8 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       }
       checkOwnership();
       setBoundedMap(latestQueries, failureKey, queryId, MAX_ACCOUNT_STATES);
-      const cached = !force ? cache.get(identityProviderId, queryFingerprint) : undefined;
+      const canReuseReport = !force && adapter.id !== "antigravity";
+      const cached = canReuseReport ? cache.get(identityProviderId, queryFingerprint) : undefined;
       checkOwnership();
       if (cached) {
         return {
