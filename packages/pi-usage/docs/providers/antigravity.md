@@ -12,7 +12,7 @@ Use a Pi extension that registers models under the provider ID `antigravity`. In
 
 The provider ID `antigravity` now refers to the CLI login. If you used that ID for a [same-origin alias](./README.md#same-origin-alias-providers), rename the alias in its provider registration, configure its credential under the new ID, and reselect the model. Check the billing target in `/usage`. Pi Usage does not migrate credentials or saved targets.
 
-If the registration and a listed model still match a supported alias origin, `/usage` asks you to rename the alias instead of running `agy`. The usage API returns `auth-unavailable` on refresh. If the provider registration changes, the next menu display or statusline update discards figures from the earlier registration. If an Antigravity model is still active, the statusline checks again in five minutes.
+If the registration and any selected or listed model still match a supported alias origin, `/usage` asks you to rename the alias instead of running `agy`. The usage API returns `auth-unavailable` on refresh. If the provider registration changes, the next menu display or statusline update discards figures from the earlier registration. If an Antigravity model is still active, the statusline checks again in five minutes.
 
 ## Account and refresh behavior
 

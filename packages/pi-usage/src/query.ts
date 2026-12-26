@@ -507,9 +507,13 @@ export function snapshotAliasRegistration(ctx: ExtensionContext, providerId: str
   const readBaseUrl = () => ctx.modelRegistry.getProvider?.(providerId)?.baseUrl;
   const baseUrl = readBaseUrl();
   const origin = providerId === "antigravity" ? httpsOrigin(baseUrl) : undefined;
+  const matches = (model: PiModel | undefined) => model?.provider === providerId && aliasModelOrigin(model) === origin;
   const hasCollision =
     origin && usageAdapters().some((candidate) => allowsAliasOrigin(candidate.id, origin))
-      ? () => candidateModels(ctx, providerId).some((model) => aliasModelOrigin(model) === origin)
+      ? () =>
+          matches(ctx.model) ||
+          ctx.modelRegistry.getAvailable().some(matches) ||
+          ctx.modelRegistry.getAll().some(matches)
       : undefined;
   const conflict = hasCollision?.();
   return { baseUrl, conflict, isCurrent: () => readBaseUrl() === baseUrl && hasCollision?.() === conflict };

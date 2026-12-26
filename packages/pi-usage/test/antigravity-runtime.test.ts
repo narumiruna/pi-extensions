@@ -51,7 +51,7 @@ test.each(["agy", "./agy", undefined])("does not start the CLI through a relativ
   }
 });
 
-test("a pre-existing same-origin alias cannot silently switch to the CLI login", async () => {
+test.each(["registered", "stale"])("a %s selection cannot hide a matching legacy alias", async (selection) => {
   const alias = { ...openRouterModel, provider: "antigravity" };
   const runtime = await usageApiRuntime({ model: alias, mode: "rpc" });
   try {
@@ -59,8 +59,9 @@ test("a pre-existing same-origin alias cannot silently switch to the CLI login",
       getProvider: (id: string) => (id === alias.provider ? { baseUrl: "https://openrouter.ai" } : undefined),
     });
     setCliUsage(0.94);
+    if (selection === "stale") Object.assign(runtime.currentModel, alias, { baseUrl: "https://cli.example.com" });
     expect(await runtime.query({ refresh: true })).toMatchObject({ status: "unavailable", reason: "auth-unavailable" });
-    Object.assign(runtime.currentModel, alias);
+    if (selection === "registered") Object.assign(runtime.currentModel, alias);
     const screens: string[] = [];
     runtime.ctx.ui.select = async (title) => {
       screens.push(title);
