@@ -1,5 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { createTuiHarness } from "@narumitw/pi-tui-kit/testing";
 import { afterEach, expect, test, vi } from "vitest";
 import { usageApiRuntime } from "./fixtures/usage-api-runtime.js";
 
@@ -107,6 +108,65 @@ test.each(["all", "another"])("viewing %s refreshes the current CLI login and it
     expect(execFile).toHaveBeenCalledTimes(2);
   } finally {
     vi.useRealTimers();
+    await runtime.close();
+  }
+});
+
+test.each(["all", "another"])("cancelling a later %s check keeps the new Antigravity result", async (view) => {
+  const runtime = await usageApiRuntime({
+    mode: "tui",
+    model: { id: "gpt", name: "GPT", provider: "openai", baseUrl: "https://api.openai.com/v1" },
+  });
+  const tui = createTuiHarness({ width: 120, rows: 40 });
+  const screens: string[] = [];
+  const pendingAuth = Promise.withResolvers<void>();
+  let cancelled = false;
+  vi.useFakeTimers();
+  try {
+    Object.assign(runtime.currentModel, model);
+    const reset = new Date(Date.now() + 120_000).toISOString();
+    setCliUsage(0.94, reset);
+    const custom: typeof tui.custom = async (factory, options) => {
+      const running = tui.custom(factory, options);
+      await tui.waitForOpen();
+      const frame = tui.render().join("\n");
+      if (frame.includes("Provider usage")) {
+        screens.push(frame);
+        if (screens.length === 1) {
+          if (view === "all") {
+            setCliUsage(0.12, reset);
+          } else {
+            execFile.mockImplementationOnce((_file, _args, _options, callback) => {
+              callback(new Error("login expired"));
+              return {};
+            });
+          }
+          const steps = view === "all" ? 3 : 2;
+          for (let i = 0; i < steps; i++) tui.press("tui.select.down");
+          tui.press("tui.select.confirm");
+        } else tui.press("ctrl+c");
+      } else if (frame.includes("Select a configured provider")) {
+        tui.press("tui.select.confirm");
+      } else if (frame.includes("Revalidating current usage")) {
+        runtime.onAuth(() => pendingAuth.promise);
+      } else if (frame.includes("Revalidating")) {
+        tui.press("ctrl+c");
+        cancelled = true;
+      }
+      return running;
+    };
+    Object.assign(runtime.ctx.ui, { custom });
+    await runtime.mock.commands.get("usage")?.handler("", runtime.ctx);
+    expect(cancelled).toBe(true);
+    expect(screens[0]).toContain("94% left");
+    expect(screens[1]).not.toContain("94% left");
+    expect(screens[1]).toContain(view === "all" ? "12% left" : "Failed to run agy");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(runtime.context.statuses.get("usage")).toContain(view === "all" ? "12% ↻ 1m" : "Failed to run agy");
+  } finally {
+    pendingAuth.resolve();
+    vi.useRealTimers();
+    tui.dispose();
     await runtime.close();
   }
 });

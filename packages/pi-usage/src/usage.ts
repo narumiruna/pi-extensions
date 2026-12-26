@@ -1282,19 +1282,20 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       if (!stableCurrent) return;
       publishStableCurrent(ctx, stableCurrent);
       let current = stableCurrent.outcome;
-      const applyRevalidatedCurrent = (next: StableCurrent) => {
-        stableCurrent = next;
-        current = next.outcome;
-        if (
-          next.model?.provider === "antigravity" &&
-          statusGeneration === menuGeneration &&
-          !controller.signal.aborted &&
-          modelIdentity(ctx.model) === modelIdentity(next.model)
-        ) {
+      let visibleStates: ProviderUsageState[] = [current.state];
+      const revalidateCurrent = async (force = false) => {
+        const next = await queryStableCurrent(ctx, force, controller, "Revalidating current usage…");
+        if (!next || controller.signal.aborted || statusGeneration !== menuGeneration) return undefined;
+        if (next.model?.provider === "antigravity" && modelIdentity(ctx.model) === modelIdentity(next.model)) {
+          stableCurrent = next;
+          current = next.outcome;
+          visibleStates = visibleStates.map((state) =>
+            usageStateIdentity(state) === "antigravity" ? current.state : state,
+          );
           publishStableCurrent(ctx, next);
         }
+        return next;
       };
-      let visibleStates: ProviderUsageState[] = [current.state];
       let fastState = settingsRuntime.get();
       let resetAvailability: CodexResetAvailability | undefined;
       let selectedReset: CodexResetOption | undefined;
@@ -1634,9 +1635,10 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
                 (signal) => queryStableAdapterState(ctx, adapter, "configured", true, signal),
               );
               if (!outcome) return { kind: "stay" };
-              const revalidated = await queryStableCurrent(ctx, false, controller, "Revalidating current usage…");
+              const revalidated = await revalidateCurrent();
               if (!revalidated) return { kind: "stay" };
-              applyRevalidatedCurrent(revalidated);
+              stableCurrent = revalidated;
+              current = revalidated.outcome;
               visibleStates = [
                 usageStateIdentity(outcome.state) === usageStateIdentity(current.state)
                   ? current.state
@@ -1906,7 +1908,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
               );
               if (!outcome) return { kind: "back" };
             }
-            const revalidated = await queryStableCurrent(ctx, false, controller, "Revalidating current usage…");
+            const revalidated = await revalidateCurrent();
             if (!revalidated) return { kind: "back" };
             if (usagePolicy(adapter.id)) {
               outcome = await runMenuOperation(
@@ -1917,7 +1919,8 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
               );
               if (!outcome) return { kind: "back" };
             }
-            applyRevalidatedCurrent(revalidated);
+            stableCurrent = revalidated;
+            current = revalidated.outcome;
             visibleStates = [
               usageStateIdentity(outcome.state) === usageStateIdentity(current.state)
                 ? current.state
@@ -1965,12 +1968,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
                 message: errorMessage(result.reason),
               };
             });
-            const revalidated = await queryStableCurrent(
-              ctx,
-              queryCurrentSeparately,
-              controller,
-              "Revalidating current usage…",
-            );
+            const revalidated = await revalidateCurrent(queryCurrentSeparately);
             if (!revalidated) return { kind: "stay" };
             const gatedAccounts = adapters
               .filter((adapter) => usagePolicy(adapter.id))
@@ -2064,7 +2062,8 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
               latestCurrent ??
               (previous.usagePolicy || !reportStillCurrent(previous) ? changedAccountOutcome(previous) : previous);
             clearStaleAliasStatus(ctx, rejectedAliasIdentity);
-            applyRevalidatedCurrent({ outcome: currentOutcome, model: revalidated.model });
+            stableCurrent = { outcome: currentOutcome, model: revalidated.model };
+            current = stableCurrent.outcome;
             visibleStates = [
               current.state,
               ...queriedStates
