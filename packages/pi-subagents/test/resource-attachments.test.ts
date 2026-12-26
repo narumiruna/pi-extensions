@@ -57,6 +57,7 @@ test("canonicalizes, deduplicates, and merges explicit local attachments", async
   assert.deepEqual(result, {
     skills: [skill],
     extensions: [{ path: extension, tools: ["search_code", "fetch_issue"] }],
+    extensionLoadPaths: [extension],
     effectiveTools: ["read", "grep", "search_code", "fetch_issue"],
     toolSources: {
       search_code: [toolSourceId(extension)],

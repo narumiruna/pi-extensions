@@ -573,29 +573,37 @@ for (const event of ["model_select", "before_agent_start"] as const) {
   });
 }
 
-test("deleting a bound account during activation reports account_not_found, not a storage error", async () => {
-  const adapter = {
-    ...provider,
-    oauth: {
-      ...provider.oauth,
-      toAuth: async () => {
-        await store.updateProvider("openai", (state) => ({ ...state, accounts: { beta: state.accounts.beta } }));
-        return { apiKey: access };
+for (const change of ["delete", "replace"]) {
+  test(`a concurrent store ${change} does not supersede the session's explicit activation`, async () => {
+    const adapter = {
+      ...provider,
+      oauth: {
+        ...provider.oauth,
+        toAuth: async () => {
+          await store.updateProvider("openai", (state) => ({
+            ...state,
+            accounts: {
+              beta: state.accounts.beta,
+              ...(change === "replace" ? { alpha: newAccountBinding(credential) } : {}),
+            },
+          }));
+          return { apiKey: access };
+        },
       },
-    },
-  };
-  const { mock, store, session } = await fixture(adapter);
-  await store.updateProvider("openai", (state) => ({
-    ...state,
-    accounts: { ...state.accounts, alpha: newAccountBinding(credential) },
-  }));
-  const current = await session();
-  await activate(mock, current.manager, "beta");
-  const result = await activate(mock, current.manager, "alpha");
-  assert.equal(result.code, "account_not_found");
-  assert.notEqual(await current.registry.getApiKeyForProvider("openai"), access);
-  safe(result);
-});
+    };
+    const { mock, store, session } = await fixture(adapter);
+    await store.updateProvider("openai", (state) => ({
+      ...state,
+      accounts: { ...state.accounts, alpha: newAccountBinding(credential) },
+    }));
+    const current = await session();
+    await activate(mock, current.manager, "beta");
+    const result = await activate(mock, current.manager, "alpha");
+    assert.equal(result.code, change === "delete" ? "account_not_found" : "activation_failed");
+    assert.notEqual(await current.registry.getApiKeyForProvider("openai"), access);
+    safe(result);
+  });
+}
 
 test("final credential reread failure is typed as store_unavailable and fails closed", async () => {
   const { mock, store, session } = await fixture();

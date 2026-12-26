@@ -44,7 +44,7 @@ Canonical attachment paths are passed to Pi as child-process arguments. Parent-g
 
 ## Pi Accounts companion
 
-Do not attach Pi Accounts yourself. For a verified named account, the parent requires exactly one loaded `/accounts` command. Its source must resolve to `src/index.ts` or `dist/index.ts`. The parent checks canonical paths, the `@narumitw/pi-accounts` package manifest and project trust before loading the adjacent `child-auth.ts`. It never searches the working directory or executes a path from an event reply. A missing or untrusted companion or a duplicate attachment from that package fails admission.
+Do not attach Pi Accounts yourself. For a verified named account, the parent requires exactly one loaded `/accounts` command. Its source must resolve to `src/index.ts` or `dist/index.ts`. The parent checks canonical paths, the `@narumitw/pi-accounts` package manifest and project trust before loading the adjacent `child-auth.ts`. It never searches the working directory or executes a path from an event reply. A missing or untrusted companion or a duplicate attachment from that package fails admission. This check includes canonical extension entrypoints reached through other package manifests and symlinks.
 
 The child keeps `--no-extensions` and loads the authentication entry explicitly, not the full extension, menus or startup defaults. The entry path appears on the command line. The parent removes `PI_ACCOUNT` from this child's environment and sends only `{ version: 1, name, bindingId }` as `selection.account` through the private bootstrap. The bootstrap never contains the account's API key or OAuth tokens. Pi Subagents does not put the binding in CLI arguments, environment variables, prompts or public job metadata.
 

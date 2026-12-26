@@ -66,6 +66,7 @@ export interface ResourceAttachments {
 }
 
 export interface ResolvedResourceAttachments extends ResourceAttachments {
+  extensionLoadPaths: string[];
   effectiveTools: string[];
   toolSources: Record<string, string[]>;
 }
@@ -165,7 +166,8 @@ export async function resolveResourceAttachments(
       toolSources.set(tool, sourceIds);
     }
   }
-  return { skills, extensions, effectiveTools, toolSources: Object.fromEntries(toolSources) };
+  const extensionLoadPaths = [...new Set([...extensionsByPath.keys(), ...firstSourceIdByCanonicalPath.keys()])];
+  return { skills, extensions, extensionLoadPaths, effectiveTools, toolSources: Object.fromEntries(toolSources) };
 }
 
 function optionalArray(value: unknown, field: string, maxItems: number, optional = true): unknown[] {

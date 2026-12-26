@@ -262,13 +262,7 @@ export function registerSubagentTools(
       assertCurrent();
       const { provider, model, modelOverrides } = resolveChildModel(ctx, params);
       const admission = await launch
-        .resolveAccountAdmission(
-          pi,
-          ctx,
-          provider,
-          attachments.extensions.map((extension) => extension.path),
-          admissionSignal,
-        )
+        .resolveAccountAdmission(pi, ctx, provider, attachments.extensionLoadPaths, admissionSignal)
         .catch((error: unknown) => {
           assertCurrent();
           throw error;

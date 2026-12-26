@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { afterEach, test, vi } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
 import { resolveAccountAdmission } from "../src/account-binding.js";
+import { registerSubagentTools } from "../src/tools.js";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -29,7 +31,12 @@ function harness(dir = "dist") {
   const commands = [{ name: "accounts", source: "extension", sourceInfo }];
   const mock = createMockPi();
   Object.assign(mock.pi, { getCommands: () => commands });
-  const { ctx } = createMockContext({ cwd: root, isProjectTrusted: () => sourceInfo.scope !== "project" });
+  const { ctx } = createMockContext({
+    cwd: root,
+    model: { provider: "openai", id: "gpt-4o" },
+    thinkingLevel: "off",
+    isProjectTrusted: () => sourceInfo.scope !== "project",
+  });
   const controller = new AbortController();
   const respond = (reply: unknown) =>
     mock.rawPi.events.on("accounts:child-binding:v1", (data) => {
@@ -38,7 +45,39 @@ function harness(dir = "dist") {
     });
   const admit = (attachments: string[] = []) =>
     resolveAccountAdmission(mock.pi, ctx, "openai", attachments, controller.signal);
-  return { commands, sourceInfo, controller, respond, admit, entry, manifest, root };
+  return { mock, ctx, commands, sourceInfo, controller, respond, admit, entry, manifest, root };
+}
+
+for (const external of ["manifest", "alias"]) {
+  test(`rejects an account extension hidden behind an external ${external} before launch`, async () => {
+    const f = harness();
+    f.respond(bound);
+    const wrapper = join(f.root, "wrapper");
+    mkdirSync(wrapper);
+    if (external === "manifest")
+      writeFileSync(join(wrapper, "package.json"), JSON.stringify({ pi: { extensions: ["../owner/dist/index.ts"] } }));
+    else symlinkSync(f.sourceInfo.path, join(wrapper, "index.ts"));
+    const runChild = vi.fn(async () => ({ state: "completed" as const, limitations: [], truncated: false }));
+    const session = registerSubagentTools(f.mock.pi, { runChild });
+    try {
+      await session.startSession();
+      const spawn = (f.mock.tools as unknown as ToolDefinition[]).find((tool) => tool.name === "subagent_spawn");
+      assert.ok(spawn);
+      await assert.rejects(
+        spawn.execute(
+          "spawn",
+          { task: "test", extensions: [{ path: wrapper, tools: [] }] },
+          undefined,
+          undefined,
+          f.ctx,
+        ),
+        /account binding could not be verified/u,
+      );
+      assert.equal(runChild.mock.calls.length, 0);
+    } finally {
+      await session.shutdown();
+    }
+  });
 }
 
 for (const dir of ["src", "dist"]) {

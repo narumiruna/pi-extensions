@@ -123,7 +123,7 @@ export class RuntimeAuthCoordinator {
         selectedAccount ?? "unknown",
         new Error("The verified account is no longer available."),
         undefined,
-        credential ? "activation_superseded" : "account_not_found",
+        credential ? "activation_failed" : "account_not_found",
       );
     }
     if (selectedAccount === null) {
@@ -180,7 +180,7 @@ export class RuntimeAuthCoordinator {
           active,
           new Error("The verified account is no longer available."),
           expected,
-          current ? "activation_superseded" : "account_not_found",
+          current ? "activation_failed" : "account_not_found",
         );
       }
       if (isDeepStrictEqual(current, expected)) return;
