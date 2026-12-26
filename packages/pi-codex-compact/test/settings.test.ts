@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, test } from "vitest";
 import {
+  allowsNativeRecovery,
   createCodexCompactSettingsRuntime,
   DEFAULT_CODEX_COMPACT_SETTINGS,
   loadCodexCompactSettings,
@@ -176,6 +177,30 @@ test("aborted settings operations do not publish", async () => {
   controller.abort();
   await assert.rejects(runtime.update({ enabled: false }, controller.signal), /aborted/i);
   assert.equal((await loadCodexCompactSettings(path)).kind, "missing");
+});
+
+test("native recovery requires a valid, explicit and effective Summarize policy", async () => {
+  const path = await tempSettingsPath();
+  const runtime = createCodexCompactSettingsRuntime(path);
+  assert.equal(allowsNativeRecovery(await runtime.reload()), false);
+  assert.equal(allowsNativeRecovery(await runtime.update({ maxRetries: 0 })), false);
+
+  const allowed = await runtime.update({ checkpointRecovery: "summarize" });
+  assert.equal(allowsNativeRecovery(allowed), true);
+  assert.equal(allowsNativeRecovery({ ...allowed, kind: "invalid" }), false);
+  const inherited = Object.create({ checkpointRecovery: "summarize" });
+  assert.equal(allowsNativeRecovery({ ...allowed, document: inherited }), false);
+  const cancelled = { ...allowed.settings, checkpointRecovery: "cancel" as const };
+  assert.equal(allowsNativeRecovery({ ...allowed, settings: cancelled }), false);
+  assert.equal(allowsNativeRecovery(await runtime.update({ enabled: false })), false);
+  assert.equal(allowsNativeRecovery(await runtime.update({ enabled: true, checkpointRecovery: "cancel" })), false);
+
+  for (const contents of ["{}", '{"checkpointRecovery":"summarize","maxRetries":3}']) {
+    await writeFile(path, contents);
+    const state = await runtime.reload();
+    assert.equal(state.settings.checkpointRecovery, "summarize");
+    assert.equal(allowsNativeRecovery(state), false);
+  }
 });
 
 test("checkpoint recovery defaults, validation, queued persistence and failed writes", async () => {

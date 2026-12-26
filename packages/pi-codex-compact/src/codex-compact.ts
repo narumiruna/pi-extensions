@@ -39,10 +39,12 @@ import {
   resolveCompactionAuth,
 } from "./compaction-request.js";
 import { resolveCompactionRoute } from "./model-api.js";
+import { NativeHandoff, type NativeHandoffOwner, stopNativeCacheWarm } from "./native-handoff.js";
 import { hasCheckpointMarker, rewriteCheckpointMarker } from "./protocol.js";
 import { RejectedRoutes, rejectionRouteKey } from "./rejection-state.js";
 import { isJsonObject } from "./remote-types.js";
 import {
+  allowsNativeRecovery,
   type CodexCompactSettings,
   type CodexCompactSettingsRuntime,
   type CodexCompactSettingsState,
@@ -146,10 +148,10 @@ async function compactRemotely(
   const deadline = new AbortController();
   const signal = AbortSignal.any([ownership, deadline.signal]);
   let timer: ReturnType<typeof setTimeout> | undefined;
-  if (signal.aborted || route.kind === "native" || !model) background?.cancel();
-  if (signal.aborted) return { cancel: true };
-  if (route.kind === "native" || !model)
-    return settings.enabled && hasActiveCheckpointClaim(ctx.sessionManager.getBranch()) ? { cancel: true } : undefined;
+  if (signal.aborted || route.kind === "native" || !model) {
+    background?.cancel();
+    return { cancel: true };
+  }
   const attempt: Attempt = {};
   const sessionId = ctx.sessionManager.getSessionId();
   const checkpoint = latestCheckpoint(event.branchEntries);
@@ -365,16 +367,29 @@ export function createCodexCompactExtension(
         entryId?: string;
       };
     };
-    type Owner = CodexRequestState & {
-      controller: AbortController;
-      rejected: RejectedRoutes;
-      sessionId: string;
-      pendingPrompt?: WeakRef<BeforeAgentStartEvent["systemPromptOptions"]>;
-      operation?: AbortController;
-      background?: AsyncCompaction;
-      run?: ContinuationRun;
+    type Owner = CodexRequestState &
+      NativeHandoffOwner & {
+        rejected: RejectedRoutes;
+        sessionId: string;
+        pendingPrompt?: WeakRef<BeforeAgentStartEvent["systemPromptOptions"]>;
+        operation?: AbortController;
+        background?: AsyncCompaction;
+        native?: NativeHandoff;
+        turnModel?: Model<Api>;
+        run?: ContinuationRun;
+      };
+    const handoff = (owner: Owner) => {
+      owner.native ??= new NativeHandoff(pi, settingsRuntime, owner, options.fetch);
+      return owner.native;
+    };
+    const cancelHandoff = (owner: Owner) => {
+      owner.native?.cancel();
+      owner.native = undefined;
     };
     const clearRun = (owner: Owner) => {
+      cancelHandoff(owner);
+      owner.nativeLossOffered = false;
+      owner.turnModel = undefined;
       owner.run = undefined;
       owner.pendingPrompt = undefined;
       owner.forcePrompt = undefined;
@@ -396,6 +411,7 @@ export function createCodexCompactExtension(
 
     const cancelOperation = (ctx: ExtensionContext) => {
       const owner = owners.get(ctx.sessionManager);
+      if (owner) cancelHandoff(owner);
       const operation = owner?.operation;
       if (!owner || !operation) return;
       operation.abort();
@@ -439,6 +455,7 @@ export function createCodexCompactExtension(
         await showCodexCompactMenu(settingsRuntime, ctx, {
           signal: controller.signal,
           onSettingsChanged: () => {
+            cancelHandoff(owner);
             owner.background?.cancel();
             if (!owner.controller.signal.aborted) syncTurnEnd();
           },
@@ -524,6 +541,10 @@ export function createCodexCompactExtension(
       owner.pendingPrompt = undefined;
     });
 
+    pi.on("turn_start", (_event, ctx) => {
+      ownerFor(ctx).turnModel = ctx.model;
+    });
+
     pi.on("provider_stream_event", (event, ctx) => {
       if (event.provider !== "openai-codex" || event.api !== "openai-codex-responses") return;
       const data = event.data;
@@ -541,13 +562,27 @@ export function createCodexCompactExtension(
         event.reason === "threshold" && owner.projectedHead?.layout ? owner.projectedHead : undefined;
       owner.projectedHead = undefined;
       if (run) run.pending = undefined;
-      cancelOperation(ctx);
-      const operation = new AbortController();
-      owner.operation = operation;
       const settings = settingsRuntime.get().settings;
       const model = ctx.model;
       const route = resolveCompactionRoute(model, settings);
-      const key = model && route.kind === "remote" ? rejectionRouteKey(model, route) : undefined;
+      if (route.kind === "native") {
+        owner.background?.cancel();
+        if (owner.operation) cancelOperation(ctx);
+        if (owner.controller.signal.aborted || event.signal.aborted) return { cancel: true };
+        if (
+          !settings.enabled ||
+          !(hasActiveCheckpointClaim(event.branchEntries) || hasActiveCheckpointClaim(ctx.sessionManager.getBranch()))
+        )
+          return;
+        if (owner.turnModel && owner.turnModel !== model) return { cancel: true };
+        return handoff(owner)
+          .compact(ctx, event)
+          .catch(() => ({ cancel: true }));
+      }
+      cancelOperation(ctx);
+      const operation = new AbortController();
+      owner.operation = operation;
+      const key = model && rejectionRouteKey(model, route);
       const isCurrent = () => {
         if (owners.get(ctx.sessionManager) !== owner || owner.operation !== operation || operation.signal.aborted)
           return false;
@@ -601,6 +636,7 @@ export function createCodexCompactExtension(
 
     pi.on("session_compact", (event, ctx) => {
       const owner = owners.get(ctx.sessionManager);
+      if (owner) cancelHandoff(owner);
       owner?.background?.cancel();
       const run = owner?.run;
       const pending = run?.pending;
@@ -678,6 +714,17 @@ export function createCodexCompactExtension(
       if (owner) clearRun(owner);
     });
 
+    pi.on("cache_warming_decision", (_event, ctx) => {
+      const state = settingsRuntime.get();
+      if (resolveCompactionRoute(ctx.model, state.settings).kind !== "native") return;
+      try {
+        if (stopNativeCacheWarm(ctx, owners.get(ctx.sessionManager), allowsNativeRecovery(state)))
+          return { action: "stop" };
+      } catch {
+        return { action: "stop" };
+      }
+    });
+
     pi.on("context_with_system", async (event, ctx) => {
       const settings = settingsRuntime.get().settings;
       const state = owners.get(ctx.sessionManager);
@@ -702,15 +749,16 @@ export function createCodexCompactExtension(
         }
       }
       if (!settings.enabled) return undefined;
+      const route = resolveCompactionRoute(ctx.model, settings);
+      if (route.kind === "native") {
+        if (state?.turnModel && state.turnModel !== ctx.model) return;
+        if (hasActiveCheckpointClaim(ctx.sessionManager.getBranch()))
+          return handoff(ownerFor(ctx)).context(ctx, event.messages);
+        return;
+      }
       const checkpoint = activeCheckpoint(ctx);
       if (!checkpoint) return undefined;
-      const route = resolveCompactionRoute(ctx.model, settings);
-      if (
-        route.kind !== "remote" ||
-        route.api !== checkpoint.details.api ||
-        route.profile !== checkpoint.details.profile
-      )
-        return undefined;
+      if (route.api !== checkpoint.details.api || route.profile !== checkpoint.details.profile) return undefined;
       const messages = projectSessionCheckpointContext(event.messages, ctx.sessionManager.getBranch(), checkpoint);
       if (!messages) return undefined;
       if (isCheckpointCompatible(checkpoint.details, ctx.model, settings)) return { messages };
@@ -850,8 +898,14 @@ export function createCodexCompactExtension(
       if (providerWarnings.has(key)) return;
       providerWarnings.add(key);
       if (ctx.hasUI) {
+        const native = resolveCompactionRoute(event.model, settings).kind === "native";
+        const guidance = allowsNativeRecovery(settingsRuntime.get())
+          ? "On a verified native model, the next request or compaction uses a plaintext summary. Recovery may call the issuer and store the summary in the session."
+          : "Only recent messages are available. To compact, explicitly select Summarize in /codex-compact, switch back to the issuer, or use /tree before the checkpoint.";
         ctx.ui.notify(
-          "The active Responses checkpoint cannot replay directly on this provider/API. For a compatible API/profile, the next request transfers it through its issuing provider as a plaintext summary; otherwise only the fallback marker and recent messages remain available.",
+          native
+            ? guidance
+            : "The active Responses checkpoint cannot replay directly on this provider/API. For a compatible API/profile, the next request transfers it through its issuing provider as a plaintext summary; otherwise only the fallback marker and recent messages remain available.",
           "warning",
         );
       }

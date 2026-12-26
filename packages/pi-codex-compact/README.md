@@ -10,6 +10,7 @@ Pi still controls when compaction takes effect.
 - Use remote compaction with Pi's automatic compaction or built-in `/compact`.
 - Opt in to [async compaction](#async-compaction) to prepare a Remote V2 checkpoint while work continues.
 - Continue work from a checkpoint on a compatible Responses backend.
+- Carry a recovered summary into Pi's first native compaction after a model switch.
 - Choose between a lossy summary and preserving history when remote compaction fails after a checkpoint.
 
 ## 📦 Install
@@ -61,11 +62,11 @@ For example, select Remote V2 explicitly on a compatible backend:
 }
 ```
 
-Run `/reload` after manual edits or repairs. See the [settings reference](./docs/settings.md) for protocol selection and custom APIs. This extension does not read Codex's `~/.codex/config.toml`.
+Run `/reload` after manual edits or repairs. See the [settings reference](./docs/settings.md) for protocols, custom APIs and recovery. This extension does not read Codex's `~/.codex/config.toml`.
 
 ## ✅ Requirements and compatibility
 
-You need compatible Pi peer APIs, working provider credentials, and a backend that supports both the selected compaction protocol and opaque checkpoint replay.
+For remote compaction, you need compatible Pi peer APIs, working provider credentials, and a backend that supports both the selected compaction protocol and opaque checkpoint replay.
 The model must use a built-in Responses API or a custom API explicitly mapped through `apiProfiles`.
 The provider adapter must support [Pi's Responses request options](./docs/architecture.md#responses-adapter-contract).
 
@@ -130,16 +131,22 @@ Re-login or upgrading Pi is not a guaranteed remedy. See OpenAI's [inference](ht
 
 ### Checkpoint recovery
 
-Pi's native summary generator sees the fallback marker and visible messages, not the encrypted history. Even a successful native summary can discard older context.
+**Switching to a Pi-native model?** Keep **Remote compaction** on. In `/codex-compact` → **Settings** → **Checkpoint recovery**, choose **Summarize**. With **Default (Responses only)** or **Cancel**, the new model sees only a marker and recent messages. Compaction stops to preserve the checkpoint.
 
-Before the first checkpoint, remote failure can fall back to Pi-native compaction. After a checkpoint, choose a recovery policy:
+With [explicit permission](./docs/settings.md#checkpoint-recovery), the first request or compaction on a verified model tries to recover the summary automatically. Selecting a model alone makes no request. Recovery can cost extra, stores **plaintext** in the session and can send it to another provider. The summary can omit facts.
 
-- **Checkpoint recovery → Summarize** requests a plaintext summary through the compatible provider. This is lossy, even if validation succeeds. If the recovery request fails, Pi-native compaction can take over and **lose older context stored only in the checkpoint**. Both requests can consume quota.
-- **Checkpoint recovery → Cancel** preserves history without a recovery request or native fallback. A context-limit turn can remain blocked until compaction succeeds.
+Pi puts the recovered text unchanged before its first native summary. If the two summaries do not fit, compaction stops. Only a confirmed issuer outage (HTTP 503) during compaction can prompt in the TUI:
 
-If checkpoint projection cannot be verified, another recovery attempt cannot repair it. Keep a backup, use `/tree` to branch before the opaque checkpoint, decline optional branch summarization, and compact the saved transcript on that branch. For nested checkpoints, branch before the earliest required one or restore the original transcript from backup. The abandoned branch is unchanged; missing opaque-only history cannot be decoded locally.
+1. **Cancel and keep the checkpoint** (default).
+2. **Compact visible messages only** for this attempt. If Pi saves this summary, **omitted history will not return automatically**.
 
-Hosted checkpoint-to-text recovery after remote failure remains unverified. Adapter tests establish safe request/publication behavior, not hosted recall.
+RPC, JSON and print modes can recover but never prompt or accept this loss. If native compaction stops, switch back to the issuing provider or retry after fixing the problem. See [native handoff limits](./docs/architecture.md#native-handoff).
+
+**On a Responses route**, failure before the first checkpoint can fall back to Pi. After a checkpoint, both **Default (Responses only)** and **Summarize** allow a summary request through the compatible provider. If same-provider recovery fails, Pi can still compact visible messages and **lose older context**. Both requests can consume quota. **Cancel** prevents a new recovery request or native fallback and can leave a context-limit turn blocked.
+
+**If verification fails or Pi already saved a visible-only summary**, use `/tree` to branch before the earliest required checkpoint. Decline optional branch summarization and compact the saved transcript on that branch. The abandoned branch stays unchanged. If the transcript is missing, restore a backup. The extension cannot decode opaque history locally.
+
+Hosted recovery after remote failure or a switch to Pi native remains unverified. Adapter tests check requests and publication, not hosted recall.
 
 ## 🔒 Security and privacy
 

@@ -4,7 +4,7 @@ import { type Api, createAssistantMessageEventStream, type Model, type Provider 
 import { compact, type SessionBeforeCompactEvent } from "@earendil-works/pi-coding-agent";
 import { test, vi } from "vitest";
 import { checkpointMarker, fingerprintMessage } from "../src/checkpoint.js";
-import { recoverCheckpoint, summaryPrefix } from "../src/checkpoint-recovery.js";
+import { CheckpointUnavailableError, recoverCheckpoint, summaryPrefix } from "../src/checkpoint-recovery.js";
 import type { RemoteCompactionRequest } from "../src/remote-types.js";
 
 const usage = {
@@ -153,6 +153,27 @@ for (const api of ["openai-responses", "azure-openai-responses", "openai-codex-r
     assert.equal(payload?.tool_choice, "none");
     assert.equal(payload?.store, false);
     assert.equal(JSON.stringify(payload).split("opaque-only-assistant-fact").length - 1, 1);
+  });
+}
+
+for (const first of [503, 500]) {
+  test(`only all-503 attempts count as an outage after a transport retry (first HTTP ${first})`, async () => {
+    const input = await request();
+    input.maxRetries = 1;
+    let calls = 0;
+    input.fetch = async () =>
+      Response.json(
+        { error: { message: "Unavailable" } },
+        {
+          status: ++calls === 1 ? first : 503,
+          headers: { "retry-after-ms": "1" },
+        },
+      );
+    await assert.rejects(recoverCheckpoint(input, event), (error) => {
+      assert.equal(error instanceof CheckpointUnavailableError, first === 503);
+      return true;
+    });
+    assert.equal(calls, 2);
   });
 }
 

@@ -72,6 +72,16 @@ export interface CodexCompactSettingsRuntime {
   flush(): Promise<void>;
 }
 
+export function savedCheckpointRecovery(state: Readonly<CodexCompactSettingsState>) {
+  const { document, settings } = state;
+  if (state.kind !== "loaded" || !document || !Object.hasOwn(document, "checkpointRecovery")) return undefined;
+  return document.checkpointRecovery === settings.checkpointRecovery ? settings.checkpointRecovery : undefined;
+}
+
+export function allowsNativeRecovery(state: Readonly<CodexCompactSettingsState>): boolean {
+  return state.settings.enabled && savedCheckpointRecovery(state) === "summarize";
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
