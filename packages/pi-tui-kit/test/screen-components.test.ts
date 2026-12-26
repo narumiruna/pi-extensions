@@ -1441,6 +1441,35 @@ for (const interrupt of ["filter", "invalidate", "zero width", "wheel", "height"
   });
 }
 
+for (const origin of ["list", "detail"] as const) {
+  test(`browse consumes a ${origin} press across keyboard view changes before a standalone click`, () => {
+    const { component } = componentHarness(
+      { kind: "browse", title: "Browse", items: [{ id: "a", label: "Alpha", details: ["Detail body"] }] },
+      { plainTheme: true, keybindings: inputFriendlyKeybindings },
+    );
+    const list = plainRender(component, 80);
+    const row = list.findIndex((line) => line.includes("› Alpha"));
+    assert.ok(row >= 0);
+    if (origin === "list") dispatchMouse(component, list, { type: "press", row });
+    component.handleInput("\r");
+    const detail = plainRender(component, 80);
+    assert.match(detail.join("\n"), /Detail body/u);
+    if (origin === "detail") {
+      dispatchMouse(component, detail, { type: "press", row });
+      component.handleInput("\u001b");
+    }
+    const current = plainRender(component, 80);
+    dispatchMouse(component, current, { type: "release", row });
+    dispatchMouse(component, current, { type: "click", row });
+    if (origin === "list") component.handleInput("\u001b");
+    const restored = plainRender(component, 80);
+    assert.deepEqual(restored, list);
+    dispatchMouse(component, restored, { type: "click", row });
+    assert.match(plainRender(component, 80).join("\n"), /Detail body/u);
+    component.dispose?.();
+  });
+}
+
 test("mouse wheels list selection and rejected settings clicks restore committed state", async () => {
   const actions = componentHarness(actionScreen, { plainTheme: true, selectedItemId: "run" });
   let frame = plainRender(actions.component, 80);

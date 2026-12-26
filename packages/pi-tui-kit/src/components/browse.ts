@@ -377,8 +377,7 @@ export function createBrowseComponent<ScreenId extends string, ActionId extends 
     },
     handleMouse(event) {
       if (disposed) return undefined;
-      if (view === "detail") return handleDetailMouse(event);
-      return listMouse.handleMouse(event, {
+      const listResult = listMouse.handleMouse(event, {
         selectedIndex,
         itemCount: filteredItems.length,
         onSelect: (index) => setSelectedIndex(index, false, true),
@@ -388,6 +387,7 @@ export function createBrowseComponent<ScreenId extends string, ActionId extends 
           return { handled: true, render: true };
         },
       });
+      return listResult ?? (view === "detail" ? handleDetailMouse(event) : undefined);
     },
     waitForPending: () => copy.waitForPending(),
     dispose() {
