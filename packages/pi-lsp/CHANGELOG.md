@@ -1,5 +1,11 @@
 # @narumitw/pi-lsp
 
+## 0.49.15
+
+### Patch Changes
+
+- [#2404](https://github.com/narumiruna/pi-extensions/pull/2404) [`1787bd7`](https://github.com/narumiruna/pi-extensions/commit/1787bd7d874cc6e450d18da00f104a05fe7d04a1) Thanks [@narumiruna](https://github.com/narumiruna)! - Include recent server warnings, errors, and stderr in initialization and diagnostics timeouts. Limit the amount of server output shown and remove terminal control sequences.
+
 ## 0.49.14
 
 ### Patch Changes
