@@ -20,6 +20,18 @@ compaction. Both paths need the same recovery decision.
 
 ## Decision
 
+```mermaid
+flowchart TD
+    Start["Compaction needed"] --> Compatible{"Is the checkpoint compatible?"}
+    Compatible -->|Yes| Existing["Keep existing behavior"]
+    Compatible -->|No| Policy{"checkpointRecovery"}
+    Policy -->|cancel| Cancel["Cancel and keep the checkpoint"]
+    Policy -->|summarize| Recover["Try to recover the prior summary"]
+    Recover -->|Recovered and both summaries fit| Carry["Prepend the recovered text to Pi's native summary"]
+    Recover -->|Temporary outage and lossy fallback allowed| Fallback["Warn the user, then let Pi compact only visible messages"]
+    Recover -->|Otherwise| Cancel
+```
+
 ### A4: Recover on demand
 
 Resolve the checkpoint when either `context_with_system` or
