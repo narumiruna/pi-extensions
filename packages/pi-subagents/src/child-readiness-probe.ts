@@ -86,19 +86,27 @@ export function createChildReadinessProbe(
         const tools = toolState();
         const { account, provider, model } = readiness.selection;
         const verifyAccount = async () => {
+          let confirmed = ctx.modelRegistry.getRegisteredProviderConfig(provider);
           const response = await requestAccount(pi, "accounts:child-activate:v1", {
             session: ctx.sessionManager,
             provider,
             model,
             binding: account,
             signal,
+            confirm() {
+              confirmed = ctx.modelRegistry.getRegisteredProviderConfig(provider);
+            },
           });
           if (response?.reply !== true) {
             throw new ReadinessError("Subagent child account binding could not be verified.");
           }
           signal.throwIfAborted();
+          if (ctx.modelRegistry.getRegisteredProviderConfig(provider) !== confirmed) {
+            throw new ReadinessError("Subagent child provider changed after account verification.");
+          }
+          return confirmed;
         };
-        if (account) await verifyAccount();
+        const initialConfig = account ? await verifyAccount() : undefined;
         const initialModel = ctx.model;
         const initialDefinition = JSON.stringify(initialModel);
         const pair = { provider: readiness.selection.provider, id: readiness.selection.model };
@@ -108,7 +116,7 @@ export function createChildReadinessProbe(
         const cwd = ctx.cwd;
         const trusted = ctx.isProjectTrusted();
         const nativeProvider = registry.getRegisteredNativeProvider(pair.provider);
-        const providerConfig = registry.getRegisteredProviderConfig(pair.provider);
+        let providerConfig = account ? initialConfig : registry.getRegisteredProviderConfig(pair.provider);
         const assertContext = () => {
           signal.throwIfAborted();
           const currentTools = toolState();
@@ -184,9 +192,12 @@ export function createChildReadinessProbe(
         assertSelected();
         pi.setThinkingLevel(readiness.selection.thinkingLevel);
         assertSelected();
+        if (account) {
+          providerConfig = await verifyAccount();
+          assertSelected();
+        }
         const availableAfterSelection = await registry.getAvailableOfType("chat", pair.provider, { signal });
         if (settled) return;
-        if (account) await verifyAccount();
         const selectedTools = assertSelected();
         if (!availableAfterSelection.some((entry) => entry.provider === pair.provider && entry.id === pair.id)) {
           throw new ReadinessError(

@@ -27,7 +27,7 @@ type ParentRequest = {
 
 - `unmanaged`: Pi Accounts does not manage this provider. Apply normal provider and credential checks.
 - `builtin`: the session uses Pi authentication. Apply the same checks; this is not proof of a valid remote login.
-- `bound`: the session owner verified the named credential, effective authentication and provider configuration. It matched that credential against the stored record under lock, assigning an ID if the legacy record had none. If another process refreshed OAuth under the same verified ID, the owner synchronizes that provider against the pinned ID and retries the snapshot once.
+- `bound`: the session owner verified the named credential, effective authentication and provider configuration. It matched that credential against the stored record under lock, assigning an ID if the legacy record had none. If another process refreshed OAuth under the same verified ID, the owner synchronizes that provider against the pinned ID and retries the snapshot once. Concurrent admissions for the same session and provider wait in order, so they do not replace each other’s refresh. Each request can cancel its own wait.
 - `blocked`: do not admit the job. A saved name or selection notification cannot establish ownership.
 
 Without an offer **and** without a loaded `/accounts` command, Pi Subagents uses its ordinary standalone behavior. Otherwise it requires one offer and waits up to 30 seconds. Reject missing, duplicate, malformed, cancelled, stale or failed results. For `builtin` and `bound`, require `current() === true` immediately before admission. This checks the owner and selection, not the future validity of the credential.
@@ -44,10 +44,11 @@ type ChildRequest = {
   binding: Binding;
   signal: AbortSignal;
   offer(pending: Promise<boolean>): void;
+  confirm?(): void;
 };
 ```
 
-The parent resolves `child-auth.ts` only beside the loaded `/accounts` entry (`src/index.ts` or `dist/index.ts`) after checking the package manifest, canonical paths and project trust. This companion reads the same local store and verifies only that binding. It does not load the account menu, apply startup defaults, persist a selection or publish OAuth credential offers. For providers such as Radius, the companion authenticates and refreshes the account-specific catalog before requiring the exact model. The child's provisional startup model need not appear in this catalog. The probe requires exactly one offer resolving to `true` both before and after exact model selection. Otherwise the child receives no task.
+The parent resolves `child-auth.ts` only beside the loaded `/accounts` entry (`src/index.ts` or `dist/index.ts`) after checking the package manifest, canonical paths and project trust. This companion reads the same local store and verifies only that binding. It does not load the account menu, apply startup defaults, persist a selection or publish OAuth credential offers. For providers such as Radius, the companion authenticates and refreshes the account-specific catalog before requiring the exact model. The child's provisional startup model need not appear in this catalog. The probe requires exactly one offer resolving to `true` both before and after exact model selection. The companion calls `confirm()` after checking ownership to let the probe capture any refreshed provider registration. The probe rechecks the exact model, provider registration and availability before sending the task. Otherwise the child receives no task.
 
 For every selected chat request, including retries, the companion checks ownership, the model and the actual key and headers at Pi's public provider `streamSimple` boundary. It revalidates the stored binding and sends only the freshly verified authentication. A missing or changed ID, a conflicting provider or unverifiable authentication stops dispatch. The child never assigns a missing ID or falls back to another login.
 

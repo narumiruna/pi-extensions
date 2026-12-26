@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { lazyStream, type ProviderHeaders } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext, ProviderConfig } from "@earendil-works/pi-coding-agent";
 import { AccountStore, getOwnCredential, isBindingId, parseAccountName } from "./account-store.js";
+import { verifyResolvedModelApiKeyAuth } from "./model-auth-verification.js";
 import { createBuiltinProviderAdapters } from "./oauth.js";
 import { RUNTIME_HEADER_AUTH_SELECTOR, RuntimeAuthCoordinator } from "./runtime-auth.js";
 
@@ -14,6 +15,7 @@ type Request = {
   binding: { version: 1; name: string; bindingId: string };
   signal: AbortSignal;
   offer(result: Promise<boolean>): void;
+  confirm?(): void;
 };
 
 type Auth = { apiKey: string; headers: ProviderHeaders };
@@ -74,11 +76,13 @@ function install(pi: ExtensionAPI, ctx: ExtensionContext, request: Request) {
   const lifetime = new AbortController();
   let verified: Auth | undefined;
   let identity: string | undefined;
+  let guardConfig: ProviderConfig | undefined;
   let ownedConfig: ProviderConfig | undefined;
   const owns = () =>
     !lifetime.signal.aborted &&
     ctx.sessionManager.getSessionId() === sessionId &&
     ctx.modelRegistry === registry &&
+    coordinator.ownsProviderConfig(ctx, guardConfig) &&
     registry.getRegisteredProviderConfig(provider) === ownedConfig &&
     (api ? ownedConfig?.streamSimple === guard : !registry.getRegisteredProviderIds().includes(provider));
   const matches = (live: ExtensionContext) =>
@@ -110,7 +114,9 @@ function install(pi: ExtensionAPI, ctx: ExtensionContext, request: Request) {
       registerGuard();
     }
     if (selected.api !== api) throw new Error(failure);
-    const auth = await registry.getApiKeyAndHeaders(selected);
+    const resolved = await registry.getApiKeyAndHeaders(selected);
+    if (!resolved.ok) throw new Error(failure);
+    const auth = { ...resolved, headers: { ...resolved.headers } };
     const current = await store.readProviderAsync(coordinator.provider.id, signal);
     const credential = coordinator.verifiedCredential(ctx, name);
     signal.throwIfAborted();
@@ -118,7 +124,6 @@ function install(pi: ExtensionAPI, ctx: ExtensionContext, request: Request) {
       !owns() ||
       getOwnCredential(current.accounts, name)?.bindingId !== bindingId ||
       credential?.bindingId !== bindingId ||
-      !auth.ok ||
       !auth.apiKey ||
       registry.getProviderAuthStatus(provider).source !== "runtime"
     )
@@ -132,8 +137,8 @@ function install(pi: ExtensionAPI, ctx: ExtensionContext, request: Request) {
         authorization[0]?.[1] !== `Bearer ${secret}`
       )
         throw new Error(failure);
-    } else if (auth.apiKey !== secret) throw new Error(failure);
-    verified = { apiKey: auth.apiKey, headers: { ...auth.headers } };
+    } else verifyResolvedModelApiKeyAuth(coordinator.provider, selected.api, secret, auth);
+    verified = { apiKey: auth.apiKey, headers: auth.headers };
     return verified;
   }
 
@@ -168,7 +173,8 @@ function install(pi: ExtensionAPI, ctx: ExtensionContext, request: Request) {
 
   function registerGuard() {
     registry.registerProvider(provider, { api, streamSimple: guard });
-    ownedConfig = registry.getRegisteredProviderConfig(provider);
+    guardConfig = registry.getRegisteredProviderConfig(provider);
+    ownedConfig = guardConfig;
   }
   if (api) registerGuard();
   return {
@@ -185,6 +191,8 @@ function install(pi: ExtensionAPI, ctx: ExtensionContext, request: Request) {
         )
           return false;
         await synchronize(AbortSignal.any([lifetime.signal, next.signal]));
+        if (!owns() || next.signal.aborted) return false;
+        next.confirm?.();
         return true;
       } catch {
         lifetime.abort();
@@ -192,10 +200,12 @@ function install(pi: ExtensionAPI, ctx: ExtensionContext, request: Request) {
       }
     },
     async dispose() {
+      const removeGuard = coordinator.ownsProviderConfig(ctx, guardConfig);
       lifetime.abort();
       coordinator.invalidate(ctx);
       await coordinator.clear(ctx);
-      if (registry.getRegisteredProviderConfig(provider)?.streamSimple === guard) registry.unregisterProvider(provider);
+      if (removeGuard && registry.getRegisteredProviderConfig(provider)?.streamSimple === guard)
+        registry.unregisterProvider(provider);
     },
   };
 }

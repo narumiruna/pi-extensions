@@ -343,8 +343,8 @@ export class RuntimeAuthCoordinator {
     return structuredClone(active.credential);
   }
 
-  ownsProviderConfig(ctx: ExtensionContext): boolean {
-    return this.overlay.ownsProviderConfig(ctx);
+  ownsProviderConfig(ctx: ExtensionContext, base?: RuntimeProviderConfig): boolean {
+    return this.overlay.ownsProviderConfig(ctx, base);
   }
 
   offerCredential(data: unknown): void {
@@ -575,11 +575,12 @@ export class RuntimeProviderOverlay {
     return generation === this.generation;
   }
 
-  ownsProviderConfig(ctx: ExtensionContext): boolean {
+  ownsProviderConfig(ctx: ExtensionContext, base?: RuntimeProviderConfig): boolean {
     const registry = ctx.modelRegistry;
     const current = getRegisteredProviderConfig(ctx, this.provider.id);
-    if (registry.getRegisteredNativeProvider?.(this.provider.id) || this.previous !== undefined) return false;
-    if (this.owned) return this.matchesRegistration(current);
+    if (registry.getRegisteredNativeProvider?.(this.provider.id)) return false;
+    if (this.owned) return this.previous === base && this.matchesRegistration(current);
+    if (base) return current === base;
     if (current !== undefined) return false;
     if (registry.getRegisteredProviderIds) return !registry.getRegisteredProviderIds().includes(this.provider.id);
     return typeof registry.getRegisteredProviderConfig === "function" || "registeredProviders" in registry;

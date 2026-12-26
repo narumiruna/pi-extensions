@@ -147,6 +147,21 @@ for (const change of [
   });
 }
 
+test("a conflicting Authorization on the final resolution never reaches the transport", async () => {
+  const f = await fixture();
+  assert.equal(await f.ready(), true);
+  const original = f.registry.getApiKeyAndHeaders.bind(f.registry);
+  let selectedResolutions = 0;
+  vi.spyOn(f.registry, "getApiKeyAndHeaders").mockImplementation(async (target) => {
+    const auth = await original(target);
+    if (target.id !== model || ++selectedResolutions === 1) return auth;
+    return { ...auth, headers: { Authorization: "Bearer test-foreign" } };
+  });
+  await f.request();
+  assert.equal(selectedResolutions, 2);
+  assert.deepEqual(f.sent, []);
+});
+
 test("a child with a missing ID never backfills, even if storage and environment select another account", async () => {
   const f = await fixture();
   await f.save({ type: "api_key", key });

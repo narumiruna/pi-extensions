@@ -288,6 +288,23 @@ for (const change of ["overwrite", "delete", "invalid", "exception"] as const) {
   });
 }
 
+test("parallel admissions reverify a rotation once and retain the same binding", async () => {
+  const { start, store, query, registry } = await fixture();
+  await start();
+  const { binding } = bound(await query(), "work");
+  await store.updateProvider("openai", (state) => ({
+    ...state,
+    accounts: { ...state.accounts, work: { ...oauth, bindingId: binding.bindingId, access: "renewed-token" } },
+  }));
+  const replies = await Promise.all([query(), query(), query()]);
+  assert.deepEqual(
+    replies.map((reply) => reply.status),
+    ["bound", "bound", "bound"],
+  );
+  for (const reply of replies) assert.deepEqual(bound(reply, "work").binding, binding);
+  assert.equal(await registry.getApiKeyForProvider("openai"), "renewed-token");
+});
+
 test("missing and conflicting live auth block without overwriting the key or backfilling", async () => {
   const { start, query, registry, runtime, store } = await fixture();
   await start();
