@@ -175,24 +175,30 @@ test("cancellation during preparation removes the draft without launching the ed
   assert.equal(launch.mock.calls.length, 0);
 });
 
-test.skipIf(process.platform === "win32")("late success after cancellation cannot replace a new edit", async () => {
-  const command = editor(`if (draft === "old") {
-    process.on("SIGTERM", () => setTimeout(() => {
-      fs.writeFileSync(file, "late");
-      fs.writeFileSync(join(__dirname, "returned"), file);
-      process.exit(0);
-    }, 25));
-    setTimeout(() => process.exit(1), 3000);
-    fs.writeFileSync(join(__dirname, "ready"), file);
-  } else fs.writeFileSync(file, JSON.stringify({ draft, file }));`);
+test("late success after cancellation cannot replace a new edit", async () => {
+  const child = new ChildProcess();
+  const started = Promise.withResolvers<string>();
+  vi.spyOn(childProcess, "spawn").mockImplementationOnce((_, args) => {
+    started.resolve(args[0]);
+    return child;
+  });
+  const kill = vi.spyOn(child, "kill").mockReturnValue(true);
   const owner = new AbortController();
-  const cancelled = assert.rejects(editInExternalEditor("old", command, owner.signal), { name: "AbortError" });
-  await vi.waitFor(() => assert.ok(existsSync(join(root, "ready"))));
+  const cancelled = assert.rejects(editInExternalEditor("old", "synthetic", owner.signal), { name: "AbortError" });
+  const oldFile = await started.promise;
+  assert.equal(readFileSync(oldFile, "utf8"), "old");
+
+  const command = editor("fs.writeFileSync(file, JSON.stringify({ draft, file }));");
   owner.abort();
-  const [, result] = await Promise.all([cancelled, editInExternalEditor("new", command, new AbortController().signal)]);
+  const next = editInExternalEditor("new", command, new AbortController().signal);
+  writeFileSync(oldFile, "late");
+  child.emit("close", 0, null);
+
+  const [, result] = await Promise.all([cancelled, next]);
+  assert.deepEqual(kill.mock.calls, [["SIGTERM"]]);
   const current = JSON.parse(result);
   assert.equal(current.draft, "new");
-  assert.notEqual(current.file, readFileSync(join(root, "returned"), "utf8"));
+  assert.notEqual(current.file, oldFile);
 });
 
 test("cancellation terminates a running editor even when it ignores SIGTERM", async () => {

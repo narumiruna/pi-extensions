@@ -49,7 +49,7 @@ sequenceDiagram
         Extension->>Extension: Load and validate selected local or recent images
     end
     Extension->>Extension: Load artifact code and recheck ownership
-    Extension->>Files: Preflight path; create parent directories if needed
+    Extension->>Files: Preflight path#59; create parent directories if needed
     Extension->>Pi: getProviderAuth("openai-codex")
     Pi-->>Extension: Resolved OAuth authentication
     Extension->>Extension: Recheck session and authentication compatibility
@@ -64,7 +64,7 @@ sequenceDiagram
         Extension->>Files: Write original image bytes
         Extension-->>Caller: Image, absolute path, and metadata
     else Request failure or invalid image
-        Extension-->>Caller: Report error; no automatic retry
+        Extension-->>Caller: Report error#59; no automatic retry
     end
 ```
 
