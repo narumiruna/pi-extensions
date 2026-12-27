@@ -117,6 +117,7 @@ export function assistantUsageEntry(usage: Record<string, unknown>) {
 export function assertPromptHasGoalId(prompt: string, goalId: string) {
   assert.match(prompt, new RegExp(`<goal_id>\\s*${escapeRegExp(goalId)}\\s*</goal_id>`));
   assert.match(prompt, /pass this exact goal_id/);
+  assert.match(prompt, /goal_complete.*evidence.*what you completed.*how you checked it/i);
   assert.match(prompt, /stale-turn guard/);
 }
 

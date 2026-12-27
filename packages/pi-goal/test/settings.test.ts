@@ -72,28 +72,78 @@ test("normalizeGoalSettings applies defaults and ignores retired tool visibility
   }
 });
 
-test("completionSummary defaults on for older documents and trims optional template paths", () => {
-  assert.deepEqual(DEFAULT_GOAL_SETTINGS.completionSummary, { enabled: true });
-  assert.deepEqual(normalizeGoalSettings({ retryUsageLimits: true })?.completionSummary, { enabled: true });
-  for (const completionSummary of [{}, { template: "" }, { template: " \t\n" }]) {
-    assert.deepEqual(normalizeGoalSettings({ completionSummary }), DEFAULT_GOAL_SETTINGS);
+test("finalReport defaults on for older documents and trims optional template paths", () => {
+  assert.deepEqual(DEFAULT_GOAL_SETTINGS.finalReport, { enabled: true });
+  assert.deepEqual(normalizeGoalSettings({ retryUsageLimits: true })?.finalReport, { enabled: true });
+  for (const finalReport of [{}, { template: "" }, { template: " \t\n" }]) {
+    assert.deepEqual(normalizeGoalSettings({ finalReport }), DEFAULT_GOAL_SETTINGS);
   }
   for (const template of ["~/report.md", "/tmp/report.md", "templates/my report.md"]) {
-    assert.deepEqual(normalizeGoalSettings({ completionSummary: { template: ` ${template} ` } })?.completionSummary, {
+    assert.deepEqual(normalizeGoalSettings({ finalReport: { template: ` ${template} ` } })?.finalReport, {
       enabled: true,
       template,
     });
   }
-  assert.deepEqual(normalizeGoalSettings({ completionSummary: { enabled: false, template: " " } })?.completionSummary, {
+  assert.deepEqual(normalizeGoalSettings({ finalReport: { enabled: false, template: " " } })?.finalReport, {
     enabled: false,
   });
 });
 
-test("invalid completionSummary settings block loads and saves without overwriting the file", async (t) => {
-  const directory = await mkdtemp(join(tmpdir(), "pi-goal-settings-summary-"));
+test("legacy report preferences migrate only on a successful explicit save", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "pi-goal-legacy-report-"));
   t.onTestFinished(() => rm(directory, { recursive: true, force: true }));
   const settingsPath = join(directory, "pi-goal.json");
-  for (const completionSummary of [
+  const report = { enabled: false, template: "./my report.md" };
+  const document = JSON.stringify({ completionSummary: { ...report, future: 1 }, unrelated: true });
+  writeFileSync(settingsPath, document);
+  const loaded = readGoalSettings(settingsPath);
+  assert.equal(loaded.kind, "loaded");
+  assert.deepEqual(loaded.settings.finalReport, report);
+  assert.equal(readFileSync(settingsPath, "utf8"), document);
+
+  assert.throws(
+    () =>
+      saveGoalSettings(loaded.settings, settingsPath, {
+        renameSync() {
+          throw new Error("rename failed");
+        },
+      }),
+    /rename failed/,
+  );
+  assert.equal(readFileSync(settingsPath, "utf8"), document);
+  saveGoalSettings(loaded.settings, settingsPath);
+  const saved = JSON.parse(readFileSync(settingsPath, "utf8"));
+  assert.equal(Object.hasOwn(saved, "completionSummary"), false);
+  assert.deepEqual(saved.finalReport, { ...report, future: 1 });
+  assert.equal(saved.unrelated, true);
+  assert.deepEqual(readGoalSettings(settingsPath), loaded);
+});
+
+test("finalReport takes precedence as a whole, including invalid values and template resets", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "pi-goal-report-precedence-"));
+  t.onTestFinished(() => rm(directory, { recursive: true, force: true }));
+  const settingsPath = join(directory, "pi-goal.json");
+  const completionSummary = { enabled: false, template: "old.md", future: 1 };
+  const finalReport = { enabled: true, future: 2 };
+  assert.equal(normalizeGoalSettings({ completionSummary: null }), undefined);
+  assert.equal(normalizeGoalSettings({ completionSummary, finalReport: null }), undefined);
+  assert.deepEqual(normalizeGoalSettings({ completionSummary: null, finalReport }), DEFAULT_GOAL_SETTINGS);
+  assert.deepEqual(normalizeGoalSettings({ completionSummary, finalReport: {} }), DEFAULT_GOAL_SETTINGS);
+  writeFileSync(settingsPath, JSON.stringify({ completionSummary, finalReport }));
+  const loaded = readGoalSettings(settingsPath);
+  assert.equal(loaded.kind, "loaded");
+  assert.deepEqual(loaded.settings.finalReport, { enabled: true });
+  saveGoalSettings(loaded.settings, settingsPath);
+  const saved = JSON.parse(readFileSync(settingsPath, "utf8"));
+  assert.equal(Object.hasOwn(saved, "completionSummary"), false);
+  assert.deepEqual(saved.finalReport, finalReport);
+});
+
+test("invalid finalReport settings block loads and saves without overwriting the file", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "pi-goal-settings-report-"));
+  t.onTestFinished(() => rm(directory, { recursive: true, force: true }));
+  const settingsPath = join(directory, "pi-goal.json");
+  for (const finalReport of [
     null,
     true,
     [],
@@ -105,7 +155,7 @@ test("invalid completionSummary settings block loads and saves without overwriti
     { template: [] },
     { template: {} },
   ]) {
-    const document = JSON.stringify({ completionSummary });
+    const document = JSON.stringify({ finalReport });
     writeFileSync(settingsPath, document);
     assert.equal(readGoalSettings(settingsPath).kind, "invalid");
     assert.throws(() => saveGoalSettings(DEFAULT_GOAL_SETTINGS, settingsPath), /invalid settings/i);
@@ -213,7 +263,7 @@ test("saveGoalSettings atomically preserves unknown top-level and nested fields"
       toolVisibility: "after-first-goal",
       experimental: { goals: true, futureQueue: "keep" },
       rpc: { enabled: true, futureRpc: "keep" },
-      completionSummary: { futureSummary: { keep: true } },
+      finalReport: { futureReport: { keep: true } },
       retryUsageLimits: false,
       continuationLimits: { automaticTurns: 25, noProgressTurns: 3, futureLimit: 9 },
     }),
@@ -222,7 +272,7 @@ test("saveGoalSettings atomically preserves unknown top-level and nested fields"
   saveGoalSettings(
     {
       rpc: { enabled: false },
-      completionSummary: { enabled: false, template: "  report.md  " },
+      finalReport: { enabled: false, template: "  report.md  " },
       retryUsageLimits: true,
       defaultWaitDelayMs: 600_000,
       continuationLimits: { automaticTurns: 40, noProgressTurns: null },
@@ -235,20 +285,20 @@ test("saveGoalSettings atomically preserves unknown top-level and nested fields"
     toolVisibility: "after-first-goal",
     experimental: { goals: true, futureQueue: "keep" },
     rpc: { enabled: false, futureRpc: "keep" },
-    completionSummary: { enabled: false, template: "report.md", futureSummary: { keep: true } },
+    finalReport: { enabled: false, template: "report.md", futureReport: { keep: true } },
     retryUsageLimits: true,
     defaultWaitDelayMs: 600_000,
     continuationLimits: { automaticTurns: 40, noProgressTurns: null, futureLimit: 9 },
   });
   const loaded = readGoalSettings(settingsPath);
   assert.equal(loaded.kind, "loaded");
-  assert.deepEqual(loaded.settings.completionSummary, { enabled: false, template: "report.md" });
-  const reset = { ...loaded.settings, completionSummary: { enabled: false } };
+  assert.deepEqual(loaded.settings.finalReport, { enabled: false, template: "report.md" });
+  const reset = { ...loaded.settings, finalReport: { enabled: false } };
   saveGoalSettings(reset, settingsPath);
   assert.deepEqual(readGoalSettings(settingsPath), { kind: "loaded", settings: reset });
-  assert.deepEqual(JSON.parse(readFileSync(settingsPath, "utf8")).completionSummary, {
+  assert.deepEqual(JSON.parse(readFileSync(settingsPath, "utf8")).finalReport, {
     enabled: false,
-    futureSummary: { keep: true },
+    futureReport: { keep: true },
   });
   assert.deepEqual(readdirSync(directory), ["pi-goal.json"]);
 });

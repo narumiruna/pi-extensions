@@ -2,7 +2,6 @@ import { createHash, randomUUID } from "node:crypto";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { EditorHandoff } from "@narumitw/pi-tui-kit";
 import { checkpointGoalActiveTime, formatDuration, formatTokenCount, updateGoalUsage } from "./accounting.js";
-import { CompletionSummary } from "./completion-summary.js";
 import {
   findFinalAssistantMessage,
   formatError,
@@ -12,6 +11,7 @@ import {
   safeGoalMenuText,
   truncateNotification,
 } from "./errors.js";
+import { FinalReport } from "./final-report.js";
 import {
   createGoalContextContract,
   createInactiveGoalContextContract,
@@ -219,7 +219,7 @@ export class GoalRuntime {
   private goalStateSink?: (snapshot: GoalStateSnapshot) => void;
   private settingsStatePublications?: GoalStateSnapshot[];
   private settingsCommitEffects?: Array<() => void>;
-  readonly completionSummary = new CompletionSummary();
+  readonly finalReport = new FinalReport();
   readonly usageLimitRecovery: UsageLimitRecovery;
   completionStatusTimer?: NodeJS.Timeout;
   private continuationDispatchTimer?: NodeJS.Timeout;
@@ -880,8 +880,8 @@ export class GoalRuntime {
     this.budgetWrapUp = undefined;
   }
 
-  setCompletionSummary(goalId: string, summary: string) {
-    this.terminalDetails = { goalId, summary };
+  setCompletionEvidence(goalId: string, evidence: string) {
+    this.terminalDetails = { goalId, summary: evidence };
   }
 
   setTerminalReason(goalId: string, reason: string) {
@@ -1227,7 +1227,7 @@ export class GoalRuntime {
     if (this.activeGoal?.id !== goalId || !this.ownsWorkflow(this.activeGoal)) return false;
     const pending = this.rememberPendingGoalPrompt(goalId, prompt, resetSafetyEpoch);
     const delivery =
-      this.completionSummary.cancelPending() || (this.interruptedContinuation && ctx.isIdle?.() === false)
+      this.finalReport.cancelPending() || (this.interruptedContinuation && ctx.isIdle?.() === false)
         ? "steer"
         : "followUp";
     const sent = await sendPrompt(this.pi, ctx, pending.prompt, delivery, canNotify);
@@ -1660,8 +1660,8 @@ export function stoppedStatusLabel(status: GoalStatus) {
   return status;
 }
 
-export function isContradictoryCompletionSummary(summary: string) {
-  return CONTRADICTORY_COMPLETION_PATTERNS.some((pattern) => pattern.test(summary));
+export function isContradictoryCompletionEvidence(evidence: string) {
+  return CONTRADICTORY_COMPLETION_PATTERNS.some((pattern) => pattern.test(evidence));
 }
 
 export function goalIdRejectionReason(goal: ActiveGoal, requestedGoalId: string) {

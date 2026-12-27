@@ -25,11 +25,11 @@ type Fixture = Pick<Awaited<ReturnType<typeof startGoalForTest>>, "mock" | "ctx"
 
 function complete(
   { mock, ctx }: Fixture,
-  summary = "Verified all outputs.",
+  evidence = "Verified all outputs.",
   signal?: AbortSignal,
   id = requireLastGoal(mock).id,
 ) {
-  return requireGoalTool(mock, "goal_complete").execute("done", { goal_id: id, summary }, signal, undefined, ctx);
+  return requireGoalTool(mock, "goal_complete").execute("done", { goal_id: id, evidence }, signal, undefined, ctx);
 }
 
 function offer({ mock }: Fixture, hook: VerificationHook) {
@@ -57,9 +57,11 @@ test("only an eligible completion emits a fresh event; no provider keeps the syn
   f.mock.eventBus.on(channel, (data) => events.push(data));
   const id = requireLastGoal(f.mock).id;
   f.mock.events.get("tool_call")?.[0]?.({ toolName: "read", toolCallId: "read" }, f.ctx);
+  await complete(f, "");
   await complete(f, "   ");
   await complete(f, "Tests still fail.");
   await complete(f, "x".repeat(16_001));
+  await complete(f, `${"x".repeat(16_000)} `);
   await complete(f, "Verified.", undefined, "old");
   await complete(f, "Verified.", AbortSignal.abort());
   assert.equal(events.length, 0);
@@ -86,17 +88,17 @@ test("discovery ends before verification; the hook gets all evidence and a fresh
     event.provide(hook);
   });
   f.mock.eventBus.on(channel, () => order.push("dispatch"));
-  const summary = "s".repeat(16_000);
-  const first = await complete(f, summary);
+  const evidence = "s".repeat(16_000);
+  const first = await complete(f, evidence);
   assert.equal(first.terminate, undefined);
   assert.equal(first.content?.[0]?.text, rejection.message);
   assert.equal(lastGoalStatus(f.mock), "active");
   assert.equal(findPersistedGoal(f.mock, "complete"), undefined);
   const request = hook.mock.calls[0]?.[0];
   assert.ok(request);
-  assert.deepEqual(Object.keys(request).sort(), ["objective", "renew", "signal", "summary"]);
+  assert.deepEqual(Object.keys(request).sort(), ["evidence", "objective", "renew", "signal"]);
   assert.equal(request.objective, "finish");
-  assert.equal(request.summary, summary);
+  assert.equal(request.evidence, evidence);
   assert.equal(request.renew(), false);
   events[0]?.provide(hook);
   assert.equal((await complete(f)).terminate, true);
@@ -105,19 +107,19 @@ test("discovery ends before verification; the hook gets all evidence and a fresh
   assert.equal(lastGoalStatus(f.mock), null);
 });
 
-test.each(["mixed", "emoji"])("summary limits count Unicode code points (%s)", async (kind) => {
+test.each(["mixed", "emoji"])("evidence limits count Unicode code points (%s)", async (kind) => {
   const f = await startGoalForTest();
-  const summary = kind === "mixed" ? `${"s".repeat(15_999)}🎯` : "🎯".repeat(16_000);
+  const evidence = kind === "mixed" ? `${"s".repeat(15_999)}🎯` : "🎯".repeat(16_000);
   const hook = vi.fn(async (_request: VerificationRequest) => approval);
   offer(f, hook);
-  const invalid = await complete(f, `${summary}x`);
-  assert.match(invalid.content?.[0]?.text ?? "", /summary is too long/);
-  assert.equal(invalid.details?.summary, summary);
+  const invalid = await complete(f, `${evidence}x`);
+  assert.match(invalid.content?.[0]?.text ?? "", /evidence is too long/);
+  assert.equal(invalid.details?.summary, evidence);
   assert.equal(hook.mock.calls.length, 0);
-  const valid = await complete(f, summary);
+  const valid = await complete(f, evidence);
   assert.equal(valid.terminate, true);
-  assert.equal(hook.mock.calls[0]?.[0].summary, summary);
-  assert.equal(valid.details?.summary, summary);
+  assert.equal(hook.mock.calls[0]?.[0].evidence, evidence);
+  assert.equal(valid.details?.summary, evidence);
   const text = valid.content?.[0]?.text ?? "";
   assert.match(text, /^Goal complete:/);
   assert.ok(Buffer.byteLength(text) <= 51_200);

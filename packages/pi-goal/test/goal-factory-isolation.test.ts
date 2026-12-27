@@ -74,7 +74,7 @@ test("child session initialization does not erase or reroute the parent goal", a
 
   const result = await rootCompletion.execute(
     "root-completion",
-    { goal_id: rootGoal.id, summary: "Verified parent completion." },
+    { goal_id: rootGoal.id, evidence: "Verified parent completion." },
     new AbortController().signal,
     () => undefined,
     rootContext.ctx,
@@ -151,7 +151,7 @@ test("independent goal instances keep completion local", async () => {
 
   const result = await requireGoalTool(root, "goal_complete").execute(
     "root-completion",
-    { goal_id: rootGoal.id, summary: "Root work verified." },
+    { goal_id: rootGoal.id, evidence: "Root work verified." },
     new AbortController().signal,
     () => undefined,
     rootContext.ctx,
@@ -438,7 +438,7 @@ test("completion status timer survives later child startup", async () => {
   const rootGoal = requireLastGoal(root);
   await requireGoalTool(root, "goal_complete").execute(
     "root-completion",
-    { goal_id: rootGoal.id, summary: "Root work verified." },
+    { goal_id: rootGoal.id, evidence: "Root work verified." },
     new AbortController().signal,
     () => undefined,
     rootContext.ctx,
@@ -479,7 +479,7 @@ test("child shutdown does not clear the parent goal", async () => {
 
   const result = await requireGoalTool(root, "goal_complete").execute(
     "root-completion-after-child-shutdown",
-    { goal_id: rootGoal.id, summary: "Root work verified after child shutdown." },
+    { goal_id: rootGoal.id, evidence: "Root work verified after child shutdown." },
     new AbortController().signal,
     () => undefined,
     rootContext.ctx,

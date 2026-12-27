@@ -11,7 +11,7 @@ import {
   formatDuration,
   formatStatus,
   formatTokenCount,
-  isContradictoryCompletionSummary,
+  isContradictoryCompletionEvidence,
   parseCommand,
   parseTokenBudget,
 } from "../src/goal.js";
@@ -210,7 +210,7 @@ test("goal completion settles the active clock before clearing state", async () 
 
   await requireGoalTool(completed.mock, "goal_complete").execute(
     "timed-completion",
-    { goal_id: goalId, summary: "Completed with verified evidence." },
+    { goal_id: goalId, evidence: "Completed with verified evidence." },
     new AbortController().signal,
     () => undefined,
     completed.ctx,
@@ -504,7 +504,7 @@ test("automatic continuation keeps adversarial objective text escaped", async ()
   assert.match(continuationPrompt, /<!-- pi-goal-continuation:[^\s>]+ -->/);
 });
 
-test("goal_complete requires current goal_id before validating summary", async () => {
+test("goal_complete requires current goal_id before validating evidence", async () => {
   const { mock, ctx } = await startGoalForTest();
   const tool = requireGoalTool(mock, "goal_complete");
   const currentGoal = requireLastGoal(mock);
@@ -512,7 +512,7 @@ test("goal_complete requires current goal_id before validating summary", async (
   try {
     const missingId = await tool.execute(
       "call-missing-id",
-      { summary: "Implemented and verified with npm test." },
+      { evidence: "Implemented and verified with npm test." },
       new AbortController().signal,
       () => undefined,
       ctx,
@@ -524,7 +524,7 @@ test("goal_complete requires current goal_id before validating summary", async (
 
     const staleId = await tool.execute(
       "call-stale-id",
-      { goal_id: "stale-goal", summary: "Not complete: tests still fail." },
+      { goal_id: "stale-goal", evidence: "Not complete: tests still fail." },
       new AbortController().signal,
       () => undefined,
       ctx,
@@ -532,7 +532,7 @@ test("goal_complete requires current goal_id before validating summary", async (
 
     assert.equal(staleId.terminate, undefined);
     assert.match(staleId.content?.[0]?.text ?? "", /goal_id/i);
-    assert.doesNotMatch(staleId.content?.[0]?.text ?? "", /summary/i);
+    assert.doesNotMatch(staleId.content?.[0]?.text ?? "", /evidence/i);
     assert.doesNotMatch(staleId.content?.[0]?.text ?? "", new RegExp(escapeRegExp(currentGoal.id)));
     assert.equal(requireLastGoal(mock).id, currentGoal.id);
     assert.equal(lastGoalStatus(mock), "active");
@@ -545,19 +545,19 @@ const completionNoticeHead = `Verified ${"✓".repeat(148)}`;
 
 test.each([
   {
-    name: "short summary",
-    summary: "Fixed the test and verified it passes.",
+    name: "short evidence",
+    evidence: "Fixed the test and verified it passes.",
     preview: "Fixed the test and verified it passes.",
   },
   {
-    name: "long summary with terminal controls",
-    summary: `${completionNoticeHead} plus additional evidence.`,
+    name: "long evidence with terminal controls",
+    evidence: `${completionNoticeHead} plus additional evidence.`,
     preview: `${completionNoticeHead}...`,
     controls: "\u001b]52;c;clipboard\u0007",
   },
-])("goal_complete notifies with the accepted $name", async ({ summary, preview, controls = "" }) => {
+])("goal_complete notifies with the accepted $name", async ({ evidence, preview, controls = "" }) => {
   const objective = "Fix the failing test";
-  const suppliedSummary = `${controls}${summary}`;
+  const suppliedEvidence = `${controls}${evidence}`;
   const { mock, ctx, notifications } = await startGoalForTest({}, objective);
   const tool = requireGoalTool(mock, "goal_complete");
   const goalId = requireLastGoal(mock).id;
@@ -565,33 +565,33 @@ test.each([
   try {
     const result = await tool.execute(
       "completion-notification",
-      { goal_id: goalId, summary: suppliedSummary },
+      { goal_id: goalId, evidence: suppliedEvidence },
       new AbortController().signal,
       () => undefined,
       ctx,
     );
 
     assert.equal(result.terminate, true);
-    assert.equal(result.content?.[0]?.text, `Goal complete: ${summary}`);
-    assert.deepEqual(result.details, { goal: objective, goal_id: goalId, summary: suppliedSummary });
+    assert.equal(result.content?.[0]?.text, `Goal complete: ${evidence}`);
+    assert.deepEqual(result.details, { goal: objective, goal_id: goalId, summary: suppliedEvidence });
     assert.deepEqual(notifications.at(-1), { message: `Goal complete: ${preview}`, level: "info" });
   } finally {
     mock.events.get("session_shutdown")?.[0]?.({}, ctx);
   }
 });
 
-test("goal_complete renders successful summaries as sanitized Markdown", async () => {
+test("goal_complete renders accepted evidence as sanitized Markdown", async () => {
   initTheme("dark", false);
   const { mock, ctx } = await startGoalForTest();
   const tool = requireGoalTool(mock, "goal_complete");
   const goalId = requireLastGoal(mock).id;
-  const summary =
+  const evidence =
     "# Verification\n\n- `npm test` passed\n\n```ts\nconst done = true;\n```\n\n\u001b]52;c;clipboard\u0007";
 
   try {
     const accepted = await tool.execute(
       "render-completion",
-      { goal_id: goalId, summary },
+      { goal_id: goalId, evidence },
       new AbortController().signal,
       () => undefined,
       ctx,
@@ -615,19 +615,19 @@ test("goal_complete renders successful summaries as sanitized Markdown", async (
 });
 
 test.each([4_001, 16_000])(
-  "goal_complete accepts %i characters of evidence without truncating the summary",
+  "goal_complete accepts %i characters of evidence without truncating the output summary",
   async (length) => {
     const { mock, ctx } = await startGoalForTest();
-    const summary = "s".repeat(length);
+    const evidence = "s".repeat(length);
     const result = await requireGoalTool(mock, "goal_complete").execute(
-      "long-summary",
-      { goal_id: requireLastGoal(mock).id, summary },
+      "long-evidence",
+      { goal_id: requireLastGoal(mock).id, evidence },
       undefined,
       undefined,
       ctx,
     );
     assert.equal(result.terminate, true);
-    assert.equal(result.details?.summary, summary);
+    assert.equal(result.details?.summary, evidence);
     assert.equal(lastGoalStatus(mock), null);
   },
 );
@@ -641,7 +641,7 @@ test("terminal tools reject post-schema oversized fields and bound every echoed 
   const longId = "g".repeat(129);
   const stale = await completionTool.execute(
     "oversized-completion-id",
-    { goal_id: longId, summary: "Verified." },
+    { goal_id: longId, evidence: "Verified." },
     new AbortController().signal,
     () => undefined,
     oversized.ctx,
@@ -650,16 +650,16 @@ test("terminal tools reject post-schema oversized fields and bound every echoed 
   assert.ok((stale.details?.goal_id?.length ?? 0) <= 128);
   assert.equal(lastGoalStatus(oversized.mock), "active");
 
-  const longSummary = "s".repeat(16_001);
-  const rejectedSummary = await completionTool.execute(
-    "oversized-completion-summary",
-    { goal_id: goalId, summary: longSummary },
+  const longEvidence = "s".repeat(16_001);
+  const rejectedEvidence = await completionTool.execute(
+    "oversized-completion-evidence",
+    { goal_id: goalId, evidence: longEvidence },
     new AbortController().signal,
     () => undefined,
     oversized.ctx,
   );
-  assert.match(rejectedSummary.content?.[0]?.text ?? "", /summary is too long/i);
-  assert.equal(rejectedSummary.details?.summary?.length, 16_000);
+  assert.match(rejectedEvidence.content?.[0]?.text ?? "", /evidence is too long/i);
+  assert.equal(rejectedEvidence.details?.summary?.length, 16_000);
   assert.equal(lastGoalStatus(oversized.mock), "active");
 
   const rejectedBlocker = await blockerTool.execute(
@@ -680,32 +680,32 @@ test("terminal tools reject post-schema oversized fields and bound every echoed 
   assert.ok((rejectedBlocker.details?.evidence?.length ?? 0) <= 4_000);
   assert.equal(lastGoalStatus(oversized.mock), "active");
 
-  const summary = `Verified \u001b]52;c;clipboard\u0007\n${"e\n".repeat(1_978)}e`;
-  assert.ok(summary.length <= 4_000);
+  const evidence = `Verified \u001b]52;c;clipboard\u0007\n${"e\n".repeat(1_978)}e`;
+  assert.ok(evidence.length <= 4_000);
   const accepted = await completionTool.execute(
     "bounded-completion",
-    { goal_id: goalId, summary },
+    { goal_id: goalId, evidence },
     new AbortController().signal,
     () => undefined,
     oversized.ctx,
   );
   const output = accepted.content?.[0]?.text ?? "";
   assert.equal(accepted.terminate, true);
-  assert.equal(accepted.details?.summary, summary);
+  assert.equal(accepted.details?.summary, evidence);
   assertNoTerminalControls(output);
   assert.doesNotMatch(output, /clipboard/u);
   assert.ok(Buffer.byteLength(output, "utf8") <= 51_200);
   assert.ok(output.split("\n").length <= 2_000);
 });
 
-test("goal_complete rejects contradictory summaries and accepts verified completion", async () => {
-  assert.equal(isContradictoryCompletionSummary("Not complete: tests still fail."), true);
-  assert.equal(isContradictoryCompletionSummary("Tests still fail."), true);
-  assert.equal(isContradictoryCompletionSummary("Implemented and verified with npm test."), false);
-  assert.equal(isContradictoryCompletionSummary("Remaining tasks: none."), false);
-  assert.equal(isContradictoryCompletionSummary("Could not complete earlier, but now fixed and verified."), false);
-  assert.equal(isContradictoryCompletionSummary("Was failing before, now passes."), false);
-  assert.equal(isContradictoryCompletionSummary("Coverage was below threshold, now passes."), false);
+test("goal_complete rejects contradictory evidence and accepts verified completion", async () => {
+  assert.equal(isContradictoryCompletionEvidence("Not complete: tests still fail."), true);
+  assert.equal(isContradictoryCompletionEvidence("Tests still fail."), true);
+  assert.equal(isContradictoryCompletionEvidence("Implemented and verified with npm test."), false);
+  assert.equal(isContradictoryCompletionEvidence("Remaining tasks: none."), false);
+  assert.equal(isContradictoryCompletionEvidence("Could not complete earlier, but now fixed and verified."), false);
+  assert.equal(isContradictoryCompletionEvidence("Was failing before, now passes."), false);
+  assert.equal(isContradictoryCompletionEvidence("Coverage was below threshold, now passes."), false);
 
   const { mock, ctx } = await startGoalForTest();
   const tool = requireGoalTool(mock, "goal_complete");
@@ -713,7 +713,7 @@ test("goal_complete rejects contradictory summaries and accepts verified complet
 
   const rejected = await tool.execute(
     "call-1",
-    { goal_id: goalId, summary: "Not complete: tests still fail." },
+    { goal_id: goalId, evidence: "Not complete: tests still fail." },
     new AbortController().signal,
     () => undefined,
     ctx,
@@ -725,19 +725,19 @@ test("goal_complete rejects contradictory summaries and accepts verified complet
 
   const emptyRejected = await tool.execute(
     "call-empty",
-    { goal_id: goalId, summary: "   " },
+    { goal_id: goalId, evidence: "   " },
     new AbortController().signal,
     () => undefined,
     ctx,
   );
 
   assert.equal(emptyRejected.terminate, undefined);
-  assert.match(emptyRejected.content?.[0]?.text ?? "", /summary is empty/i);
+  assert.match(emptyRejected.content?.[0]?.text ?? "", /evidence is empty/i);
   assert.equal(lastGoalStatus(mock), "active");
 
   const accepted = await tool.execute(
     "call-2",
-    { goal_id: goalId, summary: "Implemented and verified with npm test." },
+    { goal_id: goalId, evidence: "Implemented and verified with npm test." },
     new AbortController().signal,
     () => undefined,
     ctx,
@@ -748,7 +748,7 @@ test("goal_complete rejects contradictory summaries and accepts verified complet
 
   const noActiveRejected = await tool.execute(
     "call-no-active",
-    { goal_id: goalId, summary: "Implemented and verified with npm test." },
+    { goal_id: goalId, evidence: "Implemented and verified with npm test." },
     new AbortController().signal,
     () => undefined,
     ctx,
@@ -771,7 +771,7 @@ test("goal_complete rejects stale goal_id after replacement, pause/resume, and c
 
   const staleReplacement = await replacementTool.execute(
     "call-stale-replacement",
-    { goal_id: originalGoal.id, summary: "Not complete: tests still fail." },
+    { goal_id: originalGoal.id, evidence: "Not complete: tests still fail." },
     new AbortController().signal,
     () => undefined,
     replaced.ctx,
@@ -790,7 +790,7 @@ test("goal_complete rejects stale goal_id after replacement, pause/resume, and c
 
   const stalePaused = await resumeTool.execute(
     "call-stale-paused",
-    { goal_id: beforePauseGoal.id, summary: "Not complete: tests still fail." },
+    { goal_id: beforePauseGoal.id, evidence: "Not complete: tests still fail." },
     new AbortController().signal,
     () => undefined,
     resumed.ctx,
@@ -813,7 +813,7 @@ test("goal_complete rejects stale goal_id after replacement, pause/resume, and c
 
   const staleAfterResume = await resumeTool.execute(
     "call-stale-after-resume",
-    { goal_id: beforePauseGoal.id, summary: "Not complete: tests still fail." },
+    { goal_id: beforePauseGoal.id, evidence: "Not complete: tests still fail." },
     new AbortController().signal,
     () => undefined,
     resumed.ctx,
@@ -832,7 +832,7 @@ test("goal_complete rejects stale goal_id after replacement, pause/resume, and c
 
   const staleAfterClear = await clearTool.execute(
     "call-stale-after-clear",
-    { goal_id: beforeClearGoal.id, summary: "Implemented and verified." },
+    { goal_id: beforeClearGoal.id, evidence: "Implemented and verified." },
     new AbortController().signal,
     () => undefined,
     cleared.ctx,
@@ -977,7 +977,7 @@ test("goal_blocked requires a current active goal and strict blocker evidence", 
 
   const completion = await completionTool.execute(
     "complete-blocked",
-    { goal_id: currentGoal.id, summary: "Implemented and verified." },
+    { goal_id: currentGoal.id, evidence: "Implemented and verified." },
     new AbortController().signal,
     () => undefined,
     blocked.ctx,

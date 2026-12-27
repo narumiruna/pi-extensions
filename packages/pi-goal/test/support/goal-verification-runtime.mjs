@@ -52,12 +52,12 @@ export async function verificationScenarios() {
     if (result && modelMessageText(result).includes("27/30 outputs found. Missing experiment outputs: 12, 18, 26.")) {
       for (const id of missingIds) outputs.add(id);
     }
-    const summary = outputs.size === 30 ? corrected : initial;
-    return fauxAssistantMessage(fauxToolCall("goal_complete", { goal_id: goalIdFromContext(context), summary }));
+    const evidence = outputs.size === 30 ? corrected : initial;
+    return fauxAssistantMessage(fauxToolCall("goal_complete", { goal_id: goalIdFromContext(context), evidence }));
   };
   const harness = await verificationHarness([worker, worker], async (request) => {
     const missing = experiments.filter((id) => !outputs.has(id));
-    checks.push({ objective: request.objective, summary: request.summary, found: outputs.size });
+    checks.push({ objective: request.objective, evidence: request.evidence, found: outputs.size });
     return missing.length
       ? {
           verified: false,
@@ -68,8 +68,8 @@ export async function verificationScenarios() {
   try {
     await waitForSettlement(harness, "verified resubmission");
     assert.deepEqual(checks, [
-      { objective, summary: initial, found: 27 },
-      { objective, summary: corrected, found: 30 },
+      { objective, evidence: initial, found: 27 },
+      { objective, evidence: corrected, found: 30 },
     ]);
     assert.deepEqual(managedRunStatuses(harness), ["active", "complete"]);
     assert.equal(harness.managedRunEvents.at(-1).summary, corrected);
@@ -133,7 +133,7 @@ function faultResponse(context, batch) {
   if (batch === "single") return completionResponse(context);
   const complete = fauxToolCall("goal_complete", {
     goal_id: goalIdFromContext(context),
-    summary: "Verified all outputs.",
+    evidence: "Verified all outputs.",
   });
   return fauxAssistantMessage(
     batch === "sequential"

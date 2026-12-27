@@ -188,7 +188,7 @@ async function cancel(fixture: Fixture, action: CancellationAction) {
     await requireGoalTool(fixture.mock, action === "complete" ? "goal_complete" : "goal_blocked").execute(
       `cancel-${action}`,
       action === "complete"
-        ? { goal_id: goal.id, summary: "All requirements are complete and verified." }
+        ? { goal_id: goal.id, evidence: "All requirements are complete and verified." }
         : {
             goal_id: goal.id,
             reason: "Access is permanently denied",
@@ -726,7 +726,7 @@ test("completion after a managed quota recovery emits complete without an interm
   startContinuation(fixture.mock, fixture.ctx);
   await requireGoalTool(fixture.mock, "goal_complete").execute(
     "complete-after-quota-reset",
-    { goal_id: stored(fixture).id, summary: "All objective requirements are complete and verified." },
+    { goal_id: stored(fixture).id, evidence: "All objective requirements are complete and verified." },
     new AbortController().signal,
     () => undefined,
     fixture.ctx,

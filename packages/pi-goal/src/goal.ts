@@ -44,7 +44,7 @@ export { buildGoalSystemPrompt } from "./prompts.js";
 export {
   findFinalAssistantMessage,
   formatStatus,
-  isContradictoryCompletionSummary,
+  isContradictoryCompletionEvidence,
   isRetryableGoalInterruption,
   isUsageLimitedGoalInterruption,
 } from "./runtime.js";

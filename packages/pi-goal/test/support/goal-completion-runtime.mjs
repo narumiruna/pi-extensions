@@ -5,7 +5,7 @@ import {
   assertContinuations,
   assertRequestsWithOptionalCleanup,
   completionResponse,
-  createSummaryHarness,
+  createReportHarness,
   modelMessageText,
   persistedGoalStatus,
   providerError,
@@ -15,7 +15,7 @@ import {
 async function replacementDuringStartup() {
   const restored = [];
   let replaced = false;
-  const h = await createSummaryHarness(
+  const h = await createReportHarness(
     [completionResponse, completionResponse, fauxAssistantMessage("New Goal report.")],
     undefined,
     (pi) => {
@@ -41,7 +41,7 @@ async function replacementDuringStartup() {
     const requests = h.requests.map((request) => request.messages);
     assert.equal(requests.length, 3);
     assertContinuations(h, [], 2);
-    assert.ok(!requests[1].some((text) => text.includes("<summary_template>")));
+    assert.ok(!requests[1].some((text) => text.includes("<report_template>")));
     assert.equal(
       requests[1].filter((text) => text.startsWith("Goal mode is active.") && text.includes("New objective")).length,
       1,
@@ -55,7 +55,7 @@ async function replacementDuringStartup() {
 
 async function attachmentDuringStartup() {
   const probe = () => fauxAssistantMessage(fauxToolCall("budget_probe", {}));
-  const h = await createSummaryHarness(
+  const h = await createReportHarness(
     [completionResponse, probe, probe, fauxAssistantMessage("Probe complete.")],
     undefined,
     (pi) => {
@@ -74,10 +74,10 @@ async function attachmentDuringStartup() {
     assertContinuations(h, []);
     const [, report, followUp] = h.requests;
     assert.ok(report.messages.includes("Run the probe."));
-    assert.ok(report.messages.some((text) => text.includes("<summary_template>")));
+    assert.ok(report.messages.some((text) => text.includes("<report_template>")));
     assert.ok(!report.messages.includes("Run a new task."));
     assert.ok(followUp.messages.includes("Run a new task."));
-    assert.ok(!followUp.messages.some((text) => text.includes("<summary_template>")));
+    assert.ok(!followUp.messages.some((text) => text.includes("<report_template>")));
     assert.deepEqual(
       h.session.messages.filter((message) => message.toolName === "budget_probe").map((message) => message.isError),
       [true, false],
@@ -88,22 +88,22 @@ async function attachmentDuringStartup() {
   }
 }
 
-export async function completionSummaryScenario() {
+export async function finalReportScenario() {
   await replacementDuringStartup();
   await attachmentDuringStartup();
-  const template = (await readFile(new URL("../../templates/summary.md", import.meta.url), "utf8"))
+  const template = (await readFile(new URL("../../templates/report.md", import.meta.url), "utf8"))
     .replace(/\r\n/g, "\n")
     .trimEnd();
   const report = "## Outcome\n\nRuntime smoke completed and verified.";
-  const harness = await createSummaryHarness([
+  const harness = await createReportHarness([
     fauxAssistantMessage("First pass unfinished."),
     completionResponse,
     fauxAssistantMessage(report),
     fauxAssistantMessage("Ordinary response."),
   ]);
   try {
-    await harness.session.prompt("/goal Verify the summary flow");
-    await waitForSettlement(harness, "summary completion");
+    await harness.session.prompt("/goal Verify the final report flow");
+    await waitForSettlement(harness, "final report");
     const { requests } = harness;
     assert.equal(requests.length, 3);
     const [continuation] = assertContinuations(harness, [2]);
@@ -132,15 +132,16 @@ export async function completionSummaryScenario() {
   for (const [name, response, settings] of [
     ["tool blocked", fauxAssistantMessage(fauxToolCall("budget_probe", {}))],
     ["failed", providerError("Invalid request")],
-    ["disabled", undefined, { completionSummary: { enabled: false } }],
+    ["disabled", undefined, { finalReport: { enabled: false } }],
+    ["legacy opt-out", undefined, { completionSummary: { enabled: false } }],
   ]) {
     const probe = fauxAssistantMessage(fauxToolCall("budget_probe", {}));
-    const h = await createSummaryHarness(
+    const h = await createReportHarness(
       [completionResponse, ...(response ? [response] : []), probe, fauxAssistantMessage("OK")],
       settings,
     );
     try {
-      await h.session.prompt(`/goal Summary scenario: ${name}`);
+      await h.session.prompt(`/goal Final report scenario: ${name}`);
       await waitForSettlement(h, name);
       assert.equal(h.faux.state.callCount, response ? 2 : 1, name);
       assert.equal(persistedGoalStatus(h.session), null);
@@ -152,7 +153,7 @@ export async function completionSummaryScenario() {
     }
   }
   for (const call of [fauxToolCall("unknown_tool", {}), fauxToolCall("goal_wait", {})]) {
-    const h = await createSummaryHarness([
+    const h = await createReportHarness([
       completionResponse,
       fauxAssistantMessage(call),
       fauxAssistantMessage("Synthetic cleanup."),
@@ -166,5 +167,5 @@ export async function completionSummaryScenario() {
       await h.cleanup();
     }
   }
-  console.log("completion summary: generated template, assistant response, tool guard, failure, and opt-out passed");
+  console.log("final report: generated template, assistant response, tool guard, failure, and opt-out passed");
 }

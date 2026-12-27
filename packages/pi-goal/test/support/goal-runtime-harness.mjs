@@ -34,7 +34,7 @@ export async function createHarness(
     responses,
     fauxOptions,
     prepareSession,
-    { completionSummary: { enabled: false }, ...goalSettings },
+    { finalReport: { enabled: false }, ...goalSettings },
     piSettings,
     managedRun,
     registerObserver,
@@ -42,7 +42,7 @@ export async function createHarness(
   );
 }
 
-export function createSummaryHarness(responses, goalSettings, registerObserver) {
+export function createReportHarness(responses, goalSettings, registerObserver) {
   return createRuntime(generatedPath, responses, {}, undefined, goalSettings, {}, undefined, registerObserver);
 }
 
@@ -256,7 +256,7 @@ export function completionResponse(context) {
   return fauxAssistantMessage(
     fauxToolCall("goal_complete", {
       goal_id: goalIdFromContext(context),
-      summary: "Runtime smoke completed and verified.",
+      evidence: "Runtime smoke completed and verified.",
     }),
   );
 }

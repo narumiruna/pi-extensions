@@ -1,8 +1,8 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { currentTokenTotal } from "./accounting.js";
-import { SUMMARY_MESSAGE } from "./completion-summary.js";
 import { ContinuationGuard } from "./continuation.js";
 import { notifyTerminal } from "./errors.js";
+import { FINAL_REPORT_MESSAGE } from "./final-report.js";
 import {
   GOAL_CONTRACT_MESSAGE_TYPE,
   isGoalContextContract,
@@ -50,7 +50,7 @@ export function registerGoalLifecycle(
   // starts true so handlers keep working on runners where session_start was
   // never emitted (for example late extension loading).
   let sessionActive = true;
-  const report = runtime.completionSummary;
+  const report = runtime.finalReport;
   const continuation = new ContinuationGuard(runtime);
   let mixedWaitCalls: Set<string> | undefined;
   let endedGoalRun: { goalId: string; aborted: boolean } | undefined;
@@ -305,9 +305,9 @@ export function registerGoalLifecycle(
         return;
       }
       if (continuation.awaitingContext) return;
-      if (message.customType === SUMMARY_MESSAGE) {
+      if (message.customType === FINAL_REPORT_MESSAGE) {
         runtime.beginAgentRun(null, undefined);
-        report.start(message, !runtime.activeGoal && runtime.settings.completionSummary.enabled);
+        report.start(message, !runtime.activeGoal && runtime.settings.finalReport.enabled);
         return;
       }
       if (report.stale || (report.running && !report.running.lastTurn)) return;
@@ -380,7 +380,7 @@ export function registerGoalLifecycle(
   pi.on("tool_call", (event, ctx) => {
     if (!sessionActive) return;
     if (report.running) {
-      return { block: true, terminate: true, reason: "Goal completion reports cannot run tools." };
+      return { block: true, terminate: true, reason: "Goal final reports cannot run tools." };
     }
     runtime.markAgentToolAttempted();
     if (runtime.ownsWorkflow()) {

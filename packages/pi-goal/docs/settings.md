@@ -6,23 +6,24 @@ Use `/goal` → **Settings…** in the TUI, or edit `<getAgentDir()>/pi-goal.jso
 
 See the [settings and defaults](../src/settings.ts) and [cost considerations](../README.md#-cost-and-token-budgets) before disabling a safety limit.
 
-## Completion summary
+## Final report
 
-**Completion summary** is on by default, including for existing settings files.
+**Final report** is on by default unless you disabled it.
 After `goal_complete` succeeds and Pi becomes idle, Goal requests a separate assistant response in the same session.
 This run can incur model charges outside the completed Goal's token and response limits. Pi's native retry settings still apply.
 The report cannot run tools. Cancelling it or losing the response does not reopen the Goal or change its managed-run result.
 The original tool result remains available. Goal skips the report if the run was aborted, new input or another Goal took priority, or the session changed.
 
-To stop at the tool result, turn off **Completion summary** or set `completionSummary.enabled` to `false`.
-The [default report](../templates/summary.md) covers **Goal**, **Outcome**, **Changes**, and **Verification**. It adds **Notes** only for relevant limitations, risks, compatibility concerns, or follow-up actions.
-To change the layout, choose **Summary template** → **Set path…** or specify a Markdown file:
+To stop at the tool result, turn off **Final report** or set `finalReport.enabled` to `false`.
+This skips only the assistant response. The worker must still submit `goal_complete.evidence`, and all completion checks still run.
+The [default report](../templates/report.md) covers **Goal**, **Outcome**, **Changes**, and **Verification**. It adds **Notes** only for relevant limitations, risks, compatibility concerns, or follow-up actions.
+To change the layout, choose **Report template** → **Set path…** or specify a Markdown file:
 
 ```json
 {
-  "completionSummary": {
+  "finalReport": {
     "enabled": true,
-    "template": "templates/goal-summary.md"
+    "template": "templates/goal-report.md"
   }
 }
 ```
@@ -60,6 +61,10 @@ Pi does not report every credential change immediately, so immediate account-swi
 Live quota resets, provider accounting delays, entitlement behavior, and agreement with the provider console remain unverified. No live provider traffic was authorized for the original recovery tests.
 
 ## Compatibility
+
+Goal reads the old `completionSummary` setting when `finalReport` is absent. If both exist, the entire `finalReport` object takes precedence. An invalid `finalReport` does not fall back to `completionSummary`.
+Loading settings does not change the file. The next successful save writes only `finalReport` for this preference, keeping the effective toggle and template path.
+Before downgrading to a version that only reads `completionSummary`, rename `finalReport` back to `completionSummary` so a disabled report stays off.
 
 - Pi Goal no longer restores objectives from `<getAgentDir()>/pi-goal-state.json` (normally `~/.pi/agent/pi-goal-state.json`). Copy any objective you need before starting a Goal or running `/goal clear`. A failed start or `/goal clear` can delete the entry for your working directory.
 - If you used the retired `toolVisibility` setting, review your tool allowlist. For allowlists that predate external waiting, add `goal_wait` alongside `goal_complete` and `goal_blocked`.

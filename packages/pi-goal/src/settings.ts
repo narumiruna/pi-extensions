@@ -14,7 +14,7 @@ export interface GoalSettings {
   rpc: {
     enabled: boolean;
   };
-  completionSummary: {
+  finalReport: {
     enabled: boolean;
     template?: string;
   };
@@ -28,7 +28,7 @@ export const DEFAULT_GOAL_SETTINGS: GoalSettings = {
   retryUsageLimits: false,
   defaultWaitDelayMs: 300_000,
   rpc: { enabled: false },
-  completionSummary: { enabled: true },
+  finalReport: { enabled: true },
   continuationLimits: { automaticTurns: 25, noProgressTurns: 3 },
 };
 
@@ -67,10 +67,9 @@ export function normalizeGoalSettings(value: unknown): GoalSettings | undefined 
       : DEFAULT_GOAL_SETTINGS.rpc.enabled;
   if (typeof rpcEnabled !== "boolean") return undefined;
 
-  const completionSummary = normalizeCompletionSummary(
-    Object.hasOwn(value, "completionSummary") ? Reflect.get(value, "completionSummary") : {},
-  );
-  if (!completionSummary) return undefined;
+  const reportKey = Object.hasOwn(value, "finalReport") ? "finalReport" : "completionSummary";
+  const finalReport = normalizeFinalReport(Object.hasOwn(value, reportKey) ? Reflect.get(value, reportKey) : {});
+  if (!finalReport) return undefined;
 
   const continuationLimitsValue = Object.hasOwn(value, "continuationLimits")
     ? Reflect.get(value, "continuationLimits")
@@ -101,7 +100,7 @@ export function normalizeGoalSettings(value: unknown): GoalSettings | undefined 
     retryUsageLimits,
     defaultWaitDelayMs,
     rpc: { enabled: rpcEnabled },
-    completionSummary,
+    finalReport,
     continuationLimits: { automaticTurns, noProgressTurns },
   };
 }
@@ -116,11 +115,11 @@ export function isDefaultWaitDelay(value: unknown): value is number | null {
   );
 }
 
-function normalizeCompletionSummary(value: unknown): GoalSettings["completionSummary"] | undefined {
-  const summary = ownRecord(value);
-  if (!summary) return undefined;
-  const enabled = Object.hasOwn(summary, "enabled") ? summary.enabled : DEFAULT_GOAL_SETTINGS.completionSummary.enabled;
-  const path = Object.hasOwn(summary, "template") ? summary.template : undefined;
+function normalizeFinalReport(value: unknown): GoalSettings["finalReport"] | undefined {
+  const report = ownRecord(value);
+  if (!report) return undefined;
+  const enabled = Object.hasOwn(report, "enabled") ? report.enabled : DEFAULT_GOAL_SETTINGS.finalReport.enabled;
+  const path = Object.hasOwn(report, "template") ? report.template : undefined;
   if (typeof enabled !== "boolean" || (path !== undefined && typeof path !== "string")) return undefined;
   const template = path?.trim();
   return template ? { enabled, template } : { enabled };
@@ -154,18 +153,20 @@ export function saveGoalSettings(
     }
   }
 
+  const { completionSummary, ...current } = raw;
   const rpc = ownRecord(raw.rpc) ?? {};
   const continuationLimits = ownRecord(raw.continuationLimits) ?? {};
   const document = `${JSON.stringify(
     {
-      ...raw,
+      ...current,
       retryUsageLimits: normalized.retryUsageLimits,
       defaultWaitDelayMs: normalized.defaultWaitDelayMs,
       rpc: { ...rpc, enabled: normalized.rpc.enabled },
-      completionSummary: {
-        ...ownRecord(raw.completionSummary),
-        enabled: normalized.completionSummary.enabled,
-        template: normalized.completionSummary.template,
+      finalReport: {
+        ...ownRecord(completionSummary),
+        ...ownRecord(raw.finalReport),
+        enabled: normalized.finalReport.enabled,
+        template: normalized.finalReport.template,
       },
       continuationLimits: {
         ...continuationLimits,

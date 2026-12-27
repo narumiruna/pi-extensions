@@ -5,7 +5,7 @@ import {
   isContextOverflow,
   isRetryableAssistantError,
 } from "@earendil-works/pi-ai";
-import { completionSummaryScenario } from "./support/goal-completion-runtime.mjs";
+import { finalReportScenario } from "./support/goal-completion-runtime.mjs";
 import { continuationRaceScenarios } from "./support/goal-continuation-runtime.mjs";
 import {
   lateWorkAfterWaitScenario,
@@ -946,7 +946,7 @@ async function manualCompactionScenario() {
 }
 
 await agentDirectoryIsolationScenario();
-await completionSummaryScenario();
+await finalReportScenario();
 await verificationScenarios();
 await normalContinuationScenario();
 await continuationRaceScenarios();

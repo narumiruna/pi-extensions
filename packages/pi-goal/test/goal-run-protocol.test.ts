@@ -464,7 +464,7 @@ test("completion emits one terminal event with summary and suppresses clear dupl
 
   await requireGoalTool(mock, "goal_complete").execute(
     "complete-1",
-    { goal_id: goalId, summary: "All requirements verified." },
+    { goal_id: goalId, evidence: "All requirements verified." },
     new AbortController().signal,
     () => undefined,
     context.ctx,
@@ -508,10 +508,10 @@ test.each(["approved", "failed", "cancelled", "conflict"])(
       if (mode === "conflict") event.provide(verify);
       if (mode === "cancelled") cancelRun(mock, mode, { reason: "Cancelled during discovery" });
     });
-    const summary = "Worker evidence.";
+    const evidence = "Worker evidence.";
     await requireGoalTool(mock, "goal_complete").execute(
       "done",
-      { goal_id: goalId, summary },
+      { goal_id: goalId, evidence },
       undefined,
       undefined,
       ctx,
@@ -524,12 +524,54 @@ test.each(["approved", "failed", "cancelled", "conflict"])(
       ["active", approved ? "complete" : "paused"],
     );
     const terminal = states(events).at(-1);
-    assert.equal(terminal?.summary, approved ? summary : undefined);
+    assert.equal(terminal?.summary, approved ? evidence : undefined);
+    assert.ok(terminal && !("evidence" in terminal));
     if (mode === "failed") assert.match(terminal?.reason ?? "", /Verifier offline/);
     if (mode === "conflict") assert.match(terminal?.reason ?? "", /multiple/i);
     if (mode === "cancelled") assert.equal(terminal?.reason, "Cancelled during discovery");
   },
 );
+
+test.each(["completionSummary", "finalReport"])("disabling %s suppresses only the report", async (key) => {
+  const path = join(SETTINGS_DIRECTORY, `${key}.json`);
+  writeFileSync(path, JSON.stringify({ rpc: { enabled: true }, [key]: { enabled: false } }));
+  const mock = createMockPi();
+  registerGoal(mock, path);
+  const { ctx } = bindSession(mock);
+  const events = observeRun(mock, key);
+  startRun(mock, key);
+  await flush();
+  const goalId = states(events)[0]?.goalId;
+  assert.ok(goalId);
+  const checked: string[] = [];
+  mock.eventBus.on("pi-goal:verify:v1", (data) => {
+    (data as VerificationEvent).provide(async ({ evidence }) => {
+      checked.push(evidence);
+      return { verified: true, message: "Verifier approved." };
+    });
+  });
+  const tool = requireGoalTool(mock, "goal_complete");
+  const complete = (evidence: string) => tool.execute("done", { goal_id: goalId, evidence }, undefined, undefined, ctx);
+  const invalid = await complete("   ");
+  assert.match(invalid.content?.[0]?.text ?? "", /evidence is empty/);
+  assert.deepEqual(checked, []);
+  const evidence = "Verified all 30 outputs.";
+  const accepted = await complete(evidence);
+  assert.equal(accepted.terminate, true);
+  mock.events.get("turn_end")?.[0]?.(
+    { message: { role: "assistant" }, toolResults: [{ ...accepted, toolName: "goal_complete", toolCallId: "done" }] },
+    ctx,
+  );
+  mock.events.get("agent_settled")?.[0]?.({ aborted: false }, ctx);
+  await flush();
+  assert.deepEqual(checked, [evidence]);
+  assert.deepEqual(states(events).slice(1), [
+    { type: "state", runId: key, goalId, status: "complete", summary: evidence },
+  ]);
+  assert.ok(
+    !mock.sentMessages.some(({ message }) => (message as { customType: string }).customType === "goal-summary"),
+  );
+});
 
 test("a completion listener can start the next managed run", async () => {
   const mock = createMockPi({ activeTools: ["read", "bash"] });
@@ -550,7 +592,7 @@ test("a completion listener can start the next managed run", async () => {
 
   await requireGoalTool(mock, "goal_complete").execute(
     "complete-chained-first",
-    { goal_id: goalId, summary: "First run verified." },
+    { goal_id: goalId, evidence: "First run verified." },
     new AbortController().signal,
     () => undefined,
     context.ctx,
@@ -662,7 +704,7 @@ test.each([
     "complete-provider-wait-run",
     {
       goal_id: goalId,
-      summary: "The managed run requirements are complete and verified.",
+      evidence: "The managed run requirements are complete and verified.",
     },
     new AbortController().signal,
     () => undefined,

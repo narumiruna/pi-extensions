@@ -13,7 +13,7 @@ import {
   startGoalForTest,
 } from "./support/goal-fixture.js";
 
-const template = readFileSync(new URL("../templates/summary.md", import.meta.url), "utf8")
+const template = readFileSync(new URL("../templates/report.md", import.meta.url), "utf8")
   .replace(/\r\n/g, "\n")
   .trimEnd();
 
@@ -29,7 +29,7 @@ async function finish(
   if (verify) mock.eventBus.on("pi-goal:verify:v1", (data) => (data as VerificationEvent).provide(verify));
   const result = await requireGoalTool(mock, "goal_complete").execute(
     "done",
-    { goal_id: options.reject ? "stale" : goalId, summary: "Verified A & B." },
+    { goal_id: options.reject ? "stale" : goalId, evidence: "Verified A & B." },
     new AbortController().signal,
     undefined,
     ctx,
@@ -44,7 +44,7 @@ async function finish(
 }
 
 test.each([true, false])(
-  "the worker's completion note is reported only after approval (verified: %s)",
+  "the final report uses the worker's evidence only after approval (verified: %s)",
   async (verified) => {
     const f = await finish({ verify: async () => ({ verified, message: "Verifier message." }) });
     f.emit("turn_end", f.turn);
@@ -66,7 +66,7 @@ test("a bare completion schedules one hidden request after the real result, with
   const f = await finish();
   assert.equal(f.result.terminate, true);
   assert.equal(lastGoalStatus(f.mock), null);
-  assert.ok(!f.mock.sentUserMessages[0]?.text.includes("summary_template"));
+  assert.ok(!f.mock.sentUserMessages[0]?.text.includes("report_template"));
   f.emit("turn_end", f.turn);
   f.emit("agent_end", { messages: [] });
   assert.deepEqual(f.reports(), []);
@@ -78,8 +78,9 @@ test("a bare completion schedules one hidden request after the real result, with
   assert.equal(message.customType, "goal-summary");
   assert.equal(message.display, false);
   assert.match(message.content, /Verify &lt;example&gt;/);
-  assert.match(message.content, /Verified A &amp; B\./);
-  assert.ok(message.content.includes(`<summary_template>\n${template}\n</summary_template>`));
+  assert.match(message.content, /<completion_evidence>Verified A &amp; B\.<\/completion_evidence>/);
+  assert.match(message.content, /never invent results or treat the worker's statement alone as verification/i);
+  assert.ok(message.content.includes(`<report_template>\n${template}\n</report_template>`));
   assert.deepEqual(template.match(/^## .+$/gm), [
     "## Goal",
     "## Outcome",
@@ -92,7 +93,7 @@ test("a bare completion schedules one hidden request after the real result, with
     assert.deepEqual(f.emit("tool_call", { toolName }), {
       block: true,
       terminate: true,
-      reason: "Goal completion reports cannot run tools.",
+      reason: "Goal final reports cannot run tools.",
     });
   }
   f.settle(true);
@@ -105,7 +106,7 @@ test.each(["absolute", "relative", "home"])("a custom %s template replaces only 
   const path = settingsPath("layout.md");
   writeFileSync(path, "## Custom\r\n\r\n{{ Result }}\r\n");
   const template = kind === "relative" ? "layout.md" : kind === "home" ? "~/layout.md" : path;
-  const f = await finish({ settings: { completionSummary: { template } } });
+  const f = await finish({ settings: { finalReport: { template } } });
   f.emit("turn_end", f.turn);
   try {
     if (kind === "home") vi.stubEnv(process.platform === "win32" ? "USERPROFILE" : "HOME", GOAL_SETTINGS_DIRECTORY);
@@ -115,13 +116,13 @@ test.each(["absolute", "relative", "home"])("a custom %s template replaces only 
   }
   const message = f.reports()[0]?.message as { content: string };
   assert.match(message.content, /Do not call tools/);
-  assert.match(message.content, /<summary_template>\n## Custom\n\n\{\{ Result \}\}\n<\/summary_template>/);
+  assert.match(message.content, /<report_template>\n## Custom\n\n\{\{ Result \}\}\n<\/report_template>/);
   assert.doesNotMatch(message.content, /## Verification/);
 });
 
 test.each(["missing.md", "empty.md", "."])("unusable template %s warns once and falls back", async (path) => {
   writeFileSync(settingsPath("empty.md"), "  \n");
-  const f = await finish({ settings: { completionSummary: { template: path } } });
+  const f = await finish({ settings: { finalReport: { template: path } } });
   f.emit("turn_end", f.turn);
   f.settle();
   assert.equal(f.notifications.filter((n) => n.level === "warning" && n.message.includes("template")).length, 1);
@@ -144,9 +145,9 @@ test.each([
   "reload",
   "shutdown",
   "replacement",
-])("does not schedule a late summary after %s", async (kind) => {
+])("does not schedule a late final report after %s", async (kind) => {
   const f = await finish({
-    settings: { completionSummary: { enabled: kind !== "disabled", template: "missing.md" } },
+    settings: { finalReport: { enabled: kind !== "disabled", template: "missing.md" } },
     overrides: { isIdle: () => kind !== "busy", hasPendingMessages: () => kind === "queued" },
     reject: kind === "rejected",
   });
@@ -169,7 +170,7 @@ test.each([
 });
 
 test("a new request during the fallback warning cancels dispatch", async () => {
-  const f = await finish({ settings: { completionSummary: { template: "missing.md" } } });
+  const f = await finish({ settings: { finalReport: { template: "missing.md" } } });
   f.emit("turn_end", f.turn);
   vi.spyOn((f.ctx as ExtensionContext).ui, "notify").mockImplementationOnce(() => {
     f.emit("input", { text: "cancel the report", source: "interactive" });
@@ -233,7 +234,7 @@ test("failed delivery never retries or changes the completed Goal", async () => 
   f.settle();
   f.settle();
   assert.equal(send.mock.calls.length, 1);
-  assert.match(f.notifications.at(-1)?.message ?? "", /Goal summary failed: unavailable/);
+  assert.match(f.notifications.at(-1)?.message ?? "", /Goal final report failed: unavailable/);
   assert.equal(lastGoalStatus(f.mock), null);
   assert.equal(f.emit("tool_call", { toolName: "read" }), undefined);
 });

@@ -99,7 +99,7 @@ for (const order of ["before", "after"] as const) {
         assert.ok(goalId);
         markCaptured();
         return fauxAssistantMessage(
-          fauxToolCall("goal_complete", { goal_id: goalId, summary: "All requested work was verified." }),
+          fauxToolCall("goal_complete", { goal_id: goalId, evidence: "All requested work was verified." }),
         );
       };
       faux.setResponses([respond, respond, respond]);

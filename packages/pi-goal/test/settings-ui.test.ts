@@ -247,36 +247,36 @@ test("standard settings show all controls on one level", async () => {
     "Retry usage limits",
     "Managed run RPC",
     "Default wait deadline",
-    "Completion summary",
-    "Summary template",
+    "Final report",
+    "Report template",
   ]);
 });
 
-test("Completion summary warns about cost, rolls back a failed toggle and keeps the template", async () => {
+test("Final report warns about cost, rolls back a failed toggle and keeps the template", async () => {
   const state = runtime();
-  state.settings.completionSummary.template = "custom.md";
+  state.settings.finalReport.template = "custom.md";
   const tui = createTuiHarness({ width: 80, rows: 30 });
   const context = createMockContext({ mode: "tui", hasUI: true, custom: tui.custom });
-  const attempts: GoalSettings["completionSummary"][] = [];
+  const attempts: GoalSettings["finalReport"][] = [];
   try {
     const running = showGoalSettings(state, context.ctx, {
-      settingsPath: settingsPath("summary-toggle.json"),
+      settingsPath: settingsPath("report-toggle.json"),
       save(settings) {
-        attempts.push(settings.completionSummary);
+        attempts.push(settings.finalReport);
         if (attempts.length === 1) throw new Error("disk full");
       },
     });
     await tui.waitForOpen();
-    tui.type("Completion summary");
+    tui.type("Final report");
     const frame = tui.render().join(" ").replace(/\s+/gu, " ");
-    assert.match(frame, /Completion summary On/);
+    assert.match(frame, /Final report On/);
     assert.match(frame, /separate model run.*charges outside the Goal budget/i);
     for (const enabled of [true, false, true]) {
       tui.press("tui.select.confirm");
       await tui.waitForPending();
       await tui.waitForOpen();
-      assert.deepEqual(state.settings.completionSummary, { enabled, template: "custom.md" });
-      assert.match(tui.render().join(" "), enabled ? /Completion summary\s+On/ : /Completion summary\s+Off/);
+      assert.deepEqual(state.settings.finalReport, { enabled, template: "custom.md" });
+      assert.match(tui.render().join(" "), enabled ? /Final report\s+On/ : /Final report\s+Off/);
     }
     assert.deepEqual(attempts, [
       { enabled: false, template: "custom.md" },
@@ -291,10 +291,10 @@ test("Completion summary warns about cost, rolls back a failed toggle and keeps 
   }
 });
 
-test("Summary template shows the default, edits a path and resets it without enabling summaries", async () => {
+test("Report template shows the default, edits a path and resets it without enabling reports", async () => {
   const state = runtime();
-  state.settings.completionSummary.enabled = false;
-  const path = settingsPath("summary-template.json");
+  state.settings.finalReport.enabled = false;
+  const path = settingsPath("report-template.json");
   const tui = createTuiHarness({ width: 80, rows: 30 });
   const context = createMockContext({
     mode: "tui",
@@ -310,20 +310,20 @@ test("Summary template shows the default, edits a path and resets it without ena
   try {
     const running = showGoalSettings(state, context.ctx, { settingsPath: path });
     await tui.waitForOpen();
-    tui.type("Summary template");
-    assert.match(tui.render().join(" "), /Summary template\s+Default/);
+    tui.type("Report template");
+    assert.match(tui.render().join(" "), /Report template\s+Default/);
     await confirm();
     assert.match(tui.render().join(" "), /Set path….*Reset to default/);
     await confirm();
-    assert.deepEqual(state.settings.completionSummary, { enabled: false, template: "~/my report.md" });
+    assert.deepEqual(state.settings.finalReport, { enabled: false, template: "~/my report.md" });
     assert.deepEqual(readGoalSettings(path), { kind: "loaded", settings: state.settings });
-    assert.match(tui.render().join(" "), /Summary template\s+~\/my report.md/);
+    assert.match(tui.render().join(" "), /Report template\s+~\/my report.md/);
     await confirm();
     tui.press("tui.select.down");
     await confirm();
-    assert.deepEqual(state.settings.completionSummary, { enabled: false });
+    assert.deepEqual(state.settings.finalReport, { enabled: false });
     assert.deepEqual(readGoalSettings(path), { kind: "loaded", settings: state.settings });
-    assert.match(tui.render().join(" "), /Summary template\s+Default/);
+    assert.match(tui.render().join(" "), /Report template\s+Default/);
     tui.press("ctrl+c");
     await running;
   } finally {
@@ -331,10 +331,10 @@ test("Summary template shows the default, edits a path and resets it without ena
   }
 });
 
-test.each(["cancel", "stale", "unchanged", "blank", "failure"])("Summary template input: %s", async (scenario) => {
+test.each(["cancel", "stale", "unchanged", "blank", "failure"])("Report template input: %s", async (scenario) => {
   const state = runtime();
-  state.settings.completionSummary.template = "current.md";
-  const selections = ["Summary template", "Set path…", undefined, undefined];
+  state.settings.finalReport.template = "current.md";
+  const selections = ["Report template", "Set path…", undefined, undefined];
   const context = createMockContext({
     mode: "tui",
     hasUI: true,
@@ -349,14 +349,14 @@ test.each(["cancel", "stale", "unchanged", "blank", "failure"])("Summary templat
   });
   let attempts = 0;
   await showGoalSettings(state, context.ctx, {
-    settingsPath: settingsPath("summary-input.json"),
+    settingsPath: settingsPath("report-input.json"),
     save() {
       attempts++;
       if (scenario === "failure") throw new Error("disk full");
     },
   });
   assert.equal(attempts, scenario === "failure" || scenario === "blank" ? 1 : 0);
-  assert.equal(state.settings.completionSummary.template, scenario === "blank" ? undefined : "current.md");
+  assert.equal(state.settings.finalReport.template, scenario === "blank" ? undefined : "current.md");
   if (scenario === "failure") assert.match(context.notifications.at(-1)?.message ?? "", /previous value remains/i);
 });
 
@@ -1115,8 +1115,8 @@ test("invalid settings use a standard read-only detail screen", async () => {
   assert.match(title, /Invalid settings file/i);
   assert.match(title, /Automatic-work limit: Up to 25 responses/i);
   assert.match(title, /Managed run RPC: Off/i);
-  assert.match(title, /Completion summary: On/i);
-  assert.match(title, /Summary template: Default/i);
+  assert.match(title, /Final report: On/i);
+  assert.match(title, /Report template: Default/i);
 });
 
 test("showGoalSettings never opens or saves settings outside TUI and gives RPC a manual path", async () => {

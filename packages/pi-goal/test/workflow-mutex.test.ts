@@ -282,7 +282,7 @@ test("pause, completion, clear, and shutdown release after Goal cleanup", async 
       const activeGoal = requireLastGoal(fixture.mock);
       await requireGoalTool(fixture.mock, "goal_complete").execute(
         "complete",
-        { goal_id: activeGoal.id, summary: "All requirements completed and verified." },
+        { goal_id: activeGoal.id, evidence: "All requirements completed and verified." },
         new AbortController().signal,
         () => undefined,
         fixture.ctx,
