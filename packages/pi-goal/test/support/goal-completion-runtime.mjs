@@ -91,7 +91,7 @@ async function attachmentDuringStartup() {
 export async function finalReportScenario() {
   await replacementDuringStartup();
   await attachmentDuringStartup();
-  const template = (await readFile(new URL("../../templates/summary.md", import.meta.url), "utf8"))
+  const template = (await readFile(new URL("../../templates/report.md", import.meta.url), "utf8"))
     .replace(/\r\n/g, "\n")
     .trimEnd();
   const report = "## Outcome\n\nRuntime smoke completed and verified.";

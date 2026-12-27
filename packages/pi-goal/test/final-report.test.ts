@@ -13,7 +13,7 @@ import {
   startGoalForTest,
 } from "./support/goal-fixture.js";
 
-const template = readFileSync(new URL("../templates/summary.md", import.meta.url), "utf8")
+const template = readFileSync(new URL("../templates/report.md", import.meta.url), "utf8")
   .replace(/\r\n/g, "\n")
   .trimEnd();
 

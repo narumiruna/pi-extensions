@@ -22,7 +22,7 @@
     "LICENSE"
   ],
   "imports": {
-    "#report-template": "./templates/summary.md"
+    "#report-template": "./templates/report.md"
   },
   "pi": {
     "extensions": [

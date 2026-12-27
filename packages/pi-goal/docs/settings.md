@@ -16,14 +16,14 @@ The original tool result remains available. Goal skips the report if the run was
 
 To stop at the tool result, turn off **Final report** or set `finalReport.enabled` to `false`.
 This skips only the assistant response. The worker must still submit `goal_complete.evidence`, and all completion checks still run.
-The [default report](../templates/summary.md) covers **Goal**, **Outcome**, **Changes**, and **Verification**. It adds **Notes** only for relevant limitations, risks, compatibility concerns, or follow-up actions.
+The [default report](../templates/report.md) covers **Goal**, **Outcome**, **Changes**, and **Verification**. It adds **Notes** only for relevant limitations, risks, compatibility concerns, or follow-up actions.
 To change the layout, choose **Report template** → **Set path…** or specify a Markdown file:
 
 ```json
 {
   "finalReport": {
     "enabled": true,
-    "template": "./report.md"
+    "template": "templates/goal-report.md"
   }
 }
 ```
