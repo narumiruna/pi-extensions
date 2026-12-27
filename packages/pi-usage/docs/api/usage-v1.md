@@ -99,7 +99,7 @@ sequenceDiagram
         alt Query completes
             S-->>C: Resolve ready or unavailable
         else Abort, deadline, or session change
-            S-->>C: Resolve unavailable; release owned work
+            S-->>C: Resolve unavailable#59; release owned work
             Note over C: Ignore late results
         end
     else No matching service
