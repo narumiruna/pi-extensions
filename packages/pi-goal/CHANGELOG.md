@@ -1,5 +1,13 @@
 # @narumitw/pi-goal
 
+## 0.59.0
+
+### Minor Changes
+
+- [#2419](https://github.com/narumiruna/pi-extensions/pull/2419) [`d0c6898`](https://github.com/narumiruna/pi-extensions/commit/d0c6898df5b67ac2a563d949022138e1a5c3de7f) Thanks [@narumiruna](https://github.com/narumiruna)! - Rename the worker's `goal_complete.summary` input to `evidence` and the optional `completionSummary` setting to `finalReport`. Older tool calls still work, and the next settings save preserves existing report preferences under the new name. Disabling the final report does not skip verification.
+
+- [#2411](https://github.com/narumiruna/pi-extensions/pull/2411) [`0dba203`](https://github.com/narumiruna/pi-extensions/commit/0dba2039945ffeea2f2cb8ef6152a44a26e3ace9) Thanks [@narumiruna](https://github.com/narumiruna)! - Let one trusted extension verify `goal_complete` through `pi-goal:verify:v1` before a Goal ends. Missing work goes back to the agent; verification errors pause the Goal. Without a verifier, the existing completion checks still apply. The worker can submit up to 16,000 characters of evidence.
+
 ## 0.58.4
 
 ### Patch Changes
