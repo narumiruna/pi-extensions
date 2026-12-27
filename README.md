@@ -187,8 +187,10 @@ node scripts/check-install-policy.mjs
 npm install
 npm test
 npm run check
+npm run lint:mermaid
 ```
 
+`npm run lint:mermaid` checks Mermaid diagrams in Markdown files, as CI does after `npm run check`.
 `npm test` builds prerequisites, typechecks the test sources, and runs the root and workspace suites with Vitest.
 `npm run build` derives dependency-first order from workspace manifests, builds each prerequisite once,
 and stops before consumers if a prerequisite fails; workspace-list order is not a build contract.
