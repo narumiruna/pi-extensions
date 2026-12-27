@@ -1,5 +1,11 @@
 # @narumitw/pi-ticker
 
+## 0.2.1
+
+### Patch Changes
+
+- [#2414](https://github.com/narumiruna/pi-extensions/pull/2414) [`9a9c116`](https://github.com/narumiruna/pi-extensions/commit/9a9c116d24edaebf131f50c67c82ccb652552db4) Thanks [@narumiruna](https://github.com/narumiruna)! - Use Chord 1.12's new process lock import path so Pi Ticker can share quotes across sessions.
+
 ## 0.2.0
 
 ### Minor Changes

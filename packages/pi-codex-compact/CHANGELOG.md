@@ -1,5 +1,11 @@
 # @narumitw/pi-codex-compact
 
+## 0.57.3
+
+### Patch Changes
+
+- [#2418](https://github.com/narumiruna/pi-extensions/pull/2418) [`a6c26ee`](https://github.com/narumiruna/pi-extensions/commit/a6c26ee8b0d68094bdcaf1e689b01fb4371fd4b5) Thanks [@narumiruna](https://github.com/narumiruna)! - Fix blocked compaction after switching from a Responses checkpoint to a Pi-native model. Explicitly select Summarize to carry the recovered text into the first native summary. During an issuer outage (HTTP 503), the TUI can offer visible-only compaction. Accepting it drops older history from active context with no automatic restore.
+
 ## 0.57.2
 
 ### Patch Changes
