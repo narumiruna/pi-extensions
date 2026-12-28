@@ -35,8 +35,7 @@ and [module reference](../../packages/pi-starship/skills/configure-pi-starship/r
 define surface behavior. Some inputs deliberately differ from upstream:
 zero represents unlimited branch length in the bounded TOML schema, and legacy
 top-level direnv booleans and 0/1 flags retain their meaning separately from
-the nested three-state codes. The [module verification record](../verification/2026-10-23_pi-starship-module-capabilities.md)
-documents the compatibility scope.
+the nested three-state codes.
 
 Pi exports the `ThemeToken` type but no public runtime registry. Validate
 role names against a table that TypeScript checks for completeness. This
