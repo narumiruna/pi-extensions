@@ -128,9 +128,7 @@ export class UsageLimitRecovery {
           this.runtime.activeGoal = goal;
           try {
             this.runtime.persistGoal(goal);
-          } catch {
-            // Keep the original in-memory deadline even if storage remains unavailable.
-          }
+          } catch {}
           if (this.runtime.activeGoal === goal && this.runtime.ownsWorkflow()) this.runtime.restoreGoalWaitTimer(ctx);
           return;
         }
@@ -141,10 +139,7 @@ export class UsageLimitRecovery {
         )
           this.runtime.restoreGoalWaitTimer(ctx);
       })
-      .catch(() => {
-        // A stale context, provider failure, or failed publication leaves the
-        // persisted fallback in place; no exception escapes an owned task.
-      })
+      .catch(() => {})
       .finally(() => {
         if (this.query === query) this.query = undefined;
         query.controller.abort();

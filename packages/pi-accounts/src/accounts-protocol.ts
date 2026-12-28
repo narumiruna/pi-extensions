@@ -35,7 +35,6 @@ export type ProviderAccountTopology = {
   providerId: string;
   displayName: string;
   accounts: AccountTopologyEntry[];
-  /** User-wide named default adopted by new sessions, not the current selection. */
   defaultAccount?: string;
 };
 export type AccountTopology = { providers: ProviderAccountTopology[] };
@@ -56,10 +55,8 @@ export type AccountActivationResult =
   | { status: "error"; providerId: string; accountName: string | null; code: AccountActivationErrorCode };
 export type AccountsTopologyRequest = { reply(topology: AccountTopology): void };
 export type AccountsActivationRequest = {
-  /** The exact ctx.sessionManager object of a started session. */
   session: object;
   provider: string;
-  /** null restores Pi authentication; it does not choose the configured named default. */
   account: string | null;
   model?: string;
   signal?: AbortSignal;
@@ -124,7 +121,6 @@ export function registerAccountsProtocol(
   pi.events.on(ACCOUNTS_ACTIVATION_CHANNEL, (data) => {
     const request = parseAccountsActivationRequest(data);
     if (!request) return;
-    // Never forward arbitrary exception text: it may contain provider credentials.
     void activate(request)
       .catch(
         (): AccountActivationResult => ({

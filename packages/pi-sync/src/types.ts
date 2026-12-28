@@ -1,5 +1,3 @@
-// Compatibility type surface; implementation modules import from the owning domain.
-
 export type { CommandArgumentCompletion, CommandOptions } from "./commands/command-types.js";
 export type {
   LatestPointer,

@@ -25,6 +25,14 @@ image, then move past it for padding and trailing text. Use the horizontal
 cursor command `CSI G`, which Pi preserves when it combines the overlay
 with the screen.
 
+Transfer the thumbnail worker's input buffer only if the image occupies
+the full allocation. Transferring a slice would detach the buffer from
+other views.
+
+Show previews on pointer motion without a pressed button (SGR 35), not
+during a drag. Recheck the link in a microtask because Pi updates the
+screen buffer after the widget renders.
+
 ## Consequences
 
 The overlay needs one spare column so its right edge does not clip the

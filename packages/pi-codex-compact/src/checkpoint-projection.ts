@@ -11,13 +11,10 @@ import { fingerprintMessage, type latestCheckpoint, projectCheckpointContext } f
 
 type Checkpoint = NonNullable<ReturnType<typeof latestCheckpoint>>;
 
-// A newly appended compaction suppresses all retained compaction entries and
-// folds pre-compaction system messages into its own system checkpoint.
 function retainedMessages({ sourceEntry, messages }: ProjectedSessionEntry): AgentMessage[] {
   return sourceEntry.type === "compaction" ? [] : messages.filter((message) => message.role !== "system");
 }
 
-/** Use the same finalized projection as Pi, including edits and suppressed older summaries. */
 export function projectedKeptMessages(
   entries: SessionEntry[],
   leafId: string | null,
@@ -140,8 +137,6 @@ export function projectSessionCheckpointContext(
 ): AgentMessage[] | undefined {
   const { entry, details } = checkpoint;
   if (details.version === 4) return projectAsyncCheckpoint(messages, entries, checkpoint);
-  // Reconstruct only the snapshot that the provider actually compacted. Later edits
-  // must still fail the ordinary prefix check rather than be silently absorbed.
   if (entry.parentId !== null && !entries.some((candidate) => candidate.id === entry.parentId)) return undefined;
   let canonical: AgentMessage[];
   try {
@@ -155,9 +150,6 @@ export function projectSessionCheckpointContext(
     expected.length === details.keptMessageFingerprints.length &&
     expected.every((fingerprint, index) => fingerprint === details.keptMessageFingerprints[index]);
   if (!matches(fingerprints)) {
-    // Older releases fingerprinted raw entries, including omitted messages and
-    // nested summaries. Accept that contract only after verifying the entire raw
-    // snapshot; never relax the fingerprint check against arbitrary current text.
     const raw = buildContextEntries(entries, entry.parentId);
     const index = raw.findIndex((candidate) => candidate.id === entry.firstKeptEntryId);
     if (index < 0 || !matches(raw.slice(index).flatMap(sessionEntryToContextMessages).map(fingerprintMessage)))

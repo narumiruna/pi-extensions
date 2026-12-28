@@ -55,7 +55,6 @@ export function plaintextCheckpointMessages(
   );
 }
 
-/** Resolve the issuer independently; never send its opaque state or credentials to the selected provider. */
 export async function checkpointIssuerRequest(
   ctx: ExtensionContext,
   checkpoint: Checkpoint,

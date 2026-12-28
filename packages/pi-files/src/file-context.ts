@@ -219,7 +219,6 @@ export function createFileQuoteSnapshot(
   };
 }
 
-/** Capture the exact worktree or historical preview with selection-time provenance. */
 export function createPreviewQuote(
   file: LoadedProjectTextFile,
   anchor: number,

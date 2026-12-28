@@ -31,6 +31,12 @@ Drain all siblings. Try graceful shutdown first, then close and, if necessary,
 kill a process that did not exit. A shutdown error can fail a successful
 operation but must not replace an earlier operation error.
 
+On Windows, only treat `.com`, `.exe`, `.cmd` and `.bat` as explicit
+executable suffixes. A dotted npm command such as `server.v2` can still
+need a `.cmd` shim. Node cannot launch batch files directly, so use
+`cross-spawn` to quote the command and arguments for `ComSpec`. Launch
+native executables directly.
+
 ## Consequences
 
 The client can reuse information from the same invocation without carrying

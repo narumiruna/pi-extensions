@@ -15,7 +15,6 @@ export interface FormatInteractionHintsOptions {
   separator?: string;
 }
 
-/** Format width-neutral interaction hints from Pi keybindings and literal shortcut keys. */
 export function formatInteractionHints<Binding extends string>(
   keybindings: InteractionKeybindings<Binding>,
   hints: readonly InteractionHint<Binding>[],

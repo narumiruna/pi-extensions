@@ -73,7 +73,6 @@ type BrokerRequest =
     }
   | { type: "wait"; token: string; requestId: string; timeoutMs?: number };
 
-/** Session-scoped authenticated loopback transport for bidirectional requests and responses. */
 export class MessageBroker {
   private server?: Server;
   private starting?: Promise<void>;
@@ -352,9 +351,7 @@ export class MessageBroker {
     for (const listener of [...this.inboundMessageListeners]) {
       try {
         listener();
-      } catch {
-        // Runtime wait observers cannot interrupt broker delivery.
-      }
+      } catch {}
     }
   }
 
@@ -553,7 +550,6 @@ export function optionalIdentifier(value: unknown, field: string): string | unde
   return value === undefined ? undefined : requiredIdentifier(value, field);
 }
 
-/** Tool arguments accept trimmed IDs; broker request IDs have a separate UUID check. */
 export function requiredIdentifier(value: unknown, field: string): string {
   if (typeof value !== "string" || !value.trim()) throw new Error(`Subagent ${field} is required.`);
   const identifier = value.trim();

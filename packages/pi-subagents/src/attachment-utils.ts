@@ -73,7 +73,6 @@ export async function addAttachmentIgnoreRules(
     } catch (error) {
       if (isAbortError(error)) throw error;
       throwIfAttachmentAborted(signal);
-      // Pi ignores unreadable ignore files.
     }
   }
 }

@@ -16,7 +16,6 @@ import {
 
 type ConfigurationAction = ReturnType<typeof configurationMenuScreen>["items"][number]["action"];
 
-/** Kit action headers do not scroll. Keep this extension-owned summary viewport above a native SelectList. */
 export function showConfigurationMenu(
   ctx: ExtensionCommandContext,
   options: ConfigurationCommandOptions,

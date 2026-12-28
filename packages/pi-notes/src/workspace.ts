@@ -281,7 +281,6 @@ export class NotesWorkspace {
 
   async waitForPending(): Promise<void> {
     const pending = [...this.pending];
-    // Pi prompt preflight has no cancellation parameter; do not let an uncooperative auth check block teardown.
     if (
       this.promptPreflightPending &&
       this.promptTask &&
@@ -640,7 +639,6 @@ function isEditorNewLineAlias(data: string): boolean {
 }
 
 function isEditorPrintableInput(data: string): boolean {
-  // Pi's root export exposes the Kitty decoder; mirror Editor's xterm modifyOtherKeys fallback.
   if (decodeKittyPrintable(data) !== undefined || data.charCodeAt(0) >= 32) return true;
   const modifyOtherKeysPrefix = "\u001b[27;";
   if (!data.startsWith(modifyOtherKeysPrefix)) return false;

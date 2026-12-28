@@ -55,7 +55,6 @@ export async function requestContextManagement(request: RemoteCompactionRequest)
         if (!response.body) return response;
         if (response.ok) successes += 1;
         let bytes = 0;
-        // A single pipe owns both readers; abort/error cancels upstream without tee deadlocks.
         const body = response.body.pipeThrough(
           new TransformStream<Uint8Array, Uint8Array>({
             transform(chunk, destination) {

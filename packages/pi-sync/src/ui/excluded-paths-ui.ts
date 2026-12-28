@@ -17,7 +17,6 @@ import {
 } from "./setup/directory-rules.js";
 import { saveReviewedDraft } from "./setup/setup-review.js";
 
-/** Transactional draft; Pi owns editor input/paste and Kit owns review/cancellation. */
 export async function showExcludedPaths(ctx: ExtensionCommandContext, setupName: string, signal?: AbortSignal) {
   const validate = captureMutationOwner(ctx, signal);
   const isCurrent = () => {

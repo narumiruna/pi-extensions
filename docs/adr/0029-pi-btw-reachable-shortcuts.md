@@ -42,3 +42,17 @@ can report new conflicts after a mode change.
 See [shortcut resolution](../../packages/pi-btw/src/keybindings.ts),
 [collision and edit tests](../../packages/pi-btw/test/keybindings.test.ts)
 and [fullscreen warning tests](../../packages/pi-btw/test/fullscreen-ui.test.ts).
+
+## Exit dispatch
+
+[Cancel the active component synchronously](../../packages/pi-btw/src/fullscreen-ui.ts)
+and start restoring the parent without waiting for the component's promise.
+Otherwise the side TUI can receive subsequent keys. Drain input before
+stopping the terminal because `ProcessTerminal.stop()` discards its input
+buffer. This matters during the Windows handoff. Pi has no public input
+injection API, so do not replay bytes received together with the exit key.
+
+Give synchronous cancellation and its promise continuations until the next
+`setImmediate` callback to settle. Race the flow against that deadline so
+a handler that ignores cancellation cannot block exit, and its later rejection
+still has a handler.

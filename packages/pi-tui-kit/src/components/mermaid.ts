@@ -29,18 +29,11 @@ export function prepareMermaidRenderer(): Promise<void> | undefined {
   return loadPromise;
 }
 
-/** Load the Mermaid renderer only when the Markdown contains a top-level Mermaid fence. */
 export function prepareMermaidMarkdownRenderer(markdown: string): Promise<void> | undefined {
   if (!supportsRichMarkdown()) return undefined;
   return markdownNeedsMermaid(sanitizeDocumentText(markdown)) ? prepareMermaidRenderer() : undefined;
 }
 
-/**
- * Create a synchronous Pi Markdown transformer after renderer preparation succeeds.
- *
- * It renders user and finalized assistant messages. Streaming assistant content and
- * assistant thinking remain unchanged so partial diagrams do not flicker or warn.
- */
 export function createMermaidMarkdownTransformer(theme: MermaidMarkdownTheme): MarkdownTransformer | undefined {
   const transform = mermaidMarkdownTransform(theme);
   if (!transform) return undefined;

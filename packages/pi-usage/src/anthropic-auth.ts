@@ -64,10 +64,6 @@ export function resolveAnthropicUsageAuth(
 }
 
 function effectiveBearer(auth: RequestAuth, modelHeaders?: Record<string, string | null>): string | undefined {
-  // Characterized against Pi's anthropic-messages createClient() and the SDK's buildHeaders():
-  // OAuth-looking apiKey -> Bearer; other apiKey -> X-Api-Key; defaults are then overridden
-  // by model/resolved headers. Object entries replace case-insensitively; null removes.
-  // A matching OAuth record is still required above: a token substring alone never authorizes usage.
   try {
     const headers = new Headers();
     if (auth.apiKey) {

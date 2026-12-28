@@ -130,7 +130,6 @@ export async function showInlineSettings(ctx: ExtensionCommandContext, options: 
         capturesViewportInput: true,
         render(width: number) {
           renderedWidth = Number.isFinite(width) ? Math.max(0, Math.floor(width)) : 0;
-          // The native list needs four cells for its row prefix and description layout.
           const content = list.render(Math.max(4, renderedWidth)).slice(0, -2);
           contentHeight = content.length;
           const focusedRow = content.findIndex((line) => stripVTControlCharacters(line).startsWith(cursor));
@@ -177,7 +176,6 @@ export async function showInlineSettings(ctx: ExtensionCommandContext, options: 
           }
           const nativeEvent = { ...event, y: nativeRow, width: renderedWidth, height: contentHeight };
           if (event.type === "click" && event.button === "left" && !mousePressed) {
-            // Clear a stale native press when a previous gesture ended outside the list.
             list.handleMouse({ ...nativeEvent, type: "press" });
           }
           const result = list.handleMouse(nativeEvent);

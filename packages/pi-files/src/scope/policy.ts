@@ -4,7 +4,6 @@ import type { ScopeState } from "./state.js";
 const READERS = new Set(["read", "ls", "find", "grep"]);
 const WRITERS = new Set(["write", "edit"]);
 
-/** Provenance is a stock-CLI compatibility check, not an implementation attestation. */
 export function isStockBuiltin(tool: ToolInfo | undefined, name: string): boolean {
   return tool?.sourceInfo.source === "builtin" && tool.sourceInfo.path === `builtin:${name}`;
 }

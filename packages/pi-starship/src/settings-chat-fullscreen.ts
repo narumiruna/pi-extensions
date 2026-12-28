@@ -31,8 +31,6 @@ export interface SettingsChatFullscreenDependencies {
 
 type Outcome<Value> = { value: Value } | { error: unknown };
 
-// The base constructor registers the native viewport listener through this public
-// method. Install the guard first, without reading or changing Pi's listener set.
 class SettingsChatTui extends TuiAltScreen {
   declare private guardInstalled: boolean | undefined;
   declare guard: TuiInputListener | undefined;
@@ -185,8 +183,6 @@ export async function runSettingsChatFullscreen<Value>(
                     return created;
                   } catch (error) {
                     controller.abort();
-                    // Kit cannot own a child the factory did not return. Native
-                    // layout setup can schedule rendering before start().
                     try {
                       created.stop({ preserveScreen: true });
                     } catch (cleanupError) {
@@ -209,16 +205,12 @@ export async function runSettingsChatFullscreen<Value>(
       { overlay: true, onHandle: (handle) => mount?.(handle) },
     )
     .catch(async (error: unknown) => {
-      // Pi can reject while mounting the custom overlay without disposing the
-      // factory result. Release upstream listeners even when onHandle never ran.
       await releaseHost?.();
       if (completedOutcome && "error" in completedOutcome) {
         throw new AggregateError([error, completedOutcome.error], "Fullscreen mount and cleanup failed");
       }
       throw error;
     });
-  // External custom disposal can resolve undefined before host.dispose finishes.
-  // Terminal restoration and cleanup failures still belong to this command.
   await releaseHost?.();
   const completion = completedOutcome ?? outcome;
   if (!completion) return cancelledValue;

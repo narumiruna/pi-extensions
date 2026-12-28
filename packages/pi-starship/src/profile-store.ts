@@ -47,16 +47,13 @@ export interface ArchiveReference {
 
 export interface HistoryDocument {
   readonly kind: "history";
-  /** Filename, including .toml; not an arbitrary path. */
   readonly name: string;
   readonly path: string;
-  /** Undefined when rawBytes are not valid UTF-8; never apply a decoded fallback. */
   readonly rawDocument: string | undefined;
   readonly rawBytes: Buffer;
   readonly readError?: string;
   readonly identity: DocumentIdentity;
   readonly legacy: boolean;
-  /** ISO recovery time for new entries; local timestamp for legacy backups. */
   readonly createdAt: string;
 }
 
@@ -66,7 +63,6 @@ const HISTORY_NAME =
 const LEGACY_NAME = /^pi-starship-(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})\.toml$/u;
 const RESERVED_NAME = /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]|conin\$|conout\$|clock\$)(?:\.|$)/iu;
 
-/** Normalize new names, but never trim, truncate, or replace forbidden characters. */
 export function normalizeProfileName(value: string): string {
   const name = value.normalize("NFC");
   if (
@@ -84,7 +80,6 @@ export function normalizeProfileName(value: string): string {
   return name;
 }
 
-/** The caller supplies a trusted settings directory; its home/system symlink ancestors are valid. */
 function trustedDirectory(path: string): string {
   try {
     return realpathSync(path);
@@ -121,7 +116,6 @@ function statIfPresent(path: string): BigIntStats | undefined {
   }
 }
 
-/** Paths already have a canonical trusted parent; reject symlinks in every storage-owned component. */
 function checkedDirectory(path: string, create = false): boolean {
   const absolute = resolve(path);
   const root = parse(absolute).root;
@@ -240,14 +234,6 @@ export function listProfiles(settingsPath: string, onReadError?: (error: unknown
   return profiles;
 }
 
-/**
- * Sync mutations cannot interleave in one JS thread. This directory lock also coordinates
- * cooperating store callers in other processes. Contention fails instead of blocking the event
- * loop. A crashed owner's lock requires explicit manual recovery; never guess that a lock is stale.
- * Node has no portable rename-no-replace operation. Collision checks + rename under this lock
- * prevent cooperative clobbering, NOT races with external editors or directory replacement.
- * There is no portable openat/renameat API here; external directory TOCTOU remains as well.
- */
 function mutate<T>(settingsPath: string, operation: () => T): T {
   const root = rootPath(settingsPath);
   checkedDirectory(root, true);

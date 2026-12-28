@@ -7,9 +7,7 @@ import { safeTerminalText } from "../../engine/text.js";
 export async function promptInitialSetupName(ctx: ExtensionCommandContext, signal?: AbortSignal) {
   while (!signal?.aborted) {
     const hint = "For example: home or work. Leave blank for default.";
-    // Pi styles the whole input title as accent; give only the guidance a muted role.
     const guidance = ctx.mode === "tui" ? ctx.ui.theme.fg("muted", hint) : hint;
-    // This compact prompt owns its default hint; the general helper would repeat it.
     const value = await ctx.ui.input(`Sync setup name\n${guidance}`, undefined, { signal });
     throwIfAborted(signal);
     if (value === undefined) return undefined;

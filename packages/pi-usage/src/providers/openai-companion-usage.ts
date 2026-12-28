@@ -55,7 +55,6 @@ export async function queryOpenAICompanionUsage(
   if (!auth.openaiCompanion || !auth.openaiClientId)
     throw new Error("Companion ChatGPT usage authentication was incomplete.");
   const startedAt = Date.now();
-  // Never pass native apiKey/auth/env to transport: the only request credential is the companion.
   const backend: ResolvedUsageAuth = {
     headers: { ...auth.openaiCompanion.headers },
     fingerprint: auth.fingerprint,

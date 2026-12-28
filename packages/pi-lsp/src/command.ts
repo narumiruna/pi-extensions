@@ -48,8 +48,6 @@ export function resolveCommandPath(
   platform: NodeJS.Platform = process.platform,
   pathValue = process.env.PATH ?? "",
 ) {
-  // A dotted npm bin name may still have a .cmd shim; only treat known
-  // executable extensions as explicit filenames.
   const extensions =
     platform === "win32" && !/\.(?:com|exe|cmd|bat)$/i.test(command) ? [".exe", ".cmd", ".bat", ""] : [""];
   if (command.includes("/") || command.includes("\\")) {

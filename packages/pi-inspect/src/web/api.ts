@@ -87,7 +87,6 @@ function loadDetail(id: string, signal: AbortSignal): Promise<DetailView> {
             signal,
           );
           if (signal.aborted) return;
-          // Raw entries and their own historical projection are immutable; live calls use the latest snapshot.
           const result = cache.get(id) ?? { ...value, calls: [] };
           cache.set(id, result);
           while (cache.size > 64) {

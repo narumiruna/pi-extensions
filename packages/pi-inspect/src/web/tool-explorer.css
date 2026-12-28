@@ -359,7 +359,6 @@
 .tool-detail-content .data-toolbar {
   flex-wrap: wrap;
 }
-/* Portals sit outside .inspector-app; keep owned overlays in the same palette. */
 .tool-resource-drawer,
 .tool-resource-popover.radix-themes.rt-PopoverContent {
   --panel-bg: #faf8f3;

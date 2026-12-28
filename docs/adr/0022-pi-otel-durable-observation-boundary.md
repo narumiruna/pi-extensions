@@ -37,3 +37,13 @@ history. A submission that starts and finishes within a gap may require its
 host to supply the ID. The [attachment tests](../../packages/pi-otel/test/durable-compatibility.test.ts)
 cover early callbacks. The [delivery tests](../../packages/pi-otel/test/durable-delivery.test.ts)
 cover reentrant submission and requests held across overflow.
+
+Within one publication, resolve submission correlation before creating run
+children. Isolate each failed read so the other records still reach the
+observer. Process starts, then result entries, then retries and terminal
+tasks. Otherwise a task could close before its own result arrives.
+
+Exporter callbacks can reenter disposal. Mark a span ended and release its
+SDK handle before calling the exporter, so the recorder does not retain
+payloads or end the span twice. Publish the disposal promise before
+cancelling or detaching so reentrant callers join the same cleanup.

@@ -23,7 +23,6 @@ function closeState(state: WorkspaceState): Promise<void> {
 }
 
 export type AgentfsExtension = ExtensionFactory & {
-  /** Call after session.bindExtensions(); Pi reports lifecycle errors without rejecting that call. */
   ready(sessionManager: object): Promise<void>;
 };
 
@@ -34,7 +33,6 @@ export function installAgentfsLifecycle(
   resolvePath: () => unknown,
   registerDuringLoad: boolean,
 ): void {
-  // CLI flags are fixed for this runtime, including an absent flag.
   let pathResolved = false;
   let path: unknown;
   let requested = registerDuringLoad;
@@ -56,7 +54,6 @@ export function installAgentfsLifecycle(
 
   pi.on("user_bash", () => {
     if (requested) {
-      // Returning undefined here would let ! and !! execute on the host.
       throw new Error("AgentFS blocks ! and !! host commands; use the bash tool instead");
     }
     return undefined;
@@ -79,7 +76,6 @@ export function installAgentfsLifecycle(
       }
     };
     states.set(key, state);
-    // Replace host tools before validation or opening. Pi swallows session_start errors.
     if (!registerDuringLoad) registerTools();
     state.initialization = (async () => {
       try {
@@ -109,7 +105,6 @@ export function installAgentfsLifecycle(
   });
 }
 
-/** Register exactly the AgentFS read, write, edit, and bash replacements. */
 export function createAgentfsExtension(options: { path: string }): AgentfsExtension {
   validateDatabasePath(options.path);
   const path = options.path;

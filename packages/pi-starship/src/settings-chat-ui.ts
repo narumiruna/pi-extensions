@@ -69,7 +69,6 @@ export interface ChatViewState {
   toolsExpanded?: boolean;
 }
 
-/** Add labels only to the public Editor border hooks; native scroll indicators keep priority. */
 export class SettingsChatEditor extends CustomEditor {
   constructor(
     tui: TUI,
@@ -131,16 +130,12 @@ const ROOT_VIEWPORT_ACTIONS = [
   "tui.altScreen.bottom",
 ] as const;
 
-/** Native viewport/editor actions win collisions; Escape is an executable stop fallback. */
 export function settingsChatStopInput(data: string, keybindings: Pick<KeybindingsManager, "matches">): boolean {
   const editorKeys = getKeybindings();
   const parsed = parseKey(data);
   const textKey = parsed?.startsWith("shift+") ? parsed.slice(6) : parsed;
   const printable =
     data.charCodeAt(0) >= 32 || (textKey !== undefined && (Array.from(textKey).length === 1 || textKey === "space"));
-  // Keep ambiguous legacy BS editor-owned: it also matches Ctrl+H and can decode
-  // as Ctrl+Backspace in Windows Terminal. The other native branches stay active
-  // even when their configurable actions are remapped.
   const nativeEditing =
     data === "\x08" ||
     printable ||
@@ -258,8 +253,6 @@ export function createSettingsChatComponent(options: {
       pending = (async () => {
         try {
           await agent.prompt(input);
-          // agent_end listeners can enqueue after the loop's final poll. Wait for actual
-          // idle settlement before continuing; never resume cancelled or failed runs.
           while (!disposed && !signal.aborted && !stopping && !failed() && agent.hasQueuedMessages()) {
             await agent.continue();
           }

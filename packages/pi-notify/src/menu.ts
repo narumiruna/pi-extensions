@@ -91,7 +91,6 @@ export interface MenuOptions {
 
 export async function showNotifyMenu(ctx: ExtensionCommandContext, options: MenuOptions) {
   const { store, coordinator, providers, signal, isCurrent } = options;
-  // Kit reserves one column internally; preserve the host's zero-width contract.
   const custom: ExtensionCommandContext["ui"]["custom"] = (factory, customOptions) =>
     ctx.ui.custom(async (...args) => {
       const component = await factory(...args);

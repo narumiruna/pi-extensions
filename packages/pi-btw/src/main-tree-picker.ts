@@ -208,7 +208,6 @@ function createNativeTreeSelector(options: MainThreadTreeSelectorOptions): MainT
 
 type RawCopySource = string | readonly string[];
 
-/** @internal Package-local snapshot test boundary; not an extension entrypoint. */
 export function prepareTreeSnapshot(rawTree: readonly SessionTreeNode[]): {
   tree: SessionTreeNode[];
   rawCopyText: Map<string, RawCopySource>;
@@ -217,7 +216,6 @@ export function prepareTreeSnapshot(rawTree: readonly SessionTreeNode[]): {
   const tree: SessionTreeNode[] = [];
   const rawCopyText = new Map<string, RawCopySource>();
   const savedLabels = new Map<string, SavedLabel>();
-  // Keep traversal state on the heap: valid session histories can be arbitrarily deep.
   const stack = [{ source: rawTree, target: tree, index: 0 }];
   while (stack.length > 0) {
     const frame = stack[stack.length - 1];

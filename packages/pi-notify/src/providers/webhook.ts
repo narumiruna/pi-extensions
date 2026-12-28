@@ -1,7 +1,6 @@
 import { type DeliveryResult, isObject, type NotificationProvider } from "../provider.js";
 import { normalizeHttpUrl, postJson } from "./http.js";
 
-/** A fixed metadata contract; HTTP 2xx means endpoint acceptance, not downstream delivery. */
 export function createWebhookProvider(fetcher: typeof fetch = fetch): NotificationProvider {
   return {
     id: "webhook",

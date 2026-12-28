@@ -42,7 +42,6 @@ export class Coordinator {
     return this.pending?.dueAt;
   }
   observeActivity(): void {
-    // Loading settings can take time; do not infer absence before observation starts.
     this.lastActivity = Date.now();
   }
   begin(replace = false): void {

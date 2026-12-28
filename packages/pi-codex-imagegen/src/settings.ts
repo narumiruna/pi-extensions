@@ -20,7 +20,6 @@ export function defaultSettings(): ImagegenSettings {
 type SaveOptions = {
   signal?: AbortSignal;
   isCurrent?: () => boolean;
-  // Must be synchronous and reversible, including after a partial failure.
   apply?: (next: ImagegenSettings, previous: ImagegenSettings) => void;
 };
 type Document = Record<string, unknown>;
@@ -72,7 +71,6 @@ function applySynchronously(apply: SaveOptions["apply"], next: ImagegenSettings,
   }
 }
 
-/** User-only settings with in-process ordering; this is not a cross-process lock. */
 export class SettingsStore {
   readonly path: string;
   private current: ImagegenSettings;
@@ -113,7 +111,6 @@ export class SettingsStore {
         this.current = this.effective(document);
         return { settings: this.settings };
       } catch {
-        // Invalid or unreadable settings must not grant model access.
         this.current = { ...this.defaults, toolEnabled: false, allowImageUploads: false };
         return {
           settings: this.settings,

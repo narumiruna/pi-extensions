@@ -765,8 +765,6 @@ function formatDiagnostics(loaded: LoadedStarshipConfig): string {
 
 export function wrapFormattedStatusline(format: string, width: number): string[] {
   if (width <= 0) return [];
-  // Pi can keep a whole grapheme wider than the viewport. Bound only those
-  // residual rows; ordinary wrapping and its ANSI state remain unchanged.
   return wrapTextWithAnsi(format, width).map((line) =>
     visibleWidth(line) > width ? truncateToWidth(line, width, "…") : line,
   );

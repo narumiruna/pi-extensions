@@ -8,7 +8,6 @@ import { exactRows, scopeFrame } from "./ui.js";
 const PASTE_START = "\u001b[200~";
 const PASTE_END = "\u001b[201~";
 
-/** Public Input editing with paste-aware screen dispatch and display-only control masking. */
 export class ScopeInput {
   readonly input: Input;
   private pasting = false;
@@ -71,8 +70,6 @@ export class ScopeInput {
 
   private withDisplayValue<T>(operation: () => T, fallback: (safe: string) => T): T {
     const raw = this.input.getValue();
-    // Native rendering and hit-testing must measure the same masked graphemes.
-    // Equal UTF-16 length preserves cursor offsets; only the display value changes.
     const safe = raw.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (character) => "�".repeat(character.length));
     if (safe === raw) return operation();
     const slot = Object.getOwnPropertyDescriptor(this.input, "value");
@@ -113,8 +110,6 @@ export function showScopePathInput(ctx: ExtensionCommandContext, options: PathIn
         if (disposed || closing || signal.aborted) return false;
         if (options.isCurrent()) return true;
         closing = true;
-        // Calling the public completion boundary with stale ownership makes
-        // runCustomInteraction settle as stale and drain this component.
         complete({ kind: "cancelled", reason: "close" });
         controller.abort();
         return false;
@@ -166,8 +161,6 @@ export function showScopePathInput(ctx: ExtensionCommandContext, options: PathIn
             ...(submitting ? [theme.fg("dim", "Checking target…")] : []),
           ];
           const priorities = [0, ...(error ? [content.length - 1] : [])];
-          // No key hints: public host listeners may consume configured keys before
-          // component dispatch. No replacement shortcuts or fallback keys are added.
           const frame = scopeFrame(
             tui,
             theme,

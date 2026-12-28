@@ -84,7 +84,6 @@ export function Trace({
     const next = historyRows ? expanded : reveal(tree, expanded, selected);
     const index = (historyRows ? rows : flatten(tree, next, keep)).findIndex((row) => row.node.id === selected);
     if (index >= 0) {
-      // Keep reveal pending until the selection belongs to this projection.
       lastReveal.current = serial;
       if (!historyRows) setExpanded(next);
       setOffset(Math.floor(index / 50) * 50);

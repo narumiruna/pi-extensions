@@ -25,9 +25,7 @@ export interface EditorStatusCollection<T> {
 
 export interface EditorStatusCollectionOptions<T> {
   maxItems: number;
-  /** Per-item size limit, not a combined content limit. */
   maxContentSize: number;
-  /** Measure an immutable owner snapshot in safe, nonnegative integer units. */
   measure(value: T): number;
 }
 
@@ -43,7 +41,6 @@ function requireSize(value: number, name: string) {
   }
 }
 
-/** Bounded authoritative snapshots with presentation-only item controls. */
 export function createEditorStatusCollection<T>(options: EditorStatusCollectionOptions<T>): EditorStatusCollection<T> {
   const { maxItems, maxContentSize, measure } = options;
   requireSize(maxItems, "maxItems");
@@ -67,8 +64,6 @@ export function createEditorStatusCollection<T>(options: EditorStatusCollectionO
         const length = items.length;
         requireSize(length, "Item count");
         if (length > maxItems) throw new RangeError("Editor status collection exceeds maxItems");
-        // Capture a bounded indexed snapshot before calling owner code. A custom
-        // iterator or measure() mutation must not bypass the validated capacity.
         const inputs: EditorStatusCollectionInput<T>[] = [];
         const ids = new Set<string>();
         for (let index = 0; index < length; index++) {

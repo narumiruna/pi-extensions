@@ -60,7 +60,6 @@ export function captureReportedCost(value: unknown): number | undefined {
   return isAssistantEstimatedCost(value.usage.cost.total) ? value.usage.cost.total : undefined;
 }
 
-// Output already includes any provider-accounted reasoning; never add reasoning tokens again.
 export function captureCompletedOutputTokens(value: unknown): number | undefined {
   if (
     !isRecord(value) ||
@@ -212,7 +211,6 @@ export function isStampThinkingLevel(value: unknown): value is StampThinkingLeve
   return STAMP_THINKING_LEVELS.includes(value as StampThinkingLevel);
 }
 
-// Display parsing is shared; persisted snapshots retain their historical normalization below.
 export { sanitizeTerminalText } from "@narumitw/pi-tui-kit/terminal-text";
 
 function normalizePersistedMetadataText(value: string): string {

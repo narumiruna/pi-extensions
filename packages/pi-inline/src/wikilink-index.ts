@@ -13,7 +13,6 @@ async function scanFiles(root: string, signal: AbortSignal): Promise<Set<string>
     try {
       entries = await readdir(resolve(root, directory), { withFileTypes: true });
     } catch {
-      // A directory can disappear during a scan. Retry it in the next snapshot.
       continue;
     }
     if (signal.aborted) return paths;
@@ -32,7 +31,6 @@ async function scanFiles(root: string, signal: AbortSignal): Promise<Set<string>
 
 interface FileMatch {
   path?: string;
-  /** Markdown matches for an ambiguous bare filename, including the root file if present. */
   sources?: readonly string[];
 }
 
@@ -49,7 +47,6 @@ function samePaths(previous: Set<string>, next: Set<string>): boolean {
   return true;
 }
 
-/** Indexes workspace files on first lookup and refreshes until disposed. */
 export function createFileIndex(root: string, onChange: () => void): FileIndex {
   const controller = new AbortController();
   let paths = new Set<string>();

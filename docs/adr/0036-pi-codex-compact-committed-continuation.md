@@ -35,3 +35,7 @@ not establish whether the task is complete.
 
 See [the lifecycle handlers](../../packages/pi-codex-compact/src/codex-compact.ts)
 and [continuation tests](../../packages/pi-codex-compact/test/auto-continuation.test.ts).
+
+Keep the aborted session owner until `session_start` replaces it.
+Otherwise a queued event from the old context could create a fresh
+controller after shutdown and resume work.

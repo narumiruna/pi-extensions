@@ -167,7 +167,6 @@ export function createHoverPreview(
   }
 
   function observe(data: string): void {
-    // SGR motion reports with no mouse button pressed. Ignore drag reports.
     // biome-ignore lint/suspicious/noControlCharactersInRegex: SGR starts with ESC.
     const move = /^\x1b\[<35;(\d+);(\d+)M$/.exec(data);
     if (!move) {
@@ -194,8 +193,6 @@ export function createHoverPreview(
     timer = setTimeout(() => void show(target), HOVER_DELAY_MS);
   }
 
-  // Pi consumes mouse reports before extension input listeners. Observe stdin
-  // without replacing Pi's handler, taking focus, or changing terminal modes.
   const input = new StdinBuffer();
   input.on("data", (data) => {
     if (tui instanceof TuiAltScreen) observe(data);
@@ -217,7 +214,6 @@ export function createHoverPreview(
       if (hover && viewport) {
         const current = hover;
         const size = viewport;
-        // The screen buffer changes after the widget has rendered.
         queueMicrotask(() => {
           if (hover !== current || viewport !== size) return;
           const { columns, rows } = tui.terminal;

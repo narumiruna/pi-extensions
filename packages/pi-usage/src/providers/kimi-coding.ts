@@ -13,19 +13,6 @@ const RATIO_WINDOWS = [
   { key: "limit_month_total", id: "monthly", label: "Monthly window" },
 ] as const;
 
-/**
- * Source contract revalidated on 2026-08-27.
- * Pi c49906ec77788625aacbdc53ebca6fbe65bd20f5 defines provider `kimi-coding`,
- * `https://api.kimi.com/coding`, API-key auth, and OAuth Bearer auth:
- * https://github.com/earendil-works/pi/blob/c49906ec77788625aacbdc53ebca6fbe65bd20f5/packages/ai/src/providers/kimi-coding.ts
- * https://github.com/earendil-works/pi/blob/c49906ec77788625aacbdc53ebca6fbe65bd20f5/packages/ai/src/auth/oauth/kimi-coding.ts
- * Kimi Code 676e4d82240855044fe809fea89ce1dbe8e512cf defines `GET /coding/v1/usages`,
- * numeric-string plan rows, proto-style windows, and 1,000,000 fixed-point units per cent:
- * https://github.com/MoonshotAI/kimi-code/blob/676e4d82240855044fe809fea89ce1dbe8e512cf/packages/oauth/src/managed-usage.ts
- * Live responses observed on 2026-09-12 omit both `used` and `remaining` on untouched rows and may report only
- * `remaining` once usage starts, so a row with a positive `limit` and no counters means zero usage, and when only
- * one counter is present the other is derived from `limit`. Counters that are present but malformed stay rejected.
- */
 export function normalizeKimiCodingUsagePayload(payload: KimiCodingUsagePayload, capturedAt: number): UsageReport {
   const root = asObject(payload);
   if (!root) throw new Error("Kimi Coding usage response was not an object.");

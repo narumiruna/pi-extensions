@@ -9,7 +9,6 @@ export const MAX_RECALL_RESULT_BYTES = 32 * 1024;
 export const MAX_RECALL_MATCHES = 20;
 export const MAX_HISTORY_BRANCH_ENTRY_VISITS = 100_000;
 const MAX_INDEXED_MESSAGE_CHARS = 256 * 1024;
-// Bound source work separately so empty structures and removable terminal controls cannot bypass the limit.
 const MAX_SCANNED_MESSAGE_UNITS = 4 * MAX_INDEXED_MESSAGE_CHARS;
 const MAX_HISTORY_SEARCH_SCAN_UNITS = 4 * MAX_SCANNED_MESSAGE_UNITS;
 const MAX_HISTORY_READ_SCAN_UNITS = MAX_HISTORY_SEARCH_SCAN_UNITS;

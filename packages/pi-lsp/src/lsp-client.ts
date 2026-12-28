@@ -82,8 +82,6 @@ export class LspClient {
       );
     }
 
-    // Node cannot spawn batch files directly. cross-spawn invokes ComSpec and
-    // safely quotes the command and argv; native executables keep native spawn.
     const spawnServer = process.platform === "win32" && /\.(?:bat|cmd)$/i.test(commandPath) ? crossSpawn : spawn;
     const child = spawnServer(commandPath, this.#command.args, {
       cwd: this.#cwd,

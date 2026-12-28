@@ -14,7 +14,6 @@ export interface LiveChoiceItem<ItemId extends string = string> {
   label: string;
   description?: string;
   details?: readonly string[];
-  /** Additional non-rendered text used by optional TUI fuzzy search. */
   searchText?: string;
   disabled?: boolean;
   disabledReason?: string;
@@ -48,7 +47,6 @@ export interface RunLiveChoiceOptions<
   currentItemId?: Item["id"];
   initialItemId?: Item["id"];
   viewportSize?: number;
-  /** Enables TUI-only fuzzy filtering; RPC preserves its deterministic unfiltered list. */
   enableSearch?: boolean;
   hint?: MenuCloseReason;
   navigationLabel?: string;
@@ -75,7 +73,6 @@ type LiveChoiceValue<ItemId extends string, ShortcutId extends string> =
   | { kind: "closed"; reason: MenuCloseReason }
   | { kind: "previewFailed" };
 
-/** Run a standalone choice interaction whose cursor can drive consumer-owned live previews. */
 export async function runLiveChoice<
   const Item extends LiveChoiceItem,
   ShortcutId extends string = never,

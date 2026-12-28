@@ -1,7 +1,6 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { awaitBtwSettingsWrites } from "./settings.js";
 
-/** ctx.signal belongs to an agent run, not to the session or an idle command. */
 export class BtwSessionLifetime {
   readonly controller = new AbortController();
   private readonly tasks = new Set<Promise<unknown>>();
@@ -24,7 +23,6 @@ export class BtwSessionLifetime {
   }
 
   stop(quit: boolean): Promise<void> {
-    // Quit can stop the renderer before it emits session_shutdown.
     if (quit) this.restoreParent = false;
     if (this.shutdown) return this.shutdown;
     this.controller.abort(new DOMException("Pi BTW session ended", "AbortError"));
@@ -33,7 +31,6 @@ export class BtwSessionLifetime {
         await Promise.allSettled([...this.tasks]);
         await awaitBtwSettingsWrites();
       } finally {
-        // Non-quit teardown drains handlers before Pi resets UI and invalidates ctx.
         this.restoreParent = false;
       }
     })();

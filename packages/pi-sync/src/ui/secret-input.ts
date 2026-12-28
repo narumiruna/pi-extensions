@@ -10,9 +10,6 @@ export async function promptSecret(
   if (ctx.mode !== "tui" || options.signal?.aborted) return undefined;
   const cancel = new AbortController();
   const signal = options.signal ? AbortSignal.any([options.signal, cancel.signal]) : cancel.signal;
-  // Sync has always treated Ctrl+C as root cancellation, even during unfinished
-  // paste. Keep that policy at the public custom-dialog boundary; Kit otherwise
-  // owns the masked draft, native editing, focus, disposal, and pending work.
   const custom: typeof ctx.ui.custom = (factory, customOptions) =>
     ctx.ui.custom(async (...args) => {
       const component = await factory(...args);

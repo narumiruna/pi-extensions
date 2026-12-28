@@ -125,7 +125,6 @@ export function inlineMarkupExtension(
             current.wiki?.dispose();
             current.wiki = undefined;
           };
-          // Restored messages may have rendered before Pi started the extension.
           tui.invalidate();
           return { ...preview, dispose };
         },
@@ -155,7 +154,6 @@ export function inlineMarkupExtension(
   pi.on("session_shutdown", async (_event, ctx) => {
     if (ctx.mode !== "tui") return;
     if (session && session.owner === ctx.sessionManager) session.clearWidget();
-    // The host may already have disposed the widget. Wait for writes that reached publication.
     await Promise.allSettled(writes);
   });
 
@@ -230,7 +228,6 @@ export function inlineMarkupExtension(
 
   pi.registerCommand("inline", { description: "Configure inline markup and code block copying", handler });
 
-  // Pi 1.5.0 does not accept messageTypes registration options.
   pi.registerMarkdownTransformer((markdown, context) => {
     const { messageType } = context;
     if (!session || (messageType !== "user" && messageType !== "assistant")) return markdown;

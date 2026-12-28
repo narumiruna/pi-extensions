@@ -54,3 +54,21 @@ cover cancellation while waiting.
 [Claude lifecycle tests](../../packages/pi-usage/test/anthropic-lifecycle.test.ts)
 and [companion tests](../../packages/pi-usage/test/openai-companion-runtime.test.ts)
 cover account changes and saves that outlive the menu.
+
+## Ownership across discovery and session changes
+
+A menu can stop waiting for the Codex model directory without cancelling
+the session's shared request. Discovery can refresh the statusline, so
+the menu takes ownership of status updates only after discovery.
+
+Compare the full serialized model for API refreshes. The origin or custom
+headers can change without a change to the provider or model ID. Track
+exposure only for supported providers. Retaining arbitrary provider IDs
+would let callers grow session state and trigger a burst of invalidation
+events.
+
+On model selection, cancel read-only policy queries, not a confirmed
+Codex reset. The reset can already have taken effect. On shutdown, match
+the session manager rather than the current session ID. A manager can
+switch sessions without another start event, but a different manager
+must not release the saved session.

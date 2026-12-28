@@ -163,8 +163,6 @@ export async function showScopeMenu(context: ExtensionCommandContext, options: S
             const known = new Map([...live, ...manual]);
             const targets: ScopeTarget[] = [];
             for (const path of paths) {
-              // Discovery/snapshots already contain lexical native paths. A file
-              // URL preserves literal Unicode spaces through Pi's raw-input resolver.
               const nativePath = pathToFileURL(path).href;
               const existing = known.get(path);
               if (existing) {

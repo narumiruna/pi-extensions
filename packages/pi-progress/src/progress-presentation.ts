@@ -21,7 +21,6 @@ import { cloneProgressSettings, type ProgressSettings } from "./settings.js";
 export const COMPLETION_SUMMARY_MS = 3_000;
 export const WIDGET_KEY = "progress";
 
-/** Raw text plus its duplicate occurrence is a presentation identity, not a model-visible ID. */
 export function progressDisplayItems(steps: readonly ProgressStep[]) {
   const occurrences = new Map<string, number>();
   return steps.map((value) => {
@@ -120,8 +119,6 @@ export function createProgressPresentation(options: {
       };
       lastFingerprint = fingerprint;
     }
-    // Reuse immutable snapshots for no-op updates, but let a host-disposed
-    // publisher remount even if the display content has not changed.
     publisher.publish(lastSnapshot);
   };
   const startTimer = () => {

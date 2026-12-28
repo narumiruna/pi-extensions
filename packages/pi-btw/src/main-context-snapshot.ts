@@ -27,7 +27,6 @@ const LIMIT = 40_000;
 const BLOCK_LIMIT = 8_000;
 const boundaries = new Set(["compaction", "branch_summary", "context_edit"]);
 
-/** SessionManager holds finalized message_end entries, never streaming deltas. */
 export function buildMainContextSnapshot(manager: Manager, source: MainContextAnchor | undefined): MainContextResult {
   if (!source || manager.getSessionId?.() !== source.sessionId)
     return { kind: "unavailable", reason: "The source session is unavailable. Start a new side thread." };

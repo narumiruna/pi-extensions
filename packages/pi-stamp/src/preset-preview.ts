@@ -11,7 +11,6 @@ interface ActivePreview {
   dispose(): void;
 }
 
-/** Overlay renderer settings only; capture and persistence keep their canonical settings. */
 export function createStampDisplaySettings(getSettings: () => Readonly<StampSettings>) {
   let active: ActivePreview | undefined;
   return {

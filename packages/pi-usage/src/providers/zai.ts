@@ -75,8 +75,6 @@ export function normalizeZaiQuotaPayload(
   };
 }
 
-// The undocumented subscription endpoint can include historical products. Prefer the current,
-// valid product and fail closed to the quota plan level when only explicitly inactive products exist.
 export function normalizeZaiSubscriptionPayload(payload: ZaiSubscriptionPayload): ZaiPlanInfo | undefined {
   if (zaiPayloadError(payload)) return undefined;
   if (!Array.isArray(payload.data)) return undefined;
@@ -121,9 +119,6 @@ function planRenewalDate(value: unknown): string | undefined {
   return date.toISOString().split("T", 1)[0];
 }
 
-// Z.AI encodes each window as a (unit, number) pair — unit 3 counts hours and unit 6 counts
-// weeks — so the payload's number drives the window length and session label; the established
-// 5-hour and weekly constants remain the fallback when the payload omits it.
 function sessionWindowMinutes(limit: Record<string, unknown>): number {
   const hours = asPositiveNumber(limit.number);
   if (hours === undefined) return FIVE_HOUR_WINDOW_MINUTES;

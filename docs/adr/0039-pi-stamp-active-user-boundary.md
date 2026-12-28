@@ -30,3 +30,8 @@ not recalculate a recorded duration.
 See [Stamp capture](../../packages/pi-stamp/src/stamp.ts),
 [elapsed time tests](../../packages/pi-stamp/test/time-since-user.test.ts)
 and [cost reset and resume tests](../../packages/pi-stamp/test/stamp.test.ts).
+
+Keep the stored metadata format independent of display parsing. Use Kit
+to sanitize terminal output, but retain the historical normalization of
+unsafe characters and whitespace in snapshots so a renderer change does
+not change the saved text.

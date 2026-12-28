@@ -73,13 +73,9 @@ export function createDocumentLineCache(theme: DocumentTheme, includeSearchMetad
 
 export interface DocumentPresentation {
   lines: string[];
-  /** Unpadded rows used to build the search corpus while retaining display-cell coordinates. */
   searchLines: string[];
-  /** True when a rendered row continues directly into the next row without source whitespace. */
   softWrapAfter: boolean[];
-  /** Ignore renderer-added indentation at the start of a continued row. */
   ignoreLeadingWhitespace: boolean[];
-  /** Alternate rendered reading orders, such as independently wrapped Markdown table cells. */
   searchSources: DocumentSearchSource[];
 }
 
@@ -102,7 +98,6 @@ export function formatDocumentPresentation(
   const resolvedFormat = format ?? { kind: "text" as const };
   if (resolvedFormat.kind === "markdown") {
     const prepared = prepareMarkdownDocument(content, resolvedFormat, width, theme);
-    // Keep the mutable presentation contract without exposing Pi's cached rows.
     const lines = [...renderMarkdownDocument(prepared, resolvedFormat, width, theme)];
     const searchLines = markdownSearchLines(lines);
     if (!includeSearchMetadata) {
@@ -433,7 +428,6 @@ function markdownSearchLines(lines: readonly string[]) {
 }
 
 function normalizeMarkdownContainerPrefix(line: string) {
-  // Keep whitespace outside repeated alternatives so it cannot be split across matches.
   return line.replace(
     /^(\s*(?:(?:[-+*]|\d+[.)])\s+)*)((?:│ )+)/u,
     (_match, prefix: string, quoteBorders: string) => prefix + " ".repeat(PiTui.visibleWidth(quoteBorders)),

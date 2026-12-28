@@ -5,7 +5,6 @@ export interface UsageAuthLifecycle {
   checkCurrent?: () => void;
 }
 
-/** Stop owned auth continuations without cancelling a Pi-owned token rotation. */
 export function createUsageAuthGuard(lifecycle: UsageAuthLifecycle = {}) {
   const check = () => {
     if (lifecycle.signal?.aborted) throw abortError();

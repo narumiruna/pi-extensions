@@ -72,8 +72,6 @@ export class GoalCommandController {
       }
     }
 
-    // Tool registration keeps the Goal schema stable. A missing tool means another
-    // policy or allowlist intentionally removed it, so activation must not widen it.
     const retainedOwner = this.runtime.ownsWorkflow(existingGoal);
     const acquired = this.runtime.acquireWorkflow(ctx.sessionManager);
     if (!isCurrent() || this.runtime.activeGoal?.id !== previousId) {

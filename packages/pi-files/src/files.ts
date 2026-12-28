@@ -79,8 +79,6 @@ export async function registerFiles(pi: ExtensionAPI, options: FilesOptions = {}
     const flow = flows.get(ctx.sessionManager);
     if (!flow) return;
     flow.controller.abort(new DOMException("Files session or branch changed", "AbortError"));
-    // Reload waits for lifecycle hooks: do not wait here for the command that requested it.
-    // Services drain native work and writes; aborted UI continuations cannot publish new state.
     if (flows.get(ctx.sessionManager) === flow) flows.delete(ctx.sessionManager);
     if (flow.kind === "open") return flow.promise.catch(() => {});
   };
@@ -145,7 +143,6 @@ export async function registerFiles(pi: ExtensionAPI, options: FilesOptions = {}
           scope.off(commandCtx);
           return;
         }
-        // The existing manager is the keyboard route to restore the summary.
         if (display(scoped).widgetState.collapsed) {
           display(scoped).widgetState.collapsed = false;
           redraw(scoped);

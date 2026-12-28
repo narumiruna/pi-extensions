@@ -91,7 +91,6 @@ async function readDocument(path: string): Promise<Record<string, unknown>> {
   }
 }
 
-/** Per-instance transactions plus Pi's process-wide path queue; no cross-process lock. */
 export class SettingsStore {
   snapshot: Snapshot;
   private tail: Promise<unknown> = Promise.resolve();
@@ -101,13 +100,10 @@ export class SettingsStore {
     projectPath: string | undefined,
     private readonly providers: Providers,
   ) {
-    // A customized agent directory can coincide with the project's settings directory.
-    // One physical path cannot be both credential storage and a project overlay.
     this.projectPath = projectPath && resolve(projectPath) !== resolve(userPath) ? projectPath : undefined;
     this.snapshot = resolveSettings({}, {}, providers);
   }
   private enqueue<T>(operation: () => Promise<T>): Promise<T> {
-    // Always lock User before Project across instances to avoid lock-order deadlocks.
     const task = this.tail.catch(() => {}).then(() => withFileMutationQueue(this.userPath, operation));
     this.tail = task.catch(() => {});
     return task;
@@ -168,7 +164,6 @@ export class SettingsStore {
         const next = resolveSettings(user, project, this.providers);
         if (next.effective.targetIds.some((id) => !Object.hasOwn(next.effective.destinations, id)))
           throw new Error("Selected destination is missing or unsupported. Repair targetIds before saving.");
-        // Preserve unrecognized destinations on unrelated saves, but never enable invalid routing.
         if (next.diagnostics.length && document.enabled === true && previousEnabled !== true)
           throw new Error(
             "Settings contain invalid fields or destinations. Repair them before enabling notifications.",
@@ -242,7 +237,6 @@ export function saveDestination(
         }
         if (Object.hasOwn(destinations, id) && !isObject(destinations[id]))
           throw new Error("Invalid stored destination. Repair the file before replacing this entry.");
-        // Validators return owned optional keys as undefined so JSON publication removes them.
         destinations[id] = { ...(isObject(destinations[id]) ? destinations[id] : {}), ...normalized };
         if (Object.keys(destinations).length > MAX_DESTINATIONS)
           throw new Error("At most 32 destinations are supported.");

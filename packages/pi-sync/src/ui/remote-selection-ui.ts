@@ -30,7 +30,6 @@ export interface RemoteSelectionReviewOptions {
   origin?: RemoteSelectionOrigin;
   runRoute?: RunRoute;
   cancelLabel?: string;
-  /** The explicit mismatch is resolved or superseded; this does not imply file equality. */
   onSelectionResolved?: () => void;
   withStateAccess?: <T>(task: () => Promise<T>) => Promise<T>;
 }

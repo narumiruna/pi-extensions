@@ -112,8 +112,6 @@ export default function illustrateExtension(pi: ExtensionAPI): void {
     owners.delete(ctx.sessionManager);
     await owner.dispose();
   });
-  // The conversation-only context hook folds Pi's system/tool patches after any changed message.
-  // Preserve those public transcript records verbatim while adding only our immutable image content.
   pi.on("context_with_system", (event) => ({ messages: projectModelImages(event.messages) }));
 
   function renderCall(_args: unknown, theme: Theme, context: ToolRenderContext) {

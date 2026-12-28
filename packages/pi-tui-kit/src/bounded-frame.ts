@@ -1,7 +1,6 @@
 import { stripVTControlCharacters } from "node:util";
 import { truncateToWidth } from "@earendil-works/pi-tui";
 
-/** Already formatted single-line rows. Sanitize untrusted values before styling or wrapping. */
 export interface BoundedFrameOptions {
   width: number;
   maxRows: number;
@@ -10,16 +9,12 @@ export interface BoundedFrameOptions {
   context?: readonly string[];
   content: readonly string[];
   hints?: readonly string[];
-  /** Full hints for compact mode, optionally including an overflow indicator. */
   compactHints?: readonly string[];
   compactHint?: string;
-  /** Content row indexes in retention priority order; blank rows are ignored when compacting. */
   priorityRows?: readonly number[];
-  /** Content row whose neighbors fill the remaining compact budget. */
   focusedRow?: number;
 }
 
-/** Original content row retained at a zero-based rendered frame row. */
 export interface BoundedFrameContentRow {
   contentIndex: number;
   frameIndex: number;
@@ -27,7 +22,6 @@ export interface BoundedFrameContentRow {
 
 export interface BoundedFrameLayout {
   lines: string[];
-  /** Only content rows are mapped; title, context, hints, and rules are excluded. */
   contentRows: BoundedFrameContentRow[];
 }
 
@@ -36,12 +30,10 @@ interface FrameRow {
   contentIndex?: number;
 }
 
-/** Frame terminal-formatted rows without owning input, persistence, or terminal reservations. */
 export function renderBoundedFrame(options: BoundedFrameOptions): string[] {
   return renderBoundedFrameLayout(options).lines;
 }
 
-/** Frame rows and retain their original content indexes for caller-owned pointer routing. */
 export function renderBoundedFrameLayout(options: BoundedFrameOptions): BoundedFrameLayout {
   const width = dimension(options.width);
   const maxRows = dimension(options.maxRows);

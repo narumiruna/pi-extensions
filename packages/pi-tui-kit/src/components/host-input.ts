@@ -34,7 +34,6 @@ export function componentKeyAvailable(tui: RenderHost, key: string, capturesView
   });
 }
 
-/** Filter hints, not dispatch: Pi remains the authority for host input ownership. */
 export function componentKeybindings<Bindings extends object>(
   tui: RenderHost,
   keybindings: Bindings,

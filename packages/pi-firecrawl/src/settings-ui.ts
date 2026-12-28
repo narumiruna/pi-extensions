@@ -103,7 +103,6 @@ export async function showFirecrawlSettings(pi: ExtensionAPI, ctx: ExtensionComm
         {
           ...getSettingsListTheme(),
           description: (text) => theme.fg("muted", text),
-          // Six fixed, non-searchable rows have only the stock control hint, not scroll/result hints.
           hint: () => theme.fg("muted", settingsKeyHints(keybindings, tui)),
         },
         (id, value) => {

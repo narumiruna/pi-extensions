@@ -92,7 +92,6 @@ export function createFullscreenHarness(mode: "regular" | "fullscreen" = "regula
             host?.dispose?.();
           };
           closeCustom = () => done(undefined as Value);
-          // Match Pi's asynchronous mount and ownership-specific close behavior.
           try {
             host = factory(parent, {} as Theme, keybindings, done);
             Promise.resolve()
@@ -132,7 +131,5 @@ export function createFullscreenHarness(mode: "regular" | "fullscreen" = "regula
 }
 
 export async function fullscreenMounted(): Promise<void> {
-  // Let mount and resolved native-drain continuations finish in this event-loop
-  // turn. Explicit drain gates still block transfer; no fixed sleep is needed.
   await new Promise<void>((resolve) => setImmediate(resolve));
 }

@@ -37,8 +37,6 @@ export async function resolveOpenAICompanionAuth(
   if (!companion) return unavailable();
   if (companion.source !== "OAuth")
     throw new Error("Companion usage requires /login openai-codex OAuth, not an API key.");
-  // Legacy querying is more permissive. Enforce explicit Authorization removals and duplicates
-  // against preserved fresh provider auth before using its normalized request headers.
   const access = openAIAuthAccessToken(companion.auth);
   if (ctx.model?.provider === "openai-codex") {
     const model = ctx.model;

@@ -44,3 +44,7 @@ repeated notices and compaction. The [runtime tests](../../packages/pi-files/tes
 check native prompt and tool changes, and the
 [lifecycle tests](../../packages/pi-files/test/lifecycle.test.ts) cover
 failed anchor writes.
+
+Keep the existing `pi-scope.json` settings path as well as the session
+identities. Renaming the file with the package would lose access to
+existing user preferences.

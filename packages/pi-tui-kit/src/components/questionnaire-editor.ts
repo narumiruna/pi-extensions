@@ -65,8 +65,6 @@ export class RawPreservingEditor implements Focusable {
   set onSubmit(handler: ((value: string) => void) | undefined) {
     this.editor.onSubmit = handler
       ? (value) => {
-          // Only the questionnaire's default Editor needs trim/clear compensation.
-          // A custom editor's onSubmit value is authoritative, even when it equals draft.trim().
           handler(
             this.decode(this.inputDraft !== undefined && value === this.inputDraft.trim() ? this.inputDraft : value),
           );

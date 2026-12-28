@@ -18,7 +18,6 @@ function object(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Session files can be edited outside Pi. Validate data before restoring a preview or model image. */
 export function readRecord(value: unknown): IllustrateRecord | undefined {
   if (!object(value) || value.type !== "pi-illustrate/v1" || !object(value.layout)) return undefined;
   const { layout, cols, modelImage } = value;
@@ -72,7 +71,6 @@ export function createRecord(layout: DiagramLayout, cols: Cols, image?: RasterRe
   };
 }
 
-/** Only the opted-in immutable snapshot enters model context; UI updates never change this projection. */
 export function projectModelImages(messages: AgentMessage[]): AgentMessage[] {
   return messages.map((message) => {
     if (message.role !== "toolResult" || message.isError || !isIllustrateTool(message.toolName)) return message;

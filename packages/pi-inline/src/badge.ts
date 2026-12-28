@@ -23,7 +23,6 @@ const palette: readonly ThemeColor[] = [
 ];
 
 function textColorForFill(fill: Color): Color {
-  // Compare black and white against the fill's relative luminance (WCAG 2.2).
   const { r, g, b } = colorToRgb(fill);
   const linear = (channel: number) => {
     const srgb = Math.round(channel) / 255;
@@ -57,10 +56,8 @@ export function renderBadge(
   const body = backgroundAnsi(fill, mode) + foregroundAnsi(textColorForFill(fill), mode);
   const resetFill = (userMessage && theme.getBgAnsi("userMessageBg")) || "\x1b[49m";
   const padded = `\u00a0${label.replaceAll(" ", "\u00a0")}\u00a0`;
-  // Rounded Powerline caps require glyph support from the terminal or its font.
   const badge = `${edge}\uE0B6${body}${padded}${resetFill}${edge}\uE0B4\x1b[39m`;
   if (!caps.hyperlinks) return badge;
-  // An empty group URL allows a preview without a click destination.
   if (groupId) return `\x1b]8;id=${groupId};${href ?? ""}\x1b\\${badge}\x1b]8;;\x1b\\`;
   return href ? hyperlink(badge, href) : badge;
 }

@@ -508,7 +508,6 @@ function assertPortableProvider(ctx: ExtensionContext, provider: string, hasAtta
 }
 
 function validateModelIdentifier(value: unknown, field: "provider" | "model"): string {
-  // Each ID must fit the shared bootstrap before character scans or sanitization.
   if (
     typeof value === "string" &&
     (value.length > MAX_BOOTSTRAP_BYTES || Buffer.byteLength(value, "utf8") > MAX_BOOTSTRAP_BYTES)

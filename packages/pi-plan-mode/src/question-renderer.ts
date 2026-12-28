@@ -122,9 +122,7 @@ function questionPayload(details: unknown, text: string): Record<string, unknown
   let payload: unknown;
   try {
     payload = JSON.parse(text);
-  } catch {
-    // Pi-generated errors and third-party tool-result hooks can return plain text.
-  }
+  } catch {}
   const parsed = isRecord(payload) ? payload : undefined;
   return isRecord(details) && typeof details.cancelled === "boolean" ? { ...parsed, ...details } : parsed;
 }
@@ -154,12 +152,10 @@ function documentLines(value: string, width: number, style: Style, prefix = "", 
   for (const { segment } of graphemeSegmenter.segment(text)) {
     contentWidth = Math.min(width, Math.max(contentWidth, visibleWidth(segment)));
   }
-  // Reduce decoration before it forces a grapheme that fits the viewport into Kit's fallback.
   const visiblePrefix = truncateToWidth(prefix, width - contentWidth, "");
   const prefixWidth = visibleWidth(visiblePrefix);
   return hardWrapTerminalDocument(text, width - prefixWidth).map((line, index) => {
     const decoration = index === 0 ? visiblePrefix : " ".repeat(prefixWidth);
-    // Leading marks can change width when they join the decoration's final grapheme.
     const safePrefix = visibleWidth(decoration + line) <= width ? decoration : "";
     return prefixStyle(safePrefix) + style(line);
   });

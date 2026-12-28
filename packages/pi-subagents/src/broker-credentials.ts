@@ -155,9 +155,7 @@ function readBootstrapPipe(): string {
   } finally {
     try {
       fs.closeSync(BROKER_CREDENTIAL_FD);
-    } catch {
-      // The descriptor may already be closed after a failed read.
-    }
+    } catch {}
   }
 }
 

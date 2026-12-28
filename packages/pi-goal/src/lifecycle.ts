@@ -43,12 +43,6 @@ export function registerGoalLifecycle(
   runController: GoalRunController,
   options: GoalLifecycleOptions = {},
 ) {
-  // Pi invalidates this module's ExtensionContext when the session is replaced
-  // or reloaded, but detached prompts and queued emits can still invoke these
-  // handlers afterward. After session_shutdown every ctx getter throws a stale
-  // context error, so late handlers must return before touching ctx. The flag
-  // starts true so handlers keep working on runners where session_start was
-  // never emitted (for example late extension loading).
   let sessionActive = true;
   const report = runtime.finalReport;
   const continuation = new ContinuationGuard(runtime);
@@ -101,8 +95,6 @@ export function registerGoalLifecycle(
       }
       runtime.activeGoal = loaded.goal;
       if (runtime.activeGoal.safetyResetPending) {
-        // Resume/edit activation is persisted before its owned prompt starts. A
-        // reload must commit that promised reset before enforcing the old limits.
         runtime.activeGoal = resetGoalSafetyEpoch(runtime.activeGoal);
       }
       runtime.recordGoalUsage(runtime.activeGoal, ctx);
@@ -199,10 +191,7 @@ export function registerGoalLifecycle(
     if (!sessionActive) return;
     if (event.aborted) report.cancelPending();
     if (!runtime.ownsWorkflow() || !runtime.activeGoal) return;
-    // A repeated length failure ends recovery without another before_compact.
     if (event.reason === "overflow") claimCompactionRecovery(runtime.activeGoal.id);
-    // Native compaction-only cancellation does not set agent_settled.aborted.
-    // An independent manual compaction has no ended run and cannot pause a Goal.
     if (event.aborted && endedGoalRun?.goalId === runtime.activeGoal.id) endedGoalRun.aborted = true;
   });
 
@@ -236,8 +225,6 @@ export function registerGoalLifecycle(
     if (!usageRecorded) return;
 
     const wasPiRetry = runtime.isPiOwnedCompactionRetry(event, runtime.activeGoal.id);
-    // Threshold compaction can follow a provider error without retrying it.
-    // Keep that error pending so settlement waits instead of sending a new turn.
     if (wasPiRetry || runtime.hasActiveGoalRecovery()) return;
     runtime.clearGoalRecoveryForGoal(runtime.activeGoal.id);
     runtime.requestContinuation(runtime.activeGoal);
@@ -251,9 +238,6 @@ export function registerGoalLifecycle(
       if (runtime.consumeCancelledGoalPrompt(event.text) || runtime.consumeStaleOwnedGoalPrompt(event.text)) {
         return { action: "handled" as const };
       }
-      // Streaming input is queued before its model work starts. Keep owned
-      // markers pending for message_start, and track non-goal delivery mode so a
-      // steer cannot consume a later follow-up's cleanup protection.
       if (runtime.hasOwnedPromptBoundary(event.text)) return;
       runtime.supersedeOwnedInputCollision(event.text);
       if (runtime.activeGoal?.waiting) runtime.clearGoalWait(ctx, runtime.activeGoal.id);
@@ -368,8 +352,6 @@ export function registerGoalLifecycle(
           ? reconcileInactiveGoalContextContract(keptMessages)
           : keptMessages;
     if (runtime.activeGoal?.status === "paused" && runtime.guardAbortGoalId === runtime.activeGoal.id) {
-      // A current custom follow-up clears the guard at message_start. Otherwise,
-      // context transformation aborts before the provider adapter receives the signal.
       abortCurrentTurn(ctx);
     }
     if (messages !== keptMessages || keptMessages.length !== event.messages.length) {
@@ -397,8 +379,6 @@ export function registerGoalLifecycle(
       runtime.budgetWrapUp?.goalId === runtime.activeGoal.id &&
       event.toolName !== "goal_complete"
     ) {
-      // A blocked tool result would normally trigger another model call. Abort the
-      // wrap-up instead so a tool-seeking model cannot create an unbounded loop.
       abortCurrentTurn(ctx);
       return {
         block: true,
@@ -413,9 +393,6 @@ export function registerGoalLifecycle(
       runtime.clearStaleGoalToolCallBlock();
       return;
     }
-    // A blocked tool result would normally trigger another model call. Abort the
-    // current turn so a tool-seeking model cannot create an unbounded loop that
-    // burns provider quota while the goal is stopped.
     abortCurrentTurn(ctx);
     return {
       block: true,
@@ -437,8 +414,6 @@ export function registerGoalLifecycle(
       return;
     }
 
-    // AgentSession persists assistant message_end before tool execution events,
-    // so the completed assistant call's usage is authoritative at this boundary.
     if (!runtime.recordGoalUsage(runtime.activeGoal, ctx)) return;
     runtime.persistGoal(runtime.activeGoal);
     runtime.updateStatus(ctx, runtime.activeGoal);
@@ -455,9 +430,6 @@ export function registerGoalLifecycle(
     runtime.pendingLengthRecovery = undefined;
     endedGoalRun = undefined;
     runtime.clearAgentRun();
-    // Pi-owned retries emit agent_start directly. Reaching a normal prompt
-    // boundary means cleanup no longer owns the next run, so the hard-cap guard
-    // must not abort it.
     if (runtime.guardAbortGoalId) runtime.guardAbortGoalId = undefined;
     const goalPrompt = runtime.consumeOwnedGoalPrompt(event.prompt);
     const ownedPromptGoalId = goalPrompt?.goalId;
@@ -517,8 +489,6 @@ export function registerGoalLifecycle(
         runtime.clearStaleGoalToolCallBlock();
         runtime.beginAgentRun(null, undefined);
       }
-      // Unknown runs defer cleanup until their message/context boundary: custom
-      // follow-ups have no input event, while bare recovery is aborted pre-provider.
       return;
     }
     runtime.beginRecoveryRunIfNeeded();

@@ -93,7 +93,6 @@ function moneyValues(
   limit: number | undefined,
   decimalPlaces: number,
 ): { values: (string | undefined)[]; overLimit: boolean } {
-  // Shift decimal text and subtract integer coefficients to retain fractional minor units.
   const amounts = [used, limit].map((value) => {
     if (value === undefined) return undefined;
     const [significand, exponent = "0"] = String(value).split("e");

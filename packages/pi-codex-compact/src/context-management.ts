@@ -31,7 +31,6 @@ function validateCompletedCheckpoint(value: unknown): JsonObject {
   return item;
 }
 
-/** Completed stream items may need encrypted reasoning backfilled by the terminal event. */
 function validateObservedMaintenanceOutput(value: unknown): JsonObject {
   if (!isObject(value) || bytes(value) > MAX_COMPACTION_ITEM_BYTES) invalid("returned an invalid output item");
   if (value.status !== undefined && value.status !== "completed") invalid("returned incomplete output");
@@ -65,7 +64,6 @@ function validateObservedMaintenanceOutput(value: unknown): JsonObject {
   return structuredClone(value);
 }
 
-/** Persist only inert output that can be replayed without server-side response state. */
 export function validateMaintenanceOutput(value: unknown): JsonObject {
   const item = validateObservedMaintenanceOutput(value);
   if (
@@ -90,7 +88,6 @@ export function validateContextManagementHistory(
   return [checkpoint, ...suffix];
 }
 
-/** Event order is authoritative: hosted streams can omit all checkpoints from terminal output. */
 export function createContextManagementCollector() {
   let history: JsonObject[] = [];
   let completed = false;
@@ -124,7 +121,6 @@ export function createContextManagementCollector() {
             history.push(item);
           }
         } else if (event.type === "response.completed" || event.type === "response.done") {
-          // Codex exposes raw response.done to the public hook before Pi normalizes it.
           if (
             !isObject(event.response) ||
             event.response.status !== "completed" ||
@@ -139,7 +135,6 @@ export function createContextManagementCollector() {
                 : doneWithoutId.get(JSON.stringify(terminalItem));
             if (!done || done.type !== terminalItem.type)
               invalid("returned terminal output without a completed item event");
-            // Pi's Azure adapter also backfills encrypted reasoning from terminal output.
             const canonical =
               done.type === "reasoning" &&
               !done.encrypted_content &&
@@ -155,7 +150,6 @@ export function createContextManagementCollector() {
           completed = true;
         }
       } catch (error) {
-        // Observation hooks must not leak rejected promises into provider instrumentation.
         failure = error;
       }
     },

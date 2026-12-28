@@ -36,8 +36,15 @@ file flushing alone does not guarantee a durable directory entry.
 
 A subsequent flush, read or apply failure must not delete a published recovery
 copy. If restoring a quarantined file fails, leave it for recovery. Temporary
-file cleanup must not hide the publication result. These checks do not make
-external editors participate in the store lock.
+file cleanup must not hide the publication result.
+
+Profile and history mutations use a directory lock across cooperating
+processes. Fail immediately on contention rather than block the event loop.
+After a crash, verify ownership before removing the lock manually; age
+alone cannot establish that it is stale. Node has no portable way to
+rename without replacement or to anchor these operations to an open
+directory. An external editor can still create the destination or replace
+a directory between a check and the rename.
 
 See the [publication tests](../../packages/pi-starship/test/command-recovery.test.ts),
 [profile store tests](../../packages/pi-starship/test/profile-store.test.ts) and

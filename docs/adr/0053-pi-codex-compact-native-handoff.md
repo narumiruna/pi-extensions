@@ -90,3 +90,12 @@ summary that includes the recovered text. This would require persistent
 branch state, renewed authorization checks and potentially paid retries.
 Defer that complexity unless users need automatic recovery after a successful
 fallback. A4 and B1 require no new setting or pending recovery record.
+
+### Recovery safeguards
+
+An entry that claims the checkpoint format can contain opaque history
+even if its version is unknown or its data is invalid. Do not treat it
+as a native summary. Verify projection and ownership before permitting
+lossy fallback. Recovery uses ordinary inference, not a second compaction
+protocol. Release request resources before the caller decides whether
+to fall back.

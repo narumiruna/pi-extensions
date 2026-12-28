@@ -15,7 +15,6 @@ export interface MultiSelectItem<ItemId extends string = string> {
   selected?: boolean;
   disabled?: boolean;
   disabledReason?: string;
-  /** Additional non-rendered text used by optional TUI fuzzy search. */
   searchText?: string;
 }
 
@@ -44,7 +43,6 @@ export type RunMultiSelectResult<ItemId extends string = string> =
   | { kind: "unsupported"; mode: ExtensionMode }
   | { kind: "error"; error: unknown };
 
-/** Select an interaction-local set of IDs while leaving domain state and persistence to the caller. */
 export async function runMultiSelect<
   const Item extends MultiSelectItem,
   Context extends MenuContext = ExtensionCommandContext,

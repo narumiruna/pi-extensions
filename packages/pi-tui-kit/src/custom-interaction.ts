@@ -25,7 +25,6 @@ export interface RunCustomInteractionOptions<Value, Context extends MenuContext 
   create(
     context: CustomInteractionContext<Value, Context>,
   ): CustomInteractionComponent | Promise<CustomInteractionComponent>;
-  /** Consumer-owned inline waiting status; omitted for loaders and active work. */
   blocked?: NonNullable<Parameters<ExtensionCommandContext["ui"]["custom"]>[1]>["blocked"];
   signal?: AbortSignal;
   isCurrent?(): boolean;
@@ -41,9 +40,6 @@ export type RunCustomInteractionResult<Value> =
 
 type InternalInteractionResult<Value> = { kind: "completed"; value: Value } | { kind: "stale" };
 
-/**
- * Run one extension-owned custom TUI interaction under explicit owner and disposal semantics.
- */
 export async function runCustomInteraction<Value, Context extends MenuContext = ExtensionCommandContext>(
   ctx: Context,
   options: RunCustomInteractionOptions<Value, Context>,

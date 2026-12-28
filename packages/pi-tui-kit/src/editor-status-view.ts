@@ -5,16 +5,12 @@ export interface EditorStatusView {
   readonly mode: EditorStatusMode;
   readonly pinned: boolean;
   readonly trigger: EditorStatusTrigger;
-  /** Explicit view choices cancel the selected automatic rule. */
   setMode(mode: EditorStatusMode): void;
   setPinned(pinned: boolean): void;
   setTrigger(trigger: EditorStatusTrigger, waitForIdle?: () => Promise<void>): void;
-  /** Rearm on semantic changes only; identical values do not renew a rule. */
   revision(value: string): void;
-  /** Repeated starts before settlement belong to the same cycle, including retries. */
   agentStarted(): void;
   userMessage(): void;
-  /** Owners determine eligibility; a future cycle also needs its own post-arm user message. */
   settled(eligible: boolean): void;
   reset(): void;
   dispose(): void;
@@ -59,11 +55,9 @@ function observePendingIdle(ticket: IdleTicket, waitForIdle: () => Promise<void>
 
 export interface EditorStatusViewOptions {
   onChange(): void;
-  /** Owner policy, including disabled display and protected domain conditions. */
   canCompact(): boolean;
 }
 
-/** Session-local presentation only. Owners supply consumed-message and settled-cycle hooks. */
 export function createEditorStatusView(options: EditorStatusViewOptions): NavigableView {
   let mode: EditorStatusMode = "default";
   let pinned = false;

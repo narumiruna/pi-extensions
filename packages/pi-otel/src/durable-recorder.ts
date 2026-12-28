@@ -152,7 +152,6 @@ export class DurableRecorder {
         { asType: type, parent: parent?.observation },
       );
     });
-    // A missing parent handle must never become a new exporter root for descendants.
     if (!span.observation) span.ended = true;
     if (this.disposed) this.interrupted(span, "Observer disposed during exporter start.");
     return span;
@@ -169,7 +168,6 @@ export class DurableRecorder {
     if (!span || span.ended) return;
     span.ended = true;
     const observation = span.observation;
-    // Release ended SDK handles/payloads, and claim the end before any callback can reenter disposal.
     span.observation = undefined;
     this.safe(() => {
       observation?.update(durableAttributes(attributes));
@@ -278,7 +276,6 @@ export class DurableRecorder {
             : reason === "model_error" || reason === "no_model" || reason === "faulted"
               ? "ERROR"
               : "WARNING",
-        // Only known structural reason codes are safe; arbitrary reason/detail can contain provider secrets.
         metadata: {
           "pi.durable.submission_status": record.status,
           "pi.durable.answer_entry_id": record.answer,
@@ -455,7 +452,6 @@ export class DurableRecorder {
     if (task.failed) this.update(run.span, { level: "ERROR", metadata: { "pi.durable.failed_task_id": task.id } });
     if (task.kind === "pi.generation") {
       if (task.phase === "request" || task.phase === "poll")
-        // Overflow compaction can repeat an attempt with a newer context cutoff; repeated polls keep that cutoff.
         this.generation(`${task.id}:${task.attempt ?? 0}:${task.cutoff ?? "unknown"}`);
       else if (task.phase === "retry") {
         this.end(run.generation, {
@@ -494,7 +490,6 @@ export class DurableRecorder {
 
   async commit(commit: DurableCommit, readEntry: (id: EntryId) => Promise<EntryRecord | undefined>): Promise<void> {
     if (this.disposed) return;
-    // Resolve correlation before creating run children. One failed read cannot discard the rest of a publication.
     for (const record of [...commit.submissions].sort((a, b) => a.id - b.id)) {
       try {
         await this.submission(record, readEntry);
@@ -505,7 +500,6 @@ export class DurableRecorder {
     }
     const next = commit.live ?? this.live;
     if (!this.run && next.run) this.beginRun(next.run);
-    // Starts precede completions, but a terminal task cannot hide its result entry in the same publication.
     for (const task of commit.tasks) if (!task.terminal && task.phase !== "retry") this.task(task, next);
     for (const entry of [...commit.entries].sort((a, b) => a.id - b.id)) {
       const retry = commit.tasks.find((task) => task.id === entry.byTaskId && task.phase === "retry");

@@ -3,7 +3,6 @@ import { pathToFileURL } from "node:url";
 import { getOsc8LinkAtColumn } from "@earendil-works/pi-tui";
 import { type classifyLinkPath, LOCAL_FILE_URL } from "./filelinks.js";
 
-// Match Pi's OSC 8 parameters, URL, and terminator without changing cell widths.
 // biome-ignore lint/suspicious/noControlCharactersInRegex: OSC 8 uses ESC and BEL.
 const OSC_8 = /\x1b\]8;([^;\x07\x1b]*);([^\x07\x1b]*)(\x07|\x1b\\)/g;
 

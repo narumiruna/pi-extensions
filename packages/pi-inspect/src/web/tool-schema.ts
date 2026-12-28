@@ -46,9 +46,6 @@ interface RequiredProperties {
   names: Set<string>;
   unresolved: boolean;
 }
-// Resolve only unconditional required/allOf declarations at the same instance.
-// References and other assertions can require fields; their absence from a local
-// required array is not sufficient evidence to label a parameter optional.
 function requiredProperties(value: Json, depth = 0, budget = { remaining: 2000 }): RequiredProperties {
   const schema = record(value);
   const names = new Set(

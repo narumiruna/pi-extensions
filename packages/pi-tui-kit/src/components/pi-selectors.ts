@@ -43,7 +43,6 @@ export interface PiSelectorOptions<Value> {
   initialSearchInput?: string;
   viewportSize?: number;
   saveBinding: "app.models.save" | "app.thinking.save";
-  /** Older Pi releases used this action before defining the requested binding. */
   legacySaveBinding?: "app.models.save";
   cycleBinding?: "app.thinking.cycle";
   filterSelection: "bestMatch" | "preserveValue";

@@ -29,7 +29,6 @@ const ATTRIBUTES = new Set(
   ).split(" "),
 );
 
-/** Explicit palettes include Pele's contrast inks and all eight chart series. Source declarations still take precedence. */
 export const PALETTES = Object.freeze({
   light: Object.freeze({
     "--pele-bg": "#ffffff",
@@ -79,7 +78,6 @@ export const PALETTES = Object.freeze({
 /** @param {string} source */
 function parseXml(source) {
   if (Buffer.byteLength(source) > LIMITS.svgBytes) throw new Error("SVG exceeds the 4 MiB limit.");
-  // XML declarations cannot define entities; DTDs can. Reject DTD/entity syntax before parsing.
   if (/<!\s*(?:DOCTYPE|ENTITY)\b/i.test(source)) throw new Error("SVG DTDs and entities are not supported.");
   try {
     return new DOMParser({
@@ -230,15 +228,12 @@ export function normalizeSvg(source, kind, appearance) {
         if (rules.length > LIMITS.cssRules) throw new Error("SVG CSS rule limit exceeded.");
       }
     }
-    // Reverse push preserves document order for the cascade and inheritance pass.
     for (let child = node.lastChild; child; child = child.previousSibling)
       stack.push({ node: child, depth: depth + 1 });
   }
   if (Array.from(document.childNodes).filter((node) => node.nodeType === 1).length !== 1)
     throw new Error("Expected one SVG root element.");
   for (const reference of references) if (!ids.has(reference)) throw new Error("Missing SVG reference target.");
-  // CSS variables in a <use> shadow tree inherit from each instance, not the source defs scope.
-  // Reject this combination instead of baking the wrong instance-dependent value into shared defs.
   if (hasUse && hasVariables) throw new Error("CSS variables with SVG use instances are not supported.");
   const viewBox = root.getAttribute("viewBox");
   let box;
@@ -267,7 +262,6 @@ export function normalizeSvg(source, kind, appearance) {
   if (!box) root.setAttribute("viewBox", `0 0 ${width} ${height}`);
   const serializer = new XMLSerializer();
   const neutral = serializer.serializeToString(document);
-  // Always validate CSS semantics. Layout retains the neutral variables; raster publishes only baked attributes.
   bakeCss(elements, rules, kind === "mermaid" ? PALETTES[appearance ?? "light"] : {}, ids);
   for (const style of styles) style.parentNode?.removeChild(style);
   checkReferences(elements, root);

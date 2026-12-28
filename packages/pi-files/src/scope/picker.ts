@@ -197,7 +197,6 @@ export function showScopePicker(ctx: ExtensionCommandContext, options: ScopePick
         else checked.add(id);
         error = "";
         notice = "";
-        // Marking stops at the result boundaries; ordinary arrow navigation still wraps.
         const next = rows[Math.max(0, Math.min(rows.length - 1, index + move))]?.value;
         rebuild(next);
       };

@@ -236,7 +236,6 @@ export class GoalRuntime {
   goalRecovery?: GoalRecovery;
   pendingLengthRecovery?: GoalRecovery;
   budgetWrapUp?: BudgetWrapUp;
-  /** `null` marks a run that must not be charged to the active goal. */
   agentRunGoalId?: string | null;
   agentRunOrigin?: GoalRunOrigin;
   agentRunToolAttempted = false;
@@ -390,7 +389,6 @@ export class GoalRuntime {
     } catch {}
   }
 
-  /** Publish managed-run transitions only after the settings transaction commits. */
   withSettingsPublication(apply: () => void) {
     const previous = this.settingsStatePublications;
     const previousEffects = this.settingsCommitEffects;
@@ -965,9 +963,6 @@ export class GoalRuntime {
     const candidate = findFinalAssistantMessage([message]);
     if (!candidate || candidate.stopReason === "aborted") return false;
     if (candidate.stopReason !== "error") {
-      // A successful native response has recovered, even in a manual-origin run
-      // or a tool loop that has not reached agent_end yet. Keep native ownership,
-      // but retire the quota-policy scope before settings or model events run.
       if (this.goalRecovery?.goalId === goal.id) this.goalRecovery.usageLimitScope = undefined;
       this.agentRunUsageLimitRetry = undefined;
     }
@@ -992,8 +987,6 @@ export class GoalRuntime {
     if (this.activeGoal !== goal || !this.ownsWorkflow(goal)) return false;
     this.updateStatus(ctx, goal);
     if (this.activeGoal !== goal || !this.ownsWorkflow(goal)) return false;
-    // Terminal errors need agent_end classification before a safety pause can
-    // choose between usage_limited, blocked, or retryable cleanup.
     if (candidate.stopReason === "error") return false;
     return this.enforceAutomaticTurnLimit(ctx, true);
   }
@@ -1092,7 +1085,6 @@ export class GoalRuntime {
     )
       return true;
     if (!aborted && !usageLimited && recovery && recovery.kind !== "compaction_retry") {
-      // Native post-run work can change limits or tool availability after agent_end.
       if (
         this.enforceAutomaticTurnLimit(ctx, false) ||
         this.enforceNoProgressLimit(ctx) ||
@@ -1116,8 +1108,6 @@ export class GoalRuntime {
       );
       return true;
     }
-    // Cancellation during backoff or after agent_end need not produce another
-    // assistant or compaction event. Keep the ended Goal identity as a fallback.
     const status = aborted ? "paused" : usageLimited ? "usage_limited" : "blocked";
     const stoppedGoal = this.stopActiveGoal(ctx, {
       kind: "recovery_ended",
@@ -1325,8 +1315,6 @@ export class GoalRuntime {
   consumeQueuedNonGoalInput(prompt: string, allowDeliveryFallback = true) {
     if (typeof prompt !== "string") return undefined;
     const fingerprint = inputFingerprint(prompt);
-    // Pi delivers steers before follow-ups. Prefer a matching steer even when an
-    // identical follow-up was queued first so it cannot steal follow-up ownership.
     const steerIndex = this.pendingNonGoalInputs.findIndex(
       (pending) => pending.behavior === "steer" && pending.fingerprint === fingerprint,
     );
@@ -1339,9 +1327,6 @@ export class GoalRuntime {
     if (exactIndex >= 0) return this.pendingNonGoalInputs.splice(exactIndex, 1)[0];
     if (!allowDeliveryFallback) return undefined;
 
-    // Skills, templates, and later input handlers can transform the raw text after
-    // pi-goal records it. Fall back to Pi's delivery priority as a bounded marker:
-    // steers drain before follow-ups, and settlement clears stale entries.
     const fallbackSteerIndex = this.pendingNonGoalInputs.findIndex((pending) => pending.behavior === "steer");
     const fallbackIndex =
       fallbackSteerIndex >= 0
@@ -1352,8 +1337,6 @@ export class GoalRuntime {
   }
 
   consumeQueuedNonGoalFollowUpForAgentStart() {
-    // A pending steer owns the next intra-run boundary. Do not let a later
-    // follow-up suppress cleanup until all earlier-priority steers have started.
     if (this.pendingNonGoalInputs.some((pending) => pending.behavior === "steer")) return false;
     const index = this.pendingNonGoalInputs.findIndex((pending) => pending.behavior === "followUp");
     if (index < 0) return false;
@@ -1641,9 +1624,7 @@ export function hasPendingMessages(ctx: StatusContext) {
 export function abortCurrentTurn(ctx: StatusContext) {
   try {
     ctx.abort?.();
-  } catch {
-    // Best effort: stale goal guards still prevent follow-on tool calls.
-  }
+  } catch {}
 }
 
 export function blocksStaleGoalToolCalls(status: GoalStatus) {
@@ -1697,9 +1678,6 @@ function goalWaitSessionId(session: unknown): unknown {
 }
 
 function preservesOwnedPromptAtTerminalBoundary(prompt: string, ownedPrompt: string) {
-  // Earlier input handlers may prefix a live pi-goal message before this runtime
-  // can fingerprint it. Require the complete generated prompt as the terminal
-  // boundary so a quoted marker or text appended by an external sender is not owned.
   return prompt === ownedPrompt || prompt.endsWith(ownedPrompt);
 }
 

@@ -35,8 +35,6 @@ export function subagentToolProgress(action: SubagentToolAction): AgentToolResul
   return { content: [{ type: "text", text: PENDING[action] }], details: undefined };
 }
 
-// Pi owns the default shell. Its minimum content cell and padding can exceed a
-// viewport narrower than three cells; these renderers bound their inner content.
 export function subagentToolRenderers(action: SubagentToolAction): ToolRenderers {
   return {
     renderCall(input, theme, context) {
@@ -53,7 +51,6 @@ export function subagentToolRenderers(action: SubagentToolAction): ToolRenderers
             : "";
       const children = [displayHeading(theme, `Subagent · ${LABELS[action]}`, target)];
       if (context.expanded) {
-        // Final arguments move to the result slot, which HTML exports can expand.
         if (context.isPartial) children.push(...argumentDetails(theme, args));
       } else {
         const preview = action === "spawn" ? args.task : action === "send" ? args.message : undefined;

@@ -416,9 +416,7 @@ export function removeStatuslineSettingsDocumentIfMatches(
   if (quarantinedSavedFile && !pathEntryExists(settingsPath)) {
     try {
       renameSync(quarantinePath, settingsPath);
-    } catch {
-      // Keep the quarantine for recovery when its atomic restoration fails.
-    }
+    } catch {}
   }
   throw new Error("Statusline settings changed concurrently; the newer file was preserved");
 }

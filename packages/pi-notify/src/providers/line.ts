@@ -3,8 +3,6 @@ import { type DeliveryResult, isObject, type NotificationProvider } from "../pro
 import { clipText } from "../text.js";
 import { postJson } from "./http.js";
 
-// https://developers.line.biz/en/docs/basics/channel-access-token/: tokens are opaque.
-// RFC 6750 section 2.1 defines Bearer syntax; 8,192 is a local cap, not a LINE token limit.
 const MAX_TOKEN_LENGTH = 8192;
 
 function plainText(text: string): string {
@@ -14,7 +12,6 @@ function plainText(text: string): string {
 function acceptedBody(body: unknown): boolean {
   if (!isObject(body)) return false;
   if (Object.keys(body).length === 0) return true;
-  // Current reference uses Number for id; official line-openapi and its example use String.
   return (
     Array.isArray(body.sentMessages) &&
     body.sentMessages.length >= 1 &&
@@ -29,7 +26,6 @@ function acceptedBody(body: unknown): boolean {
   );
 }
 
-/** One normal text push; HTTP acceptance does not prove recipient delivery. */
 export function createLineProvider(fetcher: typeof fetch = fetch): NotificationProvider {
   return {
     id: "line",
@@ -44,7 +40,6 @@ export function createLineProvider(fetcher: typeof fetch = fetch): NotificationP
         !/^[A-Za-z0-9._~+/-]+=*$/u.test(value.channelAccessToken)
       )
         return undefined;
-      // The push reference's webhook source examples use C/R prefixes for group/room IDs.
       if (
         typeof value.recipientId !== "string" ||
         value.recipientId.length > 129 ||

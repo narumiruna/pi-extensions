@@ -29,7 +29,6 @@ export type {
   LangfuseRuntimeConfig,
 } from "./runtime-core.js";
 
-// Keep the process slots and Langfuse instrumentation scope stable across the package rename.
 const RUNTIME_KEY = Symbol.for("@narumitw/pi-langfuse/runtime/v2");
 const LEGACY_RUNTIME_KEY = Symbol.for("@narumitw/pi-langfuse/runtime/v1");
 const LANGFUSE_SCOPE = "@narumitw/pi-langfuse";
@@ -125,7 +124,6 @@ class ProductionObservation implements Observation {
 
   updateTrace(attributes: ObservationAttributes): Observation {
     const { input, output, metadata, name, sessionId, userId, tags, version } = attributes;
-    // Trace IO belongs to the receiving span without changing its observation IO.
     const scope = this.traceScope;
     this.span.setAttributes({
       [`${scope}.input`]: serializeIO(input, this.secrets),
@@ -141,7 +139,6 @@ class ProductionObservation implements Observation {
   }
 
   end(endTime?: number): Observation {
-    // Write metadata last so it can only use slots left by trace and observation fields.
     for (const [key, value] of this.metadata) this.span.setAttribute(key, value);
     this.metadata.clear();
     this.span.end(endTime);
@@ -193,7 +190,6 @@ class ProductionTraceBackend implements TraceBackend {
     const parent = options.parent instanceof ProductionObservation ? options.parent.span : undefined;
     const parentContext = parent ? trace.setSpan(ROOT_CONTEXT, parent) : context.active();
     const parentSpan = trace.getSpan(parentContext);
-    // Preserve the trace ID of an explicit parent even if it ended before this span started.
     const isAppRoot = !parentSpan || !this.spans.has(parentSpan) || !parentSpan.isRecording();
     const config = this.config;
     const otlp = isOtlpConfig(config);
@@ -303,7 +299,6 @@ class PiBatchSpanProcessor extends BatchSpanProcessor {
   constructor(config: ResolvedRuntimeConfig) {
     super({
       exporter: isOtlpConfig(config) ? createOtlpExporter(config) : createLangfuseExporter(config),
-      // Keep batches smaller than the SDK default because each span can carry large captured inputs and outputs.
       maxExportBatchSize: 128,
       scheduledDelayMillis: 5_000,
     });
@@ -319,7 +314,6 @@ class PiBatchSpanProcessor extends BatchSpanProcessor {
 
 const defaultFactories: RuntimeFactories = {
   createProcessor: (config) => new PiBatchSpanProcessor(config),
-  // The provider is private: do not register it with OpenTelemetry or replace the host's provider.
   createProvider: (processor, config) =>
     new TracerProvider({
       spanProcessors: [processor],
@@ -346,7 +340,6 @@ function createLangfuseExporter(config: ResolvedLangfuseConfig): OTLPTraceExport
 }
 
 function createOtlpExporter(config: ResolvedOtlpConfig): OTLPExporterBase<ReadableSpan[]> {
-  // The legacy exporter constructor merges ambient OTLP headers, which can send credentials to the wrong endpoint.
   return new OTLPExporterBase(
     createOtlpHttpExportDelegate(
       {
@@ -443,7 +436,6 @@ function serializeIO(value: unknown, secrets: readonly string[]): string | undef
   try {
     const serialized = JSON.stringify(value);
     if (serialized === undefined) return undefined;
-    // Mask decoded keys and values so escaped credentials are redacted without breaking JSON.
     return JSON.stringify(maskSecrets(JSON.parse(serialized), secrets));
   } catch {
     return "<failed to serialize>";
@@ -466,7 +458,6 @@ function serializeMetadataValue(value: unknown, secrets: readonly string[]): str
 
 function maskSecretString(value: string, secrets: readonly string[]): string {
   let masked = value.replace(/\b(?:sk|pk)-lf-[A-Za-z0-9_-]+\b/gu, "[LANGFUSE_KEY_REDACTED]");
-  // Replace longer configured keys first if one key is a prefix of the other.
   for (const secret of secrets) {
     if (secret) masked = masked.replaceAll(secret, "[LANGFUSE_KEY_REDACTED]");
   }

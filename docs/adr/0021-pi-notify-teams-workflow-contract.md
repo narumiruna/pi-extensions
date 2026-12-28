@@ -34,6 +34,12 @@ A [workflow example](https://simonscholz.dev/tutorials/microsoft-teams-messages-
 reports 202 even when a later step fails. Neither establishes a Teams response
 contract.
 
+Limit the encoded card to 24,000 UTF-8 bytes. Count each code point after
+JSON escaping so the cost calculation does not repeatedly serialize the
+growing message. This local budget cannot guarantee delivery: the
+[connector's approximate 28 KB limit](https://learn.microsoft.com/en-us/connectors/teams/#known-issues-and-limitations)
+includes rendered elements.
+
 ## Consequences
 
 The [provider](../../packages/pi-notify/src/providers/teams.ts) can reject

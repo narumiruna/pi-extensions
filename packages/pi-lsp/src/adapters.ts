@@ -65,8 +65,6 @@ export const DEFAULT_SERVER_CONFIGS: InternalLspServer[] = [
     name: "rust-analyzer",
     command: ["rust-analyzer"],
     extensions: [".rs"],
-    // rust-analyzer can return an empty pull result before its initial analysis
-    // publishes the real diagnostics.
     pullDiagnosticsGraceMs: 5_000,
   },
   {
@@ -137,7 +135,6 @@ export const DEFAULT_SERVER_CONFIGS: InternalLspServer[] = [
     name: "lua-language-server",
     command: ["lua-language-server"],
     extensions: [".lua"],
-    // LuaLS does not publish an empty diagnostic set for a clean document.
     pushDiagnosticsGraceMs: 3_000,
   },
   {
@@ -145,7 +142,6 @@ export const DEFAULT_SERVER_CONFIGS: InternalLspServer[] = [
     command: ["intelephense", "--stdio"],
     extensions: [".php"],
     initialization: { intelephense: { telemetry: { enabled: false } } },
-    // Publishes empty on didOpen, then real diagnostics ~0.2-3s later.
     diagnosticsSettleMs: 4000,
   },
   {
@@ -158,7 +154,6 @@ export const DEFAULT_SERVER_CONFIGS: InternalLspServer[] = [
     command: ["dart", "language-server"],
     extensions: [".dart"],
     skipDirectories: [".dart_tool", "build"],
-    // The analysis server can remain silent when a document is clean.
     pushDiagnosticsGraceMs: 2_000,
   },
   {

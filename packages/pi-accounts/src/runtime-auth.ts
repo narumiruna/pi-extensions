@@ -443,8 +443,6 @@ export class RuntimeAuthCoordinator {
     }
     if (sameModelDefinition(ctx.model, refreshed)) return;
     if (!this.overlay.isCurrent(operation)) return;
-    // ExtensionContext has no session-scoped setModel action. Replace the live definition held by
-    // this context instead of using the factory-bound action, which can target another runner.
     replaceModelDefinition(ctx.model, refreshed);
   }
 

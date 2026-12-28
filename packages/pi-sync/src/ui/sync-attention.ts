@@ -121,7 +121,6 @@ export function createSyncAttentionController(): SyncAttentionController {
         setSyncStatus(ctx, "sync ⇕", { activity: "review" });
         return;
       }
-      // Keep Kit outside the eager startup graph; module loading owns no cancellable resources.
       const { EditorStatusWidget } = await import("./attention-widget.js").catch((error) => {
         if (generation === currentGeneration && !signal?.aborted) clearAttentionPresentation(ctx);
         throw error;

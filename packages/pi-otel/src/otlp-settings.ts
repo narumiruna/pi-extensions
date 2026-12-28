@@ -3,7 +3,6 @@ import { isIP } from "node:net";
 
 export interface OtlpRuntimeConfig {
   endpoint: string;
-  /** Requires HTTPS unless the endpoint uses a loopback IP. */
   headers?: Readonly<Record<string, string>>;
   serviceName?: string;
 }
@@ -31,7 +30,6 @@ export function normalizeOtlpConnection(input: Readonly<Record<string, unknown>>
     throw new Error("OTLP serviceName must be a non-empty string.");
   }
   const headers = normalizeHeaders(input.headers);
-  // URL canonicalizes numeric IPs. Do not trust DNS or hosts-file aliases with cleartext credentials.
   const loopback = (url.hostname.startsWith("127.") && isIP(url.hostname) === 4) || url.hostname === "[::1]";
   if (Object.keys(headers).length > 0 && url.protocol === "http:" && !loopback) {
     throw new Error("OTLP headers require HTTPS unless the endpoint uses a loopback IP (127.0.0.0/8 or [::1]).");
@@ -66,7 +64,6 @@ function normalizeHeaders(input: unknown): Record<string, string> {
       validateHeaderValue(name, value);
       entries.set(key, value.trim());
     } catch {
-      // Neither the header name nor its value is safe to include in a diagnostic.
       throw new Error("OTLP headers contain an invalid, reserved, empty, or duplicate HTTP header.");
     }
   }

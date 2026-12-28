@@ -83,7 +83,6 @@ export type Destination =
 
 export interface BodyEmphasis {
   style: "bold" | "monospace";
-  /** Offset and length in UTF-16 code units of the sanitized body. */
   offset: number;
   length: number;
 }
@@ -114,7 +113,6 @@ export type DeliveryResult =
 export interface NotificationProvider {
   readonly id: string;
   readonly label: string;
-  /** Return all owned fields, using undefined for absent optional fields, or reject. */
   validate(value: unknown): Destination | undefined;
   send(destination: Destination, notification: Notification, signal: AbortSignal): Promise<DeliveryResult>;
 }
@@ -125,7 +123,6 @@ export function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-/** Unknown providers never fall back to Telegram. Raw settings remain storage-owned. */
 export function validateDestination(value: unknown, providers: Providers): Destination | undefined {
   if (!isObject(value) || typeof value.provider !== "string") return undefined;
   return providers.get(value.provider)?.validate(value);

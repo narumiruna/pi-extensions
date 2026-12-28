@@ -499,9 +499,6 @@ export function buildManagedBrowserLaunchArguments(
     ...(extensionPaths.length > 0
       ? [`--disable-extensions-except=${extensionList}`, `--load-extension=${extensionList}`]
       : []),
-    // Chrome 138+ de-elevates when launched from an elevated process on Windows: the
-    // spawned process relaunches a de-elevated child and exits immediately, which the
-    // exit watchdog misreads as a failed launch.
     ...(process.platform === "win32" ? ["--do-not-de-elevate"] : []),
     "--no-first-run",
     "--no-default-browser-check",

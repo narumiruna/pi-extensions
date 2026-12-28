@@ -542,9 +542,7 @@ async function stopInhibitor(ctx: ExtensionContext, reason: string, options: { n
   if (!dbus) return;
   try {
     await dbus.uninhibit();
-  } catch {
-    // Closing the session-bus connection also releases its inhibition cookie.
-  }
+  } catch {}
   await dbus.close().catch(() => undefined);
 }
 

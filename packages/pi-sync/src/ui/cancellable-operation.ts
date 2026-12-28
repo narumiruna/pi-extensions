@@ -69,7 +69,6 @@ export type CancellableTaskResult<Value> =
 
 type TaskInteraction = { cancelled?: "back" | "close"; error?: unknown };
 
-/** Keep non-route work under the same cancellation and drain owner as transfers. */
 export async function runCancellableTask<Value>(
   ctx: ExtensionContext,
   message: string,
@@ -115,7 +114,6 @@ export async function runCancellableTask<Value>(
             },
       ]);
       const cancel = (data: string) => {
-        // Raw terminal listeners run before Pi filters Kitty key releases.
         if (isKeyRelease(data)) return false;
         const hardCancel = matchesKey(data, Key.ctrl("c"));
         if (!hardCancel && !keybindings.matches(data, "tui.select.cancel")) return false;
@@ -124,9 +122,6 @@ export async function runCancellableTask<Value>(
         } else complete({ cancelled: closeOnHardCancel && hardCancel ? "close" : "back" });
         return true;
       };
-      // Pi dialogs replace this loader and restore the normal editor. Defer
-      // ordinary keys while they are open; retain raw cancellation afterward.
-      // Ctrl+C remains the root flow's hard-cancel path regardless of focus.
       let activeDialogs = 0;
       const unsubscribe = cancelAcrossDialogs
         ? ctx.ui.onTerminalInput((data) => {

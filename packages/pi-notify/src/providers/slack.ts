@@ -4,7 +4,6 @@ import { type DeliveryResult, isObject, type Notification, type NotificationProv
 const TIMEOUT_MS = 10_000;
 const MAX_RESPONSE_BYTES = 65_536;
 
-/** Slack decodes these entities even in plain_text. Bound encoded length without cutting an entity. */
 function slackText(notification: Notification): string {
   const raw = `${notification.title}\n${notification.body}`.split("\n").map(sanitizeTerminalText).join("\n");
   let text = "";
@@ -18,9 +17,6 @@ function slackText(notification: Notification): string {
   return text.trim() ? text : "Pi notification";
 }
 
-/** Match the commercial webhook literal, not a URL parser's normalized interpretation.
- * https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/
- */
 export function validateSlackWebhookUrl(value: unknown): value is string {
   return (
     typeof value === "string" &&
@@ -30,7 +26,6 @@ export function validateSlackWebhookUrl(value: unknown): value is string {
   );
 }
 
-/** Fixed channel, no redirects or retries; the entire URL is a credential. */
 export function createSlackProvider(fetcher: typeof fetch = fetch): NotificationProvider {
   return {
     id: "slack",
@@ -69,7 +64,6 @@ export function createSlackProvider(fetcher: typeof fetch = fetch): Notification
           }),
         });
         if (combined.aborted || response.status !== 200) {
-          // Do not await an untrusted stream's potentially stalled cancellation.
           void response.body?.cancel().catch(() => {});
           combined.throwIfAborted();
           const retry = response.headers.get("retry-after");
@@ -87,7 +81,6 @@ export function createSlackProvider(fetcher: typeof fetch = fetch): Notification
         }
         const reader = response.body?.getReader();
         if (!reader) return { state: "failed", code: "response" };
-        // Also interrupt injected streams that do not observe the fetch signal.
         const cancel = () => {
           void reader.cancel().catch(() => {});
         };

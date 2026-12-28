@@ -3,7 +3,6 @@ import { type DeliveryResult, isObject, type NotificationProvider } from "../pro
 const TIMEOUT_MS = 10_000;
 const MAX_RESPONSE_BYTES = 65_536;
 
-/** Accept self-hosted HTTP(S), including reverse-proxy paths, but no URL credentials. */
 export function normalizeGotifyUrl(value: unknown): string | undefined {
   if (typeof value !== "string" || value.length > 2048 || /[\s\\?#\p{Cc}]/u.test(value)) return undefined;
   try {
@@ -16,7 +15,6 @@ export function normalizeGotifyUrl(value: unknown): string | undefined {
   }
 }
 
-/** Application-token auth only; no redirects, retries, Markdown extras, or client subscriptions. */
 export function createGotifyProvider(fetcher: typeof fetch = fetch): NotificationProvider {
   return {
     id: "gotify",

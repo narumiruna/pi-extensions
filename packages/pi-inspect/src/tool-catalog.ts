@@ -34,7 +34,6 @@ function sourceGroup(source: ToolInfo["sourceInfo"] | undefined): ToolGroup {
   return group("extension", [source.source, source.path, source.scope, source.origin, source.baseDir], source.path);
 }
 
-/** Display-only inventory; identity hashes always use complete public metadata before sanitation. */
 export function projectToolCatalog(tools: readonly ToolInfo[], active: readonly string[]): ToolView[] {
   const activeNames = new Set(active);
   const occurrences = new Map<string, number>();

@@ -104,8 +104,6 @@ export function createImplementationRetentionCoordinator(): ImplementationRetent
           messageContainsExactPlanModeImplementationHandoff(message, activeImplementation.plan)
         );
       });
-      // A busy /plan implement queues its handoff behind an older run. Do not arm cleanup
-      // until that exact handoff reaches context; a restored session has no older run to drain.
       const deliveredCurrentHandoff =
         restoredImplementationAwaitingContext === activeImplementation.id ||
         filteredMessages.some((message) =>

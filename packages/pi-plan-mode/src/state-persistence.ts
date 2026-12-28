@@ -12,10 +12,8 @@ export function createPlanModeStatePersistence(stateEntryType: string, append: (
     },
     persist(state: PlanModeState, branch: unknown[]) {
       const serialized = JSON.stringify(state);
-      // Detach the append payload from runtime state. Pi retains this object in memory.
       const payload = JSON.parse(serialized) as PlanModeState;
       if (!appendFailed && isDeepStrictEqual(payload, JSON.parse(persisted))) {
-        // A repeated no-plan entry can still be needed to stop recovery from a later tool result.
         const clearsRecoveredPlan =
           state.enabled && !state.latestPlan && restorePlanModeState(branch, stateEntryType).latestPlan !== undefined;
         if (!clearsRecoveredPlan) return;
@@ -23,7 +21,6 @@ export function createPlanModeStatePersistence(stateEntryType: string, append: (
       try {
         append(payload);
       } catch (error: unknown) {
-        // A failed append can leave the in-memory branch uncertain. Let rollback repair it.
         appendFailed = true;
         throw error;
       }

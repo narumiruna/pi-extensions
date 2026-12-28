@@ -51,3 +51,14 @@ change the RPC transfer confirmation protocol.
 See the [observation](../../packages/pi-sync/test/observation-retention.test.ts),
 [setup](../../packages/pi-sync/test/manager-review-safety.test.ts), and
 [approval](../../packages/pi-sync/test/merge-review.test.ts) tests.
+
+## Changes during review
+
+Discard both startup results and failures if the settings fingerprint
+changes. Neither describes the new setup. Before foreground checks, cancel
+the startup task and wait for it to finish. Cancellation alone does not
+complete child process and Git ref cleanup.
+
+Retry a reviewed settings draft only after a recoverable I/O error. If the
+settings changed or are invalid, reopen the current settings for review.
+Reapplying the draft could overwrite data the user did not review.

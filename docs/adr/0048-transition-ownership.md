@@ -32,6 +32,12 @@ dependencies for testing rather than giving each dependency its own state.
   closure. Its interaction coordinator handles questionnaire cancellation
   and interaction changes, not workflow admission.
 
+Goal and Plan answer [workflow mutex requests](../api/workflow-mutex-v1.md#listener-behavior)
+synchronously on the same event bus. A payload can throw on property access
+or assignment. Ignore malformed attempts locally so one listener cannot
+interrupt the others. If emission itself fails, the requester must not
+assume it acquired the group.
+
 ## Consequences
 
 The coordinators retain multiple entry points. Extracting a helper must not

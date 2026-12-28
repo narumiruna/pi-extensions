@@ -106,7 +106,6 @@ export function registerScope(pi: ExtensionAPI, options: ScopeOptions = {}): Sco
     const owner: Owner = {
       key,
       controller: new AbortController(),
-      // Keep the existing settings path so the package rename preserves user preferences.
       settings: new ScopeSettingsStore(join(getAgentDir(), "pi-scope.json")),
       scope: uninitialized(),
       revision: 0,
@@ -195,9 +194,6 @@ export function registerScope(pi: ExtensionAPI, options: ScopeOptions = {}): Sco
     signal.throwIfAborted();
     mutationCheck(owner, ctx, flow);
     const proposed = createSnapshot(resolve(ctx.cwd), targets);
-    // Newly resolved existing files must still exist at commit. Keep the
-    // requirement across canonical alias deduplication; live reserved paths
-    // without resolution metadata may still be missing.
     const existing = new Set(
       targets.filter((target) => "exists" in target && target.exists === true).map((target) => target.canonical),
     );

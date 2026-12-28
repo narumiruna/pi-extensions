@@ -33,7 +33,6 @@ interface ConfirmationPrompt {
   cancelLabel: string;
 }
 
-/** Run one standalone confirmation without absorbing the caller's confirmed side effect. */
 export async function runConfirmation<Context extends MenuContext = ExtensionCommandContext>(
   ctx: Context,
   options: RunConfirmationOptions<Context>,

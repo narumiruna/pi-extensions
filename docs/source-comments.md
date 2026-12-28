@@ -21,10 +21,17 @@ scope in one run. For example, `/delete-comment packages/pi-starship/` reviews
 all source comments in that package. Without a path, the command covers all
 `packages/*/src/` directories.
 
-Delete all verified redundant or stale comments. Track confirmed workarounds
-in issues and move durable rationale into [ADRs](./adr/). Review notices,
-compiler and bundler directives, and published API documentation before
-removing them; the check does not decide what is safe to delete. If code needs
+The [prompt](../.pi/prompts/delete-comment.md) defaults to removal, including
+internal JSDoc. Delete stale text and explanations already clear from code or
+tests. Before removing other explanations, verify that issues (or local drafts)
+cover workarounds and [ADRs](./adr/) cover architectural decisions.
+Reuse an ADR unchanged if it already explains the decision. Otherwise, add
+only the missing rationale. Create a new ADR only for a distinct, durable
+decision not yet covered. Use `Supersedes` if it replaces an earlier decision.
+Local implementation details do not need an ADR. Keep required
+notices, directives, type annotations and irreplaceable public API text.
+For uncertain cases, report the specific risk and missing evidence.
+The check does not decide what is safe to delete. If code needs
 a new directive or notice to work or to meet a legal obligation, raise it for an
 explicit policy review rather than removing it or silently expanding the
 baseline.
@@ -69,3 +76,26 @@ rationale. The workarounds remain in place. Follow-up issues track
 [native settings hints](https://github.com/narumiruna/pi-extensions/issues/2352),
 [compact pointer routing](https://github.com/narumiruna/pi-extensions/issues/2353)
 and [Git stdin support](https://github.com/narumiruna/pi-extensions/issues/2354).
+
+## Review from `1015d8482`
+
+The ratchet parsed all 1,085 source files. Of 931 comments in 280 files,
+the review removed 168 from 58 files: three redundant descriptions, one
+stale Inline example and 164 explanations covered by [ADRs](./adr/).
+One removal was inline, so comment-only lines fell from 1,009 to 842.
+
+| Reason for retaining comments | Comments |
+| --- | ---: |
+| API and implementation contracts | 260 |
+| Safety, resource limits, lifecycle and ordering | 227 |
+| Compatibility, protocols, input and display constraints | 196 |
+| Directives, JavaScript types and API tags | 80 |
+| **Total** | **763** |
+
+[Issue #2352](https://github.com/narumiruna/pi-extensions/issues/2352)
+tracks the Files settings hint workaround. This pass kept the LSP diagnostic
+timing and Notes keyboard fallback comments pending issue coverage.
+
+The [next review](./verification/source-comment-review.md) recorded both
+workarounds in local issue drafts. It removed 678 of the remaining 763
+comments and lists each of the 85 retained comments by file, line and reason.

@@ -6,7 +6,6 @@ import { type QueuedFileQuote, queuedContextLabel } from "./file-context.js";
 import { displayPath } from "./scope/display.js";
 import type { ScopeView } from "./scope/menu.js";
 
-/** One owned widget; context summaries never replace an active restriction. */
 export function publishFilesWidget(
   ctx: ExtensionContext,
   quotes: readonly QueuedFileQuote[],

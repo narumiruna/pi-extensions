@@ -206,8 +206,6 @@ export default function accountsExtension(pi: ExtensionAPI, dependencies: Accoun
     const environment = readEnvironmentAccount();
     const owner: SessionSelectionOwner = {
       context: ctx,
-      // Pi exposes this as read-only to extensions, but the runtime context contains the concrete
-      // session manager. Factory-bound pi.appendEntry() cannot target concurrent session owners.
       sessionManager: ctx.sessionManager as ExtensionContext["sessionManager"] & SessionEntryWriter,
       sessionId: ctx.sessionManager.getSessionId(),
       selections: cloneAccountSelections(Object.create(null) as ProviderAccountSelections),

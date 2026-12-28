@@ -311,7 +311,6 @@ export async function showSyncManager(
             return component;
           };
           const component = factory(...args);
-          // Keep synchronous factories synchronous, including adapters that inspect their returned component.
           return component instanceof Promise ? component.then(bound) : bound(component);
         }, customOptions),
     },

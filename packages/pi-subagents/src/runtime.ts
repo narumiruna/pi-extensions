@@ -53,7 +53,6 @@ export interface RuntimeDependencies {
   getActiveJobLimit?: () => number;
 }
 
-/** Resolved IDs that differ from the effective parent pair captured at spawn. */
 export interface SubagentModelOverrides {
   provider?: string;
   model?: string;
@@ -436,9 +435,7 @@ export class SubagentRuntime {
     for (const listener of this.jobListeners) {
       try {
         listener();
-      } catch {
-        // UI observers cannot interrupt the job lifecycle.
-      }
+      } catch {}
     }
   }
 
@@ -470,9 +467,7 @@ export class SubagentRuntime {
         },
         { deliverAs: "steer", triggerTurn: true },
       );
-    } catch {
-      // Completion remains available through wait; inspect continues to report status.
-    }
+    } catch {}
   }
 
   private interruptedWaitResult(job: InternalJob) {

@@ -44,7 +44,6 @@ export interface RunQuestionnaireOptions<
   allowNotes?: boolean;
   maxTextLength?: number;
   labels?: Partial<QuestionnaireLabels>;
-  /** Forwarded only to the inline TUI adapter; RPC dialogs keep native status. */
   blocked?: RunCustomInteractionOptions<unknown, Context>["blocked"];
   signal?: AbortSignal;
   isCurrent?(): boolean;
@@ -69,7 +68,6 @@ const DEFAULT_LABELS: QuestionnaireLabels = {
   note: "Note",
 };
 
-/** Run a standalone questionnaire interaction with TUI and RPC adapters. */
 export async function runQuestionnaire<
   const QuestionId extends string,
   Context extends MenuContext = ExtensionCommandContext,

@@ -314,8 +314,6 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
     getState: () => state,
     captureLifecycle: captureMenuLifecycle,
     statusText: planStatusText,
-    // ExtensionContext.thinkingLevel was added after the supported Pi 0.80.6 floor.
-    // ExtensionAPI has exposed the same runtime value throughout that compatibility range.
     getThinkingLevel: () => pi.getThinkingLevel(),
     getSettings: () => settings,
     implementationOutcome,
@@ -2285,15 +2283,10 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
             if (pi.getThinkingLevel() !== previousThinkingLevel) {
               pi.setThinkingLevel(previousThinkingLevel);
             }
-          } catch {
-            // Keep the durable intent pending even if a runtime rollback is unavailable.
-          }
+          } catch {}
           try {
             persistState();
-          } catch {
-            // SessionManager mutates its in-memory branch before a disk append can fail.
-            // A best-effort rollback entry keeps that branch aligned with durable pending state.
-          }
+          } catch {}
           notifyCurrent(
             `Unable to apply fresh implementation settings because their one-shot state could not be consumed: ${safeTerminalText(error instanceof Error ? error.message : String(error))}. The implementation request was not sent; retry after session persistence is available.`,
           );

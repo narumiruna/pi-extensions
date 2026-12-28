@@ -37,3 +37,7 @@ zero represents unlimited branch length in the bounded TOML schema, and legacy
 top-level direnv booleans and 0/1 flags retain their meaning separately from
 the nested three-state codes. The [module verification record](../verification/2026-10-23_pi-starship-module-capabilities.md)
 documents the compatibility scope.
+
+Pi exports the `ThemeToken` type but no public runtime registry. Validate
+role names against a table that TypeScript checks for completeness. This
+keeps validation aligned with Pi without reading a theme before startup.

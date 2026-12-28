@@ -2,9 +2,6 @@ import type { Theme, ThemeToken } from "@earendil-works/pi-coding-agent";
 
 export type ThemeColors = Theme["colors"];
 
-// Pi exports ThemeToken as a type, but has no public runtime token registry.
-// Exhaustiveness keeps validation aligned with the installed public API without
-// reading the active theme before Pi initializes it.
 const THEME_ROLES = {
   accent: true,
   border: true,

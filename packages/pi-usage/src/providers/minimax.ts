@@ -155,7 +155,6 @@ function normalizeWindow(row: Record<string, unknown>, fields: WindowFields): Us
     if (percent === undefined) {
       throw new Error(`MiniMax Token Plan ${fields.label} returned no quota and no percent.`);
     }
-    // Token Plan reports remaining_percent as the quota when both counts are 0.
     return {
       id: fields.id,
       label: fields.label,

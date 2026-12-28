@@ -163,11 +163,6 @@ export function createOAuthInteraction(
   };
 }
 
-/**
- * Supplies the same login context as Pi's `/login`: flows such as Sign in with
- * ChatGPT send this installation's stable device ID, which Pi keeps in the
- * global settings (project settings are ignored) and creates on first use.
- */
 export function createLoginOptions(cwd: string): LoginOptions {
   return { getDeviceId: () => SettingsManager.create(cwd, getAgentDir()).getOrCreateDeviceId() };
 }

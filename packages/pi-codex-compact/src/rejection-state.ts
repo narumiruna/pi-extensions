@@ -41,8 +41,6 @@ export class RejectedRoutes {
   private readonly observed = new Map<string, string>();
 
   observe(route: string, backend: string): void {
-    // Unrelated successful routes must not fill the menu's rejection-state cache.
-    // A remembered route still tracks later backend changes, including success.
     if (this.observed.has(route) || (this.keys.has(backend) && this.observed.size < 128))
       this.observed.set(route, backend);
   }

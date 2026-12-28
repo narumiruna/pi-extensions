@@ -272,7 +272,6 @@ function displayOptions(
   }));
   if (sanitized.length < 2) return sanitized;
 
-  // Strip a prefix only from a complete sequence with one marker style. Kit adds the visible numbers.
   const unnumbered: PlanModeQuestionOption[] = [];
   let marker: string | undefined;
   for (const [index, option] of sanitized.entries()) {

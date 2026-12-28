@@ -57,7 +57,6 @@ export async function notificationMetadata(data: Metadata, signal: AbortSignal):
   );
   line("Workspace", displayPath(data.cwd), "monospace");
   if (root) {
-    // Sanitize before splitting paths. Common Git directory names identify linked worktrees.
     const cleanRoot = safeText(root);
     const cleanCommon = common ? safeText(common) : undefined;
     const commonDirectory = cleanCommon && isAbsolute(cleanCommon) ? cleanCommon : undefined;

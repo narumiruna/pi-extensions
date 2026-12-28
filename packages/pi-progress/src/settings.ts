@@ -12,7 +12,6 @@ export type ProgressDisplayMode = (typeof PROGRESS_DISPLAY_MODES)[number];
 
 export interface ProgressBlockedStyle {
   readonly icon: string;
-  /** Resolved against the current theme at the display boundary. */
   readonly color: string;
 }
 
@@ -105,10 +104,8 @@ export function normalizeBlockedStyle(value: unknown, warnings: string[] = []): 
 }
 
 export function resolveBlockedColor(style: ProgressBlockedStyle, theme: Theme, warnings: string[] = []): ThemeColor {
-  // The default is a required Pi role. Do not require an initialized theme for defaults or headless reads.
   if (style.color === "warning") return "warning";
   try {
-    // Foreground and background roles share theme.colors, but only this API checks the foreground slot.
     theme.getFgAnsi(style.color as ThemeColor);
     return style.color as ThemeColor;
   } catch {
@@ -169,7 +166,6 @@ export async function saveProgressSettings(
       throwIfAborted(signal);
       const staged = join(temporary, "settings.json");
       await writeFile(staged, text, { mode, signal });
-      // writeFile applies umask; restore the intended mode before atomic publication.
       await chmod(staged, mode);
       throwIfAborted(signal);
       await rename(staged, path);

@@ -2,7 +2,6 @@ import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import type { Json } from "./model.js";
 import { capture } from "./privacy.js";
 
-/** Summarize only an already redacted, bounded display copy. */
 export function readableSummary(entry: SessionEntry): { summary: string; summaryTruncated?: true } {
   const source =
     entry.type === "message"

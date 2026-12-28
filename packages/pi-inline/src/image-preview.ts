@@ -56,7 +56,6 @@ async function resizeForTerminal(
       maxWidth,
       maxHeight,
     },
-    // Transfer a whole buffer. Do not detach a shared allocation for a slice.
     transferList:
       bytes.buffer instanceof ArrayBuffer && bytes.byteLength === bytes.buffer.byteLength ? [bytes.buffer] : [],
   });

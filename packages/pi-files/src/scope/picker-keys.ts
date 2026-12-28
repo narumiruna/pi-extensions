@@ -98,7 +98,6 @@ export function pickerKeys(tui: TUI, keybindings: KeybindingsManager) {
     }
     if (matchesKey(data, "ctrl+c")) return "close";
     if (keybindings.matches(data, "tui.select.cancel")) return "cancel";
-    // Match Input's ordering: cancellation, undo, then submission (including LF).
     if (keybindings.matches(data, "tui.editor.undo")) return "input";
     if (keybindings.matches(data, "tui.input.submit") || data === "\n") return "submit";
     return "input";

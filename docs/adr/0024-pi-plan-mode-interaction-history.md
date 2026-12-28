@@ -38,3 +38,11 @@ The [coordinator tests](../../packages/pi-plan-mode/test/interaction-coordinator
 cover deferred and lost publication, reload and compaction. The
 [contract tests](../../packages/pi-plan-mode/test/interaction-contract.test.ts)
 check recognition and workflow boundaries.
+
+A busy session can queue `/plan implement` behind an older run. Arm cleanup
+only when the exact handoff reaches context, not when that older run ends.
+A restored session has no older run to drain. The generic kickoff does not
+identify a plan, so search backward only to the preceding user message or
+summary. Accept a completion result only with its matching tool call in
+that segment. A proposed plan message or legacy plan block can also
+identify the plan without a tool call.

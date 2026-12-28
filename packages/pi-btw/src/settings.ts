@@ -50,7 +50,6 @@ export interface BtwSettingsPatch {
 }
 
 export interface UpdateBtwSettingsOptions {
-  /** Validate against the latest document inside the mutation queue, before applying the patch. */
   validateCurrent?: (settings: BtwSettings) => void;
   settingsPath?: string;
   signal?: AbortSignal;

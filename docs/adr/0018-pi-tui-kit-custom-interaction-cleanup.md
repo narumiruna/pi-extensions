@@ -38,3 +38,22 @@ or pending callback that ignores cancellation can delay settlement.
 check sibling cleanup and draft preservation.
 [Lifecycle tests](../../packages/pi-tui-kit/test/custom-interaction-lifecycle.test.ts)
 check late components and distinguish cancellation from cleanup failures.
+
+### Ownership during interaction changes
+
+The runner checks ownership again in `complete()`. When secret input loses
+its owner, its Back request closes the interaction as `stale`, not as a user
+choice. Give each questionnaire answer a fresh editor. A custom editor can
+read `this.onSubmit` when an earlier submission settles. Rebinding that
+property on the same instance would deliver the answer to the new owner.
+
+During [fullscreen handoff](../../packages/pi-tui-kit/src/fullscreen-handoff.ts),
+wait for entry before starting another drain or stopping or starting either
+TUI. The native drain restores its saved input handler in `finally` and could
+overwrite the next owner's handler.
+
+The [fullscreen harness](../../packages/pi-tui-kit/src/testing/fullscreen-harness.ts)
+mounts the overlay asynchronously and closes only the interaction's own
+handle, as Pi does. `fullscreenMounted()` yields with `setImmediate` so the
+mount and already resolved drains can finish without a fixed delay. Tests
+can still hold a drain open to inspect the transfer.

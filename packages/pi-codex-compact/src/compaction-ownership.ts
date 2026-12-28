@@ -9,10 +9,7 @@ export function waitForCompaction<T>(work: Promise<T>, signal: AbortSignal): Pro
   });
 }
 
-/** Allow bookkeeping descendants without accepting a different branch or compaction input. */
 export function captureCompactionBranch(entries: SessionEntry[]): (current: SessionEntry[]) => boolean {
-  // getBranch() returns a new array, not immutable entries. Capture persisted
-  // JSON values before awaiting; schema symbols and prototypes are not session data.
   const length = entries.length;
   const prefix = JSON.stringify(entries);
   const leafId = entries.at(-1)?.id ?? null;
@@ -37,8 +34,6 @@ export function captureCompactionBranch(entries: SessionEntry[]): (current: Sess
       }
       parentId = entry.id;
     }
-    // A context_edit contributes no message itself, but can omit or replace an
-    // earlier message. Pi's finalized projection is authoritative, not raw types.
     return JSON.stringify(buildSessionContext(current, parentId)) === context;
   };
 }

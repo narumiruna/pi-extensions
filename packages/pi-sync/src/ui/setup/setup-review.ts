@@ -2,7 +2,6 @@ import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { defineMenu, runMenu } from "@narumitw/pi-tui-kit";
 import { syncErrorGuidance } from "../../engine/sync/sync-error-guidance.js";
 
-/** A settings draft is committed only after review; retryable I/O failures retain the same draft. */
 export async function saveReviewedDraft(
   ctx: ExtensionCommandContext,
   title: string,
@@ -37,8 +36,6 @@ export async function saveReviewedDraft(
           return { kind: "close" };
         } catch (error) {
           if (actionSignal.aborted) return { kind: "close" };
-          // Do not silently rebase a stale review or overwrite an invalid settings file.
-          // The caller must reopen current settings for those failures.
           if (!retryableSettingsError(error)) {
             failure = error;
             return { kind: "close" };

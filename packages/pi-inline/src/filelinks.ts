@@ -46,7 +46,6 @@ function localLinkPath(root: string, href: string): string | undefined {
   }
 }
 
-/** Classifies local links for display without checking whether a file exists. */
 export function classifyLinkPath(
   root: string,
   href: string,
@@ -94,7 +93,6 @@ function sameFile(a: BigIntStats, b: BigIntStats): boolean {
   return a.dev === b.dev && a.ino === b.ino;
 }
 
-/** Opens a regular preview file without following symlinks. The caller owns the handle. */
 export async function openPreviewFile(root: string, path: string, signal: AbortSignal) {
   try {
     const local = relativePreviewPath(root, path);
@@ -163,7 +161,6 @@ export async function readExcerpt(
 export function renderFilePreview(theme: Theme, excerpt: PreviewExcerpt, width: number, height: number): string[] {
   if (width < 5 || height < 4) return [];
   const contentWidth = width - 4;
-  // Anchors refer to source lines, not to the rendered Markdown document.
   const markdown = !excerpt.lineRange && /\.(md|markdown)$/i.test(excerpt.filename);
   const lines = markdown
     ? new Markdown(
@@ -209,7 +206,6 @@ export function renderPreviewFrame(
   );
   const [topLeft, topRight, bottomLeft, bottomRight] = rounded ? "╭╮╰╯" : "┌┐└┘";
   const background = theme.getBgAnsi("toolPendingBg");
-  // Truncation adds full SGR resets before the ellipsis and padding.
   return [border(`${topLeft}${edge}${topRight}`), ...rows, border(`${bottomLeft}${edge}${bottomRight}`)].map((line) =>
     theme.bg("toolPendingBg", line.replaceAll("\x1b[0m", `\x1b[0m${background}`)),
   );

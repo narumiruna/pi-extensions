@@ -1,6 +1,5 @@
 import { useRef } from "react";
 
-/** Two navigation levels share one roving-focus pattern; keyboard events stay in their own list. */
 export function NavigationTabs<T extends string>({
   id,
   label,
