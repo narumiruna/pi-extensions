@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { chmod, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test, vi } from "vitest";
+import { type TestContext, test, vi } from "vitest";
 import { DEFAULT_BASE_URL, loadSettings, normalizeLangfuseConfig, writeLangfuseConfig } from "../src/config.js";
 import { normalizeOtlpConnection } from "../src/otlp-settings.js";
 
@@ -113,52 +113,57 @@ test("loadSettings uses only the canonical filename", async (t) => {
   assert.equal(await readFile(legacy, "utf8"), legacyBytes);
 });
 
-test("OTLP settings validate URLs and literal headers without exposing the supplied values", async (t) => {
+const otlpDefaults = { backend: "otlp", endpoint: "https://receiver.example/v1/traces" };
+
+async function writeOtlpSettings(t: TestContext, patch: Record<string, unknown>) {
   const dir = await mkdtemp(join(tmpdir(), "pi-otel-settings-"));
   t.onTestFinished(() => rm(dir, { recursive: true, force: true }));
   const path = join(dir, "pi-otel.json");
-  const defaults = { backend: "otlp", endpoint: "https://receiver.example/v1/traces" };
-  const invalid = [
-    { endpoint: undefined },
-    { endpoint: "grpc://receiver.example" },
-    { endpoint: "https://private-marker@receiver.example/v1/traces" },
-    { endpoint: "https://receiver.example/v1/traces?private-marker" },
-    { endpoint: "https://receiver.example/v1/traces#" },
+  await writeFile(path, JSON.stringify({ ...otlpDefaults, ...patch }), { mode: 0o600 });
+  return path;
+}
+
+test.for([
+  ["a missing endpoint", { endpoint: undefined }],
+  ["a non-HTTP endpoint", { endpoint: "grpc://receiver.example" }],
+  ["URL credentials", { endpoint: "https://private-marker@receiver.example/v1/traces" }],
+  ["a query", { endpoint: "https://receiver.example/v1/traces?private-marker" }],
+  ["a fragment", { endpoint: "https://receiver.example/v1/traces#" }],
+  [
+    "headers over remote HTTP",
     { endpoint: "http://receiver.example/v1/traces", headers: { Authorization: "Bearer private-marker" } },
-    { headers: [["authorization", "private-marker"]] },
-    { headers: { "private-marker:\n": "secret" } },
-    { headers: { "x-api-key": "private-marker\r\nInjected: value" } },
-    { headers: { "content-type": "private-marker" } },
-    { headers: { Authorization: "private-marker", authorization: "duplicate" } },
-    { headers: { "x-api-key": 123 } },
-    { serviceName: "   " },
-    { captureContent: "false" },
-    { publicKey: "private-marker", secretKey: "private-marker" },
-    { backend: "invalid" },
-  ];
-  for (const patch of invalid) {
-    await writeFile(path, JSON.stringify({ ...defaults, ...patch }));
-    const result = await loadSettings(path);
-    assert.equal(result.ok, false, JSON.stringify(patch));
-    if (!result.ok) assert.doesNotMatch(result.reason, /private-marker/u);
-  }
-  await writeFile(
-    path,
-    JSON.stringify({
-      ...defaults,
-      headers: { Authorization: " Bearer example-token " },
-      serviceName: " integration-test ",
-      captureContent: true,
-      userId: "user-1",
-    }),
-  );
+  ],
+  ["a header array", { headers: [["authorization", "private-marker"]] }],
+  ["an invalid header name", { headers: { "private-marker:\n": "secret" } }],
+  ["a header with a newline", { headers: { "x-api-key": "private-marker\r\nInjected: value" } }],
+  ["a reserved header", { headers: { "content-type": "private-marker" } }],
+  ["duplicate headers", { headers: { Authorization: "private-marker", authorization: "duplicate" } }],
+  ["a non-string header", { headers: { "x-api-key": 123 } }],
+  ["a blank service name", { serviceName: "   " }],
+  ["a non-boolean captureContent", { captureContent: "false" }],
+  ["Langfuse credentials", { publicKey: "private-marker", secretKey: "private-marker" }],
+  ["an unknown backend", { backend: "invalid" }],
+] as const)("OTLP settings reject %s without exposing supplied values", async ([, patch], t) => {
+  const path = await writeOtlpSettings(t, patch);
+  const result = await loadSettings(path);
+  assert.equal(result.ok, false);
+  assert.doesNotMatch(result.reason, /private-marker/u);
+});
+
+test("OTLP settings normalize literal headers and service names", async (t) => {
+  const path = await writeOtlpSettings(t, {
+    headers: { Authorization: " Bearer example-token " },
+    serviceName: " integration-test ",
+    captureContent: true,
+    userId: "user-1",
+  });
   const settings = await loadSettings(path);
   assert.deepEqual(settings, {
     ok: true,
     path,
     warnings: [],
     config: {
-      ...defaults,
+      ...otlpDefaults,
       headers: { authorization: "Bearer example-token" },
       serviceName: "integration-test",
       captureContent: true,

@@ -166,9 +166,13 @@ Pure Sync snapshot/options helpers no longer import lock storage or the complete
 Conflict grouping and three Kit algorithm tests import their existing implementation modules rather
 than unrelated re-export graphs. Root-export tests remain unchanged.
 
-The Langfuse build tests create one unimported output fixture and copy its complete graph into separate
-consumer directories. They retain two actual deterministic builds, a real failed-validation build,
-publication failure injection, independent module-copy identities, and the Jiti lazy help boundary.
+The `pi-otel` build tests copy one unimported build into separate consumer directories. The suite
+prepares and removes the JavaScript host copy. The five-second test limit still covers the first
+import and runtime factory call. The tests retain two actual deterministic builds, a real
+failed-validation build, publication failure injection, independent module-copy identities, and the
+Jiti lazy help boundary. Each OTLP settings case uses its own file and tests `loadSettings` once,
+so slow file operations do not accumulate across inputs in one test.
+
 Sync Jiti tests also copy one unimported build into independent loader roots and keep all three real
 WebDAV interaction routes, server/settings isolation, shutdown, and cancellation cleanup.
 
