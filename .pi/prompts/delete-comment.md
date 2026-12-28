@@ -13,8 +13,12 @@ Scope: ${@:-packages/*/src/}
    anything the code or tests already explain. Do not create records for restatements.
 3. Before deleting a non-obvious explanation, preserve what the code and tests
    do not show. Reuse or update existing records first.
-   - Record workaround context and removal conditions in an issue. Draft one
-     locally if filing is not authorized.
+   - Do not create issues for normal compatibility handling, defensive checks
+     or code that might be simpler after a future dependency upgrade.
+   - Track only a concrete problem that still needs a fix. Reuse an existing
+     issue first. Group cases by the fix they need, not by comment or file.
+     If no issue covers the problem, describe the trigger, impact and how to
+     verify the fix. Keep the draft local unless filing is authorized.
    - Search `docs/adr/` for the decision. If an ADR already covers it, cite
      it in the report without editing it. If it lacks relevant rationale,
      constraints or consequences, add only the missing information.

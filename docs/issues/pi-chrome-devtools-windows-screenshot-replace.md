@@ -1,11 +1,14 @@
-# Retire the Windows screenshot replacement fallback
+# Preserve the previous screenshot if Windows replacement fails
 
-Some Windows filesystems reject a rename over an existing screenshot.
-[The fallback](../../packages/pi-chrome-devtools/src/screenshot.ts)
-rechecks the destination and cancellation before removing the old file
-and retrying the rename. A failed retry can leave no screenshot.
+On Windows, if the first rename returns `EACCES`, `EEXIST` or `EPERM`,
+[`replaceScreenshotFile`](../../packages/pi-chrome-devtools/src/screenshot.ts)
+rechecks the destination and cancellation, deletes the existing screenshot
+and retries the rename. If that retry fails, the caller removes the temporary
+file. Neither screenshot remains at the requested path.
 
-Replace this sequence when a single replacement operation works on
-supported Windows filesystems. Verify that an existing regular file can
-be overwritten and a directory, symlink or target outside the allowed
-roots is refused, including when the target changes after a failed rename.
+Replace the delete-and-retry fallback with a save that preserves the old
+file on failure. Test with an existing screenshot and simulated failures
+of both rename attempts. Verify the original bytes survive, the error reaches
+the caller and no temporary file remains. Also check successful replacement,
+cancellation and rejection of symlinks, directories and paths outside the
+allowed roots.

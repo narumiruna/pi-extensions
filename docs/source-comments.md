@@ -23,8 +23,13 @@ all source comments in that package. Without a path, the command covers all
 
 The [prompt](../.pi/prompts/delete-comment.md) defaults to removal, including
 internal JSDoc. Delete stale text and explanations already clear from code or
-tests. Before removing other explanations, verify that issues (or local drafts)
-cover workarounds and [ADRs](./adr/) cover architectural decisions.
+tests. Normal compatibility handling, defensive checks and possible future
+simplifications do not need issues. Track a workaround only when a specific
+problem still needs a fix. Reuse an existing issue, group cases that share
+a fix, and describe the trigger, impact and verification. Draft locally
+only if no issue covers the problem and filing is not authorized.
+
+Check [ADRs](./adr/) for architectural decisions before removing rationale.
 Reuse an ADR unchanged if it already explains the decision. Otherwise, add
 only the missing rationale. Create a new ADR only for a distinct, durable
 decision not yet covered. Use `Supersedes` if it replaces an earlier decision.
@@ -96,6 +101,6 @@ One removal was inline, so comment-only lines fell from 1,009 to 842.
 tracks the Files settings hint workaround. This pass kept the LSP diagnostic
 timing and Notes keyboard fallback comments pending issue coverage.
 
-The [next review](./verification/source-comment-review.md) recorded both
-workarounds in local issue drafts. It removed 678 of the remaining 763
-comments and lists each of the 85 retained comments by file, line and reason.
+The [next review](./verification/source-comment-review.md) classified both
+as compatibility handling, not outstanding defects. It removed 678 of the
+remaining 763 comments and lists each retention by file, line and reason.

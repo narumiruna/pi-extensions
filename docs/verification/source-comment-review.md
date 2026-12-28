@@ -61,42 +61,46 @@ records) needed more context. The review reused the following ADRs without furth
   [0053](../adr/0053-pi-codex-compact-native-handoff.md).
 
 [Issue #2352](https://github.com/narumiruna/pi-extensions/issues/2352)
-covers native settings hints. The table links to 45 **local issue drafts**,
-not filed issues. The settings row draft is shared by four packages.
-The [Fireworks guide](../../packages/pi-usage/docs/providers/fireworks.md)
-now explains why a missing money component counts as zero.
+covers native settings hints. The review discarded 44 drafts about existing
+compatibility measures and possible future simplifications. One [local draft](../issues/pi-chrome-devtools-windows-screenshot-replace.md)
+remains: on Windows, the screenshot fallback deletes the old file before a
+retry that can also fail. This risk was identified by inspecting the code,
+not by reproducing it on Windows. No GitHub issues were filed.
 
-| Package with comments | Reviewed | Removed | Kept | Local issue drafts |
-| --- | ---: | ---: | ---: | --- |
-| pi-accounts | 15 | 15 | 0 | [lockfile adapter](../issues/pi-accounts-lockfile-adapter.md), [session actions](../issues/pi-accounts-session-actions.md) |
-| pi-agentfs | 13 | 11 | 2 | [SDK workspace](../issues/pi-agentfs-sdk-workspace.md), [tool registration](../issues/pi-agentfs-tool-registration.md) |
-| pi-btw | 46 | 43 | 3 | [model save mount](../issues/pi-btw-model-save-mount.md), [narrow editor](../issues/pi-btw-narrow-editor.md), [OpenCode attribution](../issues/pi-btw-opencode-attribution.md), [workspace composition](../issues/pi-btw-workspace-composition.md) |
-| pi-caffeinate | 2 | 2 | 0 | [Linux display inhibition](../issues/pi-caffeinate-linux-display-inhibition.md) |
-| pi-chat | 1 | 1 | 0 | — |
-| pi-chrome-devtools | 10 | 10 | 0 | [Windows launch](../issues/pi-chrome-devtools-windows-launch.md), [Windows screenshot replacement](../issues/pi-chrome-devtools-windows-screenshot-replace.md) |
-| pi-codex-compact | 25 | 25 | 0 | [structured rejections](../issues/pi-codex-compact-structured-rejections.md) |
-| pi-codex-imagegen | 30 | 30 | 0 | [session lifetime](../issues/pi-codex-imagegen-session-lifetime.md) |
-| pi-context-management | 1 | 1 | 0 | — |
-| pi-files | 54 | 54 | 0 | [legacy write paths](../issues/pi-files-legacy-write-paths.md), [native fields](../issues/pi-files-native-fields.md), [scope overlays](../issues/pi-files-scope-overlays.md), [settings rows](../issues/pi-progress-native-settings-rows.md) |
-| pi-firecrawl | 2 | 2 | 0 | [settings hints](../issues/pi-firecrawl-settings-hints.md) |
-| pi-goal | 26 | 26 | 0 | — |
-| pi-illustrate | 73 | 20 | 53 | [unitless lengths](../issues/pi-illustrate-unitless-lengths.md) |
-| pi-inline | 31 | 26 | 5 | [fullscreen input](../issues/pi-inline-fullscreen-input.md), [native rendering](../issues/pi-inline-native-rendering.md), [transformer registration](../issues/pi-inline-transformer-registration.md), [settings rows](../issues/pi-progress-native-settings-rows.md) |
-| pi-inspect | 34 | 25 | 9 | [entry count](../issues/pi-inspect-entry-count.md) |
-| pi-lsp | 8 | 8 | 0 | [diagnostic timing](../issues/pi-lsp-diagnostic-timing.md) |
-| pi-notes | 10 | 9 | 1 | [printable keys](../issues/pi-notes-printable-keys.md), [prompt cancellation](../issues/pi-notes-prompt-cancellation.md) |
-| pi-notify | 49 | 47 | 2 | [LINE message IDs](../issues/pi-notify-line-message-ids.md), [settings rows](../issues/pi-progress-native-settings-rows.md) |
-| pi-otel | 29 | 29 | 0 | [ambient headers](../issues/pi-otel-ambient-headers.md), [durable observer close](../issues/pi-otel-durable-observer-close.md) |
-| pi-plan-mode | 21 | 21 | 0 | [question abort](../issues/pi-plan-mode-question-abort.md), [session append](../issues/pi-plan-mode-session-append.md) |
-| pi-progress | 17 | 17 | 0 | [native settings rows](../issues/pi-progress-native-settings-rows.md), [status enum](../issues/pi-progress-status-enum.md) |
-| pi-stamp | 6 | 6 | 0 | — |
-| pi-starship | 25 | 25 | 0 | [configuration input](../issues/pi-starship-configuration-input.md), [edit preview](../issues/pi-starship-edit-preview.md), [footer wrapping](../issues/pi-starship-footer-wrapping.md) |
-| pi-statusline | 2 | 2 | 0 | — |
-| pi-subagents | 28 | 27 | 1 | [native rendering](../issues/pi-subagents-native-rendering.md) |
-| pi-sync | 35 | 33 | 2 | [dialog cancellation](../issues/pi-sync-dialog-cancellation.md), [setup guidance](../issues/pi-sync-setup-guidance.md), [startup timings](../issues/pi-sync-startup-timings.md) |
-| pi-tui-kit | 131 | 126 | 5 | [menu context](../issues/pi-tui-kit-menu-context.md), [paste adapters](../issues/pi-tui-kit-paste-adapters.md), [questionnaire draft](../issues/pi-tui-kit-questionnaire-draft.md), [select list labels](../issues/pi-tui-kit-select-list-labels.md), [thinking save binding](../issues/pi-tui-kit-thinking-save-binding.md) |
-| pi-usage | 39 | 37 | 2 | [virtual model detection](../issues/pi-usage-virtual-model-detection.md) |
-| **Total** | **763** | **678** | **85** | |
+The [Fireworks guide](../../packages/pi-usage/docs/providers/fireworks.md)
+explains why a missing money component counts as zero.
+
+| Package with comments | Reviewed | Removed | Kept |
+| --- | ---: | ---: | ---: |
+| pi-accounts | 15 | 15 | 0 |
+| pi-agentfs | 13 | 11 | 2 |
+| pi-btw | 46 | 43 | 3 |
+| pi-caffeinate | 2 | 2 | 0 |
+| pi-chat | 1 | 1 | 0 |
+| pi-chrome-devtools | 10 | 10 | 0 |
+| pi-codex-compact | 25 | 25 | 0 |
+| pi-codex-imagegen | 30 | 30 | 0 |
+| pi-context-management | 1 | 1 | 0 |
+| pi-files | 54 | 54 | 0 |
+| pi-firecrawl | 2 | 2 | 0 |
+| pi-goal | 26 | 26 | 0 |
+| pi-illustrate | 73 | 20 | 53 |
+| pi-inline | 31 | 26 | 5 |
+| pi-inspect | 34 | 25 | 9 |
+| pi-lsp | 8 | 8 | 0 |
+| pi-notes | 10 | 9 | 1 |
+| pi-notify | 49 | 47 | 2 |
+| pi-otel | 29 | 29 | 0 |
+| pi-plan-mode | 21 | 21 | 0 |
+| pi-progress | 17 | 17 | 0 |
+| pi-stamp | 6 | 6 | 0 |
+| pi-starship | 25 | 25 | 0 |
+| pi-statusline | 2 | 2 | 0 |
+| pi-subagents | 28 | 27 | 1 |
+| pi-sync | 35 | 33 | 2 |
+| pi-tui-kit | 131 | 126 | 5 |
+| pi-usage | 39 | 37 | 2 |
+| **Total** | **763** | **678** | **85** |
 
 ## Retained comments
 
