@@ -6,8 +6,7 @@ argument-hint: "[source path]"
 
 Scope: ${@:-packages/*/src/}
 
-1. Use the ratchet in `docs/source-comments.md` to inventory every source comment.
-   Review the full scope in one run, without a file or comment limit.
+1. Review the full scope in one run, without a file or comment limit.
    Reassess prior exceptions. The baseline is not a reason to keep a comment.
 2. Remove comments by default, including internal JSDoc. Delete stale text and
    anything the code or tests already explain. Do not create records for restatements.
