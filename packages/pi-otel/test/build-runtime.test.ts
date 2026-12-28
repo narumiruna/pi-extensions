@@ -39,7 +39,7 @@ type RuntimeBuilder = {
   ): Promise<void>;
 };
 
-type BuildFixture = Readonly<{ root: string; output: string; metadata: BuildMetadata }>;
+type BuildFixture = Readonly<{ root: string; output: string; hostOutput: string; metadata: BuildMetadata }>;
 let buildFixture: BuildFixture | undefined;
 let fixtureOwner: ReturnType<typeof createBuildFixture> | undefined;
 
@@ -54,8 +54,11 @@ function createBuildFixture(build: (output: string, signal: AbortSignal) => Prom
       const output = join(root, "dist");
       const metadata = await build(output, controller.signal);
       controller.signal.throwIfAborted();
-      // Never import or modify this graph; runtime consumers receive full copies.
-      return freezeFixture({ root, output, metadata });
+      // Never import or modify the original graph; runtime consumers receive full copies.
+      const hostOutput = join(root, "host");
+      await cp(output, hostOutput, { recursive: true });
+      controller.signal.throwIfAborted();
+      return freezeFixture({ root, output, hostOutput, metadata });
     } catch (error) {
       await rm(root, { force: true, recursive: true });
       throw error;
@@ -292,22 +295,16 @@ test("runtime builds are deterministic, mapped, external, and remove stale outpu
 });
 
 test("generated JavaScript root exposes the host API without eagerly loading production runtime", async () => {
-  const root = await mkdtemp(join(packageRoot, ".pi-otel-build-test-"));
-  try {
-    const output = join(root, "dist");
-    await cp(requireBuildFixture().output, output, { recursive: true });
-    const entrySource = await readFile(join(output, "index.js"), "utf8");
-    assert.doesNotMatch(entrySource, /@opentelemetry\//u);
+  const { hostOutput } = requireBuildFixture();
+  const entrySource = await readFile(join(hostOutput, "index.js"), "utf8");
+  assert.doesNotMatch(entrySource, /@opentelemetry\//u);
 
-    const module = await import(`${pathToFileURL(join(output, "index.js")).href}?test=${crypto.randomUUID()}`);
-    assert.equal(typeof module.default, "function");
-    assert.equal(typeof module.createLangfuseRuntime, "function");
-    assert.equal(typeof module.createPiLangfuseSession, "function");
-    await assert.rejects(module.createLangfuseRuntime({ env: false }), /publicKey is required/u);
-    assert.match(await readFile(join(output, "index.d.ts"), "utf8"), /createPiLangfuseSession/u);
-  } finally {
-    await rm(root, { force: true, recursive: true });
-  }
+  const module = await import(`${pathToFileURL(join(hostOutput, "index.js")).href}?test=${crypto.randomUUID()}`);
+  assert.equal(typeof module.default, "function");
+  assert.equal(typeof module.createLangfuseRuntime, "function");
+  assert.equal(typeof module.createPiLangfuseSession, "function");
+  await assert.rejects(module.createLangfuseRuntime({ env: false }), /publicKey is required/u);
+  assert.match(await readFile(join(hostOutput, "index.d.ts"), "utf8"), /createPiLangfuseSession/u);
 });
 
 test("generated host controller remains registered across resource reloads", async () => {
