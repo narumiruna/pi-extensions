@@ -34,17 +34,13 @@ export type { Observation, ObservationAttributes, ObservationType, TraceBackend 
 export interface PiLangfuseDurableOptions extends Omit<DurableRecorderOptions, "conversationId" | "requestId"> {
   harness: Harness;
   conversationId: ConversationId;
-  /** Governs observation only. Cancellation never aborts execution or resumes recovery. */
   context: Context;
 }
 
 export interface PiLangfuseDurableConversation {
   readonly active: boolean;
-  /** Resolves after initialization, observer detachment, and owned delivery have joined. */
   readonly closed: Promise<void>;
-  /** Read committed status without waiting for or starting agent work. Also supports late submission attachment. */
   observeSubmission(id: SubmissionId, correlation?: DurableCorrelation): Promise<void>;
-  /** Detach and close observations, without flushing/shutting down the runtime or modifying durable work. */
   dispose(): Promise<void>;
 }
 
@@ -55,7 +51,6 @@ type Delivery =
 const MAX_PENDING_PUBLICATIONS = 100;
 const observedConversations = new WeakMap<Harness, Set<ConversationId>>();
 
-/** Attach a fail-open, committed-only observer. The host remains the sole owner of execution. */
 export async function createPiLangfuseDurableConversation(
   runtime: LangfuseRuntime,
   options: PiLangfuseDurableOptions,
@@ -191,8 +186,6 @@ export async function createPiLangfuseDurableConversation(
       }
     }
     if (!disposed && sourceEnded) {
-      // Both synchronous observers end `failed` even on normal close. Only Harness.closed distinguishes a failed
-      // Session without parsing error prose. This is an observation-lifetime join, never an execution wait.
       if (sourceListenerError) report("observer closure");
       else if (sourceClosing) {
         try {
@@ -220,7 +213,6 @@ export async function createPiLangfuseDurableConversation(
 
   function dispose(): Promise<void> {
     if (disposePromise) return disposePromise;
-    // Publish the join before cancellation/exporter callbacks can reenter this method.
     disposePromise = Promise.resolve().then(async () => {
       await initialization;
       await delivery;

@@ -29,7 +29,6 @@ export const credentialLabels: Record<Destination["provider"], string> = {
 export function displayServerUrl(raw: string): string {
   try {
     const url = new URL(raw);
-    // Never include URL credentials, query parameters, or fragments in descriptions.
     return safeText(`${url.protocol}//${url.host}${url.pathname}`);
   } catch {
     return "not configured";

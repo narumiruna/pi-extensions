@@ -60,8 +60,6 @@ class BtwTuiAltScreen extends TuiAltScreen {
   }
 
   override flash(message: string, durationMs?: number): void {
-    // Native clipboard callbacks cannot be cancelled. A late result must not
-    // create flash timers or redraw the terminal after ownership has moved.
     if (this.terminalActive) super.flash(message, durationMs);
   }
 
@@ -304,7 +302,6 @@ export function createBtwFullscreenTui(
   return fullscreen;
 }
 
-// Pi does not export its browser opener, so mirror its shell-free launcher for this isolated TUI.
 export function openUrlInBrowser(target: string): void {
   const [command, args] =
     process.platform === "darwin"

@@ -151,9 +151,7 @@ export function createTuiHarness(options: TuiHarnessOptions = {}): TuiHarness {
     session.disposed = true;
     try {
       session.component.dispose?.();
-    } catch {
-      // Match Pi's custom host: disposal failures do not replace the component result.
-    }
+    } catch {}
   }
 
   function resolveOpenWaiters(count: number) {

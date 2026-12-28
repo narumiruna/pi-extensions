@@ -566,7 +566,6 @@ export async function resolveUsageAuth(
       source: "agy-cli",
     };
   }
-  // SAFETY: Pi exposes the required auth methods at runtime, and checks below narrow them before use.
   const registry = ctx.modelRegistry as unknown as UsageAuthRegistry;
   const isAlias = pid !== adapter.id;
   const aliasModel = isAlias && isBoundedProviderId(pid) && !adapterForProvider(pid) ? selectedModel : undefined;
@@ -602,8 +601,6 @@ export async function resolveUsageAuth(
       }
     };
   }
-  // Pi's virtual catalog entries use this API marker and an empty URL. The predicate
-  // is characterized against real registration; Pi does not export its own helper.
   const virtualModel =
     (adapter.id === "zai" || adapter.id === "zai-coding-cn") &&
     selectedModel?.api === "pi-virtual" &&
@@ -632,7 +629,6 @@ export async function resolveUsageAuth(
     ? selectedModel
     : (virtualModel ?? candidateModels(ctx, pid).find((candidate) => hasOfficialOrigin(candidate, adapter.id)));
   if (!model) return undefined;
-  // Pending activation can replace runtime keys or headers even without an OAuth credential offer.
   if (candidateReader?.waitUntilReady && !(await guard.wait(() => candidateReader.waitUntilReady?.(ctx, pid)))) {
     throw new Error(`${adapter.displayName} OAuth credential readiness failed closed.`);
   }
@@ -650,8 +646,6 @@ export async function resolveUsageAuth(
       `${adapter.displayName} usage cannot send an overridden provider credential to the official usage endpoint.`,
     );
   }
-  // Pi can include provider response text in OAuth errors before a candidate is available
-  // for redaction. Anthropic failures use a fixed message instead of echoing that text.
   const readRuntimeAuth = async <T>(operation: () => T | Promise<T>): Promise<T> => {
     try {
       return await guard.wait(operation);
@@ -782,7 +776,6 @@ export async function resolveUsageAuth(
     );
   }
   if (adapter.id === "openai") {
-    // Pi can return empty compatibility model auth without any provider credential.
     if (!providerResult) return undefined;
     if (providerResult.source !== "OAuth") throw new UnsupportedOpenAIUsageAuthError();
     const offered = await guard.wait(() =>

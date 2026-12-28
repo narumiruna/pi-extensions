@@ -21,10 +21,6 @@ interface TaskOwnership {
   externallyDisposed: boolean;
 }
 
-/**
- * Run abort-aware work with Pi's cancellable loader in TUI mode and the same
- * typed lifecycle result in every other mode.
- */
 export async function runTask<Value, Context extends MenuContext = ExtensionCommandContext>(
   ctx: Context,
   options: RunTaskOptions<Value, Context>,

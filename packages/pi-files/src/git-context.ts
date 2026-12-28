@@ -223,7 +223,6 @@ export class GitContext {
     };
   }
 
-  /** Drain processes after the owning explorer cancels its request controllers. */
   async whenIdle(): Promise<void> {
     await Promise.allSettled([...this.work]);
   }

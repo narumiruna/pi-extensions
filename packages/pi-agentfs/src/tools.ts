@@ -170,7 +170,5 @@ export function createWorkspaceTools(resolveWorkspace: (ctx: ExtensionContext) =
       }
     },
   };
-  // ToolDefinition is invariant in its schema/renderers. Pi validates each concrete schema before
-  // execute; this heterogeneous registration list does not change any definition or implementation.
   return [...files, shell] as unknown as ToolDefinition[];
 }

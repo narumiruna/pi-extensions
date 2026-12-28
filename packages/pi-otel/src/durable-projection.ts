@@ -31,7 +31,6 @@ export function durableDiagnosticCount(entry: EntryRecord | undefined): number {
     : 0;
 }
 
-/** Project committed messages without provider configuration, deltas or raw diagnostics. */
 export function durableContent(
   messages: readonly Message[] | undefined,
   capture: boolean,

@@ -33,8 +33,6 @@ export function summaryPrefix(
 
 export class CheckpointUnavailableError extends Error {}
 
-// This is an inference request, not another remote compaction protocol. The caller
-// owns the lossy native-fallback policy after this request releases its resources.
 export async function summarizeCheckpoint(
   request: RemoteCompactionRequest,
   options: { maxTokens: number; customInstructions?: string },
@@ -52,7 +50,6 @@ export async function summarizeCheckpoint(
     abortListener = () => reject(signal.reason instanceof Error ? signal.reason : abortError());
     signal.addEventListener("abort", abortListener, { once: true });
   });
-  // Synchronous provider failures can occur before the collection race is installed.
   void aborted.catch(() => undefined);
   let stream: AssistantMessageEventStream | undefined;
   let payloadSeen = false;
@@ -180,7 +177,6 @@ export async function summarizeCheckpoint(
           )
         )
           throw new Error("Unsafe checkpoint recovery terminal output");
-        // Pi emits one text block per message, concatenating its output-text parts.
         terminalText = response.output
           .flatMap((item) =>
             isJsonObject(item) && item.type === "message" && Array.isArray(item.content)
@@ -227,7 +223,6 @@ export async function summarizeCheckpoint(
     clearTimeout(timer);
     if (abortListener) signal.removeEventListener("abort", abortListener);
     controller.abort();
-    // Unblock our consumer even if a custom provider ignores the abort signal.
     stream?.end();
   }
 }

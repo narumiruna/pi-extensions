@@ -3,7 +3,6 @@ import { type DeliveryResult, isObject, type NotificationProvider } from "../pro
 import { clipText } from "../text.js";
 import { postJson } from "./http.js";
 
-// Official OpenAPI: discord/discord-api-spec@ed014089afa986f2b532ae081c456a85de074d0c.
 function isSnowflake(value: unknown): value is string {
   return (
     typeof value === "string" &&
@@ -13,7 +12,6 @@ function isSnowflake(value: unknown): value is string {
   );
 }
 
-/** Match the literal official endpoint; do not accept URL parser normalization aliases. */
 export function validateDiscordWebhookUrl(value: unknown): value is string {
   if (typeof value !== "string" || value.length > 2048 || /[\s\\\p{Cc}]/u.test(value)) return false;
   const match = /^https:\/\/discord\.com\/api\/(?:v10\/)?webhooks\/([1-9][0-9]{0,19})\/[-_A-Za-z0-9]+$/.exec(value);
@@ -40,12 +38,11 @@ export function createDiscordProvider(fetcher: typeof fetch = fetch): Notificati
         {
           content: clipText(text.trim() ? text : "Pi notification", 2000),
           allowed_mentions: { parse: [] },
-          flags: 4, // SUPPRESS_EMBEDS, not SUPPRESS_NOTIFICATIONS (4096).
+          flags: 4,
         },
         signal,
         fetcher,
         {
-          // Discord's required bot User-Agent syntax. 1.0 is the adapter version, not the package version.
           "User-Agent": "DiscordBot (https://github.com/narumiruna/pi-extensions, 1.0)",
         },
       );

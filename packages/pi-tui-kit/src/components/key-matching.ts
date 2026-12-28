@@ -7,7 +7,6 @@ export function keysOverlap(first: string, second: string, disambiguatedKeyProto
   return configuredKeysOverlap(first, second, { disambiguatedKeyProtocol });
 }
 
-/** Internal protocol probes use lowercase lookup keys, not public KeyId spelling. */
 export function canonicalKeyId(value: string): string | undefined {
   return canonicalizeConfiguredKey(value)?.toLowerCase();
 }

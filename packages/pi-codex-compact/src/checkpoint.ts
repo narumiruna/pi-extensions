@@ -192,8 +192,6 @@ function newestCompaction(entries: readonly SessionEntry[]): CompactionEntry | u
   return undefined;
 }
 
-// A malformed or newer owned contract still contains opaque history. Compaction
-// must not mistake failed validation for an ordinary plaintext/native summary.
 export function hasActiveCheckpointClaim(entries: readonly SessionEntry[]): boolean {
   const entry = newestCompaction(entries);
   return !!entry && isObject(entry.details) && entry.details.kind === CHECKPOINT_KIND;

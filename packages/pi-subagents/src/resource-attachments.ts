@@ -152,7 +152,6 @@ export async function resolveResourceAttachments(
   const toolSources = new Map<string, string[]>();
   const firstSourceIdByCanonicalPath = new Map<string, string>();
   for (const extension of extensions) {
-    // Pi keeps the first lexical source when multiple entrypoints resolve to the same file.
     const sourceIds = (entrypointsByPath.get(extension.path) ?? []).map((entrypoint) => {
       const canonicalPath = realpath(entrypoint, "Subagent extension entrypoint");
       const sourceId = firstSourceIdByCanonicalPath.get(canonicalPath) ?? toolSourceId(entrypoint);
@@ -395,7 +394,6 @@ async function inspectDeclaredExtensionEntries(
   state: ExtensionScanState,
 ): Promise<void> {
   if (!entries) return;
-  // Bound declared trees here, then trust-gate only Pi's final enabled resources after manifest overrides.
   for (const entrypoint of entries) {
     throwIfAttachmentAborted(state.signal);
     state.entries++;
@@ -424,7 +422,6 @@ async function inspectDeclaredPackageResourceEntries(
   state: ExtensionScanState,
 ): Promise<void> {
   if (!entries) return;
-  // Bound declared trees here, then trust-gate only Pi's final enabled resources after manifest overrides.
   for (const entrypoint of entries) {
     throwIfAttachmentAborted(state.signal);
     state.entries++;

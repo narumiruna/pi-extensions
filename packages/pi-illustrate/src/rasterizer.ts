@@ -12,7 +12,6 @@ export type DiagramLayout = {
   kind: "svg" | "mermaid";
 };
 export interface RasterResult {
-  /** Base64 PNG without a data URL prefix. */
   png: string;
   width: number;
   height: number;
@@ -30,7 +29,6 @@ interface Job {
   stop?: (error: Error) => void;
 }
 
-/** Cap a requested preview width without changing the layout or aspect ratio. */
 export function rasterWidth(layout: Pick<DiagramLayout, "width" | "height">, requested: number): number {
   checkGeometry(layout.width, layout.height);
   if (!Number.isFinite(requested) || requested < 1) throw new Error("Invalid raster width.");
@@ -43,7 +41,6 @@ export function rasterWidth(layout: Pick<DiagramLayout, "width" | "height">, req
       Math.sqrt(LIMITS.maxPixels * ratio),
     ),
   );
-  // Match the worker's arithmetic and integer height, not only the continuous area cap.
   const heightFor = (width: number) => Math.max(1, Math.round((width * layout.height) / layout.width));
   while (width > 1 && width * heightFor(width) > LIMITS.maxPixels) width--;
   checkPixels(width, heightFor(width));
@@ -61,7 +58,6 @@ function aborted(): Error {
   return new DOMException("Diagram rendering cancelled.", "AbortError");
 }
 
-/** Source-derived diagnostics are terminal-safe and bounded; raw input is never changed. */
 export function renderError(error: unknown): Error {
   const message = error instanceof Error ? error.message : String(error);
   return new Error(
@@ -94,7 +90,6 @@ function workerEnvironment(): NodeJS.ProcessEnv {
   return env;
 }
 
-/** One killable child worker at a time, with at most four accepted operations, including queued work. */
 export class Rasterizer {
   private readonly queue: Job[] = [];
   private current: Job | undefined;

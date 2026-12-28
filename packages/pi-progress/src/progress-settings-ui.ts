@@ -32,7 +32,6 @@ export async function showProgressSettings(
     blocked: { kind: "question", message: "Edit Progress settings" },
     signal: options.signal,
     isCurrent: options.isCurrent,
-    // The command owner reports interaction failures after pending saves drain.
     onError: () => {},
     create({ tui, theme, keybindings, signal, complete }) {
       let queue = Promise.resolve();
@@ -135,7 +134,6 @@ export async function showProgressSettings(
             };
             return {
               render(width: number) {
-                // Keep unsafe pasted bytes in the draft for rejection, but never render their controls.
                 unsafePreview.focused = input.focused;
                 const hint = formatInteractionHints(keybindings, [
                   {
@@ -159,7 +157,6 @@ export async function showProgressSettings(
               },
               handleInput,
               handleMouse(event: TuiMouseEvent) {
-                // The safe placeholder is not the raw draft, so it has no mouse cursor target.
                 return unsafe() ? undefined : input.handleMouse(event);
               },
             };
@@ -225,7 +222,6 @@ export async function showProgressSettings(
         },
         render(width: number) {
           renderedWidth = Number.isFinite(width) ? Math.max(0, Math.floor(width)) : 0;
-          // Native rows need four cells to retain their cursor; Kit clips the final frame.
           const content = list.render(Math.max(4, renderedWidth));
           contentHeight = content.length;
           mouseRows.clear();
@@ -264,7 +260,6 @@ export async function showProgressSettings(
             return;
           }
           const nativeEvent = { ...event, y: nativeRow, width: renderedWidth, height: contentHeight };
-          // Replace a stale native press before a new click without a matching owned press.
           if (event.type === "click" && event.button === "left" && !mousePressed) {
             list.handleMouse({ ...nativeEvent, type: "press" });
           }

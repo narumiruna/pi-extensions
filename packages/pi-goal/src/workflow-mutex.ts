@@ -82,8 +82,6 @@ export class WorkflowMutex {
       if (typeof attempt.busy !== "boolean") return;
       if (!this.heldGroups.has(attempt.group)) return;
       attempt.busy = true;
-    } catch {
-      // Protocol listeners must ignore unusual objects without interrupting sibling listeners.
-    }
+    } catch {}
   }
 }

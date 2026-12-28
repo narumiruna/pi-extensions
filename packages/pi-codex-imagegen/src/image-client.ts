@@ -67,7 +67,6 @@ function compatibleMetadata(registry: ImageAuthRegistry) {
   return status;
 }
 
-/** Read public, non-secret metadata only. This does not resolve or refresh auth. */
 export function getImageAuthStatus(registry: ImageAuthRegistry): string {
   try {
     const status = compatibleMetadata(registry);
@@ -79,7 +78,6 @@ export function getImageAuthStatus(registry: ImageAuthRegistry): string {
       models_json_key: "models.json auth",
       models_json_command: "models.json auth command",
     };
-    // Never display arbitrary labels or provider-supplied strings.
     const source = status.source && Object.hasOwn(sources, status.source) ? sources[status.source] : undefined;
     return `Pi openai-codex OAuth configured${source ? ` (${source})` : ""}. Endpoint access is unverified.`;
   } catch (error) {
@@ -116,12 +114,9 @@ function isObject(value: unknown): value is Record<string, unknown> {
 }
 
 function cancelBody(response: Response): void {
-  // Never wait for an uncooperative transport's cancellation acknowledgement.
   try {
     void response.body?.cancel().catch(() => undefined);
-  } catch {
-    // Cleanup cannot expose transport errors or replace the original failure.
-  }
+  } catch {}
 }
 
 function statusError(status: number): never {
@@ -135,7 +130,6 @@ function statusError(status: number): never {
   );
 }
 
-/** Send exactly one request. Pi owns auth refresh; late auth results are not consumed. */
 export async function generateImageRequest(
   registry: ImageAuthRegistry,
   request: ImageRequest,
@@ -157,7 +151,6 @@ export async function generateImageRequest(
     if (Date.now() >= expiresAt) abort(REQUEST_TIMEOUT_ERROR);
     if (controller.signal.aborted) throw controller.signal.reason;
   };
-  // Race even APIs which ignore AbortSignal. Each race removes its own listener.
   const wait = <T>(promise: Promise<T>): Promise<T> =>
     new Promise<T>((resolve, reject) => {
       const signal = controller.signal;
@@ -208,8 +201,6 @@ export async function generateImageRequest(
     const { token, accountId } = accountIdFromToken(resolved.auth.apiKey);
     checkCurrent();
     if (references && !options.uploadsAllowed?.()) fail("Image uploads are disabled. No image was sent.");
-    // There is no public Pi helper for arbitrary HTTP operations. Use runtime fetch;
-    // proxy support is runtime-dependent, not Pi's provider/WebSocket proxy handling.
     const pending = (options.fetch ?? globalThis.fetch)(references ? EDIT_ENDPOINT : IMAGE_ENDPOINT, {
       method: "POST",
       redirect: "error",
@@ -230,7 +221,6 @@ export async function generateImageRequest(
         size: "auto",
       }),
     });
-    // A fetch implementation may return after abort. Close its body without using it.
     void pending.then(
       (late) => {
         if (controller.signal.aborted) cancelBody(late);
@@ -284,7 +274,6 @@ export async function generateImageRequest(
       fail("The generated image exceeds the size limit.");
     }
     const requestId = response.headers.get("x-codex-imagegen-request-id");
-    // Only the nested image ID is defined by Codex; do not expose arbitrary headers.
     return {
       base64,
       ...(requestId && /^[A-Za-z0-9_-]{1,128}$/.test(requestId) ? { requestId } : {}),
@@ -300,9 +289,7 @@ export async function generateImageRequest(
       try {
         void reader.cancel().catch(() => undefined);
         reader.releaseLock();
-      } catch {
-        // Cleanup is best effort and must not disclose transport errors.
-      }
+      } catch {}
     } else if (response) {
       cancelBody(response);
     }

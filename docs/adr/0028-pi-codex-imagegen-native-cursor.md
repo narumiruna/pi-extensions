@@ -35,3 +35,7 @@ focus changing only cursor metadata, but does not need to duplicate Pi's
 editing state. The [input rendering tests](../../packages/pi-codex-imagegen/test/safe-input-render.test.ts)
 check forged markers, native cursor position, unchanged submission and
 focus restoration for both controls.
+
+Let native Input handle output path submission with `tui.input.submit`,
+not `tui.select.confirm`. This preserves editing and paste behavior when
+the user remaps the two actions independently.

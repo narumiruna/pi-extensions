@@ -37,7 +37,6 @@ export function planModeToolSelection(tool: ToolInfo, activeNames: ReadonlySet<s
     case "inactive":
       unavailable = "Not active in Pi; Plan mode will not activate it";
       if (!policyBlocked && isBuiltinTool(tool) && ["grep", "find", "ls"].includes(tool.name)) {
-        // ExtensionContext does not expose host-owned Pi settings; plain names also work before Pi 0.99.
         unavailable += `; on Pi with defaultTools support, use a full list including "${tool.name}" in this session's Pi settings (preserve existing/default tools), then restart Pi`;
       }
       if (retained) unavailable += "; retained and resolved before the first request";

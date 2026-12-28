@@ -130,8 +130,6 @@ interface HistoryImplementationArtifact {
   toolCallMessageIndex?: number;
 }
 
-// The kickoff text is intentionally generic, so only trust a plan artifact in the same
-// uninterrupted user/summary segment and require a complete tool-call/result pair.
 export function findHistoryImplementationArtifact(messages: unknown[]): HistoryImplementationArtifact | undefined {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const candidate = unwrapSessionMessage(messages[index]);

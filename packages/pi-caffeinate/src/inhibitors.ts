@@ -9,7 +9,6 @@ export interface InhibitorCommand {
   description: string;
   releaseOnStdinClose?: boolean;
   custom?: boolean;
-  /** Display mode also needs D-Bus because logind idle inhibition misses some compositors. */
   addDbusIdleInhibit?: boolean;
 }
 

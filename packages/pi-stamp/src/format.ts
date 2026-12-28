@@ -80,7 +80,6 @@ interface CachedDefaultFormatEnvironment extends StampFormatEnvironment {
   lang: string | undefined;
 }
 
-// Host locale and time-zone settings can change without updating the process environment.
 const DEFAULT_ENVIRONMENT_REFRESH_MS = 60_000;
 const EMPTY_FORMAT_ENVIRONMENT: Readonly<StampFormatEnvironment> = Object.freeze({});
 const formatterCache: Partial<Record<FormatterSlot, CachedFormatter>> = {};

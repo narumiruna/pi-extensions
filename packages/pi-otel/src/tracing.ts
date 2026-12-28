@@ -756,7 +756,6 @@ export class TraceRecorder {
   }
 
   private captureErrorMessage(message: string | undefined): string | undefined {
-    // Provider error text can include request or response content. Keep the outcome, not the text, when capture is off.
     if (!this.context.captureContent || typeof message !== "string") return undefined;
     return String(sanitizeTraceValue(message));
   }

@@ -98,7 +98,6 @@ interface Dependencies {
   menu: typeof showImagegenMenu;
 }
 
-/** Only display text is normalized; raw prompts, paths, and result details are retained. */
 export function displayText(value: string): string {
   return stripVTControlCharacters(value).replace(/[\p{Cc}\p{Cf}\p{Cs}]/gu, "");
 }
@@ -153,8 +152,6 @@ export function createImagegenExtension(overrides: Partial<Dependencies> = {}) {
     const retainOwnership = (state: SessionState) => {
       ++state.watchers;
       if (!state.watcher) {
-        // Direct SDK AgentSession.dispose() invalidates public ctx getters without
-        // emitting session_shutdown. Poll only while an owned flow is active.
         state.watcher = setInterval(() => {
           if (isCurrent(state)) return;
           state.editorHandoff.retired = true;
@@ -335,9 +332,7 @@ export function createImagegenExtension(overrides: Partial<Dependencies> = {}) {
       let showImages = false;
       try {
         showImages = pi.getSettings().terminal?.showImages !== false;
-      } catch {
-        /* Export-only loaders have no active session. */
-      }
+      } catch {}
       if (image?.type === "image" && showImages) {
         content.addChild(new Image(image.data, image.mimeType, { fallbackColor: (text) => theme.fg("muted", text) }));
       }

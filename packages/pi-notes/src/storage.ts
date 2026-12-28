@@ -23,9 +23,7 @@ export interface NotesPaths {
 }
 
 export interface MarkdownEntry {
-  /** Raw normalized relative path used as the stable file identity. */
   relativePath: string;
-  /** Presentation-only path with terminal controls removed. */
   displayPath: string;
   size: number;
 }
@@ -56,7 +54,6 @@ export interface TemplateSnapshot {
 }
 
 export interface NotesStorageOptions {
-  /** Test seam invoked after a complete temporary file is synced and before publication. */
   beforePublish?(targetPath: string, temporaryPath: string): Promise<void> | void;
 }
 
@@ -146,7 +143,6 @@ export class NotesStorage {
     const root = await canonicalDirectory(this.paths.notes, options.signal);
     const target = resolve(root, ...normalized.split("/"));
     assertContained(root, target);
-    // One canonical root key serializes destination aliases on case-insensitive filesystems.
     return withFileMutationQueue(root, async () => {
       await ensureSafeParent(root, dirname(target), options.signal);
       throwIfAborted(options.signal);

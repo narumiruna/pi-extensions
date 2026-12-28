@@ -677,7 +677,6 @@ function createFlow(ctx: ExtensionCommandContext, options: StarshipCommandOption
       ensure();
       const unsubscribe = ctx.ui.onTerminalInput((data) => {
         if (!isKeyRelease(data) && matchesKey(data, Key.ctrl("c"))) {
-          // Synchronous abort could restore focus and leak this key to Pi's editor.
           queueMicrotask(() => controller.abort());
         }
         return undefined;

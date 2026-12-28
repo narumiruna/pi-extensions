@@ -1,4 +1,3 @@
-/** Limit UTF-16 length conservatively without splitting a Unicode code point. */
 export function clipText(text: string, limit: number): string {
   if (text.length <= limit) return text;
   let result = "";

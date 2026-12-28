@@ -770,8 +770,6 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       if (apiRequest || alias) await guard();
       checkOwnership();
       failureBackoff.delete(failureKey);
-      // Command Code can retain partial data after an optional transport timeout. Keep time
-      // inside the overall deadline for its remaining auth guards and publication guard.
       const queryTimeoutMs = Math.max(
         1,
         deadlineAt - Date.now() - (adapter.id === "command-code" ? COMMAND_CODE_REVALIDATION_RESERVE_MS : 0),
@@ -1349,7 +1347,6 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         );
         if (!refreshed || controller.signal.aborted) return;
       }
-      // Capability updates can refresh status; take menu ownership after discovery.
       statusGeneration += 1;
       menuGeneration = statusGeneration;
       statusController?.abort();
@@ -2259,7 +2256,6 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
   pi.on("model_select", (event, ctx) => {
     activeContext = ctx;
     usageApi?.observe(ctx);
-    // Cancel read-only gated queries, not confirmed legacy reset mutations.
     historyController?.abort();
     cancelPolicyQueries();
     startStatusRefresh(ctx, event.model, false);

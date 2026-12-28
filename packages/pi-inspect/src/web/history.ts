@@ -1,7 +1,6 @@
 import type { EntrySummary } from "../model.js";
 import { label } from "./hierarchy.js";
 
-/** Pi bookkeeping entries do not contribute messages; custom_message always does. */
 export function internalEntry(entry: EntrySummary): boolean {
   return !entry.status && entry.internal === true;
 }

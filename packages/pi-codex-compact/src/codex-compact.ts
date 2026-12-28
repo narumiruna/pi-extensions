@@ -191,7 +191,6 @@ async function compactRemotely(
     timer = setTimeout(() => deadline.abort(new Error("Responses compaction timed out")), settings.requestTimeoutMs);
     const auth = await waitForCompaction(resolveCompactionAuth(ctx, model), signal);
     if (!stillCurrent()) return { cancel: true };
-    // Keep resolved request values local and redact them if the provider echoes them in an error.
     requestValues = [auth.apiKey, ...Object.values(auth.headers ?? {}), ...Object.values(auth.env ?? {})].filter(
       (value): value is string => typeof value === "string" && value.length > 0,
     );
@@ -271,7 +270,6 @@ async function compactRemotely(
       const current = projectedCurrentMessages(event.branchEntries, route);
       if (!current.prior) throw new Error("Checkpoint recovery lost its checkpoint");
       const messages = summaryPrefix(current.messages, keptMessages(event), fingerprintMessage);
-      // Native fallback is intentionally lossy, but never bypass projection or ownership checks.
       nativeFallbackAllowed = true;
       const started = performance.now();
       timer = setTimeout(() => recoveryAuth.abort(), settings.requestTimeoutMs);
@@ -314,8 +312,6 @@ async function compactRemotely(
           fetch: async (input, init) => {
             if (!stillOwned()) throw new Error("Checkpoint recovery ownership changed before dispatch");
             const endpoint = new URL(input instanceof Request ? input.url : String(input));
-            // Unary compaction derives /responses/compact from the provider's
-            // inference endpoint. Compare that exact public dispatch identity.
             if (route.protocol === "responses-compact") endpoint.pathname += "/compact";
             if (attempt.endpointKey && rejectionRouteKey(model, route, endpoint.toString()) !== attempt.endpointKey) {
               nativeFallbackAllowed = false;
@@ -918,8 +914,6 @@ export function createCodexCompactExtension(
       owner.rejected = new RejectedRoutes();
       owner.operation = undefined;
       clearRun(owner);
-      // Keep an aborted tombstone until session_start so queued old-context
-      // events cannot recreate an active controller after shutdown.
       providerWarnings.clear();
       ctx.ui.setStatus(STATUS_KEY, undefined);
       await settingsRuntime.flush();

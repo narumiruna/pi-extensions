@@ -107,7 +107,6 @@ function parseRequest(value: unknown, query: boolean): Request | undefined {
 }
 
 function modelSnapshot(ctx: ExtensionContext): string {
-  // Include origin, custom headers, and every other model field, not only provider/id.
   return JSON.stringify(ctx.model) ?? "null";
 }
 
@@ -266,8 +265,6 @@ export function registerUsageApi(pi: Pick<ExtensionAPI, "events">, callbacks: Us
           if (!wasReady) return finish(failure("not-ready", providerId));
           if (providerId === undefined) return finish(failure("no-model"));
           const adapter = resolveUsageAdapter(ctx, providerId);
-          // Only registered providers can expose usage data. Unknown IDs must not create
-          // unbounded session state or a notification burst on the next invalidation.
           const aliasBaseUrl =
             adapter && adapter.id !== providerId
               ? () => ctx.modelRegistry.getProvider?.(providerId)?.baseUrl
@@ -324,9 +321,7 @@ export function registerUsageApi(pi: Pick<ExtensionAPI, "events">, callbacks: Us
         }
       };
       void execute();
-    } catch {
-      // A malformed/stale context must not throw raw diagnostics through the event bus.
-    }
+    } catch {}
   }
 
   function subscribe(): void {
@@ -368,8 +363,6 @@ export function registerUsageApi(pi: Pick<ExtensionAPI, "events">, callbacks: Us
       if (active && matches(active, ctx)) active.refreshes.get(providerId)?.checkRegistration?.();
     },
     stop(ctx) {
-      // A manager can replace its session before shutdown without delivering another start.
-      // Release the old saved scope in that case; a different manager cannot stop this one.
       if (!active || ctx.sessionManager !== active.session) return;
       const previous = active;
       active = undefined;
@@ -456,7 +449,6 @@ function copyRefreshResult(result: UsageQueryResultV1, providerId: string): Usag
     if (!reasons.has(result.reason) || (result.providerId !== undefined && result.providerId !== providerId)) {
       return failure("query-failed", providerId);
     }
-    // Callback diagnostics are deliberately not passed across the protocol boundary.
     return failure(result.reason, providerId);
   }
   if (

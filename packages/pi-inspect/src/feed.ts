@@ -56,7 +56,6 @@ export class SessionFeed {
     const manager = ctx.sessionManager;
     const tools = this.options.pi.getAllTools();
     const active = this.options.pi.getActiveTools();
-    // Public SDK method, omitted from the current ReadonlySessionManager type; readonly adapters may lack it.
     const counted = manager as typeof manager & { getEntryCount?: () => number };
     const count = typeof counted.getEntryCount === "function" ? counted.getEntryCount() : manager.getEntries().length;
     return JSON.stringify({
@@ -65,7 +64,6 @@ export class SessionFeed {
       name: readSessionName(manager),
       mcp: mcpRegistrations(this.options.pi),
       toolCount: tools.length,
-      // Opaque catalog/group IDs also detect raw identity changes beyond the display budget.
       tools: projectToolCatalog(tools, active),
     });
   }
@@ -118,7 +116,7 @@ export class SessionFeed {
         this.observed,
         (provider, model) => ctx.modelRegistry?.find(provider, model),
       );
-      this.cached.calls = []; // Do not retain evicted live results inside the static cache.
+      this.cached.calls = [];
       this.dirty = false;
     }
     return {

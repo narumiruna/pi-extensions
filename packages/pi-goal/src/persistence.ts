@@ -66,7 +66,6 @@ interface SessionContext {
 }
 
 export function serializeGoalState(goal: ActiveGoal | undefined): GoalStateEntryData {
-  // Pi retains custom-entry data by reference, so detach the full append-time snapshot.
   return { goal: goal ? structuredClone(goal) : null };
 }
 

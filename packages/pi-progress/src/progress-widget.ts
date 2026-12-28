@@ -316,7 +316,6 @@ export default function progressWidgetExtension(pi: ExtensionAPI, dependencies: 
   });
 
   pi.on("session_start", async (_event, ctx) => {
-    // A failed old-owner clear invalidates pending reads but must not acquire new UI.
     releaseSession();
     controlsController = new AbortController();
     settingsController = new AbortController();
@@ -422,7 +421,6 @@ export default function progressWidgetExtension(pi: ExtensionAPI, dependencies: 
     try {
       disposePresentation();
     } catch (error) {
-      // Failed branch cleanup cannot retain a startup read tied to the old context.
       settingsController.abort();
       generation += 1;
       throw error;

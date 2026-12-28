@@ -1,6 +1,5 @@
 const MAX_EVENT_LINE_BYTES = 256 * 1024;
 
-/** Frame RPC output by LF bytes before strict UTF-8 decoding, so one bad line cannot lose later events. */
 export class JsonLineDecoder {
   private fragments: Buffer[] = [];
   private bytes = 0;
@@ -25,7 +24,6 @@ export class JsonLineDecoder {
           this.dropping = true;
           this.onMalformed();
         } else if (fragment.length > 0) {
-          // Copy only the bounded partial frame, not its possibly much larger source chunk.
           this.fragments.push(Buffer.from(fragment));
           this.bytes += fragment.length;
         }

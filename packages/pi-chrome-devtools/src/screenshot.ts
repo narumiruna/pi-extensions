@@ -197,8 +197,6 @@ async function replaceScreenshotFile(
     if (!shouldRetryRenameAfterRemovingDestination(error)) throw error;
   }
 
-  // Some Windows filesystems reject renaming over an existing file. Revalidate before
-  // removing the destination so the fallback still refuses directories and symlinks.
   await assertSafeScreenshotTargetPath(resolvedPath);
   throwIfAborted(signal);
   await rm(resolvedPath.path, { force: true });

@@ -113,15 +113,11 @@ const READ_ONLY_COMMANDS = new Set([
   "eza",
 ]);
 
-// `-i` edits in place for sed. For these inspection commands it is case-insensitive
-// search or inode output, which is how plan mode reads markdown and other text.
 const INSPECTION_CASE_FLAG_COMMANDS = new Set(["rg", "grep", "git", "diff", "fd", "ls", "sort", "find", "bat", "eza"]);
 
 export function isBuiltinTool(tool: ToolInfo) {
   const source = tool.sourceInfo;
   if (source?.source !== "builtin") return false;
-  // Core tools own builtin:<name>; built-in extensions may own many tools or
-  // expose model-only orchestration. Missing paths preserve legacy core policy.
   return !source.path || (hasNativeToolSource(tool) && tool.exposure !== "model-only");
 }
 

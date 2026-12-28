@@ -13,6 +13,10 @@ Without unpacked extensions, the extension first tries `browser.endpoint`, defau
 If that endpoint is unavailable and `browser.autoLaunch` is `true`, it lazily launches an extension-owned browser with an isolated temporary profile and retries the CDP request.
 The extension reuses existing endpoints and never terminates them.
 
+On Windows, start Pi from a non-elevated terminal. Managed Chrome launches
+use `--do-not-de-elevate` to keep the process Pi monitors from exiting during
+startup. If you run Pi as administrator, Chrome can retain those privileges.
+
 Configure the canonical user file at `${PI_CODING_AGENT_DIR:-~/.pi/agent}/pi-chrome-devtools.json`:
 
 ```json

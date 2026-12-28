@@ -57,7 +57,6 @@ function liveProjection(live: LiveState = {}): DurableLive {
   };
 }
 
-/** The view is a baseline only: never retain partial messages, running output, provider state or diagnostics. */
 export function durableSnapshot(view: ConversationView): DurableSnapshot {
   return {
     entries: view.entries,
@@ -66,7 +65,6 @@ export function durableSnapshot(view: ConversationView): DurableSnapshot {
   };
 }
 
-/** Record only the public committed fields tracing needs; never inspect request options or raw failure bodies. */
 export function durableCommit(publication: CommitPublication, conversationId: ConversationId): DurableCommit {
   const entries: EntryRecord[] = [];
   const submissions: SubmissionRecord[] = [];

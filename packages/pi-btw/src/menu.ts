@@ -48,7 +48,6 @@ export interface BtwResumeThreadSummary {
 
 export interface ShowBtwCommandMenuOptions {
   currentThinkingLevel: BtwThinkingLevel;
-  /** Deterministic test override; production derives levels from each selected model. */
   availableThinkingLevels?: readonly BtwThinkingLevel[];
   availableModels?: readonly Model<Api>[];
   currentModel?: Model<Api>;
@@ -220,7 +219,6 @@ export async function showBtwCommandMenu(
         saveSignal.addEventListener("abort", cancel, { once: true });
         queueMicrotask(() => {
           void (async () => {
-            // Let the host mount the loader before a synchronous test double or cached write can settle it.
             await Promise.resolve();
             if (saveSignal.aborted) return;
             try {

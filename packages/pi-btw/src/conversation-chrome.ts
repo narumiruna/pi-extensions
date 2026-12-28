@@ -3,7 +3,6 @@ import { Loader, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import type { BtwThinkingLevel } from "./side-thread.js";
 import { sanitizeSingleLine } from "./text.js";
 
-/** Display-only identity, not a model/session runtime or a source of request options. */
 export interface BtwDisplayModel {
   id: string;
   provider: string;
@@ -25,7 +24,6 @@ export class BtwWorkingIndicator extends Loader {
   }
 }
 
-/** Native CustomEditor's border geometry, through public Editor/Loader hooks. */
 export function renderWorkingBorder(
   width: number,
   hiddenLineCount: number,

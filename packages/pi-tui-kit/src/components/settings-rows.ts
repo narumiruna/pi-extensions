@@ -5,7 +5,6 @@ import { safeMenuText } from "./rendering.js";
 
 type SettingRow<ActionId extends string> = { item: MenuSettingItem<ActionId>; label: string };
 
-/** Keep one pointer target per setting; extra selected information is passive context. */
 export function renderSettingsRows<ScreenId extends string, ActionId extends string>(
   filteredItems: readonly SettingRow<ActionId>[],
   allItems: readonly SettingRow<ActionId>[],

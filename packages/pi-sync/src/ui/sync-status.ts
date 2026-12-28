@@ -63,13 +63,10 @@ function statusPresentation(presentation: SyncStatusPresentation | undefined): S
     ) {
       return { activity };
     }
-  } catch {
-    // Invalid optional annotations withdraw metadata, not the readable status.
-  }
+  } catch {}
   return undefined;
 }
 
-/** Optional extension-status v1 publisher; it owns no domain work or captured context. */
 export function createSyncStatusPublisher(events: ExtensionAPI["events"] | undefined) {
   let active: { sessionManager: ExtensionContext["sessionManager"]; binding: StatusBinding } | undefined;
   let used = false;
@@ -86,7 +83,6 @@ export function createSyncStatusPublisher(events: ExtensionAPI["events"] | undef
       return publishersBySession.get(sessionManager) === active.binding ? active.binding.release : () => {};
     }
     const owner = activation;
-    // Reserve first use before foreign cleanup can reenter this factory.
     used = true;
     publishersBySession.get(sessionManager)?.release();
     if (activation !== owner || publishersBySession.has(sessionManager)) return () => {};
@@ -122,7 +118,6 @@ export function createSyncStatusPublisher(events: ExtensionAPI["events"] | undef
           recoveryStatusBySession.delete(sessionManager);
           current = undefined;
         }
-        // Retire before optional callbacks; withdrawal observers cannot revive first-use binding.
         if (active?.binding === binding) active = undefined;
         const stop = unsubscribe;
         unsubscribe = undefined;
@@ -159,9 +154,7 @@ export function createSyncStatusPublisher(events: ExtensionAPI["events"] | undef
           publish(requestId);
         } catch {}
       });
-    } catch {
-      // Raw status remains available when optional subscription fails.
-    }
+    } catch {}
     return binding.release;
   };
   return {
@@ -176,11 +169,9 @@ export function createSyncStatusPublisher(events: ExtensionAPI["events"] | undef
         (publishersBySession.has(sessionManager) && publishersBySession.get(sessionManager) !== previous)
       )
         return () => {};
-      // Only an explicit lifecycle start can reactivate a released publisher.
       used = false;
       const release = bind(ctx);
       used = true;
-      // A superseded start must not receive the newer activation's cleanup capability.
       return activation === owner ? release : () => {};
     },
     cleanupFor(ctx: SyncStatusContext) {
@@ -207,7 +198,6 @@ function renderSyncStatus(ctx: SyncStatusContext) {
   const recovery = recoveryStatusBySession.get(sessionManager);
   const activity = status?.presentation?.activity;
   const normal = status && activity !== "idle" ? status : (connection ?? status);
-  // Recovery explains a transfer's wait, but must not obscure confirmed failures or review.
   const current = activity === "blocked" || activity === "review" ? status : (recovery ?? normal);
   ctx.ui.setStatus(STATUS_KEY, current?.value);
   publishersBySession.get(sessionManager)?.update(current?.value, current?.presentation);
@@ -225,7 +215,6 @@ export function setSyncStatus(
     const status: StatusValue = { value };
     statusesBySession.set(sessionManager, status);
     status.presentation = statusPresentation(presentation);
-    // An annotation getter can reenter publication or replace the session.
     if (statusesBySession.get(sessionManager) !== status) return;
   }
   renderSyncStatus(ctx);
@@ -250,7 +239,6 @@ function showOwnedStatus(
   };
 }
 
-/** Connection repair never clears or replaces a transfer or review status. */
 export function showSyncConnectionStatus(ctx: SyncStatusContext, value: string, presentation: SyncStatusPresentation) {
   return showOwnedStatus(connectionStatusBySession, ctx, value, presentation);
 }

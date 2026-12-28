@@ -80,7 +80,6 @@ function applySettings(apply: SaveOptions["apply"], next: IllustrateSettings, pr
   }
 }
 
-/** User-only storage with in-process ordering; this is not a cross-process lock. */
 export class SettingsStore {
   readonly path: string;
   private current = defaultSettings();

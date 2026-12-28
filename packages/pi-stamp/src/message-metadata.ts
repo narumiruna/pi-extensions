@@ -7,7 +7,6 @@ interface MetadataSource {
   getBranch(): readonly unknown[];
 }
 
-/** Read ordinary metadata for an existing Stamp without changing its persisted data. */
 export function createMessageMetadataReader() {
   let source: MetadataSource | undefined;
   let loaded = false;
@@ -62,7 +61,6 @@ export function createMessageMetadataReader() {
       }
       if (!messages.has(entryId)) return undefined;
       if (!metadata.has(entryId)) {
-        // These flags never read raw response IDs, diagnostics, content, or Thinking.
         metadata.set(entryId, captureAssistantMetadata(messages.get(entryId), METADATA_PRESETS.detailed));
       }
       return metadata.get(entryId);

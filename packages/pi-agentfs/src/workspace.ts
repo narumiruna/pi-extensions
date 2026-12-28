@@ -8,7 +8,6 @@ function isMissing(error: unknown): boolean {
   return !!error && typeof error === "object" && "code" in error && error.code === "ENOENT";
 }
 
-/** Add missing just-bash methods and preserve storage failures instead of treating them as absence. */
 class VirtualFileSystem extends AgentFsWrapper implements IFileSystem {
   constructor(private readonly filesystem: FileSystem) {
     super({ fs: { fs: filesystem } });
@@ -30,8 +29,6 @@ class VirtualFileSystem extends AgentFsWrapper implements IFileSystem {
     try {
       previous = Buffer.from(await this.filesystem.readFile(normalized));
     } catch (error) {
-      // The upstream wrapper treats every read failure as an absent file, which can truncate
-      // existing data after an I/O error. Only the SDK's explicit ENOENT means an empty file.
       if (!isMissing(error)) throw error;
       previous = Buffer.alloc(0);
     }
@@ -64,7 +61,6 @@ class VirtualFileSystem extends AgentFsWrapper implements IFileSystem {
   }
 }
 
-/** One session owns one connection and one queue covering complete shell and file operations. */
 export class Workspace {
   private state: "new" | "opening" | "ready" | "failed" | "closing" | "closed" = "new";
   private database?: Database;
@@ -90,9 +86,6 @@ export class Workspace {
 
   private async initialize(): Promise<void> {
     try {
-      // Own the connection before initialization. Initialize only the public filesystem API:
-      // AgentFS.openWith() starts unrelated schema branches in Promise.all and can reject before
-      // sibling initialization work drains, making immediate failure cleanup unsafe.
       this.database = new Database(this.path);
       await this.database.connect();
       this.assertOpening();
@@ -126,8 +119,6 @@ export class Workspace {
       const check = () => {
         if (!valid || combined.aborted || this.state !== "ready") throw new Error("AgentFS operation aborted.");
       };
-      // Track the actual database operations, not just the interpreter promise. Cancellation may
-      // revoke an interpreter while a database operation is still completing. Drain before close.
       const guarded = new Proxy(this.filesystem, {
         get(target, key) {
           const value: unknown = Reflect.get(target, key);

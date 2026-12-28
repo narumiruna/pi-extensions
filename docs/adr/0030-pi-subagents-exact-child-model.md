@@ -39,3 +39,14 @@ work that Pi does not await.
 See the [child probe](../../packages/pi-subagents/src/child-readiness-probe.ts),
 [selection tests](../../packages/pi-subagents/test/child-readiness.test.ts)
 and [bootstrap tests](../../packages/pi-subagents/test/process-model.test.ts).
+
+## Attachment and bootstrap limits
+
+Bound the scan of declared resource trees before Pi resolves manifest
+overrides. Check project trust for the resulting enabled resources, not
+every match in the declarations. An override can exclude a match before
+the child loads it.
+
+Reject a provider or model ID that alone exceeds the shared bootstrap
+byte limit before scanning its characters or sanitizing it. Such an ID
+cannot fit even if all other fields are empty.

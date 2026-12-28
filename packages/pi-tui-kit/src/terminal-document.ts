@@ -4,11 +4,6 @@ import { isControl, sanitizeTerminal } from "./terminal-sequences.js";
 const TAB_SIZE = 4;
 const graphemeSegmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
-/**
- * Sanitize untrusted multiline terminal text while retaining line feeds and tabs.
- *
- * Keep raw identities and payloads separate from this presentation-only value.
- */
 export function sanitizeTerminalDocument(value: string): string {
   const normalized = value.replace(/\r\n?/gu, "\n");
   return sanitizeTerminal(normalized, (codePoint) => {
@@ -17,7 +12,6 @@ export function sanitizeTerminalDocument(value: string): string {
   });
 }
 
-/** Sanitize, expand tabs, and hard-wrap a terminal document by display-cell width. */
 export function hardWrapTerminalDocument(value: string, width: number): string[] {
   if (!Number.isFinite(width) || width <= 0) return [""];
   const safeWidth = Math.max(1, Math.floor(width));

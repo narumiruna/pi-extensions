@@ -125,8 +125,6 @@ export async function loadInlineSettings(signal: AbortSignal): Promise<InlineSet
 function editSetting(source: string | undefined, key: SettingsKey, value: string): string {
   if (source === undefined) return `${JSON.stringify({ [key]: value }, null, 2)}\n`;
 
-  // The source already passed strict JSON validation. Edit the last matching property
-  // to agree with JSON.parse on duplicate keys, without reserializing other values.
   const root = parseTree(source);
   if (root?.type !== "object") throw new Error(repair);
   const properties = root.children ?? [];

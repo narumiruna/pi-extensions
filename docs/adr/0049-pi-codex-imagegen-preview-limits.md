@@ -22,3 +22,8 @@ critical chunks rather than assume a single supported raster.
 A long, thin image can fail the side limit even if it meets the area limit.
 The raster bound is not a cap on total decoder memory: scanlines also have
 filter bytes. See the [artifact tests](../../packages/pi-codex-imagegen/test/artifacts.test.ts).
+
+Check the encoded length and alphabet before decoding. Node's
+`Buffer.from` accepts invalid characters and missing padding. Require
+the decoded bytes to encode back to the same Base64 string to reject
+noncanonical encodings.

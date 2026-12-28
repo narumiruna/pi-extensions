@@ -65,9 +65,6 @@ function card(text: string) {
   };
 }
 
-// A local encoded-JSON budget, NOT proof of Teams' downstream rendered-card size.
-// https://learn.microsoft.com/en-us/connectors/teams/#known-issues-and-limitations
-// The connector's approximate 28 KB limit includes rendered elements.
 const MAX_PAYLOAD_BYTES = 24_000;
 const TEXT_BUDGET = MAX_PAYLOAD_BYTES - Buffer.byteLength(JSON.stringify(card("")), "utf8");
 
@@ -77,7 +74,6 @@ function boundedText(title: string, body: string): string {
   const costs: number[] = [];
   let bytes = 0;
   for (const point of text) {
-    // Count JSON escapes as well as UTF-8, using only constant-sized serializations.
     const cost = Buffer.byteLength(JSON.stringify(point), "utf8") - 2;
     if (bytes + cost > TEXT_BUDGET) {
       while (bytes + 3 > TEXT_BUDGET) {

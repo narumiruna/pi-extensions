@@ -378,7 +378,6 @@ async function showStampPresets(
     if (choice.kind === "error") return { kind: "rejected" } as const;
     if (choice.kind !== "selected") return { kind: "close" } as const;
     focusedPreset = choice.itemId;
-    // Keep input ownership while an accepted atomic save drains after cancellation.
     const saving = await runTask(ctx, {
       label: "Saving Stamp preset…",
       signal,

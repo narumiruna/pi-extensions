@@ -1,7 +1,6 @@
 import { type DeliveryResult, isObject, type NotificationProvider } from "../provider.js";
 import { normalizeHttpUrl, postJson, truncateUtf8 } from "./http.js";
 
-// Reserved names: https://github.com/binwiederhier/ntfy/blob/main/server/config.go (DefaultDisallowedTopics).
 const RESERVED_TOPICS = new Set([
   "docs",
   "static",
@@ -15,7 +14,6 @@ const RESERVED_TOPICS = new Set([
   "v1",
 ]);
 
-/** Anonymous or Bearer publishing only. Topic secrecy does not replace server access control. */
 export function createNtfyProvider(fetcher: typeof fetch = fetch): NotificationProvider {
   return {
     id: "ntfy",
@@ -57,7 +55,6 @@ export function createNtfyProvider(fetcher: typeof fetch = fetch): NotificationP
         message: truncateUtf8(notification.body, 4096),
         ...(valid.priority === undefined ? {} : { priority: valid.priority }),
       };
-      // The server's transformBodyJSON also caps the complete JSON envelope at 2 * message-size-limit.
       const excess = Buffer.byteLength(JSON.stringify(payload), "utf8") - 8192;
       if (excess > 0)
         payload.message = truncateUtf8(payload.message, Math.max(0, Buffer.byteLength(payload.message) - excess));
@@ -69,7 +66,6 @@ export function createNtfyProvider(fetcher: typeof fetch = fetch): NotificationP
         valid.accessToken === undefined ? {} : { Authorization: `Bearer ${valid.accessToken}` },
       );
       if (result.state !== "response") return result;
-      // Publish returns a Message: https://docs.ntfy.sh/subscribe/api/#json-message-format
       const body = result.body;
       return result.status === 200 &&
         isObject(body) &&

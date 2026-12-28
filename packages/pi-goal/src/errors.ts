@@ -53,11 +53,6 @@ export function notifyTerminal(
   ui.notify(safeTerminalText(message), level);
 }
 
-/**
- * True when an error came from an ExtensionContext invalidated by session
- * replacement or reload. Pi throws this from every ctx getter and pi method on
- * the stale runner, so deferred callbacks must treat it as cancellation.
- */
 export function isStaleContextError(error: unknown): boolean {
   return (
     error instanceof Error && error.message.includes("This extension ctx is stale after session replacement or reload")
@@ -84,7 +79,6 @@ export function isUsageLimitedGoalInterruption(assistant: AssistantMessageLike) 
 
 export function isRetryableGoalInterruption(assistant: AssistantMessageLike) {
   if (assistant.stopReason !== "error" || !assistant.errorMessage) return false;
-  // Pi owns eligibility and execution; Goal only tracks the recovery boundary.
   return isGoalContextOverflow(assistant) || isRetryableAssistantError(toPiAssistantMessage(assistant));
 }
 

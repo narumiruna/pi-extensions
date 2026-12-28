@@ -795,9 +795,7 @@ function signalPosixProcess(process: ChildProcess, signal: NodeJS.Signals): void
   }
   try {
     process.kill(signal);
-  } catch {
-    // The process may already be terminal.
-  }
+  } catch {}
 }
 
 export function terminateWindowsProcessTree(
@@ -852,9 +850,7 @@ function resolveTaskkillPath(): string | undefined {
 function killImmediateChild(process: ChildProcess): void {
   try {
     process.kill("SIGKILL");
-  } catch {
-    // The process may already be terminal.
-  }
+  } catch {}
 }
 
 type PrivateResources = Pick<ChildRequest, "skills" | "extensions" | "account">;

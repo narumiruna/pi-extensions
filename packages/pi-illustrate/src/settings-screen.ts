@@ -25,7 +25,6 @@ function current(owner: IllustrateMenuOwner): boolean {
   return !owner.signal.aborted && owner.isCurrent();
 }
 
-/** Native settings controls; accepted saves drain even when this screen closes. */
 export async function showIllustrateSettings(
   ctx: ExtensionCommandContext,
   owner: IllustrateMenuOwner,
@@ -200,8 +199,6 @@ export async function showIllustrateSettings(
               complete("close");
               return;
             }
-            // Native selection actions keep their normal order, including Space.
-            // The callback manager owns outer cancellation; submenu Back stays native.
             if (
               !submenu &&
               keybindings.matches(data, "tui.select.cancel") &&
@@ -242,15 +239,11 @@ export async function showIllustrateSettings(
     if (!current(owner) || result.kind !== "completed") return "stale";
     if (result.value !== "input") return result.value;
 
-    // Drain the custom interaction before opening Pi's input. Pi owns input
-    // focus, editing bindings, and bracketed paste; only hard Close is added.
     const inputController = new AbortController();
     const signal = AbortSignal.any([owner.signal, inputController.signal]);
     let hardClose = false;
     const unsubscribe = ctx.ui.onTerminalInput((data) => {
       if (isKeyRelease(data)) return undefined;
-      // A complete paste packet never matches a standalone key. A separate
-      // Ctrl+C remains a hard Close even during an unfinished paste.
       if (matchesKey(data, Key.ctrl("c"))) {
         hardClose = true;
         inputController.abort();

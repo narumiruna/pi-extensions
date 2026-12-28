@@ -5,7 +5,7 @@ import { Markdown, stripTerminalSequences, truncateToWidth, visibleWidth } from 
 import { type PreviewExcerpt, renderPreviewFrame } from "./filelinks.js";
 import { createFileIndex } from "./wikilink-index.js";
 
-const cardInset = 6; // Two borders and two spaces on each side.
+const cardInset = 6;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: OSC 8 uses literal ESC and BEL bytes.
 const osc8 = /\x1b\]8;[^\x07\x1b]*(?:\x07|\x1b\\)/g;
 
@@ -34,7 +34,6 @@ function displayPath(path: string): string {
 function renderWikiBody(excerpt: PreviewExcerpt, theme: Theme, width: number): string[] {
   const hasFrontmatter = /^---[ \t]*\n/.test(excerpt.text);
   const bodyText = hasFrontmatter ? excerpt.text.replace(/^---[ \t]*\n[\s\S]*?^---[ \t]*(?:\n|$)/m, "") : excerpt.text;
-  // Do not show frontmatter that runs past the read limit.
   if (hasFrontmatter && bodyText === excerpt.text) return [];
   const text = bodyText.replace(/^(?:[ \t]*\n)+/, "").trimEnd();
   if (!text) return [];
@@ -88,7 +87,6 @@ export function renderWikiPreview(
   return renderWikiCard([caption, ...spacer, ...body], theme, width);
 }
 
-/** Determines how many sources to read, reserving rows for paths and overflow. */
 export function wikiGroupSourceLimit(total: number, height: number): number {
   const slots = Math.min(3, total, Math.floor((height - 3) / 2));
   return Math.max(0, slots === total ? slots : Math.min(slots, Math.floor((height - 4) / 2)));
@@ -138,7 +136,6 @@ interface WikiBadge {
   groupId?: string;
 }
 
-/** Tracks wikilink targets and their previews while explicitly enabled in a session. */
 export function createWikilinks(root: string, onChange: () => void) {
   const previews = new Map<string, WikiPreview>();
   const index = createFileIndex(root, () => {

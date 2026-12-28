@@ -7,25 +7,16 @@ function aggregate(errors: unknown[], label: string): AggregateError {
 }
 
 export interface FullscreenHandoffOptions {
-  /** Whether this flow still owns entry. Checked again after native drain. */
   isCurrent?(): boolean;
-  /** Whether the shared parent terminal is still live, even after a context change. */
   canRestoreParent?(): boolean;
 }
 
 export interface FullscreenHandoff<Child extends TUI> {
-  /** Enter once. The synchronous factory owns options, input policy, and cleanup of a child it cannot return. */
   enter(createChild: () => Child): Promise<Child | undefined>;
-  /** Cancel entry and restore ownership once. Cleanup failures remain observable. */
   restore(): Promise<void>;
-  /** Supply only the handle owned by the caller's parent custom interaction. */
   setOverlayHandle(handle: OverlayHandle): void;
 }
 
-/**
- * Transfer one terminal between two TUIs. The caller retains UI completion,
- * cancellation actions, layouts, domain work, and non-TUI mode guards.
- */
 export function createFullscreenHandoff<Child extends TUI>(
   parent: TUI,
   options: FullscreenHandoffOptions = {},
@@ -51,13 +42,9 @@ export function createFullscreenHandoff<Child extends TUI>(
           errors.push(error);
         }
       };
-      // The native drain's finally block restores its saved input handler. Join
-      // it before another drain or any stop/start operation can change that handler.
       try {
         await entry;
-      } catch {
-        /* Entry failures belong to enter(), not cleanup. */
-      }
+      } catch {}
       if (parentStopped) {
         try {
           await parent.terminal.drainInput?.();

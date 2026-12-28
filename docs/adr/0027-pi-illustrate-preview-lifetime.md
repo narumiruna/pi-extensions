@@ -37,3 +37,22 @@ The [preview tests](../../packages/pi-illustrate/test/preview-session.test.ts)
 cover reuse and cancellation. The [worker lifecycle tests](../../packages/pi-illustrate/test/rasterizer-lifecycle.test.ts)
 cover slot release, and the [native cancellation test](../../packages/pi-illustrate/test/rasterizer-native-cancel.test.ts)
 checks interruption during a synchronous call.
+
+## Layout and model snapshots
+
+Keep a neutral SVG for layout so the same record can render in either
+appearance. Validate CSS even at layout time, but send only baked attributes
+to the rasterizer. Traverse in document order by pushing children in reverse
+onto the stack: the cascade and inheritance pass needs that order.
+Reject CSS variables with `<use>` because each instance can inherit different
+values that cannot be baked into shared definitions.
+
+Cap preview width using the worker's rounded integer height. The continuous
+area bound alone can exceed the pixel limit after rounding.
+
+Session files can change outside Pi. [Validate stored records](../../packages/pi-illustrate/src/records.ts)
+before restoring previews or adding snapshots to model requests.
+
+Use `context_with_system` to append the immutable model image. The
+conversation-only hook folds Pi's system and tool patches when any message
+changes. Keep those transcript records intact.

@@ -90,7 +90,6 @@ export async function startServer(options: ServerOptions): Promise<ViewerServer>
     const asset = assets.get(url.pathname);
     if (asset && !url.search) {
       res.writeHead(200, { "Content-Type": asset.type });
-      // Generation is a public epoch identifier, not a credential. Encoding keeps the HTML boundary inert.
       const body =
         url.pathname === "/"
           ? asset.body
@@ -160,7 +159,6 @@ export async function startServer(options: ServerOptions): Promise<ViewerServer>
   const abort = () => {
     void close();
   };
-  // Register before listen, and recheck after readiness to cover abort during startup.
   options.signal.addEventListener("abort", abort, { once: true });
   try {
     await new Promise<void>((resolve, reject) => {

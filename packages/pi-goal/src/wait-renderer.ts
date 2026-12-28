@@ -41,7 +41,6 @@ export function renderGoalWaitResult(
     .map((block) => block.text)
     .join("\n")
     .trim();
-  // Rejected calls also have wait details. Only a finalized accepted result can use them.
   const details =
     !isPartial && !context.isError && textBlocks.length === 1 && text.startsWith("Goal waiting:")
       ? readWaitDetails(result.details)

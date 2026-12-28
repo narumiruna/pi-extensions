@@ -30,7 +30,6 @@ interface Replacement {
 }
 
 function asCodeSpan(text: string): string {
-  // Carry ANSI styling through Pi's Markdown renderer without parsing the label.
   let ticks = 1;
   for (const [run] of text.matchAll(/`+/g)) ticks = Math.max(ticks, run.length + 1);
   const fence = "`".repeat(ticks);
@@ -91,7 +90,6 @@ export function renderInlineMarkup(
 ): string {
   if (!markdown.includes("[[") && !markdown.includes("](")) return markdown;
 
-  // Tag each occurrence so the lexer can separate prose from code, link titles, and image labels.
   let prefix = "\uE000";
   while (markdown.includes(prefix)) prefix += "\uE000";
   const starts: MarkupStart[] = [];
@@ -111,7 +109,6 @@ export function renderInlineMarkup(
         starts.push({ offset, end: offset + raw.length, marker, badge });
         return `[[${marker}]]`;
       }
-      // Present `[ [[label]] ](path)` without the inner brackets to Marked.
       const head = linkedBadge === undefined ? `[${marker}${raw.slice(1)}` : `[${marker}](`;
       const source = linkedBadge === undefined ? markdown.slice(offset) : head + markdown.slice(offset + raw.length);
       const link = tokenizer?.link(source);

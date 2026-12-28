@@ -80,7 +80,6 @@ export async function showImagegenOutputPath(
           clearGeometry();
           if (!pasted && matchesKey(data, "ctrl+c")) complete({ kind: "close" });
           else if (!pasted && keybindings.matches(data, "tui.select.cancel")) complete({ kind: "back" });
-          // Native Input uses tui.input.submit (not tui.select.confirm), editing and paste semantics.
           else input.handleInput(data);
           if (current()) tui.requestRender();
         },

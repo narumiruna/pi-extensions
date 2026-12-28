@@ -302,7 +302,6 @@ async function selectNoteSessionManager(
 }
 
 function withCancellableAuth(modelRuntime: ModelRuntime, lifetime: AbortSignal): ModelRuntime {
-  // AgentSession.prompt does not forward caller cancellation to its authentication check.
   const checkAuth: ModelRuntime["checkAuth"] = (providerId, options) => {
     const signal = options?.signal ? AbortSignal.any([lifetime, options.signal]) : lifetime;
     throwIfAborted(signal);

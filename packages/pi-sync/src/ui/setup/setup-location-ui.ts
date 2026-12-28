@@ -100,7 +100,6 @@ async function chooseCustomRemoteLocation(
   return { connectionName, bucket, path: normalizeStoragePath(storagePath) };
 }
 
-/** Early UI check only; the settings writer still validates uniqueness under its lock. */
 export async function promptAvailableSetupStorage<T extends SyncSetupSettings["storage"]>(
   ctx: ExtensionCommandContext,
   initial: T,

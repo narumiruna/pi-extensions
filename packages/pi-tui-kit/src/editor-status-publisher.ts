@@ -5,16 +5,13 @@ import { sanitizeTerminalText } from "./terminal-text.js";
 
 export interface EditorStatusPublisher<T> {
   publish(snapshot: T | undefined): void;
-  /** Set the named TUI frame's disclosure from an owner keyboard action. */
   setCollapsed(collapsed: boolean): boolean;
   dispose(): void;
 }
 
 export interface EditorStatusPublisherOptions<T> {
   key: string;
-  /** Replace the supplied frame's first divider with a named collapse control in TUI mode. */
   name?: string;
-  /** Current short divider text for named TUI mounts, including collapsed mounts. */
   summary?(snapshot: T, width: number, rows: number): string;
   context: Pick<ExtensionContext, "mode" | "hasUI" | "ui">;
   isCurrent(): boolean;
@@ -26,11 +23,6 @@ interface Mount {
   tui?: TUI;
 }
 
-/**
- * Publish complete, caller-owned immutable display snapshots under one owned key.
- * The renderer supplies all lines, including the EditorStatusWidget frame.
- * Dispose before transferring the key to another owner; there is no shared registry.
- */
 export function createEditorStatusPublisher<T>(options: EditorStatusPublisherOptions<T>): EditorStatusPublisher<T> {
   const { key, isCurrent, render } = options;
   if (!isCurrent()) return { publish() {}, setCollapsed: () => false, dispose() {} };
@@ -57,7 +49,6 @@ export function createEditorStatusPublisher<T>(options: EditorStatusPublisherOpt
     }
     const version = writeVersion;
     ui.setWidget(key, undefined);
-    // Retain cleanup ownership after failure, but not after a reentrant new write.
     if (writeVersion === version) needsClear = false;
   };
   const fail = (attempt: number, error: unknown): never => {

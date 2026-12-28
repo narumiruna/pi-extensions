@@ -61,8 +61,6 @@ export function createLockfileFsAdapter(source: LockfileFsAdapter): LockfileFsAd
   };
 }
 
-// proper-lockfile caches mtime precision as a non-configurable symbol on this object.
-// Keep it plain and stable instead of exposing Bun's loader-proxied filesystem module.
 const LOCKFILE_FS_ADAPTER = createLockfileFsAdapter({
   mkdir,
   mkdirSync,
@@ -178,9 +176,7 @@ export class FileAccountStorageBackend implements AccountStorageBackend {
       if (release) {
         try {
           await release();
-        } catch {
-          // A compromised lock may already have been removed by another process.
-        }
+        } catch {}
       }
     }
   }
@@ -188,7 +184,6 @@ export class FileAccountStorageBackend implements AccountStorageBackend {
   private fileOrLockExistsForRead(): boolean {
     if (pathEntryExists(this.filePath)) return true;
     if (pathEntryExists(`${this.filePath}.lock`)) return true;
-    // Close the publication race between checking the file and its lock.
     return pathEntryExists(this.filePath);
   }
 

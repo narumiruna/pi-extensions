@@ -12,6 +12,7 @@ The extension queries the fixed endpoints only when the selected model origin is
 The account slug is discovered through the documented account listing.
 One visible account is selected automatically; several visible accounts use the remembered selection or ask through `/usage`, and a disappeared selection returns **Selection required** without a billing request.
 Monetary `units` and `nanos` values are summed exactly with integer arithmetic and stay exact through display.
+Because proto3 JSON can omit zero values, Pi Usage treats a missing `units` or `nanos` field as zero.
 Fireworks does not expose credit balance, spend caps, per-window quota, or reset times through its API, so `pi-usage` does not claim those Fireworks capabilities; the web console remains the authoritative balance source.
 Rated line items may differ from the final invoice once credits or adjustments are applied.
 

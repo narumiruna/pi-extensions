@@ -39,3 +39,8 @@ If the host reports idle late, Progress can wait one extra reply.
 
 See [cycle tracking](../../packages/pi-progress/src/progress-widget.ts)
 and [event tests](../../packages/pi-progress/test/progress-event-compaction.test.ts).
+
+A startup settings read belongs to its session and branch. If clearing
+the previous widget fails during a session or branch change, cancel the
+read and invalidate its generation. Do not acquire the new session's UI
+until the previous owner has released it.

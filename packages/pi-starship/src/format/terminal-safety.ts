@@ -14,7 +14,6 @@ export function formatTerminalHyperlink(value: unknown, label: string): string {
   return url ? `${PREFIX}${url}${BEL}${label}${PREFIX}${BEL}` : label;
 }
 
-/** Preserve layout and supported HTTP(S) links, never arbitrary terminal controls. */
 export function sanitizeFormatText(value: string): string {
   let output = "";
   let offset = 0;

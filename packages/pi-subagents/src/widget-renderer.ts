@@ -8,7 +8,6 @@ import type { ActiveJobDisplay } from "./runtime.js";
 import { DEFAULT_SUBAGENT_SETTINGS, type SubagentSettings } from "./settings.js";
 
 const TASK_PREVIEW_WIDTH = 40;
-// Reserve editor/footer space locally; this does not estimate other widgets' space.
 export const SUBAGENT_WIDGET_RESERVED_ROWS = 8;
 export const SUBAGENT_WIDGET_MAX_ROWS = 10;
 
@@ -29,7 +28,6 @@ export function subagentWidgetSummary(snapshot: SubagentWidgetSnapshot, maxRows:
   const { jobs, items, mode } = snapshot;
   const budget = normalizeRowBudget(maxRows);
   if (!isVisible(snapshot) || budget === 0) return "";
-  // Compact mode intentionally has no job rows; only removed jobs are omitted.
   const shown = mode === "compact" ? items.length : Math.min(items.length, budget - 1);
   const omitted = jobs.length - shown;
   const removed = jobs.length - items.length;
@@ -56,7 +54,6 @@ export function renderSubagentWidgetSnapshot(
   const { jobs, items, settings, mode } = snapshot;
   const budget = normalizeRowBudget(maxRows);
   if (!isVisible(snapshot) || budget < (includeHeader ? 2 : 1)) return [];
-  // Named TUI publishers put the counts in the divider, not in a body heading.
   if (!includeHeader) {
     const shown = mode === "compact" ? [] : items.slice(0, budget - 1);
     return new EditorStatusWidget({
@@ -106,7 +103,6 @@ function renderJob(job: ActiveJobDisplay, theme: Theme, settings: SubagentSettin
   const state = theme.fg(running ? "accent" : "muted", job.state);
   const jobId = sanitizeLabel(job.jobId);
   const taskText = sanitizeLabel(job.task);
-  // Pi's truncation adds ANSI resets; remove them before applying the callback theme.
   const task = stripTerminalSequences(truncateToWidth(taskText, TASK_PREVIEW_WIDTH, "…"));
   const labels = [
     ...(settings.showJobId && visibleWidth(jobId) > 0 ? [theme.fg("text", jobId)] : []),

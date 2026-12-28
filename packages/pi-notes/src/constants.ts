@@ -2,7 +2,6 @@ export const NOTES_DIRECTORY = "notes";
 export const TEMPLATES_DIRECTORY = "templates";
 export const SESSIONS_DIRECTORY = "sessions";
 
-/** Keep a complete note plus tool metadata below Pi's 50 KB model-output ceiling. */
 export const MAX_MARKDOWN_BYTES = 45_000;
 export const MAX_MARKDOWN_LINES = 1_800;
 export const MAX_DISCOVERED_FILES = 1_000;

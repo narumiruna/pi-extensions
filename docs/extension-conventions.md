@@ -32,8 +32,9 @@ package work adopts package conventions. A small unrelated change does not requi
 migration.
 
 Keep exceptions close to their owner. Explain a non-obvious deviation in the package README or a
-linked decision record. The [source comment ratchet](source-comments.md) prevents new comments in
-package source. Pull-request discussion can provide context, but it is not durable documentation.
+linked decision record. The [source comment check](../scripts/check-source-comments.mjs) prevents
+new comments in package source. Pull-request discussion can provide context, but it is not durable
+documentation.
 
 ## Official Pi conventions
 

@@ -30,15 +30,6 @@ export function commandCodeOrgId(account: CommandCodeAccountPayload): string | u
   return typeof id === "string" && IDENTIFIER_PATTERN.test(id) ? id : undefined;
 }
 
-/**
- * Source contract observed live on 2026-09-29. Command Code serves the account, credits, plan,
- * and billing-period usage that its CLI `/usage` command displays from the undocumented
- * `https://api.commandcode.ai/alpha/*` endpoints, authenticated with the same Bearer API key Pi
- * stores for the `command-code` provider. `resetAt` is a millisecond epoch, plan credits and
- * rolling-window caps are USD-denominated, and `org` may be `null` for a personal account.
- * `credits.monthlyCredits`, `purchasedCredits`, and `freeCredits` are remaining amounts, so the
- * billing-period pool is their sum plus `usage/summary.totalCost`.
- */
 export function normalizeCommandCodeUsagePayload(bundle: CommandCodeUsageBundle, capturedAt: number): UsageReport {
   const account = asObject(bundle.account);
   const user = asObject(account?.user);

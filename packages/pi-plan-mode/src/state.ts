@@ -56,7 +56,6 @@ export interface PlanInteractionRestoration {
 export interface PlanModeState {
   enabled: boolean;
   startupPending?: true;
-  /** An absent value in an enabled legacy workflow means questions. */
   interactionMode?: PlanInteractionMode;
   interactionRestorations?: PlanInteractionRestoration[];
   draft?: PlanDraftIdentity;

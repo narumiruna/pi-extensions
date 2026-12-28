@@ -65,7 +65,6 @@ export class TaskLoader extends Container {
   }
 }
 
-/** Text stores styled strings, so rebuild them from the callback theme on invalidation. */
 class CallbackText extends Text {
   constructor(private readonly content: () => string) {
     super(content(), 1, 0);

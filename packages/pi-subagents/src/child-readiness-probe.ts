@@ -208,7 +208,6 @@ export function createChildReadinessProbe(
         }
         publish({ ok: true, sources: selectedTools.sources, model: pair });
       } catch (error) {
-        // Provider/auth errors can contain secrets and paths. Publish only bounded probe-owned diagnostics.
         publish({
           ok: false,
           error: error instanceof ReadinessError ? error.message : "Subagent child model readiness failed.",
@@ -232,7 +231,5 @@ function writeReadinessFrame(fd: number, frame: string): void {
 function closeDescriptor(fd: number): void {
   try {
     fs.closeSync(fd);
-  } catch {
-    // The descriptor may already be closed after a failed write.
-  }
+  } catch {}
 }

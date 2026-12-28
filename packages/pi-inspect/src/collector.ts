@@ -105,7 +105,7 @@ export class Collector {
     this.active(event.toolCallId);
   }
   update(event: ToolExecutionUpdateEvent, anchor: string | null): boolean {
-    if (!this.admit(event)) return true; // Publish the new unavailable-event counter.
+    if (!this.admit(event)) return true;
     const now = Date.now();
     let call = this.active(event.toolCallId);
     if (!call && this.list().some((call) => call.id === event.toolCallId && call.status === "running")) return false;

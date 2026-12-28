@@ -4,8 +4,6 @@ import type { EventEmitter } from "node:events";
 const MAX_STARTUP_STDERR_BYTES = 64 * 1024;
 
 function handleErrorsUntilClose(emitter: EventEmitter) {
-  // Cancellation or readiness can settle before an already queued process/pipe error.
-  // Keep the resource safe until close, then remove this lifetime-only handler.
   const ignoreError = () => undefined;
   emitter.on("error", ignoreError);
   emitter.once("close", () => emitter.off("error", ignoreError));
@@ -33,8 +31,6 @@ export function browserWebSocketIdentity(value: unknown, port: number): string |
   }
 }
 
-// A free-port probe cannot reserve the port through Chrome's startup. Use the owned child's
-// announcement, not an arbitrary responding HTTP server, as the browser identity authority.
 export function waitForBrowserStartup(
   child: ChildProcess,
   port: number,
@@ -68,7 +64,6 @@ export function waitForBrowserStartup(
       stderr.off("end", onEnd);
       stderr.off("error", onError);
       signal.removeEventListener("abort", onAbort);
-      // Keep the pipe drained after startup without retaining or displaying browser logs.
       stderr.resume();
       if (error) reject(error);
       else resolve(identity as string);

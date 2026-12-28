@@ -4,7 +4,6 @@ import { sanitizeTerminalText } from "@narumitw/pi-tui-kit/terminal-text";
 const DEFAULT_TRUNCATION_LENGTH = 3;
 const DEFAULT_HOME_SYMBOL = "~";
 
-/** Apply Starship's default directory presentation without exposing a format language. */
 export function formatDirectoryPath(cwd: string, homeDir: string | undefined, gitRoot: string | undefined): string {
   const contracted =
     gitRoot && (!homeDir || !samePath(gitRoot, homeDir))

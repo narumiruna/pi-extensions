@@ -146,7 +146,6 @@ export function registerInspector(pi: ExtensionAPI, deps?: Dependencies): void {
   });
   pi.on("agent_settled", (_event, ctx) => {
     owners.get(ctx.sessionManager)?.collector?.settle();
-    // Settled hooks can persist auxiliary usage without a message event.
     changed(ctx);
   });
 
@@ -163,7 +162,7 @@ export function registerInspector(pi: ExtensionAPI, deps?: Dependencies): void {
         if (!alive(owner)) return;
         const options = ctx.getSystemPromptOptions();
         owner.skills = (options.skills ?? [])
-          .slice(0, 257) // One sentinel lets the snapshot disclose an incomplete catalog.
+          .slice(0, 257)
           .map((s) => ({ name: s.name, path: s.filePath, description: s.description }));
         owner.collector = new Collector();
         owner.feed = new SessionFeed({
@@ -178,8 +177,6 @@ export function registerInspector(pi: ExtensionAPI, deps?: Dependencies): void {
           },
         });
         const server = await (deps?.start ?? startServer)({
-          // This eager entry module has the same package-root depth in src and dist.
-          // Pass the base explicitly so server chunks never resolve assets from their own directory.
           assetBase: new URL("../browser-dist/", import.meta.url),
           generation: owner.generation,
           signal: owner.controller.signal,
@@ -200,9 +197,7 @@ export function registerInspector(pi: ExtensionAPI, deps?: Dependencies): void {
       let launched = false;
       try {
         launched = await (deps?.launch ?? launchBrowser)(pi, url, owner.controller.signal);
-      } catch {
-        /* URL fallback; no command stderr or token logging. */
-      }
+      } catch {}
       if (!alive(owner)) return;
       ctx.ui.notify(
         `${launched ? "Session Inspector" : "Browser unavailable; open privately"}:\n${url}\n/inspect stop revokes this URL.`,

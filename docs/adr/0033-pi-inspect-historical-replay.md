@@ -26,6 +26,15 @@ current and previous system inputs separately. Count raw lengths without
 serializing tool metadata. Charge for fragment separators and block traversal
 even when the text is empty, so many small inputs cannot bypass the limit.
 
+Cache raw entries and their historical projections by entry ID. Keep live
+calls out of both the browser detail cache and the server's static snapshot
+cache. Read them from the latest snapshot so an evicted result cannot
+survive in historical detail.
+
+When filtering history, stop an ancestor walk at a node already in the
+result. Each match starts its own walk, so each parent edge needs only
+one visit even in a long linear history.
+
 ## Consequences
 
 An unsafe preview is unavailable, but the inspector can still show bounded

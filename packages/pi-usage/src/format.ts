@@ -89,8 +89,6 @@ interface StatusCountdown {
   display: StatuslineDisplay;
 }
 
-// Record new-provider eligibility while formatting the selected windows so repaint cannot drift from display policy.
-// Codex and ChatGPT companion keep their existing repaint policy in usage.ts.
 export function formatUsageStatuslineWithCountdown(
   report: UsageReport,
   model?: UsageModel,

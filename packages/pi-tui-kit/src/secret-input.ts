@@ -38,7 +38,6 @@ export type RunSecretInputResult =
 
 type SecretInputValue = { kind: "submitted"; value: string } | { kind: "closed"; reason: MenuCloseReason };
 
-/** Collect one masked secret without falling back to a plaintext dialog. */
 export async function runSecretInput<Context extends MenuContext = ExtensionCommandContext>(
   ctx: Context,
   options: RunSecretInputOptions<Context>,
@@ -74,7 +73,6 @@ export async function runSecretInput<Context extends MenuContext = ExtensionComm
       const cancel = (reason: MenuCloseReason) => complete({ kind: "closed", reason });
       const retainOwnership = () => {
         if (options.isCurrent?.() ?? true) return true;
-        // complete() performs the authoritative owner check and converts this value to stale.
         complete({ kind: "closed", reason: "back" });
         return false;
       };

@@ -276,8 +276,6 @@ export function createPiLangfuseSessionController(
     });
 
     pi.on("before_agent_start", async (event, ctx) => {
-      // Cache warming emits provider hooks without assistant lifecycle events. Unclaimed
-      // metadata is discarded at the next real run rather than classified by timing.
       pendingProviderGeneration = undefined;
       const active = ownerRegistration === registration ? binding : undefined;
       if (!active || active.runtime.closed) return;

@@ -35,3 +35,8 @@ unless the publisher sends an update or withdrawal.
 See the [protocol](../../packages/pi-statusline/docs/extension-status-protocol.md),
 [consumer](../../packages/pi-statusline/src/extension-status-metadata.ts)
 and [reentrant delivery tests](../../packages/pi-statusline/test/extension-status-metadata.test.ts).
+
+The [GitHub PR publisher](../../packages/pi-github-pr/src/github-pr.ts)
+links only the PR number, and only when a URL and terminal support allow
+it. Use the first complete OSC 8 link from the raw status. A plain status
+such as `PR gh missing` cannot supply a clickable number.

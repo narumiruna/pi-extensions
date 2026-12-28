@@ -1,10 +1,5 @@
 import { isControl, sanitizeTerminal } from "./terminal-sequences.js";
 
-/**
- * Remove terminal control sequences and display-direction controls from untrusted single-line text.
- *
- * This function is only for presentation. Keep raw identities and payloads separate.
- */
 export function sanitizeTerminalText(value: string): string {
   return sanitizeTerminal(value, (codePoint) => {
     if (isLineSeparator(codePoint)) return " ";

@@ -3,7 +3,6 @@ import type { AccountProviderAdapter } from "./oauth.js";
 
 export class EffectiveAuthConflictError extends Error {}
 
-/** Verify request-effective auth without rewriting provider or model configuration. */
 export async function verifyModelApiKeyAuth(
   ctx: ExtensionContext,
   provider: AccountProviderAdapter,
@@ -34,16 +33,12 @@ export function verifyResolvedModelApiKeyAuth(
       `Pi could not verify the runtime ${provider.displayName} model authentication.`,
     );
   }
-  // Codex writes its generated Authorization last. The SDKs instead let configured headers
-  // override generated auth; pi-messages spreads headers after its lowercase authorization.
   if (api === "openai-codex-responses") return;
   const openai = api === "openai-responses" || api === "openai-completions";
   const keyHeader = api === "anthropic-messages" ? "x-api-key" : openai ? "api-key" : undefined;
   const headers = new Map<string, { name: string; value: string | null }>();
   for (const [name, value] of Object.entries(resolved.headers ?? {})) {
     const normalized = name.toLowerCase();
-    // SDK object keys are case-insensitive and last-wins. Anthropic and pi-messages drop
-    // nulls before constructing requests; OpenAI retains them to unset generated headers.
     headers.delete(normalized);
     if (value !== null || openai) headers.set(normalized, { name, value });
   }
@@ -55,8 +50,6 @@ export function verifyResolvedModelApiKeyAuth(
       (header === "authorization"
         ? /^Bearer\s+/iu.test(text) && text.replace(/^Bearer\s+/iu, "") === apiKey
         : text === apiKey);
-    // pi-messages passes a plain object to fetch: a differently cased key would coexist
-    // with its generated lowercase header and be combined by the HTTP Headers parser.
     const duplicate = api === "pi-messages" && header === "authorization" && name !== header;
     if (!matches || duplicate) {
       throw new EffectiveAuthConflictError(

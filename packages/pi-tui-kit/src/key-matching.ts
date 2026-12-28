@@ -1,13 +1,7 @@
 import type { KeyId } from "@earendil-works/pi-tui";
 
-/**
- * Normalize a configured key without repairing invalid or unmatchable bindings.
- * This checks native matcher syntax, not terminal support or dispatch priority.
- * Use Pi's matchesKey() to match input; parseKey() decodes input, not settings.
- */
 export function canonicalizeConfiguredKey(value: unknown): KeyId | undefined {
   if (typeof value !== "string") return undefined;
-  // Match Pi's prefix grammar. '+' is a base key: 'ctrl++' is valid, 'ctrl+' is not.
   let key = value.toLowerCase();
   const seen = new Set<string>();
   while (true) {
@@ -21,7 +15,6 @@ export function canonicalizeConfiguredKey(value: unknown): KeyId | undefined {
   const base = key === "esc" ? "escape" : key === "return" ? "enter" : key;
   const modifiers = MODIFIERS.filter((modifier) => seen.has(modifier));
   if (!isExecutableKey(base, modifiers)) return undefined;
-  // Pi's matcher is case-insensitive, but its public KeyId uses these spellings.
   const nativeBase = base === "pageup" ? "pageUp" : base === "pagedown" ? "pageDown" : base;
   return [...modifiers, nativeBase].join("+") as KeyId;
 }

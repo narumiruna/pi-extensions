@@ -13,8 +13,6 @@ function codePointBoundary(text: string, offset: number): boolean {
 function telegramMessage(notification: Notification) {
   const source = `${notification.title}\n${notification.body}`;
   const text = clipText(source, 4096);
-  // Telegram entities use UTF-16 units. Do not style the clipping ellipsis.
-  // https://core.telegram.org/bots/api#messageentity
   const contentEnd = text.length - (text === source ? 0 : 1);
   const ranges = [
     { style: "bold" as const, offset: 0, length: notification.title.length },
@@ -29,8 +27,6 @@ function telegramMessage(notification: Notification) {
     ),
   ];
   const entities = ranges.flatMap(({ style, offset, length }) => {
-    // Trim only the retained entity, not the text or later offsets.
-    // https://core.telegram.org/api/entities#entity-length
     const retained = source.slice(offset, Math.min(offset + length, contentEnd)).trimEnd();
     const end = offset + retained.length;
     if (end <= offset || !codePointBoundary(source, offset) || !codePointBoundary(source, end)) return [];
@@ -39,7 +35,6 @@ function telegramMessage(notification: Notification) {
   return { text, entities };
 }
 
-/** No user-configurable origin, redirects, paid broadcasts, parse mode, or retries. */
 export function createTelegramProvider(fetcher: typeof fetch = fetch): NotificationProvider {
   return {
     id: "telegram",

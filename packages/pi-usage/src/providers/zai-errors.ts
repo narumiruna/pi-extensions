@@ -1,5 +1,3 @@
-// Fixed messages from https://docs.z.ai/api-reference/api-code. Never interpolate provider text:
-// error messages and their template parameters can contain credentials or terminal controls.
 const ERROR_MESSAGES: Readonly<Record<string, string>> = {
   "1000": "Authentication failed. Check your API key.",
   "1001": "Authentication header missing. Check your API key.",
@@ -68,7 +66,6 @@ export function zaiResponseError(status: number, text: string): string | undefin
   try {
     payload = JSON.parse(text) as unknown;
   } catch {
-    // Do not expose JSON parser excerpts, response bodies, or statusText.
     if (status >= 200 && status < 300) return "Z.AI: Invalid JSON response.";
   }
   const error = zaiPayloadError(payload);

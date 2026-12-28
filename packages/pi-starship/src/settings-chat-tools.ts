@@ -60,8 +60,6 @@ export function createSettingsChatTools(tui: TUI, cwd: string, initialExpanded: 
         get(target, property) {
           if (property === "requestRender")
             return () => {
-              // Pi's edit-preview read has no cancellation API. Its late completion
-              // can invalidate its old component, but must not redraw a closed chat.
               if (!disposed && rows.get(id) === ownedRow && ownedRow.component === component) target.requestRender();
             };
           const value: unknown = Reflect.get(target, property, target);

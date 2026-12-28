@@ -30,7 +30,6 @@ export function subagentSettingsPath(): string {
   return join(getAgentDir(), "pi-subagents.json");
 }
 
-/** User-only settings with in-process ordering; this does not lock other Pi processes. */
 export class SubagentSettingsStore {
   private effective: SubagentSettings = { ...DEFAULT_SUBAGENT_SETTINGS };
   private executablePaths: unknown;

@@ -5,7 +5,6 @@ export function sanitizeChromeDevtoolsDisplay(value: string, maxCharacters = 50_
   const inputWasTruncated = value.length > MAX_SANITIZER_INPUT_CODE_UNITS;
   const boundedInput = inputWasTruncated ? truncateAtGraphemeBoundary(value, MAX_SANITIZER_INPUT_CODE_UNITS) : value;
   const normalizedLineEndings = boundedInput.replace(/\r\n/g, "\n");
-  // Neutralize controls without parsing untrusted terminal sequences; keep printable payload visible.
   const sanitized = Array.from(normalizedLineEndings, (character) => {
     const codePoint = character.codePointAt(0) ?? 0;
     const unsafeControl =

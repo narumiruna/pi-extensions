@@ -15,7 +15,6 @@ import type { ScopeService } from "./scope/edit-scope.js";
 import { ScopeInput } from "./scope/input.js";
 import { focusShortcutError, shortcutsOverlap } from "./viewer-shortcut.js";
 
-/** Edit the two retained settings stores without changing context or edit permission. */
 export async function showFilesSettings(
   ctx: ExtensionCommandContext,
   context: ContextService,
@@ -145,7 +144,6 @@ export async function showFilesSettings(
           shortcutSaving = true;
           enqueue(async () => {
             try {
-              // Context can change while an earlier hidden-file save is pending.
               const state = context.getState(ctx);
               if (state.settingsInvalidReason)
                 throw new Error("Repair invalid context settings before changing shortcuts");
@@ -183,7 +181,6 @@ export async function showFilesSettings(
                 finish(false);
                 return true;
               }
-              // Input owns configured cancellation, editing, and submission priority.
               return false;
             });
           },
@@ -209,8 +206,6 @@ export async function showFilesSettings(
         listTheme,
         (id) => {
           if (id !== "hidden") return;
-          // Native toggles are synchronous. Display only durable values while retaining
-          // each requested toggle separately, including rapid toggles during a write.
           list.updateValue("hidden", String(hidden));
           if (!accepting || !live()) return;
           requestedHidden = !requestedHidden;
@@ -264,8 +259,6 @@ export async function showFilesSettings(
           list.updateValue("focus", focusShortcut ?? "Unbound");
           list.updateValue("hidden", String(hidden));
           listTheme.cursor = theme.fg("accent", "→ ");
-          // Keep the native cursor marker measurable in narrow lists. Inputs must
-          // receive their actual width so horizontal scrolling retains the IME cursor.
           const native = list.render(editor ? renderWidth : Math.max(8, renderWidth));
           const content = editor ? native : native.slice(0, -2);
           const focusedRow = editor ? 1 : content.findIndex((line) => stripVTControlCharacters(line).startsWith("→"));

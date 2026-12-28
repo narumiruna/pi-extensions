@@ -37,7 +37,6 @@ type CatalogOptions = {
   onChanged?: (ctx: ExtensionContext) => void;
 };
 
-/** Account-scoped discovery; request hooks authenticate their cache read without awaiting directory I/O. */
 export function createCodexFastCatalog(options: CatalogOptions = {}) {
   const accounts = new Map<string, CatalogEntry>();
   const requests = new Map<string, { controller: AbortController; promise: Promise<void> }>();
@@ -191,7 +190,6 @@ export function createCodexFastCatalog(options: CatalogOptions = {}) {
       })();
       requests.set(auth.fingerprint, { controller, promise });
     }
-    // A cancelled menu must stop waiting without aborting a session-owned shared request.
     try {
       await awaitWithDeadline(promise, signal, timeoutMs, "fetching the Codex model directory");
     } catch (error) {

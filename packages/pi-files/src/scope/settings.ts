@@ -44,8 +44,6 @@ async function readDocument(path: string): Promise<{ document: Record<string, un
     if (isMissing(error)) return { document: {}, mode: 0o600 };
     throw error;
   }
-  // Atomic rename would replace a settings symlink instead of its referent.
-  // Reject it explicitly, including dangling links, rather than surprise the user.
   if (stats.isSymbolicLink() || !stats.isFile()) {
     throw new Error(`Scope settings must be a regular file, not a symlink: ${JSON.stringify(path)}.`);
   }
@@ -73,7 +71,6 @@ export class ScopeSettingsStore {
     return { ...this.#current };
   }
 
-  /** Side-effect-free load; a failed read leaves the last effective value intact. */
   load(): Promise<ScopeSettings> {
     return enqueue(this.#filePath, async () => {
       const { document } = await readDocument(this.#filePath);
@@ -82,7 +79,6 @@ export class ScopeSettingsStore {
     });
   }
 
-  /** Read the latest valid document and change only the owned field. */
   saveShowHiddenFiles(value: boolean): Promise<ScopeSettings> {
     return enqueue(this.#filePath, async () => {
       if (typeof value !== "boolean") throw new Error("showHiddenFiles must be a boolean.");
@@ -126,7 +122,6 @@ export class ScopeSettingsStore {
     });
   }
 
-  /** Drain prior operations; load/save promises carry their own errors to the caller. */
   flush(): Promise<void> {
     return enqueue(this.#filePath, async () => {});
   }

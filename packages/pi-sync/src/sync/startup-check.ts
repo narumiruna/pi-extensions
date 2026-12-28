@@ -15,7 +15,6 @@ import { setSyncStatus } from "../ui/sync-status.js";
 import { assertAutomaticRecoveryCleared } from "./local-recovery.js";
 import type { SyncLoaders } from "./sync-loaders.js";
 
-/** One owned task per extension session, never keyed by the shared headless UI. */
 export function createStartupCheck(
   loaders: SyncLoaders,
   attention: SyncAttentionController,
@@ -292,7 +291,6 @@ export function createStartupCheck(
               stopKind = "skipped";
               return;
             }
-            // A settings edit invalidates failures as well as successful observations.
             if (config) {
               const latest = await loadConfigForCheck().catch(() => undefined);
               if (!isCurrent() || cancelled()) return;
@@ -341,7 +339,6 @@ export function createStartupCheck(
       const task = active;
       if (!task) return;
       task.controller.abort(new DOMException("Startup check cancelled", "AbortError"));
-      // Drain the actual work, including child/ref cleanup, before foreground guards.
       await task.promise;
     },
   };

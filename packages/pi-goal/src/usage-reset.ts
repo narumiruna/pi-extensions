@@ -14,11 +14,6 @@ const DEADLINE_MS = 15_000;
 const MAX_TIMESTAMP_MS = 8_640_000_000_000_000;
 const UNITS = new Set(["percent", "usd", "currency", "count"]);
 
-/**
- * Read a scheduling hint through the public usage v1 protocol, without retaining a report.
- * Call from session_start or later. The owner must abort on Goal/generation replacement,
- * model/session changes, and shutdown, then revalidate its own ownership after awaiting.
- */
 export async function readUsageReset(
   pi: Pick<ExtensionAPI, "events">,
   ctx: UsageContext,
@@ -78,7 +73,6 @@ export async function readUsageReset(
           respond(value: unknown) {
             const accepted = open && !offered && !done;
             if (accepted) offered = true;
-            // Observe every offer, including rejected duplicates and late promises.
             void Promise.resolve(value).then(
               (answer) => {
                 if (accepted && !done) finish(answer);
@@ -90,7 +84,6 @@ export async function readUsageReset(
             return accepted;
           },
         });
-        // Event listeners can synchronously replace the session or mutate the model.
         if (!current()) finish();
       } catch {
         finish();
@@ -103,14 +96,10 @@ export async function readUsageReset(
     const reset = selectReset(result, provider, modelId, modelName, startedAt);
     return current() ? reset : undefined;
   } catch {
-    // Neither protocol failures nor stale context getters may escape into recovery.
     return undefined;
   }
 }
 
-// Read only known own data properties. Reject accessors without running them, and
-// detach nested records and array entries before validation or deadline selection.
-// Do not enumerate unknown fields or use provider-controlled array iterators.
 function dataProperty(value: object, key: string): unknown {
   const descriptor = Object.getOwnPropertyDescriptor(value, key);
   if (!descriptor) return undefined;
@@ -223,12 +212,8 @@ function selectReset(
   let latest: number | undefined;
   const constraints = new Set<string>();
   for (const bucket of buckets) {
-    // Repeated constraint identities leave their window relationship ambiguous.
     if (constraints.has(bucket.id)) return undefined;
     constraints.add(bucket.id);
-    // V1 has no base/all-model marker. Omitted/empty modelKeys cannot prove scope,
-    // even when a label, group, or opaque ID suggests a provider-wide allowance.
-    // Do not infer scope or window relationships from those presentation fields.
     if (!bucket.modelKeys?.length) return undefined;
     if (!bucket.modelKeys.includes(modelId) && !bucket.modelKeys.includes(modelName)) continue;
 
@@ -240,8 +225,6 @@ function selectReset(
     if (byRemaining !== undefined && byUsage !== undefined && byRemaining !== byUsage) return undefined;
     if (!(byRemaining ?? byUsage)) continue;
     if (!isTimestamp(bucket.resetsAt) || bucket.resetsAt <= now) return undefined;
-    // Treat confirmed constraints separately: availability requires all to reset.
-    // This does not add measurements or infer a request-specific retry guarantee.
     latest = Math.max(latest ?? bucket.resetsAt, bucket.resetsAt);
   }
   const completedAt = Date.now();

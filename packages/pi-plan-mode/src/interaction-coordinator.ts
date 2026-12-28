@@ -274,7 +274,6 @@ export function createInteractionCoordinator(pi: ExtensionAPI, dependencies: Int
       if (!question) return;
       pendingAborts.delete(toolCallId);
       if (question.sessionManager !== ctx.sessionManager || !question.isCurrent()) return;
-      // terminate alone does not stop mixed parallel batches or nested callers.
       pendingAborts.clear();
       ctx.abort();
     },

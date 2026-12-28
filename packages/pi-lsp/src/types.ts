@@ -68,11 +68,8 @@ export interface ConfiguredLspServer {
   env?: Record<string, string>;
   initialization?: Record<string, unknown>;
   skipDirectories?: string[];
-  // Quiet period in ms after the latest push-diagnostics publication.
   diagnosticsSettleMs?: number;
-  // Maximum wait for a push-only server that publishes nothing for a clean document.
   pushDiagnosticsGraceMs?: number;
-  // Maximum wait for a newer push publication after an empty pull result.
   pullDiagnosticsGraceMs?: number;
 }
 

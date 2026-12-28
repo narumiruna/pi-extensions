@@ -47,3 +47,15 @@ The [activation tests](../../packages/pi-accounts/test/accounts-protocol.test.ts
 cover supersession and cancellation during replacement.
 The [session resource tests](../../packages/pi-accounts/test/session-resources.test.ts)
 cover provider switches, changes during a run, and deferred cleanup.
+
+## Request header precedence
+
+[Verify the credential that reaches the provider](../../packages/pi-accounts/src/model-auth-verification.ts).
+Codex writes its generated Authorization header last. OpenAI and Anthropic
+allow configured headers to override generated credentials. Compare names
+without regard to case and use the last value. OpenAI treats null as an
+instruction to remove a header. Anthropic and pi-messages discard nulls.
+
+Pi-messages spreads configured headers over a lowercase `authorization`
+property. A differently cased property survives alongside it, and Fetch
+combines the values. Reject that duplicate even if the credentials match.

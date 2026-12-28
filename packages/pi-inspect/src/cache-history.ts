@@ -33,7 +33,6 @@ function emptyTotals(): CacheTotals {
   };
 }
 
-// calculateCost mutates its Usage argument. Always use a fresh, normalized copy.
 function pricedUsage(usage: Usage, input: number, read: number, write: number): Usage {
   return {
     ...usage,

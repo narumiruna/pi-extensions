@@ -72,7 +72,6 @@ function normalizeAccountCredential(value: unknown, name: string): StoredCredent
 
 export type ProviderAccountsData = {
   [key: string]: unknown;
-  /** Default for sessions without a saved provider selection; not the current session account. */
   active?: string;
   accounts: Record<string, StoredCredential>;
 };

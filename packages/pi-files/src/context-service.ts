@@ -76,7 +76,6 @@ export async function registerFileContext(
   const settingsPath = dependencies.settingsPath ?? fileContextSettingsPath();
   const loadSettings = dependencies.loadSettings ?? (() => loadFileContextSettings(settingsPath));
   const updateSettings = dependencies.updateSettings ?? updateFileContextSettings;
-  // Shortcut registration precedes session_start; reading preferences creates no resources.
   const initialSettings = await loadSettings();
   const discoverFiles = dependencies.discoverFiles ?? discoverProjectFiles;
   const createGit = dependencies.createGit ?? createGitContext;

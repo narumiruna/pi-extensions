@@ -2,7 +2,6 @@ import { Checkbox, Select, TextField } from "@radix-ui/themes";
 import { useId } from "react";
 import type { Filters } from "./format.js";
 
-/** Session-local, inline filters leave the result list visible at every viewport width. */
 export function SessionFilters({ filters, change }: { filters: Filters; change(filters: Filters): void }) {
   const id = useId();
   return (

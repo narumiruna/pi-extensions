@@ -4,19 +4,13 @@ import { sanitizeTerminalText } from "./terminal-text.js";
 export type HorizontalRuleLabelAlignment = "left" | "center" | "right";
 
 export interface HorizontalRuleOptions {
-  /** Optional text rendered within the rule. */
   label?: string;
-  /** Label position within the rule. */
   labelAlignment?: HorizontalRuleLabelAlignment;
-  /** Blank cells on both sides of the rule. */
   paddingX?: number;
-  /** Render-time styling callback for rule segments. */
   ruleStyle?: (text: string) => string;
-  /** Render-time styling callback for the label. */
   labelStyle?: (text: string) => string;
 }
 
-/** Width-safe horizontal divider with optional inset and label. */
 export class HorizontalRule implements Component {
   private readonly options: HorizontalRuleOptions;
 

@@ -46,7 +46,6 @@ export async function promptTextInput(
   },
   signal?: AbortSignal,
 ) {
-  // Pi ignores placeholders. Keep defaults/examples visible; only an explicit blank accepts a default.
   const hint =
     options.defaultValue !== undefined
       ? `Default: ${safeTerminalText(options.defaultValue)} (leave blank to keep)`

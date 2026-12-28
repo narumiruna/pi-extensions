@@ -48,7 +48,6 @@ export interface UsageReport {
 }
 
 export interface ResolvedUsageAuth {
-  /** Native registration metadata stays local; only companion headers reach ChatGPT. */
   openaiClientId?: string;
   openaiCompanion?: { headers: Record<string, string> };
   openaiUseCodexUsage?: boolean;
@@ -100,7 +99,6 @@ export interface UsageProviderAdapter {
   displayName: string;
   semantics: UsageSemantics;
   publishesStatusline?: boolean;
-  /** Invalidate the matching ready report when the latest query fails; default preserves it. */
   invalidateCacheOnFailure?: boolean;
   targets?: UsageTargetResolver;
   query(

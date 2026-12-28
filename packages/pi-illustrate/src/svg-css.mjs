@@ -48,7 +48,6 @@ function inspectValue(ast) {
   css.walk(ast, (node) => {
     if (node.type === "Url") localReference(node.value);
     else if (node.type === "Raw") {
-      // css-tree stores var() fallback tokens as Raw. Reparse them, including nested fallbacks.
       inspectValue(parse(node.value, "value"));
     } else if (node.type === "Function") {
       const name = css.ident.decode(node.name).toLowerCase();
@@ -114,7 +113,6 @@ function compileSelector(selector) {
     } else throw new Error("Unsupported SVG CSS selector.");
   }
   if (!groups.at(-1)?.length) throw new Error("Invalid SVG selector.");
-  // Base-100 weights are exact only while every column stays below 100.
   if (Object.values(weights).some((count) => count >= 100)) throw new Error("SVG selector specificity limit exceeded.");
   /** @param {Element} element @param {number} index @returns {boolean} */
   function matches(element, index) {
@@ -352,7 +350,6 @@ export function bakeCss(elements, rules, defaults, ids) {
     const local = new Map();
     for (const [property, declaration] of selected)
       if (property.startsWith("--")) local.set(property, declaration.value);
-    // CSS cycles include dependencies inside unused fallbacks. Reject this unsupported case explicitly.
     const dependencies = new Map([...local].map(([name, value]) => [name, variableNames(value)]));
     const path = new Set();
     const checked = new Set();
@@ -424,7 +421,6 @@ export function bakeCss(elements, rules, defaults, ids) {
             throw new Error(`Unsupported SVG CSS ${item.property}.`);
           continue;
         }
-        // SVG presentation attributes also permit unitless user-space lengths.
         const checkedValue =
           ["font-size", "rx", "ry", "letter-spacing", "word-spacing", "baseline-shift"].includes(item.property) &&
           /^[-+]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(item.value)

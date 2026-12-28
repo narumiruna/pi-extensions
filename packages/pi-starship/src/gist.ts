@@ -7,7 +7,6 @@ const REQUEST_TIMEOUT_MS = 30_000;
 
 export type GhApi = (args: string[], input: string | undefined, signal: AbortSignal) => Promise<string>;
 
-/** Gists are intentionally limited to github.com; never forward auth to a pasted host. */
 export function gistId(value: string): string {
   const text = value.trim();
   if (/^[a-f\d]{5,64}$/iu.test(text)) return text;
@@ -79,7 +78,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-/** Bound output and lifetime, keep request bodies on stdin, and never expose gh stderr. */
 export const executeGhApi: GhApi = (args, input, signal) => {
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {

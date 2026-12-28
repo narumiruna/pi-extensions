@@ -69,7 +69,6 @@ const LEVEL_DESCRIPTIONS: Record<ThinkingLevel, string> = {
   max: "Maximum reasoning",
 };
 
-/** Open a searchable TUI model selector with current and default state. */
 export async function runModelSelector<
   const Item extends ModelSelectorItem,
   Context extends MenuContext = ExtensionCommandContext,
@@ -122,7 +121,6 @@ export async function runModelSelector<
   return result.value;
 }
 
-/** Open a searchable TUI thinking selector with current and default state. */
 export async function runThinkingSelector<Context extends MenuContext = ExtensionCommandContext>(
   ctx: Context,
   options: RunThinkingSelectorOptions<Context>,

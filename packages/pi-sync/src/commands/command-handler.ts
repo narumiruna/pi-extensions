@@ -152,9 +152,7 @@ async function clearAttentionAfterCompletedOperation(
     const setupName = options.setup ?? (await loadConfig()).setupName;
     if (signal.aborted || attention.current() !== current) return;
     if (current.decision.setupName === setupName) attention.clear(ctx);
-  } catch {
-    // Attention reconciliation below owns malformed or concurrently changed settings.
-  }
+  } catch {}
 }
 
 async function reconcileSelectionAttention(

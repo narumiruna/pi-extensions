@@ -48,3 +48,14 @@ and preview synchronously inside the mutation.
 
 See the [runtime contract and test evidence](../../packages/pi-starship/docs/configuration-chat-runtime.md)
 and [draft isolation tests](../../packages/pi-starship/test/settings-draft.test.ts).
+
+Cleanup ownership changes when the child factory returns. Native layout
+can schedule a render before startup, so the factory must stop a child
+it fails to return. If Pi rejects the overlay before handing back a
+handle, release the host listeners even if Pi skips disposal. External
+disposal can also resolve the overlay before terminal restoration ends.
+The command must await cleanup and report its failures in either case.
+
+An `agent_end` listener can enqueue messages after the agent's last poll.
+After the prompt settles, continue queued work only while the chat is
+live and the run has neither failed nor been cancelled.

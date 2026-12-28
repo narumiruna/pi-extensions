@@ -2,13 +2,10 @@ import type { Dir, Dirent } from "node:fs";
 import fs from "node:fs/promises";
 import { resolve } from "node:path";
 
-/** Internal discovery limits, not settings; exceeding any limit fails the whole scan. */
 export const MAX_SCOPE_FILES = 5_000;
 export const MAX_SCOPE_ENTRIES = 20_000;
-/** cwd is depth zero; directories through depth 64 are scanned. */
 export const MAX_SCOPE_DEPTH = 64;
 
-/** Exact directory names skipped at every depth; .gitignore is not read. */
 export const SCOPE_EXCLUDED_DIRECTORIES: readonly string[] = Object.freeze([
   ".git",
   ".hg",
@@ -40,11 +37,6 @@ async function closeDirectory(handle: Dir, path: string, signal?: AbortSignal): 
   signal?.throwIfAborted();
 }
 
-/**
- * Scan breadth-first and return sorted absolute lexical paths beneath cwd. Skip symlink entries and
- * nonregular files. Hidden entries still count toward the work cap. No writes,
- * .gitignore processing, or partial results. A symlink used as cwd is permitted.
- */
 export async function discoverScopeFiles(
   cwd: string,
   showHiddenFiles: boolean,
@@ -66,7 +58,6 @@ export async function discoverScopeFiles(
       signal?.throwIfAborted();
       throw scanError("open directory", directory, error);
     }
-    // Own the handle before checking cancellation, including an abort during open.
     try {
       signal?.throwIfAborted();
       while (true) {
@@ -105,8 +96,6 @@ export async function discoverScopeFiles(
         }
       }
     } finally {
-      // Always drain close, even on cancellation or read failure. Do not race I/O
-      // against an abort event and leave directory handles owned by a stale flow.
       await closeDirectory(handle, directory, signal);
     }
   }

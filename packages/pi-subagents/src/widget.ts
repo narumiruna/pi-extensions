@@ -54,7 +54,6 @@ export interface SubagentWidgetController {
 function createCollection(): EditorStatusCollection<ActiveJobDisplay> {
   return createEditorStatusCollection({
     maxItems: MAX_ACTIVE_JOB_LIMIT,
-    // 50 KiB task + 64 tool names (128 UTF-16 units each) + 16 KiB model selection, plus metadata.
     maxContentSize: 128 * 1024,
     measure: (job) =>
       Buffer.byteLength(

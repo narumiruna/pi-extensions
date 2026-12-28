@@ -40,7 +40,6 @@ type FocusInspectableTui = TUI & {
 
 export interface BtwFullscreenOptions {
   signal?: AbortSignal;
-  /** The first split root is mounted and focused; its command can release Pi's input loop. */
   onSplitReady?(): void;
   canRestoreParent?(): boolean;
   keybindings?: BtwKeybindingOverrides;
@@ -260,7 +259,6 @@ class BtwFullscreenHost<T> implements Component {
         previousWarnings = warnings;
       };
       const pasteGuard = new BtwPasteGuard();
-      // Waiting for the custom promise would leave follow-up keys bound to the side TUI.
       const addHardCancelListener =
         this.fullscreen.addInputListenerBeforeAll?.bind(this.fullscreen) ??
         this.fullscreen.addInputListenerBeforeViewport?.bind(this.fullscreen) ??
@@ -273,10 +271,6 @@ class BtwFullscreenHost<T> implements Component {
         try {
           this.hardCancelActiveCustom?.();
         } finally {
-          // ProcessTerminal.stop() destroys its active input buffer. Keep cancellation
-          // synchronous, then drain input before the physical Windows terminal handoff.
-          // Pi has no public input injection, so do not replay bytes already coalesced
-          // behind the hard-cancel key.
           this.queueParentRestore();
         }
         return { consume: true };
@@ -314,8 +308,6 @@ class BtwFullscreenHost<T> implements Component {
     let removeAbort: (() => void) | undefined;
     let cancellation: ReturnType<typeof setImmediate> | undefined;
     const cancelled = new Promise<never>((_resolve, reject) => {
-      // Let synchronous root cancellation and its promise continuations settle
-      // normally; abandon only a continuation that ignores the owned signal.
       const onAbort = () => {
         cancellation ??= setImmediate(() => reject(new FullscreenUiDisposedError()));
       };
@@ -324,7 +316,6 @@ class BtwFullscreenHost<T> implements Component {
       if (signal.aborted) onAbort();
     });
     try {
-      // Observe late failures even when cancellation settles the owning UI first.
       if (signal.aborted) throw new FullscreenUiDisposedError();
       return await Promise.race([this.run(this.createContext()), cancelled]);
     } finally {
@@ -740,8 +731,6 @@ function getFocusedComponent(tui: TUI): Component | null {
   return (tui as FocusInspectableTui).getFocusedComponent?.() ?? null;
 }
 
-// Pi does not expose the mounted fullscreen layout root. Reusing this runtime
-// field lets Pi's own layout engine constrain its transcript and dock to the pane.
 function getParentFullscreenLayout(tui: TUI): Component | undefined {
   if (tui.mode !== "fullscreen") return undefined;
   const layoutRoot = Reflect.get(tui, "layoutRoot") as unknown;
@@ -751,8 +740,6 @@ function getParentFullscreenLayout(tui: TUI): Component | undefined {
   return layoutRoot;
 }
 
-// Use the viewport chosen by Pi's actual layout pass. A children walk cannot
-// reproduce native visibility, zero-width allocation, or nested scroll ordering.
 function getParentFullscreenScrollView(tui: TUI): ScrollView | undefined {
   if (tui.mode !== "fullscreen") return undefined;
   const layout = Reflect.get(tui, "currentLayout") as { primaryScrollView?: unknown } | undefined;

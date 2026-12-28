@@ -546,8 +546,6 @@ export class QuestionnaireComponent<QuestionId extends string> implements Compon
   }
 
   private beginEditor(kind: "answer" | "note", value: string | undefined): void {
-    // A fresh custom instance also isolates callbacks that read this.onSubmit only when they settle.
-    // Rebinding a callback on a reused editor cannot identify those earlier submissions.
     if (this.editorGeneration > 0) {
       const next = this.createEditor();
       this.retiredEditors.add(this.editor);
@@ -653,8 +651,6 @@ export class QuestionnaireComponent<QuestionId extends string> implements Compon
 }
 
 function editorKeyIdentity(data: string): string | undefined {
-  // Pi's parser normalizes named keys across CSI-u, legacy, arrows and functional keys.
-  // Modifier state may change before release. Preserve unnamed CSI keys by codepoint/suffix.
   const withoutModifiers = data.replace(/;\d+(?::[123])?([u~ABCDHF])$/u, ";1$1");
   const named = parseKey(data) ?? parseKey(withoutModifiers);
   if (named !== undefined) return named.replace(/^(?:(?:shift|ctrl|alt|super)\+)+/u, "");

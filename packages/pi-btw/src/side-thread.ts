@@ -28,7 +28,6 @@ export interface CompleteSimpleFunction {
     context: Context,
     options?: ModelsSimpleStreamOptions,
   ): Promise<AssistantMessage>;
-  /** True when the callback applies Models-only header transforms after request-time authentication. */
   appliesRequestHeaderTransforms?: boolean;
 }
 
@@ -52,10 +51,6 @@ export interface SideThread {
   source?: MainContextAnchor;
   updates: MainContextUpdate[];
   initialContextMessage?: UserMessage;
-  /**
-   * Provider routing ID (`options.sessionId`) shared by this thread's turns.
-   * Kept separate from the main Pi session so side requests never share its cache or affinity lane.
-   */
   routingSessionId: string;
 }
 
@@ -261,13 +256,6 @@ function createUserMessage(text: string): UserMessage {
   };
 }
 
-// Minimal session-header mirror of Pi core provider attribution.
-// Core does not export this helper and extensions have no SettingsManager, so only session
-// headers are mirrored here. Default attribution headers are intentionally out of scope.
-// Request-time auth can replace a custom provider's base URL after these options are built,
-// so only canonical provider IDs are safe attribution signals. Keep merge semantics
-// bug-compatible with core: case-sensitive Object.assign, explicit request headers win on
-// exact-case match.
 function getOpencodeSessionHeaders(
   model: Pick<Model<Api>, "provider">,
   sessionId?: string,
@@ -288,9 +276,7 @@ interface BuildSideThreadStreamOptions {
   thinkingLevel: BtwThinkingLevel;
   signal?: AbortSignal;
   model?: Pick<Model<Api>, "provider">;
-  /** Main Pi session ID, used only for OpenCode attribution headers. */
   sessionId?: string;
-  /** Side-request routing ID sent as `options.sessionId`; never the main session ID. */
   routingSessionId: string;
 }
 
@@ -305,8 +291,6 @@ function buildStreamOptions(
     headers: applyRequestHeaderTransforms ? auth?.headers : mergeSessionHeaders(auth?.headers, sessionHeaders),
     env: auth?.env,
     signal,
-    // Pi documents sessionId as optional, but providers use it for request routing and
-    // some provider overrides require it. Pi core also mints a fresh ID for one-off requests.
     sessionId: routingSessionId,
   };
   if (applyRequestHeaderTransforms && sessionHeaders) {

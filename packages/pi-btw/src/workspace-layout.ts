@@ -398,8 +398,6 @@ export class BtwSplitPane implements BtwFullscreenLayoutComponent {
   }
 }
 
-// HStack has no percentage basis, so refresh exact ratio-based widths from its
-// viewport callback before each layout pass and let the side pane fill narrow views.
 class ResponsivePaneRow extends HStack {
   constructor(
     left: Component,
@@ -557,9 +555,6 @@ class PaneViewportRouter {
   }
 }
 
-// Pi exposes primary as a constructor-time ScrollView option but has no public
-// active-pane viewport router. Preserve and restore this runtime field so Pi's
-// native search, prompt navigation, and scrolling keep their standard behavior.
 function setScrollViewPrimary(scrollView: ScrollView, primary: boolean): void {
   if (!Reflect.set(scrollView, "primary", primary)) throw new Error("Pi BTW could not restore viewport ownership.");
 }

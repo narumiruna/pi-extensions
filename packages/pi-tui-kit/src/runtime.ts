@@ -597,7 +597,5 @@ function closedMenuResult(reason: MenuCloseReason | undefined): RunMenuResult {
 }
 
 function uiFor(ctx: MenuContext): ExtensionCommandContext["ui"] {
-  // Pi core packages are peers and can be typechecked at multiple compatible versions in one tree.
-  // The runtime uses only this stable UI surface and never adds command-only context capabilities.
   return ctx.ui as ExtensionCommandContext["ui"];
 }

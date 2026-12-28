@@ -637,7 +637,6 @@ export async function showSyncSettings(
     try {
       const active = await loadSettingsConfig();
       if (editorSignal.aborted || !isCurrent() || active.setupName !== setupName) return { kind: "close" as const };
-      // Stay reloads authoritative rows without pushing a duplicate screen or clearing search.
       return { kind: "stay" as const };
     } catch {
       return { kind: "close" as const };

@@ -5,7 +5,6 @@ import { fileURLToPath } from "node:url";
 import { VERSION } from "@earendil-works/pi-coding-agent";
 
 export interface ScopeTarget {
-  /** Normalized absolute lexical path; do not apply tool input normalization again. */
   path: string;
   canonical: string;
 }
@@ -42,7 +41,6 @@ export function resolveWritePath(raw: string, cwd: string, version = VERSION): s
   return isAbsolute(normalized) ? resolve(normalized) : resolve(base, normalized);
 }
 
-// Await OS work to completion before reporting cancellation; do not leave detached I/O.
 async function checked<T>(signal: AbortSignal | undefined, operation: () => Promise<T>): Promise<T> {
   signal?.throwIfAborted();
   try {
@@ -62,11 +60,6 @@ async function inspect(path: string, signal?: AbortSignal) {
   }
 }
 
-/**
- * Resolve existing files, or a missing suffix below the nearest existing directory.
- * Symlinks may resolve to regular files/directories, but dangling links and hard-linked
- * files are rejected. Only ENOENT means missing; permission and other errors propagate.
- */
 export async function resolveScopeTarget(
   raw: string,
   cwd: string,
@@ -96,8 +89,6 @@ async function resolveLexicalTarget(
     signal?.throwIfAborted();
   }
 
-  // realpath must succeed even for symlinks: an ENOENT here is a dangling link,
-  // not a missing target which write is permitted to create.
   const realAncestor = await checked(signal, () => fs.realpath(ancestor));
   const stats = await checked(signal, () => fs.stat(realAncestor));
   const exists = suffix.length === 0;
@@ -116,7 +107,6 @@ async function resolveLexicalTarget(
   return { path, canonical: resolve(realAncestor, ...suffix), exists };
 }
 
-/** Exact canonical matching, with fresh checks of both the reservation and mutation. */
 export async function assertScopeTarget(
   raw: string,
   cwd: string,
@@ -138,6 +128,4 @@ export async function assertScopeTarget(
   if (rechecked.canonical !== selected.canonical) {
     throw new Error("Scope mutation target changed during validation. Try again.");
   }
-  // This is a trusted-extension guard, not race-free OS containment. Pi performs
-  // the mutation later; another process can still change filesystem entries.
 }

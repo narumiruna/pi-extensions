@@ -108,7 +108,6 @@ export default function notify(pi: ExtensionAPI): void {
       const isCurrent = () => owners.get(ctx.sessionManager) === owner && !owner.controller.signal.aborted;
       const { showNotifyMenu } = await import("./menu.js");
       if (!isCurrent()) return;
-      // Dynamic import can race a second invocation of this command.
       if (owner.menu) {
         ctx.ui.notify("Notify menu is already open.", "info");
         return;

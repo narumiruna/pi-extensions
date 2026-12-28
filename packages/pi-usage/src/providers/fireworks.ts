@@ -203,7 +203,6 @@ function moneyAmount(value: unknown, description: string): RatedMoney {
   if (!currency || !CURRENCY_PATTERN.test(currency)) {
     throw new Error(`Fireworks billing ${description} currency was not an ISO 4217 code.`);
   }
-  // proto3 JSON omits zero-valued money fields, so absent components default to zero.
   const units =
     money.units === undefined ? 0n : integerComponent(money.units, description, "whole units", MAX_UNITS_CHARS);
   if (units < INT64_MIN || units > INT64_MAX) {

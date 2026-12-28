@@ -35,9 +35,7 @@ export interface RunDocumentReviewOptions<Context extends MenuContext = Extensio
   viewportSize?: number | "adaptive";
   presentation?: "floating";
   focusShortcut?: KeyId;
-  /** Enable literal search over displayed document text in TUI mode. */
   enableSearch?: boolean;
-  /** Copy the original content in place in TUI mode only. */
   copy?: DocumentCopyAction;
   confirmation?: DocumentReviewConfirmation;
   hint?: MenuCloseReason;
@@ -54,7 +52,6 @@ export type RunDocumentReviewResult =
   | { kind: "unsupported"; mode: ExtensionMode }
   | { kind: "error"; error: unknown };
 
-/** Review one document without exposing Kit's internal screen factories. */
 export async function runDocumentReview<Context extends MenuContext = ExtensionCommandContext>(
   ctx: Context,
   options: RunDocumentReviewOptions<Context>,

@@ -297,9 +297,6 @@ export function formatToolActivity(runtime: RuntimeState): string | undefined {
 export function prLinkFromStatuses(statuses: ReadonlyMap<string, string>): string | undefined {
   const value = statuses.get(GITHUB_PR_KEY);
   if (!value) return undefined;
-  // Extract the OSC 8 hyperlink span (the clickable "#123"); skip non-PR states
-  // like "PR gh missing" that carry no link. github-pr emits exactly one link, so the
-  // first OSC 8 span is the PR number.
   const open = value.indexOf("\x1b]8;;");
   if (open === -1) return undefined;
   const closeMarker = "\x1b]8;;\x07";

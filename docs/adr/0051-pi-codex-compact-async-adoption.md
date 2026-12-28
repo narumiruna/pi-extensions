@@ -44,3 +44,19 @@ replay. Older readers without v4 support cannot resume these checkpoints.
 See the [request flow](../../packages/pi-codex-compact/docs/architecture.md#background-preparation),
 [cut-point tests](../../packages/pi-codex-compact/test/async-projection.test.ts)
 and [Goal veto tests](../../test/codex-compact-goal.test.ts).
+
+### Verify the snapshot against Pi's projection
+
+Capture persisted JSON values before awaiting the provider. Pi returns a
+new branch array, but its entries can still change. Prototypes and schema
+symbols are not session data. Compare the finalized context as well as the
+branch prefix: a `context_edit` can omit or replace an earlier message
+without adding a message of its own.
+
+For v3 replay, reconstruct the retained range at the checkpoint's parent.
+Pi suppresses older compactions and folds earlier system messages into
+the new system checkpoint. Older releases fingerprinted raw entries,
+including omitted messages and nested summaries. Accept that format only
+if the entire retained raw snapshot matches. In either format, compare
+the projected prefix with the current messages so later edits cannot
+silently become part of the snapshot.

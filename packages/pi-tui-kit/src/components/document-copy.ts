@@ -76,7 +76,6 @@ export function createDocumentCopy(options: DocumentCopyOptions) {
     const enhanced = usesDisambiguatedKeyProtocol(options.tui);
     return options.keybindings.getKeys("app.message.copy").flatMap((key) => {
       const canonical = canonicalKeyId(key);
-      // The owning screen filters getKeys() for its viewport-capture policy.
       return canonical && !claimed.some((other) => keysOverlap(canonical, other, enhanced)) ? [canonical] : [];
     });
   };
@@ -95,9 +94,6 @@ export function createDocumentCopy(options: DocumentCopyOptions) {
     },
     handleInput(data: string) {
       sync();
-      // Pi's terminal delivers complete, rewrapped bracketed pastes. Retain a
-      // simple gate for hosts that split at the full markers, without buffering
-      // source text or interpreting pasted keys as actions.
       const wasPasting = pasting;
       if (data.includes("\u001b[200~")) pasting = true;
       const paste = wasPasting || pasting;
@@ -122,8 +118,6 @@ export function createDocumentCopy(options: DocumentCopyOptions) {
             signal,
           });
         } catch {
-          // Callback errors can contain the complete source. Never expose them
-          // through notifications, result unions, or an owner error reporter.
           failed = true;
         }
         sync();

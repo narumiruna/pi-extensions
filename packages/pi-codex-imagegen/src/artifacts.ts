@@ -312,7 +312,6 @@ export function decodeImage(base64: string): DecodedImage {
   if (typeof base64 !== "string" || !base64.length || base64.length > MAX_BASE64_LENGTH) {
     throw new Error("Image data is empty or exceeds the 32 MiB limit.");
   }
-  // Buffer.from() alone accepts invalid characters, missing padding, and aliases.
   if (base64.length % 4 || /[^A-Za-z0-9+/=]/.test(base64)) throw new Error("Malformed base64 image data.");
   const padding = base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0;
   const size = (base64.length / 4) * 3 - padding;
@@ -414,12 +413,9 @@ async function checkWritable(destination: string, options: OutputOptions): Promi
     } catch (error) {
       if (!hasCode(error, "ENOENT")) throw error;
       checkCurrent(options);
-      // A symlink target ending in a separator requires an existing directory;
-      // it cannot become a new file even when its containing directory is writable.
       if (target.endsWith("/") || (sep === "\\" && target.endsWith("\\"))) {
         throw Object.assign(new Error("Image destination is a directory."), { code: "EISDIR", path: target });
       }
-      // X_OK is ignored by Node on Windows. This check does not reserve the path.
       await fs.access(dirname(target), constants.W_OK | constants.X_OK);
       checkCurrent(options);
       return;
@@ -431,14 +427,11 @@ async function checkWritable(destination: string, options: OutputOptions): Promi
     }
     const link = await fs.readlink(target);
     checkCurrent(options);
-    // Do not lexically resolve link targets: a preceding directory symlink can
-    // change the meaning of `..`. Let the filesystem resolve those components.
     target = isAbsolute(link) ? link : `${dirname(target)}${sep}${link}`;
   }
   throw Object.assign(new Error("Too many symbolic links."), { code: "ELOOP", path: destination });
 }
 
-/** Best-effort checks before HTTP; create parents, but never open or truncate the target. */
 export async function preflightOutput(options: OutputOptions): Promise<void> {
   await atOutput(options, (destination) => checkWritable(destination, options));
   checkCurrent(options);
@@ -458,8 +451,6 @@ export async function publishImage(image: DecodedImage, options: OutputOptions):
   )
     invalidImage();
   const path = await atOutput(options, async (destination) => {
-    // Native WRITE can leave truncated/partial output on failure or cancellation.
-    // Never unlink, roll back, or rename over the target or its symlinks.
     await fs.writeFile(destination, image.bytes, { signal: options.signal });
     checkCurrent(options);
   });

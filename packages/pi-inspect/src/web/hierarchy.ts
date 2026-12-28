@@ -56,7 +56,6 @@ export function ancestors<T extends ParentNode>(tree: Hierarchy<T>, id: string):
 }
 export function withAncestors<T extends ParentNode>(tree: Hierarchy<T>, matches: Set<string>): Set<string> {
   const keep = new Set(matches);
-  // Each parent edge is visited once even for very long linear histories.
   for (const id of matches) {
     let current = tree.nodes.get(id)?.parentId;
     const seen = new Set([id]);

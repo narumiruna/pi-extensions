@@ -458,9 +458,7 @@ export class ChatSession {
     const event = this.currentPresence ?? this.newPresence("online");
     try {
       peer.send(createGossipMessage(event));
-    } catch {
-      // The transport will publish disconnect state.
-    }
+    } catch {}
   }
 
   private newPresence(status: "online" | "leaving"): PresenceEvent {

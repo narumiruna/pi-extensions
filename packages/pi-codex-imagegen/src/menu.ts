@@ -12,12 +12,9 @@ export interface ImagegenMenuOwner {
   isCurrent(): boolean;
   getSettings(): ImagegenSettings;
   settingsPath: string;
-  /** Non-secret local metadata only; must not resolve or refresh credentials. */
   getAuthStatus(): string;
   isBusy(): boolean;
-  /** Resolves after persistence and runtime application; rejects after rollback. */
   saveSettings(patch: Partial<ImagegenSettings>): Promise<void>;
-  /** Must honor the signal, including disposal, and publish only while current. */
   generate(prompt: string, path: string, signal: AbortSignal): Promise<void>;
 }
 
@@ -108,7 +105,6 @@ export async function showImagegenMenu(ctx: ExtensionCommandContext, owner: Imag
         if (signal.aborted || !current()) return;
         await owner.generate(prompt.prompt, destination.path, signal);
       },
-      // Never display raw provider errors or prompts through the generic error reporter.
       onError: () => {
         if (current())
           ctx.ui.notify("Image generation failed. See the extension guidance before trying again.", "error");

@@ -12,10 +12,8 @@ import {
 
 export interface RenderProgressWidgetOptions {
   settings?: Readonly<ProgressSettings>;
-  /** Named TUI dividers own the header; standalone output keeps it by default. */
   showHeader?: boolean;
   terminalRows?: number;
-  /** Total rows, including the divider; named summary-only output can use one row. */
   maxRows?: number;
   viewMode?: "default" | "expanded" | "compact" | "hidden";
   items?: readonly { value: ProgressStep; mode: "expanded" | "compact" }[];
@@ -93,8 +91,6 @@ export function renderProgressWidget(
   if (showHeader && omittedBlocked && lines.length > 1)
     lines[1] = theme.fg(blockedStyle.color, progressSummary(steps, removed, blockedStyle.icon));
   if (maxRows !== undefined && lines.length > maxRows) {
-    // Under a cap, keep attention work ahead of pending/completed detail and
-    // reserve a truthful aggregate instead of silently slicing off blocked work.
     if (maxRows <= (showHeader ? 2 : 1))
       return renderCompactProgress(steps, steps.length, theme, renderWidth, blockedStyle, showHeader);
     const priority = [...rendered].sort((a, b) => stepPriority(a.step) - stepPriority(b.step));

@@ -23,7 +23,6 @@ export function createMenuSelectList(
   theme: MenuScreenComponentOptions<string, string>["theme"],
   currentItemId?: string,
 ) {
-  // Native SelectList falls back to the raw value for an empty label; IDs are payloads, not display text.
   const displayItems = items.map((item) => ({ ...item, label: item.label || "(unnamed)" }));
   const widestPrimary = Math.max(1, ...displayItems.map((item) => visibleWidth(item.label))) + 2;
   return new SelectList(
@@ -51,7 +50,6 @@ export function createMenuSelectList(
   );
 }
 
-/** Inspect the rendered selected row instead of predicting native inline-column branches. */
 export function selectedLabelFallback(label: string | undefined, row: string | undefined): string[] {
   return label && !stripTerminalSequences(row ?? "").includes(label) ? [label] : [];
 }
@@ -317,8 +315,6 @@ export function fitCompactHintSegments(segments: readonly string[], width: numbe
 }
 
 export function restoreSearchInput(input: Input, query: string) {
-  // Restore content, not keystrokes: printable bindings must not consume saved text.
-  // Sanitize before adding paste markers so untrusted text cannot terminate the paste.
   handleSearchInput(input, `\u001b[200~${replaceTerminalControls(query)}\u001b[201~`);
 }
 

@@ -47,7 +47,6 @@ import type { BtwFullscreenLayoutComponent } from "./workspace-layout.js";
 
 const MAX_STEERING_DISPLAY_LINES = 3;
 const OSC133_MARKERS = ["\u001b]133;A\u0007", "\u001b]133;B\u0007", "\u001b]133;C\u0007"];
-// Pi renders a spacer above the custom component and a two-line built-in footer below it.
 const RESERVED_APP_LINES = 3;
 
 class BtwComposer extends Editor {
@@ -67,10 +66,7 @@ class BtwComposer extends Editor {
   }
   override render(width: number): string[] {
     if (width <= 0) return [];
-    // Core word wrapping cannot fit a two-cell grapheme into layoutWidth=1.
-    // Measure at least two text cells, then clip only the display boundary.
     return super.render(Math.max(3, width)).map((line) => {
-      // A wide grapheme cannot fit a one-cell dock. Keep its cursor cell usable.
       if (width <= 2 && line.includes(CURSOR_MARKER))
         return CURSOR_MARKER + renderFakeCursor(" ") + " ".repeat(width - 1);
       return truncateToWidth(line, width, "");
@@ -193,7 +189,6 @@ function compactHints(parts: readonly string[]): string {
 
 function releaseScrollbar(scrollView: ScrollView): void {
   scrollView.setScrollbarActive(false);
-  // setScrollbar owns cancellation of its private native hide timer.
   scrollView.setScrollbar("hidden");
 }
 
@@ -870,8 +865,6 @@ function buildTranscriptComponents(
 function renderTranscriptLines(components: readonly Component[], width: number, native = false): string[] {
   return components.flatMap((component) => {
     const lines = component.render(width);
-    // Pi adds these exact prefixes outside Markdown. Never trust payload/transformer
-    // markers, even when they happen to use the same OSC number.
     const trusted = component instanceof UserMessageComponent || component instanceof AssistantMessageComponent;
     return lines.map((line, index) => {
       let prefix = "";

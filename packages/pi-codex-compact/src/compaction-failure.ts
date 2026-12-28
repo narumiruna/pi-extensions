@@ -2,8 +2,6 @@ import { MAX_SSE_BYTES } from "./protocol.js";
 import { abortError, isJsonObject } from "./remote-types.js";
 import { terminalText } from "./terminal.js";
 
-// Codex adapters can discard structured HTTP error fields when formatting a
-// friendly stream error. Observe a bounded failed response before that conversion.
 export async function inspectFailureResponse(
   response: Response,
   signal: AbortSignal,
@@ -56,8 +54,6 @@ export function streamOperationRejection(raw: unknown): Error | undefined {
   return isOAuthOperationRejection(message) ? new Error(message) : undefined;
 }
 
-// OpenAI's SDK can throw on a top-level SSE error before Pi's event callback.
-// Forward bytes unchanged while inspecting complete bounded data frames only.
 export function observeSseRejections(
   response: Response,
   signal: AbortSignal,
@@ -103,8 +99,6 @@ export function observeSseRejections(
 
 export function isOAuthOperationRejection(errorValue: unknown): boolean {
   const message = errorValue instanceof Error ? errorValue.message : String(errorValue);
-  // Pi's adapter exposes a formatted error string, not the SDK's structured error.
-  // Require the exact returned code/type pair; a mention in diagnostic prose is not evidence.
   const start = message.indexOf("{");
   if (start < 0) return false;
   try {
@@ -129,7 +123,6 @@ function redactRequestValues(message: string, requestValues: readonly string[]):
   for (const value of requestValues) {
     if (!value) continue;
     values.add(value);
-    // Header-owned auth can omit apiKey; redact a bare bearer or Basic credential too.
     const credential = /^(?:Bearer|Basic)\s+(.+)$/i.exec(value)?.[1];
     if (credential) values.add(credential);
   }

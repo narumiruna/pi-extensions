@@ -14,8 +14,6 @@ export function scopeFrame(
   focusedRow?: number,
   hints: readonly string[] = [],
 ) {
-  // The owned overlay uses terminal bounds; three spare rows are presentation
-  // space, not a prediction of the native editor dock or another widget's height.
   const rows = Number.isFinite(tui.terminal.rows) ? Math.floor(tui.terminal.rows) : 24;
   const rule = new HorizontalRule({ ruleStyle: (line) => theme.fg("border", line) });
   return renderBoundedFrameLayout({
@@ -36,11 +34,6 @@ export function exactRows(value: string, width: number): string[] {
   return hardWrapTerminalDocument(value, width);
 }
 
-/**
- * Pi does not expose the editor dock's allocated height to custom components.
- * A full-width bottom overlay gives every Scope screen the real terminal bounds
- * without inspecting, hiding, or changing another component's widgets or footer.
- */
 export function scopeOverlayContext(ctx: ExtensionCommandContext): ExtensionCommandContext {
   const ui = ctx.ui;
   const custom: ExtensionUIContext["custom"] = (factory, options) =>
@@ -85,9 +78,6 @@ function boundedOverlay<C extends Component>(component: C, tui: TUI, theme: Them
     const lines = component.render(width);
     const height = Math.max(1, Number.isFinite(tui.terminal.rows) ? Math.floor(tui.terminal.rows) : 24);
     if (lines.length <= height) return lines;
-    // Scope and Kit menu frames already fit. Kit's fixed-height task loader can
-    // overflow tiny terminals: remove only its frame/spacing, then retain the
-    // task label through the public bounded frame without changing cancellation.
     const rule = new HorizontalRule({ ruleStyle: (line) => theme.fg("border", line) }).render(width)[0] ?? "";
     const framed = lines[0] === rule && lines.at(-1) === rule;
     const content = (framed ? lines.slice(1, -1) : lines).filter((line) => stripVTControlCharacters(line).trim());

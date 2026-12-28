@@ -82,7 +82,6 @@ export async function showSubagentSettings(
   const result = await runCustomInteraction<CloseReason>(ctx, {
     signal: options.signal,
     isCurrent: options.isCurrent,
-    // The command owner reports interaction failures and non-TUI settings paths.
     onError: () => {},
     create({ tui, theme, signal, complete }) {
       let queue = Promise.resolve();

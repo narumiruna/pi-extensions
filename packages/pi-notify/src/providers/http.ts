@@ -3,7 +3,6 @@ import type { DeliveryResult } from "../provider.js";
 const TIMEOUT_MS = 10_000;
 const MAX_RESPONSE_BYTES = 65_536;
 
-/** Explicit HTTP(S) endpoints may reach local networks; never accept URL credentials or query auth. */
 export function normalizeHttpUrl(value: unknown): string | undefined {
   if (typeof value !== "string" || value.length > 2048 || /[\s\\?#\p{Cc}]/u.test(value)) return undefined;
   if (!/^https?:\/\/[^/@]+(?:\/|$)/i.test(value)) return undefined;
@@ -28,7 +27,6 @@ export function normalizeHttpUrl(value: unknown): string | undefined {
   }
 }
 
-/** Keep complete Unicode code points within a UTF-8 byte budget. */
 export function truncateUtf8(value: string, maxBytes: number): string {
   let bytes = 0;
   let result = "";
@@ -40,7 +38,6 @@ export function truncateUtf8(value: string, maxBytes: number): string {
   return result;
 }
 
-/** POST once. A response is transport acceptance only; the provider checks its service contract. */
 export async function postJson(
   url: string,
   payload: unknown,
@@ -67,7 +64,6 @@ export async function postJson(
       headers: { "content-type": "application/json", ...headers },
       body: JSON.stringify(payload),
     }).then((response) => {
-      // An injected fetch can ignore abort and settle after this request has ended.
       if (combined.aborted) void response.body?.cancel().catch(() => {});
       return response;
     });
@@ -111,7 +107,6 @@ export async function postJson(
     return { state: "failed", code: timeout.signal.aborted ? "timeout" : "network" };
   } finally {
     if (reader) {
-      // Stream cancellation itself can stall. Do not await an untrusted underlying source.
       void reader.cancel().catch(() => {});
       reader.releaseLock();
     }

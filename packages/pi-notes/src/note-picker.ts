@@ -570,7 +570,6 @@ function sanitizeInsertableSearchInput(
 }
 
 function decodeModifyOtherKeysPrintable(data: string): string | undefined {
-  // Pi exposes the Kitty decoder from its root; mirror Editor's xterm modifyOtherKeys fallback.
   const prefix = "\u001b[27;";
   if (!data.startsWith(prefix)) return undefined;
   const match = data.slice(prefix.length).match(/^(\d+);(\d+)~$/u);
