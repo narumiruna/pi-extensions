@@ -101,6 +101,5 @@ One removal was inline, so comment-only lines fell from 1,009 to 842.
 tracks the Files settings hint workaround. This pass kept the LSP diagnostic
 timing and Notes keyboard fallback comments pending issue coverage.
 
-The [next review](./verification/source-comment-review.md) classified both
-as compatibility handling, not outstanding defects. It removed 678 of the
-remaining 763 comments and lists each retention by file, line and reason.
+A second pass classified both as compatibility handling, not outstanding
+defects. It removed another 678 comments, leaving 85.
