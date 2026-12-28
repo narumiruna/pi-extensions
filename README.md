@@ -235,8 +235,7 @@ does not stage them automatically.
 
 See [test performance and isolation](./docs/test-performance.md) for package timing reports,
 cache behavior, and the reviewed shared-module test boundary.
-The [terminal and provider handoff](./docs/verification/terminal-and-provider-handoff.md) retains
-unverified external checks from completed UI changes.
+
 CI and release use `npm ci` with strict dependency script review. New dependency resolution
 applies a three-day minimum age except for `@narumitw/pi-tui-kit` and packages in the
 `@earendil-works` scope. See [dependency installation policy](./docs/dependency-installation.md)
