@@ -61,11 +61,8 @@ records) needed more context. The review reused the following ADRs without furth
   [0053](../adr/0053-pi-codex-compact-native-handoff.md).
 
 [Issue #2352](https://github.com/narumiruna/pi-extensions/issues/2352)
-covers native settings hints. The review discarded 44 drafts about existing
-compatibility measures and possible future simplifications. One [local draft](../issues/pi-chrome-devtools-windows-screenshot-replace.md)
-remains: on Windows, the screenshot fallback deletes the old file before a
-retry that can also fail. This risk was identified by inspecting the code,
-not by reproducing it on Windows. No GitHub issues were filed.
+covers native settings hints. No new GitHub issues were filed or local
+drafts retained.
 
 The [Fireworks guide](../../packages/pi-usage/docs/providers/fireworks.md)
 explains why a missing money component counts as zero.
