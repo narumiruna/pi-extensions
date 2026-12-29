@@ -148,7 +148,7 @@ test("throwing sendMessage with reentrant cancellation retains the result withou
   });
   assert.equal(send.mock.calls.length, 1);
   const [message, options] = send.mock.calls[0] ?? [];
-  assert.deepEqual((message as { details: unknown }).details, result);
+  assertCompletionPayload(message, result);
   assert.deepEqual(options, { deliverAs: "steer", triggerTurn: true });
   await f.runtime.cancel(jobId);
   assert.deepEqual(await f.runtime.wait(jobId, undefined), result);
@@ -241,13 +241,25 @@ async function fixture() {
   };
 }
 
+function assertCompletionPayload(message: unknown, result: unknown) {
+  const { details, content } = message as {
+    details: { display: { label: string; elapsedMs: number } };
+    content: string;
+  };
+  const { display, ...metadata } = details;
+  assert.equal(display.label, input.task);
+  assert.ok(display.elapsedMs >= 0);
+  assert.deepEqual(metadata, result);
+  assert.equal(content, `Subagent job completion:\n${JSON.stringify(result)}`);
+}
+
 function assertCompletion(mock: ReturnType<typeof createMockPi>, result: unknown) {
   assert.equal(mock.sentMessages.length, 1);
   const sent = mock.sentMessages[0];
   assert.ok(sent);
   const message = sent.message as { customType: string; details: unknown };
   assert.equal(message.customType, COMPLETION_MESSAGE_TYPE);
-  assert.deepEqual(message.details, result);
+  assertCompletionPayload(message, result);
   assert.deepEqual(sent.options, { deliverAs: "steer", triggerTurn: true });
 }
 

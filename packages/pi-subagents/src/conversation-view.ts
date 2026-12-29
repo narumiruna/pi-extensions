@@ -1,6 +1,8 @@
 import { getMarkdownTheme, type KeybindingHints, type Theme, type ThemeColor } from "@earendil-works/pi-coding-agent";
-import { type Component, Markdown, truncateToWidth } from "@earendil-works/pi-tui";
+import { type Component, Markdown, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { hardWrapTerminalDocument, sanitizeTerminalDocument } from "@narumitw/pi-tui-kit/terminal-document";
+import { previewText } from "./display-snapshot.js";
+import { fitLabel, formatDuration } from "./display-text.js";
 import { JOB_STATES, type SubagentJobState } from "./types.js";
 
 export interface ConversationResult {
@@ -33,21 +35,53 @@ export function conversationView(children: Component[]): Component {
   );
 }
 
-function singleLine(text: string): string {
-  return sanitizeTerminalDocument(text).replace(/\s+/gu, " ").trim();
+export function displayExcerpt(
+  theme: Theme,
+  prefix: string,
+  value: unknown,
+  outputPad: number,
+  role: ThemeColor = "toolOutput",
+): Component {
+  const text = typeof value === "string" ? previewText(value) : "";
+  return boundedView((width) => {
+    if (!text) return [];
+    const indent = visibleWidth(prefix);
+    const room = Math.max(1, width - indent);
+    const maxLines = width + 2 * outputPad < 72 ? 2 : 1;
+    const lines = wrapTextWithAnsi(text, room);
+    return lines.slice(0, maxLines).map((line, index) => {
+      const more = index === maxLines - 1 && lines.length > maxLines;
+      const body = more ? `${truncateToWidth(line, room - 1, "")}…` : line;
+      return theme.fg(role, (index === 0 ? prefix : " ".repeat(indent)) + body);
+    });
+  });
+}
+
+export function displayLabel(display: unknown): string {
+  const label = asRecord(display)?.label;
+  return typeof label === "string" ? previewText(label) : "";
 }
 
 export function displayLine(theme: Theme, text: string, role: ThemeColor = "toolOutput"): Component {
-  const safe = singleLine(text);
+  const safe = previewText(text);
   return boundedView((width) => [theme.fg(role, truncateToWidth(safe, width, "…"))]);
 }
 
-export function displayHeading(theme: Theme, title: string, detail = "", role: ThemeColor = "toolTitle"): Component {
-  const safeTitle = singleLine(title);
-  const safeDetail = singleLine(detail);
+export function displayHeading(
+  theme: Theme,
+  title: string,
+  display: unknown,
+  role: ThemeColor = "toolTitle",
+): Component {
+  const safeTitle = previewText(title);
+  const safeDetail = displayLabel(display);
+  const labelIndex = asRecord(display)?.labelIndex;
   return boundedView((width) => [
     truncateToWidth(
-      theme.fg(role, theme.bold(safeTitle)) + (safeDetail ? theme.fg("muted", ` · ${safeDetail}`) : ""),
+      theme.fg(role, theme.bold(safeTitle)) +
+        (safeDetail
+          ? theme.fg("muted", ` · ${fitLabel(safeDetail, width - visibleWidth(safeTitle) - 3, labelIndex)}`)
+          : ""),
       width,
       "…",
     ),
@@ -141,20 +175,56 @@ export function stateRole(state: SubagentJobState): ThemeColor {
   }
 }
 
-export function jobSummary(theme: Theme, payload: JobPayload): Component {
-  const waitStatus = payload.timedOut === true ? " · wait timed out (job not cancelled)" : "";
-  const interrupted = payload.interrupted === true ? " · interrupted by subagent message" : "";
-  const error = typeof payload.error === "string" && payload.error ? ` · ${payload.error}` : "";
-  const limitations = Array.isArray(payload.limitations) ? payload.limitations.length : 0;
-  return displayLine(
-    theme,
-    `${payload.jobId} · ${stateLabel(payload.state)}${waitStatus}${interrupted}${error}${limitations ? ` · ${limitations} limitation${limitations === 1 ? "" : "s"}` : ""}`,
-    payload.state === "failed" || payload.state === "timed_out"
-      ? "error"
-      : payload.timedOut === true || payload.interrupted === true
-        ? "warning"
-        : stateRole(payload.state),
-  );
+function duration(value: unknown): string | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? formatDuration(value) : undefined;
+}
+
+function errorPreview(theme: Theme, job: JobPayload, outputPad: number): Component {
+  const redundant = job.state === "timed_out" && job.error === "Subagent execution timed out.";
+  return displayExcerpt(theme, "! ", redundant ? undefined : job.error, outputPad, "error");
+}
+
+export function jobReceipt(theme: Theme, job: JobPayload, outputPad: number, waitDuration?: number): Component {
+  const display = asRecord(job.display);
+  const waited = duration(display?.waitedMs) ?? duration(waitDuration);
+  const elapsed = duration(display?.elapsedMs);
+  const active = job.state === "queued" || job.state === "running";
+  const endedEarly = job.timedOut || job.interrupted;
+  const showClocks = endedEarly || job.state === "timed_out";
+  const state = job.state === "timed_out" ? "Job timed out · stopped" : stateLabel(job.state);
+  const parts = [active && endedEarly ? `Still ${state}` : state];
+  if (job.timedOut) parts.push("wait timed out");
+  if (job.interrupted) parts.push("message arrived");
+  if (!showClocks && waited) parts.push(`waited ${waited}`);
+  if (Array.isArray(job.limitations) && job.limitations.length) {
+    parts.push(`${job.limitations.length} limitation${job.limitations.length === 1 ? "" : "s"}`);
+  }
+  const children = [
+    displayExcerpt(theme, "", parts.join(" · "), outputPad, active && endedEarly ? "warning" : stateRole(job.state)),
+  ];
+  if (showClocks) {
+    const clocks = [waited && `Waited ${waited}`, elapsed && `job age ${elapsed}`].filter(Boolean);
+    if (clocks.length) children.push(displayLine(theme, clocks.join(" · "), "muted"));
+  }
+  children.push(errorPreview(theme, job, outputPad));
+  return conversationView(children);
+}
+
+export function completionSummary(theme: Theme, job: JobPayload, outputPad: number): Component {
+  const elapsed = duration(asRecord(job.display)?.elapsedMs);
+  const children = [
+    displayLine(theme, [stateLabel(job.state), elapsed].filter(Boolean).join(" · "), stateRole(job.state)),
+    errorPreview(theme, job, outputPad),
+  ];
+  if (Array.isArray(job.limitations) && job.limitations.length) {
+    const [first, ...more] = job.limitations;
+    const reason = first === "Child output was truncated to runtime limits." ? "Output truncated" : first;
+    children.push(
+      displayExcerpt(theme, "! ", `${more.length ? `(+${more.length} more) ` : ""}${reason}`, outputPad, "warning"),
+    );
+  }
+  if (displayLabel(job.display) && elapsed) children.push(displayExcerpt(theme, "› ", job.result, outputPad));
+  return conversationView(children);
 }
 
 export function jobBody(theme: Theme, payload: JobPayload): Component {

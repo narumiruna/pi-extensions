@@ -77,6 +77,7 @@ test("registers five fixed main-agent tools with stable schemas and explicit lim
     ["subagent_spawn", "subagent_inspect", "subagent_cancel", "subagent_wait", "subagent_send"],
   );
   assert.deepEqual(Object.keys(tools[0]?.parameters.properties ?? {}), [
+    "label",
     "task",
     "provider",
     "model",
@@ -88,6 +89,10 @@ test("registers five fixed main-agent tools with stable schemas and explicit lim
     "timeout",
   ]);
   assert.equal(Check(tools[0]?.parameters, { task: "No new arguments" }), true);
+  assert.equal(tools[0]?.parameters.properties?.label?.maxLength, 80);
+  assert.equal(Check(tools[0]?.parameters, { task: "Review", label: "檢".repeat(80) }), true);
+  assert.equal(Check(tools[0]?.parameters, { task: "Review", label: "a".repeat(81) }), false);
+  assert.equal(Check(tools[0]?.parameters, { task: "Review", title: "Not a label" }), false);
   assert.equal(tools[0]?.parameters.properties?.task?.maxLength, 50 * 1024);
   assert.equal(tools[0]?.parameters.properties?.tools?.maxItems, 64);
   assert.equal(tools[0]?.parameters.properties?.mcpServers?.maxItems, 32);
@@ -247,6 +252,111 @@ test.each(["pi-subagents-completion", "pi-subagents-message"])(
   },
 );
 
+test("labels are sanitized, stable and distinct without changing job routing or child prompts", async () => {
+  const requests: ChildRequest[] = [];
+  const { mock, context } = await setup({
+    now: () => 10_000,
+    runChild: (request) => {
+      requests.push(request);
+      return waitForCancellation(request);
+    },
+  });
+  const task = "Private task\n  Preserve indentation.";
+  const spawn = (label?: unknown) =>
+    tool(mock, "subagent_spawn").execute("spawn", { task, label }, undefined, undefined, context.ctx);
+  for (const invalid of [null, 7, "", "  \n", "\u202e\u001b[31m", "🧪".repeat(81)]) {
+    await assert.rejects(spawn(invalid), /Subagent label/u);
+  }
+  const labels = [
+    ["  驗證\t\u001b[31m重試\u202e ", "驗證 重試"],
+    ["驗證 重試 (2)", "驗證 重試 (2)"],
+    ["驗證 重試", "驗證 重試 (3)", 3],
+    ["🧪".repeat(80), "🧪".repeat(80)],
+    [undefined, "Private task Preserve indentation."],
+  ] as const;
+  const ids = new Set();
+  for (const [label, expected, labelIndex] of labels) {
+    const spawned = await spawn(label);
+    const jobId = spawned.details.jobId;
+    assert.deepEqual(modelResult(spawned), { jobId, state: "queued" });
+    assert.deepEqual(spawned.details.display, { label: expected, ...(labelIndex ? { labelIndex } : {}), elapsedMs: 0 });
+    ids.add(jobId);
+  }
+  assert.equal(ids.size, labels.length);
+  assert.equal(requests.length, labels.length);
+  for (const request of requests) {
+    assert.equal(request.task, task);
+    assert.equal(Object.hasOwn(request, "label"), false);
+  }
+  const inspected = await tool(mock, "subagent_inspect").execute("inspect", {}, undefined, undefined, context.ctx);
+  const { jobs } = inspected.details.display as { jobs: { label: string }[] };
+  assert.deepEqual(
+    jobs.map((item) => item.label),
+    [...labels.slice(0, -1).map(([, label]) => label), "Job #5"],
+  );
+  assert.doesNotMatch(JSON.stringify(inspected.details), /Private task|indentation/u);
+  assert.doesNotMatch(JSON.stringify(modelResult(inspected)), /驗證|🧪|Job #/u);
+});
+
+test.each(["", "PRIVATE TAIL"])("bounds task and message snapshots after a full emoji prefix: %s", async (tail) => {
+  let request!: ChildRequest;
+  const { mock, context } = await setup({
+    runChild: (candidate) => {
+      request = candidate;
+      return waitForCancellation(candidate);
+    },
+  });
+  const expected = (limit: number) => (tail ? `${"🧪".repeat(limit - 1)}…` : "🧪".repeat(limit));
+  const spawned = await spawnJob(mock, context, `${"🧪".repeat(80)}${tail}`);
+  const client = createBrokerClient(request.communication);
+  const { requestId } = await client.send({ recipient: "main", message: `${"🧪".repeat(512)}${tail}` }, undefined);
+  const inbound = mock.sentMessages.at(-1)?.message as { details: { display: { message: string } } };
+  const reply = await tool(mock, "subagent_send").execute(
+    "reply",
+    { requestId, message: "Ack" },
+    undefined,
+    undefined,
+    context.ctx,
+  );
+  assert.doesNotMatch(
+    JSON.stringify([spawned.details.display, inbound.details.display, reply.details.display]),
+    /PRIVATE TAIL/u,
+  );
+  assert.equal((spawned.details.display as { label: string }).label, expected(80));
+  assert.equal(inbound.details.display.message, expected(512));
+  assert.deepEqual(reply.details.display, { label: expected(80), question: expected(512) });
+});
+
+test("invisible task excerpts fall back to a readable ordinal", async () => {
+  const { mock, context } = await setup({ runChild: waitForCancellation });
+  const spawned = await spawnJob(mock, context, "\u200b\u0301");
+  assert.equal((spawned.details.display as { label: string }).label, "Job #1");
+});
+
+test("Inspect uses only fixed error categories and never derives a label from the task", async () => {
+  const { mock, context } = await setup({
+    runChild: async ({ task }) => {
+      throw new Error(task.endsWith("1") ? "Unavailable subagent tools: private_tool." : "Private raw error");
+    },
+  });
+  for (const task of ["Private prompt 1", "Private prompt 2"]) {
+    const spawned = await spawnJob(mock, context, task);
+    const wait = await waitFor(mock, context, String(spawned.details.jobId));
+    assert.equal(wait.details.state, "failed");
+  }
+  const result = await tool(mock, "subagent_inspect").execute("inspect", {}, undefined, undefined, context.ctx);
+  const { jobs } = result.details.display as { jobs: { label: string; reason?: string }[] };
+  assert.deepEqual(
+    jobs.map(({ label, reason }) => [label, reason]),
+    [
+      ["Job #1", "Missing tool"],
+      ["Job #2", undefined],
+    ],
+  );
+  assert.doesNotMatch(JSON.stringify(result), /private/iu);
+  assert.doesNotMatch(JSON.stringify(modelResult(result)), /Missing tool|Job #/u);
+});
+
 test("spawns jobs with omitted and explicit tools and thinking levels", async () => {
   const requests: ChildRequest[] = [];
   let release!: () => void;
@@ -362,7 +472,7 @@ test("spawns jobs with omitted and explicit tools and thinking levels", async ()
   );
 });
 
-test("shows task-first defaults and keeps spawn-time thinking comparisons stable", async () => {
+test("shows the label or task in the widget and keeps spawn-time thinking comparisons stable", async () => {
   let refreshWidget: (() => void) | undefined;
   const fakeTimer = { unref() {} } as NodeJS.Timeout;
   vi.spyOn(globalThis, "setInterval").mockImplementation((callback, delay) => {
@@ -380,7 +490,8 @@ test("shows task-first defaults and keeps spawn-time thinking comparisons stable
   const first = await tool(mock, "subagent_spawn").execute(
     "first",
     {
-      task: "First",
+      label: "First",
+      task: "Review the first internal job.",
       thinkingLevel: "off",
       tools: ["read", "edit"],
       extensions: [{ path: "packages/pi-subagents/src/index.ts", tools: ["custom_review"] }],
@@ -1143,7 +1254,7 @@ test("delivers child questions, interrupts parent waits, and returns plain-text 
     new RegExp(`${request.communication.token}|May I use option A`, "u"),
   );
   assert.equal(Object.hasOwn(inspected.details, "agents"), false);
-  assert.deepEqual((await parentWait).details, {
+  assert.deepEqual(modelResult(await parentWait), {
     jobId: spawned.details.jobId,
     state: "running",
     timedOut: false,
@@ -1170,21 +1281,79 @@ test("delivers child questions, interrupts parent waits, and returns plain-text 
     undefined,
     context.ctx,
   );
-  assert.deepEqual(replied.details, { requestId, accepted: true, duplicate: false });
+  assert.deepEqual(modelResult(replied), { requestId, accepted: true, duplicate: false });
+  assert.deepEqual(replied.details.display, { label: "Need one decision", question: "May I use option A?" });
   assert.equal(await childWait, "Use option A.");
   assert.deepEqual(
-    (
+    modelResult(
       await tool(mock, "subagent_send").execute(
         "duplicate",
         { requestId, message: "Replacement" },
         undefined,
         undefined,
         context.ctx,
-      )
-    ).details,
+      ),
+    ),
     { requestId, accepted: false, duplicate: true },
   );
   await cancelJob(mock, context, String(spawned.details.jobId));
+});
+
+test("interleaved questions keep their original previews and expire with the job", async () => {
+  let request!: ChildRequest;
+  const { mock, context } = await setup({
+    runChild: (candidate) => {
+      request = candidate;
+      candidate.onControl?.({ async send() {} });
+      return waitForCancellation(candidate);
+    },
+  });
+  const spawned = await spawnJob(mock, context, "Check retries");
+  const client = createBrokerClient(request.communication);
+  const ask = async (message: string) => (await client.send({ recipient: "main", message }, undefined)).requestId;
+  const first = await ask("First?\u001b]0;PRIVATE\u0007");
+  const second = await ask(`Second? ${"長".repeat(1000)}`);
+  const send = tool(mock, "subagent_send");
+  const reply = (requestId: string) =>
+    send.execute("reply", { requestId, message: "Answer" }, undefined, undefined, context.ctx);
+  const secondReply = await reply(second);
+  const firstReply = await reply(first);
+  const secondPreview = (secondReply.details.display as { question: string }).question;
+  assert.match(secondPreview, /^Second\? 長+…$/u);
+  assert.equal(secondPreview.length, 512);
+  assert.deepEqual(firstReply.details.display, { label: "Check retries", question: "First?" });
+  assert.doesNotMatch(JSON.stringify(modelResult(firstReply)), /First|Second|Check retries/u);
+  const main = await send.execute(
+    "ask",
+    { recipient: spawned.details.jobId, message: "Main question" },
+    undefined,
+    undefined,
+    context.ctx,
+  );
+  const updates: unknown[] = [];
+  await assert.rejects(
+    send.execute(
+      "invalid",
+      { requestId: main.details.requestId, message: "Wrong way" },
+      undefined,
+      (update) => updates.push(update),
+      context.ctx,
+    ),
+    /unauthorized/u,
+  );
+  await cancelJob(mock, context, String(spawned.details.jobId));
+  await assert.rejects(
+    send.execute(
+      "expired",
+      { requestId: first, message: "Stale" },
+      undefined,
+      (update) => updates.push(update),
+      context.ctx,
+    ),
+    /expired/u,
+  );
+  assert.doesNotMatch(JSON.stringify(updates), /First|Second|Main question|Check retries/u);
+  assert.deepEqual(firstReply.details.display, { label: "Check retries", question: "First?" });
 });
 
 test("sends a queued main request to a running child and delivers one child response", async () => {
@@ -1211,7 +1380,7 @@ test("sends a queued main request to a running child and delivers one child resp
     undefined,
     context.ctx,
   );
-  assert.deepEqual(sent.details, {
+  assert.deepEqual(modelResult(sent), {
     requestId: sent.details.requestId,
     accepted: true,
     duplicate: false,
@@ -1236,7 +1405,7 @@ test("sends a queued main request to a running child and delivers one child resp
     accepted: true,
     duplicate: false,
   });
-  assert.deepEqual((await parentWait).details, {
+  assert.deepEqual(modelResult(await parentWait), {
     jobId: spawned.details.jobId,
     state: "running",
     timedOut: false,
@@ -1249,6 +1418,11 @@ test("sends a queued main request to a running child and delivers one child resp
       (entry.message as { details?: { kind?: string } }).details?.kind === "response",
   );
   assert.ok(responseDelivery);
+  assert.deepEqual((responseDelivery.message as { details: { display: unknown } }).details.display, {
+    label: "Investigate races",
+    question: "Report findings.",
+    message: "Found two races.",
+  });
   assert.deepEqual(responseDelivery.options, { deliverAs: "steer", triggerTurn: true });
   const responseContent = (responseDelivery.message as { content: string }).content;
   assert.match(responseContent, /SUBAGENT_RESPONSE.*Found two races/is);
@@ -1314,7 +1488,7 @@ test("replays a child response once when it arrives before the main wait", async
   const client = createBrokerClient(request.communication);
   await client.send({ requestId: String(sent.details.requestId), message: "Already answered" }, undefined);
 
-  assert.deepEqual((await waitFor(mock, context, String(spawned.details.jobId))).details, {
+  assert.deepEqual(modelResult(await waitFor(mock, context, String(spawned.details.jobId))), {
     jobId: spawned.details.jobId,
     state: "running",
     timedOut: false,
@@ -1322,15 +1496,15 @@ test("replays a child response once when it arrives before the main wait", async
     reason: "subagent_message",
   });
   assert.deepEqual(
-    (
+    modelResult(
       await tool(mock, "subagent_wait").execute(
         "second-wait",
         { jobId: spawned.details.jobId, timeout: 0.001 },
         undefined,
         undefined,
         context.ctx,
-      )
-    ).details,
+      ),
+    ),
     { jobId: spawned.details.jobId, state: "running", timedOut: true },
   );
   await cancelJob(mock, context, String(spawned.details.jobId));
@@ -1579,7 +1753,9 @@ test("publishes cancellation only after child teardown settles", async () => {
 
 test("wait timeout leaves a job active and cancellation rejects stale output", async () => {
   let resolveChild!: (result: ChildResult) => void;
+  let now = 0;
   const { mock, context } = await setup({
+    now: () => now,
     runChild: ({ signal }) =>
       new Promise<ChildResult>((resolve) => {
         resolveChild = resolve;
@@ -1591,12 +1767,19 @@ test("wait timeout leaves a job active and cancellation rejects stale output", a
   const spawned = await spawnJob(mock, context, "review task");
   const jobId = String(spawned.details.jobId);
   await Promise.resolve();
-  assert.deepEqual(
-    (await tool(mock, "subagent_wait").execute("wait", { jobId, timeout: 0.001 }, undefined, undefined, context.ctx))
-      .details,
-    { jobId, state: "running", timedOut: true },
+  now = 42_000;
+  const waiting = tool(mock, "subagent_wait").execute(
+    "wait",
+    { jobId, timeout: 0.001 },
+    undefined,
+    undefined,
+    context.ctx,
   );
-  assert.deepEqual((await cancelJob(mock, context, jobId)).details, {
+  now = 72_000;
+  const receipt = await waiting;
+  assert.deepEqual(modelResult(receipt), { jobId, state: "running", timedOut: true });
+  assert.deepEqual(receipt.details.display, { label: "review task", elapsedMs: 72_000, waitedMs: 30_000 });
+  assert.deepEqual(modelResult(await cancelJob(mock, context, jobId)), {
     jobId,
     state: "cancelled",
   });
@@ -1604,6 +1787,7 @@ test("wait timeout leaves a job active and cancellation rejects stale output", a
   await Promise.resolve();
   const terminal = await waitFor(mock, context, jobId);
   assert.equal(terminal.details.state, "cancelled");
+  assert.deepEqual(receipt.details.display, { label: "review task", elapsedMs: 72_000, waitedMs: 30_000 });
   assert.doesNotMatch(JSON.stringify(terminal.details), /stale completion/);
 });
 
@@ -1811,6 +1995,13 @@ function tool(mock: Mock, name: string): RegisteredTool {
   const registered = (mock.tools as unknown as RegisteredTool[]).find((candidate) => candidate.name === name);
   assert.ok(registered, `Missing tool ${name}`);
   return registered;
+}
+
+function modelResult(result: Awaited<ReturnType<RegisteredTool["execute"]>>) {
+  const { display, ...metadata } = result.details;
+  assert.ok(display);
+  assert.equal(result.content[0]?.text, JSON.stringify(metadata, null, 2));
+  return metadata;
 }
 
 function spawnJob(mock: Mock, context: Context, task: string) {

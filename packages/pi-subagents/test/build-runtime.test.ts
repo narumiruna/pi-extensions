@@ -435,6 +435,7 @@ async function handle(command) {
         assert.ok(main);
         const payload = {
           jobId: "job_native",
+          display: { label: "Verify findings", elapsedMs: 12_000 },
           state: "partial",
           timedOut: false,
           result: "# Native findings\n\n- Decoded result",
@@ -462,7 +463,10 @@ async function handle(command) {
         );
         row.updateResult({ content: [{ type: "text", text: '{"truncated' }], details: payload, isError: false });
         assert.ok(resultRendered);
-        assert.match(stripVTControlCharacters(row.render(100).join("\n")), /job_native · partial/u);
+        const receipt = stripVTControlCharacters(row.render(100).join("\n"));
+        assert.match(receipt, /Wait · Verify findings/u);
+        assert.match(receipt, /partial/u);
+        assert.doesNotMatch(receipt, /job_native|Native findings/u);
         row.setExpanded(true);
         const expanded = stripVTControlCharacters(row.render(100).join("\n"));
         assert.match(expanded, /Native findings/u);
@@ -482,7 +486,11 @@ async function handle(command) {
           },
           renderer,
         );
-        assert.match(stripVTControlCharacters(notification.render(100).join("\n")), /job_native · partial/u);
+        const summary = stripVTControlCharacters(notification.render(100).join("\n"));
+        assert.match(summary, /Verify findings/u);
+        assert.match(summary, /partial · 12s/u);
+        assert.match(summary, /Native findings/u);
+        assert.doesNotMatch(summary, /job_native/u);
         notification.setExpanded(true);
         const body = stripVTControlCharacters(notification.render(100).join("\n"));
         assert.match(body, /Native findings/u);

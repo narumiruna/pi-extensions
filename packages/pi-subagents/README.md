@@ -47,6 +47,15 @@ Review the source before installing or invoking the extension.
 ## 🚀 Quick start
 
 Call `subagent_spawn` with a self-contained task and only the work tools that task needs.
+Add a short, non-sensitive `label` to identify the job in the conversation and widget.
+
+```json
+{
+  "label": "Review retries",
+  "task": "Review the retry logic in src/http.ts without editing files.",
+  "tools": ["read"]
+}
+```
 
 After validation, the call returns a `jobId` without waiting for child startup. The job continues in the background.
 Continue useful main-agent work until the result is required or a completion arrives.
@@ -58,7 +67,8 @@ Use messaging only when needed:
 - If `subagent_wait` returns `reason: "subagent_message"`, handle the visible request or response and wait for the job again only when needed.
 - Answer a child-originated request by calling `subagent_send` with its `requestId`.
 
-Expand tool results and notifications with Pi's `app.tools.expand` binding (`Ctrl+O` by default).
+A wait timeout ends the wait, not the job. The completion notification shows the result preview.
+Expand tool results and notifications with Pi's `app.tools.expand` binding (`Ctrl+O` by default) to see IDs and full details.
 See [Conversation presentation](./docs/conversation-display.md) for tool summaries, notification details, and expansion behavior.
 
 ## 💬 Commands
@@ -67,7 +77,7 @@ Use `/subagents` to review or cancel current-session jobs. Open `/subagents sett
 
 ## 🖥️ Widget presentation
 
-The TUI widget shows assigned tasks, not live child activity. Task text is visible here even though `subagent_inspect` omits it. For example, with a main-agent thinking level of `high` at spawn:
+The TUI widget shows the job label, not live child activity. Without a label, it shows task text even though `subagent_inspect` omits it. For example, with a main-agent thinking level of `high` at spawn:
 
 ```text
 ─ ▾ Subagents · 1 running · 1 queued ───────
@@ -220,7 +230,7 @@ Its requested tool list controls the initial provider-visible loadout but is not
 Canonical attachment paths appear on the child's command line.
 Attached code and model output remain untrusted and can disclose paths they can access, so attach only code you trust.
 
-Tasks, repository context, requests, responses, and inspected file content may be sent to the selected model provider.
+Labels, tasks, repository context, requests, responses, and inspected file content may be sent to the selected model provider. Session history can include task, message, and result previews.
 Parallel writers require disjoint ownership or workspace isolation outside this extension.
 Verify child claims against the actual diff and deterministic checks.
 

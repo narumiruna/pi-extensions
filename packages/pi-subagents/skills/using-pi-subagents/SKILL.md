@@ -24,6 +24,9 @@ Nested subagents are unsupported.
 
 Use `subagent_spawn` for one subagent job.
 
+When the schema supports `label`, give the job a short, distinct, non-sensitive name such as `Review retry logic`.
+Use the returned `jobId`, not the label, for later tool calls.
+
 The task defines the child's specialization, objective, constraints, and expected result.
 
 The selected tools define what the child can do.
