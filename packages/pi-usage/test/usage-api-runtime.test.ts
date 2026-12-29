@@ -156,7 +156,7 @@ test("settings changes during a queued publication cannot apply an old policy to
   }
 });
 
-test("target discovery never selects or persists a billing target through the API", async () => {
+test("API and scheduled checks leave billing target selection to the user without pausing discovery", async () => {
   const runtime = await usageApiRuntime({
     model: {
       id: "accounts/fireworks/models/example",
@@ -184,8 +184,19 @@ test("target discovery never selects or persists a billing target through the AP
     });
     assert.equal(runtime.fetches.length, 1);
     assert.equal(existsSync(join(runtime.directory, "pi-usage.json")), false);
+
+    vi.useFakeTimers();
+    Object.assign(runtime.currentModel, runtime.providerModel);
+    await runtime.emit("turn_start");
+    await vi.advanceTimersByTimeAsync(0);
+    assert.equal(runtime.context.statuses.get("usage"), "selection required");
+    assert.equal(runtime.fetches.length, 2);
+    await vi.advanceTimersByTimeAsync(300_000);
+    assert.equal(runtime.fetches.length, 3);
+    assert.equal(existsSync(join(runtime.directory, "pi-usage.json")), false);
     assert.ok(runtime.fetches.every((request) => !request.input.includes("billing")));
   } finally {
+    vi.useRealTimers();
     await runtime.close();
   }
 });

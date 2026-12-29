@@ -267,6 +267,9 @@ test("native auth status refreshes locally, drops stale account status, and rele
     await vi.advanceTimersByTimeAsync(0);
     assert.equal(context.statuses.get("usage"), "auth unavailable");
     activeCredential = credential;
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    assert.equal(context.statuses.get("usage"), "auth unavailable");
+    assert.equal(vi.getTimerCount(), 0);
     await runtime.setRuntimeApiKey("openai", "synthetic-runtime-api-key");
     await emit(mock, "turn_start", context.ctx);
     await vi.advanceTimersByTimeAsync(0);

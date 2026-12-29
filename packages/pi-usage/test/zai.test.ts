@@ -762,7 +762,7 @@ test("Z.AI usage resolves only official origins", async () => {
   }
 });
 
-test("malformed Z.AI quota responses keep the error chip and scheduled recovery", async () => {
+test("malformed Z.AI quota pauses idle checks until a successful turn refresh", async () => {
   vi.useFakeTimers();
   const mock = createMockPi();
   usageExtension(mock.pi);
@@ -790,10 +790,17 @@ test("malformed Z.AI quota responses keep the error chip and scheduled recovery"
   try {
     await mock.events.get("session_start")?.[0]?.({}, ctx);
     await vi.advanceTimersByTimeAsync(0);
-    assert.equal(statuses.get("usage"), "usage err: Z.AI quota response data was not an object.");
+    const error = "usage err: Z.AI quota response data was not an object.";
+    assert.equal(statuses.get("usage"), error);
     quotaPayload = ZAI_QUOTA_PAYLOAD;
-    await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    assert.equal(statuses.get("usage"), error);
+    await mock.events.get("turn_start")?.[0]?.({}, ctx);
+    await vi.advanceTimersByTimeAsync(0);
     assert.equal(statuses.get("usage"), "zai 5h:87% · wk:76%");
+    quotaPayload = {};
+    await vi.advanceTimersByTimeAsync(300_000);
+    assert.equal(statuses.get("usage"), error);
   } finally {
     await mock.events.get("session_shutdown")?.[0]?.({}, ctx);
     vi.unstubAllGlobals();
@@ -872,7 +879,10 @@ test.each(
     assert.equal(statuses.get("usage"), chip);
     assert.equal(requests.length, 4, "expired backoff retries instead of returning cached usage");
     quotaPayload = ZAI_QUOTA_PAYLOAD;
-    await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+    await vi.advanceTimersByTimeAsync(300_000);
+    assert.equal(requests.length, 4, "another failure must not rearm the idle timer");
+    await mock.events.get("model_select")?.[0]?.({ model }, ctx);
+    await vi.advanceTimersByTimeAsync(0);
     assert.equal(statuses.get("usage"), "zai 5h:87% · wk:76%");
     assert.equal(requests.length, 6);
   } finally {

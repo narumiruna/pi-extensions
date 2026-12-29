@@ -79,7 +79,11 @@ See [target selection](./docs/operations.md#choose-a-provider-target) and [Firew
 For [Z.AI virtual selections](./docs/providers/zai.md#virtual-models), it identifies the configured listing provider's account, not the router's dispatched account.
 `Configured` identifies runtime auth for another supported provider, not an active provider.
 
-[Antigravity](./docs/providers/antigravity.md) is an exception: the report is for the `agy` CLI login. Pi cannot verify that it matches your model's account.
+[Antigravity](./docs/providers/antigravity.md) requires `agy` 1.5.22 or later. Its report is for the CLI login. Pi cannot verify that it matches your model's account.
+
+If the statusline shows a query or authentication error, Pi Usage pauses scheduled checks for the current provider.
+A new turn, model or account selection, or `/usage` can trigger another check. To retry immediately, choose **Refresh current usage** in `/usage`.
+A successful status check restores the five-minute schedule.
 
 For statusline examples and availability, see the [provider guides](./docs/providers/README.md).
 

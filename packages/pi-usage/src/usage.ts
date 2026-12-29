@@ -330,17 +330,19 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       safeSetStatus(ctx, undefined);
       return;
     }
+    if (outcome.state.status === "selection-required") {
+      if (safeSetStatus(ctx, "selection required") && shouldSchedule && sessionActive) {
+        scheduleStatusRefresh(ctx, model);
+      }
+      return;
+    }
     if (outcome.state.status !== "ready") {
+      clearStatusRefreshTimer();
       const chip =
         outcome.state.status === "auth-unavailable"
           ? "auth unavailable"
-          : outcome.state.status === "selection-required"
-            ? "selection required"
-            : `usage err: ${outcome.state.message.slice(0, 50)}`;
-
-      if (safeSetStatus(ctx, chip)) {
-        if (shouldSchedule && sessionActive) scheduleStatusRefresh(ctx, model);
-      }
+          : `usage err: ${outcome.state.message.slice(0, 50)}`;
+      safeSetStatus(ctx, chip);
       return;
     }
     const settings = settingsRuntime.get().settings;

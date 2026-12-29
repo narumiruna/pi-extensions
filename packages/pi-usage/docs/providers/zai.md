@@ -27,14 +27,14 @@ For example, `1113` reports insufficient balance or no resource package, and `13
 When a failed HTTP response has no business error code, the hint uses its HTTP status; unknown business codes use a generic API failure message.
 The monitor's top-level `code: 500` is not a documented business code and is not treated as HTTP 500 or proof that the credential has no Coding Plan.
 Error classification never matches or echoes provider `msg` or `error.message` text, which may contain credentials.
-Quota errors and missing or malformed quota data remain query failures with a statusline error hint, a 30-second request backoff, and scheduled retries; they no longer clear the statusline as unsupported.
+Quota errors and missing or malformed quota data show a statusline error hint and pause scheduled checks. For 30 seconds, ordinary checks return the failure without another quota request. To retry immediately, choose **Refresh current usage** in `/usage`.
 An accepted Z.AI query failure discards the matching cached report, so the next turn after backoff expires retries instead of restoring stale usage.
 
 The plan endpoint only contributes the plan name and renewal date. An out-of-range renewal timestamp on a past plan does not hide the active plan. If the active plan has an invalid timestamp, `/usage` omits only the renewal date.
 If the endpoint fails or returns no eligible plan, the quota windows remain available and the plan note falls back to the quota response's plan level.
 Only the official `api.z.ai` and `open.bigmodel.cn` origins are queried; other origins fail before sending the credential.
 
-Statusline usage refreshes every five minutes while the selected model remains on Z.AI. Monthly MCP details remain in `/usage` rather than the compact status.
+After a successful status check, usage refreshes every five minutes while the selected model remains on Z.AI. Monthly MCP details remain in `/usage` rather than the compact status.
 
 ## Virtual models
 
