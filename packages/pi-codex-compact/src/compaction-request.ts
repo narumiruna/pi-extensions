@@ -303,7 +303,7 @@ export async function requestCheckpoint(options: RequestOptions) {
             tokenBudget: settings.replacementTokenBudget,
           });
 
-    return { replacementHistory, usage: response.usage };
+    return { replacementHistory, usage: response.usage, transport: request.transport };
   } catch (error) {
     if (attempt.sent && isOAuthOperationRejection(error))
       recordRejection(error instanceof Error ? error : new Error(String(error)));

@@ -603,7 +603,7 @@ function codexImageFixture(socketResponse = sseResponse, asyncCompaction = false
   };
 }
 
-test("only the foreground threshold uses the compressed image socket", async () => {
+async function skippedImageJob() {
   const f = codexImageFixture(sseResponse, true);
   const assistant = branch()[1];
   assert.ok(assistant.type === "message" && assistant.message.role === "assistant");
@@ -611,30 +611,51 @@ test("only the foreground threshold uses the compressed image socket", async () 
     ...assistant.message,
     content: [{ type: "toolCall", id: "call", name: "read", arguments: {} }],
   });
-  f.addImage();
+  const imageId = f.addImage();
   await f.report("enabled");
   const message = assistant.message;
-  const messageEntryId = f.manager.appendMessage(message);
-  await f.mock.events.get("turn_end")?.[0]?.(
-    {
-      type: "turn_end",
-      outcome: "completed",
-      message,
-      messageEntryId,
-      entries: [],
-      toolResults: [],
-      toolResultEntryIds: [],
-    },
-    f.ctx,
-  );
+  const turn = () =>
+    f.mock.events.get("turn_end")?.[0]?.(
+      {
+        type: "turn_end",
+        outcome: "completed",
+        message,
+        messageEntryId: f.manager.appendMessage(message),
+        entries: [],
+        toolResults: [],
+        toolResultEntryIds: [],
+      },
+      f.ctx,
+    );
+  await turn();
   assert.equal(f.auth.mock.calls.length, 0);
   assert.deepEqual(f.transports, []);
+  return { ...f, imageId, turn };
+}
+
+test("only the foreground threshold uses the compressed image socket", async () => {
+  const f = await skippedImageJob();
   const result = (await f.compact()) as { compaction: { details: { asyncDecision: string } } };
   assert.equal(result.compaction.details.asyncDecision, "foreground_image");
   assert.equal(f.auth.mock.calls.length, 1);
   assert.deepEqual(f.transports, ["websocket"]);
   assert.equal(f.http.mock.calls.length, 0);
 });
+
+for (const change of ["compression disabled", "image removed"] as const) {
+  test(`the threshold does not report a stale image block: ${change}`, async () => {
+    const f = await skippedImageJob();
+    if (change === "compression disabled") await f.report("disabled");
+    else f.manager.appendContextEdit(f.imageId, { content: "text instead" });
+    Object.assign(f.ctx, { getContextUsage: () => ({ tokens: 95_000, contextWindow: model.contextWindow }) });
+    await f.turn();
+    assert.equal(f.auth.mock.calls.length, 0);
+    const result = (await f.compact()) as { compaction: { details: { asyncDecision: string } } };
+    assert.deepEqual(f.transports, ["sse"]);
+    assert.equal(f.http.mock.calls.length, 1);
+    assert.equal(result.compaction.details.asyncDecision, "foreground_no_job");
+  });
+}
 
 test("uses WebSocket only for compressed Codex tool images on the matching model and branch", async () => {
   const { http, transports, report, compact: request, addImage, navigate } = codexImageFixture();

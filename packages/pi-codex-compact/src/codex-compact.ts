@@ -221,7 +221,7 @@ async function compactRemotely(
       if (!stillCurrent()) return { cancel: true };
       return { compaction };
     }
-    const { replacementHistory, usage } = await requestCheckpoint({
+    const { replacementHistory, usage, transport } = await requestCheckpoint({
       pi,
       entries: event.branchEntries,
       sessionId,
@@ -241,6 +241,7 @@ async function compactRemotely(
       fetch,
     });
     if (!stillCurrent()) return { cancel: true };
+    if (asyncDecision === "foreground_image" && transport !== "websocket") asyncDecision = "foreground_no_job";
     const details = createCheckpointDetails({
       provider: model.provider,
       api: route.api,
