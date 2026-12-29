@@ -60,8 +60,8 @@ export async function showUsageSettings(
         },
         {
           id: "codexStatusPercentage",
-          label: "Codex percentage",
-          description: "Show remaining or used Codex quota in the statusline.",
+          label: "Codex and Claude percentage",
+          description: "Show remaining or used Codex and Claude plan quota in the statusline.",
           currentValue: settingValueLabel("codexStatusPercentage", state.settings.codexStatusPercentage),
           values: [REMAINING, USED],
         },
@@ -75,7 +75,7 @@ export async function showUsageSettings(
         },
         {
           id: "anthropicExtraUsage",
-          label: "Claude extra usage",
+          label: "Claude usage",
           description:
             "Experimental: read Claude plan limits, extra-usage spending, and the monthly limit with the matched Anthropic OAuth login. Sends the access token to an undocumented Anthropic usage endpoint; no billing settings are changed.",
           currentValue: state.settings.anthropicExtraUsage ? ON : OFF,

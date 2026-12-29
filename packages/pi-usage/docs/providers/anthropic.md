@@ -12,13 +12,13 @@
 
 ## Setup and settings
 
-Use `/login anthropic` with a Claude subscription, select an official `anthropic` model, then turn **Claude extra usage** On in `/usage` → **Settings**. This one setting enables both plan windows and extra usage.
+Use `/login anthropic` with a Claude subscription, select an official `anthropic` model, then turn **Claude usage** On in `/usage` → **Settings**. This one setting enables both plan windows and extra usage.
 In RPC mode, set `"anthropicExtraUsage": true` in the user settings file and run `/reload`.
 The setting accepts only a boolean and defaults to `false`; TUI changes apply immediately after a successful save.
 See [shared settings](../../README.md#-settings) for the file path, scope, validation, and save behavior.
 
 `/usage` shows the five-hour and weekly plan limits as percentages left with reset times when the response contains them, followed by extra-usage spend, the monthly spending limit, and the amount left.
-Like Codex, the statusline shows only the plan windows, as remaining percentages with reset countdowns. Without plan windows it falls back to the extra-usage allowance: the reported Enterprise example produces `$80.00` used, a `$100.00` limit, and `anthropic $20.00 left`.
+Like Codex, the statusline shows only the plan windows with reset countdowns. The shared [`codexStatusPercentage`](./openai-codex.md#percentage) preference selects remaining (default) or used percentages; the detailed report always shows percentages left. Without plan windows it falls back to the extra-usage allowance: the reported Enterprise example produces `$80.00` used, a `$100.00` limit, and `anthropic $20.00 left`.
 The extra-usage allowance is a spending allowance with no inferred reset date. Disabled or incomplete allowance data has no monetary status.
 
 Off prevents Anthropic usage requests and credential discovery.
@@ -43,9 +43,9 @@ Auth behavior is characterized with synthetic credentials through Pi's real runt
 Currency must be an explicit uppercase three-letter label and `decimal_places` an integer from 0 through 6; neither USD nor cents is assumed.
 Amounts must be finite, nonnegative numbers no larger than `Number.MAX_SAFE_INTEGER`. Decimal-string normalization retains fractional minor units without binary subtraction errors.
 Zero caps remain zero; usage above the cap remains visible, with zero remaining and an over-limit note. Missing counters do not become zero, and present invalid fields fail the query.
-Plan windows are read only from `five_hour` and `seven_day`. Each needs a finite numeric `utilization`; remaining percent is clamped to 0 through 100, and an unparseable `resets_at` omits the reset. Malformed or null windows are omitted without failing extra-usage reporting. When a plan window is present, the disabled or unavailable extra-usage note is omitted.
+Plan windows are read only from `five_hour` and `seven_day`. Each needs a finite numeric `utilization`; remaining percent is clamped to 0 through 100, and an unparseable `resets_at` omits the reset. Malformed or null windows are omitted without failing extra-usage reporting. When a plan window is present, the note is omitted if extra usage is missing, null, or explicitly disabled; enabled but incomplete extra-usage data still shows it.
 The mirrored `spend` object, `limits` array, model-specific and other weekly windows, extra-usage utilization, and raw disabled reasons are ignored.
-The read-only API advertises spend and spending-cap quota, not balance measurements.
+The read-only API advertises quota, spend, and reset-time measurements, not balance.
 
 ## Contract evidence and live verification
 

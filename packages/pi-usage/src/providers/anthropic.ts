@@ -9,8 +9,8 @@ const METRICS = [
   ["extra-usage-remaining", "Remaining"],
 ] as const;
 const PLAN_WINDOWS = [
-  ["five_hour", 300],
-  ["seven_day", 10_080],
+  ["five_hour", 300, "5h limit"],
+  ["seven_day", 10_080, "Weekly limit"],
 ] as const;
 
 export function normalizeAnthropicUsagePayload(payload: AnthropicUsagePayload, capturedAt: number): UsageReport {
@@ -26,9 +26,10 @@ export function normalizeAnthropicUsagePayload(payload: AnthropicUsagePayload, c
     buckets: planBuckets(root),
     metrics: [],
   };
-  if (report.buckets.length > 0) report.semantics.label = "Claude plan limits and extra-usage spending";
+  const hasPlanLimits = report.buckets.length > 0;
+  if (hasPlanLimits) report.semantics.label = "Claude plan limits and extra-usage spending";
   if (root.extra_usage === undefined || root.extra_usage === null) {
-    if (report.buckets.length === 0) report.notes = [UNAVAILABLE_NOTE];
+    if (!hasPlanLimits) report.notes = [UNAVAILABLE_NOTE];
     return report;
   }
   const extra = asObject(root.extra_usage);
@@ -39,8 +40,7 @@ export function normalizeAnthropicUsagePayload(payload: AnthropicUsagePayload, c
     throw new Error("Claude extra usage enabled flag was not a boolean.");
   }
   if (enabled === false) {
-    // Plan-window users commonly have extra usage off; the windows already explain the account state.
-    if (report.buckets.length === 0) report.notes = ["Claude extra usage is disabled."];
+    if (!hasPlanLimits) report.notes = ["Claude extra usage is disabled."];
     return report;
   }
 
@@ -87,17 +87,16 @@ export function normalizeAnthropicUsagePayload(payload: AnthropicUsagePayload, c
   return report;
 }
 
-// Plan windows are optional companions to extra usage, so malformed windows are omitted instead of failing the report.
 function planBuckets(root: Record<string, unknown>): UsageBucket[] {
   const buckets: UsageBucket[] = [];
-  for (const [key, windowMinutes] of PLAN_WINDOWS) {
+  for (const [key, windowMinutes, label] of PLAN_WINDOWS) {
     const window = asObject(root[key]);
     const used = window?.utilization;
     if (typeof used !== "number" || !Number.isFinite(used)) continue;
     const resetsAtMs = typeof window?.resets_at === "string" ? Date.parse(window.resets_at) : Number.NaN;
     buckets.push({
       id: `claude:${key}`,
-      label: windowMinutes === 300 ? "5h limit" : "Weekly limit",
+      label,
       groupId: "claude",
       groupLabel: "Claude",
       used,

@@ -77,13 +77,15 @@ test.each([
   assert.deepEqual(report, raw);
 });
 
-const planWindows = {
-  five_hour: { utilization: 15, resets_at: "1970-01-01T03:00:00Z" },
-  seven_day: { utilization: 2, resets_at: "1970-01-05T04:00:00Z" },
-};
-
 test("Claude plan windows display compact Codex-style status and detailed limits", () => {
-  const report = normalizeAnthropicUsagePayload({ ...planWindows, extra_usage: { is_enabled: false } }, 1);
+  const report = normalizeAnthropicUsagePayload(
+    {
+      five_hour: { utilization: 15, resets_at: "1970-01-01T03:00:00Z" },
+      seven_day: { utilization: 2, resets_at: "1970-01-05T04:00:00Z" },
+      extra_usage: { is_enabled: false },
+    },
+    1,
+  );
   const formatted = formatUsageReport(report, "current");
   assert.match(formatted, /^Claude Usage · Current/);
   assert.match(formatted, /5h limit:\s+\[█{17}░{3}\] 85% left \(resets /);
@@ -94,6 +96,25 @@ test("Claude plan windows display compact Codex-style status and detailed limits
     hasCountdown: true,
   });
   assert.equal(formatUsageStatusline(report, undefined, 20_000_000), "claude 5h:85% · 98% ↻ 3d22h");
+  // The countdown preference is Codex-only; the percentage preference is shared.
+  assert.equal(formatUsageStatusline(report, undefined, 7_020_000, false, "used"), "claude 15% ↻ 1h3m · 2% ↻ 4d2h");
+});
+
+test("Claude plan windows honor custom statusline templates", () => {
+  const report = normalizeAnthropicUsagePayload(
+    { five_hour: { utilization: 15, resets_at: "1970-01-01T03:00:00Z" }, seven_day: { utilization: 2 } },
+    1,
+  );
+  const display = {
+    template: "[{windows}] {provider}",
+    window: "{window} {value}",
+    countdown: "{window}:{value} ({reset})",
+    separator: " / ",
+  };
+  assert.equal(
+    formatUsageStatusline(report, undefined, 7_020_000, true, "remaining", display),
+    "[5h:85% (1h3m) / wk 98%] claude",
+  );
 });
 
 test("Claude plan windows take statusline precedence over extra-usage allowance", () => {

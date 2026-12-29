@@ -169,7 +169,7 @@ for (const route of ["current", "another", "all"] as const) {
       await state.emit("session_tree");
       const result = await state.query();
       assert.equal(result.status, "unavailable");
-      assert.match(state.titles.join("\n"), /Claude extra usage is off/);
+      assert.match(state.titles.join("\n"), /Claude usage is off/);
       assert.equal(state.registry.getProviderAuth.mock.calls.length, 0);
       assert.equal(state.reader.mock.calls.length, 0);
       assert.equal(state.fetch.mock.calls.length, 0);

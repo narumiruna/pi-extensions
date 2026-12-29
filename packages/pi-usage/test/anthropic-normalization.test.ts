@@ -152,15 +152,13 @@ test.each([
 });
 
 test("Claude plan windows normalize five-hour and weekly utilization with reset times", () => {
-  const report = normalizeAnthropicUsagePayload(
-    {
-      five_hour: { utilization: 13, resets_at: "2026-11-22T06:20:00.171258+00:00", limit_dollars: null },
-      seven_day: { utilization: 2.5, resets_at: "2026-11-26T08:00:00.171278+00:00" },
-      seven_day_opus: null,
-      extra_usage: { ...VALID_EXTRA_USAGE, is_enabled: false },
-    } as AnthropicUsagePayload,
-    CAPTURED_AT,
-  );
+  const payload = {
+    five_hour: { utilization: 13, resets_at: "2026-11-22T06:20:00.171258+00:00", limit_dollars: null },
+    seven_day: { utilization: 2.5, resets_at: "2026-11-26T08:00:00.171278+00:00" },
+    seven_day_opus: null,
+    extra_usage: { ...VALID_EXTRA_USAGE, is_enabled: false },
+  };
+  const report = normalizeAnthropicUsagePayload(payload, CAPTURED_AT);
   assert.equal(report.semantics.label, "Claude plan limits and extra-usage spending");
   assert.deepEqual(report.buckets, [
     {
@@ -197,7 +195,7 @@ test.each([
   { name: "negative utilization", window: { utilization: -5 }, remaining: 100 },
   { name: "unparseable reset", window: { utilization: 40, resets_at: "soon" }, remaining: 60 },
 ])("Claude plan window clamps remaining percent and omits invalid resets for $name", ({ window, remaining }) => {
-  const report = normalizeAnthropicUsagePayload({ five_hour: window } as AnthropicUsagePayload, CAPTURED_AT);
+  const report = normalizeAnthropicUsagePayload({ five_hour: window }, CAPTURED_AT);
   assert.equal(report.buckets.length, 1);
   assert.equal(report.buckets[0]?.remaining, remaining);
   assert.equal(report.buckets[0]?.resetsAt, undefined);
@@ -205,26 +203,15 @@ test.each([
 });
 
 test("Claude plan windows keep extra-usage metrics and validation", () => {
-  const report = normalizeAnthropicUsagePayload(
-    { five_hour: { utilization: 50 }, extra_usage: VALID_EXTRA_USAGE } as AnthropicUsagePayload,
-    CAPTURED_AT,
-  );
+  const payload = { five_hour: { utilization: 50 }, extra_usage: VALID_EXTRA_USAGE };
+  const report = normalizeAnthropicUsagePayload(payload, CAPTURED_AT);
   assert.equal(report.buckets.length, 1);
   assert.deepEqual(
     report.metrics.map((metric) => metric.value),
     ["80.00", "100.00", "20.00"],
   );
-  assert.throws(
-    () =>
-      normalizeAnthropicUsagePayload(
-        {
-          five_hour: { utilization: 50 },
-          extra_usage: { ...VALID_EXTRA_USAGE, currency: "usd" },
-        } as AnthropicUsagePayload,
-        CAPTURED_AT,
-      ),
-    /currency/,
-  );
+  const invalid = { ...payload, extra_usage: { ...VALID_EXTRA_USAGE, currency: "usd" } };
+  assert.throws(() => normalizeAnthropicUsagePayload(invalid, CAPTURED_AT), /currency/);
 });
 
 test.each([

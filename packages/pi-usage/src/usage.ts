@@ -526,7 +526,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
           displayState,
           status: "unsupported",
           message:
-            "Claude extra usage is off. Enable Claude extra usage in /usage Settings to use the experimental endpoint. Manage usage: https://claude.ai/settings/usage",
+            "Claude usage is off. Enable Claude usage in /usage Settings to use the experimental endpoint. Manage usage: https://claude.ai/settings/usage",
         },
       };
     }

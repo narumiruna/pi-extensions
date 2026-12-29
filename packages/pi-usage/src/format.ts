@@ -140,17 +140,13 @@ function formatStatusline(
     return `chatgpt plan ${windows.join(" ")}`;
   }
   if (report.providerId === "anthropic") {
-    // Mirror Codex: plan windows stay compact and take precedence over the extra-usage allowance.
-    const windows = report.buckets
-      .filter((bucket) => bucket.groupId === "claude" && bucket.remaining !== undefined)
-      .map((bucket) =>
-        formatQuotaWindow(
-          bucket,
-          `${clampPercent(bucket.remaining ?? 0).toFixed(0)}%`,
-          formatWindowLabel(bucket.windowMinutes, "5h", true),
-          countdown,
-        ),
-      );
+    const windows: string[] = [];
+    for (const bucket of report.buckets) {
+      if (bucket.groupId !== "claude" || bucket.remaining === undefined) continue;
+      const percent = formatPlanPercentage(bucket, codexStatusPercentage);
+      const label = formatWindowLabel(bucket.windowMinutes, "5h", true);
+      windows.push(formatQuotaWindow(bucket, percent, label, countdown));
+    }
     if (windows.length > 0) return renderQuotaStatusline("claude", windows, countdown.display);
     const remaining = formatAnthropicMoney(report.metrics.find((metric) => metric.id === "extra-usage-remaining"));
     return remaining ? `anthropic ${remaining} left` : undefined;
@@ -283,8 +279,9 @@ export function formatProviderStates(states: readonly ProviderUsageState[]): str
 
 function formatAnthropicReport(lines: string[], report: UsageReport): void {
   for (const bucket of report.buckets) {
-    if (bucket.groupId === "claude")
-      lines.push(`${`${bucket.label}:`.padEnd(VALUE_COLUMN)}${formatPercentBucket(bucket)}`);
+    if (bucket.groupId !== "claude") continue;
+    const label = `${bucket.label}:`.padEnd(VALUE_COLUMN);
+    lines.push(`${label}${formatPercentBucket(bucket)}`);
   }
   for (const [id, label] of [
     ["extra-usage-used", "Used this month"],
@@ -848,8 +845,7 @@ function formatCodexStatusline(
   const parts: string[] = [];
   for (const bucket of buckets) {
     if (bucket.remaining === undefined) continue;
-    const displayedPercentage = percentage === "used" ? (bucket.used ?? 100 - bucket.remaining) : bucket.remaining;
-    const percent = `${clampPercent(displayedPercentage).toFixed(0)}%`;
+    const percent = formatPlanPercentage(bucket, percentage);
     const fallback = bucket.id.endsWith(":secondary") ? "weekly" : "5h";
     const window = formatWindowLabel(bucket.windowMinutes, fallback, true);
     const reset = showResetCountdown ? formatResetCountdown(bucket.resetsAt, now) : undefined;
@@ -858,6 +854,12 @@ function formatCodexStatusline(
   return parts.length > 0
     ? renderQuotaStatusline(prefix, parts, display)
     : decoratePrefix(formatCodexCreditsStatus(report));
+}
+
+function formatPlanPercentage(bucket: UsageBucket, percentage: CodexStatusPercentage): string {
+  const remaining = bucket.remaining ?? 0;
+  const value = percentage === "used" ? (bucket.used ?? 100 - remaining) : remaining;
+  return `${clampPercent(value).toFixed(0)}%`;
 }
 
 function formatCodexCreditsStatus(report: UsageReport): string {
