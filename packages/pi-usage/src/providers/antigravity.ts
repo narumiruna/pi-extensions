@@ -184,12 +184,11 @@ function resolveAgyBinary(): string {
 export async function fetchAntigravityUsage(signal: AbortSignal, timeoutMs: number): Promise<UsageReport> {
   const binary = resolveAgyBinary();
   const effectiveTimeoutMs = Math.max(1, Math.min(timeoutMs, 35_000));
-  const printTimeoutSec = Math.max(1, Math.ceil((effectiveTimeoutMs - 2_000) / 1000));
 
   const raw = await new Promise<string>((resolve, reject) => {
     const child = execFile(
       binary,
-      ["--print", "/usage", "--output-format", "json", "--print-timeout", `${printTimeoutSec}s`],
+      ["usage", "--json"],
       {
         timeout: effectiveTimeoutMs,
         maxBuffer: MAX_OUTPUT_BYTES,
@@ -200,7 +199,7 @@ export async function fetchAntigravityUsage(signal: AbortSignal, timeoutMs: numb
         if (error) {
           if (error.name === "AbortError") reject(error);
           else if (error.code === "ENOENT") reject(new Error("Antigravity CLI not found. Check AGY_BIN."));
-          else reject(new Error("Failed to run agy /usage. Check your Antigravity CLI login."));
+          else reject(new Error("Failed to run agy usage. Sign in with agy 1.5.22+."));
           return;
         }
         resolve(stdout);

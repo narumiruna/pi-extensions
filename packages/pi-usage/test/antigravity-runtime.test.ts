@@ -32,6 +32,46 @@ afterEach(() => {
   execFile.mockReset();
 });
 
+test("an unsupported quota command at startup never falls back to print mode", async () => {
+  const runtime = await usageApiRuntime({ model });
+  vi.useFakeTimers();
+  try {
+    Object.assign(runtime.currentModel, model);
+    setCliUsage(0.12);
+    const end = vi.fn();
+    execFile.mockImplementationOnce((_file, _args, _options, callback) => {
+      callback(Object.assign(new Error("unknown command: private output"), { code: 2 }));
+      return { stdin: { end } };
+    });
+    await runtime.emit("session_start");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(execFile).toHaveBeenCalledExactlyOnceWith(
+      mockAgy,
+      ["usage", "--json"],
+      expect.objectContaining({ timeout: 15_000, windowsHide: true, signal: expect.any(AbortSignal) }),
+      expect.any(Function),
+    );
+    expect(end).toHaveBeenCalledOnce();
+    expect(runtime.context.statuses.get("usage")).toContain("1.5.22");
+    expect(runtime.context.statuses.get("usage")).not.toContain("private output");
+    expect(vi.getTimerCount()).toBe(0);
+
+    const session = runtime.ctx.sessionManager;
+    runtime.pi.events.emit("accounts:selection-committed:v1", {
+      session,
+      sessionId: session.getSessionId(),
+      providerId: model.provider,
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(runtime.context.statuses.get("usage")).toBe("agy gemini 5h:12%");
+    expect(execFile).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(1);
+  } finally {
+    vi.useRealTimers();
+    await runtime.close();
+  }
+});
+
 test.each(["agy", "./agy", undefined])("does not start the CLI through a relative path or PATH: %s", async (bin) => {
   const runtime = await usageApiRuntime({ model, mode: "rpc" });
   const access = vi.spyOn(fs, "accessSync").mockImplementation(() => {
@@ -598,7 +638,7 @@ test.each([usage(0.94), { status: "ERROR" }])("refresh ignores an unverified bri
     expect(execFile).toHaveBeenCalledTimes(1);
     expect(execFile).toHaveBeenCalledWith(
       mockAgy,
-      ["--print", "/usage", "--output-format", "json", "--print-timeout", expect.stringMatching(/^\d+s$/)],
+      ["usage", "--json"],
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
       expect.any(Function),
     );
@@ -624,7 +664,12 @@ test.each(["Refresh current usage", "View all configured providers…"])("%s cle
     };
     await runtime.mock.commands.get("usage")?.handler("", runtime.ctx);
     expect(screens[0]).toContain("94% left");
-    expect(screens[1]).toContain("Failed to run agy /usage");
+    expect(screens[1]).toContain("Failed to run agy usage");
+    expect(screens[1]).toContain("1.5.22");
+    expect(execFile.mock.calls.map((call) => call[1])).toEqual([
+      ["usage", "--json"],
+      ["usage", "--json"],
+    ]);
     expect(screens[1]).not.toContain("private stderr");
     expect(screens[1]).not.toContain("94% left");
     expect(runtime.context.statuses.get("usage")).toContain("usage err: Failed to run agy");
@@ -805,6 +850,43 @@ test.each(["all", "another"])("the %s provider view finds listed CLI models with
   }
 });
 
+test.each(["scheduled refresh", "quota reset"])("a %s timeout stops idle polling until a new turn", async (trigger) => {
+  const runtime = await usageApiRuntime({ model, mode: "rpc" });
+  vi.useFakeTimers();
+  try {
+    Object.assign(runtime.currentModel, model);
+    vi.setSystemTime(new Date("2026-12-26T00:00:00Z"));
+    const reset = trigger === "quota reset" ? new Date(Date.now() + 60_000).toISOString() : undefined;
+    setCliUsage(0.94, reset);
+    runtime.ctx.ui.select = async () => {
+      execFile.mockImplementationOnce((_file, _args, _options, callback) => {
+        callback(Object.assign(new Error("timed out"), { killed: true, signal: "SIGTERM" }));
+        return {};
+      });
+      await vi.advanceTimersByTimeAsync(reset ? 60_000 : 300_000);
+      return "Close";
+    };
+    await runtime.mock.commands.get("usage")?.handler("", runtime.ctx);
+    expect(runtime.context.statuses.get("usage")).toContain("usage err: Failed to run agy");
+    expect(execFile).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(execFile).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(0);
+
+    setCliUsage(0.12, new Date(Date.now() + 600_000).toISOString());
+    await runtime.emit("turn_start");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(runtime.context.statuses.get("usage")).toBe("agy gemini 12% ↻ 10m");
+    expect(vi.getTimerCount()).toBe(2);
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(execFile).toHaveBeenCalledTimes(4);
+    expect(runtime.context.statuses.get("usage")).toBe("agy gemini 12% ↻ 5m");
+  } finally {
+    vi.useRealTimers();
+    await runtime.close();
+  }
+});
+
 test("a scheduled status refresh can retry during API failure backoff", async () => {
   const runtime = await usageApiRuntime({ mode: "rpc", model });
   try {
@@ -815,10 +897,14 @@ test("a scheduled status refresh can retry during API failure backoff", async ()
     await runtime.mock.commands.get("usage")?.handler("", runtime.ctx);
     await vi.advanceTimersByTimeAsync(290_000);
     execFile.mockImplementationOnce((_file, _args, _options, callback) => {
-      callback(new Error("temporary failure"));
+      callback(new Error("Sign in at https://example.invalid/oauth"));
       return {};
     });
-    expect(await runtime.query({ refresh: true })).toMatchObject({ reason: "query-failed" });
+    expect(await runtime.query({ refresh: true })).toEqual({
+      status: "unavailable",
+      providerId: "antigravity",
+      reason: "query-failed",
+    });
     setCliUsage(0.12);
     expect(await runtime.query({ refresh: true })).toMatchObject({ reason: "query-failed" });
     expect(execFile).toHaveBeenCalledTimes(2);

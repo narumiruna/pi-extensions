@@ -4,8 +4,8 @@
 
 Use a Pi extension that registers models under the provider ID `antigravity`. Installing the CLI alone does not add a provider to Pi. Both configured-provider menus include Antigravity when Pi lists an Antigravity model, even without a Pi API key.
 
-1. Install the Antigravity CLI and sign in to the account you want to check.
-2. Verify the login and quota pools with `agy --print /usage --output-format json`.
+1. Install Antigravity CLI 1.5.22 or later and sign in to the account you want to check.
+2. Verify the login and quota pools with `agy usage --json`.
 3. Select an `antigravity` model in Pi and run `/usage`.
 
 ## Upgrading an existing alias
@@ -20,9 +20,11 @@ Usage comes from the **CLI login**, not a Pi API key. Check that your model exte
 
 Set `AGY_BIN` to the absolute path of a trusted executable outside the project. On Windows, use the full path to `agy.exe`. On other systems, if `AGY_BIN` is unset, Pi Usage checks `~/.local/bin/agy` and then `/usr/local/bin/agy`. It does not search `PATH` or the current directory. The executable runs with Pi's process permissions and inherits its environment.
 
-The statusline can run the CLI automatically, including at session start and on each turn with an Antigravity model. A usage query runs the CLI with a timeout. It does not reuse earlier reports or read the bridge cache because those reports cannot be matched to the active login. Cache-only usage API calls do not start the CLI. If you cancel the initial `/usage` check for the current Antigravity model, Pi Usage clears the previous quota and schedules another check in five minutes.
+The statusline, `/usage`, and usage API refreshes run `agy usage --json` with a timeout. Pi Usage never falls back to print mode, which can start interactive sign-in. It does not reuse earlier reports or read the bridge cache because those reports cannot be matched to the active login. Cache-only usage API calls do not start the CLI.
 
-For 30 seconds after a failed CLI query, ordinary turn checks and usage API refreshes return the failure without running the CLI again. Changing the CLI login does not clear this delay. Forced checks, including quota resets and the scheduled five-minute status refresh, can retry sooner. To retry immediately, select an Antigravity model and choose **Refresh current usage** in `/usage`.
+The statusline checks usage at session start, on each turn with an Antigravity model, and every five minutes after a successful check. If a status check fails, scheduled checks pause until a new turn, model or account selection, or `/usage` triggers a successful check. Cancelling the initial `/usage` check instead clears the previous quota and schedules another check in five minutes.
+
+For 30 seconds after a failed CLI query, ordinary checks and usage API refreshes return the failure without running the CLI again. Changing the CLI login does not clear this delay. To retry immediately, select an Antigravity model and choose **Refresh current usage** in `/usage`.
 
 ## Quota pools
 
