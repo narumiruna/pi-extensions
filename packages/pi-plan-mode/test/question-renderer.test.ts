@@ -238,6 +238,7 @@ test.each([
 
 test.each([
   { reason: "cancelled", status: "Question cancelled", role: "warning" },
+  { reason: "stale", status: "Question expired", role: "warning" },
   { reason: "discussion_requested", status: "Question cancelled", role: "warning" },
   { reason: "questions_paused", status: "Question cancelled", role: "warning" },
   { reason: "ui_unavailable", status: "Interactive UI unavailable", role: "warning" },
@@ -262,6 +263,19 @@ test.each([
     status,
     "  The full reason.",
   ]);
+});
+
+test.each(["questionnaire_failed", "invalid_response"])("renders %s without exposing raw JSON", (reason) => {
+  const message = "No user decision was recorded.";
+  const content = [{ type: "text", text: JSON.stringify({ reason, message }) }];
+  const failed = { content, details: { reason, questions } };
+  assert.deepEqual(renderPlanModeQuestionResult(failed, collapsed, theme, { ...hints, isError: true }).render(80), [
+    "Question failed",
+    "ctrl+o to expand",
+  ]);
+  const lines = ["Question failed", `  ${message}`];
+  assert.deepEqual(renderPlanModeQuestionResult(failed, expanded, theme, { isError: true }).render(80), lines);
+  assert.deepEqual(renderPlanModeQuestionResult({ content }, expanded, theme).render(80), lines);
 });
 
 test("partial and failed results cannot display a successful answer", () => {

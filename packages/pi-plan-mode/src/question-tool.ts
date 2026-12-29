@@ -28,7 +28,20 @@ export type PlanModeQuestionAnswer = {
 };
 
 type PlanModeQuestionReason =
-  "cancelled" | "ui_unavailable" | "plan_mode_inactive" | "invalid_input" | "discussion_requested" | "questions_paused";
+  | "cancelled"
+  | "stale"
+  | "ui_unavailable"
+  | "plan_mode_inactive"
+  | "invalid_input"
+  | "discussion_requested"
+  | "questions_paused";
+
+type QuestionFailure = "questionnaire_failed" | "invalid_response";
+
+type QuestionOutcome =
+  | Exclude<RunQuestionnaireResult<string>, { kind: "submitted" }>
+  | { kind: "submitted"; answers: PlanModeQuestionAnswer[] }
+  | { kind: "invalid_response" };
 
 type PlanModeQuestionDetails = {
   cancelled: boolean;
@@ -159,17 +172,18 @@ export async function answerPlanModeQuestions(
     discussionRequested?(): boolean;
   },
 ) {
-  const answers = await askPlanModeQuestions(
+  const signal = lifecycle.signal ?? ctx.signal;
+  const outcome = await askPlanModeQuestions(
     questions,
     ctx,
     () => lifecycle.isCurrent() && lifecycle.isEnabled(),
-    lifecycle.signal,
-  );
+    signal,
+  ).catch(() => ({ kind: "error" as const }));
   if (!lifecycle.isCurrent()) {
     return planModeQuestionCancelled(
       questions,
-      "cancelled",
-      "Plan-mode question cancelled because the session changed.",
+      "stale",
+      "Plan-mode question expired because the workflow or session changed.",
     );
   }
   if (!lifecycle.isEnabled()) {
@@ -189,10 +203,25 @@ export async function answerPlanModeQuestions(
       terminate: true,
     };
   }
-  if (!answers) {
-    return planModeQuestionCancelled(questions, "cancelled", "User cancelled the Plan-mode question prompt.");
+  if (signal?.aborted) return planModeQuestionCancelled(questions, "stale", "Plan-mode question interrupted.");
+
+  switch (outcome.kind) {
+    case "submitted":
+      return planModeQuestionAnswered(questions, outcome.answers);
+    case "closed":
+      return planModeQuestionCancelled(questions, "cancelled", "The Plan-mode questionnaire closed without answers.");
+    case "stale":
+      return planModeQuestionCancelled(questions, "stale", "Plan-mode question expired.");
+    case "unsupported":
+      return planModeQuestionCancelled(questions, "ui_unavailable", "Interactive UI is unavailable.");
+    case "invalid_response":
+      return planModeQuestionFailed(questions, "invalid_response");
+    case "error":
+      return planModeQuestionFailed(questions, "questionnaire_failed");
+    default:
+      outcome satisfies never;
+      return planModeQuestionFailed(questions, "questionnaire_failed");
   }
-  return planModeQuestionAnswered(questions, answers);
 }
 
 export async function askPlanModeQuestions(
@@ -200,9 +229,9 @@ export async function askPlanModeQuestions(
   ctx: ExtensionContext,
   shouldContinue: () => boolean = () => true,
   signal: AbortSignal | undefined = ctx.signal,
-): Promise<PlanModeQuestionAnswer[] | undefined> {
+): Promise<QuestionOutcome> {
   const { runQuestionnaire, sanitizeTerminalText } = await import("@narumitw/pi-tui-kit");
-  if (!shouldContinue()) return undefined;
+  if (!shouldContinue()) return { kind: "stale" };
   const runnerQuestions: QuestionnaireQuestion<string>[] = questions.map((question, index) => ({
     id: String(index),
     header: displayText(question.header, `Question ${index + 1}`, sanitizeTerminalText),
@@ -217,49 +246,44 @@ export async function askPlanModeQuestions(
     signal,
     isCurrent: shouldContinue,
   });
-  if (!shouldContinue()) return undefined;
-  return mapQuestionnaireResult(questions, result);
+  if (!shouldContinue()) return { kind: "stale" };
+  if (result.kind !== "submitted") return result;
+  const answers = mapSubmittedAnswers(questions, result.answers);
+  return answers ? { kind: "submitted", answers } : { kind: "invalid_response" };
 }
 
-function mapQuestionnaireResult(
+function mapSubmittedAnswers(
   questions: PlanModeQuestion[],
-  result: RunQuestionnaireResult<string>,
+  submitted: QuestionnaireAnswer<string>[],
 ): PlanModeQuestionAnswer[] | undefined {
-  if (result.kind !== "submitted") return undefined;
-  if (result.answers.length !== questions.length) {
-    throw new Error("Questionnaire returned an incomplete answer set");
-  }
+  if (!Array.isArray(submitted) || submitted.length !== questions.length) return undefined;
 
-  const answers = new Map<number, QuestionnaireAnswer<string>>();
-  for (const answer of result.answers) {
+  const answers: PlanModeQuestionAnswer[] = [];
+  for (const answer of submitted) {
+    if (
+      typeof answer?.questionId !== "string" ||
+      typeof answer.wasCustom !== "boolean" ||
+      typeof answer.answer !== "string" ||
+      (answer.note !== undefined && typeof answer.note !== "string")
+    ) {
+      return undefined;
+    }
     const index = Number(answer.questionId);
-    if (!Number.isSafeInteger(index) || String(index) !== answer.questionId || !questions[index]) {
-      throw new Error("Questionnaire returned an answer for an unknown question");
+    const question = questions[index];
+    if (!Number.isSafeInteger(index) || String(index) !== answer.questionId || !question || answers[index]) {
+      return undefined;
     }
-    if (answers.has(index)) throw new Error("Questionnaire returned duplicate answers");
     if (answer.wasCustom) {
-      if (answer.optionIndex !== undefined) {
-        throw new Error("Questionnaire returned a custom answer with an option index");
-      }
-      if (!answer.answer.trim()) return undefined;
-    } else if (answer.optionIndex === undefined || !questions[index]?.options[answer.optionIndex - 1]) {
-      throw new Error("Questionnaire returned an invalid selected option");
+      if (answer.optionIndex !== undefined || !answer.answer.trim()) return undefined;
+      answers[index] = answerFor(question, answer.answer, answer);
+    } else {
+      if (answer.optionIndex === undefined || !Number.isSafeInteger(answer.optionIndex)) return undefined;
+      const option = question.options[answer.optionIndex - 1];
+      if (!option) return undefined;
+      answers[index] = answerFor(question, option.label, answer);
     }
-    answers.set(index, answer);
   }
-
-  return questions.map((question, index) => {
-    const answer = answers.get(index);
-    if (!answer) throw new Error("Questionnaire returned an incomplete answer set");
-    const answerText = answer.wasCustom
-      ? answer.answer
-      : (question.options[(answer.optionIndex ?? 0) - 1]?.label ?? answer.answer);
-    return answerFor(question, answerText, {
-      wasCustom: answer.wasCustom,
-      optionIndex: answer.optionIndex,
-      note: answer.note,
-    });
-  });
+  return answers;
 }
 
 function displayOptions(
@@ -312,7 +336,7 @@ function answerFor(
 
 export function planModeQuestionAnswered(questions: PlanModeQuestion[], answers: PlanModeQuestionAnswer[]) {
   return {
-    content: [{ type: "text" as const, text: formatPlanModeQuestionPayload({ cancelled: false, answers }) }],
+    content: questionContent({ cancelled: false, answers }),
     details: { cancelled: false, questions, answers } satisfies PlanModeQuestionDetails,
   };
 }
@@ -323,23 +347,30 @@ export function planModeQuestionCancelled(
   message: string,
 ) {
   return {
-    content: [
-      {
-        type: "text" as const,
-        text: formatPlanModeQuestionPayload({ cancelled: true, reason, message }),
-      },
-    ],
+    content: questionContent({ cancelled: true, reason, message }),
     details: { cancelled: true, reason, questions } satisfies PlanModeQuestionDetails,
   };
 }
 
-function formatPlanModeQuestionPayload(payload: {
-  cancelled: boolean;
-  reason?: PlanModeQuestionReason;
-  message?: string;
-  answers?: PlanModeQuestionAnswer[];
-}) {
-  return JSON.stringify(payload, null, 2);
+function planModeQuestionFailed(questions: PlanModeQuestion[], reason: QuestionFailure) {
+  const message =
+    reason === "questionnaire_failed"
+      ? "The Plan-mode questionnaire failed. No user decision was recorded."
+      : "The Plan-mode questionnaire returned an empty or invalid answer.";
+  return {
+    isError: true,
+    content: questionContent({ reason, message }),
+    details: { reason, questions },
+  };
+}
+
+function questionContent(
+  payload:
+    | { cancelled: false; answers: PlanModeQuestionAnswer[] }
+    | { cancelled: true; reason: PlanModeQuestionReason; message: string }
+    | { reason: QuestionFailure; message: string },
+) {
+  return [{ type: "text" as const, text: JSON.stringify(payload, null, 2) }];
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
