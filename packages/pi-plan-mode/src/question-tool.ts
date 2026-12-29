@@ -216,6 +216,7 @@ export async function askPlanModeQuestions(
     maxTextLength: MAX_PLAN_MODE_RESPONSE_LENGTH,
     signal,
     isCurrent: shouldContinue,
+    onError: () => {},
   });
   if (!shouldContinue()) return undefined;
   return mapQuestionnaireResult(questions, result);
@@ -225,6 +226,9 @@ function mapQuestionnaireResult(
   questions: PlanModeQuestion[],
   result: RunQuestionnaireResult<string>,
 ): PlanModeQuestionAnswer[] | undefined {
+  if (result.kind === "error") {
+    throw result.error instanceof Error ? result.error : new Error(String(result.error));
+  }
   if (result.kind !== "submitted") return undefined;
   if (result.answers.length !== questions.length) {
     throw new Error("Questionnaire returned an incomplete answer set");

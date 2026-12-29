@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { Editor, type EditorComponent, setKittyProtocolActive } from "@earendil-works/pi-tui";
+import { setKittyProtocolActive } from "@earendil-works/pi-tui";
 import { test } from "vitest";
 import { DISCUSSION_KEY_INPUT, PLAN, DISCUSSION_QUESTIONS as questions, withDiscussion } from "./discussion-support.js";
 import { createMockContext } from "./support.js";
@@ -457,47 +457,27 @@ for (const reason of ["reload", "resume", "fork"] as const) {
   });
 }
 
-test("Ctrl+Shift+S interrupts a public custom editor without stealing its editing, paste, or cancel keys", async () => {
+test("Ctrl+Shift+S interrupts Plan questions using the built-in editor without consulting a host custom editor", async () => {
   await withDiscussion(
     async (f) => {
       const ctx = f.context.ctx as ExtensionContext;
-      let editor: EditorComponent | undefined;
-      const received: string[] = [];
-      ctx.ui.getEditorComponent = () => (host, theme) => {
-        editor = new Editor(host, theme);
-        const handleInput = editor.handleInput.bind(editor);
-        editor.handleInput = (data) => {
-          received.push(data);
-          if (data !== "\u001b") handleInput(data);
-        };
-        return editor;
-      };
+      ctx.ui.getEditorComponent = () => assert.fail("Plan questions must not consult the host custom editor");
       await f.command("start");
       f.setIdle(false);
-      const running = f.execute("plan_mode_question", "custom-editor", { questions });
+      const running = f.execute("plan_mode_question", "built-in-editor", { questions });
       await f.tui.waitForOpen();
       f.tui.setFocused(true);
       await f.dispatch("\u001b[B");
       await f.dispatch("\u001b[B");
       await f.dispatch("\r");
-      assert.ok(editor);
       await f.dispatch("\u001b[200~jkn pasted text\u001b[201~");
-      await f.dispatch("\u001b");
-      assert.equal(f.tui.isOpen, true, "the custom editor retains its own Escape policy");
       await f.dispatch("\u007f");
-      assert.equal(editor.getText(), "jkn pasted tex");
-      assert.ok(received.includes("\u001b"));
-      assert.ok(received.includes("\u007f"));
+      assert.match(f.tui.render().join("\n"), /jkn pasted tex/u);
       await f.dispatch(DISCUSSION_KEY_INPUT);
       const result = await running;
       assert.equal(result.details.reason, "discussion_requested");
       assert.equal(result.details.answers, undefined);
       assert.equal(result.terminate, true);
-      assert.equal(
-        received.includes(DISCUSSION_KEY_INPUT),
-        false,
-        "the scoped listener consumes Ctrl+Shift+S before the custom editor",
-      );
       assert.equal(f.context.editorText, "main draft stays here");
     },
     { bindings: { "tui.select.cancel": "ctrl+x" } },

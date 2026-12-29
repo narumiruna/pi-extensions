@@ -1,4 +1,3 @@
-import type { ExtensionUIContext, KeybindingsManager } from "@earendil-works/pi-coding-agent";
 import {
   decodePrintableKey,
   Editor,
@@ -14,7 +13,6 @@ import {
   type TuiMouseEventResult,
 } from "@earendil-works/pi-tui";
 
-type EditorFactory = NonNullable<ReturnType<ExtensionUIContext["getEditorComponent"]>>;
 const BRACKETED_PASTE_START = "\u001b[200~";
 const BRACKETED_PASTE_END = "\u001b[201~";
 
@@ -25,11 +23,9 @@ export class RawPreservingEditor implements Focusable {
   private markerCodePoint = 0xe000;
   private pasteBuffer: string | undefined;
   private inputDraft: string | undefined;
-  private readonly preserveDraft: boolean;
 
-  constructor(tui: TUI, theme: EditorTheme, keybindings: KeybindingsManager, factory?: EditorFactory) {
-    this.preserveDraft = !factory;
-    this.editor = factory ? factory(tui, theme, keybindings) : new Editor(tui, theme, { paddingX: 0 });
+  constructor(tui: TUI, theme: EditorTheme) {
+    this.editor = new Editor(tui, theme, { paddingX: 0 });
   }
 
   get wantsKeyRelease(): boolean | undefined {
@@ -100,7 +96,7 @@ export class RawPreservingEditor implements Focusable {
   }
 
   private forwardInput(data: string): void {
-    this.inputDraft = this.preserveDraft ? (this.editor.getExpandedText?.() ?? this.editor.getText()) : undefined;
+    this.inputDraft = this.editor.getExpandedText?.() ?? this.editor.getText();
     try {
       this.editor.handleInput(data);
     } finally {

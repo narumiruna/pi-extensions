@@ -347,7 +347,7 @@ test("the adapter sanitizes mixed display text without mutating raw domain answe
   assert.equal(answers?.[0]?.question, control);
 });
 
-test("the adapter maps closed, stale, unsupported, error, and blank RPC results to cancellation", async () => {
+test("the adapter maps closed, stale, unsupported, and blank RPC results to cancellation", async () => {
   const closed = createMockContext({ mode: "rpc", hasUI: true, select: async () => undefined });
   assert.equal(await askPlanModeQuestions([questions[0]], closed.ctx), undefined);
 
@@ -365,10 +365,6 @@ test("the adapter maps closed, stale, unsupported, error, and blank RPC results 
   const unsupported = createMockContext({ mode: "print", hasUI: false });
   assert.equal(await askPlanModeQuestions([questions[0]], unsupported.ctx), undefined);
 
-  const invalid = createMockContext({ mode: "rpc", hasUI: true });
-  assert.equal(await askPlanModeQuestions([], invalid.ctx), undefined);
-  assert.match(invalid.notifications[0]?.message ?? "", /at least one question/u);
-
   const blank = createMockContext({
     mode: "rpc",
     hasUI: true,
@@ -376,6 +372,63 @@ test("the adapter maps closed, stale, unsupported, error, and blank RPC results 
     editor: async () => "   ",
   });
   assert.equal(await askPlanModeQuestions([questions[0]], blank.ctx), undefined);
+});
+
+test("questionnaire errors reject with the underlying message and no duplicate toast", async () => {
+  const invalid = createMockContext({ mode: "rpc", hasUI: true });
+  await assert.rejects(() => askPlanModeQuestions([], invalid.ctx), /at least one question/u);
+  assert.deepEqual(invalid.notifications, []);
+
+  const failure = new Error("injected questionnaire failure");
+  const failing = createMockContext({
+    mode: "rpc",
+    hasUI: true,
+    select: async () => {
+      throw failure;
+    },
+  });
+  await assert.rejects(
+    () => askPlanModeQuestions([questions[0]], failing.ctx),
+    (error: unknown) => {
+      assert.equal(error, failure);
+      return true;
+    },
+  );
+  assert.deepEqual(failing.notifications, []);
+});
+
+test("plan_mode_question surfaces questionnaire failures as tool errors without duplicate toast", async () => {
+  const mock = createMockPi();
+  planMode(mock.pi);
+  const execute = mock.tools[0]?.execute as ((...args: unknown[]) => Promise<unknown>) | undefined;
+  assert.ok(execute);
+  const context = createMockContext({
+    mode: "rpc",
+    hasUI: true,
+    select: async () => {
+      throw new Error("questionnaire backend failed");
+    },
+  });
+  await mock.commands.get("plan")?.handler("start", context.ctx);
+  await assert.rejects(
+    () => execute("call-1", { questions: [questions[0]] }, undefined, undefined, context.ctx),
+    /questionnaire backend failed/u,
+  );
+  assert.equal(
+    context.notifications.some(({ message }) => message.includes("Questionnaire failed")),
+    false,
+  );
+});
+
+test("answerPlanModeQuestions preserves genuine cancellation", async () => {
+  const closed = createMockContext({ mode: "rpc", hasUI: true, select: async () => undefined });
+  const result = await answerPlanModeQuestions([questions[0]], closed.ctx, {
+    isCurrent: () => true,
+    isEnabled: () => true,
+  });
+  assert.equal(result.details.cancelled, true);
+  assert.equal(result.details.reason, "cancelled");
+  assert.match(result.content[0]?.text ?? "", /User cancelled/u);
 });
 
 test("answerPlanModeQuestions revalidates session and Plan mode after the runner", async () => {

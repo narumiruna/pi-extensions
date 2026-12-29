@@ -76,7 +76,6 @@ export const sharedModuleTests = [
   "packages/pi-notify/test/teams.test.ts",
   "packages/pi-notify/test/webhook.test.ts",
   "packages/pi-plan-mode/test/cache-contract.test.ts",
-  "packages/pi-plan-mode/test/dependency-floor.test.ts",
   "packages/pi-plan-mode/test/finalization-request.test.ts",
   "packages/pi-plan-mode/test/fresh-handoff-coordinator.test.ts",
   "packages/pi-plan-mode/test/fresh-implementation-menu.test.ts",

@@ -1,14 +1,12 @@
 import { stripVTControlCharacters } from "node:util";
-import type { ExtensionUIContext, KeybindingsManager, Theme } from "@earendil-works/pi-coding-agent";
+import type { KeybindingsManager, Theme } from "@earendil-works/pi-coding-agent";
 import {
   type Component,
   type EditorTheme,
   type Focusable,
   isKeyRelease,
-  isKeyRepeat,
   Key,
   matchesKey,
-  parseKey,
   sliceByColumn,
   type TUI,
   type TuiMouseEvent,
@@ -21,8 +19,6 @@ import type { QuestionnaireAnswer, QuestionnaireLabels, QuestionnaireQuestion } 
 import type { MenuCloseReason } from "../types.js";
 import { componentKeyAvailable, componentKeybindings } from "./host-input.js";
 import { isBidiControl, RawPreservingEditor } from "./questionnaire-editor.js";
-
-type EditorFactory = NonNullable<ReturnType<ExtensionUIContext["getEditorComponent"]>>;
 
 const BRACKETED_PASTE_START = "\u001b[200~";
 
@@ -38,7 +34,6 @@ export interface QuestionnaireComponentOptions<QuestionId extends string> {
   tui: TUI;
   theme: Theme;
   keybindings: KeybindingsManager;
-  editorFactory?: EditorFactory;
   isCurrent(): boolean;
   onDone(value: QuestionnaireInteractionValue<QuestionId>): void;
 }
@@ -49,12 +44,10 @@ export class QuestionnaireComponent<QuestionId extends string> implements Compon
   private editor: RawPreservingEditor;
   private readonly createEditor: () => RawPreservingEditor;
   private editorGeneration = 0;
-  private readonly retiredEditors = new Set<RawPreservingEditor>();
   private readonly answers: Array<QuestionnaireAnswer<QuestionId> | undefined>;
   private readonly selectedOptions: number[];
   private page = 0;
   private editorKind: "answer" | "note" | undefined;
-  private readonly editorOwnedKeys = new Map<string, RawPreservingEditor>();
   private message: string | undefined;
   private finished = false;
   private disposed = false;
@@ -83,13 +76,12 @@ export class QuestionnaireComponent<QuestionId extends string> implements Compon
         noMatch: (text) => options.theme.fg("warning", text),
       },
     };
-    this.createEditor = () =>
-      new RawPreservingEditor(options.tui, editorTheme, options.keybindings, options.editorFactory);
+    this.createEditor = () => new RawPreservingEditor(options.tui, editorTheme);
     this.editor = this.createEditor();
   }
 
   get wantsKeyRelease(): boolean | undefined {
-    return this.editor.wantsKeyRelease || this.editorOwnedKeys.size > 0 || undefined;
+    return this.editor.wantsKeyRelease;
   }
 
   get focused(): boolean {
@@ -145,31 +137,12 @@ export class QuestionnaireComponent<QuestionId extends string> implements Compon
       this.options.tui.requestRender();
       return;
     }
-    const key = editorKeyIdentity(data);
-    const release = key !== undefined && isKeyRelease(data);
-    if (
-      release ||
-      (key !== undefined &&
-        isKeyRepeat(data) &&
-        (this.editorOwnedKeys.has(key) || (this.editorKind && this.editor.wantsKeyRelease)))
-    ) {
-      const owner = key === undefined ? undefined : this.editorOwnedKeys.get(key);
-      if (owner && key !== undefined) {
-        if (release) this.editorOwnedKeys.delete(key);
-        owner.handleInput(data);
-        this.releaseRetiredEditors();
-        this.options.tui.requestRender();
-      }
-      return;
-    }
+    if (isKeyRelease(data)) return;
     if (matchesKey(data, Key.ctrl("c"))) {
       this.finish({ kind: "closed", reason: "close" });
       return;
     }
-    if (
-      !(this.editorKind && this.options.editorFactory) &&
-      this.options.keybindings.matches(data, "tui.select.cancel")
-    ) {
+    if (this.options.keybindings.matches(data, "tui.select.cancel")) {
       this.finish({ kind: "closed", reason: "back" });
       return;
     }
@@ -232,19 +205,10 @@ export class QuestionnaireComponent<QuestionId extends string> implements Compon
     this.disposed = true;
     this.finished = true;
     this.clearMouseLayout();
-    this.editorOwnedKeys.clear();
     this.editor.dispose();
-    for (const editor of this.retiredEditors) editor.dispose();
-    this.retiredEditors.clear();
   }
 
   private handleEditorInput(data: string): void {
-    if (this.options.editorFactory) {
-      const key = editorKeyIdentity(data);
-      if (this.editor.wantsKeyRelease && key !== undefined) this.editorOwnedKeys.set(key, this.editor);
-      this.editor.handleInput(data);
-      return;
-    }
     const keybindings = this.options.keybindings;
     if (keybindings.matches(data, "tui.input.newLine")) {
       this.editor.handleInput(data);
@@ -300,9 +264,6 @@ export class QuestionnaireComponent<QuestionId extends string> implements Compon
     const keybindings = componentKeybindings(tui, this.options.keybindings);
     const cancel = cancelHint(theme, keybindings);
     if (this.editorKind) {
-      if (this.options.editorFactory) {
-        return [theme.fg("muted", "Use editor keybindings"), rawKeyHint(theme, "Ctrl+C", "cancel")];
-      }
       return [
         keybindingHint(
           theme,
@@ -536,21 +497,10 @@ export class QuestionnaireComponent<QuestionId extends string> implements Compon
     this.beginEditor("note", answer.note ?? "");
   }
 
-  private releaseRetiredEditors(): void {
-    const owners = new Set(this.editorOwnedKeys.values());
-    for (const editor of this.retiredEditors) {
-      if (owners.has(editor)) continue;
-      this.retiredEditors.delete(editor);
-      editor.dispose();
-    }
-  }
-
   private beginEditor(kind: "answer" | "note", value: string | undefined): void {
     if (this.editorGeneration > 0) {
-      const next = this.createEditor();
-      this.retiredEditors.add(this.editor);
-      this.editor = next;
-      this.releaseRetiredEditors();
+      this.editor.dispose();
+      this.editor = this.createEditor();
     }
     const generation = ++this.editorGeneration;
     this.editor.onChange = () => {
@@ -648,16 +598,6 @@ export class QuestionnaireComponent<QuestionId extends string> implements Compon
     this.localEditorRegion = undefined;
     this.editorRegion = undefined;
   }
-}
-
-function editorKeyIdentity(data: string): string | undefined {
-  const withoutModifiers = data.replace(/;\d+(?::[123])?([u~ABCDHF])$/u, ";1$1");
-  const named = parseKey(data) ?? parseKey(withoutModifiers);
-  if (named !== undefined) return named.replace(/^(?:(?:shift|ctrl|alt|super)\+)+/u, "");
-  const csi = withoutModifiers.startsWith("\u001b[")
-    ? withoutModifiers.slice(2).match(/^(\d+)(?::\d*)?(?::(\d+))?(?:;\d+)?(?::[123])?([u~ABCDHF])$/u)
-    : undefined;
-  return csi ? `${csi[3]}:${csi[2] ?? csi[1]}` : undefined;
 }
 
 function sanitizeQuestionnaireText(value: string): string {
