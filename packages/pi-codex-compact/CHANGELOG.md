@@ -1,5 +1,11 @@
 # @narumitw/pi-codex-compact
 
+## 0.57.4
+
+### Patch Changes
+
+- [#2426](https://github.com/narumiruna/pi-extensions/pull/2426) [`f6cf4db`](https://github.com/narumiruna/pi-extensions/commit/f6cf4dbc2e8ca65436dce0083b6d3e013b609ad1) Thanks [@narumiruna](https://github.com/narumiruna)! - Let the next eligible turn prepare a fresh Remote V2 checkpoint after tree navigation cancels an unclaimed job. Both requests can consume quota. Avoid unnecessary foreground requests caused by local tool metadata on built-in Responses adapters, and skip background preparation for compressed Codex tool images that require WebSocket. Committed async threshold checkpoints can now report the outcome in `details.asyncDecision`.
+
 ## 0.57.3
 
 ### Patch Changes
