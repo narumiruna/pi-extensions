@@ -20,6 +20,7 @@ export type CodexStatusPercentage = "remaining" | "used";
 
 export interface UsageSettings {
   anthropicExtraUsage: boolean;
+  claudeStatusPercentage: CodexStatusPercentage;
   openaiUseCodexUsage: boolean;
   codexFastMode: boolean;
   codexStatusResetCountdown: boolean;
@@ -30,6 +31,7 @@ export interface UsageSettings {
 
 export const DEFAULT_USAGE_SETTINGS: Readonly<UsageSettings> = Object.freeze({
   anthropicExtraUsage: false,
+  claudeStatusPercentage: "remaining",
   openaiUseCodexUsage: false,
   codexFastMode: false,
   codexStatusResetCountdown: true,
@@ -79,6 +81,13 @@ export function normalizeUsageSettings(value: unknown): UsageSettings | undefine
   if (!isRecord(value)) return undefined;
   if (statuslineDisplayIssue(value.statuslineDisplay)) return undefined;
   if (Object.hasOwn(value, "anthropicExtraUsage") && typeof value.anthropicExtraUsage !== "boolean") return undefined;
+  if (
+    Object.hasOwn(value, "claudeStatusPercentage") &&
+    value.claudeStatusPercentage !== "remaining" &&
+    value.claudeStatusPercentage !== "used"
+  ) {
+    return undefined;
+  }
   if (Object.hasOwn(value, "openaiUseCodexUsage") && typeof value.openaiUseCodexUsage !== "boolean") return undefined;
   if (Object.hasOwn(value, "codexFastMode") && typeof value.codexFastMode !== "boolean") {
     return undefined;
@@ -104,6 +113,8 @@ export function normalizeUsageSettings(value: unknown): UsageSettings | undefine
   }
   return {
     anthropicExtraUsage: value.anthropicExtraUsage === true,
+    claudeStatusPercentage:
+      value.claudeStatusPercentage === "used" ? "used" : DEFAULT_USAGE_SETTINGS.claudeStatusPercentage,
     openaiUseCodexUsage: value.openaiUseCodexUsage === true,
     codexFastMode:
       typeof value.codexFastMode === "boolean" ? value.codexFastMode : DEFAULT_USAGE_SETTINGS.codexFastMode,

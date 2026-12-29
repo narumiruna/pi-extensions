@@ -41,14 +41,13 @@ Access requires `/login openai-codex`, not an API key, alias, proxy, native `ope
 
 Choose **Settings** in `/usage` to edit these user-scoped preferences in TUI mode.
 For manual JSON edits, use the [shared settings file](../../README.md#-settings) and run `/reload`.
-These settings change only statusline formatting, not provider data or the detailed `/usage` report. The percentage preference covers Codex and Claude plan limits; the countdown preference covers only Codex.
+These settings change only Codex statusline formatting, not provider data or the detailed `/usage` report, and do not control other providers' countdowns.
 For shared window formatting, see [display templates](../statusline-display.md).
 
 ### Percentage
 
 The `codexStatusPercentage` preference accepts `"remaining"` or `"used"` and defaults to `"remaining"`.
-It also applies to [Claude plan limits](./anthropic.md) in the statusline.
-Choose **Codex and Claude percentage** in the TUI Settings screen, or set:
+Choose **Codex percentage** in the TUI Settings screen, or set:
 
 ```json
 {

@@ -153,6 +153,24 @@ for (const mode of ["tui", "rpc"] as const) {
   });
 }
 
+test("Claude plan status follows claudeStatusPercentage and ignores the Codex preference", async () => {
+  const state = await setup();
+  state.fetch.mockImplementation(
+    async () => new Response(JSON.stringify({ five_hour: { utilization: 15 }, seven_day: { utilization: 2 } })),
+  );
+  try {
+    await state.settings.update({ codexStatusPercentage: "used" });
+    await state.emit("session_start");
+    await state.run();
+    assert.equal(state.context.statuses.get("usage"), "claude 5h:85% · wk:98%");
+    await state.settings.update({ codexStatusPercentage: "remaining", claudeStatusPercentage: "used" });
+    await state.run();
+    assert.equal(state.context.statuses.get("usage"), "claude 5h:15% · wk:2%");
+  } finally {
+    await state.close();
+  }
+});
+
 for (const route of ["current", "another", "all"] as const) {
   test(`default Off prevents auth, credential discovery, and HTTP in the ${route} route`, async () => {
     const state = await setup(null, "rpc", route !== "current");

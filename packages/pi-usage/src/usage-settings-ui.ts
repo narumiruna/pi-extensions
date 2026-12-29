@@ -14,10 +14,11 @@ type UsageSettingId =
   | "codexStatusResetCountdown"
   | "codexStatusPercentage"
   | "openaiUseCodexUsage"
-  | "anthropicExtraUsage";
+  | "anthropicExtraUsage"
+  | "claudeStatusPercentage";
 
 function settingValueLabel(id: UsageSettingId, value: UsageSettings[UsageSettingId]): string {
-  if (id === "codexStatusPercentage") return value === "used" ? USED : REMAINING;
+  if (id === "codexStatusPercentage" || id === "claudeStatusPercentage") return value === "used" ? USED : REMAINING;
   return value === true ? ON : OFF;
 }
 
@@ -60,8 +61,8 @@ export async function showUsageSettings(
         },
         {
           id: "codexStatusPercentage",
-          label: "Codex and Claude percentage",
-          description: "Show remaining or used Codex and Claude plan quota in the statusline.",
+          label: "Codex percentage",
+          description: "Show remaining or used Codex quota in the statusline.",
           currentValue: settingValueLabel("codexStatusPercentage", state.settings.codexStatusPercentage),
           values: [REMAINING, USED],
         },
@@ -80,6 +81,13 @@ export async function showUsageSettings(
             "Experimental: read Claude plan limits, extra-usage spending, and the monthly limit with the matched Anthropic OAuth login. Sends the access token to an undocumented Anthropic usage endpoint; no billing settings are changed.",
           currentValue: state.settings.anthropicExtraUsage ? ON : OFF,
           values: [OFF, ON],
+        },
+        {
+          id: "claudeStatusPercentage",
+          label: "Claude percentage",
+          description: "Show remaining or used Claude plan quota in the statusline.",
+          currentValue: settingValueLabel("claudeStatusPercentage", state.settings.claudeStatusPercentage),
+          values: [REMAINING, USED],
         },
       ];
       const rule = new HorizontalRule({ ruleStyle: (text) => theme.fg("border", text) });
@@ -128,7 +136,7 @@ export async function showUsageSettings(
         getSettingsListTheme(),
         (id, value) => {
           if (closing || signal.aborted || !isCurrent()) return;
-          if (id === "codexStatusPercentage") {
+          if (id === "codexStatusPercentage" || id === "claudeStatusPercentage") {
             queueUpdate(id, value === USED ? "used" : "remaining", value);
           } else if (
             id === "codexFastMode" ||

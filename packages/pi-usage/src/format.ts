@@ -77,10 +77,10 @@ export function formatUsageStatusline(
   model?: UsageModel,
   now = Date.now(),
   showCodexResetCountdown = true,
-  codexStatusPercentage: CodexStatusPercentage = "remaining",
+  statusPercentage: CodexStatusPercentage = "remaining",
   display: Partial<StatuslineDisplay> = {},
 ): string | undefined {
-  return formatUsageStatuslineWithCountdown(report, model, now, showCodexResetCountdown, codexStatusPercentage, display)
+  return formatUsageStatuslineWithCountdown(report, model, now, showCodexResetCountdown, statusPercentage, display)
     .value;
 }
 
@@ -97,7 +97,7 @@ export function formatUsageStatuslineWithCountdown(
   model?: UsageModel,
   now = Date.now(),
   showCodexResetCountdown = true,
-  codexStatusPercentage: CodexStatusPercentage = "remaining",
+  statusPercentage: CodexStatusPercentage = "remaining",
   display: Partial<StatuslineDisplay> = {},
   decorateCodexPrefix: (prefix: string) => string = (prefix) => prefix,
 ): { value: string | undefined; hasCountdown: boolean; nextChangeAt?: number; refreshAt?: number } {
@@ -107,7 +107,7 @@ export function formatUsageStatuslineWithCountdown(
     model,
     now,
     showCodexResetCountdown,
-    codexStatusPercentage,
+    statusPercentage,
     countdown,
     decorateCodexPrefix,
   );
@@ -124,7 +124,7 @@ function formatStatusline(
   model: UsageModel | undefined,
   now: number,
   showCodexResetCountdown: boolean,
-  codexStatusPercentage: CodexStatusPercentage,
+  statusPercentage: CodexStatusPercentage,
   countdown: StatusCountdown,
   decorateCodexPrefix: (prefix: string) => string,
 ): string | undefined {
@@ -143,7 +143,7 @@ function formatStatusline(
     const windows: string[] = [];
     for (const bucket of report.buckets) {
       if (bucket.groupId !== "claude" || bucket.remaining === undefined) continue;
-      const percent = formatPlanPercentage(bucket, codexStatusPercentage);
+      const percent = formatPlanPercentage(bucket, statusPercentage);
       const label = formatWindowLabel(bucket.windowMinutes, "5h", true);
       windows.push(formatQuotaWindow(bucket, percent, label, countdown));
     }
@@ -158,7 +158,7 @@ function formatStatusline(
       model,
       now,
       showCodexResetCountdown,
-      codexStatusPercentage,
+      statusPercentage,
       countdown.display,
       decorateCodexPrefix,
     );

@@ -18,7 +18,7 @@ The setting accepts only a boolean and defaults to `false`; TUI changes apply im
 See [shared settings](../../README.md#-settings) for the file path, scope, validation, and save behavior.
 
 `/usage` shows the five-hour and weekly plan limits as percentages left with reset times when the response contains them, followed by extra-usage spend, the monthly spending limit, and the amount left.
-Like Codex, the statusline shows only the plan windows with reset countdowns. The shared [`codexStatusPercentage`](./openai-codex.md#percentage) preference selects remaining (default) or used percentages; the detailed report always shows percentages left. Without plan windows it falls back to the extra-usage allowance: the reported Enterprise example produces `$80.00` used, a `$100.00` limit, and `anthropic $20.00 left`.
+Like Codex, the statusline shows only the plan windows. Each shows a countdown to its reset, or its `5h`/`wk` label when no future reset is reported. Set `claudeStatusPercentage` to `"used"`, or choose **Claude percentage** in Settings, to show used instead of remaining (`"remaining"`, the default) percentages; the detailed report always shows percentages left. Without plan windows it falls back to the extra-usage allowance: the reported Enterprise example produces `$80.00` used, a `$100.00` limit, and `anthropic $20.00 left`.
 The extra-usage allowance is a spending allowance with no inferred reset date. Disabled or incomplete allowance data has no monetary status.
 
 Off prevents Anthropic usage requests and credential discovery.

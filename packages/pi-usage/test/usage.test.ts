@@ -2845,11 +2845,7 @@ test("the TUI SettingsList describes and applies usage preferences immediately",
     }),
   );
   assert.ok(renderedSettings.some((frame) => /Show time remaining until each Codex usage limit resets/.test(frame)));
-  assert.ok(
-    renderedSettings.some((frame) =>
-      /Show remaining or used Codex and Claude plan quota in the statusline/.test(frame),
-    ),
-  );
+  assert.ok(renderedSettings.some((frame) => /Show remaining or used Codex quota in the statusline/.test(frame)));
   assert.ok(renderedSettings.some((frame) => /Use faster Codex routing/.test(frame)));
   assert.doesNotMatch(renderedSettings.join("\n"), /Fireworks account/u);
   assert.doesNotMatch(renderedSettings.join("\n"), /xAI/iu);
@@ -3218,7 +3214,7 @@ test("the TUI SettingsList rolls back a Codex percentage change after save failu
   assert.equal(changed, false);
   assert.equal(settings.state().settings.codexStatusPercentage, "remaining");
   assert.match(notifications[0]?.message ?? "", /disk full/);
-  assert.match(latest.join("\n"), /Codex and Claude percentage.*Remaining/su);
+  assert.match(latest.join("\n"), /Codex percentage.*Remaining/su);
 });
 
 test("shutdown cancels an explicit xAI identity body before billing or status publication", async (t) => {

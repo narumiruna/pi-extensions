@@ -27,6 +27,7 @@ test("normalizes owned settings and ignores the retired xAI field", () => {
   assert.deepEqual(normalizeUsageSettings({}), DEFAULT_USAGE_SETTINGS);
   assert.deepEqual(normalizeUsageSettings({ codexFastMode: true }), {
     anthropicExtraUsage: false,
+    claudeStatusPercentage: "remaining",
     openaiUseCodexUsage: false,
     codexFastMode: true,
     codexStatusResetCountdown: true,
@@ -36,6 +37,7 @@ test("normalizes owned settings and ignores the retired xAI field", () => {
   });
   assert.deepEqual(normalizeUsageSettings({ fireworksAccountId: "acme-prod" }), {
     anthropicExtraUsage: false,
+    claudeStatusPercentage: "remaining",
     openaiUseCodexUsage: false,
     codexFastMode: false,
     codexStatusResetCountdown: true,
@@ -50,6 +52,7 @@ test("normalizes owned settings and ignores the retired xAI field", () => {
     }),
     {
       anthropicExtraUsage: false,
+      claudeStatusPercentage: "remaining",
       openaiUseCodexUsage: false,
       codexFastMode: false,
       codexStatusResetCountdown: true,
@@ -329,6 +332,7 @@ test("failed explicit target migration keeps legacy data and allows a retry", as
 test("normalizes the Codex reset countdown status preference", () => {
   assert.deepEqual(normalizeUsageSettings({ codexStatusResetCountdown: false }), {
     anthropicExtraUsage: false,
+    claudeStatusPercentage: "remaining",
     openaiUseCodexUsage: false,
     codexFastMode: false,
     codexStatusResetCountdown: false,
@@ -342,6 +346,7 @@ test("normalizes the Codex reset countdown status preference", () => {
 test("normalizes the Codex status percentage preference", () => {
   assert.deepEqual(normalizeUsageSettings({ codexStatusPercentage: "used" }), {
     anthropicExtraUsage: false,
+    claudeStatusPercentage: "remaining",
     openaiUseCodexUsage: false,
     codexFastMode: false,
     codexStatusResetCountdown: true,
@@ -367,4 +372,17 @@ test("persists the Codex status percentage preference without replacing unknown 
     codexStatusPercentage: "used",
   });
   assert.equal((await runtime.reload()).settings.codexStatusPercentage, "used");
+});
+
+test("normalizes and persists the Claude status percentage separately from Codex", async () => {
+  const path = await tempSettingsPath();
+  const runtime = createUsageSettingsRuntime(path);
+  await runtime.reload();
+
+  await runtime.update({ claudeStatusPercentage: "used" });
+
+  const { settings } = await runtime.reload();
+  assert.equal(settings.claudeStatusPercentage, "used");
+  assert.equal(settings.codexStatusPercentage, "remaining");
+  assert.equal(normalizeUsageSettings({ claudeStatusPercentage: "consumed" }), undefined);
 });

@@ -355,7 +355,9 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       model.provider === outcome.state.providerId ? model : { ...model, provider: outcome.state.providerId },
       now,
       showCodexResetCountdown,
-      settings.codexStatusPercentage,
+      outcome.state.report.providerId === "anthropic"
+        ? settings.claudeStatusPercentage
+        : settings.codexStatusPercentage,
       settings.statuslineDisplay,
       (prefix) => fastRuntime.decorateStatus(model, prefix),
     );
@@ -1806,7 +1808,9 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
                   return;
                 }
                 if (
-                  (id === "codexStatusResetCountdown" || id === "codexStatusPercentage") &&
+                  (id === "codexStatusResetCountdown" ||
+                    id === "codexStatusPercentage" ||
+                    id === "claudeStatusPercentage") &&
                   stableCurrent &&
                   stableCurrent.outcome.state.providerId !== "antigravity" &&
                   statusGeneration === menuGeneration &&
