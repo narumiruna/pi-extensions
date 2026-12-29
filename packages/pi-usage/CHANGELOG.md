@@ -1,5 +1,13 @@
 # @narumitw/pi-usage
 
+## 0.74.0
+
+### Minor Changes
+
+- [#2428](https://github.com/narumiruna/pi-extensions/pull/2428) [`4c1f080`](https://github.com/narumiruna/pi-extensions/commit/4c1f0808c47d8f2d9a54a22ed53b2c44f0c167a4) Thanks [@narumiruna](https://github.com/narumiruna)! - Use `agy usage --json` for Antigravity quota checks to avoid interactive sign-in. Antigravity now requires CLI 1.5.22 or later.
+  
+  For all providers, pause scheduled statusline checks after a query or authentication error. A successful check restores the five-minute schedule. To retry immediately, choose **Refresh current usage** in `/usage`.
+
 ## 0.73.0
 
 ### Minor Changes
