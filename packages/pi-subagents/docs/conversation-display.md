@@ -1,6 +1,6 @@
 # Conversation presentation
 
-Pi shows a job's `label` instead of its routing ID in collapsed conversation entries. If a name is already in use by a retained job, Pi Subagents adds a suffix such as ` (2)`. Without a label, the conversation can show the start of the task. Inspect uses a job number instead.
+Pi shows a job's `label` instead of its routing ID in collapsed conversation entries. If a name is already in use by a retained job, Pi Subagents adds a suffix such as ` (2)`. Without a label, the conversation can show the start of the task. If that excerpt has no visible text, it uses a job number. Inspect always uses a job number for unlabeled jobs.
 
 ## Waiting and completion
 
@@ -23,7 +23,7 @@ The collapsed view counts all retained jobs and shows up to five rows: failed, t
 
 ## Expansion and history
 
-Use Pi's `app.tools.expand` binding (`Ctrl+O` by default). If the action is unbound or the host lacks key formatting, there is no hint. Expanded calls and results show arguments and IDs. In HTML exports Pi keeps call headers collapsed and includes the arguments in expanded results. Wait and completion render the recorded result as Markdown, with errors and limitations listed separately. Expanded child messages retain the security envelope and plain-text body. If the saved header is incomplete, the view shows the recorded request and job IDs when available.
+Use Pi's `app.tools.expand` binding (`Ctrl+O` by default). If the action is unbound or the host lacks key formatting, there is no hint. Expanded calls and results show arguments and IDs. In HTML exports Pi keeps call headers collapsed. If the header lacks the job label, the collapsed result shows it. The expanded result includes the arguments. Wait and completion render the recorded result as Markdown, with errors and limitations listed separately. Expanded child messages retain the security envelope and plain-text body. If the saved header is incomplete, the view shows the recorded request and job IDs when available.
 
 The renderers use recorded data, not live jobs. Older entries can lack labels, timings or quoted text. Expand them to inspect the original data. The extension records display snapshots in `details.display`, separate from the tool result JSON and message text sent to the model. Session history and extensions can access these snapshots. Do not put secrets in labels, tasks or messages.
 

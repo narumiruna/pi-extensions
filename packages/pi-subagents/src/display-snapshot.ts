@@ -5,14 +5,13 @@ export const MAX_LABEL_LENGTH = 80;
 
 export function previewText(text: string, limit = 512): string {
   const normalized = sanitizeTerminalDocument(text).replace(/\s+/gu, " ").trim();
-  if (normalized.length <= limit) return normalized;
   const chars = Array.from(normalized.slice(0, (limit + 1) * 2));
-  if (chars.length <= limit) return normalized;
+  if (chars.length <= limit) return visibleWidth(normalized) ? normalized : "";
   const prefix = chars
     .slice(0, limit - 1)
     .join("")
     .trimEnd();
-  return `${prefix}…`;
+  return visibleWidth(prefix) ? `${prefix}…` : "";
 }
 
 export function resolveLabel(value: unknown): string | undefined {
@@ -21,7 +20,7 @@ export function resolveLabel(value: unknown): string | undefined {
     throw new Error(`Subagent label must be a string of at most ${MAX_LABEL_LENGTH} characters.`);
   }
   const label = previewText(value);
-  if (!visibleWidth(label)) throw new Error("Subagent label must contain visible text.");
+  if (!label) throw new Error("Subagent label must contain visible text.");
   return label;
 }
 

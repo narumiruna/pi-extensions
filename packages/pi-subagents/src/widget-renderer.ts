@@ -59,12 +59,14 @@ export function renderSubagentWidgetSnapshot(
   const { jobs, items, settings, mode } = snapshot;
   const budget = normalizeRowBudget(maxRows);
   if (!isVisible(snapshot) || budget < (includeHeader ? 2 : 1)) return [];
+  const columns = Number.isFinite(width) ? Math.max(0, Math.floor(width)) : 0;
+  const row = ({ value, mode: itemMode }: EditorStatusCollectionItem<ActiveJobDisplay>) =>
+    renderJob(value, theme, settings, itemMode === "compact", columns);
   if (!includeHeader) {
     const shown = mode === "compact" ? [] : items.slice(0, budget - 1);
     return new EditorStatusWidget({
       theme,
-      renderBody: () =>
-        shown.map(({ value, mode: itemMode }) => renderJob(value, theme, settings, itemMode === "compact")),
+      renderBody: () => shown.map(row),
     }).render(width);
   }
   const running = jobs.filter((job) => job.state === "running").length;
@@ -80,7 +82,7 @@ export function renderSubagentWidgetSnapshot(
     const shown = items.slice(0, bodyRows - 1);
     body = [
       theme.fg("muted", shown.length === jobs.length ? `Subagents · ${jobs.length} active` : summary(shown.length)),
-      ...shown.map(({ value, mode: itemMode }) => renderJob(value, theme, settings, itemMode === "compact")),
+      ...shown.map(row),
     ];
   }
   return new EditorStatusWidget({ theme, renderBody: () => body }).render(width);
@@ -102,15 +104,22 @@ export function renderSubagentWidget(
   );
 }
 
-function renderJob(job: ActiveJobDisplay, theme: Theme, settings: SubagentSettings, compact: boolean): string {
+function renderJob(
+  job: ActiveJobDisplay,
+  theme: Theme,
+  settings: SubagentSettings,
+  compact: boolean,
+  width: number,
+): string {
   const running = job.state === "running";
   const symbol = theme.fg(running ? "accent" : "dim", running ? "▶ " : "○ ");
   const state = theme.fg(running ? "accent" : "muted", job.state);
   const jobId = sanitizeLabel(job.jobId);
-  const taskText = sanitizeLabel(job.task);
-  const task = fitLabel(taskText, TASK_PREVIEW_WIDTH, job.labelIndex);
+  const showId = settings.showJobId && visibleWidth(jobId) > 0;
+  const available = width - visibleWidth(symbol) - (showId ? visibleWidth(jobId) + 3 : 0);
+  const task = fitLabel(sanitizeLabel(job.task), Math.max(0, Math.min(available, TASK_PREVIEW_WIDTH)), job.labelIndex);
   const labels = [
-    ...(settings.showJobId && visibleWidth(jobId) > 0 ? [theme.fg("text", jobId)] : []),
+    ...(showId ? [theme.fg("text", jobId)] : []),
     ...(visibleWidth(task) > 0 ? [theme.fg("text", task)] : []),
   ];
   const hasLabel = labels.length > 0;

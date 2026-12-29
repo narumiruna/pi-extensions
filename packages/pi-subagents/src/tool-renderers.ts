@@ -18,6 +18,7 @@ import {
   parseRecord,
   textContent,
 } from "./conversation-view.js";
+import { MAX_LABEL_LENGTH, previewText } from "./display-snapshot.js";
 import { inspectSummary } from "./inspect-view.js";
 
 export type SubagentToolAction = "spawn" | "inspect" | "cancel" | "wait" | "send";
@@ -42,9 +43,12 @@ export function subagentToolRenderers(action: SubagentToolAction): ToolRenderers
   return {
     renderCall(input, theme, context) {
       const args = asRecord(input) ?? {};
-      const fallback = action === "spawn" ? (args.label ?? args.task) : undefined;
+      const inputLabel = action === "spawn" ? (args.label ?? args.task) : undefined;
+      const fallback =
+        typeof inputLabel === "string" ? { label: previewText(inputLabel, MAX_LABEL_LENGTH) } : undefined;
       const heading = boundedView((width) => {
-        const display = context.state?.jobLabel ?? { label: fallback };
+        const display = context.state?.jobLabel ?? fallback;
+        if (context.state) context.state.renderedLabel = displayLabel(display);
         return displayHeading(theme, `Subagent · ${LABELS[action]}`, display).render(width);
       });
       if (context.expanded && context.isPartial) return conversationView([heading, ...argumentDetails(theme, args)]);
@@ -52,12 +56,16 @@ export function subagentToolRenderers(action: SubagentToolAction): ToolRenderers
     },
     renderResult(result, { expanded, isPartial }, theme, context) {
       const display = asRecord(asRecord(result.details)?.display);
-      if (context.state && !context.isError && action !== "inspect") {
-        const label = displayLabel(display);
-        context.state.jobLabel = label ? { label, labelIndex: display?.labelIndex } : undefined;
-      }
       const raw = textContent(result.content);
       const children: Component[] = expanded ? argumentDetails(theme, context.args) : [];
+      if (!context.isError && action !== "inspect") {
+        const label = displayLabel(display);
+        if (context.state) context.state.jobLabel = label ? { label, labelIndex: display?.labelIndex } : undefined;
+        if (!expanded && !isPartial && label) {
+          const fallback = displayHeading(theme, "Task", display, "muted");
+          children.push(boundedView((width) => (context.state?.renderedLabel === label ? [] : fallback.render(width))));
+        }
+      }
       if (context.isError) {
         children.push(
           displayLine(theme, `${LABELS[action]} failed`, "error"),

@@ -327,6 +327,12 @@ test.each(["", "PRIVATE TAIL"])("bounds task and message snapshots after a full 
   assert.deepEqual(reply.details.display, { label: expected(80), question: expected(512) });
 });
 
+test("invisible task excerpts fall back to a readable ordinal", async () => {
+  const { mock, context } = await setup({ runChild: waitForCancellation });
+  const spawned = await spawnJob(mock, context, "\u200b\u0301");
+  assert.equal((spawned.details.display as { label: string }).label, "Job #1");
+});
+
 test("Inspect uses only fixed error categories and never derives a label from the task", async () => {
   const { mock, context } = await setup({
     runChild: async ({ task }) => {

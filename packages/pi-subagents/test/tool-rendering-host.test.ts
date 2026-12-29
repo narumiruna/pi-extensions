@@ -115,6 +115,30 @@ for (const { action, args } of [
   }
 }
 
+test.each(["wait", "cancel", "send"] as const)(
+  "collapsed HTML %s retains the label when the header is already serialized",
+  async (action) => {
+    const renderer = await htmlRenderer(action);
+    const input: ToolCall["arguments"] =
+      action === "send" ? { recipient: "job_html", message: "Report findings" } : { jobId: "job_html" };
+    const payload =
+      action === "send" ? { requestId: "req_html", accepted: true } : { jobId: "job_html", state: "completed" };
+    const header = renderer.renderCall("html_call", `subagent_${action}`, input);
+    const result = renderer.renderResult(
+      "html_call",
+      `subagent_${action}`,
+      [{ type: "text", text: JSON.stringify(payload) }],
+      { ...payload, display: { label: "Review retries" } },
+      false,
+    );
+    assert.ok(header && result?.collapsed);
+    const collapsed = header + result.collapsed;
+    assert.equal(collapsed.split("Review retries").length, 2);
+    assert.doesNotMatch(collapsed, /job_html|req_html/u);
+    assert.match(result.expanded, /job_html/u);
+  },
+);
+
 test.each(["spawn", "send"] as const)("HTML %s arguments retain escaped markup", async (action) => {
   const field = action === "spawn" ? "task" : "message";
   const markup = "<script>alert(1)</script>";
@@ -248,6 +272,7 @@ test("Pi shows the saved task label during and after Wait, without exposing the 
       for (const line of lines) assert.ok(visibleWidth(line) <= width);
       const text = stripTerminalSequences(lines.join("\n"));
       assert.match(text, /Wait · 驗證.*\(2\)/u);
+      assert.equal(text.split("驗證").length, 2);
       if (width === 40) assert.match(text, /… \(2\)/u);
       else assert.ok(text.includes(label));
       assert.doesNotMatch(text, /job_native|elapsedMs|waitedMs/u);

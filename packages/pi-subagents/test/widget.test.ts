@@ -220,6 +220,34 @@ test("carries separate queued and running tasks and levels without changing chil
   );
 });
 
+test("narrow widget rows reserve space for duplicate numbers after the state and optional ID", async () => {
+  const { runtime, context } = await setupWidget();
+  const label = "Review retry cases for network failures with multi-stage recovery";
+  for (let i = 0; i < 3; i++) runtime.start({ ...jobInput(`Private task ${i}`), label });
+  await Promise.resolve();
+  const component = widgetComponent(context);
+  for (const width of [40, 80]) {
+    const rows = component.render(width);
+    assert.match(rows[2], /… \(2\)/u);
+    assert.match(rows[3], /… \(3\)/u);
+    const withIds = renderSubagentWidget(runtime.activeJobsForDisplay(), theme, width, {
+      ...DEFAULT_SUBAGENT_SETTINGS,
+      showJobId: true,
+    });
+    assert.match(withIds[3], /job_.*… \(2\)/u);
+    assert.match(withIds[4], /job_.*… \(3\)/u);
+  }
+});
+
+test("task-derived widget names use the same duplicate suffix as the conversation", async () => {
+  const { runtime, context } = await setupWidget();
+  runtime.start({ ...jobInput("Read retry code"), label: "Review retries" });
+  runtime.start(jobInput("Review retries"));
+  const rows = widgetComponent(context).render(40);
+  assert.match(rows[1], /Review retries ·/u);
+  assert.match(rows[2], /Review retries \(2\)/u);
+});
+
 test("only generated duplicate numbers survive widget truncation", async () => {
   const { context, runtime } = await setupWidget();
   const label = `Review ${"retry ".repeat(8)}(123456)`;

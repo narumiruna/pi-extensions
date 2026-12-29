@@ -141,7 +141,7 @@ export class SubagentRuntime {
       .map((job) => ({
         jobId: job.jobId,
         task: job.taskText ?? job.name.label,
-        ...(job.taskText === undefined && job.name.labelIndex ? { labelIndex: job.name.labelIndex } : {}),
+        ...(job.name.labelIndex ? { labelIndex: job.name.labelIndex } : {}),
         state: job.state,
         ...job.modelOverrides,
         thinkingLevel: job.thinkingLevel,
@@ -202,7 +202,7 @@ export class SubagentRuntime {
       ...(input.timeout !== undefined ? { timeout: input.timeout } : {}),
       controller,
       tools: effectiveTools,
-      taskText: input.label ? undefined : input.task,
+      taskText: !input.label && base && !name.labelIndex ? input.task : undefined,
       name,
       inspectName: input.label ? name : ordinal,
       modelOverrides: { ...input.modelOverrides },
