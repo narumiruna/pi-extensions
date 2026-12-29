@@ -107,7 +107,7 @@ With async enabled, look for `details.asyncDecision` on the session's committed 
 | --- | --- |
 | `ready` | Pi used a background result that was ready at the threshold. |
 | `waited` | Pi waited for a pending background result and used it. |
-| `foreground_tree` | Tree navigation cancelled an unclaimed job. No replacement was available. |
+| `foreground_tree` | Tree navigation cancelled an unclaimed job. Further navigation before a replacement starts keeps this reason. |
 | `foreground_image` | Compressed Codex tool images blocked preparation and still required WebSocket at the threshold. |
 | `foreground_budget` | The [estimated context](./architecture.md#background-preparation) did not fit below Pi's reserve boundary. |
 | `foreground_pairing` | The snapshot or later messages had an unsuccessful assistant turn or incomplete tool exchange. |

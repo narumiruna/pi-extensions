@@ -184,6 +184,7 @@ export class AsyncCompaction {
   }
 
   onTree(): void {
+    if (!this.job && this.miss === "foreground_tree") return;
     const rearm = this.job && !this.job.claimed && !this.job.controller.signal.aborted;
     this.cancel();
     if (rearm) {

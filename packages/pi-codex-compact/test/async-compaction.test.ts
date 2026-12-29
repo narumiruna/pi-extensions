@@ -664,19 +664,21 @@ for (const late of ["success", "failure"] as const) {
   });
 }
 
-test("tree cancellation at the Pi threshold cannot dispatch another background job", async () => {
-  const f = fixture();
-  await f.ready();
-  await f.emit("session_tree");
-  f.usage.tokens = 258_000;
-  f.turn();
-  await setImmediate();
-  assert.equal(f.fetch.mock.calls.length, 1);
-  const result = await f.compact();
-  assert.equal(decision(result), "foreground_tree");
-  assert.equal(result?.compaction?.usage?.totalTokens, 10);
-  assert.equal(f.fetch.mock.calls.length, 2);
-});
+for (const count of [1, 2]) {
+  test(`the threshold retains the cancellation reason across ${count} tree event(s) without re-dispatch`, async () => {
+    const f = fixture();
+    await f.ready();
+    for (let i = 0; i < count; i++) await f.emit("session_tree");
+    f.usage.tokens = 258_000;
+    f.turn();
+    await setImmediate();
+    assert.equal(f.fetch.mock.calls.length, 1);
+    const result = await f.compact();
+    assert.equal(decision(result), "foreground_tree");
+    assert.equal(result?.compaction?.usage?.totalTokens, 10);
+    assert.equal(f.fetch.mock.calls.length, 2);
+  });
+}
 
 test("tree aborts an in-flight claim without re-arming it", async () => {
   const f = fixture();
