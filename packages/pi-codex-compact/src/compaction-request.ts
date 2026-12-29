@@ -139,6 +139,22 @@ type RequestOptions = {
   background?: { onUsage: (usage: Usage) => void; acceptsEndpoint: (url: string) => boolean };
 };
 
+export function requiresImageSocket(
+  model: Model<Api>,
+  route: RequestOptions["route"],
+  compressedImageModel: string | undefined,
+  messages: readonly AgentMessage[],
+): boolean {
+  return (
+    route.protocol === "remote-v2" &&
+    model.api === "openai-codex-responses" &&
+    model.provider === "openai-codex" &&
+    model.baseUrl === "https://chatgpt.com/backend-api" &&
+    model.id === compressedImageModel &&
+    messages.some((message) => message.role === "toolResult" && message.content.some((part) => part.type === "image"))
+  );
+}
+
 export async function requestCheckpoint(options: RequestOptions) {
   const {
     pi,
@@ -202,15 +218,7 @@ export async function requestCheckpoint(options: RequestOptions) {
     } else {
       context = { messages };
     }
-    const useSocket =
-      codexV2 &&
-      (!fetch || background) &&
-      model.provider === "openai-codex" &&
-      model.baseUrl === "https://chatgpt.com/backend-api" &&
-      model.id === compressedImageModel &&
-      messages.some(
-        (message) => message.role === "toolResult" && message.content.some((part) => part.type === "image"),
-      );
+    const useSocket = (!fetch || background) && requiresImageSocket(model, route, compressedImageModel, messages);
     if (useSocket && background) throw new Error("Background compaction requires HTTP");
     if (useSocket) {
       attempt.paused = rejected.isPaused(publicRouteKey);

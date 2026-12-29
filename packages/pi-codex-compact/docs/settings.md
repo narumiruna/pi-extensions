@@ -82,7 +82,7 @@ Use `apiProfiles` only if the provider documents Codex Responses compatibility. 
 
 ## Async compaction
 
-Enable background requests only if you accept [sending history early and paying for unused work](../README.md#async-compaction).
+Enable background requests only if you accept [sending history early and paying for unused work](../README.md#async-compaction). Navigating the session tree can cancel a pending or ready job. If Pi has not claimed it, a later eligible turn can start another billable request.
 
 - **Async threshold:** Choose a percentage of the **full** context window, before subtracting Pi's reserve. Leave time before Pi's own threshold. Use JSON for a value outside the menu presets.
 - **Async root only:** Limit background costs with `pi-subagents`. Without `PI_SUBAGENT_DEPTH` from the launcher, the extension cannot distinguish a subagent from the main agent. A normal session fork is not a subagent.
@@ -98,6 +98,22 @@ This example sets the threshold to 75% and excludes detected subagents without c
 ```
 
 **To stop background requests without losing replay**, set `asyncCompaction` to `false` and keep `enabled` set to `true`. Run `/reload` after manual edits.
+
+### Async decisions
+
+With async enabled, look for `details.asyncDecision` on the session's committed Remote V2 automatic threshold compaction. It records the final decision, not each attempt. If the field is absent, do not infer adoption from usage or checkpoint version alone.
+
+| Code | Meaning |
+| --- | --- |
+| `ready` | Pi used a background result that was ready at the threshold. |
+| `waited` | Pi waited for a pending background result and used it. |
+| `foreground_tree` | Tree navigation cancelled an unclaimed job. No replacement was available. |
+| `foreground_image` | Compressed Codex tool images required a foreground WebSocket. |
+| `foreground_budget` | The [estimated context](./architecture.md#background-preparation) did not fit below Pi's reserve boundary. |
+| `foreground_pairing` | The snapshot or later messages had an unsuccessful assistant turn or incomplete tool exchange. |
+| `foreground_invalid` | The request identity, branch, route or replay checks failed. |
+| `foreground_failed` | Preparation or a required check failed or timed out. |
+| `foreground_no_job` | No usable job or more specific reason was available. |
 
 ## Relationship to Codex configuration
 

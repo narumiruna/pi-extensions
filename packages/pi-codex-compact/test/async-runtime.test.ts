@@ -36,10 +36,7 @@ const apiKey = `header.${Buffer.from(
   JSON.stringify({ "https://api.openai.com/auth": { chatgpt_account_id: "fixture-account" } }),
 ).toString("base64url")}.signature`;
 
-// Keep the text small. The mock provider reports exact usage on either side of
-// 65% of 272k, then over Pi's independent 272k - 15k threshold on request 5.
-const totals = [176_799, 176_800, 210_000, 230_000, 258_000, 20];
-const below = "Below the threshold";
+const prefix = "Retained prefix";
 const snapshot = "Snapshot boundary";
 const tool = {
   type: "function_call",
@@ -151,7 +148,15 @@ async function runtime(directory: string, fixtureFetch: typeof fetch) {
   return { modelRuntime, signals };
 }
 
-for (const scenario of ["disabled", "ready", "pending", "failed", "switched"] as const) {
+for (const [scenario, decision] of [
+  ["disabled", undefined],
+  ["ready", "ready"],
+  ["pending", "waited"],
+  ["failed", "foreground_failed"],
+  ["switched", "foreground_no_job"],
+  ["tree ready", "ready"],
+  ["tree pending", "waited"],
+] as const) {
   test(`real Pi Remote V2: ${scenario} background compaction`, async () => {
     const directory = await mkdtemp(join(tmpdir(), "pi-codex-async-"));
     let session: AgentSession | undefined;
@@ -162,16 +167,26 @@ for (const scenario of ["disabled", "ready", "pending", "failed", "switched"] as
     const before = Promise.withResolvers<void>();
     const foreground = Promise.withResolvers<void>();
     const finish = Promise.withResolvers<void>();
+    const turns: string[] = [];
     const ordinary: JsonObject[][] = [];
     const compactions: ReturnType<typeof requestBody>[] = [];
+    const tree = scenario.startsWith("tree");
     const enabled = scenario !== "disabled";
-    const adopted = scenario === "ready" || scenario === "pending";
-    const billed = adopted || scenario === "failed";
+    const adopted = decision === "ready" || decision === "waited";
+    const pending = decision === "waited" || scenario === "failed";
+    const bills = tree ? [11, 23] : adopted || scenario === "failed" ? [23] : [];
+    const trigger = { type: "compaction_trigger" };
+    // The tree trace starts above 70%; the other traces cross 65% on turn 2.
+    const totals = [tree ? 190_401 : 176_799, tree ? 226_058 : 176_800, 210_000, 230_000, 258_000, 20];
     let cut: string | undefined;
     try {
       const fixtureFetch: typeof fetch = async (_url, init) => {
         const body = requestBody(init);
         if (body.input.at(-1)?.type !== "compaction_trigger") {
+          if (tree && turns.length === 1) {
+            trace.push("abandoned");
+            return response("abandoned", 200_000, "text");
+          }
           ordinary.push(body.input);
           trace.push(`ordinary ${ordinary.length}`);
           return response(
@@ -182,6 +197,10 @@ for (const scenario of ["disabled", "ready", "pending", "failed", "switched"] as
         }
         compactions.push(body);
         if (!cut) {
+          if (tree && compactions.length === 1) {
+            trace.push("original");
+            return response("original", 11, "compact");
+          }
           trace.push("background");
           started.resolve();
           // A completed stream without a checkpoint is invalid, but still billable.
@@ -195,15 +214,18 @@ for (const scenario of ["disabled", "ready", "pending", "failed", "switched"] as
       const state = {
         kind: "loaded" as const,
         path: join(directory, "pi-codex-compact.json"),
-        settings: { ...DEFAULT_CODEX_COMPACT_SETTINGS, maxRetries: 0 },
+        settings: {
+          ...DEFAULT_CODEX_COMPACT_SETTINGS,
+          maxRetries: 0,
+          modelAsyncCompactThresholdPercent: tree ? 70 : 65,
+        },
         document: {},
       };
       const settingsManager = SettingsManager.inMemory({
-        compaction: { enabled: true, reserveTokens: 15_000, keepRecentTokens: 32 },
+        compaction: { enabled: true, reserveTokens: tree ? 32_768 : 15_000, keepRecentTokens: 32 },
         retry: { enabled: false },
       });
       const sessionManager = SessionManager.inMemory(directory);
-      const turns: string[] = [];
       const resourceLoader = new DefaultResourceLoader({
         cwd: directory,
         agentDir: directory,
@@ -233,6 +255,9 @@ for (const scenario of ["disabled", "ready", "pending", "failed", "switched"] as
                   ? "tool persisted"
                   : `turn ${ctx.getContextUsage()?.tokens}`,
               );
+            });
+            pi.on("session_tree", () => {
+              trace.push("tree");
             });
             pi.on("session_before_compact", async (event) => {
               trace.push(`before ${event.reason}`);
@@ -275,22 +300,32 @@ for (const scenario of ["disabled", "ready", "pending", "failed", "switched"] as
       session.subscribe((event) => {
         if (event.type === "entry_appended" && event.entry.type === "usage") {
           trace.push(`usage ${event.entry.usage.totalTokens}`);
-          accounted.resolve();
+          if (event.entry.usage.totalTokens === 23) accounted.resolve();
         }
       });
 
-      await session.prompt(below);
-      assert.equal(compactions.length, 0);
+      await session.prompt(prefix);
+      if (tree) {
+        await setImmediate(); // Let the original candidate settle before abandoning a real turn.
+        assert.equal(trace.at(-1), "usage 11");
+        assert.deepEqual(compactions[0].input, [...ordinary[0], assistant("1"), trigger]);
+        await session.prompt("Abandon this branch");
+        assert.equal((await session.navigateTree(turns[0], { summarize: false })).cancelled, false);
+        assert.equal(sessionManager.getLeafId(), turns[0]);
+        assert.equal(signals[0]?.aborted, true);
+      }
+      assert.equal(compactions.length, tree ? 1 : 0);
       await session.prompt(snapshot);
-      if (enabled) await started.promise;
-      const signal = signals[0];
+      const snapshotId = turns.at(-1);
+      // A missed rearm must reach Pi's foreground fallback, not hang waiting for a start.
+      if (enabled) await Promise.race([started.promise, setImmediate()]);
+      const signal = signals.at(-1);
       // This entire tool loop must finish while the background response is held.
       await session.prompt(suffix);
       assert.equal(ordinary.length, 4);
-      assert.equal(compactions.length, enabled ? 1 : 0);
-      if (scenario === "ready") {
+      if (decision === "ready") {
         release.resolve();
-        await accounted.promise;
+        await Promise.race([accounted.promise, setImmediate()]);
         await setImmediate(); // Drain the stream inspection and candidate completion jobs.
       }
       if (scenario === "switched") {
@@ -299,7 +334,7 @@ for (const scenario of ["disabled", "ready", "pending", "failed", "switched"] as
         release.resolve(); // Even a late success from the old route must not be adopted.
       }
       const threshold = session.prompt(last);
-      if (scenario === "pending" || scenario === "failed") {
+      if (pending) {
         await Promise.race([before.promise, threshold]);
         await setImmediate(); // Let all runnable hook work finish, without releasing the provider.
         assert.equal(session.isCompacting, true);
@@ -316,20 +351,21 @@ for (const scenario of ["disabled", "ready", "pending", "failed", "switched"] as
       await threshold;
       assert.deepEqual(trace, [
         "ordinary 1",
-        "turn 176799",
+        `turn ${totals[0]}`,
+        ...(tree ? ["original", "usage 11", "abandoned", "turn 200000", "tree"] : []),
         "ordinary 2",
-        "turn 176800",
+        `turn ${totals[1]}`,
         ...(enabled ? ["background"] : []),
         "ordinary 3",
         "tool",
         "tool persisted",
         "ordinary 4",
         "turn 230000",
-        ...(scenario === "ready" ? ["usage 23"] : []),
+        ...(decision === "ready" ? ["usage 23"] : []),
         "ordinary 5",
         "turn 258000",
         "before threshold",
-        ...(scenario === "pending" || scenario === "failed" ? ["usage 23"] : []),
+        ...(pending ? ["usage 23"] : []),
         ...(!adopted ? ["foreground"] : []),
         "committed threshold",
         "ordinary 6",
@@ -343,32 +379,38 @@ for (const scenario of ["disabled", "ready", "pending", "failed", "switched"] as
       assert.equal(entry.tokensBefore, 258_000);
       assert.equal(entry.usage?.totalTokens, adopted ? undefined : 41);
       assert.equal(details.version, adopted ? 4 : 3);
-      assert.equal(details.compactedThroughEntryId, adopted ? turns[1] : undefined);
-      const usage = branch.filter((e) => e.type === "usage");
+      assert.equal(details.compactedThroughEntryId, adopted ? snapshotId : undefined);
+      // Pi bills the abandoned branch too, but only the replacement is on the active branch.
+      const usage = sessionManager.getEntries().filter((e) => e.type === "usage");
       assert.deepEqual(
-        usage.map((e) => [e.provider, e.model, e.usage.totalTokens]),
-        billed ? [[model.provider, model.id, 23]] : [],
+        usage.map((e) => [e.kind, e.provider, e.model, e.usage.totalTokens]),
+        bills.map((tokens) => ["codex-compact:async", model.provider, model.id, tokens]),
+      );
+      assert.deepEqual(
+        branch.filter((e) => e.type === "usage"),
+        usage.slice(-1),
       );
       assert.equal(
         session.getSessionStats().tokens.total,
-        totals.reduce((a, b) => a + b) + (billed ? 23 : 0) + (adopted ? 0 : 41),
+        [...totals, ...bills].reduce((a, b) => a + b) + (tree ? 200_000 : 0) + (adopted ? 0 : 41),
       );
 
+      const backgrounds = tree ? 2 : enabled ? 1 : 0;
+      assert.equal(compactions.length, backgrounds + (adopted ? 0 : 1));
       assert.equal(signals.length, compactions.length);
-      const trigger = { type: "compaction_trigger" };
-      if (enabled) assert.deepEqual(compactions[0].input, [...ordinary[2].slice(0, -1), trigger]);
+      if (enabled) assert.deepEqual(compactions[backgrounds - 1].input, [...ordinary[2].slice(0, -1), trigger]);
       if (!adopted) {
         assert.equal(compactions.at(-1)?.model, scenario === "switched" ? "codex-switched" : model.id);
         assert.deepEqual(compactions.at(-1)?.input, [...ordinary[4], assistant("5"), trigger]);
       } else {
         // Pi would keep only the final turn; the installed cut must reach back
         // past the tool exchange to the first user message outside the snapshot.
-        const boundary = branch.findIndex((e) => e.id === turns[1]);
+        const boundary = branch.findIndex((e) => e.id === snapshotId);
         assert.equal(entry.firstKeptEntryId, branch[boundary + 1].id);
         assert.notEqual(entry.firstKeptEntryId, cut);
       }
       const retained = [
-        user(below),
+        user(prefix),
         user(snapshot),
         ...(!adopted ? [user(suffix), user(last)] : []),
         checkpoint(adopted ? "background" : "foreground"),
@@ -386,6 +428,9 @@ for (const scenario of ["disabled", "ready", "pending", "failed", "switched"] as
         ordinary[5].filter((item) => item.role !== "developer"),
         [...retained, ...(adopted ? tail : []), user(queued)],
       );
+      assert.ok(entry.details);
+      if (enabled) assert.equal(entry.details.asyncDecision, decision);
+      else assert.equal(Object.hasOwn(entry.details, "asyncDecision"), false);
     } finally {
       release.resolve();
       finish.resolve();

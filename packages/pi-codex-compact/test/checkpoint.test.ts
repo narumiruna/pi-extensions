@@ -38,6 +38,32 @@ function checkpoint(kept: AgentMessage[] = [user("kept", 2)], id = "checkpoint-1
   });
 }
 
+test("diagnostics never change replay or push a valid checkpoint over the details limit", () => {
+  const message = user("kept");
+  const plain = checkpoint([message]);
+  const annotated = createCheckpointDetails({ ...plain, keptMessages: [message], asyncDecision: "ready" });
+  assert.equal(annotated.asyncDecision, "ready");
+  assert.deepEqual(parseCheckpointDetails(annotated), plain);
+
+  const keptMessages = Array(33_000).fill(message);
+  const limit = 10 * 1024 * 1024;
+  const skeleton = {
+    ...plain,
+    keptMessageFingerprints: keptMessages.map(() => plain.keptMessageFingerprints[0]),
+    replacementHistory: [rawUser(""), opaque],
+  };
+  const padding = "x".repeat(limit - Buffer.byteLength(JSON.stringify(skeleton)));
+  const full = createCheckpointDetails({
+    ...plain,
+    replacementHistory: [rawUser(padding), opaque],
+    keptMessages,
+    asyncDecision: "foreground_budget",
+  });
+  assert.equal(Buffer.byteLength(JSON.stringify(full)), limit);
+  assert.equal(Object.hasOwn(full, "asyncDecision"), false);
+  assert.ok(parseCheckpointDetails(full));
+});
+
 function compactionSummary(summary: string, timestamp: number): AgentMessage {
   return { role: "compactionSummary", summary, tokensBefore: 100, timestamp };
 }

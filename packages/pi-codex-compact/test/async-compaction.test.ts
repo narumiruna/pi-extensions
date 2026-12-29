@@ -1,12 +1,20 @@
 import assert from "node:assert/strict";
 import { setImmediate } from "node:timers/promises";
-import type { AssistantMessage, Model, Provider } from "@earendil-works/pi-ai";
 import {
+  type AssistantMessage,
+  InMemoryCredentialStore,
+  type Model,
+  type Provider,
+  type ToolResultMessage,
+} from "@earendil-works/pi-ai";
+import {
+  ModelRegistry,
+  ModelRuntime,
   type SessionBeforeCompactEvent,
   type SessionBeforeCompactResult,
   SessionManager,
 } from "@earendil-works/pi-coding-agent";
-import { afterEach, test, vi } from "vitest";
+import { afterEach, onTestFinished, test, vi } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
 import { createCheckpointDetails, fallbackSummary, parseCheckpointDetails } from "../src/checkpoint.js";
 import { createCodexCompactExtension } from "../src/codex-compact.js";
@@ -145,7 +153,10 @@ function fixture() {
     );
     return messageEntryId;
   };
-  const compact = async (fields: Partial<SessionBeforeCompactEvent> = {}) => {
+  const compact = async (
+    fields: Partial<SessionBeforeCompactEvent> = {},
+    firstKeptEntryId = manager.getLeafId() ?? first,
+  ) => {
     const event: SessionBeforeCompactEvent = {
       type: "session_before_compact",
       reason: "threshold",
@@ -153,7 +164,7 @@ function fixture() {
       branchEntries: manager.getBranch(),
       signal: new AbortController().signal,
       preparation: {
-        firstKeptEntryId: manager.getLeafId() ?? first,
+        firstKeptEntryId,
         messagesToSummarize: [],
         turnPrefixMessages: [],
         isSplitTurn: false,
@@ -194,11 +205,135 @@ function fixture() {
     started: started.promise,
     billed: billed.promise,
     release: release.resolve,
+    reject: release.reject,
     pi: mock.rawPi,
     provider,
     ctx,
   };
 }
+
+type Fixture = ReturnType<typeof fixture>;
+
+function decision(result: SessionBeforeCompactResult | undefined) {
+  return (result?.compaction?.details as { asyncDecision?: string } | undefined)?.asyncDecision;
+}
+
+async function useRegistry(f: Fixture, adapter: "builtin" | "native" | "custom") {
+  const runtime = await ModelRuntime.create({
+    credentials: new InMemoryCredentialStore(),
+    modelsPath: null,
+    refreshOnCreate: false,
+  });
+  onTestFinished(() => runtime.dispose());
+  const registry = new ModelRegistry(runtime);
+  const builtin = registry.getProvider(f.assistant.provider);
+  assert.ok(builtin);
+  if (adapter === "native") registry.registerProvider({ ...builtin });
+  if (adapter === "custom")
+    registry.registerProvider(f.assistant.provider, {
+      api: f.assistant.api,
+      streamSimple: (m, context, options) => builtin.streamSimple(m, context, options),
+    });
+  assert.equal(registry.getRegisteredProviderIds().includes(f.assistant.provider), adapter !== "builtin");
+  Object.assign(registry, { getApiKeyAndHeaders: f.getApiKeyAndHeaders });
+  Object.assign(f.ctx, { modelRegistry: registry });
+  return registry;
+}
+
+function sizedSuffix(
+  f: Fixture,
+  bytes: number,
+  metadataBytes: number,
+  pairing: "valid" | "aborted" | "orphan" = "valid",
+) {
+  const history = [
+    { role: "user", content: [{ type: "input_text", text: "question" }] },
+    { type: "compaction", encrypted_content: "background" },
+  ];
+  const call: AssistantMessage = {
+    ...f.assistant,
+    stopReason: pairing === "aborted" ? "aborted" : "toolUse",
+    content: [
+      {
+        type: "thinking",
+        thinking: "分析",
+        thinkingSignature: JSON.stringify({ type: "reasoning", encrypted_content: "s".repeat(300_000) }),
+      },
+      { type: "toolCall", id: "read", name: "read", arguments: { details: "保留" } },
+    ],
+  };
+  const result: ToolResultMessage = {
+    role: "toolResult",
+    toolCallId: "read",
+    toolName: "read",
+    isError: false,
+    timestamp: 4,
+    content: [{ type: "text", text: "資料" }],
+  };
+  const size = () =>
+    Buffer.byteLength(JSON.stringify([history, "prompt", [], pairing === "orphan" ? [result] : [call, result]]));
+  const part = result.content[0];
+  assert.ok(part.type === "text");
+  part.text += "x".repeat(bytes - size());
+  assert.equal(size(), bytes);
+  result.details = "y".repeat(metadataBytes - Buffer.byteLength(',"details":""'));
+  assert.equal(size(), bytes + metadataBytes);
+  const id = pairing === "orphan" ? undefined : f.manager.appendMessage(call);
+  f.manager.appendMessage(Object.freeze(result));
+  return { id, history };
+}
+
+for (const [bytes, metadata, adapter, pairing, expected] of [
+  [830_793, 226_484, "builtin", "valid", "ready"],
+  [1_201_057, 179_578, "builtin", "valid", "foreground_budget"],
+  [956_924, 128, "builtin", "valid", "ready"],
+  [956_925, 128, "builtin", "valid", "foreground_budget"],
+  [830_793, 226_484, "native", "valid", "foreground_budget"],
+  [830_793, 226_484, "custom", "valid", "foreground_budget"],
+  [830_793, 226_484, "unknown", "valid", "foreground_budget"],
+  [830_793, 226_484, "unavailable", "valid", "foreground_budget"],
+  [830_793, 226_484, "builtin", "aborted", "foreground_pairing"],
+  [830_793, 226_484, "builtin", "orphan", "foreground_pairing"],
+] as const) {
+  test(`threshold budget: ${adapter}, ${bytes} bytes plus ${metadata} metadata, ${pairing}`, async () => {
+    const f = fixture();
+    if (adapter === "unavailable") {
+      const registry = await useRegistry(f, "builtin");
+      registry.getRegisteredProviderIds = () => {
+        throw new Error("registry unavailable");
+      };
+    } else if (adapter !== "unknown") await useRegistry(f, adapter);
+    f.compaction.reserveTokens = 32_768;
+    await f.ready();
+    const through = f.manager.getLeafId();
+    const { id, history } = sizedSuffix(f, bytes, metadata, pairing);
+    const branch = structuredClone(f.manager.getBranch());
+    const result = await f.compact();
+    assert.equal(f.fetch.mock.calls.length, expected === "ready" ? 1 : 2);
+    assert.equal(f.appendUsage.mock.calls.length, 1);
+    assert.equal(result?.compaction?.usage?.totalTokens, expected === "ready" ? undefined : 10);
+    assert.deepEqual(f.manager.getBranch(), branch);
+    if (expected === "ready") {
+      const details = parseCheckpointDetails(result?.compaction?.details);
+      assert.deepEqual(details?.replacementHistory, history);
+      assert.equal(details?.compactedThroughEntryId, through);
+      assert.equal(result?.compaction?.firstKeptEntryId, id);
+      assert.deepEqual(details?.keptMessageFingerprints, []);
+    }
+    assert.equal(decision(result), expected);
+  });
+}
+
+test("a fitting suffix cannot rescue an invalid Pi cut", async () => {
+  const f = fixture();
+  await useRegistry(f, "builtin");
+  f.compaction.reserveTokens = 32_768;
+  await f.ready();
+  sizedSuffix(f, 830_793, 226_484);
+  const result = await f.compact({}, "missing");
+  assert.equal(result?.compaction, undefined);
+  assert.equal(f.fetch.mock.calls.length, 2);
+});
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -281,6 +416,7 @@ for (const reason of ["manual", "overflow", "custom"] as const) {
     );
     const details = parseCheckpointDetails(result?.compaction?.details);
     assert.equal(details?.replacementHistory.at(-1)?.encrypted_content, "foreground");
+    assert.equal(decision(result), undefined);
     assert.equal(f.fetch.mock.calls.length, 2);
     assert.equal(f.appendUsage.mock.calls.length, 1);
   });
@@ -307,6 +443,15 @@ for (const change of ["auth", "prompt", "tools", "settings", "history", "budget"
       });
     if (change === "branch") f.manager.branch(f.first);
     const result = await f.compact();
+    const reason =
+      change === "settings"
+        ? undefined
+        : change === "budget"
+          ? "foreground_budget"
+          : change === "unpaired"
+            ? "foreground_pairing"
+            : "foreground_invalid";
+    assert.equal(decision(result), reason);
     assert.equal(
       parseCheckpointDetails(result?.compaction?.details)?.replacementHistory.at(-1)?.encrypted_content,
       "foreground",
@@ -336,8 +481,23 @@ test("unverifiable credentials or unexpected endpoint cannot send a background r
   assert.equal(other.appendUsage.mock.calls.length, 0);
 });
 
-test("a compressed Codex tool image cannot downgrade to a background SSE request", async () => {
+test("the built-in Codex registry also discounts only tool result metadata", async () => {
   const f = fixture();
+  selectCodex(f);
+  await useRegistry(f, "builtin");
+  const claims = { "https://api.openai.com/auth": { chatgpt_account_id: "fixture" } };
+  f.getApiKeyAndHeaders.mockResolvedValue({
+    ok: true,
+    apiKey: `header.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.signature`,
+  });
+  f.compaction.reserveTokens = 32_768;
+  await f.ready();
+  sizedSuffix(f, 830_793, 226_484);
+  assert.equal(decision(await f.compact()), "ready");
+  assert.equal(f.fetch.mock.calls.length, 1);
+});
+
+function selectCodex(f: Fixture) {
   const codex = {
     ...model,
     provider: "openai-codex",
@@ -346,27 +506,85 @@ test("a compressed Codex tool image cannot downgrade to a background SSE request
   };
   Object.assign(f.ctx, { model: codex });
   Object.assign(f.assistant, { provider: codex.provider, api: codex.api });
-  f.manager.appendMessage({ ...f.assistant, content: [{ type: "toolCall", id: "read", name: "read", arguments: {} }] });
-  f.manager.appendMessage({
-    role: "toolResult",
-    toolCallId: "read",
-    toolName: "read",
-    isError: false,
-    timestamp: 3,
-    content: [{ type: "image", data: "AQ==", mimeType: "image/png" }],
-  });
+  return codex;
+}
+
+async function imageFixture(kind: "tool" | "user" | "none", mode = "enabled", modelId = model.id) {
+  const f = fixture();
+  const codex = selectCodex(f);
+  const image = { type: "image", data: "AQ==", mimeType: "image/png" } as const;
+  if (kind === "tool") {
+    f.manager.appendMessage({
+      ...f.assistant,
+      content: [{ type: "toolCall", id: "read", name: "read", arguments: {} }],
+    });
+    f.manager.appendMessage({
+      role: "toolResult",
+      toolCallId: "read",
+      toolName: "read",
+      isError: false,
+      timestamp: 3,
+      content: [image],
+    });
+  }
+  if (kind === "user") f.manager.appendMessage({ role: "user", timestamp: 3, content: [image] });
   await f.emit("provider_stream_event", {
     provider: codex.provider,
     api: codex.api,
-    model: codex.id,
-    data: { type: "response.completed", response: { image: { context_compression: "enabled" } } },
+    model: modelId,
+    data: { type: "response.completed", response: { image: { context_compression: mode } } },
   });
+  return f;
+}
+
+test("compressed Codex tool images skip background projection retries, auth, timers and SSE", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const f = await imageFixture("tool");
+  const clone = vi.spyOn(globalThis, "structuredClone");
+  try {
+    for (let i = 0; i < 20; i++) f.turn();
+    await setImmediate();
+    assert.equal(clone.mock.calls.filter(([arg]) => Array.isArray(arg) && arg[0]?.type === "message").length, 1);
+  } finally {
+    clone.mockRestore();
+  }
+  assert.equal(vi.getTimerCount(), 0);
+  assert.equal(f.getApiKeyAndHeaders.mock.calls.length, 0);
+  assert.equal(f.signals.length, 0);
+  assert.equal(f.fetch.mock.calls.length, 0);
+  await f.emit("session_tree");
   f.turn();
   await setImmediate();
   assert.equal(f.getApiKeyAndHeaders.mock.calls.length, 1);
-  assert.equal(f.signals.length, 0);
-  assert.equal(f.fetch.mock.calls.length, 0);
 });
+
+test("a context edit can remove the tool image that blocked background preparation", async () => {
+  const f = await imageFixture("tool");
+  const result = f.manager.getLeafId();
+  assert.ok(result);
+  f.turn();
+  await setImmediate();
+  assert.equal(f.getApiKeyAndHeaders.mock.calls.length, 0);
+  f.manager.appendContextEdit(result, { content: "text instead" });
+  f.turn();
+  await setImmediate();
+  assert.equal(f.getApiKeyAndHeaders.mock.calls.length, 1);
+});
+
+for (const [kind, mode, id] of [
+  ["none", "enabled", model.id],
+  ["user", "enabled", model.id],
+  ["tool", "disabled", model.id],
+  ["tool", "enabled", "different"],
+] as const) {
+  test(`${kind} image, compression ${mode} for ${id}: background auth is still eligible`, async () => {
+    const f = await imageFixture(kind, mode, id);
+    f.turn();
+    await setImmediate();
+    assert.equal(f.getApiKeyAndHeaders.mock.calls.length, 1);
+    assert.equal(f.signals.length, 1);
+  });
+}
 
 test("reported component usage counts even when the provider omits total_tokens", async () => {
   const f = fixture();
@@ -406,6 +624,122 @@ test("revalidate the account after waiting for the shared request", async () => 
   assert.equal(f.fetch.mock.calls.length, 2);
 });
 
+for (const late of ["success", "failure"] as const) {
+  test(`tree re-arms once; a stale ${late} and its deadline cannot affect the new job`, async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const f = fixture();
+    f.turn();
+    await f.started;
+    await vi.advanceTimersByTimeAsync(f.settings.requestTimeoutMs - 10);
+    await f.emit("session_tree");
+    await f.emit("session_tree");
+    f.turn({ outcome: "aborted" });
+    await setImmediate();
+    assert.equal(f.signals[0].aborted, true);
+    assert.equal(f.getApiKeyAndHeaders.mock.calls.length, 1);
+
+    const next = Promise.withResolvers<Response>();
+    f.fetch.mockReturnValueOnce(next.promise);
+    f.turn();
+    f.turn();
+    await setImmediate();
+    assert.equal(f.fetch.mock.calls.length, 2);
+    if (late === "success") f.release(completed("stale"));
+    else f.reject(new Error("late failure"));
+    await vi.advanceTimersByTimeAsync(10);
+    assert.equal(f.signals[1].aborted, false);
+    assert.equal(f.appendUsage.mock.calls.length, 0);
+    next.resolve(completed("fresh"));
+    await f.billed;
+    await setImmediate();
+    const result = await f.compact();
+    assert.equal(decision(result), "ready");
+    assert.equal(
+      parseCheckpointDetails(result?.compaction?.details)?.replacementHistory.at(-1)?.encrypted_content,
+      "fresh",
+    );
+    assert.equal(f.appendUsage.mock.calls.length, 1);
+    assert.equal(f.fetch.mock.calls.length, 2);
+    assert.equal(vi.getTimerCount(), 0);
+  });
+}
+
+test("tree cancellation at the Pi threshold cannot dispatch another background job", async () => {
+  const f = fixture();
+  await f.ready();
+  await f.emit("session_tree");
+  f.usage.tokens = 258_000;
+  f.turn();
+  await setImmediate();
+  assert.equal(f.fetch.mock.calls.length, 1);
+  const result = await f.compact();
+  assert.equal(decision(result), "foreground_tree");
+  assert.equal(result?.compaction?.usage?.totalTokens, 10);
+  assert.equal(f.fetch.mock.calls.length, 2);
+});
+
+test("tree aborts an in-flight claim without re-arming it", async () => {
+  const f = fixture();
+  f.turn();
+  await f.started;
+  const result = f.compact();
+  await setImmediate();
+  await f.emit("session_tree");
+  assert.deepEqual(await result, { cancel: true });
+  f.release(completed("stale"));
+  f.turn();
+  await setImmediate();
+  assert.equal(f.fetch.mock.calls.length, 1);
+  assert.equal(f.appendUsage.mock.calls.length, 0);
+});
+
+test("an empty tree notification cannot revive a failed attempt; removing its anchor allows a fresh attempt", async () => {
+  const f = fixture();
+  f.turn();
+  await f.started;
+  f.release(completed());
+  await f.billed;
+  await setImmediate();
+  await f.emit("session_tree");
+  f.turn();
+  await setImmediate();
+  assert.equal(f.fetch.mock.calls.length, 1);
+  f.manager.branch(f.first);
+  await f.emit("session_tree");
+  f.fetch.mockResolvedValueOnce(completed("fresh"));
+  f.turn();
+  await setImmediate();
+  assert.equal(f.fetch.mock.calls.length, 2);
+  assert.equal(decision(await f.compact()), "ready");
+  assert.equal(f.appendUsage.mock.calls.length, 2);
+});
+
+test("a timed-out job is spent even after tree navigation", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const f = fixture();
+  f.turn();
+  await f.started;
+  await vi.advanceTimersByTimeAsync(f.settings.requestTimeoutMs);
+  assert.equal(f.signals[0].aborted, true);
+  await f.emit("session_tree");
+  f.turn();
+  await setImmediate();
+  assert.equal(f.fetch.mock.calls.length, 1);
+  f.release(completed("late"));
+});
+
+test("a failed background request cannot explain a different session's foreground request", async () => {
+  const f = fixture();
+  f.turn();
+  await f.started;
+  f.release(completed());
+  await f.billed;
+  await setImmediate();
+  f.manager.newSession();
+  f.manager.appendMessage({ role: "user", content: "new", timestamp: 3 });
+  assert.equal(decision(await f.compact()), "foreground_no_job");
+});
+
 test("switching sessions cannot bill the next session for an old completion", async () => {
   const f = fixture();
   f.turn();
@@ -429,8 +763,14 @@ test("ready without a visible suffix uses v3 exactly once, even after a later ve
   assert.equal(parseCheckpointDetails(first?.compaction?.details)?.version, 3);
   assert.equal(first?.compaction?.usage, undefined);
   assert.equal(f.fetch.mock.calls.length, 1);
+  assert.equal(decision(first), "ready");
   await f.emit("session_compact_failed");
+  await f.emit("session_tree");
+  f.turn();
+  await setImmediate();
+  assert.equal(f.fetch.mock.calls.length, 1);
   const second = await f.compact();
+  assert.equal(decision(second), "foreground_no_job");
   assert.equal(second?.compaction?.usage?.totalTokens, 10);
   assert.equal(f.fetch.mock.calls.length, 2);
 });
@@ -447,7 +787,9 @@ test("one pending request per generation; a failed job does not retry on append"
   await setImmediate();
   assert.equal(f.fetch.mock.calls.length, 1);
   assert.equal(f.appendUsage.mock.calls.length, 1);
-  assert.equal((await f.compact())?.compaction?.usage?.totalTokens, 10);
+  const failed = await f.compact();
+  assert.equal(decision(failed), "foreground_failed");
+  assert.equal(failed?.compaction?.usage?.totalTokens, 10);
   assert.equal(f.fetch.mock.calls.length, 2);
 });
 
