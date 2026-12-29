@@ -108,7 +108,7 @@ function renderJob(job: ActiveJobDisplay, theme: Theme, settings: SubagentSettin
   const state = theme.fg(running ? "accent" : "muted", job.state);
   const jobId = sanitizeLabel(job.jobId);
   const taskText = sanitizeLabel(job.task);
-  const task = fitLabel(taskText, TASK_PREVIEW_WIDTH);
+  const task = fitLabel(taskText, TASK_PREVIEW_WIDTH, job.labelIndex);
   const labels = [
     ...(settings.showJobId && visibleWidth(jobId) > 0 ? [theme.fg("text", jobId)] : []),
     ...(visibleWidth(task) > 0 ? [theme.fg("text", task)] : []),

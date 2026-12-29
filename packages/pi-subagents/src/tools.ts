@@ -212,7 +212,7 @@ export function registerSubagentTools(
   const onMessage = (message: BrokerInboundMessage) => {
     const request = message.kind === "response" ? broker.requestDisplay(message.requestId, "main") : undefined;
     deliverMessage(pi, message, {
-      label: runtime.jobDisplay(message.jobId)?.label,
+      ...runtime.jobLabel(message.jobId),
       message: previewText(message.message),
       question: request?.question,
     });
@@ -405,7 +405,7 @@ export function registerSubagentTools(
       const selection = resolveMainSendArguments(params);
       const request = selection.kind === "response" ? broker.requestDisplay(selection.requestId, "child") : undefined;
       const jobId = selection.kind === "request" ? selection.recipient : request?.jobId;
-      const display = { label: jobId && runtime.jobDisplay(jobId)?.label, question: request?.question };
+      const display = { ...(jobId && runtime.jobLabel(jobId)), question: request?.question };
       onUpdate?.(subagentToolProgress("send", display));
       if (selection.kind === "request") {
         if (selection.recipient === "main") {
@@ -444,7 +444,7 @@ export function registerSubagentTools(
 function deliverMessage(
   pi: ExtensionAPI,
   message: BrokerInboundMessage,
-  display: { label?: string; message: string; question?: string },
+  display: { label?: string; labelIndex?: number; message: string; question?: string },
 ): void {
   const isRequest = message.kind === "request";
   const safeMessage = sanitizeTerminalText(message.message);

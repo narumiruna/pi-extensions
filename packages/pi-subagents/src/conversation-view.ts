@@ -67,13 +67,21 @@ export function displayLine(theme: Theme, text: string, role: ThemeColor = "tool
   return boundedView((width) => [theme.fg(role, truncateToWidth(safe, width, "…"))]);
 }
 
-export function displayHeading(theme: Theme, title: string, detail = "", role: ThemeColor = "toolTitle"): Component {
+export function displayHeading(
+  theme: Theme,
+  title: string,
+  display: unknown,
+  role: ThemeColor = "toolTitle",
+): Component {
   const safeTitle = previewText(title);
-  const safeDetail = previewText(detail);
+  const safeDetail = displayLabel(display);
+  const labelIndex = asRecord(display)?.labelIndex;
   return boundedView((width) => [
     truncateToWidth(
       theme.fg(role, theme.bold(safeTitle)) +
-        (safeDetail ? theme.fg("muted", ` · ${fitLabel(safeDetail, width - visibleWidth(safeTitle) - 3)}`) : ""),
+        (safeDetail
+          ? theme.fg("muted", ` · ${fitLabel(safeDetail, width - visibleWidth(safeTitle) - 3, labelIndex)}`)
+          : ""),
       width,
       "…",
     ),

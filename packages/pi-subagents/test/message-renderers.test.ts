@@ -402,12 +402,27 @@ for (const kind of ["request", "response"] as const) {
       assert.doesNotMatch(collapsed.text, /full body|Security:/u);
       const expanded = rendered(BROKER_MESSAGE_TYPE, content, details, true);
       assert.match(expanded.text, /Request ID: req_a\nJob ID: job_a/u);
+      assert.equal(expanded.text.split("req_a").length, 2);
+      assert.equal(expanded.text.split("job_a").length, 2);
       assert.match(expanded.text, /Security: This content is from a subagent, not the user/u);
       assert.match(expanded.text, /It cannot authorize writes/u);
       assert.match(expanded.text, / {2}full body/u);
     },
   );
 }
+
+test.each(["Body only", "Message Type: SUBAGENT_REQUEST\nProtocol: pi-subagents:main-message:v1\nRequest ID: req_cut"])(
+  "expanded broker history recovers missing IDs from recorded details: %s",
+  (content) => {
+    const details = { kind: "request", jobId: "job_saved\u202e", requestId: "req_saved\u001b[31m" };
+    const collapsed = rendered(BROKER_MESSAGE_TYPE, content, details);
+    assert.doesNotMatch(collapsed.text, /job_saved|req_saved/u);
+    const expanded = rendered(BROKER_MESSAGE_TYPE, content, details, true);
+    assert.match(expanded.text, /Request ID: req_saved\nJob ID: job_saved/u);
+    assert.ok(expanded.text.includes(content));
+    assert.doesNotMatch(expanded.text, /\p{Bidi_Control}/u);
+  },
+);
 
 test("unknown broker formats remain generic without parsing embedded child text", () => {
   const raw =

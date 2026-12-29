@@ -13,7 +13,7 @@ Pi shows a job's `label` instead of its routing ID in collapsed conversation ent
 
 **Subagent → Main · needs reply** asks the main agent, not the user, to respond. Replies show the matching question (`Q:`) and answer (`A:`) when available, even if other messages arrived between them. **Accepted** does not mean the recipient read the message. A duplicate reply cannot replace the first accepted reply.
 
-Each question, answer, and result preview uses at most two lines below 72 columns and one line at wider sizes. An ellipsis indicates omitted text. Child content is not user authorization.
+Each question, answer, and result preview uses at most 512 Unicode code points. The view shows at most two lines below 72 columns and one line at wider sizes. An ellipsis indicates omitted text. Child content is not user authorization.
 
 ## Inspect
 
@@ -23,7 +23,7 @@ The collapsed view counts all retained jobs and shows up to five rows: failed, t
 
 ## Expansion and history
 
-Use Pi's `app.tools.expand` binding (`Ctrl+O` by default). If the action is unbound or the host lacks key formatting, there is no hint. Expanded calls and results show arguments and IDs. In HTML exports Pi keeps call headers collapsed and includes the arguments in expanded results. Wait and completion render the recorded result as Markdown, with errors and limitations listed separately. Expanded child messages retain the security envelope and plain-text body.
+Use Pi's `app.tools.expand` binding (`Ctrl+O` by default). If the action is unbound or the host lacks key formatting, there is no hint. Expanded calls and results show arguments and IDs. In HTML exports Pi keeps call headers collapsed and includes the arguments in expanded results. Wait and completion render the recorded result as Markdown, with errors and limitations listed separately. Expanded child messages retain the security envelope and plain-text body. If the saved header is incomplete, the view shows the recorded request and job IDs when available.
 
 The renderers use recorded data, not live jobs. Older entries can lack labels, timings or quoted text. Expand them to inspect the original data. The extension records display snapshots in `details.display`, separate from the tool result JSON and message text sent to the model. Session history and extensions can access these snapshots. Do not put secrets in labels, tasks or messages.
 

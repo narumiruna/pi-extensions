@@ -145,6 +145,16 @@ for (const action of ["spawn", "inspect", "cancel", "wait", "send"] as const) {
   });
 }
 
+test("a pending spawn never treats numbers at the end of a raw task as disambiguation", () => {
+  const { theme } = createTheme();
+  const task = `Review ${"sensitive ".repeat(12)} (123456)`;
+  const heading = subagentToolRenderers("spawn").renderCall?.({ task }, theme, context({ isPartial: true }));
+  assert.ok(heading);
+  const text = stripTerminalSequences(heading.render(40).join("\n"));
+  assert.match(text, /Spawn · Review.*…/u);
+  assert.doesNotMatch(text, /123456/u);
+});
+
 test("call summaries hide routing IDs, while expanded pending calls preserve full arguments", () => {
   const { theme } = createTheme();
   const fixtures = [

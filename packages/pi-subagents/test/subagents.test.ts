@@ -270,16 +270,16 @@ test("labels are sanitized, stable and distinct without changing job routing or 
   const labels = [
     ["  驗證\t\u001b[31m重試\u202e ", "驗證 重試"],
     ["驗證 重試 (2)", "驗證 重試 (2)"],
-    ["驗證 重試", "驗證 重試 (3)"],
+    ["驗證 重試", "驗證 重試 (3)", 3],
     ["🧪".repeat(80), "🧪".repeat(80)],
     [undefined, "Private task Preserve indentation."],
   ] as const;
   const ids = new Set();
-  for (const [label, expected] of labels) {
+  for (const [label, expected, labelIndex] of labels) {
     const spawned = await spawn(label);
     const jobId = spawned.details.jobId;
     assert.deepEqual(modelResult(spawned), { jobId, state: "queued" });
-    assert.deepEqual(spawned.details.display, { label: expected, elapsedMs: 0 });
+    assert.deepEqual(spawned.details.display, { label: expected, ...(labelIndex ? { labelIndex } : {}), elapsedMs: 0 });
     ids.add(jobId);
   }
   assert.equal(ids.size, labels.length);
@@ -296,6 +296,35 @@ test("labels are sanitized, stable and distinct without changing job routing or 
   );
   assert.doesNotMatch(JSON.stringify(inspected.details), /Private task|indentation/u);
   assert.doesNotMatch(JSON.stringify(modelResult(inspected)), /驗證|🧪|Job #/u);
+});
+
+test.each(["", "PRIVATE TAIL"])("bounds task and message snapshots after a full emoji prefix: %s", async (tail) => {
+  let request!: ChildRequest;
+  const { mock, context } = await setup({
+    runChild: (candidate) => {
+      request = candidate;
+      return waitForCancellation(candidate);
+    },
+  });
+  const expected = (limit: number) => (tail ? `${"🧪".repeat(limit - 1)}…` : "🧪".repeat(limit));
+  const spawned = await spawnJob(mock, context, `${"🧪".repeat(80)}${tail}`);
+  const client = createBrokerClient(request.communication);
+  const { requestId } = await client.send({ recipient: "main", message: `${"🧪".repeat(512)}${tail}` }, undefined);
+  const inbound = mock.sentMessages.at(-1)?.message as { details: { display: { message: string } } };
+  const reply = await tool(mock, "subagent_send").execute(
+    "reply",
+    { requestId, message: "Ack" },
+    undefined,
+    undefined,
+    context.ctx,
+  );
+  assert.doesNotMatch(
+    JSON.stringify([spawned.details.display, inbound.details.display, reply.details.display]),
+    /PRIVATE TAIL/u,
+  );
+  assert.equal((spawned.details.display as { label: string }).label, expected(80));
+  assert.equal(inbound.details.display.message, expected(512));
+  assert.deepEqual(reply.details.display, { label: expected(80), question: expected(512) });
 });
 
 test("Inspect uses only fixed error categories and never derives a label from the task", async () => {

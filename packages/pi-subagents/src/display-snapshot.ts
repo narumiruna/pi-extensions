@@ -6,7 +6,7 @@ export const MAX_LABEL_LENGTH = 80;
 export function previewText(text: string, limit = 512): string {
   const normalized = sanitizeTerminalDocument(text).replace(/\s+/gu, " ").trim();
   if (normalized.length <= limit) return normalized;
-  const chars = Array.from(normalized.slice(0, limit * 2));
+  const chars = Array.from(normalized.slice(0, (limit + 1) * 2));
   if (chars.length <= limit) return normalized;
   const prefix = chars
     .slice(0, limit - 1)
@@ -25,10 +25,16 @@ export function resolveLabel(value: unknown): string | undefined {
   return label;
 }
 
-export function uniqueLabel(base: string, used: Set<string>): string {
-  let label = base;
-  for (let n = 2; used.has(label); n++) label = `${base} (${n})`;
-  return label;
+export interface JobLabel {
+  label: string;
+  labelIndex?: number;
+}
+
+export function uniqueLabel(base: string, used: Set<string>): JobLabel {
+  if (!used.has(base)) return { label: base };
+  let labelIndex = 2;
+  while (used.has(`${base} (${labelIndex})`)) labelIndex++;
+  return { label: `${base} (${labelIndex})`, labelIndex };
 }
 
 const FAILURE_PREFIXES = {

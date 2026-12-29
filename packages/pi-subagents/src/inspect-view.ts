@@ -10,7 +10,7 @@ import {
   stateRole,
 } from "./conversation-view.js";
 import { isFailureCategory, MAX_LABEL_LENGTH, previewText } from "./display-snapshot.js";
-import { fitLabel, formatDuration } from "./display-text.js";
+import { fitLabel, formatDuration, labelSuffix } from "./display-text.js";
 import type { SubagentJobState } from "./types.js";
 
 const PREVIEW_ROWS = 5;
@@ -32,13 +32,13 @@ function displayJobs(display: unknown) {
   return byId;
 }
 
-function safeLabel(label: unknown, job: JobPayload): string | undefined {
+function safeLabel(label: unknown, labelIndex: unknown, job: JobPayload): string | undefined {
   if (
     typeof label !== "string" ||
     !label ||
     previewText(label) !== label ||
     !visibleWidth(label) ||
-    Array.from(label.replace(/ \(\d+\)$/u, "")).length > MAX_LABEL_LENGTH
+    Array.from(label).length > MAX_LABEL_LENGTH + labelSuffix(label, labelIndex).length
   ) {
     return undefined;
   }
@@ -59,20 +59,20 @@ function preview(job: JobPayload, index: number, item: Record<string, unknown> |
   const reason = item?.reason;
   const exception = state === "failed" || state === "timed_out" || state === "partial";
   const detail = exception && isFailureCategory(reason) ? reason : elapsed !== undefined ? formatDuration(elapsed) : "";
-  const label = (snapshot !== undefined && safeLabel(item?.label, job)) || `Job #${index + 1}`;
+  const label = (snapshot !== undefined && safeLabel(item?.label, item?.labelIndex, job)) || `Job #${index + 1}`;
   const active = state === "running" || state === "queued";
   const rank = active ? (snapshot ?? -(start ?? Number.MAX_SAFE_INTEGER)) : (finish ?? start ?? 0);
-  return { state, label, detail, rank };
+  return { state, label, labelIndex: item?.labelIndex, detail, rank };
 }
 
-function previewRow(theme: Theme, { state, label, detail }: ReturnType<typeof preview>): Component {
+function previewRow(theme: Theme, { state, label, labelIndex, detail }: ReturnType<typeof preview>): Component {
   const name = stateLabel(state);
   const prefix = `${name.charAt(0).toUpperCase()}${name.slice(1)}`.padEnd(10);
   const suffix = detail ? ` · ${detail}` : "";
   return boundedView((width) => {
     const available = width - prefix.length - visibleWidth(suffix);
     if (available < 1) return [theme.fg(stateRole(state), prefix + label)];
-    const title = fitLabel(label, available);
+    const title = fitLabel(label, available, labelIndex);
     const padding = Math.min(width, 54) - visibleWidth(prefix + title + suffix);
     const gap = suffix && padding > 0 ? " ".repeat(padding) : "";
     return [theme.fg(stateRole(state), prefix + title + gap + suffix)];

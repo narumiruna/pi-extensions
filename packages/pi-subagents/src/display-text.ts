@@ -12,8 +12,14 @@ export function sanitizeSubagentDisplayText(value: string): string {
     .trim();
 }
 
-export function fitLabel(label: string, width: number): string {
-  const suffix = / \(\d+\)$/u.exec(label)?.[0] ?? "";
+export function labelSuffix(label: string, labelIndex: unknown): string {
+  if (typeof labelIndex !== "number" || !Number.isSafeInteger(labelIndex) || labelIndex < 2) return "";
+  const suffix = ` (${labelIndex})`;
+  return label.endsWith(suffix) ? suffix : "";
+}
+
+export function fitLabel(label: string, width: number, labelIndex?: unknown): string {
+  const suffix = labelSuffix(label, labelIndex);
   if (suffix && width > suffix.length && visibleWidth(label) > width) {
     return stripTerminalSequences(truncateToWidth(label.slice(0, -suffix.length), width - suffix.length, "…")) + suffix;
   }

@@ -44,15 +44,18 @@ export function subagentToolRenderers(action: SubagentToolAction): ToolRenderers
       const args = asRecord(input) ?? {};
       const fallback = action === "spawn" ? (args.label ?? args.task) : undefined;
       const heading = boundedView((width) => {
-        const label = displayLabel(context.state) || (typeof fallback === "string" ? fallback : "");
-        return displayHeading(theme, `Subagent · ${LABELS[action]}`, label).render(width);
+        const display = context.state?.jobLabel ?? { label: fallback };
+        return displayHeading(theme, `Subagent · ${LABELS[action]}`, display).render(width);
       });
       if (context.expanded && context.isPartial) return conversationView([heading, ...argumentDetails(theme, args)]);
       return heading;
     },
     renderResult(result, { expanded, isPartial }, theme, context) {
       const display = asRecord(asRecord(result.details)?.display);
-      if (context.state && !context.isError && action !== "inspect") context.state.label = displayLabel(display);
+      if (context.state && !context.isError && action !== "inspect") {
+        const label = displayLabel(display);
+        context.state.jobLabel = label ? { label, labelIndex: display?.labelIndex } : undefined;
+      }
       const raw = textContent(result.content);
       const children: Component[] = expanded ? argumentDetails(theme, context.args) : [];
       if (context.isError) {

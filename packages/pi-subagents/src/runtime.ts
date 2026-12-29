@@ -1,6 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { isAccountBinding, redactChildAccount } from "./broker-credentials.js";
-import { failureCategory, MAX_LABEL_LENGTH, previewText, uniqueLabel } from "./display-snapshot.js";
+import { failureCategory, type JobLabel, MAX_LABEL_LENGTH, previewText, uniqueLabel } from "./display-snapshot.js";
 import { DEFAULT_ACTIVE_JOB_LIMIT } from "./job-limits.js";
 import { type BrokerSendAcknowledgement, type MessageBroker, sanitizeTerminalText } from "./message-broker.js";
 import { COMPLETION_MESSAGE_TYPE } from "./message-renderers.js";
@@ -30,9 +30,9 @@ interface InternalJob extends JobSummary {
   terminal: Promise<void>;
   resolveTerminal: () => void;
   task?: Promise<void>;
-  taskText: string;
-  label: string;
-  inspectLabel: string;
+  taskText?: string;
+  name: JobLabel;
+  inspectName: JobLabel;
   modelOverrides: SubagentModelOverrides;
   thinkingLevel: SubagentThinkingLevel;
   defaultThinkingLevel: SubagentThinkingLevel;
@@ -64,6 +64,7 @@ export interface SubagentModelOverrides {
 export interface ActiveJobDisplay extends SubagentModelOverrides {
   jobId: string;
   task: string;
+  labelIndex?: number;
   state: Extract<SubagentJobState, "queued" | "running">;
   thinkingLevel: SubagentThinkingLevel;
   defaultThinkingLevel: SubagentThinkingLevel;
@@ -139,7 +140,8 @@ export class SubagentRuntime {
       .sort((left, right) => left.createdAt - right.createdAt)
       .map((job) => ({
         jobId: job.jobId,
-        task: job.taskText,
+        task: job.taskText ?? job.name.label,
+        ...(job.taskText === undefined && job.name.labelIndex ? { labelIndex: job.name.labelIndex } : {}),
         state: job.state,
         ...job.modelOverrides,
         thinkingLevel: job.thinkingLevel,
@@ -171,9 +173,10 @@ export class SubagentRuntime {
       ? Object.freeze({ entry: input.account.entry, binding: Object.freeze({ ...input.account.binding }) })
       : undefined;
     const jobId = `job_${this.now().toString(36)}_${(++this.counter).toString(36)}`;
-    const used = new Set([...this.jobs.values()].flatMap((job) => [job.label, job.inspectLabel]));
+    const used = new Set([...this.jobs.values()].flatMap((job) => [job.name.label, job.inspectName.label]));
     const ordinal = uniqueLabel(`Job #${this.counter}`, used);
-    const label = uniqueLabel(input.label ?? (previewText(input.task, MAX_LABEL_LENGTH) || ordinal), used);
+    const base = input.label ?? previewText(input.task, MAX_LABEL_LENGTH);
+    const name = base ? uniqueLabel(base, used) : ordinal;
     const communication = this.broker.issueCredentials({
       jobId,
       generation: this.generation,
@@ -199,9 +202,9 @@ export class SubagentRuntime {
       ...(input.timeout !== undefined ? { timeout: input.timeout } : {}),
       controller,
       tools: effectiveTools,
-      taskText: input.label ? label : input.task,
-      label,
-      inspectLabel: input.label ? label : ordinal,
+      taskText: input.label ? undefined : input.task,
+      name,
+      inspectName: input.label ? name : ordinal,
       modelOverrides: { ...input.modelOverrides },
       thinkingLevel: input.thinkingLevel,
       defaultThinkingLevel: input.defaultThinkingLevel,
@@ -325,18 +328,24 @@ export class SubagentRuntime {
     }
   }
 
+  jobLabel(jobId: string): JobLabel | undefined {
+    this.prune();
+    const job = this.jobs.get(jobId);
+    return job && { ...job.name };
+  }
+
   jobDisplay(jobId: string) {
     this.prune();
     const job = this.jobs.get(jobId);
     if (!job) return undefined;
-    return { label: job.label, elapsedMs: Math.max(0, (job.finishedAt ?? this.now()) - job.createdAt) };
+    return { ...job.name, elapsedMs: Math.max(0, (job.finishedAt ?? this.now()) - job.createdAt) };
   }
 
   inspectDisplay() {
     const now = this.now();
     return [...this.jobs.values()].map((job) => ({
       jobId: job.jobId,
-      label: job.inspectLabel,
+      ...job.inspectName,
       elapsedMs: Math.max(0, (job.finishedAt ?? now) - (job.startedAt ?? job.createdAt)),
       reason: failureCategory(job.error),
     }));

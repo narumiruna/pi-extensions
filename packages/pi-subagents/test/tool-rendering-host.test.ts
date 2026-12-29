@@ -238,7 +238,7 @@ test("Pi shows the saved task label during and after Wait, without exposing the 
     row.updateResult(
       {
         content: [{ type: "text", text: partial ? "Waiting" : JSON.stringify(payload) }],
-        details: { ...payload, display: { label, waitedMs: 30_000, elapsedMs: 72_000 } },
+        details: { ...payload, display: { label, labelIndex: 2, waitedMs: 30_000, elapsedMs: 72_000 } },
         isError: false,
       },
       partial,

@@ -75,7 +75,7 @@ export function registerMessageRenderers(pi: ExtensionAPI): void {
       );
     const label = displayLabel(payload?.display);
     const children = [
-      displayHeading(theme, label ? "Subagent" : "Subagent job completion", label, "customMessageLabel"),
+      displayHeading(theme, label ? "Subagent" : "Subagent job completion", payload?.display, "customMessageLabel"),
     ];
     if (payload)
       children.push(
@@ -94,12 +94,16 @@ export function registerMessageRenderers(pi: ExtensionAPI): void {
   pi.registerMessageRenderer(BROKER_MESSAGE_TYPE, (message, options, theme) => {
     const content = textContent(message.content);
     const stored = brokerDetails(message.details);
-    const details = stored ?? legacyBrokerDetails(content);
+    const envelope = legacyBrokerDetails(content);
+    const details = stored ?? envelope;
     const display = asRecord(stored?.display);
     const label = displayLabel(display);
     const title = label ? "Subagent" : details ? `Subagent ${details.kind}` : "Subagent message";
-    const children = [displayHeading(theme, title, label, "customMessageLabel")];
+    const children = [displayHeading(theme, title, display, "customMessageLabel")];
     if (options.expanded) {
+      if (stored && (stored.jobId !== envelope?.jobId || stored.requestId !== envelope.requestId)) {
+        children.push(displayDocument(theme, `Request ID: ${stored.requestId}\nJob ID: ${stored.jobId}`, "muted"));
+      }
       children.push(displayDocument(theme, content, "customMessageText"));
     } else {
       if (details) {

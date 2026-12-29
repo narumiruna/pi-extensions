@@ -5,7 +5,7 @@
 | Parameter | Type | Required | Constraint / default |
 | --- | --- | --- | --- |
 | `task` | `string` | Yes | Self-contained task, up to 50 KiB of UTF-8 text. |
-| `label` | `string` | No | Short display name, 1–80 characters. Must contain visible text after removing terminal controls and normalizing whitespace. |
+| `label` | `string` | No | Short display name, 1–80 Unicode code points. Must contain visible text after removing terminal controls and normalizing whitespace. |
 | `provider` | `string` | No | Exact provider ID; defaults to the main agent's effective provider at spawn time. |
 | `model` | `string` | No | Exact model ID within the selected provider; defaults independently to the main agent's effective model ID at spawn time. |
 | `tools` | `string[]` | No | Exact Pi core tool names or `codemode`; omission and `[]` both select no core work tools. |
