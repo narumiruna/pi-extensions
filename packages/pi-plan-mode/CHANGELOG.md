@@ -1,5 +1,11 @@
 # @narumitw/pi-plan-mode
 
+## 0.68.1
+
+### Patch Changes
+
+- [#2435](https://github.com/narumiruna/pi-extensions/pull/2435) [`ec51c69`](https://github.com/narumiruna/pi-extensions/commit/ec51c6988ae366733629251cbbe63a78b4c0a219) Thanks [@narumiruna](https://github.com/narumiruna)! - Report Plan questionnaire failures and invalid responses as tool errors instead of user cancellations. Distinguish expired questions from questionnaires closed without answers.
+
 ## 0.68.0
 
 ### Minor Changes
