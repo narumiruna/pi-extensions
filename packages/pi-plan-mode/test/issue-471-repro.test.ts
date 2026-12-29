@@ -517,9 +517,10 @@ test("a Plan-mode question cannot commit or open its next prompt after Plan mode
   await mock.commands.get("plan")?.handler("start", context.ctx);
   selection.resolve("1. Narrow — Change only this path.");
 
-  const result = (await pendingAnswer) as { details?: { cancelled?: boolean; reason?: string } };
-  assert.equal(result.details?.cancelled, true);
-  assert.equal(result.details?.reason, "cancelled");
+  const result = (await pendingAnswer) as { details: { cancelled: boolean; reason: string; answers?: unknown[] } };
+  assert.equal(result.details.cancelled, true);
+  assert.equal(result.details.reason, "stale");
+  assert.equal(result.details.answers, undefined);
   assert.equal(selectCalls, 1);
 });
 
