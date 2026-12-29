@@ -35,7 +35,8 @@ test("Plan questions honor the public custom editor factory without changing the
   assert.equal(tui.isOpen, true);
   tui.press("tui.input.submit");
   assert.equal(tui.isOpen, false);
-  assert.deepEqual(await running, [
-    { id: "scope", header: "Scope", question: "How broad?", answer: "answer", wasCustom: true },
-  ]);
+  assert.deepEqual(await running, {
+    kind: "submitted",
+    answers: [{ id: "scope", header: "Scope", question: "How broad?", answer: "answer", wasCustom: true }],
+  });
 });

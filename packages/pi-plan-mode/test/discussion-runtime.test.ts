@@ -57,9 +57,11 @@ interface RequestEvidence {
   messages: TranscriptContext["messages"];
 }
 
+type RuntimeOptions = { queued?: boolean; editorFailure?: string };
+
 async function withRuntime(
   run: (fixture: Awaited<ReturnType<typeof createRuntime>>) => Promise<void>,
-  options: { queued?: boolean } = {},
+  options: RuntimeOptions = {},
 ) {
   const fixture = await createRuntime(options);
   try {
@@ -69,7 +71,7 @@ async function withRuntime(
   }
 }
 
-async function createRuntime(options: { queued?: boolean }) {
+async function createRuntime(options: RuntimeOptions) {
   const root = await mkdtemp(join(tmpdir(), "pi-plan-discussion-runtime-"));
   const agentDir = join(root, "agent");
   const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
@@ -129,14 +131,19 @@ async function createRuntime(options: { queued?: boolean }) {
         listeners.add(listener);
         return () => listeners.delete(listener);
       },
-      select: async () => {
-        dialogCount += 1;
-        return undefined;
-      },
     });
     // Only UI is substituted. AgentSession supplies every extension/tool context,
     // signal, lifecycle event, session entry, and model-loop decision below.
     const ui = (uiHost.ctx as { ui: ExtensionUIContext }).ui;
+    ui.select = async () => {
+      dialogCount += 1;
+      return undefined;
+    };
+    if (options.editorFailure) {
+      ui.getEditorComponent = () => () => {
+        throw new Error(options.editorFailure);
+      };
+    }
     const support: ExtensionFactory = (pi) => {
       pi.registerTool({
         name: SIBLING,
@@ -254,6 +261,7 @@ async function createRuntime(options: { queued?: boolean }) {
       faux,
       tui: harness,
       ui,
+      notifications: uiHost.notifications,
       listeners,
       errors,
       ends,
@@ -284,6 +292,64 @@ async function createRuntime(options: { queued?: boolean }) {
 }
 
 type Fixture = Awaited<ReturnType<typeof createRuntime>>;
+
+async function questionInNextRequest(f: Fixture, key?: string) {
+  f.faux.setResponses([
+    fauxAssistantMessage(fauxToolCall("plan_mode_question", QUESTION)),
+    fauxAssistantMessage("No decision recorded."),
+  ]);
+  const prompt = f.session.prompt("Ask about the plan scope.");
+  if (key) {
+    await f.tui.waitForOpen();
+    f.tui.send(key);
+  }
+  await prompt;
+  assert.equal(f.requests.length, 2);
+  const result = f.requests[1].messages.find(
+    (message) => message.role === "toolResult" && message.toolName === "plan_mode_question",
+  );
+  assert.ok(result?.role === "toolResult");
+  const block = result.content[0];
+  assert.ok(block?.type === "text");
+  return { isError: result.isError, body: JSON.parse(block.text) };
+}
+
+test("real Pi reports editor initialization failure to the model without any user input", async () => {
+  const editorFailure = "private editor initialization failure";
+  await withRuntime(
+    async (f) => {
+      const result = await questionInNextRequest(f);
+      assert.equal(f.tui.openCount, 0);
+      assert.deepEqual(
+        f.notifications.filter(({ level }) => level === "error"),
+        [{ level: "error", message: `Questionnaire failed: ${editorFailure}` }],
+      );
+      assert.ok(!JSON.stringify(f.requests[1]).includes(editorFailure));
+      assert.deepEqual(result, {
+        isError: true,
+        body: {
+          reason: "questionnaire_failed",
+          message: "The Plan-mode questionnaire failed. No user decision was recorded.",
+        },
+      });
+    },
+    { editorFailure },
+  );
+});
+
+test.each([
+  ["Esc", "\u001b"],
+  ["Ctrl+C", "\u0003"],
+])("real Pi reports %s as a closed questionnaire, not an error", async (_key, input) => {
+  await withRuntime(async (f) => {
+    const result = await questionInNextRequest(f, input);
+    assert.equal(f.tui.openCount, 1);
+    assert.deepEqual(result, {
+      isError: false,
+      body: { cancelled: true, reason: "cancelled", message: "The Plan-mode questionnaire closed without answers." },
+    });
+  });
+});
 
 async function switchQuestionToDiscussion(f: Fixture, scenario: Scenario, queued = false) {
   const calls =
