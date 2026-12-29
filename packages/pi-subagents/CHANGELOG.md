@@ -1,5 +1,11 @@
 # @narumitw/pi-subagents
 
+## 4.5.0
+
+### Minor Changes
+
+- [#2432](https://github.com/narumiruna/pi-extensions/pull/2432) [`3e9dba1`](https://github.com/narumiruna/pi-extensions/commit/3e9dba13b21c337cb003f247bcbaa9426e071937) Thanks [@narumiruna](https://github.com/narumiruna)! - Add an optional `label` to `subagent_spawn` so users can recognize jobs without expanding IDs. Show wait and job durations, result previews, and matching questions on replies. Prioritize exceptions and long-running jobs in Inspect, with separate counts for hidden and removed jobs.
+
 ## 4.4.0
 
 ### Minor Changes
