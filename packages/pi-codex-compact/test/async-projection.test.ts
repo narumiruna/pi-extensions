@@ -36,11 +36,13 @@ const route = {
 
 async function wire(
   session: SessionManager,
-  activeModel = model,
+  activeModel: Model<"openai-codex-responses" | "openai-responses"> = model,
   current = session.buildSessionContext().messages,
 ): Promise<JsonObject[]> {
-  const specifier = "@earendil-works/pi-ai/providers/openai-codex";
-  const { openaiCodexProvider } = (await import(specifier)) as { openaiCodexProvider(): Provider };
+  const codex = activeModel.api === "openai-codex-responses";
+  const specifier = codex ? "@earendil-works/pi-ai/providers/openai-codex" : "@earendil-works/pi-ai/providers/openai";
+  const factory = codex ? "openaiCodexProvider" : "openaiProvider";
+  const provider: Provider = (await import(specifier))[factory]();
   // A fresh extension with async disabled has only the persisted checkpoint.
   const mock = createMockPi();
   const { ctx } = createMockContext({ model: activeModel, sessionManager: session });
@@ -63,7 +65,7 @@ async function wire(
   )) as { messages: AgentMessage[] } | undefined;
   const messages = projected?.messages ?? current;
   const requests: JsonObject[][] = [];
-  const result = await openaiCodexProvider()
+  const result = await provider
     .streamSimple(activeModel, normalizeContext({ messages: convertToLlm(messages) }), {
       apiKey,
       maxRetries: 0,
@@ -84,6 +86,47 @@ async function wire(
   assert.equal(result.stopReason, "stop", result.errorMessage);
   assert.equal(requests.length, 1);
   return requests[0];
+}
+
+for (const activeModel of [model, { ...model, api: "openai-responses", provider: "openai" }] as const) {
+  test(`${activeModel.api} ignores tool result metadata but replays signed reasoning and tool content`, async () => {
+    const session = SessionManager.inMemory();
+    const reasoning = { type: "reasoning", id: "rs_fixture", summary: [], encrypted_content: "signed" };
+    const args = { nested: { details: "查詢" } };
+    const assistant = {
+      role: "assistant",
+      api: activeModel.api,
+      provider: activeModel.provider,
+      model: activeModel.id,
+      timestamp: 1,
+      stopReason: "toolUse",
+      usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2, cost: { ...model.cost, total: 0 } },
+    } as const;
+    const thinking = { type: "thinking", thinking: "summary" } as const;
+    const call = { type: "toolCall", id: "call_1|fc_1", name: "lookup", arguments: args } as const;
+    const signed = { ...assistant, content: [{ ...thinking, thinkingSignature: JSON.stringify(reasoning) }, call] };
+    const output: AgentMessage = {
+      role: "toolResult",
+      toolCallId: call.id,
+      toolName: call.name,
+      timestamp: 2,
+      isError: false,
+      content: [
+        { type: "text", text: "結果" },
+        { type: "image", mimeType: "image/png", data: "AQ==" },
+      ],
+    };
+    const input = await wire(session, activeModel, [signed, { ...output, details: { local: "metadata" } }]);
+    assert.deepEqual(await wire(session, activeModel, [signed, output]), input);
+    assert.deepEqual(input[0], reasoning);
+    assert.equal(input[1].arguments, JSON.stringify(args));
+    assert.deepEqual(input[2].output, [
+      { type: "input_text", text: "結果" },
+      { type: "input_image", detail: "auto", image_url: "data:image/png;base64,AQ==" },
+    ]);
+    const unsigned = { ...assistant, content: [thinking, call] };
+    assert.deepEqual(await wire(session, activeModel, [unsigned, output]), input.slice(1));
+  });
 }
 
 function append(session: SessionManager, i: number) {
@@ -166,12 +209,13 @@ for (const piCut of [90, 110]) {
     assert.deepEqual(withImage.slice(0, 102), replay.slice(0, 102));
     assert.match(JSON.stringify(withImage[102]), /input_image/);
     assert.deepEqual(withImage.slice(103), replay.slice(103));
-    const resumed = SessionManager.inMemory(
-      undefined,
-      undefined,
-      JSON.parse(JSON.stringify([session.getHeader(), ...session.getEntries()])),
-    );
-    assert.deepEqual(await wire(resumed), replay);
+    const stored = JSON.parse(JSON.stringify([session.getHeader(), ...session.getEntries()]));
+    assert.deepEqual(await wire(SessionManager.inMemory(undefined, undefined, stored)), replay);
+    stored.at(-1).details.asyncDecision = "ready";
+    const resumed = SessionManager.inMemory(undefined, undefined, stored);
+    const diagnosed = await wire(resumed);
+    assert.deepEqual(diagnosed, replay);
+    assert.doesNotMatch(JSON.stringify(diagnosed), /asyncDecision|ready/);
     const next = createCheckpointDetails({
       ...route,
       replacementHistory: buildReplacementHistory(replay, { ...opaque, encrypted_content: "opaque-second" }),

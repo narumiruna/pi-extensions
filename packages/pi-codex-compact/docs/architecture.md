@@ -51,6 +51,12 @@ sequenceDiagram
     Note over Pi,Ext: Pi can still reject the proposal
 ```
 
+**Branch changes.** A `session_tree` event cancels the old job. If Pi had not claimed the pending or ready job, the next eligible `turn_end` can prepare a fresh snapshot. This also applies when navigation preserves the old snapshot boundary and the request identity and prior checkpoint have not changed. Late completions cannot replace the new job. Appending messages after a failure, timeout, claim or veto does not grant a retry. Navigation can incur a second charge even if the first result was ready.
+
+**Tool images.** On the built-in ChatGPT Codex Remote V2 route, a matching model's compression flag and a tool image in the projected history require WebSocket. Skip background authentication and preparation in this case. Only the foreground request may use that socket. A user image alone does not require it. Recheck the projected history after a context edit, which can remove the tool image.
+
+**Adoption budget.** Measure the UTF-8 JSON bytes of the array containing replacement history, system prompt, active tools and messages after the snapshot. Require `ceil(bytes / 4) < contextWindow - reserveTokens`. This is an estimate, not a provider token count. For the built-in OpenAI and Codex Responses adapters, omit only the top-level `toolResult.details` from the estimate. Keep signatures, tool arguments, images and message content. Use the full estimate for registered overrides or unknown adapters. This does not change stored messages, fingerprints, replay or the other adoption checks.
+
 If Pi reaches the threshold first, the original job timer covers the wait and the final account check. If the job finishes first, it clears that timer. Claiming the ready job starts a new timer for the account check. Either job timeout discards the proposal and permits foreground compaction. Cancelling the Pi operation instead stops the wait without starting fallback.
 
 Foreground authentication and transport share a [deadline](./settings.md#timeouts). A timeout ends the foreground wait but does not revoke ownership. A timeout while the transport loads cancels compaction. After dispatch, a timeout can still lead to same-provider checkpoint recovery. For HTTP, dispatch means calling `fetch`. For WebSocket, it means calling the provider's `stream` method. Neither confirms that the server received the request.
@@ -125,6 +131,8 @@ For Remote V2, reuse the ordinary request's prefix and Pi session ID to improve 
 - **Tool images:** [Changing transport can change how tool images are encoded](https://developers.openai.com/api/docs/guides/prompt-caching#switching-between-websocket-and-http-with-tool-images) and break prefix reuse. For compressed tool images on the built-in ChatGPT Codex route, prefer WebSocket to avoid this mismatch. The ChatGPT endpoint rejects an explicit `image` parameter over HTTP.
 
 ### Async usage and latency
+
+Read [the decision code](./settings.md#async-decisions) on the compaction entry, not the usage entry. The code is optional, is not part of replay and is omitted if it would exceed the checkpoint size limit. A background request can report usage even if Pi never commits its result. A v3 checkpoint can come from either a foreground request or an adopted snapshot with no later visible messages.
 
 The delayed stream in `test/async-runtime.test.ts` demonstrates overlap with ordinary work. It does not measure hosted latency or savings. To compare hosted runs:
 

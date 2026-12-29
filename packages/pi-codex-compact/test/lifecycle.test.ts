@@ -524,7 +524,7 @@ test("Codex Remote V2 reuses Pi's session and transcript prefix across compactio
   assert.deepEqual(getCurrentTools(requests[1].messages), [tool]);
 });
 
-function codexImageFixture(socketResponse = sseResponse) {
+function codexImageFixture(socketResponse = sseResponse, asyncCompaction = false) {
   const http = vi.spyOn(globalThis, "fetch").mockImplementation(async () => sseResponse());
   onTestFinished(() => {
     http.mockRestore();
@@ -538,17 +538,22 @@ function codexImageFixture(socketResponse = sseResponse) {
     // Deliver parsed provider events without going through the extension's HTTP fetch.
     if (options.transport === "websocket") options.fetch = async () => socketResponse();
   }, selected);
-  createCodexCompactExtension({ settingsRuntime: settingsRuntime() })(mock.pi);
+  const auth = vi.fn(async () => ({ ok: true, apiKey: "fixture" }));
+  Object.assign(mock.pi, { getSettings: () => ({ compaction: { enabled: true } }), appendUsage: vi.fn() });
+  createCodexCompactExtension({ settingsRuntime: settingsRuntime({ asyncCompaction, protocol: "remote-v2" }) })(
+    mock.pi,
+  );
   let menu = "";
   const { ctx, notifications } = createMockContext({
     model: selected,
+    getContextUsage: () => ({ tokens: 70_000, contextWindow: selected.contextWindow }),
     mode: "tui",
     select: async (title: string) => {
       menu = title;
     },
     sessionManager: manager,
     getSystemPrompt: () => "system",
-    modelRegistry: { getApiKeyAndHeaders: async () => ({ ok: true }), getProvider: () => provider },
+    modelRegistry: { getApiKeyAndHeaders: auth, getProvider: () => provider },
   });
   const report = async (mode: string, id = model.id) => {
     const data = { type: "response.completed", response: { image: { context_compression: mode } } };
@@ -559,7 +564,7 @@ function codexImageFixture(socketResponse = sseResponse) {
   };
   const tail = manager.appendMessage({ role: "user", content: "Check the chart", timestamp: 1 });
   const compact = async () => {
-    const input = event(undefined, manager.getBranch());
+    const input = event(undefined, manager.getBranch(), asyncCompaction ? "threshold" : "manual");
     input.preparation.firstKeptEntryId = tail;
     return mock.events.get("session_before_compact")?.[0]?.(input, ctx);
   };
@@ -581,7 +586,75 @@ function codexImageFixture(socketResponse = sseResponse) {
     await mock.commands.get("codex-compact")?.handler("", ctx);
     return menu;
   };
-  return { http, notifications, transports, report, compact, addImage, navigate, reload, readMenu };
+  return {
+    http,
+    notifications,
+    transports,
+    report,
+    compact,
+    addImage,
+    navigate,
+    reload,
+    readMenu,
+    mock,
+    manager,
+    ctx,
+    auth,
+  };
+}
+
+async function skippedImageJob() {
+  const f = codexImageFixture(sseResponse, true);
+  const assistant = branch()[1];
+  assert.ok(assistant.type === "message" && assistant.message.role === "assistant");
+  f.manager.appendMessage({
+    ...assistant.message,
+    content: [{ type: "toolCall", id: "call", name: "read", arguments: {} }],
+  });
+  const imageId = f.addImage();
+  await f.report("enabled");
+  const message = assistant.message;
+  const turn = () =>
+    f.mock.events.get("turn_end")?.[0]?.(
+      {
+        type: "turn_end",
+        outcome: "completed",
+        message,
+        messageEntryId: f.manager.appendMessage(message),
+        entries: [],
+        toolResults: [],
+        toolResultEntryIds: [],
+      },
+      f.ctx,
+    );
+  await turn();
+  assert.equal(f.auth.mock.calls.length, 0);
+  assert.deepEqual(f.transports, []);
+  return { ...f, imageId, turn };
+}
+
+test("only the foreground threshold uses the compressed image socket", async () => {
+  const f = await skippedImageJob();
+  const result = (await f.compact()) as { compaction: { details: { asyncDecision: string } } };
+  assert.equal(result.compaction.details.asyncDecision, "foreground_image");
+  assert.equal(f.auth.mock.calls.length, 1);
+  assert.deepEqual(f.transports, ["websocket"]);
+  assert.equal(f.http.mock.calls.length, 0);
+});
+
+for (const change of ["compression disabled", "image removed"] as const) {
+  test(`the threshold does not report a stale image block: ${change}`, async () => {
+    const f = await skippedImageJob();
+    if (change === "compression disabled") await f.report("disabled");
+    else f.manager.appendContextEdit(f.imageId, { content: "text instead" });
+    Object.assign(f.ctx, { getContextUsage: () => ({ tokens: 95_000, contextWindow: model.contextWindow }) });
+    await f.turn();
+    assert.equal(f.auth.mock.calls.length, 0);
+    const result = (await f.compact()) as { compaction: { details: { asyncDecision: string } } };
+    assert.deepEqual(f.transports, ["sse"]);
+    assert.equal(f.http.mock.calls.length, 1);
+    assert.equal(result.compaction.details.asyncDecision, "foreground_no_job");
+  });
 }
 
 test("uses WebSocket only for compressed Codex tool images on the matching model and branch", async () => {

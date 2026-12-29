@@ -10,6 +10,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { AsyncCompaction } from "./async-compaction.js";
 import {
+  type AsyncDecision,
   type CodexCheckpointDetails,
   checkpointMarker,
   createCheckpointDetails,
@@ -183,10 +184,21 @@ async function compactRemotely(
   try {
     if (checkpointPresent && !checkpoint)
       throw new Error("The active opaque checkpoint is invalid or unsupported; history preserved");
-    if (background) {
-      const compaction = await background.take(event, ctx, signal).catch(() => undefined);
+    let asyncDecision: AsyncDecision | undefined;
+    if (
+      settings.asyncCompaction &&
+      route.protocol === "remote-v2" &&
+      event.reason === "threshold" &&
+      !event.willRetry &&
+      event.preparation.settings.enabled &&
+      event.customInstructions === undefined
+    ) {
+      const result = await background?.take(event, ctx, signal).catch(() => "foreground_failed" as const);
       if (!stillCurrent()) return { cancel: true };
-      if (compaction) return { compaction };
+      if (result && typeof result !== "string") return { compaction: result };
+      asyncDecision = result ?? "foreground_no_job";
+    } else {
+      background?.cancel();
     }
     timer = setTimeout(() => deadline.abort(new Error("Responses compaction timed out")), settings.requestTimeoutMs);
     const auth = await waitForCompaction(resolveCompactionAuth(ctx, model), signal);
@@ -209,7 +221,7 @@ async function compactRemotely(
       if (!stillCurrent()) return { cancel: true };
       return { compaction };
     }
-    const { replacementHistory, usage } = await requestCheckpoint({
+    const { replacementHistory, usage, transport } = await requestCheckpoint({
       pi,
       entries: event.branchEntries,
       sessionId,
@@ -229,6 +241,7 @@ async function compactRemotely(
       fetch,
     });
     if (!stillCurrent()) return { cancel: true };
+    if (asyncDecision === "foreground_image" && transport !== "websocket") asyncDecision = "foreground_no_job";
     const details = createCheckpointDetails({
       provider: model.provider,
       api: route.api,
@@ -237,6 +250,7 @@ async function compactRemotely(
       protocol: route.protocol,
       replacementHistory,
       keptMessages: keptMessages(event),
+      asyncDecision,
     });
     return {
       compaction: {
@@ -868,7 +882,7 @@ export function createCodexCompactExtension(
     });
 
     pi.on("session_tree", (_event, ctx) => {
-      owners.get(ctx.sessionManager)?.background?.cancel();
+      owners.get(ctx.sessionManager)?.background?.onTree();
       cancelOperation(ctx);
       const owner = owners.get(ctx.sessionManager);
       if (owner) {

@@ -18,7 +18,19 @@ const MAX_API_ID_LENGTH = 256;
 const MAX_MODEL_ID_LENGTH = 512;
 const MAX_KEPT_FINGERPRINTS = 100_000;
 
+export type AsyncDecision =
+  | "ready"
+  | "waited"
+  | "foreground_tree"
+  | "foreground_image"
+  | "foreground_budget"
+  | "foreground_pairing"
+  | "foreground_invalid"
+  | "foreground_failed"
+  | "foreground_no_job";
+
 export interface CodexCheckpointDetails {
+  asyncDecision?: AsyncDecision;
   kind: typeof CHECKPOINT_KIND;
   version: typeof CHECKPOINT_VERSION | 4;
   compactedThroughEntryId?: string;
@@ -329,6 +341,7 @@ export function buildReplacementHistory(
 }
 
 export function createCheckpointDetails(input: {
+  asyncDecision?: AsyncDecision;
   provider: string;
   api: Api;
   profile: ResponsesCompactionProfile;
@@ -356,5 +369,9 @@ export function createCheckpointDetails(input: {
   };
   const parsed = parseCheckpointDetails(details);
   if (!parsed) throw new Error("Created an invalid Codex checkpoint");
+  if (input.asyncDecision) {
+    const annotated = { ...parsed, asyncDecision: input.asyncDecision };
+    if (serializedBytes(annotated) <= MAX_CHECKPOINT_DETAILS_BYTES) return annotated;
+  }
   return parsed;
 }
