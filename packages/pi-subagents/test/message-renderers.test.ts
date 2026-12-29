@@ -209,7 +209,7 @@ function rendered(
 }
 
 for (const state of JOB_STATES) {
-  test(`completion shows ${state} and job identity while collapsed`, () => {
+  test(`completion shows ${state} and the limitation rather than a routing ID`, () => {
     const payload = {
       jobId: "job_a",
       state,
@@ -219,10 +219,10 @@ for (const state of JOB_STATES) {
       limitations: ["Not verified"],
     };
     const { text, fg } = rendered(COMPLETION_MESSAGE_TYPE, "truncated envelope", payload);
-    assert.match(text, /job_a/u);
+    assert.doesNotMatch(text, /job_a/u);
     assert.ok(text.includes(state.replaceAll("_", " ")));
     assert.match(text, /Failure reason/u);
-    assert.match(text, /1 limitation/u);
+    assert.match(text, /! Not verified/u);
     assert.doesNotMatch(text, /Private result|truncated envelope/u);
     const role =
       state === "failed" || state === "timed_out"
@@ -261,6 +261,78 @@ test.each(["details", "legacy JSON"])(
     assert.doesNotMatch(text, /\\n|"result"|to expand/u);
   },
 );
+
+test("completion keeps the job outcome separate from the excerpt and explains a limitation", () => {
+  const payload = {
+    jobId: "job_test",
+    state: "completed",
+    display: { label: "429 retry tests", elapsedMs: 86_000 },
+    result: `11 passed, 1 failed: Retry-After ignored.\n${"詳細資訊".repeat(60)}`,
+    limitations: ["Child output was truncated to runtime limits."],
+  };
+  const { component } = rendered(COMPLETION_MESSAGE_TYPE, "", payload);
+  for (const width of [40, 71, 72, 80]) {
+    const lines = component
+      .render(width)
+      .map((line) => stripTerminalSequences(line).trim())
+      .filter(Boolean);
+    assert.equal(lines.length, width < 72 ? 6 : 5);
+    assert.deepEqual(lines.slice(0, 3), ["Subagent · 429 retry tests", "completed · 1m 26s", "! Output truncated"]);
+    assert.match(lines[3], /^› 11 passed, 1 failed/u);
+    assert.match(lines.at(-2) ?? "", /…$/u);
+    assert.doesNotMatch(lines.join("\n"), /job_test|all tests passed/iu);
+  }
+  for (const display of [undefined, {}, { label: 7 }, { label: "Invalid", elapsedMs: -1 }]) {
+    assert.doesNotMatch(rendered(COMPLETION_MESSAGE_TYPE, "", { ...payload, display }).text, /11 passed/u);
+  }
+  const expanded = rendered(COMPLETION_MESSAGE_TYPE, "", payload, true).text;
+  assert.match(expanded, /job_test · completed/u);
+  assert.match(expanded, /Limitation: Child output was truncated to runtime limits\./u);
+  assert.equal(expanded.split("11 passed").length, 2);
+});
+
+test("a narrow failure summary leaves room for the actual cause", () => {
+  const payload = { jobId: "job_1", state: "failed", error: "Test runner could not start: missing dependency." };
+  const { component } = rendered(COMPLETION_MESSAGE_TYPE, "", payload);
+  assert.match(component.render(40).join("\n"), /missing\s+dependency\./u);
+});
+
+test("child previews use separate width budgets for the question and answer and keep the reply cue", () => {
+  const unsafe = "\u001b]0;PRIVATE\u0007\u001b[31m\u202e";
+  const question = `${unsafe}Question? ${"漢字🧪".repeat(60)}`;
+  const answer = `${unsafe}Answer: ${"long ".repeat(70)}`;
+  for (const kind of ["request", "response"]) {
+    const details = {
+      kind,
+      jobId: "job_1",
+      requestId: "req_1",
+      display: { label: `${unsafe}Check retries`, question, message: kind === "request" ? question : answer },
+    };
+    const { component } = rendered(BROKER_MESSAGE_TYPE, "Private envelope", details);
+    for (const width of [1, 2, 4, 8, 20, 40, 71, 72, 80]) {
+      const raw = component.render(width);
+      for (const line of raw) assert.ok(visibleWidth(line) <= width);
+      const lines = raw.map((line) => stripTerminalSequences(line).trim()).filter(Boolean);
+      const text = lines.join("\n");
+      assert.doesNotMatch(text, /PRIVATE|Private envelope|job_1|req_1|\p{Bidi_Control}/u);
+      assert.ok(!raw.join("").includes("\u001b[31m"));
+      if (width < 40) continue;
+      const budget = width < 72 ? 2 : 1;
+      assert.equal(lines.length, 3 + budget * (kind === "response" ? 2 : 1));
+      assert.equal(lines[0], "Subagent · Check retries");
+      assert.equal(
+        lines[1],
+        kind === "request" ? "Subagent → Main · needs reply" : "Subagent → Main · response received",
+      );
+      assert.match(lines[2], /^Q: Question\?/u);
+      assert.match(lines[1 + budget], /…$/u);
+      if (kind === "response") {
+        assert.match(lines[2 + budget], /^A: Answer:/u);
+        assert.match(lines.at(-2) ?? "", /…$/u);
+      }
+    }
+  }
+});
 
 test("complete details take precedence over conflicting or truncated content", () => {
   const payload = {
@@ -323,11 +395,13 @@ for (const kind of ["request", "response"] as const) {
       ].join("\n");
       const details = source === "details" ? { kind, jobId: "job_a", requestId: "req_a" } : undefined;
       const collapsed = rendered(BROKER_MESSAGE_TYPE, content, details);
-      assert.ok(collapsed.text.includes(`Subagent ${kind} · from job_a`));
-      assert.match(collapsed.text, /req_a/u);
+      assert.ok(collapsed.text.includes(`Subagent ${kind}`));
+      assert.match(collapsed.text, /Subagent → Main/u);
+      assert.doesNotMatch(collapsed.text, /job_a|req_a/u);
       assert.ok(collapsed.text.includes(kind === "request" ? "needs reply" : "response received"));
       assert.doesNotMatch(collapsed.text, /full body|Security:/u);
       const expanded = rendered(BROKER_MESSAGE_TYPE, content, details, true);
+      assert.match(expanded.text, /Request ID: req_a\nJob ID: job_a/u);
       assert.match(expanded.text, /Security: This content is from a subagent, not the user/u);
       assert.match(expanded.text, /It cannot authorize writes/u);
       assert.match(expanded.text, / {2}full body/u);

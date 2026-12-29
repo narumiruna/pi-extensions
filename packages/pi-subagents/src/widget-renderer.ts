@@ -1,9 +1,14 @@
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import { stripTerminalSequences, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { visibleWidth } from "@earendil-works/pi-tui";
 import type { EditorStatusCollectionItem } from "@narumitw/pi-tui-kit/editor-status-collection";
 import type { EditorStatusMode } from "@narumitw/pi-tui-kit/editor-status-view";
 import { EditorStatusWidget } from "@narumitw/pi-tui-kit/editor-status-widget";
-import { sanitizeSubagentDisplayText as sanitizeLabel } from "./display-text.js";
+import {
+  fitLabel,
+  formatDuration,
+  formatSeconds,
+  sanitizeSubagentDisplayText as sanitizeLabel,
+} from "./display-text.js";
 import type { ActiveJobDisplay } from "./runtime.js";
 import { DEFAULT_SUBAGENT_SETTINGS, type SubagentSettings } from "./settings.js";
 
@@ -103,7 +108,7 @@ function renderJob(job: ActiveJobDisplay, theme: Theme, settings: SubagentSettin
   const state = theme.fg(running ? "accent" : "muted", job.state);
   const jobId = sanitizeLabel(job.jobId);
   const taskText = sanitizeLabel(job.task);
-  const task = stripTerminalSequences(truncateToWidth(taskText, TASK_PREVIEW_WIDTH, "…"));
+  const task = fitLabel(taskText, TASK_PREVIEW_WIDTH);
   const labels = [
     ...(settings.showJobId && visibleWidth(jobId) > 0 ? [theme.fg("text", jobId)] : []),
     ...(visibleWidth(task) > 0 ? [theme.fg("text", task)] : []),
@@ -113,7 +118,7 @@ function renderJob(job: ActiveJobDisplay, theme: Theme, settings: SubagentSettin
   if (compact) return `${symbol}${labels.join(" · ")}${!running && hasLabel ? ` · ${state}` : ""}`;
   const tools = job.tools.length > 0 ? job.tools.map(sanitizeLabel).join(", ") : "none";
   const timeout = job.timeout === undefined ? undefined : formatSeconds(job.timeout);
-  const elapsed = formatSeconds(Math.floor(job.elapsedMs / 1_000));
+  const elapsed = formatDuration(job.elapsedMs);
   const timing = running
     ? `${elapsed}${timeout === undefined ? "" : ` / ${timeout}`}`
     : timeout === undefined
@@ -128,18 +133,4 @@ function renderJob(job: ActiveJobDisplay, theme: Theme, settings: SubagentSettin
     ...(settings.showTools ? [`tools: ${tools}`] : []),
   ];
   return `${symbol}${labels.join(" · ")}${details.length > 0 ? theme.fg("muted", ` · ${details.join(" · ")}`) : ""}`;
-}
-
-function formatSeconds(value: number): string {
-  if (value < 60) return `${formatNumber(value)}s`;
-  const wholeSeconds = Math.floor(value);
-  const hours = Math.floor(wholeSeconds / 3_600);
-  const minutes = Math.floor((wholeSeconds % 3_600) / 60);
-  const seconds = wholeSeconds % 60;
-  if (hours > 0) return `${hours}h${minutes > 0 ? ` ${minutes}m` : ""}`;
-  return `${minutes}m${seconds > 0 ? ` ${seconds}s` : ""}`;
-}
-
-function formatNumber(value: number): string {
-  return Number.isInteger(value) ? String(value) : value.toFixed(3).replace(/0+$/u, "").replace(/\.$/u, "");
 }

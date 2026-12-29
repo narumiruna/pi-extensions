@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import net, { type AddressInfo, type Server, type Socket } from "node:net";
+import { previewText } from "./display-snapshot.js";
 import { MAX_ACTIVE_JOB_LIMIT } from "./job-limits.js";
 import type { BrokerCredentials } from "./types.js";
 
@@ -56,6 +57,7 @@ interface RequestRecord {
   jobId: string;
   generation: number;
   origin: BrokerRequestOrigin;
+  question: string;
   response?: string;
   consumedAt?: number;
   deliveryQueued?: boolean;
@@ -168,6 +170,12 @@ export class MessageBroker {
     this.assertReady();
     const job = this.requireJob(jobId);
     return this.createRequest(job, "main", message);
+  }
+
+  requestDisplay(requestId: string, origin: BrokerRequestOrigin): { jobId: string; question: string } | undefined {
+    const request = this.requests.get(requestId);
+    if (request?.origin === origin) return { jobId: request.jobId, question: request.question };
+    return undefined;
   }
 
   replyFromMain(requestId: string, message: string): BrokerSendAcknowledgement {
@@ -284,6 +292,7 @@ export class MessageBroker {
       jobId: job.jobId,
       generation: job.generation,
       origin,
+      question: previewText(message),
     };
     this.requests.set(request.requestId, request);
     if (origin === "child") {

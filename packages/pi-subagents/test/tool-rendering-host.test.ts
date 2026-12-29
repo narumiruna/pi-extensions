@@ -219,6 +219,52 @@ for (const { action, args, pending } of fixtures) {
   });
 }
 
+test("Pi shows the saved task label during and after Wait, without exposing the job ID until expanded", () => {
+  const jobId = "job_native_42";
+  const label = "驗證重試功能與預設的最大重試次數 (2)";
+  const row = new ToolExecutionComponent(
+    "subagent_wait",
+    "execution",
+    { jobId, timeout: 30 },
+    undefined,
+    subagentToolRenderers("wait"),
+    ui,
+    process.cwd(),
+  );
+  row.setArgsComplete();
+  row.markExecutionStarted();
+  for (const partial of [true, false]) {
+    const payload = { jobId, state: "running", timedOut: true };
+    row.updateResult(
+      {
+        content: [{ type: "text", text: partial ? "Waiting" : JSON.stringify(payload) }],
+        details: { ...payload, display: { label, waitedMs: 30_000, elapsedMs: 72_000 } },
+        isError: false,
+      },
+      partial,
+    );
+    for (const width of [40, 80]) {
+      const lines = row.render(width);
+      for (const line of lines) assert.ok(visibleWidth(line) <= width);
+      const text = stripTerminalSequences(lines.join("\n"));
+      assert.match(text, /Wait · 驗證.*\(2\)/u);
+      if (width === 40) assert.match(text, /… \(2\)/u);
+      else assert.ok(text.includes(label));
+      assert.doesNotMatch(text, /job_native|elapsedMs|waitedMs/u);
+      if (partial) assert.match(text, /Waiting for job/u);
+      else {
+        assert.match(text, /Still running · wait timed out/u);
+        assert.match(text, /Waited 30s · job age 1m 12s/u);
+      }
+    }
+  }
+  row.setExpanded(true);
+  const expanded = stripTerminalSequences(row.render(80).join("\n"));
+  assert.match(expanded, /jobId: job_native_42/u);
+  assert.match(expanded, /"jobId": "job_native_42"/u);
+  assert.doesNotMatch(expanded, /"display"|elapsedMs|waitedMs/u);
+});
+
 for (const error of [new Error("Wait failed"), new DOMException("Wait cancelled", "AbortError")]) {
   test(`wait replaces pending output after ${error.name}`, async () => {
     const mock = createMockPi();

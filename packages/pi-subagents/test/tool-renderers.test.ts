@@ -145,7 +145,7 @@ for (const action of ["spawn", "inspect", "cancel", "wait", "send"] as const) {
   });
 }
 
-test("call summaries show targets and previews, while expanded pending calls preserve full arguments", () => {
+test("call summaries hide routing IDs, while expanded pending calls preserve full arguments", () => {
   const { theme } = createTheme();
   const fixtures = [
     {
@@ -168,7 +168,7 @@ test("call summaries show targets and previews, while expanded pending calls pre
     assert.ok(renderer);
     const before = JSON.stringify(args);
     const collapsed = renderer(args, theme, context()).render(120).join("\n");
-    assert.doesNotMatch(collapsed, /recipient=|task=|timeout|provider|undefined/u);
+    assert.doesNotMatch(collapsed, /job_a|req_a|recipient=|task=|timeout|provider|undefined/u);
     const expanded = renderer(args, theme, context({ expanded: true, isPartial: true }))
       .render(120)
       .join("\n");
@@ -180,7 +180,8 @@ test("call summaries show targets and previews, while expanded pending calls pre
 
 test.each(JOB_STATES)("job state %s is visible with its semantic theme role", (state) => {
   const { text, roles } = resultView("wait", result({ jobId: "job_a", state, timedOut: false }));
-  assert.ok(text.includes(`job_a · ${state.replaceAll("_", " ")}`));
+  assert.ok(text.includes(state.replaceAll("_", " ")));
+  assert.doesNotMatch(text, /job_a/u);
   const role =
     state === "failed" || state === "timed_out"
       ? "error"
@@ -196,19 +197,52 @@ test.each(JOB_STATES)("job state %s is visible with its semantic theme role", (s
 
 test("wait timeout and message interruption do not imply job termination", () => {
   const timeout = resultView("wait", result({ jobId: "job_a", state: "running", timedOut: true }));
-  assert.match(timeout.text, /running · wait timed out \(job not cancelled\)/u);
+  assert.match(timeout.text, /Still running · wait timed out/u);
   assert.ok(timeout.roles.includes("warning"));
   const raced = resultView(
     "wait",
     result({ jobId: "job_a", state: "failed", timedOut: false, interrupted: true, reason: "subagent_message" }),
   );
-  assert.match(raced.text, /failed · interrupted/u);
+  assert.match(raced.text, /failed · message arrived/u);
   assert.ok(raced.roles.includes("error"));
   const interrupted = resultView(
     "wait",
     result({ jobId: "job_a", state: "queued", timedOut: false, interrupted: true, reason: "subagent_message" }),
   );
-  assert.match(interrupted.text, /queued · interrupted by subagent message/u);
+  assert.match(interrupted.text, /Still queued · message arrived/u);
+});
+
+test("receipts separate wait duration from job age and leave the excerpt to the notification", () => {
+  const base = { jobId: "job_a", display: { label: "Retry", waitedMs: 14_000, elapsedMs: 86_000 } };
+  const completed = resultView(
+    "wait",
+    result({ ...base, state: "completed", limitations: ["Missing details"], result: "Failed test" }),
+  );
+  assert.match(completed.text, /completed · waited 14s · 1 limitation/u);
+  assert.doesNotMatch(completed.text, /Failed test|Missing details|job_a/u);
+  for (const [fields, expected] of [
+    [{ state: "running", timedOut: true }, "Still running · wait timed out"],
+    [{ state: "queued", interrupted: true }, "Still queued · message arrived"],
+    [{ state: "timed_out", timedOut: false }, "Job timed out · stopped"],
+  ] as const) {
+    const { component } = resultView("wait", result({ ...base, ...fields }), false, { durationMs: 99_000 });
+    const text = component.render(38).join("\n");
+    assert.ok(text.includes(expected));
+    assert.match(text, /Waited 14s · job age 1m 26s/u);
+    assert.doesNotMatch(text, /job_a|1m 39s/u);
+  }
+});
+
+test("main replies quote the matching question and keep protocol fields in expansion", () => {
+  const value = result({ requestId: "req_a", accepted: true, display: { label: "Retry", question: "Which branch?" } });
+  const args = { requestId: "req_a", message: "Use fix/retry." };
+  const { text } = resultView("send", value, false, { args });
+  assert.match(text, /Main → Subagent · Reply accepted\nQ: Which branch\?\nA: Use fix\/retry\./u);
+  assert.doesNotMatch(text, /req_a|read by/u);
+  const expanded = resultView("send", value, true, { args }).text;
+  assert.match(expanded, /requestId: req_a/u);
+  assert.match(expanded, /message: Use fix\/retry\./u);
+  assert.doesNotMatch(expanded, /"display"|Which branch/u);
 });
 
 test("wait expansion decodes Markdown and preserves errors, limitations, and metadata", () => {
@@ -223,9 +257,10 @@ test("wait expansion decodes Markdown and preserves errors, limitations, and met
   const value = result(payload);
   const before = JSON.stringify(value);
   const collapsed = resultView("wait", value);
-  assert.match(collapsed.text, /partial · Line one line two · 1 limitation/u);
+  assert.match(collapsed.text, /partial · 1 limitation\n! Line one line two/u);
   assert.doesNotMatch(collapsed.text, /First|Second/u);
   const expanded = resultView("wait", value, true);
+  assert.equal(expanded.text.split("Line one").length, 2);
   assert.match(expanded.text, /Error: Line one\n {2}line two/u);
   assert.match(expanded.text, /Limitation: Not verified\n {2}details/u);
   assert.match(expanded.text, /Findings/u);
@@ -274,11 +309,12 @@ test("inspect shows counts and prioritizes failures instead of previewing JSON t
   const value = result({ jobs, omitted: { jobs: 3 } });
   const before = JSON.stringify(value);
   const { text, component } = resultView("inspect", value);
-  assert.match(text, /10 jobs.*1 queued.*1 running.*7 completed.*1 failed/u);
-  assert.match(text, /job_failed · failed/u);
-  assert.match(text, /job_running · running/u);
-  assert.match(text, /5 more jobs/u);
-  assert.match(text, /3 expired or removed jobs/u);
+  assert.match(text, /10 jobs.*1 failed.*1 running.*1 queued.*7 completed/u);
+  assert.match(text, /Failed +Job #8/u);
+  assert.match(text, /Running +Job #9/u);
+  assert.match(text, /More: 5 completed/u);
+  assert.match(text, /3 no longer retained/u);
+  assert.doesNotMatch(text, /job_/u);
   assert.doesNotMatch(text, /createdAt|1794547526185/u);
   assert.ok(component.render(80).length <= 9);
   const expanded = resultView("inspect", value, true).text;
@@ -292,11 +328,15 @@ test.each([
   { accepted: true, duplicate: false, expected: "Request accepted" },
   { accepted: true, duplicate: true, expected: "Request accepted · duplicate" },
   { accepted: false, duplicate: false, expected: "Request not accepted" },
-  { accepted: false, duplicate: true, expected: "Request not accepted · duplicate" },
+  { accepted: false, duplicate: true, expected: "duplicate rejected" },
 ])("send renders acknowledgement accurately: $expected", ({ accepted, duplicate, expected }) => {
   const value = result({ requestId: "req_a", accepted, duplicate });
-  assert.ok(resultView("send", value).text.includes(`${expected} · req_a`));
-  assert.match(resultView("send", value, false, { args: { requestId: "req_a" } }).text, /Reply/u);
+  const { text } = resultView("send", value);
+  assert.ok(text.includes(`Main → Subagent · ${expected}`));
+  assert.doesNotMatch(text, /req_a/u);
+  const reply = resultView("send", value, false, { args: { requestId: "req_a", message: "Answer" } });
+  assert.ok(reply.text.includes(expected.replace("Request", "Reply")));
+  if (!accepted && duplicate) assert.match(reply.component.render(38).join("\n"), /duplicate rejected/u);
   assert.match(resultView("send", value, true).text, /"duplicate"/u);
 });
 
@@ -304,7 +344,7 @@ test("missing or invalid details use valid JSON content; malformed results remai
   for (const details of [undefined, null, [], { jobId: "wrong", state: "unknown" }]) {
     const value = { ...result({ jobId: "job_a", state: "completed", result: "# Decoded\n\nResult" }), details };
     const text = resultView("wait", value, true).text;
-    assert.match(text, /job_a · completed/u);
+    assert.match(text, /"jobId": "job_a"/u);
     assert.match(text, /Decoded/u);
     assert.doesNotMatch(text, /\\n/u);
   }
@@ -334,7 +374,7 @@ test.each(["ctrl+o/ctrl+shift+o", "", undefined])("tool hints use only host-inje
     executionStarted: false,
     argsComplete: false,
   });
-  assert.match(text, /job_a · completed/u);
+  assert.match(text, /completed/u);
   if (key) assert.ok(text.includes(`${key} to expand`));
   else assert.doesNotMatch(text, /to expand/u);
 });
@@ -343,7 +383,7 @@ test("spawn acknowledgement remains queued and does not infer child completion o
   for (const timeout of [undefined, 300]) {
     const value = result({ jobId: "job_a", state: "queued", ...(timeout === undefined ? {} : { timeout }) });
     const collapsed = resultView("spawn", value).text;
-    assert.match(collapsed, /job_a · queued/u);
+    assert.match(collapsed, /queued/u);
     assert.doesNotMatch(collapsed, /completed|provider|model|tools/u);
     const expanded = resultView("spawn", value, true).text;
     if (timeout !== undefined) assert.match(expanded, /"timeout": 300/u);
@@ -354,7 +394,8 @@ test.each(JOB_STATES.filter((state) => state !== "queued" && state !== "running"
   "cancel preserves an already-terminal %s result",
   (state) => {
     const { text } = resultView("cancel", result({ jobId: "job_a", state }));
-    assert.ok(text.includes(`job_a · ${state.replaceAll("_", " ")}`));
+    assert.ok(text.includes(state.replaceAll("_", " ")));
+    assert.doesNotMatch(text, /job_a/u);
     if (state !== "cancelled") assert.doesNotMatch(text, /cancelled/u);
   },
 );
@@ -381,6 +422,12 @@ test("structured details survive truncated or conflicting result content", () =>
       assert.doesNotMatch(text, /job_wrong|truncated/u);
     }
   }
+});
+
+test("malformed Inspect history does not preview raw job data", () => {
+  const value = result({ jobs: [{ jobId: "private_id", task: "private prompt", state: "unknown" }] });
+  assert.doesNotMatch(resultView("inspect", value).text, /private/u);
+  assert.match(resultView("inspect", value, true).text, /private_id/u);
 });
 
 test("inspect counts every state and keeps snapshot privacy", () => {
@@ -467,7 +514,8 @@ test.each([
     component.updateResult({ ...value, isError: false });
     const collapsed = stripTerminalSequences(component.render(120).join("\n"));
     assert.match(collapsed, /Subagent · Inspect/u);
-    assert.match(collapsed, /job_a · failed/u);
+    assert.match(collapsed, /Failed +Job #1/u);
+    assert.doesNotMatch(collapsed, /job_a/u);
     assert.doesNotMatch(collapsed, /createdAt/u);
     if (input) {
       assert.ok(bindings.matches(input, "app.tools.expand"));
@@ -481,6 +529,7 @@ test.each([
     // Widths below three are bounded by the host shell, not by a tool renderer.
     component.setExpanded(true);
     const expanded = stripTerminalSequences(component.render(120).join("\n"));
+    assert.match(expanded, /job_a/u);
     assert.match(expanded, /createdAt/u);
     assert.doesNotMatch(expanded, /to expand/u);
     assert.equal(JSON.stringify(value), before);

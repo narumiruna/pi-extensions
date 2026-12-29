@@ -210,7 +210,11 @@ test("carries separate queued and running tasks and levels without changing chil
   assert.equal(context.widgets.get(SUBAGENT_WIDGET_KEY), undefined);
   assert.deepEqual(runtime.activeJobsForDisplay(), []);
   assert.doesNotMatch(
-    JSON.stringify([result, runtime.inspectJobs(), mock.sentMessages]),
+    JSON.stringify([
+      result,
+      runtime.inspectJobs(),
+      mock.sentMessages.map(({ message }) => (message as { content: string }).content),
+    ]),
     /taskText|"task"|preview|thinkingLevel|Review authentication|Implement/u,
   );
 });

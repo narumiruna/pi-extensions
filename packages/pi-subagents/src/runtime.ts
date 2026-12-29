@@ -1,5 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { isAccountBinding, redactChildAccount } from "./broker-credentials.js";
+import { failureCategory, MAX_LABEL_LENGTH, previewText, uniqueLabel } from "./display-snapshot.js";
 import { DEFAULT_ACTIVE_JOB_LIMIT } from "./job-limits.js";
 import { type BrokerSendAcknowledgement, type MessageBroker, sanitizeTerminalText } from "./message-broker.js";
 import { COMPLETION_MESSAGE_TYPE } from "./message-renderers.js";
@@ -30,6 +31,8 @@ interface InternalJob extends JobSummary {
   resolveTerminal: () => void;
   task?: Promise<void>;
   taskText: string;
+  label: string;
+  inspectLabel: string;
   modelOverrides: SubagentModelOverrides;
   thinkingLevel: SubagentThinkingLevel;
   defaultThinkingLevel: SubagentThinkingLevel;
@@ -71,6 +74,7 @@ export interface ActiveJobDisplay extends SubagentModelOverrides {
 
 export interface StartJobInput {
   piExecutablePath?: string;
+  label?: string;
   task: string;
   tools: string[];
   skills: string[];
@@ -167,6 +171,9 @@ export class SubagentRuntime {
       ? Object.freeze({ entry: input.account.entry, binding: Object.freeze({ ...input.account.binding }) })
       : undefined;
     const jobId = `job_${this.now().toString(36)}_${(++this.counter).toString(36)}`;
+    const used = new Set([...this.jobs.values()].flatMap((job) => [job.label, job.inspectLabel]));
+    const ordinal = uniqueLabel(`Job #${this.counter}`, used);
+    const label = uniqueLabel(input.label ?? (previewText(input.task, MAX_LABEL_LENGTH) || ordinal), used);
     const communication = this.broker.issueCredentials({
       jobId,
       generation: this.generation,
@@ -192,7 +199,9 @@ export class SubagentRuntime {
       ...(input.timeout !== undefined ? { timeout: input.timeout } : {}),
       controller,
       tools: effectiveTools,
-      taskText: input.task,
+      taskText: input.label ? label : input.task,
+      label,
+      inspectLabel: input.label ? label : ordinal,
       modelOverrides: { ...input.modelOverrides },
       thinkingLevel: input.thinkingLevel,
       defaultThinkingLevel: input.defaultThinkingLevel,
@@ -314,6 +323,23 @@ export class SubagentRuntime {
       if (!deliveryStarted) this.broker.rollbackMainRequest(acknowledgement.requestId);
       throw error;
     }
+  }
+
+  jobDisplay(jobId: string) {
+    this.prune();
+    const job = this.jobs.get(jobId);
+    if (!job) return undefined;
+    return { label: job.label, elapsedMs: Math.max(0, (job.finishedAt ?? this.now()) - job.createdAt) };
+  }
+
+  inspectDisplay() {
+    const now = this.now();
+    return [...this.jobs.values()].map((job) => ({
+      jobId: job.jobId,
+      label: job.inspectLabel,
+      elapsedMs: Math.max(0, (job.finishedAt ?? now) - (job.startedAt ?? job.createdAt)),
+      reason: failureCategory(job.error),
+    }));
   }
 
   inspectJobs(): { jobs: JobSummary[]; omitted: number } {
@@ -463,7 +489,7 @@ export class SubagentRuntime {
           customType: COMPLETION_MESSAGE_TYPE,
           content: modelVisibleJson(payload, { prefix: "Subagent job completion:\n" }),
           display: true,
-          details: payload,
+          details: { ...payload, display: this.jobDisplay(job.jobId) },
         },
         { deliverAs: "steer", triggerTurn: true },
       );

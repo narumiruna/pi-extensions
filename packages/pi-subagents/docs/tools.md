@@ -5,6 +5,7 @@
 | Parameter | Type | Required | Constraint / default |
 | --- | --- | --- | --- |
 | `task` | `string` | Yes | Self-contained task, up to 50 KiB of UTF-8 text. |
+| `label` | `string` | No | Short display name, 1–80 characters. Must contain visible text after removing terminal controls and normalizing whitespace. |
 | `provider` | `string` | No | Exact provider ID; defaults to the main agent's effective provider at spawn time. |
 | `model` | `string` | No | Exact model ID within the selected provider; defaults independently to the main agent's effective model ID at spawn time. |
 | `tools` | `string[]` | No | Exact Pi core tool names or `codemode`; omission and `[]` both select no core work tools. |
@@ -15,6 +16,8 @@
 | `timeout` | `number` | No | Seconds; `> 0` through `2,147,483.647`; no default. |
 
 Starts one job and returns its `jobId` without waiting for child startup. The child always receives `subagent_send` and `subagent_wait`. See [Startup and first spawn](./design-principles.md#startup-and-first-spawn) for when the parent loads the launcher.
+
+Use a distinct, non-sensitive `label` such as `"Review retries"`. It does not replace `task` in the child prompt or `jobId` in later calls. If omitted, the conversation can show a task excerpt. [Inspect](#subagent_inspect) uses a job number instead.
 
 Queued and running jobs share a per-session limit of 8 by default. Change it to an integer from 1 to 32 with **Max active jobs** in `/subagents settings`. Saving applies the limit immediately and keeps it for future sessions. At or above the limit, `subagent_spawn` rejects new jobs. Lowering the limit does not cancel existing jobs.
 
@@ -65,6 +68,7 @@ Use `subagent_wait` to see a failure after admission. Verify the parent's accoun
 ## `subagent_inspect`
 
 No parameters. Returns privacy-filtered retained-job metadata without task text, output, selected tools, attachment paths, account bindings, credentials, or messages.
+The [conversation view](./conversation-display.md) uses separate display data for job labels, durations, and known failure categories. The result JSON does not include this display data.
 
 ## `subagent_cancel`
 

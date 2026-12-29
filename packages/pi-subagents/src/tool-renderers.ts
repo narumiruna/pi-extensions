@@ -2,21 +2,23 @@ import type { AgentToolResult, Theme, ToolRenderers } from "@earendil-works/pi-c
 import type { Component } from "@earendil-works/pi-tui";
 import {
   asRecord,
+  boundedView,
   type ConversationResult,
   conversationView,
   displayDocument,
+  displayExcerpt,
   displayHeading,
   displayJson,
+  displayLabel,
   displayLine,
   expansionHint,
   jobBody,
   jobPayload,
-  jobSummary,
+  jobReceipt,
   parseRecord,
-  stateLabel,
   textContent,
 } from "./conversation-view.js";
-import { JOB_STATES } from "./types.js";
+import { inspectSummary } from "./inspect-view.js";
 
 export type SubagentToolAction = "spawn" | "inspect" | "cancel" | "wait" | "send";
 
@@ -28,37 +30,29 @@ const PENDING = {
   wait: "Waiting for job or subagent message…",
   send: "Sending message…",
 } as const;
-const INSPECT_PREVIEW_JOBS = 5;
-const STATE_PRIORITY = { failed: 0, timed_out: 1, partial: 2, running: 3, queued: 4, cancelled: 5, completed: 6 };
 
-export function subagentToolProgress(action: SubagentToolAction): AgentToolResult<undefined> {
-  return { content: [{ type: "text", text: PENDING[action] }], details: undefined };
+export function subagentToolProgress(
+  action: SubagentToolAction,
+  display?: object,
+): AgentToolResult<{ display: object } | undefined> {
+  return { content: [{ type: "text", text: PENDING[action] }], details: display ? { display } : undefined };
 }
 
 export function subagentToolRenderers(action: SubagentToolAction): ToolRenderers {
   return {
     renderCall(input, theme, context) {
       const args = asRecord(input) ?? {};
-      const target =
-        action === "send"
-          ? typeof args.requestId === "string"
-            ? `reply to ${args.requestId}`
-            : typeof args.recipient === "string"
-              ? `to ${args.recipient}`
-              : ""
-          : typeof args.jobId === "string"
-            ? args.jobId
-            : "";
-      const children = [displayHeading(theme, `Subagent · ${LABELS[action]}`, target)];
-      if (context.expanded) {
-        if (context.isPartial) children.push(...argumentDetails(theme, args));
-      } else {
-        const preview = action === "spawn" ? args.task : action === "send" ? args.message : undefined;
-        if (typeof preview === "string") children.push(displayLine(theme, preview, "muted"));
-      }
-      return conversationView(children);
+      const fallback = action === "spawn" ? (args.label ?? args.task) : undefined;
+      const heading = boundedView((width) => {
+        const label = displayLabel(context.state) || (typeof fallback === "string" ? fallback : "");
+        return displayHeading(theme, `Subagent · ${LABELS[action]}`, label).render(width);
+      });
+      if (context.expanded && context.isPartial) return conversationView([heading, ...argumentDetails(theme, args)]);
+      return heading;
     },
     renderResult(result, { expanded, isPartial }, theme, context) {
+      const display = asRecord(asRecord(result.details)?.display);
+      if (context.state && !context.isError && action !== "inspect") context.state.label = displayLabel(display);
       const raw = textContent(result.content);
       const children: Component[] = expanded ? argumentDetails(theme, context.args) : [];
       if (context.isError) {
@@ -71,34 +65,39 @@ export function subagentToolRenderers(action: SubagentToolAction): ToolRenderers
       } else {
         const payload = toolPayload(action, result);
         if (!payload) {
-          children.push(
-            expanded
-              ? displayDocument(theme, raw || "No result returned.")
-              : displayLine(theme, raw || "No result returned."),
-          );
-        } else if (action === "inspect") {
-          children.push(...inspectSummary(theme, payload, expanded));
-          if (expanded) children.push(displayJson(theme, payload));
-        } else if (action === "send") {
-          const accepted = payload.accepted === true;
-          const reply = typeof asRecord(context.args)?.requestId === "string";
-          children.push(
-            displayLine(
-              theme,
-              `${reply ? "Reply" : "Request"} ${accepted ? "accepted" : "not accepted"}${payload.duplicate === true ? " · duplicate" : ""} · ${payload.requestId}`,
-              accepted ? "success" : "warning",
-            ),
-          );
-          if (expanded) children.push(displayJson(theme, payload));
+          const fallback = action === "inspect" ? "Inspect details unavailable." : raw || "No result returned.";
+          children.push(expanded ? displayDocument(theme, raw || "No result returned.") : displayLine(theme, fallback));
         } else {
-          const job = jobPayload(payload);
-          if (job) children.push(jobSummary(theme, job));
+          const { display: _display, ...metadata } = payload;
+          if (action === "inspect") {
+            children.push(...inspectSummary(theme, payload, expanded));
+          } else if (action === "send") {
+            const accepted = payload.accepted === true;
+            const args = asRecord(context.args);
+            const reply = typeof args?.requestId === "string";
+            const status =
+              !accepted && payload.duplicate === true
+                ? "duplicate rejected"
+                : `${reply ? "Reply" : "Request"} ${accepted ? "accepted" : "not accepted"}${payload.duplicate === true ? " · duplicate" : ""}`;
+            children.push(displayLine(theme, `Main → Subagent · ${status}`, accepted ? "success" : "warning"));
+            if (!expanded) {
+              if (reply) children.push(displayExcerpt(theme, "Q: ", display?.question, context.outputPad, "muted"));
+              children.push(displayExcerpt(theme, reply ? "A: " : "Q: ", args?.message, context.outputPad));
+            }
+          } else if (!expanded || action !== "wait") {
+            const job = jobPayload(payload);
+            if (job)
+              children.push(
+                jobReceipt(theme, job, context.outputPad, action === "wait" ? context.durationMs : undefined),
+              );
+          }
           if (expanded) {
-            if (action === "wait" && job) {
-              const { result: _result, error: _error, limitations: _limitations, ...metadata } = job;
-              children.push(displayJson(theme, metadata), jobBody(theme, job));
+            const job = action === "wait" && jobPayload(metadata);
+            if (job) {
+              const { result: _result, error: _error, limitations: _limitations, ...fields } = job;
+              children.push(displayJson(theme, fields), jobBody(theme, job));
             } else {
-              children.push(displayJson(theme, payload));
+              children.push(displayJson(theme, metadata));
             }
           }
         }
@@ -134,31 +133,4 @@ function toolPayload(action: SubagentToolAction, result: ConversationResult): Re
     }
   }
   return undefined;
-}
-
-function inspectSummary(theme: Theme, payload: Record<string, unknown>, expanded: boolean): Component[] {
-  const jobs = (payload.jobs as unknown[]).map(jobPayload).filter((job) => job !== undefined);
-  const counts = JOB_STATES.map((state) => {
-    const count = jobs.filter((job) => job.state === state).length;
-    return count ? `${count} ${stateLabel(state)}` : undefined;
-  }).filter(Boolean);
-  const children = [
-    displayLine(
-      theme,
-      jobs.length ? `${jobs.length} job${jobs.length === 1 ? "" : "s"} · ${counts.join(" · ")}` : "No retained jobs.",
-      "muted",
-    ),
-  ];
-  if (!expanded) {
-    const sorted = [...jobs].sort((left, right) => STATE_PRIORITY[left.state] - STATE_PRIORITY[right.state]);
-    for (const job of sorted.slice(0, INSPECT_PREVIEW_JOBS)) children.push(jobSummary(theme, job));
-    if (jobs.length > INSPECT_PREVIEW_JOBS) {
-      children.push(displayLine(theme, `${jobs.length - INSPECT_PREVIEW_JOBS} more jobs`, "muted"));
-    }
-  }
-  const omitted = asRecord(payload.omitted)?.jobs;
-  if (typeof omitted === "number" && omitted > 0) {
-    children.push(displayLine(theme, `${omitted} expired or removed jobs not retained`, "muted"));
-  }
-  return children;
 }
