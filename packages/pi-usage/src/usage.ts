@@ -39,7 +39,7 @@ import {
   UsageAliasRegistrationChangedError,
 } from "./query.js";
 import { createUsageSettingsRuntime, type UsageSettingsRuntime } from "./settings.js";
-import { querySharedUsage } from "./shared-cache.js";
+import { discardSharedReports, querySharedUsage } from "./shared-cache.js";
 import type {
   ClaudeUsageSelection,
   PiModel,
@@ -2035,6 +2035,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
                   codexResetAt = Date.now();
                   invalidateAdapterState("openai-codex");
                   invalidateAdapterState("openai");
+                  void discardSharedReports(["openai-codex", "openai"], CACHE_TTL_MS);
                   const model = ctx.model;
                   if (modelIdentity(model) !== expectedModel) return { outcome };
                   const refreshed = await queryCurrentState(ctx, model, true, signal);

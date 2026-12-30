@@ -356,6 +356,7 @@ test("an open menu and its manual refresh outlive a reused report that is about 
   await second.emit("session_start");
   await vi.advanceTimersByTimeAsync(0);
   const refresh = second.refresh();
+  await vi.dynamicImportSettled();
   await vi.advanceTimersByTimeAsync(5_000);
   response.resolve(Response.json({ data: { limit: 100, limit_remaining: 60, usage: 40 } }));
   await vi.advanceTimersByTimeAsync(2_000);

@@ -71,6 +71,16 @@ export async function querySharedUsage(options: {
   }
 }
 
+export async function discardSharedReports(providerIds: readonly string[], ttlMs: number): Promise<void> {
+  await updateEntries(usageCachePath(), ttlMs, (entries) => {
+    let changed = false;
+    for (const [key, entry] of entries) {
+      if ("report" in entry && providerIds.includes(entry.report.providerId)) changed = entries.delete(key);
+    }
+    return changed;
+  });
+}
+
 function readEntries(path: string, ttlMs: number): Map<string, SharedEntry> {
   const entries = new Map<string, SharedEntry>();
   let document: Record<string, unknown> | undefined;
@@ -100,19 +110,26 @@ async function updateEntry(
   createdAt: number,
   value: SharedValue | undefined,
 ): Promise<void> {
+  await updateEntries(path, ttlMs, (entries) => {
+    const existing = entries.get(key);
+    if ((existing?.createdAt ?? 0) > createdAt) return false;
+    if (!value) return existing !== undefined && "report" in existing && entries.delete(key);
+    entries.set(key, { createdAt, ...value });
+    return true;
+  });
+}
+
+async function updateEntries(
+  path: string,
+  ttlMs: number,
+  update: (entries: Map<string, SharedEntry>) => boolean,
+): Promise<void> {
   const temporaryPath = `${path}.${randomUUID()}.tmp`;
   let release: (() => void) | undefined;
   try {
     release = await acquireLock(path, Date.now() + WRITE_LOCK_TIMEOUT_MS);
     const entries = readEntries(path, ttlMs);
-    if ((entries.get(key)?.createdAt ?? 0) > createdAt) return;
-    if (value) {
-      entries.set(key, { createdAt, ...value });
-    } else {
-      const existing = entries.get(key);
-      if (!existing || !("report" in existing)) return;
-      entries.delete(key);
-    }
+    if (!update(entries)) return;
     const document = { version: USAGE_CACHE_VERSION, entries: Object.fromEntries(entries) };
     writeFileSync(temporaryPath, `${JSON.stringify(document)}\n`, { flag: "wx", mode: 0o600 });
     renameSync(temporaryPath, path);
