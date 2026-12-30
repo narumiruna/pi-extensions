@@ -50,6 +50,15 @@ const cases = [
     },
     proxyModelUrl: "https://proxy.example.test/v1",
   },
+  {
+    model: {
+      id: "gemini-4-neon",
+      name: "Gemini Neon",
+      provider: "google-ai-ultra",
+      baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+    },
+    proxyModelUrl: "https://proxy.example.test/v1beta",
+  },
 ] as const;
 
 for (const { model: officialModel, proxyModelUrl } of cases) {

@@ -49,6 +49,7 @@ function formatReport(report: UsageReport, displayState: UsageDisplayState, alia
   else if (report.providerId === "fireworks") formatFireworksReport(lines, report);
   else if (report.providerId === "vercel-ai-gateway") formatVercelAIGatewayReport(lines, report);
   else if (report.providerId === "github-copilot") formatGitHubCopilotReport(lines, report);
+  else if (report.providerId === "google-ai-ultra") formatGoogleAIUltraReport(lines, report);
   else if (report.providerId === "openrouter") formatOpenRouterReport(lines, report);
   else if (report.providerId === "opencode-go") formatOpenCodeZenReport(lines, report);
   else if (report.providerId === "command-code") formatCommandCodeReport(lines, report);
@@ -157,6 +158,7 @@ function formatStatusline(
   if (report.providerId === "fireworks") return formatFireworksStatusline(report);
   if (report.providerId === "vercel-ai-gateway") return formatVercelAIGatewayStatusline(report);
   if (report.providerId === "github-copilot") return formatGitHubCopilotStatusline(report, countdown);
+  if (report.providerId === "google-ai-ultra") return formatGoogleAIUltraStatusline(report, countdown);
   if (report.providerId === "openrouter") {
     const limit = report.buckets.find((bucket) => bucket.id === "key-limit");
     if (limit?.remaining !== undefined) return `openrouter ${formatUsd(limit.remaining)} left`;
@@ -454,6 +456,33 @@ function formatOpenCodeZenReport(lines: string[], report: UsageReport): void {
     const used = bucket.used ?? "unavailable";
     lines.push(`${`${bucket.label}:`.padEnd(VALUE_COLUMN)}${used}% used${reset}`);
   }
+}
+
+function formatGoogleAIUltraReport(lines: string[], report: UsageReport): void {
+  for (const bucket of report.buckets) {
+    lines.push(`${`${bucket.label}:`.padEnd(VALUE_COLUMN)}${formatPercentBucket(bucket)}`);
+  }
+  const modelMetrics = report.metrics.filter((metric) => metric.id.startsWith("model-usage:"));
+  const otherMetrics = report.metrics.filter((metric) => !metric.id.startsWith("model-usage:"));
+  for (const metric of otherMetrics) {
+    lines.push(`${`${metric.label}:`.padEnd(VALUE_COLUMN)}${formatMetricValue(metric.value, metric.unit)}`);
+  }
+  if (modelMetrics.length > 0) {
+    if (lines.at(-1) !== "") lines.push("");
+    lines.push("Model usage:");
+    for (const metric of modelMetrics) {
+      const value = typeof metric.value === "number" ? `${metric.value}% used` : String(metric.value);
+      lines.push(`${`${metric.label}:`.padEnd(VALUE_COLUMN)}${value}`);
+    }
+  }
+}
+
+function formatGoogleAIUltraStatusline(report: UsageReport, countdown: StatusCountdown): string | undefined {
+  const quota = report.buckets.find((bucket) => bucket.id === "quota");
+  if (quota?.remaining === undefined) return undefined;
+  const remaining = `${Math.round(clampPercent(quota.remaining))}%`;
+  const window = formatQuotaWindow(quota, remaining, "quota", countdown);
+  return window ? renderQuotaStatusline("google", [window], countdown.display) : undefined;
 }
 
 function formatOpenCodeZenStatusline(report: UsageReport, countdown: StatusCountdown): string | undefined {

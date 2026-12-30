@@ -43,17 +43,21 @@ export class UsageCache {
     return entry ? { report: entry.report, expiresAt: entry.createdAt + this.ttlMs } : undefined;
   }
 
-  set(providerId: string, fingerprint: string, report: UsageReport, now = Date.now()): void {
+  set(providerId: string, fingerprint: string, report: UsageReport, now = Date.now(), createdAt = now): void {
     const invalidated = this.sweepExpired(now);
     const key = cacheKey(providerId, fingerprint);
     this.entries.delete(key);
+    if (!Number.isFinite(createdAt) || createdAt > now || now - createdAt >= this.ttlMs) {
+      this.notifyChanges(invalidated);
+      return;
+    }
     while (this.entries.size >= this.maxEntries) {
       const oldest = this.entries.entries().next().value;
       if (oldest === undefined) break;
       this.entries.delete(oldest[0]);
       invalidated.add(oldest[1].providerId);
     }
-    this.entries.set(key, { providerId, createdAt: now, report });
+    this.entries.set(key, { providerId, createdAt, report });
     this.notifyChanges(invalidated, providerId);
   }
 

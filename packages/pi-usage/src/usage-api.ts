@@ -28,6 +28,7 @@ const measurements: Readonly<Record<string, readonly UsageMeasurementV1[]>> = {
   "openai-codex": ["quota", "balance", "reset-time"],
   deepseek: ["balance"],
   "github-copilot": ["quota", "reset-time"],
+  "google-ai-ultra": ["quota", "reset-time"],
   openrouter: ["quota", "spend"],
   "vercel-ai-gateway": ["balance", "spend"],
   "command-code": ["quota", "balance", "spend", "reset-time"],

@@ -21,4 +21,5 @@ beforeEach((context) => {
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+  rmSync(path.join(testAgentDir, "cache", "usage"), { recursive: true, force: true });
 });

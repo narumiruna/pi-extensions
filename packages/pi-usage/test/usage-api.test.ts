@@ -295,6 +295,7 @@ describe("usage potential capabilities and conservative cache reads", () => {
     "openai-codex": ["quota", "balance", "reset-time"],
     deepseek: ["balance"],
     "github-copilot": ["quota", "reset-time"],
+    "google-ai-ultra": ["quota", "reset-time"],
     anthropic: ["quota", "spend"],
     openrouter: ["quota", "spend"],
     "vercel-ai-gateway": ["balance", "spend"],
@@ -318,7 +319,7 @@ describe("usage potential capabilities and conservative cache reads", () => {
         .map((adapter) => adapter.id)
         .sort(),
     );
-    expect(Object.keys(expected)).toHaveLength(21);
+    expect(Object.keys(expected)).toHaveLength(22);
   });
 
   it.each(

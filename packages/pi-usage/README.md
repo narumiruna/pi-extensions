@@ -85,12 +85,17 @@ If the statusline shows a query or authentication error, Pi Usage pauses schedul
 A new turn, model or account selection, or `/usage` can trigger another check. To retry immediately, choose **Refresh current usage** in `/usage`.
 A successful status check restores the five-minute schedule.
 
+Validated usage reports are cached for five minutes in memory and on disk under `~/.pi/agent/cache/usage` (respecting `PI_CODING_AGENT_DIR`), so restarts and concurrent sessions reuse fresh data without immediate duplicate requests.
+Choosing **Refresh current usage** bypasses the cache and updates it with a live query. Antigravity CLI reports are never cached on disk.
+
 For statusline examples and availability, see the [provider guides](./docs/providers/README.md).
 
 ## 🔒 Security and privacy
 
 Direct HTTP usage requests require credentials that match Pi's runtime authentication. Credentials for custom origins are not forwarded to other origins.
 See the [same-origin alias requirements](./docs/providers/README.md#same-origin-alias-providers) before configuring an alias.
+
+Disk cache entries under `~/.pi/agent/cache/usage` are stored per provider with `0600` file permissions and keyed by an HMAC-SHA256 digest of the active credential, origin, target, and policy using a local `.salt` file. Raw credentials and response bodies are never written to disk, and symlinked or malformed cache files fail closed.
 
 Native OpenAI tokens are never forwarded to ChatGPT backend endpoints; optional companion requests use only the independently validated Codex login.
 See the [provider guides](./docs/providers/README.md) for provider-specific credential and destination boundaries.

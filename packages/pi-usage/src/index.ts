@@ -1,3 +1,15 @@
+export type {
+  DiskUsageCacheStoreOptions,
+  PersistedUsageCacheEntry,
+  UsageCacheStore,
+} from "./cache-store.js";
+export {
+  createDiskUsageCacheStore,
+  MAX_PERSISTED_ENTRIES_PER_PROVIDER,
+  MAX_USAGE_CACHE_FILE_BYTES,
+  USAGE_CACHE_VERSION,
+  usageCacheDir,
+} from "./cache-store.js";
 export type { CodexFastAvailability, CodexFastCapability } from "./codex-fast.js";
 export {
   CODEX_FAST_SERVICE_TIER,
@@ -50,6 +62,11 @@ export {
   normalizeFireworksBillingSummaryPayload,
 } from "./providers/fireworks.js";
 export { normalizeGitHubCopilotUsagePayload } from "./providers/github-copilot.js";
+export type {
+  GoogleAIUltraModelUsagePayload,
+  GoogleAIUltraUsagePayload,
+} from "./providers/google-ai-ultra.js";
+export { normalizeGoogleAIUltraUsagePayload } from "./providers/google-ai-ultra.js";
 export { normalizeKimiCodingUsagePayload } from "./providers/kimi-coding.js";
 export type { MiniMaxProviderId, MiniMaxUsageKind } from "./providers/minimax.js";
 export {
