@@ -90,7 +90,11 @@ for (const { action, args } of [
         "html_call",
         `subagent_${action}`,
         [{ type: "text", text: isError ? "Operation failed" : JSON.stringify(payload) }],
-        isError ? undefined : payload,
+        isError
+          ? undefined
+          : label === "send reply"
+            ? { ...payload, display: { label: "Review schema", question: "Checking compatibility." } }
+            : payload,
         isError,
       );
       assert.ok(output);
@@ -108,7 +112,21 @@ for (const { action, args } of [
         assert.match(expanded, /\/trusted\/skill/u);
         assert.match(expanded, /read/u);
       }
-      if (label === "send reply" && !isError) assert.match(expanded, /Reply accepted/u);
+      if (action === "send" && !isError) {
+        const status = label === "send reply" ? "Reply accepted" : "Message accepted";
+        assert.ok(output.collapsed);
+        assert.ok(output.collapsed.includes(status));
+        assert.doesNotMatch(output.collapsed, /→|req_a|req_reply|job_a|[QA]: /u);
+        assert.ok(expanded.includes(`Main → Subagent · ${status}`));
+        assert.equal(expanded.split("message:").length, 2);
+        assert.equal(expanded.split("req_a").length, 2);
+        if (label === "send reply") {
+          assert.equal((header + output.collapsed).split("Review schema").length, 2);
+          assert.match(output.collapsed, /│ Checking compatibility\./u);
+          assert.equal(expanded.split("req_reply").length, 2);
+          assert.doesNotMatch(expanded, /Checking compatibility/u);
+        }
+      }
       if (isError) assert.match(expanded, /Operation failed/u);
       assert.equal(JSON.stringify(input), before);
     });
@@ -242,6 +260,51 @@ for (const { action, args, pending } of fixtures) {
     }
   });
 }
+
+test("Pi renders one Send heading and one quoted line, then expands the arguments and receipt", () => {
+  const args = { requestId: "req_reply", message: "Check the timeouts. ".repeat(12) };
+  const row = new ToolExecutionComponent(
+    "subagent_send",
+    "execution",
+    args,
+    undefined,
+    subagentToolRenderers("send"),
+    ui,
+    process.cwd(),
+  );
+  row.setArgsComplete();
+  row.markExecutionStarted();
+  const display = {
+    label: "Review retry logic and timeout handling (2)",
+    labelIndex: 2,
+    question: "Progress. ".repeat(12),
+  };
+  const payload = { requestId: "req_reply", accepted: true, duplicate: false };
+  row.updateResult({
+    content: [{ type: "text", text: JSON.stringify(payload) }],
+    details: { ...payload, display },
+    isError: false,
+  });
+  for (const width of [44, 71, 72, 88]) {
+    const lines = row
+      .render(width)
+      .map((line) => stripTerminalSequences(line).trim())
+      .filter(Boolean);
+    assert.match(lines[0], /^Subagent · Send · Review.* \(2\)$/u);
+    assert.equal(lines[1], "Reply accepted");
+    assert.match(lines[2], /^│ Progress\..*…$/u);
+    assert.match(lines[3], /^Check the timeouts\./u);
+    assert.match(lines[width < 72 ? 4 : 3], /…$/u);
+    assert.doesNotMatch(lines.join("\n"), /req_reply|→|Task ·/u);
+  }
+  row.setExpanded(true);
+  const expanded = stripTerminalSequences(row.render(88).join("\n"));
+  assert.equal(expanded.split("requestId: req_reply").length, 2);
+  assert.equal(expanded.split("message:").length, 2);
+  assert.equal(expanded.split('"requestId": "req_reply"').length, 2);
+  assert.match(expanded, /Main → Subagent · Reply accepted/u);
+  assert.doesNotMatch(expanded, /Progress\.|to expand/u);
+});
 
 test("Pi shows the saved task label during and after Wait, without exposing the job ID until expanded", () => {
   const jobId = "job_native_42";

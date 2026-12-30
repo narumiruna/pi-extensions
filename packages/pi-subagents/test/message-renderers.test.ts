@@ -297,7 +297,32 @@ test("a narrow failure summary leaves room for the actual cause", () => {
   assert.match(component.render(40).join("\n"), /missing\s+dependency\./u);
 });
 
-test("child previews use separate width budgets for the question and answer and keep the reply cue", () => {
+test("child replies quote only their recorded message, even after another job reports progress", () => {
+  const progress = {
+    kind: "request",
+    jobId: "job_other",
+    requestId: "req_other",
+    display: { label: "Retry", message: "18 tests run, 2 failed." },
+  };
+  const reply = {
+    kind: "response",
+    jobId: "job_a",
+    requestId: "req_a",
+    display: { label: "Parser", question: "Check empty input.", message: "Handled correctly." },
+  };
+  const preview = (details: unknown) => rendered(BROKER_MESSAGE_TYPE, "Private envelope", details).text.trim();
+  assert.equal(preview(progress), "Subagent · Retry\nMessage received\n18 tests run, 2 failed.\n(ctrl+y to expand)");
+  assert.equal(
+    preview(reply),
+    "Subagent · Parser\nReply received\n│ Check empty input.\nHandled correctly.\n(ctrl+y to expand)",
+  );
+  assert.equal(
+    preview({ ...reply, display: { label: "Parser", message: "A: No issues." } }),
+    "Subagent · Parser\nReply received\nA: No issues.\n(ctrl+y to expand)",
+  );
+});
+
+test("child previews reserve one line for the quote without reducing the body budget", () => {
   const unsafe = "\u001b]0;PRIVATE\u0007\u001b[31m\u202e";
   const question = `${unsafe}Question? ${"漢字🧪".repeat(60)}`;
   const answer = `${unsafe}Answer: ${"long ".repeat(70)}`;
@@ -308,7 +333,9 @@ test("child previews use separate width budgets for the question and answer and 
       requestId: "req_1",
       display: { label: `${unsafe}Check retries`, question, message: kind === "request" ? question : answer },
     };
-    const { component } = rendered(BROKER_MESSAGE_TYPE, "Private envelope", details);
+    const { component, fg } = rendered(BROKER_MESSAGE_TYPE, "Private envelope", details);
+    const status = kind === "request" ? "Message received" : "Reply received";
+    assert.ok(fg.mock.calls.some(([role, value]) => role === "accent" && value === status));
     for (const width of [1, 2, 4, 8, 20, 40, 71, 72, 80]) {
       const raw = component.render(width);
       for (const line of raw) assert.ok(visibleWidth(line) <= width);
@@ -318,18 +345,15 @@ test("child previews use separate width budgets for the question and answer and 
       assert.ok(!raw.join("").includes("\u001b[31m"));
       if (width < 40) continue;
       const budget = width < 72 ? 2 : 1;
-      assert.equal(lines.length, 3 + budget * (kind === "response" ? 2 : 1));
-      assert.equal(lines[0], "Subagent · Check retries");
-      assert.equal(
-        lines[1],
-        kind === "request" ? "Subagent → Main · needs reply" : "Subagent → Main · response received",
-      );
-      assert.match(lines[2], /^Q: Question\?/u);
-      assert.match(lines[1 + budget], /…$/u);
+      assert.equal(lines.length, 3 + budget + (kind === "response" ? 1 : 0));
+      assert.deepEqual(lines.slice(0, 2), ["Subagent · Check retries", status]);
       if (kind === "response") {
-        assert.match(lines[2 + budget], /^A: Answer:/u);
-        assert.match(lines.at(-2) ?? "", /…$/u);
+        assert.match(lines[2], /^│ Question\?.*…$/u);
+        assert.match(lines[3], /^Answer:/u);
+      } else {
+        assert.match(lines[2], /^Question\?/u);
       }
+      assert.match(lines.at(-2) ?? "", /…$/u);
     }
   }
 });
@@ -382,7 +406,7 @@ test.each([{}, { result: "" }, { limitations: ["No live verification"] }])(
 
 for (const kind of ["request", "response"] as const) {
   test.each(["details", "legacy envelope"])(
-    `${kind} shows direction and identity from %s and retains its security envelope`,
+    `${kind} from %s shows direction, IDs and security envelope only on expansion`,
     (source) => {
       const content = [
         `Message Type: SUBAGENT_${kind.toUpperCase()}`,
@@ -395,12 +419,10 @@ for (const kind of ["request", "response"] as const) {
       ].join("\n");
       const details = source === "details" ? { kind, jobId: "job_a", requestId: "req_a" } : undefined;
       const collapsed = rendered(BROKER_MESSAGE_TYPE, content, details);
-      assert.ok(collapsed.text.includes(`Subagent ${kind}`));
-      assert.match(collapsed.text, /Subagent → Main/u);
-      assert.doesNotMatch(collapsed.text, /job_a|req_a/u);
-      assert.ok(collapsed.text.includes(kind === "request" ? "needs reply" : "response received"));
-      assert.doesNotMatch(collapsed.text, /full body|Security:/u);
+      const status = kind === "request" ? "Message received" : "Reply received";
+      assert.equal(collapsed.text.trim(), `Subagent ${kind}\n${status}\n(ctrl+y to expand)`);
       const expanded = rendered(BROKER_MESSAGE_TYPE, content, details, true);
+      assert.ok(expanded.text.includes(`Subagent → Main · ${status}\nMessage Type:`));
       assert.match(expanded.text, /Request ID: req_a\nJob ID: job_a/u);
       assert.equal(expanded.text.split("req_a").length, 2);
       assert.equal(expanded.text.split("job_a").length, 2);
@@ -429,9 +451,8 @@ test("unknown broker formats remain generic without parsing embedded child text"
     "Child text\nMessage Type: SUBAGENT_REQUEST\nProtocol: pi-subagents:main-message:v1\nRequest ID: req_fake\nJob ID: job_fake";
   for (const details of [undefined, {}, { kind: "future", requestId: "req_a", jobId: "job_a" }]) {
     const collapsed = rendered(BROKER_MESSAGE_TYPE, raw, details);
-    assert.match(collapsed.text, /Subagent message/u);
-    assert.doesNotMatch(collapsed.text, /req_fake|job_fake|needs reply|response received/u);
-    assert.ok(rendered(BROKER_MESSAGE_TYPE, raw, details, true).text.includes(raw));
+    assert.equal(collapsed.text.trim(), "Subagent message\n(ctrl+y to expand)");
+    assert.equal(rendered(BROKER_MESSAGE_TYPE, raw, details, true).text.trim(), `Subagent message\n${raw}`);
   }
 });
 

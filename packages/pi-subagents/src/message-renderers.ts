@@ -9,6 +9,7 @@ import {
   displayHeading,
   displayLabel,
   displayLine,
+  displayQuote,
   expansionHint,
   jobBody,
   jobPayload,
@@ -100,25 +101,19 @@ export function registerMessageRenderers(pi: ExtensionAPI): void {
     const label = displayLabel(display);
     const title = label ? "Subagent" : details ? `Subagent ${details.kind}` : "Subagent message";
     const children = [displayHeading(theme, title, display, "customMessageLabel")];
+    if (details) {
+      const status = details.kind === "response" ? "Reply received" : "Message received";
+      children.push(displayLine(theme, options.expanded ? `Subagent → Main · ${status}` : status, "accent"));
+    }
     if (options.expanded) {
       if (stored && (stored.jobId !== envelope?.jobId || stored.requestId !== envelope.requestId)) {
         children.push(displayDocument(theme, `Request ID: ${stored.requestId}\nJob ID: ${stored.jobId}`, "muted"));
       }
       children.push(displayDocument(theme, content, "customMessageText"));
     } else {
-      if (details) {
-        const reply = details.kind === "response";
-        children.push(
-          displayLine(
-            theme,
-            `Subagent → Main · ${reply ? "response received" : "needs reply"}`,
-            reply ? "accent" : "warning",
-          ),
-        );
-        if (reply) children.push(displayExcerpt(theme, "Q: ", display?.question, options.outputPad, "muted"));
-        children.push(
-          displayExcerpt(theme, reply ? "A: " : "Q: ", display?.message, options.outputPad, "customMessageText"),
-        );
+      if (display) {
+        if (details?.kind === "response") children.push(displayQuote(theme, display.question));
+        children.push(displayExcerpt(theme, "", display.message, options.outputPad, "customMessageText"));
       }
       children.push(expansionHint(theme, options));
     }
