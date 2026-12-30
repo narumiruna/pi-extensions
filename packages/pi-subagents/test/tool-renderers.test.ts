@@ -243,16 +243,20 @@ test("receipts separate wait duration from job age and leave the excerpt to the 
   }
 });
 
-test("main replies quote the matching question and keep protocol fields in expansion", () => {
-  const value = result({ requestId: "req_a", accepted: true, display: { label: "Retry", question: "Which branch?" } });
-  const args = { requestId: "req_a", message: "Use fix/retry." };
+test("main replies quote the recorded progress update and preserve authored prefixes", () => {
+  const display = { label: "Retry", question: "18 tests run, 2 failed." };
+  const value = result({ requestId: "req_a", accepted: true, display });
+  const args = { requestId: "req_a", message: "Q: Which tests failed?" };
   const { text } = resultView("send", value, false, { args });
-  assert.match(text, /Main → Subagent · Reply accepted\nQ: Which branch\?\nA: Use fix\/retry\./u);
-  assert.doesNotMatch(text, /req_a|read by/u);
+  assert.equal(
+    text,
+    "Task · Retry\nReply accepted\n│ 18 tests run, 2 failed.\nQ: Which tests failed?\n(ctrl+shift+o to expand)",
+  );
   const expanded = resultView("send", value, true, { args }).text;
   assert.match(expanded, /requestId: req_a/u);
-  assert.match(expanded, /message: Use fix\/retry\./u);
-  assert.doesNotMatch(expanded, /"display"|Which branch/u);
+  assert.match(expanded, /message: Q: Which tests failed\?/u);
+  assert.match(expanded, /Main → Subagent · Reply accepted/u);
+  assert.doesNotMatch(expanded, /"display"|18 tests run|to expand/u);
 });
 
 test("wait expansion decodes Markdown and preserves errors, limitations, and metadata", () => {
@@ -335,19 +339,25 @@ test("inspect shows counts and prioritizes failures instead of previewing JSON t
 });
 
 test.each([
-  { accepted: true, duplicate: false, expected: "Request accepted" },
-  { accepted: true, duplicate: true, expected: "Request accepted · duplicate" },
-  { accepted: false, duplicate: false, expected: "Request not accepted" },
+  { accepted: true, duplicate: false, expected: "Message accepted" },
+  { accepted: true, duplicate: true, expected: "Message accepted · duplicate" },
+  { accepted: false, duplicate: false, expected: "Message not accepted" },
   { accepted: false, duplicate: true, expected: "duplicate rejected" },
 ])("send renders acknowledgement accurately: $expected", ({ accepted, duplicate, expected }) => {
   const value = result({ requestId: "req_a", accepted, duplicate });
-  const { text } = resultView("send", value);
-  assert.ok(text.includes(`Main → Subagent · ${expected}`));
-  assert.doesNotMatch(text, /req_a/u);
-  const reply = resultView("send", value, false, { args: { requestId: "req_a", message: "Answer" } });
-  assert.ok(reply.text.includes(expected.replace("Request", "Reply")));
-  if (!accepted && duplicate) assert.match(reply.component.render(38).join("\n"), /duplicate rejected/u);
-  assert.match(resultView("send", value, true).text, /"duplicate"/u);
+  for (const args of [
+    { recipient: "job_a", message: "Check retries." },
+    { requestId: "req_a", message: "On it." },
+  ]) {
+    const status = "requestId" in args ? expected.replace("Message", "Reply") : expected;
+    const { component, text, roles } = resultView("send", value, false, { args, keyText: () => "" });
+    assert.equal(text, `${status}\n${args.message}`);
+    assert.equal(component.render(38)[0], status);
+    assert.ok(roles.includes(accepted ? "success" : "warning"));
+    const expanded = resultView("send", value, true, { args }).text;
+    assert.ok(expanded.includes(`Main → Subagent · ${status}`));
+    assert.match(expanded, /"duplicate"/u);
+  }
 });
 
 test("missing or invalid details use valid JSON content; malformed results remain observable", () => {

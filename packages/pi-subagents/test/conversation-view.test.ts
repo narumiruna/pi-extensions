@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { initTheme, type Theme } from "@earendil-works/pi-coding-agent";
-import { Markdown, visibleWidth } from "@earendil-works/pi-tui";
+import { Markdown, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { test, vi } from "vitest";
-import { conversationView, displayMarkdown } from "../src/conversation-view.js";
+import { conversationView, displayMarkdown, displayQuote } from "../src/conversation-view.js";
 
 initTheme("dark", false);
 
@@ -19,6 +19,29 @@ function createTheme() {
 }
 
 const source = "Body marker\n\n```ts\nconst count = 1;\n```";
+
+test("quotes show one muted line of sanitized text and resize by terminal columns", () => {
+  const { theme, fg } = createTheme();
+  const quote = displayQuote(theme, "  中文\n 👩‍💻\u001b]0;PRIVATE\u0007\u001b[31m\u202e e\u0301  ");
+  const lines = (width: number) => quote.render(width).map(stripTerminalSequences);
+  assert.deepEqual(lines(80), ["│ 中文 👩‍💻 e\u0301"]);
+  assert.deepEqual(lines(5), ["│ 中…"]);
+  assert.deepEqual(lines(10), ["│ 中文 👩‍💻…"]);
+  for (const width of [0, 1, 2, 3, 4, Number.NaN]) assert.deepEqual(lines(width), []);
+  quote.invalidate();
+  assert.deepEqual(lines(12), ["│ 中文 👩‍💻 e\u0301"]);
+  assert.ok(fg.mock.calls.every(([role]) => role === "muted"));
+  assert.deepEqual(displayQuote(theme, "中").render(4).map(stripTerminalSequences), ["│ 中"]);
+});
+
+test("quotes omit missing or invisible text and keep the snapshot limit", () => {
+  const { theme } = createTheme();
+  for (const value of [undefined, null, 123, "", " \t\n", "\u001b[31m\u202e"]) {
+    assert.deepEqual(displayQuote(theme, value).render(80), []);
+  }
+  const long = displayQuote(theme, "🧪".repeat(600));
+  assert.deepEqual(long.render(1200).map(stripTerminalSequences), [`│ ${"🧪".repeat(511)}…`]);
+});
 
 test("Markdown views retain one instance and reuse unchanged rendered output", () => {
   const { theme, fg } = createTheme();

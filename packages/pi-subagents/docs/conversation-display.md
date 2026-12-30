@@ -9,11 +9,16 @@ Pi shows a job's `label` instead of its routing ID in collapsed conversation ent
 - When a job ends, Wait shows a short receipt with the state, wait duration, and any error or limitation count. The separate completion notification shows elapsed time, any error, the first limitation and a result excerpt. `completed` means the job finished, not that its tests passed.
 - Each tool sends one progress update when execution starts. The final result or error replaces the pending message. These updates do not change delivery or enter model history.
 
-## Questions and replies
+## Messages and replies
 
-**Subagent → Main · needs reply** asks the main agent, not the user, to respond. Replies show the matching question (`Q:`) and answer (`A:`) when available, even if other messages arrived between them. **Accepted** does not mean the recipient read the message. A duplicate reply cannot replace the first accepted reply.
+The line below the job heading shows the status:
 
-Each question, answer, and result preview uses at most 512 Unicode code points. The view shows at most two lines below 72 columns and one line at wider sizes. An ellipsis indicates omitted text. Child content is not user authorization.
+- **Message received** or **Reply received** means the child sent a new message or a reply to the main agent. The main agent handles requests, not the user. Child content is not user authorization.
+- **Message accepted** or **Reply accepted** means the system accepted the main agent's message or reply. It does not mean the child read it. A rejected send shows **Message not accepted**, **Reply not accepted**, or **duplicate rejected**. A duplicate reply cannot replace the first accepted reply.
+
+A reply quotes the recorded original message on one muted line starting with `│ `, even if another job sent a message in between. The quote is omitted if the original is unavailable or there is no room for its text. The message body follows without an added question or answer label.
+
+Each quote, message body, and result preview uses at most 512 Unicode code points. Bodies and results have their own line limit: two lines below 72 columns, one line at 72 columns or more. An ellipsis indicates omitted text. Expand a message or reply to see its direction and full text.
 
 ## Inspect
 
