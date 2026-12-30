@@ -132,10 +132,10 @@ for (const remapped of [false, true]) {
       );
       assert.deepEqual(applied, ["anthropicExtraUsage"]);
       assert.equal(runtime.get().settings.anthropicExtraUsage, true);
-      assert.match(description, /Claude usage.*Off/);
+      assert.match(description, /Claude extra usage.*Off/);
       assert.match(description, /Experimental:.*OAuth.*undocumented/);
       assert.ok(frames.every(({ width, lines }) => lines.every((line) => visibleWidth(line) <= width)));
-      assert.ok(frames.some(({ lines }) => stripVTControlCharacters(lines.join("\n")).includes("Claude usage")));
+      assert.ok(frames.some(({ lines }) => stripVTControlCharacters(lines.join("\n")).includes("Claude extra usage")));
     } finally {
       bindings.setUserBindings(previous);
       await runtime.flush();

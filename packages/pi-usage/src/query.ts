@@ -145,7 +145,7 @@ export const SUPPORTED_ADAPTERS: readonly UsageProviderAdapter[] = [
       );
       await guard();
       signal.throwIfAborted();
-      return normalizeAnthropicUsagePayload(payload as AnthropicUsagePayload, Date.now());
+      return normalizeAnthropicUsagePayload(payload as AnthropicUsagePayload, Date.now(), auth.claudeUsage);
     },
   },
   {

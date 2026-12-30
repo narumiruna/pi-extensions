@@ -20,6 +20,7 @@ export type CodexStatusPercentage = "remaining" | "used";
 
 export interface UsageSettings {
   anthropicExtraUsage: boolean;
+  claudePlanLimits: boolean;
   claudeStatusPercentage: CodexStatusPercentage;
   openaiUseCodexUsage: boolean;
   codexFastMode: boolean;
@@ -31,6 +32,7 @@ export interface UsageSettings {
 
 export const DEFAULT_USAGE_SETTINGS: Readonly<UsageSettings> = Object.freeze({
   anthropicExtraUsage: false,
+  claudePlanLimits: true,
   claudeStatusPercentage: "remaining",
   openaiUseCodexUsage: false,
   codexFastMode: false,
@@ -81,6 +83,7 @@ export function normalizeUsageSettings(value: unknown): UsageSettings | undefine
   if (!isRecord(value)) return undefined;
   if (statuslineDisplayIssue(value.statuslineDisplay)) return undefined;
   if (Object.hasOwn(value, "anthropicExtraUsage") && typeof value.anthropicExtraUsage !== "boolean") return undefined;
+  if (Object.hasOwn(value, "claudePlanLimits") && typeof value.claudePlanLimits !== "boolean") return undefined;
   if (
     Object.hasOwn(value, "claudeStatusPercentage") &&
     value.claudeStatusPercentage !== "remaining" &&
@@ -113,6 +116,7 @@ export function normalizeUsageSettings(value: unknown): UsageSettings | undefine
   }
   return {
     anthropicExtraUsage: value.anthropicExtraUsage === true,
+    claudePlanLimits: value.claudePlanLimits !== false,
     claudeStatusPercentage:
       value.claudeStatusPercentage === "used" ? "used" : DEFAULT_USAGE_SETTINGS.claudeStatusPercentage,
     openaiUseCodexUsage: value.openaiUseCodexUsage === true,
@@ -169,7 +173,7 @@ export async function loadUsageSettings(path = usageSettingsPath(), signal?: Abo
     return {
       kind: "invalid",
       path,
-      settings: { ...DEFAULT_USAGE_SETTINGS },
+      settings: { ...DEFAULT_USAGE_SETTINGS, claudePlanLimits: false },
       issue:
         isNodeError(error) && error.code === "ELOOP"
           ? "symbolic links are not accepted"
@@ -190,7 +194,7 @@ export function createUsageSettingsRuntime(options: UsageSettingsRuntimeOptions 
   let state: UsageSettingsState = {
     kind: "missing",
     path,
-    settings: { ...DEFAULT_USAGE_SETTINGS },
+    settings: { ...DEFAULT_USAGE_SETTINGS, claudePlanLimits: false },
     document: {},
   };
   let queue = Promise.resolve();

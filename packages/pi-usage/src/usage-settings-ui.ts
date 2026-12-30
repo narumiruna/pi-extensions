@@ -15,6 +15,7 @@ type UsageSettingId =
   | "codexStatusPercentage"
   | "openaiUseCodexUsage"
   | "anthropicExtraUsage"
+  | "claudePlanLimits"
   | "claudeStatusPercentage";
 
 function settingValueLabel(id: UsageSettingId, value: UsageSettings[UsageSettingId]): string {
@@ -76,10 +77,18 @@ export async function showUsageSettings(
         },
         {
           id: "anthropicExtraUsage",
-          label: "Claude usage",
+          label: "Claude extra usage",
           description:
-            "Experimental: read Claude plan limits, extra-usage spending, and the monthly limit with the matched Anthropic OAuth login. Sends the access token to an undocumented Anthropic usage endpoint; no billing settings are changed.",
+            "Experimental: read Claude extra-usage spending and the monthly limit with the matched Anthropic OAuth login. Sends the access token to an undocumented Anthropic usage endpoint; no billing settings are changed.",
           currentValue: state.settings.anthropicExtraUsage ? ON : OFF,
+          values: [OFF, ON],
+        },
+        {
+          id: "claudePlanLimits",
+          label: "Claude plan limits",
+          description:
+            "Experimental: show Claude five-hour and weekly plan limits with the matched Anthropic OAuth login. Sends the access token to an undocumented Anthropic usage endpoint.",
+          currentValue: state.settings.claudePlanLimits ? ON : OFF,
           values: [OFF, ON],
         },
         {
@@ -142,7 +151,8 @@ export async function showUsageSettings(
             id === "codexFastMode" ||
             id === "codexStatusResetCountdown" ||
             id === "openaiUseCodexUsage" ||
-            id === "anthropicExtraUsage"
+            id === "anthropicExtraUsage" ||
+            id === "claudePlanLimits"
           ) {
             queueUpdate(id, value === ON, value);
           }

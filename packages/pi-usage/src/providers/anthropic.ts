@@ -1,4 +1,4 @@
-import type { UsageBucket, UsageReport } from "../types.js";
+import type { ClaudeUsageSelection, UsageBucket, UsageReport } from "../types.js";
 
 export type AnthropicUsagePayload = { extra_usage?: unknown; five_hour?: unknown; seven_day?: unknown };
 
@@ -13,7 +13,11 @@ const PLAN_WINDOWS = [
   ["seven_day", 10_080, "Weekly limit"],
 ] as const;
 
-export function normalizeAnthropicUsagePayload(payload: AnthropicUsagePayload, capturedAt: number): UsageReport {
+export function normalizeAnthropicUsagePayload(
+  payload: AnthropicUsagePayload,
+  capturedAt: number,
+  selection: ClaudeUsageSelection = { planLimits: false, extraUsage: true },
+): UsageReport {
   const root = asObject(payload);
   if (!root) throw new Error("Claude usage response was not an object.");
 
@@ -23,13 +27,18 @@ export function normalizeAnthropicUsagePayload(payload: AnthropicUsagePayload, c
     capturedAt,
     source: "anthropic-extra-usage",
     semantics: { kind: "consumer-subscription", label: "Claude extra-usage spending limit" },
-    buckets: planBuckets(root),
+    buckets: selection.planLimits ? planBuckets(root) : [],
     metrics: [],
   };
-  const hasPlanLimits = report.buckets.length > 0;
-  if (hasPlanLimits) report.semantics.label = "Claude plan limits and extra-usage spending";
+  if (!selection.extraUsage) {
+    report.source = "anthropic-plan-limits";
+    report.semantics.label = "Claude plan limits";
+    if (report.buckets.length === 0) report.notes = ["Claude plan limits are unavailable."];
+    return report;
+  }
+  if (report.buckets.length > 0) report.semantics.label = "Claude plan limits and extra-usage spending";
   if (root.extra_usage === undefined || root.extra_usage === null) {
-    if (!hasPlanLimits) report.notes = [UNAVAILABLE_NOTE];
+    report.notes = [UNAVAILABLE_NOTE];
     return report;
   }
   const extra = asObject(root.extra_usage);
@@ -40,7 +49,7 @@ export function normalizeAnthropicUsagePayload(payload: AnthropicUsagePayload, c
     throw new Error("Claude extra usage enabled flag was not a boolean.");
   }
   if (enabled === false) {
-    if (!hasPlanLimits) report.notes = ["Claude extra usage is disabled."];
+    report.notes = ["Claude extra usage is disabled."];
     return report;
   }
 

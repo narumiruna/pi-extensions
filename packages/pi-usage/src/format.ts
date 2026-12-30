@@ -25,7 +25,7 @@ export function formatUsageReport(report: UsageReport, displayState: UsageDispla
 function formatReport(report: UsageReport, displayState: UsageDisplayState, aliasName?: string): string {
   const stateLabel = displayState === "current" ? "Current" : "Configured";
   const fixedTitle =
-    report.providerId === "anthropic" && report.buckets.length > 0
+    report.source === "anthropic-plan-limits" || (report.providerId === "anthropic" && report.buckets.length > 0)
       ? "Claude Usage"
       : FIXED_REPORT_TITLES.get(report.providerId);
   const title =
