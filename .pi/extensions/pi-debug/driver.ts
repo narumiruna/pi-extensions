@@ -26,11 +26,11 @@ import {
 } from "@earendil-works/pi-tui";
 import { FullscreenTerminal } from "@narumitw/pi-tui-kit/testing";
 import type { Command } from "./index.js";
-import type { Reply } from "./sandbox.js";
+import type { Reply, Snapshot } from "./output.js";
 
 class DebugTerminal extends FullscreenTerminal {
   status = "idle";
-  cursor = "hidden";
+  cursor: { col: number; row?: number } | null = null;
   renderer?: TuiAltScreen | TuiMainScreen;
 
   trackHandoffs() {
@@ -49,38 +49,49 @@ class DebugTerminal extends FullscreenTerminal {
   }
 
   override hideCursor() {
-    this.cursor = "hidden";
+    this.cursor = null;
   }
 
   override write(data: string) {
     const show = data.lastIndexOf("\x1b[?25h");
     if (show >= 0) {
       const position = data.slice(0, show).match(/\[(\d+);(\d+)H$/);
-      if (position) this.cursor = `${position[2]},${position[1]}`;
+      if (position) this.cursor = { col: Number(position[2]), row: Number(position[1]) };
     } else if (data.includes("\x1b[?25l")) {
       this.hideCursor();
     } else if (data.endsWith("G")) {
-      this.cursor = data.match(/\[(\d+)G$/)?.[1] ?? "hidden";
+      const column = data.match(/\[(\d+)G$/);
+      this.cursor = column ? { col: Number(column[1]) } : null;
     }
   }
 
-  snapshot(pending: number) {
+  snapshot(pending: number): Snapshot {
     const renderer = this.renderer;
     if (!renderer) throw new Error("Pi has not started a terminal renderer.");
     renderer.renderNow();
     let lines: string[];
-    let cursor = this.cursor;
+    let row = this.cursor?.row;
     if (renderer.mode === "fullscreen") {
       lines = renderer.getScreenLines();
     } else {
       const { previousLines, previousViewportTop, hardwareCursorRow } = renderer.captureRenderState();
       lines = previousLines.slice(previousViewportTop, previousViewportTop + this.rows);
-      if (cursor !== "hidden") cursor += `,${hardwareCursorRow - previousViewportTop + 1}`;
+      row = hardwareCursorRow - previousViewportTop + 1;
     }
-    const header = `Pi ${this.columns}x${this.rows} | ${this.status} | cursor ${cursor} | ${renderer.mode} | pending replies: ${pending}`;
-    return [header, ...lines.map((line) => replaceControlCharacters(stripTerminalSequences(line)).trimEnd())].join(
-      "\n",
-    );
+    const cursor =
+      this.cursor && row !== undefined && row > 0 && row <= this.rows ? { col: this.cursor.col, row } : null;
+    const position = cursor ? `${cursor.col},${cursor.row}` : "hidden";
+    return {
+      kind: "screen",
+      cols: this.columns,
+      rows: this.rows,
+      status: this.status,
+      cursor,
+      tuiMode: renderer.mode,
+      pendingReplies: pending,
+      header: `Pi ${this.columns}x${this.rows} | ${this.status} | cursor ${position} | ${renderer.mode} | pending replies: ${pending}`,
+      text: lines.map((line) => replaceControlCharacters(stripTerminalSequences(line)).trimEnd()).join("\n"),
+    };
   }
 }
 
@@ -185,19 +196,23 @@ async function start({ extensions = [], tuiMode = "fullscreen", cols = 80, rows 
           break;
         case "reply": {
           const answer = pending.values().next().value;
-          if (!answer) return { text: "No mock request is waiting for a reply.", error: true };
+          if (!answer) return { kind: "error", text: "No mock request is waiting for a reply." };
           answer(command.text ?? "");
           break;
         }
         case "log":
-          return { text: events.join("\n") || "No debug events yet." };
+          return { kind: "log", events };
       }
       const deadline = performance.now() + 3000;
       if (command.action !== "screen") await delay(60);
       while (true) {
-        const text = terminal.snapshot(pending.size);
-        if (!process.connected || !command.waitFor || text.includes(command.waitFor)) return { text };
-        if (performance.now() >= deadline) return { text: `Timed out waiting for screen text.\n${text}`, error: true };
+        const screen = terminal.snapshot(pending.size);
+        if (!process.connected || !command.waitFor) return screen;
+        const text = `${screen.header}\n${screen.text}`;
+        if (text.includes(command.waitFor)) return screen;
+        if (performance.now() >= deadline) {
+          return { kind: "error", text: `Timed out waiting for screen text.\n${text}` };
+        }
         await delay(40);
       }
     },

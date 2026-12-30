@@ -1,6 +1,7 @@
 import { StringEnum } from "@earendil-works/pi-ai";
-import { DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES, type ExtensionAPI, truncateHead } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { type Static, Type } from "typebox";
+import { outputSchema, toolResult } from "./output.js";
 import { launch } from "./sandbox.js";
 
 const keys = {
@@ -77,16 +78,19 @@ export default function piDebug(pi: ExtensionAPI) {
     promptSnippet: "Drive an isolated offline Pi TUI with selected local workspace extensions",
     description:
       "Start Pi in an empty project, inspect the screen, send text and keys, resize, reply to a pending mock request, " +
-      "read the last 20 lifecycle events or stop. One terminal per session. Screens include columns x rows, status, " +
-      "1-based cursor column,row and pending replies. Results capped at 50 KiB or 2,000 lines. Never enter secrets.",
+      "read the last 20 lifecycle events or stop. Await each action in order. One terminal per session. " +
+      "Screen text excludes the header. Cursor coordinates are 1-based, or null if hidden. " +
+      "Results capped at 50 KiB or 2,000 lines. Never enter secrets.",
+    exposure: "codemode",
     executionMode: "sequential",
     parameters,
+    outputSchema,
     async execute(_id, args, signal) {
       if (busy) throw new Error("Wait for the previous pi_debug action to finish.");
       const { action, cols, rows } = args;
       if (action === "stop") {
         await stop();
-        return { content: [{ type: "text", text: "Pi stopped." }], details: undefined };
+        return toolResult({ kind: "stopped" });
       }
       if (action === "start") {
         if (session) throw new Error("Pi already started. Use screen or stop first.");
@@ -103,14 +107,8 @@ export default function piDebug(pi: ExtensionAPI) {
       try {
         const result = await current.request({ ...args, keys: args.keys?.map((key) => keys[key]) }, signal);
         if (session !== current) throw new Error("Pi debug session closed.");
-        if (result.exited) await stop();
-        const notice = "\n[Truncated. Resize to a smaller screen.]";
-        const output = truncateHead(result.text, {
-          maxBytes: DEFAULT_MAX_BYTES - notice.length,
-          maxLines: DEFAULT_MAX_LINES - 1,
-        });
-        const text = output.content + (output.truncated ? notice : "");
-        return { content: [{ type: "text", text }], details: undefined, isError: result.error };
+        if (result.kind === "exited") await stop();
+        return toolResult(result);
       } catch (error) {
         await stop();
         throw error;
