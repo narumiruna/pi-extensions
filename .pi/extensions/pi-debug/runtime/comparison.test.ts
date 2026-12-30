@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import { createHarness } from "../test-harness.js";
+import { createHarness, customEntry } from "../test-harness.js";
+import { PROVIDER_REQUEST_ENTRY_TYPE } from "./capture-state.js";
 import { extractProviderRequestDiagnostic, restoreProviderRequestDiagnostic } from "./provider-request.js";
 
 function setup() {
@@ -81,6 +82,47 @@ test("compares arbitrary retained requests in directed order and never substitut
   });
   await report({ action: "clear" });
   await assert.rejects(compare(), /expired/);
+});
+
+test("keeps legacy tool totals readable but does not mix measurement methods or infer exact names", async () => {
+  const { report, emit, entries } = setup();
+  const tools = [{ type: "function", name: "read" }];
+  const payload = { tools: [], input: [{ type: "additional_tools", tools }] };
+  const legacy = {
+    version: 3,
+    requestIndex: 1,
+    capturedAt: 900,
+    sessionId: "session-1",
+    provider: "openai",
+    model: "gpt-test",
+    planModeMarkerPresent: false,
+    requestBytes: Buffer.byteLength(JSON.stringify(payload)),
+    toolDefinitionBytes: 2,
+    topLevelToolNames: [],
+    transcriptToolNames: ["read"],
+    responseTelemetry: "unavailable",
+    response: null,
+  };
+  entries.push(customEntry(PROVIDER_REQUEST_ENTRY_TYPE, legacy));
+  await emit("session_start", {});
+  const old = await report({ toolName: "read" });
+  await emit("before_provider_request", { payload });
+  const shown = (await report({ action: "show" })).details.providerRequestCapture;
+  const expanded = 2 + Buffer.byteLength(JSON.stringify(tools));
+  assert.equal(shown.recent[0].toolDefinitionBytes, 2);
+  assert.equal(shown.latest.toolDefinitionBytes, expanded);
+  assert.equal(shown.comparison.requestBytesDelta, 0);
+  assert.equal(shown.comparison.toolDefinitionBytesDelta, null);
+  assert.equal(shown.performance.toolDefinitionBytes, null);
+  assert.equal(old.summary.tools.providerVisibleCount, null);
+  assert.partialDeepStrictEqual(old.details.tools.visibility.items[0], { lastDeclared: null, lastInTranscript: null });
+
+  await emit("session_start", { reason: "reload" });
+  await emit("before_provider_request", { payload });
+  await report({ action: "configure", maxRecords: 2 });
+  const current = (await report({ action: "show" })).details.providerRequestCapture;
+  assert.equal(current.comparison.toolDefinitionBytesDelta, 0);
+  assert.equal(current.performance.toolDefinitionBytes, 2 * expanded);
 });
 
 test("does not substitute a new branch's request with a reused request index", async () => {
@@ -227,6 +269,20 @@ test("distinguishes absent declarations from malformed, partial, capped and hist
       ?.topLevelToolNamesComplete,
     false,
   );
+});
+
+test("does not infer a missing tool from a transcript with only changed names", async () => {
+  const { report, emit } = setup();
+  const missing = async () =>
+    (await report({})).findings?.some(({ code }: { code: string }) => code === "active-tools-not-provider-visible") ??
+    false;
+  await emit("before_provider_request", { payload: { tools: [], messages: [{ tools: [{ name: "read\n" }] }] } });
+  assert.equal(await missing(), false);
+  await emit("session_tree", {});
+  assert.equal(await missing(), false);
+  await emit("before_provider_request", { payload: { tools: [] } });
+  await emit("session_tree", {});
+  assert.equal(await missing(), true);
 });
 
 test("a targeted visibility query searches beyond the ordinary catalog limit", async () => {

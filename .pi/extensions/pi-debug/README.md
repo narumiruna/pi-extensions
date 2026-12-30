@@ -55,7 +55,7 @@ The `maxAgeMinutes` parameter accepts 1 through 10,080 minutes with `configure`.
 Use `await tools.pi_debug({ toolName: "pi_debug" })` to check one tool. This implies `status` and adds the `tools` section. Without a name, `details.tools.visibility` shows the first 25 registered names and an `omittedCount`.
 
 - `registered`, `exposure`, `active`, and `callable` are separate observations. `callable` checks Pi's nested-tool list at this call, not whether a provider can use the tool directly.
-- `lastDeclared` checks top-level declarations in the latest retained provider request. A negative answer requires a complete, recognized list. `lastInTranscript` indicates positive evidence from transcript tools, not a top-level declaration. A missing observation is `null`.
+- `lastDeclared` checks top-level declarations in the latest retained provider request. A negative answer requires a complete, recognized list. `lastInTranscript` indicates positive evidence from transcript tools, not a top-level declaration. A missing observation is `null`. If removing controls, trimming whitespace or shortening a name would change it, the capture skips that name and marks the list incomplete. Other exact matches still count.
 - `details.tools.catalog` includes local sources. `details.extensions.conflicts` lists exact public tool or command names at multiple entry points, or a package with multiple manifest versions or installation roots. It cannot recover hidden registrations or infer original names from numeric command suffixes.
 
 ### Compare two records
@@ -78,7 +78,7 @@ Differences run from `from` to `to` in the supplied order. Equal, missing, ambig
 ### Events, latency and context estimates
 
 - `timeline.events.recent` lists lifecycle, provider, first text and tool events. `elapsedMs` starts at the first retained event. Check `omittedCount` before interpreting missing starts.
-- `performance` reports the latest agent run, the last completed run, the latest observed request, and the slowest measured tool. Times are milliseconds. First text means the first nonempty text delta, not first byte or first token. Header time and request-to-text time include retries from the payload hook. Tool times use Pi's measured execution duration, not time spent in a queue. Concurrent tools can overlap. Missing measurements are `null`.
+- `performance` reports the latest agent run, the last completed run, the latest observed request, and the slowest measured tool. Times are milliseconds. First text means the first nonempty text delta, not first byte or first token. Header time and request-to-text time include retries from the payload hook. Tool times use Pi's measured execution duration, not time spent in a queue. Concurrent tools can overlap. If concurrent calls share an ID, their start events and durations cannot be paired. Missing measurements are `null`.
 - `context` reports UTF-8 bytes and estimates tokens as `ceil(bytes / 4)`, not billable usage. It measures the live system prompt; skill listing fields, custom sections and distinct prompt rules (including selected, non-hidden tool guidelines) at the last agent-start hook; and replayed tool definitions, chat text and tool output text from the branch projection. It excludes images, thinking and tool arguments. Skill and instruction inputs can overlap the prompt. Do not sum the categories or assume all instructions can be attributed to extensions.
 
 ### Command
@@ -101,7 +101,7 @@ No extension settings file, external log, timer, watcher, or background cleanup 
 
 ### Privacy
 
-Reports identify requests by their Pi session entry ID. Provider records retain only a request index, timestamp, session ID, provider and model IDs, a plan marker boolean, numeric byte counts, bounded tool names, tool-list completeness flags, HTTP status, and response-header latency.
+Reports identify requests by their Pi session entry ID. Provider records retain only a request index, timestamp, session ID, provider and model IDs, a plan marker boolean, numeric byte counts, bounded tool names, tool-list completeness flags, a tool metadata version, HTTP status, and response-header latency.
 Diagnostic records do not retain prompts, instructions, message content, tool schemas, tool arguments, HTTP headers, response bodies, credentials, API keys, or authorization values.
 Request and tool-definition sizes are retained as numbers rather than serialized content.
 Captured display strings are stripped of terminal controls, bidirectional controls, and newlines before retention.
@@ -123,7 +123,8 @@ Pi exposes no request identifier, so the extension matches responses by event or
 Retries of the same payload can update its observed status until a reported success, the assistant message ends, a new payload arrives, or the run ends.
 Finished requests with no observed response are marked `unavailable`, including silent Google successes.
 Restored captures with no response cannot take new events; pending records become `unavailable` and historical `unsupported` labels remain readable.
-Retained-window byte totals are `null` when any included request has unknown legacy size data.
+Retained-window byte totals are `null` when any included request has unknown size data.
+Records with `toolMetadataVersion: 1` keep exact names and count recognized transcript definitions in `toolDefinitionBytes`. Older records still show their original counts, but their names may have changed during capture. Tool visibility, tool-definition byte differences and totals that rely on these records are `null`.
 Extension visibility includes only public tool and slash-command surfaces, so passive event-only extensions cannot be enumerated.
 Inactive tools include an honest generic explanation because Pi does not expose the configuration, filter, or deferred-loading reason.
 Per-tool definition sizes are lower bounds over the provider-visible name, description, and parameters because `ExtensionAPI.getAllTools()` does not expose `constrainedSampling`.
@@ -184,7 +185,7 @@ In existing scripts, replace `screen.includes("Pi Notes")` with `screen.text.inc
 - `send` types `text` first, then presses `keys` in order. It does not add Enter. `resize` requires both `cols` (1–240) and `rows` (1–100).
 - `screen` follows fullscreen extensions such as `/btw` until they return control to Pi. `tuiMode` reports the current renderer, not necessarily the startup mode.
 - `reply` supplies text to the oldest pending request to Pi's `faux` provider. It cannot answer an extension that creates its own provider. Press `Esc` to cancel a main chat request.
-- `start` sets the initial reference screen. `baseline` replaces it and returns a screen. `diff` compares the current visible text to this fixed reference without moving it. Use `styles` for style-only changes.
+- `start` sets the initial reference screen. If its wait times out, the first captured frame remains the reference. `baseline` replaces the reference only when its wait succeeds. `diff` compares the current visible text to this fixed reference without moving it. Use `styles` for style-only changes.
 - `inspect` reads the live child extension registry and up to 20 lifecycle events and 20 runner errors. Startup fails if an extension cannot load. Only errors reported through the extension runner appear in `errors`; check the screen and events for model errors.
 - Use `waitFor` on screen actions, `inspect`, `diff` and `styles`. A string matches the snapshot including the header. An object requires **all** supplied conditions at once: `contains` and `absent` search the visible text, `cursor` is a position or `"hidden"`, and `status`, `tuiMode`, and `pendingReplies` must match exactly. `stableMs` (1–2,999) also requires an unchanged frame, including styles. The three-second timeout returns the last screen in the error and leaves the session open.
 - Check `truncated` before relying on a large result. Reduce the dimensions or the number of extensions if necessary.

@@ -33,6 +33,7 @@ export function inspectTools(
       ? new Set(nested.map(({ name }) => name))
       : undefined;
 
+  const evidence = latest?.toolMetadataVersion === 1 ? latest : undefined;
   const names = toolName === undefined ? [...registered.keys()].sort() : [toolName];
   const items = names.slice(0, MAX_ITEMS).map((name) => ({
     name: displayName(name),
@@ -40,9 +41,13 @@ export function inspectTools(
     exposure: registered.get(name) ?? null,
     active: active.has(name),
     callable: callable?.has(name) ?? null,
-    lastDeclared: latest?.topLevelToolNames.includes(name) ? true : latest?.topLevelToolNamesComplete ? false : null,
+    lastDeclared: evidence?.topLevelToolNames.includes(name)
+      ? true
+      : evidence?.topLevelToolNamesComplete
+        ? false
+        : null,
     // The transcript extraction has no completeness guarantee, even for a complete top-level list.
-    lastInTranscript: latest?.transcriptToolNames.includes(name) ? true : null,
+    lastInTranscript: evidence?.transcriptToolNames.includes(name) ? true : null,
   }));
   return { items, omittedCount: names.length - items.length };
 }

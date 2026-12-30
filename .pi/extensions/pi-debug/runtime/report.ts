@@ -157,7 +157,7 @@ export function createDiagnosticResponse(options: DiagnosticReportOptions) {
         configuredCount: runtime.tools.configuredCount,
         activeCount: runtime.tools.activeCount,
         inactiveCount: runtime.tools.inactiveCount,
-        providerVisibleCount: provider.latest ? providerVisibleNames(provider.latest).length : null,
+        providerVisibleCount: providerVisibleNames(provider.latest)?.length ?? null,
       },
       capture: {
         enabled: options.capture.enabled,
@@ -353,7 +353,7 @@ function createProviderReport(
           : null,
       statusCounts: countStatuses(observed),
       requestBytes: sumComplete(capture.records.map(({ requestBytes }) => requestBytes)),
-      toolDefinitionBytes: sumComplete(capture.records.map(({ toolDefinitionBytes }) => toolDefinitionBytes)),
+      toolDefinitionBytes: sumComplete(capture.records.map(comparableToolBytes)),
     },
   };
 }
@@ -408,8 +408,7 @@ function createFindings(
   const visible = new Set(providerVisibleNames(latest));
   const missing = runtime.tools.active.filter((name) => !visible.has(name));
   const extra = [...visible].filter((name) => !runtime.tools.active.includes(name));
-  const partialTranscript = latest.transcriptToolNames.length > 0 && !latest.transcriptToolNamesComplete;
-  if (latest.topLevelToolNamesComplete && !partialTranscript && missing.length > 0) {
+  if (latest.topLevelToolNamesComplete && latest.transcriptToolNamesComplete !== false && missing.length > 0) {
     findings.push({
       severity: "warning",
       code: "active-tools-not-provider-visible",
@@ -470,6 +469,7 @@ function createPrivacyAudit(
     "model",
     "planModeMarkerPresent",
     "requestBytes",
+    "toolMetadataVersion",
     "toolDefinitionBytes",
     "topLevelToolNames",
     "topLevelToolNamesComplete",
@@ -602,7 +602,7 @@ function compareProviderRequests(from: ProviderRequestDiagnostic, to: ProviderRe
     modelChanged: from.model !== to.model,
     planModeMarkerChanged: from.planModeMarkerPresent !== to.planModeMarkerPresent,
     requestBytesDelta: nullableDelta(from.requestBytes, to.requestBytes),
-    toolDefinitionBytesDelta: nullableDelta(from.toolDefinitionBytes, to.toolDefinitionBytes),
+    toolDefinitionBytesDelta: nullableDelta(comparableToolBytes(from), comparableToolBytes(to)),
     responseStatusChanged: from.response?.status !== to.response?.status,
     responseHeaderLatencyMsDelta: nullableDelta(
       from.response?.responseHeaderLatencyMs ?? null,
@@ -665,7 +665,12 @@ function countFindings(findings: readonly DiagnosticFinding[]) {
   };
 }
 
-function providerVisibleNames(record: ProviderRequestDiagnostic): string[] {
+function comparableToolBytes(record: ProviderRequestDiagnostic) {
+  return record.toolMetadataVersion === 1 ? record.toolDefinitionBytes : null;
+}
+
+function providerVisibleNames(record: ProviderRequestDiagnostic | null) {
+  if (record?.toolMetadataVersion !== 1) return null;
   return [...new Set([...record.topLevelToolNames, ...record.transcriptToolNames])].sort();
 }
 

@@ -225,6 +225,19 @@ test("uses an empty home, project and environment and drops them when the branch
   await assert.rejects(call({ action: "inspect" }), /start first/);
 });
 
+test("keeps the initial diff baseline after start and explicit baseline timeouts", async () => {
+  const { call, run } = debug;
+  await assert.rejects(call({ action: "start", waitFor: "never-shown" }), /Timed out.*\nPi 80x24/);
+  await call({ action: "resize", cols: 64, rows: 18 });
+  const diff = async () => (await run({ action: "diff" })).data;
+  const expected = { kind: "diff", dimensions: { before: { cols: 80, rows: 24 }, after: { cols: 64, rows: 18 } } };
+  assert.partialDeepStrictEqual(await diff(), expected);
+  await assert.rejects(call({ action: "baseline", waitFor: "never-shown" }), /Timed out.*\nPi 64x18/);
+  assert.partialDeepStrictEqual(await diff(), expected);
+  await call({ action: "baseline" });
+  assert.partialDeepStrictEqual(await diff(), { kind: "diff", dimensions: null });
+}, 15_000);
+
 test("returns the last screen on timeout and keeps the session usable", async () => {
   await debug.call({ action: "start" });
   await assert.rejects(debug.call({ action: "screen", waitFor: "never shown" }), /Timed out.*\nPi 80x24/);

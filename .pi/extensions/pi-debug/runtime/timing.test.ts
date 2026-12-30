@@ -195,6 +195,38 @@ test("pairs overlapping calls by ID but ranks only Pi's execute durations, inclu
   assert.doesNotMatch(JSON.stringify(read()), /private-|toolCallId|args|result/u);
 });
 
+test("does not pair overlapping duplicate IDs until every conflicting call ends", () => {
+  const { emit, read } = harness();
+  const tool = { toolCallId: "private-duplicate", toolName: "read" };
+  const start = (at: number) => emit(at, "tool_execution_start", tool);
+  const end = (at: number) => emit(at, "tool_execution_end", { ...tool, durationMs: 1 });
+  start(1);
+  start(2);
+  start(3);
+  end(4);
+  end(5);
+  start(6);
+  end(7);
+  end(8);
+  start(9);
+  end(10);
+  const { events, performance } = read();
+  assert.deepEqual(
+    events.recent.flatMap((event) =>
+      event.type === "tool_execution_end" ? [[event.startSequence, event.durationMs]] : [],
+    ),
+    [
+      [null, null],
+      [null, null],
+      [null, null],
+      [null, null],
+      [9, 1],
+    ],
+  );
+  assert.equal(performance.measuredToolCount, 1);
+  assert.doesNotMatch(JSON.stringify(events), /private-duplicate/);
+});
+
 test("omits durations for ambiguous, malformed and oversized call metadata", () => {
   const { emit, read } = harness();
   const tool = { toolCallId: "private-duplicate", toolName: "read" };

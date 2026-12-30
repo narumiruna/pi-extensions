@@ -16,6 +16,8 @@ export interface ProviderRequestDiagnostic {
   model: string | null;
   planModeMarkerPresent: boolean;
   requestBytes: number | null;
+  // Unmarked records can contain renamed tools and omit transcript definitions from byte counts.
+  toolMetadataVersion?: 1;
   toolDefinitionBytes: number | null;
   topLevelToolNames: string[];
   topLevelToolNamesComplete?: boolean;
@@ -69,6 +71,7 @@ export function extractProviderRequestDiagnostic(
       containsMarker(context?.systemPrompt) ||
       containsMarker(root?.system),
     requestBytes: jsonByteLength(payload),
+    toolMetadataVersion: 1,
     toolDefinitionBytes: providerToolDefinitionByteLength([
       root?.tools,
       config?.tools,
@@ -78,7 +81,7 @@ export function extractProviderRequestDiagnostic(
       ...definitions,
     ]),
     topLevelToolNames: top.names(),
-    topLevelToolNamesComplete: top.complete(),
+    topLevelToolNamesComplete: top.complete() ?? false,
     transcriptToolNames: transcript.names(),
     transcriptToolNamesComplete: transcript.complete(),
     responseTelemetry: "pending",
@@ -106,9 +109,9 @@ export function restoreProviderRequestDiagnostic(value: unknown): ProviderReques
   const record = asRecord(value);
   if (!isProviderRequestBase(record)) return undefined;
   const rawNames = record.topLevelToolNames as string[];
-  const topLevelToolNames = normalizeNames(rawNames);
+  const topLevelToolNames = normalizeNames(rawNames.filter(isExactName));
   const rawTranscript = record.transcriptToolNames as string[];
-  const transcriptToolNames = normalizeNames(rawTranscript);
+  const transcriptToolNames = normalizeNames(rawTranscript.filter(isExactName));
   if (record.version === 1 || record.version === 2) {
     const response = record.version === 2 && isProviderResponseDiagnostic(record.response) ? record.response : null;
     return {
@@ -138,6 +141,7 @@ export function restoreProviderRequestDiagnostic(value: unknown): ProviderReques
   ) {
     return undefined;
   }
+  const current = record.toolMetadataVersion === 1;
   return {
     version: 3,
     requestIndex: record.requestIndex as number,
@@ -147,17 +151,16 @@ export function restoreProviderRequestDiagnostic(value: unknown): ProviderReques
     model: typeof record.model === "string" ? sanitizeDiagnosticText(record.model, 256) : null,
     planModeMarkerPresent: record.planModeMarkerPresent as boolean,
     requestBytes: record.requestBytes,
+    toolMetadataVersion: current ? 1 : undefined,
     toolDefinitionBytes: record.toolDefinitionBytes,
     topLevelToolNames,
     topLevelToolNamesComplete:
-      record.topLevelToolNamesComplete === true &&
-      rawNames.length === topLevelToolNames.length &&
-      rawNames.every((name, index) => name === topLevelToolNames[index]),
+      current && record.topLevelToolNamesComplete === true && unchanged(rawNames, topLevelToolNames),
     transcriptToolNames,
     transcriptToolNamesComplete:
-      record.transcriptToolNamesComplete === true &&
-      rawTranscript.length === transcriptToolNames.length &&
-      rawTranscript.every((name, index) => name === transcriptToolNames[index]),
+      !rawTranscript.length && record.transcriptToolNamesComplete === undefined
+        ? undefined
+        : current && record.transcriptToolNamesComplete === true && unchanged(rawTranscript, transcriptToolNames),
     responseTelemetry: record.responseTelemetry === "pending" ? "unavailable" : record.responseTelemetry,
     response: record.response as ProviderResponseDiagnostic | null,
   };
@@ -224,15 +227,15 @@ function toolList() {
         continue;
       }
       const raw = format === "bedrock" ? asRecord(record?.toolSpec)?.name : toolName(record);
-      const name = normalizeName(raw);
-      if (!name || name !== raw || record?.tools !== undefined) complete = false;
-      if (name) names.push(name);
+      if (record?.tools !== undefined) complete = false;
+      if (isExactName(raw)) names.push(raw);
+      else complete = false;
     }
   }
   return {
     collect,
     names: () => normalizeNames(names),
-    complete: () => observed && complete && names.length <= MAX_TOOL_NAMES,
+    complete: () => (observed ? complete && names.length <= MAX_TOOL_NAMES : undefined),
   };
 }
 
@@ -285,15 +288,21 @@ function containsMarker(value: unknown): boolean {
   return containsMarker(record.text) || containsMarker(record.content);
 }
 
-function normalizeName(value: unknown) {
-  return typeof value === "string" ? sanitizeDiagnosticText(value, MAX_TOOL_NAME_LENGTH) : undefined;
+function isExactName(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length > 0 &&
+    value.length <= MAX_TOOL_NAME_LENGTH &&
+    sanitizeDiagnosticText(value, MAX_TOOL_NAME_LENGTH) === value
+  );
+}
+
+function unchanged(raw: readonly string[], names: readonly string[]) {
+  return raw.length === names.length && raw.every((name, index) => name === names[index]);
 }
 
 function normalizeNames(names: readonly string[]): string[] {
-  return [...new Set(names.map((name) => sanitizeDiagnosticText(name, MAX_TOOL_NAME_LENGTH)))]
-    .filter(Boolean)
-    .sort((left, right) => left.localeCompare(right))
-    .slice(0, MAX_TOOL_NAMES);
+  return [...new Set(names)].sort((left, right) => left.localeCompare(right)).slice(0, MAX_TOOL_NAMES);
 }
 
 function jsonByteLength(value: unknown): number | null {

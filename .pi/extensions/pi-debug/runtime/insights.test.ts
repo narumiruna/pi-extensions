@@ -88,6 +88,34 @@ test("reports observed names but never infers absence from missing, unrecognized
   assert.equal(inspectTools(pi, commandContext, complete, "missing").items[0].lastDeclared, false);
 });
 
+test("requires exact tool names in live and restored declaration evidence", () => {
+  const pi = api([tool("read"), tool("seen")]);
+  const tools = [{ name: "read\n" }, { name: "\u001b[32mread" }, { name: "seen" }];
+  const live = capture({ tools, input: [{ type: "additional_tools", tools }] });
+  const changed = restoreProviderRequestDiagnostic({
+    ...live,
+    topLevelToolNames: ["read\n", "seen"],
+    transcriptToolNames: ["read\u202e", "seen"],
+    topLevelToolNamesComplete: true,
+    transcriptToolNamesComplete: true,
+  });
+  for (const record of [live, restoreProviderRequestDiagnostic(live), changed]) {
+    assert.ok(record);
+    assert.deepEqual(record.topLevelToolNames, ["seen"]);
+    assert.deepEqual(record.transcriptToolNames, ["seen"]);
+    assert.equal(record.topLevelToolNamesComplete, false);
+    assert.equal(record.transcriptToolNamesComplete, false);
+    const { items } = inspectTools(pi, commandContext, record);
+    assert.deepEqual(
+      items.map(({ lastDeclared, lastInTranscript }) => [lastDeclared, lastInTranscript]),
+      [
+        [null, null],
+        [true, true],
+      ],
+    );
+  }
+});
+
 test("bounds default rows but searches the whole catalog and reports unregistered names on demand", () => {
   const pi = api(Array.from({ length: 40 }, (_, i) => tool(`a${i}`)).concat(tool("z")));
   const latest = capture({ input: [{ type: "additional_tools", tools: [{ name: "gone" }] }] });

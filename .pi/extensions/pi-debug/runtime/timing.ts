@@ -21,6 +21,12 @@ type Observation =
 
 type TimingEvent = Observation & { sequence: number; capturedAt: number };
 
+interface PendingTool {
+  start: Extract<TimingEvent, { type: "tool_execution_start" }>;
+  pending: number;
+  ambiguous: boolean;
+}
+
 interface RequestTiming {
   requestIndex: number;
   observedResponseCount: number;
@@ -109,7 +115,7 @@ export function createTiming(pi: ExtensionAPI, now: () => number, getCapture: ()
   let sequence = 0;
   let request: { requestIndex: number; capturedAt: number; awaitingResponse: boolean } | null = null;
   let awaitingText = false;
-  const tools = new Map<string, Extract<TimingEvent, { type: "tool_execution_start" }>>();
+  const tools = new Map<string, PendingTool>();
 
   function reset() {
     recent = [];
@@ -125,7 +131,7 @@ export function createTiming(pi: ExtensionAPI, now: () => number, getCapture: ()
     const oldest = at - policy.maxAgeMinutes * 60_000;
     recent = recent.filter(({ capturedAt }) => capturedAt >= oldest).slice(-limit);
     if (request && request.capturedAt < oldest) request = null;
-    for (const [id, start] of tools) {
+    for (const [id, { start }] of tools) {
       if (!recent.includes(start)) tools.delete(id);
     }
     return limit;
@@ -209,19 +215,20 @@ export function createTiming(pi: ExtensionAPI, now: () => number, getCapture: ()
       typeof toolName === "string" &&
       /^[\w.-]{1,128}$/u.test(toolName) &&
       pi.getAllTools().some(({ name }) => name === toolName);
+    const previous = tools.get(toolCallId);
     const start = record({ type: "tool_execution_start", toolName: known ? toolName : null });
     if (typeof toolCallId !== "string" || !toolCallId || toolCallId.length > MAX_CALL_ID_LENGTH) return;
-    // Two live calls with the same ID are ambiguous.
-    if (tools.has(toolCallId)) tools.delete(toolCallId);
-    else tools.set(toolCallId, start);
+    // A reused ID stays ambiguous until all overlapping calls have ended.
+    tools.set(toolCallId, { start, pending: (previous?.pending ?? 0) + 1, ambiguous: previous !== undefined });
   });
   pi.on("tool_execution_end", ({ toolCallId, toolName, durationMs, isError }) => {
     if (!getCapture().enabled) return;
     const at = now();
     prune(at);
-    const pending = tools.get(toolCallId);
-    tools.delete(toolCallId);
-    const start = pending?.toolName && pending.toolName !== toolName ? undefined : pending;
+    const call = tools.get(toolCallId);
+    if (call && --call.pending === 0) tools.delete(toolCallId);
+    const start =
+      call && !call.ambiguous && (!call.start.toolName || call.start.toolName === toolName) ? call.start : undefined;
     // Preflight, queuing and result hooks are not execution. Never substitute wall time for a missing duration.
     record(
       {

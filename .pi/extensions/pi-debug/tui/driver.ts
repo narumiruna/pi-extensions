@@ -202,7 +202,12 @@ async function start({ extensions = [], tuiMode = "fullscreen", cols = 80, rows 
           return { kind: "log", events: inspector.events };
       }
       if (["start", "send", "resize", "reply"].includes(command.action)) await delay(60);
-      const frame = await waitForScreen(() => terminal.capture(mock.pending), command.waitFor);
+      const frame = await waitForScreen(() => {
+        const captured = terminal.capture(mock.pending);
+        // A start timeout leaves the terminal open. Keep its first frame as the fallback.
+        if (command.action === "start") baseline ??= captured.screen;
+        return captured;
+      }, command.waitFor);
       if ("kind" in frame) return frame;
       const { screen, lines } = frame;
       switch (command.action) {
