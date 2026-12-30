@@ -111,6 +111,7 @@ export function createHarness(options: { extraToolCount?: number; modelApi?: str
   const sessionManager = {
     getSessionId: () => "session-1",
     getBranch: () => entries,
+    getLeafEntry: () => entries.at(-1),
   } as unknown as ExtensionContext["sessionManager"];
   const context = {
     mode: "tui",

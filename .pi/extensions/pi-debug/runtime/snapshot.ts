@@ -18,6 +18,7 @@ const RUNTIME_SNAPSHOT_REASONS = [
   "tools_changed",
   "assistant_message",
   "diagnostic_tool",
+  "checkpoint",
 ] as const;
 
 export type RuntimeSnapshotReason = (typeof RUNTIME_SNAPSHOT_REASONS)[number];
@@ -117,7 +118,7 @@ export interface RuntimeDiagnosticReport {
     surfaces: ExtensionSurface[];
   };
   issues: string[];
-  recentRuntimeRecords: RuntimeSnapshot[];
+  recentRuntimeRecords: RuntimeRecord[];
 }
 
 interface ResponseIdentity {
@@ -159,26 +160,17 @@ export function createRuntimeReport(
   pi: ExtensionAPI,
   ctx: ExtensionContext,
   capturedAt: number,
+  toolName?: string,
 ): RuntimeDiagnosticReport {
   const entries = ctx.sessionManager.getBranch();
   const tools = collectToolState(pi);
-  const toolCatalog = collectToolCatalog(pi);
+  const toolCatalog = collectToolCatalog(pi, toolName);
   const extensions = collectExtensionSurfaces(pi);
   const issues: string[] = [];
   if (!ctx.model) issues.push("No active model is available in the extension context.");
   if (tools.unknownActive.length > 0) {
     issues.push(`Active tools missing from the configured catalog: ${tools.unknownActive.join(", ")}.`);
   }
-  for (const duplicate of duplicateNames(toolCatalog.map(({ name }) => name))) {
-    issues.push(`The configured tool catalog exposes the duplicate name ${duplicate}.`);
-  }
-  for (const duplicate of duplicateSurfaceNames(extensions.surfaces, "tools")) {
-    issues.push(`Multiple visible extension surfaces expose the tool ${duplicate}.`);
-  }
-  for (const duplicate of duplicateSurfaceNames(extensions.surfaces, "commands")) {
-    issues.push(`Multiple visible extension surfaces expose the command ${duplicate}.`);
-  }
-
   return {
     capturedAt,
     sessionId: sanitizeDiagnosticText(ctx.sessionManager.getSessionId(), 128),
@@ -203,14 +195,15 @@ export function createRuntimeReport(
 }
 
 export function compareRuntimeSnapshots(from: RuntimeSnapshot, to: RuntimeSnapshot) {
+  const complete = from.tools.omittedCount === 0 && to.tools.omittedCount === 0;
   return {
     fromCapturedAt: from.capturedAt,
     toCapturedAt: to.capturedAt,
     providerChanged: from.provider !== to.provider,
     modelChanged: from.model !== to.model,
     thinkingLevelChanged: from.thinkingLevel !== to.thinkingLevel,
-    activeTools: diffNames(from.tools.active, to.tools.active),
-    inactiveTools: diffNames(from.tools.inactive, to.tools.inactive),
+    activeTools: diffNames(from.tools.active, to.tools.active, complete),
+    inactiveTools: diffNames(from.tools.inactive, to.tools.inactive, complete),
   };
 }
 
@@ -239,9 +232,11 @@ function collectToolState(pi: ExtensionAPI): ToolState {
   };
 }
 
-function collectToolCatalog(pi: ExtensionAPI): ToolCatalogEntry[] {
+function collectToolCatalog(pi: ExtensionAPI, toolName?: string): ToolCatalogEntry[] {
   const active = new Set(pi.getActiveTools());
-  return [...pi.getAllTools()]
+  return pi
+    .getAllTools()
+    .filter(({ name }) => !toolName || name === toolName)
     .sort((left, right) => left.name.localeCompare(right.name))
     .slice(0, MAX_TOOL_NAMES)
     .map((tool) => {
@@ -315,14 +310,18 @@ function createCacheSample(
   };
 }
 
-function collectRuntimeRecords(entries: readonly SessionEntry[]): RuntimeSnapshot[] {
+export type RuntimeRecord = RuntimeSnapshot & { id: string };
+
+function collectRuntimeRecords(entries: readonly SessionEntry[]): RuntimeRecord[] {
   return entries
     .filter(
       (entry): entry is Extract<SessionEntry, { type: "custom" }> =>
         entry.type === "custom" && entry.customType === RUNTIME_ENTRY_TYPE,
     )
-    .map(({ data }) => normalizeRuntimeSnapshot(data))
-    .filter((snapshot): snapshot is RuntimeSnapshot => snapshot !== undefined)
+    .flatMap(({ data, id }) => {
+      const snapshot = normalizeRuntimeSnapshot(data);
+      return snapshot ? [{ ...snapshot, id: sanitizeDiagnosticText(id, 128) }] : [];
+    })
     .slice(-MAX_RUNTIME_RECORDS);
 }
 
@@ -337,7 +336,7 @@ function collectExtensionSurfaces(pi: ExtensionAPI): RuntimeDiagnosticReport["ex
     const key = `${sanitizedSource.path}\u0000${sanitizedSource.source}`;
     const surface = surfaces.get(key) ?? {
       ...sanitizedSource,
-      version: sourceInfo.origin === "package" ? resolveOwningPackageVersion(sourceInfo.path) : null,
+      version: sourceInfo.origin === "package" ? (resolveOwningPackage(sourceInfo.path)?.version ?? null) : null,
       tools: [],
       commands: [],
     };
@@ -385,23 +384,27 @@ function resolvePiCodingAgentVersion(): string | null {
   if (cachedPiVersion !== undefined) return cachedPiVersion;
   try {
     const entryPath = createRequire(import.meta.url).resolve("@earendil-works/pi-coding-agent");
-    cachedPiVersion = findPackageVersion(entryPath, "@earendil-works/pi-coding-agent");
+    cachedPiVersion = findPackage(entryPath, "@earendil-works/pi-coding-agent")?.version ?? null;
   } catch {
     cachedPiVersion = null;
   }
   return cachedPiVersion;
 }
 
-const packageVersionCache = new Map<string, string | null>();
-
-function resolveOwningPackageVersion(sourcePath: string): string | null {
-  if (packageVersionCache.has(sourcePath)) return packageVersionCache.get(sourcePath) ?? null;
-  const version = findPackageVersion(sourcePath);
-  packageVersionCache.set(sourcePath, version);
-  return version;
+interface PackageInfo {
+  name: string | null;
+  version: string;
+  root: string;
 }
 
-function findPackageVersion(startPath: string, expectedName?: string): string | null {
+const packageCache = new Map<string, PackageInfo | null>();
+
+export function resolveOwningPackage(sourcePath: string): PackageInfo | null {
+  if (!packageCache.has(sourcePath)) packageCache.set(sourcePath, findPackage(sourcePath));
+  return packageCache.get(sourcePath) ?? null;
+}
+
+function findPackage(startPath: string, expectedName?: string): PackageInfo | null {
   let directory = dirname(startPath);
   const root = parse(directory).root;
   for (let depth = 0; depth < 8 && directory !== root; depth += 1) {
@@ -411,7 +414,11 @@ function findPackageVersion(startPath: string, expectedName?: string): string | 
         version?: unknown;
       };
       if (typeof manifest.version === "string" && (!expectedName || manifest.name === expectedName)) {
-        return sanitizeDiagnosticText(manifest.version, 64);
+        return {
+          name: typeof manifest.name === "string" ? sanitizeDiagnosticText(manifest.name, 128) : null,
+          version: sanitizeDiagnosticText(manifest.version, 64),
+          root: directory,
+        };
       }
     } catch {
       // Continue toward the filesystem root until an owning manifest is found.
@@ -421,20 +428,8 @@ function findPackageVersion(startPath: string, expectedName?: string): string | 
   return null;
 }
 
-function duplicateSurfaceNames(surfaces: readonly ExtensionSurface[], kind: "tools" | "commands"): string[] {
-  return duplicateNames(surfaces.flatMap((surface) => surface[kind]));
-}
-
-function duplicateNames(names: readonly string[]): string[] {
-  const counts = new Map<string, number>();
-  for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
-  return [...counts.entries()]
-    .filter(([, count]) => count > 1)
-    .map(([name]) => name)
-    .sort();
-}
-
-function diffNames(from: readonly string[], to: readonly string[]) {
+export function diffNames(from: readonly string[], to: readonly string[], complete: boolean) {
+  if (!complete) return { added: null, removed: null };
   const previous = new Set(from);
   const current = new Set(to);
   return {

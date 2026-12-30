@@ -1,5 +1,8 @@
 import { DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES, truncateHead } from "@earendil-works/pi-coding-agent";
 import { type Static, Type } from "typebox";
+import { inspectionSchema } from "./inspect.js";
+import { diffSchema, stylesSchema } from "./observe.js";
+import { replaySchema } from "./replay.js";
 
 const screenSchema = Type.Object({
   kind: Type.Literal("screen"),
@@ -18,6 +21,10 @@ const screenSchema = Type.Object({
 
 export const outputSchema = Type.Union([
   screenSchema,
+  inspectionSchema,
+  diffSchema,
+  stylesSchema,
+  replaySchema,
   Type.Object({ kind: Type.Literal("log"), events: Type.Array(Type.String(), { maxItems: 20 }) }),
   Type.Object({ kind: Type.Literal("stopped") }),
   Type.Object({ kind: Type.Literal("exited") }),
@@ -52,6 +59,11 @@ export function toolResult(reply: Reply) {
   switch (reply.kind) {
     case "screen":
       return screenResult(reply);
+    case "inspect":
+    case "diff":
+    case "styles":
+    case "replay":
+      return success(JSON.stringify(reply), reply);
     case "log":
       return success(reply.events.join("\n") || "No debug events yet.", reply);
     case "stopped":

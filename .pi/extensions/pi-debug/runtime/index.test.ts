@@ -51,7 +51,8 @@ test("captures only sanitized provider metadata, byte counts, status, and header
     },
   );
   assert.equal(request.planModeMarkerPresent, true);
-  assert.deepEqual(request.topLevelToolNames, ["bash", "read"]);
+  assert.deepEqual(request.topLevelToolNames, ["bash"]);
+  assert.equal(request.topLevelToolNamesComplete, false);
   assert.deepEqual(request.transcriptToolNames, ["edit"]);
   assert.ok((request.requestBytes ?? 0) > (request.toolDefinitionBytes ?? 0));
   assert.equal(JSON.stringify(request).includes("private message"), false);
