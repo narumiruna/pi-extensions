@@ -63,9 +63,13 @@ An active workflow restores its own interaction mode after reload, resume, branc
 Restoring, leaving, saving, or handing off a workflow does not update the remembered choice.
 
 RPC uses the same active `/plan` menu while idle; it does not receive the TUI shortcut.
-RPC questionnaire cancellation keeps its existing behavior and does not switch interaction mode.
 Other running work and unrelated dialogs do not accept the toggle.
 Print and JSON modes do not add interactive UI or an interaction-switch route.
+
+Closing a questionnaire with Esc, Ctrl+C, or an RPC cancellation discards unsubmitted answers without switching modes.
+Only a normal close returns `reason: "cancelled"`. An interrupted question or a question from a previous session or workflow expires (`stale`).
+If no interactive UI is available, the agent receives `ui_unavailable`. If the UI fails to initialize or run the questionnaire, the agent receives a tool error (`questionnaire_failed`), not a cancellation.
+A blank custom answer or an invalid submission returns `invalid_response`. Neither error records a decision or sends the underlying exception to the model.
 
 ## Busy transitions and recovery
 

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { stripVTControlCharacters } from "node:util";
+import * as kit from "@narumitw/pi-tui-kit";
 import { createTuiHarness } from "@narumitw/pi-tui-kit/testing";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 import planMode, { normalizePlanModeQuestionParams } from "../src/plan-mode.js";
 import {
   answerPlanModeQuestions,
@@ -49,6 +50,14 @@ const numberedRows = [
   "4. Other (free-form)",
 ];
 
+const active = { isCurrent: () => true, isEnabled: () => true };
+
+async function askForAnswers(...args: Parameters<typeof askPlanModeQuestions>) {
+  const outcome = await askPlanModeQuestions(...args);
+  assert.equal(outcome.kind, "submitted");
+  return outcome.answers;
+}
+
 function paste(tui: ReturnType<typeof createTuiHarness>, text: string) {
   tui.send(`\u001b[200~${text}\u001b[201~`);
 }
@@ -86,7 +95,7 @@ test("the Kit runner preserves domain fields, notes, raw answers, and duplicate 
     return tui.custom(factory, options);
   };
   const context = createMockContext({ mode: "tui", hasUI: true, custom });
-  const running = askPlanModeQuestions(duplicateIds, context.ctx);
+  const running = askForAnswers(duplicateIds, context.ctx);
   await tui.waitForOpen();
   tui.setFocused(true);
 
@@ -133,7 +142,8 @@ test("the Kit RPC runner preserves limits, ordering, and answer metadata", async
     editor: async () => editorAnswers.shift(),
     custom: async () => assert.fail("RPC must not open custom TUI"),
   });
-  assert.deepEqual(await askPlanModeQuestions(questions, context.ctx), [
+  const result = await answerPlanModeQuestions(questions, context.ctx, active);
+  const answers = [
     {
       id: "scope",
       header: "Scope",
@@ -149,14 +159,17 @@ test("the Kit RPC runner preserves limits, ordering, and answer metadata", async
       answer: "rpc custom",
       wasCustom: true,
     },
-  ]);
+  ];
+  assert.deepEqual(JSON.parse(result.content[0].text), { cancelled: false, answers });
+  assert.deepEqual(result.details, { cancelled: false, questions, answers });
+  assert.ok(!("isError" in result));
   assert.ok(context.notifications.some(({ message }) => message.includes("4,000")));
 });
 
 test("TUI shows one number per choice and returns the original numbered label", async () => {
   const tui = createTuiHarness({ width: 80, rows: 30 });
   const context = createMockContext({ mode: "tui", hasUI: true, custom: tui.custom });
-  const running = askPlanModeQuestions([numberedQuestion], context.ctx);
+  const running = askForAnswers([numberedQuestion], context.ctx);
   await tui.waitForOpen();
   tui.setFocused(true);
   const rows = tui.render().map((line) => stripVTControlCharacters(line).replace(/^\s*(?:→\s*)?/u, ""));
@@ -200,7 +213,7 @@ test.each([".", ")"])("RPC shows one number for the %s marker and keeps the orig
       return choices[1];
     },
   });
-  assert.deepEqual(await askPlanModeQuestions([question], context.ctx), [
+  assert.deepEqual(await askForAnswers([question], context.ctx), [
     {
       id: question.id,
       header: question.header,
@@ -223,7 +236,7 @@ test.each([1, 2])("TUI review identifies option %i when labels match after prefi
   };
   const tui = createTuiHarness({ width: 80, rows: 30 });
   const context = createMockContext({ mode: "tui", hasUI: true, custom: tui.custom });
-  const running = askPlanModeQuestions([scope, questions[1]], context.ctx);
+  const running = askForAnswers([scope, questions[1]], context.ctx);
   await tui.waitForOpen();
   tui.setFocused(true);
   const choices = stripVTControlCharacters(tui.render().join("\n"));
@@ -238,7 +251,7 @@ test.each([1, 2])("TUI review identifies option %i when labels match after prefi
   assert.match(choices, /2\. Use defaults — Use user defaults\./u);
   assert.ok(summary.includes(`1. Scope (Option ${optionIndex}) — Use defaults`));
   assert.match(summary, /2\. Tests \(Option 1\) — Focused/u);
-  assert.partialDeepStrictEqual(answers?.[0], { answer: `${optionIndex}) Use defaults`, optionIndex });
+  assert.partialDeepStrictEqual(answers[0], { answer: `${optionIndex}) Use defaults`, optionIndex });
 });
 
 test("TUI keeps the full sequence when a label has no visible text after its marker", async () => {
@@ -249,7 +262,7 @@ test("TUI keeps the full sequence when a label has no visible text after its mar
   };
   const tui = createTuiHarness({ width: 80, rows: 30 });
   const context = createMockContext({ mode: "tui", hasUI: true, custom: tui.custom });
-  const running = askPlanModeQuestions([question], context.ctx);
+  const running = askForAnswers([question], context.ctx);
   await tui.waitForOpen();
   tui.setFocused(true);
   const choices = stripVTControlCharacters(tui.render().join("\n"));
@@ -259,7 +272,7 @@ test("TUI keeps the full sequence when a label has no visible text after its mar
   const answers = await running;
   assert.match(choices, /1\. 1\) Small/u);
   assert.match(choices, /2\. 2\) /u);
-  assert.partialDeepStrictEqual(answers?.[0], { answer: label, optionIndex: 2 });
+  assert.partialDeepStrictEqual(answers[0], { answer: label, optionIndex: 2 });
 });
 
 test.each([
@@ -302,7 +315,7 @@ test("RPC keeps visible remainders unchanged when removing option prefixes", asy
     },
   });
   const labels = remainders.map((remainder, index) => `${index + 1}) ${remainder}`);
-  const answers = await askPlanModeQuestions(
+  const answers = await askForAnswers(
     [{ ...numberedQuestion, options: labels.map((label) => ({ label })) }],
     context.ctx,
   );
@@ -310,7 +323,7 @@ test("RPC keeps visible remainders unchanged when removing option prefixes", asy
     ...remainders.map((remainder, index) => `${index + 1}. ${remainder}`),
     "3. Other (free-form)",
   ]);
-  assert.equal(answers?.[0]?.answer, labels[0]);
+  assert.equal(answers[0]?.answer, labels[0]);
 });
 
 test("the adapter sanitizes mixed display text without mutating raw domain answers", async () => {
@@ -339,44 +352,154 @@ test("the adapter sanitizes mixed display text without mutating raw domain answe
       return choices[0];
     },
   });
-  const answers = await askPlanModeQuestions(unsafeQuestions, context.ctx);
+  const answers = await askForAnswers(unsafeQuestions, context.ctx);
   assert.equal(offeredTitle, "Visible: Question 1");
   assert.equal(offeredChoices[0], "1. Unsafe — First choice.");
-  assert.equal(answers?.[0]?.answer, rawLabel);
-  assert.equal(answers?.[0]?.header, rawHeader);
-  assert.equal(answers?.[0]?.question, control);
+  assert.equal(answers[0]?.answer, rawLabel);
+  assert.equal(answers[0]?.header, rawHeader);
+  assert.equal(answers[0]?.question, control);
 });
 
-test("the adapter maps closed, stale, unsupported, error, and blank RPC results to cancellation", async () => {
-  const closed = createMockContext({ mode: "rpc", hasUI: true, select: async () => undefined });
-  assert.equal(await askPlanModeQuestions([questions[0]], closed.ctx), undefined);
+function assertToolError(
+  result: Awaited<ReturnType<typeof answerPlanModeQuestions>>,
+  reason: "questionnaire_failed" | "invalid_response",
+) {
+  const message =
+    reason === "questionnaire_failed"
+      ? "The Plan-mode questionnaire failed. No user decision was recorded."
+      : "The Plan-mode questionnaire returned an empty or invalid answer.";
+  assert.deepEqual(JSON.parse(result.content[0].text), { reason, message });
+  assert.deepEqual(result.details, { reason, questions });
+  assert.ok("isError" in result && result.isError);
+  assert.ok(!("terminate" in result));
+}
 
-  let current = true;
-  const stale = createMockContext({
+test("RPC select failure is a tool error, not a closed questionnaire", async () => {
+  const failed = createMockContext({
     mode: "rpc",
     hasUI: true,
     select: async () => {
-      current = false;
-      return "1. Small — Only the bug.";
+      throw new Error("private RPC failure");
     },
   });
-  assert.equal(await askPlanModeQuestions([questions[0]], stale.ctx, () => current), undefined);
+  const closed = createMockContext({ mode: "rpc", hasUI: true, select: async () => undefined });
+  const failedResult = await answerPlanModeQuestions(questions, failed.ctx, active);
+  const closedResult = await answerPlanModeQuestions(questions, closed.ctx, active);
 
+  assert.deepEqual(failed.notifications, [{ level: "error", message: "Questionnaire failed: private RPC failure" }]);
+  assert.deepEqual(closed.notifications, []);
+  assertToolError(failedResult, "questionnaire_failed");
+  assert.deepEqual(JSON.parse(closedResult.content[0].text), {
+    cancelled: true,
+    reason: "cancelled",
+    message: "The Plan-mode questionnaire closed without answers.",
+  });
+  assert.deepEqual(closedResult.details, { cancelled: true, reason: "cancelled", questions });
+  assert.ok(!("isError" in closedResult));
+});
+
+test("unsupported, stale, and failed interactions retain distinct reasons", async () => {
   const unsupported = createMockContext({ mode: "print", hasUI: false });
-  assert.equal(await askPlanModeQuestions([questions[0]], unsupported.ctx), undefined);
-
+  const stale = createMockContext({ mode: "tui", custom: async () => undefined });
+  for (const [context, reason] of [
+    [unsupported, "ui_unavailable"],
+    [stale, "stale"],
+  ] as const) {
+    const result = await answerPlanModeQuestions(questions, context.ctx, active);
+    assert.deepEqual(result.details, { cancelled: true, reason, questions });
+    assert.equal(JSON.parse(result.content[0].text).reason, reason);
+    assert.ok(!("isError" in result));
+  }
   const invalid = createMockContext({ mode: "rpc", hasUI: true });
-  assert.equal(await askPlanModeQuestions([], invalid.ctx), undefined);
+  assert.equal((await askPlanModeQuestions([], invalid.ctx)).kind, "error");
   assert.match(invalid.notifications[0]?.message ?? "", /at least one question/u);
+});
 
+test("a blank RPC custom answer invalidates the whole submission", async () => {
+  const selections = ["1. Small — Only the bug.", "3. Other (free-form)"];
   const blank = createMockContext({
     mode: "rpc",
     hasUI: true,
-    select: async () => "3. Other (free-form)",
+    select: async () => selections.shift(),
     editor: async () => "   ",
   });
-  assert.equal(await askPlanModeQuestions([questions[0]], blank.ctx), undefined);
+  assertToolError(await answerPlanModeQuestions(questions, blank.ctx, active), "invalid_response");
 });
+
+const first = { questionId: "0", answer: "Small", wasCustom: false, optionIndex: 1 };
+const second = { questionId: "1", answer: "Private answer", wasCustom: true };
+
+test("submitted answers follow question order, not the runner's return order", async () => {
+  vi.spyOn(kit, "runQuestionnaire").mockResolvedValueOnce({ kind: "submitted", answers: [second, first] });
+  const context = createMockContext({ mode: "rpc" });
+  const answers = await askForAnswers(questions, context.ctx);
+  assert.deepEqual(
+    answers.map(({ id, answer }) => [id, answer]),
+    [
+      ["scope", "Small"],
+      ["tests", "Private answer"],
+    ],
+  );
+});
+
+test.each([
+  { name: "missing answer", answers: [first] },
+  { name: "duplicate index", answers: [first, first] },
+  { name: "unknown index", answers: [first, { ...second, questionId: "2" }] },
+  { name: "noncanonical index", answers: [first, { ...second, questionId: "01" }] },
+  { name: "invalid option", answers: [{ ...first, optionIndex: 3 }, second] },
+  { name: "custom answer with option", answers: [first, { ...second, optionIndex: 1 }] },
+])("rejects a submission with $name without leaking partial answers", async ({ answers }) => {
+  vi.spyOn(kit, "runQuestionnaire").mockResolvedValueOnce({ kind: "submitted", answers });
+  const context = createMockContext({ mode: "rpc" });
+  assertToolError(await answerPlanModeQuestions(questions, context.ctx, active), "invalid_response");
+});
+
+test("a failed Kit import returns a safe tool error before any UI opens", async () => {
+  vi.doMock("@narumitw/pi-tui-kit", () => {
+    throw new Error("private import failure");
+  });
+  try {
+    const context = createMockContext({ mode: "rpc" });
+    assertToolError(await answerPlanModeQuestions(questions, context.ctx, active), "questionnaire_failed");
+    assert.deepEqual(context.notifications, []);
+  } finally {
+    vi.doUnmock("@narumitw/pi-tui-kit");
+  }
+});
+
+test("an unexpected questionnaire rejection returns a safe tool error", async () => {
+  vi.spyOn(kit, "runQuestionnaire").mockRejectedValueOnce(new Error("private runner error"));
+  const context = createMockContext({ mode: "rpc" });
+  assertToolError(await answerPlanModeQuestions(questions, context.ctx, active), "questionnaire_failed");
+});
+
+test.each([
+  { current: false, enabled: false, discussion: true, reason: "stale" },
+  { current: true, enabled: false, discussion: true, reason: "plan_mode_inactive" },
+  { current: true, enabled: true, discussion: true, reason: "discussion_requested" },
+  { current: true, enabled: true, discussion: false, reason: "stale" },
+])(
+  "a late rejection after abort respects $reason (current=$current)",
+  async ({ current, enabled, discussion, reason }) => {
+    const controller = new AbortController();
+    const context = createMockContext({ mode: "rpc" });
+    vi.spyOn(kit, "runQuestionnaire").mockImplementationOnce(async () => {
+      controller.abort();
+      throw new Error("late rejection");
+    });
+    const result = await answerPlanModeQuestions(questions, context.ctx, {
+      isCurrent: () => !controller.signal.aborted || current,
+      isEnabled: () => !controller.signal.aborted || enabled,
+      discussionRequested: () => controller.signal.aborted && discussion,
+      signal: controller.signal,
+    });
+    assert.deepEqual(result.details, { cancelled: true, reason, questions });
+    assert.equal(JSON.parse(result.content[0].text).reason, reason);
+    assert.ok(!("isError" in result));
+    assert.equal("terminate" in result && result.terminate, reason === "discussion_requested");
+  },
+);
 
 test("answerPlanModeQuestions revalidates session and Plan mode after the runner", async () => {
   let current = true;
@@ -393,7 +516,7 @@ test("answerPlanModeQuestions revalidates session and Plan mode after the runner
     isEnabled: () => true,
   });
   assert.ok("reason" in staleResult.details);
-  assert.equal(staleResult.details.reason, "cancelled");
+  assert.equal(staleResult.details.reason, "stale");
   assert.match(staleResult.content[0]?.text ?? "", /session changed/u);
 
   let enabled = true;
@@ -423,9 +546,9 @@ test("owner abort closes the Kit interaction without publishing answers", async 
     custom: tui.custom,
     signal: controller.signal,
   });
-  const running = askPlanModeQuestions(questions, context.ctx);
+  const running = answerPlanModeQuestions(questions, context.ctx, active);
   await tui.waitForOpen();
   controller.abort(new DOMException("Session replaced", "AbortError"));
-  assert.equal(await running, undefined);
+  assert.deepEqual((await running).details, { cancelled: true, reason: "stale", questions });
   assert.equal(tui.isOpen, false);
 });

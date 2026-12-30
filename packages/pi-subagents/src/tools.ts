@@ -10,6 +10,7 @@ import {
   resolveToolName,
 } from "./attachment-metadata.js";
 import { MAX_BOOTSTRAP_BYTES } from "./broker-credentials.js";
+import { MAX_LABEL_LENGTH, previewText, resolveLabel } from "./display-snapshot.js";
 import { MAX_MCP_SERVER_NAME_LENGTH, MAX_MCP_SERVERS, resolveMcpServers } from "./mcp-selection.js";
 import {
   type BrokerInboundMessage,
@@ -35,6 +36,13 @@ const THINKING_LEVEL_SET = new Set<string>(SUBAGENT_THINKING_LEVELS);
 
 const SpawnParameters = Type.Object(
   {
+    label: Type.Optional(
+      Type.String({
+        description: "Short, action-oriented label for this job, displayed to the user. Example: 'Review retry logic'.",
+        minLength: 1,
+        maxLength: MAX_LABEL_LENGTH,
+      }),
+    ),
     task: Type.String({
       description: "Self-contained task, constraints, and expected result. Maximum 50 KiB.",
       maxLength: MAX_TASK_BYTES,
@@ -201,9 +209,17 @@ export function registerSubagentTools(
   pi: ExtensionAPI,
   dependencies: SubagentToolsDependencies = {},
 ): RegisteredSubagentTools {
-  const onMessage = (message: BrokerInboundMessage) => deliverMessage(pi, message);
+  const onMessage = (message: BrokerInboundMessage) => {
+    const request = message.kind === "response" ? broker.requestDisplay(message.requestId, "main") : undefined;
+    deliverMessage(pi, message, {
+      ...runtime.jobLabel(message.jobId),
+      message: previewText(message.message),
+      question: request?.question,
+    });
+  };
   const broker = dependencies.createBroker?.(onMessage) ?? new MessageBroker({ onMessage });
   const runtime = new SubagentRuntime(pi, broker, dependencies);
+  const now = dependencies.now ?? Date.now;
   const spawnLoads = new Set<Promise<typeof import("./spawn-implementation.js")>>();
   let spawnOwner: { controller: AbortController; ready: boolean } | undefined;
   let lifecycle = Promise.resolve();
@@ -221,6 +237,7 @@ export function registerSubagentTools(
       throwIfAborted(signal, "Subagent spawn was cancelled");
       assertNotNested();
       const task = validateTask(params.task, "subagent_spawn");
+      const label = resolveLabel(params.label);
       const tools = resolveTools(params.tools);
       const mcpServers = resolveMcpServers(params.mcpServers);
       const owner = spawnOwner;
@@ -294,29 +311,29 @@ export function registerSubagentTools(
       );
       assertCurrent();
       admission?.assertCurrent();
-      return toolResult(
-        runtime.start(
-          {
-            piExecutablePath,
-            ...(account ? { account, refreshAccount: admission?.refresh } : {}),
-            task,
-            tools,
-            mcpServers,
-            skills: attachments.skills,
-            extensions: attachments.extensions,
-            toolSources: attachments.toolSources,
-            provider,
-            model,
-            modelOverrides,
-            thinkingLevel,
-            defaultThinkingLevel,
-            cwd,
-            timeout: params.timeout,
-            projectTrusted,
-          },
-          launch.runChild,
-        ),
+      const job = runtime.start(
+        {
+          piExecutablePath,
+          label,
+          ...(account ? { account, refreshAccount: admission?.refresh } : {}),
+          task,
+          tools,
+          mcpServers,
+          skills: attachments.skills,
+          extensions: attachments.extensions,
+          toolSources: attachments.toolSources,
+          provider,
+          model,
+          modelOverrides,
+          thinkingLevel,
+          defaultThinkingLevel,
+          cwd,
+          timeout: params.timeout,
+          projectTrusted,
+        },
+        launch.runChild,
       );
+      return toolResult(job, runtime.jobDisplay(job.jobId));
     },
   });
 
@@ -332,7 +349,10 @@ export function registerSubagentTools(
       throwIfAborted(signal, "Subagent inspection was cancelled");
       onUpdate?.(subagentToolProgress("inspect"));
       const jobs = runtime.inspectJobs();
-      return toolResult({ jobs: jobs.jobs, omitted: { jobs: jobs.omitted } });
+      return toolResult(
+        { jobs: jobs.jobs, omitted: { jobs: jobs.omitted } },
+        jobs.jobs.length ? { jobs: runtime.inspectDisplay() } : undefined,
+      );
     },
   });
 
@@ -346,8 +366,10 @@ export function registerSubagentTools(
     parameters: CancelParameters,
     async execute(_toolCallId, params, signal, onUpdate) {
       throwIfAborted(signal, "Subagent cancellation was cancelled");
-      onUpdate?.(subagentToolProgress("cancel"));
-      return toolResult(await runtime.cancel(requiredIdentifier(params.jobId, "jobId")));
+      const jobId = requiredIdentifier(params.jobId, "jobId");
+      const display = runtime.jobDisplay(jobId);
+      onUpdate?.(subagentToolProgress("cancel", display));
+      return toolResult(await runtime.cancel(jobId), display);
     },
   });
 
@@ -362,8 +384,11 @@ export function registerSubagentTools(
     prepareArguments: prepareWaitArguments,
     async execute(_toolCallId, params, signal, onUpdate) {
       const timeoutMs = resolveTimeoutMs(params.timeout);
-      onUpdate?.(subagentToolProgress("wait"));
-      return toolResult(await runtime.wait(requiredIdentifier(params.jobId, "jobId"), timeoutMs, signal));
+      const jobId = requiredIdentifier(params.jobId, "jobId");
+      onUpdate?.(subagentToolProgress("wait", runtime.jobDisplay(jobId)));
+      const start = now();
+      const result = await runtime.wait(jobId, timeoutMs, signal);
+      return toolResult(result, { ...runtime.jobDisplay(jobId), waitedMs: Math.max(0, now() - start) });
     },
   });
 
@@ -378,14 +403,17 @@ export function registerSubagentTools(
     async execute(_toolCallId, params, signal, onUpdate) {
       throwIfAborted(signal, "Subagent send was cancelled");
       const selection = resolveMainSendArguments(params);
-      onUpdate?.(subagentToolProgress("send"));
+      const request = selection.kind === "response" ? broker.requestDisplay(selection.requestId, "child") : undefined;
+      const jobId = selection.kind === "request" ? selection.recipient : request?.jobId;
+      const display = { ...(jobId && runtime.jobLabel(jobId)), question: request?.question };
+      onUpdate?.(subagentToolProgress("send", display));
       if (selection.kind === "request") {
         if (selection.recipient === "main") {
           throw new Error('The main agent must use an active job ID as recipient, not "main".');
         }
-        return toolResult(await runtime.sendToJob(selection.recipient, selection.message, signal));
+        return toolResult(await runtime.sendToJob(selection.recipient, selection.message, signal), display);
       }
-      return toolResult(broker.replyFromMain(selection.requestId, selection.message));
+      return toolResult(broker.replyFromMain(selection.requestId, selection.message), display);
     },
   });
 
@@ -413,7 +441,11 @@ export function registerSubagentTools(
   return { runtime, startSession: () => queueLifecycle(true), shutdown: () => queueLifecycle(false) };
 }
 
-function deliverMessage(pi: ExtensionAPI, message: BrokerInboundMessage): void {
+function deliverMessage(
+  pi: ExtensionAPI,
+  message: BrokerInboundMessage,
+  display: { label?: string; labelIndex?: number; message: string; question?: string },
+): void {
   const isRequest = message.kind === "request";
   const safeMessage = sanitizeTerminalText(message.message);
   const content = requireBoundedModelText(
@@ -437,6 +469,7 @@ function deliverMessage(pi: ExtensionAPI, message: BrokerInboundMessage): void {
       display: true,
       details: {
         kind: message.kind,
+        display,
         requestId: message.requestId,
         jobId: message.jobId,
       },
@@ -576,12 +609,15 @@ function abortError(message: string): Error {
   return error;
 }
 
-function toolResult<T>(value: T): {
+function toolResult<T extends object>(
+  value: T,
+  display?: object,
+): {
   content: Array<{ type: "text"; text: string }>;
-  details: T;
+  details: T & { display?: object };
 } {
   return {
     content: [{ type: "text", text: modelVisibleJson(value, { indent: 2 }) }],
-    details: value,
+    details: display ? { ...value, display } : value,
   };
 }

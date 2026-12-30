@@ -115,6 +115,30 @@ for (const { action, args } of [
   }
 }
 
+test.each(["wait", "cancel", "send"] as const)(
+  "collapsed HTML %s retains the label when the header is already serialized",
+  async (action) => {
+    const renderer = await htmlRenderer(action);
+    const input: ToolCall["arguments"] =
+      action === "send" ? { recipient: "job_html", message: "Report findings" } : { jobId: "job_html" };
+    const payload =
+      action === "send" ? { requestId: "req_html", accepted: true } : { jobId: "job_html", state: "completed" };
+    const header = renderer.renderCall("html_call", `subagent_${action}`, input);
+    const result = renderer.renderResult(
+      "html_call",
+      `subagent_${action}`,
+      [{ type: "text", text: JSON.stringify(payload) }],
+      { ...payload, display: { label: "Review retries" } },
+      false,
+    );
+    assert.ok(header && result?.collapsed);
+    const collapsed = header + result.collapsed;
+    assert.equal(collapsed.split("Review retries").length, 2);
+    assert.doesNotMatch(collapsed, /job_html|req_html/u);
+    assert.match(result.expanded, /job_html/u);
+  },
+);
+
 test.each(["spawn", "send"] as const)("HTML %s arguments retain escaped markup", async (action) => {
   const field = action === "spawn" ? "task" : "message";
   const markup = "<script>alert(1)</script>";
@@ -218,6 +242,53 @@ for (const { action, args, pending } of fixtures) {
     }
   });
 }
+
+test("Pi shows the saved task label during and after Wait, without exposing the job ID until expanded", () => {
+  const jobId = "job_native_42";
+  const label = "驗證重試功能與預設的最大重試次數 (2)";
+  const row = new ToolExecutionComponent(
+    "subagent_wait",
+    "execution",
+    { jobId, timeout: 30 },
+    undefined,
+    subagentToolRenderers("wait"),
+    ui,
+    process.cwd(),
+  );
+  row.setArgsComplete();
+  row.markExecutionStarted();
+  for (const partial of [true, false]) {
+    const payload = { jobId, state: "running", timedOut: true };
+    row.updateResult(
+      {
+        content: [{ type: "text", text: partial ? "Waiting" : JSON.stringify(payload) }],
+        details: { ...payload, display: { label, labelIndex: 2, waitedMs: 30_000, elapsedMs: 72_000 } },
+        isError: false,
+      },
+      partial,
+    );
+    for (const width of [40, 80]) {
+      const lines = row.render(width);
+      for (const line of lines) assert.ok(visibleWidth(line) <= width);
+      const text = stripTerminalSequences(lines.join("\n"));
+      assert.match(text, /Wait · 驗證.*\(2\)/u);
+      assert.equal(text.split("驗證").length, 2);
+      if (width === 40) assert.match(text, /… \(2\)/u);
+      else assert.ok(text.includes(label));
+      assert.doesNotMatch(text, /job_native|elapsedMs|waitedMs/u);
+      if (partial) assert.match(text, /Waiting for job/u);
+      else {
+        assert.match(text, /Still running · wait timed out/u);
+        assert.match(text, /Waited 30s · job age 1m 12s/u);
+      }
+    }
+  }
+  row.setExpanded(true);
+  const expanded = stripTerminalSequences(row.render(80).join("\n"));
+  assert.match(expanded, /jobId: job_native_42/u);
+  assert.match(expanded, /"jobId": "job_native_42"/u);
+  assert.doesNotMatch(expanded, /"display"|elapsedMs|waitedMs/u);
+});
 
 for (const error of [new Error("Wait failed"), new DOMException("Wait cancelled", "AbortError")]) {
   test(`wait replaces pending output after ${error.name}`, async () => {

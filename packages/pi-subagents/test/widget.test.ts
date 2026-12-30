@@ -51,6 +51,7 @@ test.each([
   ["multiline whitespace", "  Review\n\t authentication   tests  ", "Review authentication tests"],
   ["exact width", "a".repeat(40), "a".repeat(40)],
   ["long task", "a".repeat(41), `${"a".repeat(39)}…`],
+  ["numeric task ending", `${"a".repeat(120)} (123456)`, `${"a".repeat(39)}…`],
   ["wide characters", "界".repeat(21), `${"界".repeat(19)}…`],
   ["exact wide width", "界".repeat(20), "界".repeat(20)],
   ["combining characters", "e\u0301".repeat(41), `${"e\u0301".repeat(39)}…`],
@@ -210,9 +211,52 @@ test("carries separate queued and running tasks and levels without changing chil
   assert.equal(context.widgets.get(SUBAGENT_WIDGET_KEY), undefined);
   assert.deepEqual(runtime.activeJobsForDisplay(), []);
   assert.doesNotMatch(
-    JSON.stringify([result, runtime.inspectJobs(), mock.sentMessages]),
+    JSON.stringify([
+      result,
+      runtime.inspectJobs(),
+      mock.sentMessages.map(({ message }) => (message as { content: string }).content),
+    ]),
     /taskText|"task"|preview|thinkingLevel|Review authentication|Implement/u,
   );
+});
+
+test("narrow widget rows reserve space for duplicate numbers after the state and optional ID", async () => {
+  const { runtime, context } = await setupWidget();
+  const label = "Review retry cases for network failures with multi-stage recovery";
+  for (let i = 0; i < 3; i++) runtime.start({ ...jobInput(`Private task ${i}`), label });
+  await Promise.resolve();
+  const component = widgetComponent(context);
+  for (const width of [40, 80]) {
+    const rows = component.render(width);
+    assert.match(rows[2], /… \(2\)/u);
+    assert.match(rows[3], /… \(3\)/u);
+    const withIds = renderSubagentWidget(runtime.activeJobsForDisplay(), theme, width, {
+      ...DEFAULT_SUBAGENT_SETTINGS,
+      showJobId: true,
+    });
+    assert.match(withIds[3], /job_.*… \(2\)/u);
+    assert.match(withIds[4], /job_.*… \(3\)/u);
+  }
+});
+
+test("task-derived widget names use the same duplicate suffix as the conversation", async () => {
+  const { runtime, context } = await setupWidget();
+  runtime.start({ ...jobInput("Read retry code"), label: "Review retries" });
+  runtime.start(jobInput("Review retries"));
+  const rows = widgetComponent(context).render(40);
+  assert.match(rows[1], /Review retries ·/u);
+  assert.match(rows[2], /Review retries \(2\)/u);
+});
+
+test("only generated duplicate numbers survive widget truncation", async () => {
+  const { context, runtime } = await setupWidget();
+  const label = `Review ${"retry ".repeat(8)}(123456)`;
+  runtime.start({ ...jobInput("Private task 1"), label });
+  runtime.start({ ...jobInput("Private task 2"), label });
+  const rows = widgetComponent(context).render(120);
+  assert.doesNotMatch(rows.join("\n"), /Private task|123456/u);
+  assert.doesNotMatch(rows[1], /\(2\)/u);
+  assert.match(rows[2], /… \(2\)/u);
 });
 
 test("refreshes a changed task even when the remaining display data is unchanged", async () => {

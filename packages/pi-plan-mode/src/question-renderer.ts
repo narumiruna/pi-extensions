@@ -49,18 +49,11 @@ export function renderPlanModeQuestionResult(
 
     if (isPartial) return [truncateToWidth(muted("Waiting for answers…"), width, "…")];
 
-    if (context.isError || payload?.cancelled === true) {
-      const reason = payload?.reason;
-      const failed = context.isError || reason === "invalid_input";
-      const status = context.isError
-        ? "Question failed"
-        : reason === "ui_unavailable"
-          ? "Interactive UI unavailable"
-          : reason === "plan_mode_inactive"
-            ? "Plan mode inactive"
-            : reason === "invalid_input"
-              ? "Invalid question"
-              : "Question cancelled";
+    const reason = payload?.reason;
+    const toolError = context.isError || reason === "questionnaire_failed" || reason === "invalid_response";
+    if (toolError || payload?.cancelled === true) {
+      const failed = toolError || reason === "invalid_input";
+      const status = toolError ? "Question failed" : cancellationStatus(reason);
       const message = typeof payload?.message === "string" ? payload.message : text;
       const lines = documentLines(status, width, (value) => theme.fg(failed ? "error" : "warning", value));
       if (expanded) {
@@ -116,6 +109,14 @@ export function renderPlanModeQuestionResult(
     const lines = documentLines(text || "No answer returned.", width, (value) => theme.fg("toolOutput", value));
     return expanded || lines.length <= 4 ? lines : [...lines.slice(0, 4), ...hint()];
   });
+}
+
+function cancellationStatus(reason: unknown): string {
+  if (reason === "stale") return "Question expired";
+  if (reason === "ui_unavailable") return "Interactive UI unavailable";
+  if (reason === "plan_mode_inactive") return "Plan mode inactive";
+  if (reason === "invalid_input") return "Invalid question";
+  return "Question cancelled";
 }
 
 function questionPayload(details: unknown, text: string): Record<string, unknown> | undefined {
