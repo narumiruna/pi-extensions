@@ -31,6 +31,7 @@ interface FakeComponent extends Component {
 
 const BTW_TEST_KEYBINDINGS = {
   ...TUI_KEYBINDINGS,
+  "app.editor.external": { defaultKeys: "ctrl+g", description: "Open external editor" },
   "app.thinking.cycle": { defaultKeys: "shift+tab", description: "Cycle thinking" },
   "app.message.copy": {
     defaultKeys: "ctrl+y",
@@ -663,6 +664,249 @@ function createInputHandoffHarness(
     },
   };
 }
+
+const EXTERNAL = "\x07";
+const SWITCH = "\x1b[17~";
+
+async function editorSplit(layout: "left-pane" | "right-pane", fullscreenParent: boolean) {
+  const keys = createBtwTestKeybindings();
+  const harness = createInputHandoffHarness(keys, { fullscreenParent });
+  const { mainInput, parent, terminal } = harness;
+  terminal.columns = 120;
+  const side = new MainInput();
+  const sent: string[] = [];
+  const edits: string[] = [];
+  let result = Promise.withResolvers<string | undefined>();
+  // Pi's action returns void; only its async finally signals the end of the edit.
+  async function edit() {
+    edits.push(mainInput.text);
+    parent.stop();
+    try {
+      const saved = await result.promise;
+      if (saved !== undefined) mainInput.text = saved;
+    } finally {
+      parent.start();
+      parent.requestRender(true);
+    }
+  }
+  const input = mainInput.handleInput.bind(mainInput);
+  mainInput.handleInput = (data) => {
+    if (keys.matches(data, "app.editor.external")) void edit();
+    else if (data === "\r") {
+      sent.push(mainInput.text);
+      mainInput.text = "";
+    } else input(data);
+  };
+  let child!: TUI;
+  let close!: () => void;
+  let live = true;
+  const ready = Promise.withResolvers<void>();
+  const running = runBtwFullscreen(
+    harness.ctx,
+    (ctx) =>
+      ctx.ui.custom<void>((tui, _theme, _keys, done) => {
+        child = tui;
+        close = done;
+        return side;
+      }),
+    { layout, keybindings: { switchPane: "f6" }, canRestoreParent: () => live, onSplitReady: ready.resolve },
+  );
+  await Promise.race([ready.promise, running]);
+  terminal.send("side draft");
+  terminal.send(SWITCH);
+  assert.equal(mainInput.focused, true);
+  return {
+    ...harness,
+    keys,
+    child,
+    side,
+    sent,
+    edits,
+    running,
+    close,
+    quit: () => {
+      live = false;
+      harness.outerComponent?.dispose?.();
+    },
+    async exit(saved?: string) {
+      result.resolve(saved);
+      await flushAsyncWork();
+      result = Promise.withResolvers();
+    },
+    async cleanup() {
+      terminal.resolveDrain();
+      result.resolve(undefined);
+      close();
+      await running.catch(() => {});
+      parent.stop();
+    },
+  };
+}
+
+test.each([
+  ["left-pane", false],
+  ["right-pane", false],
+  ["left-pane", true],
+  ["right-pane", true],
+] as const)("external editor returns Main input and a fresh %s frame (fullscreen: %s)", async (layout, fullscreen) => {
+  const h = await editorSplit(layout, fullscreen);
+  const { mainInput, terminal, parent } = h;
+  const { start, stop, requestRender } = parent;
+  try {
+    terminal.send("control");
+    terminal.send("\r");
+    assert.deepEqual(h.sent, ["control"]);
+    terminal.send("first");
+    for (const saved of ["saved", "saved", undefined]) {
+      terminal.send(EXTERNAL);
+      await flushAsyncWork();
+      assert.equal(terminal.onInput, undefined);
+      terminal.writes.length = 0;
+      h.child.requestRender(true);
+      await flushAsyncWork();
+      assert.deepEqual(terminal.writes, []);
+      await h.exit(saved);
+      const frame = stripVTControlCharacters(terminal.writes.join(""));
+      assert.match(frame, /side draft/);
+      assert.match(frame, /│/);
+      assert.match(frame, /saved/);
+      assert.equal(parent.start, start);
+      assert.equal(parent.stop, stop);
+      assert.equal(parent.requestRender, requestRender);
+      assert.equal(mainInput.focused, true);
+    }
+    assert.deepEqual(h.edits, ["first", "saved", "saved"]);
+    terminal.send("x");
+    assert.equal(mainInput.text, "savedx");
+    assert.deepEqual(h.sent, ["control"]);
+    terminal.send("\r");
+    assert.deepEqual(h.sent, ["control", "savedx"]);
+    terminal.send(SWITCH);
+    terminal.send("!");
+    assert.equal(h.side.text, "side draft!");
+    assert.deepEqual(terminal.lifecycleDuringInput, []);
+    h.close();
+    await h.running;
+    terminal.send("y");
+    assert.equal(mainInput.text, "y");
+  } finally {
+    await h.cleanup();
+  }
+});
+
+test("external editor honors the injected binding, paste, release, native veto, and focus", async () => {
+  const h = await editorSplit("left-pane", false);
+  const { terminal, parent, keys } = h;
+  const { start, stop } = parent;
+  const remapped = "\x1b[24~";
+  try {
+    keys.setUserBindings({ "app.editor.external": [] });
+    terminal.send(EXTERNAL);
+    keys.setUserBindings({ "app.editor.external": "f12" });
+    terminal.send(EXTERNAL);
+    terminal.send(SWITCH);
+    terminal.send(remapped);
+    terminal.send(SWITCH);
+    const overlay = h.child.showOverlay(new SideInput());
+    terminal.send(remapped);
+    overlay.hide();
+    for (const chunk of ["\x1b[200~", remapped, "\x1b[201~", "\x1b[200~abc\x1b[201~"]) terminal.send(chunk);
+    terminal.send("\x1b[24;1:3~");
+    await flushAsyncWork();
+    assert.deepEqual(h.edits, []);
+    assert.equal(terminal.drainCallCount, 1);
+    assert.equal(h.mainInput.inputs.join("").includes(`\x1b[200~${remapped}\x1b[201~`), true);
+    const input = h.mainInput.handleInput;
+    h.mainInput.handleInput = () => {};
+    terminal.send(remapped);
+    await flushAsyncWork();
+    assert.equal(parent.start, start);
+    assert.equal(parent.stop, stop);
+    assert.deepEqual(h.edits, []);
+    h.mainInput.handleInput = input;
+    terminal.deferDrain();
+    terminal.send(remapped);
+    await flushAsyncWork();
+    assert.equal(terminal.drainCallCount, 3);
+    assert.deepEqual(h.edits, []);
+    const blocking = h.child.showOverlay(new SideInput());
+    terminal.resolveDrain();
+    await flushAsyncWork();
+    assert.deepEqual(h.edits, []);
+    blocking.hide();
+    terminal.send(remapped);
+    await flushAsyncWork();
+    assert.equal(h.edits.length, 1);
+    await h.exit();
+    assert.equal(h.mainInput.focused, true);
+    assert.deepEqual(terminal.lifecycleDuringInput, []);
+  } finally {
+    await h.cleanup();
+  }
+});
+
+test("external editor cancellation waits for a pending drain without launching", async () => {
+  const h = await editorSplit("right-pane", false);
+  try {
+    const { terminal } = h;
+    const count = terminal.lifecycle.length;
+    terminal.deferDrain();
+    terminal.send(EXTERNAL);
+    await flushAsyncWork();
+    assert.equal(terminal.drainCallCount, 2);
+    h.close();
+    await flushAsyncWork();
+    assert.equal(terminal.drainCallCount, 2);
+    assert.equal(terminal.lifecycle.length, count);
+    terminal.resolveDrain();
+    await h.running;
+    assert.deepEqual(h.edits, []);
+    assert.deepEqual(terminal.lifecycle.slice(count), ["stop", "start"]);
+    terminal.send("y");
+    assert.equal(h.mainInput.text, "y");
+  } finally {
+    await h.cleanup();
+  }
+});
+
+test.each(["close", "quit"] as const)("external editor joins the native restart before %s", async (reason) => {
+  const h = await editorSplit("right-pane", true);
+  const { parent, terminal } = h;
+  const originalStart = parent.start;
+  let unrelated = 0;
+  parent.start = () => {
+    unrelated++;
+  };
+  const start = parent.start;
+  try {
+    terminal.send(EXTERNAL);
+    await flushAsyncWork();
+    assert.equal(h.edits.length, 1);
+    parent.start();
+    await flushAsyncWork();
+    assert.equal(unrelated, 1);
+    assert.equal(terminal.onInput, undefined);
+    const count = terminal.lifecycle.length;
+    terminal.writes.length = 0;
+    if (reason === "quit") h.quit();
+    else h.close();
+    const outcome = h.running.catch((error: unknown) => error);
+    await flushAsyncWork();
+    assert.equal(terminal.drainCallCount, 2);
+    assert.equal(terminal.lifecycle.length, count);
+    assert.deepEqual(terminal.writes, []);
+    await h.exit();
+    if (reason === "quit") assert.match(String(await outcome), /disposed/);
+    else await h.running;
+    assert.equal(parent.start, start);
+    assert.equal(unrelated, reason === "quit" ? 1 : 2);
+    assert.equal(terminal.onInput, undefined);
+    assert.equal(terminal.lifecycle.slice(count).includes("start"), false);
+  } finally {
+    await h.cleanup();
+    parent.start = originalStart;
+  }
+});
 
 function createNativeFullscreenHarness(keybindings = createBtwTestKeybindings()) {
   const events: string[] = [];

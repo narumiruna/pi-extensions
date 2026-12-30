@@ -23,8 +23,14 @@ import {
 import type { BtwMainThreadUpdateSubscription } from "./main-thread-updates.js";
 import { BtwPasteGuard } from "./paste-guard.js";
 import type { BtwSplitLayout } from "./settings.js";
+import { editSplitPrompt } from "./split-external-editor.js";
 import { sanitizeSingleLine } from "./text.js";
-import { type BtwFullscreenLayoutComponent, BtwMainThreadInput, BtwSplitPane } from "./workspace-layout.js";
+import {
+  type BtwFullscreenLayoutComponent,
+  BtwMainThreadInput,
+  BtwSplitPane,
+  MIN_BTW_SPLIT_COLUMNS,
+} from "./workspace-layout.js";
 
 type BtwCustomOptions = Parameters<ExtensionCommandContext["ui"]["custom"]>[1];
 type BtwCustomFactory<T> = (
@@ -155,6 +161,7 @@ class BtwFullscreenHost<T> implements Component {
   private disposed = false;
   private finished = false;
   private parentRestorePromise: Promise<void> | undefined;
+  private editorReturn: Promise<void> | undefined;
   private readonly cleanupErrors: unknown[] = [];
   private removeMainThreadUpdateListener: (() => void) | undefined;
   private mainThreadRefreshTimer: ReturnType<typeof setTimeout> | undefined;
@@ -184,6 +191,10 @@ class BtwFullscreenHost<T> implements Component {
         return target === this ? initialMainInput : target;
       },
       () => this.fullscreen?.requestRender(),
+      {
+        matches: (data) => this.keybindings.matches(data, "app.editor.external"),
+        open: (dispatch) => this.openExternalEditor(dispatch),
+      },
     );
     this.handoff = createHandoff<BtwFullscreenTui>(parent, {
       isCurrent: () =>
@@ -336,9 +347,27 @@ class BtwFullscreenHost<T> implements Component {
     if (signal.aborted) onAbort();
   }
 
+  private openExternalEditor(dispatch: () => void): void {
+    const child = this.fullscreen;
+    if (!child || this.editorReturn || this.parentRestorePromise) return;
+    const live = () => !this.disposed && !this.parentRestorePromise && this.options.canRestoreParent?.() !== false;
+    this.editorReturn = editSplitPrompt(this.parent, child, live, () => {
+      if (child.terminal.columns >= MIN_BTW_SPLIT_COLUMNS && !child.hasFocusedOverlay?.()) dispatch();
+    })
+      .catch((error: unknown) => {
+        this.cleanupErrors.push(error);
+        this.dispose();
+      })
+      .finally(() => {
+        this.editorReturn = undefined;
+      });
+  }
+
   private queueParentRestore(): void {
     if (this.parentRestorePromise) return;
-    const restoration = this.handoff.restore().catch((error: unknown) => {
+    // Retire the UI immediately, but never let Kit reclaim the terminal from a running editor.
+    const restore = () => this.handoff.restore();
+    const restoration = (this.editorReturn ? this.editorReturn.then(restore) : restore()).catch((error: unknown) => {
       this.cleanupErrors.push(error);
     });
     this.parentRestorePromise = Promise.resolve().then(async () => {

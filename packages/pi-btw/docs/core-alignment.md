@@ -14,6 +14,14 @@ The [retained shared matrix and verification record](https://github.com/narumiru
 
 Pi's official [TUI guidance](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/tui.md) advises against a second terminal renderer. BTW intentionally deviates: a second TUI instance exists, but only one renderer actively owns the shared terminal. Extracting the physical lifecycle into Kit does not make that deviation officially supported or remove private layout access from BTW.
 
+### External editor in a split
+
+With Main focused, BTW forwards Pi's configured `app.editor.external` key after the input callback and native drain finish. Pi still selects the editor, expands the draft, launches the process, and applies its result. The existing split pauses for the edit. The command does not open a new workspace or submit the draft.
+
+Pi 1.12.0 stops the parent TUI synchronously and restarts it in an asynchronous `finally` block. The action exposes no completion promise. BTW temporarily intercepts that parent instance's stop, start, and render requests for this dispatch. Node's `AsyncLocalStorage` distinguishes the action from unrelated calls. If Pi consumes the key without stopping, BTW removes the interception immediately. Otherwise it waits for the matching restart, then resumes the live split. Closing the workspace retires it immediately but defers Kit restoration until the editor returns. Quit does not restart either renderer.
+
+After building Kit and BTW, run `uv run python packages/pi-btw/test/fullscreen-handoff-smoke.py --external-editor` from the repository root. A local editor changes a draft in both pane placements and parent modes. The fixture checks a fresh split frame, the next typed character, one settled main submission, the preserved side draft, and restored parent input.
+
 ## Command and workspace lifetimes
 
 A split workspace releases Pi's command wait after its first non-overlay root mounts, receives focus, and requests rendering.
@@ -217,6 +225,7 @@ The missing contract is composition with the host workspace, not a replacement r
 | Private host `currentLayout.primaryScrollView` read | `fullscreen-ui.ts` uses the viewport from Pi's actual layout pass instead of guessing from component children. | A public active-viewport capability. |
 | Private workspace `currentLayout.primaryScrollView` write | `fullscreen-renderer.ts` points native viewport actions and search at the active pane. | An owned public viewport-selection operation. |
 | Runtime mutation of readonly `ScrollView.primary` | `workspace-layout.ts` temporarily selects pane ownership and restores the original values; incompatible property descriptors are rejected. | A public pane viewport router. |
+| Main editor stop and restart order | `split-external-editor.ts` keeps Pi's pending restart from taking input away from the split or invalidating its parent viewport. | A public editor handoff that can pause and resume the current terminal owner. |
 | Shared terminal and second `TuiAltScreen` | `fullscreen-ui.ts` transfers input and rendering ownership for the temporary workspace. | A public scoped mount/restore operation with equivalent cancellation and input-drain guarantees. |
 
 Split mounts reject missing or incompatible native parent layouts rather than attempting an unsafe partial composition.

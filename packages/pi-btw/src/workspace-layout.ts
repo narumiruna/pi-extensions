@@ -34,6 +34,8 @@ export interface BtwFullscreenLayoutComponent extends Component {
 
 export class BtwMainThreadInput implements Component, Focusable {
   private target: Component | undefined;
+  private readonly pasteGuard = new BtwPasteGuard();
+  private pasteFragment = "";
   private _focused = false;
   private disposed = false;
 
@@ -41,6 +43,7 @@ export class BtwMainThreadInput implements Component, Focusable {
     initialTarget: Component | null,
     private readonly resolveTarget: () => Component | null,
     private readonly requestRender: () => void,
+    private readonly externalEditor?: { matches(data: string): boolean; open(dispatch: () => void): void },
   ) {
     this.target = hasInput(initialTarget) ? initialTarget : undefined;
   }
@@ -62,9 +65,31 @@ export class BtwMainThreadInput implements Component, Focusable {
     return [];
   }
 
-  handleInput(data: string): void {
+  handleInput(chunk: string): void {
     if (this.disposed) return;
     this.refreshTarget();
+    const pasted = this.pasteGuard.consume(chunk);
+    const data = this.pasteFragment + chunk;
+    this.pasteFragment = "";
+    if (this.target && this.externalEditor?.matches(data)) {
+      if (pasted) {
+        // Pi checks app shortcuts before processing paste. Join a key-shaped
+        // fragment to the next paste chunk so it cannot trigger an action.
+        this.pasteFragment = data;
+        return;
+      }
+      if (isKeyRelease(data)) return;
+      const target = this.target;
+      this.externalEditor.open(() => {
+        this.refreshTarget();
+        if (this.focused && this.target === target) this.forward(data);
+      });
+      return;
+    }
+    this.forward(data);
+  }
+
+  private forward(data: string): void {
     this.target?.handleInput?.(data);
     this.refreshTarget();
     this.requestRender();

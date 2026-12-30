@@ -3,6 +3,7 @@
 Use the existing built package, a local provider, and an isolated Unix PTY.
 The default six-case handoff matrix always runs unchanged.
 Add --main-submission or --opened-while-streaming for more split-pane routes.
+Add --external-editor for a saved Main edit in both split layouts and Pi modes.
 Add --floating-switch for idle and gated main runs with floating BTW in both modes.
 The fixture binds F6 for split and regular floating routes, not for fullscreen mouse routes.
 Keep all runtime fixtures and transcripts outside the repository, also on failure.
@@ -189,9 +190,18 @@ def smoke(mode, layout, extension, scenario="default", opening="direct"):
     work = ARTIFACTS / f"{mode}-{layout}{suffix}"
     work.mkdir()
     streaming = scenario == "opened-while-streaming"
+    editing = scenario == "external-editor"
     floating = layout == "floating"
     mouse = floating and mode == "fullscreen"
     main = f"MAIN_PTY_ONLY_{work.name}" if scenario != "default" else None
+    if editing:
+        main = "MAIN_EDITEDx"
+        (work / "editor.cjs").write_text("""
+const fs = require("node:fs");
+const file = process.argv[2];
+if (fs.readFileSync(file, "utf8") !== "MAIN") process.exit(1);
+fs.writeFileSync(file, "MAIN_EDITED");
+""")
     seed = f"GATED_PTY_ONLY_{work.name}" if streaming else None
     steer = f"STEER_PTY_ONLY_{work.name}" if streaming else None
     (work / "scenario.json").write_text(json.dumps({
@@ -205,7 +215,10 @@ def smoke(mode, layout, extension, scenario="default", opening="direct"):
         btw_settings["keybindings"] = {"switchPane": "f6"}
     settings.write_text(json.dumps(btw_settings))
     original_settings = settings.read_bytes()
-    (agent / "settings.json").write_text(json.dumps({"tuiMode": mode, "quietStartup": True}))
+    pi_settings = {"tuiMode": mode, "quietStartup": True}
+    if editing:
+        pi_settings["externalEditor"] = "node editor.cjs"
+    (agent / "settings.json").write_text(json.dumps(pi_settings))
     # Use a documented non-default binding, independent of WSL/macOS defaults.
     (agent / "keybindings.json").write_text(json.dumps({"tui.altScreen.search": "ctrl+f"}))
     master, slave = pty.openpty()
@@ -402,7 +415,23 @@ def smoke(mode, layout, extension, scenario="default", opening="direct"):
                 (work / "release-main").write_text("release")
                 until(lambda: completed("seed") and completed("steer") and
                       settled("LOCAL_COMPLETED_STEER"), "gated main and steering agent_settled")
-            submit_main(main, switch)
+            if editing:
+                send(SIDE_DRAFT.encode())
+                until(lambda: split_draft(SIDE_DRAFT, side=True), "initial split BTW draft")
+                send(F6 + b"MAIN")
+                until(lambda: split_draft("MAIN", side=False), "initial Main draft")
+                send(b"\x07")
+                until(lambda: starts() > open_starts and output.rfind(b"\x1b[2J") >= mark and
+                      split_draft("MAIN_EDITED", side=False) and split_draft(SIDE_DRAFT, side=True) and
+                      any("btw-pty-row-099" in line for line in painted_rows()), "fresh split after Ctrl+G")
+                assert starts() == open_starts + 1, "Expected exactly one split restart"
+                open_starts = starts()
+                send(b"x")
+                until(lambda: split_draft(main, side=False), "first separate Main character after editing")
+                assert record()["requests"] == 1, "Editor return submitted the draft"
+                send(b"\r")
+            else:
+                submit_main(main, switch)
             until(lambda: completed("main") and settled("LOCAL_COMPLETED_MAIN"),
                   "new main provider completion and agent_settled while BTW remains open")
             assert starts() == open_starts, "Terminal restarted before main completion"
@@ -417,10 +446,11 @@ def smoke(mode, layout, extension, scenario="default", opening="direct"):
                 if mouse:
                     assert floating_geometry() == btw_geometry, "BTW bounds changed when focus returned"
             else:
-                send(F6 + SIDE_DRAFT.encode())
-                until(lambda: split_draft(SIDE_DRAFT, side=True), "draft in split BTW editor after main settlement")
+                draft = SIDE_DRAFT + "_RETAINED" if editing else SIDE_DRAFT
+                send(F6 + (b"_RETAINED" if editing else draft.encode()))
+                until(lambda: split_draft(draft, side=True), "draft in split BTW editor after main settlement")
                 send(b"\x15")
-                until(lambda: not split_draft(SIDE_DRAFT, side=True), "split BTW draft cleared")
+                until(lambda: not split_draft(draft, side=True), "split BTW draft cleared")
         if floating:
             send(b"\x03")
             until(lambda: output.rfind(FRAME_END) >= mark and
@@ -484,6 +514,10 @@ def smoke(mode, layout, extension, scenario="default", opening="direct"):
         if main:
             result.update(scenario=scenario, opening=opening)
             result["proofs"].extend(["main-focus", "main-provider-completion", "agent_settled-before-close"])
+            if editing:
+                assert [item["text"] for item in final["inputs"]].count(main) == 1, final
+                result["proofs"].extend(["saved-external-edit", "fresh-split", "first-main-character",
+                                         "single-main-submission", "retained-side-draft"])
             if streaming:
                 result["proofs"].extend(["opened-during-main", "native-steering", "gated-agent_settled"])
         (work / "result.json").write_text(json.dumps(result, indent=2))
@@ -519,6 +553,8 @@ if __name__ == "__main__":
                         help="Also submit an idle Main prompt in each split, through direct and manager openings")
     parser.add_argument("--opened-while-streaming", action="store_true",
                         help="Also open each split during a gated main run, steer, settle, and submit again")
+    parser.add_argument("--external-editor", action="store_true",
+                        help="Also edit the Main prompt with Ctrl+G and submit while BTW stays open")
     parser.add_argument("--floating-switch", action="store_true",
                         help="Also switch floating focus, submit and steer Main, and retain the BTW draft")
     args = parser.parse_args()
@@ -534,6 +570,9 @@ if __name__ == "__main__":
                     for layout in ["left-pane", "right-pane"]:
                         for opening in ["direct", "manager"]:
                             smoke(mode, layout, extension, scenario, opening)
+            if args.external_editor:
+                for layout in ["left-pane", "right-pane"]:
+                    smoke(mode, layout, extension, "external-editor", "manager")
             if args.floating_switch:
                 for scenario in ["main-submission", "opened-while-streaming"]:
                     smoke(mode, "floating", extension, scenario)
