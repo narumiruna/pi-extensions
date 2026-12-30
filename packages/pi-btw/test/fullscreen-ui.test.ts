@@ -31,6 +31,7 @@ interface FakeComponent extends Component {
 
 const BTW_TEST_KEYBINDINGS = {
   ...TUI_KEYBINDINGS,
+  "app.editor.external": { defaultKeys: "ctrl+g", description: "Open external editor" },
   "app.thinking.cycle": { defaultKeys: "shift+tab", description: "Cycle thinking" },
   "app.message.copy": {
     defaultKeys: "ctrl+y",
@@ -556,10 +557,15 @@ class ScrollableSideInput implements Component, Focusable {
 
 function createInputHandoffHarness(
   keybindings = createBtwTestKeybindings(),
-  options: { editorText?: string; fullscreenParent?: boolean } = {},
+  options: {
+    editorText?: string;
+    fullscreenParent?: boolean;
+    createReference?: (getRenderer: () => TUI) => TUI;
+  } = {},
 ) {
   const terminal = new InputHandoffTerminal();
   const parent = options.fullscreenParent ? new TuiAltScreen(terminal, false) : new TuiMainScreen(terminal, false);
+  const reference = options.createReference?.(() => parent) ?? parent;
   const editorContainer = new Container();
   const mainInput = new MainInput();
   mainInput.text = options.editorText ?? "";
@@ -627,7 +633,7 @@ function createInputHandoffHarness(
             resolve(value);
           };
           component = factory(
-            parent,
+            reference,
             {
               fg: (_color: string, text: string) => text,
               bg: (_color: string, text: string) => text,
@@ -657,12 +663,444 @@ function createInputHandoffHarness(
     mainScrollView,
     notifications,
     parent,
+    reference,
     terminal,
     get outerComponent() {
       return outerComponent;
     },
   };
 }
+
+const EXTERNAL = "\x07";
+const SWITCH = "\x1b[17~";
+
+function editorMethods(renderer: TUI) {
+  return (["start", "stop", "requestRender"] as const).map((key) => [
+    renderer[key],
+    Object.getOwnPropertyDescriptor(renderer, key),
+  ]);
+}
+
+async function editorSplit(layout: "left-pane" | "right-pane", fullscreenParent: boolean, copyOnSelect = true) {
+  const { createInteractiveTuiReference } = await import(
+    new URL("./modes/interactive/tui-renderer.js", import.meta.resolve("@earendil-works/pi-coding-agent")).href
+  );
+  const keys = createBtwTestKeybindings();
+  const harness = createInputHandoffHarness(keys, { fullscreenParent, createReference: createInteractiveTuiReference });
+  const { mainInput, parent, reference, terminal } = harness;
+  terminal.columns = 120;
+  const side = new MainInput();
+  const sent: string[] = [];
+  const edits: string[] = [];
+  let result = Promise.withResolvers<string | undefined>();
+  // Pi's action returns void; only its async finally signals the end of the edit.
+  async function edit() {
+    edits.push(mainInput.text);
+    reference.stop();
+    try {
+      const saved = await result.promise;
+      if (saved !== undefined) mainInput.text = saved;
+    } finally {
+      reference.start();
+      reference.requestRender(true);
+    }
+  }
+  const input = mainInput.handleInput.bind(mainInput);
+  mainInput.handleInput = (data) => {
+    if (keys.matches(data, "app.editor.external")) void edit();
+    else if (data === "\r") {
+      sent.push(mainInput.text);
+      mainInput.text = "";
+    } else input(data);
+  };
+  let child!: TUI;
+  let close!: () => void;
+  let replacement: Component | undefined;
+  let live = true;
+  const ready = Promise.withResolvers<void>();
+  const running = runBtwFullscreen(
+    harness.ctx,
+    async (ctx) => {
+      const show = (view: Component) =>
+        ctx.ui.custom<void>((tui, _theme, _keys, done) => {
+          child = tui;
+          close = done;
+          return view;
+        });
+      await show(side);
+      if (replacement) await show(replacement);
+    },
+    {
+      layout,
+      copyOnSelect,
+      keybindings: { switchPane: "f6" },
+      canRestoreParent: () => live,
+      onSplitReady: ready.resolve,
+    },
+  );
+  await Promise.race([ready.promise, running]);
+  terminal.send("side draft");
+  terminal.send(SWITCH);
+  assert.equal(mainInput.focused, true);
+  return {
+    ...harness,
+    keys,
+    child,
+    side,
+    sent,
+    edits,
+    running,
+    close,
+    finishAnswer(composer: Component) {
+      replacement = composer;
+      close();
+    },
+    quit: () => {
+      live = false;
+      harness.outerComponent?.dispose?.();
+    },
+    async exit(saved?: string) {
+      result.resolve(saved);
+      await flushAsyncWork();
+      result = Promise.withResolvers();
+    },
+    async cleanup() {
+      terminal.resolveDrain();
+      result.resolve(undefined);
+      close();
+      await running.catch(() => {});
+      parent.stop();
+    },
+  };
+}
+
+test.each([
+  ["left-pane", false],
+  ["right-pane", false],
+  ["left-pane", true],
+  ["right-pane", true],
+] as const)("external editor returns Main input and a fresh %s frame (fullscreen: %s)", async (layout, fullscreen) => {
+  const h = await editorSplit(layout, fullscreen);
+  const { mainInput, terminal, parent } = h;
+  const methods = editorMethods(parent);
+  try {
+    terminal.send("control");
+    terminal.send("\r");
+    assert.deepEqual(h.sent, ["control"]);
+    terminal.send("first");
+    for (const saved of ["saved", "saved", undefined]) {
+      terminal.send(EXTERNAL);
+      // Pi dispatches all keys from the same stdin read before the drain starts.
+      for (const key of ":q!\r") terminal.send(key);
+      assert.deepEqual(h.sent, ["control"]);
+      await flushAsyncWork();
+      assert.equal(terminal.onInput, undefined);
+      terminal.writes.length = 0;
+      h.child.requestRender(true);
+      await flushAsyncWork();
+      assert.deepEqual(terminal.writes, []);
+      await h.exit(saved);
+      const frame = stripVTControlCharacters(terminal.writes.join(""));
+      assert.match(frame, /side draft/);
+      assert.match(frame, /│/);
+      assert.match(frame, /saved/);
+      assert.deepEqual(editorMethods(parent), methods);
+      assert.equal(mainInput.focused, true);
+    }
+    assert.deepEqual(h.edits, ["first", "saved", "saved"]);
+    terminal.send("x");
+    assert.equal(mainInput.text, "savedx");
+    assert.deepEqual(h.sent, ["control"]);
+    terminal.send("\r");
+    assert.deepEqual(h.sent, ["control", "savedx"]);
+    terminal.send(SWITCH);
+    terminal.send("!");
+    assert.equal(h.side.text, "side draft!");
+    assert.deepEqual(terminal.lifecycleDuringInput, []);
+    terminal.writes.length = 0;
+    h.close();
+    await h.running;
+    if (!fullscreen) assert.ok(terminal.writes.join("").includes("\x1b[2J\x1b[H\x1b[3J"));
+    terminal.send("y");
+    assert.equal(mainInput.text, "y");
+  } finally {
+    await h.cleanup();
+  }
+});
+
+test.each(["during", "after", "narrow"])("side answer finishes around an external editor return: %s", async (when) => {
+  const h = await editorSplit("right-pane", true);
+  const { terminal } = h;
+  let label: string | undefined;
+  const composer = Object.assign(new SideInput(), {
+    setWorkspaceFocus(pane: string) {
+      label = pane;
+    },
+  });
+  try {
+    terminal.send("MAIN_DRAFT");
+    terminal.send(EXTERNAL);
+    await flushAsyncWork();
+    assert.deepEqual(h.edits, ["MAIN_DRAFT"]);
+    if (when === "after") await h.exit();
+    if (when === "narrow") terminal.columns = 60;
+    h.finishAnswer(composer);
+    await flushAsyncWork();
+    if (when !== "after") await h.exit();
+    if (when === "narrow") {
+      assert.equal(label, "side");
+      assert.equal(composer.focused, true);
+      return;
+    }
+    assert.equal(label, "main");
+    assert.equal(h.mainInput.focused, true);
+    assert.equal(h.mainScrollView?.primary, true);
+    terminal.send("x");
+    assert.equal(h.mainInput.text, "MAIN_DRAFTx");
+    assert.deepEqual(h.sent, []);
+    terminal.send("\r");
+    assert.deepEqual(h.sent, ["MAIN_DRAFTx"]);
+    assert.deepEqual(composer.inputs, []);
+    terminal.send(SWITCH);
+    assert.equal(composer.focused, true);
+  } finally {
+    await h.cleanup();
+  }
+});
+
+test("external editor honors the injected binding, paste, release, native veto, and focus", async () => {
+  const h = await editorSplit("left-pane", false);
+  const { terminal, parent, keys } = h;
+  const methods = editorMethods(parent);
+  const remapped = "\x1b[24~";
+  try {
+    keys.setUserBindings({ "app.editor.external": [] });
+    terminal.send(EXTERNAL);
+    keys.setUserBindings({ "app.editor.external": "f12" });
+    terminal.send(EXTERNAL);
+    terminal.send(SWITCH);
+    terminal.send(remapped);
+    terminal.send(SWITCH);
+    const overlay = h.child.showOverlay(new SideInput());
+    terminal.send(remapped);
+    overlay.hide();
+    for (const chunk of ["\x1b[200~", remapped, "\x1b[201~", "\x1b[200~abc\x1b[201~"]) terminal.send(chunk);
+    terminal.send("\x1b[24;1:3~");
+    await flushAsyncWork();
+    assert.deepEqual(h.edits, []);
+    assert.equal(terminal.drainCallCount, 1);
+    assert.equal(h.mainInput.inputs.join("").includes(`\x1b[200~${remapped}\x1b[201~`), true);
+    const input = h.mainInput.handleInput;
+    h.mainInput.handleInput = () => {};
+    terminal.send(remapped);
+    await flushAsyncWork();
+    assert.deepEqual(editorMethods(parent), methods);
+    assert.deepEqual(h.edits, []);
+    h.mainInput.handleInput = input;
+    terminal.deferDrain();
+    terminal.send(remapped);
+    await flushAsyncWork();
+    assert.equal(terminal.drainCallCount, 3);
+    assert.deepEqual(h.edits, []);
+    const blocking = h.child.showOverlay(new SideInput());
+    terminal.resolveDrain();
+    await flushAsyncWork();
+    assert.deepEqual(h.edits, []);
+    blocking.hide();
+    terminal.send(remapped);
+    await flushAsyncWork();
+    assert.equal(h.edits.length, 1);
+    await h.exit();
+    assert.equal(h.mainInput.focused, true);
+    assert.deepEqual(terminal.lifecycleDuringInput, []);
+  } finally {
+    await h.cleanup();
+  }
+});
+
+test.each(["separate", "batched", "after selector"])("external editor after a native Main click: %s", async (route) => {
+  const h = await editorSplit("right-pane", true);
+  const { child, terminal } = h;
+  let clicked = false;
+  Object.assign(h.mainInput, {
+    handleMouse(event: { type: string }) {
+      if (event.type !== "click") return;
+      clicked = true;
+      return { handled: true, focus: true };
+    },
+  });
+  try {
+    if (route === "after selector") {
+      const selector = new SideInput();
+      h.parent.setFocus(selector);
+      terminal.send("x");
+      assert.deepEqual(selector.inputs, ["x"]);
+      // Selecting an item by mouse restores Pi's editor without a key reaching the adapter.
+      h.parent.setFocus(h.mainInput);
+    } else {
+      terminal.send(SWITCH);
+    }
+    child.renderNow(true);
+    terminal.send("\x1b[<0;4;12M");
+    if (route !== "batched") await flushAsyncWork();
+    terminal.send("\x1b[<0;4;12m");
+    assert.ok(clicked);
+    assert.equal(h.mainInput.focused, true);
+    terminal.send(EXTERNAL);
+    await flushAsyncWork();
+    await h.exit("edited");
+    terminal.send("!");
+    assert.equal(h.mainInput.text, "edited!");
+    assert.deepEqual(h.sent, []);
+    terminal.send("\r");
+    assert.deepEqual(h.sent, ["edited!"]);
+    assert.deepEqual(terminal.lifecycleDuringInput, []);
+    terminal.send(SWITCH);
+    assert.equal(h.side.focused, true);
+  } finally {
+    await h.cleanup();
+  }
+});
+
+test("external editor distinguishes legacy Alt+[ from bracketed paste", async () => {
+  const previous = isKittyProtocolActive();
+  const h = await editorSplit("right-pane", true);
+  const { terminal } = h;
+  try {
+    setKittyProtocolActive(false);
+    h.keys.setUserBindings({ "app.editor.external": "alt+[" });
+    for (const chunk of ["\x1b[200~", "\x1b[", "\x1b[201~"]) terminal.send(chunk);
+    await flushAsyncWork();
+    assert.deepEqual(h.edits, []);
+    assert.equal(h.mainInput.inputs.join(""), "\x1b[200~\x1b[\x1b[201~");
+    terminal.send("\x1b[");
+    await flushAsyncWork();
+    assert.equal(h.edits.length, 1);
+    await h.exit();
+    terminal.send("S");
+    assert.equal(h.mainInput.text, "S");
+    terminal.send("ENTINEL");
+    terminal.send("\r");
+    assert.deepEqual(h.sent, ["SENTINEL"]);
+  } finally {
+    await h.cleanup();
+    setKittyProtocolActive(previous);
+  }
+});
+
+test("literal 200~ after legacy Alt+[ leaves editor and workspace shortcuts active", async () => {
+  const previous = isKittyProtocolActive();
+  const h = await editorSplit("right-pane", true, false);
+  const { terminal } = h;
+  try {
+    setKittyProtocolActive(false);
+    h.keys.setUserBindings({ "app.editor.external": "alt+[" });
+    for (const draft of ["", "200~"]) {
+      terminal.send("\x1b[");
+      await flushAsyncWork();
+      assert.equal(h.edits.at(-1), draft);
+      await h.exit();
+      for (const key of "200~") terminal.send(key);
+    }
+    assert.deepEqual(h.edits, ["", "200~"]);
+    assert.equal(h.mainInput.text, "200~200~");
+    const copy = inputForCopyBinding(h.keys);
+    terminal.send(copy);
+    assert.ok(!h.mainInput.inputs.includes(copy));
+    terminal.send(SWITCH);
+    assert.equal(h.side.focused, true);
+    terminal.send("\x03");
+    await assert.rejects(h.running, /disposed/);
+  } finally {
+    await h.cleanup();
+    setKittyProtocolActive(previous);
+  }
+});
+
+test.each(["\x1b\r", "\n"])("external editor preserves Kitty Shift+Enter %j across drain", async (key) => {
+  const previous = isKittyProtocolActive();
+  const h = await editorSplit("right-pane", false);
+  try {
+    h.keys.setUserBindings({ "app.editor.external": "shift+enter" });
+    setKittyProtocolActive(true);
+    h.terminal.drain = async () => setKittyProtocolActive(false);
+    h.terminal.send("draft");
+    h.terminal.send(key);
+    await flushAsyncWork();
+    assert.equal(isKittyProtocolActive(), false);
+    assert.deepEqual(h.edits, ["draft"]);
+    await h.exit();
+    assert.deepEqual(h.sent, []);
+    h.terminal.send("\r");
+    assert.deepEqual(h.sent, ["draft"]);
+  } finally {
+    await h.cleanup();
+    setKittyProtocolActive(previous);
+  }
+});
+
+test("external editor cancellation waits for a pending drain without launching", async () => {
+  const h = await editorSplit("right-pane", false);
+  try {
+    const { terminal } = h;
+    const count = terminal.lifecycle.length;
+    terminal.deferDrain();
+    terminal.send(EXTERNAL);
+    await flushAsyncWork();
+    assert.equal(terminal.drainCallCount, 2);
+    h.close();
+    await flushAsyncWork();
+    assert.equal(terminal.drainCallCount, 2);
+    assert.equal(terminal.lifecycle.length, count);
+    terminal.resolveDrain();
+    await h.running;
+    assert.deepEqual(h.edits, []);
+    assert.deepEqual(terminal.lifecycle.slice(count), ["stop", "start"]);
+    terminal.send("y");
+    assert.equal(h.mainInput.text, "y");
+  } finally {
+    await h.cleanup();
+  }
+});
+
+test.each(["close", "quit"] as const)("external editor joins the native restart before %s", async (reason) => {
+  const h = await editorSplit("right-pane", true);
+  const { parent, terminal } = h;
+  const originalStart = parent.start;
+  let unrelated = 0;
+  parent.start = () => {
+    unrelated++;
+  };
+  const methods = editorMethods(parent);
+  try {
+    terminal.send(EXTERNAL);
+    await flushAsyncWork();
+    assert.equal(h.edits.length, 1);
+    parent.start();
+    await flushAsyncWork();
+    assert.equal(unrelated, 1);
+    assert.equal(terminal.onInput, undefined);
+    const count = terminal.lifecycle.length;
+    terminal.writes.length = 0;
+    if (reason === "quit") h.quit();
+    else h.close();
+    const outcome = h.running.catch((error: unknown) => error);
+    await flushAsyncWork();
+    assert.equal(terminal.drainCallCount, 2);
+    assert.equal(terminal.lifecycle.length, count);
+    assert.deepEqual(terminal.writes, []);
+    await h.exit();
+    if (reason === "quit") assert.match(String(await outcome), /disposed/);
+    else await h.running;
+    assert.deepEqual(editorMethods(parent), methods);
+    assert.equal(unrelated, reason === "quit" ? 1 : 2);
+    assert.equal(terminal.onInput, undefined);
+    assert.equal(terminal.lifecycle.slice(count).includes("start"), false);
+  } finally {
+    await h.cleanup();
+    parent.start = originalStart;
+  }
+});
 
 function createNativeFullscreenHarness(keybindings = createBtwTestKeybindings()) {
   const events: string[] = [];

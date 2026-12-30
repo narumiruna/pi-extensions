@@ -3,6 +3,7 @@
 Use the existing built package, a local provider, and an isolated Unix PTY.
 The default six-case handoff matrix always runs unchanged.
 Add --main-submission or --opened-while-streaming for more split-pane routes.
+Add --external-editor for a saved Main edit in both split layouts and Pi modes.
 Add --floating-switch for idle and gated main runs with floating BTW in both modes.
 The fixture binds F6 for split and regular floating routes, not for fullscreen mouse routes.
 Keep all runtime fixtures and transcripts outside the repository, also on failure.
@@ -189,9 +190,21 @@ def smoke(mode, layout, extension, scenario="default", opening="direct"):
     work = ARTIFACTS / f"{mode}-{layout}{suffix}"
     work.mkdir()
     streaming = scenario == "opened-while-streaming"
+    editing = scenario == "external-editor"
+    click_main = editing and mode == "fullscreen"
+    kitty_binding = editing and mode == "regular" and layout == "left-pane"
+    typeahead = editing and mode == "regular" and layout == "right-pane"
     floating = layout == "floating"
     mouse = floating and mode == "fullscreen"
     main = f"MAIN_PTY_ONLY_{work.name}" if scenario != "default" else None
+    if editing:
+        main = "MAIN_EDITEDx"
+        (work / "editor.cjs").write_text("""
+const fs = require("node:fs");
+const file = process.argv[2];
+if (fs.readFileSync(file, "utf8") !== "MAIN") process.exit(1);
+fs.writeFileSync(file, "MAIN_EDITED");
+""")
     seed = f"GATED_PTY_ONLY_{work.name}" if streaming else None
     steer = f"STEER_PTY_ONLY_{work.name}" if streaming else None
     (work / "scenario.json").write_text(json.dumps({
@@ -205,9 +218,15 @@ def smoke(mode, layout, extension, scenario="default", opening="direct"):
         btw_settings["keybindings"] = {"switchPane": "f6"}
     settings.write_text(json.dumps(btw_settings))
     original_settings = settings.read_bytes()
-    (agent / "settings.json").write_text(json.dumps({"tuiMode": mode, "quietStartup": True}))
+    pi_settings = {"tuiMode": mode, "quietStartup": True}
+    if editing:
+        pi_settings["externalEditor"] = "node editor.cjs"
+    (agent / "settings.json").write_text(json.dumps(pi_settings))
     # Use a documented non-default binding, independent of WSL/macOS defaults.
-    (agent / "keybindings.json").write_text(json.dumps({"tui.altScreen.search": "ctrl+f"}))
+    bindings = {"tui.altScreen.search": "ctrl+f"}
+    if kitty_binding:
+        bindings.update({"app.editor.external": "shift+enter", "tui.input.newLine": "ctrl+j"})
+    (agent / "keybindings.json").write_text(json.dumps(bindings))
     master, slave = pty.openpty()
     env = dict(os.environ, PI_CODING_AGENT_DIR=str(agent), TERM="xterm-256color", NO_COLOR="1")
     env.pop("PI_TUI_WRITE_LOG", None)
@@ -238,9 +257,29 @@ def smoke(mode, layout, extension, scenario="default", opening="direct"):
                 screen[y - 1] = ANSI.sub("", match[2].decode(errors="replace")).rstrip()
         return screen
 
+    def check_regular_prompt():
+        # Regular Pi repaints from home, then moves vertically from the last
+        # painted row to the cursor. Check where the first new text landed.
+        restored = output[output.rfind(b"\x1b[?1049l"):].decode(errors="replace")
+        _, clear, repaint = restored.partition("\x1b[2J\x1b[H\x1b[3J")
+        assert clear, "Regular Pi reused its pre-editor screen"
+        frame, _, cursor = repaint.partition(FRAME_END.decode())
+        lines = ANSI.sub("", frame).replace("\r", "").split("\n")
+        moves, typed, _ = cursor.partition("RESTORED_PRINTABLE")
+        row = len(lines) - 1 + moves.count("\n")
+        for distance, direction in re.findall(r"\x1b\[(\d+)([AB])", moves):
+            row += int(distance) * (1 if direction == "B" else -1)
+        assert typed and 0 < row < len(lines) - 2, (row, lines)
+        assert lines[row - 1] == lines[row + 1] == "─" * WIDTH, (row, lines)
+        assert not lines[row].strip() and lines[row + 2].startswith("/"), (row, lines)
+
     def main_editor_row():
         screen = painted_rows()
         border = "─" * WIDTH
+        if click_main:
+            border = "─" * ((WIDTH - 1) // 2)
+            index = 0 if layout == "right-pane" else 2
+            screen = [line.partition("│")[index].rstrip() for line in screen]
         # The editor's top rule displays the working indicator during a main run.
         for row in range(HEIGHT - 2, 0, -1):
             top = screen[row - 1]
@@ -402,7 +441,43 @@ def smoke(mode, layout, extension, scenario="default", opening="direct"):
                 (work / "release-main").write_text("release")
                 until(lambda: completed("seed") and completed("steer") and
                       settled("LOCAL_COMPLETED_STEER"), "gated main and steering agent_settled")
-            submit_main(main, switch)
+            if editing:
+                send(SIDE_DRAFT.encode())
+                until(lambda: split_draft(SIDE_DRAFT, side=True), "initial split BTW draft")
+                if click_main:
+                    # A release in a later dispatch lets the native click request focus again.
+                    x = 4 if layout == "right-pane" else WIDTH - 4
+                    event = f"\x1b[<0;{x};{main_editor_row()}".encode()
+                    send(event + b"M")
+                    until(lambda: "Main focus" in text(), "Main focus after mouse press")
+                    send(event + b"m")
+                    if layout == "right-pane":
+                        # The selector restores Pi's editor without a key reaching the split.
+                        send(b"/thinking\r")
+                        until(lambda: "No reasoning" in text(), "native thinking selector")
+                        row = next(i for i, line in enumerate(painted_rows(), 1) if "No reasoning" in line)
+                        send(click(x, row))
+                        until(lambda: "Thinking level: off" in text(), "mouse selection of off")
+                        send(click(x, main_editor_row()))
+                else:
+                    send(F6)
+                if kitty_binding:
+                    send(b"\x1b[?7u\x1b[?1;2c")  # Kitty flags and device attributes replies.
+                send(b"MAIN")
+                until(lambda: split_draft("MAIN", side=False), "initial Main draft")
+                shortcut = b"\x1b\r" if kitty_binding else b"\x07"
+                send(shortcut + (b":q!\r" if typeahead else b""))
+                until(lambda: starts() > open_starts and output.rfind(b"\x1b[2J") >= mark and
+                      split_draft("MAIN_EDITED", side=False) and split_draft(SIDE_DRAFT, side=True) and
+                      any("btw-pty-row-099" in line for line in painted_rows()), "fresh split after external editor")
+                assert starts() == open_starts + 1, "Expected exactly one split restart"
+                open_starts = starts()
+                send(b"x")
+                until(lambda: split_draft(main, side=False), "first separate Main character after editing")
+                assert record()["requests"] == 1, "Editor return submitted the draft"
+                send(b"\r")
+            else:
+                submit_main(main, switch)
             until(lambda: completed("main") and settled("LOCAL_COMPLETED_MAIN"),
                   "new main provider completion and agent_settled while BTW remains open")
             assert starts() == open_starts, "Terminal restarted before main completion"
@@ -417,10 +492,11 @@ def smoke(mode, layout, extension, scenario="default", opening="direct"):
                 if mouse:
                     assert floating_geometry() == btw_geometry, "BTW bounds changed when focus returned"
             else:
-                send(F6 + SIDE_DRAFT.encode())
-                until(lambda: split_draft(SIDE_DRAFT, side=True), "draft in split BTW editor after main settlement")
+                draft = SIDE_DRAFT + "_RETAINED" if editing else SIDE_DRAFT
+                send(F6 + (b"_RETAINED" if editing else draft.encode()))
+                until(lambda: split_draft(draft, side=True), "draft in split BTW editor after main settlement")
                 send(b"\x15")
-                until(lambda: not split_draft(SIDE_DRAFT, side=True), "split BTW draft cleared")
+                until(lambda: not split_draft(draft, side=True), "split BTW draft cleared")
         if floating:
             send(b"\x03")
             until(lambda: output.rfind(FRAME_END) >= mark and
@@ -451,6 +527,8 @@ def smoke(mode, layout, extension, scenario="default", opening="direct"):
         # This write is separate from Ctrl+C and occurs only after restoration.
         send(b"RESTORED_PRINTABLE")
         until(lambda: "RESTORED_PRINTABLE" in text(), "first separate parent printable")
+        if editing and mode == "regular":
+            check_regular_prompt()
         send(b"\x15/smoke-parent\r")  # Clear the observed draft, then execute locally.
         until(lambda: (work / "parent-input").exists(), "parent slash command")
         until(lambda: (work / "shutdown").exists(), "orderly session shutdown")
@@ -484,6 +562,18 @@ def smoke(mode, layout, extension, scenario="default", opening="direct"):
         if main:
             result.update(scenario=scenario, opening=opening)
             result["proofs"].extend(["main-focus", "main-provider-completion", "agent_settled-before-close"])
+            if editing:
+                assert [item["text"] for item in final["inputs"]].count(main) == 1, final
+                if mode == "regular":
+                    result["proofs"].append("restored-editor-row")
+                if typeahead:
+                    result["proofs"].append("no-typeahead-submit")
+                if click_main:
+                    result["proofs"].append("native-main-editor-click")
+                if kitty_binding:
+                    result["proofs"].append("kitty-shift-enter")
+                result["proofs"].extend(["saved-external-edit", "fresh-split", "first-main-character",
+                                         "single-main-submission", "retained-side-draft"])
             if streaming:
                 result["proofs"].extend(["opened-during-main", "native-steering", "gated-agent_settled"])
         (work / "result.json").write_text(json.dumps(result, indent=2))
@@ -519,6 +609,8 @@ if __name__ == "__main__":
                         help="Also submit an idle Main prompt in each split, through direct and manager openings")
     parser.add_argument("--opened-while-streaming", action="store_true",
                         help="Also open each split during a gated main run, steer, settle, and submit again")
+    parser.add_argument("--external-editor", action="store_true",
+                        help="Also use the external editor in Main and submit while BTW stays open")
     parser.add_argument("--floating-switch", action="store_true",
                         help="Also switch floating focus, submit and steer Main, and retain the BTW draft")
     args = parser.parse_args()
@@ -534,6 +626,9 @@ if __name__ == "__main__":
                     for layout in ["left-pane", "right-pane"]:
                         for opening in ["direct", "manager"]:
                             smoke(mode, layout, extension, scenario, opening)
+            if args.external_editor:
+                for layout in ["left-pane", "right-pane"]:
+                    smoke(mode, layout, extension, "external-editor", "manager")
             if args.floating_switch:
                 for scenario in ["main-submission", "opened-while-streaming"]:
                     smoke(mode, "floating", extension, scenario)
