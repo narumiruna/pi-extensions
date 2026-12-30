@@ -85,7 +85,7 @@ test("compares arbitrary retained requests in directed order and never substitut
 });
 
 test("keeps legacy tool totals readable but does not mix measurement methods or infer exact names", async () => {
-  const { report, emit, entries } = setup();
+  const { report, emit, entries, command, context, notifications } = setup();
   const tools = [{ type: "function", name: "read" }];
   const payload = { tools: [], input: [{ type: "additional_tools", tools }] };
   const legacy = {
@@ -106,6 +106,8 @@ test("keeps legacy tool totals readable but does not mix measurement methods or 
   entries.push(customEntry(PROVIDER_REQUEST_ENTRY_TYPE, legacy));
   await emit("session_start", {});
   const old = await report({ toolName: "read" });
+  await command.handler("status", context);
+  assert.match(notifications.at(-1) ?? "", /provider-visible: unknown/);
   await emit("before_provider_request", { payload });
   const shown = (await report({ action: "show" })).details.providerRequestCapture;
   const expanded = 2 + Buffer.byteLength(JSON.stringify(tools));
@@ -123,6 +125,9 @@ test("keeps legacy tool totals readable but does not mix measurement methods or 
   const current = (await report({ action: "show" })).details.providerRequestCapture;
   assert.equal(current.comparison.toolDefinitionBytesDelta, 0);
   assert.equal(current.performance.toolDefinitionBytes, 2 * expanded);
+  await emit("before_provider_request", { payload: { tools: [] } });
+  await command.handler("status", context);
+  assert.match(notifications.at(-1) ?? "", /provider-visible: 0/);
 });
 
 test("does not substitute a new branch's request with a reused request index", async () => {

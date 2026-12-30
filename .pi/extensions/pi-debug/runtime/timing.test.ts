@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { test } from "vitest";
-import { createCaptureState, createControlEntry, finalizeOpenRequest } from "./capture-state.js";
+import { createCaptureState, createControlEntry, finalizeOpenRequest, MAX_CAPTURE_RECORDS } from "./capture-state.js";
 import {
   attachProviderResponse,
   createProviderResponseDiagnostic,
@@ -225,6 +225,43 @@ test("does not pair overlapping duplicate IDs until every conflicting call ends"
   );
   assert.equal(performance.measuredToolCount, 1);
   assert.doesNotMatch(JSON.stringify(events), /private-duplicate/);
+});
+
+test("does not reuse pruned starts to pair a still outstanding call", () => {
+  const { emit, capture, read } = harness();
+  createControlEntry(capture, "configure", 0, { maxRecords: 2, maxAgeMinutes: 1 });
+  const start = (at: number, toolCallId: string) => emit(at, "tool_execution_start", { toolCallId, toolName: "read" });
+  const end = (at: number, toolCallId: string) =>
+    emit(at, "tool_execution_end", { toolCallId, toolName: "read", durationMs: 1 });
+  for (const [i, id] of ["x", "x", "y", "z", "x"].entries()) start(i, id);
+  end(5, "x");
+  assert.equal(read().performance.measuredToolCount, 0);
+  end(6, "x");
+  end(7, "x");
+  start(8, "x");
+  end(9, "x");
+  assert.equal(read().performance.measuredToolCount, 1);
+  read(61_000);
+  start(61_001, "y");
+  end(61_002, "y");
+  assert.equal(read().performance.measuredToolCount, 0);
+});
+
+test("stops pairing for the turn if outstanding call IDs exceed the hard limit", () => {
+  const { emit, read } = harness();
+  for (let i = 0; i < MAX_CAPTURE_RECORDS; i++) {
+    emit(i, "tool_execution_start", { toolCallId: `id-${i}`, toolName: "read" });
+  }
+  const id = { toolCallId: "private-overflow", toolName: "read" };
+  const at = MAX_CAPTURE_RECORDS;
+  emit(at, "tool_execution_start", id);
+  emit(at + 1, "tool_execution_end", { ...id, durationMs: 8 });
+  assert.equal(read().performance.measuredToolCount, 0);
+  emit(at + 2, "turn_start");
+  emit(at + 3, "tool_execution_start", id);
+  emit(at + 4, "tool_execution_end", { ...id, durationMs: 1 });
+  assert.equal(read().performance.slowestTool?.durationMs, 1);
+  assert.doesNotMatch(JSON.stringify(read()), /private-overflow/);
 });
 
 test("omits durations for ambiguous, malformed and oversized call metadata", () => {

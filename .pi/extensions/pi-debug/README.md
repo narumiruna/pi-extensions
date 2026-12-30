@@ -96,7 +96,9 @@ Retention controls are stored as custom session entries and rebuild from the act
 Automatic pruning and `clear` remove records from the in-memory reporting window.
 Pi session custom entries are append-only, so pruning and `clear` do not erase historical custom entries already present in an existing session file.
 Checkpoints use the existing branch snapshot history, not the provider window. Provider `clear` does not delete checkpoints.
-Timing events are memory-only while capture is enabled, limited to the smaller of 64 events and `maxRecords`, with the same age limit. Clearing or disabling capture, changing branches, reloading or shutting down resets timing data. Live context and tools can still be inspected without provider capture.
+Timing events are memory-only while capture is enabled, limited to the smaller of 64 events and `maxRecords`, with the same age limit.
+To prevent incorrect matches after a start event expires, `pi_debug` keeps a count and a fingerprint for each outstanding call ID until the calls end or the turn ends. Above 500 distinct outstanding IDs, it stops pairing calls for that turn.
+Clearing or disabling capture, changing branches, reloading or shutting down resets timing data. Live context and tools can still be inspected without provider capture.
 No extension settings file, external log, timer, watcher, or background cleanup task is created.
 
 ### Privacy
@@ -124,7 +126,7 @@ Retries of the same payload can update its observed status until a reported succ
 Finished requests with no observed response are marked `unavailable`, including silent Google successes.
 Restored captures with no response cannot take new events; pending records become `unavailable` and historical `unsupported` labels remain readable.
 Retained-window byte totals are `null` when any included request has unknown size data.
-Records with `toolMetadataVersion: 1` keep exact names and count recognized transcript definitions in `toolDefinitionBytes`. Older records still show their original counts, but their names may have changed during capture. Tool visibility, tool-definition byte differences and totals that rely on these records are `null`.
+Records with `toolMetadataVersion: 1` keep exact names and count recognized transcript definitions in `toolDefinitionBytes`. Older records still show their original counts, but their names may have changed during capture. Tool visibility, tool-definition byte differences and totals that rely on these records are `null`. The status command shows an unknown count as `provider-visible: unknown`, not zero.
 Extension visibility includes only public tool and slash-command surfaces, so passive event-only extensions cannot be enumerated.
 Inactive tools include an honest generic explanation because Pi does not expose the configuration, filter, or deferred-loading reason.
 Per-tool definition sizes are lower bounds over the provider-visible name, description, and parameters because `ExtensionAPI.getAllTools()` does not expose `constrainedSampling`.

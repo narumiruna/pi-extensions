@@ -227,7 +227,7 @@ export function formatCommandSummary(response: ReturnType<typeof createDiagnosti
     return [
       ...header,
       `Cache: ${summary.cache.requestCount} request(s), ${formatPercent(summary.cache.hitRatePercent)} hit rate`,
-      `Tools: ${summary.tools.activeCount}/${summary.tools.configuredCount} active, ${summary.tools.providerVisibleCount ?? "no"} provider-visible`,
+      `Tools: ${summary.tools.activeCount}/${summary.tools.configuredCount} active, provider-visible: ${summary.tools.providerVisibleCount ?? "unknown"}`,
       `Capture: ${summary.capture.enabled ? "enabled" : "disabled"}, ${summary.capture.retainedRecordCount} retained`,
       `Findings: ${summary.findingCounts.error} error, ${summary.findingCounts.warning} warning, ${summary.findingCounts.info} info`,
     ].join("\n");
