@@ -54,7 +54,7 @@ The snapshot renderer still runs while collapsed so owner visibility and row-bud
 Disclosure does not stop background work, edit saved settings, clear attention, or change jobs, tasks, permissions, or tool activation.
 No global widget registry or terminal-input listener is installed.
 For direct `EditorStatusWidget` mounts, pass a stable owner-local `EditorStatusWidgetState` across replacements and forward mouse and disposal methods through every wrapper.
-Use the `summary` string option, or an option getter, to keep direct-mount divider state current while collapsed.
+For a direct mount, use a `summary` string or getter to keep the divider current. If the label must adapt to the space available, supply `renderLabel(width)` instead. Use `renderCollapsedBody(width)` to keep actions visible when the details are hidden. See the [direct mount example](./api.md#-editor-status-widgets).
 
 Existing owner controls restore the body without changing domain data:
 
@@ -179,7 +179,7 @@ Owners retain their standalone RPC, notification, and tool-result labels because
 | Progress | Blocked count, completion count, and compact-view active count; removed count when applicable. | Step rows; completion and summary-only views need no duplicate header. |
 | Subagents | Current running/queued counts and actual omitted or removed counts. | Job rows; deliberate summary mode does not claim every job was omitted by a limit. |
 | Files | Existing name-only divider. | Edit restriction or blocked warning first, followed by queued prompt context. |
-| Plan mode | Planning, discussion, readiness, saved, or implementation state. | Applicable edit restriction and user actions, not model-only tool instructions. |
+| Plan mode | Phase, editing limit, and interaction mode, or saved or implementation state. | Planning and Ready keep one action row when collapsed. Expand for questionnaire details and, while planning, allowed tools. |
 | Active tools | Callable-tool count. | Tool groups and exposure markers. |
 | Chat | Room, connection attention, and unread state. | Presence counts, mode-appropriate previews, and the dock input target. |
 | Ticker | Updating or last-update state. | Quote rows with stale/unavailable markers. |

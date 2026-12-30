@@ -90,8 +90,8 @@ test("Plan pane settings default to right and accept only supported placements",
   }
 });
 
-test("Plan pane width defaults to half and accepts only finite positive proportions below one", () => {
-  assert.equal(configuredPlanPaneWidthRatio({ thinkingLevel: "inherit" }), 0.5);
+test("Plan pane width defaults to 45% and accepts only finite positive proportions below one", () => {
+  assert.equal(configuredPlanPaneWidthRatio({ thinkingLevel: "inherit" }), 0.45);
   for (const planPaneWidthRatio of [0.01, 0.4, 0.5, 0.99]) {
     const settings = normalizePlanModeSettings({ planPaneWidthRatio });
     assert.deepEqual(settings, { thinkingLevel: "inherit", planPaneWidthRatio });

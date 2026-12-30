@@ -55,8 +55,9 @@ Supply `name` to put a sanitized name in the full-width `borderMuted` divider: `
 Supply short, unstyled `summary` text to show current counts or state on the same row: `─ ▾ Progress · 1/4 complete ───`.
 A `summary` getter can read current owner state. The summary is sanitized at render time and remains visible when collapsed.
 Keep details and safety messages in the body; do not repeat the widget name or summary there.
-In fullscreen mode, an unmodified primary-button click anywhere in the widget, including body rows and blank columns, collapses it to one named divider: `─ ▸ Progress ───`.
-Click anywhere on that divider to restore the latest body. The control does not take keyboard focus.
+In fullscreen mode, an unmodified primary-button click anywhere in the widget, including body rows and blank columns, toggles the expanded body without taking keyboard focus.
+By default the collapsed widget shows only its named divider: `─ ▸ Progress ───`. Supply `renderCollapsedBody(width)` to keep a short action or warning visible below it.
+For a named widget, `renderLabel(width)` can replace the name and summary with an unstyled label that fits the available space. Kit reserves space for the disclosure arrow and divider, sanitizes the result, and uses the name if the result is empty.
 Press, drag, and release remain native for text selection and copy. A click needs a prior eligible press with matching local and screen geometry.
 Unchanged selection redraws preserve the press; invalidation, changed output, disposal, or moved geometry cancels it.
 Unnamed widgets keep the original passive frame.
@@ -66,7 +67,7 @@ Pass an owner-local `state: { collapsed: false }` across replacement components 
 `setCollapsed(boolean)` supplies the owner keyboard-action path and returns whether the state changed; request a host render after a change.
 Regular mode leaves mouse input to the terminal. Keep an owner keyboard restore path available in both modes.
 Forward `handleMouse()` and `dispose()` when wrapping this component.
-The body renderer receives a normalized non-negative integer width and runs only while expanded, so restoration uses current data.
+Only the active body renderer runs. Both receive the full widget width as a non-negative integer.
 
 ```ts
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -79,9 +80,10 @@ export function publishProgress(ctx: ExtensionContext, lines: readonly string[],
     (_tui, theme) =>
       new EditorStatusWidget({
         name: "Progress",
-        summary: "1/4 complete",
         state,
         theme,
+        renderLabel: (width) => (width >= 23 ? "Progress · 1/4 complete" : "Progress"),
+        renderCollapsedBody: () => [theme.fg("muted", "Open /progress for details")],
         renderBody: () => snapshot.map((line) => theme.fg("muted", line)),
       }),
     { placement: "aboveEditor" },
@@ -90,7 +92,7 @@ export function publishProgress(ctx: ExtensionContext, lines: readonly string[],
 ```
 
 `EditorStatusWidget` treats body rows as terminal-formatted display text and does not sanitize or wrap them.
-Sanitize untrusted values before styling or width-sensitive formatting, and perform product-specific wrapping in `renderBody()`.
+Sanitize untrusted values before styling or width-sensitive formatting, and wrap text in the body renderers when necessary.
 Publish plain string arrays separately when an extension supports Pi RPC widgets because RPC ignores component factories.
 
 Optional focused helpers provide stable publication (`createEditorStatusPublisher`), session-local view transitions (`createEditorStatusView`), and bounded whole-snapshot items (`createEditorStatusCollection`).
@@ -634,6 +636,7 @@ const result = await runQuestionnaire(ctx, {
     },
   ],
   allowNotes: true,
+  confirmNoteDiscard: true,
   maxTextLength: 4_000,
   signal: currentSessionSignal(),
   isCurrent: () => generation === currentGeneration(),
@@ -649,6 +652,10 @@ A single question renders its header as plain muted text and omits Review and qu
 Its answer confirmation is labeled as submission, and the interaction returns as soon as that answer is confirmed.
 Add an optional note before confirming a single preset answer because that confirmation submits the interaction.
 Free-form answers are enabled by default, notes require `allowNotes`, and `maxTextLength` applies to free-form answers and notes.
+By default, choosing a different option drops the previous note. Set `confirmNoteDiscard: true` with `allowNotes: true` to ask first in the TUI.
+Confirming the default choice or pressing the selector cancel key keeps the original answer and note. Choosing the replacement resumes selection or note editing. Ctrl+C still closes the whole questionnaire.
+The prompt does not appear for an empty note, the same option, or edits to an existing custom answer.
+
 TUI answers and notes use a separate instance of the custom editor registered through Pi's `ctx.ui.setEditorComponent()`, when available through `ctx.ui.getEditorComponent()`.
 The custom editor owns editing and submission keys, including Escape; Ctrl+C remains a hard cancellation path.
 Its `onSubmit` value is authoritative, including intentional whitespace normalization; raw marker decoding still preserves unsafe characters without restoring the pre-submit draft.
@@ -1091,8 +1098,9 @@ Descriptions for the selected row appear below the viewport.
 Set `enableSearch: true` when toggle rows can become difficult to scan.
 TUI typing fuzzy-filters each sanitized label and optional non-rendered `searchText`.
 Use `searchText` for source, policy, aliases, or other useful metadata without parsing display labels or raw IDs.
-The query is local to the current screen instance.
-Rows in `actions` remain pinned below the matches, including when there are no matching toggle rows, so Save, Discard, and bulk workflows stay reachable.
+Search filters toggle rows only. By default, `actions` follow the matches in the same scrolling viewport and the query is local to the current screen instance.
+To keep one action visible, set `pinnedActionId` to its existing ID. The TUI reserves a row below the list and appends the number of selected items across all results. The action uses its original ID and handler. Put it last in `actions` to match the keyboard order. In very short terminals the focused row takes priority.
+With a pinned action, a search that finds no items leaves actions unfocused until you navigate to one or click it. The query survives toggle refreshes and clears when you leave the screen.
 Clearing the query restores a valid stable-ID selection.
 The embedded public Pi `Input` forwards focus for IME positioning and sanitizes pasted terminal controls before filtering.
 
@@ -1106,6 +1114,7 @@ const tools = {
   title: "Tool permissions",
   enableSearch: true,
   viewportSize: 9,
+  pinnedActionId: "apply",
   items: allTools.map((tool) => ({
     id: tool.name, // raw stable identity; never recover it from the display label
     label: tool.name,
@@ -1119,6 +1128,7 @@ const tools = {
   actions: [
     // Bulk domain handlers must exclude disabled rows themselves.
     { id: "enable-all", label: "Enable all available", action: "enableAll" as const },
+    { id: "apply", label: "Apply", action: "applyTools" as const },
   ],
 };
 ```
@@ -1417,7 +1427,8 @@ Consumer fixtures continue to own domain state, persistence, generation checks, 
 - exported screen, item, action, transition, runtime option, `BrowseDetailDocument`, `DocumentCopyAction`, `DocumentCopyContext`, `MenuCloseReason`, and result types; the `/document-review` subpath also exports the copy types.
 - Focused interaction subpaths — `confirmation`, `custom-interaction`, `document-review`, `live-choice`, `multi-select`, `questionnaire`, `selectors`, and `task` export the matching runtime functions and types without requiring the package root.
 - `@narumitw/pi-tui-kit/testing` — test-only subpath for `createTuiHarness()`, `createRpcHarness()`, strict scripts, and their types; the production root does not re-export it.
-- `PI_EXTENSION_MENU_API_VERSION` — current API version (`24`).
+- `PI_EXTENSION_MENU_API_VERSION` — current API version (`25`).
+Version 25 adds optional `pinnedActionId`, `renderLabel`, `renderCollapsedBody`, and `confirmNoteDiscard` options. Version 24 definitions still work.
 Version 24 adds the standalone `runEditor()` interaction without changing existing definitions or results.
 Version 23 adds consumer-owned inline blocked metadata to custom interactions and questionnaires; existing definitions and defaults remain valid.
 Version 22 adds opt-in in-place full-source document copy while version-21 definitions and completion results remain valid.

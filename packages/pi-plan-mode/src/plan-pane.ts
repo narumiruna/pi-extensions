@@ -11,6 +11,7 @@ import {
   type SplitPane,
 } from "./fullscreen-plan-layout.js";
 import { PaneMarkdown, paneRange } from "./pane-markdown.js";
+import type { PanePosition } from "./pane-position.js";
 import type { DraftPreview } from "./plan-draft.js";
 import { DEFAULT_PLAN_PANE_WIDTH_RATIO, type PlanPanePlacement } from "./settings.js";
 
@@ -257,6 +258,7 @@ class PlanPaneWidget implements Component {
   private readonly attempted = new WeakSet<readonly Component[]>();
   private pending: readonly Component[] | undefined;
   private layout: MountedPlanLayout | undefined;
+  private position: PanePosition | undefined;
 
   constructor(
     private readonly tui: TUI,
@@ -268,7 +270,7 @@ class PlanPaneWidget implements Component {
     private readonly onResize: (ratio: number) => void,
   ) {
     this.body = new PlanPaneBody(theme, document);
-    this.scroll = createPaneScrollView(tui, this.body, {
+    this.scroll = createPaneScrollView(tui, (top) => this.restorePosition(top), this.body, {
       overscroll: "contain",
       scrollbar: "always",
       scrollbarTrackStyle: (text) => theme.fg("scrollbarTrack", text),
@@ -288,10 +290,32 @@ class PlanPaneWidget implements Component {
 
   setDocument(document: PaneDocument) {
     if (this.disposed || (document.raw === this.document.raw && document.completed === this.document.completed)) return;
+    if (
+      !document.completed &&
+      !this.document.completed &&
+      this.layout?.isVisible() &&
+      typeof this.scroll.scrollTo === "function" &&
+      this.scroll.viewportHeight > 0
+    ) {
+      this.position ??= this.body.markdown.positionAt(
+        this.scroll.scrollTop - SPLIT_TITLE_ROWS,
+        this.scroll.viewportHeight,
+      );
+    } else {
+      this.position = undefined;
+      this.scroll.scrollToStart();
+    }
     this.document = document;
     this.body.setDocument(document);
-    this.scroll.scrollToStart();
     if (this.tui?.mode === "fullscreen") this.tui.requestRender();
+  }
+
+  private restorePosition(previousTop: number) {
+    const position = this.position;
+    this.position = undefined;
+    if (!position || previousTop !== position.top + SPLIT_TITLE_ROWS || !this.layout?.isVisible()) return;
+    const row = this.body.markdown.rowOf(position);
+    if (row !== undefined) this.scroll.scrollTo(row + SPLIT_TITLE_ROWS);
   }
 
   setWidthRatio(ratio: number) {
@@ -369,6 +393,7 @@ class PlanPaneWidget implements Component {
   }
 
   private unmount() {
+    this.position = undefined;
     const layout = this.layout;
     this.layout = undefined;
     try {
@@ -379,11 +404,17 @@ class PlanPaneWidget implements Component {
   }
 }
 
-function createPaneScrollView(tui: TUI, ...args: ConstructorParameters<typeof tuiCore.ScrollView>): ScrollView {
+function createPaneScrollView(
+  tui: TUI,
+  afterLayout: (previousTop: number) => void,
+  ...args: ConstructorParameters<typeof tuiCore.ScrollView>
+): ScrollView {
   const requestPaneAndFooterRender = () => tui.requestRender();
   const scroll = new (class extends tuiCore.ScrollView {
     override updateLayout(contentHeight: number, viewportHeight: number) {
+      const previousTop = this.scrollTop;
       super.updateLayout(contentHeight, viewportHeight, requestPaneAndFooterRender);
+      afterLayout(previousTop);
     }
   })(...args);
   scroll.handleMouse = (event: TuiMouseEvent) => {

@@ -1337,8 +1337,8 @@ test("active Plan widget omits finish instructions without changing menu guidanc
   });
   await mock.commands.get("plan")?.handler("start", context.ctx);
   const widget = renderMockWidget(context.widgets.get("plan-mode-plan"));
-  assert.equal(widget[0], `─ ▾ Plan mode · Planning ${"─".repeat(55)}`);
-  assert.equal(widget[1], "  Files read-only · Allowed: read · Questionnaires enabled");
+  assert.match(widget[0] ?? "", /^─ ▸ Plan · Planning · Read-only · Questions ─+$/u);
+  assert.deepEqual(widget.slice(1), ["  /plan menu"]);
   assert.doesNotMatch(widget.join("\n"), /Finish with plan_mode_complete/);
   assert.doesNotMatch(widget.join("\n"), /proposed_plan/);
   await mock.commands.get("plan")?.handler("", context.ctx);

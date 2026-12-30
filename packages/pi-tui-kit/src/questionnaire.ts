@@ -42,6 +42,7 @@ export interface RunQuestionnaireOptions<
   questions: readonly QuestionnaireQuestion<QuestionId>[];
   allowCustomAnswer?: boolean;
   allowNotes?: boolean;
+  confirmNoteDiscard?: boolean;
   maxTextLength?: number;
   labels?: Partial<QuestionnaireLabels>;
   blocked?: RunCustomInteractionOptions<unknown, Context>["blocked"];
@@ -119,6 +120,7 @@ async function runTuiQuestionnaire<QuestionId extends string, Context extends Me
     create: ({ tui, theme, keybindings, complete }) =>
       new QuestionnaireComponent({
         ...resolved,
+        confirmNoteDiscard: resolved.allowNotes && options.confirmNoteDiscard,
         tui,
         theme,
         keybindings,

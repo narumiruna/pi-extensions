@@ -3,16 +3,15 @@ import { type ExtensionContext, initTheme } from "@earendil-works/pi-coding-agen
 import { Input, stripTerminalSequences, Text, visibleWidth } from "@earendil-works/pi-tui";
 import { test, vi } from "vitest";
 import { createPlanPaneController } from "../src/plan-pane.js";
-import { createPlanPaneHost, PANE_KEY } from "./plan-pane-support.js";
+import { createPlanPaneHost, csvPlan, PANE_KEY, updatedCsvPlan } from "./plan-pane-support.js";
 import { createMockContext } from "./support.js";
 
-function setup(mode?: "regular" | "fullscreen") {
+function setup(mode?: "regular" | "fullscreen", ratio?: number) {
   initTheme("dark");
   const terminal = createPlanPaneHost(mode);
   const ctx: ExtensionContext = createMockContext({ mode: "tui" }).ctx;
   ctx.ui.setWidget = terminal.setWidget;
   const pane = createPlanPaneController();
-  let ratio: number | undefined;
   const savedRatios: number[] = [];
   return {
     savedRatios,
@@ -28,6 +27,9 @@ function setup(mode?: "regular" | "fullscreen") {
     ctx,
     pane,
     frame: () => terminal.render().map(stripTerminalSequences),
+    draft(text: string, side: "left" | "right" = "right") {
+      pane.update(ctx, side, { kind: "draft", text }, ratio);
+    },
     async set(side: "left" | "right" | "off", plan?: string) {
       const onResize = (next: number) => {
         ratio = next;
@@ -54,11 +56,228 @@ function mouse(f: ReturnType<typeof setup>, button: number, column: number, suff
   f.send(`\u001b[<${button};${column};${row}${suffix}`);
 }
 
+async function readDraftAt(f: ReturnType<typeof setup>, row: number, text = csvPlan) {
+  f.draft(text);
+  await Promise.resolve();
+  f.frame();
+  for (let i = 0; i < row + 1; i++) mouse(f, 65, 70);
+}
+
+test.each(["left", "right"] as const)("the default %s split gives the conversation priority", async (side) => {
+  const f = setup();
+  try {
+    for (const [width, chat, plan] of [
+      [80, 48, 31],
+      [100, 54, 45],
+      [120, 65, 54],
+    ] as const) {
+      f.resize(width, 18);
+      const frame = await f.set(side, csvPlan);
+      const divider = dividerColumn(frame);
+      const widths = [divider - 1, width - divider];
+      assert.deepEqual(widths, side === "left" ? [plan, chat] : [chat, plan]);
+    }
+    assert.deepEqual(f.savedRatios, []);
+  } finally {
+    f.stop();
+  }
+});
+
+test.each([
+  { side: "right", ratio: 0.5 },
+  { side: "left", ratio: 0.5 },
+  { side: "right", ratio: undefined },
+  { side: "left", ratio: undefined },
+] as const)("draft edits keep the $side Rollback heading at 80×18 (ratio $ratio)", async ({ side, ratio }) => {
+  const f = setup("fullscreen", ratio);
+  try {
+    f.resize(80, 18);
+    f.draft(csvPlan, side);
+    await Promise.resolve();
+    assert.match(f.frame().at(-1) ?? "", /1–15 \/ 49/u);
+    const history = f.transcript.scrollTop;
+    for (let i = 0; i < 21; i++) mouse(f, 65, side === "left" ? 4 : 70);
+    const before = f.frame();
+    assert.match(before[0], /Rollback/u);
+    assert.match(before.at(-1) ?? "", /20–36 \/ 49/u);
+    f.draft(updatedCsvPlan, side);
+    const after = f.frame();
+    assert.match(after.at(-1) ?? "", /23–39 \/ 52/u);
+    assert.match(after[0], /Rollback/u);
+    assert.equal(f.terminal.host.getFocusedComponent(), f.editor);
+    assert.equal(f.editor.getExpandedText(), "main draft");
+    assert.equal(f.transcript.scrollTop, history);
+    const renders = vi.spyOn(f.terminal.host, "requestRender");
+    f.draft(updatedCsvPlan, side);
+    assert.deepEqual(f.frame(), after);
+    assert.equal(renders.mock.calls.length, 0);
+  } finally {
+    f.stop();
+  }
+});
+
+test.each([
+  { name: "blank row", row: 19, target: /Rollback/u, visibleAt: 1 },
+  { name: "wrapped line", row: 23, target: /\brow\./u },
+  { name: "wider reflow", row: 23, width: 120, target: /Stop at the first malformed row/u },
+  { name: "edited paragraph", row: 24, target: /Rollback/u, replacement: updatedCsvPlan.replace("Delete", "Keep") },
+  {
+    name: "deleted section",
+    row: 24,
+    target: /Changes/u,
+    replacement: updatedCsvPlan.replace(/## Rollback.*## Verification/su, "## Verification"),
+  },
+  {
+    name: "repeated heading",
+    row: 20,
+    target: /Rollback/u,
+    next: /Stop at the first/u,
+    replacement: updatedCsvPlan.replace("## Goal", "## Rollback"),
+  },
+])("restores the reading position after a draft update: $name", async (scenario) => {
+  const f = setup();
+  try {
+    f.resize(80, 18);
+    await readDraftAt(f, scenario.row);
+    f.resize(scenario.width ?? 80, 18);
+    f.draft(scenario.replacement ?? updatedCsvPlan);
+    const after = f.frame();
+    assert.match(after[scenario.visibleAt ?? 0], scenario.target);
+    assert.doesNotMatch(after.at(-1) ?? "", /\b1–15 \//u);
+    if (scenario.next) assert.match(after[2], scenario.next);
+  } finally {
+    f.stop();
+  }
+});
+
+test("a draft revision keeps the reader under the same nested heading through reflow and deletion", async () => {
+  const f = setup();
+  try {
+    const steps = "## Details\n\n### Steps\n\n- Start\n- Shared\n- End";
+    const draft = (intro: string, second: string) =>
+      `# First\n\n${intro}${steps}\n\n# Second\n\n${second}\n\n${"- Footer\n".repeat(25)}`;
+    f.resize(80, 18);
+    await readDraftAt(f, 19, draft("", steps));
+    assert.match(f.frame()[0], /Shared/u);
+    f.resize(120, 18);
+    const edited = steps.replace("Start", "Begin").replace("End", "Finish");
+    f.draft(draft("New introduction.\n\n", edited));
+    const kept = f.frame();
+    assert.match(kept[0], /Shared/u);
+    assert.match(kept[2], /Finish/u);
+    f.draft(draft("New introduction.\n\n", edited.replace("- Shared\n", "")));
+    const fallback = f.frame();
+    assert.match(fallback[0], /Steps/u);
+    assert.match(fallback[2], /Begin/u);
+    assert.equal(f.terminal.host.getFocusedComponent(), f.editor);
+  } finally {
+    f.stop();
+  }
+});
+
+test("a title rename and an introduction keep the second copy visible at the new width", async () => {
+  const f = setup();
+  try {
+    const sections = "## First\n\n- Open\n- Shared\n- Close\n\n## Second\n\n- Start\n- Shared\n- End";
+    const footer = `\n\n${"- Footer\n".repeat(22)}`;
+    f.resize(80, 18);
+    await readDraftAt(f, 13, `# Draft\n\n${sections}${footer}`);
+    assert.match(f.frame()[0], /Shared/u);
+    f.resize(120, 18);
+    f.draft(`# Final\n\nIntro one.\n\nIntro two.\n\nIntro three.\n\n${sections}${footer}`);
+    const revised = f.frame();
+    assert.match(revised[0], /Shared/u);
+    assert.match(revised[2], /End/u);
+    assert.equal(f.terminal.host.getFocusedComponent(), f.editor);
+  } finally {
+    f.stop();
+  }
+});
+
+test("inserting lines above a plain text paragraph keeps its visible line", async () => {
+  const f = setup();
+  try {
+    const lines = Array.from({ length: 40 }, (_, i) => `Line ${i}`).join("\n");
+    await readDraftAt(f, 11, lines);
+    assert.match(f.frame()[0], /Line 10/u);
+    f.draft(`New introduction\n${lines}`);
+    assert.match(f.frame()[0], /Line 10/u);
+  } finally {
+    f.stop();
+  }
+});
+
+test("a missing position with no surviving heading keeps the displayed row, clamped to the last page", async () => {
+  const f = setup();
+  try {
+    await readDraftAt(f, 17);
+    const replacement = (rows: number) => Array.from({ length: rows }, (_, i) => `- Line ${i}`).join("\n");
+    f.draft(replacement(40));
+    assert.match(f.frame().at(-1) ?? "", /17–33 \/ 40/u);
+    f.draft(replacement(20));
+    assert.match(f.frame().at(-1) ?? "", /4–20 \/ 20/u);
+  } finally {
+    f.stop();
+  }
+});
+
+test("only the latest revision is positioned, after the scrollbar and resized width take effect", async () => {
+  const f = setup();
+  try {
+    f.resize(80, 18);
+    await readDraftAt(f, 20);
+    assert.match(f.frame()[0], /Rollback/u);
+    f.draft("Intermediate");
+    f.resize(120, 18);
+    f.draft(updatedCsvPlan);
+    assert.match(f.frame()[0], /Rollback/u);
+    f.draft(csvPlan);
+    assert.match(f.frame()[0], /Rollback/u);
+    f.resize(80, 18);
+    f.draft(updatedCsvPlan);
+    assert.match(f.frame()[0], /Rollback/u);
+    mouse(f, 65, 70);
+    assert.match(f.frame().at(-1) ?? "", /24–40 \/ 52/u);
+    f.draft("Short plan");
+    assert.doesNotMatch(f.frame().join("\n"), /┃|–\d+ \/ /u);
+    f.draft(csvPlan);
+    assert.match(f.frame()[0], /Plan draft/u);
+  } finally {
+    f.stop();
+  }
+});
+
+test("a pending draft position cannot override a scroll, reopen, completion or new workflow", async () => {
+  const f = setup();
+  try {
+    f.resize(80, 18);
+    await readDraftAt(f, 20);
+    f.draft(updatedCsvPlan);
+    mouse(f, 65, 70);
+    assert.match(f.frame().at(-1) ?? "", /21–37 \/ 52/u);
+    f.draft(csvPlan);
+    f.pane.toggle(f.ctx.sessionManager);
+    f.pane.toggle(f.ctx.sessionManager);
+    assert.match(f.frame()[0], /Plan draft/u);
+    mouse(f, 65, 70);
+    f.draft(updatedCsvPlan);
+    assert.match((await f.set("right", updatedCsvPlan))[0], /Plan · Ready/u);
+    await readDraftAt(f, 20);
+    f.draft(updatedCsvPlan);
+    f.pane.reset();
+    f.draft(csvPlan);
+    await Promise.resolve();
+    assert.match(f.frame()[0], /Plan draft/u);
+  } finally {
+    f.stop();
+  }
+});
+
 test.each([
   { side: "right", initial: 50, narrower: 65, min: 76, max: 49 },
   { side: "left", initial: 51, narrower: 36, min: 25, max: 52 },
 ] as const)("dragging the $side divider reflows the plan and respects both width limits", async (layout) => {
-  const f = setup();
+  const f = setup("fullscreen", 0.5);
   try {
     const plan = "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen";
     const original = await f.set(layout.side, plan);
@@ -88,7 +307,7 @@ test.each([
 });
 
 test("terminal resize clamps the saved width without changing it or continuing an interrupted drag", async () => {
-  const f = setup();
+  const f = setup("fullscreen", 0.5);
   try {
     await f.set("right", "# First plan");
     mouse(f, 0, 50);
@@ -124,7 +343,7 @@ test("terminal resize clamps the saved width without changing it or continuing a
 });
 
 test("only a left-button press on the visible divider enables a resize", async () => {
-  const f = setup();
+  const f = setup("fullscreen", 0.5);
   try {
     await f.set("right", "# Plan");
     mouse(f, 1, 50);
@@ -174,7 +393,7 @@ test("only a left-button press on the visible divider enables a resize", async (
 });
 
 test("a replaced layout cannot receive further resize updates from its captured drag", async () => {
-  const f = setup();
+  const f = setup("fullscreen", 0.5);
   try {
     const setter = vi.spyOn(f.terminal.fullscreen, "setLayoutRoot");
     await f.set("right", "# Plan");
@@ -206,7 +425,7 @@ test("fullscreen split reserves real columns and collapses below either resize t
     assert.doesNotMatch(empty.join("\n"), /│|No completed plan yet/u);
     const [first] = await f.set("right", "# Right pane");
     assert.match(first ?? "", /^history .*│Plan/u);
-    assert.equal(first?.indexOf("│"), 49);
+    assert.equal(first?.indexOf("│"), 54);
     assert.match(f.frame().join("\n"), /main draft/u);
     assert.match((await f.set("left", "# Left pane"))[0] ?? "", /^Plan .*│history/u);
     for (const [width, height, visible] of [
@@ -238,7 +457,7 @@ test.each([
   { side: "left", divider: 51, resized: 45, planColumn: 10, chatColumn: 90 },
   { side: "right", divider: 50, resized: 56, planColumn: 90, chatColumn: 10 },
 ] as const)("the resized $side pane preserves editor, overlay and transcript input", async (layout) => {
-  const f = setup();
+  const f = setup("fullscreen", 0.5);
   const overlayInput = new Input();
   const overlay = f.terminal.fullscreen.showOverlay(overlayInput, { width: 20, anchor: "top-left" });
   try {
@@ -282,7 +501,7 @@ test.each([
 test.each(["left", "right"] as const)(
   "%s indicators follow native scrolling without consuming short-plan space",
   async (side) => {
-    const f = setup();
+    const f = setup("fullscreen", 0.5);
     try {
       const column = side === "left" ? 4 : 90;
       const history = f.transcript.scrollTop;
@@ -317,7 +536,7 @@ test.each(["left", "right"] as const)(
 );
 
 test("dragging the split divider remeasures wrapped rows and removes both indicators on exact fit", async () => {
-  const f = setup();
+  const f = setup("fullscreen", 0.5);
   try {
     const plan = Array.from({ length: 16 }, () => "界".repeat(25)).join("\n");
     assert.doesNotMatch((await f.set("right", plan)).join("\n"), /┃/u);
@@ -349,14 +568,14 @@ test("empty or failed previews do not mount a pane and invalidate a pending moun
       assert.doesNotMatch(f.frame().join("\n"), /│|Pending plan|Cannot read/u);
     }
     assert.equal(setter.mock.calls.length, 0);
-    assert.equal(dividerColumn(await f.set("right", "# Recovered")), 50);
+    assert.equal(dividerColumn(await f.set("right", "# Recovered")), 55);
   } finally {
     f.stop();
   }
 });
 
 test("manual hiding survives content and placement changes, but only toggles in a usable viewport", async () => {
-  const f = setup();
+  const f = setup("fullscreen", 0.5);
   const toggle = () => f.pane.toggle(f.ctx.sessionManager);
   try {
     assert.equal(dividerColumn(await f.set("right", "# First plan")), 50);

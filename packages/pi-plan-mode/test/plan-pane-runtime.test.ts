@@ -148,10 +148,14 @@ test("a completed divider drag persists across workflows, renderers, and a fresh
     const { readPlanModeSettings } = await import("../src/settings.js");
     try {
       await f.complete("resize", "# Resize me");
-      assert.equal(await f.divider(), 50);
+      assert.equal(await f.divider(), 55);
+      f.terminal.resize(120, 30);
+      assert.equal(await f.divider(), 66);
+      f.terminal.resize(100, 18);
+      assert.equal(await f.divider(), 55);
       await assert.rejects(access(f.settingsPath), { code: "ENOENT" });
 
-      f.mouse(0, 50);
+      f.mouse(0, 55);
       f.mouse(32, 60);
       assert.equal(await f.divider(), 60);
       await assert.rejects(access(f.settingsPath), { code: "ENOENT" });
@@ -230,8 +234,7 @@ test("queued drag saves preserve concurrent settings and roll back to the last s
   try {
     await writeFile(f.settingsPath, '{"future":{"keep":true}}');
     await f.complete("race", "# Resize");
-    assert.equal(await f.divider(), 50);
-    f.mouse(0, 50);
+    f.mouse(0, await f.divider());
     f.mouse(32, 60);
     f.mouse(0, 60, "m");
     await firstSave.promise;
@@ -293,8 +296,7 @@ test.each(["replacement", "reload"] as const)("session %s reads the completed wi
   let transition: Promise<void> | undefined;
   try {
     await f.complete("before-boundary", "# Plan before boundary");
-    assert.equal(await f.divider(), 50);
-    f.mouse(0, 50);
+    f.mouse(0, await f.divider());
     f.mouse(32, 60);
     f.mouse(0, 60, "m");
     await reached.promise;

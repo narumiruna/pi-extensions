@@ -24,23 +24,8 @@ export function updatePlanModeUi(ctx: ExtensionContext, state: PlanModeState, op
     return;
   }
 
-  const widget = compactWidget(state, options);
-  if (!widget) {
-    ctx.ui.setWidget(PLAN_WIDGET_KEY, undefined);
-    return;
-  }
-  const { widgetState } = options;
-  ctx.ui.setWidget(
-    PLAN_WIDGET_KEY,
-    (_tui, theme) =>
-      new EditorStatusWidget({
-        theme,
-        name: "Plan mode",
-        summary: widget.summary,
-        state: widgetState,
-        renderBody: (width) => renderCompactBody(widget, theme, width),
-      }),
-  );
+  const widget = widgetFactory(state, options);
+  ctx.ui.setWidget(PLAN_WIDGET_KEY, widget ? (_tui, theme) => widget(theme) : undefined);
 }
 
 function plainWidgetLines(state: PlanModeState, toolSummary: () => string) {
@@ -69,73 +54,75 @@ function plainWidgetLines(state: PlanModeState, toolSummary: () => string) {
   return undefined;
 }
 
-interface CompactWidget {
-  summary: string;
-  status?: { edits: string; tools?: readonly string[]; questionnaires: string };
-  actions: [key: string | undefined, label: string][];
-}
-
-function compactWidget(state: PlanModeState, options: PlanModeUiOptions): CompactWidget | undefined {
+function widgetFactory(state: PlanModeState, options: PlanModeUiOptions) {
+  const widgetState = options.widgetState ?? { collapsed: state.enabled };
   if (!state.enabled) {
-    if (state.savedPlan) return { summary: "Saved", actions: [["/plan", "Show, implement or clear"]] };
-    if (state.activeImplementation) {
-      return { summary: "Implementation active", actions: [["/plan", "Show, replace or clear"]] };
-    }
-    return undefined;
+    if (!state.savedPlan && !state.activeImplementation) return undefined;
+    const saved = Boolean(state.savedPlan);
+    const action = saved ? "Show, implement or clear" : "Show, replace or clear";
+    return (theme: Theme) =>
+      new EditorStatusWidget({
+        theme,
+        name: "Plan mode",
+        summary: saved ? "Saved" : "Implementation active",
+        state: widgetState,
+        renderBody: (width) => {
+          const key = theme.fg("accent", "/plan");
+          const label = theme.fg("muted", action);
+          const line = `  ${key}  ${label}`;
+          return visibleWidth(line) <= width ? [line] : [`  ${key}`, `  ${label}`];
+        },
+      });
   }
 
-  const ready = Boolean(state.latestPlan);
+  const ready = Boolean(state.latestPlan) || state.awaitingAction;
+  const phase = ready ? "Ready" : "Planning";
   const discussion = state.interactionMode === "discussion";
-  const toggle = discussion ? "Enable questionnaires" : "Free discussion";
+  const mode = discussion ? "Discussion" : "Questions";
+  const permission = !ready && options.managedDraft ? "Draft only" : "Read-only";
+  const tools = ready ? undefined : options.toolNames().map(sanitizePlanModeWidgetLine);
   const shortcut = options.interactionShortcut
     ? sanitizePlanModeWidgetLine(formatInteractionShortcut(options.interactionShortcut, options.platform))
     : undefined;
-  const actions: CompactWidget["actions"] = [];
-  if (ready) actions.push(["/plan", "Implement, save, revise or exit"]);
-  if (shortcut || ready) actions.push([shortcut, toggle]);
-  if (!ready) actions.push(["/plan", shortcut ? "Menu when idle" : `${toggle} when idle`]);
 
-  return {
-    summary: ready ? (discussion ? "Ready · Free discussion" : "Ready") : discussion ? "Free discussion" : "Planning",
-    status: {
-      edits: !ready && options.managedDraft ? "Managed draft only" : "Files read-only",
-      tools: ready ? undefined : options.toolNames().map(sanitizePlanModeWidgetLine),
-      questionnaires: discussion ? "Questionnaires paused" : "Questionnaires enabled",
-    },
-    actions,
+  return (theme: Theme) => {
+    function actions(width: number) {
+      const command = theme.fg("accent", "/plan");
+      const menu = `${command} ${theme.fg("muted", ready ? "actions" : "menu")}`;
+      const phrases: string[] = [];
+      if (shortcut) {
+        const key = theme.fg("accent", shortcut);
+        const toggle = `${key} ${theme.fg("muted", discussion ? "questions" : "discuss")}`;
+        phrases.push(`  ${menu}   ${toggle}`, `${menu} ${toggle}`, `${command} ${toggle}`);
+        phrases.push(`${menu} ${key}`, `${command} ${key}`);
+      }
+      return [firstFit(width, [...phrases, `  ${menu}`, menu, `  ${command}`, command])];
+    }
+
+    return new EditorStatusWidget({
+      theme,
+      name: "Plan",
+      state: widgetState,
+      renderLabel: (width) =>
+        firstFit(width, [
+          `Plan · ${phase} · ${permission} · ${mode}`,
+          `Plan · ${phase} · ${permission}`,
+          `${phase} · ${permission}`,
+          `Plan · ${permission}`,
+          permission,
+        ]),
+      renderCollapsedBody: actions,
+      renderBody: (width) => [
+        ...(tools ? [`  ${theme.fg("muted", allowedTools(tools, width - 2))}`] : []),
+        `  ${theme.fg("muted", discussion ? "Questionnaires paused" : "Questionnaires enabled")}`,
+        ...actions(width),
+      ],
+    });
   };
 }
 
-function renderCompactBody(widget: CompactWidget, theme: Theme, width: number) {
-  const contentWidth = width - 2;
-  const rows: string[] = [];
-  if (widget.status) {
-    const { edits, tools, questionnaires } = widget.status;
-    const status = [theme.fg("text", edits)];
-    if (tools) status.push(theme.fg("muted", allowedTools(tools, contentWidth)));
-    status.push(theme.fg("muted", questionnaires));
-    rows.push(...wrapGroups(status, theme.fg("muted", " · "), contentWidth));
-  }
-  const actions = widget.actions.flatMap(([key, label]) => {
-    const text = theme.fg("muted", label);
-    return key ? wrapGroups([theme.fg("accent", key), text], "  ", contentWidth) : [text];
-  });
-  rows.push(...wrapGroups(actions, "    ", contentWidth));
-  return rows.map((row) => `  ${row}`);
-}
-
-function wrapGroups(groups: string[], separator: string, width: number) {
-  const rows: string[] = [];
-  let line = "";
-  for (const group of groups) {
-    if (line && visibleWidth(line + separator + group) > width) {
-      rows.push(line);
-      line = "";
-    }
-    line += (line ? separator : "") + group;
-  }
-  if (line) rows.push(line);
-  return rows;
+function firstFit(width: number, phrases: string[]) {
+  return phrases.find((phrase) => visibleWidth(phrase) <= width) ?? "";
 }
 
 function allowedTools(names: readonly string[], width: number) {

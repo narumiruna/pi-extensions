@@ -16,12 +16,17 @@ import {
   truncateToWidth,
   visibleWidth,
 } from "@earendil-works/pi-tui";
+import { renderBoundedFrameLayout } from "../bounded-frame.js";
 import { HorizontalRule } from "../horizontal-rule.js";
+import { createPasteGuard } from "../input-guard.js";
 import type { QuestionnaireAnswer, QuestionnaireLabels, QuestionnaireQuestion } from "../questionnaire.js";
+import { sanitizeTerminalText } from "../terminal-text.js";
 import type { MenuCloseReason } from "../types.js";
 import { componentKeyAvailable, componentKeybindings } from "./host-input.js";
 import { isBidiControl, RawPreservingEditor } from "./questionnaire-editor.js";
+import { componentRows } from "./rendering.js";
 
+type AnswerAction = "select" | "note";
 type EditorFactory = NonNullable<ReturnType<ExtensionUIContext["getEditorComponent"]>>;
 
 const BRACKETED_PASTE_START = "\u001b[200~";
@@ -33,6 +38,7 @@ export interface QuestionnaireComponentOptions<QuestionId extends string> {
   questions: readonly QuestionnaireQuestion<QuestionId>[];
   allowCustomAnswer: boolean;
   allowNotes: boolean;
+  confirmNoteDiscard?: boolean;
   maxTextLength?: number;
   labels: QuestionnaireLabels;
   tui: TUI;
@@ -53,6 +59,8 @@ export class QuestionnaireComponent<QuestionId extends string> implements Compon
   private readonly answers: Array<QuestionnaireAnswer<QuestionId> | undefined>;
   private readonly selectedOptions: number[];
   private page = 0;
+  private confirmation: { action: AnswerAction; change: boolean } | undefined;
+  private readonly pasteGuard = createPasteGuard();
   private editorKind: "answer" | "note" | undefined;
   private readonly editorOwnedKeys = new Map<string, RawPreservingEditor>();
   private message: string | undefined;
@@ -63,7 +71,7 @@ export class QuestionnaireComponent<QuestionId extends string> implements Compon
   private optionByFrameRow = new Map<number, number>();
   private localEditorRegion: { start: number; end: number; width: number } | undefined;
   private editorRegion: { start: number; end: number; width: number; xOffset: number } | undefined;
-  private mousePressedOption: number | undefined;
+  private mousePress: { option: number; event: TuiMouseEvent; rows: number } | "cancelled" | undefined;
   private renderedWidth = 0;
 
   constructor(options: QuestionnaireComponentOptions<QuestionId>) {
@@ -102,13 +110,26 @@ export class QuestionnaireComponent<QuestionId extends string> implements Compon
   }
 
   render(width: number): string[] {
-    const safeWidth = Math.max(1, width);
+    if (!Number.isFinite(width) || width < 1) {
+      this.clearMouseLayout();
+      return [];
+    }
+    const safeWidth = Math.floor(width);
+    const press = this.mousePress;
+    if (
+      press &&
+      press !== "cancelled" &&
+      (press.event.width !== safeWidth || press.rows !== this.options.tui.terminal.rows)
+    ) {
+      this.cancelMousePress();
+    }
     this.renderedWidth = safeWidth;
     const padding = safeWidth > 1 ? " " : "";
     const contentWidth = Math.max(1, safeWidth - visibleWidth(padding));
     const border = this.border.render(safeWidth)[0] ?? "";
     this.localOptionRows = new Map();
     this.localEditorRegion = undefined;
+    if (this.confirmation) return this.renderConfirmation(safeWidth, border);
     const lines = [border, "", ...this.renderHeader(contentWidth), ""];
     const bodyStart = lines.length;
     if (this.isReviewPage()) lines.push(...this.renderReview(contentWidth));
@@ -123,8 +144,9 @@ export class QuestionnaireComponent<QuestionId extends string> implements Compon
           xOffset: visibleWidth(padding),
         }
       : undefined;
-    if (this.message) {
-      lines.push(...hardWrap(this.options.theme.fg("warning", this.message), contentWidth));
+    const message = !this.editorKind && this.wouldDiscardNote() ? "Change requires confirmation." : this.message;
+    if (message) {
+      lines.push(...hardWrap(this.options.theme.fg("warning", message), contentWidth));
     }
     lines.push("", ...wrapHintGroups(this.renderHintGroups(), contentWidth), "", border);
     return lines.map((line) => {
@@ -135,16 +157,17 @@ export class QuestionnaireComponent<QuestionId extends string> implements Compon
 
   handleInput(data: string): void {
     if (this.finished) return;
-    this.mousePressedOption = undefined;
     if (!this.options.isCurrent()) {
       this.finish({ kind: "closed", reason: "back" });
       return;
     }
+    const pasted = this.options.confirmNoteDiscard && this.pasteGuard(data) === "paste";
     if (this.editorKind && (this.editor.isPasting || data.includes(BRACKETED_PASTE_START))) {
       this.editor.handleInput(data);
       this.options.tui.requestRender();
       return;
     }
+    if (!this.editorKind && pasted) return;
     const key = editorKeyIdentity(data);
     const release = key !== undefined && isKeyRelease(data);
     if (
@@ -162,15 +185,27 @@ export class QuestionnaireComponent<QuestionId extends string> implements Compon
       }
       return;
     }
+    this.cancelMousePress();
     if (matchesKey(data, Key.ctrl("c"))) {
       this.finish({ kind: "closed", reason: "close" });
       return;
     }
+    const { keybindings } = this.options;
+    const customEditing = this.editorKind && this.options.editorFactory;
     if (
-      !(this.editorKind && this.options.editorFactory) &&
-      this.options.keybindings.matches(data, "tui.select.cancel")
-    ) {
-      this.finish({ kind: "closed", reason: "back" });
+      this.options.confirmNoteDiscard &&
+      !customEditing &&
+      isKeyRepeat(data) &&
+      (this.confirmation ||
+        keybindings.matches(data, "tui.select.cancel") ||
+        keybindings.matches(data, this.editorKind ? "tui.input.submit" : "tui.select.confirm"))
+    )
+      return;
+    if (!customEditing && keybindings.matches(data, "tui.select.cancel")) {
+      if (this.confirmation) {
+        this.resolveConfirmation(false);
+        this.options.tui.requestRender();
+      } else this.finish({ kind: "closed", reason: "back" });
       return;
     }
     if (this.editorKind) this.handleEditorInput(data);
@@ -184,6 +219,10 @@ export class QuestionnaireComponent<QuestionId extends string> implements Compon
       this.finish({ kind: "closed", reason: "back" });
       return { handled: true };
     }
+    const press = event.type === "click" || event.type === "release" ? this.mousePress : undefined;
+    if (event.type === "press" || event.type === "click") this.mousePress = undefined;
+    if (event.type === "drag") this.cancelMousePress();
+    if (press === "cancelled") return undefined;
     const editorRegion = this.editorRegion;
     if (this.editorKind && editorRegion && event.y >= editorRegion.start && event.y < editorRegion.end) {
       const result = this.editor.handleMouse({
@@ -196,25 +235,39 @@ export class QuestionnaireComponent<QuestionId extends string> implements Compon
       return result ? { ...result, focus: true } : undefined;
     }
     if (this.editorKind) return undefined;
-    const mappedOption = this.optionByFrameRow.get(event.y);
-    if (mappedOption === undefined) return undefined;
-    const option = event.type === "click" ? (this.mousePressedOption ?? mappedOption) : mappedOption;
-    const question = this.options.questions[this.page];
-    const optionCount = (question?.options.length ?? 0) + Number(this.options.allowCustomAnswer);
-    if (option < 0 || option >= optionCount) return undefined;
+    const option = this.optionByFrameRow.get(event.y);
+    if (option === undefined || event.x < 0 || event.x >= event.width || event.y >= event.height) return undefined;
     if (event.type === "move") return { handled: true };
-    if (event.button !== "left") return undefined;
+    const guarded = this.options.confirmNoteDiscard && Boolean(this.answers[this.page]?.note);
+    const released = this.options.confirmNoteDiscard && event.type === "click" && event.button === "none" && press;
+    if (event.button !== "left" && !released) return undefined;
+    if (this.confirmation && (event.alt || event.ctrl || event.shift)) return undefined;
     if (event.type === "press") {
-      this.mousePressedOption = option;
+      this.mousePress = { option, event, rows: this.options.tui.terminal.rows };
+      if (guarded) return { handled: true, focus: true, render: false };
       const changed = this.selectedOptions[this.page] !== option;
       this.selectedOptions[this.page] = option;
       if (changed) this.options.tui.requestRender();
       return { handled: true, focus: true, render: changed };
     }
     if (event.type === "click") {
-      this.mousePressedOption = undefined;
-      this.selectedOptions[this.page] = option;
-      this.submitPage();
+      if (this.confirmation && !press) return undefined;
+      if (this.options.confirmNoteDiscard && (event.clickCount ?? 1) > 1) return undefined;
+      if (
+        guarded &&
+        press &&
+        (press.option !== option ||
+          press.event.x !== event.x ||
+          press.event.y !== event.y ||
+          press.event.screenX !== event.screenX ||
+          press.event.screenY !== event.screenY)
+      )
+        return undefined;
+      if (this.confirmation) this.resolveConfirmation(option === 1);
+      else {
+        this.selectedOptions[this.page] = press?.option ?? option;
+        this.submitPage();
+      }
       this.options.tui.requestRender();
       return { handled: true, render: true };
     }
@@ -270,7 +323,7 @@ export class QuestionnaireComponent<QuestionId extends string> implements Compon
       return;
     }
     if (keybindings.matches(data, "tui.input.tab")) {
-      this.movePage(1);
+      if (!this.confirmation) this.movePage(1);
       return;
     }
     if (data === "k") {
@@ -281,6 +334,7 @@ export class QuestionnaireComponent<QuestionId extends string> implements Compon
       if (!this.isReviewPage()) this.moveSelection(1);
       return;
     }
+    if (this.confirmation) return;
     if (matchesKey(data, Key.right)) {
       this.movePage(1);
       return;
@@ -291,7 +345,7 @@ export class QuestionnaireComponent<QuestionId extends string> implements Compon
     }
     if (this.options.allowNotes && noteShortcutAvailable(keybindings) && data.toLowerCase() === "n") {
       if (this.isReviewPage()) this.message = "Return to a question to add or edit its note.";
-      else this.editNote();
+      else this.chooseAnswer("note");
     }
   }
 
@@ -338,6 +392,12 @@ export class QuestionnaireComponent<QuestionId extends string> implements Compon
   private movePage(delta: number): void {
     const pageCount = this.options.questions.length + Number(this.hasReviewPage());
     this.page = (this.page + delta + pageCount) % pageCount;
+    this.restoreSelection();
+    this.clearMouseLayout();
+    this.message = undefined;
+  }
+
+  private restoreSelection(): void {
     const answer = this.answers[this.page];
     const question = this.options.questions[this.page];
     if (answer?.wasCustom && question) {
@@ -345,7 +405,6 @@ export class QuestionnaireComponent<QuestionId extends string> implements Compon
     } else if (answer?.optionIndex !== undefined) {
       this.selectedOptions[this.page] = answer.optionIndex - 1;
     }
-    this.message = undefined;
   }
 
   private renderHeader(width: number): string[] {
@@ -454,6 +513,54 @@ export class QuestionnaireComponent<QuestionId extends string> implements Compon
     ];
   }
 
+  private renderConfirmation(width: number, rule: string): string[] {
+    const { theme, tui, labels } = this.options;
+    const answer = this.answers[this.page];
+    const question = this.options.questions[this.page];
+    if (!answer || !question || !this.confirmation) return [];
+    const selected = this.selectedOptions[this.page] ?? 0;
+    const from = answer.optionIndex ?? question.options.length + 1;
+    const target = question.options[selected]?.label ?? labels.otherOption;
+    const details = [
+      `From: ${from}. ${sanitizeTerminalText(answer.answer)}`,
+      `To: ${selected + 1}. ${sanitizeTerminalText(target)}`,
+      `${sanitizeTerminalText(labels.note)}: ${sanitizeTerminalText(answer.note ?? "")}`,
+      "",
+    ].map((line) => theme.fg("text", truncateToWidth(` ${line}`, width, "…")));
+    const focused = Number(this.confirmation.change);
+    const choices = ["Keep answer and note", "Change answer and delete note"].map((label, index) =>
+      index === focused ? theme.fg("accent", ` → ${label}`) : theme.fg("text", `   ${label}`),
+    );
+    const keys = componentKeybindings(tui, this.options.keybindings, false, "ctrl+c");
+    const confirm = keybindingHint(theme, keys, "tui.select.confirm", "choose");
+    const hints = wrapHintGroups(
+      [
+        rawKeyHint(theme, selectionNavigationKeys(keys), "navigate"),
+        confirm,
+        keybindingHint(theme, keys, "tui.select.cancel", "keep"),
+        rawKeyHint(theme, "Ctrl+C", "cancel"),
+      ],
+      Math.max(1, width - 1),
+    );
+    const focusedRow = details.length + focused;
+    const frame = renderBoundedFrameLayout({
+      width,
+      maxRows: componentRows(tui.terminal.rows),
+      rule,
+      title: [theme.fg("warning", " Change answer and delete this note?")],
+      content: [...details, ...choices],
+      hints: hints.map((line) => ` ${line}`),
+      compactHint: confirm,
+      focusedRow,
+      priorityRows: [focusedRow, details.length + 1 - focused, 0, 1, 2],
+    });
+    this.optionByFrameRow.clear();
+    for (const { contentIndex, frameIndex } of frame.contentRows) {
+      if (contentIndex >= details.length) this.optionByFrameRow.set(frameIndex, contentIndex - details.length);
+    }
+    return frame.lines;
+  }
+
   private renderReview(width: number): string[] {
     const reviewTitle = sanitizeQuestionnaireText(this.options.labels.reviewTitle) || "Review answers";
     const lines = [this.options.theme.fg("accent", this.options.theme.bold(reviewTitle)), ""];
@@ -474,6 +581,10 @@ export class QuestionnaireComponent<QuestionId extends string> implements Compon
   }
 
   private moveSelection(delta: number): void {
+    if (this.confirmation) {
+      this.confirmation.change = !this.confirmation.change;
+      return;
+    }
     const question = this.options.questions[this.page];
     const optionCount = (question?.options.length ?? 0) + Number(this.options.allowCustomAnswer);
     if (optionCount === 0) return;
@@ -481,6 +592,10 @@ export class QuestionnaireComponent<QuestionId extends string> implements Compon
   }
 
   private submitPage(): void {
+    if (this.confirmation) {
+      this.resolveConfirmation(this.confirmation.change);
+      return;
+    }
     if (this.isReviewPage()) {
       if (this.answers.some((answer) => !answer)) {
         this.message = "Answer every question before submitting.";
@@ -492,48 +607,59 @@ export class QuestionnaireComponent<QuestionId extends string> implements Compon
       });
       return;
     }
+    this.chooseAnswer("select");
+  }
+
+  private wouldDiscardNote(): boolean {
+    const answer = this.answers[this.page];
+    if (!this.options.confirmNoteDiscard || !answer?.note) return false;
+    const selected = this.selectedOptions[this.page] ?? 0;
+    return answer.wasCustom
+      ? selected !== this.options.questions[this.page]?.options.length
+      : answer.optionIndex !== selected + 1;
+  }
+
+  private chooseAnswer(action: AnswerAction): void {
+    if (this.wouldDiscardNote()) {
+      this.confirmation = { action, change: false };
+      this.clearMouseLayout();
+      this.message = undefined;
+      return;
+    }
+    this.applyAnswer(action);
+  }
+
+  private resolveConfirmation(change: boolean): void {
+    const pending = this.confirmation;
+    if (!pending) return;
+    this.confirmation = undefined;
+    this.clearMouseLayout();
+    if (change) this.applyAnswer(pending.action);
+    else this.restoreSelection();
+  }
+
+  private applyAnswer(action: AnswerAction): void {
     const question = this.options.questions[this.page];
     if (!question) return;
     const selected = this.selectedOptions[this.page] ?? 0;
+    let answer = this.answers[this.page];
     if (this.options.allowCustomAnswer && selected === question.options.length) {
-      this.beginEditor("answer", this.answers[this.page]?.wasCustom ? this.answers[this.page]?.answer : "");
-      return;
-    }
-    const option = question.options[selected];
-    if (!option) return;
-    const previous = this.answers[this.page];
-    this.answers[this.page] = answerFor(question.id, option.label, {
-      wasCustom: false,
-      optionIndex: selected + 1,
-      note: previous?.optionIndex === selected + 1 ? previous.note : undefined,
-    });
-    this.advance();
-  }
-
-  private editNote(): void {
-    const index = this.page;
-    let answer = this.answers[index];
-    const question = this.options.questions[index];
-    const selected = this.selectedOptions[index] ?? 0;
-    if (question && this.options.allowCustomAnswer && selected === question.options.length && !answer?.wasCustom) {
-      this.beginEditor("answer", "");
-      return;
-    }
-    if (question && selected < question.options.length && answer?.optionIndex !== selected + 1) {
-      const option = question.options[selected];
-      if (option) {
-        answer = answerFor(question.id, option.label, {
-          wasCustom: false,
-          optionIndex: selected + 1,
-        });
-        this.answers[index] = answer;
+      if (action === "select" || !answer?.wasCustom) {
+        this.beginEditor("answer", answer?.wasCustom ? answer.answer : "");
+        return;
       }
+    } else {
+      const option = question.options[selected];
+      if (!option) return;
+      answer = answerFor(question.id, option.label, {
+        wasCustom: false,
+        optionIndex: selected + 1,
+        note: answer?.optionIndex === selected + 1 ? answer.note : undefined,
+      });
+      this.answers[this.page] = answer;
     }
-    if (!answer) {
-      this.message = "Select an answer before adding a note.";
-      return;
-    }
-    this.beginEditor("note", answer.note ?? "");
+    if (action === "note") this.beginEditor("note", answer.note ?? "");
+    else this.advance();
   }
 
   private releaseRetiredEditors(): void {
@@ -546,6 +672,7 @@ export class QuestionnaireComponent<QuestionId extends string> implements Compon
   }
 
   private beginEditor(kind: "answer" | "note", value: string | undefined): void {
+    this.clearMouseLayout();
     if (this.editorGeneration > 0) {
       const next = this.createEditor();
       this.retiredEditors.add(this.editor);
@@ -603,6 +730,7 @@ export class QuestionnaireComponent<QuestionId extends string> implements Compon
     }
     const answer = this.answers[index];
     if (answer) answer.note = value.trim() ? value : undefined;
+    this.clearMouseLayout();
     this.editor.setText("");
     this.editorKind = undefined;
     this.editor.focused = false;
@@ -616,6 +744,7 @@ export class QuestionnaireComponent<QuestionId extends string> implements Compon
       this.finish({ kind: "submitted", answers });
       return;
     }
+    this.clearMouseLayout();
     this.page = Math.min(this.page + 1, this.options.questions.length);
     this.message = undefined;
   }
@@ -640,9 +769,13 @@ export class QuestionnaireComponent<QuestionId extends string> implements Compon
     return this.localEditorRegion;
   }
 
+  private cancelMousePress(): void {
+    if (this.mousePress) this.mousePress = "cancelled";
+  }
+
   private clearMouseLayout(): void {
     this.renderedWidth = 0;
-    this.mousePressedOption = undefined;
+    this.cancelMousePress();
     this.localOptionRows.clear();
     this.optionByFrameRow.clear();
     this.localEditorRegion = undefined;

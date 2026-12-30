@@ -86,14 +86,15 @@ To use a different structure from the [default Markdown template](./templates/pl
 
 ### Questions and review
 
-Above the TUI editor, the Plan widget shows the editing limit, questionnaire status, and available actions. While planning, it also lists allowed tools. A suffix such as `+3` means three more names did not fit. Click the widget to collapse or expand it.
+The Plan widget above the TUI editor starts with two lines. The first shows the phase, editing limit (`Read-only` or `Draft only`), and interaction mode. The second shows `/plan` and the registered interaction shortcut when space permits.
+In fullscreen mode, click the widget to expand or collapse it. You can also run `/plan` while idle to expand it and open the menu. During planning, the expanded widget lists allowed tools. A suffix such as `+3` means three more names did not fit.
 
 If the [Plan pane](./docs/settings.md#plan-pane) cannot show the whole plan, a scrollbar and a row range show your reading position. For example, `1–10 / 23` means the first 10 of 23 displayed rows are visible.
 
 In the TUI, use Ctrl+Shift+S (default) while idle or in a questionnaire to switch between questionnaires and free discussion. If the terminal cannot send the shortcut or another binding takes priority, open `/plan` while idle.
 **Switching out of a questionnaire discards unfinished answers and notes.** See [interaction switching](./docs/command-workflows.md#questionnaires-and-free-discussion) for RPC and recovery.
 
-The questionnaire follows Codex's `request_user_input` pattern. For a single question, press `n` to add a note **before** confirming the answer. For multiple questions, use Tab to revisit answers before submitting from Review. Changing the selected option clears its note.
+The questionnaire follows Codex's `request_user_input` pattern. For a single question, press `n` to add a note **before** confirming the answer. For multiple questions, use Tab to revisit answers before submitting from Review. If you choose a different answer, Pi asks before deleting a nonempty note. Press Esc at that prompt to keep the original answer and note.
 Custom editors can change submission keys or normalize whitespace. Answers and notes can be stored in tool results even when display controls are stripped. On Pi 1.5 or later, supported terminals can show a `question` waiting status during an inline prompt. RPC uses sequential dialogs because it cannot render custom TUI components.
 
 If the planner promises a plan but does not finish it, run `/plan finalize`. Plan mode deliberately does not infer completion from prose. With questionnaires enabled, allow for one automatic retry before requesting finalization again.
@@ -102,10 +103,14 @@ Review the completed snapshot with `/plan show`, not the live draft.
 
 ### Choosing a handoff
 
+With questionnaires enabled, the automatic TUI menu shows the result of each action next to its name and the current Plan reinjection setting above the list.
+
 - **Implement here** keeps the planning conversation and tool calls. The direct route is `/plan implement`.
 - **Start fresh and implement** transfers the approved plan without planning messages, tool results, or summaries. The destination still loads its normal `AGENTS.md`, skills, project resources, and extensions.
-- **Save for later** (`/plan save`) keeps the plan in this session. Implement or clear it before starting another plan.
 - **Export plan…** (`/plan export [path]`) is for a standalone Markdown copy. Choose an unused path. Exporting a ready plan ends planning; exporting a saved plan does not clear it.
+- **Save for later** (`/plan save`) keeps the plan in this session. Implement or clear it before starting another plan.
+- **Stay in Plan mode** keeps the proposal available for revision.
+- **Discard plan and exit** ends planning without deleting the conversation.
 
 Before starting fresh, check the destination model and thinking level. Pi 0.80.6–0.82.1 does not expose model scopes to extensions, so the picker can include models outside the session scope.
 If the chosen model becomes unavailable or loses authentication after preflight, the destination can continue with its default model.

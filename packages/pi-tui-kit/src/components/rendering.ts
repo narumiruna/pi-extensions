@@ -82,6 +82,7 @@ interface FrameLayoutOptions {
   hint?: string;
   navigation?: boolean;
   pinnedContentRows?: number;
+  pinnedActionRow?: number;
   priorityTailRows?: number;
 }
 
@@ -140,7 +141,12 @@ export function renderFrameLayout<ScreenId extends string, ActionId extends stri
     .map((line, index) => ({ line, index }))
     .filter(({ line }) => stripVTControlCharacters(line).trim().length > 0);
   const compactRows = compactContent.map(({ line }) => line);
-  const priorities = priorityRowIndexes(compactRows, layout.pinnedContentRows ?? 0, layout.priorityTailRows ?? 0);
+  const priorities = priorityRowIndexes(
+    compactRows,
+    layout.pinnedContentRows ?? 0,
+    layout.priorityTailRows ?? 0,
+    compactContent.findIndex(({ index }) => index === layout.pinnedActionRow),
+  );
   return renderBoundedFrameLayout({
     width: safeWidth,
     maxRows: componentRows(options.tui.terminal.rows),
@@ -160,20 +166,19 @@ function priorityRowIndexes(
   rows: readonly string[],
   pinnedRows: number,
   priorityTailRows: number,
-  budget = Number.POSITIVE_INFINITY,
+  pinnedActionRow: number,
 ) {
   const indexes = new Set<number>();
   const pinned = Math.max(0, Math.min(rows.length, Math.floor(pinnedRows)));
   const selectedIndex = selectedRowIndex(rows);
-  if (selectedIndex >= 0 && indexes.size < budget) indexes.add(selectedIndex);
-  if (selectedIndex >= 0) {
-    for (let index = 0; index < pinned && indexes.size < budget; index += 1) indexes.add(index);
+  if (selectedIndex >= 0) indexes.add(selectedIndex);
+  if (selectedIndex >= 0 || pinnedActionRow >= 0) {
+    for (let index = 0; index < pinned; index += 1) indexes.add(index);
   }
+  if (pinnedActionRow >= 0) indexes.add(pinnedActionRow);
   const tailStart = Math.max(pinned, rows.length - Math.max(0, Math.floor(priorityTailRows)));
-  for (let index = tailStart; index < rows.length && indexes.size < budget; index += 1) {
-    indexes.add(index);
-  }
-  for (let index = 0; index < pinned && indexes.size < budget; index += 1) indexes.add(index);
+  for (let index = tailStart; index < rows.length; index += 1) indexes.add(index);
+  for (let index = 0; index < pinned; index += 1) indexes.add(index);
   return indexes;
 }
 

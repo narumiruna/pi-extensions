@@ -185,6 +185,7 @@ export interface MultiSelectScreen<ScreenId extends string, ActionId extends str
   enableSearch?: boolean;
   viewportSize?: number;
   actions?: readonly ActionMenuItem<ScreenId, ActionId>[];
+  pinnedActionId?: string;
   hint?: "back" | "close";
   doneLabel?: string;
 }

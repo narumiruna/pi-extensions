@@ -5,6 +5,7 @@ import {
   type TuiMouseEvent,
   type TuiMouseEventResult,
   truncateToWidth,
+  visibleWidth,
 } from "@earendil-works/pi-tui";
 import { HorizontalRule, type HorizontalRuleOptions } from "./horizontal-rule.js";
 import { sanitizeTerminalText } from "./terminal-text.js";
@@ -18,6 +19,8 @@ export interface EditorStatusWidgetOptions {
   name?: string;
   summary?: string;
   state?: EditorStatusWidgetState;
+  renderLabel?(width: number): string;
+  renderCollapsedBody?(width: number): readonly string[];
   renderBody(width: number): readonly string[];
 }
 
@@ -69,15 +72,15 @@ export class EditorStatusWidget implements Component {
     this.invalidate();
     const renderVersion = this.invalidation;
     const renderWidth = normalizeWidth(width);
-    const body = this.collapsed ? [] : this.options.renderBody(renderWidth);
+    const collapsed = this.collapsed;
+    const body = collapsed
+      ? (this.options.renderCollapsedBody?.(renderWidth) ?? [])
+      : this.options.renderBody(renderWidth);
     if (this.disposed) return [];
-    const summaryVersion = this.invalidation;
-    const summary = this.name ? sanitizeTerminalText(this.options.summary ?? "").trim() : "";
-    if (this.disposed || this.invalidation !== summaryVersion) return [];
-    this.ruleOptions.label = this.name
-      ? `${this.collapsed ? "▸" : "▾"} ${this.name}${summary ? ` · ${summary}` : ""}`
-      : undefined;
-    const visibleBody = this.collapsed ? [] : body;
+    const labelVersion = this.invalidation;
+    this.ruleOptions.label = this.name ? this.label(renderWidth) : undefined;
+    if (this.disposed || this.invalidation !== labelVersion) return [];
+    const visibleBody = collapsed === this.collapsed ? body : [];
     const version = this.invalidation;
     const lines = [
       ...this.rule.render(renderWidth),
@@ -94,6 +97,17 @@ export class EditorStatusWidget implements Component {
     )
       this.press = press;
     return lines;
+  }
+
+  private label(width: number) {
+    const arrow = this.collapsed ? "▸" : "▾";
+    if (this.options.renderLabel) {
+      const labelWidth = Math.max(0, width - visibleWidth(`─ ${arrow}  `));
+      const text = sanitizeTerminalText(this.options.renderLabel(labelWidth)).trim();
+      return `${arrow} ${text || this.name}`;
+    }
+    const summary = sanitizeTerminalText(this.options.summary ?? "").trim();
+    return `${arrow} ${this.name}${summary ? ` · ${summary}` : ""}`;
   }
 
   handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
