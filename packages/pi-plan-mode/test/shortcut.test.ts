@@ -367,13 +367,13 @@ test("a replacement session drops an unfinished paste before the next Plan short
 test("native editor dispatch switches discussion in both directions without submitting the draft", async () => {
   await withShortcut(undefined, async (f) => {
     await f.runner.getCommand("plan")?.handler("start", f.runner.createCommandContext());
-    assert.ok(f.planWidget().includes("Ctrl+Shift+S  Free discussion"));
+    assert.ok(f.planWidget().includes("Ctrl+Shift+S discuss"));
     f.terminal.send("\u001bOQ");
     f.terminal.send("\u0013");
     assert.equal(f.active(), true);
     f.terminal.send(INTERACTION_INPUT);
     assert.equal(f.context.statuses.get("plan-mode"), "plan discussion");
-    assert.ok(f.planWidget().includes("Ctrl+Shift+S  Enable questionnaires"));
+    assert.ok(f.planWidget().includes("Ctrl+Shift+S questions"));
     f.terminal.send("\u001b[27;6;115~");
     assert.equal(f.active(), true);
     assert.equal(f.terminal.editor.getExpandedText(), "main draft");
@@ -387,6 +387,7 @@ test("a watched interaction shortcut replaces the default only on reload", async
     await f.change(undefined, NEXT_KEY);
     assert.deepEqual(f.registrations(), startup);
     await f.runner.getCommand("plan")?.handler("start", f.runner.createCommandContext());
+    assert.match(f.planWidget(), /Ctrl\+Shift\+S discuss/u);
     f.terminal.send(INTERACTION_INPUT);
     assert.equal(f.context.statuses.get("plan-mode"), "plan discussion");
     f.terminal.send(NEXT_INPUT);
@@ -396,6 +397,8 @@ test("a watched interaction shortcut replaces the default only on reload", async
     await f.runner.getCommand("plan")?.handler("off", f.runner.createCommandContext());
     await f.runner.getCommand("plan")?.handler("start", f.runner.createCommandContext());
     assert.equal(f.context.statuses.get("plan-mode"), "plan discussion");
+    assert.match(f.planWidget(), /Ctrl\+(?:Alt\+Y|Option\+Y \(requires Meta\)) questions/u);
+    assert.doesNotMatch(f.planWidget(), /Ctrl\+Shift\+S/u);
     f.terminal.send(INTERACTION_INPUT);
     assert.equal(f.context.statuses.get("plan-mode"), "plan discussion");
     f.terminal.send(NEXT_INPUT);
@@ -408,7 +411,8 @@ test("the Plan-mode toggle takes priority when assigned Ctrl+Shift+S", async () 
     assert.equal(f.registrations().get("shift+ctrl+s")?.description, "Toggle Plan mode");
     f.terminal.send(INTERACTION_INPUT);
     assert.equal(f.active(), true);
-    assert.ok(f.planWidget().includes("/plan  Free discussion when idle"));
+    assert.ok(f.planWidget().includes("/plan menu"));
+    assert.doesNotMatch(f.planWidget(), /Ctrl\+Shift\+S/u);
     f.terminal.send(INTERACTION_INPUT);
     assert.equal(f.active(), false);
   });
@@ -420,7 +424,8 @@ test("an effective native Ctrl+Shift+S binding takes priority and remains usable
     async (f) => {
       await f.runner.getCommand("plan")?.handler("start", f.runner.createCommandContext());
       assert.equal(f.registrations().has("shift+ctrl+s"), false);
-      assert.ok(f.planWidget().includes("/plan  Free discussion when idle"));
+      assert.ok(f.planWidget().includes("/plan menu"));
+      assert.doesNotMatch(f.planWidget(), /Ctrl\+Shift\+S/u);
       f.terminal.send(INTERACTION_INPUT);
       f.terminal.send("x");
       assert.equal(f.terminal.editor.getExpandedText(), "main drafxt");

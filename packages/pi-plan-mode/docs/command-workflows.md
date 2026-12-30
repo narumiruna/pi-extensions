@@ -10,8 +10,9 @@ Only the exact argument `start` selects direct activation; `/plan start a migrat
 To start a new session in Plan mode before the first prompt, set [`PI_PLAN_MODE`](../README.md#starting-in-plan-mode) when you launch Pi. There is no startup flag.
 
 Before starting, `/plan tools` or **Choose tools, then start…** stages a session-specific tool policy.
-**Done — start with this policy** stores the selection and starts Plan mode.
-Back, Escape, Ctrl+C, disposal, session replacement, or shutdown discards the unconfirmed draft without changing Plan state, active tools, thinking, or stored selection.
+**Done — start with this policy** stores the selection and starts a read-only workflow. In the TUI, Done stays below the tool list. Its count includes all selected names, even those hidden by the search or awaiting registration. The count can differ from the number of tools Pi can call.
+Press ↑ from the first result or ↓ from the last result to reach Done. If the search has no matches, move to Done explicitly before confirming.
+If you opened the picker from `/plan`, Esc returns to the launch menu. Reopen the picker to resume your selection. If you used `/plan tools`, Esc closes the picker. Ctrl+C closes the entire menu in either case. Closing, disposal, session replacement, or shutdown discards unconfirmed choices without changing Plan state, active tools, thinking, or stored selection.
 Persistent defaults belong in [Settings](./settings.md).
 
 The TUI selector supports fuzzy search and paging; RPC shows the unfiltered list.
@@ -66,7 +67,9 @@ RPC uses the same active `/plan` menu while idle; it does not receive the TUI sh
 Other running work and unrelated dialogs do not accept the toggle.
 Print and JSON modes do not add interactive UI or an interaction-switch route.
 
-Closing a questionnaire with Esc, Ctrl+C, or an RPC cancellation discards unsubmitted answers without switching modes.
+In a TUI questionnaire, moving the cursor does not change an answer. If choosing another option or pressing `n` on it would discard a note, Pi shows both options and the note. Keep the original answer with Enter on the default choice or Esc. To replace it, select **Change answer and delete note**. A replacement custom answer must pass validation before it replaces the original. Editing an existing custom answer preserves its note.
+
+Esc outside the confirmation closes the questionnaire unless a custom editor owns the key. Ctrl+C closes the questionnaire even during confirmation. Closing the questionnaire or cancelling an RPC dialog discards unsubmitted answers without switching modes.
 Only a normal close returns `reason: "cancelled"`. An interrupted question or a question from a previous session or workflow expires (`stale`).
 If no interactive UI is available, the agent receives `ui_unavailable`. If the UI fails to initialize or run the questionnaire, the agent receives a tool error (`questionnaire_failed`), not a cancellation.
 A blank custom answer or an invalid submission returns `invalid_response`. Neither error records a decision or sends the underlying exception to the model.

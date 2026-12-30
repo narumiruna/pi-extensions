@@ -15,7 +15,7 @@ import { test, vi } from "vitest";
 import { DRAFT_CONTRACT_TYPE, type DraftAuthorization, reconcileDraftContract } from "../src/draft-contract.js";
 import type { PlanModeSettings } from "../src/settings.js";
 import type { PlanModeState } from "../src/state.js";
-import { createPlanPaneHost, PANE_KEY } from "./plan-pane-support.js";
+import { createPlanPaneHost, csvEdits, csvPlan, PANE_KEY, updatedCsvPlan } from "./plan-pane-support.js";
 import { createMockContext, createMockPi } from "./support.js";
 
 function customDraftMessage(value: unknown) {
@@ -93,6 +93,7 @@ async function fixture(
     ctx,
     mock,
     widgets: context.widgets,
+    terminal,
     dir,
     emit,
     invoke,
@@ -129,6 +130,31 @@ async function fixture(
     },
   };
 }
+
+test("a native edit keeps the draft position until its first completed snapshot", async () => {
+  const f = await fixture();
+  try {
+    const { terminal } = f;
+    assert.ok(terminal);
+    terminal.resize(80, 18);
+    await f.applyContext();
+    const path = f.draftPath();
+    assert.equal(await f.call("write", path, "write"), undefined);
+    await createWriteTool(f.dir).execute("write", { path, content: csvPlan });
+    await f.end("write", "write");
+    assert.match(await f.frame(), /1–15 \/ 49/u);
+    for (let i = 0; i < 21; i++) terminal.send("\u001b[<65;70;4M");
+    assert.match(await f.frame(), /^[^\n]*Rollback.*20–36 \/ 49/su);
+    assert.equal(await f.call("edit", path, "edit"), undefined);
+    await createEditTool(f.dir).execute("edit", { path, edits: [csvEdits] });
+    await f.end("edit", "edit");
+    assert.match(await f.frame(), /^[^\n]*Rollback.*23–39 \/ 52/su);
+    assert.equal((await f.complete()).details.plan, updatedCsvPlan);
+    assert.match(await f.frame(), /^[^\n]*Plan · Ready.*1–15 \/ 52/su);
+  } finally {
+    await f.close();
+  }
+});
 
 test.each(["right", "left", "off"] as const)(
   "native write and edit refresh the draft pane configured %s",

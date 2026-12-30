@@ -1,8 +1,42 @@
 import assert from "node:assert/strict";
 import { getMarkdownTheme, initTheme } from "@earendil-works/pi-coding-agent";
-import { Markdown } from "@earendil-works/pi-tui";
+import { Markdown, stripTerminalSequences } from "@earendil-works/pi-tui";
 import { test } from "vitest";
 import { PaneMarkdown, paneRange } from "../src/pane-markdown.js";
+import { configuredPlanPaneWidthRatio } from "../src/settings.js";
+import { csvPlan, updatedCsvPlan } from "./plan-pane-support.js";
+
+test.each([
+  [80, 49],
+  [100, 38],
+  [120, 33],
+])("the default plan reflows at %i columns with room for the track", (width, rows) => {
+  initTheme("dark");
+  const ratio = configuredPlanPaneWidthRatio({ thinkingLevel: "inherit" });
+  const columns = Math.min(width - 49, Math.round((width - 1) * ratio));
+  const before = new PaneMarkdown(csvPlan).measure(columns, 16);
+  const after = new PaneMarkdown(updatedCsvPlan).measure(columns, 16);
+  assert.equal(before.lines.length, rows);
+  assert.equal(after.lines.length, rows + 3);
+  const index = (lines: readonly string[]) =>
+    lines.findIndex((line) => stripTerminalSequences(line).trim() === "Rollback");
+  assert.equal(index(after.lines), index(before.lines) + 3);
+});
+
+test("matching uses the parent heading when repeated paragraphs have identical neighbors", () => {
+  initTheme("dark");
+  const section = (title: string) => `## ${title}\n\n- First\n- Shared\n- Last`;
+  const before = new PaneMarkdown(section("Source"));
+  before.measure(32, 4);
+  const position = before.positionAt(3, 4);
+  assert.ok(position);
+  const after = new PaneMarkdown([section("Early"), section("Source"), section("Late")].join("\n\n"));
+  assert.equal(after.rowOf(position), undefined);
+  const { lines } = after.measure(32, 4);
+  const matches = lines.flatMap((line, i) => (stripTerminalSequences(line).includes("Shared") ? [i] : []));
+  assert.equal(matches.length, 3);
+  assert.equal(after.rowOf(position), matches[1]);
+});
 
 test("measures the full Markdown width before reserving a track and caches the final layout", () => {
   initTheme("dark");

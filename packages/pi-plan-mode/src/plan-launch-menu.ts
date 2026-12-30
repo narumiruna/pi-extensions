@@ -49,7 +49,7 @@ export async function showPlanLaunchMenu(ctx: ExtensionContext, options: PlanLau
       }),
       tools: () => ({
         kind: "multiSelect",
-        title: "Choose Plan policy allowlist",
+        title: ctx.mode === "tui" ? "Choose Plan policy allowlist · Read-only" : "Choose Plan policy allowlist",
         lines: [
           "Policy changes apply only when you start Plan mode; first use may also reveal Plan helpers.",
           options.toolSummary(selectedNames),
@@ -68,10 +68,12 @@ export async function showPlanLaunchMenu(ctx: ExtensionContext, options: PlanLau
           disabledReason: tool.disabledReason ? sanitizeTerminalText(tool.disabledReason) : undefined,
         })),
         action: "toggle-tool",
+        pinnedActionId: "start-with-tools",
         actions: [
           {
             id: "start-with-tools",
             label: "Done — start with this policy",
+            description: "Start read-only Plan mode",
             action: "start-with-tools",
           },
         ],

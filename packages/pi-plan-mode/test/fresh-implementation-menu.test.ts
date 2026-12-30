@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
+import { implementationRetentionPreview } from "../src/implementation-retention.js";
 import { showReadyPlanMenu } from "../src/plan-action-menus.js";
 import { createCustomSelectorHarness, createMockContext } from "./support.js";
 
@@ -19,6 +20,40 @@ function menuOptions(overrides: Record<string, unknown> = {}) {
     ...overrides,
   };
 }
+
+test.each(["clear-on-start", "clear-after-first-run", "keep"] as const)(
+  "automatic Ready menu shows every consequence and the %s policy at 48×16",
+  async (retention) => {
+    let lines: string[] = [];
+    const context = createMockContext({
+      mode: "tui",
+      custom: async (factory: unknown) => {
+        const harness = createCustomSelectorHarness(factory, 48, undefined, 16);
+        lines = harness.render();
+        harness.handleInput("tui.select.cancel");
+        return harness.resultPromise;
+      },
+    });
+    const outcome = implementationRetentionPreview(retention);
+    await showReadyPlanMenu(context.ctx, menuOptions({ implementationOutcome: () => outcome }));
+
+    const screen = lines.join("\n");
+    assert.ok(screen.replace(/\s+/gu, " ").includes(outcome), screen);
+    assert.doesNotMatch(screen, /keeps this planning conversation|transfers only the approved plan/u);
+    const first = lines.findIndex((line) => line.startsWith("→ "));
+    assert.deepEqual(
+      lines.slice(first, first + 6).map((line) => line.trim().replace(/\s+/gu, " ")),
+      [
+        "→ Implement here Chat + results",
+        "Start fresh and implement Plan only → setup",
+        "Export plan… Write file + exit",
+        "Save for later In session; exit",
+        "Stay in Plan mode Keep revising",
+        "Discard plan and exit Drop plan + exit",
+      ],
+    );
+  },
+);
 
 const AVAILABLE_MODELS = [
   {
@@ -76,6 +111,8 @@ test("fresh settings select sanitized model metadata and fixed thinking in one m
     model: { provider: "provider\u001b[31m-one", modelId: "model\u202e-one" },
     thinkingLevel: "max",
   });
+  assert.match(dialogs[0]?.title ?? "", /Implement here keeps this planning conversation/u);
+  assert.match(dialogs[0]?.title ?? "", /Start fresh transfers only the approved plan/u);
   const rendered = dialogs.flatMap((dialog) => [dialog.title, ...dialog.options]).join("\n");
   assert.equal(rendered.includes("\u001b"), false);
   assert.equal(rendered.includes("\u202e"), false);

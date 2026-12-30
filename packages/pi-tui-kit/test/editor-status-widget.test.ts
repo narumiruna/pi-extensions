@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { stripVTControlCharacters } from "node:util";
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import { visibleWidth } from "@earendil-works/pi-tui";
+import { type TuiMouseEvent, visibleWidth } from "@earendil-works/pi-tui";
 import { test } from "vitest";
 import { EditorStatusWidget } from "../src/editor-status-widget.js";
 
@@ -69,4 +69,85 @@ test("renders fresh theme and body output after invalidation without owning cons
   widget.invalidate();
   assert.equal(widget.render(20)[0]?.includes("\u001b[32m"), true);
   assert.equal(widget.render(20)[1], "second");
+});
+
+const theme = { fg: (_role: string, text: string) => text } as Pick<Theme, "fg">;
+
+test("collapsed rows and adaptive labels are opt-in for named widgets", () => {
+  const widths: number[] = [];
+  const labels: number[] = [];
+  const options = {
+    theme,
+    name: "Jobs",
+    state: { collapsed: true },
+    renderBody: () => ["details"],
+  };
+  assert.deepEqual(new EditorStatusWidget(options).render(12), ["─ ▸ Jobs ───"]);
+  const widget = new EditorStatusWidget({
+    ...options,
+    renderLabel(width) {
+      labels.push(width);
+      return width >= 7 ? "2\u001b[2J jobs\u202e!" : "2";
+    },
+    renderCollapsedBody(width) {
+      widths.push(width);
+      return ["界".repeat(10)];
+    },
+  });
+  assert.deepEqual(widget.render(12.5).map(stripVTControlCharacters), ["─ ▸ 2 jobs! ", "界".repeat(6)]);
+  assert.deepEqual(widget.render(0), ["", ""]);
+  widget.setCollapsed(false);
+  assert.deepEqual(widget.render(11), ["─ ▾ 2 ─────", "details"]);
+  assert.deepEqual(widths, [12, 0]);
+  assert.deepEqual(labels, [7, 0, 6]);
+});
+
+test("collapsed action rows accept fresh clicks but not stale presses", () => {
+  let action = "open";
+  const widget = new EditorStatusWidget({
+    theme,
+    name: "Jobs",
+    state: { collapsed: true },
+    renderBody: () => ["details"],
+    renderCollapsedBody: () => [action],
+  });
+  const press: TuiMouseEvent = {
+    type: "press",
+    button: "left",
+    x: 19,
+    y: 1,
+    screenX: 19,
+    screenY: 8,
+    width: 20,
+    height: 2,
+    shift: false,
+    alt: false,
+    ctrl: false,
+  };
+  const click = { ...press, type: "click" } as const;
+  widget.render(20);
+  widget.handleMouse(press);
+  action = "close";
+  assert.equal(widget.render(20)[1], "close");
+  assert.equal(widget.handleMouse(click), undefined);
+  assert.equal(widget.collapsed, true);
+  widget.handleMouse(press);
+  widget.render(20);
+  assert.deepEqual(widget.handleMouse(click), { handled: true, render: true });
+  assert.equal(widget.render(20)[1], "details");
+});
+
+test("a collapsed renderer cannot reuse its rows after changing disclosure", () => {
+  const widget = new EditorStatusWidget({
+    theme,
+    name: "Jobs",
+    state: { collapsed: true },
+    renderCollapsedBody() {
+      widget.setCollapsed(false);
+      return ["obsolete"];
+    },
+    renderBody: () => ["details"],
+  });
+  assert.deepEqual(widget.render(12), ["─ ▾ Jobs ───"]);
+  assert.equal(widget.render(12)[1], "details");
 });

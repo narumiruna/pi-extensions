@@ -26,7 +26,7 @@ export const IMPLEMENTATION_THINKING_LEVELS = ["off", "minimal", "low", "medium"
 export const IMPLEMENTATION_PLAN_RETENTIONS = ["clear-on-start", "clear-after-first-run", "keep"] as const;
 export const DEFAULT_PLAN_EXPORT_PATH = "PLAN.md";
 export const PLAN_PANE_PLACEMENTS = ["right", "left", "floating", "off"] as const;
-export const DEFAULT_PLAN_PANE_WIDTH_RATIO = 0.5;
+export const DEFAULT_PLAN_PANE_WIDTH_RATIO = 0.45;
 const MODIFIERS = new Set(["ctrl", "shift", "alt", "super"]);
 const BASE_KEYS = new Set([
   ..."abcdefghijklmnopqrstuvwxyz0123456789",

@@ -10,7 +10,6 @@ import type {
   InputEvent,
   InputSource,
 } from "@earendil-works/pi-coding-agent";
-import type { EditorStatusWidgetState } from "@narumitw/pi-tui-kit/editor-status-widget";
 import { completePlanArguments } from "./command.js";
 import {
   normalizePlanModeCompletion,
@@ -216,7 +215,7 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
   let currentSessionContext: ExtensionContext | undefined;
   let shutdownStarted = false;
   let shutdownTask: Promise<void> | undefined;
-  let widgetState: EditorStatusWidgetState = { collapsed: false };
+  let widgetStates = createWidgetStates();
   const planPane = createPlanPaneController();
   const ownsPlanPane = (ctx: ExtensionContext) =>
     !shutdownStarted && currentSession === ctx.sessionManager && state.enabled && workflowMutex.isOwner(workflowOwner);
@@ -514,6 +513,7 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
           "The interactive /plan menu is unavailable in print and JSON modes. Use /plan start or /plan <prompt>.",
         );
       }
+      const widgetState = currentWidgetState();
       if (ctx.mode === "tui" && widgetState.collapsed) {
         widgetState.collapsed = false;
         updateUi(ctx);
@@ -634,7 +634,7 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
     cancelDeferredFreshImplementation();
     const generation = ++menuGeneration;
     finalizationRequest.reset();
-    widgetState = { collapsed: false };
+    widgetStates = createWidgetStates();
     currentSession = ctx.sessionManager;
     currentSessionContext = ctx;
     shutdownStarted = false;
@@ -822,7 +822,7 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
         if (currentSession === ctx.sessionManager) {
           currentSession = undefined;
           currentSessionContext = undefined;
-          widgetState = { collapsed: false };
+          widgetStates = createWidgetStates();
         }
       }
     }
@@ -2473,7 +2473,7 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
   function bindWorkflowSessionIfNeeded(ctx: ExtensionContext) {
     if (currentSession === ctx.sessionManager) return;
     planPane.reset();
-    widgetState = { collapsed: false };
+    widgetStates = createWidgetStates();
     currentSession = ctx.sessionManager;
     workflowOwner = undefined;
     workflowMutex.bindSession(ctx.sessionManager);
@@ -2516,13 +2516,34 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
     return false;
   }
 
+  function createWidgetStates() {
+    return { planning: { collapsed: true }, stored: { collapsed: false } };
+  }
+
+  function currentWidgetState() {
+    return state.enabled ? widgetStates.planning : widgetStates.stored;
+  }
+
+  function canEditDraft(ctx: ExtensionContext) {
+    if (ctx.mode !== "tui" || state.startupPending || state.awaitingAction) return false;
+    if (!draft.path() || !captureDraftOwner(ctx)()) return false;
+    const active = new Set(safeGetActiveTools());
+    const tools = safeGetAllTools();
+    return ["write", "edit"].some((name) =>
+      isActiveNativeDraftTool(
+        tools.find((tool) => tool.name === name),
+        active,
+      ),
+    );
+  }
+
   function updateUi(ctx: ExtensionContext) {
     updatePlanModeUi(ctx, state, {
       toolNames: planModePolicyToolNames,
       toolSummary: formatToolSummary,
       interactionShortcut: interaction.shortcutKey(ctx),
-      widgetState,
-      managedDraft: managedDraft(ctx) && draft.path() !== undefined,
+      widgetState: currentWidgetState(),
+      managedDraft: canEditDraft(ctx),
     });
     updatePlanPane(ctx);
   }

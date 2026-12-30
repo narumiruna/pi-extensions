@@ -164,7 +164,7 @@ test("built package entrypoints resolve their documented exports", async (t) => 
   const terminalDocument = await import(terminalDocumentSpecifier);
   const terminalText = await import(terminalTextSpecifier);
   const testing = await import(testingSpecifier);
-  assert.equal(production.PI_EXTENSION_MENU_API_VERSION, 24);
+  assert.equal(production.PI_EXTENSION_MENU_API_VERSION, 25);
   assert.equal(typeof production.runEditor, "function");
   assert.equal("EditorDialog" in production, false);
   assert.equal(typeof production.renderBoundedFrame, "function");
@@ -238,7 +238,7 @@ test("built package entrypoints resolve their documented exports", async (t) => 
   writeFileSync(
     path.join(fixture, "usage.ts"),
     `import type { Theme } from "@earendil-works/pi-coding-agent";\n` +
-      `import { EditorStatusWidget as RootEditorStatusWidget, HorizontalRule, type HorizontalRuleOptions, PI_EXTENSION_MENU_API_VERSION, type BrowseDetailDocument, type ChoiceScreen, type DocumentCopyAction, type DocumentCopyContext, type EditorStatusWidgetOptions, type InputScreen, type LiveChoiceItem, type MenuBrowseItem, type MultiSelectItem, type QuestionnaireAnswer, type QuestionnaireQuestion, type ReviewFormat, type RunDocumentReviewOptions, type RunMultiSelectResult, type RunQuestionnaireResult, type RunSecretInputOptions } from "@narumitw/pi-tui-kit";\n` +
+      `import { EditorStatusWidget as RootEditorStatusWidget, HorizontalRule, type HorizontalRuleOptions, PI_EXTENSION_MENU_API_VERSION, type BrowseDetailDocument, type ChoiceScreen, type DocumentCopyAction, type DocumentCopyContext, type EditorStatusWidgetOptions, type InputScreen, type LiveChoiceItem, type MenuBrowseItem, type MultiSelectItem, type MultiSelectScreen, type QuestionnaireAnswer, type QuestionnaireQuestion, type ReviewFormat, type RunDocumentReviewOptions, type RunMultiSelectResult, type RunQuestionnaireResult, type RunSecretInputOptions } from "@narumitw/pi-tui-kit";\n` +
       `import { runConfirmation, type RunConfirmationResult } from "@narumitw/pi-tui-kit/confirmation";\n` +
       `import { runCustomInteraction, type RunCustomInteractionResult } from "@narumitw/pi-tui-kit/custom-interaction";\n` +
       `import { runDocumentReview, type DocumentReviewConfirmation, type DocumentCopyAction as FocusedCopyAction, type DocumentCopyContext as FocusedCopyContext } from "@narumitw/pi-tui-kit/document-review";\n` +
@@ -273,7 +273,7 @@ test("built package entrypoints resolve their documented exports", async (t) => 
       `import { hardWrapTerminalDocument, sanitizeTerminalDocument } from "@narumitw/pi-tui-kit/terminal-document";\n` +
       `import { sanitizeTerminalText } from "@narumitw/pi-tui-kit/terminal-text";\n` +
       `import { createRpcHarness, createTuiHarness } from "@narumitw/pi-tui-kit/testing";\n` +
-      `const version: 24 = PI_EXTENSION_MENU_API_VERSION;\n` +
+      `const version: 25 = PI_EXTENSION_MENU_API_VERSION;\n` +
       `import { runEditor, type EditorHandoff, type RunEditorOptions, type RunEditorResult } from "@narumitw/pi-tui-kit";\n` +
       `const editorHandoff: EditorHandoff = {};\n` +
       `const editorOptions: RunEditorOptions = { title: "Prompt", prefill: "Draft", handoff: editorHandoff };\n` +
@@ -297,7 +297,7 @@ test("built package entrypoints resolve their documented exports", async (t) => 
       `const ruleOptions: HorizontalRuleOptions = { label: "Status", labelAlignment: "left", paddingX: 1 };\n` +
       `const rule = new HorizontalRule(ruleOptions);\n` +
       `const theme = { fg: (_role: string, text: string) => text } as Pick<Theme, "fg">;\n` +
-      `const widgetOptions: EditorStatusWidgetOptions = { theme, renderBody: () => ["Ready"] };\n` +
+      `const widgetOptions: EditorStatusWidgetOptions = { theme, name: "Plan", renderLabel: (width) => width > 20 ? "Plan · Ready" : "Plan", renderCollapsedBody: () => ["/plan"], renderBody: () => ["Ready"] };\n` +
       `const widget = new EditorStatusWidget(widgetOptions);\n` +
       `const rootWidget = new RootEditorStatusWidget(widgetOptions);\n` +
       `const markdown: ReviewFormat = { kind: "markdown", renderLatex: false, renderMermaid: true };\n` +
@@ -317,12 +317,14 @@ test("built package entrypoints resolve their documented exports", async (t) => 
       `const reviewConfirmation: DocumentReviewConfirmation = { label: "Apply" };\n` +
       `const reviewOptions: RunDocumentReviewOptions = { title: "Review", content: "body", presentation: "floating", confirmation: reviewConfirmation, copy };\n` +
       `const multiItem: MultiSelectItem<"read"> = { id: "read", label: "Read" };\n` +
+      `const pinned: MultiSelectScreen<"tools", "toggle" | "apply"> = { kind: "multiSelect", title: "Tools", items: [], action: "toggle", actions: [{ id: "apply", label: "Apply", action: "apply" }], pinnedActionId: "apply" };\n` +
+      `void pinned;\n` +
       `const multiOptions: RunMultiSelectOptions<typeof multiItem> = { title: "Tools", items: [multiItem] };\n` +
       `const multiResult: RunMultiSelectResult<"read"> = { kind: "completed", selectedItemIds: ["read"] };\n` +
       `const confirmationResult: RunConfirmationResult = { kind: "confirmed" };\n` +
       `const customResult: RunCustomInteractionResult<number> = { kind: "completed", value: 1 };\n` +
       `const liveResult: RunLiveChoiceResult<"active"> = { kind: "selected", itemId: "active" };\n` +
-      `const questionnaireOptions: RunQuestionnaireOptions<"scope"> = { questions: [question] };\n` +
+      `const questionnaireOptions: RunQuestionnaireOptions<"scope"> = { questions: [question], allowNotes: true, confirmNoteDiscard: true };\n` +
       `const taskResult: RunTaskResult<number> = { kind: "completed", value: 1 };\n` +
       `const thinking: ThinkingLevel = "high";\n` +
       `void version;\nvoid safeDocument;\nvoid wrappedDocument;\nvoid formattedHints;\nvoid rule.render(80);\nvoid widget.render(80);\nvoid rootWidget.render(80);\nvoid item;\nvoid choice;\nvoid screen;\nvoid input;\nvoid secret;\nvoid question;\nvoid questionnaireResult;\nvoid reviewOptions;\nvoid multiOptions;\nvoid multiResult;\nvoid confirmationResult;\nvoid customResult;\nvoid liveResult;\nvoid questionnaireOptions;\nvoid taskResult;\nvoid thinking;\nvoid runConfirmation;\nvoid runCustomInteraction;\nvoid runDocumentReview;\nvoid runLiveChoice;\nvoid runMultiSelect;\nvoid runQuestionnaire;\nvoid runModelSelector;\nvoid runThinkingSelector;\nvoid runTask;\nvoid createTuiHarness();\nvoid createRpcHarness([]);\n`,

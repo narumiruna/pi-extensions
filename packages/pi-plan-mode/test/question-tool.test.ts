@@ -132,6 +132,55 @@ test("the Kit runner preserves domain fields, notes, raw answers, and duplicate 
   assert.deepEqual(capturedOptions, [{ blocked: { kind: "question", message: "Answer Plan mode questions" } }]);
 });
 
+test("single-question changes submit only the confirmed replacement to the model", async () => {
+  const tui = createTuiHarness({ width: 48, rows: 16 });
+  const context = createMockContext({ mode: "tui", hasUI: true, custom: tui.custom });
+  const running = answerPlanModeQuestions([questions[0]], context.ctx, active);
+  await tui.waitForOpen();
+  tui.type("n");
+  paste(tui, "Keep CLI compatibility");
+  tui.press("tui.input.submit");
+  tui.press("tui.select.down");
+  const confirmation = tui.press("tui.select.confirm");
+  assert.equal(tui.isOpen, true);
+  assert.match(confirmation.join("\n"), /1\. Small.*2\. Broad.*Note: Keep CLI compatibility.*→ Keep answer/su);
+  tui.press("tui.select.down");
+  tui.press("tui.select.confirm");
+  const result = await running;
+  const answers = [
+    { id: "scope", header: "Scope", question: "How broad?", answer: "Broad", wasCustom: false, optionIndex: 2 },
+  ];
+  assert.deepEqual(JSON.parse(result.content[0].text), { cancelled: false, answers });
+  assert.deepEqual(result.details, { cancelled: false, questions: [questions[0]], answers });
+});
+
+test.each(["cancelled", "stale", "discussion_requested"])(
+  "closing a pending note change returns %s without leaking unfinished answers",
+  async (reason) => {
+    const controller = new AbortController();
+    const tui = createTuiHarness({ width: 60, rows: 18 });
+    const context = createMockContext({ mode: "tui", hasUI: true, custom: tui.custom });
+    const running = answerPlanModeQuestions(questions, context.ctx, {
+      ...active,
+      signal: controller.signal,
+      discussionRequested: () => controller.signal.aborted && reason === "discussion_requested",
+    });
+    await tui.waitForOpen();
+    tui.type("n");
+    paste(tui, "Keep CLI compatibility");
+    tui.press("tui.input.submit");
+    tui.press("tui.select.down");
+    assert.match(tui.type("n").join("\n"), /→ Keep answer and note/u);
+    if (reason === "cancelled") tui.press("ctrl+c");
+    else controller.abort();
+    const result = await running;
+    assert.equal(tui.isOpen, false);
+    assert.deepEqual(result.details, { cancelled: true, reason, questions });
+    assert.doesNotMatch(result.content[0].text, /Keep CLI compatibility/u);
+    assert.equal("terminate" in result && result.terminate, reason === "discussion_requested");
+  },
+);
+
 test("the Kit RPC runner preserves limits, ordering, and answer metadata", async () => {
   const selections = ["1. Small — Only the bug.", "3. Other (free-form)"];
   const editorAnswers = ["x".repeat(MAX_PLAN_MODE_RESPONSE_LENGTH + 1), "rpc custom"];
@@ -140,6 +189,7 @@ test("the Kit RPC runner preserves limits, ordering, and answer metadata", async
     hasUI: true,
     select: async () => selections.shift(),
     editor: async () => editorAnswers.shift(),
+    confirm: async () => assert.fail("RPC must not confirm note changes"),
     custom: async () => assert.fail("RPC must not open custom TUI"),
   });
   const result = await answerPlanModeQuestions(questions, context.ctx, active);

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { CustomEditor, type ExtensionContext, type Theme } from "@earendil-works/pi-coding-agent";
 import {
   type Component,
@@ -16,6 +17,22 @@ import {
 import { FullscreenTerminal } from "@narumitw/pi-tui-kit/testing";
 
 export const PANE_KEY = "plan-mode.pane";
+
+export const csvPlan = readFileSync(new URL("./fixtures/csv-import.md", import.meta.url), "utf8").replace(
+  /\r\n/gu,
+  "\n",
+);
+export const csvEdits = {
+  oldText: "- Detect CSV from the file extension.",
+  newText: [
+    "- Log the selected format.",
+    "- Warn once for CSV input.",
+    "- Update the CLI help.",
+    "- Detect CSV from the file extension.",
+  ].join("\n"),
+};
+export const updatedCsvPlan = csvPlan.replace(csvEdits.oldText, csvEdits.newText);
+
 type Widget = Component & { dispose?(): void };
 
 export function createPlanPaneHost<E extends Editor = Editor>(
@@ -26,7 +43,9 @@ export function createPlanPaneHost<E extends Editor = Editor>(
   terminal.columns = 100;
   terminal.rows = 18;
   const makeRenderer = (mode: TUI["mode"]) =>
-    mode === "fullscreen" ? new TuiAltScreen(terminal) : new TuiMainScreen(terminal);
+    mode === "fullscreen"
+      ? new TuiAltScreen(terminal, undefined, undefined, { wheelScrollLines: 1 })
+      : new TuiMainScreen(terminal);
   let host = makeRenderer(mode);
   const tui = new Proxy({} as TUI, {
     get(_target, property) {

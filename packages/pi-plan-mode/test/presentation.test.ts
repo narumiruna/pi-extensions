@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
-import { type Component, stripTerminalSequences, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { type Component, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { HorizontalRule } from "@narumitw/pi-tui-kit";
 import { test, vi } from "vitest";
 import {
@@ -12,9 +12,9 @@ import {
 import type { PlanModeState } from "../src/state.js";
 import { createMockWidget, widgetClick } from "./widget-support.js";
 
-const divider = (width: number, summary?: string, collapsed = false) =>
+const divider = (width: number, label: string, collapsed = false) =>
   new HorizontalRule({
-    label: `${collapsed ? "▸" : "▾"} Plan mode${summary ? ` · ${summary}` : ""}`,
+    label: `${collapsed ? "▸" : "▾"} ${label}`,
     labelAlignment: "left",
   }).render(width)[0];
 
@@ -25,14 +25,21 @@ test.each([0, 1, 2, 12, 80, -1, Number.NaN, Number.POSITIVE_INFINITY, Number.NEG
     const setWidget = vi.fn();
     const ctx = { mode: "tui", ui: { setWidget, setStatus: vi.fn() } } as unknown as ExtensionContext;
     const names = ["\u001b[31m界界\u001b[0m\ne\u0301\u202e"];
-    updatePlanModeUi(ctx, { enabled: true, awaitingAction: false }, { ...defaults, toolNames: () => names });
+    updatePlanModeUi(
+      ctx,
+      { enabled: true, awaitingAction: false },
+      {
+        ...defaults,
+        widgetState: { collapsed: false },
+        toolNames: () => names,
+      },
+    );
     const lines = createMockWidget(setWidget.mock.calls[0]?.[1]).render(width);
-    assert.equal(lines[0], divider(normalized, "Planning"));
+    assert.equal(visibleWidth(lines[0] ?? ""), normalized);
     assert.ok(lines.every((line) => visibleWidth(line) <= normalized));
     assert.equal(names[0], "\u001b[31m界界\u001b[0m\ne\u0301\u202e");
     if (normalized === 0) assert.ok(lines.every((line) => line === ""));
-    else if (normalized < 16) assert.equal(lines[1], truncateToWidth("  Files read-only", normalized, ""));
-    else assert.equal(lines[1], "  Files read-only · Allowed: 界界 e\u0301 · Questionnaires enabled");
+    if (normalized === 80) assert.equal(lines[1], "  Allowed: 界界 e\u0301");
   },
 );
 
@@ -49,11 +56,8 @@ const widgetStates: Array<{
   {
     state: { enabled: true, awaitingAction: false },
     status: "plan active",
-    summary: "Planning",
-    namedBody: [
-      "  Files read-only · Allowed: bash, read · Questionnaires enabled",
-      "  Ctrl+Shift+S  Free discussion    /plan  Menu when idle",
-    ],
+    summary: "Plan · Planning · Read-only · Questions",
+    namedBody: ["  Allowed: bash, read", "  Questionnaires enabled", "  /plan menu   Ctrl+Shift+S discuss"],
     body: [
       "Plan mode: planning",
       "Read tools only",
@@ -64,11 +68,8 @@ const widgetStates: Array<{
   {
     state: { enabled: true, awaitingAction: true, latestPlan: "A proposed plan" },
     status: "plan ready",
-    summary: "Ready",
-    namedBody: [
-      "  Files read-only · Questionnaires enabled",
-      "  /plan  Implement, save, revise or exit    Ctrl+Shift+S  Free discussion",
-    ],
+    summary: "Plan · Ready · Read-only · Questions",
+    namedBody: ["  Questionnaires enabled", "  /plan actions   Ctrl+Shift+S discuss"],
     body: [
       "Proposed plan ready",
       "Use /plan to implement, save, revise, or exit Plan mode.",
@@ -78,11 +79,8 @@ const widgetStates: Array<{
   {
     state: { enabled: true, awaitingAction: false, interactionMode: "discussion" },
     status: "plan discussion",
-    summary: "Free discussion",
-    namedBody: [
-      "  Files read-only · Allowed: bash, read · Questionnaires paused",
-      "  Ctrl+Shift+S  Enable questionnaires    /plan  Menu when idle",
-    ],
+    summary: "Plan · Planning · Read-only · Discussion",
+    namedBody: ["  Allowed: bash, read", "  Questionnaires paused", "  /plan menu   Ctrl+Shift+S questions"],
     body: [
       "Plan mode: free discussion",
       "Read tools only",
@@ -93,11 +91,8 @@ const widgetStates: Array<{
   {
     state: { enabled: true, awaitingAction: false, interactionMode: "discussion", latestPlan: "Ready" },
     status: "plan ready",
-    summary: "Ready · Free discussion",
-    namedBody: [
-      "  Files read-only · Questionnaires paused",
-      "  /plan  Implement, save, revise or exit    Ctrl+Shift+S  Enable questionnaires",
-    ],
+    summary: "Plan · Ready · Read-only · Discussion",
+    namedBody: ["  Questionnaires paused", "  /plan actions   Ctrl+Shift+S questions"],
     body: [
       "Proposed plan ready",
       "Plan mode: free discussion",
@@ -108,7 +103,7 @@ const widgetStates: Array<{
   {
     state: { enabled: false, awaitingAction: false, savedPlan: { plan: "Saved", source: "plan_mode_complete" } },
     status: "plan saved",
-    summary: "Saved",
+    summary: "Plan mode · Saved",
     namedBody: ["  /plan  Show, implement or clear"],
     body: ["Plan saved for later", "Use /plan to show, implement, or clear it."],
   },
@@ -119,7 +114,7 @@ const widgetStates: Array<{
       activeImplementation: { id: "plan", plan: "Active", source: "plan_mode_complete", startedAt: 0 },
     },
     status: "plan implementing",
-    summary: "Implementation active",
+    summary: "Plan mode · Implementation active",
     namedBody: ["  /plan  Show, replace or clear"],
     body: ["Implementation plan active", "Use /plan to show, replace, or clear it."],
   },
@@ -146,20 +141,20 @@ test.each(widgetStates)("publishes exact rows for $status", ({ state, status, su
         assert.ok(lines.every((line) => visibleWidth(line) <= width));
         if (width === 0) assert.ok(lines.every((line) => line === ""));
         else {
-          assert.equal(stripTerminalSequences(lines[0] ?? ""), stripTerminalSequences(divider(width, summary) ?? ""));
+          assert.equal(visibleWidth(lines[0] ?? ""), width);
           if (width > 2) assert.ok(fg.mock.calls.some(([role]) => role === "borderMuted"));
         }
       }
-      assert.deepEqual(component.render(80).slice(1).map(stripTerminalSequences), namedBody);
+      const bodyRows = state.enabled ? namedBody.slice(-1) : namedBody;
+      assert.deepEqual(component.render(80).slice(1).map(stripTerminalSequences), bodyRows);
       assert.ok(fg.mock.calls.some(([role, text]) => role === "accent" && text === "/plan"));
       assert.ok(fg.mock.calls.some(([role]) => role === "muted"));
-      if (state.enabled) assert.ok(fg.mock.calls.some(([role, text]) => role === "text" && text === "Files read-only"));
       color = "\u001b[32m";
       component.invalidate();
       const recolored = component.render(80);
-      assert.equal(stripTerminalSequences(recolored[0] ?? ""), divider(80, summary));
+      assert.equal(stripTerminalSequences(recolored[0] ?? ""), divider(80, summary, state.enabled));
       assert.ok(recolored.every((line) => line.includes(color) && !line.includes("\u001b[31m")));
-      assert.deepEqual(recolored.slice(1).map(stripTerminalSequences), namedBody);
+      assert.deepEqual(recolored.slice(1).map(stripTerminalSequences), bodyRows);
       assert.equal(setWidget.mock.calls.length, 1);
     } else {
       assert.deepEqual(content, body, "non-TUI publication stays plain and unframed");
@@ -191,8 +186,9 @@ test.each(widgetStates)("uses reduced row heights for $summary", ({ state, summa
     assert.deepEqual(component.render(width), expanded);
     assert.equal(widgetClick(component, width - 1, height, height, width), undefined);
     assert.deepEqual(widgetClick(component, width - 1, height - 1, height, width), { handled: true, render: true });
-    assert.deepEqual(component.render(width), [divider(width, summary, true)]);
-    assert.deepEqual(widgetClick(component, 0, 0, 1, width), { handled: true, render: true });
+    const compact = [divider(width, summary, true), ...(state.enabled ? namedBody.slice(-1) : [])];
+    assert.deepEqual(component.render(width), compact);
+    assert.deepEqual(widgetClick(component, 0, 0, compact.length, width), { handled: true, render: true });
     assert.deepEqual(component.render(width), expanded);
   }
   component.dispose?.();
@@ -205,7 +201,13 @@ test("snapshots the policy names and draft exception only while planning", () =>
   const ctx = { mode: "tui", ui: { setWidget, setStatus: vi.fn() } } as unknown as ExtensionContext;
   const state: PlanModeState = { enabled: true, awaitingAction: false };
   const names = ["bash", "read"];
-  const options = { ...defaults, toolNames: vi.fn(() => names), toolSummary: vi.fn(), managedDraft: true };
+  const options = {
+    ...defaults,
+    toolNames: vi.fn(() => names),
+    toolSummary: vi.fn(),
+    widgetState: { collapsed: false },
+    managedDraft: true,
+  };
   updatePlanModeUi(ctx, state, options);
   names.push("late");
   state.latestPlan = "Ready";
@@ -213,29 +215,61 @@ test("snapshots the policy names and draft exception only while planning", () =>
   assert.equal(options.toolNames.mock.calls.length, 1);
   assert.equal(options.toolSummary.mock.calls.length, 0);
   const [planning, ready] = setWidget.mock.calls.map(([, factory]) => createMockWidget(factory).render(80));
-  assert.equal(planning?.[1], "  Managed draft only · Allowed: bash, read · Questionnaires enabled");
-  assert.equal(ready?.[1], "  Files read-only · Questionnaires enabled");
+  assert.equal(planning?.[0], divider(80, "Plan · Planning · Draft only · Questions"));
+  assert.equal(planning?.[1], "  Allowed: bash, read");
+  assert.equal(ready?.[0], divider(80, "Plan · Ready · Read-only · Questions"));
+  assert.equal(ready?.[1], "  Questionnaires enabled");
 });
 
-test("wraps between groups at 40 columns without losing either action", () => {
+test.each([
+  [48, 16],
+  [60, 18],
+  [80, 18],
+  [120, 30],
+])("uses two rows at %i×%i with five tools until the user expands", (width) => {
+  const setWidget = vi.fn();
+  const ctx = { mode: "tui", ui: { setWidget, setStatus: vi.fn() } } as unknown as ExtensionContext;
+  const names = ["bash", "find", "grep", "ls", "read"];
+  updatePlanModeUi(
+    ctx,
+    { enabled: true, awaitingAction: false },
+    {
+      ...defaults,
+      toolNames: () => names,
+      managedDraft: true,
+    },
+  );
+  const component = createMockWidget(setWidget.mock.calls[0]?.[1]);
+  const label = "Plan · Planning · Draft only · Questions";
+  assert.deepEqual(component.render(width), [divider(width, label, true), "  /plan menu   Ctrl+Shift+S discuss"]);
+  assert.deepEqual(widgetClick(component, width - 1, 1, 2, width), { handled: true, render: true });
+  assert.deepEqual(component.render(width), [
+    divider(width, label),
+    "  Allowed: bash, find, grep, ls, read",
+    "  Questionnaires enabled",
+    "  /plan menu   Ctrl+Shift+S discuss",
+  ]);
+});
+
+test.each([true, false])("retains whole permissions and actions on resize (managed: %s)", (managedDraft) => {
   const setWidget = vi.fn();
   const ctx = { mode: "tui", ui: { setWidget, setStatus: vi.fn() } } as unknown as ExtensionContext;
   const state = { enabled: true, awaitingAction: false, interactionMode: "discussion" } as const;
-  updatePlanModeUi(ctx, state, defaults);
-  updatePlanModeUi(ctx, { ...state, latestPlan: "Ready" }, defaults);
-  const [planning, ready] = setWidget.mock.calls.map(([, factory]) => createMockWidget(factory).render(40).slice(1));
-  assert.deepEqual(planning, [
-    "  Files read-only · Allowed: bash, read",
-    "  Questionnaires paused",
-    "  Ctrl+Shift+S  Enable questionnaires",
-    "  /plan  Menu when idle",
-  ]);
-  assert.deepEqual(ready, [
-    "  Files read-only",
-    "  Questionnaires paused",
-    "  /plan  Implement, save, revise or exit",
-    "  Ctrl+Shift+S  Enable questionnaires",
-  ]);
+  updatePlanModeUi(ctx, state, { ...defaults, managedDraft });
+  const component = createMockWidget(setWidget.mock.calls[0]?.[1]);
+  const permission = managedDraft ? "Draft only" : "Read-only";
+  for (let width = 0; width <= 48; width++) {
+    const lines = component.render(width);
+    assert.equal(lines.length, 2);
+    const [label = "", actions = ""] = lines;
+    assert.equal(visibleWidth(label), width);
+    assert.ok(visibleWidth(actions) <= width);
+    if (width >= 15) assert.ok(label.includes(permission), label);
+    if (width >= 26) assert.ok(label.includes("Planning"), label);
+    if (width >= 47) assert.ok(label.includes("Discussion"), label);
+    if (width >= 5) assert.match(actions.trim(), /^\/plan(?: menu)?(?: +Ctrl\+Shift\+S questions)?$/u);
+    if (width >= 40) assert.equal(actions, "  /plan menu   Ctrl+Shift+S questions");
+  }
 });
 
 test.each([
@@ -247,7 +281,15 @@ test.each([
 ])("shows only whole sanitized names or a count: $expected", ({ names, expected }) => {
   const setWidget = vi.fn();
   const ctx = { mode: "tui", ui: { setWidget, setStatus: vi.fn() } } as unknown as ExtensionContext;
-  updatePlanModeUi(ctx, { enabled: true, awaitingAction: false }, { ...defaults, toolNames: () => names });
+  updatePlanModeUi(
+    ctx,
+    { enabled: true, awaitingAction: false },
+    {
+      ...defaults,
+      widgetState: { collapsed: false },
+      toolNames: () => names,
+    },
+  );
   const factory = setWidget.mock.calls[0]?.[1];
   const fg = vi.fn((_role: string, text: string) => `\u001b[32m${text}\u001b[0m`);
   const component: Component = factory({}, { fg });
@@ -305,16 +347,13 @@ test.each([undefined, "questions", "discussion"] as const)(
             assert.equal(body.at(-1), `Use /plan to ${action}.`);
             continue;
           }
-          const toggle = interactionMode === "discussion" ? "Enable questionnaires" : "Free discussion";
-          const menu = "/plan  Implement, save, revise or exit";
-          const key = `${label}  ${toggle}`;
-          const planning = label ? `${key}    /plan  Menu when idle` : `/plan  ${toggle} when idle`;
-          assert.equal(body.at(-1), latestPlan ? `  ${menu}    ${label ? key : toggle}` : `  ${planning}`);
+          const toggle = interactionMode === "discussion" ? "questions" : "discuss";
+          const menu = latestPlan ? "/plan actions" : "/plan menu";
+          assert.equal(body.at(-1), `  ${menu}${label ? `   ${label} ${toggle}` : ""}`);
           if (platform === "darwin" && shortcut === "alt+s") {
-            const narrow = createMockWidget(content).render(40).join("\n");
-            assert.ok(narrow.includes("Option+S (requires Meta)"));
-            assert.ok(narrow.includes(toggle));
-            assert.ok(narrow.includes("/plan"));
+            const widget = createMockWidget(content);
+            assert.equal(widget.render(40).at(-1), `/plan ${label} ${toggle}`);
+            assert.equal(widget.render(24).at(-1), `  ${menu}`);
           }
         }
       }
