@@ -898,6 +898,32 @@ test.each([false, true])("external editor after a native Main click (batched: %s
   }
 });
 
+test("external editor distinguishes legacy Alt+[ from bracketed paste", async () => {
+  const previous = isKittyProtocolActive();
+  const h = await editorSplit("right-pane", true);
+  const { terminal } = h;
+  try {
+    setKittyProtocolActive(false);
+    h.keys.setUserBindings({ "app.editor.external": "alt+[" });
+    for (const chunk of ["\x1b[200~", "\x1b[", "\x1b[201~"]) terminal.send(chunk);
+    await flushAsyncWork();
+    assert.deepEqual(h.edits, []);
+    assert.equal(h.mainInput.inputs.join(""), "\x1b[200~\x1b[\x1b[201~");
+    terminal.send("\x1b[");
+    await flushAsyncWork();
+    assert.equal(h.edits.length, 1);
+    await h.exit();
+    terminal.send("S");
+    assert.equal(h.mainInput.text, "S");
+    terminal.send("ENTINEL");
+    terminal.send("\r");
+    assert.deepEqual(h.sent, ["SENTINEL"]);
+  } finally {
+    await h.cleanup();
+    setKittyProtocolActive(previous);
+  }
+});
+
 test.each(["\x1b\r", "\n"])("external editor preserves Kitty Shift+Enter %j across drain", async (key) => {
   const previous = isKittyProtocolActive();
   const h = await editorSplit("right-pane", false);

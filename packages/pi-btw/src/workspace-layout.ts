@@ -11,6 +11,7 @@ import {
   truncateToWidth,
   visibleWidth,
 } from "@earendil-works/pi-tui";
+import { createPasteGuard } from "@narumitw/pi-tui-kit/input-guard";
 import type { BtwShortcuts } from "./keybindings.js";
 import { BtwPasteGuard } from "./paste-guard.js";
 import {
@@ -34,7 +35,7 @@ export interface BtwFullscreenLayoutComponent extends Component {
 
 export class BtwMainThreadInput implements Component, Focusable {
   private target: Component | undefined;
-  private readonly pasteGuard = new BtwPasteGuard();
+  private readonly classifyInput = createPasteGuard();
   private pasteFragment = "";
   private _focused = false;
   private disposed = false;
@@ -72,7 +73,9 @@ export class BtwMainThreadInput implements Component, Focusable {
   handleInput(chunk: string): void {
     if (this.disposed) return;
     this.refreshTarget();
-    const pasted = this.pasteGuard.consume(chunk);
+    // Pi can deliver a standalone legacy Alt+[ as a paste-marker prefix.
+    // Only a confirmed paste can hold back an otherwise valid shortcut.
+    const pasted = this.classifyInput(chunk) === "paste";
     const data = this.pasteFragment + chunk;
     this.pasteFragment = "";
     if (this.target && this.externalEditor?.matches(data)) {
