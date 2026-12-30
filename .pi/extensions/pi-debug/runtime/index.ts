@@ -15,6 +15,7 @@ import {
   pruneCaptureState,
   restoreCaptureState,
 } from "./capture-state.js";
+import { createContextMeter } from "./insights.js";
 import {
   attachProviderResponse,
   createProviderResponseDiagnostic,
@@ -36,6 +37,8 @@ import {
   type RuntimeSnapshotReason,
   runtimeStateSignature,
 } from "./snapshot.js";
+
+import { createTiming } from "./timing.js";
 
 const COMMAND_NAME = "runtime-diagnostics";
 const MAX_SHOW_RECORDS = 20;
@@ -65,6 +68,32 @@ export const runtimeParameters = Type.Object(
         maximum: MAX_SHOW_RECORDS,
         description: "Maximum provider-request records returned by show or bundle",
       }),
+    ),
+    toolName: Type.Optional(
+      Type.String({ pattern: "^[a-zA-Z0-9_.:-]{1,128}$", description: "Status only: inspect this tool's visibility." }),
+    ),
+    pair: Type.Optional(
+      Type.Union(
+        [
+          Type.Object(
+            {
+              kind: Type.Literal("provider"),
+              from: Type.Integer({ minimum: 0 }),
+              to: Type.Integer({ minimum: 0 }),
+            },
+            { additionalProperties: false },
+          ),
+          Type.Object(
+            {
+              kind: Type.Literal("runtime"),
+              from: Type.String({ minLength: 1, maxLength: 128 }),
+              to: Type.String({ minLength: 1, maxLength: 128 }),
+            },
+            { additionalProperties: false },
+          ),
+        ],
+        { description: "Compare only: two retained request indexes or runtime entry IDs in the desired order." },
+      ),
     ),
     maxRecords: Type.Optional(
       Type.Integer({
@@ -118,17 +147,27 @@ export function installRuntime(pi: ExtensionAPI, now: () => number) {
   function executeRuntime(params: Static<typeof runtimeParameters>, ctx: ExtensionContext) {
     const action: DiagnosticAction = params.action ?? "status";
     validateRetentionParameters(action, params.maxRecords, params.maxAgeMinutes);
+    if (params.toolName && action !== "status") throw new Error("toolName requires status.");
+    if (params.pair && action !== "compare") throw new Error("pair requires compare.");
+    if (params.pair && params.pair.from === params.pair.to) throw new Error("Choose two different records.");
     if (isControlAction(action)) {
       const control = createControlEntry(capture, action, now(), {
         maxRecords: params.maxRecords,
         maxAgeMinutes: params.maxAgeMinutes,
       });
       pi.appendEntry(CONTROL_ENTRY_TYPE, control);
+      if (action === "clear" || action === "disable") resetLive();
+      if (action === "configure") timing.prune();
     }
     pruneCaptureState(capture, now());
-    recordRuntime(ctx, "diagnostic_tool", false);
+    if (action === "checkpoint") recordRuntime(ctx, "checkpoint", true);
+    else if (!params.pair) recordRuntime(ctx, "diagnostic_tool", false);
     const response = createDiagnosticResponse({
       action,
+      pair: params.pair,
+      toolName: params.toolName,
+      timing,
+      contextMeter,
       detail: params.detail ?? "summary",
       sections: params.sections ?? [],
       limit: params.limit ?? 10,
@@ -170,6 +209,8 @@ export function installRuntime(pi: ExtensionAPI, now: () => number) {
       pruneCaptureState(capture, now());
       const response = createDiagnosticResponse({
         action: "status",
+        timing,
+        contextMeter,
         detail: "summary",
         sections,
         limit: 5,
@@ -203,7 +244,10 @@ export function installRuntime(pi: ExtensionAPI, now: () => number) {
   });
 
   pi.on("agent_end", () => finalizeOpenRequest(capture));
-  pi.on("session_shutdown", () => finalizeOpenRequest(capture));
+  pi.on("session_shutdown", () => {
+    finalizeOpenRequest(capture);
+    resetLive();
+  });
 
   pi.on("message_end", (event, ctx) => {
     if (event.message.role !== "assistant") return;
@@ -248,7 +292,16 @@ export function installRuntime(pi: ExtensionAPI, now: () => number) {
     if (event.status >= 200 && event.status < 300) finalizeOpenRequest(capture);
   });
 
+  const timing = createTiming(pi, now, () => capture);
+  const contextMeter = createContextMeter(pi);
+
+  function resetLive() {
+    timing.reset();
+    contextMeter.reset();
+  }
+
   function restoreBranchState(ctx: ExtensionContext, reason: "session_start" | "session_tree"): void {
+    resetLive();
     capture = restoreCaptureState(ctx.sessionManager.getBranch(), now());
     lastRuntimeSignature = undefined;
     recordRuntime(ctx, reason, true);

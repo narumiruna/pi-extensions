@@ -32,8 +32,8 @@ export default function piDebug(pi: ExtensionAPI, now = Date.now) {
     label: "Debug Pi",
     promptSnippet: "Inspect current runtime diagnostics or drive an isolated offline Pi TUI",
     description:
-      "Inspect the current Pi session (model, cache, tools, extensions, provider requests and timing) or control a separate offline TUI. " +
-      "Runtime actions work without start. Only start, screen, send, resize, reply, log and stop target the TUI. " +
+      "Inspect the current Pi session (model, cache, tools, extensions, provider requests, context and timing) or control a separate offline TUI. " +
+      `Runtime actions work without start. TUI actions: ${TUI_ACTIONS.join(", ")}. Use inspect for child diagnostics. ` +
       "Await each action in order. Results capped at 50 KiB or 2,000 lines. Never enter secrets.",
     promptGuidelines: [
       "Use pi_debug status first for model routing, prompt caching, tool availability, extension registration or provider exposure. Request sections for more detail.",

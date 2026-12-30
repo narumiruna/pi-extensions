@@ -63,6 +63,12 @@ const exerciseBoth = `
     return result.summary.current.model
   }
   const model = await status()
+  const tool = await tools.pi_debug({ toolName: "pi_debug" })
+  const visibility = tool.details.tools.visibility.items[0]
+  if (visibility.exposure !== "codemode" || !visibility.registered || !visibility.callable) {
+    throw new Error("Unexpected visibility: " + JSON.stringify(visibility))
+  }
+  const before = await tools.pi_debug({ action: "checkpoint" })
   await tools.pi_debug({ action: "start" })
   try {
     if (await status() !== model) throw new Error("TUI changed diagnostic target")
@@ -70,12 +76,32 @@ const exerciseBoth = `
     const screen = await tools.pi_debug({ action: "screen" })
     if (screen.kind !== "screen") throw new Error("Lost TUI")
     await rejects({ action: "reply", text: "unexpected" }, "No mock request")
+    const child = await tools.pi_debug({ action: "inspect" })
+    if (child.target !== "sandbox" || child.tools.includes("pi_debug")) throw new Error("Mixed diagnostic targets")
+    const after = await tools.pi_debug({ action: "checkpoint" })
+    const pair = { kind: "runtime", from: before.summary.checkpointId, to: after.summary.checkpointId }
+    const result = await tools.pi_debug({ action: "compare", pair })
+    if (result.details.timeline.comparison.modelChanged !== false) throw new Error("Wrong comparison target")
   } finally {
     await tools.pi_debug({ action: "stop" })
   }
   if (await status() !== model) throw new Error("Lost diagnostics")
+  await tools.pi_debug({ action: "start", record: true })
+  try {
+    await tools.pi_debug({ action: "baseline" })
+    await tools.pi_debug({ action: "send", text: "replay check", waitFor: { contains: "replay check", stableMs: 50 } })
+    const diff = await tools.pi_debug({ action: "diff" })
+    const style = await tools.pi_debug({ action: "styles" })
+    if (!diff.changes.length || !style.runs.length) throw new Error("Missing screen observations")
+    const replay = await tools.pi_debug({ action: "replay", sizes: [{ cols: 70, rows: 16 }] })
+    if (replay.runs[0].status !== "passed") throw new Error(JSON.stringify(replay))
+  } finally {
+    await tools.pi_debug({ action: "stop" })
+  }
   const bundle = await tools.pi_debug({ action: "bundle" })
   if (!bundle.export.sanitized || JSON.stringify(bundle).includes(${JSON.stringify(process.cwd())})) throw new Error("Unsafe bundle")
+  const info = await tools.pi_debug({ sections: ["context", "performance"] })
+  if (!info.details.context.systemPrompt.bytes || !info.details.performance) throw new Error("Missing measurements")
   const configured = await tools.pi_debug({ action: "configure", maxRecords: 2 })
   if (configured.summary.capture.policy.maxRecords !== 2) throw new Error("Control failed")
   await rejects({ action: "configure" }, "requires maxRecords or maxAgeMinutes")
@@ -83,10 +109,12 @@ const exerciseBoth = `
 `;
 
 for (const mode of ["on", "only"] as const) {
-  test(`runs both README examples through native codemode (${mode}) after reload`, async () => {
+  test(`runs all README examples through native codemode (${mode}) after reload`, async () => {
     const readme = await readFile(join(import.meta.dirname, "README.md"), "utf8");
     const runtime = example(readme, "Runtime diagnostics");
     const tui = example(readme, "Isolated TUI");
+    const compare = example(readme, "Compare two records");
+    const replay = example(readme, "Replay a regression test");
     const root = await mkdtemp(join(tmpdir(), "pi-debug-codemode-"));
     let session: AgentSession | undefined;
     try {
@@ -149,6 +177,8 @@ for (const mode of ["on", "only"] as const) {
         },
         fauxAssistantMessage(fauxToolCall("codemode", { code: tui })),
         fauxAssistantMessage(fauxToolCall("codemode", { code: exerciseBoth })),
+        fauxAssistantMessage(fauxToolCall("codemode", { code: compare })),
+        fauxAssistantMessage(fauxToolCall("codemode", { code: replay })),
         fauxAssistantMessage("done"),
       ]);
       await session.prompt("Test pi_debug through codemode");
@@ -157,7 +187,7 @@ for (const mode of ["on", "only"] as const) {
       assert.ok(!declared.includes("pi_debug"));
       assert.ok(!declared.includes("runtime_diagnostics"));
       const results = session.messages.filter((message) => message.role === "toolResult");
-      assert.equal(results.length, 3);
+      assert.equal(results.length, 5);
       for (const result of results) {
         assert.equal(result.toolName, "codemode");
         assert.equal(result.isError, false, JSON.stringify(result.content));
@@ -169,10 +199,20 @@ for (const mode of ["on", "only"] as const) {
         { type: "text", text: JSON.stringify({ cols: 42, rows: 12, hasNotes: true }) },
       ]);
       assert.match(JSON.stringify(results[2].content), /verified/);
+      assert.match(JSON.stringify(results[3].content), /fromId.*toId/);
+      assert.deepEqual(results[4].content.slice(1), [
+        {
+          type: "text",
+          text: JSON.stringify([
+            { cols: 80, rows: 24, status: "passed", checks: 1 },
+            { cols: 42, rows: 12, status: "passed", checks: 1 },
+          ]),
+        },
+      ]);
     } finally {
       session?.dispose();
       vi.unstubAllEnvs();
       await rm(root, { recursive: true, force: true });
     }
-  }, 15_000);
+  }, 45_000);
 }

@@ -36,7 +36,11 @@ export function launch(extensions: string[]) {
     ["--symlink", "usr/bin", "/bin"],
     ["--ro-bind", process.execPath, "/opt/node"],
     ...mounts.map((path) => ["--ro-bind", join(root, path), `/repo/${path}`]),
-    ["--ro-bind", fileURLToPath(new URL("driver.ts", import.meta.url)), "/repo/driver.ts"],
+    ...["driver.ts", "inspect.ts", "mock.ts", "observe.ts"].map((file) => [
+      "--ro-bind",
+      fileURLToPath(new URL(file, import.meta.url)),
+      `/repo/${file}`,
+    ]),
     ["--dir", "/home/pi", "--dir", "/project", "--chdir", "/project"],
     ["/opt/node", "/repo/driver.ts"],
   ];

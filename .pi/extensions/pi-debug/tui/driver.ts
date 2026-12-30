@@ -1,13 +1,8 @@
 import { on } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
+import { InMemoryCredentialStore, InMemoryModelsStore } from "@earendil-works/pi-ai";
 import {
-  type FauxResponseFactory,
-  fauxAssistantMessage,
-  fauxProvider,
-  InMemoryCredentialStore,
-  InMemoryModelsStore,
-} from "@earendil-works/pi-ai";
-import {
+  type AgentSession,
   createAgentSessionFromServices,
   createAgentSessionRuntime,
   createAgentSessionServices,
@@ -26,6 +21,9 @@ import {
 } from "@earendil-works/pi-tui";
 import { FullscreenTerminal } from "@narumitw/pi-tui-kit/testing";
 import type { Command } from "./index.js";
+import { createInspector, extensionPath } from "./inspect.ts";
+import { createMock } from "./mock.ts";
+import { diffScreens, screenStyles, waitForScreen } from "./observe.ts";
 import type { Reply, Snapshot } from "./output.js";
 
 class DebugTerminal extends FullscreenTerminal {
@@ -65,7 +63,7 @@ class DebugTerminal extends FullscreenTerminal {
     }
   }
 
-  snapshot(pending: number): Snapshot {
+  capture(pending: number) {
     const renderer = this.renderer;
     if (!renderer) throw new Error("Pi has not started a terminal renderer.");
     renderer.renderNow();
@@ -81,7 +79,7 @@ class DebugTerminal extends FullscreenTerminal {
     const cursor =
       this.cursor && row !== undefined && row > 0 && row <= this.rows ? { col: this.cursor.col, row } : null;
     const position = cursor ? `${cursor.col},${cursor.row}` : "hidden";
-    return {
+    const screen: Snapshot = {
       kind: "screen",
       cols: this.columns,
       rows: this.rows,
@@ -92,35 +90,17 @@ class DebugTerminal extends FullscreenTerminal {
       header: `Pi ${this.columns}x${this.rows} | ${this.status} | cursor ${position} | ${renderer.mode} | pending replies: ${pending}`,
       text: lines.map((line) => replaceControlCharacters(stripTerminalSequences(line)).trimEnd()).join("\n"),
     };
+    return { screen, lines };
   }
 }
 
 async function start({ extensions = [], tuiMode = "fullscreen", cols = 80, rows = 24 }: Command) {
-  const events: string[] = [];
-  function log(event: string) {
-    events.push(event);
-    if (events.length > 20) events.shift();
-  }
-
+  const inspector = createInspector(extensions);
+  const { log } = inspector;
   log(`extensions: ${extensions.join(", ") || "none"}`);
-  const pending = new Set<(text: string) => void>();
-  const faux = fauxProvider();
-  const waitForReply: FauxResponseFactory = async (_, options) => {
-    faux.appendResponses([waitForReply]);
-    const { promise, resolve } = Promise.withResolvers<string>();
-    const abort = () => resolve("");
-    const signal = options?.signal;
-    if (signal?.aborted) abort();
-    signal?.addEventListener("abort", abort, { once: true });
-    pending.add(resolve);
-    log("model.request");
-    const text = await promise;
-    pending.delete(resolve);
-    signal?.removeEventListener("abort", abort);
-    log(signal?.aborted ? "model.abort" : "model.reply");
-    return fauxAssistantMessage(text);
-  };
-  faux.setResponses([waitForReply]);
+  const mock = createMock(log);
+  let current: AgentSession | undefined;
+  let baseline: Snapshot | undefined;
 
   const modelRuntime = await ModelRuntime.create({
     credentials: new InMemoryCredentialStore(),
@@ -147,11 +127,21 @@ async function start({ extensions = [], tuiMode = "fullscreen", cols = 80, rows 
           noPromptTemplates: true,
           noContextFiles: true,
           noThemes: true,
-          additionalExtensionPaths: extensions.map((name) => `/repo/packages/${name}/src/index.ts`),
+          additionalExtensionPaths: extensions.map(extensionPath),
           extensionFactories: [
             (api) => {
-              api.registerProvider(faux.provider);
-              api.on("session_start", (event) => log(`session_start ${event.reason}`));
+              mock.install(api);
+              api.on("session_start", (event) => {
+                if (current) inspector.watch(current.extensionRunner);
+                log(`session_start ${event.reason}`);
+              });
+              api.on("tool_execution_start", () => log("tool_execution_start"));
+              api.on("tool_execution_end", (event) =>
+                log(event.isError ? "tool_execution_end error" : "tool_execution_end"),
+              );
+              api.on("message_end", ({ message }) => {
+                if (message.role === "assistant") log(`assistant ${message.stopReason}`);
+              });
               api.on("session_shutdown", (event) => log(`session_shutdown ${event.reason}`));
               api.on("ui_prompt_start", (event) => log(`ui_prompt_start ${event.kind}`));
               api.on("ui_prompt_end", () => log("ui_prompt_end"));
@@ -162,13 +152,18 @@ async function start({ extensions = [], tuiMode = "fullscreen", cols = 80, rows 
         },
       });
       const [failure] = services.resourceLoader.getExtensions().errors;
-      if (failure) throw new Error(`${failure.path}: ${failure.error}`);
+      if (failure)
+        throw new Error(
+          `Failed to load workspace extension: ${extensions.find((name) => extensionPath(name) === failure.path) ?? "unknown"}.`,
+        );
       const result = await createAgentSessionFromServices({
         services,
         sessionManager,
         sessionStartEvent,
-        model: faux.getModel(),
+        model: mock.faux.getModel(),
       });
+      current = result.session;
+      inspector.watch(current.extensionRunner);
       return { ...result, services, diagnostics: services.diagnostics };
     },
     { cwd: process.cwd(), agentDir: getAgentDir(), sessionManager: SessionManager.create(process.cwd()) },
@@ -195,28 +190,34 @@ async function start({ extensions = [], tuiMode = "fullscreen", cols = 80, rows 
           terminal.onResize?.();
           break;
         case "reply": {
-          const answer = pending.values().next().value;
-          if (!answer) return { kind: "error", text: "No mock request is waiting for a reply." };
-          answer(command.text ?? "");
+          const error = mock.reply(command);
+          if (error) return { kind: "error", text: error };
           break;
         }
         case "log":
-          return { kind: "log", events };
+          return { kind: "log", events: inspector.events };
       }
-      const deadline = performance.now() + 3000;
-      if (command.action !== "screen") await delay(60);
-      while (true) {
-        const screen = terminal.snapshot(pending.size);
-        if (!process.connected || !command.waitFor) return screen;
-        const text = `${screen.header}\n${screen.text}`;
-        if (text.includes(command.waitFor)) return screen;
-        if (performance.now() >= deadline) {
-          return { kind: "error", text: `Timed out waiting for screen text.\n${text}` };
-        }
-        await delay(40);
+      if (["start", "send", "resize", "reply"].includes(command.action)) await delay(60);
+      const frame = await waitForScreen(() => terminal.capture(mock.pending), command.waitFor);
+      if ("kind" in frame) return frame;
+      const { screen, lines } = frame;
+      switch (command.action) {
+        case "start":
+        case "baseline":
+          baseline = screen;
+          return screen;
+        case "diff":
+          return baseline ? diffScreens(baseline, screen) : { kind: "error", text: "Use baseline before diff." };
+        case "styles":
+          return screenStyles(lines, screen.cols);
+        case "inspect":
+          return inspector.read(runtime.session.extensionRunner, screen);
+        default:
+          return screen;
       }
     },
     async close() {
+      inspector.close();
       app.stop();
       await runtime.dispose();
     },

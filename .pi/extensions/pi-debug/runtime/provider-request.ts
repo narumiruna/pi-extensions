@@ -17,6 +17,7 @@ export interface ProviderRequestDiagnostic {
   requestBytes: number | null;
   toolDefinitionBytes: number | null;
   topLevelToolNames: string[];
+  topLevelToolNamesComplete?: boolean;
   transcriptToolNames: string[];
   responseTelemetry: ResponseTelemetryState;
   response: ProviderResponseDiagnostic | null;
@@ -57,7 +58,7 @@ export function extractProviderRequestDiagnostic(
       containsMarker(root?.system),
     requestBytes: jsonByteLength(payload),
     toolDefinitionBytes: providerToolDefinitionByteLength(root),
-    topLevelToolNames: extractProviderToolNames(root),
+    ...extractProviderToolNames(root),
     transcriptToolNames: extractTranscriptToolNames(root?.input, root?.messages),
     responseTelemetry: "pending",
     response: null,
@@ -83,6 +84,8 @@ export function createProviderResponseDiagnostic(
 export function restoreProviderRequestDiagnostic(value: unknown): ProviderRequestDiagnostic | undefined {
   const record = asRecord(value);
   if (!isProviderRequestBase(record)) return undefined;
+  const rawNames = record.topLevelToolNames as string[];
+  const topLevelToolNames = normalizeNames(rawNames);
   if (record.version === 1 || record.version === 2) {
     const response = record.version === 2 && isProviderResponseDiagnostic(record.response) ? record.response : null;
     return {
@@ -96,7 +99,7 @@ export function restoreProviderRequestDiagnostic(value: unknown): ProviderReques
       requestBytes: record.version === 2 && isNullableFiniteNumber(record.requestBytes) ? record.requestBytes : null,
       toolDefinitionBytes:
         record.version === 2 && isNullableFiniteNumber(record.toolDefinitionBytes) ? record.toolDefinitionBytes : null,
-      topLevelToolNames: normalizeNames(record.topLevelToolNames as string[]),
+      topLevelToolNames,
       transcriptToolNames: normalizeNames(record.transcriptToolNames as string[]),
       responseTelemetry: response ? "received" : "unavailable",
       response,
@@ -122,7 +125,11 @@ export function restoreProviderRequestDiagnostic(value: unknown): ProviderReques
     planModeMarkerPresent: record.planModeMarkerPresent as boolean,
     requestBytes: record.requestBytes,
     toolDefinitionBytes: record.toolDefinitionBytes,
-    topLevelToolNames: normalizeNames(record.topLevelToolNames as string[]),
+    topLevelToolNames,
+    topLevelToolNamesComplete:
+      record.topLevelToolNamesComplete === true &&
+      rawNames.length === topLevelToolNames.length &&
+      rawNames.every((name, index) => name === topLevelToolNames[index]),
     transcriptToolNames: normalizeNames(record.transcriptToolNames as string[]),
     responseTelemetry: record.responseTelemetry === "pending" ? "unavailable" : record.responseTelemetry,
     response: record.response as ProviderResponseDiagnostic | null,
@@ -187,29 +194,44 @@ function providerToolDefinitionByteLength(root: Record<string, unknown> | undefi
   return total;
 }
 
-function extractProviderToolNames(root: Record<string, unknown> | undefined): string[] {
-  const config = asRecord(root?.config);
-  const toolConfig = asRecord(root?.toolConfig);
-  const context = asRecord(root?.context);
-  return normalizeNames([
-    ...extractToolNames(root?.tools),
-    ...extractGoogleToolNames(config?.tools),
-    ...extractBedrockToolNames(toolConfig?.tools),
-    ...extractToolNames(context?.tools),
-  ]);
+function extractProviderToolNames(root: Record<string, unknown> | undefined) {
+  const names: string[] = [];
+  let observed = false;
+  let complete = true;
+  function collect(container: unknown, format: "standard" | "google" | "bedrock" = "standard") {
+    if (container === undefined) return;
+    observed = true;
+    if (!Array.isArray(container)) {
+      complete = false;
+      return;
+    }
+    for (const item of container) {
+      const record = asRecord(item);
+      if (format === "google") {
+        if (!Array.isArray(record?.functionDeclarations)) complete = false;
+        else collect(record.functionDeclarations);
+        continue;
+      }
+      const raw = format === "bedrock" ? asRecord(record?.toolSpec)?.name : toolName(record);
+      const name = normalizeName(raw);
+      if (!name || name !== raw || record?.tools !== undefined) complete = false;
+      if (name) names.push(name);
+    }
+  }
+  collect(root?.tools);
+  collect(asRecord(root?.config)?.tools, "google");
+  collect(asRecord(root?.toolConfig)?.tools, "bedrock");
+  collect(asRecord(root?.context)?.tools);
+  return {
+    topLevelToolNames: normalizeNames(names),
+    topLevelToolNamesComplete: observed && complete && names.length <= MAX_TOOL_NAMES,
+  };
 }
 
-function extractGoogleToolNames(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  return value.flatMap((group) => extractToolNames(asRecord(group)?.functionDeclarations));
-}
-
-function extractBedrockToolNames(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  return value.flatMap((candidate) => {
-    const name = firstName(asRecord(asRecord(candidate)?.toolSpec)?.name);
-    return name ? [name] : [];
-  });
+function toolName(record: Record<string, unknown> | undefined) {
+  return [record?.name, asRecord(record?.function)?.name, asRecord(record?.custom)?.name].find(
+    (value) => typeof value === "string" && value.trim(),
+  );
 }
 
 function extractTranscriptToolNames(input: unknown, messages: unknown): string[] {
@@ -241,9 +263,7 @@ function extractToolNames(value: unknown): string[] {
   for (const candidate of value) {
     const record = asRecord(candidate);
     if (!record) continue;
-    const functionDefinition = asRecord(record.function);
-    const customDefinition = asRecord(record.custom);
-    const name = firstName(record.name, functionDefinition?.name, customDefinition?.name);
+    const name = normalizeName(toolName(record));
     if (name) names.push(name);
   }
   return normalizeNames(names);
@@ -257,13 +277,8 @@ function containsMarker(value: unknown): boolean {
   return containsMarker(record.text) || containsMarker(record.content);
 }
 
-function firstName(...values: unknown[]): string | undefined {
-  for (const value of values) {
-    if (typeof value !== "string") continue;
-    const normalized = sanitizeDiagnosticText(value, MAX_TOOL_NAME_LENGTH);
-    if (normalized) return normalized;
-  }
-  return undefined;
+function normalizeName(value: unknown) {
+  return typeof value === "string" ? sanitizeDiagnosticText(value, MAX_TOOL_NAME_LENGTH) : undefined;
 }
 
 function normalizeNames(names: readonly string[]): string[] {

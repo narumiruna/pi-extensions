@@ -1,8 +1,10 @@
 import { StringEnum } from "@earendil-works/pi-ai";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { type Static, Type } from "typebox";
+import { outcomeSchema, validateReply } from "./mock.js";
+import { waitForSchema } from "./observe.js";
 import { toolResult } from "./output.js";
-import { launch } from "./sandbox.js";
+import { createTerminal, dimensions, sizesSchema } from "./replay.js";
 
 const keys = {
   Enter: "\r",
@@ -38,7 +40,20 @@ function choice<const T extends string>(values: readonly T[], description?: stri
   return Type.Unsafe<T>(StringEnum(values, { description }));
 }
 
-export const TUI_ACTIONS = ["start", "screen", "send", "resize", "reply", "log", "stop"] as const;
+export const TUI_ACTIONS = [
+  "start",
+  "screen",
+  "send",
+  "resize",
+  "reply",
+  "log",
+  "inspect",
+  "baseline",
+  "diff",
+  "styles",
+  "replay",
+  "stop",
+] as const;
 
 export const tuiParameters = Type.Object(
   {
@@ -57,11 +72,14 @@ export const tuiParameters = Type.Object(
       }),
     ),
     keys: Type.Optional(Type.Array(choice(Object.keys(keys) as (keyof typeof keys)[]), { maxItems: 64 })),
-    cols: Type.Optional(Type.Integer({ minimum: 1, maximum: 240 })),
-    rows: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
-    waitFor: Type.Optional(
-      Type.String({ maxLength: 256, description: "Wait up to 3 seconds for this substring in the screen snapshot." }),
+    cols: Type.Optional(dimensions.cols),
+    rows: Type.Optional(dimensions.rows),
+    waitFor: Type.Optional(waitForSchema),
+    outcome: Type.Optional(outcomeSchema),
+    record: Type.Optional(
+      Type.Boolean({ description: "Start only. Keep operations in memory until stop. Never record secrets." }),
     ),
+    sizes: Type.Optional(sizesSchema),
   },
   { additionalProperties: false },
 );
@@ -69,8 +87,32 @@ export const tuiParameters = Type.Object(
 type TuiInput = Static<typeof tuiParameters>;
 export type Command = Omit<TuiInput, "keys"> & { keys?: string[] };
 
+function validate(args: TuiInput) {
+  const { action, cols, rows } = args;
+  const allowed: Record<Exclude<keyof TuiInput, "action">, string[]> = {
+    record: ["start"],
+    extensions: ["start"],
+    tuiMode: ["start"],
+    text: ["send", "reply"],
+    keys: ["send"],
+    outcome: ["reply"],
+    cols: ["start", "resize"],
+    rows: ["start", "resize"],
+    waitFor: ["start", "send", "resize", "reply", "screen", "baseline", "diff", "styles", "inspect"],
+    sizes: ["replay"],
+  };
+  for (const [key, actions] of Object.entries(allowed)) {
+    if (Object.hasOwn(args, key) && !actions.includes(action)) {
+      throw new Error(`Invalid pi_debug arguments. ${key} is not valid for ${action}.`);
+    }
+  }
+  if (action === "resize" && (!cols || !rows)) throw new Error("resize requires cols and rows.");
+  if (action === "send" && !args.text && !args.keys?.length) throw new Error("send requires text or keys.");
+  if (action === "reply") validateReply(args);
+}
+
 export function installTui(pi: ExtensionAPI) {
-  let session: ReturnType<typeof launch> | undefined;
+  let session: ReturnType<typeof createTerminal> | undefined;
   let busy = false;
 
   async function stop() {
@@ -83,32 +125,23 @@ export function installTui(pi: ExtensionAPI) {
 
   return async function executeTui(args: TuiInput, signal?: AbortSignal) {
     if (busy) throw new Error("Wait for the previous pi_debug action to finish.");
-    const { action, cols, rows } = args;
-    if (action === "stop") {
+    validate(args);
+    if (args.action === "stop") {
       await stop();
       return toolResult({ kind: "stopped" });
     }
-    if (action === "start") {
+    const command = { ...args, keys: args.keys?.map((key) => keys[key]) };
+    if (args.action === "start") {
       if (session) throw new Error("Pi already started. Use screen or stop first.");
-      signal?.throwIfAborted();
-      session = launch(args.extensions ?? []);
+      session = createTerminal(command);
     }
-    const current = session;
-    if (!current) throw new Error("Use pi_debug start first.");
-    if (action === "resize" && (!cols || !rows)) throw new Error("resize requires cols and rows.");
-    if (action === "send" && !args.text && !args.keys?.length) throw new Error("send requires text or keys.");
-    if (action === "reply" && !args.text) throw new Error("reply requires text.");
+    if (!session) throw new Error("Use pi_debug start first.");
 
     busy = true;
     try {
-      const result = await current.request({ ...args, keys: args.keys?.map((key) => keys[key]) }, signal);
-      if (session !== current) throw new Error("Pi debug session closed.");
-      if (result.kind === "exited") await stop();
-      return toolResult(result);
-    } catch (error) {
-      await stop();
-      throw error;
+      return toolResult(await session.execute(command, signal));
     } finally {
+      if (!session?.running || signal?.aborted) await stop();
       busy = false;
     }
   };
