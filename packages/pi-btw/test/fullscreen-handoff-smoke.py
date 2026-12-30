@@ -451,6 +451,14 @@ fs.writeFileSync(file, "MAIN_EDITED");
                     send(event + b"M")
                     until(lambda: "Main focus" in text(), "Main focus after mouse press")
                     send(event + b"m")
+                    if layout == "right-pane":
+                        # The selector restores Pi's editor without a key reaching the split.
+                        send(b"/thinking\r")
+                        until(lambda: "No reasoning" in text(), "native thinking selector")
+                        row = next(i for i, line in enumerate(painted_rows(), 1) if "No reasoning" in line)
+                        send(click(x, row))
+                        until(lambda: "Thinking level: off" in text(), "mouse selection of off")
+                        send(click(x, main_editor_row()))
                 else:
                     send(F6)
                 if kitty_binding:

@@ -59,6 +59,8 @@ export class BtwMainThreadInput implements Component, Focusable {
   }
 
   targets(component: Component): boolean {
+    // A mouse selection can replace Pi's focused component between keystrokes.
+    this.refreshTarget();
     return this.target === component;
   }
 

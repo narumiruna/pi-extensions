@@ -863,7 +863,7 @@ test("external editor honors the injected binding, paste, release, native veto, 
   }
 });
 
-test.each([false, true])("external editor after a native Main click (batched: %s)", async (batched) => {
+test.each(["separate", "batched", "after selector"])("external editor after a native Main click: %s", async (route) => {
   const h = await editorSplit("right-pane", true);
   const { child, terminal } = h;
   let clicked = false;
@@ -875,10 +875,19 @@ test.each([false, true])("external editor after a native Main click (batched: %s
     },
   });
   try {
-    terminal.send(SWITCH);
+    if (route === "after selector") {
+      const selector = new SideInput();
+      h.parent.setFocus(selector);
+      terminal.send("x");
+      assert.deepEqual(selector.inputs, ["x"]);
+      // Selecting an item by mouse restores Pi's editor without a key reaching the adapter.
+      h.parent.setFocus(h.mainInput);
+    } else {
+      terminal.send(SWITCH);
+    }
     child.renderNow(true);
     terminal.send("\x1b[<0;4;12M");
-    if (!batched) await flushAsyncWork();
+    if (route !== "batched") await flushAsyncWork();
     terminal.send("\x1b[<0;4;12m");
     assert.ok(clicked);
     assert.equal(h.mainInput.focused, true);
