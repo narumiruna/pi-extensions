@@ -395,8 +395,7 @@ export class BtwSplitPane implements BtwFullscreenLayoutComponent {
   private queuePaneFocus(pane: BtwActivePane): void {
     const generation = ++this.focusGeneration;
     queueMicrotask(() => {
-      if (this.disposed || generation !== this.focusGeneration || this.options.hasFocusedOverlay()) return;
-      this.activatePane(this.terminalColumns() < MIN_BTW_SPLIT_COLUMNS ? "side" : pane);
+      if (generation === this.focusGeneration) this.activatePane(pane);
     });
   }
 
@@ -416,8 +415,9 @@ export class BtwSplitPane implements BtwFullscreenLayoutComponent {
     this.activatePane("side");
   }
 
-  private activatePane(pane: BtwActivePane): void {
-    if (this.disposed) return;
+  activatePane(requested: BtwActivePane): void {
+    if (this.disposed || this.options.hasFocusedOverlay()) return;
+    const pane = this.terminalColumns() < MIN_BTW_SPLIT_COLUMNS ? "side" : requested;
     this.activePane = pane;
     this.updateFocusLabel();
     this.viewportRouter.activate(pane);

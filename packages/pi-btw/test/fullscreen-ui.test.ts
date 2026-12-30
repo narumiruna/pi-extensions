@@ -715,16 +715,21 @@ async function editorSplit(layout: "left-pane" | "right-pane", fullscreenParent:
   };
   let child!: TUI;
   let close!: () => void;
+  let replacement: Component | undefined;
   let live = true;
   const ready = Promise.withResolvers<void>();
   const running = runBtwFullscreen(
     harness.ctx,
-    (ctx) =>
-      ctx.ui.custom<void>((tui, _theme, _keys, done) => {
-        child = tui;
-        close = done;
-        return side;
-      }),
+    async (ctx) => {
+      const show = (view: Component) =>
+        ctx.ui.custom<void>((tui, _theme, _keys, done) => {
+          child = tui;
+          close = done;
+          return view;
+        });
+      await show(side);
+      if (replacement) await show(replacement);
+    },
     { layout, keybindings: { switchPane: "f6" }, canRestoreParent: () => live, onSplitReady: ready.resolve },
   );
   await Promise.race([ready.promise, running]);
@@ -740,6 +745,10 @@ async function editorSplit(layout: "left-pane" | "right-pane", fullscreenParent:
     edits,
     running,
     close,
+    finishAnswer(composer: Component) {
+      replacement = composer;
+      close();
+    },
     quit: () => {
       live = false;
       harness.outerComponent?.dispose?.();
@@ -808,6 +817,46 @@ test.each([
     if (!fullscreen) assert.ok(terminal.writes.join("").includes("\x1b[2J\x1b[H\x1b[3J"));
     terminal.send("y");
     assert.equal(mainInput.text, "y");
+  } finally {
+    await h.cleanup();
+  }
+});
+
+test.each(["during", "after", "narrow"])("side answer finishes around an external editor return: %s", async (when) => {
+  const h = await editorSplit("right-pane", true);
+  const { terminal } = h;
+  let label: string | undefined;
+  const composer = Object.assign(new SideInput(), {
+    setWorkspaceFocus(pane: string) {
+      label = pane;
+    },
+  });
+  try {
+    terminal.send("MAIN_DRAFT");
+    terminal.send(EXTERNAL);
+    await flushAsyncWork();
+    assert.deepEqual(h.edits, ["MAIN_DRAFT"]);
+    if (when === "after") await h.exit();
+    if (when === "narrow") terminal.columns = 60;
+    h.finishAnswer(composer);
+    await flushAsyncWork();
+    if (when !== "after") await h.exit();
+    if (when === "narrow") {
+      assert.equal(label, "side");
+      assert.equal(composer.focused, true);
+      return;
+    }
+    assert.equal(label, "main");
+    assert.equal(h.mainInput.focused, true);
+    assert.equal(h.mainScrollView?.primary, true);
+    terminal.send("x");
+    assert.equal(h.mainInput.text, "MAIN_DRAFTx");
+    assert.deepEqual(h.sent, []);
+    terminal.send("\r");
+    assert.deepEqual(h.sent, ["MAIN_DRAFTx"]);
+    assert.deepEqual(composer.inputs, []);
+    terminal.send(SWITCH);
+    assert.equal(composer.focused, true);
   } finally {
     await h.cleanup();
   }

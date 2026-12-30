@@ -77,7 +77,7 @@ A branch selected through **Start from main thread tree…** supplies side-model
 The main agent may keep running, and the main pane redraws its progress while either pane is active.
 With **Main focus**, submissions start or steer main work without closing BTW, whether BTW opened while the main agent was idle or responding.
 In either split layout, use Pi's external editor shortcut (`app.editor.external`, Ctrl+G by default) with **Main focus**.
-When you exit the editor, the same side thread and its draft remain visible. Keep typing in Main or press Enter to submit. Exiting the editor does not submit the draft.
+When you exit the editor, the same side thread and its draft remain visible. A side answer that finishes while you edit does not take focus from Main. Keep typing in Main or press Enter to submit. Exiting the editor does not submit the draft.
 
 The initial manager and fullscreen-only workspace are modal: Pi waits for them to close. A split workspace or a floating window that supports focus transfer releases that wait after its first view is ready.
 Another `/btw` invocation warns instead of opening an overlapping manager or workspace, including during startup and cleanup.

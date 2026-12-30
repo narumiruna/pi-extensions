@@ -500,6 +500,8 @@ class BtwFullscreenHost<T> implements Component {
         }
       };
       const unmount = () => {
+        // Main belongs to the workspace, not to the side view being replaced.
+        const keepMain = splitPane && this.mainThreadInput.focused && !this.disposed;
         const cleanupErrors: unknown[] = [];
         const removeFocusListener = removePaneFocusListener;
         removePaneFocusListener = undefined;
@@ -524,7 +526,7 @@ class BtwFullscreenHost<T> implements Component {
         }
         if (overlay || mounted) {
           try {
-            fullscreen.setFocus(null);
+            if (!keepMain) fullscreen.setFocus(null);
             fullscreen.requestRender();
           } catch (error) {
             cleanupErrors.push(error);
@@ -669,7 +671,8 @@ class BtwFullscreenHost<T> implements Component {
             } else {
               fullscreen.addChild(component);
             }
-            fullscreen.setFocus(component);
+            if (splitPane && this.mainThreadInput.focused) splitPane.activatePane("main");
+            else fullscreen.setFocus(component);
             fullscreen.requestRender();
             if (
               splitPane &&
