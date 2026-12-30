@@ -66,7 +66,7 @@ function menu(mode: "tui" | "rpc", initial = "plus") {
   });
   const tui = createTuiHarness({ width: 100, rows: 40 });
   const mock = createMockPi();
-  usageExtension(mock.pi, { credentialReader: () => state.credential, cacheStore: null });
+  usageExtension(mock.pi, { credentialReader: () => state.credential });
   const command = mock.commands.get("usage");
   assert.ok(command);
   const context = createMockContext({

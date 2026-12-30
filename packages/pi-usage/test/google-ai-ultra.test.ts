@@ -290,7 +290,7 @@ test("ordinary google provider models on generativelanguage.googleapis.com are n
   };
   const fetchMock = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected network request"));
   const mock = createMockPi();
-  usageExtension(mock.pi, { cacheStore: null });
+  usageExtension(mock.pi);
   const { ctx, statuses } = createMockContext({
     mode: "rpc",
     hasUI: true,
@@ -332,7 +332,7 @@ test("Google AI Ultra publishes statusline and /usage menu through the extension
     return jsonResponse(SAMPLE_PAYLOAD);
   });
   const mock = createMockPi();
-  usageExtension(mock.pi, { cacheStore: null });
+  usageExtension(mock.pi);
   const command = mock.commands.get("usage");
   assert.ok(command);
 

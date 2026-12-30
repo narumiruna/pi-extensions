@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { UnsupportedAnthropicUsageAuthError } from "./anthropic-auth.js";
-import { createDiskUsageCacheStore, type UsageCacheStore } from "./cache-store.js";
 import { isOfficialCodexModel } from "./codex-fast.js";
 import { FAST_USAGE_WARNING, registerCodexFastMode } from "./codex-fast-runtime.js";
 import {
@@ -19,14 +18,7 @@ import {
   resetOptionExpiration,
   resolveCodexResetAuth,
 } from "./codex-resets.js";
-import {
-  abortError,
-  awaitWithDeadline,
-  errorMessage,
-  fingerprintResolvedAuth,
-  runWithConcurrency,
-  UsageCache,
-} from "./core.js";
+import { abortError, awaitWithDeadline, errorMessage, runWithConcurrency, UsageCache } from "./core.js";
 import { formatProviderStates, formatUsageStatuslineWithCountdown } from "./format.js";
 import { createOAuthCredentialCandidateReader } from "./oauth-credential-source.js";
 import { UnsupportedOpenAIUsageAuthError } from "./providers/openai-chatgpt.js";
@@ -82,7 +74,6 @@ type UsageExtensionDependencies = {
   credentialReader?: (providerId: string) => unknown;
   createRedemptionId?: () => string;
   settingsRuntime?: UsageSettingsRuntime;
-  cacheStore?: UsageCacheStore | null;
 };
 
 type ApiQueryRequest = { checkCurrent: () => void };
@@ -99,7 +90,6 @@ type ProviderIdentity = { adapterId: string; identity: string };
 type QueryOutcome = {
   state: ProviderUsageState;
   cacheFingerprint?: string;
-  cacheExpiresAt?: number;
   queryId?: number;
   fingerprint?: string;
   aliasObservation?: { registrationIsCurrent: () => boolean; identity: ProviderIdentity | undefined };
@@ -112,47 +102,6 @@ type QueryOutcome = {
     claudeUsage?: ClaudeUsageSelection;
   };
 };
-
-function persistentCacheKey(
-  store: UsageCacheStore,
-  auth: ResolvedUsageAuth,
-  adapter: UsageProviderAdapter,
-  targetId: string | undefined,
-  policy: QueryOutcome["usagePolicy"],
-  createSalt: boolean,
-): string | undefined {
-  const salt = store.salt(createSalt);
-  if (!salt) return undefined;
-  const authKey = fingerprintResolvedAuth(
-    {
-      apiKey: auth.apiKey,
-      headers: auth.headers,
-      baseUrl: auth.effectiveBaseUrl,
-      env: auth.env,
-      source: auth.source,
-      providerAuth: auth.auth,
-    },
-    salt,
-  );
-  const companionKey = auth.openaiCompanion
-    ? fingerprintResolvedAuth({ headers: auth.openaiCompanion.headers }, salt)
-    : "none";
-  return fingerprintResolvedAuth(
-    {
-      apiKey: JSON.stringify({
-        adapterId: adapter.id,
-        authKey,
-        target: adapter.targets ? (targetId ?? "none") : null,
-        policy: policy ? `${policy.providerId}:${policy.enabled ? "1" : "0"}` : null,
-        claudeUsage: policy?.claudeUsage ?? null,
-        openaiUseCodexUsage: auth.openaiUseCodexUsage === true,
-        openaiClientId: auth.openaiClientId ?? null,
-        companion: companionKey,
-      }),
-    },
-    salt,
-  );
-}
 
 function changedAccountOutcome(outcome: QueryOutcome): QueryOutcome {
   const { providerId, identityProviderId, providerName, displayState } = outcome.state;
@@ -210,7 +159,6 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
   const credentialCandidates = createOAuthCredentialCandidateReader(pi, credentialReader);
   const createRedemptionId = dependencies.createRedemptionId ?? randomUUID;
   const settingsRuntime = dependencies.settingsRuntime ?? createUsageSettingsRuntime();
-  const cacheStore = dependencies.cacheStore === undefined ? createDiskUsageCacheStore() : dependencies.cacheStore;
   const usageGenerations = { openai: 0, anthropic: 0 };
   const usagePolicy = (providerId: string): QueryOutcome["usagePolicy"] => {
     if (providerId !== "openai" && providerId !== "anthropic") return undefined;
@@ -299,8 +247,6 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
   let activeCurrentIdentity: { providerId: string; identity: string; queryId: number | undefined } | undefined;
   let activeContext: ExtensionContext | undefined;
   let sessionActive = false;
-  let sessionStartCount = 0;
-  let diskCacheNotBefore = -Infinity;
   let statusGeneration = 0;
   let sessionGeneration = 0;
   let statusRefreshTimer: ReturnType<typeof setTimeout> | undefined;
@@ -371,14 +317,14 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     }
   };
 
-  const scheduleStatusRefresh = (ctx: ExtensionContext, model: PiModel, delayMs = CACHE_TTL_MS) => {
+  const scheduleStatusRefresh = (ctx: ExtensionContext, model: PiModel) => {
     clearStatusRefreshTimer();
     const generation = statusGeneration;
     statusRefreshTimer = setTimeout(() => {
       statusRefreshTimer = undefined;
       if (!sessionActive || generation !== statusGeneration) return;
       startStatusRefresh(ctx, model, true);
-    }, delayMs);
+    }, CACHE_TTL_MS);
     statusRefreshTimer.unref?.();
   };
 
@@ -432,11 +378,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       return;
     }
     if (!safeSetStatus(ctx, status.value, outcome)) return;
-    const refreshDelayMs =
-      outcome.cacheExpiresAt !== undefined
-        ? Math.max(1, Math.min(CACHE_TTL_MS, outcome.cacheExpiresAt - now))
-        : CACHE_TTL_MS;
-    if (shouldSchedule && sessionActive) scheduleStatusRefresh(ctx, model, refreshDelayMs);
+    if (shouldSchedule && sessionActive) scheduleStatusRefresh(ctx, model);
     const expiry = status.refreshAt ?? status.nextChangeAt;
     const expiryDelay = expiry === undefined ? undefined : expiry - now;
     if (
@@ -479,7 +421,6 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       if (key.startsWith(prefix)) latestQueries.delete(key);
     }
     cache.clearProvider(providerId, notify);
-    cacheStore?.deleteProvider(providerId);
   };
 
   const invalidateAdapterState = (adapterId: string) => {
@@ -751,7 +692,6 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     let queryFingerprint = adapter.targets
       ? `${auth.fingerprint}:target:${expectedTargetId ?? "unresolved"}`
       : auth.fingerprint;
-    let resolvedTargetId = expectedTargetId;
     let failureKey = accountKey(identityProviderId, queryFingerprint);
     setBoundedMap(latestQueries, failureKey, queryId, MAX_ACCOUNT_STATES);
     try {
@@ -803,7 +743,6 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
           rememberedTargetId: expectedTargetId,
         };
       }
-      resolvedTargetId = target.targetId;
       queryFingerprint = adapter.targets ? `${auth.fingerprint}:target:${target.targetId ?? "none"}` : auth.fingerprint;
       failureKey = accountKey(identityProviderId, queryFingerprint);
       if (displayState === "current") {
@@ -812,18 +751,9 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       checkOwnership();
       setBoundedMap(latestQueries, failureKey, queryId, MAX_ACCOUNT_STATES);
       const canReuseReport = !force && adapter.id !== "antigravity";
-      let cachedEntry = canReuseReport ? cache.getEntry(identityProviderId, queryFingerprint) : undefined;
-      if (!cachedEntry && canReuseReport && cacheStore) {
-        const persistedKey = persistentCacheKey(cacheStore, auth, adapter, target.targetId, expectedPolicy, false);
-        const now = Date.now();
-        const persisted = persistedKey ? cacheStore.get(identityProviderId, persistedKey, now) : undefined;
-        if (persisted && persisted.createdAt > diskCacheNotBefore && now - persisted.createdAt < CACHE_TTL_MS) {
-          cache.set(identityProviderId, queryFingerprint, persisted.report, now, persisted.createdAt);
-          cachedEntry = cache.getEntry(identityProviderId, queryFingerprint, now);
-        }
-      }
+      const cached = canReuseReport ? cache.get(identityProviderId, queryFingerprint) : undefined;
       checkOwnership();
-      if (cachedEntry) {
+      if (cached) {
         return {
           state: {
             providerId: adapter.id,
@@ -831,9 +761,8 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
             providerName,
             displayState,
             status: "ready",
-            report: { ...cachedEntry.report, providerName },
+            report: { ...cached, providerName },
           },
-          cacheExpiresAt: cachedEntry.expiresAt,
           fingerprint: auth.fingerprint,
           aliasObservation,
           rememberedTargetId: expectedTargetId,
@@ -880,27 +809,9 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       const publicationIsCurrent = !requestContextChanged();
       const effectiveReport = { ...report, providerName };
       if (apiRequest && latestQueries.get(failureKey) !== queryId) throw staleUsageQuery();
-      let cacheExpiresAt: number | undefined;
       if (publicationIsCurrent && latestQueries.get(failureKey) === queryId) {
         failureBackoff.delete(failureKey);
-        const now = Date.now();
-        cache.set(identityProviderId, queryFingerprint, effectiveReport, now);
-        cacheExpiresAt = now + CACHE_TTL_MS;
-        if (cacheStore && adapter.id !== "antigravity") {
-          const persistedKey = persistentCacheKey(cacheStore, auth, adapter, target.targetId, expectedPolicy, true);
-          if (persistedKey) {
-            cacheStore.set(
-              identityProviderId,
-              {
-                key: persistedKey,
-                createdAt: now,
-                expiresAt: cacheExpiresAt,
-                report: effectiveReport,
-              },
-              now,
-            );
-          }
-        }
+        cache.set(identityProviderId, queryFingerprint, effectiveReport);
       }
       checkOwnership();
       return {
@@ -913,7 +824,6 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
           report: effectiveReport,
         },
         cacheFingerprint: queryFingerprint,
-        ...(cacheExpiresAt !== undefined ? { cacheExpiresAt } : {}),
         queryId,
         fingerprint: auth.fingerprint,
         aliasObservation,
@@ -964,13 +874,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         if (failure.until <= now) failureBackoff.delete(key);
       }
       if (!requestContextChanged() && latestQueries.get(failureKey) === queryId) {
-        if (adapter.invalidateCacheOnFailure) {
-          cache.delete(identityProviderId, queryFingerprint);
-          if (cacheStore && adapter.id !== "antigravity") {
-            const persistedKey = persistentCacheKey(cacheStore, auth, adapter, resolvedTargetId, expectedPolicy, false);
-            if (persistedKey) cacheStore.delete(identityProviderId, persistedKey);
-          }
-        }
+        if (adapter.invalidateCacheOnFailure) cache.delete(identityProviderId, queryFingerprint);
         setBoundedMap(failureBackoff, failureKey, { until: now + FAILURE_BACKOFF_MS, message }, MAX_ACCOUNT_STATES);
         usageApi?.changed(identityProviderId, "query-failed");
       }
@@ -2341,8 +2245,6 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     providerIdentities.clear();
     activeCurrentIdentity = undefined;
     cache.clear();
-    if (sessionStartCount > 0) diskCacheNotBefore = Date.now();
-    sessionStartCount += 1;
     usageApi?.start(ctx);
     sessionGeneration += 1;
     statusGeneration += 1;

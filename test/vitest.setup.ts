@@ -8,7 +8,6 @@ if (!testRoot) throw new Error("Vitest global setup did not provide PI_CODING_AG
 const testAgentDir = mkdtempSync(path.join(testRoot, "agent-"));
 process.env.PI_CODING_AGENT_DIR = testAgentDir;
 delete process.env.PI_PLAN_MODE;
-delete process.env.PI_USAGE_CACHE_DIR;
 
 afterAll(() => {
   process.env.PI_CODING_AGENT_DIR = testRoot;
@@ -22,5 +21,4 @@ beforeEach((context) => {
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
-  rmSync(path.join(testAgentDir, "cache", "usage"), { recursive: true, force: true });
 });
