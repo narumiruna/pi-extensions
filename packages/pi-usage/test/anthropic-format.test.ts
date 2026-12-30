@@ -97,8 +97,11 @@ test("Claude plan windows display compact Codex-style status and detailed limits
     hasCountdown: true,
   });
   assert.equal(formatUsageStatusline(report, undefined, 20_000_000), "claude 5h:85% · 98% ↻ 3d22h");
-  // The Codex countdown preference does not affect Claude.
-  assert.equal(formatUsageStatusline(report, undefined, 7_020_000, false, "used"), "claude 15% ↻ 1h3m · 2% ↻ 4d2h");
+  assert.equal(formatUsageStatusline(report, undefined, 7_020_000, true, "used"), "claude 15% ↻ 1h3m · 2% ↻ 4d2h");
+  assert.deepEqual(formatUsageStatuslineWithCountdown(report, undefined, 7_020_000, false), {
+    value: "claude 5h:85% · wk:98%",
+    hasCountdown: false,
+  });
 });
 
 test("Claude plan windows honor custom statusline templates", () => {

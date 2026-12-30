@@ -249,6 +249,25 @@ for (const { name, settings, status, expectedIds } of [
   });
 }
 
+test("Claude countdown follows claudeStatusResetCountdown and ignores the Codex preference", async () => {
+  const state = await setup(null);
+  const resets_at = new Date(Date.now() + 90 * 60_000).toISOString();
+  state.fetch.mockImplementation(
+    async () => new Response(JSON.stringify({ five_hour: { utilization: 15, resets_at } })),
+  );
+  try {
+    await state.settings.update({ codexStatusResetCountdown: false });
+    await state.emit("session_start");
+    await state.run();
+    assert.match(state.context.statuses.get("usage") ?? "", /^claude 85% ↻ 1h(?:30|29)m$/u);
+    await state.settings.update({ codexStatusResetCountdown: true, claudeStatusResetCountdown: false });
+    await state.run();
+    assert.equal(state.context.statuses.get("usage"), "claude 5h:85%");
+  } finally {
+    await state.close();
+  }
+});
+
 test("a cached Claude report is not reused after one feature is turned Off elsewhere", async () => {
   const state = await setup({ claudePlanLimits: true, anthropicExtraUsage: true });
   state.fetch.mockImplementation(async () => new Response(JSON.stringify(planPayload)));

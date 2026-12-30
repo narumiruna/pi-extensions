@@ -20,6 +20,7 @@ Change these in `/usage` → **Settings**, where they apply immediately after a 
 | --- | --- | --- | --- |
 | `claudePlanLimits` | **Claude plan limits** | Five-hour and weekly plan limits | `true` |
 | `anthropicExtraUsage` | **Claude extra usage** | Extra-usage spend, monthly limit, and remaining allowance | `false` |
+| `claudeStatusResetCountdown` | **Claude reset countdown** | Reset countdowns in the statusline; `false` shows `5h`/`wk` labels instead | `true` |
 | `claudeStatusPercentage` | **Claude percentage** | Plan limits in the statusline: `"remaining"` or `"used"` | `"remaining"` |
 
 Both features share one request. Pi sends none when both are Off.
@@ -35,7 +36,7 @@ An invalid settings file turns both Off until it is repaired.
 See [shared settings](../../README.md#-settings) for the file path, scope, validation, and save behavior.
 
 `/usage` shows plan limits as percentages left with reset times, and extra usage as spend, the monthly spending limit, and the amount left.
-Like Codex, the statusline shows only the plan windows. Each shows a countdown to its reset, or its `5h`/`wk` label when no future reset is reported. `claudeStatusPercentage` changes only the statusline; the detailed report always shows percentages left. Without plan windows, an account with extra usage On shows the allowance: the reported Enterprise example produces `$80.00` used, a `$100.00` limit, and `anthropic $20.00 left`.
+Like Codex, the statusline shows only the plan windows. Each shows a countdown to its reset, or its `5h`/`wk` label when no future reset is reported or `claudeStatusResetCountdown` is `false`. These display settings change only the statusline; the detailed report always shows percentages left. Without plan windows, an account with extra usage On shows the allowance: the reported Enterprise example produces `$80.00` used, a `$100.00` limit, and `anthropic $20.00 left`.
 The extra-usage allowance is a spending allowance with no inferred reset date. Disabled or incomplete allowance data has no monetary status.
 
 Turning both settings Off prevents Anthropic usage requests and credential discovery.

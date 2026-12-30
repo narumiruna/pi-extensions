@@ -79,7 +79,7 @@ By default, static labels precede values, such as `cmd 5h:100% · wk:97% · mo:9
 Countdown segments omit window labels but retain spacing, such as `codex 89% ↻ 2h30m · 97% ↻ 5d17h`; a missing reset uses a static label, such as `codex 89% ↻ 2h30m · wk:97%`.
 These presentation changes do not alter reported values. Consumers that parse older status text must adapt to the current format; ChatGPT companion formatting is unchanged.
 
-The existing `codexStatusResetCountdown` setting still controls only Codex.
+The existing `codexStatusResetCountdown` setting still controls only Codex; `claudeStatusResetCountdown` controls only Claude plan limits.
 Other scoped providers still show countdowns automatically for valid future resets and use static labels for missing, invalid, or expired resets.
 Codex retains its existing expired-reset `0m` countdown.
 Detailed reports, ChatGPT companion, GitHub Copilot, credits-only fallback text, and balance/spend statuslines remain unchanged.

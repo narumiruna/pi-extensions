@@ -22,6 +22,7 @@ export interface UsageSettings {
   anthropicExtraUsage: boolean;
   claudePlanLimits: boolean;
   claudeStatusPercentage: CodexStatusPercentage;
+  claudeStatusResetCountdown: boolean;
   openaiUseCodexUsage: boolean;
   codexFastMode: boolean;
   codexStatusResetCountdown: boolean;
@@ -34,6 +35,7 @@ export const DEFAULT_USAGE_SETTINGS: Readonly<UsageSettings> = Object.freeze({
   anthropicExtraUsage: false,
   claudePlanLimits: true,
   claudeStatusPercentage: "remaining",
+  claudeStatusResetCountdown: true,
   openaiUseCodexUsage: false,
   codexFastMode: false,
   codexStatusResetCountdown: true,
@@ -91,6 +93,9 @@ export function normalizeUsageSettings(value: unknown): UsageSettings | undefine
   ) {
     return undefined;
   }
+  if (Object.hasOwn(value, "claudeStatusResetCountdown") && typeof value.claudeStatusResetCountdown !== "boolean") {
+    return undefined;
+  }
   if (Object.hasOwn(value, "openaiUseCodexUsage") && typeof value.openaiUseCodexUsage !== "boolean") return undefined;
   if (Object.hasOwn(value, "codexFastMode") && typeof value.codexFastMode !== "boolean") {
     return undefined;
@@ -119,6 +124,7 @@ export function normalizeUsageSettings(value: unknown): UsageSettings | undefine
     claudePlanLimits: value.claudePlanLimits !== false,
     claudeStatusPercentage:
       value.claudeStatusPercentage === "used" ? "used" : DEFAULT_USAGE_SETTINGS.claudeStatusPercentage,
+    claudeStatusResetCountdown: value.claudeStatusResetCountdown !== false,
     openaiUseCodexUsage: value.openaiUseCodexUsage === true,
     codexFastMode:
       typeof value.codexFastMode === "boolean" ? value.codexFastMode : DEFAULT_USAGE_SETTINGS.codexFastMode,

@@ -76,12 +76,11 @@ export function formatUsageStatusline(
   report: UsageReport,
   model?: UsageModel,
   now = Date.now(),
-  showCodexResetCountdown = true,
+  showResetCountdown = true,
   statusPercentage: CodexStatusPercentage = "remaining",
   display: Partial<StatuslineDisplay> = {},
 ): string | undefined {
-  return formatUsageStatuslineWithCountdown(report, model, now, showCodexResetCountdown, statusPercentage, display)
-    .value;
+  return formatUsageStatuslineWithCountdown(report, model, now, showResetCountdown, statusPercentage, display).value;
 }
 
 interface StatusCountdown {
@@ -96,7 +95,7 @@ export function formatUsageStatuslineWithCountdown(
   report: UsageReport,
   model?: UsageModel,
   now = Date.now(),
-  showCodexResetCountdown = true,
+  showResetCountdown = true,
   statusPercentage: CodexStatusPercentage = "remaining",
   display: Partial<StatuslineDisplay> = {},
   decorateCodexPrefix: (prefix: string) => string = (prefix) => prefix,
@@ -106,7 +105,7 @@ export function formatUsageStatuslineWithCountdown(
     report,
     model,
     now,
-    showCodexResetCountdown,
+    showResetCountdown,
     statusPercentage,
     countdown,
     decorateCodexPrefix,
@@ -123,7 +122,7 @@ function formatStatusline(
   report: UsageReport,
   model: UsageModel | undefined,
   now: number,
-  showCodexResetCountdown: boolean,
+  showResetCountdown: boolean,
   statusPercentage: CodexStatusPercentage,
   countdown: StatusCountdown,
   decorateCodexPrefix: (prefix: string) => string,
@@ -145,7 +144,8 @@ function formatStatusline(
       if (bucket.groupId !== "claude" || bucket.remaining === undefined) continue;
       const percent = formatPlanPercentage(bucket, statusPercentage);
       const label = formatWindowLabel(bucket.windowMinutes, "5h", true);
-      windows.push(formatQuotaWindow(bucket, percent, label, countdown));
+      const reset = showResetCountdown ? formatQuotaCountdown(bucket, countdown) : undefined;
+      windows.push(renderQuotaWindow(percent, label, reset, countdown.display));
     }
     if (windows.length > 0) return renderQuotaStatusline("claude", windows, countdown.display);
     const remaining = formatAnthropicMoney(report.metrics.find((metric) => metric.id === "extra-usage-remaining"));
@@ -157,7 +157,7 @@ function formatStatusline(
       report,
       model,
       now,
-      showCodexResetCountdown,
+      showResetCountdown,
       statusPercentage,
       countdown.display,
       decorateCodexPrefix,

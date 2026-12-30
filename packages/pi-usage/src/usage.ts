@@ -357,18 +357,18 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       return;
     }
     const settings = settingsRuntime.get().settings;
-    const showCodexResetCountdown =
-      outcome.state.report.providerId === "openai-codex" && settings.codexStatusResetCountdown;
+    const reportProviderId = outcome.state.report.providerId;
+    const showResetCountdown =
+      (reportProviderId === "openai-codex" && settings.codexStatusResetCountdown) ||
+      (reportProviderId === "anthropic" && settings.claudeStatusResetCountdown);
     const isCompanionReport = outcome.state.report.source === "openai-chatgpt-companion";
     const now = Date.now();
     const status = formatUsageStatuslineWithCountdown(
       outcome.state.report,
       model.provider === outcome.state.providerId ? model : { ...model, provider: outcome.state.providerId },
       now,
-      showCodexResetCountdown,
-      outcome.state.report.providerId === "anthropic"
-        ? settings.claudeStatusPercentage
-        : settings.codexStatusPercentage,
+      showResetCountdown,
+      reportProviderId === "anthropic" ? settings.claudeStatusPercentage : settings.codexStatusPercentage,
       settings.statuslineDisplay,
       (prefix) => fastRuntime.decorateStatus(model, prefix),
     );
@@ -385,7 +385,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       sessionActive &&
       ((expiryDelay !== undefined && expiryDelay < CACHE_TTL_MS) ||
         status.hasCountdown ||
-        ((showCodexResetCountdown || isCompanionReport) &&
+        ((showResetCountdown || isCompanionReport) &&
           outcome.state.report.buckets.some(
             (bucket) =>
               (!isCompanionReport || bucket.groupId === "chatgpt-plan") &&
@@ -1818,6 +1818,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
                 if (
                   (id === "codexStatusResetCountdown" ||
                     id === "codexStatusPercentage" ||
+                    id === "claudeStatusResetCountdown" ||
                     id === "claudeStatusPercentage") &&
                   stableCurrent &&
                   stableCurrent.outcome.state.providerId !== "antigravity" &&

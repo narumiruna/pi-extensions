@@ -16,6 +16,7 @@ type UsageSettingId =
   | "openaiUseCodexUsage"
   | "anthropicExtraUsage"
   | "claudePlanLimits"
+  | "claudeStatusResetCountdown"
   | "claudeStatusPercentage";
 
 function settingValueLabel(id: UsageSettingId, value: UsageSettings[UsageSettingId]): string {
@@ -92,6 +93,13 @@ export async function showUsageSettings(
           values: [OFF, ON],
         },
         {
+          id: "claudeStatusResetCountdown",
+          label: "Claude reset countdown",
+          description: "Show time remaining until each Claude plan limit resets.",
+          currentValue: state.settings.claudeStatusResetCountdown ? ON : OFF,
+          values: [OFF, ON],
+        },
+        {
           id: "claudeStatusPercentage",
           label: "Claude percentage",
           description: "Show remaining or used Claude plan quota in the statusline.",
@@ -152,7 +160,8 @@ export async function showUsageSettings(
             id === "codexStatusResetCountdown" ||
             id === "openaiUseCodexUsage" ||
             id === "anthropicExtraUsage" ||
-            id === "claudePlanLimits"
+            id === "claudePlanLimits" ||
+            id === "claudeStatusResetCountdown"
           ) {
             queueUpdate(id, value === ON, value);
           }

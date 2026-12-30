@@ -29,6 +29,7 @@ test("normalizes owned settings and ignores the retired xAI field", () => {
     anthropicExtraUsage: false,
     claudePlanLimits: true,
     claudeStatusPercentage: "remaining",
+    claudeStatusResetCountdown: true,
     openaiUseCodexUsage: false,
     codexFastMode: true,
     codexStatusResetCountdown: true,
@@ -40,6 +41,7 @@ test("normalizes owned settings and ignores the retired xAI field", () => {
     anthropicExtraUsage: false,
     claudePlanLimits: true,
     claudeStatusPercentage: "remaining",
+    claudeStatusResetCountdown: true,
     openaiUseCodexUsage: false,
     codexFastMode: false,
     codexStatusResetCountdown: true,
@@ -56,6 +58,7 @@ test("normalizes owned settings and ignores the retired xAI field", () => {
       anthropicExtraUsage: false,
       claudePlanLimits: true,
       claudeStatusPercentage: "remaining",
+      claudeStatusResetCountdown: true,
       openaiUseCodexUsage: false,
       codexFastMode: false,
       codexStatusResetCountdown: true,
@@ -337,6 +340,7 @@ test("normalizes the Codex reset countdown status preference", () => {
     anthropicExtraUsage: false,
     claudePlanLimits: true,
     claudeStatusPercentage: "remaining",
+    claudeStatusResetCountdown: true,
     openaiUseCodexUsage: false,
     codexFastMode: false,
     codexStatusResetCountdown: false,
@@ -352,6 +356,7 @@ test("normalizes the Codex status percentage preference", () => {
     anthropicExtraUsage: false,
     claudePlanLimits: true,
     claudeStatusPercentage: "remaining",
+    claudeStatusResetCountdown: true,
     openaiUseCodexUsage: false,
     codexFastMode: false,
     codexStatusResetCountdown: true,
@@ -406,4 +411,17 @@ test("Claude plan limits default On only after valid settings load", async () =>
   assert.equal(invalid.kind, "invalid");
   assert.equal(invalid.settings.claudePlanLimits, false);
   assert.equal(normalizeUsageSettings({ claudePlanLimits: "false" }), undefined);
+});
+
+test("normalizes and persists the Claude reset countdown separately from Codex", async () => {
+  const path = await tempSettingsPath();
+  const runtime = createUsageSettingsRuntime(path);
+  await runtime.reload();
+
+  await runtime.update({ claudeStatusResetCountdown: false });
+
+  const { settings } = await runtime.reload();
+  assert.equal(settings.claudeStatusResetCountdown, false);
+  assert.equal(settings.codexStatusResetCountdown, true);
+  assert.equal(normalizeUsageSettings({ claudeStatusResetCountdown: "false" }), undefined);
 });
