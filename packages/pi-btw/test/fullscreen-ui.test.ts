@@ -759,6 +759,9 @@ test.each([
     terminal.send("first");
     for (const saved of ["saved", "saved", undefined]) {
       terminal.send(EXTERNAL);
+      // Pi dispatches all keys from the same stdin read before the drain starts.
+      for (const key of ":q!\r") terminal.send(key);
+      assert.deepEqual(h.sent, ["control"]);
       await flushAsyncWork();
       assert.equal(terminal.onInput, undefined);
       terminal.writes.length = 0;
@@ -785,8 +788,10 @@ test.each([
     terminal.send("!");
     assert.equal(h.side.text, "side draft!");
     assert.deepEqual(terminal.lifecycleDuringInput, []);
+    terminal.writes.length = 0;
     h.close();
     await h.running;
+    if (!fullscreen) assert.ok(terminal.writes.join("").includes("\x1b[2J\x1b[H\x1b[3J"));
     terminal.send("y");
     assert.equal(mainInput.text, "y");
   } finally {

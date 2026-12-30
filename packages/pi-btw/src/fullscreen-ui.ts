@@ -275,6 +275,8 @@ class BtwFullscreenHost<T> implements Component {
         this.fullscreen.addInputListenerBeforeViewport?.bind(this.fullscreen) ??
         this.fullscreen.addInputListener.bind(this.fullscreen);
       this.removeHardCancelListener = addHardCancelListener((data) => {
+        // The same stdin read can dispatch more keys before the native drain starts.
+        if (this.editorReturn) return { consume: true };
         reportWarnings();
         if (pasteGuard.consume(data) || !shortcuts.matches(data, "exit")) return undefined;
         this.disposed = true;

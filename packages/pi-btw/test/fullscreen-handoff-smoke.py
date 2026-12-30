@@ -193,6 +193,7 @@ def smoke(mode, layout, extension, scenario="default", opening="direct"):
     editing = scenario == "external-editor"
     click_main = editing and mode == "fullscreen"
     kitty_binding = editing and mode == "regular" and layout == "left-pane"
+    typeahead = editing and mode == "regular" and layout == "right-pane"
     floating = layout == "floating"
     mouse = floating and mode == "fullscreen"
     main = f"MAIN_PTY_ONLY_{work.name}" if scenario != "default" else None
@@ -255,6 +256,22 @@ fs.writeFileSync(file, "MAIN_EDITED");
             if 1 <= y <= HEIGHT:
                 screen[y - 1] = ANSI.sub("", match[2].decode(errors="replace")).rstrip()
         return screen
+
+    def check_regular_prompt():
+        # Regular Pi repaints from home, then moves vertically from the last
+        # painted row to the cursor. Check where the first new text landed.
+        restored = output[output.rfind(b"\x1b[?1049l"):].decode(errors="replace")
+        _, clear, repaint = restored.partition("\x1b[2J\x1b[H\x1b[3J")
+        assert clear, "Regular Pi reused its pre-editor screen"
+        frame, _, cursor = repaint.partition(FRAME_END.decode())
+        lines = ANSI.sub("", frame).replace("\r", "").split("\n")
+        moves, typed, _ = cursor.partition("RESTORED_PRINTABLE")
+        row = len(lines) - 1 + moves.count("\n")
+        for distance, direction in re.findall(r"\x1b\[(\d+)([AB])", moves):
+            row += int(distance) * (1 if direction == "B" else -1)
+        assert typed and 0 < row < len(lines) - 2, (row, lines)
+        assert lines[row - 1] == lines[row + 1] == "─" * WIDTH, (row, lines)
+        assert not lines[row].strip() and lines[row + 2].startswith("/"), (row, lines)
 
     def main_editor_row():
         screen = painted_rows()
@@ -440,7 +457,8 @@ fs.writeFileSync(file, "MAIN_EDITED");
                     send(b"\x1b[?7u\x1b[?1;2c")  # Kitty flags and device attributes replies.
                 send(b"MAIN")
                 until(lambda: split_draft("MAIN", side=False), "initial Main draft")
-                send(b"\x1b\r" if kitty_binding else b"\x07")
+                shortcut = b"\x1b\r" if kitty_binding else b"\x07"
+                send(shortcut + (b":q!\r" if typeahead else b""))
                 until(lambda: starts() > open_starts and output.rfind(b"\x1b[2J") >= mark and
                       split_draft("MAIN_EDITED", side=False) and split_draft(SIDE_DRAFT, side=True) and
                       any("btw-pty-row-099" in line for line in painted_rows()), "fresh split after external editor")
@@ -501,6 +519,8 @@ fs.writeFileSync(file, "MAIN_EDITED");
         # This write is separate from Ctrl+C and occurs only after restoration.
         send(b"RESTORED_PRINTABLE")
         until(lambda: "RESTORED_PRINTABLE" in text(), "first separate parent printable")
+        if editing and mode == "regular":
+            check_regular_prompt()
         send(b"\x15/smoke-parent\r")  # Clear the observed draft, then execute locally.
         until(lambda: (work / "parent-input").exists(), "parent slash command")
         until(lambda: (work / "shutdown").exists(), "orderly session shutdown")
@@ -536,6 +556,10 @@ fs.writeFileSync(file, "MAIN_EDITED");
             result["proofs"].extend(["main-focus", "main-provider-completion", "agent_settled-before-close"])
             if editing:
                 assert [item["text"] for item in final["inputs"]].count(main) == 1, final
+                if mode == "regular":
+                    result["proofs"].append("restored-editor-row")
+                if typeahead:
+                    result["proofs"].append("no-typeahead-submit")
                 if click_main:
                     result["proofs"].append("native-main-editor-click")
                 if kitty_binding:

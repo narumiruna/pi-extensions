@@ -32,10 +32,13 @@ async function dispatchEditor(parent: TUI, dispatch: () => void): Promise<void> 
       if (!stopped || !current()) return start.call(parent);
       resolve();
     });
-    replace("requestRender", (force) => {
-      // A forced parent redraw invalidates the fullscreen viewport used by the split.
-      if (!stopped || !current()) requestRender.call(parent, force);
-    });
+    // Keep the borrowed fullscreen viewport. Regular Pi must invalidate its
+    // cached rows because the editor launch wrote to the main screen.
+    if (parent.mode === "fullscreen") {
+      replace("requestRender", (force) => {
+        if (!stopped || !current()) requestRender.call(parent, force);
+      });
+    }
     editorAction.run(action, dispatch);
     // A higher-priority native shortcut can consume the key without opening an editor.
     if (stopped) await promise;
