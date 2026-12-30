@@ -321,6 +321,35 @@ test.each(["tools", ""])("/plan %s pins the staged count and starts read-only on
   assert.deepEqual(mock.rawPi.getActiveTools(), active);
 });
 
+test.each(["tools", ""])("/plan %s counts only automatic choices that Done will store", async (args) => {
+  const mock = createMockPi({
+    activeTools: ["bash", "read"],
+    allTools: ["bash", "read", "find", "grep", "ls"].map(builtinTool),
+  });
+  planMode(mock.pi, { readSettings: async () => ({ kind: "missing" as const }) });
+  const tui = createTuiHarness({ width: 48, rows: 16 });
+  const context = createMockContext({ mode: "tui", hasUI: true, custom: tui.custom });
+  const running = mock.commands.get("plan")?.handler(args, context.ctx) as Promise<unknown>;
+  await waitForOpenCount(tui, 1, running);
+  if (!args) {
+    tui.press("tui.select.down");
+    tui.press("tui.select.confirm");
+    await waitForOpenCount(tui, 2, running);
+  }
+  assert.match(tui.render().join("\n"), /Done — start with this policy \(2\)/u);
+  for (const name of ["bash", "read"]) {
+    const next = tui.openCount + 1;
+    tui.send("\u0015");
+    assert.ok(tui.type(name).some((line) => line.includes(`› [x] ${name}`)));
+    tui.send(" ");
+    await waitForOpenCount(tui, next, running);
+  }
+  assert.match(tui.press("tui.select.up").join("\n"), /› Done — start with this policy \(0\)/u);
+  tui.press("tui.select.confirm");
+  await settleWithin(running, "start with no automatic tools");
+  assert.deepEqual(restoreMockPlanModeState(mock, []).selectedToolNames, []);
+});
+
 test("empty launch search requires deliberate navigation before Done", async () => {
   const mock = launchFixture();
   const tui = createTuiHarness({ width: 48, rows: 16 });
@@ -497,13 +526,13 @@ test("reopened launch picker uses live active tools registered after session sta
 test("launch picker retains and sanitizes configured names pending registration", async () => {
   const pendingName = "late\u001b[31m_tool";
   const oversizedName = "x".repeat(500);
-  const mock = createMockPi({ activeTools: ["read"], allTools: [builtinTool("read")] });
+  const mock = createMockPi({ activeTools: ["read"], allTools: [builtinTool("read"), builtinTool("find")] });
   planMode(mock.pi, {
     readSettings: async () => ({
       kind: "loaded" as const,
       settings: {
         thinkingLevel: "inherit" as const,
-        defaultPlanTools: [pendingName, oversizedName, "start-with-tools", "fourth"],
+        defaultPlanTools: [pendingName, oversizedName, "start-with-tools", "fourth", "find"],
       },
     }),
   });
@@ -539,7 +568,7 @@ test("launch picker retains and sanitizes configured names pending registration"
   await waitForOpenCount(tui, 1, running);
   assert.ok(tui.render().every((line) => visibleWidth(line) <= 34));
   assert.match(tui.type("late_tool").join("\n"), /pending registration/u);
-  assert.match(tui.render().join("\n"), /Done — start.*\(4\)/u);
+  assert.match(tui.render().join("\n"), /Done — start.*\(5\)/u);
   tui.press("ctrl+c");
   await running;
   tui.dispose();

@@ -13,6 +13,7 @@ export interface PanePosition {
   text: string;
   leadingRows: number;
   hiddenCharacters: number;
+  repeated: boolean;
   parent?: string;
   before?: string;
   after?: string;
@@ -75,6 +76,7 @@ export function capturePosition(
   return {
     top,
     text: block.text,
+    repeated: blocks.some((other) => other !== block && other.text === block.text),
     leadingRows: Math.max(0, block.start - top),
     hiddenCharacters: block.ends[top - block.start - 1] ?? 0,
     parent: block.parent,
@@ -92,14 +94,14 @@ export function positionRow(source: string, lines: readonly string[], position: 
   const blocks = paragraphs(source, lines);
   const headings = new Map<string, number | undefined>();
   let best: Paragraph | undefined;
-  let bestScore = -1;
+  let bestScore = position.repeated ? 0 : -1;
   for (const [index, block] of blocks.entries()) {
     if (block.heading) headings.set(block.text, headings.has(block.text) ? undefined : block.start);
     if (block.text !== position.text) continue;
     const score =
-      Number(block.parent === position.parent) +
-      Number(blocks[index - 1]?.text === position.before) +
-      Number(blocks[index + 1]?.text === position.after);
+      Number(position.parent !== undefined && block.parent === position.parent) +
+      Number(position.before !== undefined && blocks[index - 1]?.text === position.before) +
+      Number(position.after !== undefined && blocks[index + 1]?.text === position.after);
     if (score === bestScore) best = undefined;
     if (score > bestScore) {
       bestScore = score;

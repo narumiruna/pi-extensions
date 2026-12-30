@@ -10,7 +10,7 @@ Only the exact argument `start` selects direct activation; `/plan start a migrat
 To start a new session in Plan mode before the first prompt, set [`PI_PLAN_MODE`](../README.md#starting-in-plan-mode) when you launch Pi. There is no startup flag.
 
 Before starting, `/plan tools` or **Choose tools, then start…** stages a session-specific tool policy.
-**Done — start with this policy** stores the selection and starts a read-only workflow. In the TUI, Done stays below the tool list. Its count includes all selected names, even those hidden by the search or awaiting registration. The count can differ from the number of tools Pi can call.
+**Done — start with this policy** stores the selection and starts a read-only workflow. In the TUI, Done stays below the tool list. Its count includes all names the policy will store, even those hidden by the search or awaiting registration. It excludes inactive automatic defaults but includes inactive names you explicitly retained.
 Press ↑ from the first result or ↓ from the last result to reach Done. If the search has no matches, move to Done explicitly before confirming.
 If you opened the picker from `/plan`, Esc returns to the launch menu. Reopen the picker to resume your selection. If you used `/plan tools`, Esc closes the picker. Ctrl+C closes the entire menu in either case. Closing, disposal, session replacement, or shutdown discards unconfirmed choices without changing Plan state, active tools, thinking, or stored selection.
 Persistent defaults belong in [Settings](./settings.md).

@@ -38,6 +38,22 @@ test("matching uses the parent heading when repeated paragraphs have identical n
   assert.equal(after.rowOf(position), matches[1]);
 });
 
+test("deleting a repeated paragraph falls back to its section, not the other occurrence", () => {
+  initTheme("dark");
+  const other = "## First\n\n- Open\n- Shared\n- Close";
+  const original = `${other}\n\n## Second\n\n- Start\n- Shared\n- End`;
+  const before = new PaneMarkdown(original);
+  const oldLines = before.measure(32, 4).lines.map(stripTerminalSequences);
+  const row = oldLines.findLastIndex((line) => line.includes("Shared"));
+  const position = before.positionAt(row, 4);
+  assert.ok(position);
+  const revised = new PaneMarkdown(`${other}\n\n## Second\n\n- Start\n- End`);
+  const lines = revised.measure(32, 4).lines.map(stripTerminalSequences);
+  const heading = lines.findIndex((line) => line.includes("Second"));
+  assert.ok(heading >= 0);
+  assert.equal(revised.rowOf(position), heading);
+});
+
 test("measures the full Markdown width before reserving a track and caches the final layout", () => {
   initTheme("dark");
   const text = `# 草稿測試\n\n${"界".repeat(13)}\n\n- [ ] 確認 \`git status --short\``;

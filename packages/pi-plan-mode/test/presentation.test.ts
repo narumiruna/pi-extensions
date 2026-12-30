@@ -267,7 +267,8 @@ test.each([true, false])("retains whole permissions and actions on resize (manag
     if (width >= 15) assert.ok(label.includes(permission), label);
     if (width >= 26) assert.ok(label.includes("Planning"), label);
     if (width >= 47) assert.ok(label.includes("Discussion"), label);
-    if (width >= 5) assert.match(actions.trim(), /^\/plan(?: menu)?(?: +Ctrl\+Shift\+S questions)?$/u);
+    if (width >= 5) assert.match(actions.trim(), /^\/plan(?: menu)?(?: +Ctrl\+Shift\+S(?: questions)?)?$/u);
+    if (width >= 18) assert.ok(actions.includes("Ctrl+Shift+S"));
     if (width >= 40) assert.equal(actions, "  /plan menu   Ctrl+Shift+S questions");
   }
 });
@@ -333,6 +334,7 @@ test.each([undefined, "questions", "discussion"] as const)(
           [undefined, "darwin", undefined],
           ["shift+ctrl+s", "darwin", "Ctrl+Shift+S"],
           ["alt+s", "darwin", "Option+S (requires Meta)"],
+          ["ctrl+shift+alt+y", "darwin", "Ctrl+Shift+Option+Y (requires Meta)"],
           ["alt+s", "linux", "Alt+S"],
         ] as const) {
           setWidget.mockClear();
@@ -350,6 +352,15 @@ test.each([undefined, "questions", "discussion"] as const)(
           const toggle = interactionMode === "discussion" ? "questions" : "discuss";
           const menu = latestPlan ? "/plan actions" : "/plan menu";
           assert.equal(body.at(-1), `  ${menu}${label ? `   ${label} ${toggle}` : ""}`);
+          if (shortcut === "ctrl+shift+alt+y") {
+            const widget = createMockWidget(content);
+            for (const expanded of [false, true]) {
+              if (expanded) widgetClick(widget, 1, 0, 2, 48);
+              const lines = widget.render(48);
+              assert.equal(lines.length > 2, expanded);
+              assert.ok(lines.at(-1)?.includes(label), lines.at(-1));
+            }
+          }
           if (platform === "darwin" && shortcut === "alt+s") {
             const widget = createMockWidget(content);
             assert.equal(widget.render(40).at(-1), `/plan ${label} ${toggle}`);

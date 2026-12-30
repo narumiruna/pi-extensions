@@ -89,17 +89,14 @@ function widgetFactory(state: PlanModeState, options: PlanModeUiOptions) {
     function actions(width: number) {
       const command = theme.fg("accent", "/plan");
       const menu = `${command} ${theme.fg("muted", ready ? "actions" : "menu")}`;
-      const toggle =
-        shortcut && `${theme.fg("accent", shortcut)} ${theme.fg("muted", discussion ? "questions" : "discuss")}`;
-      return [
-        firstFit(width, [
-          ...(toggle ? [`  ${menu}   ${toggle}`, `${menu} ${toggle}`, `${command} ${toggle}`] : []),
-          `  ${menu}`,
-          menu,
-          `  ${command}`,
-          command,
-        ]),
-      ];
+      const phrases: string[] = [];
+      if (shortcut) {
+        const key = theme.fg("accent", shortcut);
+        const toggle = `${key} ${theme.fg("muted", discussion ? "questions" : "discuss")}`;
+        phrases.push(`  ${menu}   ${toggle}`, `${menu} ${toggle}`, `${command} ${toggle}`);
+        phrases.push(`${menu} ${key}`, `${command} ${key}`);
+      }
+      return [firstFit(width, [...phrases, `  ${menu}`, menu, `  ${command}`, command])];
     }
 
     return new EditorStatusWidget({

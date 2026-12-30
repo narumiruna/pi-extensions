@@ -1694,12 +1694,19 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
     const retainedInactiveNames = retainsInactiveSelection ? initialSelectedNames : new Set<string>();
     const registeredNames = new Set(tools.map((tool) => tool.name));
     const pendingNames = Array.from(retainedInactiveNames).filter((name) => !registeredNames.has(name));
+    function launchSelection(names: string[]) {
+      const available = new Set(filterAvailableSelectedToolNames(names, tools, activeToolNames));
+      return new Set(names.filter((name) => available.has(name) || retainedInactiveNames.has(name)));
+    }
     await ui.showPlanLaunchMenu(ctx, {
       statusText: planModeHelperToolsAvailable(safeGetActiveTools())
         ? "Status: Off — visible Plan helpers stay inactive until /plan starts."
         : "Status: Off — required Plan helpers are unavailable under the active tool policy.",
       initialScreen,
-      getSelectedNames: () => snapshotPlanModeSelectedNames(tools, toolSelectionSnapshot()),
+      getSelectedNames: () => {
+        const names = snapshotPlanModeSelectedNames(tools, toolSelectionSnapshot());
+        return ctx.mode === "tui" ? launchSelection([...names]) : names;
+      },
       toolSummary: (selectedNames) => {
         const allowed = tools
           .filter(
@@ -1747,10 +1754,7 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
       },
       startWithTools: (names, signal) => {
         if (signal.aborted || !lifecycle.isCurrent()) return;
-        const availableNames = new Set(filterAvailableSelectedToolNames(names, tools, activeToolNames));
-        const selectedToolNames = Array.from(
-          new Set(names.filter((name) => availableNames.has(name) || retainedInactiveNames.has(name))),
-        );
+        const selectedToolNames = Array.from(launchSelection(names));
         if (enterPlanMode(ctx, { selectedToolNames, selectedToolKeys: undefined })) {
           ctx.ui.notify("Plan mode enabled with the selected tools.", "info");
         }
