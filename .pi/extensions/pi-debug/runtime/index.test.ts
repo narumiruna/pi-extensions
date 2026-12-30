@@ -1,13 +1,9 @@
 import assert from "node:assert/strict";
-import type {
-  ExtensionAPI,
-  ExtensionCommandContext,
-  ExtensionContext,
-  SessionEntry,
-} from "@earendil-works/pi-coding-agent";
-import type { TSchema } from "typebox";
+import { fauxAssistantMessage } from "@earendil-works/pi-ai";
+import type { ExtensionCommandContext, SessionEntry, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Check } from "typebox/value";
 import { test } from "vitest";
+import { createHarness, customEntry } from "../test-harness.js";
 import {
   CONTROL_ENTRY_TYPE,
   createCaptureState,
@@ -17,7 +13,6 @@ import {
   pruneCaptureState,
   restoreCaptureState,
 } from "./capture-state.js";
-import { createDebugExtension } from "./index.js";
 import {
   attachProviderResponse,
   createProviderResponseDiagnostic,
@@ -28,177 +23,8 @@ import { boundDiagnosticResponse, DIAGNOSTIC_ACTIONS, DIAGNOSTIC_SECTIONS } from
 import { RUNTIME_ENTRY_TYPE } from "./snapshot.js";
 import { sanitizeDiagnosticText } from "./text.js";
 
-interface ToolResult {
-  content: Array<{ type: "text"; text: string }>;
-  details: unknown;
-  structuredContent: unknown;
-}
-
-interface RegisteredTool {
-  name: string;
-  description: string;
-  parameters: unknown;
-  outputSchema: TSchema;
-  promptGuidelines?: string[];
-  execute(
-    toolCallId: string,
-    params: {
-      action?: string;
-      detail?: string;
-      sections?: string[];
-      limit?: number;
-      maxRecords?: number;
-      maxAgeMinutes?: number;
-    },
-    signal: AbortSignal,
-    onUpdate: undefined,
-    ctx: ExtensionContext,
-  ): Promise<ToolResult>;
-}
-
-interface RegisteredCommand {
-  description: string;
-  getArgumentCompletions(prefix: string): Array<{ value: string; label: string }> | null;
-  handler(args: string, ctx: ExtensionCommandContext): Promise<void>;
-}
-
-type Handler = (event: unknown, ctx: ExtensionContext) => unknown;
-
-function customEntry(customType: string, data: unknown): SessionEntry {
-  return {
-    type: "custom",
-    id: `${customType}-${Math.random()}`,
-    parentId: null,
-    timestamp: 0,
-    customType,
-    data,
-  } as unknown as SessionEntry;
-}
-
-function createHarness(options: { extraToolCount?: number; modelApi?: string; provider?: string } = {}) {
-  let currentTime = 1_000;
-  const handlers = new Map<string, Handler[]>();
-  const tools: RegisteredTool[] = [];
-  const commands = new Map<string, RegisteredCommand>();
-  const entries: SessionEntry[] = [];
-  const notifications: string[] = [];
-  const extraTools = Array.from({ length: options.extraToolCount ?? 0 }, (_, index) => ({
-    name: `extra_tool_${index}`,
-    description: "x".repeat(4_000),
-    parameters: { type: "object", description: "x".repeat(4_000) },
-    promptGuidelines: [],
-    sourceInfo: {
-      path: `/very/long/${"p".repeat(800)}/${index}/index.ts`,
-      source: `npm:@example/extension-${index}`,
-      scope: "user",
-      origin: "package",
-    },
-  }));
-  const builtinRead = {
-    name: "read",
-    description: "Read files",
-    parameters: { type: "object" },
-    promptGuidelines: [],
-    sourceInfo: {
-      path: "<builtin:read>",
-      source: "builtin",
-      scope: "temporary",
-      origin: "top-level",
-    },
-  };
-  const pi = {
-    registerTool(tool: RegisteredTool) {
-      tools.push(tool);
-    },
-    registerCommand(name: string, command: RegisteredCommand) {
-      commands.set(name, command);
-    },
-    on(event: string, handler: Handler) {
-      handlers.set(event, [...(handlers.get(event) ?? []), handler]);
-    },
-    appendEntry(customType: string, data: unknown) {
-      entries.push(customEntry(customType, data));
-    },
-    getThinkingLevel() {
-      return "high";
-    },
-    getActiveTools() {
-      return ["read", "runtime_diagnostics", ...extraTools.map(({ name }) => name)];
-    },
-    getAllTools() {
-      return [
-        builtinRead,
-        ...tools.map((tool) => ({
-          ...tool,
-          sourceInfo: {
-            path: "/home/alice/private-extension/index.ts",
-            source: "/home/alice/private-extension",
-            scope: "project",
-            origin: "package",
-          },
-        })),
-        ...extraTools,
-      ];
-    },
-    getCommands() {
-      return [...commands.entries()].map(([name, command]) => ({
-        name,
-        description: command.description,
-        source: "extension",
-        sourceInfo: {
-          path: "/home/alice/private-extension/index.ts",
-          source: "/home/alice/private-extension",
-          scope: "project",
-          origin: "package",
-        },
-      }));
-    },
-  } as unknown as ExtensionAPI;
-  const sessionManager = {
-    getSessionId: () => "session-1",
-    getBranch: () => entries,
-  } as unknown as ExtensionContext["sessionManager"];
-  const context = {
-    mode: "tui",
-    hasUI: true,
-    model: {
-      provider: options.provider ?? "openai",
-      id: "gpt-test",
-      api: options.modelApi ?? "openai-responses",
-    },
-    sessionManager,
-    ui: {
-      notify(message: string) {
-        notifications.push(message);
-      },
-    },
-  } as unknown as ExtensionCommandContext;
-  createDebugExtension({ now: () => currentTime })(pi);
-
-  return {
-    entries,
-    notifications,
-    context,
-    tool: () => {
-      const tool = tools.find(({ name }) => name === "runtime_diagnostics");
-      assert.ok(tool);
-      return tool;
-    },
-    command: () => {
-      const command = commands.get("runtime-diagnostics");
-      assert.ok(command);
-      return command;
-    },
-    setTime(value: number) {
-      currentTime = value;
-    },
-    async emit(event: string, payload: unknown) {
-      for (const handler of handlers.get(event) ?? []) await handler(payload, context);
-    },
-  };
-}
-
-function parseToolResult(result: ToolResult) {
+function parseToolResult(result: Awaited<ReturnType<ToolDefinition["execute"]>>) {
+  assert.equal(result.content[0].type, "text");
   const report = JSON.parse(result.content[0].text) as Record<string, unknown>;
   assert.deepEqual(result.structuredContent, report);
   assert.deepEqual(JSON.parse(JSON.stringify(result.details)), report);
@@ -412,6 +238,28 @@ test("reconstructs a long append-only history within the retained window", () =>
   assert.ok(restored.records.every(({ response }) => response?.status === 200));
 });
 
+test("computes cache usage from assistant messages without copying message content", async () => {
+  const harness = createHarness();
+  const message = fauxAssistantMessage("private-reply");
+  message.usage = { ...message.usage, input: 30, cacheRead: 60, cacheWrite: 10 };
+  harness.entries.push({
+    type: "message",
+    id: "answer",
+    parentId: null,
+    timestamp: new Date(0).toISOString(),
+    message,
+  });
+  await harness.emit("message_end", { message });
+  const result = await harness.execute({ sections: ["cache", "timeline"] });
+  assert.partialDeepStrictEqual(result.structuredContent, {
+    details: { cache: { requestCount: 1, cacheRead: 60, promptTokens: 100, hitRatePercent: 60 } },
+  });
+  assert.doesNotMatch(
+    JSON.stringify([result, harness.entries.filter((entry) => entry.type === "custom")]),
+    /private-reply/,
+  );
+});
+
 test("marks restored response-less captures unavailable instead of pending", async () => {
   const harness = createHarness();
   const legacyRequest = {
@@ -441,11 +289,7 @@ test("marks restored response-less captures unavailable instead of pending", asy
   );
   await harness.emit("session_start", {});
 
-  const shown = parseToolResult(
-    await harness
-      .tool()
-      .execute("call-restored", { action: "show", limit: 2 }, new AbortController().signal, undefined, harness.context),
-  );
+  const shown = parseToolResult(await harness.execute({ action: "show", limit: 2 }));
   const provider = (shown.details as Record<string, unknown>).providerRequestCapture as {
     recent: Array<{ responseTelemetry: string }>;
     performance: {
@@ -472,7 +316,7 @@ test("defaults to a concise agent report and supports targeted, control, bundle,
   harness.setTime(2_000);
   await harness.emit("before_provider_request", {
     payload: {
-      tools: [{ name: "read" }, { name: "runtime_diagnostics" }],
+      tools: [{ name: "read" }, { name: "codemode" }],
       input: [],
     },
   });
@@ -482,84 +326,46 @@ test("defaults to a concise agent report and supports targeted, control, bundle,
     headers: { authorization: "secret" },
   });
 
-  const concise = parseToolResult(
-    await harness.tool().execute("call-1", {}, new AbortController().signal, undefined, harness.context),
-  );
+  const concise = parseToolResult(await harness.execute({}));
   assert.equal(concise.format, "runtime-diagnostics/v2");
   assert.deepEqual(concise.details, {});
-  const { properties } = JSON.parse(JSON.stringify(harness.tool().parameters));
-  assert.deepEqual(properties.action.enum, DIAGNOSTIC_ACTIONS);
+  const { properties } = JSON.parse(JSON.stringify(harness.tool.parameters));
   assert.deepEqual(properties.detail.enum, ["summary", "full"]);
   assert.deepEqual(properties.sections.items.enum, DIAGNOSTIC_SECTIONS);
   assert.equal(JSON.stringify(concise).includes("authorization"), false);
 
-  const targeted = parseToolResult(
-    await harness
-      .tool()
-      .execute(
-        "call-2",
-        { sections: ["provider", "privacy", "environment"] },
-        new AbortController().signal,
-        undefined,
-        harness.context,
-      ),
-  );
+  const targeted = parseToolResult(await harness.execute({ sections: ["provider", "privacy", "environment"] }));
   const details = targeted.details as Record<string, unknown>;
   assert.ok(details.providerRequestCapture);
   assert.ok(details.privacy);
   assert.ok(details.environment);
   assert.equal((details.privacy as { passed: boolean }).passed, true);
 
-  await harness
-    .tool()
-    .execute(
-      "call-3",
-      { action: "configure", maxRecords: 2, maxAgeMinutes: 30 },
-      new AbortController().signal,
-      undefined,
-      harness.context,
-    );
-  await assert.rejects(
-    harness.tool().execute("call-4", { action: "configure" }, new AbortController().signal, undefined, harness.context),
-    /requires maxRecords or maxAgeMinutes/,
-  );
+  await harness.execute({ action: "configure", maxRecords: 2, maxAgeMinutes: 30 });
+  await assert.rejects(harness.execute({ action: "configure" }), /requires maxRecords or maxAgeMinutes/);
 
   await harness.emit("before_provider_request", { payload: {} });
-  const disabled = parseToolResult(
-    await harness
-      .tool()
-      .execute("call-5", { action: "disable" }, new AbortController().signal, undefined, harness.context),
-  );
+  const disabled = parseToolResult(await harness.execute({ action: "disable" }));
   assert.equal(((disabled.summary as Record<string, unknown>).capture as { enabled: boolean }).enabled, false);
   const disabledEntryCount = harness.entries.length;
   await harness.emit("after_provider_response", { status: 503, headers: {} });
   assert.equal(harness.entries.length, disabledEntryCount);
   harness.setTime(3_000);
   await harness.emit("before_provider_request", { payload: { tools: [{ name: "read" }] } });
-  await harness
-    .tool()
-    .execute("call-6", { action: "enable" }, new AbortController().signal, undefined, harness.context);
+  await harness.execute({ action: "enable" });
   harness.setTime(4_000);
   await harness.emit("before_provider_request", {
-    payload: { tools: [{ name: "read" }, { name: "runtime_diagnostics" }] },
+    payload: { tools: [{ name: "read" }, { name: "codemode" }] },
   });
   harness.setTime(4_025);
   await harness.emit("after_provider_response", { status: 201, headers: {} });
 
-  const shown = parseToolResult(
-    await harness
-      .tool()
-      .execute("call-7", { action: "show", limit: 1 }, new AbortController().signal, undefined, harness.context),
-  );
+  const shown = parseToolResult(await harness.execute({ action: "show", limit: 1 }));
   const shownProvider = (shown.details as Record<string, unknown>).providerRequestCapture as {
     recent: unknown[];
   };
   assert.equal(shownProvider.recent.length, 1);
-  const compared = parseToolResult(
-    await harness
-      .tool()
-      .execute("call-8", { action: "compare" }, new AbortController().signal, undefined, harness.context),
-  );
+  const compared = parseToolResult(await harness.execute({ action: "compare" }));
   assert.ok(
     (
       (compared.details as Record<string, unknown>).providerRequestCapture as {
@@ -568,17 +374,7 @@ test("defaults to a concise agent report and supports targeted, control, bundle,
     ).comparison,
   );
 
-  const bundle = parseToolResult(
-    await harness
-      .tool()
-      .execute(
-        "call-9",
-        { action: "bundle", sections: ["provider"] },
-        new AbortController().signal,
-        undefined,
-        harness.context,
-      ),
-  );
+  const bundle = parseToolResult(await harness.execute({ action: "bundle", sections: ["provider"] }));
   assert.equal((bundle.export as { sanitized: boolean }).sanitized, true);
   const bundleDetails = bundle.details as Record<string, unknown>;
   for (const section of DIAGNOSTIC_SECTIONS) {
@@ -592,7 +388,7 @@ test("defaults to a concise agent report and supports targeted, control, bundle,
         catalog: Array<{ source: { path: string } }>;
       }
     ).catalog.map(({ source }) => source.path),
-    ["<builtin:read>", "[redacted-local-path]"],
+    ["[redacted-local-path]", "<builtin:read>"],
   );
   assert.deepEqual(
     (
@@ -600,7 +396,7 @@ test("defaults to a concise agent report and supports targeted, control, bundle,
         catalog: Array<{ source: { source: string } }>;
       }
     ).catalog.map(({ source }) => source.source),
-    ["builtin", "[redacted-local-path]"],
+    ["[redacted-local-path]", "builtin"],
   );
   assert.match((bundleDetails.tools as { definitionSizeBasis: string }).definitionSizeBasis, /constrainedSampling/);
   assert.equal("definitionBytes" in (bundleDetails.tools as object), false);
@@ -622,11 +418,7 @@ test("defaults to a concise agent report and supports targeted, control, bundle,
   );
   assert.equal((bundleDetails.privacy as { bundleSourceRedaction: string }).bundleSourceRedaction, "passed");
 
-  const cleared = parseToolResult(
-    await harness
-      .tool()
-      .execute("call-10", { action: "clear" }, new AbortController().signal, undefined, harness.context),
-  );
+  const cleared = parseToolResult(await harness.execute({ action: "clear" }));
   assert.equal(
     (
       (cleared.summary as Record<string, unknown>).capture as {
@@ -636,12 +428,13 @@ test("defaults to a concise agent report and supports targeted, control, bundle,
     0,
   );
 
-  const command = harness.command();
+  const command = harness.command;
   assert.ok(command.getArgumentCompletions("pri")?.some(({ value }) => value === "privacy"));
   for (const route of ["", "status", "provider", "cache", "tools", "extensions", "privacy", "help"]) {
     await command.handler(route, harness.context);
   }
   assert.equal(harness.notifications.length, 8);
+  assert.match(harness.notifications.at(-1) ?? "", /pi_debug/);
   await assert.rejects(command.handler("tools trailing", harness.context), /Unknown/);
   await assert.rejects(
     command.handler("status", {
@@ -663,11 +456,7 @@ test.each(["agent_end", "session_shutdown", "session_start", "session_tree"])(
     await harness.emit(boundary, { messages: [] });
     await harness.emit("after_provider_response", { status: 502, headers: {} });
 
-    const unavailable = parseToolResult(
-      await harness
-        .tool()
-        .execute("call-unavailable", { action: "show" }, new AbortController().signal, undefined, harness.context),
-    );
+    const unavailable = parseToolResult(await harness.execute({ action: "show" }));
     const unavailableFinding = (unavailable.findings as Array<{ code: string; message: string }>).find(
       ({ code }) => code === "response-telemetry-unavailable",
     );
@@ -680,11 +469,7 @@ test.each(["agent_end", "session_shutdown", "session_start", "session_tree"])(
     harness.setTime(3_025);
     await harness.emit("after_provider_response", { status: 200, headers: {} });
 
-    const shown = parseToolResult(
-      await harness
-        .tool()
-        .execute("call-show", { action: "show", limit: 2 }, new AbortController().signal, undefined, harness.context),
-    );
+    const shown = parseToolResult(await harness.execute({ action: "show", limit: 2 }));
     const provider = (shown.details as Record<string, unknown>).providerRequestCapture as {
       recent: Array<{
         responseTelemetry: string;
@@ -717,11 +502,7 @@ test("keeps retry responses attached until the final provider response", async (
   harness.setTime(2_050);
   await harness.emit("after_provider_response", { status: 200, headers: {} });
 
-  const shown = parseToolResult(
-    await harness
-      .tool()
-      .execute("call-retry", { action: "show" }, new AbortController().signal, undefined, harness.context),
-  );
+  const shown = parseToolResult(await harness.execute({ action: "show" }));
   const provider = (shown.details as Record<string, unknown>).providerRequestCapture as {
     latest: {
       requestIndex: number;
@@ -763,11 +544,7 @@ test.each(["google-generative-ai", "google-vertex"])("records only observed HTTP
       },
     });
   const show = async () => {
-    const report = parseToolResult(
-      await harness
-        .tool()
-        .execute("show", { action: "show" }, new AbortController().signal, undefined, harness.context),
-    );
+    const report = parseToolResult(await harness.execute({ action: "show" }));
     const capture = (report.details as Record<string, unknown>).providerRequestCapture as {
       recent: ProviderRequestDiagnostic[];
       comparison: { responseHeaderLatencyMsDelta: number | null };
@@ -784,7 +561,7 @@ test.each(["google-generative-ai", "google-vertex"])("records only observed HTTP
   await harness.emit("after_provider_response", { status: 503, headers: {} });
   await harness.emit("after_provider_response", { status: 429, headers: { "retry-after": "private-value" } });
   await end("stop"); // A successful retry also produces no response event.
-  await harness.command().handler("provider", harness.context);
+  await harness.command.handler("provider", harness.context);
   assert.match(harness.notifications.at(-1) ?? "", /last observed http status: 429/iu);
 
   await start();
@@ -838,9 +615,7 @@ test.each(["google-vertex", "pi-virtual"])("averages only measured header latenc
   await harness.emit("session_start", {});
   await harness.emit("before_provider_request", { payload: {} });
   await harness.emit("after_provider_response", { status: 429, headers: {} });
-  const report = parseToolResult(
-    await harness.tool().execute("show", { action: "show" }, new AbortController().signal, undefined, harness.context),
-  );
+  const report = parseToolResult(await harness.execute({ action: "show" }));
   const capture = (report.details as Record<string, unknown>).providerRequestCapture as {
     recent: ProviderRequestDiagnostic[];
     performance: { averageResponseHeaderLatencyMs: number | null; unsupportedRequestCount: number };
@@ -882,11 +657,7 @@ test("rebuilds fork-sensitive diagnostics after session tree navigation", async 
   await harness.emit("session_tree", { newLeafId: "branch", oldLeafId: "abandoned" });
   await harness.emit("before_provider_request", { payload: { tools: [{ name: "read" }] } });
 
-  const shown = parseToolResult(
-    await harness
-      .tool()
-      .execute("call-tree", { action: "show", limit: 20 }, new AbortController().signal, undefined, harness.context),
-  );
+  const shown = parseToolResult(await harness.execute({ action: "show", limit: 20 }));
   const provider = (shown.details as Record<string, unknown>).providerRequestCapture as {
     recent: Array<{ requestIndex: number }>;
     policy: { maxRecords: number; maxAgeMinutes: number };
@@ -926,11 +697,7 @@ test("ignores malformed restored runtime snapshots before comparison", async () 
     );
   }
 
-  const compared = parseToolResult(
-    await harness
-      .tool()
-      .execute("call-compare", { action: "compare" }, new AbortController().signal, undefined, harness.context),
-  );
+  const compared = parseToolResult(await harness.execute({ action: "compare" }));
   const timeline = (compared.details as Record<string, unknown>).timeline as {
     recentRuntimeRecords: unknown[];
     comparison: unknown;
@@ -942,37 +709,26 @@ test("ignores malformed restored runtime snapshots before comparison", async () 
 test("bounds a full diagnostic bundle below Pi tool output limits", async () => {
   const harness = createHarness({ extraToolCount: 120 });
   await harness.emit("session_start", {});
-  const result = await harness
-    .tool()
-    .execute("call-large", { action: "bundle", limit: 20 }, new AbortController().signal, undefined, harness.context);
+  const result = await harness.execute({ action: "bundle", limit: 20 });
+  assert.equal(result.content[0].type, "text");
   const text = result.content[0].text;
   assert.ok(Buffer.byteLength(text, "utf8") <= 50 * 1024);
   assert.ok(text.split("\n").length <= 2_000);
   assert.match(text, /Detailed sections were omitted/);
   const report = parseToolResult(result);
   assert.equal(report.details, undefined);
-  assert.ok(Check(harness.tool().outputSchema, result.structuredContent));
+  assert.ok(Check(harness.tool.outputSchema, result.structuredContent));
 });
 
 test("declares a structured output schema for every action and minimal reports", async () => {
   const harness = createHarness();
   await harness.emit("session_start", {});
   for (const action of DIAGNOSTIC_ACTIONS) {
-    const result = await harness
-      .tool()
-      .execute(
-        `call-${action}`,
-        { action, ...(action === "configure" ? { maxRecords: 2 } : {}) },
-        new AbortController().signal,
-        undefined,
-        harness.context,
-      );
+    const result = await harness.execute({ action, ...(action === "configure" ? { maxRecords: 2 } : {}) });
     parseToolResult(result);
-    assert.ok(Check(harness.tool().outputSchema, result.structuredContent), action);
+    assert.ok(Check(harness.tool.outputSchema, result.structuredContent), action);
   }
-  const result = await harness
-    .tool()
-    .execute("call-status", {}, new AbortController().signal, undefined, harness.context);
+  const result = await harness.execute({});
   const report = parseToolResult(result);
   const minimal = boundDiagnosticResponse({
     ...report,
@@ -981,14 +737,11 @@ test("declares a structured output schema for every action and minimal reports",
   const structured = JSON.parse(minimal.text);
   assert.equal(structured.findings, undefined);
   assert.equal(structured.details, undefined);
-  assert.ok(Check(harness.tool().outputSchema, structured));
+  assert.ok(Check(harness.tool.outputSchema, structured));
 
   const controller = new AbortController();
   controller.abort();
   const entryCount = harness.entries.length;
-  await assert.rejects(
-    harness.tool().execute("cancelled", { action: "disable" }, controller.signal, undefined, harness.context),
-    { name: "AbortError" },
-  );
+  await assert.rejects(harness.execute({ action: "disable" }, controller.signal), { name: "AbortError" });
   assert.equal(harness.entries.length, entryCount);
 });

@@ -7,7 +7,7 @@ import { replaceControlCharacters, stripTerminalSequences } from "@earendil-work
 import type { Command } from "./index.js";
 import type { Reply } from "./output.js";
 
-const root = fileURLToPath(new URL("../../../", import.meta.url));
+const root = fileURLToPath(new URL("../../../../", import.meta.url));
 
 export function launch(extensions: string[]) {
   if (process.platform !== "linux") throw new Error("pi_debug requires Linux and bubblewrap (bwrap).");
