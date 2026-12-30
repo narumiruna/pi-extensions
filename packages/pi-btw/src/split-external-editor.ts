@@ -5,7 +5,10 @@ const editorAction = new AsyncLocalStorage<symbol>();
 
 // Pi's Main editor returns void. It stops its TUI synchronously, then calls
 // start() and requestRender(true) in finally, even if the editor failed.
-async function dispatchEditor(parent: TUI, dispatch: () => void): Promise<void> {
+async function dispatchEditor(reference: TUI, dispatch: () => void): Promise<void> {
+  // Pi's reference wraps every method read. Install and undo the overrides
+  // on the renderer itself so method identity and descriptors are stable.
+  const parent = reference.valueOf() as TUI;
   const action = Symbol();
   const current = () => editorAction.getStore() === action;
   const { promise, resolve } = Promise.withResolvers<void>();
