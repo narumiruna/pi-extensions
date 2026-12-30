@@ -131,7 +131,7 @@ export const SUPPORTED_ADAPTERS: readonly UsageProviderAdapter[] = [
     semantics: { kind: "consumer-subscription", label: "Claude extra-usage spending limit" },
     invalidateCacheOnFailure: true,
     async query(auth, signal, timeoutMs, guard) {
-      if (!guard) throw new Error("Claude extra usage requires request-boundary revalidation.");
+      if (!guard) throw new Error("Claude usage requires request-boundary revalidation.");
       const startedAt = Date.now();
       await guard();
       signal.throwIfAborted();
@@ -139,13 +139,13 @@ export const SUPPORTED_ADAPTERS: readonly UsageProviderAdapter[] = [
         ANTHROPIC_USAGE_URL,
         auth,
         signal,
-        remainingTimeout(timeoutMs, startedAt, "fetching Claude extra usage"),
-        "Claude extra-usage endpoint",
+        remainingTimeout(timeoutMs, startedAt, "fetching Claude usage"),
+        "Claude usage endpoint",
         { redirect: "error" },
       );
       await guard();
       signal.throwIfAborted();
-      return normalizeAnthropicUsagePayload(payload as AnthropicUsagePayload, Date.now());
+      return normalizeAnthropicUsagePayload(payload as AnthropicUsagePayload, Date.now(), auth.claudeUsage);
     },
   },
   {

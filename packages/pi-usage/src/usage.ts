@@ -33,6 +33,7 @@ import {
 } from "./query.js";
 import { createUsageSettingsRuntime, type UsageSettingsRuntime } from "./settings.js";
 import type {
+  ClaudeUsageSelection,
   PiModel,
   ProviderUsageState,
   ResolvedUsageAuth,
@@ -94,7 +95,12 @@ type QueryOutcome = {
   aliasObservation?: { registrationIsCurrent: () => boolean; identity: ProviderIdentity | undefined };
   authState?: "unavailable" | "unsupported" | "failed";
   rememberedTargetId?: string;
-  usagePolicy?: { providerId: "openai" | "anthropic"; generation: number; enabled: boolean };
+  usagePolicy?: {
+    providerId: "openai" | "anthropic";
+    generation: number;
+    enabled: boolean;
+    claudeUsage?: ClaudeUsageSelection;
+  };
 };
 
 function changedAccountOutcome(outcome: QueryOutcome): QueryOutcome {
@@ -157,16 +163,20 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
   const usagePolicy = (providerId: string): QueryOutcome["usagePolicy"] => {
     if (providerId !== "openai" && providerId !== "anthropic") return undefined;
     const settings = settingsRuntime.get().settings;
-    return {
-      providerId,
-      generation: usageGenerations[providerId],
-      enabled: providerId === "openai" ? settings.openaiUseCodexUsage : settings.anthropicExtraUsage,
-    };
+    const generation = usageGenerations[providerId];
+    if (providerId === "openai") return { providerId, generation, enabled: settings.openaiUseCodexUsage };
+    const claudeUsage = { planLimits: settings.claudePlanLimits, extraUsage: settings.anthropicExtraUsage };
+    return { providerId, generation, enabled: claudeUsage.planLimits || claudeUsage.extraUsage, claudeUsage };
   };
   const usagePolicyIsCurrent = (policy: QueryOutcome["usagePolicy"]) => {
     if (!policy) return true;
     const current = usagePolicy(policy.providerId);
-    return policy.generation === current?.generation && policy.enabled === current.enabled;
+    return (
+      policy.generation === current?.generation &&
+      policy.enabled === current.enabled &&
+      policy.claudeUsage?.planLimits === current.claudeUsage?.planLimits &&
+      policy.claudeUsage?.extraUsage === current.claudeUsage?.extraUsage
+    );
   };
   const resolveUsageAuth: typeof resolveRuntimeUsageAuth = async (
     ctx,
@@ -208,6 +218,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         ...(policy || options?.checkCurrent ? { checkCurrent } : {}),
       });
       if (policy || options?.checkCurrent) checkCurrent();
+      if (auth && policy?.claudeUsage) auth.claudeUsage = policy.claudeUsage;
       return auth;
     } catch (error) {
       if (policy || options?.checkCurrent) checkCurrent();
@@ -346,16 +357,18 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       return;
     }
     const settings = settingsRuntime.get().settings;
-    const showCodexResetCountdown =
-      outcome.state.report.providerId === "openai-codex" && settings.codexStatusResetCountdown;
+    const reportProviderId = outcome.state.report.providerId;
+    const showResetCountdown =
+      (reportProviderId === "openai-codex" && settings.codexStatusResetCountdown) ||
+      (reportProviderId === "anthropic" && settings.claudeStatusResetCountdown);
     const isCompanionReport = outcome.state.report.source === "openai-chatgpt-companion";
     const now = Date.now();
     const status = formatUsageStatuslineWithCountdown(
       outcome.state.report,
       model.provider === outcome.state.providerId ? model : { ...model, provider: outcome.state.providerId },
       now,
-      showCodexResetCountdown,
-      settings.codexStatusPercentage,
+      showResetCountdown,
+      reportProviderId === "anthropic" ? settings.claudeStatusPercentage : settings.codexStatusPercentage,
       settings.statuslineDisplay,
       (prefix) => fastRuntime.decorateStatus(model, prefix),
     );
@@ -372,7 +385,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       sessionActive &&
       ((expiryDelay !== undefined && expiryDelay < CACHE_TTL_MS) ||
         status.hasCountdown ||
-        ((showCodexResetCountdown || isCompanionReport) &&
+        ((showResetCountdown || isCompanionReport) &&
           outcome.state.report.buckets.some(
             (bucket) =>
               (!isCompanionReport || bucket.groupId === "chatgpt-plan") &&
@@ -526,7 +539,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
           displayState,
           status: "unsupported",
           message:
-            "Claude extra usage is off. Enable Claude extra usage in /usage Settings to use the experimental endpoint. Manage usage: https://claude.ai/settings/usage",
+            "Claude plan limits and extra usage are off. Enable either one in /usage Settings to use the experimental endpoint. Manage usage: https://claude.ai/settings/usage",
         },
       };
     }
@@ -1069,10 +1082,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       clearStatus(ctx);
       return;
     }
-    if (
-      adapter.publishesStatusline === false ||
-      (adapter.id === "anthropic" && !settingsRuntime.get().settings.anthropicExtraUsage)
-    ) {
+    if (adapter.publishesStatusline === false || (adapter.id === "anthropic" && !usagePolicy(adapter.id)?.enabled)) {
       if (adapter.id === "anthropic") invalidateProviderState(model.provider);
       clearStatus(ctx);
       return;
@@ -1780,7 +1790,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
               controller.signal,
               () => statusGeneration === menuGeneration && !controller.signal.aborted,
               (id, uiClosed) => {
-                if (id === "openaiUseCodexUsage" || id === "anthropicExtraUsage") {
+                if (id === "openaiUseCodexUsage" || id === "anthropicExtraUsage" || id === "claudePlanLimits") {
                   if (menuSessionGeneration !== sessionGeneration) return;
                   const providerId = id === "openaiUseCodexUsage" ? "openai" : "anthropic";
                   usageGenerations[providerId] += 1;
@@ -1806,7 +1816,10 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
                   return;
                 }
                 if (
-                  (id === "codexStatusResetCountdown" || id === "codexStatusPercentage") &&
+                  (id === "codexStatusResetCountdown" ||
+                    id === "codexStatusPercentage" ||
+                    id === "claudeStatusResetCountdown" ||
+                    id === "claudeStatusPercentage") &&
                   stableCurrent &&
                   stableCurrent.outcome.state.providerId !== "antigravity" &&
                   statusGeneration === menuGeneration &&

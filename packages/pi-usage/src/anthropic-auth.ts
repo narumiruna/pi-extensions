@@ -6,9 +6,7 @@ export class UnsupportedAnthropicUsageAuthError extends Error {
   override readonly name = "UnsupportedAnthropicUsageAuthError";
 
   constructor() {
-    super(
-      "Claude extra usage requires matching /login anthropic OAuth; Anthropic API-key usage reporting is not supported.",
-    );
+    super("Claude usage requires matching /login anthropic OAuth; Anthropic API-key usage reporting is not supported.");
   }
 }
 
@@ -24,7 +22,7 @@ export function resolveAnthropicUsageAuth(
     if (colon < 0) continue;
     const name = line.slice(0, colon).trim().toLowerCase();
     if (name === "authorization" || name === "x-api-key" || name === "host") {
-      throw new Error("Claude extra usage does not support authentication or Host overrides in SDK custom headers.");
+      throw new Error("Claude usage does not support authentication or Host overrides in SDK custom headers.");
     }
   }
   const access = auth.apiKey;
