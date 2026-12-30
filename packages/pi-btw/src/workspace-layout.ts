@@ -11,7 +11,6 @@ import {
   truncateToWidth,
   visibleWidth,
 } from "@earendil-works/pi-tui";
-import { createPasteGuard } from "@narumitw/pi-tui-kit/input-guard";
 import type { BtwShortcuts } from "./keybindings.js";
 import { BtwPasteGuard } from "./paste-guard.js";
 import {
@@ -35,7 +34,7 @@ export interface BtwFullscreenLayoutComponent extends Component {
 
 export class BtwMainThreadInput implements Component, Focusable {
   private target: Component | undefined;
-  private readonly classifyInput = createPasteGuard();
+  private readonly pasteGuard = new BtwPasteGuard();
   private pasteFragment = "";
   private _focused = false;
   private disposed = false;
@@ -59,7 +58,6 @@ export class BtwMainThreadInput implements Component, Focusable {
   }
 
   targets(component: Component): boolean {
-    // A mouse selection can replace Pi's focused component between keystrokes.
     this.refreshTarget();
     return this.target === component;
   }
@@ -75,19 +73,16 @@ export class BtwMainThreadInput implements Component, Focusable {
   handleInput(chunk: string): void {
     if (this.disposed) return;
     this.refreshTarget();
-    // Pi can deliver a standalone legacy Alt+[ as a paste-marker prefix.
-    // Only a confirmed paste can hold back an otherwise valid shortcut.
-    const pasted = this.classifyInput(chunk) === "paste";
+    const pasted = this.pasteGuard.classify(chunk) === "paste";
     const data = this.pasteFragment + chunk;
     this.pasteFragment = "";
     if (this.target && this.externalEditor?.matches(data)) {
       if (pasted) {
-        // Pi checks app shortcuts before processing paste. Join a key-shaped
-        // fragment to the next paste chunk so it cannot trigger an action.
         this.pasteFragment = data;
         return;
       }
       if (isKeyRelease(data)) return;
+      this.pasteGuard.clearPrefix();
       const target = this.target;
       this.externalEditor.open(() => {
         this.refreshTarget();
@@ -149,7 +144,7 @@ export interface BtwSplitPaneOptions {
 }
 
 export class BtwSplitPane implements BtwFullscreenLayoutComponent {
-  private readonly pasteGuard = new BtwPasteGuard();
+  readonly pasteGuard = new BtwPasteGuard();
   private readonly mainPane: MainThreadPane;
   private readonly layoutRoot: HStack;
   private readonly viewportRouter: PaneViewportRouter;

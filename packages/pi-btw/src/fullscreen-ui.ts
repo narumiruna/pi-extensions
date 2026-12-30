@@ -166,6 +166,8 @@ class BtwFullscreenHost<T> implements Component {
   private removeMainThreadUpdateListener: (() => void) | undefined;
   private mainThreadRefreshTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly mainThreadInput: BtwMainThreadInput;
+  private readonly exitPasteGuard = new BtwPasteGuard();
+  private panePasteGuard?: BtwPasteGuard;
   private readonly lifetimeController = new AbortController();
   private readonly pendingSidePaneWrites = new Set<Promise<void>>();
   private sidePaneRatio: number | undefined;
@@ -269,16 +271,14 @@ class BtwFullscreenHost<T> implements Component {
         }
         previousWarnings = warnings;
       };
-      const pasteGuard = new BtwPasteGuard();
       const addHardCancelListener =
         this.fullscreen.addInputListenerBeforeAll?.bind(this.fullscreen) ??
         this.fullscreen.addInputListenerBeforeViewport?.bind(this.fullscreen) ??
         this.fullscreen.addInputListener.bind(this.fullscreen);
       this.removeHardCancelListener = addHardCancelListener((data) => {
-        // The same stdin read can dispatch more keys before the native drain starts.
         if (this.editorReturn) return { consume: true };
         reportWarnings();
-        if (pasteGuard.consume(data) || !shortcuts.matches(data, "exit")) return undefined;
+        if (this.exitPasteGuard.consume(data) || !shortcuts.matches(data, "exit")) return undefined;
         this.disposed = true;
         this.lifetimeController.abort();
         try {
@@ -352,6 +352,9 @@ class BtwFullscreenHost<T> implements Component {
   private openExternalEditor(dispatch: () => void): void {
     const child = this.fullscreen;
     if (!child || this.editorReturn || this.parentRestorePromise) return;
+    this.exitPasteGuard.clearPrefix();
+    child.copyPasteGuard?.clearPrefix();
+    this.panePasteGuard?.clearPrefix();
     const live = () => !this.disposed && !this.parentRestorePromise && this.options.canRestoreParent?.() !== false;
     this.editorReturn = editSplitPrompt(this.parent, child, live, () => {
       if (child.terminal.columns >= MIN_BTW_SPLIT_COLUMNS && !child.hasFocusedOverlay?.()) dispatch();
@@ -367,7 +370,6 @@ class BtwFullscreenHost<T> implements Component {
 
   private queueParentRestore(): void {
     if (this.parentRestorePromise) return;
-    // Retire the UI immediately, but never let Kit reclaim the terminal from a running editor.
     const restore = () => this.handoff.restore();
     const restoration = (this.editorReturn ? this.editorReturn.then(restore) : restore()).catch((error: unknown) => {
       this.cleanupErrors.push(error);
@@ -500,7 +502,6 @@ class BtwFullscreenHost<T> implements Component {
         }
       };
       const unmount = () => {
-        // Main belongs to the workspace, not to the side view being replaced.
         const keepMain = splitPane && this.mainThreadInput.focused && !this.disposed;
         const cleanupErrors: unknown[] = [];
         const removeFocusListener = removePaneFocusListener;
@@ -515,7 +516,10 @@ class BtwFullscreenHost<T> implements Component {
         } catch (error) {
           cleanupErrors.push(error);
         }
-        if (splitPane) fullscreen.mainThreadInput = undefined;
+        if (splitPane) {
+          fullscreen.mainThreadInput = undefined;
+          this.panePasteGuard = undefined;
+        }
         splitPane = undefined;
         try {
           if (overlay) overlay.hide();
@@ -663,6 +667,7 @@ class BtwFullscreenHost<T> implements Component {
                 const consumed = splitPane?.handleTerminalInput(data);
                 return consumed ? { consume: true } : undefined;
               });
+              this.panePasteGuard = splitPane.pasteGuard;
               fullscreen.mainThreadInput = this.mainThreadInput;
               fullscreen.setLayoutRoot(splitPane.getFullscreenLayout());
             } else if (isFullscreenLayoutComponent(component)) {

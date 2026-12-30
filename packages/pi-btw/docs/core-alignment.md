@@ -16,7 +16,11 @@ Pi's official [TUI guidance](https://github.com/earendil-works/pi/blob/main/pack
 
 ### External editor in a split
 
-With Main focused, BTW forwards Pi's configured `app.editor.external` key after the input callback and native drain finish. Pi still selects the editor, expands the draft, launches the process, and applies its result. A click still places the native caret but leaves the split's Main input adapter in charge of keyboard input. The drain disables Kitty keyboard mode, so BTW restores the original key decoder state only for the synchronous dispatch, not while the editor runs. A confirmed paste cannot launch the editor. A standalone prefix such as legacy Alt+[ can still match the shortcut. BTW discards trailing input from the same terminal read as the shortcut. This prevents keys intended for the external editor from submitting the Main draft before the editor opens.
+With Main focused, BTW forwards Pi's configured `app.editor.external` key after the input callback and native drain finish. Pi still selects the editor, expands the draft, launches the process, and applies its result. A click still places the native caret but leaves the split's Main input adapter in charge of keyboard input, even if the shortcut arrives in the same read. BTW discards trailing input from that read so it cannot submit the draft before the editor opens.
+
+Pi checks shortcuts before it handles pasted text. During a confirmed paste, BTW joins a shortcut-shaped fragment to the next chunk so it cannot launch the editor. A standalone prefix such as legacy Alt+[ can still match the shortcut. When Main accepts it, the editor, exit, pane switch, and manual copy handlers discard the unfinished marker. Typing `200~` after the editor returns is then ordinary text.
+
+The drain disables Kitty keyboard mode. Pi decodes the key again, so BTW restores the original decoder state only for the synchronous dispatch. Otherwise a Kitty Shift+Enter binding can become an Alt+Enter submission.
 
 Pi 1.12.0 stops the parent TUI synchronously and restarts it in an asynchronous `finally` block. The action exposes no completion promise. Pi's TUI reference wraps each method read in a new function. BTW calls `valueOf()` on that reference to install and remove temporary stop and start handlers on the same renderer. BTW suppresses the action's forced redraw only for fullscreen Pi, which would otherwise discard the borrowed viewport. Regular Pi must invalidate its cached rows before it resumes.
 

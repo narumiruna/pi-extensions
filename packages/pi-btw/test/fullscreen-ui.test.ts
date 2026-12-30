@@ -681,7 +681,7 @@ function editorMethods(renderer: TUI) {
   ]);
 }
 
-async function editorSplit(layout: "left-pane" | "right-pane", fullscreenParent: boolean) {
+async function editorSplit(layout: "left-pane" | "right-pane", fullscreenParent: boolean, copyOnSelect = true) {
   const { createInteractiveTuiReference } = await import(
     new URL("./modes/interactive/tui-renderer.js", import.meta.resolve("@earendil-works/pi-coding-agent")).href
   );
@@ -730,7 +730,13 @@ async function editorSplit(layout: "left-pane" | "right-pane", fullscreenParent:
       await show(side);
       if (replacement) await show(replacement);
     },
-    { layout, keybindings: { switchPane: "f6" }, canRestoreParent: () => live, onSplitReady: ready.resolve },
+    {
+      layout,
+      copyOnSelect,
+      keybindings: { switchPane: "f6" },
+      canRestoreParent: () => live,
+      onSplitReady: ready.resolve,
+    },
   );
   await Promise.race([ready.promise, running]);
   terminal.send("side draft");
@@ -976,6 +982,35 @@ test("external editor distinguishes legacy Alt+[ from bracketed paste", async ()
     terminal.send("ENTINEL");
     terminal.send("\r");
     assert.deepEqual(h.sent, ["SENTINEL"]);
+  } finally {
+    await h.cleanup();
+    setKittyProtocolActive(previous);
+  }
+});
+
+test("literal 200~ after legacy Alt+[ leaves editor and workspace shortcuts active", async () => {
+  const previous = isKittyProtocolActive();
+  const h = await editorSplit("right-pane", true, false);
+  const { terminal } = h;
+  try {
+    setKittyProtocolActive(false);
+    h.keys.setUserBindings({ "app.editor.external": "alt+[" });
+    for (const draft of ["", "200~"]) {
+      terminal.send("\x1b[");
+      await flushAsyncWork();
+      assert.equal(h.edits.at(-1), draft);
+      await h.exit();
+      for (const key of "200~") terminal.send(key);
+    }
+    assert.deepEqual(h.edits, ["", "200~"]);
+    assert.equal(h.mainInput.text, "200~200~");
+    const copy = inputForCopyBinding(h.keys);
+    terminal.send(copy);
+    assert.ok(!h.mainInput.inputs.includes(copy));
+    terminal.send(SWITCH);
+    assert.equal(h.side.focused, true);
+    terminal.send("\x03");
+    await assert.rejects(h.running, /disposed/);
   } finally {
     await h.cleanup();
     setKittyProtocolActive(previous);

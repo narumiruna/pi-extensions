@@ -20,6 +20,7 @@ import type { BtwMainThreadInput } from "./workspace-layout.js";
 
 export type BtwFullscreenTui = TUI & {
   mainThreadInput?: BtwMainThreadInput;
+  copyPasteGuard?: BtwPasteGuard;
   flash?: (message: string, durationMs?: number) => void;
   setLayoutRoot(component: Component | undefined): void;
   hasFocusedOverlay?(): boolean;
@@ -50,11 +51,10 @@ function dispatchBtwInput(listeners: BtwInputListeners, data: string): TuiInputL
 
 class BtwTuiAltScreen extends TuiAltScreen {
   mainThreadInput?: BtwMainThreadInput;
+  copyPasteGuard?: BtwPasteGuard;
   private terminalActive = false;
 
   protected override resolveMouseFocusTarget(component: Component): Component {
-    // Pi positions the caret on release. A shortcut can follow in the same
-    // read, before the queued pane focus change reaches the Main adapter.
     const target = super.resolveMouseFocusTarget(component);
     return this.mainThreadInput?.targets(target) ? this.mainThreadInput : target;
   }
@@ -292,6 +292,7 @@ export function createBtwFullscreenTui(
   });
   if (!copyOnSelect) {
     const pasteGuard = new BtwPasteGuard();
+    fullscreen.copyPasteGuard = pasteGuard;
     fullscreen.addInputListenerBeforeViewport((data) => {
       if (
         pasteGuard.consume(data) ||
