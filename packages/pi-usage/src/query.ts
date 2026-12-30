@@ -843,7 +843,9 @@ export async function resolveUsageAuth(
     if (providerResult?.source !== "OAuth") {
       throw new Error("Google AI Ultra usage requires OAuth Bearer authentication.");
     }
-    const resolvedAuthorization = authorizationFrom(auth);
+    // A model-level Authorization override is for inference; usage only sends the OAuth token.
+    const oauth = providerResult.auth;
+    const resolvedAuthorization = authorizationFrom(oauth);
     const access = bearerToken(resolvedAuthorization);
     if (!access) throw new Error("Google AI Ultra usage requires OAuth Bearer authentication.");
     const authorization = `Bearer ${access}`;
@@ -854,8 +856,8 @@ export async function resolveUsageAuth(
       fingerprint: "",
       secrets: [
         access,
-        auth.apiKey,
-        headerValue(auth.headers, "Authorization"),
+        oauth.apiKey,
+        headerValue(oauth.headers, "Authorization"),
         resolvedAuthorization,
         authorization,
       ].filter((value): value is string => Boolean(value)),

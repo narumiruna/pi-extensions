@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   chmodSync,
@@ -166,6 +167,18 @@ test("disk cache store isolates multiple accounts, bounds entry count, and rejec
     } finally {
       rmSync(outsideDir, { recursive: true, force: true });
     }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test.skipIf(process.platform === "win32")("disk cache store does not block on FIFO salt or provider files", () => {
+  const dir = makeTempDir();
+  try {
+    execFileSync("mkfifo", ["-m", "600", join(dir, ".salt"), join(dir, "google-ai-ultra.json")]);
+    const store = createDiskUsageCacheStore({ dir });
+    assert.equal(store.salt(true), undefined);
+    assert.equal(store.get("google-ai-ultra", "acct"), undefined);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -586,6 +599,81 @@ test("usageExtension isolates persisted disk cache entries across OpenAI compani
     assert.equal(nativeOnly.statusText, "chatgpt usage: web only");
   } finally {
     fetchMock.mockRestore();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("usageExtension does not hydrate a Claude report persisted under different usage selections", async () => {
+  const startNow = Date.parse("2026-04-20T03:19:18Z");
+  vi.useFakeTimers();
+  vi.setSystemTime(startNow);
+  vi.stubEnv("ANTHROPIC_CUSTOM_HEADERS", "");
+  const root = makeTempDir("pi-usage-claude-cache-");
+  const settingsPath = join(root, "pi-usage.json");
+  const model = {
+    id: "claude-sonnet-4-6",
+    name: "Claude",
+    provider: "anthropic",
+    baseUrl: "https://api.anthropic.com",
+  };
+  const credential = {
+    type: "oauth",
+    access: "sk-ant-oat-synthetic-shared",
+    refresh: "synthetic-refresh",
+    expires: startNow + 3_600_000,
+  };
+  const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+    jsonResponse({
+      five_hour: { utilization: 15 },
+      extra_usage: { is_enabled: true, currency: "USD", decimal_places: 2, used_credits: 8000, monthly_limit: 10000 },
+    }),
+  );
+
+  const runSession = async (claudePlanLimits: boolean, anthropicExtraUsage: boolean) => {
+    writeFileSync(settingsPath, JSON.stringify({ claudePlanLimits, anthropicExtraUsage }), "utf8");
+    const settingsRuntime = createUsageSettingsRuntime(settingsPath);
+    await settingsRuntime.reload();
+    const mock = createMockPi();
+    usageExtension(mock.pi, {
+      cacheStore: createDiskUsageCacheStore({ dir: join(root, "cache") }),
+      settingsRuntime,
+      credentialReader: (id) => (id === "anthropic" ? credential : undefined),
+    });
+    const { ctx, statuses } = createMockContext({
+      mode: "rpc",
+      hasUI: true,
+      model,
+      modelRegistry: {
+        getAvailable: () => [model],
+        getAll: () => [model],
+        getProviderAuthStatus: () => ({ configured: true }),
+        getProviderAuth: async () => ({ source: "OAuth", auth: { apiKey: credential.access } }),
+        getApiKeyAndHeaders: async () => ({ ok: true, apiKey: credential.access }),
+      },
+    });
+    for (const handler of mock.events.get("session_start") ?? []) await handler({}, ctx);
+    await vi.waitFor(() => assert.match(statuses.get("usage") ?? "", /\d/u));
+    const status = statuses.get("usage") ?? "";
+    for (const handler of mock.events.get("session_shutdown") ?? []) await handler({}, ctx);
+    return status;
+  };
+
+  try {
+    assert.match(await runSession(false, true), /\$20\.00 left/u);
+    assert.equal(fetchMock.mock.calls.length, 1);
+
+    // Same credential, different selection: must not reuse the extra-usage-only report
+    assert.match(await runSession(true, false), /85%/u);
+    assert.equal(fetchMock.mock.calls.length, 2);
+    await runSession(true, true);
+    assert.equal(fetchMock.mock.calls.length, 3);
+
+    // Back to the first selection: its own entry is still reusable
+    assert.match(await runSession(false, true), /\$20\.00 left/u);
+    assert.equal(fetchMock.mock.calls.length, 3);
+  } finally {
+    fetchMock.mockRestore();
+    vi.unstubAllEnvs();
     rmSync(root, { recursive: true, force: true });
   }
 });

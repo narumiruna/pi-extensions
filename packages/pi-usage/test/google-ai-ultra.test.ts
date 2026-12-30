@@ -261,6 +261,26 @@ test("Google AI Ultra auth resolution accepts OAuth credentials and rejects non-
   await assert.rejects(() => resolveUsageAuth(missingProviderAuthContext.ctx, adapter), /OAuth Bearer authentication/u);
 });
 
+test("Google AI Ultra usage ignores model-level Authorization overrides and sends only the OAuth token", async () => {
+  const contextWith = (providerHeaders: Record<string, string>) =>
+    createMockContext({
+      model: GOOGLE_MODEL,
+      modelRegistry: {
+        getApiKeyAndHeaders: async () => ({ ok: true, headers: { Authorization: "Bearer model-override-token" } }),
+        getProviderAuth: async () => ({ auth: { headers: providerHeaders }, source: "OAuth" }),
+        getAvailable: () => [GOOGLE_MODEL],
+        getAll: () => [GOOGLE_MODEL],
+      },
+    }).ctx;
+
+  const resolved = await resolveUsageAuth(contextWith({ Authorization: "Bearer ya29.oauth-token" }), adapter);
+  assert.equal(resolved?.apiKey, "ya29.oauth-token");
+  assert.deepEqual(resolved?.headers, { Authorization: "Bearer ya29.oauth-token" });
+  assert.ok(resolved?.secrets.includes("Bearer model-override-token"));
+
+  await assert.rejects(() => resolveUsageAuth(contextWith({}), adapter), /OAuth Bearer authentication/u);
+});
+
 test("ordinary google provider models on generativelanguage.googleapis.com are not misclassified as google-ai-ultra", async () => {
   const plainGoogleModel = {
     id: "gemini-2.5-pro",

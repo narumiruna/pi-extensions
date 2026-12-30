@@ -144,6 +144,7 @@ function persistentCacheKey(
         authKey,
         target: adapter.targets ? (targetId ?? "none") : null,
         policy: policy ? `${policy.providerId}:${policy.enabled ? "1" : "0"}` : null,
+        claudeUsage: policy?.claudeUsage ?? null,
         openaiUseCodexUsage: auth.openaiUseCodexUsage === true,
         openaiClientId: auth.openaiClientId ?? null,
         companion: companionKey,

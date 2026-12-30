@@ -33,6 +33,8 @@ const HEX_SALT_RE = /^[0-9a-f]{64}$/iu;
 const SEMANTICS_KINDS = new Set<UsageSemanticsKind>(["consumer-subscription", "api-key", "project"]);
 const USAGE_UNITS = new Set<UsageUnit>(["percent", "usd", "currency", "count"]);
 const NOFOLLOW_FLAG = constants.O_NOFOLLOW ?? 0;
+// Opening a FIFO without a writer would otherwise block before the file-type check.
+const NONBLOCK_FLAG = constants.O_NONBLOCK ?? 0;
 
 export interface PersistedUsageCacheEntry {
   key: string;
@@ -308,7 +310,7 @@ function isWritableTargetFile(filePath: string): boolean {
 function readRegularFileText(filePath: string, maxBytes: number): string | undefined {
   let fd: number | undefined;
   try {
-    fd = openSync(filePath, constants.O_RDONLY | NOFOLLOW_FLAG);
+    fd = openSync(filePath, constants.O_RDONLY | NOFOLLOW_FLAG | NONBLOCK_FLAG);
     const stats = fstatSync(fd);
     if (!stats.isFile() || !isSafePosixOwnerAndMode(stats, true) || stats.size > maxBytes) return undefined;
     const buffer = Buffer.alloc(maxBytes + 1);
