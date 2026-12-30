@@ -14,6 +14,20 @@ The [retained shared matrix and verification record](https://github.com/narumiru
 
 Pi's official [TUI guidance](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/tui.md) advises against a second terminal renderer. BTW intentionally deviates: a second TUI instance exists, but only one renderer actively owns the shared terminal. Extracting the physical lifecycle into Kit does not make that deviation officially supported or remove private layout access from BTW.
 
+### External editor in a split
+
+With Main focused, BTW forwards Pi's configured `app.editor.external` key after the input callback and native drain finish. Pi still selects the editor, expands the draft, launches the process, and applies its result. A click still places the native caret but leaves the split's Main input adapter in charge of keyboard input, even if the shortcut arrives in the same read. BTW discards trailing input from that read so it cannot submit the draft before the editor opens.
+
+Pi checks shortcuts before it handles pasted text. During a confirmed paste, BTW joins a shortcut-shaped fragment to the next chunk so it cannot launch the editor. A standalone prefix such as legacy Alt+[ can still match the shortcut. When Main accepts it, the editor, exit, pane switch, and manual copy handlers discard the unfinished marker. Typing `200~` after the editor returns is then ordinary text.
+
+The drain disables Kitty keyboard mode. Pi decodes the key again, so BTW restores the original decoder state only for the synchronous dispatch. Otherwise a Kitty Shift+Enter binding can become an Alt+Enter submission.
+
+Pi 1.12.0 stops the parent TUI synchronously and restarts it in an asynchronous `finally` block. The action exposes no completion promise. Pi's TUI reference wraps each method read in a new function. BTW calls `valueOf()` on that reference to install and remove temporary stop and start handlers on the same renderer. BTW suppresses the action's forced redraw only for fullscreen Pi, which would otherwise discard the borrowed viewport. Regular Pi must invalidate its cached rows before it resumes.
+
+Node's `AsyncLocalStorage` distinguishes the action from unrelated calls. If Pi consumes the key without stopping, BTW removes the interception immediately. Otherwise it waits for the matching restart, then resumes the live split. Closing the workspace retires it immediately but defers Kit restoration until the editor returns. Quit does not restart either renderer.
+
+After building Kit and BTW, run `uv run python packages/pi-btw/test/fullscreen-handoff-smoke.py --external-editor` from the repository root. A local editor changes a draft in both pane placements and parent modes. The routes include a native editor click and an emulated Kitty Shift+Enter binding. The fixture checks a fresh split frame, the next typed character, one settled main submission, the preserved side draft, and restored parent input.
+
 ## Command and workspace lifetimes
 
 A split workspace releases Pi's command wait after its first non-overlay root mounts, receives focus, and requests rendering.
@@ -217,6 +231,7 @@ The missing contract is composition with the host workspace, not a replacement r
 | Private host `currentLayout.primaryScrollView` read | `fullscreen-ui.ts` uses the viewport from Pi's actual layout pass instead of guessing from component children. | A public active-viewport capability. |
 | Private workspace `currentLayout.primaryScrollView` write | `fullscreen-renderer.ts` points native viewport actions and search at the active pane. | An owned public viewport-selection operation. |
 | Runtime mutation of readonly `ScrollView.primary` | `workspace-layout.ts` temporarily selects pane ownership and restores the original values; incompatible property descriptors are rejected. | A public pane viewport router. |
+| Main editor stop and restart order | `split-external-editor.ts` keeps Pi's pending restart from taking input away from the split or invalidating its parent viewport. | A public editor handoff that can pause and resume the current terminal owner. |
 | Shared terminal and second `TuiAltScreen` | `fullscreen-ui.ts` transfers input and rendering ownership for the temporary workspace. | A public scoped mount/restore operation with equivalent cancellation and input-drain guarantees. |
 
 Split mounts reject missing or incompatible native parent layouts rather than attempting an unsafe partial composition.

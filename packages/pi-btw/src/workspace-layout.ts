@@ -34,6 +34,8 @@ export interface BtwFullscreenLayoutComponent extends Component {
 
 export class BtwMainThreadInput implements Component, Focusable {
   private target: Component | undefined;
+  private readonly pasteGuard = new BtwPasteGuard();
+  private pasteFragment = "";
   private _focused = false;
   private disposed = false;
 
@@ -41,6 +43,7 @@ export class BtwMainThreadInput implements Component, Focusable {
     initialTarget: Component | null,
     private readonly resolveTarget: () => Component | null,
     private readonly requestRender: () => void,
+    private readonly externalEditor?: { matches(data: string): boolean; open(dispatch: () => void): void },
   ) {
     this.target = hasInput(initialTarget) ? initialTarget : undefined;
   }
@@ -54,6 +57,11 @@ export class BtwMainThreadInput implements Component, Focusable {
     if (this.target && isFocusable(this.target)) this.target.focused = value;
   }
 
+  targets(component: Component): boolean {
+    this.refreshTarget();
+    return this.target === component;
+  }
+
   get wantsKeyRelease(): boolean {
     return this.target?.wantsKeyRelease ?? false;
   }
@@ -62,9 +70,30 @@ export class BtwMainThreadInput implements Component, Focusable {
     return [];
   }
 
-  handleInput(data: string): void {
+  handleInput(chunk: string): void {
     if (this.disposed) return;
     this.refreshTarget();
+    const pasted = this.pasteGuard.classify(chunk) === "paste";
+    const data = this.pasteFragment + chunk;
+    this.pasteFragment = "";
+    if (this.target && this.externalEditor?.matches(data)) {
+      if (pasted) {
+        this.pasteFragment = data;
+        return;
+      }
+      if (isKeyRelease(data)) return;
+      this.pasteGuard.clearPrefix();
+      const target = this.target;
+      this.externalEditor.open(() => {
+        this.refreshTarget();
+        if (this.focused && this.target === target) this.forward(data);
+      });
+      return;
+    }
+    this.forward(data);
+  }
+
+  private forward(data: string): void {
     this.target?.handleInput?.(data);
     this.refreshTarget();
     this.requestRender();
@@ -115,7 +144,7 @@ export interface BtwSplitPaneOptions {
 }
 
 export class BtwSplitPane implements BtwFullscreenLayoutComponent {
-  private readonly pasteGuard = new BtwPasteGuard();
+  readonly pasteGuard = new BtwPasteGuard();
   private readonly mainPane: MainThreadPane;
   private readonly layoutRoot: HStack;
   private readonly viewportRouter: PaneViewportRouter;
@@ -361,8 +390,7 @@ export class BtwSplitPane implements BtwFullscreenLayoutComponent {
   private queuePaneFocus(pane: BtwActivePane): void {
     const generation = ++this.focusGeneration;
     queueMicrotask(() => {
-      if (this.disposed || generation !== this.focusGeneration || this.options.hasFocusedOverlay()) return;
-      this.activatePane(this.terminalColumns() < MIN_BTW_SPLIT_COLUMNS ? "side" : pane);
+      if (generation === this.focusGeneration) this.activatePane(pane);
     });
   }
 
@@ -382,8 +410,9 @@ export class BtwSplitPane implements BtwFullscreenLayoutComponent {
     this.activatePane("side");
   }
 
-  private activatePane(pane: BtwActivePane): void {
-    if (this.disposed) return;
+  activatePane(requested: BtwActivePane): void {
+    if (this.disposed || this.options.hasFocusedOverlay()) return;
+    const pane = this.terminalColumns() < MIN_BTW_SPLIT_COLUMNS ? "side" : requested;
     this.activePane = pane;
     this.updateFocusLabel();
     this.viewportRouter.activate(pane);

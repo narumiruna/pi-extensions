@@ -23,8 +23,14 @@ import {
 import type { BtwMainThreadUpdateSubscription } from "./main-thread-updates.js";
 import { BtwPasteGuard } from "./paste-guard.js";
 import type { BtwSplitLayout } from "./settings.js";
+import { editSplitPrompt } from "./split-external-editor.js";
 import { sanitizeSingleLine } from "./text.js";
-import { type BtwFullscreenLayoutComponent, BtwMainThreadInput, BtwSplitPane } from "./workspace-layout.js";
+import {
+  type BtwFullscreenLayoutComponent,
+  BtwMainThreadInput,
+  BtwSplitPane,
+  MIN_BTW_SPLIT_COLUMNS,
+} from "./workspace-layout.js";
 
 type BtwCustomOptions = Parameters<ExtensionCommandContext["ui"]["custom"]>[1];
 type BtwCustomFactory<T> = (
@@ -155,10 +161,13 @@ class BtwFullscreenHost<T> implements Component {
   private disposed = false;
   private finished = false;
   private parentRestorePromise: Promise<void> | undefined;
+  private editorReturn: Promise<void> | undefined;
   private readonly cleanupErrors: unknown[] = [];
   private removeMainThreadUpdateListener: (() => void) | undefined;
   private mainThreadRefreshTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly mainThreadInput: BtwMainThreadInput;
+  private readonly exitPasteGuard = new BtwPasteGuard();
+  private panePasteGuard?: BtwPasteGuard;
   private readonly lifetimeController = new AbortController();
   private readonly pendingSidePaneWrites = new Set<Promise<void>>();
   private sidePaneRatio: number | undefined;
@@ -184,6 +193,10 @@ class BtwFullscreenHost<T> implements Component {
         return target === this ? initialMainInput : target;
       },
       () => this.fullscreen?.requestRender(),
+      {
+        matches: (data) => this.keybindings.matches(data, "app.editor.external"),
+        open: (dispatch) => this.openExternalEditor(dispatch),
+      },
     );
     this.handoff = createHandoff<BtwFullscreenTui>(parent, {
       isCurrent: () =>
@@ -258,14 +271,14 @@ class BtwFullscreenHost<T> implements Component {
         }
         previousWarnings = warnings;
       };
-      const pasteGuard = new BtwPasteGuard();
       const addHardCancelListener =
         this.fullscreen.addInputListenerBeforeAll?.bind(this.fullscreen) ??
         this.fullscreen.addInputListenerBeforeViewport?.bind(this.fullscreen) ??
         this.fullscreen.addInputListener.bind(this.fullscreen);
       this.removeHardCancelListener = addHardCancelListener((data) => {
+        if (this.editorReturn) return { consume: true };
         reportWarnings();
-        if (pasteGuard.consume(data) || !shortcuts.matches(data, "exit")) return undefined;
+        if (this.exitPasteGuard.consume(data) || !shortcuts.matches(data, "exit")) return undefined;
         this.disposed = true;
         this.lifetimeController.abort();
         try {
@@ -336,9 +349,29 @@ class BtwFullscreenHost<T> implements Component {
     if (signal.aborted) onAbort();
   }
 
+  private openExternalEditor(dispatch: () => void): void {
+    const child = this.fullscreen;
+    if (!child || this.editorReturn || this.parentRestorePromise) return;
+    this.exitPasteGuard.clearPrefix();
+    child.copyPasteGuard?.clearPrefix();
+    this.panePasteGuard?.clearPrefix();
+    const live = () => !this.disposed && !this.parentRestorePromise && this.options.canRestoreParent?.() !== false;
+    this.editorReturn = editSplitPrompt(this.parent, child, live, () => {
+      if (child.terminal.columns >= MIN_BTW_SPLIT_COLUMNS && !child.hasFocusedOverlay?.()) dispatch();
+    })
+      .catch((error: unknown) => {
+        this.cleanupErrors.push(error);
+        this.dispose();
+      })
+      .finally(() => {
+        this.editorReturn = undefined;
+      });
+  }
+
   private queueParentRestore(): void {
     if (this.parentRestorePromise) return;
-    const restoration = this.handoff.restore().catch((error: unknown) => {
+    const restore = () => this.handoff.restore();
+    const restoration = (this.editorReturn ? this.editorReturn.then(restore) : restore()).catch((error: unknown) => {
       this.cleanupErrors.push(error);
     });
     this.parentRestorePromise = Promise.resolve().then(async () => {
@@ -469,6 +502,7 @@ class BtwFullscreenHost<T> implements Component {
         }
       };
       const unmount = () => {
+        const keepMain = splitPane && this.mainThreadInput.focused && !this.disposed;
         const cleanupErrors: unknown[] = [];
         const removeFocusListener = removePaneFocusListener;
         removePaneFocusListener = undefined;
@@ -482,6 +516,10 @@ class BtwFullscreenHost<T> implements Component {
         } catch (error) {
           cleanupErrors.push(error);
         }
+        if (splitPane) {
+          fullscreen.mainThreadInput = undefined;
+          this.panePasteGuard = undefined;
+        }
         splitPane = undefined;
         try {
           if (overlay) overlay.hide();
@@ -492,7 +530,7 @@ class BtwFullscreenHost<T> implements Component {
         }
         if (overlay || mounted) {
           try {
-            fullscreen.setFocus(null);
+            if (!keepMain) fullscreen.setFocus(null);
             fullscreen.requestRender();
           } catch (error) {
             cleanupErrors.push(error);
@@ -629,6 +667,8 @@ class BtwFullscreenHost<T> implements Component {
                 const consumed = splitPane?.handleTerminalInput(data);
                 return consumed ? { consume: true } : undefined;
               });
+              this.panePasteGuard = splitPane.pasteGuard;
+              fullscreen.mainThreadInput = this.mainThreadInput;
               fullscreen.setLayoutRoot(splitPane.getFullscreenLayout());
             } else if (isFullscreenLayoutComponent(component)) {
               layoutMounted = true;
@@ -636,7 +676,8 @@ class BtwFullscreenHost<T> implements Component {
             } else {
               fullscreen.addChild(component);
             }
-            fullscreen.setFocus(component);
+            if (splitPane && this.mainThreadInput.focused) splitPane.activatePane("main");
+            else fullscreen.setFocus(component);
             fullscreen.requestRender();
             if (
               splitPane &&
