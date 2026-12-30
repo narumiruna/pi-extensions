@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { TUI } from "@earendil-works/pi-tui";
+import { isKittyProtocolActive, setKittyProtocolActive, type TUI } from "@earendil-works/pi-tui";
 
 const editorAction = new AsyncLocalStorage<symbol>();
 
@@ -50,13 +50,24 @@ export async function editSplitPrompt(
   live: () => boolean,
   dispatch: () => void,
 ): Promise<void> {
+  const kittyAtPress = isKittyProtocolActive();
   await Promise.resolve();
   if (!live()) return;
   await child.terminal.drainInput?.();
   if (!live()) return;
   // Draining disables keyboard protocols. Cycle the child even if dispatch is vetoed.
   child.stop({ preserveScreen: true });
-  await dispatchEditor(parent, dispatch);
+  await dispatchEditor(parent, () => {
+    // Pi decodes the raw key again. Without its original decoder mode a
+    // Kitty Shift+Enter alias can turn into an Alt+Enter submission.
+    const drained = isKittyProtocolActive();
+    try {
+      setKittyProtocolActive(kittyAtPress);
+      dispatch();
+    } finally {
+      setKittyProtocolActive(drained);
+    }
+  });
   if (!live()) return;
   child.start();
   child.requestRender(true);

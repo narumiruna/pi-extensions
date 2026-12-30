@@ -191,6 +191,8 @@ def smoke(mode, layout, extension, scenario="default", opening="direct"):
     work.mkdir()
     streaming = scenario == "opened-while-streaming"
     editing = scenario == "external-editor"
+    click_main = editing and mode == "fullscreen"
+    kitty_binding = editing and mode == "regular" and layout == "left-pane"
     floating = layout == "floating"
     mouse = floating and mode == "fullscreen"
     main = f"MAIN_PTY_ONLY_{work.name}" if scenario != "default" else None
@@ -220,7 +222,10 @@ fs.writeFileSync(file, "MAIN_EDITED");
         pi_settings["externalEditor"] = "node editor.cjs"
     (agent / "settings.json").write_text(json.dumps(pi_settings))
     # Use a documented non-default binding, independent of WSL/macOS defaults.
-    (agent / "keybindings.json").write_text(json.dumps({"tui.altScreen.search": "ctrl+f"}))
+    bindings = {"tui.altScreen.search": "ctrl+f"}
+    if kitty_binding:
+        bindings.update({"app.editor.external": "shift+enter", "tui.input.newLine": "ctrl+j"})
+    (agent / "keybindings.json").write_text(json.dumps(bindings))
     master, slave = pty.openpty()
     env = dict(os.environ, PI_CODING_AGENT_DIR=str(agent), TERM="xterm-256color", NO_COLOR="1")
     env.pop("PI_TUI_WRITE_LOG", None)
@@ -254,6 +259,10 @@ fs.writeFileSync(file, "MAIN_EDITED");
     def main_editor_row():
         screen = painted_rows()
         border = "─" * WIDTH
+        if click_main:
+            border = "─" * ((WIDTH - 1) // 2)
+            index = 0 if layout == "right-pane" else 2
+            screen = [line.partition("│")[index].rstrip() for line in screen]
         # The editor's top rule displays the working indicator during a main run.
         for row in range(HEIGHT - 2, 0, -1):
             top = screen[row - 1]
@@ -418,12 +427,23 @@ fs.writeFileSync(file, "MAIN_EDITED");
             if editing:
                 send(SIDE_DRAFT.encode())
                 until(lambda: split_draft(SIDE_DRAFT, side=True), "initial split BTW draft")
-                send(F6 + b"MAIN")
+                if click_main:
+                    # A release in a later dispatch lets the native click request focus again.
+                    x = 4 if layout == "right-pane" else WIDTH - 4
+                    event = f"\x1b[<0;{x};{main_editor_row()}".encode()
+                    send(event + b"M")
+                    until(lambda: "Main focus" in text(), "Main focus after mouse press")
+                    send(event + b"m")
+                else:
+                    send(F6)
+                if kitty_binding:
+                    send(b"\x1b[?7u\x1b[?1;2c")  # Kitty flags and device attributes replies.
+                send(b"MAIN")
                 until(lambda: split_draft("MAIN", side=False), "initial Main draft")
-                send(b"\x07")
+                send(b"\x1b\r" if kitty_binding else b"\x07")
                 until(lambda: starts() > open_starts and output.rfind(b"\x1b[2J") >= mark and
                       split_draft("MAIN_EDITED", side=False) and split_draft(SIDE_DRAFT, side=True) and
-                      any("btw-pty-row-099" in line for line in painted_rows()), "fresh split after Ctrl+G")
+                      any("btw-pty-row-099" in line for line in painted_rows()), "fresh split after external editor")
                 assert starts() == open_starts + 1, "Expected exactly one split restart"
                 open_starts = starts()
                 send(b"x")
@@ -516,6 +536,10 @@ fs.writeFileSync(file, "MAIN_EDITED");
             result["proofs"].extend(["main-focus", "main-provider-completion", "agent_settled-before-close"])
             if editing:
                 assert [item["text"] for item in final["inputs"]].count(main) == 1, final
+                if click_main:
+                    result["proofs"].append("native-main-editor-click")
+                if kitty_binding:
+                    result["proofs"].append("kitty-shift-enter")
                 result["proofs"].extend(["saved-external-edit", "fresh-split", "first-main-character",
                                          "single-main-submission", "retained-side-draft"])
             if streaming:
@@ -554,7 +578,7 @@ if __name__ == "__main__":
     parser.add_argument("--opened-while-streaming", action="store_true",
                         help="Also open each split during a gated main run, steer, settle, and submit again")
     parser.add_argument("--external-editor", action="store_true",
-                        help="Also edit the Main prompt with Ctrl+G and submit while BTW stays open")
+                        help="Also use the external editor in Main and submit while BTW stays open")
     parser.add_argument("--floating-switch", action="store_true",
                         help="Also switch floating focus, submit and steer Main, and retain the BTW draft")
     args = parser.parse_args()

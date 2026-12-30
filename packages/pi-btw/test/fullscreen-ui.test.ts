@@ -845,6 +845,60 @@ test("external editor honors the injected binding, paste, release, native veto, 
   }
 });
 
+test("external editor after a native Main click still returns to the split", async () => {
+  const h = await editorSplit("right-pane", true);
+  const { child, terminal } = h;
+  let clicked = false;
+  Object.assign(h.mainInput, {
+    handleMouse(event: { type: string }) {
+      if (event.type !== "click") return;
+      clicked = true;
+      return { handled: true, focus: true };
+    },
+  });
+  try {
+    terminal.send(SWITCH);
+    child.renderNow(true);
+    terminal.send("\x1b[<0;4;12M");
+    await flushAsyncWork();
+    terminal.send("\x1b[<0;4;12m");
+    assert.ok(clicked);
+    assert.equal(h.mainInput.focused, true);
+    terminal.send(EXTERNAL);
+    await flushAsyncWork();
+    await h.exit("edited");
+    terminal.send("!");
+    terminal.send("\r");
+    assert.deepEqual(h.sent, ["edited!"]);
+    terminal.send(SWITCH);
+    assert.equal(h.side.focused, true);
+  } finally {
+    await h.cleanup();
+  }
+});
+
+test.each(["\x1b\r", "\n"])("external editor preserves Kitty Shift+Enter %j across drain", async (key) => {
+  const previous = isKittyProtocolActive();
+  const h = await editorSplit("right-pane", false);
+  try {
+    h.keys.setUserBindings({ "app.editor.external": "shift+enter" });
+    setKittyProtocolActive(true);
+    h.terminal.drain = async () => setKittyProtocolActive(false);
+    h.terminal.send("draft");
+    h.terminal.send(key);
+    await flushAsyncWork();
+    assert.equal(isKittyProtocolActive(), false);
+    assert.deepEqual(h.edits, ["draft"]);
+    await h.exit();
+    assert.deepEqual(h.sent, []);
+    h.terminal.send("\r");
+    assert.deepEqual(h.sent, ["draft"]);
+  } finally {
+    await h.cleanup();
+    setKittyProtocolActive(previous);
+  }
+});
+
 test("external editor cancellation waits for a pending drain without launching", async () => {
   const h = await editorSplit("right-pane", false);
   try {

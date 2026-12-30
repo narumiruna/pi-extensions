@@ -57,6 +57,10 @@ export class BtwMainThreadInput implements Component, Focusable {
     if (this.target && isFocusable(this.target)) this.target.focused = value;
   }
 
+  targets(component: Component): boolean {
+    return this.target === component;
+  }
+
   get wantsKeyRelease(): boolean {
     return this.target?.wantsKeyRelease ?? false;
   }
