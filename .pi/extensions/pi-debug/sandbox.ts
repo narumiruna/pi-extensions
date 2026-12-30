@@ -5,14 +5,9 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { replaceControlCharacters, stripTerminalSequences } from "@earendil-works/pi-tui";
 import type { Command } from "./index.js";
+import type { Reply } from "./output.js";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
-
-export interface Reply {
-  text: string;
-  error?: boolean;
-  exited?: boolean;
-}
 
 export function launch(extensions: string[]) {
   if (process.platform !== "linux") throw new Error("pi_debug requires Linux and bubblewrap (bwrap).");
@@ -77,7 +72,7 @@ export function launch(extensions: string[]) {
         const [reply] = await next;
         return reply;
       } catch (error) {
-        if (child.exitCode === 0 && exited.signal.aborted) return { text: "Pi exited (0).", exited: true };
+        if (child.exitCode === 0 && exited.signal.aborted) return { kind: "exited" };
         throw signal.reason ?? error;
       }
     },
