@@ -11,6 +11,7 @@ import usageExtension, {
   SUPPORTED_ADAPTERS,
   type UsageProviderAdapter,
 } from "../src/index.js";
+import { resolveUsageAdapter } from "../src/query.js";
 
 const GOOGLE_MODEL = {
   id: "gemini-4-neon",
@@ -161,7 +162,7 @@ test("Google AI Ultra adapter queries the official generativelanguage quota endp
   }
 });
 
-test("Google AI Ultra auth resolution accepts OAuth credentials and rejects non-OAuth API keys", async () => {
+test("Google AI Ultra auth resolution accepts OAuth credentials and rejects non-OAuth credentials", async () => {
   const oauthContext = createMockContext({
     model: GOOGLE_MODEL,
     modelRegistry: {
@@ -175,6 +176,26 @@ test("Google AI Ultra auth resolution accepts OAuth credentials and rejects non-
   assert.ok(resolved);
   assert.equal(resolved.headers.Authorization, "Bearer ya29.oauth-access-token");
 
+  // Real Pi google-ai-ultra OAuth returns Authorization header without apiKey
+  const oauthHeaderContext = createMockContext({
+    model: GOOGLE_MODEL,
+    modelRegistry: {
+      getApiKeyAndHeaders: async () => ({
+        ok: true,
+        headers: { Authorization: "Bearer ya29.oauth-header-token" },
+      }),
+      getProviderAuth: async () => ({
+        auth: { headers: { Authorization: "Bearer ya29.oauth-header-token" } },
+        source: "OAuth",
+      }),
+      getAvailable: () => [GOOGLE_MODEL],
+      getAll: () => [GOOGLE_MODEL],
+    },
+  });
+  const resolvedHeader = await resolveUsageAuth(oauthHeaderContext.ctx, adapter);
+  assert.ok(resolvedHeader);
+  assert.equal(resolvedHeader.headers.Authorization, "Bearer ya29.oauth-header-token");
+
   const apiKeyContext = createMockContext({
     model: GOOGLE_MODEL,
     modelRegistry: {
@@ -185,6 +206,101 @@ test("Google AI Ultra auth resolution accepts OAuth credentials and rejects non-
     },
   });
   await assert.rejects(() => resolveUsageAuth(apiKeyContext.ctx, adapter), /OAuth Bearer authentication/u);
+
+  // Non-OAuth credentials must still fail closed even when a manual Authorization header is present
+  const nonOAuthBearerContext = createMockContext({
+    model: GOOGLE_MODEL,
+    modelRegistry: {
+      getApiKeyAndHeaders: async () => ({
+        ok: true,
+        apiKey: "AIzaSySyntheticPlainApiKey",
+        headers: { Authorization: "Bearer custom-non-oauth-token" },
+      }),
+      getProviderAuth: async () => ({
+        auth: {
+          apiKey: "AIzaSySyntheticPlainApiKey",
+          headers: { Authorization: "Bearer custom-non-oauth-token" },
+        },
+        source: "API key",
+      }),
+      getAvailable: () => [GOOGLE_MODEL],
+      getAll: () => [GOOGLE_MODEL],
+    },
+  });
+  await assert.rejects(() => resolveUsageAuth(nonOAuthBearerContext.ctx, adapter), /OAuth Bearer authentication/u);
+
+  // Missing providerResult source or missing providerResult also fails closed
+  const missingSourceContext = createMockContext({
+    model: GOOGLE_MODEL,
+    modelRegistry: {
+      getApiKeyAndHeaders: async () => ({
+        ok: true,
+        headers: { Authorization: "Bearer untrusted-header-token" },
+      }),
+      getProviderAuth: async () => ({
+        auth: { headers: { Authorization: "Bearer untrusted-header-token" } },
+      }),
+      getAvailable: () => [GOOGLE_MODEL],
+      getAll: () => [GOOGLE_MODEL],
+    },
+  });
+  await assert.rejects(() => resolveUsageAuth(missingSourceContext.ctx, adapter), /OAuth Bearer authentication/u);
+
+  const missingProviderAuthContext = createMockContext({
+    model: GOOGLE_MODEL,
+    modelRegistry: {
+      getApiKeyAndHeaders: async () => ({
+        ok: true,
+        headers: { Authorization: "Bearer untrusted-model-only-token" },
+      }),
+      getProviderAuth: async () => undefined,
+      getAvailable: () => [GOOGLE_MODEL],
+      getAll: () => [GOOGLE_MODEL],
+    },
+  });
+  await assert.rejects(() => resolveUsageAuth(missingProviderAuthContext.ctx, adapter), /OAuth Bearer authentication/u);
+});
+
+test("ordinary google provider models on generativelanguage.googleapis.com are not misclassified as google-ai-ultra", async () => {
+  const plainGoogleModel = {
+    id: "gemini-2.5-pro",
+    name: "Gemini 2.5 Pro",
+    provider: "google",
+    baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+  };
+  const fetchMock = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected network request"));
+  const mock = createMockPi();
+  usageExtension(mock.pi, { cacheStore: null });
+  const { ctx, statuses } = createMockContext({
+    mode: "rpc",
+    hasUI: true,
+    model: plainGoogleModel,
+    modelRegistry: {
+      getProvider: (id: string) =>
+        id === "google" ? { baseUrl: "https://generativelanguage.googleapis.com/v1beta" } : undefined,
+      getApiKeyAndHeaders: async () => ({ ok: true, apiKey: "AIzaSySyntheticPlainApiKey" }),
+      getProviderAuth: async () => ({ auth: { apiKey: "AIzaSySyntheticPlainApiKey" }, source: "API key" }),
+      getAvailable: () => [plainGoogleModel],
+      getAll: () => [plainGoogleModel],
+    },
+  });
+
+  try {
+    assert.equal(resolveUsageAdapter(ctx, "google"), undefined);
+    assert.equal(resolveUsageAdapter(ctx, "google-ai-ultra")?.id, "google-ai-ultra");
+
+    for (const handler of mock.events.get("session_start") ?? []) {
+      await handler({}, ctx);
+    }
+    assert.equal(statuses.get("usage"), undefined);
+    assert.equal(fetchMock.mock.calls.length, 0);
+
+    for (const handler of mock.events.get("session_shutdown") ?? []) {
+      await handler({}, ctx);
+    }
+  } finally {
+    fetchMock.mockRestore();
+  }
 });
 
 test("Google AI Ultra publishes statusline and /usage menu through the extension lifecycle", async () => {

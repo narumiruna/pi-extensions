@@ -1,7 +1,19 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import {
+  chmodSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { test, vi } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
 import usageExtension, {
@@ -10,6 +22,7 @@ import usageExtension, {
   type UsageReport,
   usageCacheDir,
 } from "../src/index.js";
+import { createUsageSettingsRuntime } from "../src/settings.js";
 
 const CACHE_TTL_MS = 5 * 60 * 1000;
 
@@ -135,25 +148,135 @@ test("disk cache store isolates multiple accounts, bounds entry count, and rejec
     );
     assert.equal(store.get("google-ai-ultra", "k2", now + 10), undefined);
 
-    // Symlinked cache file is never read or followed
-    const outsideTarget = join(makeTempDir("pi-usage-outside-"), "target.json");
+    // Symlinked cache file is never read, followed, or replaced on write
+    const outsideDir = makeTempDir("pi-usage-outside-");
+    const outsideTarget = join(outsideDir, "target.json");
+    const outsideContent = JSON.stringify({
+      version: USAGE_CACHE_VERSION,
+      providerId: "deepseek",
+      entries: [{ key: "k", createdAt: now, expiresAt: now + 60_000, report: sampleReport(50, now) }],
+    });
     try {
-      writeFileSync(
-        outsideTarget,
-        JSON.stringify({
-          version: USAGE_CACHE_VERSION,
-          providerId: "deepseek",
-          entries: [{ key: "k", createdAt: now, expiresAt: now + 60_000, report: sampleReport(50, now) }],
-        }),
-        "utf8",
-      );
+      writeFileSync(outsideTarget, outsideContent, { encoding: "utf8", mode: 0o600 });
       symlinkSync(outsideTarget, join(dir, "deepseek.json"));
       assert.equal(store.get("deepseek", "k", now + 10), undefined);
+      store.set("deepseek", { key: "k", createdAt: now, expiresAt: now + 60_000, report: sampleReport(10, now) }, now);
+      assert.equal(lstatSync(join(dir, "deepseek.json")).isSymbolicLink(), true);
+      assert.equal(readFileSync(outsideTarget, "utf8"), outsideContent);
     } finally {
-      rmSync(join(outsideTarget, ".."), { recursive: true, force: true });
+      rmSync(outsideDir, { recursive: true, force: true });
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("usageCacheDir honors PI_USAGE_CACHE_DIR, trims/resolves overrides, and respects explicit agentDir", () => {
+  const previous = process.env.PI_USAGE_CACHE_DIR;
+  try {
+    delete process.env.PI_USAGE_CACHE_DIR;
+    assert.equal(usageCacheDir("/custom/agent"), join("/custom/agent", "cache", "usage"));
+
+    process.env.PI_USAGE_CACHE_DIR = "  ./relative-usage-cache  ";
+    assert.equal(usageCacheDir(), resolve("./relative-usage-cache"));
+    assert.equal(usageCacheDir("/explicit/agent"), join("/explicit/agent", "cache", "usage"));
+
+    process.env.PI_USAGE_CACHE_DIR = "   ";
+    const agentDir = process.env.PI_CODING_AGENT_DIR;
+    assert.ok(agentDir);
+    assert.equal(usageCacheDir(), join(agentDir, "cache", "usage"));
+  } finally {
+    if (previous === undefined) delete process.env.PI_USAGE_CACHE_DIR;
+    else process.env.PI_USAGE_CACHE_DIR = previous;
+  }
+});
+
+test("disk cache store rejects symlinked ancestors, loose permissions, and separates hashed provider IDs", () => {
+  const base = makeTempDir();
+  const outside = makeTempDir("pi-usage-symlink-target-");
+  const now = 1_700_000_000_000;
+  try {
+    // Symlinked ancestor is rejected before creating nested subdirectories or reading
+    symlinkSync(outside, join(base, "cache-link"));
+    const linkedDir = join(base, "cache-link", "usage");
+    const linkedStore = createDiskUsageCacheStore({ dir: linkedDir });
+    assert.equal(linkedStore.salt(true), undefined);
+    linkedStore.set(
+      "google-ai-ultra",
+      { key: "acct", createdAt: now, expiresAt: now + 60_000, report: sampleReport(80, now) },
+      now,
+    );
+    assert.equal(linkedStore.get("google-ai-ultra", "acct", now + 10), undefined);
+    assert.deepEqual(readdirSync(outside), []);
+
+    // Even if the nested directory already exists behind a symlinked ancestor, fail closed
+    mkdirSync(join(outside, "usage"), { mode: 0o700 });
+    assert.equal(linkedStore.salt(true), undefined);
+    assert.deepEqual(readdirSync(join(outside, "usage")), []);
+
+    // Loose permissions on directory, salt file, or cache file fail closed on POSIX
+    if (process.platform !== "win32") {
+      const looseDir = join(base, "loose-dir");
+      mkdirSync(looseDir, { mode: 0o755 });
+      chmodSync(looseDir, 0o755);
+      const looseDirStore = createDiskUsageCacheStore({ dir: looseDir });
+      assert.equal(looseDirStore.salt(true), undefined);
+      looseDirStore.set(
+        "google-ai-ultra",
+        { key: "acct", createdAt: now, expiresAt: now + 60_000, report: sampleReport(70, now) },
+        now,
+      );
+      assert.deepEqual(readdirSync(looseDir), []);
+
+      const strictDir = join(base, "strict-dir");
+      const strictStore = createDiskUsageCacheStore({ dir: strictDir });
+      assert.ok(strictStore.salt(true));
+      strictStore.set(
+        "google-ai-ultra",
+        { key: "acct", createdAt: now, expiresAt: now + 60_000, report: sampleReport(75, now) },
+        now,
+      );
+      chmodSync(join(strictDir, ".salt"), 0o644);
+      assert.equal(strictStore.salt(false), undefined);
+      chmodSync(join(strictDir, ".salt"), 0o600);
+      assert.ok(strictStore.salt(false));
+
+      chmodSync(join(strictDir, "google-ai-ultra.json"), 0o644);
+      assert.equal(strictStore.get("google-ai-ultra", "acct", now + 10), undefined);
+    }
+
+    // Hashed provider ID cannot collide with a literal provider ID matching its SHA-256 hex digest
+    const collisionDir = join(base, "collision-dir");
+    const collisionStore = createDiskUsageCacheStore({ dir: collisionDir });
+    const dottedId = "custom.provider";
+    const digestId = createHash("sha256").update(dottedId).digest("hex");
+    collisionStore.set(
+      dottedId,
+      { key: "same-key", createdAt: now, expiresAt: now + 60_000, report: sampleReport(91, now) },
+      now,
+    );
+    collisionStore.set(
+      digestId,
+      { key: "same-key", createdAt: now, expiresAt: now + 60_000, report: sampleReport(42, now) },
+      now,
+    );
+    collisionStore.set(
+      "MyProvider",
+      { key: "same-key", createdAt: now, expiresAt: now + 60_000, report: sampleReport(63, now) },
+      now,
+    );
+    collisionStore.set(
+      "myprovider",
+      { key: "same-key", createdAt: now, expiresAt: now + 60_000, report: sampleReport(27, now) },
+      now,
+    );
+    assert.equal(collisionStore.get(dottedId, "same-key", now + 10)?.report.buckets[0]?.remaining, 91);
+    assert.equal(collisionStore.get(digestId, "same-key", now + 10)?.report.buckets[0]?.remaining, 42);
+    assert.equal(collisionStore.get("MyProvider", "same-key", now + 10)?.report.buckets[0]?.remaining, 63);
+    assert.equal(collisionStore.get("myprovider", "same-key", now + 10)?.report.buckets[0]?.remaining, 27);
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
   }
 });
 
@@ -312,5 +435,157 @@ test("usageExtension skips expired disk cache after TTL and refreshes cleanly on
     for (const handler of mock2.events.get("session_shutdown") ?? []) await handler({}, third.ctx);
   } finally {
     fetchMock.mockRestore();
+  }
+});
+
+test("usageExtension isolates persisted disk cache entries across OpenAI companion clientId and mode changes", async () => {
+  const startNow = Date.parse("2026-04-20T03:19:18Z");
+  vi.useFakeTimers();
+  vi.setSystemTime(startNow);
+  const root = makeTempDir("pi-usage-openai-cache-");
+  const cacheDir = join(root, "cache");
+  const settingsPath = join(root, "pi-usage.json");
+  const openaiModel = {
+    id: "gpt-6.1-sol",
+    name: "GPT",
+    provider: "openai",
+    baseUrl: "https://api.openai.com/v1",
+  };
+  const codexModel = {
+    ...openaiModel,
+    provider: "openai-codex",
+    baseUrl: "https://chatgpt.com/backend-api/codex",
+  };
+  const codexAccess = `e30.${Buffer.from(
+    JSON.stringify({ "https://api.openai.com/auth": { chatgpt_account_id: "acct-shared" } }),
+  ).toString("base64url")}.sig`;
+  const codexCred = {
+    type: "oauth",
+    access: codexAccess,
+    refresh: "codex-refresh",
+    accountId: "acct-shared",
+    expires: startNow + 3_600_000,
+  };
+  const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = String(input);
+    if (url === "https://chatgpt.com/backend-api/wham/usage") {
+      return jsonResponse({
+        rate_limit: {
+          primary_window: {
+            used_percent: 20,
+            limit_window_seconds: 18_000,
+            reset_at: Math.floor((startNow + 3_600_000) / 1_000),
+          },
+        },
+      });
+    }
+    if (url === "https://chatgpt.com/backend-api/wham/usage/chatpass/apps") {
+      return jsonResponse({
+        items: [
+          {
+            id: "oaiapp_alpha",
+            allowed_usage_percent: 85,
+            windows: [
+              {
+                used_percent: 15,
+                limit_window_seconds: 604_800,
+                reset_at: Math.floor((startNow + 86_400_000) / 1_000),
+              },
+            ],
+          },
+          {
+            id: "oaiapp_beta",
+            allowed_usage_percent: 35,
+            windows: [
+              {
+                used_percent: 65,
+                limit_window_seconds: 604_800,
+                reset_at: Math.floor((startNow + 86_400_000) / 1_000),
+              },
+            ],
+          },
+        ],
+      });
+    }
+    throw new Error(`Unexpected URL: ${url}`);
+  });
+
+  const runSession = async (clientId: string, companionEnabled: boolean) => {
+    writeFileSync(settingsPath, JSON.stringify({ openaiUseCodexUsage: companionEnabled }), "utf8");
+    const settingsRuntime = createUsageSettingsRuntime(settingsPath);
+    await settingsRuntime.reload();
+    const nativeCred = {
+      type: "oauth",
+      access: "native-shared-access",
+      refresh: "native-shared-refresh",
+      clientId,
+      scopes: ["chatgpt.tokens.use.direct"],
+      expires: startNow + 3_600_000,
+    };
+    const mock = createMockPi();
+    usageExtension(mock.pi, {
+      cacheStore: createDiskUsageCacheStore({ dir: cacheDir }),
+      settingsRuntime,
+      credentialReader: (id) => (id === "openai" ? nativeCred : id === "openai-codex" ? codexCred : undefined),
+    });
+    const command = mock.commands.get("usage");
+    assert.ok(command);
+    const titles: string[] = [];
+    const { ctx, statuses } = createMockContext({
+      mode: "rpc",
+      hasUI: true,
+      model: openaiModel,
+      select: async (title: string) => {
+        titles.push(title);
+        return undefined;
+      },
+      modelRegistry: {
+        getAvailable: () => [openaiModel, codexModel],
+        getAll: () => [openaiModel, codexModel],
+        getProviderAuthStatus: () => ({ configured: true }),
+        getProviderAuth: async (id: string) =>
+          id === "openai"
+            ? { source: "OAuth", auth: { apiKey: nativeCred.access } }
+            : id === "openai-codex"
+              ? { source: "OAuth", auth: { apiKey: codexCred.access } }
+              : undefined,
+        getApiKeyAndHeaders: async (model: { provider: string }) => ({
+          ok: true,
+          apiKey: model.provider === "openai" ? nativeCred.access : codexCred.access,
+        }),
+      },
+    });
+    for (const handler of mock.events.get("session_start") ?? []) await handler({}, ctx);
+    await vi.waitFor(() => assert.ok(statuses.get("usage")));
+    await command.handler("", ctx);
+    const reportText = titles[0] ?? "";
+    const statusText = statuses.get("usage");
+    for (const handler of mock.events.get("session_shutdown") ?? []) await handler({}, ctx);
+    return { reportText, statusText };
+  };
+
+  try {
+    // Session 1: clientId = oaiapp_alpha (85% app allowance) -> fetches plan + apps (2 calls)
+    const alpha1 = await runSession("oaiapp_alpha", true);
+    assert.equal(fetchMock.mock.calls.length, 2);
+    assert.match(alpha1.reportText, /App allowance: 85%/u);
+
+    // Session 2: same tokens, different clientId = oaiapp_beta (35% app allowance) -> must NOT hydrate alpha's entry
+    const beta1 = await runSession("oaiapp_beta", true);
+    assert.equal(fetchMock.mock.calls.length, 4);
+    assert.match(beta1.reportText, /App allowance: 35%/u);
+
+    // Session 3: back to oaiapp_alpha -> hydrates alpha's persisted cache with 0 additional fetches
+    const alpha2 = await runSession("oaiapp_alpha", true);
+    assert.equal(fetchMock.mock.calls.length, 4);
+    assert.match(alpha2.reportText, /App allowance: 85%/u);
+
+    // Session 4: companion disabled -> web-only status, does not hydrate companion cache
+    const nativeOnly = await runSession("oaiapp_alpha", false);
+    assert.equal(fetchMock.mock.calls.length, 4);
+    assert.equal(nativeOnly.statusText, "chatgpt usage: web only");
+  } finally {
+    fetchMock.mockRestore();
+    rmSync(root, { recursive: true, force: true });
   }
 });

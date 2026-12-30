@@ -70,6 +70,11 @@ test.each([
   ["baseten", "https://inference.baseten.co/v1", "https://inference.baseten.co/v1"],
   ["minimax-cn", "https://api.minimax.cn/v1", "https://api.minimax.cn/v1"],
   ["github-copilot", "https://api.individual.githubcopilot.com", "https://api.individual.githubcopilot.com"],
+  [
+    "google-ai-ultra",
+    "https://generativelanguage.googleapis.com/v1beta",
+    "https://generativelanguage.googleapis.com/v1beta",
+  ],
   ["xai", "https://api.x.ai/v1", "https://api.x.ai/v1"],
   ["zai", "https://api.z.ai/v1", undefined],
   ["zai", "https://api.z.ai/v1", "http://api.z.ai/v1"],

@@ -85,7 +85,7 @@ If the statusline shows a query or authentication error, Pi Usage pauses schedul
 A new turn, model or account selection, or `/usage` can trigger another check. To retry immediately, choose **Refresh current usage** in `/usage`.
 A successful status check restores the five-minute schedule.
 
-Validated usage reports are cached for five minutes in memory and on disk under `~/.pi/agent/cache/usage` (respecting `PI_CODING_AGENT_DIR`), so restarts and concurrent sessions reuse fresh data without immediate duplicate requests.
+Validated usage reports are cached for five minutes in memory and on disk under `~/.pi/agent/cache/usage` (overridable via `PI_USAGE_CACHE_DIR`, otherwise respecting `PI_CODING_AGENT_DIR`), so restarts and concurrent sessions reuse fresh data without immediate duplicate requests.
 Choosing **Refresh current usage** bypasses the cache and updates it with a live query. Antigravity CLI reports are never cached on disk.
 
 For statusline examples and availability, see the [provider guides](./docs/providers/README.md).

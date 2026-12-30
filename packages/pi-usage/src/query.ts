@@ -112,7 +112,6 @@ const SAME_ORIGIN_ALIAS_POLICIES: ReadonlyMap<string, { origin: string; localOnl
   ["command-code", { origin: COMMAND_CODE_API_ORIGIN }],
   ["deepseek", { origin: new URL(DEEPSEEK_BALANCE_URL).origin }],
   ["fireworks", { origin: "https://api.fireworks.ai" }],
-  ["google-ai-ultra", { origin: GOOGLE_AI_ULTRA_API_ORIGIN }],
   ["kimi-coding", { origin: new URL(KIMI_CODING_USAGE_URL).origin }],
   ["minimax", { origin: MINIMAX_API_ROOTS.minimax }],
   ["minimax-cn", { origin: MINIMAX_API_ROOTS["minimax-cn"] }],
@@ -841,7 +840,7 @@ export async function resolveUsageAuth(
     return finalize(resolveXaiUsageAuth(auth, model, salt, offered.candidates));
   }
   if (adapter.id === "google-ai-ultra") {
-    if (providerResult?.source && providerResult.source !== "OAuth" && !headerValue(auth.headers, "Authorization")) {
+    if (providerResult?.source !== "OAuth") {
       throw new Error("Google AI Ultra usage requires OAuth Bearer authentication.");
     }
     const resolvedAuthorization = authorizationFrom(auth);

@@ -7,12 +7,14 @@ import {
   mkdirSync,
   openSync,
   readdirSync,
-  readFileSync,
+  readSync,
   renameSync,
   rmSync,
+  type Stats,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { isAbsolute, join, parse, relative, resolve, sep } from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { asObject } from "./as-object.js";
 import { isBoundedProviderId } from "./provider-id.js";
@@ -25,7 +27,8 @@ export const MAX_PERSISTED_ENTRIES_PER_PROVIDER = 8;
 const SALT_FILE_NAME = ".salt";
 const SALT_BYTES = 32;
 const MAX_SALT_FILE_BYTES = 256;
-const SAFE_PROVIDER_FILENAME_RE = /^[A-Za-z0-9_-]{1,128}$/u;
+const SAFE_PROVIDER_FILENAME_RE = /^[a-z0-9_-]{1,128}$/u;
+const HASHED_PROVIDER_FILENAME_PREFIX = "sha256.";
 const HEX_SALT_RE = /^[0-9a-f]{64}$/iu;
 const SEMANTICS_KINDS = new Set<UsageSemanticsKind>(["consumer-subscription", "api-key", "project"]);
 const USAGE_UNITS = new Set<UsageUnit>(["percent", "usd", "currency", "count"]);
@@ -59,12 +62,15 @@ interface PersistedUsageCacheDocument {
   entries: PersistedUsageCacheEntry[];
 }
 
-export function usageCacheDir(agentDir = getAgentDir()): string {
-  return join(agentDir, "cache", "usage");
+export function usageCacheDir(agentDir?: string): string {
+  if (agentDir !== undefined) return join(agentDir, "cache", "usage");
+  const configured = process.env.PI_USAGE_CACHE_DIR?.trim();
+  if (configured) return resolve(configured);
+  return join(getAgentDir(), "cache", "usage");
 }
 
 export function createDiskUsageCacheStore(options: DiskUsageCacheStoreOptions = {}): UsageCacheStore {
-  const resolveDir = () => options.dir ?? usageCacheDir();
+  const resolveDir = () => (options.dir !== undefined ? resolve(options.dir) : usageCacheDir());
   const maxEntries = options.maxEntriesPerProvider ?? MAX_PERSISTED_ENTRIES_PER_PROVIDER;
   const maxFileBytes = options.maxFileBytes ?? MAX_USAGE_CACHE_FILE_BYTES;
   if (!Number.isSafeInteger(maxEntries) || maxEntries < 1) {
@@ -78,11 +84,11 @@ export function createDiskUsageCacheStore(options: DiskUsageCacheStoreOptions = 
     salt(create: boolean): Uint8Array | undefined {
       try {
         const dir = resolveDir();
+        if (!inspectCacheDir(dir, create)) return undefined;
         const saltPath = join(dir, SALT_FILE_NAME);
         const existing = readSaltFile(saltPath);
         if (existing) return existing;
         if (!create) return undefined;
-        if (!ensureCacheDir(dir)) return undefined;
         const fresh = randomBytes(SALT_BYTES);
         try {
           const fd = openSync(
@@ -91,6 +97,10 @@ export function createDiskUsageCacheStore(options: DiskUsageCacheStoreOptions = 
             0o600,
           );
           try {
+            const stats = fstatSync(fd);
+            if (!stats.isFile() || !isSafePosixOwnerAndMode(stats, true)) {
+              return undefined;
+            }
             writeFileSync(fd, fresh.toString("hex"), "utf8");
           } finally {
             closeSync(fd);
@@ -109,7 +119,9 @@ export function createDiskUsageCacheStore(options: DiskUsageCacheStoreOptions = 
 
     get(providerId: string, key: string, now = Date.now()): PersistedUsageCacheEntry | undefined {
       if (!key) return undefined;
-      const file = providerCacheFile(resolveDir(), providerId);
+      const dir = resolveDir();
+      if (!inspectCacheDir(dir, false)) return undefined;
+      const file = providerCacheFile(dir, providerId);
       if (!file) return undefined;
       const entries = readProviderEntries(file, providerId, maxFileBytes, now);
       return entries.find((entry) => entry.key === key);
@@ -129,7 +141,8 @@ export function createDiskUsageCacheStore(options: DiskUsageCacheStoreOptions = 
       const file = providerCacheFile(dir, providerId);
       if (!file) return;
       try {
-        if (!ensureCacheDir(dir)) return;
+        if (!inspectCacheDir(dir, true)) return;
+        if (!isWritableTargetFile(file)) return;
         const existing = readProviderEntries(file, providerId, maxFileBytes, now).filter(
           (candidate) => candidate.key !== entry.key,
         );
@@ -159,17 +172,17 @@ export function createDiskUsageCacheStore(options: DiskUsageCacheStoreOptions = 
     delete(providerId: string, key: string, now = Date.now()): void {
       if (!key) return;
       const dir = resolveDir();
+      if (!inspectCacheDir(dir, false)) return;
       const file = providerCacheFile(dir, providerId);
-      if (!file || !isRegularFile(file)) return;
+      if (!file || !isRegularOwnerFile(file)) return;
       try {
         const existing = readProviderEntries(file, providerId, maxFileBytes, now);
         const remaining = existing.filter((candidate) => candidate.key !== key);
         if (remaining.length === 0) {
-          rmSync(file, { force: true });
+          if (isRegularOwnerFile(file)) rmSync(file, { force: true });
           return;
         }
         if (remaining.length === existing.length) return;
-        if (!ensureCacheDir(dir)) return;
         const document: PersistedUsageCacheDocument = {
           version: USAGE_CACHE_VERSION,
           providerId,
@@ -180,8 +193,10 @@ export function createDiskUsageCacheStore(options: DiskUsageCacheStoreOptions = 
     },
 
     deleteProvider(providerId: string): void {
-      const file = providerCacheFile(resolveDir(), providerId);
-      if (!file || !isRegularFile(file)) return;
+      const dir = resolveDir();
+      if (!inspectCacheDir(dir, false)) return;
+      const file = providerCacheFile(dir, providerId);
+      if (!file || !isRegularOwnerFile(file)) return;
       try {
         rmSync(file, { force: true });
       } catch {}
@@ -189,13 +204,12 @@ export function createDiskUsageCacheStore(options: DiskUsageCacheStoreOptions = 
 
     clear(): void {
       const dir = resolveDir();
+      if (!inspectCacheDir(dir, false)) return;
       try {
-        const stats = lstatSync(dir);
-        if (!stats.isDirectory() || stats.isSymbolicLink()) return;
         for (const name of readdirSync(dir)) {
           if (!name.endsWith(".json")) continue;
           const target = join(dir, name);
-          if (!isRegularFile(target)) continue;
+          if (!isRegularOwnerFile(target)) continue;
           rmSync(target, { force: true });
         }
       } catch {}
@@ -207,22 +221,87 @@ function providerCacheFile(dir: string, providerId: string): string | undefined 
   if (!isBoundedProviderId(providerId)) return undefined;
   const stem = SAFE_PROVIDER_FILENAME_RE.test(providerId)
     ? providerId
-    : createHash("sha256").update(providerId).digest("hex");
+    : `${HASHED_PROVIDER_FILENAME_PREFIX}${createHash("sha256").update(providerId).digest("hex")}`;
   return join(dir, `${stem}.json`);
 }
 
-function ensureCacheDir(dir: string): boolean {
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const stats = lstatSync(dir);
-  return stats.isDirectory() && !stats.isSymbolicLink();
+function isSafePosixOwnerAndMode(stats: Stats, ownerOnly: boolean): boolean {
+  if (process.platform === "win32") return true;
+  if (typeof process.getuid === "function" && stats.uid !== process.getuid()) return false;
+  if (ownerOnly && (stats.mode & 0o077) !== 0) return false;
+  return true;
 }
 
-function isRegularFile(filePath: string): boolean {
+function isStrictlyInside(targetPath: string, basePath: string): boolean {
+  const rel = relative(basePath, targetPath);
+  return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
+}
+
+function ancestorWalkAnchor(resolvedDir: string): string {
+  const root = parse(resolvedDir).root;
+  const candidates = [resolve(tmpdir()), resolve(homedir())];
+  if (process.platform !== "win32") candidates.push("/tmp", "/var/tmp");
+  let best = root;
+  for (const candidate of candidates) {
+    if (isStrictlyInside(resolvedDir, candidate) && candidate.length > best.length) {
+      best = candidate;
+    }
+  }
+  return best;
+}
+
+function inspectCacheDir(dir: string, create: boolean): boolean {
   try {
-    const stats = lstatSync(filePath);
-    return stats.isFile() && !stats.isSymbolicLink();
+    const resolvedDir = resolve(dir);
+    const anchor = ancestorWalkAnchor(resolvedDir);
+    const rel = relative(anchor, resolvedDir);
+    const segments = rel ? rel.split(sep).filter(Boolean) : [];
+    if (segments.length === 0) {
+      const stats = lstatSync(resolvedDir);
+      return stats.isDirectory() && !stats.isSymbolicLink() && isSafePosixOwnerAndMode(stats, true);
+    }
+    let current = anchor;
+    for (let index = 0; index < segments.length; index += 1) {
+      const segment = segments[index];
+      if (!segment) continue;
+      current = join(current, segment);
+      const isLeaf = index === segments.length - 1;
+      let stats: Stats;
+      try {
+        stats = lstatSync(current);
+      } catch (error) {
+        if (!create || !isErrorCode(error, "ENOENT")) return false;
+        try {
+          mkdirSync(current, { mode: 0o700 });
+        } catch (mkdirError) {
+          if (!isErrorCode(mkdirError, "EEXIST")) return false;
+        }
+        stats = lstatSync(current);
+      }
+      if (!stats.isDirectory() || stats.isSymbolicLink()) return false;
+      if (isLeaf && !isSafePosixOwnerAndMode(stats, true)) return false;
+    }
+    return true;
   } catch {
     return false;
+  }
+}
+
+function isRegularOwnerFile(filePath: string): boolean {
+  try {
+    const stats = lstatSync(filePath);
+    return stats.isFile() && !stats.isSymbolicLink() && isSafePosixOwnerAndMode(stats, true);
+  } catch {
+    return false;
+  }
+}
+
+function isWritableTargetFile(filePath: string): boolean {
+  try {
+    const stats = lstatSync(filePath);
+    return stats.isFile() && !stats.isSymbolicLink() && isSafePosixOwnerAndMode(stats, true);
+  } catch (error) {
+    return isErrorCode(error, "ENOENT");
   }
 }
 
@@ -231,8 +310,16 @@ function readRegularFileText(filePath: string, maxBytes: number): string | undef
   try {
     fd = openSync(filePath, constants.O_RDONLY | NOFOLLOW_FLAG);
     const stats = fstatSync(fd);
-    if (!stats.isFile() || stats.size > maxBytes) return undefined;
-    return readFileSync(fd, "utf8");
+    if (!stats.isFile() || !isSafePosixOwnerAndMode(stats, true) || stats.size > maxBytes) return undefined;
+    const buffer = Buffer.alloc(maxBytes + 1);
+    let total = 0;
+    while (total < buffer.length) {
+      const bytesRead = readSync(fd, buffer, total, buffer.length - total, null);
+      if (bytesRead === 0) break;
+      total += bytesRead;
+    }
+    if (total > maxBytes) return undefined;
+    return buffer.subarray(0, total).toString("utf8");
   } catch {
     return undefined;
   } finally {
@@ -420,13 +507,23 @@ function parseUsageMetric(value: unknown): UsageMetric | undefined {
 }
 
 function writeFileAtomic(filePath: string, content: string): void {
+  if (!isWritableTargetFile(filePath)) {
+    throw new Error("Refusing to write cache entry over an unsafe destination.");
+  }
   const tmpPath = `${filePath}.${process.pid}.${randomUUID()}.tmp`;
   let fd: number | undefined;
   try {
     fd = openSync(tmpPath, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | NOFOLLOW_FLAG, 0o600);
+    const tmpStats = fstatSync(fd);
+    if (!tmpStats.isFile() || !isSafePosixOwnerAndMode(tmpStats, true)) {
+      throw new Error("Temporary cache file did not pass ownership and permission checks.");
+    }
     writeFileSync(fd, content, "utf8");
     closeSync(fd);
     fd = undefined;
+    if (!isWritableTargetFile(filePath)) {
+      throw new Error("Refusing to replace an unsafe cache destination.");
+    }
     renameSync(tmpPath, filePath);
   } catch (error) {
     if (fd !== undefined) {

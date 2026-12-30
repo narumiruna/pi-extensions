@@ -128,14 +128,23 @@ function persistentCacheKey(
     },
     salt,
   );
-  const parts = [authKey];
-  if (adapter.targets) parts.push(`target:${targetId ?? "none"}`);
-  if (policy) parts.push(`policy:${policy.providerId}:${policy.enabled ? "1" : "0"}`);
-  if (auth.openaiCompanion) {
-    const companionKey = fingerprintResolvedAuth({ headers: auth.openaiCompanion.headers }, salt);
-    parts.push(`companion:${companionKey}`);
-  }
-  return parts.join(":");
+  const companionKey = auth.openaiCompanion
+    ? fingerprintResolvedAuth({ headers: auth.openaiCompanion.headers }, salt)
+    : "none";
+  return fingerprintResolvedAuth(
+    {
+      apiKey: JSON.stringify({
+        adapterId: adapter.id,
+        authKey,
+        target: adapter.targets ? (targetId ?? "none") : null,
+        policy: policy ? `${policy.providerId}:${policy.enabled ? "1" : "0"}` : null,
+        openaiUseCodexUsage: auth.openaiUseCodexUsage === true,
+        openaiClientId: auth.openaiClientId ?? null,
+        companion: companionKey,
+      }),
+    },
+    salt,
+  );
 }
 
 function changedAccountOutcome(outcome: QueryOutcome): QueryOutcome {
