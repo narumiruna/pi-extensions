@@ -32,6 +32,7 @@ Both features share one request. Pi sends none when both are Off.
 | Off | On | `anthropic $20.00 left` | Extra usage |
 | Off | Off | Nothing | Off message |
 
+If the settings file has `"anthropicExtraUsage": false` but no `claudePlanLimits`, plan limits stay Off too. This keeps opt-outs from versions without plan limits; set `claudePlanLimits` to `true` to show them. Changing extra usage in the Settings screen does not change plan limits; `claudePlanLimits` is saved explicitly when needed.
 An invalid settings file turns both Off until it is repaired.
 See [shared settings](../../README.md#-settings) for the file path, scope, validation, and save behavior.
 

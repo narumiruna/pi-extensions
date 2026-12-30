@@ -306,6 +306,23 @@ test("a pending Claude response is rejected after one feature is turned Off else
   }
 });
 
+test("an extra-usage opt-out saved before plan limits existed still prevents auth, credential discovery, and HTTP", async () => {
+  const state = await setup({ anthropicExtraUsage: false });
+  try {
+    await state.emit("session_start");
+    await state.run();
+    await state.emit("turn_start");
+    assert.equal((await state.query()).status, "unavailable");
+    assert.match(state.titles.join("\n"), /Claude plan limits and extra usage are off/);
+    assert.equal(state.registry.getProviderAuth.mock.calls.length, 0);
+    assert.equal(state.reader.mock.calls.length, 0);
+    assert.equal(state.fetch.mock.calls.length, 0);
+    assert.equal(state.context.statuses.get("usage"), undefined);
+  } finally {
+    await state.close();
+  }
+});
+
 test("default plan limits show no status for an account without plan windows", async () => {
   const state = await setup(null);
   try {
@@ -632,6 +649,42 @@ test("cancelling the post-settings refresh cannot restore configured Claude mone
     assert.doesNotMatch(frames.at(-1) ?? "", /Claude Extra Usage|\$20\.00/);
   } finally {
     release.resolve();
+    await state.close();
+  }
+});
+
+for (const { name, document, planLimits } of [
+  { name: "default On", document: {}, planLimits: true },
+  { name: "older opt-out", document: { anthropicExtraUsage: false }, planLimits: false },
+]) {
+  test(`toggling Claude extra usage in Settings keeps plan limits unchanged: ${name}`, async () => {
+    const state = await setup(document, "tui");
+    try {
+      await state.emit("session_start");
+      for (const expected of [true, false]) {
+        await settingsCommand(state, async (harness) => {
+          harness.handleInput("\r");
+          await vi.waitFor(() => assert.equal(state.settings.get().settings.anthropicExtraUsage, expected));
+        });
+        assert.equal((await state.settings.reload()).settings.claudePlanLimits, planLimits);
+      }
+    } finally {
+      await state.close();
+    }
+  });
+}
+
+test("toggling Claude extra usage in Settings keeps plan limits turned Off by another process", async () => {
+  const state = await setup({}, "tui");
+  try {
+    await state.emit("session_start");
+    await writeFile(join(state.root, "pi-usage.json"), JSON.stringify({ claudePlanLimits: false }));
+    await settingsCommand(state, async (harness) => {
+      harness.handleInput("\r");
+      await vi.waitFor(() => assert.equal(state.settings.get().settings.anthropicExtraUsage, true));
+    });
+    assert.equal((await state.settings.reload()).settings.claudePlanLimits, false);
+  } finally {
     await state.close();
   }
 });

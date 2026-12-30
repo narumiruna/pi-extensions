@@ -397,6 +397,30 @@ test("normalizes and persists the Claude status percentage separately from Codex
   assert.equal(normalizeUsageSettings({ claudeStatusPercentage: "consumed" }), undefined);
 });
 
+test.each([
+  { document: {}, expected: true },
+  { document: { anthropicExtraUsage: true }, expected: true },
+  { document: { anthropicExtraUsage: false }, expected: false },
+  { document: { anthropicExtraUsage: false, claudePlanLimits: true }, expected: true },
+  { document: { anthropicExtraUsage: true, claudePlanLimits: false }, expected: false },
+])("Claude plan limits resolve to $expected for $document", ({ document, expected }) => {
+  assert.equal(normalizeUsageSettings(document)?.claudePlanLimits, expected);
+});
+
+test("changing extra usage keeps a plan-limits choice saved by another process", async () => {
+  const path = await tempSettingsPath();
+  const first = createUsageSettingsRuntime(path);
+  const second = createUsageSettingsRuntime(path);
+  await first.reload();
+  await second.reload();
+
+  await second.update({ claudePlanLimits: false });
+  await first.update({ anthropicExtraUsage: true });
+  assert.equal(first.get().settings.claudePlanLimits, false);
+  await first.update({ anthropicExtraUsage: false });
+  assert.equal((await second.reload()).settings.claudePlanLimits, false);
+});
+
 test("Claude plan limits default On only after valid settings load", async () => {
   const path = await tempSettingsPath();
   const runtime = createUsageSettingsRuntime(path);

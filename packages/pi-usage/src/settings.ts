@@ -121,7 +121,8 @@ export function normalizeUsageSettings(value: unknown): UsageSettings | undefine
   }
   return {
     anthropicExtraUsage: value.anthropicExtraUsage === true,
-    claudePlanLimits: value.claudePlanLimits !== false,
+    claudePlanLimits:
+      typeof value.claudePlanLimits === "boolean" ? value.claudePlanLimits : value.anthropicExtraUsage !== false,
     claudeStatusPercentage:
       value.claudeStatusPercentage === "used" ? "used" : DEFAULT_USAGE_SETTINGS.claudeStatusPercentage,
     claudeStatusResetCountdown: value.claudeStatusResetCountdown !== false,
@@ -261,9 +262,16 @@ async function saveUsageSettingsPatch(
   return saveUsageSettingsDocument(
     path,
     (document) => {
+      const planLimits = normalizeUsageSettings(document)?.claudePlanLimits;
       for (const [key, value] of Object.entries(patch)) {
         if (value === undefined) delete document[key];
         else document[key] = value;
+      }
+      if (
+        !Object.hasOwn(patch, "claudePlanLimits") &&
+        normalizeUsageSettings(document)?.claudePlanLimits !== planLimits
+      ) {
+        document.claudePlanLimits = planLimits;
       }
     },
     operations,
