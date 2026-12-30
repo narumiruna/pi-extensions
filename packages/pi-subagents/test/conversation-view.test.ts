@@ -36,9 +36,10 @@ test("quotes show one muted line of sanitized text and resize by terminal column
 
 test("quotes omit missing or invisible text and keep the snapshot limit", () => {
   const { theme } = createTheme();
-  for (const value of [undefined, null, 123, "", " \t\n", "\u001b[31m\u202e"]) {
+  for (const value of [undefined, null, 123, "", " \t\n", "\u001b[31m\u202e", "\u200b \u200b"]) {
     assert.deepEqual(displayQuote(theme, value).render(80), []);
   }
+  assert.deepEqual(displayQuote(theme, "\u200b \u200b文字").render(4), []);
   const long = displayQuote(theme, "🧪".repeat(600));
   assert.deepEqual(long.render(1200).map(stripTerminalSequences), [`│ ${"🧪".repeat(511)}…`]);
 });

@@ -49,7 +49,7 @@ export function displayQuote(theme: Theme, value: unknown): Component {
     const room = width - visibleWidth(prefix);
     const clipped = visibleWidth(text) > room;
     const body = clipped ? sliceByColumn(text, 0, room - 1, true) : text;
-    if (!visibleWidth(body)) return [];
+    if (!visibleWidth(body.replace(/\s/gu, ""))) return [];
     return [theme.fg("muted", `${prefix}${body}${clipped ? "…" : ""}`)];
   });
 }
