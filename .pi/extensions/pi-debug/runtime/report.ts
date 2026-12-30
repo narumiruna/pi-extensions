@@ -1,13 +1,16 @@
 import { isAbsolute, win32 } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { ProviderCaptureState } from "./capture-state.js";
+import { type createContextMeter, findConflicts, inspectTools } from "./insights.js";
 import type { ProviderRequestDiagnostic } from "./provider-request.js";
 import {
   compareRuntimeSnapshots,
   createRuntimeReport,
+  diffNames,
   type RuntimeDiagnosticReport,
-  type RuntimeSnapshot,
+  type RuntimeRecord,
 } from "./snapshot.js";
+import type { createTiming } from "./timing.js";
 
 export const DIAGNOSTIC_ACTIONS = [
   "status",
@@ -16,6 +19,7 @@ export const DIAGNOSTIC_ACTIONS = [
   "latest",
   "show",
   "compare",
+  "checkpoint",
   "clear",
   "configure",
   "bundle",
@@ -28,6 +32,8 @@ export const DIAGNOSTIC_SECTIONS = [
   "extensions",
   "environment",
   "timeline",
+  "context",
+  "performance",
   "privacy",
 ] as const;
 
@@ -63,11 +69,19 @@ interface DiagnosticReportOptions {
   ctx: ExtensionContext;
   capture: ProviderCaptureState;
   capturedAt: number;
+  timing: ReturnType<typeof createTiming>;
+  contextMeter: ReturnType<typeof createContextMeter>;
+  toolName?: string;
+  pair?: { kind: "provider" | "runtime"; from: string; to: string };
 }
 
 export function createDiagnosticResponse(options: DiagnosticReportOptions) {
-  const runtime = createRuntimeReport(options.pi, options.ctx, options.capturedAt);
-  const provider = createProviderReport(options.action, options.limit, options.capture);
+  const runtime = createRuntimeReport(options.pi, options.ctx, options.capturedAt, options.toolName);
+  const provider = createProviderReport(options.action, options.limit, options.capture, options.pair);
+  const conflicts = findConflicts(options.pi);
+  for (const issue of conflicts.items) {
+    runtime.issues.push(`Multiple visible registrations: ${issue.kind} ${issue.name} (${issue.count}).`);
+  }
   const bundleRequested = options.action === "bundle";
   const toolCatalog = bundleRequested ? redactToolCatalogPaths(runtime.toolCatalog) : runtime.toolCatalog;
   const extensions = bundleRequested ? redactExtensionSurfacePaths(runtime.extensions) : runtime.extensions;
@@ -77,6 +91,8 @@ export function createDiagnosticResponse(options: DiagnosticReportOptions) {
   });
   const findings = createFindings(runtime, provider, options.capture, privacy);
   const selectedSections = selectSections(options);
+  if (options.toolName) selectedSections.add("tools");
+  if (options.pair) selectedSections.add(options.pair.kind === "provider" ? "provider" : "timeline");
   const details: Record<string, unknown> = {};
   if (selectedSections.has("provider")) details.providerRequestCapture = provider;
   if (selectedSections.has("cache")) details.cache = runtime.cache;
@@ -84,6 +100,7 @@ export function createDiagnosticResponse(options: DiagnosticReportOptions) {
     details.tools = {
       state: runtime.tools,
       catalog: toolCatalog,
+      visibility: inspectTools(options.pi, options.ctx, provider.latest ?? undefined, options.toolName),
       knownProviderDefinitionBytes: sumComplete(
         toolCatalog.map(({ knownProviderDefinitionBytes }) => knownProviderDefinitionBytes),
       ),
@@ -91,12 +108,17 @@ export function createDiagnosticResponse(options: DiagnosticReportOptions) {
         "Lower bound from name, description, and parameters. ExtensionAPI does not expose constrainedSampling; captured provider requests report actual serialized tool bytes.",
     };
   }
-  if (selectedSections.has("extensions")) details.extensions = extensions;
+  if (selectedSections.has("extensions")) details.extensions = { ...extensions, conflicts };
+  if (selectedSections.has("context")) details.context = options.contextMeter.read(options.ctx);
+  const timing =
+    selectedSections.has("timeline") || selectedSections.has("performance") ? options.timing.read() : undefined;
+  if (selectedSections.has("performance")) details.performance = timing?.performance;
   if (selectedSections.has("environment")) details.environment = runtime.environment;
   if (selectedSections.has("timeline")) {
     details.timeline = {
-      recentRuntimeRecords: runtime.recentRuntimeRecords,
-      comparison: selectRuntimeComparison(options.action, runtime.recentRuntimeRecords),
+      recentRuntimeRecords: options.pair ? undefined : runtime.recentRuntimeRecords,
+      comparison: selectRuntimeComparison(options.action, runtime.recentRuntimeRecords, options.pair),
+      events: timing?.events,
     };
   }
   if (selectedSections.has("privacy")) {
@@ -125,6 +147,7 @@ export function createDiagnosticResponse(options: DiagnosticReportOptions) {
           ? "warning"
           : "ok",
       current: runtime.current,
+      ...(options.action === "checkpoint" ? { checkpointId: runtime.recentRuntimeRecords.at(-1)?.id } : {}),
       cache: {
         requestCount: runtime.cache.requestCount,
         hitRatePercent: runtime.cache.hitRatePercent,
@@ -134,7 +157,7 @@ export function createDiagnosticResponse(options: DiagnosticReportOptions) {
         configuredCount: runtime.tools.configuredCount,
         activeCount: runtime.tools.activeCount,
         inactiveCount: runtime.tools.inactiveCount,
-        providerVisibleCount: provider.latest ? providerVisibleNames(provider.latest).length : null,
+        providerVisibleCount: providerVisibleNames(provider.latest)?.length ?? null,
       },
       capture: {
         enabled: options.capture.enabled,
@@ -161,6 +184,9 @@ export function boundDiagnosticResponse(value: ReturnType<typeof createDiagnosti
 } {
   const text = JSON.stringify(value, null, 2);
   if (withinOutputBounds(text)) return { value, text };
+
+  const singleLine = JSON.stringify(value);
+  if (withinOutputBounds(singleLine)) return { value, text: singleLine };
 
   const compact = {
     format: value.format,
@@ -189,7 +215,7 @@ export function formatCommandSummary(response: ReturnType<typeof createDiagnosti
   if (route === "help") {
     return [
       "/runtime-diagnostics [status|provider|cache|tools|extensions|privacy|help]",
-      "Use the runtime_diagnostics tool for full JSON, comparisons, capture controls, retention configuration, and bundles.",
+      "Use pi_debug in codemode for full JSON, comparisons, capture controls, retention configuration, and bundles.",
     ].join("\n");
   }
   const { summary } = response;
@@ -201,7 +227,7 @@ export function formatCommandSummary(response: ReturnType<typeof createDiagnosti
     return [
       ...header,
       `Cache: ${summary.cache.requestCount} request(s), ${formatPercent(summary.cache.hitRatePercent)} hit rate`,
-      `Tools: ${summary.tools.activeCount}/${summary.tools.configuredCount} active, ${summary.tools.providerVisibleCount ?? "no"} provider-visible`,
+      `Tools: ${summary.tools.activeCount}/${summary.tools.configuredCount} active, provider-visible: ${summary.tools.providerVisibleCount ?? "unknown"}`,
       `Capture: ${summary.capture.enabled ? "enabled" : "disabled"}, ${summary.capture.retainedRecordCount} retained`,
       `Findings: ${summary.findingCounts.error} error, ${summary.findingCounts.warning} warning, ${summary.findingCounts.info} info`,
     ].join("\n");
@@ -271,7 +297,10 @@ function selectSections(options: DiagnosticReportOptions): Set<DiagnosticSection
     return new Set(DIAGNOSTIC_SECTIONS);
   }
   if (options.action === "latest" || options.action === "show") return new Set(["provider"]);
-  if (options.action === "compare") return new Set(["provider", "timeline"]);
+  if (options.action === "compare") {
+    if (options.pair) return new Set([options.pair.kind === "provider" ? "provider" : "timeline"]);
+    return new Set(["provider", "timeline"]);
+  }
   if (
     options.action === "enable" ||
     options.action === "disable" ||
@@ -283,10 +312,20 @@ function selectSections(options: DiagnosticReportOptions): Set<DiagnosticSection
   return new Set();
 }
 
-function createProviderReport(action: DiagnosticAction, limit: number, capture: ProviderCaptureState) {
+function createProviderReport(
+  action: DiagnosticAction,
+  limit: number,
+  capture: ProviderCaptureState,
+  pair?: DiagnosticReportOptions["pair"],
+) {
   const recent = action === "show" || action === "bundle" ? capture.records.slice(-limit) : [];
   const latest = capture.records.at(-1) ?? null;
-  const comparisonRecords = selectComparisonRecords(action, recent, capture.records);
+  const comparisonRecords =
+    pair?.kind === "provider"
+      ? selectPair(capture.records, pair)
+      : pair
+        ? []
+        : selectComparisonRecords(action, recent, capture.records);
   const observed = capture.records.filter(({ responseTelemetry }) => responseTelemetry === "received");
   const headerLatencies = observed.flatMap(({ response }) =>
     response?.responseHeaderLatencyMs == null ? [] : [response.responseHeaderLatencyMs],
@@ -314,7 +353,7 @@ function createProviderReport(action: DiagnosticAction, limit: number, capture: 
           : null,
       statusCounts: countStatuses(observed),
       requestBytes: sumComplete(capture.records.map(({ requestBytes }) => requestBytes)),
-      toolDefinitionBytes: sumComplete(capture.records.map(({ toolDefinitionBytes }) => toolDefinitionBytes)),
+      toolDefinitionBytes: sumComplete(capture.records.map(comparableToolBytes)),
     },
   };
 }
@@ -369,16 +408,16 @@ function createFindings(
   const visible = new Set(providerVisibleNames(latest));
   const missing = runtime.tools.active.filter((name) => !visible.has(name));
   const extra = [...visible].filter((name) => !runtime.tools.active.includes(name));
-  if (missing.length > 0) {
+  if (latest.topLevelToolNamesComplete && latest.transcriptToolNamesComplete !== false && missing.length > 0) {
     findings.push({
       severity: "warning",
       code: "active-tools-not-provider-visible",
-      message: `Active tools absent from the latest provider request: ${missing.join(", ")}.`,
+      message: `Active tools not observed in the latest captured tool lists: ${missing.join(", ")}.`,
       recommendation:
         "Inspect deferred loading and later provider hooks; the captured hook position may precede a later payload replacement.",
     });
   }
-  if (extra.length > 0) {
+  if (runtime.tools.omittedCount === 0 && extra.length > 0) {
     findings.push({
       severity: "info",
       code: "provider-tools-not-active",
@@ -422,6 +461,7 @@ function createPrivacyAudit(
 ) {
   const allowedRequestFields = new Set([
     "version",
+    "id",
     "requestIndex",
     "capturedAt",
     "sessionId",
@@ -429,9 +469,12 @@ function createPrivacyAudit(
     "model",
     "planModeMarkerPresent",
     "requestBytes",
+    "toolMetadataVersion",
     "toolDefinitionBytes",
     "topLevelToolNames",
+    "topLevelToolNamesComplete",
     "transcriptToolNames",
+    "transcriptToolNamesComplete",
     "responseTelemetry",
     "response",
   ]);
@@ -551,28 +594,58 @@ function selectComparisonRecords(
 
 function compareProviderRequests(from: ProviderRequestDiagnostic, to: ProviderRequestDiagnostic) {
   return {
+    fromId: from.id,
+    toId: to.id,
     fromRequestIndex: from.requestIndex,
     toRequestIndex: to.requestIndex,
     providerChanged: from.provider !== to.provider,
     modelChanged: from.model !== to.model,
     planModeMarkerChanged: from.planModeMarkerPresent !== to.planModeMarkerPresent,
     requestBytesDelta: nullableDelta(from.requestBytes, to.requestBytes),
-    toolDefinitionBytesDelta: nullableDelta(from.toolDefinitionBytes, to.toolDefinitionBytes),
+    toolDefinitionBytesDelta: nullableDelta(comparableToolBytes(from), comparableToolBytes(to)),
     responseStatusChanged: from.response?.status !== to.response?.status,
     responseHeaderLatencyMsDelta: nullableDelta(
       from.response?.responseHeaderLatencyMs ?? null,
       to.response?.responseHeaderLatencyMs ?? null,
     ),
-    topLevelTools: diffNames(from.topLevelToolNames, to.topLevelToolNames),
-    transcriptTools: diffNames(from.transcriptToolNames, to.transcriptToolNames),
+    topLevelTools: diffNames(
+      from.topLevelToolNames,
+      to.topLevelToolNames,
+      from.topLevelToolNamesComplete === true && to.topLevelToolNamesComplete === true,
+    ),
+    transcriptTools: diffNames(
+      from.transcriptToolNames,
+      to.transcriptToolNames,
+      from.transcriptToolNamesComplete === true && to.transcriptToolNamesComplete === true,
+    ),
   };
 }
 
-function selectRuntimeComparison(action: DiagnosticAction, records: readonly RuntimeSnapshot[]) {
-  if (records.length < 2) return null;
-  const selected =
-    action === "compare" || action === "bundle" ? [records[0], records[records.length - 1]] : records.slice(-2);
-  return compareRuntimeSnapshots(selected[0], selected[1]);
+function selectPair<T extends { id?: string }>(
+  records: readonly T[],
+  pair: NonNullable<DiagnosticReportOptions["pair"]>,
+) {
+  return [pair.from, pair.to].map((key) => {
+    const matches = records.filter((record) => record.id === key);
+    if (matches.length !== 1)
+      throw new Error(`Unknown, expired or ambiguous ${pair.kind} record on the active branch.`);
+    return matches[0];
+  });
+}
+
+function selectRuntimeComparison(
+  action: DiagnosticAction,
+  records: readonly RuntimeRecord[],
+  pair?: DiagnosticReportOptions["pair"],
+) {
+  if (!pair && records.length < 2) return null;
+  if (pair?.kind === "provider") return null;
+  const [from, to] = pair
+    ? selectPair(records, pair)
+    : action === "compare" || action === "bundle"
+      ? [records[0], records[records.length - 1]]
+      : records.slice(-2);
+  return { fromId: from.id, toId: to.id, ...compareRuntimeSnapshots(from, to) };
 }
 
 function countStatuses(records: readonly ProviderRequestDiagnostic[]): Record<string, number> {
@@ -592,7 +665,12 @@ function countFindings(findings: readonly DiagnosticFinding[]) {
   };
 }
 
-function providerVisibleNames(record: ProviderRequestDiagnostic): string[] {
+function comparableToolBytes(record: ProviderRequestDiagnostic) {
+  return record.toolMetadataVersion === 1 ? record.toolDefinitionBytes : null;
+}
+
+function providerVisibleNames(record: ProviderRequestDiagnostic | null) {
+  if (record?.toolMetadataVersion !== 1) return null;
   return [...new Set([...record.topLevelToolNames, ...record.transcriptToolNames])].sort();
 }
 
@@ -608,15 +686,6 @@ function sumComplete(values: readonly (number | null)[]): number | null {
 
 function nullableDelta(from: number | null, to: number | null): number | null {
   return from === null || to === null ? null : to - from;
-}
-
-function diffNames(from: readonly string[], to: readonly string[]) {
-  const previous = new Set(from);
-  const current = new Set(to);
-  return {
-    added: to.filter((name) => !previous.has(name)),
-    removed: from.filter((name) => !current.has(name)),
-  };
 }
 
 function withinOutputBounds(text: string): boolean {

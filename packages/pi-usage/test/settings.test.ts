@@ -27,6 +27,9 @@ test("normalizes owned settings and ignores the retired xAI field", () => {
   assert.deepEqual(normalizeUsageSettings({}), DEFAULT_USAGE_SETTINGS);
   assert.deepEqual(normalizeUsageSettings({ codexFastMode: true }), {
     anthropicExtraUsage: false,
+    claudePlanLimits: true,
+    claudeStatusPercentage: "remaining",
+    claudeStatusResetCountdown: true,
     openaiUseCodexUsage: false,
     codexFastMode: true,
     codexStatusResetCountdown: true,
@@ -36,6 +39,9 @@ test("normalizes owned settings and ignores the retired xAI field", () => {
   });
   assert.deepEqual(normalizeUsageSettings({ fireworksAccountId: "acme-prod" }), {
     anthropicExtraUsage: false,
+    claudePlanLimits: true,
+    claudeStatusPercentage: "remaining",
+    claudeStatusResetCountdown: true,
     openaiUseCodexUsage: false,
     codexFastMode: false,
     codexStatusResetCountdown: true,
@@ -50,6 +56,9 @@ test("normalizes owned settings and ignores the retired xAI field", () => {
     }),
     {
       anthropicExtraUsage: false,
+      claudePlanLimits: true,
+      claudeStatusPercentage: "remaining",
+      claudeStatusResetCountdown: true,
       openaiUseCodexUsage: false,
       codexFastMode: false,
       codexStatusResetCountdown: true,
@@ -329,6 +338,9 @@ test("failed explicit target migration keeps legacy data and allows a retry", as
 test("normalizes the Codex reset countdown status preference", () => {
   assert.deepEqual(normalizeUsageSettings({ codexStatusResetCountdown: false }), {
     anthropicExtraUsage: false,
+    claudePlanLimits: true,
+    claudeStatusPercentage: "remaining",
+    claudeStatusResetCountdown: true,
     openaiUseCodexUsage: false,
     codexFastMode: false,
     codexStatusResetCountdown: false,
@@ -342,6 +354,9 @@ test("normalizes the Codex reset countdown status preference", () => {
 test("normalizes the Codex status percentage preference", () => {
   assert.deepEqual(normalizeUsageSettings({ codexStatusPercentage: "used" }), {
     anthropicExtraUsage: false,
+    claudePlanLimits: true,
+    claudeStatusPercentage: "remaining",
+    claudeStatusResetCountdown: true,
     openaiUseCodexUsage: false,
     codexFastMode: false,
     codexStatusResetCountdown: true,
@@ -367,4 +382,70 @@ test("persists the Codex status percentage preference without replacing unknown 
     codexStatusPercentage: "used",
   });
   assert.equal((await runtime.reload()).settings.codexStatusPercentage, "used");
+});
+
+test("normalizes and persists the Claude status percentage separately from Codex", async () => {
+  const path = await tempSettingsPath();
+  const runtime = createUsageSettingsRuntime(path);
+  await runtime.reload();
+
+  await runtime.update({ claudeStatusPercentage: "used" });
+
+  const { settings } = await runtime.reload();
+  assert.equal(settings.claudeStatusPercentage, "used");
+  assert.equal(settings.codexStatusPercentage, "remaining");
+  assert.equal(normalizeUsageSettings({ claudeStatusPercentage: "consumed" }), undefined);
+});
+
+test.each([
+  { document: {}, expected: true },
+  { document: { anthropicExtraUsage: true }, expected: true },
+  { document: { anthropicExtraUsage: false }, expected: false },
+  { document: { anthropicExtraUsage: false, claudePlanLimits: true }, expected: true },
+  { document: { anthropicExtraUsage: true, claudePlanLimits: false }, expected: false },
+])("Claude plan limits resolve to $expected for $document", ({ document, expected }) => {
+  assert.equal(normalizeUsageSettings(document)?.claudePlanLimits, expected);
+});
+
+test("changing extra usage keeps a plan-limits choice saved by another process", async () => {
+  const path = await tempSettingsPath();
+  const first = createUsageSettingsRuntime(path);
+  const second = createUsageSettingsRuntime(path);
+  await first.reload();
+  await second.reload();
+
+  await second.update({ claudePlanLimits: false });
+  await first.update({ anthropicExtraUsage: true });
+  assert.equal(first.get().settings.claudePlanLimits, false);
+  await first.update({ anthropicExtraUsage: false });
+  assert.equal((await second.reload()).settings.claudePlanLimits, false);
+});
+
+test("Claude plan limits default On only after valid settings load", async () => {
+  const path = await tempSettingsPath();
+  const runtime = createUsageSettingsRuntime(path);
+  assert.equal(runtime.get().settings.claudePlanLimits, false);
+  assert.equal((await runtime.reload()).settings.claudePlanLimits, true);
+
+  await runtime.update({ claudePlanLimits: false });
+  assert.equal((await runtime.reload()).settings.claudePlanLimits, false);
+
+  await writeFile(path, '{"claudePlanLimits":false,"codexFastMode":"invalid"}');
+  const invalid = await runtime.reload();
+  assert.equal(invalid.kind, "invalid");
+  assert.equal(invalid.settings.claudePlanLimits, false);
+  assert.equal(normalizeUsageSettings({ claudePlanLimits: "false" }), undefined);
+});
+
+test("normalizes and persists the Claude reset countdown separately from Codex", async () => {
+  const path = await tempSettingsPath();
+  const runtime = createUsageSettingsRuntime(path);
+  await runtime.reload();
+
+  await runtime.update({ claudeStatusResetCountdown: false });
+
+  const { settings } = await runtime.reload();
+  assert.equal(settings.claudeStatusResetCountdown, false);
+  assert.equal(settings.codexStatusResetCountdown, true);
+  assert.equal(normalizeUsageSettings({ claudeStatusResetCountdown: "false" }), undefined);
 });

@@ -47,10 +47,16 @@ export interface UsageReport {
   notes?: string[];
 }
 
+export interface ClaudeUsageSelection {
+  planLimits: boolean;
+  extraUsage: boolean;
+}
+
 export interface ResolvedUsageAuth {
   openaiClientId?: string;
   openaiCompanion?: { headers: Record<string, string> };
   openaiUseCodexUsage?: boolean;
+  claudeUsage?: ClaudeUsageSelection;
   sameOriginAlias?: {
     destinationOrigin: string | undefined;
     checkCurrent: () => void;

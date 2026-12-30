@@ -296,7 +296,7 @@ describe("usage potential capabilities and conservative cache reads", () => {
     deepseek: ["balance"],
     "github-copilot": ["quota", "reset-time"],
     "google-ai-ultra": ["quota", "reset-time"],
-    anthropic: ["quota", "spend"],
+    anthropic: ["quota", "spend", "reset-time"],
     openrouter: ["quota", "spend"],
     "vercel-ai-gateway": ["balance", "spend"],
     "command-code": ["quota", "balance", "spend", "reset-time"],

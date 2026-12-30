@@ -16,8 +16,11 @@ import {
 } from "@earendil-works/pi-tui";
 import { BtwPasteGuard } from "./paste-guard.js";
 import { formatKeyLabel, sanitizeSingleLine } from "./text.js";
+import type { BtwMainThreadInput } from "./workspace-layout.js";
 
 export type BtwFullscreenTui = TUI & {
+  mainThreadInput?: BtwMainThreadInput;
+  copyPasteGuard?: BtwPasteGuard;
   flash?: (message: string, durationMs?: number) => void;
   setLayoutRoot(component: Component | undefined): void;
   hasFocusedOverlay?(): boolean;
@@ -47,7 +50,14 @@ function dispatchBtwInput(listeners: BtwInputListeners, data: string): TuiInputL
 }
 
 class BtwTuiAltScreen extends TuiAltScreen {
+  mainThreadInput?: BtwMainThreadInput;
+  copyPasteGuard?: BtwPasteGuard;
   private terminalActive = false;
+
+  protected override resolveMouseFocusTarget(component: Component): Component {
+    const target = super.resolveMouseFocusTarget(component);
+    return this.mainThreadInput?.targets(target) ? this.mainThreadInput : target;
+  }
 
   protected override beforeTerminalStart(): void {
     super.beforeTerminalStart();
@@ -282,6 +292,7 @@ export function createBtwFullscreenTui(
   });
   if (!copyOnSelect) {
     const pasteGuard = new BtwPasteGuard();
+    fullscreen.copyPasteGuard = pasteGuard;
     fullscreen.addInputListenerBeforeViewport((data) => {
       if (
         pasteGuard.consume(data) ||

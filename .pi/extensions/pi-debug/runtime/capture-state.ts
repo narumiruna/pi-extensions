@@ -6,6 +6,8 @@ import {
   restoreProviderRequestDiagnostic,
 } from "./provider-request.js";
 
+import { sanitizeDiagnosticText } from "./text.js";
+
 export const PROVIDER_REQUEST_ENTRY_TYPE = "pi-debug:provider-request";
 export const PROVIDER_RESPONSE_ENTRY_TYPE = "pi-debug:provider-response";
 export const CONTROL_ENTRY_TYPE = "pi-debug:control";
@@ -65,6 +67,7 @@ export function restoreCaptureState(entries: readonly SessionEntry[], capturedAt
     if (entry.customType === PROVIDER_REQUEST_ENTRY_TYPE) {
       const record = restoreProviderRequestDiagnostic(entry.data);
       if (!record) continue;
+      record.id = sanitizeDiagnosticText(entry.id, 128);
       maximumRequestIndex = Math.max(maximumRequestIndex, record.requestIndex);
       state.records.push(record);
       requestsByIndex.set(record.requestIndex, record);

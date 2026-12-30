@@ -1,6 +1,6 @@
-import type { UsageReport } from "../types.js";
+import type { ClaudeUsageSelection, UsageBucket, UsageReport } from "../types.js";
 
-export type AnthropicUsagePayload = { extra_usage?: unknown };
+export type AnthropicUsagePayload = { extra_usage?: unknown; five_hour?: unknown; seven_day?: unknown };
 
 const UNAVAILABLE_NOTE = "Claude extra usage is unavailable.";
 const METRICS = [
@@ -8,8 +8,16 @@ const METRICS = [
   ["extra-usage-limit", "Monthly limit"],
   ["extra-usage-remaining", "Remaining"],
 ] as const;
+const PLAN_WINDOWS = [
+  ["five_hour", 300, "5h limit"],
+  ["seven_day", 10_080, "Weekly limit"],
+] as const;
 
-export function normalizeAnthropicUsagePayload(payload: AnthropicUsagePayload, capturedAt: number): UsageReport {
+export function normalizeAnthropicUsagePayload(
+  payload: AnthropicUsagePayload,
+  capturedAt: number,
+  selection: ClaudeUsageSelection = { planLimits: false, extraUsage: true },
+): UsageReport {
   const root = asObject(payload);
   if (!root) throw new Error("Claude usage response was not an object.");
 
@@ -19,9 +27,16 @@ export function normalizeAnthropicUsagePayload(payload: AnthropicUsagePayload, c
     capturedAt,
     source: "anthropic-extra-usage",
     semantics: { kind: "consumer-subscription", label: "Claude extra-usage spending limit" },
-    buckets: [],
+    buckets: selection.planLimits ? planBuckets(root) : [],
     metrics: [],
   };
+  if (!selection.extraUsage) {
+    report.source = "anthropic-plan-limits";
+    report.semantics.label = "Claude plan limits";
+    if (report.buckets.length === 0) report.notes = ["Claude plan limits are unavailable."];
+    return report;
+  }
+  if (report.buckets.length > 0) report.semantics.label = "Claude plan limits and extra-usage spending";
   if (root.extra_usage === undefined || root.extra_usage === null) {
     report.notes = [UNAVAILABLE_NOTE];
     return report;
@@ -79,6 +94,29 @@ export function normalizeAnthropicUsagePayload(payload: AnthropicUsagePayload, c
   if (used === undefined || limit === undefined) report.notes = [UNAVAILABLE_NOTE];
   if (overLimit) report.notes = ["Claude extra usage exceeds the monthly limit."];
   return report;
+}
+
+function planBuckets(root: Record<string, unknown>): UsageBucket[] {
+  const buckets: UsageBucket[] = [];
+  for (const [key, windowMinutes, label] of PLAN_WINDOWS) {
+    const window = asObject(root[key]);
+    const used = window?.utilization;
+    if (typeof used !== "number" || !Number.isFinite(used)) continue;
+    const resetsAtMs = typeof window?.resets_at === "string" ? Date.parse(window.resets_at) : Number.NaN;
+    buckets.push({
+      id: `claude:${key}`,
+      label,
+      groupId: "claude",
+      groupLabel: "Claude",
+      used,
+      remaining: 100 - Math.min(100, Math.max(0, used)),
+      limit: 100,
+      unit: "percent",
+      windowMinutes,
+      ...(Number.isFinite(resetsAtMs) ? { resetsAt: Math.floor(resetsAtMs / 1_000) } : {}),
+    });
+  }
+  return buckets;
 }
 
 function asObject(value: unknown): Record<string, unknown> | undefined {

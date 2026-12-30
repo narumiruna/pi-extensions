@@ -28,7 +28,11 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-async function setup(enabled: boolean | null = true, mode: "rpc" | "tui" = "rpc", configured = false) {
+async function setup(
+  settingsDocument: boolean | Record<string, boolean> | null = true,
+  mode: "rpc" | "tui" = "rpc",
+  configured = false,
+) {
   const root = await mkdtemp(join(tmpdir(), "anthropic-usage-lifecycle-"));
   roots.push(root);
   vi.stubEnv("PI_CODING_AGENT_DIR", root);
@@ -39,7 +43,11 @@ async function setup(enabled: boolean | null = true, mode: "rpc" | "tui" = "rpc"
     import("../src/settings.js"),
   ]);
   const path = join(root, "pi-usage.json");
-  if (enabled !== null) await writeFile(path, JSON.stringify({ anthropicExtraUsage: enabled }));
+  const document =
+    typeof settingsDocument === "boolean"
+      ? { claudePlanLimits: false, anthropicExtraUsage: settingsDocument }
+      : settingsDocument;
+  if (document !== null) await writeFile(path, JSON.stringify(document));
   const settings = createUsageSettingsRuntime(path);
   await settings.reload();
   const mock = createMockPi();
@@ -153,9 +161,27 @@ for (const mode of ["tui", "rpc"] as const) {
   });
 }
 
+const planWindows = { five_hour: { utilization: 15 }, seven_day: { utilization: 2 } };
+
+test("Claude plan status follows claudeStatusPercentage and ignores the Codex preference", async () => {
+  const state = await setup(null);
+  state.fetch.mockImplementation(async () => new Response(JSON.stringify(planWindows)));
+  try {
+    await state.settings.update({ codexStatusPercentage: "used" });
+    await state.emit("session_start");
+    await state.run();
+    assert.equal(state.context.statuses.get("usage"), "claude 5h:85% · wk:98%");
+    await state.settings.update({ codexStatusPercentage: "remaining", claudeStatusPercentage: "used" });
+    await state.run();
+    assert.equal(state.context.statuses.get("usage"), "claude 5h:15% · wk:2%");
+  } finally {
+    await state.close();
+  }
+});
+
 for (const route of ["current", "another", "all"] as const) {
-  test(`default Off prevents auth, credential discovery, and HTTP in the ${route} route`, async () => {
-    const state = await setup(null, "rpc", route !== "current");
+  test(`Off prevents auth, credential discovery, and HTTP in the ${route} route`, async () => {
+    const state = await setup(false, "rpc", route !== "current");
     if (route !== "current")
       state.choices(
         route === "another"
@@ -169,7 +195,7 @@ for (const route of ["current", "another", "all"] as const) {
       await state.emit("session_tree");
       const result = await state.query();
       assert.equal(result.status, "unavailable");
-      assert.match(state.titles.join("\n"), /Claude extra usage is off/);
+      assert.match(state.titles.join("\n"), /Claude plan limits and extra usage are off/);
       assert.equal(state.registry.getProviderAuth.mock.calls.length, 0);
       assert.equal(state.reader.mock.calls.length, 0);
       assert.equal(state.fetch.mock.calls.length, 0);
@@ -179,6 +205,154 @@ for (const route of ["current", "another", "all"] as const) {
     }
   });
 }
+
+const planPayload = { ...planWindows, extra_usage: extra };
+const planIds = ["claude:five_hour", "claude:seven_day"];
+const extraIds = ["extra-usage-used", "extra-usage-limit", "extra-usage-remaining"];
+
+for (const { name, settings, status, expectedIds } of [
+  {
+    name: "default",
+    settings: null,
+    status: "claude 5h:85% · wk:98%",
+    expectedIds: planIds,
+  },
+  {
+    name: "both On",
+    settings: { claudePlanLimits: true, anthropicExtraUsage: true },
+    status: "claude 5h:85% · wk:98%",
+    expectedIds: [...planIds, ...extraIds],
+  },
+  {
+    name: "extra usage only",
+    settings: { claudePlanLimits: false, anthropicExtraUsage: true },
+    status: "anthropic $20.00 left",
+    expectedIds: extraIds,
+  },
+]) {
+  test(`Claude startup status follows the plan and extra-usage settings: ${name}`, async () => {
+    const state = await setup(settings);
+    state.fetch.mockImplementation(async () => new Response(JSON.stringify(planPayload)));
+    try {
+      await state.emit("session_start");
+      await vi.waitFor(() => assert.equal(state.context.statuses.get("usage"), status));
+      assert.equal(state.fetch.mock.calls.length, 1);
+      const result = await state.query();
+      assert.equal(result.status, "ready");
+      assert.deepEqual(
+        [...result.report.buckets, ...result.report.metrics].map(({ id }) => id),
+        expectedIds,
+      );
+    } finally {
+      await state.close();
+    }
+  });
+}
+
+test("Claude countdown follows claudeStatusResetCountdown and ignores the Codex preference", async () => {
+  const state = await setup(null);
+  const resets_at = new Date(Date.now() + 90 * 60_000).toISOString();
+  state.fetch.mockImplementation(
+    async () => new Response(JSON.stringify({ five_hour: { utilization: 15, resets_at } })),
+  );
+  try {
+    await state.settings.update({ codexStatusResetCountdown: false });
+    await state.emit("session_start");
+    await state.run();
+    assert.match(state.context.statuses.get("usage") ?? "", /^claude 85% ↻ 1h(?:30|29)m$/u);
+    await state.settings.update({ codexStatusResetCountdown: true, claudeStatusResetCountdown: false });
+    await state.run();
+    assert.equal(state.context.statuses.get("usage"), "claude 5h:85%");
+  } finally {
+    await state.close();
+  }
+});
+
+test("a cached Claude report is not reused after one feature is turned Off elsewhere", async () => {
+  const state = await setup({ claudePlanLimits: true, anthropicExtraUsage: true });
+  state.fetch.mockImplementation(async () => new Response(JSON.stringify(planPayload)));
+  try {
+    await state.emit("session_start");
+    await state.run();
+    assert.match(state.titles.at(-1) ?? "", /Remaining:\s+\$20\.00/);
+    await state.settings.update({ anthropicExtraUsage: false });
+    await state.run();
+    assert.match(state.titles.at(-1) ?? "", /5h limit/);
+    assert.doesNotMatch(state.titles.at(-1) ?? "", /Remaining:|\$/);
+  } finally {
+    await state.close();
+  }
+});
+
+test("a pending Claude response is rejected after one feature is turned Off elsewhere", async () => {
+  const state = await setup({ claudePlanLimits: true, anthropicExtraUsage: true }, "rpc", true);
+  const entered = deferred<void>();
+  const response = deferred<Response>();
+  state.fetch.mockImplementation(async () => {
+    entered.resolve();
+    return response.promise;
+  });
+  await state.emit("session_start");
+  const pending = state.query();
+  try {
+    await entered.promise;
+    await state.settings.update({ anthropicExtraUsage: false });
+    response.resolve(new Response(JSON.stringify(planPayload)));
+    assert.equal((await pending).status, "unavailable");
+  } finally {
+    response.resolve(new Response("{}"));
+    await pending;
+    await state.close();
+  }
+});
+
+test("an extra-usage opt-out saved before plan limits existed still prevents auth, credential discovery, and HTTP", async () => {
+  const state = await setup({ anthropicExtraUsage: false });
+  try {
+    await state.emit("session_start");
+    await state.run();
+    await state.emit("turn_start");
+    assert.equal((await state.query()).status, "unavailable");
+    assert.match(state.titles.join("\n"), /Claude plan limits and extra usage are off/);
+    assert.equal(state.registry.getProviderAuth.mock.calls.length, 0);
+    assert.equal(state.reader.mock.calls.length, 0);
+    assert.equal(state.fetch.mock.calls.length, 0);
+    assert.equal(state.context.statuses.get("usage"), undefined);
+  } finally {
+    await state.close();
+  }
+});
+
+test("default plan limits show no status for an account without plan windows", async () => {
+  const state = await setup(null);
+  try {
+    await state.emit("session_start");
+    await state.run();
+    assert.equal(state.fetch.mock.calls.length, 1);
+    assert.equal(state.context.statuses.get("usage"), undefined);
+    assert.match(state.titles.join("\n"), /Claude plan limits are unavailable/);
+  } finally {
+    await state.close();
+  }
+});
+
+test("default plan limits send no request and show no status for an Anthropic API key", async () => {
+  const state = await setup(null);
+  const apiKey = "sk-ant-api-synthetic";
+  state.registry.getProviderAuth.mockResolvedValue({ source: "env", auth: { apiKey } });
+  state.registry.getApiKeyAndHeaders.mockResolvedValue({ ok: true, apiKey });
+  try {
+    await state.emit("session_start");
+    await vi.waitFor(() => {
+      assert.ok(state.registry.getApiKeyAndHeaders.mock.calls.length > 0);
+      assert.equal(state.context.statuses.get("usage"), undefined);
+    });
+    assert.equal(state.fetch.mock.calls.length, 0);
+    assert.equal(state.context.statuses.get("usage"), undefined);
+  } finally {
+    await state.close();
+  }
+});
 
 test("enabled API refresh returns spending data without publishing a status for a configured provider", async () => {
   const state = await setup(true, "rpc", true);
@@ -475,6 +649,42 @@ test("cancelling the post-settings refresh cannot restore configured Claude mone
     assert.doesNotMatch(frames.at(-1) ?? "", /Claude Extra Usage|\$20\.00/);
   } finally {
     release.resolve();
+    await state.close();
+  }
+});
+
+for (const { name, document, planLimits } of [
+  { name: "default On", document: {}, planLimits: true },
+  { name: "older opt-out", document: { anthropicExtraUsage: false }, planLimits: false },
+]) {
+  test(`toggling Claude extra usage in Settings keeps plan limits unchanged: ${name}`, async () => {
+    const state = await setup(document, "tui");
+    try {
+      await state.emit("session_start");
+      for (const expected of [true, false]) {
+        await settingsCommand(state, async (harness) => {
+          harness.handleInput("\r");
+          await vi.waitFor(() => assert.equal(state.settings.get().settings.anthropicExtraUsage, expected));
+        });
+        assert.equal((await state.settings.reload()).settings.claudePlanLimits, planLimits);
+      }
+    } finally {
+      await state.close();
+    }
+  });
+}
+
+test("toggling Claude extra usage in Settings keeps plan limits turned Off by another process", async () => {
+  const state = await setup({}, "tui");
+  try {
+    await state.emit("session_start");
+    await writeFile(join(state.root, "pi-usage.json"), JSON.stringify({ claudePlanLimits: false }));
+    await settingsCommand(state, async (harness) => {
+      harness.handleInput("\r");
+      await vi.waitFor(() => assert.equal(state.settings.get().settings.anthropicExtraUsage, true));
+    });
+    assert.equal((await state.settings.reload()).settings.claudePlanLimits, false);
+  } finally {
     await state.close();
   }
 });

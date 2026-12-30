@@ -145,6 +145,102 @@ test.each([
   assert.deepEqual(report.notes, [UNAVAILABLE_NOTE]);
 });
 
+const BOTH = { planLimits: true, extraUsage: true };
+const PLAN_ONLY = { planLimits: true, extraUsage: false };
+
+test("Claude plan windows normalize five-hour and weekly utilization with reset times", () => {
+  const payload = {
+    five_hour: { utilization: 13, resets_at: "2026-11-22T06:20:00.171258+00:00", limit_dollars: null },
+    seven_day: { utilization: 2.5, resets_at: "2026-11-26T08:00:00.171278+00:00" },
+    seven_day_opus: null,
+    extra_usage: { ...VALID_EXTRA_USAGE, is_enabled: false },
+  };
+  const report = normalizeAnthropicUsagePayload(payload, CAPTURED_AT, BOTH);
+  assert.equal(report.semantics.label, "Claude plan limits and extra-usage spending");
+  assert.deepEqual(report.buckets, [
+    {
+      id: "claude:five_hour",
+      label: "5h limit",
+      groupId: "claude",
+      groupLabel: "Claude",
+      used: 13,
+      remaining: 87,
+      limit: 100,
+      unit: "percent",
+      windowMinutes: 300,
+      resetsAt: Date.UTC(2026, 10, 22, 6, 20) / 1_000,
+    },
+    {
+      id: "claude:seven_day",
+      label: "Weekly limit",
+      groupId: "claude",
+      groupLabel: "Claude",
+      used: 2.5,
+      remaining: 97.5,
+      limit: 100,
+      unit: "percent",
+      windowMinutes: 10_080,
+      resetsAt: Date.UTC(2026, 10, 26, 8) / 1_000,
+    },
+  ]);
+  assert.deepEqual(report.metrics, []);
+  assert.deepEqual(report.notes, ["Claude extra usage is disabled."]);
+});
+
+test.each([
+  { name: "over-limit utilization", window: { utilization: 120 }, remaining: 0 },
+  { name: "negative utilization", window: { utilization: -5 }, remaining: 100 },
+  { name: "unparseable reset", window: { utilization: 40, resets_at: "soon" }, remaining: 60 },
+])("Claude plan window clamps remaining percent and omits invalid resets for $name", ({ window, remaining }) => {
+  const report = normalizeAnthropicUsagePayload({ five_hour: window }, CAPTURED_AT, BOTH);
+  assert.equal(report.buckets.length, 1);
+  assert.equal(report.buckets[0]?.remaining, remaining);
+  assert.equal(report.buckets[0]?.resetsAt, undefined);
+});
+
+test("Claude plan windows keep extra-usage metrics and validation", () => {
+  const payload = { five_hour: { utilization: 50 }, extra_usage: VALID_EXTRA_USAGE };
+  const report = normalizeAnthropicUsagePayload(payload, CAPTURED_AT, BOTH);
+  assert.equal(report.buckets.length, 1);
+  assert.deepEqual(
+    report.metrics.map((metric) => metric.value),
+    ["80.00", "100.00", "20.00"],
+  );
+  const invalid = { ...payload, extra_usage: { ...VALID_EXTRA_USAGE, currency: "usd" } };
+  assert.throws(() => normalizeAnthropicUsagePayload(invalid, CAPTURED_AT, BOTH), /currency/);
+});
+
+test("Claude plan-only reports ignore extra usage, even when it is malformed", () => {
+  const report = normalizeAnthropicUsagePayload(
+    { five_hour: { utilization: 50 }, extra_usage: "malformed" },
+    CAPTURED_AT,
+    PLAN_ONLY,
+  );
+  assert.equal(report.source, "anthropic-plan-limits");
+  assert.equal(report.semantics.label, "Claude plan limits");
+  assert.equal(report.buckets.length, 1);
+  assert.deepEqual(report.metrics, []);
+  assert.equal(report.notes, undefined);
+});
+
+test.each([
+  { name: "missing windows", payload: { extra_usage: VALID_EXTRA_USAGE } },
+  { name: "null windows", payload: { five_hour: null, seven_day: null } },
+  {
+    name: "malformed windows",
+    payload: {
+      five_hour: { utilization: "80" },
+      seven_day: { utilization: Number.NaN },
+      seven_day_opus: { utilization: 80 },
+    },
+  },
+])("Claude plan-only reports are unavailable for $name", ({ payload }) => {
+  const report = normalizeAnthropicUsagePayload(payload, CAPTURED_AT, PLAN_ONLY);
+  assert.deepEqual(report.buckets, []);
+  assert.deepEqual(report.metrics, []);
+  assert.deepEqual(report.notes, ["Claude plan limits are unavailable."]);
+});
+
 test.each([
   { name: "only the disabled flag", extra: { is_enabled: false } },
   { name: "valid monetary fields", extra: { ...VALID_EXTRA_USAGE, is_enabled: false } },
