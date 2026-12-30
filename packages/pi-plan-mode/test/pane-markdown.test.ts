@@ -96,6 +96,114 @@ test("the same title at different heading levels does not erase an enclosing sec
   assert.equal(after.rowOf(position), heading);
 });
 
+const repeatedSteps = "- Start\n- Shared\n- End";
+const firstSteps = "- Open\n- Shared\n- Close";
+const intro = "Intro one.\n\nIntro two.\n\nIntro three.\n\n";
+const twoSections = (first: string, second: string) => `## First\n\n${first}\n\n## Second\n\n${second}`;
+const titled = (title: string, first: string, second: string) => `# ${title}\n\n${twoSections(first, second)}`;
+
+test.each([
+  {
+    name: "renamed title and inserted introduction",
+    before: titled("Draft", firstSteps, repeatedSteps),
+    after: titled(`Final\n\n${intro.trimEnd()}`, firstSteps, repeatedSteps),
+    target: "Shared",
+  },
+  {
+    name: "a plain paragraph identical to a later heading",
+    before: twoSections(repeatedSteps, repeatedSteps),
+    after: twoSections(`Second\n\n${repeatedSteps}`, "- Begin\n- Shared\n- Finish"),
+    target: "Shared",
+  },
+  {
+    name: "a title change and identical nested headings",
+    before: titled("Draft", `### Steps\n\n${repeatedSteps}`, `### Steps\n\n${repeatedSteps}`),
+    after: titled("Final", `${intro}### Steps\n\n${repeatedSteps}`, `### Steps\n\n${repeatedSteps}`),
+    target: "Shared",
+  },
+  {
+    name: "a title change and deletion of the second copy",
+    before: titled("Draft", repeatedSteps, repeatedSteps),
+    after: titled("Final", intro + repeatedSteps, "- Start\n- End"),
+    target: "Second",
+  },
+  {
+    name: "a removed subsection whose name is not unique in the old draft",
+    before: twoSections(`### Steps\n\n${repeatedSteps}`, `### Steps\n\n${repeatedSteps}`),
+    after: twoSections(`${intro}### Steps\n\n${repeatedSteps}`, "No steps."),
+    target: "Second",
+  },
+  {
+    name: "a title rename where the old subsection becomes ambiguous",
+    before: titled("Draft", firstSteps, repeatedSteps),
+    after: `# Final\n\n## Second\n\n${repeatedSteps}\n\n# Other\n\n${twoSections(firstSteps, repeatedSteps)}`,
+    target: "First",
+  },
+  {
+    name: "a title change without supporting neighbor text",
+    before: titled("Draft", firstSteps, repeatedSteps),
+    after: titled("Final", intro + firstSteps, "- Begin\n- Shared\n- Finish"),
+    target: "Second",
+  },
+  {
+    name: "an exact section that survives without its original copy",
+    before: titled("Draft", firstSteps, repeatedSteps),
+    after: `# Other\n\n## Second\n\n${repeatedSteps}\n\n${titled("Draft", firstSteps, "- Start\n- End")}`,
+    target: "Second",
+  },
+  {
+    name: "code and quoted text identical to a later heading",
+    before: twoSections(repeatedSteps, repeatedSteps),
+    after: twoSections(`\`\`\`\nSecond\n\`\`\`\n\n> ## Second\n\n${repeatedSteps}`, "- Begin\n- Shared\n- Finish"),
+    target: "Shared",
+  },
+])("anchors repeated paragraphs after $name", ({ before, after, target }) => {
+  initTheme("dark");
+  for (const width of [32, 53]) {
+    const footer = `\n\n${"- Footer\n".repeat(22)}`;
+    const original = new PaneMarkdown(before + footer);
+    const previous = original.measure(width + 1, 4).lines.map(stripTerminalSequences);
+    const row = previous.findLastIndex((line) => line.includes("Shared"));
+    const position = original.positionAt(row, 4);
+    assert.ok(position);
+    const revised = new PaneMarkdown(after + footer);
+    const { lines } = revised.measure(width + 1, 4);
+    const expected = lines.findLastIndex((line) => stripTerminalSequences(line).includes(target));
+    assert.ok(expected >= 0);
+    assert.equal(revised.rowOf(position), expected, `width ${width}`);
+    assert.deepEqual(lines, new Markdown(after + footer, 0, 0, getMarkdownTheme()).render(width));
+  }
+});
+
+test("a removed copy within the same section needs more evidence than a shared heading", () => {
+  initTheme("dark");
+  const first = "## Steps\n\n- Open\n- Shared\n- Close";
+  const before = new PaneMarkdown(`${first}\n${repeatedSteps}`);
+  const original = before.measure(32, 4).lines.map(stripTerminalSequences);
+  const row = original.findLastIndex((line) => line.includes("Shared"));
+  const position = before.positionAt(row, 4);
+  assert.ok(position);
+  const revised = new PaneMarkdown(first);
+  revised.measure(32, 4);
+  assert.equal(revised.rowOf(position), 0);
+});
+
+test("heading fallback ignores same-named prose and wrapped heading text survives reflow", () => {
+  initTheme("dark");
+  const heading = "Important steps for the second phase of the migration";
+  const text = (body: string) => `# Draft\n\n${heading}\n\n## **${heading}**\n\n${body}\n\n${"- Footer\n".repeat(24)}`;
+  const before = new PaneMarkdown(text("Checklist item"));
+  const lines = before.measure(32, 4).lines.map(stripTerminalSequences);
+  const originalRow = lines.findIndex((line) => line.includes("Checklist item"));
+  const position = before.positionAt(originalRow, 4);
+  assert.ok(position);
+  const after = new PaneMarkdown(text("No items left"));
+  const next = after.measure(45, 4).lines.map(stripTerminalSequences);
+  const row = next.findLastIndex((line) => line.includes("Important steps"));
+  assert.ok(row > next.findIndex((line) => line.includes("Important steps")));
+  assert.equal(after.rowOf(position), row);
+});
+
 test("measures the full Markdown width before reserving a track and caches the final layout", () => {
   initTheme("dark");
   const text = `# 草稿測試\n\n${"界".repeat(13)}\n\n- [ ] 確認 \`git status --short\``;

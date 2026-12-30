@@ -175,6 +175,25 @@ test("a draft revision keeps the reader under the same nested heading through re
   }
 });
 
+test("a title rename and an introduction keep the second copy visible at the new width", async () => {
+  const f = setup();
+  try {
+    const sections = "## First\n\n- Open\n- Shared\n- Close\n\n## Second\n\n- Start\n- Shared\n- End";
+    const footer = `\n\n${"- Footer\n".repeat(22)}`;
+    f.resize(80, 18);
+    await readDraftAt(f, 13, `# Draft\n\n${sections}${footer}`);
+    assert.match(f.frame()[0], /Shared/u);
+    f.resize(120, 18);
+    f.draft(`# Final\n\nIntro one.\n\nIntro two.\n\nIntro three.\n\n${sections}${footer}`);
+    const revised = f.frame();
+    assert.match(revised[0], /Shared/u);
+    assert.match(revised[2], /End/u);
+    assert.equal(f.terminal.host.getFocusedComponent(), f.editor);
+  } finally {
+    f.stop();
+  }
+});
+
 test("inserting lines above a plain text paragraph keeps its visible line", async () => {
   const f = setup();
   try {

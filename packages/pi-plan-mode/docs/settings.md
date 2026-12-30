@@ -61,7 +61,9 @@ The split pane needs a compatible Pi fullscreen layout at least 80 columns wide 
 
 Use the mouse wheel inside the pane to scroll the plan without scrolling the conversation. The range occupies a separate bottom row. Older Pi versions without the required layout controls retain the original split pane without the range.
 
-When Pi updates the same draft, the split pane tries to keep the first visible paragraph in place, even if text above it changed. If the text occurs more than once, the pane checks the full heading path before comparing neighboring text. For example, it distinguishes **First → Steps** from **Second → Steps**. If it cannot identify the paragraph, it tries the nearest preceding heading with a matching path, then the nearest valid row to the old position. If you have not scrolled, the pane stays at the top. Opening a completed plan or reopening the pane starts at the top.
+When Pi updates a draft, the split pane tries to keep the first visible paragraph in place. For repeated text it checks the Markdown headings and nearby paragraphs. For example, it distinguishes **First → Steps** from **Second → Steps**. If the document title changes, it can still follow the paragraph when the remaining heading path is unique in both drafts and the nearby text matches.
+
+If the pane cannot identify the paragraph, it tries the nearest preceding heading it can identify, then the nearest valid row to the old position. If you have not scrolled, the pane stays at the top. Opening a completed plan or reopening the pane starts at the top.
 
 The optional `planPaneWidthRatio` stores a number greater than `0` and less than `1`, shared across both sides, projects, sessions, and restarts that use the same Pi agent directory. Set it to `0.5` for an equal split or remove it to restore the default of `0.45`. Existing values take precedence over the default. Valid edits to the watched file apply without restarting Pi. A failed drag save restores the last confirmed width. Terminal resizing does not change the saved width.
 
