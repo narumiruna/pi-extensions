@@ -189,7 +189,7 @@ export function formatCommandSummary(response: ReturnType<typeof createDiagnosti
   if (route === "help") {
     return [
       "/runtime-diagnostics [status|provider|cache|tools|extensions|privacy|help]",
-      "Use the runtime_diagnostics tool for full JSON, comparisons, capture controls, retention configuration, and bundles.",
+      "Use pi_debug in codemode for full JSON, comparisons, capture controls, retention configuration, and bundles.",
     ].join("\n");
   }
   const { summary } = response;

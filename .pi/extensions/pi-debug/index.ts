@@ -1,120 +1,57 @@
 import { StringEnum } from "@earendil-works/pi-ai";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { type Static, Type } from "typebox";
-import { outputSchema, toolResult } from "./output.js";
-import { launch } from "./sandbox.js";
+import { Type } from "typebox";
+import { Check } from "typebox/value";
+import { installRuntime, runtimeOutputSchema, runtimeParameters } from "./runtime/index.js";
+import { DIAGNOSTIC_ACTIONS } from "./runtime/report.js";
+import { installTui, TUI_ACTIONS, tuiParameters } from "./tui/index.js";
+import { outputSchema as tuiOutputSchema } from "./tui/output.js";
 
-const keys = {
-  Enter: "\r",
-  Esc: "\x1b",
-  Tab: "\t",
-  Backspace: "\x7f",
-  Delete: "\x1b[3~",
-  Up: "\x1b[A",
-  Down: "\x1b[B",
-  Right: "\x1b[C",
-  Left: "\x1b[D",
-  Home: "\x1b[H",
-  End: "\x1b[F",
-  PgUp: "\x1b[5~",
-  PgDn: "\x1b[6~",
-  "Ctrl+C": "\x03",
-  "Ctrl+D": "\x04",
-  "Ctrl+L": "\x0c",
-  "Ctrl+O": "\x0f",
-  "Ctrl+P": "\x10",
-  "Ctrl+R": "\x12",
-  "Ctrl+T": "\x14",
-  "Ctrl+U": "\x15",
-  "Alt+Enter": "\x1b\r",
-  "Alt+Up": "\x1b[1;3A",
-  "Shift+Enter": "\x1b[13;2u",
-  "Shift+Tab": "\x1b[Z",
-  F6: "\x1b[17~",
-  F9: "\x1b[20~",
-};
+const actions = [...TUI_ACTIONS, ...DIAGNOSTIC_ACTIONS] as const;
+const parameters = Type.Object(
+  {
+    ...tuiParameters.properties,
+    ...runtimeParameters.properties,
+    action: Type.Optional(
+      Type.Unsafe<(typeof actions)[number]>(
+        StringEnum(actions, {
+          description: "Defaults to status for the current session. TUI actions require an explicit action.",
+        }),
+      ),
+    ),
+  },
+  { additionalProperties: false },
+);
 
-function choice<const T extends string>(values: T[], description?: string) {
-  return Type.Unsafe<T>(StringEnum(values, { description }));
-}
-
-const parameters = Type.Object({
-  action: choice(["start", "screen", "send", "resize", "reply", "log", "stop"]),
-  extensions: Type.Optional(
-    Type.Array(Type.String({ pattern: "^pi-[a-z0-9-]+$" }), {
-      description: "Start only: workspace names from package.json, e.g. ['pi-notes']. Defaults to no extensions.",
-      uniqueItems: true,
-    }),
-  ),
-  tuiMode: Type.Optional(choice(["fullscreen", "regular"], "Start only. Default: fullscreen.")),
-  text: Type.Optional(
-    Type.String({ maxLength: 8192, description: "Send: type before keys, without Enter. Reply: mock assistant text." }),
-  ),
-  keys: Type.Optional(Type.Array(choice(Object.keys(keys) as (keyof typeof keys)[]), { maxItems: 64 })),
-  cols: Type.Optional(Type.Integer({ minimum: 1, maximum: 240 })),
-  rows: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
-  waitFor: Type.Optional(
-    Type.String({ maxLength: 256, description: "Wait up to 3 seconds for this substring in the screen snapshot." }),
-  ),
-});
-
-export type Command = Omit<Static<typeof parameters>, "keys"> & { keys?: string[] };
-
-export default function piDebug(pi: ExtensionAPI) {
-  let session: ReturnType<typeof launch> | undefined;
-  let busy = false;
-
-  async function stop() {
-    const current = session;
-    session = undefined;
-    await current?.close();
-  }
-  pi.on("session_shutdown", stop);
-  pi.on("session_tree", stop);
+export default function piDebug(pi: ExtensionAPI, now = Date.now) {
+  const tui = installTui(pi);
+  const runtime = installRuntime(pi, now);
 
   pi.registerTool({
     name: "pi_debug",
     label: "Debug Pi",
-    promptSnippet: "Drive an isolated offline Pi TUI with selected local workspace extensions",
+    promptSnippet: "Inspect current runtime diagnostics or drive an isolated offline Pi TUI",
     description:
-      "Start Pi in an empty project, inspect the screen, send text and keys, resize, reply to a pending mock request, " +
-      "read the last 20 lifecycle events or stop. Await each action in order. One terminal per session. " +
-      "Screen text excludes the header. Cursor coordinates are 1-based, or null if hidden. " +
-      "Results capped at 50 KiB or 2,000 lines. Never enter secrets.",
+      "Inspect the current Pi session (model, cache, tools, extensions, provider requests and timing) or control a separate offline TUI. " +
+      "Runtime actions work without start. Only start, screen, send, resize, reply, log and stop target the TUI. " +
+      "Await each action in order. Results capped at 50 KiB or 2,000 lines. Never enter secrets.",
+    promptGuidelines: [
+      "Use pi_debug status first for model routing, prompt caching, tool availability, extension registration or provider exposure. Request sections for more detail.",
+      "Use pi_debug start to test workspace extensions in an isolated TUI. Stop it in finally.",
+    ],
     exposure: "codemode",
     executionMode: "sequential",
     parameters,
-    outputSchema,
-    async execute(_id, args, signal) {
-      if (busy) throw new Error("Wait for the previous pi_debug action to finish.");
-      const { action, cols, rows } = args;
-      if (action === "stop") {
-        await stop();
-        return toolResult({ kind: "stopped" });
-      }
-      if (action === "start") {
-        if (session) throw new Error("Pi already started. Use screen or stop first.");
+    outputSchema: Type.Union([tuiOutputSchema, runtimeOutputSchema]),
+    async execute(_id, args, signal, _onUpdate, ctx) {
+      if (Check(tuiParameters, args)) return tui(args, signal);
+      if (Check(runtimeParameters, args)) {
         signal?.throwIfAborted();
-        session = launch(args.extensions ?? []);
+        return runtime(args, ctx);
       }
-      const current = session;
-      if (!current) throw new Error("Use pi_debug start first.");
-      if (action === "resize" && (!cols || !rows)) throw new Error("resize requires cols and rows.");
-      if (action === "send" && !args.text && !args.keys?.length) throw new Error("send requires text or keys.");
-      if (action === "reply" && !args.text) throw new Error("reply requires text.");
-
-      busy = true;
-      try {
-        const result = await current.request({ ...args, keys: args.keys?.map((key) => keys[key]) }, signal);
-        if (session !== current) throw new Error("Pi debug session closed.");
-        if (result.kind === "exited") await stop();
-        return toolResult(result);
-      } catch (error) {
-        await stop();
-        throw error;
-      } finally {
-        busy = false;
-      }
+      throw new Error(
+        "Invalid pi_debug arguments. Specify an action for TUI controls and do not mix TUI and runtime options.",
+      );
     },
   });
 }
