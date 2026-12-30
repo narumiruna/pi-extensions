@@ -93,11 +93,17 @@ export function capturePosition(
 export function positionRow(source: string, lines: readonly string[], position: PanePosition) {
   const blocks = paragraphs(source, lines);
   const headings = new Map<string, number | undefined>();
-  let best: Paragraph | undefined;
-  let bestScore = position.repeated ? 0 : -1;
+  const matches: number[] = [];
   for (const [index, block] of blocks.entries()) {
     if (block.heading) headings.set(block.text, headings.has(block.text) ? undefined : block.start);
-    if (block.text !== position.text) continue;
+    if (block.text === position.text) matches.push(index);
+  }
+  const repeated = position.repeated || matches.length > 1;
+  let best: Paragraph | undefined;
+  let bestScore = repeated ? 0 : -1;
+  for (const index of matches) {
+    const block = blocks[index];
+    if (repeated && position.parent !== undefined && block.parent !== position.parent) continue;
     const score =
       Number(position.parent !== undefined && block.parent === position.parent) +
       Number(position.before !== undefined && blocks[index - 1]?.text === position.before) +

@@ -38,20 +38,24 @@ test("matching uses the parent heading when repeated paragraphs have identical n
   assert.equal(after.rowOf(position), matches[1]);
 });
 
-test("deleting a repeated paragraph falls back to its section, not the other occurrence", () => {
+test.each([
+  { name: "different neighbors", first: "- Open\n- Shared\n- Close", second: "- Start\n- End" },
+  { name: "identical neighbors", first: "- Start\n- Shared\n- End", second: "- Start\n- End" },
+  { name: "changed neighbors", first: "- Start\n- Shared\n- End", second: "- Begin\n- Shared\n- Finish" },
+])("a repeated paragraph stays in its section with $name", ({ first, second }) => {
   initTheme("dark");
-  const other = "## First\n\n- Open\n- Shared\n- Close";
-  const original = `${other}\n\n## Second\n\n- Start\n- Shared\n- End`;
-  const before = new PaneMarkdown(original);
+  const prefix = `## First\n\n${first}\n\n## Second\n\n`;
+  const before = new PaneMarkdown(`${prefix}- Start\n- Shared\n- End`);
   const oldLines = before.measure(32, 4).lines.map(stripTerminalSequences);
   const row = oldLines.findLastIndex((line) => line.includes("Shared"));
   const position = before.positionAt(row, 4);
   assert.ok(position);
-  const revised = new PaneMarkdown(`${other}\n\n## Second\n\n- Start\n- End`);
+  const revised = new PaneMarkdown(prefix + second);
   const lines = revised.measure(32, 4).lines.map(stripTerminalSequences);
   const heading = lines.findIndex((line) => line.includes("Second"));
   assert.ok(heading >= 0);
-  assert.equal(revised.rowOf(position), heading);
+  const match = lines.findIndex((line, index) => index > heading && line.includes("Shared"));
+  assert.equal(revised.rowOf(position), match === -1 ? heading : match);
 });
 
 test("measures the full Markdown width before reserving a track and caches the final layout", () => {
