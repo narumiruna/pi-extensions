@@ -4,8 +4,8 @@ interface Paragraph {
   start: number;
   text: string;
   ends: number[];
-  heading?: number;
-  parent?: string;
+  heading?: string;
+  section?: string;
 }
 
 export interface PanePosition {
@@ -14,7 +14,7 @@ export interface PanePosition {
   leadingRows: number;
   hiddenCharacters: number;
   repeated: boolean;
-  parent?: string;
+  section?: string;
   before?: string;
   after?: string;
   headings: string[];
@@ -25,12 +25,15 @@ function compact(text: string) {
 }
 
 function paragraphs(source: string, lines: readonly string[]) {
-  const sections = new Map<string, number>();
+  const depths = new Map<string, number[]>();
   if (typeof tuiCore.Marked === "function") {
-    for (const token of new tuiCore.Marked().lexer(source)) {
+    for (const token of new tuiCore.Marked().lexer(source).reverse()) {
       if (token.type !== "heading") continue;
       const prefix = token.depth >= 3 ? "#".repeat(token.depth) : "";
-      sections.set(prefix + compact(token.text).replace(/[*`~_]/gu, ""), token.depth);
+      const title = prefix + compact(token.text).replace(/[*`~_]/gu, "");
+      const levels = depths.get(title);
+      if (levels) levels.push(token.depth);
+      else depths.set(title, [token.depth]);
     }
   }
   const sourceLines = new Set(source.split("\n").map((line) => line.trim()));
@@ -51,14 +54,17 @@ function paragraphs(source: string, lines: readonly string[]) {
     block.ends.push(block.text.length);
     if (completeLine) block = undefined;
   }
-  const parents: Paragraph[] = [];
+  const path: { depth: number; title: string }[] = [];
+  let section: string | undefined;
   for (const block of blocks) {
-    block.heading = sections.get(block.text.replace(/[*`~_]/gu, ""));
-    if (block.heading) {
-      while ((parents.at(-1)?.heading ?? 0) >= block.heading) parents.pop();
+    const depth = depths.get(block.text.replace(/[*`~_]/gu, ""))?.pop();
+    if (depth) {
+      while ((path.at(-1)?.depth ?? 0) >= depth) path.pop();
+      path.push({ depth, title: block.text });
+      section = JSON.stringify(path);
+      block.heading = section;
     }
-    block.parent = parents.at(-1)?.text;
-    if (block.heading) parents.push(block);
+    block.section = section;
   }
   return blocks;
 }
@@ -79,13 +85,12 @@ export function capturePosition(
     repeated: blocks.some((other) => other !== block && other.text === block.text),
     leadingRows: Math.max(0, block.start - top),
     hiddenCharacters: block.ends[top - block.start - 1] ?? 0,
-    parent: block.parent,
+    section: block.section,
     before: blocks[index - 1]?.text,
     after: blocks[index + 1]?.text,
     headings: blocks
       .slice(0, index)
-      .filter((block) => block.heading)
-      .map((block) => block.text)
+      .flatMap((block) => block.heading ?? [])
       .reverse(),
   };
 }
@@ -95,7 +100,7 @@ export function positionRow(source: string, lines: readonly string[], position: 
   const headings = new Map<string, number | undefined>();
   const matches: number[] = [];
   for (const [index, block] of blocks.entries()) {
-    if (block.heading) headings.set(block.text, headings.has(block.text) ? undefined : block.start);
+    if (block.heading) headings.set(block.heading, headings.has(block.heading) ? undefined : block.start);
     if (block.text === position.text) matches.push(index);
   }
   const repeated = position.repeated || matches.length > 1;
@@ -103,9 +108,9 @@ export function positionRow(source: string, lines: readonly string[], position: 
   let bestScore = repeated ? 0 : -1;
   for (const index of matches) {
     const block = blocks[index];
-    if (repeated && position.parent !== undefined && block.parent !== position.parent) continue;
+    if (repeated && block.section !== position.section) continue;
     const score =
-      Number(position.parent !== undefined && block.parent === position.parent) +
+      Number(position.section !== undefined && block.section === position.section) +
       Number(position.before !== undefined && blocks[index - 1]?.text === position.before) +
       Number(position.after !== undefined && blocks[index + 1]?.text === position.after);
     if (score === bestScore) best = undefined;

@@ -150,6 +150,31 @@ test.each([
   }
 });
 
+test("a draft revision keeps the reader under the same nested heading through reflow and deletion", async () => {
+  const f = setup();
+  try {
+    const steps = "## Details\n\n### Steps\n\n- Start\n- Shared\n- End";
+    const draft = (intro: string, second: string) =>
+      `# First\n\n${intro}${steps}\n\n# Second\n\n${second}\n\n${"- Footer\n".repeat(25)}`;
+    f.resize(80, 18);
+    await readDraftAt(f, 19, draft("", steps));
+    assert.match(f.frame()[0], /Shared/u);
+    f.resize(120, 18);
+    const edited = steps.replace("Start", "Begin").replace("End", "Finish");
+    f.draft(draft("New introduction.\n\n", edited));
+    const kept = f.frame();
+    assert.match(kept[0], /Shared/u);
+    assert.match(kept[2], /Finish/u);
+    f.draft(draft("New introduction.\n\n", edited.replace("- Shared\n", "")));
+    const fallback = f.frame();
+    assert.match(fallback[0], /Steps/u);
+    assert.match(fallback[2], /Begin/u);
+    assert.equal(f.terminal.host.getFocusedComponent(), f.editor);
+  } finally {
+    f.stop();
+  }
+});
+
 test("inserting lines above a plain text paragraph keeps its visible line", async () => {
   const f = setup();
   try {
