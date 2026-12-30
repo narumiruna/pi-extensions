@@ -275,7 +275,37 @@ test("removing the companion drops numerical cache and restores web-only guidanc
     assert.match(state.titles.at(-1) ?? "", /login openai-codex/);
     state.companion(codex);
     await state.run();
-    assert.equal(calls.length, 4);
+    assert.equal(calls.length, 2, "the same companion reuses its shared report");
+    assert.match(state.titles.at(-1) ?? "", /Plan limits/);
+  } finally {
+    await state.emit("session_shutdown");
+  }
+});
+
+test("a Codex reset also discards earlier companion reports", async () => {
+  const state = await setup("rpc", codexModel);
+  let appRequests = 0;
+  vi.stubGlobal("fetch", async (url: string) => {
+    if (url.endsWith("/consume")) return Response.json({ code: "reset", windows_reset: 1 });
+    if (url.endsWith("/rate-limit-reset-credits")) return Response.json({ available_count: 1 });
+    if (!url.endsWith("/chatpass/apps")) {
+      return Response.json({ ...plan, rate_limit_reset_credits: { available_count: 1 } });
+    }
+    appRequests += 1;
+    return Response.json(apps);
+  });
+  const viewCompanion = async () => {
+    state.queue(["View another configured provider…", "OpenAI", "Close"]);
+    await state.run();
+  };
+  try {
+    await viewCompanion();
+    await viewCompanion();
+    assert.equal(appRequests, 1);
+    state.queue(["Redeem usage limit reset…", "Full reset", "Yes, use reset", "Close"]);
+    await state.run();
+    await viewCompanion();
+    assert.equal(appRequests, 2);
   } finally {
     await state.emit("session_shutdown");
   }
@@ -298,7 +328,7 @@ for (const failure of ["missing", "invalid"] as const) {
       assert.equal(calls.length, 2);
       state.companion(codex);
       await query();
-      assert.equal(calls.length, 4);
+      assert.equal(calls.length, 2, "the same companion reuses its shared report");
       assert.match(state.titles.at(-1) ?? "", /Plan limits/);
     } finally {
       await state.emit("session_shutdown");

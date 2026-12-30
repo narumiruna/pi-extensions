@@ -134,8 +134,11 @@ test("API waits for captured manual auth before publishing the new account repor
     );
     key = "old-account-key";
     runtime.key(key);
-    await manualConfigured(runtime, "OpenRouter");
-    assert.equal(runtime.fetches.length, 3, "the old account must not have a stale cached report");
+    const oldTitles: string[] = [];
+    await manualConfigured(runtime, "OpenRouter", oldTitles);
+    assert.equal(runtime.fetches.length, 2, "the old account reuses its own shared report");
+    assert.ok(oldTitles.some((title) => title.includes("10.00")));
+    assert.ok(!oldTitles.some((title) => title.includes("64.00")));
   } finally {
     resume.resolve();
     await manual;

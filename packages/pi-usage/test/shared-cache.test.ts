@@ -1,0 +1,520 @@
+import assert from "node:assert/strict";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, test, vi } from "vitest";
+import { createMockContext, createMockPi } from "../../../test/support.js";
+import { rateLimitRetryAt } from "../src/query.js";
+import type { UsageReport } from "../src/types.js";
+import { deferred, routerResponse, usageApiRuntime } from "./fixtures/usage-api-runtime.js";
+
+const TTL_MS = 5 * 60_000;
+const API_KEY = "synthetic-shared-key";
+const openRouterModel = {
+  id: "router",
+  name: "Router",
+  provider: "openrouter",
+  baseUrl: "https://openrouter.ai/api/v1",
+};
+let directory: string;
+let cachePath: string;
+
+beforeEach(() => {
+  directory = mkdtempSync(join(tmpdir(), "pi-usage-shared-"));
+  cachePath = join(directory, "pi-usage.cache.json");
+  vi.stubEnv("PI_CODING_AGENT_DIR", directory);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  rmSync(directory, { recursive: true, force: true });
+});
+
+function report(value: number): UsageReport {
+  return {
+    providerId: "openrouter",
+    providerName: "OpenRouter",
+    capturedAt: Date.now(),
+    source: "synthetic",
+    semantics: { kind: "api-key", label: "Synthetic" },
+    buckets: [],
+    metrics: [{ id: "value", label: "Value", value }],
+  };
+}
+
+async function cacheProcess() {
+  vi.resetModules();
+  const { querySharedUsage } = await import("../src/shared-cache.js");
+  const { UsageRateLimitError } = await import("../src/core.js");
+  type Options = Parameters<typeof querySharedUsage>[0];
+  return {
+    UsageRateLimitError,
+    query: (query: Options["query"], options: Partial<Options> = {}) =>
+      querySharedUsage({
+        key: "account",
+        ttlMs: TTL_MS,
+        reusableSince: Number.NEGATIVE_INFINITY,
+        ignoreEarlierRateLimit: false,
+        discardOnFailure: false,
+        deadlineAt: Date.now() + 15_000,
+        signal: new AbortController().signal,
+        query,
+        ...options,
+      }),
+  };
+}
+
+async function piProcess({ apiKey = API_KEY, model = openRouterModel, selectDelayMs = 0 } = {}) {
+  vi.resetModules();
+  const { default: extension } = await import("../src/usage.js");
+  const mock = createMockPi();
+  extension(mock.pi);
+  const choices: string[] = [];
+  const titles: string[] = [];
+  const context = createMockContext({
+    mode: "rpc",
+    hasUI: true,
+    model,
+    select: async (title: string) => {
+      titles.push(title);
+      if (selectDelayMs) await new Promise((resolve) => setTimeout(resolve, selectDelayMs));
+      return choices.shift() ?? "Close";
+    },
+    modelRegistry: {
+      getAll: () => [model],
+      getAvailable: () => [model],
+      getProviderAuth: async () => ({ source: "API key", auth: { apiKey } }),
+      getProviderAuthStatus: () => ({ configured: true }),
+      getProviderDisplayName: () => "OpenRouter",
+    },
+  });
+  const emit = async (name: string) => {
+    for (const handler of mock.events.get(name) ?? []) await handler({}, context.ctx);
+  };
+  return {
+    emit,
+    titles,
+    status: () => context.statuses.get("usage"),
+    refresh: async () => {
+      choices.push("Refresh current usage", "Close");
+      await mock.commands.get("usage")?.handler("", context.ctx);
+    },
+  };
+}
+
+test("processes starting together send one request, then share each background refresh", async () => {
+  vi.useFakeTimers();
+  const first = await piProcess();
+  const second = await piProcess();
+  const entered = deferred<void>();
+  const response = deferred<Response>();
+  let fetches = 0;
+  vi.stubGlobal("fetch", async () => {
+    fetches += 1;
+    entered.resolve();
+    return fetches === 1 ? response.promise : routerResponse();
+  });
+
+  await first.emit("session_start");
+  await entered.promise;
+  await second.emit("session_start");
+  await vi.advanceTimersByTimeAsync(500);
+  assert.equal(fetches, 1);
+  assert.equal(second.status(), "checking");
+  response.resolve(routerResponse());
+  await vi.advanceTimersByTimeAsync(500);
+  assert.equal(first.status(), "openrouter $75.00 left");
+  assert.equal(second.status(), "openrouter $75.00 left");
+  assert.equal(fetches, 1);
+
+  await vi.advanceTimersByTimeAsync(TTL_MS + 1_000);
+  assert.equal(fetches, 2);
+  assert.equal(second.status(), "openrouter $75.00 left");
+
+  await second.refresh();
+  assert.equal(fetches, 3, "a manual refresh always asks the provider");
+  await first.emit("session_shutdown");
+  await second.emit("session_shutdown");
+});
+
+test("a 429 stops automatic requests in every process until Retry-After, but not a manual refresh", async () => {
+  vi.useFakeTimers();
+  const first = await piProcess();
+  const second = await piProcess();
+  let fetches = 0;
+  let limited = true;
+  vi.stubGlobal("fetch", async () => {
+    fetches += 1;
+    return limited
+      ? new Response("private provider body", { status: 429, headers: { "Retry-After": "600" } })
+      : routerResponse();
+  });
+
+  await first.emit("session_start");
+  await vi.advanceTimersByTimeAsync(0);
+  assert.match(first.status() ?? "", /429/);
+  assert.equal(fetches, 1);
+  assert.doesNotMatch(readFileSync(cachePath, "utf8"), /private provider body/);
+
+  await second.emit("session_start");
+  await vi.advanceTimersByTimeAsync(0);
+  assert.equal(second.status(), "usage err: Rate limited (429). Next automatic try in 10m.");
+  await vi.advanceTimersByTimeAsync(TTL_MS);
+  await first.emit("turn_start");
+  await vi.advanceTimersByTimeAsync(0);
+  assert.equal(fetches, 1);
+
+  limited = false;
+  await second.refresh();
+  assert.equal(fetches, 2);
+  await vi.advanceTimersByTimeAsync(30_000);
+  await first.emit("turn_start");
+  await vi.advanceTimersByTimeAsync(0);
+  assert.equal(first.status(), "openrouter $75.00 left");
+  assert.equal(fetches, 2);
+  await first.emit("session_shutdown");
+  await second.emit("session_shutdown");
+});
+
+test("a session that adopts a shared report refreshes when that report expires", async () => {
+  vi.useFakeTimers();
+  let fetches = 0;
+  vi.stubGlobal("fetch", async () => {
+    fetches += 1;
+    return routerResponse();
+  });
+  const first = await piProcess();
+  await first.emit("session_start");
+  await vi.advanceTimersByTimeAsync(0);
+  await first.emit("session_shutdown");
+  await vi.advanceTimersByTimeAsync(TTL_MS - 60_000);
+  const second = await piProcess();
+  await second.emit("session_start");
+  await vi.advanceTimersByTimeAsync(0);
+  assert.equal(second.status(), "openrouter $75.00 left");
+  assert.equal(fetches, 1);
+  await vi.advanceTimersByTimeAsync(61_000);
+  assert.equal(fetches, 2);
+  await second.emit("session_shutdown");
+});
+
+test("a credential changed while waiting for another process is never sent by the API", async () => {
+  const runtime = await usageApiRuntime();
+  const lock = vi.fn();
+  try {
+    const { default: lockfile } = await import("proper-lockfile");
+    const lockSync = lockfile.lockSync;
+    vi.spyOn(lockfile, "lockSync").mockImplementation((path, options) => {
+      lock();
+      if (lock.mock.calls.length === 1) {
+        runtime.key("replacement-key");
+        throw Object.assign(new Error("held"), { code: "ELOCKED" });
+      }
+      return lockSync(path, options);
+    });
+    const result = await runtime.query({ refresh: true });
+    assert.deepEqual(result, { status: "unavailable", providerId: "openrouter", reason: "stale-context" });
+    assert.ok(lock.mock.calls.length > 1);
+    assert.equal(runtime.fetches.length, 0);
+  } finally {
+    await runtime.close();
+  }
+});
+
+test("a process keeps its lock until its last overlapping request finishes", async () => {
+  vi.useFakeTimers();
+  const first = await cacheProcess();
+  const second = await cacheProcess();
+  const older = deferred<void>();
+  const newer = deferred<UsageReport>();
+  const olderQuery = first.query(async () => {
+    await older.promise;
+    throw new Error("superseded");
+  });
+  const newerQuery = first.query(() => newer.promise);
+  await vi.advanceTimersByTimeAsync(0);
+  older.resolve();
+  await assert.rejects(olderQuery, /superseded/);
+  const waiting = second.query(async () => assert.fail("the first process is still requesting"));
+  await vi.advanceTimersByTimeAsync(500);
+  newer.resolve(report(2));
+  await newerQuery;
+  await vi.advanceTimersByTimeAsync(500);
+  assert.equal((await waiting).report.metrics[0]?.value, 2);
+});
+
+test("a 429 pauses only the provider account that received it", async () => {
+  vi.useFakeTimers();
+  const requests: string[] = [];
+  vi.stubGlobal("fetch", async (input: string, init: RequestInit) => {
+    const authorization = (init.headers as Record<string, string>).Authorization;
+    requests.push(`${new URL(input).hostname} ${authorization}`);
+    if (authorization === "Bearer limited") return new Response("", { status: 429 });
+    if (input.includes("deepseek")) {
+      return Response.json({
+        is_available: true,
+        balance_infos: [{ currency: "USD", total_balance: "5", granted_balance: "0", topped_up_balance: "5" }],
+      });
+    }
+    return routerResponse();
+  });
+  const deepseek = { id: "chat", name: "Chat", provider: "deepseek", baseUrl: "https://api.deepseek.com" };
+  const limited = await piProcess({ apiKey: "limited" });
+  const otherAccount = await piProcess({ apiKey: "other" });
+  const otherProvider = await piProcess({ apiKey: "other", model: deepseek });
+  for (const pi of [limited, otherAccount, otherProvider]) {
+    await pi.emit("session_start");
+    await vi.advanceTimersByTimeAsync(0);
+  }
+  assert.match(limited.status() ?? "", /429/);
+  assert.equal(otherAccount.status(), "openrouter $75.00 left");
+  assert.equal(otherProvider.status(), "deepseek USD 5");
+  assert.deepEqual(requests, [
+    "openrouter.ai Bearer limited",
+    "openrouter.ai Bearer other",
+    "api.deepseek.com Bearer other",
+  ]);
+  for (const pi of [limited, otherAccount, otherProvider]) await pi.emit("session_shutdown");
+});
+
+test("an automatic retry after a credential change respects the new account's 429", async () => {
+  const deepseek = { id: "chat", name: "Chat", provider: "deepseek", baseUrl: "https://api.deepseek.com" };
+  const runtime = await usageApiRuntime({ mode: "rpc", model: deepseek });
+  vi.useFakeTimers();
+  try {
+    Object.assign(runtime.currentModel, runtime.providerModel);
+    runtime.onFetch(async () => new Response("", { status: 429, headers: { "Retry-After": "600" } }));
+    runtime.key("limited");
+    await runtime.emit("turn_start");
+    await vi.advanceTimersByTimeAsync(31_000);
+    assert.equal(runtime.fetches.length, 1);
+    runtime.key("previous");
+    const calls = runtime.authCalls();
+    runtime.onAuth(async () => {
+      if (runtime.authCalls() === calls + 2) runtime.key("limited");
+    });
+    await runtime.emit("turn_start");
+    await vi.advanceTimersByTimeAsync(0);
+    assert.match(runtime.context.statuses.get("usage") ?? "", /Rate limited \(429\)/);
+    assert.equal(runtime.fetches.length, 1);
+  } finally {
+    vi.useRealTimers();
+    await runtime.close();
+  }
+});
+
+test("the API reports a stale context when the credential changes before a shared 429 is returned", async () => {
+  const runtime = await usageApiRuntime();
+  vi.useFakeTimers();
+  try {
+    runtime.onFetch(async () => new Response("", { status: 429, headers: { "Retry-After": "600" } }));
+    assert.equal((await runtime.query({ refresh: true })).status, "unavailable");
+    await vi.advanceTimersByTimeAsync(31_000);
+    const calls = runtime.authCalls();
+    runtime.onAuth(async () => {
+      if (runtime.authCalls() === calls + 2) runtime.key("replacement-key");
+    });
+    assert.deepEqual(await runtime.query({ refresh: true }), {
+      status: "unavailable",
+      providerId: "openrouter",
+      reason: "stale-context",
+    });
+    assert.equal(runtime.fetches.length, 1);
+  } finally {
+    vi.useRealTimers();
+    await runtime.close();
+  }
+});
+
+test("an open menu and its manual refresh outlive a reused report that is about to expire", async () => {
+  vi.useFakeTimers();
+  const response = deferred<Response>();
+  let fetches = 0;
+  vi.stubGlobal("fetch", async () => {
+    fetches += 1;
+    return fetches === 2 ? response.promise : routerResponse();
+  });
+  const first = await piProcess();
+  await first.emit("session_start");
+  await vi.advanceTimersByTimeAsync(0);
+  await first.emit("session_shutdown");
+  await vi.advanceTimersByTimeAsync(TTL_MS - 1_000);
+  const second = await piProcess({ selectDelayMs: 2_000 });
+  await second.emit("session_start");
+  await vi.advanceTimersByTimeAsync(0);
+  const refresh = second.refresh();
+  await vi.advanceTimersByTimeAsync(5_000);
+  response.resolve(Response.json({ data: { limit: 100, limit_remaining: 60, usage: 40 } }));
+  await vi.advanceTimersByTimeAsync(2_000);
+  await refresh;
+  assert.equal(second.titles.length, 2, "the menu stays open and shows the refreshed report");
+  assert.match(second.titles[1] ?? "", /60\.00/);
+  assert.equal(second.status(), "openrouter $60.00 left");
+  assert.equal(fetches, 2);
+  await second.emit("session_shutdown");
+});
+
+test("a process that lost its lock while asleep waits for the new owner", async () => {
+  vi.useFakeTimers();
+  const { default: lockfile } = await import("proper-lockfile");
+  const locks = vi.spyOn(lockfile, "lockSync");
+  const sleeper = await cacheProcess();
+  const owner = await cacheProcess();
+  const slept = deferred<UsageReport>();
+  const current = deferred<UsageReport>();
+  const older = sleeper.query(() => slept.promise);
+  const [path, options] = locks.mock.calls[0] ?? [];
+  rmSync(`${path}.lock`, { recursive: true });
+  const owned = owner.query(() => current.promise);
+  options?.onCompromised?.(new Error("lock taken over"));
+  const waiting = sleeper.query(async () => assert.fail("the new owner is still requesting"));
+  await vi.advanceTimersByTimeAsync(200);
+  current.resolve(report(2));
+  await owned;
+  await vi.advanceTimersByTimeAsync(200);
+  assert.equal((await waiting).report.metrics[0]?.value, 2);
+  slept.resolve(report(1));
+  await older;
+});
+
+test("a failed manual refresh keeps an earlier Retry-After", async () => {
+  const cache = await cacheProcess();
+  const options = { reusableSince: Date.now(), ignoreEarlierRateLimit: true, discardOnFailure: true };
+  const limited = async () => {
+    throw new cache.UsageRateLimitError("limited", Date.now() + 600_000);
+  };
+  await assert.rejects(cache.query(limited), /limited/);
+  await new Promise((resolve) => setTimeout(resolve, 2));
+  options.reusableSince = Date.now();
+  await assert.rejects(
+    cache.query(async () => {
+      throw new Error("unavailable");
+    }, options),
+    /unavailable/,
+  );
+  await assert.rejects(
+    cache.query(async () => assert.fail()),
+    /Next automatic try in 10m/,
+  );
+});
+
+test("a report expires after its TTL and an older request cannot replace a newer one", async () => {
+  vi.useFakeTimers();
+  const first = await cacheProcess();
+  const second = await cacheProcess();
+  const slow = deferred<UsageReport>();
+  const older = first.query(() => slow.promise);
+  await vi.advanceTimersByTimeAsync(1_000);
+  await first.query(async () => report(2), { reusableSince: Date.now() });
+  slow.resolve(report(1));
+  assert.equal((await older).report.metrics[0]?.value, 1);
+
+  const never = async () => assert.fail("a fresh report must be reused");
+  assert.equal((await second.query(never)).report.metrics[0]?.value, 2);
+  await vi.advanceTimersByTimeAsync(TTL_MS);
+  assert.equal((await second.query(async () => report(3))).report.metrics[0]?.value, 3);
+});
+
+test("a failed refresh discards the shared report only when requested", async () => {
+  const cache = await cacheProcess();
+  const fail = async () => {
+    throw new Error("unavailable");
+  };
+  await cache.query(async () => report(1));
+  await assert.rejects(cache.query(fail, { reusableSince: Date.now() }), /unavailable/);
+  assert.equal((await cache.query(fail)).report.metrics[0]?.value, 1);
+  await assert.rejects(cache.query(fail, { reusableSince: Date.now(), discardOnFailure: true }), /unavailable/);
+  assert.equal((await cache.query(async () => report(2))).report.metrics[0]?.value, 2);
+});
+
+test("a waiting process can cancel, time out, or recover the lock of a crashed process", async () => {
+  vi.useFakeTimers();
+  const first = await cacheProcess();
+  const second = await cacheProcess();
+  const slow = deferred<UsageReport>();
+  const running = first.query(() => slow.promise);
+  const controller = new AbortController();
+  const never = async () => assert.fail("a waiting process must not send a request");
+  const cancelled = assert.rejects(second.query(never, { signal: controller.signal }), { name: "AbortError" });
+  const timedOut = assert.rejects(second.query(never, { deadlineAt: Date.now() + 1_000 }), /Timed out waiting/);
+  controller.abort();
+  await vi.advanceTimersByTimeAsync(1_200);
+  await Promise.all([cancelled, timedOut]);
+  slow.resolve(report(1));
+  await running;
+
+  const brief = deferred<UsageReport>();
+  const releasing = first.query(() => brief.promise, { key: "brief" });
+  const late = assert.rejects(
+    second.query(never, { key: "brief", reusableSince: Date.now(), deadlineAt: Date.now() + 50 }),
+    /Timed out waiting/,
+  );
+  brief.resolve(report(1));
+  await releasing;
+  await vi.advanceTimersByTimeAsync(200);
+  await late;
+
+  const crashed = `${cachePath}.other.lock`;
+  mkdirSync(crashed);
+  const old = new Date(Date.now() - 60_000);
+  utimesSync(crashed, old, old);
+  assert.equal((await second.query(async () => report(2), { key: "other" })).report.metrics[0]?.value, 2);
+  assert.deepEqual(readdirSync(directory), ["pi-usage.cache.json"]);
+});
+
+test("the cache file is private and holds no credential", async () => {
+  vi.stubGlobal("fetch", async () => routerResponse());
+  const pi = await piProcess();
+  await pi.emit("session_start");
+  await vi.waitFor(() => assert.equal(pi.status(), "openrouter $75.00 left"));
+  assert.doesNotMatch(readFileSync(cachePath, "utf8"), new RegExp(API_KEY, "u"));
+  if (process.platform !== "win32") assert.equal(statSync(cachePath).mode & 0o777, 0o600);
+  await pi.emit("session_shutdown");
+});
+
+test.each([
+  "not json",
+  "[]",
+  '{"version":2,"entries":{}}',
+  '{"version":1,"entries":{"account":{"createdAt":1,"report":{}}}}',
+])("an unusable cache file is replaced: %s", async (contents) => {
+  writeFileSync(cachePath, contents);
+  const cache = await cacheProcess();
+  assert.equal((await cache.query(async () => report(1))).report.metrics[0]?.value, 1);
+  assert.equal((await cache.query(async () => assert.fail())).report.metrics[0]?.value, 1);
+});
+
+test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+  "usage still works when the cache directory is read-only",
+  async () => {
+    chmodSync(directory, 0o500);
+    try {
+      const cache = await cacheProcess();
+      assert.equal((await cache.query(async () => report(1))).report.metrics[0]?.value, 1);
+      assert.equal(existsSync(cachePath), false);
+    } finally {
+      chmodSync(directory, 0o700);
+    }
+  },
+);
+
+test("Retry-After accepts seconds and dates, with a 30-second minimum and a 5-minute default", () => {
+  const now = Date.parse("2026-12-30T00:00:00Z");
+  assert.equal(rateLimitRetryAt("600", now), now + 600_000);
+  assert.equal(rateLimitRetryAt("Wed, 30 Dec 2026 00:10:00 GMT", now), now + 600_000);
+  assert.equal(rateLimitRetryAt("1", now), now + 30_000);
+  for (const value of [null, "", "0", "soon"]) assert.equal(rateLimitRetryAt(value, now), now + TTL_MS);
+});

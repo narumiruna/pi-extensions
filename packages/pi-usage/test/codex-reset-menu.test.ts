@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { createTuiHarness } from "@narumitw/pi-tui-kit/testing";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
 import usageExtension from "../src/usage.js";
 
@@ -192,6 +192,53 @@ test("Codex reset transport retries reuse the same redemption request ID", async
   ]);
   assert.ok(titles.some((title) => /same request/iu.test(title)));
   assert.match(titles.at(-1) ?? "", /already completed.*0 usage limit resets left/isu);
+});
+
+test("a report shared before a Codex reset is not shown when the refresh after the reset fails", async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.onTestFinished(() => {
+    globalThis.fetch = originalFetch;
+  });
+  let redeemed = false;
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    if (url.endsWith("/consume")) {
+      redeemed = true;
+      return Response.json({ code: "reset", windows_reset: 1 });
+    }
+    if (url.endsWith("/rate-limit-reset-credits")) return Response.json({ available_count: 1 });
+    return redeemed ? new Response("unavailable", { status: 503 }) : usageResponse(1);
+  };
+  const choices = ["Redeem usage limit reset…", "Full reset", "Yes, use reset", "Close"];
+  const titles: string[] = [];
+  const mock = createMockPi();
+  usageExtension(mock.pi, { credentialReader: () => credential() });
+  const command = mock.commands.get("usage");
+  assert.ok(command);
+  const { ctx } = createMockContext({
+    hasUI: true,
+    mode: "rpc",
+    model: codexModel,
+    select: async () => choices.shift(),
+    modelRegistry: codexRegistry(() => "codex-token"),
+  });
+  await command.handler("", ctx);
+  assert.equal(redeemed, true);
+  titles.length = 0;
+  const later = createMockContext({
+    hasUI: true,
+    mode: "rpc",
+    model: codexModel,
+    select: async (title: string) => {
+      titles.push(title);
+      return "Close";
+    },
+    modelRegistry: codexRegistry(() => "codex-token"),
+  });
+  vi.spyOn(Date, "now").mockReturnValue(Date.now() + 31_000);
+  await command.handler("", later.ctx);
+  assert.match(titles.join("\n"), /503/);
+  assert.doesNotMatch(titles.join("\n"), /20% left/);
 });
 
 test("Codex reset revalidates the active account immediately before POST", async (t) => {

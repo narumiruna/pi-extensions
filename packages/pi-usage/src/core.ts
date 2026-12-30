@@ -3,6 +3,15 @@ import type { UsageReport } from "./types.js";
 
 type UsageCacheChangeReason = "updated" | "invalidated";
 
+export class UsageRateLimitError extends Error {
+  constructor(
+    message: string,
+    readonly retryAt: number,
+  ) {
+    super(message);
+  }
+}
+
 export class UsageCache {
   private readonly entries = new Map<string, { providerId: string; createdAt: number; report: UsageReport }>();
   private readonly ttlMs: number;

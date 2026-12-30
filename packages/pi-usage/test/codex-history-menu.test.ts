@@ -325,7 +325,7 @@ test("a changed user during discovery, a report read or detail selection cannot 
     await command.handler("", ctx);
     assert.doesNotMatch(frames.join("\n"), /Synthetic model|Period details/);
     assert.match(context.notifications.at(-1)?.message ?? "", /could not be verified/);
-    assert.equal(paths.length, boundary === "accounts/check" ? 2 : 3);
+    assert.equal(paths.filter((path) => path !== "usage").length, boundary === "accounts/check" ? 1 : 2);
   }
 });
 
