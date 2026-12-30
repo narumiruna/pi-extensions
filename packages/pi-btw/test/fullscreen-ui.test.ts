@@ -850,7 +850,7 @@ test("external editor honors the injected binding, paste, release, native veto, 
   }
 });
 
-test("external editor after a native Main click still returns to the split", async () => {
+test.each([false, true])("external editor after a native Main click (batched: %s)", async (batched) => {
   const h = await editorSplit("right-pane", true);
   const { child, terminal } = h;
   let clicked = false;
@@ -865,7 +865,7 @@ test("external editor after a native Main click still returns to the split", asy
     terminal.send(SWITCH);
     child.renderNow(true);
     terminal.send("\x1b[<0;4;12M");
-    await flushAsyncWork();
+    if (!batched) await flushAsyncWork();
     terminal.send("\x1b[<0;4;12m");
     assert.ok(clicked);
     assert.equal(h.mainInput.focused, true);
@@ -873,8 +873,11 @@ test("external editor after a native Main click still returns to the split", asy
     await flushAsyncWork();
     await h.exit("edited");
     terminal.send("!");
+    assert.equal(h.mainInput.text, "edited!");
+    assert.deepEqual(h.sent, []);
     terminal.send("\r");
     assert.deepEqual(h.sent, ["edited!"]);
+    assert.deepEqual(terminal.lifecycleDuringInput, []);
     terminal.send(SWITCH);
     assert.equal(h.side.focused, true);
   } finally {

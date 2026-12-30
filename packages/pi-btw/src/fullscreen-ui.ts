@@ -513,6 +513,7 @@ class BtwFullscreenHost<T> implements Component {
         } catch (error) {
           cleanupErrors.push(error);
         }
+        if (splitPane) fullscreen.mainThreadInput = undefined;
         splitPane = undefined;
         try {
           if (overlay) overlay.hide();
@@ -660,6 +661,7 @@ class BtwFullscreenHost<T> implements Component {
                 const consumed = splitPane?.handleTerminalInput(data);
                 return consumed ? { consume: true } : undefined;
               });
+              fullscreen.mainThreadInput = this.mainThreadInput;
               fullscreen.setLayoutRoot(splitPane.getFullscreenLayout());
             } else if (isFullscreenLayoutComponent(component)) {
               layoutMounted = true;

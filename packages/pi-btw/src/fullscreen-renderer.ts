@@ -16,9 +16,10 @@ import {
 } from "@earendil-works/pi-tui";
 import { BtwPasteGuard } from "./paste-guard.js";
 import { formatKeyLabel, sanitizeSingleLine } from "./text.js";
-import { BtwMainThreadInput } from "./workspace-layout.js";
+import type { BtwMainThreadInput } from "./workspace-layout.js";
 
 export type BtwFullscreenTui = TUI & {
+  mainThreadInput?: BtwMainThreadInput;
   flash?: (message: string, durationMs?: number) => void;
   setLayoutRoot(component: Component | undefined): void;
   hasFocusedOverlay?(): boolean;
@@ -48,14 +49,14 @@ function dispatchBtwInput(listeners: BtwInputListeners, data: string): TuiInputL
 }
 
 class BtwTuiAltScreen extends TuiAltScreen {
+  mainThreadInput?: BtwMainThreadInput;
   private terminalActive = false;
 
   protected override resolveMouseFocusTarget(component: Component): Component {
-    // A native editor click positions the caret on release, after the press
-    // has already focused the pane. Keep keyboard input on its adapter.
+    // Pi positions the caret on release. A shortcut can follow in the same
+    // read, before the queued pane focus change reaches the Main adapter.
     const target = super.resolveMouseFocusTarget(component);
-    const focused = this.getFocusedComponent();
-    return focused instanceof BtwMainThreadInput && focused.targets(target) ? focused : target;
+    return this.mainThreadInput?.targets(target) ? this.mainThreadInput : target;
   }
 
   protected override beforeTerminalStart(): void {
