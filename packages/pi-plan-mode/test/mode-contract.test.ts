@@ -35,7 +35,7 @@ test("reconciliation leaves an effective retained contract byte-for-byte unchang
   assert.deepEqual(latestModeContract(messages), { index: 1, mode: "plan" });
 });
 
-test.each(["legacy-plan-contract.txt", "pre-template-plan-contract.txt"])(
+test.each(["legacy-plan-contract.txt", "pre-template-plan-contract.txt", "pre-tool-question-plan-contract.txt"])(
   "the exact historical contract %s preserves the retained request prefix",
   (fixture) => {
     const legacy = {

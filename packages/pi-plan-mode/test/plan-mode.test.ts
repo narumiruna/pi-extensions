@@ -1410,6 +1410,14 @@ test("Plan prompt requires the standalone completion contract", () => {
   assert.match(prompt, /plan_mode_complete/i);
   assert.match(prompt, /alone as (?:your )?(?:final|last) action/i);
   assert.match(prompt, /end.*plan_mode_question.*plan_mode_complete/is);
+  assert.match(
+    prompt,
+    /Call it with 1-3 concise questions and 2-4 meaningful options instead of writing those questions as plain text/u,
+  );
+  assert.match(
+    prompt,
+    /call plan_mode_question instead of ending your reply with a plain-text question[\s\S]*Only if plan_mode_question reports ui_unavailable or cancelled/u,
+  );
   assert.match(prompt, /clarification.*plan_mode_complete.*unchanged/is);
   assert.match(prompt, /listed in the current request's active tools/i);
   assert.match(prompt, /actual error/i);
