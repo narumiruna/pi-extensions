@@ -53,7 +53,11 @@ export function createContextMeter(pi: ExtensionAPI) {
       return bytes;
     });
     extensionInstructions = observe(() => {
-      const inputs = [...Object.values(options.sections), ...options.promptGuidelines];
+      const visible = (options.selectedTools ?? []).filter((name) => !options.hiddenTools?.includes(name));
+      const rules = options.customPrompt
+        ? []
+        : [...visible.flatMap((name) => options.toolGuidelines?.[name] ?? []), ...options.promptGuidelines];
+      const inputs = [...Object.values(options.sections), ...new Set(rules.map((rule) => rule.trim()))];
       return inputs.reduce((total, input) => total + Buffer.byteLength(input), 0);
     });
   });
@@ -62,7 +66,7 @@ export function createContextMeter(pi: ExtensionAPI) {
     const messages = observe(() => convertToLlm(ctx.sessionManager.buildSessionProjection().messages));
     return {
       scope:
-        "Live Pi system prompt; last before_agent_start skill listing fields and custom sections and rules; current branch projection for replayed tool declaration JSON and message text only (no images, thinking or arguments).",
+        "Live Pi system prompt; last before_agent_start skill listing fields and custom sections and visible prompt/tool rules; current branch projection for replayed tool declaration JSON and message text only (no images, thinking or arguments).",
       heuristic: "Measured UTF-8 bytes; estimatedTokens = ceil(bytes / 4), not billable usage. Null means unavailable.",
       overlap:
         "Skill and extension inputs may overlap the prompt. Chat history excludes tool outputs. Do not sum categories.",

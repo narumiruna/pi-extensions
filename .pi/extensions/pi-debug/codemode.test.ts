@@ -68,6 +68,10 @@ const exerciseBoth = `
   if (visibility.exposure !== "codemode" || !visibility.registered || !visibility.callable) {
     throw new Error("Unexpected visibility: " + JSON.stringify(visibility))
   }
+  const requests = (await tools.pi_debug({ action: "show", limit: 2 })).details.providerRequestCapture.recent
+  const selection = { kind: "provider", from: requests[0].id, to: requests[1].id }
+  const change = (await tools.pi_debug({ action: "compare", pair: selection })).details.providerRequestCapture.comparison
+  if (!selection.to || change.toId !== selection.to) throw new Error("Wrong provider entry")
   const before = await tools.pi_debug({ action: "checkpoint" })
   await tools.pi_debug({ action: "start" })
   try {

@@ -71,13 +71,15 @@ const result = await tools.pi_debug({ action: "compare", pair })
 return result.outputNote ?? result.details.timeline.comparison
 ```
 
-For provider requests, use `pair: { kind: "provider", from: 2, to: 5 }` with two `requestIndex` values from `show`. Read `details.providerRequestCapture.comparison`. Differences run from `from` to `to` in the supplied order. Equal, missing, ambiguous or expired IDs on the active branch are rejected.
+For provider requests, use `pair: { kind: "provider", from: a.id, to: b.id }` with two entries from `show` → `details.providerRequestCapture.recent`. Read `details.providerRequestCapture.comparison`. Do not select by `requestIndex`: different branches can reuse the same number.
+
+Differences run from `from` to `to` in the supplied order. Equal, missing, ambiguous or expired IDs on the active branch are rejected. Tool differences report `null` for additions and removals when either list is incomplete or its coverage is unknown. Transcript tools include native Anthropic `tool_addition` blocks and Pi Messages `toolsAdded` declarations.
 
 ### Events, latency and context estimates
 
 - `timeline.events.recent` lists lifecycle, provider, first text and tool events. `elapsedMs` starts at the first retained event. Check `omittedCount` before interpreting missing starts.
 - `performance` reports the latest agent run, the last completed run, the latest observed request, and the slowest measured tool. Times are milliseconds. First text means the first nonempty text delta, not first byte or first token. Header time and request-to-text time include retries from the payload hook. Tool times use Pi's measured execution duration, not time spent in a queue. Concurrent tools can overlap. Missing measurements are `null`.
-- `context` reports UTF-8 bytes and estimates tokens as `ceil(bytes / 4)`, not billable usage. It measures the live system prompt; skill listing fields and custom sections/rules at the last agent-start hook; and replayed tool definitions, chat text and tool output text from the branch projection. It excludes images, thinking and tool arguments. Skill and instruction inputs can overlap the prompt. Do not sum the categories or assume all instructions can be attributed to extensions.
+- `context` reports UTF-8 bytes and estimates tokens as `ceil(bytes / 4)`, not billable usage. It measures the live system prompt; skill listing fields, custom sections and distinct prompt rules (including selected, non-hidden tool guidelines) at the last agent-start hook; and replayed tool definitions, chat text and tool output text from the branch projection. It excludes images, thinking and tool arguments. Skill and instruction inputs can overlap the prompt. Do not sum the categories or assume all instructions can be attributed to extensions.
 
 ### Command
 
@@ -99,7 +101,7 @@ No extension settings file, external log, timer, watcher, or background cleanup 
 
 ### Privacy
 
-Provider request records retain only a timestamp, session ID, provider and model IDs, a plan marker boolean, numeric byte counts, bounded tool names, a tool-list completeness flag, HTTP status, and response-header latency.
+Reports identify requests by their Pi session entry ID. Provider records retain only a request index, timestamp, session ID, provider and model IDs, a plan marker boolean, numeric byte counts, bounded tool names, tool-list completeness flags, HTTP status, and response-header latency.
 Diagnostic records do not retain prompts, instructions, message content, tool schemas, tool arguments, HTTP headers, response bodies, credentials, API keys, or authorization values.
 Request and tool-definition sizes are retained as numbers rather than serialized content.
 Captured display strings are stripped of terminal controls, bidirectional controls, and newlines before retention.
@@ -202,7 +204,7 @@ Wait for `{ pendingReplies: 1 }` before calling `reply`. These outcomes run offl
 
 ### Replay a regression test
 
-Recording is off by default. Set `record: true` on `start` to keep up to 32 steps or 32 KiB of operations in memory, including typed text, mock replies, keys and waits. The first `replay` freezes the script; `log`, `replay` and `stop` are not recorded. A recording is never exported or added to the runtime bundle. Stopping, cancelling, navigating the outer session tree, reloading or exiting releases it. This does not erase the outer Pi conversation.
+Recording is off by default. Set `record: true` on `start` to keep up to 32 steps or 32 KiB of operations in memory, including typed text, mock replies, keys and waits. The first `replay` freezes the script; `log`, `replay` and `stop` are not recorded. A recording is never exported or added to the runtime bundle. Stopping, aborting the outer agent run, cancelling the TUI call, changing the outer session branch, reloading the host, or exiting the child releases it. This does not erase the outer Pi conversation.
 
 ```js
 await tools.pi_debug({ action: "start", record: true, extensions: ["pi-notes"] })

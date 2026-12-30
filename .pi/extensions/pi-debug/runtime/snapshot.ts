@@ -195,14 +195,15 @@ export function createRuntimeReport(
 }
 
 export function compareRuntimeSnapshots(from: RuntimeSnapshot, to: RuntimeSnapshot) {
+  const complete = from.tools.omittedCount === 0 && to.tools.omittedCount === 0;
   return {
     fromCapturedAt: from.capturedAt,
     toCapturedAt: to.capturedAt,
     providerChanged: from.provider !== to.provider,
     modelChanged: from.model !== to.model,
     thinkingLevelChanged: from.thinkingLevel !== to.thinkingLevel,
-    activeTools: diffNames(from.tools.active, to.tools.active),
-    inactiveTools: diffNames(from.tools.inactive, to.tools.inactive),
+    activeTools: diffNames(from.tools.active, to.tools.active, complete),
+    inactiveTools: diffNames(from.tools.inactive, to.tools.inactive, complete),
   };
 }
 
@@ -427,7 +428,8 @@ function findPackage(startPath: string, expectedName?: string): PackageInfo | nu
   return null;
 }
 
-function diffNames(from: readonly string[], to: readonly string[]) {
+export function diffNames(from: readonly string[], to: readonly string[], complete: boolean) {
+  if (!complete) return { added: null, removed: null };
   const previous = new Set(from);
   const current = new Set(to);
   return {

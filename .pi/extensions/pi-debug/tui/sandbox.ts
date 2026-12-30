@@ -67,6 +67,7 @@ export function launch(extensions: string[]) {
   });
 
   return {
+    closed,
     async request(command: Command, cancel?: AbortSignal): Promise<Reply> {
       const signal = AbortSignal.any([exited.signal, AbortSignal.timeout(30_000), ...(cancel ? [cancel] : [])]);
       signal.throwIfAborted();

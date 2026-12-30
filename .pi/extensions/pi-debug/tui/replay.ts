@@ -24,7 +24,7 @@ export const replaySchema = Type.Object({
 
 type Run = Static<typeof runSchema>;
 
-export function createTerminal(start: Command) {
+export function createTerminal(start: Command, onIdleExit: () => void) {
   let child: ReturnType<typeof launch> | undefined;
   const lifetime = new AbortController();
   const steps: Command[] = [];
@@ -40,7 +40,13 @@ export function createTerminal(start: Command) {
 
   async function request(command: Command, signal: AbortSignal) {
     signal.throwIfAborted();
-    if (command.action === "start") child = launch(command.extensions ?? []);
+    if (command.action === "start") {
+      const started = launch(command.extensions ?? []);
+      child = started;
+      void started.closed.then(() => {
+        if (child === started) onIdleExit();
+      });
+    }
     if (!child) throw new Error("Use pi_debug start first.");
     const result = await child.request(command, signal);
     signal.throwIfAborted();

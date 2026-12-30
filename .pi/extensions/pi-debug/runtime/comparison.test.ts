@@ -60,7 +60,8 @@ test("compares arbitrary retained requests in directed order and never substitut
     await emit("before_provider_request", { payload: { tools: [{ name }] } });
     await emit("after_provider_response", { status: 200 });
   }
-  const pair = { kind: "provider", from: 3, to: 2 };
+  const { recent } = (await report({ action: "show" })).details.providerRequestCapture;
+  const pair = { kind: "provider", from: recent[2].id, to: recent[1].id };
   const compare = () => report({ action: "compare", pair });
   assert.partialDeepStrictEqual((await compare()).details.providerRequestCapture.comparison, {
     fromRequestIndex: 3,
@@ -70,7 +71,7 @@ test("compares arbitrary retained requests in directed order and never substitut
   const before = entries.length;
   await assert.rejects(report({ action: "clear", pair }), /pair requires compare/);
   await assert.rejects(report({ action: "disable", toolName: "read" }), /toolName requires status/);
-  await assert.rejects(report({ action: "compare", pair: { ...pair, from: "3" } }), /Invalid pi_debug/);
+  await assert.rejects(report({ action: "compare", pair: { ...pair, from: 3 } }), /Invalid pi_debug/);
   assert.equal(entries.length, before);
   await report({ action: "configure", maxRecords: 2 });
   await assert.rejects(compare(), /expired/);
@@ -80,6 +81,95 @@ test("compares arbitrary retained requests in directed order and never substitut
   });
   await report({ action: "clear" });
   await assert.rejects(compare(), /expired/);
+});
+
+test("does not substitute a new branch's request with a reused request index", async () => {
+  const { report, emit, entries } = setup();
+  await emit("session_start", {});
+  const capture = (name: string) => emit("before_provider_request", { payload: { tools: [{ name }] } });
+  const latest = async () => (await report({ action: "latest" })).details.providerRequestCapture.latest;
+  await capture("first");
+  const a = await latest();
+  const shared = entries.length;
+  await capture("second");
+  const b = await latest();
+  assert.ok(a.id && b.id);
+  const pair = { kind: "provider", from: a.id, to: b.id };
+  const compare = () => report({ action: "compare", pair });
+  await emit("session_start", { reason: "reload" });
+  assert.equal((await compare()).details.providerRequestCapture.comparison.toRequestIndex, 2);
+  entries.length = shared;
+  await emit("session_tree", {});
+  await capture("replacement");
+  assert.equal((await latest()).requestIndex, b.requestIndex);
+  await assert.rejects(compare(), /active branch/);
+});
+
+test("does not infer removals from displaced provider, transcript or runtime names", async () => {
+  const { report, emit, entries } = setup();
+  const names = Array.from({ length: 200 }, (_, i) => ({ name: `tool_${i}` }));
+  for (const tools of [names, [{ name: "a" }, ...names]]) {
+    await emit("before_provider_request", { payload: { tools, messages: [{ role: "system", tools }] } });
+  }
+  const comparison = (await report({ action: "compare" })).details.providerRequestCapture.comparison;
+  assert.equal(comparison.topLevelTools.removed, null);
+  assert.equal(comparison.transcriptTools.removed, null);
+  const original = entries.find((entry) => entry.type === "custom" && entry.customType === "pi-debug:runtime-snapshot");
+  assert.ok(original?.type === "custom");
+  entries.push({
+    ...original,
+    id: "incomplete",
+    data: {
+      ...(original.data as object),
+      tools: {
+        active: ["a"],
+        inactive: [],
+        unknownActive: [],
+        configuredCount: 201,
+        activeCount: 200,
+        inactiveCount: 1,
+        omittedCount: 1,
+      },
+    },
+  });
+  const runtime = (await report({ action: "compare" })).details.timeline.comparison;
+  assert.equal(runtime.activeTools.removed, null);
+  assert.equal(runtime.inactiveTools.removed, null);
+});
+
+test("recognizes native Anthropic and Pi Messages transcript declarations but retains no content", async () => {
+  const { report, emit } = setup();
+  for (const payload of [
+    {
+      tools: [],
+      messages: [
+        {
+          role: "system",
+          content: [
+            {
+              type: "tool_addition",
+              tool: { type: "tool_definition", definition: { name: "read", description: "private-native" } },
+            },
+          ],
+        },
+      ],
+    },
+    {
+      context: {
+        messages: [
+          { role: "system", toolsAdded: [{ name: "read", description: "private-native" }], content: "private-native" },
+        ],
+      },
+    },
+  ]) {
+    await emit("before_provider_request", { payload });
+    const result = await report({ toolName: "read", sections: ["provider"] });
+    assert.equal(result.details.tools.visibility.items[0].lastInTranscript, true);
+    const definition = { name: "read", description: "private-native" };
+    const expected = payload.context ? JSON.stringify([definition]) : `[]${JSON.stringify(definition)}`;
+    assert.equal(result.details.providerRequestCapture.latest.toolDefinitionBytes, Buffer.byteLength(expected));
+    assert.doesNotMatch(JSON.stringify(result), /private-native|active-tools-not-provider-visible/);
+  }
 });
 
 test("distinguishes absent declarations from malformed, partial, capped and historical tool lists", async () => {

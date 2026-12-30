@@ -1,8 +1,18 @@
 import assert from "node:assert/strict";
-import type { AgentSession } from "@earendil-works/pi-coding-agent";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  type AgentSession,
+  DefaultResourceLoader,
+  ExtensionRunner,
+  type ModelRegistry,
+  SessionManager,
+  SettingsManager,
+} from "@earendil-works/pi-coding-agent";
 import { afterEach, test, vi } from "vitest";
 import { createHarness } from "../test-harness.js";
-import { createInspector, extensionPath } from "./inspect.js";
+import { createInspector, extensionPath, inspectorFirst } from "./inspect.js";
 import type { Snapshot } from "./output.js";
 import * as sandbox from "./sandbox.js";
 
@@ -21,8 +31,19 @@ const frame: Snapshot = {
 function mockChild() {
   const request = vi.fn<ReturnType<typeof sandbox.launch>["request"]>(async () => frame);
   const close = vi.fn(async () => {});
-  const launch = vi.spyOn(sandbox, "launch").mockImplementation(() => ({ request, close }));
-  return { request, close, launch };
+  let exit = Promise.withResolvers<void>();
+  const launch = vi.spyOn(sandbox, "launch").mockImplementation(() => {
+    exit = Promise.withResolvers<void>();
+    return { request, close, closed: exit.promise };
+  });
+  return {
+    request,
+    close,
+    launch,
+    get exit() {
+      return exit;
+    },
+  };
 }
 
 afterEach(() => vi.restoreAllMocks());
@@ -91,6 +112,69 @@ test.each(["abort", "session_shutdown", "session_tree"])("%s prevents relaunch d
   assert.equal(close.mock.calls.length, 2);
   assert.equal(launch.mock.calls.length, 2);
   await assert.rejects(execute({ action: "replay" }), /start first/);
+});
+
+test.each(["outer cancellation", "idle exit"])("drops a completed recording after %s", async (reason) => {
+  const { execute, emit } = createHarness();
+  const child = mockChild();
+  await execute({ action: "start", record: true });
+  await execute({ action: "send", text: "private-input" });
+  await emit("agent_settled", { aborted: false });
+  await execute({ action: "screen" });
+  if (reason === "idle exit") {
+    child.exit.resolve();
+    await child.exit.promise;
+  } else await emit("agent_settled", { aborted: true });
+  await assert.rejects(execute({ action: "replay" }), /start first/);
+  assert.equal(child.launch.mock.calls.length, 1);
+  await execute({ action: "start" });
+  await assert.rejects(execute({ action: "replay" }), /record: true/);
+  await execute({ action: "stop" });
+});
+
+test("observes workspace startup failures on the replacement runner before other session_start handlers", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pi-debug-runner-"));
+  const inspector = createInspector([]);
+  let runner: ExtensionRunner;
+  try {
+    const loader = new DefaultResourceLoader({
+      cwd: root,
+      agentDir: root,
+      settingsManager: SettingsManager.inMemory(),
+      noExtensions: true,
+      noSkills: true,
+      noThemes: true,
+      noContextFiles: true,
+      noPromptTemplates: true,
+      extensionsOverride: inspectorFirst,
+      extensionFactories: [
+        (api) => {
+          api.on("session_start", ({ reason }) => {
+            if (reason === "reload") throw new Error("private-error");
+          });
+        },
+        {
+          name: "pi-debug",
+          factory(api) {
+            api.on("session_start", () => inspector.watch(runner));
+          },
+        },
+      ],
+    });
+    for (const reason of ["startup", "reload"] as const) {
+      await loader.reload();
+      const { extensions, runtime, errors } = loader.getExtensions();
+      assert.deepEqual(errors, []);
+      runner = new ExtensionRunner(extensions, runtime, root, SessionManager.inMemory(root), {} as ModelRegistry);
+      if (reason === "startup") inspector.watch(runner);
+      await runner.emit({ type: "session_start", reason });
+      if (reason === "reload")
+        assert.deepEqual(inspector.read(runner, frame).errors, [{ extension: null, event: "session_start" }]);
+    }
+  } finally {
+    inspector.close();
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 test("limits child errors to event categories and detaches from replaced runners", () => {

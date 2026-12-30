@@ -1,4 +1,4 @@
-import type { AgentSession } from "@earendil-works/pi-coding-agent";
+import type { AgentSession, LoadExtensionsResult } from "@earendil-works/pi-coding-agent";
 import { type Static, Type } from "typebox";
 import type { Snapshot } from "./output.js";
 
@@ -25,6 +25,12 @@ type Runner = AgentSession["extensionRunner"];
 
 export function extensionPath(name: string) {
   return `/repo/packages/${name}/src/index.ts`;
+}
+
+// On reload Pi replaces the runner and dispatches session_start in loader order.
+export function inspectorFirst(result: LoadExtensionsResult): LoadExtensionsResult {
+  const priority = (path: string) => Number(path === "<inline:pi-debug>");
+  return { ...result, extensions: result.extensions.toSorted((a, b) => priority(b.path) - priority(a.path)) };
 }
 
 export function createInspector(selected: string[]) {

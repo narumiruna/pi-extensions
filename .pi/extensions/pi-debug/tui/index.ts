@@ -122,6 +122,9 @@ export function installTui(pi: ExtensionAPI) {
   }
   pi.on("session_shutdown", stop);
   pi.on("session_tree", stop);
+  pi.on("agent_settled", ({ aborted }) => {
+    if (aborted) return stop();
+  });
 
   return async function executeTui(args: TuiInput, signal?: AbortSignal) {
     if (busy) throw new Error("Wait for the previous pi_debug action to finish.");
@@ -133,7 +136,9 @@ export function installTui(pi: ExtensionAPI) {
     const command = { ...args, keys: args.keys?.map((key) => keys[key]) };
     if (args.action === "start") {
       if (session) throw new Error("Pi already started. Use screen or stop first.");
-      session = createTerminal(command);
+      session = createTerminal(command, () => {
+        if (!busy) void stop();
+      });
     }
     if (!session) throw new Error("Use pi_debug start first.");
 

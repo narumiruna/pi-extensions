@@ -8,6 +8,7 @@ export type ResponseTelemetryState = "pending" | "received" | "unavailable" | "u
 
 export interface ProviderRequestDiagnostic {
   version: 3;
+  id?: string;
   requestIndex: number;
   capturedAt: number;
   sessionId: string;
@@ -19,6 +20,7 @@ export interface ProviderRequestDiagnostic {
   topLevelToolNames: string[];
   topLevelToolNamesComplete?: boolean;
   transcriptToolNames: string[];
+  transcriptToolNamesComplete?: boolean;
   responseTelemetry: ResponseTelemetryState;
   response: ProviderResponseDiagnostic | null;
 }
@@ -44,6 +46,16 @@ export function extractProviderRequestDiagnostic(
   const root = asRecord(payload);
   const config = asRecord(root?.config);
   const context = asRecord(root?.context);
+  const bedrock = asRecord(root?.toolConfig)?.tools;
+  const top = toolList();
+  top.collect(root?.tools);
+  top.collect(config?.tools, "google");
+  top.collect(bedrock, "bedrock");
+  top.collect(context?.tools);
+  const transcript = toolList();
+  const { containers, definitions } = transcriptDefinitions(root);
+  for (const container of containers) transcript.collect(container);
+  if (definitions.length) transcript.collect(definitions);
   return {
     version: 3,
     requestIndex: identity.requestIndex,
@@ -57,9 +69,18 @@ export function extractProviderRequestDiagnostic(
       containsMarker(context?.systemPrompt) ||
       containsMarker(root?.system),
     requestBytes: jsonByteLength(payload),
-    toolDefinitionBytes: providerToolDefinitionByteLength(root),
-    ...extractProviderToolNames(root),
-    transcriptToolNames: extractTranscriptToolNames(root?.input, root?.messages),
+    toolDefinitionBytes: providerToolDefinitionByteLength([
+      root?.tools,
+      config?.tools,
+      bedrock,
+      context?.tools,
+      ...containers,
+      ...definitions,
+    ]),
+    topLevelToolNames: top.names(),
+    topLevelToolNamesComplete: top.complete(),
+    transcriptToolNames: transcript.names(),
+    transcriptToolNamesComplete: transcript.complete(),
     responseTelemetry: "pending",
     response: null,
   };
@@ -86,6 +107,8 @@ export function restoreProviderRequestDiagnostic(value: unknown): ProviderReques
   if (!isProviderRequestBase(record)) return undefined;
   const rawNames = record.topLevelToolNames as string[];
   const topLevelToolNames = normalizeNames(rawNames);
+  const rawTranscript = record.transcriptToolNames as string[];
+  const transcriptToolNames = normalizeNames(rawTranscript);
   if (record.version === 1 || record.version === 2) {
     const response = record.version === 2 && isProviderResponseDiagnostic(record.response) ? record.response : null;
     return {
@@ -100,7 +123,7 @@ export function restoreProviderRequestDiagnostic(value: unknown): ProviderReques
       toolDefinitionBytes:
         record.version === 2 && isNullableFiniteNumber(record.toolDefinitionBytes) ? record.toolDefinitionBytes : null,
       topLevelToolNames,
-      transcriptToolNames: normalizeNames(record.transcriptToolNames as string[]),
+      transcriptToolNames,
       responseTelemetry: response ? "received" : "unavailable",
       response,
     };
@@ -130,7 +153,11 @@ export function restoreProviderRequestDiagnostic(value: unknown): ProviderReques
       record.topLevelToolNamesComplete === true &&
       rawNames.length === topLevelToolNames.length &&
       rawNames.every((name, index) => name === topLevelToolNames[index]),
-    transcriptToolNames: normalizeNames(record.transcriptToolNames as string[]),
+    transcriptToolNames,
+    transcriptToolNamesComplete:
+      record.transcriptToolNamesComplete === true &&
+      rawTranscript.length === transcriptToolNames.length &&
+      rawTranscript.every((name, index) => name === transcriptToolNames[index]),
     responseTelemetry: record.responseTelemetry === "pending" ? "unavailable" : record.responseTelemetry,
     response: record.response as ProviderResponseDiagnostic | null,
   };
@@ -168,23 +195,7 @@ function isProviderRequestBase(record: Record<string, unknown> | undefined): rec
   );
 }
 
-function extractProviderToolDefinitionContainers(root: Record<string, unknown> | undefined): unknown[] {
-  const config = asRecord(root?.config);
-  const toolConfig = asRecord(root?.toolConfig);
-  const context = asRecord(root?.context);
-  const containers = [root?.tools, config?.tools, toolConfig?.tools, context?.tools].filter(
-    (value) => value !== undefined,
-  );
-  if (!Array.isArray(root?.messages)) return containers;
-  for (const message of root.messages) {
-    const tools = asRecord(message)?.tools;
-    if (tools !== undefined) containers.push(tools);
-  }
-  return containers;
-}
-
-function providerToolDefinitionByteLength(root: Record<string, unknown> | undefined): number | null {
-  const containers = extractProviderToolDefinitionContainers(root);
+function providerToolDefinitionByteLength(containers: unknown[]): number | null {
   let total = 0;
   for (const container of containers) {
     const bytes = jsonByteLength(container);
@@ -194,7 +205,7 @@ function providerToolDefinitionByteLength(root: Record<string, unknown> | undefi
   return total;
 }
 
-function extractProviderToolNames(root: Record<string, unknown> | undefined) {
+function toolList() {
   const names: string[] = [];
   let observed = false;
   let complete = true;
@@ -218,13 +229,10 @@ function extractProviderToolNames(root: Record<string, unknown> | undefined) {
       if (name) names.push(name);
     }
   }
-  collect(root?.tools);
-  collect(asRecord(root?.config)?.tools, "google");
-  collect(asRecord(root?.toolConfig)?.tools, "bedrock");
-  collect(asRecord(root?.context)?.tools);
   return {
-    topLevelToolNames: normalizeNames(names),
-    topLevelToolNamesComplete: observed && complete && names.length <= MAX_TOOL_NAMES,
+    collect,
+    names: () => normalizeNames(names),
+    complete: () => observed && complete && names.length <= MAX_TOOL_NAMES,
   };
 }
 
@@ -234,39 +242,39 @@ function toolName(record: Record<string, unknown> | undefined) {
   );
 }
 
-function extractTranscriptToolNames(input: unknown, messages: unknown): string[] {
-  const names: string[] = [];
-  if (Array.isArray(input)) {
-    for (const item of input) {
+function transcriptDefinitions(root: Record<string, unknown> | undefined) {
+  const containers: unknown[] = [];
+  const definitions: unknown[] = [];
+  if (Array.isArray(root?.input)) {
+    for (const item of root.input) {
       const record = asRecord(item);
-      if (record?.type !== "additional_tools" && record?.type !== "tool_search_output") {
-        continue;
-      }
-      names.push(...extractToolNames(record.tools));
+      if (record?.type !== "additional_tools" && record?.type !== "tool_search_output") continue;
+      if (record.tools !== undefined) containers.push(record.tools);
       if (record.type === "tool_search_output") {
-        const output = asRecord(record.output);
-        names.push(...extractToolNames(Array.isArray(record.output) ? record.output : output?.tools));
+        const tools = Array.isArray(record.output) ? record.output : asRecord(record.output)?.tools;
+        if (tools !== undefined) containers.push(tools);
       }
     }
   }
+  if (Array.isArray(root?.messages)) {
+    for (const message of root.messages) {
+      const record = asRecord(message);
+      if (record?.tools !== undefined) containers.push(record.tools);
+      if (record?.role !== "system" || !Array.isArray(record.content)) continue;
+      for (const block of record.content) {
+        const addition = asRecord(block);
+        if (addition?.type === "tool_addition") definitions.push(asRecord(addition.tool)?.definition);
+      }
+    }
+  }
+  const messages = asRecord(root?.context)?.messages;
   if (Array.isArray(messages)) {
     for (const message of messages) {
-      names.push(...extractToolNames(asRecord(message)?.tools));
+      const record = asRecord(message);
+      if (record?.role === "system" && record.toolsAdded !== undefined) containers.push(record.toolsAdded);
     }
   }
-  return normalizeNames(names);
-}
-
-function extractToolNames(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  const names: string[] = [];
-  for (const candidate of value) {
-    const record = asRecord(candidate);
-    if (!record) continue;
-    const name = normalizeName(toolName(record));
-    if (name) names.push(name);
-  }
-  return normalizeNames(names);
+  return { containers, definitions };
 }
 
 function containsMarker(value: unknown): boolean {

@@ -6,6 +6,7 @@ import type { ProviderRequestDiagnostic } from "./provider-request.js";
 import {
   compareRuntimeSnapshots,
   createRuntimeReport,
+  diffNames,
   type RuntimeDiagnosticReport,
   type RuntimeRecord,
 } from "./snapshot.js";
@@ -71,7 +72,7 @@ interface DiagnosticReportOptions {
   timing: ReturnType<typeof createTiming>;
   contextMeter: ReturnType<typeof createContextMeter>;
   toolName?: string;
-  pair?: { kind: "provider"; from: number; to: number } | { kind: "runtime"; from: string; to: string };
+  pair?: { kind: "provider" | "runtime"; from: string; to: string };
 }
 
 export function createDiagnosticResponse(options: DiagnosticReportOptions) {
@@ -321,7 +322,7 @@ function createProviderReport(
   const latest = capture.records.at(-1) ?? null;
   const comparisonRecords =
     pair?.kind === "provider"
-      ? selectPair(capture.records, pair, (record) => record.requestIndex)
+      ? selectPair(capture.records, pair)
       : pair
         ? []
         : selectComparisonRecords(action, recent, capture.records);
@@ -407,7 +408,8 @@ function createFindings(
   const visible = new Set(providerVisibleNames(latest));
   const missing = runtime.tools.active.filter((name) => !visible.has(name));
   const extra = [...visible].filter((name) => !runtime.tools.active.includes(name));
-  if (latest.topLevelToolNamesComplete && missing.length > 0) {
+  const partialTranscript = latest.transcriptToolNames.length > 0 && !latest.transcriptToolNamesComplete;
+  if (latest.topLevelToolNamesComplete && !partialTranscript && missing.length > 0) {
     findings.push({
       severity: "warning",
       code: "active-tools-not-provider-visible",
@@ -460,6 +462,7 @@ function createPrivacyAudit(
 ) {
   const allowedRequestFields = new Set([
     "version",
+    "id",
     "requestIndex",
     "capturedAt",
     "sessionId",
@@ -471,6 +474,7 @@ function createPrivacyAudit(
     "topLevelToolNames",
     "topLevelToolNamesComplete",
     "transcriptToolNames",
+    "transcriptToolNamesComplete",
     "responseTelemetry",
     "response",
   ]);
@@ -590,6 +594,8 @@ function selectComparisonRecords(
 
 function compareProviderRequests(from: ProviderRequestDiagnostic, to: ProviderRequestDiagnostic) {
   return {
+    fromId: from.id,
+    toId: to.id,
     fromRequestIndex: from.requestIndex,
     toRequestIndex: to.requestIndex,
     providerChanged: from.provider !== to.provider,
@@ -602,18 +608,25 @@ function compareProviderRequests(from: ProviderRequestDiagnostic, to: ProviderRe
       from.response?.responseHeaderLatencyMs ?? null,
       to.response?.responseHeaderLatencyMs ?? null,
     ),
-    topLevelTools: diffNames(from.topLevelToolNames, to.topLevelToolNames),
-    transcriptTools: diffNames(from.transcriptToolNames, to.transcriptToolNames),
+    topLevelTools: diffNames(
+      from.topLevelToolNames,
+      to.topLevelToolNames,
+      from.topLevelToolNamesComplete === true && to.topLevelToolNamesComplete === true,
+    ),
+    transcriptTools: diffNames(
+      from.transcriptToolNames,
+      to.transcriptToolNames,
+      from.transcriptToolNamesComplete === true && to.transcriptToolNamesComplete === true,
+    ),
   };
 }
 
-function selectPair<T>(
+function selectPair<T extends { id?: string }>(
   records: readonly T[],
   pair: NonNullable<DiagnosticReportOptions["pair"]>,
-  id: (record: T) => string | number,
 ) {
   return [pair.from, pair.to].map((key) => {
-    const matches = records.filter((record) => id(record) === key);
+    const matches = records.filter((record) => record.id === key);
     if (matches.length !== 1)
       throw new Error(`Unknown, expired or ambiguous ${pair.kind} record on the active branch.`);
     return matches[0];
@@ -628,7 +641,7 @@ function selectRuntimeComparison(
   if (!pair && records.length < 2) return null;
   if (pair?.kind === "provider") return null;
   const [from, to] = pair
-    ? selectPair(records, pair, (record) => record.id)
+    ? selectPair(records, pair)
     : action === "compare" || action === "bundle"
       ? [records[0], records[records.length - 1]]
       : records.slice(-2);
@@ -668,15 +681,6 @@ function sumComplete(values: readonly (number | null)[]): number | null {
 
 function nullableDelta(from: number | null, to: number | null): number | null {
   return from === null || to === null ? null : to - from;
-}
-
-function diffNames(from: readonly string[], to: readonly string[]) {
-  const previous = new Set(from);
-  const current = new Set(to);
-  return {
-    added: to.filter((name) => !previous.has(name)),
-    removed: from.filter((name) => !current.has(name)),
-  };
 }
 
 function withinOutputBounds(text: string): boolean {

@@ -21,7 +21,7 @@ import {
 } from "@earendil-works/pi-tui";
 import { FullscreenTerminal } from "@narumitw/pi-tui-kit/testing";
 import type { Command } from "./index.js";
-import { createInspector, extensionPath } from "./inspect.ts";
+import { createInspector, extensionPath, inspectorFirst } from "./inspect.ts";
 import { createMock } from "./mock.ts";
 import { diffScreens, screenStyles, waitForScreen } from "./observe.ts";
 import type { Reply, Snapshot } from "./output.js";
@@ -128,25 +128,29 @@ async function start({ extensions = [], tuiMode = "fullscreen", cols = 80, rows 
           noContextFiles: true,
           noThemes: true,
           additionalExtensionPaths: extensions.map(extensionPath),
+          extensionsOverride: inspectorFirst,
           extensionFactories: [
-            (api) => {
-              mock.install(api);
-              api.on("session_start", (event) => {
-                if (current) inspector.watch(current.extensionRunner);
-                log(`session_start ${event.reason}`);
-              });
-              api.on("tool_execution_start", () => log("tool_execution_start"));
-              api.on("tool_execution_end", (event) =>
-                log(event.isError ? "tool_execution_end error" : "tool_execution_end"),
-              );
-              api.on("message_end", ({ message }) => {
-                if (message.role === "assistant") log(`assistant ${message.stopReason}`);
-              });
-              api.on("session_shutdown", (event) => log(`session_shutdown ${event.reason}`));
-              api.on("ui_prompt_start", (event) => log(`ui_prompt_start ${event.kind}`));
-              api.on("ui_prompt_end", () => log("ui_prompt_end"));
-              api.on("agent_start", () => log("agent_start"));
-              api.on("agent_settled", (event) => log(event.aborted ? "agent_settled aborted" : "agent_settled"));
+            {
+              name: "pi-debug",
+              factory: (api) => {
+                mock.install(api);
+                api.on("session_start", (event) => {
+                  if (current) inspector.watch(current.extensionRunner);
+                  log(`session_start ${event.reason}`);
+                });
+                api.on("tool_execution_start", () => log("tool_execution_start"));
+                api.on("tool_execution_end", (event) =>
+                  log(event.isError ? "tool_execution_end error" : "tool_execution_end"),
+                );
+                api.on("message_end", ({ message }) => {
+                  if (message.role === "assistant") log(`assistant ${message.stopReason}`);
+                });
+                api.on("session_shutdown", (event) => log(`session_shutdown ${event.reason}`));
+                api.on("ui_prompt_start", (event) => log(`ui_prompt_start ${event.kind}`));
+                api.on("ui_prompt_end", () => log("ui_prompt_end"));
+                api.on("agent_start", () => log("agent_start"));
+                api.on("agent_settled", (event) => log(event.aborted ? "agent_settled aborted" : "agent_settled"));
+              },
             },
           ],
         },

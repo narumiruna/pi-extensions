@@ -51,6 +51,22 @@ test("measures UTF-8 prompt inputs at the hook without retaining prompt options 
   assert.deepEqual(meter.read(ctx).systemPrompt, report.systemPrompt);
 });
 
+test("counts selected visible tool rules once, excluding hidden, inactive and overridden rules", () => {
+  const meter = setup();
+  const options = {
+    selectedTools: ["read", "private"],
+    hiddenTools: ["private"],
+    toolGuidelines: { read: ["  開啟  ", "開啟", "same"], private: ["private"], other: ["hidden"] },
+    sections: {},
+    promptGuidelines: ["same"],
+    skills: [],
+  };
+  meter.start({ systemPromptOptions: options });
+  assert.equal(meter.read(context({})).extensionInstructions.bytes, 10);
+  meter.start({ systemPromptOptions: { ...options, customPrompt: "instead" } });
+  assert.equal(meter.read(context({})).extensionInstructions.bytes, 0);
+});
+
 test("measures projected chat and tool text separately, replays declarations and ignores hidden metadata", () => {
   const meter = setup();
   const sessionManager = SessionManager.inMemory();

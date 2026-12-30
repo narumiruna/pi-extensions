@@ -38,6 +38,7 @@ import {
   runtimeStateSignature,
 } from "./snapshot.js";
 
+import { sanitizeDiagnosticText } from "./text.js";
 import { createTiming } from "./timing.js";
 
 const COMMAND_NAME = "runtime-diagnostics";
@@ -73,26 +74,13 @@ export const runtimeParameters = Type.Object(
       Type.String({ pattern: "^[a-zA-Z0-9_.:-]{1,128}$", description: "Status only: inspect this tool's visibility." }),
     ),
     pair: Type.Optional(
-      Type.Union(
-        [
-          Type.Object(
-            {
-              kind: Type.Literal("provider"),
-              from: Type.Integer({ minimum: 0 }),
-              to: Type.Integer({ minimum: 0 }),
-            },
-            { additionalProperties: false },
-          ),
-          Type.Object(
-            {
-              kind: Type.Literal("runtime"),
-              from: Type.String({ minLength: 1, maxLength: 128 }),
-              to: Type.String({ minLength: 1, maxLength: 128 }),
-            },
-            { additionalProperties: false },
-          ),
-        ],
-        { description: "Compare only: two retained request indexes or runtime entry IDs in the desired order." },
+      Type.Object(
+        {
+          kind: Type.Union([Type.Literal("provider"), Type.Literal("runtime")]),
+          from: Type.String({ minLength: 1, maxLength: 128 }),
+          to: Type.String({ minLength: 1, maxLength: 128 }),
+        },
+        { additionalProperties: false, description: "Compare only: two retained entry IDs in the desired order." },
       ),
     ),
     maxRecords: Type.Optional(
@@ -281,6 +269,10 @@ export function installRuntime(pi: ExtensionAPI, now: () => number) {
     };
     pruneCaptureState(capture, now());
     pi.appendEntry(PROVIDER_REQUEST_ENTRY_TYPE, { ...record });
+    const entry = ctx.sessionManager.getLeafEntry();
+    if (entry?.type === "custom" && entry.customType === PROVIDER_REQUEST_ENTRY_TYPE) {
+      record.id = sanitizeDiagnosticText(entry.id, 128);
+    }
   });
 
   pi.on("after_provider_response", (event) => {
