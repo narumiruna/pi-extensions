@@ -106,6 +106,47 @@ test("isSafeCommand permits read-only command lists and rejects shell mutation",
   }
 });
 
+test("read-only system diagnostics are allowed without weakening shell guards", () => {
+  for (const command of [
+    "true",
+    "readlink -f link",
+    "readlink -f link | cat",
+    "cut -d: -f 1 file",
+    "cut -d: -f 1 file | sort",
+    "nl -ba file",
+    "nl -ba -i2 file",
+    "nl -i 2 file",
+    "fgrep -i pattern file",
+    "fgrep -i pattern file | head",
+    "free -m",
+    "nproc",
+    "md5sum file",
+    "md5sum file | cut -d ' ' -f 1",
+    "test -f file",
+    "objdump -h binary",
+    "objdump -i",
+    "findmnt",
+    "findmnt -i",
+  ]) {
+    assert.equal(isSafeCommand(command), true, command);
+  }
+  for (const command of [
+    "true; rm -rf build",
+    "readlink -f file > out",
+    "readlink -f file && touch out",
+    "cut -d: -f 1 file && touch out",
+    "nl -i 2 file > out",
+    "fgrep pattern file | rm file",
+    "free -m $(printf value)",
+    "md5sum $(printf file)",
+    "test -f file; touch out",
+    "objdump -h binary > out",
+    "findmnt > out",
+  ]) {
+    assert.equal(isSafeCommand(command), false, command);
+  }
+});
+
 test("Bash policy permits only conservative local system diagnostics", () => {
   assert.equal(isSafeCommand("hostname"), true);
   for (const command of ["hostname changed-host", "hostname -F hostname.txt"]) {

@@ -111,9 +111,35 @@ const READ_ONLY_COMMANDS = new Set([
   "fd",
   "bat",
   "eza",
+  "true",
+  "readlink",
+  "cut",
+  "nl",
+  "fgrep",
+  "free",
+  "nproc",
+  "md5sum",
+  "test",
+  "objdump",
+  "findmnt",
 ]);
 
-const INSPECTION_CASE_FLAG_COMMANDS = new Set(["rg", "grep", "git", "diff", "fd", "ls", "sort", "find", "bat", "eza"]);
+const SAFE_SHORT_I_COMMANDS = new Set([
+  "rg",
+  "grep",
+  "fgrep",
+  "git",
+  "diff",
+  "fd",
+  "ls",
+  "sort",
+  "find",
+  "bat",
+  "eza",
+  "nl",
+  "objdump",
+  "findmnt",
+]);
 
 export function isBuiltinTool(tool: ToolInfo) {
   const source = tool.sourceInfo;
@@ -490,7 +516,7 @@ function shellWords(segment: string): string[] | undefined {
 
 function hasSafeArguments(command: string, args: string[]) {
   const forbidden = new Set(["--in-place", "--fix", "--write", "-delete", "--delete"]);
-  if (!INSPECTION_CASE_FLAG_COMMANDS.has(command)) forbidden.add("-i");
+  if (!SAFE_SHORT_I_COMMANDS.has(command)) forbidden.add("-i");
   if (args.some((argument) => forbidden.has(argument))) return false;
   if (
     command === "sed" &&
