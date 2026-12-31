@@ -12,6 +12,9 @@ import {
 import {
   createInteractionContractMessage,
   interactionContractFromMessage,
+  interactionDetails,
+  interactionRoute,
+  interactionVariant,
   latestInteractionContract,
   type PlanInteractionMode,
 } from "./interaction-contract.js";
@@ -40,6 +43,9 @@ interface QuestionInteraction {
 }
 
 type Contract = ReturnType<typeof createInteractionContractMessage>;
+
+export const INTERACTION_BLOCKED =
+  "Plan interaction state could not be recovered. Questionnaires are blocked; run /reload before continuing.";
 
 export function interactionShortcutAvailable(
   bindings: Record<string, unknown>,
@@ -84,8 +90,14 @@ export function createInteractionCoordinator(pi: ExtensionAPI, dependencies: Int
     return dependencies.getState().interactionMode === "discussion" ? "discussion" : "questions";
   }
 
-  function publish(nextMode: PlanInteractionMode) {
-    const { role: _role, timestamp: _timestamp, ...message } = createInteractionContractMessage(nextMode);
+  function route(ctx: ExtensionContext) {
+    return failed ? undefined : interactionRoute(mode(), ctx);
+  }
+
+  function publish(ctx: ExtensionContext) {
+    const expected = route(ctx);
+    if (!expected) throw new Error(INTERACTION_BLOCKED);
+    const { role: _role, timestamp: _timestamp, ...message } = createInteractionContractMessage(expected);
     pi.sendMessage(message, { triggerTurn: false });
   }
 
@@ -115,10 +127,8 @@ export function createInteractionCoordinator(pi: ExtensionAPI, dependencies: Int
     dependencies.clearReadyIntent();
     cancelQuestions();
     ctx.abort();
-    report(
-      ctx,
-      "Plan interaction state could not be recovered. Questionnaires are blocked; run /reload before continuing.",
-    );
+    report(ctx, INTERACTION_BLOCKED);
+    return new Error(INTERACTION_BLOCKED);
   }
 
   function toggle(ctx: ExtensionContext): boolean {
@@ -140,12 +150,12 @@ export function createInteractionCoordinator(pi: ExtensionAPI, dependencies: Int
     try {
       dependencies.setState({ ...previousState, interactionMode: nextMode });
       dependencies.persistState();
-      publish(nextMode);
+      publish(ctx);
     } catch {
       dependencies.setState(previousState);
       try {
         dependencies.persistState();
-        publish(previousMode);
+        publish(ctx);
       } catch {
         failClosed(ctx);
         return false;
@@ -171,6 +181,7 @@ export function createInteractionCoordinator(pi: ExtensionAPI, dependencies: Int
 
   return {
     mode,
+    route,
     publish,
     toggle,
     reset,
@@ -229,7 +240,9 @@ export function createInteractionCoordinator(pi: ExtensionAPI, dependencies: Int
         return planModeQuestionCancelled(
           values,
           "questions_paused",
-          "Questionnaires are paused. Continue in plain text; only the user can enable questionnaires.",
+          failed
+            ? INTERACTION_BLOCKED
+            : "Questionnaires are paused. Continue in plain text; only the user can enable questionnaires.",
         );
       }
       const isCurrent = dependencies.captureCurrent(ctx);
@@ -289,8 +302,10 @@ export function createInteractionCoordinator(pi: ExtensionAPI, dependencies: Int
         locate,
       );
       if (!dependencies.getState().enabled) return anchored;
-      const expected = mode();
-      if (latestInteractionContract(anchored)?.mode === expected) return anchored;
+      const expected = route(ctx);
+      if (!expected) throw failClosed(ctx);
+      if (expected !== "questions") dependencies.resetFinalization();
+      if (latestInteractionContract(anchored)?.route === expected) return anchored;
       const boundary = createContextBoundary(anchored, fullTranscript);
       const canonical = createInteractionContractMessage(expected, 0);
       const message = { ...canonical, details: { ...canonical.details, contextBoundary: boundary } };
@@ -300,7 +315,7 @@ export function createInteractionCoordinator(pi: ExtensionAPI, dependencies: Int
           ...previousState,
           interactionRestorations: [
             ...(previousState.interactionRestorations ?? []),
-            { version: 1, mode: expected, boundary },
+            { ...canonical.details, boundary },
           ],
         });
         dependencies.persistState();
@@ -308,7 +323,7 @@ export function createInteractionCoordinator(pi: ExtensionAPI, dependencies: Int
         pi.sendMessage(persisted, { triggerTurn: false });
       } catch {
         dependencies.setState(previousState);
-        failClosed(ctx);
+        throw failClosed(ctx);
       }
       return [...anchored, message];
     },
@@ -320,15 +335,15 @@ function insertAtBoundary(messages: unknown[], message: Contract, index: number)
 }
 
 function restorationFromMessage(value: unknown): PlanInteractionRestoration | undefined {
-  const mode = interactionContractFromMessage(value);
-  if (!mode) return undefined;
+  const variant = interactionContractFromMessage(value);
+  if (!variant) return undefined;
   const message = value as Contract & { details: { contextBoundary?: ContextBoundary } };
   const boundary = parseContextBoundary(message.details?.contextBoundary);
-  return boundary ? { version: 1, mode, boundary } : undefined;
+  return boundary ? { ...interactionDetails(variant), boundary } : undefined;
 }
 
 function restorationKey(value: PlanInteractionRestoration): string {
-  return `${value.mode}:${value.boundary.view ?? "legacy"}:${value.boundary.length}:${value.boundary.hash}`;
+  return `${interactionVariant(value)}:${value.boundary.view ?? "legacy"}:${value.boundary.length}:${value.boundary.hash}`;
 }
 
 function restoreInteractionHistory(
@@ -349,7 +364,9 @@ function restoreInteractionHistory(
     });
     const index = locate(remaining, restored.boundary);
     if (index === undefined) continue;
-    const canonical = createInteractionContractMessage(restored.mode, 0);
+    const variant = interactionVariant(restored);
+    if (!variant) continue;
+    const canonical = createInteractionContractMessage(variant, 0);
     const message = { ...canonical, details: { ...canonical.details, contextBoundary: restored.boundary } };
     result = insertAtBoundary(remaining, message, index);
   }

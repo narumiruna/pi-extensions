@@ -56,8 +56,10 @@ test("finalization request clears on success, cancellation, error, reset, and ge
   assert.equal(stale.hasPendingRequest(), true);
 });
 
-test("finalization prompts name the structured outcomes and bound the retry", () => {
-  assert.match(FINALIZE_PLAN_PROMPT, /plan_mode_question/);
+test("finalization follows the active contract and only the structured retry requires a tool", () => {
+  assert.match(FINALIZE_PLAN_PROMPT, /latest Plan interaction contract/u);
+  assert.doesNotMatch(FINALIZE_PLAN_PROMPT, /plan_mode_question/u);
+  assert.match(RETRY_FINALIZE_PLAN_PROMPT, /plan_mode_question/u);
   assert.match(FINALIZE_PLAN_PROMPT, /plan_mode_complete/);
   assert.match(RETRY_FINALIZE_PLAN_PROMPT, /previous finalization response/);
   assert.match(RETRY_FINALIZE_PLAN_PROMPT, /Do not respond with prose/);

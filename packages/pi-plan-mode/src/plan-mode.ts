@@ -54,7 +54,7 @@ import {
   implementationRetentionPreview,
 } from "./implementation-retention.js";
 import { INTERACTION_CONTRACT_MESSAGE_TYPE, type PlanInteractionMode } from "./interaction-contract.js";
-import { createInteractionCoordinator } from "./interaction-coordinator.js";
+import { createInteractionCoordinator, INTERACTION_BLOCKED } from "./interaction-coordinator.js";
 import {
   invalidPlanMessage,
   latestAssistantStopReason,
@@ -342,7 +342,7 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
     name: PLAN_MODE_QUESTION_TOOL_NAME,
     label: "Plan question",
     description:
-      "Ask one to three structured questions only when the latest effective Plan contract explicitly says /plan mode is active. Tool visibility alone does not activate Plan mode. Never call for ordinary planning requests, the writing-plans skill, roadmaps, checklists, or plan-file work.",
+      "Ask structured questions only when the latest effective Plan contract explicitly says /plan mode is active. Results use up to 50 KiB; full answers remain in tool result details. Tool visibility alone does not activate Plan mode. Never call for ordinary planning requests, the writing-plans skill, roadmaps, checklists, or plan-file work.",
     parameters: PLAN_MODE_QUESTION_PARAMS,
     renderCall: renderPlanModeQuestionCall,
     renderResult: renderPlanModeQuestionResult,
@@ -359,10 +359,16 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
       if (!parsed.ok) {
         return planModeQuestionCancelled([], "invalid_input", `Error: ${parsed.error}`);
       }
+      if (currentSession !== ctx.sessionManager || shutdownStarted) {
+        return planModeQuestionCancelled(parsed.questions, "stale", "Plan-mode question expired.");
+      }
       finalizationRequest.satisfy();
+      if (signal?.aborted || ctx.signal?.aborted) {
+        return planModeQuestionCancelled(parsed.questions, "stale", "Plan-mode question interrupted.");
+      }
 
       if (interaction.questionsPaused()) return interaction.answer(toolCallId, parsed.questions, ctx, signal);
-      if (!ctx.hasUI) {
+      if (interaction.route(ctx) !== "questions") {
         return planModeQuestionCancelled(
           parsed.questions,
           "ui_unavailable",
@@ -976,16 +982,16 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
     interaction.promptChanged(false, ctx);
   });
 
-  pi.on("message_start", (event) => {
+  pi.on("message_start", (event, ctx) => {
     if (
       state.enabled &&
-      interaction.mode() === "questions" &&
       event.message.role === "user" &&
       [FINALIZE_PLAN_PROMPT, draftFinalizationPrompt(FINALIZE_PLAN_PROMPT)].includes(
         messageTextContent(event.message).trim(),
       )
     ) {
-      finalizationRequest.request(workflowGeneration);
+      if (interaction.route(ctx) === "questions") finalizationRequest.request(workflowGeneration);
+      else finalizationRequest.reset();
     }
   });
 
@@ -1128,8 +1134,10 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
     const text = latestAssistantText(event.messages);
     const parsedPlan = managedDraft(ctx) ? { kind: "absent" as const } : parseProposedPlan(text);
     if (parsedPlan.kind !== "valid") {
-      if (interaction.mode() === "questions") {
+      if (interaction.route(ctx) === "questions") {
         finalizationRequest.observeRunEnd(workflowGeneration, finalizationRunOutcome(event.messages));
+      } else {
+        finalizationRequest.reset();
       }
       if (parsedPlan.kind !== "absent") {
         ctx.ui.notify(invalidPlanMessage(parsedPlan.kind), "warning");
@@ -1150,12 +1158,8 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
       if (!isCurrent()) return;
     }
 
-    if (
-      interaction.mode() === "questions" &&
-      finalizationRequest.hasPendingRequest() &&
-      state.enabled &&
-      workflowMutex.isOwner(workflowOwner)
-    ) {
+    if (interaction.route(ctx) !== "questions") finalizationRequest.reset();
+    if (finalizationRequest.hasPendingRequest() && state.enabled && workflowMutex.isOwner(workflowOwner)) {
       if (!ctx.isIdle() || ctx.hasPendingMessages()) return;
       const action = finalizationRequest.settle(workflowGeneration);
       if (action === "retry") {
@@ -1249,7 +1253,7 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
       beginWorkflowToolPolicy();
       applyPlanThinkingLevel();
       persistState();
-      interaction.publish(interactionMode);
+      interaction.publish(ctx);
       updateUi(ctx);
       return true;
     } catch (error: unknown) {
@@ -1432,13 +1436,15 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
       ctx.ui.notify("Plan mode is not active. Use /plan first.", "warning");
       return;
     }
-    if (interaction.mode() === "discussion") {
-      finalizationRequest.reset();
-      sendPlanModeUserMessage(finalizePrompt(DISCUSSION_FINALIZE_PLAN_PROMPT, ctx), ctx);
+    const route = interaction.route(ctx);
+    if (!route) {
+      ctx.ui.notify(INTERACTION_BLOCKED, "error");
       return;
     }
-    finalizationRequest.request(workflowGeneration);
-    if (!sendPlanModeUserMessage(finalizePrompt(FINALIZE_PLAN_PROMPT, ctx), ctx)) finalizationRequest.reset();
+    const prompt = route === "discussion" ? DISCUSSION_FINALIZE_PLAN_PROMPT : FINALIZE_PLAN_PROMPT;
+    if (route === "questions" && ctx.isIdle()) finalizationRequest.request(workflowGeneration);
+    else finalizationRequest.reset();
+    if (!sendPlanModeUserMessage(finalizePrompt(prompt, ctx), ctx)) finalizationRequest.reset();
   }
 
   function savePlanForLater(ctx: ExtensionContext) {
@@ -1645,7 +1651,7 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
       if (wasEnabled) {
         restoreWorkflowToolPolicy(state.workflowToolPolicy);
         publishModeContract("plan", ctx);
-        interaction.publish(interaction.mode());
+        interaction.publish(ctx);
         applyPlanThinkingLevel();
       }
       persistState();

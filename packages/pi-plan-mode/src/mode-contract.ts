@@ -8,6 +8,7 @@ export type PlanModeContract = "plan" | "normal";
 const LEGACY_PLAN_CONTRACT_HASHES = new Set([
   "9d1dcbca0a8641ad639e54a843d1938bae14b5dab81c826e21a03fa525355f59",
   "6e2b4c8d18665ce43408a0b2f04a099fb1b0d7eaa9382c21f821c571ac547cfa",
+  "ef646020486c16c55aa7c467bc87d0d7686cd8c0808c82111feeec44746bb04c",
 ]);
 const PLAN_CONTRACT_MARKER = `[PI PLAN MODE CONTRACT v${MODE_CONTRACT_VERSION}: PLAN]`;
 const NORMAL_CONTRACT_MARKER = `[PI PLAN MODE CONTRACT v${MODE_CONTRACT_VERSION}: NORMAL]`;
@@ -24,15 +25,20 @@ interface ContractMessage {
   details?: unknown;
 }
 
-export function modeContractContent(mode: PlanModeContract) {
-  return mode === "plan" ? `${PLAN_CONTRACT_MARKER}\n${buildPlanModePrompt()}` : NORMAL_CONTRACT;
+export function modeContractContent(mode: PlanModeContract, promptVersion?: 1 | 2) {
+  return mode === "plan" ? `${PLAN_CONTRACT_MARKER}\n${buildPlanModePrompt(promptVersion)}` : NORMAL_CONTRACT;
 }
 
-export function createModeContractMessage(mode: PlanModeContract, timestamp = Date.now(), publicationId?: string) {
+export function createModeContractMessage(
+  mode: PlanModeContract,
+  timestamp = Date.now(),
+  publicationId?: string,
+  promptVersion?: 1 | 2,
+) {
   return {
     role: "custom" as const,
     customType: MODE_CONTRACT_MESSAGE_TYPE,
-    content: modeContractContent(mode),
+    content: modeContractContent(mode, promptVersion),
     display: false,
     details: { version: MODE_CONTRACT_VERSION, mode, ...(publicationId ? { publicationId } : {}) },
     timestamp,

@@ -691,7 +691,7 @@ test("starting a new Plan-mode workflow supersedes the active implementation", a
   assert.equal(transformed.messages.at(-2)?.role, "custom");
   assert.equal(transformed.messages.at(-2)?.content, modeContractContent("plan"));
   assert.equal(transformed.messages.at(-1)?.customType, "plan-mode-interaction");
-  assert.match(String(transformed.messages.at(-1)?.content), /INTERACTION CONTRACT v1: QUESTIONS/);
+  assert.match(String(transformed.messages.at(-1)?.content), /INTERACTION CONTRACT v2: QUESTIONS/);
 });
 
 test("a superseded session start cannot publish stale settings or UI state", async () => {

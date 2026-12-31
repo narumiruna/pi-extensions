@@ -2,7 +2,7 @@ import type { KeybindingHints, Theme, ToolRenderResultOptions } from "@earendil-
 import { type Component, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { hardWrapTerminalDocument, sanitizeTerminalDocument } from "@narumitw/pi-tui-kit/terminal-document";
 import { sanitizeTerminalText } from "@narumitw/pi-tui-kit/terminal-text";
-import type { PlanModeQuestionAnswer } from "./question-tool.js";
+import { answerOverflowMessage, type PlanModeQuestionAnswer } from "./question-tool.js";
 
 type QuestionResult = {
   content: Array<{ type: string; text?: string }>;
@@ -67,6 +67,12 @@ export function renderPlanModeQuestionResult(
     const answers = payload?.answers;
     if (payload?.cancelled === false && Array.isArray(answers) && answers.length > 0 && answers.every(isAnswer)) {
       const lines: string[] = [];
+      const shown = payload.shownAnswers;
+      if (typeof shown === "number" && Number.isSafeInteger(shown) && shown >= 0 && shown < answers.length) {
+        lines.push(
+          ...documentLines(answerOverflowMessage(shown, answers.length), width, (value) => theme.fg("warning", value)),
+        );
+      }
       for (const answer of answers) {
         if (!expanded) {
           const badge = answer.wasCustom ? muted(" (custom)") : "";

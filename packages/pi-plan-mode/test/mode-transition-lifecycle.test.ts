@@ -188,7 +188,7 @@ test("failed inline kickoff publishes a Normal rollback contract and restores in
     [MODE_CONTRACT_MESSAGE_TYPE, INTERACTION_CONTRACT_MESSAGE_TYPE, MODE_CONTRACT_MESSAGE_TYPE],
   );
   assert.match(JSON.stringify(mock.sentMessages[0]?.message), /CONTRACT v1: PLAN/u);
-  assert.match(JSON.stringify(mock.sentMessages[1]?.message), /INTERACTION CONTRACT v1: QUESTIONS/u);
+  assert.match(JSON.stringify(mock.sentMessages[1]?.message), /INTERACTION CONTRACT v2: QUESTIONS/u);
   assert.match(JSON.stringify(mock.sentMessages[2]?.message), /CONTRACT v1: NORMAL/u);
   assert.ok(mock.sentMessages.every(({ options }) => (options as { triggerTurn?: boolean }).triggerTurn === false));
   assert.equal((mock.entries.at(-1)?.data as { enabled?: boolean } | undefined)?.enabled, false);

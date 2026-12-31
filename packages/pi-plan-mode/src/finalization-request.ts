@@ -1,5 +1,5 @@
 export const FINALIZE_PLAN_PROMPT =
-  "Finalize the current implementation plan now. If any material decision remains, use plan_mode_question instead. Otherwise call plan_mode_complete alone as your final action with the complete decision-ready plan.";
+  "Finalize the current implementation plan now. If any material decision remains, follow the latest Plan interaction contract to ask it. Otherwise call plan_mode_complete alone as your final action with the complete decision-ready plan.";
 
 export const DISCUSSION_FINALIZE_PLAN_PROMPT =
   "Finalize the current implementation plan if it is decision-ready. If a material decision remains, discuss it or ask one concise plain-text question instead. Questionnaires remain paused until the user enables them. Otherwise call plan_mode_complete alone with the complete plan.";

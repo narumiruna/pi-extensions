@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { stripVTControlCharacters } from "node:util";
+import { truncateHead } from "@earendil-works/pi-coding-agent";
 import * as kit from "@narumitw/pi-tui-kit";
 import { createTuiHarness } from "@narumitw/pi-tui-kit/testing";
 import { test, vi } from "vitest";
@@ -8,7 +9,9 @@ import {
   answerPlanModeQuestions,
   askPlanModeQuestions,
   MAX_PLAN_MODE_RESPONSE_LENGTH,
+  PLAN_MODE_QUESTION_PARAMS,
   type PlanModeQuestion,
+  planModeQuestionAnswered,
 } from "../src/question-tool.js";
 import { createMockContext, createMockPi } from "./support.js";
 
@@ -62,17 +65,108 @@ function paste(tui: ReturnType<typeof createTuiHarness>, text: string) {
   tui.send(`\u001b[200~${text}\u001b[201~`);
 }
 
-test("plan_mode_question reports non-interactive cancellation", async () => {
+test.each([
+  ["tui", false],
+  ["rpc", false],
+  ["print", true],
+  ["json", true],
+] as const)(
+  "forced plan_mode_question in %s (UI: %s) returns ui_unavailable without opening a dialog",
+  async (mode, hasUI) => {
+    const mock = createMockPi();
+    planMode(mock.pi);
+    const execute = mock.tools[0]?.execute as
+      | ((...args: unknown[]) => Promise<{ details?: { reason?: string } }>)
+      | undefined;
+    assert.ok(execute);
+    const context = createMockContext({
+      mode,
+      hasUI,
+      custom: async () => assert.fail("must not open a questionnaire"),
+      select: async () => assert.fail("must not ask a question"),
+    });
+    await mock.commands.get("plan")?.handler("start", context.ctx);
+    const result = await execute("call-1", { questions: [questions[0]] }, undefined, undefined, context.ctx);
+    assert.equal(result.details?.reason, "ui_unavailable");
+  },
+);
+
+test("large submissions fit Pi's tool budget without losing answer order or notes", () => {
+  const answers = Array.from({ length: 250 }, (_, index) => ({
+    id: `id_${index}`,
+    header: "Format",
+    question: "Choose a format?",
+    answer: "Plain text",
+    wasCustom: false,
+    optionIndex: 1,
+  }));
+  const result = planModeQuestionAnswered([], answers);
+  const text = result.content[0].text;
+  assert.equal(truncateHead(text).truncated, false);
+  assert.deepEqual(JSON.parse(text).answers, answers);
+  assert.deepEqual(result.details.answers, answers);
+  const long = answers.map((a, index) => ({ ...a, question: "Format".repeat(100), note: `note_${index}` }));
+  const compact = planModeQuestionAnswered([], long);
+  const reply = compact.content[0].text;
+  assert.equal(truncateHead(reply).truncated, false);
+  assert.deepEqual(
+    JSON.parse(reply).answers,
+    long.map(({ optionIndex, note }) => ({ optionIndex, note })),
+  );
+  assert.deepEqual(compact.details.answers, long);
+  assert.equal("terminate" in compact, false);
+});
+
+test.each(["a", "漢"])(
+  "oversized %s responses retain every answer and report the first omitted decision",
+  async (unit) => {
+    const base = questions[0];
+    assert.ok(base);
+    const batch = Array.from({ length: 13 }, (_, i) => ({ ...base, id: `id_${i}` }));
+    const answer = unit.repeat(MAX_PLAN_MODE_RESPONSE_LENGTH);
+    const f = createMockContext({
+      mode: "rpc",
+      hasUI: true,
+      select: async () => "3. Other (free-form)",
+      editor: async () => answer,
+    });
+    const result = await answerPlanModeQuestions(batch, f.ctx, active);
+    const text = result.content[0].text;
+    assert.equal(truncateHead(text).truncated, false);
+    const payload = JSON.parse(text);
+    const shown = payload.answers.length;
+    assert.ok(shown > 0 && shown < batch.length);
+    assert.equal(payload.truncated, true);
+    assert.equal(payload.totalAnswers, batch.length);
+    assert.deepEqual(payload.answers, Array(shown).fill({ answer }));
+    assert.match(payload.message, /tool result details.*do not (?:guess|finalize)/iu);
+    assert.ok("terminate" in result && result.terminate);
+    assert.ok("answers" in result.details);
+    assert.deepEqual(
+      result.details.answers?.map((a) => [a.id, a.answer]),
+      batch.map((q) => [q.id, answer]),
+    );
+    const missing = shown === 12 ? "question 13" : `questions ${shown + 1}–13`;
+    assert.ok(f.notifications.some(({ message }) => message.includes(missing)));
+  },
+);
+
+test("an interrupted or wrong-session question cannot authorize plain-text fallback", async () => {
   const mock = createMockPi();
   planMode(mock.pi);
-  const execute = mock.tools[0]?.execute as
-    | ((...args: unknown[]) => Promise<{ details?: { reason?: string } }>)
-    | undefined;
-  assert.ok(execute);
-  const context = createMockContext({ hasUI: false });
-  await mock.commands.get("plan")?.handler("start", context.ctx);
-  const result = await execute("call-1", { questions: [questions[0]] }, undefined, undefined, context.ctx);
-  assert.equal(result.details?.reason, "ui_unavailable");
+  const { ctx } = createMockContext({ mode: "print", hasUI: true });
+  await mock.commands.get("plan")?.handler("start", ctx);
+  const execute = mock.tools.find((t) => t.name === "plan_mode_question")?.execute as (
+    ...args: unknown[]
+  ) => Promise<{ details: { reason?: string } }>;
+  const other = createMockContext({ mode: "print", hasUI: true });
+  for (const [context, signal] of [
+    [ctx, AbortSignal.abort()],
+    [other.ctx, undefined],
+  ] as const) {
+    const result = await execute("old", { questions }, signal, undefined, context);
+    assert.equal(result.details.reason, "stale");
+  }
 });
 
 test("normalizePlanModeQuestionParams accepts original numbered labels", () => {
@@ -82,8 +176,67 @@ test("normalizePlanModeQuestionParams accepts original numbered labels", () => {
   });
   assert.deepEqual(normalizePlanModeQuestionParams({ questions: [] }), {
     ok: false,
-    error: "questions must contain 1-3 items",
+    error: "questions must contain at least one item",
   });
+});
+
+test("question count is uncapped, but every question still needs two to four options", () => {
+  const schema = PLAN_MODE_QUESTION_PARAMS.properties.questions;
+  assert.equal("maxItems" in schema, false);
+  assert.doesNotMatch(schema.description, /prefer 1|exceed 3/iu);
+  assert.match(schema.description, /independent questions/u);
+  assert.equal(normalizePlanModeQuestionParams({ questions: Array(100).fill(numberedQuestion) }).ok, true);
+  for (const size of [1, 5]) {
+    const invalid = { ...numberedQuestion, options: Array(size).fill(numberedQuestion.options[0]) };
+    const result = normalizePlanModeQuestionParams({ questions: [...Array(4).fill(numberedQuestion), invalid] });
+    assert.deepEqual(result, { ok: false, error: "question 5 options must contain 2-4 items" });
+  }
+});
+
+test.each(["tui", "rpc"] as const)("%s submits a single questionnaire beyond the old cap in order", async (mode) => {
+  const base = questions[0];
+  assert.ok(base);
+  const batch = Array.from({ length: 12 }, (_, index) => ({
+    ...base,
+    id: `q_${index}`,
+    header: `Q${index}`,
+    question: `Scope for module ${index}?`,
+  }));
+  const mock = createMockPi();
+  planMode(mock.pi);
+  const tui = createTuiHarness({ width: 60, rows: 30 });
+  let selected = 0;
+  const { ctx } = createMockContext({
+    mode,
+    hasUI: true,
+    custom: tui.custom,
+    select: async (_title: string, options: string[]) => options[selected++ % 2],
+  });
+  try {
+    await mock.commands.get("plan")?.handler("start", ctx);
+    const execute = mock.tools.find((tool) => tool.name === "plan_mode_question")?.execute as (
+      ...args: unknown[]
+    ) => Promise<{ details: { answers: { id: string; answer: string }[] } }>;
+    const result = execute("batch", { questions: batch }, undefined, undefined, ctx);
+    if (mode === "tui") {
+      await tui.waitForOpen();
+      tui.setFocused(true);
+      for (const index of batch.keys()) {
+        if (index % 2) tui.press("tui.select.down");
+        tui.press("tui.select.confirm");
+      }
+      tui.press("tui.select.confirm");
+    }
+    assert.deepEqual(
+      (await result).details.answers.map(({ id, answer }) => [id, answer]),
+      batch.map(({ id }, index) => [id, index % 2 ? "Broad" : "Small"]),
+    );
+    assert.equal(tui.openCount, mode === "tui" ? 1 : 0);
+    assert.equal(selected, mode === "rpc" ? batch.length : 0);
+  } finally {
+    tui.dispose();
+    await mock.events.get("session_shutdown")?.[0]?.({ reason: "quit" }, ctx);
+  }
 });
 
 test("the Kit runner preserves domain fields, notes, raw answers, and duplicate domain ids", async () => {

@@ -6,11 +6,14 @@ import {
   createInteractionContractMessage,
   INTERACTION_CONTRACT_MESSAGE_TYPE,
   interactionContractFromMessage,
+  interactionRoute,
   latestInteractionContract,
   type PlanInteractionMode,
   reconcileInteractionContract,
 } from "../src/interaction-contract.js";
 import { createModeContractMessage } from "../src/mode-contract.js";
+
+import { createMockContext } from "./support.js";
 
 const user = (content: string) => ({ role: "user" as const, content, timestamp: 1 });
 const modes: PlanInteractionMode[] = ["questions", "discussion"];
@@ -27,11 +30,12 @@ test("interaction contracts are hidden, bounded, versioned, and have stable cont
     assert.equal(message.role, "custom");
     assert.equal(message.customType, INTERACTION_CONTRACT_MESSAGE_TYPE);
     assert.equal(message.display, false);
-    assert.deepEqual(message.details, { version: 1, mode });
+    const version = mode === "questions" ? 2 : 1;
+    assert.deepEqual(message.details, mode === "questions" ? { version, mode, route: "questions" } : { version, mode });
     assert.equal(message.timestamp, 42);
     assert.match(
       message.content,
-      new RegExp(`^\\[PI PLAN MODE INTERACTION CONTRACT v1: ${mode.toUpperCase()}\\]\\n`, "u"),
+      new RegExp(`^\\[PI PLAN MODE INTERACTION CONTRACT v${version}: ${mode.toUpperCase()}\\]\\n`, "u"),
     );
     assert.ok(message.content.length < 4_000);
     assert.equal(createInteractionContractMessage(mode, 999).content, message.content);
@@ -61,12 +65,15 @@ test("discussion explicitly overrides structured endings without relaxing Plan s
 
 test("questions restores original endings and re-evaluates discussion instead of replaying old questions", () => {
   const { content } = createInteractionContractMessage("questions", 0);
-  assert.match(content, /Restore the original Plan-mode rule/u);
-  assert.match(content, /must end with plan_mode_question/u);
+  assert.match(content, /call plan_mode_question instead of asking in plain text/u);
+  assert.match(content, /Group independent decisions in a single call/u);
+  assert.match(content, /relevance, options, or recommendation/u);
+  assert.match(content, /Ask prerequisites first and wait for the answers/u);
+  assert.match(content, /Do not add filler or issue parallel questionnaires/u);
   assert.match(content, /plan_mode_complete alone as the final action/u);
-  assert.match(content, /interactive UI is unavailable, ask one concise plain-text question/u);
-  assert.match(content, /Re-evaluate the current discussion after the next user message/u);
-  assert.match(content, /Do not replay stale questions or reopen an earlier questionnaire/u);
+  assert.match(content, /Only if the tool result's reason is ui_unavailable or cancelled/u);
+  assert.match(content, /cancelled flag alone is not enough/u);
+  assert.match(content, /Use the latest discussion. Do not replay stale questions/u);
   assert.match(content, /does not itself start a model turn or open a questionnaire/u);
   for (const mode of modes) {
     assert.match(createInteractionContractMessage(mode).content, /all read-only restrictions unchanged/u);
@@ -75,6 +82,40 @@ test("questions restores original endings and re-evaluates discussion instead of
       /Do not edit files, perform mutating actions, or implement/u,
     );
   }
+});
+
+test.each([
+  ["tui", true, "questions"],
+  ["rpc", true, "questions"],
+  ["tui", false, "text"],
+  ["rpc", false, "text"],
+  ["print", false, "text"],
+  ["json", false, "text"],
+  ["print", true, "text"],
+  ["unsupported", true, "text"],
+] as const)("chooses a route before asking in %s (UI: %s)", (mode, hasUI, expected) => {
+  const { ctx: runtime } = createMockContext({ mode, hasUI });
+  assert.equal(interactionRoute("questions", runtime), expected);
+  assert.equal(interactionRoute("discussion", runtime), "discussion");
+});
+
+test("text fallback keeps completion mandatory without suggesting a UI probe", () => {
+  const text = createInteractionContractMessage("text", 0);
+  assert.deepEqual(text.details, { version: 2, mode: "questions", route: "text" });
+  assert.equal(interactionContractFromMessage(text), "text");
+  assert.match(text.content, /Do not call plan_mode_question, even to check availability/u);
+  assert.match(text.content, /ask one concise plain-text question/u);
+  assert.match(text.content, /plan_mode_complete alone as the final action/u);
+  assert.doesNotMatch(text.content, /Group independent|end with ordinary text/u);
+  const questionnaire = createInteractionContractMessage("questions", 0);
+  for (const route of ["questions", "invalid", undefined]) {
+    assert.equal(interactionContractFromMessage({ ...text, details: { ...text.details, route } }), undefined);
+  }
+  assert.equal(interactionContractFromMessage({ ...questionnaire, details: text.details }), undefined);
+  const initial = [text, user("Continue")];
+  const resumed = reconcileInteractionContract(initial, "questions");
+  assert.deepEqual(resumed, [...initial, questionnaire]);
+  assert.equal(reconcileInteractionContract(resumed, "questions"), resumed);
 });
 
 test("recognition accepts only exact custom contracts with matching version and mode", () => {
@@ -125,21 +166,21 @@ test("latest interaction is scoped to the latest Plan or Normal boundary", () =>
   const normal = createModeContractMessage("normal", 2);
   const questions = createInteractionContractMessage("questions", 3);
   const discussion = createInteractionContractMessage("discussion", 4);
-  const cases: { messages: unknown[]; expected?: { index: number; mode: PlanInteractionMode } }[] = [
+  const cases: { messages: unknown[]; expected?: { index: number; route: PlanInteractionMode } }[] = [
     { messages: [] },
     { messages: [plan] },
-    { messages: [discussion], expected: { index: 0, mode: "discussion" } },
-    { messages: [plan, discussion, user("Continue")], expected: { index: 1, mode: "discussion" } },
-    { messages: [plan, questions, discussion], expected: { index: 2, mode: "discussion" } },
-    { messages: [plan, discussion, questions], expected: { index: 2, mode: "questions" } },
+    { messages: [discussion], expected: { index: 0, route: "discussion" } },
+    { messages: [plan, discussion, user("Continue")], expected: { index: 1, route: "discussion" } },
+    { messages: [plan, questions, discussion], expected: { index: 2, route: "discussion" } },
+    { messages: [plan, discussion, questions], expected: { index: 2, route: "questions" } },
     { messages: [plan, discussion, normal] },
     { messages: [plan, discussion, normal, plan] },
     { messages: [plan, discussion, plan] },
-    { messages: [plan, discussion, normal, plan, questions], expected: { index: 4, mode: "questions" } },
+    { messages: [plan, discussion, normal, plan, questions], expected: { index: 4, route: "questions" } },
     { messages: [discussion, { type: "message", message: normal }] },
     { messages: [discussion, { ...plan, type: "custom_message" }] },
-    { messages: [discussion, { ...normal, role: "user" }], expected: { index: 0, mode: "discussion" } },
-    { messages: [discussion, { ...questions, content: "spoof" }], expected: { index: 0, mode: "discussion" } },
+    { messages: [discussion, { ...normal, role: "user" }], expected: { index: 0, route: "discussion" } },
+    { messages: [discussion, { ...questions, content: "spoof" }], expected: { index: 0, route: "discussion" } },
   ];
   for (const { messages, expected } of cases) assert.deepEqual(latestInteractionContract(messages), expected);
 });
@@ -154,7 +195,7 @@ test("the exact legacy Plan contract is also a workflow boundary without changin
   assert.equal(latestInteractionContract(messages), undefined);
   const reconciled = reconcileInteractionContract(messages, "questions");
   assert.equal(JSON.stringify(reconciled.slice(0, messages.length)), before);
-  assert.deepEqual(latestInteractionContract(reconciled), { index: 3, mode: "questions" });
+  assert.deepEqual(latestInteractionContract(reconciled), { index: 3, route: "questions" });
 });
 
 test("reconciliation appends exactly one deterministic contract after retained summaries and history", () => {
@@ -226,7 +267,7 @@ test("a retained interaction after compaction does not produce a duplicate fallb
   session.appendMessage(user("Continue planning"));
   session.appendCompaction("Earlier planning", retained, 100);
   const compacted = session.buildSessionContext().messages;
-  assert.deepEqual(latestInteractionContract(compacted), { index: 1, mode: "discussion" });
+  assert.deepEqual(latestInteractionContract(compacted), { index: 1, route: "discussion" });
   assert.equal(reconcileInteractionContract(compacted, "discussion"), compacted);
 });
 
@@ -236,7 +277,7 @@ test("Pi custom-message persistence and compaction projection preserve contract 
   session.appendCustomMessageEntry(plan.customType, plan.content, plan.display, plan.details);
   const discussion = createInteractionContractMessage("discussion", 2);
   session.appendCustomMessageEntry(discussion.customType, discussion.content, discussion.display, discussion.details);
-  assert.deepEqual(latestInteractionContract(session.getBranch()), { index: 1, mode: "discussion" });
+  assert.deepEqual(latestInteractionContract(session.getBranch()), { index: 1, route: "discussion" });
   const retained = session.appendMessage(user("Retain this turn"));
   session.appendCompaction("Earlier planning", retained, 100);
   const compacted = session.buildSessionContext().messages;
