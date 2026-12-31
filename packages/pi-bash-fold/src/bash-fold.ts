@@ -4,6 +4,8 @@ import {
   type ExtensionAPI,
   keyText,
   type Theme,
+  truncateTail,
+  truncateToVisualLines,
 } from "@earendil-works/pi-coding-agent";
 import {
   type Component,
@@ -16,17 +18,27 @@ import {
   wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
 
+const PREVIEW_LINES = 5;
+
 interface BashDisplay {
   expanded: boolean;
   colorKey: "bashMode" | "dim";
   outputPad: number;
+  outputLines: readonly string[];
   status: "running" | "complete" | "cancelled" | "error";
   exitCode?: number;
   truncationResult?: { truncated: boolean };
 }
 
 class BashRow implements Component {
-  private cached?: { width: number; status: string; native?: readonly string[]; lines: readonly string[] };
+  private cached?: {
+    width: number;
+    status: string;
+    native?: readonly string[];
+    lineCount: number;
+    lastLineLength: number;
+    lines: readonly string[];
+  };
 
   constructor(
     readonly bash: BashExecutionComponent,
@@ -42,8 +54,10 @@ class BashRow implements Component {
     const expanded = (this.bash as unknown as BashDisplay).expanded;
     const arrow = expanded ? "▾" : "▸";
     const lines = this.render(event.width);
-    const row = lines.findIndex((line) => line.includes(arrow));
-    if (row < 0 || row !== event.y || stripTerminalSequences(lines[row]).indexOf(arrow) !== event.x) return;
+    const row = expanded ? lines.findIndex((line) => line.includes(arrow)) : 1;
+    if (row !== event.y || !lines[row]) return;
+    const column = stripTerminalSequences(lines[row]).indexOf(arrow);
+    if (column < 0 || column !== event.x) return;
     this.setExpanded(!expanded);
     return { handled: true };
   }
@@ -61,12 +75,24 @@ class BashRow implements Component {
   render(width: number) {
     if (width <= 0) return [];
     const state = this.bash as unknown as BashDisplay;
-    if (typeof state.expanded !== "boolean" || !state.status || !state.colorKey) return this.bash.render(width);
+    if (typeof state.expanded !== "boolean" || !state.status || !state.colorKey || !Array.isArray(state.outputLines)) {
+      return this.bash.render(width);
+    }
     const native = state.expanded ? this.bash.render(width) : undefined;
+    const lineCount = state.outputLines.length;
+    const lastLineLength = state.outputLines.at(-1)?.length ?? 0;
     const cached = this.cached;
-    if (cached?.width === width && cached.status === state.status && cached.native === native) return cached.lines;
+    if (
+      cached?.width === width &&
+      cached.status === state.status &&
+      cached.native === native &&
+      cached.lineCount === lineCount &&
+      cached.lastLineLength === lastLineLength
+    ) {
+      return cached.lines;
+    }
     const lines = native ? this.renderExpanded(native, width, state) : this.renderCollapsed(width, state);
-    this.cached = { width, status: state.status, native, lines };
+    this.cached = { width, status: state.status, native, lineCount, lastLineLength, lines };
     return lines;
   }
 
@@ -110,7 +136,14 @@ class BashRow implements Component {
     const label = truncateToWidth(title, room, "…") + status;
     const summary = visibleWidth(title + hint) <= room ? label + hint : truncateToWidth(label, width, "…");
     const border = theme.fg(state.colorKey, "─".repeat(width));
-    return [border, summary, border];
+    const { content, truncated } = truncateTail(this.bash.getOutput());
+    const lines = content ? content.split("\n") : [];
+    if (!truncated && !state.truncationResult?.truncated && lines.at(-1) === "") lines.pop();
+    const tail = lines.slice(-PREVIEW_LINES);
+    const { visualLines } = truncateToVisualLines(tail.join("\n"), PREVIEW_LINES, width, state.outputPad);
+    const rows = visualLines.length ? visualLines : Array<string>(tail.length).fill("");
+    const preview = rows.map((line) => theme.fg("muted", truncateToWidth(line, width, "")));
+    return [border, summary, ...preview, border];
   }
 }
 
