@@ -97,7 +97,10 @@ Pi processes share recent usage reports in `pi-usage.cache.json`, next to `pi-us
 - After a 429 response, automatic checks for that account stop in every process until the provider's `Retry-After` time, or for five minutes if there is none or it is `0`. The wait is at least 30 seconds. Changing Claude usage settings or switching away from the account during a request does not end the wait. If an optional endpoint returns 429, Pi can still show the available data until the report expires. Overlapping requests keep the latest retry deadline. A successful manual refresh clears only the wait that was in effect when it started.
 
 Antigravity reports and native OpenAI status without a companion login are not shared. Billing target lists, Codex usage history, reset details, and Fast mode capabilities are still requested by each process.
-After a Codex reset, Pi writes a small `pi-usage.cache.json.<account-hash>.reset` file next to the cache. This file identifies the current set of reports for that account. Codex and OpenAI companion queries that started before the reset cannot restore older reports, even if another process holds the cache lock.
+
+After a Codex reset, Pi writes a small `pi-usage.cache.json.<account-hash>.reset` file next to the cache. This file prevents Codex and OpenAI companion queries that started before the reset from restoring older reports, even if another process holds the cache lock.
+
+If Pi cannot write the reset file, that instance stops sharing reports and 429 waits for the account. Sharing resumes when a later reset in that instance writes the file successfully.
 
 Pi ignores invalid cache entries. If the cache cannot be read or written, each process sends its own requests. You can delete `pi-usage.cache.json` at any time. To remove reset files, delete the cache first while Pi is stopped.
 

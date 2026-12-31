@@ -2063,7 +2063,10 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
                   }
                   const outcome = await consumeCodexResetCredit(auth, option, attemptId, signal, DEFAULT_TIMEOUT_MS);
                   const account = auth.headers["chatgpt-account-id"];
-                  if (account && !resetCodexCache(account)) unsharedCodexAccounts.add(account);
+                  if (account) {
+                    if (resetCodexCache(account)) unsharedCodexAccounts.delete(account);
+                    else unsharedCodexAccounts.add(account);
+                  }
                   invalidateAdapterState("openai-codex");
                   invalidateAdapterState("openai");
                   const model = ctx.model;

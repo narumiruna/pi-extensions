@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Credential, CredentialStore } from "@earendil-works/pi-ai";
@@ -313,6 +314,47 @@ test("a Codex reset also discards earlier companion reports", async () => {
     assert.equal(appRequests, 2);
   } finally {
     await state.emit("session_shutdown");
+  }
+});
+
+test("Codex resumes sharing after a failed reset marker write and a later successful reset", async () => {
+  const state = await setup("rpc", codexModel);
+  const hash = createHash("sha256").update(codex.accountId).digest("hex");
+  const marker = join(state.root, `pi-usage.cache.json.${hash}.reset`);
+  let resets = 0;
+  let requests = 0;
+  vi.stubGlobal("fetch", async (url: string) => {
+    if (url.endsWith("/consume")) {
+      resets += 1;
+      if (resets === 1) await mkdir(marker);
+      return Response.json({ code: "reset", windows_reset: 1 });
+    }
+    if (url.endsWith("/rate-limit-reset-credits")) return Response.json({ available_count: 1 });
+    requests += 1;
+    return Response.json({
+      rate_limit: { primary_window: { ...plan.rate_limit.primary_window, used_percent: 80 - resets * 40 } },
+      rate_limit_reset_credits: { available_count: 1 },
+    });
+  });
+  const reset = async () => {
+    state.queue(["Redeem usage limit reset…", "Full reset", "Yes, use reset", "Close"]);
+    await state.run();
+  };
+  let restarted: typeof state | undefined;
+  try {
+    await reset();
+    assert.match(state.context.statuses.get("usage") ?? "", /60%/);
+    await rm(marker, { recursive: true });
+    await reset();
+    assert.match(state.context.statuses.get("usage") ?? "", /100%/);
+    const afterReset = requests;
+    restarted = await createInstance(state.root, codexModel);
+    await restarted.run();
+    assert.match(restarted.titles.join("\n"), /100% left/);
+    assert.equal(requests, afterReset, "a new instance reuses the post-reset report");
+  } finally {
+    await state.emit("session_shutdown");
+    await restarted?.emit("session_shutdown");
   }
 });
 
