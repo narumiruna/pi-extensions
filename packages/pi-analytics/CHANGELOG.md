@@ -1,5 +1,12 @@
 # @narumitw/pi-analytics
 
+## 0.50.13
+
+### Patch Changes
+
+- Updated dependencies [[`a071dad`](https://github.com/narumiruna/pi-extensions/commit/a071dade1708934ecba24b1f9cd080da6806b42c)]:
+  - @narumitw/pi-tui-kit@0.81.0
+
 ## 0.50.12
 
 ### Patch Changes

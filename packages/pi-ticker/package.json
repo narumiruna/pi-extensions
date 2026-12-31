@@ -1,6 +1,6 @@
 {
   "name": "@narumitw/pi-ticker",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Pi extension that shows configurable Yahoo Finance quotes above the editor.",
   "type": "module",
   "license": "MIT",
@@ -37,7 +37,7 @@
   },
   "dependencies": {
     "@earendil-works/chord": "1.12.0",
-    "@narumitw/pi-tui-kit": "^0.80.1"
+    "@narumitw/pi-tui-kit": "^0.81.0"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*",

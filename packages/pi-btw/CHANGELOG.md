@@ -1,5 +1,13 @@
 # @narumitw/pi-btw
 
+## 0.68.2
+
+### Patch Changes
+
+- [#2439](https://github.com/narumiruna/pi-extensions/pull/2439) [`c337732`](https://github.com/narumiruna/pi-extensions/commit/c33773223ab9d23dddfacf1cd2cdbc7a1a226271) Thanks [@narumiruna](https://github.com/narumiruna)! - Keep the side thread visible and the main prompt responsive after closing an external editor opened with Ctrl+G in a split workspace.
+- Updated dependencies [[`a071dad`](https://github.com/narumiruna/pi-extensions/commit/a071dade1708934ecba24b1f9cd080da6806b42c)]:
+  - @narumitw/pi-tui-kit@0.81.0
+
 ## 0.68.1
 
 ### Patch Changes
