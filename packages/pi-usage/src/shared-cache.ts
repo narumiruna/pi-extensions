@@ -1,20 +1,20 @@
-import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { rm } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import lockfile from "proper-lockfile";
 import { asObject } from "./as-object.js";
 import { abortError, UsageRateLimitError } from "./core.js";
 import type { UsageReport } from "./types.js";
+import { copyValidatedReport } from "./usage-api.js";
 
 const USAGE_CACHE_FILE = "pi-usage.cache.json";
-const USAGE_CACHE_VERSION = 1;
+const USAGE_CACHE_VERSION = 2;
 const LOCK_STALE_MS = 10_000;
 const LOCK_RETRY_MS = 100;
 const WRITE_LOCK_TIMEOUT_MS = 1_000;
 
-type SharedValue = { report: UsageReport } | { retryAt: number };
+type SharedValue = { report: UsageReport } | { retryAt: number; revision: string };
 type SharedEntry = { createdAt: number } & SharedValue;
 type SharedUsage = { report: UsageReport; createdAt: number };
 type HeldLock = { holders: number; unlock: () => void };
@@ -25,60 +25,128 @@ export function usageCachePath(): string {
   return join(getAgentDir(), USAGE_CACHE_FILE);
 }
 
-export async function querySharedUsage(options: {
+function resetPath(accountId: string): string {
+  return `${usageCachePath()}.${createHash("sha256").update(accountId).digest("hex")}.reset`;
+}
+
+export function codexCacheGeneration(accountId: string): string | undefined {
+  try {
+    return readFileSync(resetPath(accountId), "utf8");
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT" ? "" : undefined;
+  }
+}
+
+export function resetCodexCache(accountId: string): boolean {
+  const path = resetPath(accountId);
+  try {
+    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+    writeAtomic(path, randomUUID());
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+type QueryOptions = {
   key: string;
+  accountKey?: string;
+  providerId?: string;
+  secrets?: readonly string[];
   ttlMs: number;
   reusableSince: number;
   ignoreEarlierRateLimit: boolean;
   discardOnFailure: boolean;
   deadlineAt: number;
   signal: AbortSignal;
-  query: () => Promise<UsageReport>;
-}): Promise<SharedUsage> {
-  const { key, ttlMs, signal } = options;
+  query: (onRateLimit: (retryAt: number) => void) => Promise<UsageReport>;
+  validate?: () => Promise<void>;
+  checkCurrent?: () => void;
+};
+
+export async function querySharedUsage(options: QueryOptions): Promise<SharedUsage> {
+  const { key, accountKey = key, ttlMs, signal } = options;
   const path = usageCachePath();
+  const limitKey = `limit:${accountKey}`;
+  let observedLimit: string | undefined;
   const reuse = (): SharedUsage | undefined => {
-    const entry = readEntries(path, ttlMs).get(key);
-    if (!entry) return undefined;
-    const recent = entry.createdAt > options.reusableSince;
-    if ("report" in entry) return recent ? { report: entry.report, createdAt: entry.createdAt } : undefined;
-    if (options.ignoreEarlierRateLimit && !recent) return undefined;
-    const minutes = Math.max(1, Math.ceil((entry.retryAt - Date.now()) / 60_000));
-    throw new UsageRateLimitError(`Rate limited (429). Next automatic try in ${minutes}m.`, entry.retryAt);
+    const entries = readEntries(path, ttlMs);
+    const entry = entries.get(key);
+    if (
+      entry &&
+      "report" in entry &&
+      entry.createdAt > options.reusableSince &&
+      (!options.providerId || entry.report.providerId === options.providerId)
+    )
+      return entry;
+    const limit = entries.get(limitKey);
+    if (!limit || !("retryAt" in limit)) return undefined;
+    if (options.ignoreEarlierRateLimit && limit.createdAt <= options.reusableSince) {
+      observedLimit = limit.revision;
+      return undefined;
+    }
+    const minutes = Math.max(1, Math.ceil((limit.retryAt - Date.now()) / 60_000));
+    throw new UsageRateLimitError(`Rate limited (429). Next automatic try in ${minutes}m.`, limit.retryAt);
   };
 
   const reused = reuse();
   if (reused) return reused;
-  const release = await acquireLock(`${path}.${key}`, options.deadlineAt, signal);
+  const release = await acquireLock(`${path}.${accountKey}`, options.deadlineAt, signal);
   try {
     const refreshedElsewhere = reuse();
     if (refreshedElsewhere) return refreshedElsewhere;
     const createdAt = Date.now();
+    let retryAt = 0;
+    const onRateLimit = (until: number) => {
+      retryAt = Math.max(retryAt, until);
+    };
+    const saveLimit = (failed: boolean) =>
+      updateEntries(path, ttlMs, (entries) => {
+        const previous = entries.get(limitKey);
+        const previousRetry = previous && "retryAt" in previous ? previous.retryAt : 0;
+        observedLimit = randomUUID();
+        entries.set(limitKey, {
+          createdAt: Math.max(createdAt, previous?.createdAt ?? 0),
+          retryAt: Math.max(previousRetry, retryAt),
+          revision: observedLimit,
+        });
+        if (failed && (entries.get(key)?.createdAt ?? 0) <= createdAt) entries.delete(key);
+        return true;
+      });
+    const publish = (report?: UsageReport) =>
+      updateEntries(
+        path,
+        ttlMs,
+        (entries) => {
+          signal.throwIfAborted();
+          options.checkCurrent?.();
+          if ((entries.get(key)?.createdAt ?? 0) > createdAt) return false;
+          const limit = entries.get(limitKey);
+          if (limit && (!("retryAt" in limit) || limit.revision !== observedLimit || limit.createdAt > createdAt))
+            return false;
+          const stored = report && forStorage(report, options.secrets ?? []);
+          if (stored) entries.set(key, { createdAt, report: stored });
+          else entries.delete(key);
+          if (report && !retryAt && options.ignoreEarlierRateLimit && limit) entries.delete(limitKey);
+          return true;
+        },
+        options.validate,
+      );
+    let report: UsageReport;
     try {
-      const report = await options.query();
-      await updateEntry(path, key, ttlMs, createdAt, { report });
-      return { report, createdAt };
+      report = await options.query(onRateLimit);
     } catch (error) {
-      if (error instanceof UsageRateLimitError) {
-        await updateEntry(path, key, ttlMs, createdAt, { retryAt: error.retryAt });
-      } else if (options.discardOnFailure && !signal.aborted) {
-        await updateEntry(path, key, ttlMs, createdAt, undefined);
-      }
+      if (error instanceof UsageRateLimitError) onRateLimit(error.retryAt);
+      if (retryAt) await saveLimit(true);
+      else if (options.discardOnFailure && !signal.aborted) await publish();
       throw error;
     }
+    if (retryAt) await saveLimit(false);
+    await publish(report);
+    return { report, createdAt };
   } finally {
     release?.();
   }
-}
-
-export async function discardSharedReports(providerIds: readonly string[], ttlMs: number): Promise<void> {
-  await updateEntries(usageCachePath(), ttlMs, (entries) => {
-    let changed = false;
-    for (const [key, entry] of entries) {
-      if ("report" in entry && providerIds.includes(entry.report.providerId)) changed = entries.delete(key);
-    }
-    return changed;
-  });
 }
 
 function readEntries(path: string, ttlMs: number): Map<string, SharedEntry> {
@@ -93,55 +161,75 @@ function readEntries(path: string, ttlMs: number): Map<string, SharedEntry> {
   const now = Date.now();
   for (const [key, value] of Object.entries(asObject(document.entries) ?? {})) {
     const entry = asObject(value);
-    if (typeof entry?.createdAt !== "number" || entry.createdAt > now) continue;
-    const report = asObject(entry.report);
-    const usable = report
-      ? now - entry.createdAt < ttlMs && Array.isArray(report.buckets) && Array.isArray(report.metrics)
-      : typeof entry.retryAt === "number" && entry.retryAt > now;
-    if (usable) entries.set(key, entry as SharedEntry);
+    if (typeof entry?.createdAt !== "number" || !Number.isSafeInteger(entry.createdAt) || entry.createdAt > now)
+      continue;
+    const { createdAt } = entry;
+    if (key.startsWith("limit:")) {
+      if (
+        typeof entry.retryAt === "number" &&
+        Number.isFinite(entry.retryAt) &&
+        entry.retryAt > now &&
+        typeof entry.revision === "string"
+      ) {
+        entries.set(key, { createdAt, retryAt: entry.retryAt, revision: entry.revision });
+      }
+    } else if (now - createdAt < ttlMs) {
+      try {
+        entries.set(key, { createdAt, report: copyValidatedReport(entry.report as UsageReport, 1) });
+      } catch {}
+    }
   }
   return entries;
 }
 
-async function updateEntry(
-  path: string,
-  key: string,
-  ttlMs: number,
-  createdAt: number,
-  value: SharedValue | undefined,
-): Promise<void> {
-  await updateEntries(path, ttlMs, (entries) => {
-    const existing = entries.get(key);
-    if ((existing?.createdAt ?? 0) > createdAt) return false;
-    if (!value) return existing !== undefined && "report" in existing && entries.delete(key);
-    entries.set(key, { createdAt, ...value });
-    return true;
-  });
+function forStorage(report: UsageReport, secrets: readonly string[]): UsageReport | undefined {
+  const containsSecret = (value: unknown): boolean => {
+    if (typeof value === "string") return secrets.some((secret) => secret && value.includes(secret));
+    return !!value && typeof value === "object" && Object.values(value).some(containsSecret);
+  };
+  const stored = { ...report };
+  if (containsSecret(stored.accountLabel)) delete stored.accountLabel;
+  return containsSecret(stored) ? undefined : stored;
 }
 
 async function updateEntries(
   path: string,
   ttlMs: number,
   update: (entries: Map<string, SharedEntry>) => boolean,
+  validate?: () => Promise<void>,
 ): Promise<void> {
-  const temporaryPath = `${path}.${randomUUID()}.tmp`;
-  let release: (() => void) | undefined;
+  const release = await acquireLock(path, Date.now() + WRITE_LOCK_TIMEOUT_MS, undefined, validate);
+  if (!release) return;
   try {
-    release = await acquireLock(path, Date.now() + WRITE_LOCK_TIMEOUT_MS);
     const entries = readEntries(path, ttlMs);
     if (!update(entries)) return;
     const document = { version: USAGE_CACHE_VERSION, entries: Object.fromEntries(entries) };
-    writeFileSync(temporaryPath, `${JSON.stringify(document)}\n`, { flag: "wx", mode: 0o600 });
-    renameSync(temporaryPath, path);
-  } catch {
-    await rm(temporaryPath, { force: true }).catch(() => undefined);
+    try {
+      writeAtomic(path, `${JSON.stringify(document)}\n`);
+    } catch {}
   } finally {
-    release?.();
+    release();
   }
 }
 
-async function acquireLock(path: string, deadlineAt: number, signal?: AbortSignal): Promise<(() => void) | undefined> {
+function writeAtomic(path: string, contents: string): void {
+  const temporaryPath = `${path}.${randomUUID()}.tmp`;
+  try {
+    writeFileSync(temporaryPath, contents, { flag: "wx", mode: 0o600 });
+    renameSync(temporaryPath, path);
+  } finally {
+    rmSync(temporaryPath, { force: true });
+  }
+}
+
+async function acquireLock(
+  path: string,
+  deadlineAt: number,
+  signal?: AbortSignal,
+  beforeAttempt?: () => Promise<void>,
+): Promise<(() => void) | undefined> {
   while (true) {
+    if (beforeAttempt) await beforeAttempt();
     if (signal?.aborted) throw abortError();
     const held = heldLocks.get(path);
     if (held) {
@@ -163,7 +251,10 @@ async function acquireLock(path: string, deadlineAt: number, signal?: AbortSigna
     }
     const remainingMs = deadlineAt - Date.now();
     await new Promise((resolve) => setTimeout(resolve, Math.min(LOCK_RETRY_MS, remainingMs)));
-    if (Date.now() >= deadlineAt) throw new Error("Timed out waiting for another Pi process to refresh usage.");
+    if (Date.now() >= deadlineAt) {
+      if (!signal) return undefined;
+      throw new Error("Timed out waiting for another Pi process to refresh usage.");
+    }
   }
 }
 

@@ -99,6 +99,7 @@ const XAI_CLIENT_HEADERS = Object.freeze({
 });
 const MAX_SUCCESS_BODY_BYTES = 64 * 1024;
 const MAX_ERROR_BODY_BYTES = 4 * 1024;
+const METADATA_HEADERS = new Set(["dnt", "x-debug", "x-title"]);
 
 const SAME_ORIGIN_ALIAS_POLICIES: ReadonlyMap<string, { origin: string; localOnly?: true }> = new Map([
   ["anthropic", { origin: new URL(ANTHROPIC_USAGE_URL).origin }],
@@ -724,13 +725,25 @@ export async function resolveUsageAuth(
         providerResult?.auth.baseUrl ??
         (isAlias ? aliasBaseUrl : provider?.baseUrl) ??
         model.baseUrl);
-    const redactionInputs = [
-      preservedAuth.apiKey,
-      ...Object.values(preservedAuth.headers ?? {}),
-      ...Object.values(env ?? {}),
-      modelAuth?.apiKey,
-      ...Object.values(modelAuth?.headers ?? {}),
-    ].filter((value): value is string => typeof value === "string" && value.length > 0);
+    const requestAuthorization = headerValue(resolved.headers, "Authorization")?.trim();
+    const credentials = new Set(
+      [
+        ...resolved.secrets,
+        requestAuthorization,
+        bearerToken(requestAuthorization),
+        preservedAuth.apiKey,
+        modelAuth?.apiKey,
+        ...Object.values(env ?? {}),
+      ].filter((value): value is string => typeof value === "string" && value.length > 0),
+    );
+    const redactions = new Set(credentials);
+    for (const headers of [preservedAuth.headers, modelAuth?.headers]) {
+      for (const [name, value] of Object.entries(headers ?? {})) {
+        if (!value) continue;
+        redactions.add(value);
+        if (!METADATA_HEADERS.has(name.toLowerCase())) credentials.add(value);
+      }
+    }
     const finalized = {
       ...resolved,
       ...(aliasRegistration
@@ -746,7 +759,8 @@ export async function resolveUsageAuth(
       ...(env ? { env: { ...env } } : {}),
       ...(source ? { source } : {}),
       effectiveBaseUrl,
-      secrets: [...new Set([...resolved.secrets, ...redactionInputs])],
+      secrets: [...redactions],
+      cacheSecrets: [...credentials],
       fingerprint: fingerprintResolvedAuth(
         {
           apiKey: resolved.apiKey,
@@ -835,9 +849,12 @@ export async function resolveUsageAuth(
   const authorization = authorizationFrom(auth);
   if (!authorization) return undefined;
   const headers = { Authorization: authorization };
-  const secrets = [auth.apiKey, headerValue(auth.headers, "Authorization"), authorization].filter(
-    (value): value is string => Boolean(value),
-  );
+  const secrets = [
+    auth.apiKey,
+    headerValue(auth.headers, "Authorization"),
+    authorization,
+    bearerToken(authorization),
+  ].filter((value): value is string => Boolean(value));
   return finalize({
     apiKey: auth.apiKey,
     headers,
@@ -1030,7 +1047,9 @@ export async function fetchProviderJson(
         responseError ||
         `${description} returned ${response.status} ${response.statusText}: ${redactUsageError(text, auth.secrets)}`;
       if (response.status === 429) {
-        throw new UsageRateLimitError(message, rateLimitRetryAt(response.headers.get("retry-after")));
+        const retryAt = rateLimitRetryAt(response.headers.get("retry-after"));
+        auth.onRateLimit?.(retryAt);
+        throw new UsageRateLimitError(message, retryAt);
       }
       throw new Error(message);
     }

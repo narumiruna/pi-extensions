@@ -53,6 +53,7 @@ export interface ClaudeUsageSelection {
 }
 
 export interface ResolvedUsageAuth {
+  onRateLimit?: (retryAt: number) => void;
   openaiClientId?: string;
   openaiCompanion?: { headers: Record<string, string> };
   openaiUseCodexUsage?: boolean;
@@ -66,6 +67,7 @@ export interface ResolvedUsageAuth {
   headers: Record<string, string>;
   fingerprint: string;
   secrets: string[];
+  cacheSecrets?: string[];
   model: PiModel;
   auth?: {
     apiKey?: string;
