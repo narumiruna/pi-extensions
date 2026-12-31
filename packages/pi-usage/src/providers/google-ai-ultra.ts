@@ -1,6 +1,72 @@
+import { createHash } from "node:crypto";
 import { asObject } from "../as-object.js";
 import { sanitizeDisplayText } from "../core.js";
-import type { UsageBucket, UsageMetric, UsageReport } from "../types.js";
+import type { OAuthCredentialCandidates } from "../oauth-credential-source.js";
+import type { PiModel, ResolvedUsageAuth, UsageBucket, UsageMetric, UsageReport } from "../types.js";
+
+type RequestAuth = NonNullable<ResolvedUsageAuth["auth"]>;
+
+function googleBearer(auth: RequestAuth): string | undefined {
+  let authorization: string | null | undefined;
+  for (const [name, value] of Object.entries(auth.headers ?? {})) {
+    const key = name.toLowerCase();
+    if (key === "x-goog-api-key" && value !== null) return undefined;
+    if (key !== "authorization") continue;
+    if (authorization !== undefined) return undefined;
+    authorization = value;
+  }
+  if (authorization === undefined) return auth.apiKey;
+  const access = /^Bearer +([^\s,]+)$/iu.exec(authorization ?? "")?.[1];
+  return auth.apiKey === undefined || auth.apiKey === access ? access : undefined;
+}
+
+export function googleGrantRevision(offered: OAuthCredentialCandidates): string | undefined {
+  if (!offered.ok) return undefined;
+  const now = Date.now();
+  const grants = offered.candidates.map(({ access, refresh, expires }) => [access, refresh, expires > now]);
+  return createHash("sha256")
+    .update(JSON.stringify([offered.offeredCount, grants]))
+    .digest("hex");
+}
+
+export function resolveGoogleAIUltraUsageAuth(
+  auth: RequestAuth,
+  providerAuth: RequestAuth,
+  model: PiModel,
+  offered: OAuthCredentialCandidates,
+): ResolvedUsageAuth {
+  const access = googleBearer(providerAuth);
+  if (!access || googleBearer(auth) !== access) {
+    throw new Error("Google AI Ultra usage requires matching provider and model OAuth Bearer authentication.");
+  }
+  if (!offered.ok) throw new Error("Google AI Ultra OAuth credential discovery failed closed.");
+  const matches = new Set<string>();
+  for (const candidate of offered.candidates) {
+    if (candidate.access !== access) continue;
+    if (
+      candidate.type !== "oauth" ||
+      !candidate.refresh ||
+      !Number.isFinite(candidate.expires) ||
+      candidate.expires <= Date.now()
+    ) {
+      throw new Error("The matching Google AI Ultra OAuth credential is incomplete or expired.");
+    }
+    matches.add(candidate.refresh);
+  }
+  const refresh = matches.values().next().value;
+  if (!refresh || matches.size !== 1) {
+    throw new Error("Google AI Ultra usage requires one matching OAuth grant. Reconnect with /login google-ai-ultra.");
+  }
+  const authorization = `Bearer ${access}`;
+  return {
+    apiKey: access,
+    headers: { Authorization: authorization },
+    fingerprint: "",
+    googleGrantRevision: googleGrantRevision(offered),
+    secrets: [access, refresh, authorization],
+    model,
+  };
+}
 
 export interface GoogleAIUltraModelUsagePayload {
   modelId?: unknown;
@@ -28,14 +94,20 @@ export function normalizeGoogleAIUltraUsagePayload(
     if (typeof root.resetTime !== "string") {
       throw new Error("Google AI Ultra usage response resetTime must be a string.");
     }
-    const trimmed = root.resetTime.trim();
-    if (trimmed) {
-      const parsedMs = Date.parse(trimmed);
-      if (!Number.isFinite(parsedMs)) {
-        throw new Error("Google AI Ultra usage response resetTime was not a valid timestamp.");
-      }
-      resetsAt = Math.floor(parsedMs / 1_000);
+    const date =
+      /^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,9})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/u.exec(
+        root.resetTime,
+      )?.[1];
+    const parsedMs = Date.parse(root.resetTime);
+    if (
+      !date ||
+      date.startsWith("0000") ||
+      !Number.isFinite(parsedMs) ||
+      new Date(date).toISOString().slice(0, 10) !== date
+    ) {
+      throw new Error("Google AI Ultra usage response resetTime was not a valid timestamp.");
     }
+    resetsAt = Math.floor(parsedMs / 1_000);
   }
 
   const metrics: UsageMetric[] = [];

@@ -13,7 +13,11 @@ import { commandCodeOrgId, normalizeCommandCodeUsagePayload } from "./providers/
 import { normalizeDeepSeekBalancePayload } from "./providers/deepseek.js";
 import { createFireworksAdapter } from "./providers/fireworks.js";
 import { normalizeGitHubCopilotUsagePayload } from "./providers/github-copilot.js";
-import { type GoogleAIUltraUsagePayload, normalizeGoogleAIUltraUsagePayload } from "./providers/google-ai-ultra.js";
+import {
+  type GoogleAIUltraUsagePayload,
+  normalizeGoogleAIUltraUsagePayload,
+  resolveGoogleAIUltraUsageAuth,
+} from "./providers/google-ai-ultra.js";
 import { normalizeKimiCodingUsagePayload } from "./providers/kimi-coding.js";
 import { type MiniMaxProviderId, miniMaxUsageKind, normalizeMiniMaxUsagePayload } from "./providers/minimax.js";
 import {
@@ -721,7 +725,9 @@ export async function resolveUsageAuth(
           : redactUsageError(result.error),
       );
     if (isAlias) checkModelAuthOrigin(result);
-    return adapter.id === "openai" || adapter.id === "anthropic" || authorizationFrom(result) ? result : undefined;
+    return ["openai", "anthropic", "google-ai-ultra"].includes(adapter.id) || authorizationFrom(result)
+      ? result
+      : undefined;
   };
   const resolveSelectedAuthLast =
     isAlias || ["anthropic", "deepseek", "google-ai-ultra", "minimax", "minimax-cn", "openai"].includes(adapter.id);
@@ -855,28 +861,13 @@ export async function resolveUsageAuth(
     return finalize(resolveXaiUsageAuth(auth, model, salt, offered.candidates));
   }
   if (adapter.id === "google-ai-ultra") {
-    if (providerResult?.source !== "OAuth") {
+    if (providerResult?.source !== "OAuth" || (currentModel && !modelAuth)) {
       throw new Error("Google AI Ultra usage requires OAuth Bearer authentication.");
     }
-    const oauth = providerResult.auth;
-    const resolvedAuthorization = authorizationFrom(oauth);
-    const access = bearerToken(resolvedAuthorization);
-    if (!access) throw new Error("Google AI Ultra usage requires OAuth Bearer authentication.");
-    const authorization = `Bearer ${access}`;
-    const headers = { Authorization: authorization };
-    return finalize({
-      apiKey: access,
-      headers,
-      fingerprint: "",
-      secrets: [
-        access,
-        oauth.apiKey,
-        headerValue(oauth.headers, "Authorization"),
-        resolvedAuthorization,
-        authorization,
-      ].filter((value): value is string => Boolean(value)),
-      model,
-    });
+    const offered = await guard.wait(() =>
+      candidateReader ? candidateReader(ctx, pid) : fallbackOAuthCredentialCandidates(pid, credentialReader),
+    );
+    return finalize(resolveGoogleAIUltraUsageAuth(auth, providerResult.auth, model, offered));
   }
   if (adapter.id === "deepseek") {
     const resolvedAuthorization = authorizationFrom(auth);

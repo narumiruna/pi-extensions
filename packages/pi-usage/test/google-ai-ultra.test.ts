@@ -37,6 +37,10 @@ function googleAdapter(): UsageProviderAdapter {
 
 const adapter = googleAdapter();
 
+function googleGrant(access: string) {
+  return { type: "oauth" as const, access, refresh: "synthetic-google-refresh", expires: Date.now() + 3_600_000 };
+}
+
 function googleAuth(token = "ya29.synthetic-google-oauth-token"): ResolvedUsageAuth {
   return {
     apiKey: token,
@@ -116,6 +120,22 @@ test("normalizeGoogleAIUltraUsagePayload rejects empty and invalid payloads", ()
   );
 });
 
+test("Google AI Ultra resetTime requires a real calendar date, time and offset", () => {
+  for (const resetTime of [
+    "",
+    "0",
+    "1",
+    "2028",
+    "2026-02-30T12:00:00Z",
+    "2026-04-20T05:49:18",
+    "2026-04-20T24:00:00Z",
+  ]) {
+    assert.throws(() => normalizeGoogleAIUltraUsagePayload({ resetTime }, 1), /valid timestamp/u);
+  }
+  const report = normalizeGoogleAIUltraUsagePayload({ resetTime: "2028-02-29T06:49:18.123456789+01:00" }, 1);
+  assert.equal(report.buckets[0]?.resetsAt, Date.parse("2028-02-29T05:49:18Z") / 1_000);
+});
+
 test("Google AI Ultra formatting renders statusline countdown and report model breakdown", () => {
   const nowMs = Date.parse("2026-04-20T03:19:18Z");
   const report = normalizeGoogleAIUltraUsagePayload(SAMPLE_PAYLOAD, nowMs);
@@ -123,6 +143,11 @@ test("Google AI Ultra formatting renders statusline countdown and report model b
   assert.equal(formatUsageStatusline(report, undefined, nowMs), "google 98% ↻ 2h30m");
   const withoutReset = normalizeGoogleAIUltraUsagePayload({ remainingPercentage: 98 }, nowMs);
   assert.equal(formatUsageStatusline(withoutReset, undefined, nowMs), "google quota:98%");
+
+  const providerOnly = { template: "{provider}", window: "", countdown: "" };
+  for (const sample of [report, withoutReset]) {
+    assert.equal(formatUsageStatusline(sample, undefined, nowMs, true, "remaining", providerOnly), "google");
+  }
 
   const formatted = formatUsageReport(report, "current");
   assert.match(formatted, /Google AI Ultra Usage · Current/);
@@ -173,7 +198,9 @@ test("Google AI Ultra auth resolution accepts OAuth credentials and rejects non-
       getAll: () => [GOOGLE_MODEL],
     },
   });
-  const resolved = await resolveUsageAuth(oauthContext.ctx, adapter);
+  const resolved = await resolveUsageAuth(oauthContext.ctx, adapter, undefined, () =>
+    googleGrant("ya29.oauth-access-token"),
+  );
   assert.ok(resolved);
   assert.equal(resolved.headers.Authorization, "Bearer ya29.oauth-access-token");
 
@@ -193,7 +220,17 @@ test("Google AI Ultra auth resolution accepts OAuth credentials and rejects non-
       getAll: () => [GOOGLE_MODEL],
     },
   });
-  const resolvedHeader = await resolveUsageAuth(oauthHeaderContext.ctx, adapter);
+  const resolvedHeader = await resolveUsageAuth(
+    oauthHeaderContext.ctx,
+    adapter,
+    undefined,
+    () => undefined,
+    () => ({
+      ok: true,
+      candidates: [googleGrant("ya29.oauth-header-token")],
+      offeredCount: 1,
+    }),
+  );
   assert.ok(resolvedHeader);
   assert.equal(resolvedHeader.headers.Authorization, "Bearer ya29.oauth-header-token");
 
@@ -262,24 +299,63 @@ test("Google AI Ultra auth resolution accepts OAuth credentials and rejects non-
   await assert.rejects(() => resolveUsageAuth(missingProviderAuthContext.ctx, adapter), /OAuth Bearer authentication/u);
 });
 
-test("Google AI Ultra usage ignores model-level Authorization overrides and sends only the OAuth token", async () => {
-  const contextWith = (providerHeaders: Record<string, string>) =>
+test("Google AI Ultra rejects ambiguous or mismatched runtime authentication", async () => {
+  const grant = googleGrant("ya29.active");
+  const bearer = `Bearer ${grant.access}`;
+  const contextWith = (headers: Record<string, string | null>, apiKey?: string) =>
     createMockContext({
       model: GOOGLE_MODEL,
       modelRegistry: {
-        getApiKeyAndHeaders: async () => ({ ok: true, headers: { Authorization: "Bearer model-override-token" } }),
-        getProviderAuth: async () => ({ auth: { headers: providerHeaders }, source: "OAuth" }),
+        getApiKeyAndHeaders: async () => ({ ok: true, headers, apiKey }),
+        getProviderAuth: async () => ({ auth: { headers: { Authorization: bearer } }, source: "OAuth" }),
         getAvailable: () => [GOOGLE_MODEL],
         getAll: () => [GOOGLE_MODEL],
       },
     }).ctx;
 
-  const resolved = await resolveUsageAuth(contextWith({ Authorization: "Bearer ya29.oauth-token" }), adapter);
-  assert.equal(resolved?.apiKey, "ya29.oauth-token");
-  assert.deepEqual(resolved?.headers, { Authorization: "Bearer ya29.oauth-token" });
-  assert.ok(resolved?.secrets.includes("Bearer model-override-token"));
+  const invalidHeaders: Record<string, string | null>[] = [
+    {},
+    { Authorization: null },
+    { Authorization: "" },
+    { Authorization: "Bearer model-override-token" },
+    { Authorization: bearer, authorization: "Bearer model-override-token" },
+    { Authorization: bearer, "x-goog-api-key": "other" },
+  ];
+  for (const headers of invalidHeaders) {
+    await assert.rejects(
+      () => resolveUsageAuth(contextWith(headers), adapter, undefined, () => grant),
+      /OAuth Bearer/u,
+    );
+  }
+  await assert.rejects(
+    () => resolveUsageAuth(contextWith({ Authorization: bearer }, "different"), adapter, undefined, () => grant),
+    /OAuth Bearer/u,
+  );
 
-  await assert.rejects(() => resolveUsageAuth(contextWith({}), adapter), /OAuth Bearer authentication/u);
+  const ctx = contextWith({ authorization: bearer });
+  for (const credential of [
+    undefined,
+    googleGrant("ya29.other"),
+    { ...grant, expires: 0 },
+    { ...grant, refresh: "" },
+  ]) {
+    await assert.rejects(() => resolveUsageAuth(ctx, adapter, undefined, () => credential), /OAuth/u);
+  }
+  const resolveWith = (refresh: string) =>
+    resolveUsageAuth(
+      ctx,
+      adapter,
+      undefined,
+      () => undefined,
+      () => ({
+        ok: true,
+        candidates: [grant, { ...grant, refresh }],
+      }),
+    );
+  await assert.rejects(() => resolveWith("conflicting"), /matching OAuth grant/u);
+  const match = await resolveWith(grant.refresh);
+  assert.deepEqual(match?.headers, { Authorization: bearer });
+  assert.ok(match?.secrets.includes(grant.refresh));
 });
 
 test("ordinary google provider models on generativelanguage.googleapis.com are not misclassified as google-ai-ultra", async () => {
@@ -333,7 +409,7 @@ test("Google AI Ultra publishes statusline and /usage menu through the extension
     return jsonResponse(SAMPLE_PAYLOAD);
   });
   const mock = createMockPi();
-  usageExtension(mock.pi);
+  usageExtension(mock.pi, { credentialReader: () => googleGrant("ya29.live-google-token") });
   const command = mock.commands.get("usage");
   assert.ok(command);
 
@@ -374,7 +450,7 @@ test("Google AI Ultra publishes statusline and /usage menu through the extension
   }
 });
 
-for (const route of ["another", "all"] as const) {
+for (const route of ["another", "all", "all-late-grant", "all-selection-event"] as const) {
   test(`Google AI Ultra ${route} menu path replaces a stale account report when the Google account changes`, async () => {
     const openrouterModel = {
       id: "router-model",
@@ -382,8 +458,10 @@ for (const route of ["another", "all"] as const) {
       provider: "openrouter",
       baseUrl: "https://openrouter.ai/api/v1",
     };
-    let googleToken = "ya29.account-a";
+    let googleToken = `ya29.${route}-account-a`;
     let googleQueried = false;
+    const sessionManager = { getSessionId: () => "google-menu" };
+    let confirming = false;
     let rotated = false;
     const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = String(input);
@@ -395,7 +473,25 @@ for (const route of ["another", "all"] as const) {
       return jsonResponse(SAMPLE_PAYLOAD);
     });
     const mock = createMockPi();
-    usageExtension(mock.pi);
+    usageExtension(mock.pi, {
+      credentialReader: (id) => {
+        if (id !== GOOGLE_MODEL.provider) return undefined;
+        const grant = googleGrant(googleToken);
+        if (confirming && !rotated) {
+          rotated = true;
+          if (route === "all-selection-event") {
+            mock.eventBus.emit("accounts:selection-committed:v1", {
+              session: sessionManager,
+              sessionId: sessionManager.getSessionId(),
+              providerId: GOOGLE_MODEL.provider,
+            });
+          } else {
+            googleToken = "ya29.account-b";
+          }
+        }
+        return grant;
+      },
+    });
     const command = mock.commands.get("usage");
     assert.ok(command);
 
@@ -408,6 +504,7 @@ for (const route of ["another", "all"] as const) {
       mode: "rpc",
       hasUI: true,
       model: openrouterModel,
+      sessionManager,
       select: async (title: string) => {
         titles.push(title);
         return selections.shift();
@@ -416,8 +513,11 @@ for (const route of ["another", "all"] as const) {
         getApiKeyAndHeaders: async (model: { provider: string }) => {
           if (model.provider === "openrouter") {
             if (googleQueried && !rotated) {
-              rotated = true;
-              googleToken = "ya29.account-b";
+              if (route === "all-late-grant" || route === "all-selection-event") confirming = true;
+              else {
+                rotated = true;
+                googleToken = "ya29.account-b";
+              }
             }
             return { ok: true, apiKey: "sk-or-test" };
           }
@@ -466,7 +566,7 @@ test("Google AI Ultra View all replaces a stale current Google report when the a
     provider: "anthropic",
     baseUrl: "https://api.anthropic.com",
   };
-  let googleToken = "ya29.account-a";
+  let googleToken = "ya29.revalidate-account-a";
   let googleAccountBFetches = 0;
   let anthropicFetches = 0;
   let rotated = false;
@@ -509,7 +609,7 @@ test("Google AI Ultra View all replaces a stale current Google report when the a
   const mock = createMockPi();
   usageExtension(mock.pi, {
     settingsRuntime,
-    credentialReader: (providerId) => (providerId === "anthropic" ? anthropicGrant : undefined),
+    credentialReader: (providerId) => (providerId === "anthropic" ? anthropicGrant : googleGrant(googleToken)),
   });
   const command = mock.commands.get("usage");
   assert.ok(command);
@@ -590,7 +690,7 @@ test("Google AI Ultra View all confirms Google after sibling confirmation settle
     provider: "anthropic",
     baseUrl: "https://api.anthropic.com",
   };
-  let googleToken = "ya29.account-a";
+  let googleToken = "ya29.sibling-account-a";
   let googleAccountBFetches = 0;
   let anthropicFetches = 0;
   let anthropicAuthReadsAfterViewAllFetch = 0;
@@ -635,7 +735,7 @@ test("Google AI Ultra View all confirms Google after sibling confirmation settle
   const mock = createMockPi();
   usageExtension(mock.pi, {
     settingsRuntime,
-    credentialReader: (providerId) => (providerId === "anthropic" ? anthropicGrant : undefined),
+    credentialReader: (providerId) => (providerId === "anthropic" ? anthropicGrant : googleGrant(googleToken)),
   });
   const command = mock.commands.get("usage");
   assert.ok(command);
@@ -707,23 +807,23 @@ test("Google AI Ultra View all confirms Google after sibling confirmation settle
   }
 });
 
-test("Google AI Ultra non-rate-limit request failures revalidate credentials and preserve unchanged errors", async () => {
-  for (const scenario of ["rotated", "unchanged"] as const) {
-    let googleToken = "ya29.account-a";
+test("Google AI Ultra retries a changed account once and preserves unchanged failures", async () => {
+  for (const scenario of ["rotated", "unchanged", "rotated-twice", "rotated-twice-503"] as const) {
+    let googleToken = `ya29.${scenario}-account-a`;
     let calls = 0;
     const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
       calls += 1;
       const auth = new Headers(init?.headers).get("Authorization");
-      if (calls === 1) {
-        assert.equal(auth, "Bearer ya29.account-a");
-        if (scenario === "rotated") googleToken = "ya29.account-b";
+      assert.equal(auth, `Bearer ${googleToken}`);
+      if (calls === 1 && scenario !== "unchanged") googleToken = `ya29.${scenario}-account-b`;
+      if (calls === 2 && scenario.startsWith("rotated-twice")) googleToken = `ya29.${scenario}-account-c`;
+      if ((calls === 1 && scenario !== "rotated-twice") || scenario === "rotated-twice-503") {
         return new Response("upstream failure", { status: 503 });
       }
-      assert.equal(auth, "Bearer ya29.account-b");
       return jsonResponse(SAMPLE_PAYLOAD);
     });
     const mock = createMockPi();
-    usageExtension(mock.pi);
+    usageExtension(mock.pi, { credentialReader: () => googleGrant(googleToken) });
     const { ctx, statuses } = createMockContext({
       mode: "rpc",
       hasUI: true,
@@ -742,6 +842,9 @@ test("Google AI Ultra non-rate-limit request failures revalidate credentials and
       }
       if (scenario === "rotated") {
         await vi.waitFor(() => assert.match(statuses.get("usage") ?? "", /^google (?:quota:)?98%/));
+        assert.equal(calls, 2);
+      } else if (scenario.startsWith("rotated-twice")) {
+        await vi.waitFor(() => assert.match(statuses.get("usage") ?? "", /^usage err: .*credential changed/u));
         assert.equal(calls, 2);
       } else {
         await vi.waitFor(() => assert.match(statuses.get("usage") ?? "", /^usage err: .*503/));

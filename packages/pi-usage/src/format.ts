@@ -498,7 +498,7 @@ function formatGoogleAIUltraStatusline(report: UsageReport, countdown: StatusCou
   if (quota?.remaining === undefined) return undefined;
   const remaining = `${Math.round(clampPercent(quota.remaining))}%`;
   const window = formatQuotaWindow(quota, remaining, "quota", countdown);
-  return window ? renderQuotaStatusline("google", [window], countdown.display) : undefined;
+  return renderQuotaStatusline("google", [window], countdown.display);
 }
 
 function formatOpenCodeZenStatusline(report: UsageReport, countdown: StatusCountdown): string | undefined {

@@ -54,6 +54,7 @@ export interface ClaudeUsageSelection {
 
 export interface ResolvedUsageAuth {
   onRateLimit?: (retryAt: number) => void;
+  googleGrantRevision?: string;
   openaiClientId?: string;
   openaiCompanion?: { headers: Record<string, string> };
   openaiUseCodexUsage?: boolean;

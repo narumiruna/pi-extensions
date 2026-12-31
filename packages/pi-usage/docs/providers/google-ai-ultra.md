@@ -10,13 +10,19 @@
 
 ## Authentication and origin requirements
 
-Google AI Ultra usage requires an OAuth Bearer access token configured through Pi's `google-ai-ultra` OAuth login.
-Plain API keys (`x-goog-api-key`) and non-OAuth credentials fail closed.
+Use `/login google-ai-ultra` or a compatible `oauth:credential-source:v1` owner.
+Pi must report OAuth, and the provider and current model must use the same Bearer token as an unexpired grant.
+Equivalent duplicate grants are accepted. Missing or conflicting grants, API keys (`x-goog-api-key`), and mismatched authorization overrides prevent quota requests.
 Requests go only to `https://generativelanguage.googleapis.com` without following redirects, and custom or proxy base URLs fail closed.
+
+If the account changes during a status request, `pi-usage` retries at most once.
+“View all” confirms Google after other subscription checks. Before displaying a report, `pi-usage` checks the available grants and any account selection events.
+Pi does not expose a revision for runtime header overrides. A silent change to an override after the last runtime check is detected on the next refresh.
 
 ## Reported data and statusline
 
 - The endpoint uses proto3 JSON encoding, so zero-valued `remainingPercentage` or per-model `usedPercentage` fields may be omitted when equal to `0`.
+- A supplied `resetTime` must be a valid RFC 3339 timestamp with a time zone.
 - Empty responses without quota percentage, reset time, or model usage entries fail closed rather than reporting zero usage.
 - The statusline renders the overall remaining percentage with an automatic reset countdown using the shared [display template](../statusline-display.md).
 - Run `/usage` to inspect the full quota bar, reset timestamp, and per-model usage breakdown.
