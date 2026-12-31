@@ -111,9 +111,34 @@ const READ_ONLY_COMMANDS = new Set([
   "fd",
   "bat",
   "eza",
+  "true",
+  "readlink",
+  "cut",
+  "nl",
+  "fgrep",
+  "free",
+  "nproc",
+  "md5sum",
+  "objdump",
+  "findmnt",
 ]);
 
-const INSPECTION_CASE_FLAG_COMMANDS = new Set(["rg", "grep", "git", "diff", "fd", "ls", "sort", "find", "bat", "eza"]);
+const SAFE_SHORT_I_COMMANDS = new Set([
+  "rg",
+  "grep",
+  "fgrep",
+  "git",
+  "diff",
+  "fd",
+  "ls",
+  "sort",
+  "find",
+  "bat",
+  "eza",
+  "nl",
+  "objdump",
+  "findmnt",
+]);
 
 export function isBuiltinTool(tool: ToolInfo) {
   const source = tool.sourceInfo;
@@ -425,6 +450,7 @@ function isSafeSegment(
   if (!command || MUTATING_COMMANDS.has(command)) return false;
   const args = tokens.slice(1);
   if (!hasSafeArguments(command, args)) return false;
+  if (command === "test") return /^test[ \t]+-f[ \t]+(?:[\w./-]+|'[^']+'|"[^"\\]+")$/u.test(segment);
   if (command === "hostname") return args.length === 0;
   if (command === "tasklist") return platform === "win32" && isSafeTasklistArguments(args);
   if (READ_ONLY_COMMANDS.has(command)) return true;
@@ -490,7 +516,7 @@ function shellWords(segment: string): string[] | undefined {
 
 function hasSafeArguments(command: string, args: string[]) {
   const forbidden = new Set(["--in-place", "--fix", "--write", "-delete", "--delete"]);
-  if (!INSPECTION_CASE_FLAG_COMMANDS.has(command)) forbidden.add("-i");
+  if (!SAFE_SHORT_I_COMMANDS.has(command)) forbidden.add("-i");
   if (args.some((argument) => forbidden.has(argument))) return false;
   if (
     command === "sed" &&
