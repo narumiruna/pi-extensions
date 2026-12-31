@@ -30,7 +30,7 @@ function assertPlanMessages(mock: ReturnType<typeof createMockPi>, presentationT
     [MODE_CONTRACT_MESSAGE_TYPE, INTERACTION_CONTRACT_MESSAGE_TYPE, ...presentationTypes],
   );
   assert.match(JSON.stringify(mock.sentMessages[0]?.message), /CONTRACT v1: PLAN/u);
-  assert.match(JSON.stringify(mock.sentMessages[1]?.message), /INTERACTION CONTRACT v1: QUESTIONS/u);
+  assert.match(JSON.stringify(mock.sentMessages[1]?.message), /INTERACTION CONTRACT v2: QUESTIONS/u);
   assert.ok(mock.sentMessages.every(({ options }) => (options as { triggerTurn?: boolean }).triggerTurn === false));
 }
 
@@ -750,6 +750,53 @@ test("busy active Plan exits fail observably without releasing tools in every co
   }
 });
 
+test.each([
+  ["print", "print", "print", "print", 0],
+  ["json", "json", "json", "json", 0],
+  ["tui", "print", "tui", "tui", 0],
+  ["tui", "tui", "print", "tui", 0],
+  ["tui", "tui", "tui", "print", 0],
+  ["print", "rpc", "rpc", "rpc", 1],
+] as const)(
+  "queued finalize: %s → %s → %s → %s retries %i times",
+  async (queued, delivered, ended, settled, retries) => {
+    let idle = false;
+    const mock = createMockPi({ activeTools: ["read"] });
+    planMode(mock.pi);
+    const { ctx } = createMockContext({ mode: queued, hasUI: queued === "tui", isIdle: () => idle });
+    const changeUI = (mode: string) => Object.assign(ctx, { mode, hasUI: mode === "tui" || mode === "rpc" });
+    const command = mock.commands.get("plan");
+    assert.ok(command);
+    idle = true;
+    await command.handler("start", ctx);
+    idle = false;
+    await command.handler("finalize", ctx);
+    assert.equal(mock.sentUserMessages.length, 1);
+    assert.deepEqual(mock.sentUserMessages[0]?.options, { deliverAs: "followUp" });
+    await mock.events.get("agent_end")?.[0]?.(
+      { messages: [{ role: "assistant", content: "Earlier response", stopReason: "stop" }] },
+      ctx,
+    );
+    idle = true;
+    await mock.events.get("agent_settled")?.[0]?.({}, ctx);
+    assert.equal(mock.sentUserMessages.length, 1, "the preceding turn must not arm a retry");
+    idle = false;
+    await mock.events.get("message_start")?.[0]?.(
+      { message: { role: "user", content: mock.sentUserMessages[0]?.text } },
+      changeUI(delivered),
+    );
+    await mock.events.get("agent_end")?.[0]?.(
+      { messages: [{ role: "assistant", content: "Which format?", stopReason: "stop" }] },
+      changeUI(ended),
+    );
+    idle = true;
+    await mock.events.get("agent_settled")?.[0]?.({}, changeUI(settled));
+    await mock.events.get("agent_settled")?.[0]?.({}, changeUI("tui"));
+    assert.equal(mock.sentUserMessages.length, 1 + retries);
+    assert.equal(mock.sentUserMessages.at(-1)?.text, retries ? RETRY_FINALIZE_PLAN_PROMPT : FINALIZE_PLAN_PROMPT);
+  },
+);
+
 test("explicit finalization retries once after settlement and then fails visibly", async () => {
   const mock = createMockPi({ activeTools: ["read"] });
   planMode(mock.pi);
@@ -780,7 +827,7 @@ test("structured finalization outcomes and cancellation suppress extension retri
   for (const outcome of ["question", "complete", "aborted", "error", "ordinary"] as const) {
     const mock = createMockPi({ activeTools: ["read"] });
     planMode(mock.pi);
-    const context = createMockContext();
+    const context = createMockContext({ mode: "rpc", hasUI: true, select: async () => undefined });
     await mock.commands.get("plan")?.handler("start", context.ctx);
     if (outcome !== "ordinary") await mock.commands.get("plan")?.handler("finalize", context.ctx);
 
@@ -838,7 +885,7 @@ test("exact canonical user prompt is tracked for one bounded retry", async () =>
   let pending = true;
   const mock = createMockPi({ activeTools: ["read"] });
   planMode(mock.pi);
-  const context = createMockContext({ hasPendingMessages: () => pending });
+  const context = createMockContext({ mode: "rpc", hasUI: true, hasPendingMessages: () => pending });
   await mock.events.get("session_start")?.[0]?.({}, context.ctx);
   await mock.commands.get("plan")?.handler("start", context.ctx);
   await mock.events.get("message_start")?.[0]?.(
@@ -861,7 +908,7 @@ test("session shutdown and explicit exit cancel pending finalization retries", a
   for (const cancellation of ["shutdown", "exit"] as const) {
     const mock = createMockPi({ activeTools: ["read"] });
     planMode(mock.pi);
-    const context = createMockContext();
+    const context = createMockContext({ mode: "rpc", hasUI: true });
     await mock.events.get("session_start")?.[0]?.({}, context.ctx);
     await mock.commands.get("plan")?.handler("start", context.ctx);
     await mock.commands.get("plan")?.handler("finalize", context.ctx);
@@ -1399,17 +1446,18 @@ test("inactive context discards completed-plan tool results", async () => {
   assert.equal(mode?.role, "custom");
   assert.equal(mode?.customType, MODE_CONTRACT_MESSAGE_TYPE);
   assert.equal(mode?.content, modeContractContent("plan"));
-  assert.equal(interactionContractFromMessage(active.messages.at(-1)), "questions");
+  assert.equal(interactionContractFromMessage(active.messages.at(-1)), "text");
   const repeated = (await contextHook({ messages: active.messages }, context.ctx)) as { messages: unknown[] };
   assert.deepEqual(repeated.messages, active.messages);
 });
 
 test("Plan prompt requires the standalone completion contract", () => {
   const prompt = buildPlanModePrompt();
+  assert.doesNotMatch(prompt, /1-3 concise questions|one to three questions/iu);
   assert.match(prompt, /recommended option.*assumption/i);
   assert.match(prompt, /plan_mode_complete/i);
   assert.match(prompt, /alone as (?:your )?(?:final|last) action/i);
-  assert.match(prompt, /end.*plan_mode_question.*plan_mode_complete/is);
+  assert.match(prompt, /end.*ask as directed by the latest Plan interaction contract.*plan_mode_complete/is);
   assert.match(prompt, /clarification.*plan_mode_complete.*unchanged/is);
   assert.match(prompt, /listed in the current request's active tools/i);
   assert.match(prompt, /actual error/i);

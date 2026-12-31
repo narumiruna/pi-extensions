@@ -58,8 +58,7 @@ export const PLAN_MODE_QUESTION_PARAMS = {
     questions: {
       type: "array",
       minItems: 1,
-      maxItems: 3,
-      description: "Questions to show the user. Prefer 1 and do not exceed 3.",
+      description: "Group independent questions in one call. Ask prerequisites before dependent questions.",
       items: {
         type: "object",
         additionalProperties: false,
@@ -109,8 +108,8 @@ export function normalizePlanModeQuestionParams(input: unknown): NormalizePlanMo
   if (!isRecord(input) || !Array.isArray(input.questions)) {
     return { ok: false, error: "questions must be an array" };
   }
-  if (input.questions.length < 1 || input.questions.length > 3) {
-    return { ok: false, error: "questions must contain 1-3 items" };
+  if (input.questions.length === 0) {
+    return { ok: false, error: "questions must contain at least one item" };
   }
 
   const questions: PlanModeQuestion[] = [];

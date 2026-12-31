@@ -1,7 +1,12 @@
 import { PLAN_MODE_COMPLETE_TOOL_NAME, planFromCompletionDetails, validatePlanText } from "./completion-tool.js";
 import { type ContextBoundary, parseContextBoundary } from "./context-boundary.js";
 import { type ImplementationModelOverride, isPendingImplementationModelIdentifier } from "./implementation-models.js";
-import type { PlanInteractionMode } from "./interaction-contract.js";
+import {
+  type InteractionDetails,
+  interactionDetails,
+  interactionVariant,
+  type PlanInteractionMode,
+} from "./interaction-contract.js";
 import { normalizePlanDraftIdentity, type PlanDraftIdentity } from "./plan-draft.js";
 import {
   IMPLEMENTATION_PLAN_RETENTIONS,
@@ -47,11 +52,7 @@ export interface PlanModeWorkflowToolPolicy {
   resolved: boolean;
 }
 
-export interface PlanInteractionRestoration {
-  version: 1;
-  mode: PlanInteractionMode;
-  boundary: ContextBoundary;
-}
+export type PlanInteractionRestoration = InteractionDetails & { boundary: ContextBoundary };
 
 export interface PlanModeState {
   enabled: boolean;
@@ -137,11 +138,10 @@ export function restorePlanModeState(entries: unknown[], stateEntryType: string)
 }
 
 function normalizeInteractionRestoration(value: unknown): PlanInteractionRestoration | undefined {
-  if (!isRecord(value) || value.version !== 1 || (value.mode !== "questions" && value.mode !== "discussion")) {
-    return undefined;
-  }
+  if (!isRecord(value)) return undefined;
+  const variant = interactionVariant(value);
   const boundary = parseContextBoundary(value.boundary);
-  return boundary ? { version: 1, mode: value.mode, boundary } : undefined;
+  return variant && boundary ? { ...interactionDetails(variant), boundary } : undefined;
 }
 
 function normalizeWorkflowToolPolicy(value: unknown): PlanModeWorkflowToolPolicy | undefined {

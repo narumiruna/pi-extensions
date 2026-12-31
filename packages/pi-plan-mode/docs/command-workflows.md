@@ -39,6 +39,15 @@ Revisions reuse the same draft. Reload, resume, and tree navigation restore acce
 ## Questionnaires and free discussion
 
 New Plan workflows use the last saved interaction mode by default, even in a new session. With no saved choice, or with [Remember interaction mode](settings.md#remember-interaction-mode) off, new workflows start with questionnaires.
+
+Before each model request, Plan mode checks whether the current client can show a questionnaire. This check does not change your saved preference.
+
+- **Questionnaires with interactive TUI or RPC:** The planner should use `plan_mode_question` for important decisions it cannot resolve by inspection. There is no question count limit. Each question has 2–4 options. RPC displays the questions in sequence, even for a single tool call.
+- **Questionnaires without interactive UI:** The planner should ask one concise question in plain text instead of calling the tool to check availability. This includes print and JSON modes. The planner must still use `plan_mode_complete` when the plan is ready. When you resume in an interactive client, questionnaires are available again.
+- **Free discussion:** The planner can respond in ordinary text, even in an interactive client.
+
+The planner should group questions in one call only if no answer changes the need, options, or recommendation for another question. For example, if you already chose scheduled exports, it can ask about file format and frequency together. If scheduling is undecided, it should first ask whether to schedule exports and wait for your answer before asking about frequency.
+
 In TUI, Ctrl+Shift+S switches the active workflow between questionnaires and free discussion by default. It works while the main editor is idle or that workflow's questionnaire is open.
 It does not leave Plan mode or change its tool policy, including whether the model can edit a managed draft.
 To change the key, use [Interaction shortcut](settings.md#interaction-shortcut). The separate `toggleShortcut` setting still controls entry to and exit from Plan mode.
@@ -59,7 +68,9 @@ After the next user message, the agent decides whether new questions are needed 
 A completed plan in discussion is displayed and stored with `plan ready`, while the widget continues to show free discussion.
 No automatic action menu takes focus; open `/plan` manually to implement, save, export, revise, or exit.
 Further discussion uses the existing plan revision flow.
-`/plan finalize` can complete the plan or ask a material question in plain text without the structured-tool retry used when questionnaires are enabled.
+
+`/plan finalize` asks the planner to complete the plan or resolve any remaining decisions using the current interaction mode. With questionnaires enabled and interactive UI available, Plan mode retries once if a normal response neither asks through the tool nor completes the plan. It does not retry a plain-text question in free discussion or without interactive UI.
+
 An active workflow restores its own interaction mode after reload, resume, branch navigation, or compaction. Old workflows without this state use questionnaires.
 Restoring, leaving, saving, or handing off a workflow does not update the remembered choice.
 
@@ -71,7 +82,8 @@ In a TUI questionnaire, moving the cursor does not change an answer. If choosing
 
 Esc outside the confirmation closes the questionnaire unless a custom editor owns the key. Ctrl+C closes the questionnaire even during confirmation. Closing the questionnaire or cancelling an RPC dialog discards unsubmitted answers without switching modes.
 Only a normal close returns `reason: "cancelled"`. An interrupted question or a question from a previous session or workflow expires (`stale`).
-If no interactive UI is available, the agent receives `ui_unavailable`. If the UI fails to initialize or run the questionnaire, the agent receives a tool error (`questionnaire_failed`), not a cancellation.
+If the tool is called without interactive UI, it returns `reason: "ui_unavailable"`. Only `cancelled` and `ui_unavailable` let the planner ask a concise plain-text question instead of reopening the questionnaire.
+If the UI fails to initialize or run the questionnaire, the agent receives a tool error (`questionnaire_failed`), not a cancellation.
 A blank custom answer or an invalid submission returns `invalid_response`. Neither error records a decision or sends the underlying exception to the model.
 
 ## Busy transitions and recovery

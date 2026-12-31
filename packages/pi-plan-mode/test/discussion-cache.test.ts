@@ -66,6 +66,11 @@ test("question/discussion transitions preserve normalized prompt, tools, and the
     flushContracts();
     const first = await snapshot();
     assert.deepEqual(first.messages.slice(0, normal.messages.length), normal.messages);
+    assert.match(JSON.stringify(first.messages.at(-1)), /Group independent decisions in a single call/u);
+    assert.doesNotMatch(
+      JSON.stringify(first),
+      /1-3 concise questions|Prefer 1 and do not exceed|one to three structured/iu,
+    );
     const toggle = mock.shortcuts.get("shift+ctrl+s");
     assert.ok(toggle);
     let previous = first;
@@ -87,6 +92,21 @@ test("question/discussion transitions preserve normalized prompt, tools, and the
       previous = next;
     }
     assert.equal(mock.sentMessages.length, 4, "base Plan, initial questions, discussion, resumed questions only");
+    for (const mode of ["print", "rpc"] as const) {
+      Object.assign(context.ctx, { mode, hasUI: mode === "rpc" });
+      messages.push({ role: "user", content: `Resume in ${mode}`, timestamp: messages.length });
+      const after = await snapshot();
+      const instruction = JSON.stringify(after.messages.at(-1));
+      assert.match(instruction, mode === "print" ? /Do not call plan_mode_question/u : /Group independent decisions/u);
+      assert.equal(after.system, normal.system);
+      assert.deepEqual(after.active, normal.active);
+      assert.deepEqual(after.definitions, normal.definitions);
+      assert.deepEqual(after.messages.slice(0, previous.messages.length), previous.messages);
+      flushContracts();
+      assert.deepEqual(await snapshot(), after);
+      previous = after;
+    }
+    assert.equal(mock.sentMessages.length, 6, "one message per actual change of route");
     assert.equal(mock.sentUserMessages.length, 0);
   } finally {
     await mock.events.get("session_shutdown")?.[0]?.({ reason: "quit" }, context.ctx);

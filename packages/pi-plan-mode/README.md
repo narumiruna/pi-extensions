@@ -94,10 +94,12 @@ If the [Plan pane](./docs/settings.md#plan-pane) cannot show the whole plan, a s
 In the TUI, use Ctrl+Shift+S (default) while idle or in a questionnaire to switch between questionnaires and free discussion. If the terminal cannot send the shortcut or another binding takes priority, open `/plan` while idle.
 **Switching out of a questionnaire discards unfinished answers and notes.** See [interaction switching](./docs/command-workflows.md#questionnaires-and-free-discussion) for RPC and recovery.
 
+Plan mode asks the planner to group independent decisions in one questionnaire. There is no question count limit. If one answer could change a later question, the planner should wait for that answer before asking the next question. Without an interactive TUI or RPC client, the planner should ask in plain text. Your questionnaire preference stays the same.
+
 The questionnaire follows Codex's `request_user_input` pattern. For a single question, press `n` to add a note **before** confirming the answer. For multiple questions, use Tab to revisit answers before submitting from Review. If you choose a different answer, Pi asks before deleting a nonempty note. Press Esc at that prompt to keep the original answer and note.
 Custom editors can change submission keys or normalize whitespace. Answers and notes can be stored in tool results even when display controls are stripped. On Pi 1.5 or later, supported terminals can show a `question` waiting status during an inline prompt. RPC uses sequential dialogs because it cannot render custom TUI components.
 
-If the planner promises a plan but does not finish it, run `/plan finalize`. Plan mode deliberately does not infer completion from prose. With questionnaires enabled, allow for one automatic retry before requesting finalization again.
+If the planner promises a plan but does not finish it, run `/plan finalize`. Plan mode deliberately does not infer completion from prose. Plan mode can retry once if an interactive questionnaire is available and the planner neither asks nor completes the plan. There is no automatic retry in free discussion or without interactive UI.
 For legacy read-only workflows, use one `<proposed_plan>` block with each tag on its own line. For a managed draft, call `plan_mode_complete` alone after all writes finish. In read-only workflows, stopping a parallel batch is best effort.
 Review the completed snapshot with `/plan show`, not the live draft.
 

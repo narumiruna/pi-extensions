@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { isKittyProtocolActive, setKittyProtocolActive } from "@earendil-works/pi-tui";
 import { test } from "vitest";
-import { createInteractionContractMessage, INTERACTION_CONTRACT_MESSAGE_TYPE } from "../src/interaction-contract.js";
+import { createContextBoundary } from "../src/context-boundary.js";
+import {
+  createInteractionContractMessage,
+  INTERACTION_CONTRACT_MESSAGE_TYPE,
+  interactionContractFromMessage,
+} from "../src/interaction-contract.js";
 import {
   createInteractionCoordinator,
   createInteractionInputGuard,
@@ -236,6 +242,63 @@ for (const published of [true, false]) {
   });
 }
 
+test.each([false, true])("v1 questions replay before the new route, including a late copy: %s", (late) => {
+  const prefix = [{ role: "compactionSummary", summary: "Earlier decisions" }];
+  const boundary = createContextBoundary(prefix);
+  const details = { version: 1 as const, mode: "questions" as const, contextBoundary: boundary };
+  const old = {
+    role: "custom",
+    customType: INTERACTION_CONTRACT_MESSAGE_TYPE,
+    display: false,
+    timestamp: 0,
+    content: readFileSync(new URL("./fixtures/pre-routing-questions-contract.txt", import.meta.url), "utf8").replace(
+      /\r\n/g,
+      "\n",
+    ),
+    details,
+  };
+  assert.equal(interactionContractFromMessage(old), "legacy");
+  assert.equal(interactionContractFromMessage({ ...old, content: `${old.content} ` }), undefined);
+  const next = { role: "user", content: "Continue" };
+  const source = [...prefix, next, ...(late ? [{ ...old, timestamp: 123 }] : [])];
+  const f = fixture({
+    enabled: true,
+    awaitingAction: false,
+    interactionMode: "questions",
+    interactionRestorations: [{ version: 1, mode: "questions", boundary }],
+  });
+  const first = f.coordinator.transformContext(source, f.context.ctx);
+  assert.deepEqual(first.slice(0, -1), [...prefix, old, next]);
+  assert.equal(interactionContractFromMessage(first.at(-1)), "questions");
+  assert.deepEqual(f.coordinator.transformContext(source, f.context.ctx), first);
+  assert.equal(f.writes(), 1);
+});
+
+test("reload replays the old UI route then appends just one change without saving a preference", () => {
+  const f = fixture({ enabled: true, awaitingAction: false, interactionMode: "questions" });
+  const print = createMockContext({ mode: "print", hasUI: false });
+  const raw = [{ role: "compactionSummary", summary: "Continue planning" }];
+  const first = f.coordinator.transformContext(raw, print.ctx);
+  assert.equal(interactionContractFromMessage(first.at(-1)), "text");
+  const reloaded = fixture(restorePlanModeState([{ type: "custom", customType: "state", data: f.state() }], "state"));
+  const followUp = { role: "user", content: "Next turn" };
+  const after = reloaded.coordinator.transformContext([...raw, followUp], reloaded.context.ctx);
+  assert.deepEqual(after.slice(0, -1), [...first, followUp]);
+  assert.equal(interactionContractFromMessage(after.at(-1)), "questions");
+  const delayed = [
+    ...raw,
+    followUp,
+    ...[first.at(-1), after.at(-1)].map((m) => ({ ...(m as object), timestamp: 123 })),
+  ];
+  assert.deepEqual(reloaded.coordinator.transformContext(delayed, reloaded.context.ctx), after);
+  const again = reloaded.coordinator.transformContext(delayed, print.ctx);
+  assert.deepEqual(again.slice(0, -1), after);
+  assert.equal(interactionContractFromMessage(again.at(-1)), "text");
+  assert.equal(reloaded.state().interactionMode, "questions");
+  assert.equal(reloaded.writes(), 2);
+  assert.equal(reloaded.mock.sentUserMessages.length, 0);
+});
+
 test("inactive state does not inject an interaction contract", () => {
   const f = fixture({ enabled: false, awaitingAction: false });
   const messages = [{ role: "user", content: "Normal" }];
@@ -304,6 +367,9 @@ test("interaction history rejects malformed anchors and preserves valid records 
     null,
     {},
     { ...valid, version: 2 },
+    { ...valid, version: 2, mode: "questions" },
+    { ...valid, version: 2, mode: "questions", route: "unsupported" },
+    { ...valid, version: 1, route: "text" },
     { ...valid, mode: "invalid" },
     { ...valid, boundary: { length: -1, hash: "a".repeat(64) } },
     { ...valid, boundary: { length: 0, hash: "invalid" } },

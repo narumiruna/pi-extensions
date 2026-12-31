@@ -12,6 +12,9 @@ import {
 import {
   createInteractionContractMessage,
   interactionContractFromMessage,
+  interactionDetails,
+  interactionRoute,
+  interactionVariant,
   latestInteractionContract,
   type PlanInteractionMode,
 } from "./interaction-contract.js";
@@ -84,8 +87,12 @@ export function createInteractionCoordinator(pi: ExtensionAPI, dependencies: Int
     return dependencies.getState().interactionMode === "discussion" ? "discussion" : "questions";
   }
 
-  function publish(nextMode: PlanInteractionMode) {
-    const { role: _role, timestamp: _timestamp, ...message } = createInteractionContractMessage(nextMode);
+  function route(ctx: ExtensionContext) {
+    return interactionRoute(mode(), ctx);
+  }
+
+  function publish(ctx: ExtensionContext) {
+    const { role: _role, timestamp: _timestamp, ...message } = createInteractionContractMessage(route(ctx));
     pi.sendMessage(message, { triggerTurn: false });
   }
 
@@ -140,12 +147,12 @@ export function createInteractionCoordinator(pi: ExtensionAPI, dependencies: Int
     try {
       dependencies.setState({ ...previousState, interactionMode: nextMode });
       dependencies.persistState();
-      publish(nextMode);
+      publish(ctx);
     } catch {
       dependencies.setState(previousState);
       try {
         dependencies.persistState();
-        publish(previousMode);
+        publish(ctx);
       } catch {
         failClosed(ctx);
         return false;
@@ -171,6 +178,7 @@ export function createInteractionCoordinator(pi: ExtensionAPI, dependencies: Int
 
   return {
     mode,
+    route,
     publish,
     toggle,
     reset,
@@ -289,8 +297,8 @@ export function createInteractionCoordinator(pi: ExtensionAPI, dependencies: Int
         locate,
       );
       if (!dependencies.getState().enabled) return anchored;
-      const expected = mode();
-      if (latestInteractionContract(anchored)?.mode === expected) return anchored;
+      const expected = route(ctx);
+      if (latestInteractionContract(anchored)?.route === expected) return anchored;
       const boundary = createContextBoundary(anchored, fullTranscript);
       const canonical = createInteractionContractMessage(expected, 0);
       const message = { ...canonical, details: { ...canonical.details, contextBoundary: boundary } };
@@ -300,7 +308,7 @@ export function createInteractionCoordinator(pi: ExtensionAPI, dependencies: Int
           ...previousState,
           interactionRestorations: [
             ...(previousState.interactionRestorations ?? []),
-            { version: 1, mode: expected, boundary },
+            { ...canonical.details, boundary },
           ],
         });
         dependencies.persistState();
@@ -320,15 +328,15 @@ function insertAtBoundary(messages: unknown[], message: Contract, index: number)
 }
 
 function restorationFromMessage(value: unknown): PlanInteractionRestoration | undefined {
-  const mode = interactionContractFromMessage(value);
-  if (!mode) return undefined;
+  const variant = interactionContractFromMessage(value);
+  if (!variant) return undefined;
   const message = value as Contract & { details: { contextBoundary?: ContextBoundary } };
   const boundary = parseContextBoundary(message.details?.contextBoundary);
-  return boundary ? { version: 1, mode, boundary } : undefined;
+  return boundary ? { ...interactionDetails(variant), boundary } : undefined;
 }
 
 function restorationKey(value: PlanInteractionRestoration): string {
-  return `${value.mode}:${value.boundary.view ?? "legacy"}:${value.boundary.length}:${value.boundary.hash}`;
+  return `${interactionVariant(value)}:${value.boundary.view ?? "legacy"}:${value.boundary.length}:${value.boundary.hash}`;
 }
 
 function restoreInteractionHistory(
@@ -349,7 +357,9 @@ function restoreInteractionHistory(
     });
     const index = locate(remaining, restored.boundary);
     if (index === undefined) continue;
-    const canonical = createInteractionContractMessage(restored.mode, 0);
+    const variant = interactionVariant(restored);
+    if (!variant) continue;
+    const canonical = createInteractionContractMessage(variant, 0);
     const message = { ...canonical, details: { ...canonical.details, contextBoundary: restored.boundary } };
     result = insertAtBoundary(remaining, message, index);
   }

@@ -242,6 +242,28 @@ test("discussion /plan finalize permits a plain-text question and does not launc
   });
 });
 
+test("resuming questionnaire preference without UI uses text without switching to discussion", async () => {
+  const branch = [
+    { type: "custom", customType: "plan-mode-state", data: { enabled: true, interactionMode: "questions" } },
+  ];
+  await withDiscussion(
+    async (f) => {
+      await f.command("finalize");
+      const prompt = f.mock.sentUserMessages[0]?.text;
+      assert.ok(prompt);
+      assert.doesNotMatch(prompt, /plan_mode_question|Questionnaires remain paused/u);
+      await f.emit("message_start", { message: { role: "user", content: prompt } });
+      await f.emit("agent_end", { messages: [{ role: "assistant", content: "Which scope?", stopReason: "stop" }] });
+      await f.emit("agent_settled");
+      assert.equal(f.mock.sentUserMessages.length, 1);
+      assert.equal(f.state().interactionMode, "questions");
+      assert.equal(f.state().awaitingAction, false);
+      assert.equal(f.tui.openCount, 0);
+    },
+    { mode: "print", branch },
+  );
+});
+
 test("switching to discussion cancels an already pending structured finalization retry", async () => {
   await withDiscussion(async (f) => {
     await f.command("start");

@@ -50,7 +50,7 @@ test("issue 302: history-only implementation stays ordinary context when Plan Mo
 
   assert.match(JSON.stringify(activeContext.messages.at(-2)), /CONTRACT v1: PLAN/u);
   assert.deepEqual(activeContext.messages.slice(0, -2), activeMessages);
-  assert.equal(interactionContractFromMessage(activeContext.messages.at(-1)), "questions");
+  assert.equal(interactionContractFromMessage(activeContext.messages.at(-1)), "text");
   assert.equal(activeContext.messages.length, activeMessages.length + 2);
   assert.match(JSON.stringify(activeContext.messages), /Implement the plan\./);
 });

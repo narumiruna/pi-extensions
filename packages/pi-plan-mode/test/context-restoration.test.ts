@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "vitest";
 import {
   CONTEXT_RESTORATION_TYPE,
@@ -56,6 +57,37 @@ test("a reloaded branch replays both first tail placements from independently re
   assert.deepEqual(hReloaded.project(raw).slice(2), [...first.slice(2), next]);
   assert.equal(hReloaded.branch.length, 2);
   assert.deepEqual(hReloaded.project(raw), hReloaded.project(raw));
+});
+
+test("v1 and current Plan restoration records keep their original question wording", () => {
+  const f = branchHarness();
+  const current = f.mode(retained, "plan", "old");
+  const record = contextRestorations(f.branch)[0];
+  assert.ok(record?.kind === "mode" && record.version === 2);
+  const legacy = {
+    ...createModeContractMessage("plan", 0, "old"),
+    content: readFileSync(new URL("./fixtures/pre-routing-plan-contract.txt", import.meta.url), "utf8").replace(
+      /\r\n/g,
+      "\n",
+    ),
+  };
+  const reloaded = branchHarness([
+    { type: "custom", customType: CONTEXT_RESTORATION_TYPE, data: { ...record, version: 1 } },
+  ]);
+  const next = user("Next turn");
+  assert.deepEqual(branchHarness(structuredClone(f.branch)).mode([...retained, next], "plan", "old"), [
+    ...current,
+    next,
+  ]);
+  for (const late of [[], [legacy]]) {
+    const output = reloaded.mode([...retained, next, ...late], "plan", "old");
+    assert.deepEqual(output, [
+      ...retained,
+      { ...legacy, details: { ...legacy.details, restorationHash: record.boundary.hash } },
+      next,
+    ]);
+  }
+  assert.equal(reloaded.branch.length, 1);
 });
 
 test("same-mode publications from newer transitions and changed branch prefixes do not use a stale anchor", () => {

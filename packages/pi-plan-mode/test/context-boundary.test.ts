@@ -57,11 +57,13 @@ test("an upgrade pins even if the first full transcript happens to have no syste
   assert.equal(branch.length, 1);
 });
 
-test("legacy interaction and draft anchors replay from their original conversation view on modern Pi", () => {
+const variants = ["discussion", "legacy", "questions", "text"] as const;
+
+test.each(variants)("legacy boundaries keep the %s interaction and draft in order on modern Pi", (variant) => {
   const previous = user("Plan the task");
   const initialPlan = createModeContractMessage("plan", 0);
   const before = [initialPlan, previous];
-  const interaction = createInteractionContractMessage("discussion", 0);
+  const interaction = createInteractionContractMessage(variant, 0);
   const anchoredInteraction = {
     ...interaction,
     details: { ...interaction.details, contextBoundary: createContextBoundary(before) },
@@ -76,24 +78,26 @@ test("legacy interaction and draft anchors replay from their original conversati
     entry(stateType, {
       enabled: true,
       awaitingAction: false,
-      interactionMode: "discussion",
-      interactionRestorations: [{ version: 1, mode: "discussion", boundary: createContextBoundary(before) }],
+      interactionMode: interaction.details.mode,
+      interactionRestorations: [{ ...interaction.details, boundary: createContextBoundary(before) }],
     }),
     priorDraft,
   ];
   let state: PlanModeState = restorePlanModeState(branch, stateType);
-  const coordinator = createInteractionCoordinator(createMockPi().pi, {
+  const needsText = variant === "legacy" || variant === "questions";
+  const mock = createMockPi();
+  const coordinator = createInteractionCoordinator(mock.pi, {
     getState: () => state,
     setState: (next) => {
       state = next;
     },
-    persistState: () => assert.fail("must not recreate the current interaction contract"),
+    persistState: () => assert.ok(needsText),
     captureCurrent: () => () => true,
     clearReadyIntent: () => {},
     resetFinalization: () => {},
     updateUi: () => {},
   });
-  const { ctx } = createMockContext();
+  const { ctx } = createMockContext({ mode: "print", hasUI: false });
   const lead = system("Keep this at the start");
   const patch = system("Keep this in the middle");
   const tail = user("Continue");
@@ -110,5 +114,11 @@ test("legacy interaction and draft anchors replay from their original conversati
   assert.deepEqual(output.slice(0, 5), [lead, ...before, patch, anchoredInteraction]);
   assert.equal((output[5] as { customType?: string }).customType, DRAFT_CONTRACT_TYPE);
   assert.equal(output[6], tail);
+  const text = createInteractionContractMessage("text", 0);
+  const contextBoundary = createContextBoundary([lead, ...before, patch, anchoredInteraction, tail], true);
+  const next = { ...text, details: { ...text.details, contextBoundary } };
+  assert.deepEqual(output.slice(7), needsText ? [next] : []);
+  assert.deepEqual(coordinator.transformContext([lead, ...before, patch, tail], ctx, locate, true), messages);
+  assert.equal(mock.sentMessages.length, needsText ? 1 : 0);
   assert.equal(branch.filter((e) => e.customType === CONTEXT_BOUNDARY_TYPE).length, 2);
 });
