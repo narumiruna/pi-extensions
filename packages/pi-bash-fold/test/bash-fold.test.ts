@@ -261,8 +261,51 @@ test.each(modes)("updates the last five visible lines as %s output streams and w
       const getOutput = vi.spyOn(running, "getOutput");
       row.render(80);
       expect.soft(getOutput).not.toHaveBeenCalled();
-      running.appendOutput(`\noutside limit\n${"\n".repeat(pi.DEFAULT_MAX_LINES)}`);
-      expect(preview(80)).toEqual([]);
+      running.appendOutput("\none\ntwo\nthree\nfour\nfive\n");
+      running.appendOutput("\n");
+      expect.soft(preview(80)).toEqual(["two", "three", "four", "five", ""]);
+      running.appendOutput("\n".repeat(4));
+      expect.soft(preview(80)).toEqual(["", "", "", "", ""]);
+      running.appendOutput(`outside limit\n${"\n".repeat(pi.DEFAULT_MAX_LINES)}`);
+      expect(preview(80)).toEqual(["", "", "", "", ""]);
+    } finally {
+      running.setComplete(0, false);
+    }
+  } finally {
+    app.stop("resume-hint");
+    await runtime.dispose();
+    vi.unstubAllEnvs();
+  }
+});
+
+test("ignores a preview arrow when the running status fills the command summary", async () => {
+  const { app, runtime, chat } = await createApp("fullscreen");
+  try {
+    await app.init();
+    const running = new pi.BashExecutionComponent("preview", Reflect.get(app, "ui"));
+    try {
+      chat.addChild(running);
+      running.appendOutput("▸ data\n");
+      const row = chat.children.at(-1);
+      if (!row?.handleMouse) throw new Error("Missing Bash mouse handler");
+      const lines = row.render(10).map(stripTerminalSequences);
+      expect(lines[1]).not.toContain("▸");
+      expect(lines[2]).toContain(" ▸ data");
+      const result = row.handleMouse({
+        type: "click",
+        button: "left",
+        x: 1,
+        y: 2,
+        screenX: 1,
+        screenY: 2,
+        width: 10,
+        height: lines.length,
+        shift: false,
+        alt: false,
+        ctrl: false,
+      });
+      expect(result).toBeUndefined();
+      expect(stripTerminalSequences(row.render(80)[1])).toContain("▸ $ preview");
     } finally {
       running.setComplete(0, false);
     }

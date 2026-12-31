@@ -7,7 +7,7 @@ Keep manual `!` and `!!` commands in the scrolling transcript without filling th
 
 ## ✨ Features
 
-- Preview the last five lines of output below the command, even while it runs. Wrapped lines count toward the limit.
+- Preview the last five lines of output below the command, even while it runs. Blank lines and wrapped lines count toward the limit.
 - See running, failed, cancelled, and truncated results in the command summary.
 - Expand one command in fullscreen mode or toggle all results with Pi's **Expand tools** shortcut.
 - Keep pending commands below the summary after compaction, with their expanded or collapsed state intact.
@@ -34,7 +34,7 @@ This package replaces `.pi/extensions/fold-bash-calls/`. Remove any explicit ref
 
 1. Enter `!seq 1 8` in Pi. The preview shows lines 4 through 8.
 2. Press **Ctrl+O** to see all eight lines. Press it again to return to the preview. This follows your `app.tools.expand` keybinding and also toggles tool results.
-3. In fullscreen mode, click **▸** or **▾** to toggle just that command. Regular mode leaves mouse input to your terminal.
+3. In fullscreen mode, click **▸** or **▾** in the command summary to toggle just that command. Regular mode leaves mouse input to your terminal.
 
 ## 🧭 How it works
 

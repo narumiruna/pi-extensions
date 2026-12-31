@@ -54,8 +54,10 @@ class BashRow implements Component {
     const expanded = (this.bash as unknown as BashDisplay).expanded;
     const arrow = expanded ? "▾" : "▸";
     const lines = this.render(event.width);
-    const row = lines.findIndex((line) => line.includes(arrow));
-    if (row < 0 || row !== event.y || stripTerminalSequences(lines[row]).indexOf(arrow) !== event.x) return;
+    const row = expanded ? lines.findIndex((line) => line.includes(arrow)) : 1;
+    if (row !== event.y || !lines[row]) return;
+    const column = stripTerminalSequences(lines[row]).indexOf(arrow);
+    if (column < 0 || column !== event.x) return;
     this.setExpanded(!expanded);
     return { handled: true };
   }
@@ -134,10 +136,11 @@ class BashRow implements Component {
     const label = truncateToWidth(title, room, "…") + status;
     const summary = visibleWidth(title + hint) <= room ? label + hint : truncateToWidth(label, width, "…");
     const border = theme.fg(state.colorKey, "─".repeat(width));
-    const { content } = truncateTail(this.bash.getOutput());
-    const tail = content.trimEnd().split("\n").slice(-PREVIEW_LINES).join("\n");
+    const { content, outputLines } = truncateTail(this.bash.getOutput(), { maxLines: PREVIEW_LINES });
+    const tail = content.split("\n", outputLines).join("\n");
     const { visualLines } = truncateToVisualLines(tail, PREVIEW_LINES, width, state.outputPad);
-    const preview = visualLines.map((line) => theme.fg("muted", truncateToWidth(line, width, "")));
+    const rows = visualLines.length ? visualLines : Array<string>(outputLines).fill("");
+    const preview = rows.map((line) => theme.fg("muted", truncateToWidth(line, width, "")));
     return [border, summary, ...preview, border];
   }
 }
