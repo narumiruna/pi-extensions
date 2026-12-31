@@ -1,5 +1,11 @@
 # @narumitw/pi-inspect
 
+## 0.4.7
+
+### Patch Changes
+
+- [#2459](https://github.com/narumiruna/pi-extensions/pull/2459) [`868a2bd`](https://github.com/narumiruna/pi-extensions/commit/868a2bd06b1b8e47c4621f19864c7c507d46fa82) Thanks [@narumiruna](https://github.com/narumiruna)! - Update Pi Inspect to `@radix-ui/react-collapsible` 1.2.8. Raise the minimum versions of `re2js` to 2.13.1 in Pi Starship, `fast-xml-parser` to 5.12.2 and `minimatch` to 11.0.28 in Pi Sync, and `diff` to 10.0.1 in Pi TUI Kit.
+
 ## 0.4.6
 
 ### Patch Changes
