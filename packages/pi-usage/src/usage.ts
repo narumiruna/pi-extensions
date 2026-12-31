@@ -826,11 +826,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         resetGeneration !== undefined &&
         adapter.id !== "antigravity" &&
         (adapter.id !== "openai" || auth.openaiCompanion);
-      let validated = false;
-      const validate = async () => {
-        if (requiresRequestBoundaryGuard) await guard();
-        validated = true;
-      };
+      let checkedBeforeWrite = false;
       const checkPublication = () => {
         checkOwnership();
         if (generation() !== resetGeneration) {
@@ -850,8 +846,11 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
               .digest("hex"),
             providerId: adapter.id,
             secrets: auth.secrets,
-            validate,
-            checkCurrent: checkPublication,
+            validate: requiresRequestBoundaryGuard ? guard : undefined,
+            checkCurrent: () => {
+              checkPublication();
+              checkedBeforeWrite = true;
+            },
             ttlMs: CACHE_TTL_MS,
             reusableSince,
             ignoreEarlierRateLimit: force && !apiRequest && backgroundReusableSince === undefined,
@@ -860,11 +859,11 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
             signal,
             query,
           }).catch(async (error) => {
-            if (error instanceof UsageRateLimitError && !validated) await validate();
+            if (error instanceof UsageRateLimitError && requiresRequestBoundaryGuard) await guard();
             throw error;
           })
         : { report: await query(), createdAt: Date.now() };
-      if (!validated) await validate();
+      if (!checkedBeforeWrite && requiresRequestBoundaryGuard) await guard();
       checkPublication();
       if (
         signal.aborted ||

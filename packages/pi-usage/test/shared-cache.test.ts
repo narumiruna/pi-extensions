@@ -328,6 +328,101 @@ function retryAfterTenMinutes() {
   return new Response("", { status: 429, headers: { "Retry-After": "600" } });
 }
 
+test("an account change rejects the API report but preserves the sending account's 429", async () => {
+  const runtime = await usageApiRuntime();
+  try {
+    runtime.key(API_KEY);
+    runtime.onFetch(async () => {
+      runtime.key("other-account");
+      return retryAfterTenMinutes();
+    });
+    assert.deepEqual(await runtime.query({ refresh: true }), {
+      status: "unavailable",
+      providerId: "openrouter",
+      reason: "stale-context",
+    });
+    runtime.onFetch(async () => routerResponse());
+    assert.equal((await runtime.query({ refresh: true })).status, "ready");
+    runtime.key(API_KEY);
+    const restarted = await piProcess();
+    await restarted.emit("session_start");
+    await vi.waitFor(() => assert.match(restarted.status() ?? "", /429/));
+    assert.equal(runtime.fetches.length, 2);
+    await restarted.emit("session_shutdown");
+  } finally {
+    await runtime.close();
+  }
+});
+
+test("slow publication checks do not block another account's cooldown", async () => {
+  const runtime = await usageApiRuntime();
+  const other = await cacheProcess();
+  const entered = deferred<void>();
+  const release = deferred<void>();
+  vi.useFakeTimers();
+  try {
+    runtime.onFetch(async () => {
+      runtime.onAuth(async () => {
+        entered.resolve();
+        await release.promise;
+      });
+      return routerResponse();
+    });
+    const slow = runtime.query({ refresh: true });
+    await entered.promise;
+    const limited = assert.rejects(
+      other.query(async () => {
+        throw new other.UsageRateLimitError("limited", Date.now() + 600_000);
+      }),
+      /limited/,
+    );
+    await vi.advanceTimersByTimeAsync(1_500);
+    release.resolve();
+    await limited;
+    assert.equal((await slow).status, "ready");
+    const restarted = await cacheProcess();
+    await assert.rejects(
+      restarted.query(async () => report(2)),
+      /429/,
+    );
+  } finally {
+    release.resolve();
+    vi.useRealTimers();
+    await runtime.close();
+  }
+});
+
+test("a late success cannot revive a report after a newer 429", async () => {
+  vi.useFakeTimers();
+  const cache = await cacheProcess();
+  const slow = deferred<UsageReport>();
+  const old = cache.query(() => slow.promise);
+  await vi.advanceTimersByTimeAsync(20);
+  await assert.rejects(
+    cache.query(
+      async () => {
+        throw new cache.UsageRateLimitError("limited", Date.now() + 600_000);
+      },
+      { discardOnFailure: true },
+    ),
+    /limited/,
+  );
+  slow.resolve(report(1));
+  await old;
+  const restarted = await cacheProcess();
+  await assert.rejects(
+    restarted.query(async () => report(2)),
+    /429/,
+  );
+});
+
+test("noncredential headers matching a numeric metric do not prevent reuse", async () => {
+  const first = await cacheProcess();
+  const second = await cacheProcess();
+  await first.query(async () => report(1), { secrets: ["1"] });
+  assert.equal((await second.query(async () => report(2))).report.metrics[0]?.value, 1);
+});
+
 test("a Claude 429 still applies when the same account toggles extra usage", async () => {
   vi.stubEnv("ANTHROPIC_CUSTOM_HEADERS", "");
   const access = "sk-ant-oat-synthetic-current";

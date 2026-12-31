@@ -96,17 +96,43 @@ export async function querySharedUsage(options: QueryOptions): Promise<SharedUsa
     const onRateLimit = (until: number) => {
       retryAt = Math.max(retryAt, until);
     };
+    const saveLimit = (failed: boolean) =>
+      updateEntries(path, ttlMs, (entries) => {
+        const previous = entries.get(limitKey);
+        if ((previous?.createdAt ?? 0) > createdAt || (entries.get(key)?.createdAt ?? 0) > createdAt) return false;
+        const previousRetry = previous && "retryAt" in previous ? previous.retryAt : 0;
+        entries.set(limitKey, { createdAt, retryAt: Math.max(previousRetry, retryAt) });
+        if (failed) entries.delete(key);
+        return true;
+      });
+    const publish = (report?: UsageReport) =>
+      updateEntries(
+        path,
+        ttlMs,
+        (entries) => {
+          signal.throwIfAborted();
+          options.checkCurrent?.();
+          if ((entries.get(key)?.createdAt ?? 0) > createdAt || (entries.get(limitKey)?.createdAt ?? 0) > createdAt)
+            return false;
+          const stored = report && forStorage(report, options.secrets ?? []);
+          if (stored) entries.set(key, { createdAt, report: stored });
+          else entries.delete(key);
+          if (report && !retryAt) entries.delete(limitKey);
+          return true;
+        },
+        options.validate,
+      );
     let report: UsageReport;
     try {
       report = await options.query(onRateLimit);
     } catch (error) {
       if (error instanceof UsageRateLimitError) onRateLimit(error.retryAt);
-      if ((retryAt || options.discardOnFailure) && !signal.aborted) {
-        await commit(path, options, limitKey, createdAt, retryAt);
-      }
+      if (retryAt) await saveLimit(true);
+      else if (options.discardOnFailure && !signal.aborted) await publish();
       throw error;
     }
-    await commit(path, options, limitKey, createdAt, retryAt, report);
+    if (retryAt) await saveLimit(false);
+    await publish(report);
     return { report, createdAt };
   } finally {
     release?.();
@@ -142,38 +168,26 @@ function readEntries(path: string, ttlMs: number): Map<string, SharedEntry> {
 }
 
 function forStorage(report: UsageReport, secrets: readonly string[]): UsageReport | undefined {
+  const containsSecret = (value: unknown): boolean => {
+    if (typeof value === "string") return secrets.some((secret) => secret && value.includes(secret));
+    return !!value && typeof value === "object" && Object.values(value).some(containsSecret);
+  };
   const stored = { ...report };
-  if (secrets.some((secret) => secret && stored.accountLabel?.includes(secret))) delete stored.accountLabel;
-  const json = JSON.stringify(stored);
-  if (secrets.some((secret) => secret && json.includes(JSON.stringify(secret).slice(1, -1)))) return undefined;
-  return stored;
+  if (containsSecret(stored.accountLabel)) delete stored.accountLabel;
+  return containsSecret(stored) ? undefined : stored;
 }
 
-async function commit(
+async function updateEntries(
   path: string,
-  options: QueryOptions,
-  limitKey: string,
-  createdAt: number,
-  retryAt: number,
-  report?: UsageReport,
+  ttlMs: number,
+  update: (entries: Map<string, SharedEntry>) => boolean,
+  validate?: () => Promise<void>,
 ): Promise<void> {
-  const release = await acquireLock(path, Date.now() + WRITE_LOCK_TIMEOUT_MS, options.signal).catch(() => undefined);
+  const release = await acquireLock(path, Date.now() + WRITE_LOCK_TIMEOUT_MS, undefined, validate);
   if (!release) return;
   try {
-    if (options.validate) await options.validate();
-    options.signal.throwIfAborted();
-    options.checkCurrent?.();
-    const entries = readEntries(path, options.ttlMs);
-    const { key } = options;
-    if ((entries.get(key)?.createdAt ?? 0) > createdAt) return;
-    const stored = report && forStorage(report, options.secrets ?? []);
-    if (stored) entries.set(key, { createdAt, report: stored });
-    else entries.delete(key);
-    const previous = entries.get(limitKey);
-    if (!previous || previous.createdAt <= createdAt) {
-      if (retryAt) entries.set(limitKey, { createdAt, retryAt });
-      else if (report) entries.delete(limitKey);
-    }
+    const entries = readEntries(path, ttlMs);
+    if (!update(entries)) return;
     const document = { version: USAGE_CACHE_VERSION, entries: Object.fromEntries(entries) };
     try {
       writeAtomic(path, `${JSON.stringify(document)}\n`);
@@ -193,8 +207,14 @@ function writeAtomic(path: string, contents: string): void {
   }
 }
 
-async function acquireLock(path: string, deadlineAt: number, signal?: AbortSignal): Promise<(() => void) | undefined> {
+async function acquireLock(
+  path: string,
+  deadlineAt: number,
+  signal?: AbortSignal,
+  beforeAttempt?: () => Promise<void>,
+): Promise<(() => void) | undefined> {
   while (true) {
+    if (beforeAttempt) await beforeAttempt();
     if (signal?.aborted) throw abortError();
     const held = heldLocks.get(path);
     if (held) {
@@ -216,7 +236,10 @@ async function acquireLock(path: string, deadlineAt: number, signal?: AbortSigna
     }
     const remainingMs = deadlineAt - Date.now();
     await new Promise((resolve) => setTimeout(resolve, Math.min(LOCK_RETRY_MS, remainingMs)));
-    if (Date.now() >= deadlineAt) throw new Error("Timed out waiting for another Pi process to refresh usage.");
+    if (Date.now() >= deadlineAt) {
+      if (!signal) return undefined;
+      throw new Error("Timed out waiting for another Pi process to refresh usage.");
+    }
   }
 }
 
