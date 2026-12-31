@@ -392,12 +392,12 @@ test("slow publication checks do not block another account's cooldown", async ()
   }
 });
 
-test("a late success cannot revive a report after a newer 429", async () => {
+test.each([0, 20])("a late success cannot revive a report after a 429 that started %i ms later", async (gap) => {
   vi.useFakeTimers();
   const cache = await cacheProcess();
   const slow = deferred<UsageReport>();
   const old = cache.query(() => slow.promise);
-  await vi.advanceTimersByTimeAsync(20);
+  await vi.advanceTimersByTimeAsync(gap);
   await assert.rejects(
     cache.query(
       async () => {
@@ -409,6 +409,66 @@ test("a late success cannot revive a report after a newer 429", async () => {
   );
   slow.resolve(report(1));
   await old;
+  const restarted = await cacheProcess();
+  await assert.rejects(
+    restarted.query(async () => report(2)),
+    /429/,
+  );
+});
+
+test("an earlier request can extend an overlapping account cooldown", async () => {
+  vi.useFakeTimers();
+  const cache = await cacheProcess();
+  const release = deferred<void>();
+  const alias = { key: "alias", accountKey: "account" };
+  const pending = assert.rejects(
+    cache.query(async () => {
+      await release.promise;
+      throw new cache.UsageRateLimitError("long", Date.now() + 600_000);
+    }, alias),
+    /long/,
+  );
+  await vi.advanceTimersByTimeAsync(20);
+  await assert.rejects(
+    cache.query(async () => {
+      throw new cache.UsageRateLimitError("short", Date.now() + 30_000);
+    }),
+    /short/,
+  );
+  release.resolve();
+  await pending;
+  await vi.advanceTimersByTimeAsync(31_000);
+  const restarted = await cacheProcess();
+  await assert.rejects(
+    restarted.query(async () => report(1), alias),
+    /429/,
+  );
+});
+
+test.each([false, true])("a successful request cannot clear a concurrent 429 (manual: %s)", async (manual) => {
+  vi.useFakeTimers();
+  const cache = await cacheProcess();
+  const limited = async () => {
+    throw new cache.UsageRateLimitError("limited", Date.now() + 600_000);
+  };
+  if (manual) await assert.rejects(cache.query(limited), /limited/);
+  const options = manual ? { reusableSince: Date.now(), ignoreEarlierRateLimit: true } : {};
+  const release = deferred<void>();
+  const pending = assert.rejects(
+    cache.query(async () => {
+      await release.promise;
+      return limited();
+    }, options),
+    /limited/,
+  );
+  await vi.advanceTimersByTimeAsync(manual ? 0 : 20);
+  const result = deferred<UsageReport>();
+  const success = cache.query(() => result.promise, { ...options, key: "alias", accountKey: "account" });
+  await vi.advanceTimersByTimeAsync(0);
+  release.resolve();
+  await pending;
+  result.resolve(report(1));
+  await success;
   const restarted = await cacheProcess();
   await assert.rejects(
     restarted.query(async () => report(2)),

@@ -14,7 +14,7 @@ const LOCK_STALE_MS = 10_000;
 const LOCK_RETRY_MS = 100;
 const WRITE_LOCK_TIMEOUT_MS = 1_000;
 
-type SharedValue = { report: UsageReport } | { retryAt: number };
+type SharedValue = { report: UsageReport } | { retryAt: number; revision: string };
 type SharedEntry = { createdAt: number } & SharedValue;
 type SharedUsage = { report: UsageReport; createdAt: number };
 type HeldLock = { holders: number; unlock: () => void };
@@ -68,6 +68,7 @@ export async function querySharedUsage(options: QueryOptions): Promise<SharedUsa
   const { key, accountKey = key, ttlMs, signal } = options;
   const path = usageCachePath();
   const limitKey = `limit:${accountKey}`;
+  let observedLimit: string | undefined;
   const reuse = (): SharedUsage | undefined => {
     const entries = readEntries(path, ttlMs);
     const entry = entries.get(key);
@@ -80,7 +81,10 @@ export async function querySharedUsage(options: QueryOptions): Promise<SharedUsa
       return entry;
     const limit = entries.get(limitKey);
     if (!limit || !("retryAt" in limit)) return undefined;
-    if (options.ignoreEarlierRateLimit && limit.createdAt <= options.reusableSince) return undefined;
+    if (options.ignoreEarlierRateLimit && limit.createdAt <= options.reusableSince) {
+      observedLimit = limit.revision;
+      return undefined;
+    }
     const minutes = Math.max(1, Math.ceil((limit.retryAt - Date.now()) / 60_000));
     throw new UsageRateLimitError(`Rate limited (429). Next automatic try in ${minutes}m.`, limit.retryAt);
   };
@@ -99,10 +103,14 @@ export async function querySharedUsage(options: QueryOptions): Promise<SharedUsa
     const saveLimit = (failed: boolean) =>
       updateEntries(path, ttlMs, (entries) => {
         const previous = entries.get(limitKey);
-        if ((previous?.createdAt ?? 0) > createdAt || (entries.get(key)?.createdAt ?? 0) > createdAt) return false;
         const previousRetry = previous && "retryAt" in previous ? previous.retryAt : 0;
-        entries.set(limitKey, { createdAt, retryAt: Math.max(previousRetry, retryAt) });
-        if (failed) entries.delete(key);
+        observedLimit = randomUUID();
+        entries.set(limitKey, {
+          createdAt: Math.max(createdAt, previous?.createdAt ?? 0),
+          retryAt: Math.max(previousRetry, retryAt),
+          revision: observedLimit,
+        });
+        if (failed && (entries.get(key)?.createdAt ?? 0) <= createdAt) entries.delete(key);
         return true;
       });
     const publish = (report?: UsageReport) =>
@@ -112,12 +120,14 @@ export async function querySharedUsage(options: QueryOptions): Promise<SharedUsa
         (entries) => {
           signal.throwIfAborted();
           options.checkCurrent?.();
-          if ((entries.get(key)?.createdAt ?? 0) > createdAt || (entries.get(limitKey)?.createdAt ?? 0) > createdAt)
+          if ((entries.get(key)?.createdAt ?? 0) > createdAt) return false;
+          const limit = entries.get(limitKey);
+          if (limit && (!("retryAt" in limit) || limit.revision !== observedLimit || limit.createdAt > createdAt))
             return false;
           const stored = report && forStorage(report, options.secrets ?? []);
           if (stored) entries.set(key, { createdAt, report: stored });
           else entries.delete(key);
-          if (report && !retryAt) entries.delete(limitKey);
+          if (report && !retryAt && options.ignoreEarlierRateLimit && limit) entries.delete(limitKey);
           return true;
         },
         options.validate,
@@ -155,8 +165,13 @@ function readEntries(path: string, ttlMs: number): Map<string, SharedEntry> {
       continue;
     const { createdAt } = entry;
     if (key.startsWith("limit:")) {
-      if (typeof entry.retryAt === "number" && Number.isFinite(entry.retryAt) && entry.retryAt > now) {
-        entries.set(key, { createdAt, retryAt: entry.retryAt });
+      if (
+        typeof entry.retryAt === "number" &&
+        Number.isFinite(entry.retryAt) &&
+        entry.retryAt > now &&
+        typeof entry.revision === "string"
+      ) {
+        entries.set(key, { createdAt, retryAt: entry.retryAt, revision: entry.revision });
       }
     } else if (now - createdAt < ttlMs) {
       try {
