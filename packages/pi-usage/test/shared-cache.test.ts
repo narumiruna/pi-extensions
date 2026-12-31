@@ -104,13 +104,15 @@ async function piProcess({ apiKey = API_KEY, model = openRouterModel, selectDela
   const emit = async (name: string) => {
     for (const handler of mock.events.get(name) ?? []) await handler({}, context.ctx);
   };
+  const usage = () => mock.commands.get("usage")?.handler("", context.ctx);
   return {
     emit,
     titles,
+    usage,
     status: () => context.statuses.get("usage"),
     refresh: async () => {
       choices.push("Refresh current usage", "Close");
-      await mock.commands.get("usage")?.handler("", context.ctx);
+      await usage();
     },
   };
 }
@@ -234,6 +236,38 @@ test("a credential changed while waiting for another process is never sent by th
   }
 });
 
+test.each(["the fetch", "the write lock wait"])(
+  "the API rejects a stale OpenRouter report if the credential changes during %s",
+  async (phase) => {
+    const runtime = await usageApiRuntime();
+    const path = join(runtime.directory, "pi-usage.cache.json");
+    vi.useFakeTimers();
+    try {
+      const { default: lockfile } = await import("proper-lockfile");
+      const locks = vi.spyOn(lockfile, "lockSync");
+      runtime.onFetch(async () => {
+        if (phase === "the fetch") runtime.key("replacement-key");
+        else mkdirSync(`${path}.lock`);
+        return routerResponse();
+      });
+      const pending = runtime.query({ refresh: true });
+      if (phase === "the write lock wait") {
+        await vi.advanceTimersByTimeAsync(0);
+        assert.ok(locks.mock.calls.some(([file]) => file === path));
+        runtime.key("replacement-key");
+        rmSync(`${path}.lock`, { recursive: true });
+        await vi.advanceTimersByTimeAsync(500);
+      }
+      assert.deepEqual(await pending, { status: "unavailable", providerId: "openrouter", reason: "stale-context" });
+      assert.equal(runtime.fetches.length, 1);
+      if (existsSync(path)) assert.deepEqual(JSON.parse(readFileSync(path, "utf8")).entries, {});
+    } finally {
+      vi.useRealTimers();
+      await runtime.close();
+    }
+  },
+);
+
 test("a process keeps its lock until its last overlapping request finishes", async () => {
   vi.useFakeTimers();
   const first = await cacheProcess();
@@ -290,6 +324,68 @@ test("a 429 pauses only the provider account that received it", async () => {
   for (const pi of [limited, otherAccount, otherProvider]) await pi.emit("session_shutdown");
 });
 
+function retryAfterTenMinutes() {
+  return new Response("", { status: 429, headers: { "Retry-After": "600" } });
+}
+
+test("a Claude 429 still applies when the same account toggles extra usage", async () => {
+  vi.stubEnv("ANTHROPIC_CUSTOM_HEADERS", "");
+  const access = "sk-ant-oat-synthetic-current";
+  const runtime = await usageApiRuntime({
+    model: { id: "claude-sonnet-4-6", name: "Claude", provider: "anthropic", baseUrl: "https://api.anthropic.com" },
+    source: "OAuth",
+    credential: { type: "oauth", access, refresh: "synthetic-refresh", expires: Date.now() + 3_600_000 },
+  });
+  vi.useFakeTimers();
+  try {
+    runtime.key(access);
+    await runtime.settings.update({ claudePlanLimits: true, anthropicExtraUsage: false });
+    runtime.onFetch(async () => retryAfterTenMinutes());
+    assert.equal((await runtime.query({ refresh: true })).status, "unavailable");
+    assert.equal(runtime.fetches.length, 1);
+
+    await runtime.settings.update({ anthropicExtraUsage: true });
+    runtime.onFetch(async () => Response.json({ five_hour: { utilization: 15 } }));
+    await vi.advanceTimersByTimeAsync(301_000);
+    assert.equal((await runtime.query({ refresh: true })).status, "unavailable");
+    assert.equal(runtime.fetches.length, 1);
+    await vi.advanceTimersByTimeAsync(300_000);
+    assert.equal((await runtime.query({ refresh: true })).status, "ready");
+    assert.equal(runtime.fetches.length, 2);
+  } finally {
+    vi.useRealTimers();
+    await runtime.close();
+  }
+});
+
+test("a Z.AI plan 429 keeps the quota report and pauses both requests until Retry-After", async () => {
+  vi.useFakeTimers();
+  const model = { id: "glm", name: "GLM", provider: "zai", baseUrl: "https://api.z.ai/api/coding/paas/v4" };
+  const limits = [{ type: "TOKENS_LIMIT", unit: 3, percentage: 10 }];
+  const requests: string[] = [];
+  vi.stubGlobal("fetch", async (url: string) => {
+    const plan = url.endsWith("/subscription/list");
+    requests.push(plan ? "plan" : "quota");
+    return plan ? retryAfterTenMinutes() : Response.json({ data: { limits } });
+  });
+  const check = async () => {
+    const pi = await piProcess({ model });
+    await pi.emit("session_start");
+    await vi.advanceTimersByTimeAsync(0);
+    const status = pi.status();
+    await pi.emit("session_shutdown");
+    return status;
+  };
+  assert.equal(await check(), "zai 5h:90%");
+  assert.deepEqual(requests, ["quota", "plan"]);
+  await vi.advanceTimersByTimeAsync(301_000);
+  await check();
+  assert.deepEqual(requests, ["quota", "plan"]);
+  await vi.advanceTimersByTimeAsync(300_000);
+  assert.equal(await check(), "zai 5h:90%");
+  assert.deepEqual(requests, ["quota", "plan", "quota", "plan"]);
+});
+
 test("an automatic retry after a credential change respects the new account's 429", async () => {
   const deepseek = { id: "chat", name: "Chat", provider: "deepseek", baseUrl: "https://api.deepseek.com" };
   const runtime = await usageApiRuntime({ mode: "rpc", model: deepseek });
@@ -339,6 +435,38 @@ test("the API reports a stale context when the credential changes before a share
   }
 });
 
+async function adoptReportNearExpiry(selectDelayMs: number) {
+  const first = await piProcess();
+  await first.emit("session_start");
+  await vi.advanceTimersByTimeAsync(0);
+  await first.emit("session_shutdown");
+  await vi.advanceTimersByTimeAsync(TTL_MS - 1_000);
+  const second = await piProcess({ selectDelayMs });
+  await second.emit("session_start");
+  await vi.advanceTimersByTimeAsync(0);
+  assert.equal(second.status(), "openrouter $75.00 left");
+  return second;
+}
+
+test.each([
+  { when: "before", delay: 500, refresh: "at expiry", due: 1_000 },
+  { when: "after", delay: 2_000, refresh: "on close", due: 2_000 },
+])("closing /usage $when a reused report expires refreshes $refresh", async ({ delay, due }) => {
+  vi.useFakeTimers();
+  const fetch = vi.fn(async () => routerResponse());
+  vi.stubGlobal("fetch", fetch);
+  const second = await adoptReportNearExpiry(delay);
+  const menu = second.usage();
+  await vi.dynamicImportSettled();
+  await vi.advanceTimersByTimeAsync(due - 1);
+  assert.equal(second.titles.length, 1);
+  assert.equal(fetch.mock.calls.length, 1);
+  await vi.advanceTimersByTimeAsync(2);
+  await menu;
+  assert.equal(fetch.mock.calls.length, 2);
+  await second.emit("session_shutdown");
+});
+
 test("an open menu and its manual refresh outlive a reused report that is about to expire", async () => {
   vi.useFakeTimers();
   const response = deferred<Response>();
@@ -347,14 +475,7 @@ test("an open menu and its manual refresh outlive a reused report that is about 
     fetches += 1;
     return fetches === 2 ? response.promise : routerResponse();
   });
-  const first = await piProcess();
-  await first.emit("session_start");
-  await vi.advanceTimersByTimeAsync(0);
-  await first.emit("session_shutdown");
-  await vi.advanceTimersByTimeAsync(TTL_MS - 1_000);
-  const second = await piProcess({ selectDelayMs: 2_000 });
-  await second.emit("session_start");
-  await vi.advanceTimersByTimeAsync(0);
+  const second = await adoptReportNearExpiry(2_000);
   const refresh = second.refresh();
   await vi.dynamicImportSettled();
   await vi.advanceTimersByTimeAsync(5_000);
@@ -484,6 +605,40 @@ test("the cache file is private and holds no credential", async () => {
   assert.doesNotMatch(readFileSync(cachePath, "utf8"), new RegExp(API_KEY, "u"));
   if (process.platform !== "win32") assert.equal(statSync(cachePath).mode & 0o777, 0o600);
   await pi.emit("session_shutdown");
+});
+
+test("a successful OpenRouter response cannot persist the API key in its label", async () => {
+  const runtime = await usageApiRuntime();
+  try {
+    runtime.key(API_KEY);
+    runtime.onFetch(async () => Response.json({ data: { label: API_KEY, usage: 25 } }));
+    const result = await runtime.query({ refresh: true });
+    assert.equal(result.status, "ready");
+    assert.equal(result.report.metrics[0]?.value, 25);
+    const path = join(runtime.directory, "pi-usage.cache.json");
+    if (existsSync(path)) assert.ok(!readFileSync(path, "utf8").includes(API_KEY));
+  } finally {
+    await runtime.close();
+  }
+});
+
+test("a report with a credential in a nested field is not shared", async () => {
+  const cache = await cacheProcess();
+  const secret = 'synthetic-"key';
+  const sensitive = { ...report(1), notes: [`Account: ${secret}`] };
+  assert.equal((await cache.query(async () => sensitive, { secrets: [secret] })).report, sensitive);
+  const second = await cacheProcess();
+  assert.equal((await second.query(async () => report(2))).report.metrics[0]?.value, 2);
+});
+
+test("a fresh cache entry with a null bucket is ignored and fetched again", async () => {
+  vi.useFakeTimers();
+  const first = await cacheProcess();
+  await first.query(async () => report(1));
+  const document = JSON.parse(readFileSync(cachePath, "utf8"), (key, value) => (key === "buckets" ? [null] : value));
+  writeFileSync(cachePath, JSON.stringify(document));
+  const second = await cacheProcess();
+  assert.equal((await second.query(async () => report(2))).report.metrics[0]?.value, 2);
 });
 
 test.each([

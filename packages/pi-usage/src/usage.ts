@@ -7,6 +7,7 @@ import {
   type CodexResetAvailability,
   type CodexResetOption,
   type CodexResetOutcome,
+  codexAccountIdFromAccessToken,
   codexResetActionDescription,
   codexResetCount,
   consumeCodexResetCredit,
@@ -28,7 +29,7 @@ import {
 } from "./core.js";
 import { formatProviderStates, formatUsageStatuslineWithCountdown } from "./format.js";
 import { createOAuthCredentialCandidateReader } from "./oauth-credential-source.js";
-import { UnsupportedOpenAIUsageAuthError } from "./providers/openai-chatgpt.js";
+import { openAIAuthAccessToken, UnsupportedOpenAIUsageAuthError } from "./providers/openai-chatgpt.js";
 import {
   adapterForProvider,
   isStaleExtensionContextError,
@@ -39,7 +40,7 @@ import {
   UsageAliasRegistrationChangedError,
 } from "./query.js";
 import { createUsageSettingsRuntime, type UsageSettingsRuntime } from "./settings.js";
-import { discardSharedReports, querySharedUsage } from "./shared-cache.js";
+import { codexCacheGeneration, querySharedUsage, resetCodexCache } from "./shared-cache.js";
 import type {
   ClaudeUsageSelection,
   PiModel,
@@ -253,7 +254,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     }
   };
   let querySequence = 0;
-  let codexResetAt = Number.NEGATIVE_INFINITY;
+  const unsharedCodexAccounts = new Set<string>();
   let activeCurrentIdentity: { providerId: string; identity: string; queryId: number | undefined } | undefined;
   let activeContext: ExtensionContext | undefined;
   let sessionActive = false;
@@ -503,10 +504,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     identityProviderId = adapter.id,
     backgroundReusableSince?: number,
   ): Promise<QueryOutcome> => {
-    const reusableSince = Math.max(
-      backgroundReusableSince ?? (force ? Date.now() : Number.NEGATIVE_INFINITY),
-      adapter.id === "openai-codex" || adapter.id === "openai" ? codexResetAt : Number.NEGATIVE_INFINITY,
-    );
+    const reusableSince = backgroundReusableSince ?? (force ? Date.now() : Number.NEGATIVE_INFINITY);
     const expectedPolicy = usagePolicy(adapter.id);
     const expectedSessionGeneration = sessionGeneration;
     const expectedSessionId = ctx.sessionManager.getSessionId();
@@ -706,9 +704,15 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         throw abortError();
       }
     };
-    let queryFingerprint = adapter.targets
-      ? `${auth.fingerprint}:target:${expectedTargetId ?? "unresolved"}`
-      : auth.fingerprint;
+    const codexAccount =
+      adapter.id === "openai-codex"
+        ? codexAccountIdFromAccessToken(openAIAuthAccessToken(auth) ?? "")
+        : auth.openaiCompanion?.headers["ChatGPT-Account-Id"];
+    const generation = () =>
+      !codexAccount ? "" : unsharedCodexAccounts.has(codexAccount) ? undefined : codexCacheGeneration(codexAccount);
+    const resetGeneration = generation();
+    const fingerprint = resetGeneration ? `${auth.fingerprint}:reset:${resetGeneration}` : auth.fingerprint;
+    let queryFingerprint = adapter.targets ? `${fingerprint}:target:${expectedTargetId ?? "unresolved"}` : fingerprint;
     let failureKey = accountKey(identityProviderId, queryFingerprint);
     setBoundedMap(latestQueries, failureKey, queryId, MAX_ACCOUNT_STATES);
     try {
@@ -760,7 +764,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
           rememberedTargetId: expectedTargetId,
         };
       }
-      queryFingerprint = adapter.targets ? `${auth.fingerprint}:target:${target.targetId ?? "none"}` : auth.fingerprint;
+      queryFingerprint = adapter.targets ? `${fingerprint}:target:${target.targetId ?? "none"}` : fingerprint;
       failureKey = accountKey(identityProviderId, queryFingerprint);
       if (displayState === "current") {
         transitionCurrentIdentity(identityProviderId, queryFingerprint);
@@ -802,7 +806,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         };
       }
       failureBackoff.delete(failureKey);
-      const query = async () => {
+      const query = async (onRateLimit?: (retryAt: number) => void) => {
         if (apiRequest || alias) await guard();
         checkOwnership();
         const queryTimeoutMs = Math.max(
@@ -811,19 +815,43 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         );
         return queryProviderUsage(
           adapter,
-          auth,
+          { ...auth, onRateLimit },
           signal,
           queryTimeoutMs,
           requiresRequestBoundaryGuard ? guard : undefined,
           target.targetId,
         );
       };
-      const canShareReport = adapter.id !== "antigravity" && (adapter.id !== "openai" || auth.openaiCompanion);
+      const canShareReport =
+        resetGeneration !== undefined &&
+        adapter.id !== "antigravity" &&
+        (adapter.id !== "openai" || auth.openaiCompanion);
+      let validated = false;
+      const validate = async () => {
+        if (requiresRequestBoundaryGuard) await guard();
+        validated = true;
+      };
+      const checkPublication = () => {
+        checkOwnership();
+        if (generation() !== resetGeneration) {
+          if (apiRequest) throw staleUsageQuery();
+          retryableAuthChanged = true;
+          throw new Error("Codex usage was reset during the query.");
+        }
+        if (apiRequest && latestQueries.get(failureKey) !== queryId) throw staleUsageQuery();
+      };
       const { report, createdAt } = canShareReport
         ? await querySharedUsage({
             key: createHash("sha256")
               .update(JSON.stringify([adapter.id, identityProviderId, queryFingerprint, expectedPolicy?.claudeUsage]))
               .digest("hex"),
+            accountKey: createHash("sha256")
+              .update(JSON.stringify([adapter.id, auth.fingerprint]))
+              .digest("hex"),
+            providerId: adapter.id,
+            secrets: auth.secrets,
+            validate,
+            checkCurrent: checkPublication,
             ttlMs: CACHE_TTL_MS,
             reusableSince,
             ignoreEarlierRateLimit: force && !apiRequest && backgroundReusableSince === undefined,
@@ -832,12 +860,12 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
             signal,
             query,
           }).catch(async (error) => {
-            if (error instanceof UsageRateLimitError && requiresRequestBoundaryGuard) await guard();
+            if (error instanceof UsageRateLimitError && !validated) await validate();
             throw error;
           })
         : { report: await query(), createdAt: Date.now() };
-      if (requiresRequestBoundaryGuard) await guard();
-      checkOwnership();
+      if (!validated) await validate();
+      checkPublication();
       if (
         signal.aborted ||
         expectedSessionGeneration !== sessionGeneration ||
@@ -846,7 +874,6 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         throw abortError();
       const publicationIsCurrent = !requestContextChanged();
       const effectiveReport = { ...report, providerName };
-      if (apiRequest && latestQueries.get(failureKey) !== queryId) throw staleUsageQuery();
       if (publicationIsCurrent && latestQueries.get(failureKey) === queryId) {
         failureBackoff.delete(failureKey);
         cache.set(identityProviderId, queryFingerprint, effectiveReport, createdAt);
@@ -1396,12 +1423,6 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     return undefined;
   };
 
-  const publishStableCurrent = (ctx: ExtensionCommandContext, current: StableCurrent) => {
-    if (current.model)
-      publishStatus(ctx, { ...current.outcome, cacheExpiresAt: undefined }, current.model, sessionActive);
-    else safeSetStatus(ctx, undefined);
-  };
-
   const showMenu = async (ctx: ExtensionCommandContext): Promise<void> => {
     if (!ctx.hasUI) throw new Error("/usage requires TUI or RPC mode.");
     historyController?.abort();
@@ -1409,6 +1430,16 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     const menuSessionGeneration = sessionGeneration;
     let menuGeneration = -1;
     let initialLoad = true;
+    let resume: { timer: ReturnType<typeof setTimeout>; model: PiModel; expiresAt: number } | undefined;
+    const publishStableCurrent = (ctx: ExtensionCommandContext, current: StableCurrent) => {
+      resume = undefined;
+      if (!current.model) return safeSetStatus(ctx, undefined);
+      const { cacheExpiresAt } = current.outcome;
+      publishStatus(ctx, { ...current.outcome, cacheExpiresAt: undefined }, current.model, sessionActive);
+      if (statusRefreshTimer && cacheExpiresAt !== undefined && current.outcome.state.providerId !== "antigravity") {
+        resume = { timer: statusRefreshTimer, model: current.model, expiresAt: cacheExpiresAt };
+      }
+    };
     activeControllers.add(controller);
     try {
       if (isOfficialCodexModel(ctx.model)) {
@@ -2032,10 +2063,10 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
                     throw new Error("The active Codex model or account changed; the reset was not used.");
                   }
                   const outcome = await consumeCodexResetCredit(auth, option, attemptId, signal, DEFAULT_TIMEOUT_MS);
-                  codexResetAt = Date.now();
+                  const account = auth.headers["chatgpt-account-id"];
+                  if (account && !resetCodexCache(account)) unsharedCodexAccounts.add(account);
                   invalidateAdapterState("openai-codex");
                   invalidateAdapterState("openai");
-                  void discardSharedReports(["openai-codex", "openai"], CACHE_TTL_MS);
                   const model = ctx.model;
                   if (modelIdentity(model) !== expectedModel) return { outcome };
                   const refreshed = await queryCurrentState(ctx, model, true, signal);
@@ -2281,6 +2312,9 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         if (initialLoad && ctx.model?.provider === "antigravity") {
           clearStatusValue(ctx, ctx.model.provider);
         } else clearStaleAliasStatus(ctx);
+        if (sessionActive && resume && statusRefreshTimer === resume.timer) {
+          scheduleStatusRefresh(ctx, resume.model, resume.expiresAt);
+        }
       }
     }
   };

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdirSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
@@ -244,12 +245,16 @@ test("a report shared before a Codex reset is not shown after a failed refresh a
   assert.doesNotMatch(titles.join("\n"), /20% left/);
 });
 
-test("a report shared before a Codex reset is not shown while another process blocks its removal", async (t) => {
+test("a locked cache cannot restore pre-reset Codex usage in the current or a fresh extension", async (t) => {
   const originalFetch = globalThis.fetch;
-  const lockPath = join(process.env.PI_CODING_AGENT_DIR ?? "", "pi-usage.cache.json.lock");
+  const root = mkdtempSync(join(tmpdir(), "pi-codex-reset-"));
+  const lockPath = join(root, "pi-usage.cache.json.lock");
+  vi.stubEnv("PI_CODING_AGENT_DIR", root);
+  vi.useFakeTimers();
   t.onTestFinished(() => {
     globalThis.fetch = originalFetch;
-    rmSync(lockPath, { recursive: true, force: true });
+    vi.unstubAllEnvs();
+    rmSync(root, { recursive: true, force: true });
   });
   let redeemed = false;
   globalThis.fetch = async (input) => {
@@ -266,7 +271,7 @@ test("a report shared before a Codex reset is not shown while another process bl
   const titles: string[] = [];
   const mock = createMockPi();
   usageExtension(mock.pi, { credentialReader: () => credential() });
-  const { ctx } = createMockContext({
+  const options = {
     hasUI: true,
     mode: "rpc",
     model: codexModel,
@@ -275,11 +280,22 @@ test("a report shared before a Codex reset is not shown while another process bl
       return choices.shift() ?? "Close";
     },
     modelRegistry: codexRegistry(() => "codex-token"),
-  });
+  };
+  const { ctx, statuses } = createMockContext(options);
   await mock.commands.get("usage")?.handler("", ctx);
   assert.equal(redeemed, true);
+  assert.match(titles[0] ?? "", /20% left/);
+  assert.match(statuses.get("usage") ?? "", /503/);
+
   titles.length = 0;
-  vi.spyOn(Date, "now").mockReturnValue(Date.now() + 31_000);
+  const restarted = createMockPi();
+  usageExtension(restarted.pi, { credentialReader: () => credential() });
+  await restarted.commands.get("usage")?.handler("", createMockContext(options).ctx);
+  assert.match(titles.join("\n"), /503/);
+  assert.doesNotMatch(titles.join("\n"), /20% left/);
+
+  titles.length = 0;
+  await vi.advanceTimersByTimeAsync(31_000);
   await mock.commands.get("usage")?.handler("", ctx);
   assert.match(titles.join("\n"), /503/);
   assert.doesNotMatch(titles.join("\n"), /20% left/);

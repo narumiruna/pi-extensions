@@ -186,7 +186,7 @@ An API refresh waits for already-running status and menu queries for the same pr
 
 Refresh respects provider support, explicit opt-ins, request limits, and failure backoff. It cannot enable an experimental source or bypass authentication and origin checks. If a target needs user selection, it returns `selection-required`; it must not open UI, persist a choice, or query every visible target. A failed refresh returns `query-failed`, not an older ready report.
 
-The API must not change the statusline, open menus, send notifications, append session messages, or activate tools. A successful refresh may update the shared in-memory cache and emit `usage:changed:v1`.
+The API must not change the statusline, open menus, send notifications, append session messages, or activate tools. A successful refresh may update the in-memory cache and the shared disk cache and emit `usage:changed:v1`. Before a disk write, the service must revalidate the request after waiting for the write lock. A rejected refresh must not replace the previous report.
 
 ### Unavailable reasons
 

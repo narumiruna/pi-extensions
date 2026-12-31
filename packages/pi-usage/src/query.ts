@@ -835,9 +835,12 @@ export async function resolveUsageAuth(
   const authorization = authorizationFrom(auth);
   if (!authorization) return undefined;
   const headers = { Authorization: authorization };
-  const secrets = [auth.apiKey, headerValue(auth.headers, "Authorization"), authorization].filter(
-    (value): value is string => Boolean(value),
-  );
+  const secrets = [
+    auth.apiKey,
+    headerValue(auth.headers, "Authorization"),
+    authorization,
+    bearerToken(authorization),
+  ].filter((value): value is string => Boolean(value));
   return finalize({
     apiKey: auth.apiKey,
     headers,
@@ -1030,7 +1033,9 @@ export async function fetchProviderJson(
         responseError ||
         `${description} returned ${response.status} ${response.statusText}: ${redactUsageError(text, auth.secrets)}`;
       if (response.status === 429) {
-        throw new UsageRateLimitError(message, rateLimitRetryAt(response.headers.get("retry-after")));
+        const retryAt = rateLimitRetryAt(response.headers.get("retry-after"));
+        auth.onRateLimit?.(retryAt);
+        throw new UsageRateLimitError(message, retryAt);
       }
       throw new Error(message);
     }

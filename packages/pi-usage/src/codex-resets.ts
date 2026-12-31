@@ -261,7 +261,7 @@ export function matchCodexCredential(
   );
 }
 
-function codexAccountIdFromAccessToken(access: string): string | undefined {
+export function codexAccountIdFromAccessToken(access: string): string | undefined {
   try {
     const parts = access.split(".");
     if (parts.length !== 3 || !parts[1]) return undefined;

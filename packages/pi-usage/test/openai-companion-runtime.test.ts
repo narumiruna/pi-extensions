@@ -60,8 +60,6 @@ async function setup(mode: "tui" | "rpc" = "rpc", selected = nativeModel, obsole
   const root = await mkdtemp(join(tmpdir(), "pi-openai-companion-"));
   roots.push(root);
   vi.stubEnv("PI_CODING_AGENT_DIR", root);
-  const { default: extension } = await import("../src/usage.js");
-  const runtime = createUsageSettingsRuntime(join(root, "pi-usage.json"));
   await writeFile(
     join(root, "pi-usage.json"),
     JSON.stringify({
@@ -69,6 +67,12 @@ async function setup(mode: "tui" | "rpc" = "rpc", selected = nativeModel, obsole
       ...(obsolete === undefined ? {} : { openaiCompanionUsage: obsolete }),
     }),
   );
+  return createInstance(root, selected, mode);
+}
+
+async function createInstance(root: string, selected = nativeModel, mode: "tui" | "rpc" = "rpc") {
+  const { default: extension } = await import("../src/usage.js");
+  const runtime = createUsageSettingsRuntime(join(root, "pi-usage.json"));
   await runtime.reload();
   const mock = createMockPi();
   let companion: typeof codex | undefined = codex;
@@ -132,6 +136,7 @@ async function setup(mode: "tui" | "rpc" = "rpc", selected = nativeModel, obsole
   assert.ok(command);
   const run = () => command.handler("", context.ctx);
   return {
+    root,
     mock,
     context,
     runtime,
@@ -308,6 +313,91 @@ test("a Codex reset also discards earlier companion reports", async () => {
     assert.equal(appRequests, 2);
   } finally {
     await state.emit("session_shutdown");
+  }
+});
+
+test("a Codex reset leaves another account's shared companion report intact", async () => {
+  const reset = await setup("rpc", codexModel);
+  const other = { ...codex, access: access("other-account"), accountId: "other-account" };
+  let appRequests = 0;
+  vi.stubGlobal("fetch", async (url: string) => {
+    if (url.endsWith("/consume")) return Response.json({ code: "reset", windows_reset: 1 });
+    if (url.endsWith("/rate-limit-reset-credits")) return Response.json({ available_count: 1 });
+    if (url.endsWith("/chatpass/apps")) {
+      appRequests += 1;
+      return Response.json(apps);
+    }
+    return Response.json({ ...plan, rate_limit_reset_credits: { available_count: 1 } });
+  });
+  const readOther = async () => {
+    const state = await createInstance(reset.root);
+    state.companion(other);
+    try {
+      await state.run();
+      assert.match(state.titles.join("\n"), /80% left/);
+    } finally {
+      await state.emit("session_shutdown");
+    }
+  };
+  try {
+    await readOther();
+    reset.queue(["Redeem usage limit reset…", "Full reset", "Yes, use reset", "Close"]);
+    await reset.run();
+    assert.match(reset.titles.join("\n"), /Usage reset\./);
+    await readOther();
+    assert.equal(appRequests, 1);
+  } finally {
+    await reset.emit("session_shutdown");
+  }
+});
+
+test("a late companion response cannot restore the pre-reset plan for a new instance", async () => {
+  const companion = await setup();
+  const reset = await createInstance(companion.root, codexModel);
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  let redeemed = false;
+  let firstPlan = true;
+  vi.stubGlobal("fetch", async (url: string) => {
+    if (url.endsWith("/chatpass/apps")) return Response.json(apps);
+    if (url.endsWith("/rate-limit-reset-credits")) return Response.json({ available_count: 1 });
+    if (url.endsWith("/consume")) {
+      redeemed = true;
+      return Response.json({ code: "reset", windows_reset: 1 });
+    }
+    const snapshot = redeemed
+      ? { rate_limit: { primary_window: { ...plan.rate_limit.primary_window, used_percent: 0 } } }
+      : { ...plan, rate_limit_reset_credits: { available_count: 1 } };
+    if (firstPlan) {
+      firstPlan = false;
+      started.resolve();
+      await release.promise;
+    }
+    return Response.json(snapshot);
+  });
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const pending = companion.run();
+  let restarted: typeof companion | undefined;
+  try {
+    await started.promise;
+    vi.setSystemTime(Date.now() + 1_000);
+    reset.queue(["Redeem usage limit reset…", "Full reset", "Yes, use reset", "Close"]);
+    await reset.run();
+    assert.match(reset.context.statuses.get("usage") ?? "", /100%/);
+
+    vi.setSystemTime(Date.now() + 1_000);
+    release.resolve();
+    await pending;
+    restarted = await createInstance(companion.root);
+    await restarted.run();
+    assert.match(restarted.titles.join("\n"), /Plan limits:[\s\S]*100% left/);
+    assert.doesNotMatch(restarted.titles.join("\n"), /80% left/);
+  } finally {
+    release.resolve();
+    await pending;
+    await companion.emit("session_shutdown");
+    await reset.emit("session_shutdown");
+    await restarted?.emit("session_shutdown");
   }
 });
 

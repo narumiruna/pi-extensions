@@ -92,11 +92,14 @@ A successful status check restores the five-minute schedule.
 Pi processes share recent usage reports in `pi-usage.cache.json`, next to `pi-usage.json`, so opening more sessions does not send more requests:
 
 - A report is reused for five minutes, also after Pi restarts or you switch back to an account. When several processes need the same report, one sends the request and the others wait for it.
+- Closing `/usage` keeps the original refresh deadline. If the report expired while the menu was open, the status refreshes on close.
 - **Refresh current usage** never shows a report requested before you chose it.
-- After a 429 response, automatic checks for that account stop in every process until the provider's `Retry-After` time, or for five minutes if there is none or it is `0`. The wait is at least 30 seconds.
+- After a 429 response, automatic checks for that account stop in every process until the provider's `Retry-After` time, or for five minutes if there is none or it is `0`. The wait is at least 30 seconds. Changing Claude usage settings does not end the wait. If an optional endpoint returns 429, Pi can still show the available data until the report expires.
 
 Antigravity reports and native OpenAI status without a companion login are not shared. Billing target lists, Codex usage history, reset details, and Fast mode capabilities are still requested by each process.
-If the file cannot be read or written, each process sends its own requests. You can delete the file at any time.
+After a Codex reset, Pi writes a small `pi-usage.cache.json.<account-hash>.reset` file next to the cache. This file identifies the current set of reports for that account. Codex and OpenAI companion queries that started before the reset cannot restore older reports, even if another process holds the cache lock.
+
+Pi ignores invalid cache entries. If the cache cannot be read or written, each process sends its own requests. You can delete `pi-usage.cache.json` at any time. To remove reset files, delete the cache first while Pi is stopped.
 
 For statusline examples and availability, see the [provider guides](./docs/providers/README.md).
 
@@ -108,7 +111,7 @@ See the [same-origin alias requirements](./docs/providers/README.md#same-origin-
 Native OpenAI tokens are never forwarded to ChatGPT backend endpoints; optional companion requests use only the independently validated Codex login.
 See the [provider guides](./docs/providers/README.md) for provider-specific credential and destination boundaries.
 
-The [shared usage cache](#shared-usage-cache) stores usage reports, which can include account names, and hashed account identifiers. It never stores credentials or provider error text. Except on Windows, the file is created readable only by your user account. Expired reports are removed the next time the file is written.
+The [shared usage cache](#shared-usage-cache) stores usage reports, which can include account names, and hashed account identifiers. Pi removes account labels that contain a known credential and skips reports with a credential in another field. It does not cache provider error text. Except on Windows, the file is created readable only by your user account. Expired reports are removed the next time the file is written.
 
 Pi extensions run with the user's process privileges, so the shared event bus is not a security boundary between installed extensions.
 Install only trusted extensions because they can read user files and process memory.
