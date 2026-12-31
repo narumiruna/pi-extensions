@@ -35,24 +35,28 @@ test("reconciliation leaves an effective retained contract byte-for-byte unchang
   assert.deepEqual(latestModeContract(messages), { index: 1, mode: "plan" });
 });
 
-test.each([
-  "./fixtures/legacy-plan-contract.txt",
-  "./fixtures/pre-template-plan-contract.txt",
-  "../templates/pre-tool-question-plan-contract.txt",
-])("the exact historical contract %s preserves the retained request prefix", (fixture) => {
-  const legacy = {
-    ...createModeContractMessage("plan", 10),
-    content: readFileSync(new URL(fixture, import.meta.url), "utf8").replace(/\r\n/g, "\n"),
-  };
-  const messages = [createModeContractMessage("normal", 1), user("Earlier context"), legacy, user("Continue planning")];
-  assert.deepEqual(latestModeContract(messages), { index: 2, mode: "plan" });
-  assert.equal(reconcileModeContract(messages, "plan"), messages);
-  const next = [...messages, user("Another turn")];
-  assert.equal(reconcileModeContract(next, "plan"), next);
-  assert.deepEqual(next.slice(0, messages.length), messages);
-  assert.notEqual(legacy.content, modeContractContent("plan"));
-  assert.equal(modeContractFromMessage({ ...legacy, content: `${legacy.content}\nChanged instructions` }), undefined);
-});
+test.each(["legacy-plan-contract.txt", "pre-template-plan-contract.txt", "pre-tool-question-plan-contract.txt"])(
+  "the exact historical contract %s preserves the retained request prefix",
+  (fixture) => {
+    const legacy = {
+      ...createModeContractMessage("plan", 10),
+      content: readFileSync(new URL(`./fixtures/${fixture}`, import.meta.url), "utf8").replace(/\r\n/g, "\n"),
+    };
+    const messages = [
+      createModeContractMessage("normal", 1),
+      user("Earlier context"),
+      legacy,
+      user("Continue planning"),
+    ];
+    assert.deepEqual(latestModeContract(messages), { index: 2, mode: "plan" });
+    assert.equal(reconcileModeContract(messages, "plan"), messages);
+    const next = [...messages, user("Another turn")];
+    assert.equal(reconcileModeContract(next, "plan"), next);
+    assert.deepEqual(next.slice(0, messages.length), messages);
+    assert.notEqual(legacy.content, modeContractContent("plan"));
+    assert.equal(modeContractFromMessage({ ...legacy, content: `${legacy.content}\nChanged instructions` }), undefined);
+  },
+);
 
 test("reconciliation appends one deterministic fallback after all retained messages", () => {
   const messages = [

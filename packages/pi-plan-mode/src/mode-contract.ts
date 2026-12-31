@@ -1,6 +1,4 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import { buildPlanModePrompt } from "./prompt.js";
 
 export const MODE_CONTRACT_MESSAGE_TYPE = "plan-mode-transition";
@@ -27,25 +25,20 @@ interface ContractMessage {
   details?: unknown;
 }
 
-let historicalPlan: string | undefined;
-
-export function previousPlanContract() {
-  if (historicalPlan === undefined) {
-    const path = createRequire(import.meta.url).resolve("#pre-tool-question-plan-contract");
-    historicalPlan = readFileSync(path, "utf8").replace(/\r\n/g, "\n");
-  }
-  return historicalPlan;
+export function modeContractContent(mode: PlanModeContract, promptVersion?: 1 | 2) {
+  return mode === "plan" ? `${PLAN_CONTRACT_MARKER}\n${buildPlanModePrompt(promptVersion)}` : NORMAL_CONTRACT;
 }
 
-export function modeContractContent(mode: PlanModeContract) {
-  return mode === "plan" ? `${PLAN_CONTRACT_MARKER}\n${buildPlanModePrompt()}` : NORMAL_CONTRACT;
-}
-
-export function createModeContractMessage(mode: PlanModeContract, timestamp = Date.now(), publicationId?: string) {
+export function createModeContractMessage(
+  mode: PlanModeContract,
+  timestamp = Date.now(),
+  publicationId?: string,
+  promptVersion?: 1 | 2,
+) {
   return {
     role: "custom" as const,
     customType: MODE_CONTRACT_MESSAGE_TYPE,
-    content: modeContractContent(mode),
+    content: modeContractContent(mode, promptVersion),
     display: false,
     details: { version: MODE_CONTRACT_VERSION, mode, ...(publicationId ? { publicationId } : {}) },
     timestamp,

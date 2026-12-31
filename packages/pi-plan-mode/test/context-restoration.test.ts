@@ -69,7 +69,7 @@ test("resume preserves the v1 Plan and questionnaire prefix at a saved compactio
   assert.ok(record?.kind === "mode" && record.version === 2);
   const planMessage = {
     ...createModeContractMessage("plan", 0, "first-mode"),
-    content: readFileSync(new URL("../templates/pre-tool-question-plan-contract.txt", import.meta.url), "utf8").replace(
+    content: readFileSync(new URL("./fixtures/pre-tool-question-plan-contract.txt", import.meta.url), "utf8").replace(
       /\r\n/g,
       "\n",
     ),

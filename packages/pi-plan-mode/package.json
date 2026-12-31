@@ -22,8 +22,7 @@
     "LICENSE"
   ],
   "imports": {
-    "#plan-template": "./templates/plan.md",
-    "#pre-tool-question-plan-contract": "./templates/pre-tool-question-plan-contract.txt"
+    "#plan-template": "./templates/plan.md"
   },
   "pi": {
     "extensions": [

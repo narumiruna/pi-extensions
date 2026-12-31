@@ -1,15 +1,12 @@
 import { modeContractFromMessage } from "./mode-contract.js";
-import { QUESTION_FALLBACK } from "./prompt.js";
+import { QUESTION_GUIDANCE } from "./prompt.js";
 
 export type PlanInteractionMode = "questions" | "discussion";
 
 export const INTERACTION_CONTRACT_MESSAGE_TYPE = "plan-mode-interaction";
 
 function questionsContract(version: 1 | 2) {
-  const fallback =
-    version === 1
-      ? "If interactive UI is unavailable, ask one concise plain-text question instead."
-      : QUESTION_FALLBACK;
+  const { fallback } = QUESTION_GUIDANCE[version];
   return `[PI PLAN MODE INTERACTION CONTRACT v${version}: QUESTIONS]
 Plan Mode remains active with all read-only restrictions unchanged. Do not edit files, perform mutating actions, or implement the plan.
 The user has enabled questionnaires. Restore the original Plan-mode rule: every turn that advances or finalizes the plan must end with plan_mode_question when a material decision remains, or plan_mode_complete alone as the final action when the plan is decision-complete. ${fallback}

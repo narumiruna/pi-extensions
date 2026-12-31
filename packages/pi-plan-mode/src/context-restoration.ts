@@ -12,7 +12,6 @@ import {
   modeContractPublicationId,
   modeContractRestorationHash,
   type PlanModeContract,
-  previousPlanContract,
 } from "./mode-contract.js";
 import type { ActiveImplementationPlan } from "./state.js";
 
@@ -95,8 +94,7 @@ function replayAtBoundary(
 }
 
 function restoredModeMessage(record: Extract<Restoration, { kind: "mode" }>) {
-  const canonical = createModeContractMessage(record.mode, 0, record.publicationId);
-  if (record.mode === "plan" && record.version === 1) canonical.content = previousPlanContract();
+  const canonical = createModeContractMessage(record.mode, 0, record.publicationId, record.version);
   return { ...canonical, details: { ...canonical.details, restorationHash: record.boundary.hash } };
 }
 
