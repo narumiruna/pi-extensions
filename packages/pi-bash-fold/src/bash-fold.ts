@@ -4,6 +4,8 @@ import {
   type ExtensionAPI,
   keyText,
   type Theme,
+  truncateTail,
+  truncateToVisualLines,
 } from "@earendil-works/pi-coding-agent";
 import {
   type Component,
@@ -16,6 +18,8 @@ import {
   wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
 
+const PREVIEW_LINES = 5;
+
 interface BashDisplay {
   expanded: boolean;
   colorKey: "bashMode" | "dim";
@@ -26,7 +30,13 @@ interface BashDisplay {
 }
 
 class BashRow implements Component {
-  private cached?: { width: number; status: string; native?: readonly string[]; lines: readonly string[] };
+  private cached?: {
+    width: number;
+    status: string;
+    native?: readonly string[];
+    liveOutput?: string;
+    lines: readonly string[];
+  };
 
   constructor(
     readonly bash: BashExecutionComponent,
@@ -63,10 +73,18 @@ class BashRow implements Component {
     const state = this.bash as unknown as BashDisplay;
     if (typeof state.expanded !== "boolean" || !state.status || !state.colorKey) return this.bash.render(width);
     const native = state.expanded ? this.bash.render(width) : undefined;
+    const liveOutput = !state.expanded && state.status === "running" ? this.bash.getOutput() : undefined;
     const cached = this.cached;
-    if (cached?.width === width && cached.status === state.status && cached.native === native) return cached.lines;
-    const lines = native ? this.renderExpanded(native, width, state) : this.renderCollapsed(width, state);
-    this.cached = { width, status: state.status, native, lines };
+    if (
+      cached?.width === width &&
+      cached.status === state.status &&
+      cached.native === native &&
+      cached.liveOutput === liveOutput
+    ) {
+      return cached.lines;
+    }
+    const lines = native ? this.renderExpanded(native, width, state) : this.renderCollapsed(width, state, liveOutput);
+    this.cached = { width, status: state.status, native, liveOutput, lines };
     return lines;
   }
 
@@ -93,7 +111,7 @@ class BashRow implements Component {
     return lines;
   }
 
-  private renderCollapsed(width: number, state: BashDisplay) {
+  private renderCollapsed(width: number, state: BashDisplay, output = this.bash.getOutput()) {
     const { theme } = this;
     let status = "";
     if (state.status === "running") status = theme.fg("muted", " (running)");
@@ -110,7 +128,10 @@ class BashRow implements Component {
     const label = truncateToWidth(title, room, "…") + status;
     const summary = visibleWidth(title + hint) <= room ? label + hint : truncateToWidth(label, width, "…");
     const border = theme.fg(state.colorKey, "─".repeat(width));
-    return [border, summary, border];
+    const { content } = truncateTail(output.trimEnd(), { maxLines: PREVIEW_LINES });
+    const { visualLines } = truncateToVisualLines(content, PREVIEW_LINES, width, state.outputPad);
+    const preview = visualLines.map((line) => theme.fg("muted", truncateToWidth(line, width, "")));
+    return [border, summary, ...preview, border];
   }
 }
 

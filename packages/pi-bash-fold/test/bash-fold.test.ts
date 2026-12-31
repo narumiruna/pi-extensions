@@ -62,7 +62,7 @@ async function createApp(tuiMode: (typeof modes)[number]) {
   history.appendMessage({
     role: "bashExecution",
     command: "old command",
-    output: "earlier output\n".repeat(25),
+    output: `${"earlier output\n".repeat(20)}21\n22\n23\n24\n25\n`,
     exitCode: 0,
     cancelled: false,
     truncated: false,
@@ -127,13 +127,15 @@ test.each(modes)("folds native Bash rows in the %s transcript", async (tuiMode) 
   try {
     await app.init();
     const border = "─".repeat(80);
-    expect(transcript()).toContain(`${border}\n ▸ $ old command  (ctrl+o to expand)\n${border}`);
+    expect(transcript().replace(/ +$/gm, "")).toContain(
+      `${border}\n ▸ $ old command  (ctrl+o to expand)\n 21\n 22\n 23\n 24\n 25\n${border}`,
+    );
     expect(transcript()).not.toContain("earlier output");
 
     terminal.input("!wt switch");
     terminal.input("\r");
     await vi.waitFor(() => expect(transcript()).toContain("$ wt switch (exit 1)"));
-    expect(transcript()).not.toContain("short result");
+    expect(transcript()).toContain("short result");
     expect(transcript()).toContain("ctrl+o to expand");
     const row = chat.children.at(-1);
     if (tuiMode === "fullscreen") {
@@ -148,23 +150,27 @@ test.each(modes)("folds native Bash rows in the %s transcript", async (tuiMode) 
         terminal.input(`\x1b[<0;${x + 1};${y + 1}m`);
       };
       click("$ wt switch");
-      expect(transcript()).not.toContain("short result");
+      expect(transcript()).toContain("▸ $ wt switch");
       click("▸ $ wt switch");
       expect(transcript()).toContain("short result");
       expect(transcript()).toContain("▾ $ wt switch  (ctrl+o to collapse)");
       expect(transcript()).not.toContain("earlier output");
       click("short result");
       click("▾ $ wt switch");
-      expect(transcript()).not.toContain("short result");
+      expect(transcript()).toContain("short result");
       expect(transcript()).toContain("▸ $ wt switch");
     }
     expect(row?.render(0)).toEqual([]);
-    for (const width of [1, 12, 80]) {
+    for (const [width, previewLines] of [
+      [1, 5],
+      [12, 2],
+      [80, 1],
+    ]) {
       const lines = row?.render(width) ?? [];
-      expect(lines).toHaveLength(3);
+      expect(lines).toHaveLength(3 + previewLines);
       expect(stripTerminalSequences(lines[0])).toBe("─".repeat(width));
-      expect(visibleWidth(lines[1])).toBeLessThanOrEqual(width);
-      expect(lines[2]).toBe(lines[0]);
+      for (const line of lines) expect(visibleWidth(line)).toBeLessThanOrEqual(width);
+      expect(lines.at(-1)).toBe(lines[0]);
     }
     terminal.input("\x0f");
     expect(transcript()).toContain("earlier output");
@@ -173,7 +179,8 @@ test.each(modes)("folds native Bash rows in the %s transcript", async (tuiMode) 
     expect(transcript().match(/ctrl\+o to collapse/g)).toHaveLength(2);
     expect(stripTerminalSequences(row?.render(14).join("\n") ?? "")).toContain("ctrl+o");
     terminal.input("\x0f");
-    expect(transcript()).not.toContain("short result");
+    expect(transcript()).not.toContain("earlier output");
+    expect(transcript()).toContain("short result");
     expect(transcript()).not.toContain("to collapse");
 
     prompt = runtime.session.prompt("start");
@@ -181,6 +188,7 @@ test.each(modes)("folds native Bash rows in the %s transcript", async (tuiMode) 
     terminal.input("!!pwd");
     terminal.input("\r");
     await vi.waitFor(() => expect(transcript()).toContain("$ pwd (running)"));
+    expect(transcript().match(/short result/g)).toHaveLength(2);
     expect(pending.render(80)).toEqual([]);
     terminal.input("\x0f");
     expect(transcript().match(/short result/g)).toHaveLength(2);
@@ -190,7 +198,7 @@ test.each(modes)("folds native Bash rows in the %s transcript", async (tuiMode) 
     commandGate.resolve();
     await vi.waitFor(() => expect(runtime.session.hasPendingBashMessages).toBe(true));
     expect(transcript()).not.toContain("(running)");
-    expect(transcript()).not.toContain("short result");
+    expect(transcript().match(/short result/g)).toHaveLength(2);
     messageGate.resolve();
     await prompt;
     expect(transcript().match(/\$ pwd/g)).toHaveLength(1);
@@ -211,13 +219,48 @@ test.each(modes)("folds native Bash rows in the %s transcript", async (tuiMode) 
     terminal.input("\r");
     await vi.waitFor(() => expect(transcript()).toContain("Reloaded keybindings"));
     expect(transcript().match(/\$ pwd/g)).toHaveLength(1);
-    expect(transcript()).not.toContain("short result");
+    expect(transcript().match(/short result/g)).toHaveLength(2);
+    expect(transcript()).not.toContain("earlier output");
     terminal.input("\x0f");
+    expect(transcript()).toContain("earlier output");
     expect(transcript().match(/short result/g)).toHaveLength(2);
   } finally {
     commandGate.resolve();
     messageGate.resolve();
     await prompt;
+    app.stop("resume-hint");
+    await runtime.dispose();
+    vi.unstubAllEnvs();
+  }
+});
+
+test.each(modes)("updates the last five visible lines as %s output streams and wraps", async (tuiMode) => {
+  const { app, runtime, chat } = await createApp(tuiMode);
+  try {
+    await app.init();
+    const running = new pi.BashExecutionComponent("preview", Reflect.get(app, "ui"), true);
+    try {
+      chat.addChild(running);
+      const row = chat.children.at(-1);
+      if (!row) throw new Error("Missing Bash row");
+      const preview = (width: number) =>
+        row
+          .render(width)
+          .slice(2, -1)
+          .map((line) => stripTerminalSequences(line).trim());
+      expect(preview(80)).toEqual([]);
+      running.appendOutput("one\ntwo\nthree\nfour\nfive\n");
+      expect(preview(80)).toEqual(["one", "two", "three", "four", "five"]);
+      running.appendOutput("abcdef");
+      expect(preview(80)).toEqual(["two", "three", "four", "five", "abcdef"]);
+      running.appendOutput("ghijkl\n");
+      expect(preview(80)).toEqual(["two", "three", "four", "five", "abcdefghijkl"]);
+      expect(preview(8)).toEqual(["three", "four", "five", "abcdef", "ghijkl"]);
+      expect(preview(80)).toEqual(["two", "three", "four", "five", "abcdefghijkl"]);
+    } finally {
+      running.setComplete(0, false);
+    }
+  } finally {
     app.stop("resume-hint");
     await runtime.dispose();
     vi.unstubAllEnvs();
@@ -238,13 +281,14 @@ test.each(modes)("keeps pending Bash rows through both %s compaction rebuilds", 
 
     const running = new pi.BashExecutionComponent("live", ui);
     try {
-      running.appendOutput("live output");
+      running.appendOutput("live output\n1\n2\n3\n4\n5\n");
       pending.addChild(running);
       const id = history.appendCompaction("summary", null, 100);
       const entry = history.getEntry(id);
       const handleEvent = Reflect.get(app, "handleEvent").bind(app);
       await handleEvent({ type: "entry_appended", entry });
       expect(transcript()).toMatch(/\[compaction\].*\$ earlier \(exit 1\).*\$ live \(running\)/s);
+      expect(transcript()).not.toContain("live output");
       terminal.input("\x0f");
       expect(transcript()).toContain("live output");
       await handleEvent({
@@ -258,6 +302,7 @@ test.each(modes)("keeps pending Bash rows through both %s compaction rebuilds", 
       expect(pending.render(80)).toEqual([]);
       terminal.input("\x0f");
       expect(transcript()).toContain("$ live (running)");
+      expect(transcript()).not.toContain("live output");
     } finally {
       running.setComplete(0, false);
     }
