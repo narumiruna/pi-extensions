@@ -890,6 +890,44 @@ test("viewing another provider publishes the revalidated Google status", async (
   }
 });
 
+for (const change of ["active grant", "runtime selection", "other grant expiry"] as const) {
+  test(`Google AI Ultra API checks the selected account after cache notification: ${change}`, async () => {
+    const runtime = await usageApiRuntime({ model: GOOGLE_MODEL, source: "OAuth" });
+    const active = googleGrant("ya29.api-active");
+    const other = googleGrant("ya29.api-other");
+    try {
+      runtime.key(active.access);
+      runtime.readCredential.mockReturnValue(other);
+      runtime.pi.events.on("oauth:credential-source:v1", (value) => {
+        const request = value as { provider: string; offer: (credential: unknown) => void };
+        if (request.provider === GOOGLE_MODEL.provider) request.offer(active);
+      });
+      runtime.onFetch(async () => Response.json({ remainingPercentage: 98 }));
+      runtime.pi.events.on("usage:changed:v1", (value) => {
+        if ((value as { reason: string }).reason !== "updated") return;
+        if (change === "other grant expiry") other.expires = Date.now() - 1;
+        else {
+          runtime.key(other.access);
+          if (change === "active grant") active.access = other.access;
+        }
+      });
+
+      const result = await runtime.query({ refresh: true });
+      assert.equal(runtime.fetches.length, 1);
+      assert.equal(runtime.changes[0]?.reason, "updated");
+      if (change === "other grant expiry") {
+        assert.equal(result.status, "ready");
+        assert.equal(runtime.changes.length, 1);
+      } else {
+        assert.deepEqual(result, { status: "unavailable", providerId: GOOGLE_MODEL.provider, reason: "stale-context" });
+        assert.equal(runtime.changes.at(-1)?.reason, "invalidated");
+      }
+    } finally {
+      await runtime.close();
+    }
+  });
+}
+
 test("Google AI Ultra retries a changed account once and preserves unchanged failures", async () => {
   for (const scenario of ["rotated", "unchanged", "rotated-twice", "rotated-twice-503"] as const) {
     let googleToken = `ya29.${scenario}-account-a`;

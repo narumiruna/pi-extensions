@@ -16,6 +16,7 @@ Equivalent duplicate grants are accepted. Missing or conflicting grants, API key
 Requests go only to `https://generativelanguage.googleapis.com` without following redirects, and custom or proxy base URLs fail closed.
 
 If the account changes during a status request, `pi-usage` retries at most once.
+An API refresh checks the active account after cache notifications and returns `stale-context` instead of the previous account’s quota if it changed.
 “View all” confirms Google after other subscription checks. Before displaying a report, `pi-usage` checks the available grants and any account selection events.
 Pi does not expose a revision for runtime header overrides. A silent change to an override after the last runtime check is detected on the next refresh.
 

@@ -29,7 +29,7 @@ import {
 } from "./core.js";
 import { formatProviderStates, formatUsageStatuslineWithCountdown } from "./format.js";
 import { collectOAuthCredentialCandidates, createOAuthCredentialCandidateReader } from "./oauth-credential-source.js";
-import { googleGrantRevision } from "./providers/google-ai-ultra.js";
+import { googleGrantIsCurrent } from "./providers/google-ai-ultra.js";
 import { openAIAuthAccessToken, UnsupportedOpenAIUsageAuthError } from "./providers/openai-chatgpt.js";
 import {
   adapterForProvider,
@@ -665,11 +665,10 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       }),
     );
     if (adapter.id === "openai" && !auth.openaiCompanion) invalidateProviderState(identityProviderId);
-    const revision = auth.googleGrantRevision;
-    const isCurrent = revision
+    const grant = auth.googleGrant;
+    const isCurrent = grant
       ? () =>
-          googleGrantRevision(collectOAuthCredentialCandidates(pi, ctx, identityProviderId, credentialReader)) ===
-          revision
+          googleGrantIsCurrent(grant, collectOAuthCredentialCandidates(pi, ctx, identityProviderId, credentialReader))
       : (auth.sameOriginAlias?.registrationIsCurrent ?? aliasRegistration?.isCurrent);
     const accountObservation = isCurrent && {
       isCurrent,
@@ -1077,6 +1076,9 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       if (state.status !== "ready") {
         return { status: "unavailable", providerId, reason: state.status };
       }
+      const google = adapter.id === "google-ai-ultra";
+      const authCurrent = !google || (await outcomeStillCurrent(ctx, ctx.model, undefined, outcome, signal));
+      if (google) checkCurrent();
       const entry = outcome.cacheFingerprint ? cache.getEntry(providerId, outcome.cacheFingerprint) : undefined;
       if (
         !entry ||
@@ -1086,6 +1088,10 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         throw staleUsageQuery();
       }
       checkCurrent();
+      if (google && (!authCurrent || !reportStillCurrent(outcome))) {
+        if (outcome.cacheFingerprint) cache.delete(providerId, outcome.cacheFingerprint);
+        throw staleUsageQuery();
+      }
       return {
         status: "ready",
         providerId,
@@ -1351,7 +1357,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
   const outcomeStillCurrent = async (
     ctx: ExtensionContext,
     model: PiModel | undefined,
-    generation: number,
+    generation: number | undefined,
     outcome: QueryOutcome,
     signal: AbortSignal,
   ): Promise<boolean> => {
@@ -1360,7 +1366,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     const stillCurrent = () =>
       !signal.aborted &&
       usagePolicyIsCurrent(outcome.usagePolicy) &&
-      generation === statusGeneration &&
+      (generation === undefined || generation === statusGeneration) &&
       modelIdentity(ctx.model) === modelIdentity(model) &&
       (!adapter?.targets || selectedTarget(identityProviderId) === outcome.rememberedTargetId);
     if (!stillCurrent()) return false;

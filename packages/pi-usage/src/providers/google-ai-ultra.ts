@@ -20,13 +20,23 @@ function googleBearer(auth: RequestAuth): string | undefined {
   return auth.apiKey === undefined || auth.apiKey === access ? access : undefined;
 }
 
-export function googleGrantRevision(offered: OAuthCredentialCandidates): string | undefined {
-  if (!offered.ok) return undefined;
+function digest(value: string): string {
+  return createHash("sha256").update(value).digest("hex");
+}
+
+function googleGrantRevision(offered: Extract<OAuthCredentialCandidates, { ok: true }>, accessHash: string): string {
   const now = Date.now();
-  const grants = offered.candidates.map(({ access, refresh, expires }) => [access, refresh, expires > now]);
-  return createHash("sha256")
-    .update(JSON.stringify([offered.offeredCount, grants]))
-    .digest("hex");
+  const matches = offered.candidates.map(({ access, refresh, expires }) =>
+    digest(access) === accessHash ? [refresh, expires > now] : null,
+  );
+  return digest(JSON.stringify([offered.offeredCount, matches]));
+}
+
+export function googleGrantIsCurrent(
+  grant: NonNullable<ResolvedUsageAuth["googleGrant"]>,
+  offered: OAuthCredentialCandidates,
+): boolean {
+  return offered.ok && googleGrantRevision(offered, grant.accessHash) === grant.revision;
 }
 
 export function resolveGoogleAIUltraUsageAuth(
@@ -58,11 +68,12 @@ export function resolveGoogleAIUltraUsageAuth(
     throw new Error("Google AI Ultra usage requires one matching OAuth grant. Reconnect with /login google-ai-ultra.");
   }
   const authorization = `Bearer ${access}`;
+  const accessHash = digest(access);
   return {
     apiKey: access,
     headers: { Authorization: authorization },
     fingerprint: "",
-    googleGrantRevision: googleGrantRevision(offered),
+    googleGrant: { accessHash, revision: googleGrantRevision(offered, accessHash) },
     secrets: [access, refresh, authorization],
     model,
   };
