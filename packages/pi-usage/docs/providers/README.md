@@ -15,6 +15,7 @@ A subscription allowance, current balance, and rated spend are not interchangeab
 | [Moonshot AI Global/China](./moonshotai.md) | Current API balance in USD/CNY |
 | [MiniMax Global/China](./minimax.md) | Token Plan windows or pay-as-you-go API balance |
 | [GitHub Copilot](./github-copilot.md) | AI credits, premium requests, or Free-plan chat allowance |
+| [Google AI Ultra](./google-ai-ultra.md) | Subscription quota percentage, reset time, and per-model usage breakdown |
 | [OpenRouter](./openrouter.md) | Per-key credit limits and spending windows |
 | [DeepSeek](./deepseek.md) | Exact current CNY and USD API balances |
 | [Fireworks](./fireworks.md) | Rated trailing 30-day spend for one selected account |

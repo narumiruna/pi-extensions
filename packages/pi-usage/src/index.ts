@@ -50,6 +50,11 @@ export {
   normalizeFireworksBillingSummaryPayload,
 } from "./providers/fireworks.js";
 export { normalizeGitHubCopilotUsagePayload } from "./providers/github-copilot.js";
+export type {
+  GoogleAIUltraModelUsagePayload,
+  GoogleAIUltraUsagePayload,
+} from "./providers/google-ai-ultra.js";
+export { normalizeGoogleAIUltraUsagePayload } from "./providers/google-ai-ultra.js";
 export { normalizeKimiCodingUsagePayload } from "./providers/kimi-coding.js";
 export type { MiniMaxProviderId, MiniMaxUsageKind } from "./providers/minimax.js";
 export {

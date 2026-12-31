@@ -28,6 +28,7 @@ const measurements: Readonly<Record<string, readonly UsageMeasurementV1[]>> = {
   "openai-codex": ["quota", "balance", "reset-time"],
   deepseek: ["balance"],
   "github-copilot": ["quota", "reset-time"],
+  "google-ai-ultra": ["quota", "reset-time"],
   openrouter: ["quota", "spend"],
   "vercel-ai-gateway": ["balance", "spend"],
   "command-code": ["quota", "balance", "spend", "reset-time"],
@@ -361,6 +362,9 @@ export function registerUsageApi(pi: Pick<ExtensionAPI, "events">, callbacks: Us
     observe,
     observeRegistration(ctx, providerId) {
       if (active && matches(active, ctx)) active.refreshes.get(providerId)?.checkRegistration?.();
+    },
+    cancelStaleRefresh(ctx, providerId) {
+      if (active && matches(active, ctx)) active.refreshes.get(providerId)?.cancel("stale-context");
     },
     stop(ctx) {
       if (!active || ctx.sessionManager !== active.session) return;

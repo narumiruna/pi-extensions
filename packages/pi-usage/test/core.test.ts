@@ -60,6 +60,21 @@ test("usage cache isolates identities, expires entries, and remains bounded", ()
   assert.equal(cache.size, 0);
 });
 
+test("checking cache ownership does not sweep expired reports or notify listeners", () => {
+  const changed = vi.fn();
+  const cache = new UsageCache(100, 2, changed);
+  cache.set("openrouter", "account-a", report, 1_000);
+  cache.set("google-ai-ultra", "account-b", report, 1_050);
+  changed.mockClear();
+  assert.equal(cache.hasReport("google-ai-ultra", "account-b", report, 1_100), true);
+  assert.equal(cache.hasReport("google-ai-ultra", "account-b", { ...report }, 1_100), false);
+  assert.equal(cache.hasReport("openrouter", "account-a", report, 1_100), false);
+  assert.equal(changed.mock.calls.length, 0);
+  assert.equal(cache.size, 2);
+  cache.delete("google-ai-ultra", "account-b");
+  assert.equal(cache.hasReport("google-ai-ultra", "account-b", report, 1_100), false);
+});
+
 test("usage cache deletion preserves other credentials and providers", () => {
   const cache = new UsageCache(300_000);
   cache.set("zai", "account-a", report, 1_000);
