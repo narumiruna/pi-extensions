@@ -1,9 +1,8 @@
-import { randomBytes } from "node:crypto";
 import { type ExtensionContext, readStoredCredential } from "@earendil-works/pi-coding-agent";
 import { resolveAnthropicUsageAuth } from "./anthropic-auth.js";
 import { asObject } from "./as-object.js";
 import { createUsageAuthGuard, type UsageAuthLifecycle } from "./auth-resolution-guard.js";
-import { abortError, errorMessage, fingerprintResolvedAuth, redactUsageError } from "./core.js";
+import { abortError, errorMessage, fingerprintResolvedAuth, redactUsageError, UsageRateLimitError } from "./core.js";
 import { fallbackOAuthCredentialCandidates, type OAuthCredentialCandidateReader } from "./oauth-credential-source.js";
 import { isBoundedProviderId } from "./provider-id.js";
 import { type AnthropicUsagePayload, normalizeAnthropicUsagePayload } from "./providers/anthropic.js";
@@ -122,7 +121,9 @@ const SAME_ORIGIN_ALIAS_POLICIES: ReadonlyMap<string, { origin: string; localOnl
   ["zai-coding-cn", { origin: "https://open.bigmodel.cn" }],
 ]);
 
-export const AUTH_FINGERPRINT_SALT = randomBytes(32);
+export const AUTH_FINGERPRINT_SALT = Buffer.from("@narumitw/pi-usage");
+const MIN_RATE_LIMIT_DELAY_MS = 30_000;
+const DEFAULT_RATE_LIMIT_DELAY_MS = 5 * 60_000;
 
 export const SUPPORTED_ADAPTERS: readonly UsageProviderAdapter[] = [
   {
@@ -897,7 +898,8 @@ export async function queryProviderUsage(
       (error instanceof Error && error.name === "UsageStaleContextError")
     )
       throw error;
-    throw new Error(redactUsageError(errorMessage(error), auth.secrets));
+    const message = redactUsageError(errorMessage(error), auth.secrets);
+    throw error instanceof UsageRateLimitError ? new UsageRateLimitError(message, error.retryAt) : new Error(message);
   }
 }
 
@@ -959,6 +961,12 @@ function candidateModels(ctx: ExtensionContext, providerId: string): PiModel[] {
   return candidates;
 }
 
+export function rateLimitRetryAt(retryAfter: string | null, now = Date.now()): number {
+  const value = retryAfter?.trim() ?? "";
+  const delayMs = /^\d+$/u.test(value) ? Number(value) * 1_000 : Date.parse(value) - now;
+  return now + (delayMs > 0 ? Math.max(MIN_RATE_LIMIT_DELAY_MS, delayMs) : DEFAULT_RATE_LIMIT_DELAY_MS);
+}
+
 export async function fetchProviderJson(
   url: string,
   auth: ResolvedUsageAuth,
@@ -1017,11 +1025,14 @@ export async function fetchProviderJson(
     );
     if (controller.signal.aborted) throw Object.assign(new Error("Usage query aborted."), { name: "AbortError" });
     const responseError = request.responseError?.(response.status, text);
-    if (responseError) throw new Error(responseError);
-    if (!response.ok) {
-      throw new Error(
-        `${description} returned ${response.status} ${response.statusText}: ${redactUsageError(text, auth.secrets)}`,
-      );
+    if (responseError || !response.ok) {
+      const message =
+        responseError ||
+        `${description} returned ${response.status} ${response.statusText}: ${redactUsageError(text, auth.secrets)}`;
+      if (response.status === 429) {
+        throw new UsageRateLimitError(message, rateLimitRetryAt(response.headers.get("retry-after")));
+      }
+      throw new Error(message);
     }
     let parsed: unknown;
     try {

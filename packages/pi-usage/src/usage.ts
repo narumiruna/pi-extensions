@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { UnsupportedAnthropicUsageAuthError } from "./anthropic-auth.js";
 import { isOfficialCodexModel } from "./codex-fast.js";
@@ -18,7 +18,14 @@ import {
   resetOptionExpiration,
   resolveCodexResetAuth,
 } from "./codex-resets.js";
-import { abortError, awaitWithDeadline, errorMessage, runWithConcurrency, UsageCache } from "./core.js";
+import {
+  abortError,
+  awaitWithDeadline,
+  errorMessage,
+  runWithConcurrency,
+  UsageCache,
+  UsageRateLimitError,
+} from "./core.js";
 import { formatProviderStates, formatUsageStatuslineWithCountdown } from "./format.js";
 import { createOAuthCredentialCandidateReader } from "./oauth-credential-source.js";
 import { UnsupportedOpenAIUsageAuthError } from "./providers/openai-chatgpt.js";
@@ -32,6 +39,7 @@ import {
   UsageAliasRegistrationChangedError,
 } from "./query.js";
 import { createUsageSettingsRuntime, type UsageSettingsRuntime } from "./settings.js";
+import { discardSharedReports, querySharedUsage } from "./shared-cache.js";
 import type {
   ClaudeUsageSelection,
   PiModel,
@@ -90,6 +98,7 @@ type ProviderIdentity = { adapterId: string; identity: string };
 type QueryOutcome = {
   state: ProviderUsageState;
   cacheFingerprint?: string;
+  cacheExpiresAt?: number;
   queryId?: number;
   fingerprint?: string;
   aliasObservation?: { registrationIsCurrent: () => boolean; identity: ProviderIdentity | undefined };
@@ -244,6 +253,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     }
   };
   let querySequence = 0;
+  let codexResetAt = Number.NEGATIVE_INFINITY;
   let activeCurrentIdentity: { providerId: string; identity: string; queryId: number | undefined } | undefined;
   let activeContext: ExtensionContext | undefined;
   let sessionActive = false;
@@ -317,14 +327,17 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     }
   };
 
-  const scheduleStatusRefresh = (ctx: ExtensionContext, model: PiModel) => {
+  const scheduleStatusRefresh = (ctx: ExtensionContext, model: PiModel, expiresAt = Date.now() + CACHE_TTL_MS) => {
     clearStatusRefreshTimer();
     const generation = statusGeneration;
-    statusRefreshTimer = setTimeout(() => {
-      statusRefreshTimer = undefined;
-      if (!sessionActive || generation !== statusGeneration) return;
-      startStatusRefresh(ctx, model, true);
-    }, CACHE_TTL_MS);
+    statusRefreshTimer = setTimeout(
+      () => {
+        statusRefreshTimer = undefined;
+        if (!sessionActive || generation !== statusGeneration) return;
+        startStatusRefresh(ctx, model, true, Number.NEGATIVE_INFINITY);
+      },
+      Math.max(0, expiresAt - Date.now()),
+    );
     statusRefreshTimer.unref?.();
   };
 
@@ -378,7 +391,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       return;
     }
     if (!safeSetStatus(ctx, status.value, outcome)) return;
-    if (shouldSchedule && sessionActive) scheduleStatusRefresh(ctx, model);
+    if (shouldSchedule && sessionActive) scheduleStatusRefresh(ctx, model, outcome.cacheExpiresAt);
     const expiry = status.refreshAt ?? status.nextChangeAt;
     const expiryDelay = expiry === undefined ? undefined : expiry - now;
     if (
@@ -401,7 +414,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         if (!sessionActive || generation !== statusGeneration) return;
         statusCountdownTimer = undefined;
         if (status.refreshAt !== undefined && Date.now() >= status.refreshAt) {
-          if (reportStillCurrent(outcome)) startStatusRefresh(ctx, model, true);
+          if (reportStillCurrent(outcome)) startStatusRefresh(ctx, model, true, status.refreshAt);
           else if (generation === statusGeneration) clearStatusValue(ctx, outcome.state.providerId);
           return;
         }
@@ -488,7 +501,12 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     deadlineAt = Date.now() + DEFAULT_TIMEOUT_MS,
     apiRequest?: ApiQueryRequest,
     identityProviderId = adapter.id,
+    backgroundReusableSince?: number,
   ): Promise<QueryOutcome> => {
+    const reusableSince = Math.max(
+      backgroundReusableSince ?? (force ? Date.now() : Number.NEGATIVE_INFINITY),
+      adapter.id === "openai-codex" || adapter.id === "openai" ? codexResetAt : Number.NEGATIVE_INFINITY,
+    );
     const expectedPolicy = usagePolicy(adapter.id);
     const expectedSessionGeneration = sessionGeneration;
     const expectedSessionId = ctx.sessionManager.getSessionId();
@@ -750,7 +768,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       checkOwnership();
       setBoundedMap(latestQueries, failureKey, queryId, MAX_ACCOUNT_STATES);
       const canReuseReport = !force && adapter.id !== "antigravity";
-      const cached = canReuseReport ? cache.get(identityProviderId, queryFingerprint) : undefined;
+      const cached = canReuseReport ? cache.getEntry(identityProviderId, queryFingerprint) : undefined;
       checkOwnership();
       if (cached) {
         return {
@@ -760,8 +778,9 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
             providerName,
             displayState,
             status: "ready",
-            report: { ...cached, providerName },
+            report: { ...cached.report, providerName },
           },
+          cacheExpiresAt: cached.expiresAt,
           fingerprint: auth.fingerprint,
           aliasObservation,
           rememberedTargetId: expectedTargetId,
@@ -782,21 +801,41 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
           rememberedTargetId: expectedTargetId,
         };
       }
-      if (apiRequest || alias) await guard();
-      checkOwnership();
       failureBackoff.delete(failureKey);
-      const queryTimeoutMs = Math.max(
-        1,
-        deadlineAt - Date.now() - (adapter.id === "command-code" ? COMMAND_CODE_REVALIDATION_RESERVE_MS : 0),
-      );
-      const report = await queryProviderUsage(
-        adapter,
-        auth,
-        signal,
-        queryTimeoutMs,
-        requiresRequestBoundaryGuard ? guard : undefined,
-        target.targetId,
-      );
+      const query = async () => {
+        if (apiRequest || alias) await guard();
+        checkOwnership();
+        const queryTimeoutMs = Math.max(
+          1,
+          deadlineAt - Date.now() - (adapter.id === "command-code" ? COMMAND_CODE_REVALIDATION_RESERVE_MS : 0),
+        );
+        return queryProviderUsage(
+          adapter,
+          auth,
+          signal,
+          queryTimeoutMs,
+          requiresRequestBoundaryGuard ? guard : undefined,
+          target.targetId,
+        );
+      };
+      const canShareReport = adapter.id !== "antigravity" && (adapter.id !== "openai" || auth.openaiCompanion);
+      const { report, createdAt } = canShareReport
+        ? await querySharedUsage({
+            key: createHash("sha256")
+              .update(JSON.stringify([adapter.id, identityProviderId, queryFingerprint, expectedPolicy?.claudeUsage]))
+              .digest("hex"),
+            ttlMs: CACHE_TTL_MS,
+            reusableSince,
+            ignoreEarlierRateLimit: force && !apiRequest && backgroundReusableSince === undefined,
+            discardOnFailure: adapter.invalidateCacheOnFailure === true,
+            deadlineAt,
+            signal,
+            query,
+          }).catch(async (error) => {
+            if (error instanceof UsageRateLimitError && requiresRequestBoundaryGuard) await guard();
+            throw error;
+          })
+        : { report: await query(), createdAt: Date.now() };
       if (requiresRequestBoundaryGuard) await guard();
       checkOwnership();
       if (
@@ -810,7 +849,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       if (apiRequest && latestQueries.get(failureKey) !== queryId) throw staleUsageQuery();
       if (publicationIsCurrent && latestQueries.get(failureKey) === queryId) {
         failureBackoff.delete(failureKey);
-        cache.set(identityProviderId, queryFingerprint, effectiveReport);
+        cache.set(identityProviderId, queryFingerprint, effectiveReport, createdAt);
       }
       checkOwnership();
       return {
@@ -823,6 +862,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
           report: effectiveReport,
         },
         cacheFingerprint: queryFingerprint,
+        cacheExpiresAt: createdAt + CACHE_TTL_MS,
         queryId,
         fingerprint: auth.fingerprint,
         aliasObservation,
@@ -865,6 +905,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
           deadlineAt,
           undefined,
           identityProviderId,
+          backgroundReusableSince ?? (force ? undefined : Number.NEGATIVE_INFINITY),
         );
       }
       const message = errorMessage(error);
@@ -1053,6 +1094,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     model: PiModel | undefined,
     force: boolean,
     signal: AbortSignal,
+    backgroundReusableSince?: number,
   ): Promise<QueryOutcome> => {
     const adapter = resolveUsageAdapter(ctx, model?.provider);
     if (!adapter) {
@@ -1071,10 +1113,26 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         },
       };
     }
-    return queryAdapterState(ctx, adapter, "current", force, signal, 0, undefined, undefined, model?.provider);
+    return queryAdapterState(
+      ctx,
+      adapter,
+      "current",
+      force,
+      signal,
+      0,
+      undefined,
+      undefined,
+      model?.provider,
+      backgroundReusableSince,
+    );
   };
 
-  const refreshCurrentStatus = async (ctx: ExtensionContext, model: PiModel | undefined, force: boolean) => {
+  const refreshCurrentStatus = async (
+    ctx: ExtensionContext,
+    model: PiModel | undefined,
+    force: boolean,
+    backgroundReusableSince?: number,
+  ) => {
     const adapter = resolveUsageAdapter(ctx, model?.provider);
     if (!adapter || !model) {
       const providerId = model?.provider ?? "none";
@@ -1109,7 +1167,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     const ownsStatus = () => sessionActive && generation === statusGeneration && !controller.signal.aborted;
     try {
       if (!safeSetStatus(ctx, "checking")) return;
-      const outcome = await queryCurrentState(ctx, model, force, controller.signal);
+      const outcome = await queryCurrentState(ctx, model, force, controller.signal, backgroundReusableSince);
       if (!ownsStatus()) return;
       const stable = await outcomeStillCurrent(ctx, model, generation, outcome, controller.signal);
       if (!ownsStatus()) return;
@@ -1140,8 +1198,13 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     }
   };
 
-  const startStatusRefresh = (ctx: ExtensionContext, model: PiModel | undefined, force: boolean) => {
-    void refreshCurrentStatus(ctx, model, force).catch((error) => {
+  const startStatusRefresh = (
+    ctx: ExtensionContext,
+    model: PiModel | undefined,
+    force: boolean,
+    backgroundReusableSince?: number,
+  ) => {
+    void refreshCurrentStatus(ctx, model, force, backgroundReusableSince).catch((error) => {
       if (isStaleExtensionContextError(error) || isAbortError(error)) return;
       const message = errorMessage(error);
       console.error("[pi-usage] refresh failed:", message);
@@ -1188,7 +1251,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         } catch {
           return;
         }
-        startStatusRefresh(current, current.model, true);
+        startStatusRefresh(current, current.model, true, Number.NEGATIVE_INFINITY);
       });
     } catch {}
   });
@@ -1334,7 +1397,8 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
   };
 
   const publishStableCurrent = (ctx: ExtensionCommandContext, current: StableCurrent) => {
-    if (current.model) publishStatus(ctx, current.outcome, current.model, sessionActive);
+    if (current.model)
+      publishStatus(ctx, { ...current.outcome, cacheExpiresAt: undefined }, current.model, sessionActive);
     else safeSetStatus(ctx, undefined);
   };
 
@@ -1968,7 +2032,10 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
                     throw new Error("The active Codex model or account changed; the reset was not used.");
                   }
                   const outcome = await consumeCodexResetCredit(auth, option, attemptId, signal, DEFAULT_TIMEOUT_MS);
+                  codexResetAt = Date.now();
                   invalidateAdapterState("openai-codex");
+                  invalidateAdapterState("openai");
+                  void discardSharedReports(["openai-codex", "openai"], CACHE_TTL_MS);
                   const model = ctx.model;
                   if (modelIdentity(model) !== expectedModel) return { outcome };
                   const refreshed = await queryCurrentState(ctx, model, true, signal);

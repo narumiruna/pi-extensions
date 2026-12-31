@@ -15,6 +15,7 @@ afterAll(() => {
 });
 
 beforeEach((context) => {
+  rmSync(path.join(testAgentDir, "pi-usage.cache.json"), { force: true });
   assertTestTimeoutWithinCap(context.task.timeout, context.task.fullTestName);
 });
 

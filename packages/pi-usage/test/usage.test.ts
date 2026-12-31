@@ -2070,13 +2070,13 @@ test("Codex used percentage and reset countdown repaint locally and stop across 
   mock.events.get("model_select")?.[0]?.({ model: codexModel }, ctx);
   await vi.advanceTimersByTimeAsync(0);
   assert.equal(statuses.get("usage"), "[5h:20% ↻ 1m] codex");
-  assert.equal(fetches, 2);
+  assert.equal(fetches, 1);
 
   mock.events.get("session_shutdown")?.[0]?.({}, ctx);
   assert.equal(statuses.get("usage"), undefined);
   await vi.advanceTimersByTimeAsync(60_000);
   assert.equal(statuses.get("usage"), undefined);
-  assert.equal(fetches, 2);
+  assert.equal(fetches, 1);
 });
 
 test("Codex reset countdown ignores a stale extension context", async (t) => {
@@ -2272,8 +2272,8 @@ test("statusline follows runtime auth changes and clears for unsupported selecte
   activeKey = "account-a";
   mock.events.get("turn_start")?.[0]?.({}, ctx);
   await settle();
-  assert.equal(statuses.get("usage"), "openrouter $20.00 left");
-  assert.equal(fetches, 3);
+  assert.equal(statuses.get("usage"), "openrouter $75.00 left");
+  assert.equal(fetches, 2);
 
   mock.events.get("model_select")?.[0]?.(
     {
@@ -2290,8 +2290,8 @@ test("statusline follows runtime auth changes and clears for unsupported selecte
 
   mock.events.get("model_select")?.[0]?.({ model: openRouterModel }, ctx);
   await settle();
-  assert.equal(statuses.get("usage"), "openrouter $10.00 left");
-  assert.equal(fetches, 4);
+  assert.equal(statuses.get("usage"), "openrouter $75.00 left");
+  assert.equal(fetches, 2);
 
   const proxyModel = { ...openRouterModel, baseUrl: "https://proxy.example.test/v1" };
   Object.assign(ctx, { model: proxyModel });
@@ -2302,8 +2302,8 @@ test("statusline follows runtime auth changes and clears for unsupported selecte
   Object.assign(ctx, { model: openRouterModel });
   mock.events.get("model_select")?.[0]?.({ model: openRouterModel }, ctx);
   await settle();
-  assert.equal(statuses.get("usage"), "openrouter $5.00 left");
-  assert.equal(fetches, 5);
+  assert.equal(statuses.get("usage"), "openrouter $75.00 left");
+  assert.equal(fetches, 2);
 });
 
 test("account selection refreshes current usage without waiting for another turn or model change", async (t) => {

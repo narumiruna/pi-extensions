@@ -521,9 +521,7 @@ test("removing the alias registration during publication rejects the report and 
     assert.ok(command);
     await command.handler("", h.ctx);
     assert.match(h.panels.join("\n"), /87% left/);
-    assert.ok(
-      requests.slice(beforeMenu).some(({ url, authorization }) => url === quotaUrl && authorization === aliasKey),
-    );
+    assert.equal(requests.length, beforeMenu, "the restored registration reuses its shared report");
   } finally {
     unsubscribe?.();
     await shutdownMockPi(mock, h.ctx);

@@ -85,6 +85,19 @@ If the statusline shows a query or authentication error, Pi Usage pauses schedul
 A new turn, model or account selection, or `/usage` can trigger another check. To retry immediately, choose **Refresh current usage** in `/usage`.
 A successful status check restores the five-minute schedule.
 
+<a id="shared-usage-cache"></a>
+
+### Shared usage cache
+
+Pi processes share recent usage reports in `pi-usage.cache.json`, next to `pi-usage.json`, so opening more sessions does not send more requests:
+
+- A report is reused for five minutes, also after Pi restarts or you switch back to an account. When several processes need the same report, one sends the request and the others wait for it.
+- **Refresh current usage** never shows a report requested before you chose it.
+- After a 429 response, automatic checks for that account stop in every process until the provider's `Retry-After` time, or for five minutes if there is none or it is `0`. The wait is at least 30 seconds.
+
+Antigravity reports and native OpenAI status without a companion login are not shared. Billing target lists, Codex usage history, reset details, and Fast mode capabilities are still requested by each process.
+If the file cannot be read or written, each process sends its own requests. You can delete the file at any time.
+
 For statusline examples and availability, see the [provider guides](./docs/providers/README.md).
 
 ## 🔒 Security and privacy
@@ -94,6 +107,8 @@ See the [same-origin alias requirements](./docs/providers/README.md#same-origin-
 
 Native OpenAI tokens are never forwarded to ChatGPT backend endpoints; optional companion requests use only the independently validated Codex login.
 See the [provider guides](./docs/providers/README.md) for provider-specific credential and destination boundaries.
+
+The [shared usage cache](#shared-usage-cache) stores usage reports, which can include account names, and hashed account identifiers. It never stores credentials or provider error text. Except on Windows, the file is created readable only by your user account. Expired reports are removed the next time the file is written.
 
 Pi extensions run with the user's process privileges, so the shared event bus is not a security boundary between installed extensions.
 Install only trusted extensions because they can read user files and process memory.
