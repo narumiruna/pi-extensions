@@ -411,3 +411,36 @@ test("1000 unknown provider IDs in query and capability requests do not expand i
     await runtime.close();
   }
 });
+
+for (const [provider, baseUrl] of [
+  ["openrouter", "https://openrouter.ai/api/v1"],
+  ["deepseek", "https://api.deepseek.com"],
+] as const) {
+  test(`${provider} non-rate-limit request failure runs boundary guard on credential change and preserves unchanged errors`, async () => {
+    for (const scenario of ["rotated", "unchanged"] as const) {
+      const runtime = await usageApiRuntime({ model: { id: "test-model", name: "Test", provider, baseUrl } });
+      const entered = deferred<void>();
+      const resume = deferred<void>();
+      try {
+        runtime.onFetch(async () => {
+          entered.resolve();
+          await resume.promise;
+          return new Response("service unavailable", { status: 503 });
+        });
+        const pending = runtime.query({ refresh: true });
+        await entered.promise;
+        if (scenario === "rotated") runtime.key("rotated-during-failure");
+        resume.resolve();
+        assert.deepEqual(await pending, {
+          status: "unavailable",
+          providerId: provider,
+          reason: scenario === "rotated" ? "stale-context" : "query-failed",
+        });
+        assert.equal(runtime.fetches.length, 1);
+      } finally {
+        resume.resolve();
+        await runtime.close();
+      }
+    }
+  });
+}

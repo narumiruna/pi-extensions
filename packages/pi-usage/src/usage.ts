@@ -19,14 +19,7 @@ import {
   resetOptionExpiration,
   resolveCodexResetAuth,
 } from "./codex-resets.js";
-import {
-  abortError,
-  awaitWithDeadline,
-  errorMessage,
-  runWithConcurrency,
-  UsageCache,
-  UsageRateLimitError,
-} from "./core.js";
+import { abortError, awaitWithDeadline, errorMessage, runWithConcurrency, UsageCache } from "./core.js";
 import { formatProviderStates, formatUsageStatuslineWithCountdown } from "./format.js";
 import { createOAuthCredentialCandidateReader } from "./oauth-credential-source.js";
 import { openAIAuthAccessToken, UnsupportedOpenAIUsageAuthError } from "./providers/openai-chatgpt.js";
@@ -671,40 +664,46 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     };
     const directZai = (adapter.id === "zai" || adapter.id === "zai-coding-cn") && auth.model.api !== "pi-virtual";
     let retryableAuthChanged = false;
+    let guardFailed = false;
     const guard = async () => {
-      checkOwnership();
-      if (signal.aborted || requestContextChanged()) {
-        if (apiRequest && !signal.aborted) throw staleUsageQuery();
-        throw abortError();
-      }
-      if (!requiresRequestBoundaryGuard) return;
-      const revalidated = await awaitWithDeadline(
-        resolveUsageAuth(ctx, adapter, undefined, credentialReader, credentialCandidates, undefined, {
+      try {
+        checkOwnership();
+        if (signal.aborted || requestContextChanged()) {
+          if (apiRequest && !signal.aborted) throw staleUsageQuery();
+          throw abortError();
+        }
+        if (!requiresRequestBoundaryGuard) return;
+        const revalidated = await awaitWithDeadline(
+          resolveUsageAuth(ctx, adapter, undefined, credentialReader, credentialCandidates, undefined, {
+            signal,
+            checkCurrent: checkOwnership,
+            providerId: identityProviderId,
+          }),
           signal,
-          checkCurrent: checkOwnership,
-          providerId: identityProviderId,
-        }),
-        signal,
-        Math.max(1, deadlineAt - Date.now()),
-        `revalidating ${providerName} runtime auth`,
-      );
-      checkOwnership();
-      if (signal.aborted || requestContextChanged()) {
-        if (apiRequest && !signal.aborted) throw staleUsageQuery();
-        throw abortError();
-      }
-      if (revalidated?.fingerprint !== auth.fingerprint) {
-        if (apiRequest) {
-          providerIdentities.delete(identityProviderId);
-          invalidateProviderState(identityProviderId);
-          throw staleUsageQuery();
+          Math.max(1, deadlineAt - Date.now()),
+          `revalidating ${providerName} runtime auth`,
+        );
+        checkOwnership();
+        if (signal.aborted || requestContextChanged()) {
+          if (apiRequest && !signal.aborted) throw staleUsageQuery();
+          throw abortError();
         }
+        if (revalidated?.fingerprint !== auth.fingerprint) {
+          if (apiRequest) {
+            providerIdentities.delete(identityProviderId);
+            invalidateProviderState(identityProviderId);
+            throw staleUsageQuery();
+          }
 
-        if (alias || directZai || ["deepseek", "google-ai-ultra", "minimax", "minimax-cn"].includes(adapter.id)) {
-          retryableAuthChanged = true;
-          throw new Error(`${providerName} runtime credential changed during the usage query.`);
+          if (alias || directZai || ["deepseek", "google-ai-ultra", "minimax", "minimax-cn"].includes(adapter.id)) {
+            retryableAuthChanged = true;
+            throw new Error(`${providerName} runtime credential changed during the usage query.`);
+          }
+          throw abortError();
         }
-        throw abortError();
+      } catch (error) {
+        guardFailed = true;
+        throw error;
       }
     };
     const codexAccount =
@@ -839,8 +838,8 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         }
         if (apiRequest && latestQueries.get(failureKey) !== queryId) throw staleUsageQuery();
       };
-      const { report, createdAt } = canShareReport
-        ? await querySharedUsage({
+      const { report, createdAt } = await (canShareReport
+        ? querySharedUsage({
             key: createHash("sha256")
               .update(JSON.stringify([adapter.id, identityProviderId, queryFingerprint, expectedPolicy?.claudeUsage]))
               .digest("hex"),
@@ -861,11 +860,21 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
             deadlineAt,
             signal,
             query,
-          }).catch(async (error) => {
-            if (error instanceof UsageRateLimitError && requiresRequestBoundaryGuard) await guard();
-            throw error;
           })
-        : { report: await query(), createdAt: Date.now() };
+        : query().then((report) => ({ report, createdAt: Date.now() }))
+      ).catch(async (error) => {
+        if (
+          !checkedBeforeWrite &&
+          !guardFailed &&
+          requiresRequestBoundaryGuard &&
+          !isAbortError(error) &&
+          !isStaleExtensionContextError(error) &&
+          !(error instanceof Error && error.name === "UsageStaleContextError")
+        ) {
+          await guard();
+        }
+        throw error;
+      });
       if (!checkedBeforeWrite && requiresRequestBoundaryGuard) await guard();
       checkPublication();
       if (
@@ -2155,6 +2164,18 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
                 (signal) => queryStableAdapterState(ctx, adapter, "configured", false, signal),
               );
               if (!outcome) return { kind: "back" };
+            } else if (adapter.id === "google-ai-ultra") {
+              const queriedOutcome = outcome;
+              const confirmed = await runMenuOperation(
+                ctx,
+                `Revalidating ${adapter.displayName} usage…`,
+                controller.signal,
+                (signal) => confirmForPublication(ctx, revalidated.model, menuGeneration, queriedOutcome, signal),
+              );
+              if (!confirmed || controller.signal.aborted || statusGeneration !== menuGeneration) {
+                return { kind: "back" };
+              }
+              if (!confirmed.canPublish()) outcome = changedAccountOutcome(queriedOutcome);
             }
             showConfiguredProvider(revalidated, outcome);
             return { kind: "back" };
@@ -2260,12 +2281,20 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
                     );
                   });
             if (!gated || controller.signal.aborted || statusGeneration !== menuGeneration) return { kind: "stay" };
+            const googleOutcome =
+              revalidated.outcome.state.providerId === "google-ai-ultra"
+                ? revalidated.outcome
+                : settled.find(
+                    (result): result is PromiseFulfilledResult<QueryOutcome> =>
+                      result.status === "fulfilled" && result.value.state.providerId === "google-ai-ultra",
+                  )?.value;
+            const toConfirm = googleOutcome ? [...gated, googleOutcome] : gated;
             const confirmed =
-              gated.length === 0
+              toConfirm.length === 0
                 ? []
                 : await runMenuOperation(ctx, "Confirming subscription accounts…", controller.signal, (signal) =>
                     Promise.all(
-                      gated.map((outcome) =>
+                      toConfirm.map((outcome) =>
                         confirmForPublication(ctx, revalidated.model, menuGeneration, outcome, signal),
                       ),
                     ),

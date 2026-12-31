@@ -12,6 +12,7 @@ import usageExtension, {
   type UsageProviderAdapter,
 } from "../src/index.js";
 import { resolveUsageAdapter } from "../src/query.js";
+import { DEFAULT_USAGE_SETTINGS, type UsageSettingsRuntime, type UsageSettingsState } from "../src/settings.js";
 
 const GOOGLE_MODEL = {
   id: "gemini-4-neon",
@@ -370,5 +371,252 @@ test("Google AI Ultra publishes statusline and /usage menu through the extension
     }
   } finally {
     fetchMock.mockRestore();
+  }
+});
+
+for (const route of ["another", "all"] as const) {
+  test(`Google AI Ultra ${route} menu path replaces a stale account report when the Google account changes`, async () => {
+    const openrouterModel = {
+      id: "router-model",
+      name: "Router Model",
+      provider: "openrouter",
+      baseUrl: "https://openrouter.ai/api/v1",
+    };
+    let googleToken = "ya29.account-a";
+    let googleQueried = false;
+    let rotated = false;
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("openrouter.ai")) {
+        return jsonResponse({ data: { limit: 100, limit_remaining: 75, usage: 25 } });
+      }
+      assert.equal(url, QUOTA_URL);
+      googleQueried = true;
+      return jsonResponse(SAMPLE_PAYLOAD);
+    });
+    const mock = createMockPi();
+    usageExtension(mock.pi);
+    const command = mock.commands.get("usage");
+    assert.ok(command);
+
+    const titles: string[] = [];
+    const selections =
+      route === "another"
+        ? ["View another configured provider…", "Google AI Ultra", "Close"]
+        : ["View all configured providers…", "Close"];
+    const { ctx } = createMockContext({
+      mode: "rpc",
+      hasUI: true,
+      model: openrouterModel,
+      select: async (title: string) => {
+        titles.push(title);
+        return selections.shift();
+      },
+      modelRegistry: {
+        getApiKeyAndHeaders: async (model: { provider: string }) => {
+          if (model.provider === "openrouter") {
+            if (googleQueried && !rotated) {
+              rotated = true;
+              googleToken = "ya29.account-b";
+            }
+            return { ok: true, apiKey: "sk-or-test" };
+          }
+          return { ok: true, apiKey: googleToken };
+        },
+        getProviderAuth: async (provider: string) =>
+          provider === "openrouter"
+            ? { auth: { apiKey: "sk-or-test" }, source: "API key" }
+            : { auth: { apiKey: googleToken }, source: "OAuth" },
+        getProviderAuthStatus: (provider: string) => ({
+          configured: provider === "openrouter" || provider === "google-ai-ultra",
+          source: provider === "google-ai-ultra" ? "OAuth" : "API key",
+        }),
+        getProviderDisplayName: (provider: string) => (provider === "google-ai-ultra" ? "Google AI Ultra" : provider),
+        getAvailable: () => [openrouterModel, GOOGLE_MODEL],
+        getAll: () => [openrouterModel, GOOGLE_MODEL],
+      },
+    });
+
+    try {
+      for (const handler of mock.events.get("session_start") ?? []) {
+        await handler({}, ctx);
+      }
+      await command.handler("", ctx);
+      assert.equal(googleQueried, true);
+      assert.equal(rotated, true);
+      const finalTitle = titles.at(-1) ?? "";
+      assert.doesNotMatch(finalTitle, /98% left/);
+      assert.match(finalTitle, /The account changed while checking usage\. Refresh to try again\./);
+    } finally {
+      for (const handler of mock.events.get("session_shutdown") ?? []) {
+        await handler({}, ctx);
+      }
+      fetchMock.mockRestore();
+    }
+  });
+}
+
+test("Google AI Ultra View all replaces a stale current Google report when the account changes during subscription revalidation", async () => {
+  const anthropicModel = {
+    id: "claude-sonnet-4-5",
+    name: "Claude Sonnet",
+    provider: "anthropic",
+    baseUrl: "https://api.anthropic.com",
+  };
+  let googleToken = "ya29.account-a";
+  let googleAccountBFetches = 0;
+  let anthropicFetches = 0;
+  let rotated = false;
+  const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = String(input);
+    if (url.includes("anthropic.com")) {
+      anthropicFetches += 1;
+      return jsonResponse({
+        extra_usage: { is_enabled: true, currency: "USD", decimal_places: 2, used_credits: 1200, monthly_limit: 10000 },
+      });
+    }
+    assert.equal(url, QUOTA_URL);
+    const auth = new Headers(init?.headers).get("Authorization");
+    if (auth === "Bearer ya29.account-b") {
+      googleAccountBFetches += 1;
+      return jsonResponse({ ...SAMPLE_PAYLOAD, remainingPercentage: 42 });
+    }
+    return jsonResponse(SAMPLE_PAYLOAD);
+  });
+  const settingsState: UsageSettingsState = {
+    kind: "loaded",
+    path: "/tmp/pi-usage-google-test.json",
+    settings: { ...DEFAULT_USAGE_SETTINGS, claudePlanLimits: false, anthropicExtraUsage: true },
+    document: { claudePlanLimits: false, anthropicExtraUsage: true },
+  };
+  const settingsRuntime: UsageSettingsRuntime = {
+    get: () => structuredClone(settingsState),
+    reload: async () => structuredClone(settingsState),
+    update: async () => structuredClone(settingsState),
+    updateSelectedTarget: async () => structuredClone(settingsState),
+    flush: async () => undefined,
+  };
+  const anthropicGrant = {
+    type: "oauth" as const,
+    access: "sk-ant-oat01-synthetic-token",
+    refresh: "synthetic-refresh",
+    expires: Date.now() + 3_600_000,
+  };
+  let anthropicAuthReadsAfterFetch = 0;
+  const mock = createMockPi();
+  usageExtension(mock.pi, {
+    settingsRuntime,
+    credentialReader: (providerId) => (providerId === "anthropic" ? anthropicGrant : undefined),
+  });
+  const command = mock.commands.get("usage");
+  assert.ok(command);
+
+  const titles: string[] = [];
+  const selections = ["View all configured providers…", "Close"];
+  const { ctx, statuses } = createMockContext({
+    mode: "rpc",
+    hasUI: true,
+    model: GOOGLE_MODEL,
+    select: async (title: string) => {
+      titles.push(title);
+      return selections.shift();
+    },
+    modelRegistry: {
+      getApiKeyAndHeaders: async (model: { provider: string }) => {
+        if (model.provider === "anthropic") return { ok: true, apiKey: "sk-ant-oat01-synthetic-token" };
+        return { ok: true, apiKey: googleToken };
+      },
+      getProviderAuth: async (provider: string) => {
+        if (provider === "anthropic") {
+          if (anthropicFetches >= 1 && !rotated) {
+            anthropicAuthReadsAfterFetch += 1;
+            // Calls 1-3 happen in settled (post-fetch guard + shared-cache publish + stable check);
+            // call 4 happens in gated revalidation, strictly after revalidateCurrent().
+            if (anthropicAuthReadsAfterFetch >= 4) {
+              rotated = true;
+              googleToken = "ya29.account-b";
+            }
+          }
+          return { auth: { apiKey: "sk-ant-oat01-synthetic-token" }, source: "OAuth" };
+        }
+        return { auth: { apiKey: googleToken }, source: "OAuth" };
+      },
+      getProviderAuthStatus: (provider: string) => ({
+        configured: provider === "anthropic" || provider === "google-ai-ultra",
+        source: "OAuth",
+      }),
+      getProviderDisplayName: (provider: string) => (provider === "google-ai-ultra" ? "Google AI Ultra" : provider),
+      getAvailable: () => [GOOGLE_MODEL, anthropicModel],
+      getAll: () => [GOOGLE_MODEL, anthropicModel],
+    },
+  });
+
+  try {
+    for (const handler of mock.events.get("session_start") ?? []) {
+      await handler({}, ctx);
+    }
+    await vi.waitFor(() => assert.match(statuses.get("usage") ?? "", /^google (?:quota:)?98%/));
+    await command.handler("", ctx);
+    assert.equal(rotated, true);
+    assert.equal(googleAccountBFetches, 0);
+    const finalTitle = titles.at(-1) ?? "";
+    assert.doesNotMatch(finalTitle, /98% left/);
+    assert.doesNotMatch(finalTitle, /42% left/);
+    assert.match(finalTitle, /The account changed while checking usage\. Refresh to try again\./);
+    assert.match(finalTitle, /\$12\.00/);
+  } finally {
+    for (const handler of mock.events.get("session_shutdown") ?? []) {
+      await handler({}, ctx);
+    }
+    fetchMock.mockRestore();
+  }
+});
+
+test("Google AI Ultra non-rate-limit request failures revalidate credentials and preserve unchanged errors", async () => {
+  for (const scenario of ["rotated", "unchanged"] as const) {
+    let googleToken = "ya29.account-a";
+    let calls = 0;
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
+      calls += 1;
+      const auth = new Headers(init?.headers).get("Authorization");
+      if (calls === 1) {
+        assert.equal(auth, "Bearer ya29.account-a");
+        if (scenario === "rotated") googleToken = "ya29.account-b";
+        return new Response("upstream failure", { status: 503 });
+      }
+      assert.equal(auth, "Bearer ya29.account-b");
+      return jsonResponse(SAMPLE_PAYLOAD);
+    });
+    const mock = createMockPi();
+    usageExtension(mock.pi);
+    const { ctx, statuses } = createMockContext({
+      mode: "rpc",
+      hasUI: true,
+      model: GOOGLE_MODEL,
+      modelRegistry: {
+        getApiKeyAndHeaders: async () => ({ ok: true, apiKey: googleToken }),
+        getProviderAuth: async () => ({ auth: { apiKey: googleToken }, source: "OAuth" }),
+        getAvailable: () => [GOOGLE_MODEL],
+        getAll: () => [GOOGLE_MODEL],
+      },
+    });
+
+    try {
+      for (const handler of mock.events.get("session_start") ?? []) {
+        await handler({}, ctx);
+      }
+      if (scenario === "rotated") {
+        await vi.waitFor(() => assert.match(statuses.get("usage") ?? "", /^google (?:quota:)?98%/));
+        assert.equal(calls, 2);
+      } else {
+        await vi.waitFor(() => assert.match(statuses.get("usage") ?? "", /^usage err: .*503/));
+        assert.equal(calls, 1);
+      }
+    } finally {
+      for (const handler of mock.events.get("session_shutdown") ?? []) {
+        await handler({}, ctx);
+      }
+      fetchMock.mockRestore();
+    }
   }
 });
