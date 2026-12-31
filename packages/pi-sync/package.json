@@ -47,8 +47,8 @@
   },
   "dependencies": {
     "@narumitw/pi-tui-kit": "^0.81.0",
-    "fast-xml-parser": "^5.12.1",
-    "minimatch": "^11.0.25",
+    "fast-xml-parser": "^5.12.2",
+    "minimatch": "^11.0.28",
     "proper-lockfile": "^4.1.2",
     "semver": "^7.8.6"
   },
@@ -59,7 +59,7 @@
     "@types/proper-lockfile": "^4.1.4",
     "@types/semver": "^7.8.0",
     "esbuild": "0.28.2",
-    "typebox": "1.4.12",
+    "typebox": "1.4.13",
     "typescript": "7.1.2"
   },
   "peerDependencies": {
