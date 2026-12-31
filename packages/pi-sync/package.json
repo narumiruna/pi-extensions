@@ -48,7 +48,7 @@
   "dependencies": {
     "@narumitw/pi-tui-kit": "^0.80.2",
     "fast-xml-parser": "^5.12.1",
-    "minimatch": "^11.0.22",
+    "minimatch": "^11.0.25",
     "proper-lockfile": "^4.1.2",
     "semver": "^7.8.6"
   },

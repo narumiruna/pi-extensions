@@ -7,7 +7,7 @@ import { createRpcHarness, createTuiHarness } from "@narumitw/pi-tui-kit/testing
 import { test } from "vitest";
 import planMode from "../src/plan-mode.js";
 import { readPlanModeSettings } from "../src/settings.js";
-import { builtinTool, createMockContext, createMockPi, extensionTool } from "./support.js";
+import { builtinTool, createMockContext, createMockPi, extensionTool, restoreMockPlanModeState } from "./support.js";
 import { nativeTool } from "./tool-exposure-support.js";
 
 const REQUIRED_PLAN_TOOLS = ["plan_mode_question", "plan_mode_complete"];
@@ -254,6 +254,127 @@ test("the launch menu starts Plan mode only after explicit confirmation", async 
   assert.equal(context.statuses.get("plan-mode"), "plan active");
 });
 
+test.each(["tools", ""])("/plan %s pins the staged count and starts read-only once", async (args) => {
+  const builtins = ["bash", "edit", "find", "grep", "ls", "read", "write"];
+  const mock = createMockPi({
+    activeTools: [...builtins, "docs"],
+    allTools: [...builtins.map(builtinTool), extensionTool("docs")],
+  });
+  planMode(mock.pi, { readSettings: async () => ({ kind: "missing" as const }) });
+  const tui = createTuiHarness({ width: 48, rows: 16 });
+  const context = createMockContext({ mode: "tui", hasUI: true, custom: tui.custom });
+  await mock.events.get("session_start")?.[0]?.({ reason: "startup" }, context.ctx);
+  const active = mock.rawPi.getActiveTools();
+  const running = mock.commands.get("plan")?.handler(args, context.ctx) as Promise<unknown>;
+  await waitForOpenCount(tui, 1, running);
+  if (!args) {
+    tui.press("tui.select.down");
+    tui.press("tui.select.confirm");
+    await waitForOpenCount(tui, 2, running);
+  }
+  const initial = tui.openCount;
+  const sizes = [
+    [120, 30],
+    [80, 18],
+    [60, 18],
+    [48, 16],
+  ] as const;
+  for (const [width, rows] of sizes) {
+    const frame = tui.resize({ width, rows });
+    assert.ok(frame.length <= rows - 3 && frame.every((line) => visibleWidth(line) <= width));
+    assert.match(frame.join("\n"), /› \[x\] bash/u);
+    assert.deepEqual(
+      frame.filter((line) => line.includes("Done")),
+      ["  Done — start with this policy (5)"],
+    );
+  }
+  assert.match(tui.press("tui.select.up").join("\n"), /› Done — start with this policy \(5\)/u);
+  assert.match(tui.render().join("\n"), /read-only Plan mode/iu);
+  for (const blocked of ["edit", "write"]) {
+    tui.send("\u0015");
+    assert.ok(tui.type(blocked).some((line) => line.includes(`› [-] ${blocked} — blocked by Plan policy`)));
+    tui.press("tui.select.confirm");
+    await tui.waitForPending();
+    assert.equal(tui.openCount, initial);
+  }
+  tui.send("\u0015");
+  assert.match(tui.type("dcs ext").join("\n"), /› \[ \] docs/u);
+  assert.match(tui.render().join("\n"), /user opt-in: user\/extension/u);
+  assert.match(tui.send(" ").join("\n"), /Done — start with this policy \(6\)/u);
+  await tui.waitForPending();
+  await waitForOpenCount(tui, initial + 1, running);
+  const staged = tui.render().join("\n");
+  assert.match(staged, /› \[x\] docs/u);
+  assert.match(staged, /dcs/u);
+  assert.match(staged, /Done — start with this policy \(6\)/u);
+  assert.equal(mock.entries.length, 0);
+  tui.send("\u0015");
+  assert.match(tui.press("tui.select.down").join("\n"), /› Done — start with this policy \(6\)/u);
+  tui.press("tui.select.confirm");
+  tui.press("tui.select.confirm");
+  await settleWithin(running, "the pinned launch action");
+  const state = restoreMockPlanModeState(mock, []);
+  assert.deepEqual(state.selectedToolNames, ["bash", "find", "grep", "ls", "read", "docs"]);
+  assert.equal(state.enabled, true);
+  assert.equal(state.draft, undefined);
+  assert.equal(mock.entries.filter((entry) => entry.customType === "plan-mode-state").length, 1);
+  assert.deepEqual(mock.rawPi.getActiveTools(), active);
+});
+
+test.each(["tools", ""])("/plan %s counts only automatic choices that Done will store", async (args) => {
+  const mock = createMockPi({
+    activeTools: ["bash", "read"],
+    allTools: ["bash", "read", "find", "grep", "ls"].map(builtinTool),
+  });
+  planMode(mock.pi, { readSettings: async () => ({ kind: "missing" as const }) });
+  const tui = createTuiHarness({ width: 48, rows: 16 });
+  const context = createMockContext({ mode: "tui", hasUI: true, custom: tui.custom });
+  const running = mock.commands.get("plan")?.handler(args, context.ctx) as Promise<unknown>;
+  await waitForOpenCount(tui, 1, running);
+  if (!args) {
+    tui.press("tui.select.down");
+    tui.press("tui.select.confirm");
+    await waitForOpenCount(tui, 2, running);
+  }
+  assert.match(tui.render().join("\n"), /Done — start with this policy \(2\)/u);
+  for (const name of ["bash", "read"]) {
+    const next = tui.openCount + 1;
+    tui.send("\u0015");
+    assert.ok(tui.type(name).some((line) => line.includes(`› [x] ${name}`)));
+    tui.send(" ");
+    await waitForOpenCount(tui, next, running);
+  }
+  assert.match(tui.press("tui.select.up").join("\n"), /› Done — start with this policy \(0\)/u);
+  tui.press("tui.select.confirm");
+  await settleWithin(running, "start with no automatic tools");
+  assert.deepEqual(restoreMockPlanModeState(mock, []).selectedToolNames, []);
+});
+
+test("empty launch search requires deliberate navigation before Done", async () => {
+  const mock = launchFixture();
+  const tui = createTuiHarness({ width: 48, rows: 16 });
+  const context = createMockContext({ mode: "tui", hasUI: true, custom: tui.custom });
+  const running = mock.commands.get("plan")?.handler("tools", context.ctx) as Promise<unknown>;
+  await waitForOpenCount(tui, 1, running);
+  tui.press("tui.select.up");
+  const empty = tui.type("zzzz").join("\n");
+  assert.match(empty, /No matching items/u);
+  assert.doesNotMatch(empty, /› Done/u);
+  tui.press("tui.select.confirm");
+  tui.send(" ");
+  await tui.waitForPending();
+  assert.equal(tui.isOpen, true);
+  assert.equal(mock.entries.length, 0);
+  const y = tui.render().findIndex((line) => line.includes("Done"));
+  assert.ok(y >= 0);
+  const pressed = tui.mouse({ type: "press", x: 3, y });
+  assert.match(pressed[y] ?? "", /Done — start with this policy/u);
+  tui.mouse({ type: "release", x: 3, y });
+  tui.mouse({ type: "click", x: 3, y });
+  await settleWithin(running, "start explicitly after an empty search");
+  assert.deepEqual(restoreMockPlanModeState(mock, []).selectedToolNames, ["read"]);
+});
+
 test("launch tool choices remain draft-only until Done starts Plan mode", async () => {
   const mock = launchFixture();
   const tui = createTuiHarness();
@@ -302,12 +423,18 @@ test("cancelling the launch menu discards staged tool choices without starting P
   tui.press("tui.select.confirm");
   await settleWithin(tui.waitForPending(), "the cancelled staged tool toggle");
   await waitForOpenCount(tui, 3, running);
+  assert.match(tui.press("tui.select.down").join("\n"), /› Done/u);
   tui.press("tui.select.cancel");
   await waitForOpenCount(tui, 4, running);
   assert.deepEqual(mock.rawPi.getActiveTools(), STARTUP_TOOLS);
   assert.equal(mock.entries.length, 0);
 
   assert.match(tui.render().join("\n"), /Plan policy will allow: read, custom/);
+  tui.press("tui.select.confirm");
+  await waitForOpenCount(tui, 5, running);
+  assert.match(tui.render().join("\n"), /› \[x\] read.*\[x\] custom.*Done.*\(2\)/su);
+  tui.press("tui.select.cancel");
+  await waitForOpenCount(tui, 6, running);
   tui.press("tui.select.cancel");
   await running;
 
@@ -318,7 +445,7 @@ test("cancelling the launch menu discards staged tool choices without starting P
   assert.equal(context.statuses.get("plan-mode"), undefined);
 
   const reopened = mock.commands.get("plan")?.handler("", context.ctx) as Promise<unknown>;
-  await waitForOpenCount(tui, 5, reopened);
+  await waitForOpenCount(tui, 7, reopened);
   assert.match(tui.render().join("\n"), /Plan policy will allow: read\./);
   tui.press("tui.select.cancel");
   await reopened;
@@ -399,13 +526,13 @@ test("reopened launch picker uses live active tools registered after session sta
 test("launch picker retains and sanitizes configured names pending registration", async () => {
   const pendingName = "late\u001b[31m_tool";
   const oversizedName = "x".repeat(500);
-  const mock = createMockPi({ activeTools: ["read"], allTools: [builtinTool("read")] });
+  const mock = createMockPi({ activeTools: ["read"], allTools: [builtinTool("read"), builtinTool("find")] });
   planMode(mock.pi, {
     readSettings: async () => ({
       kind: "loaded" as const,
       settings: {
         thinkingLevel: "inherit" as const,
-        defaultPlanTools: [pendingName, oversizedName, "start-with-tools", "fourth"],
+        defaultPlanTools: [pendingName, oversizedName, "start-with-tools", "fourth", "find"],
       },
     }),
   });
@@ -440,6 +567,8 @@ test("launch picker retains and sanitizes configured names pending registration"
   const running = mock.commands.get("plan")?.handler("tools", tuiContext.ctx) as Promise<unknown>;
   await waitForOpenCount(tui, 1, running);
   assert.ok(tui.render().every((line) => visibleWidth(line) <= 34));
+  assert.match(tui.type("late_tool").join("\n"), /pending registration/u);
+  assert.match(tui.render().join("\n"), /Done — start.*\(5\)/u);
   tui.press("ctrl+c");
   await running;
   tui.dispose();

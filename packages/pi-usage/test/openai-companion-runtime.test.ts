@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Credential, CredentialStore } from "@earendil-works/pi-ai";
@@ -60,8 +61,6 @@ async function setup(mode: "tui" | "rpc" = "rpc", selected = nativeModel, obsole
   const root = await mkdtemp(join(tmpdir(), "pi-openai-companion-"));
   roots.push(root);
   vi.stubEnv("PI_CODING_AGENT_DIR", root);
-  const { default: extension } = await import("../src/usage.js");
-  const runtime = createUsageSettingsRuntime(join(root, "pi-usage.json"));
   await writeFile(
     join(root, "pi-usage.json"),
     JSON.stringify({
@@ -69,6 +68,12 @@ async function setup(mode: "tui" | "rpc" = "rpc", selected = nativeModel, obsole
       ...(obsolete === undefined ? {} : { openaiCompanionUsage: obsolete }),
     }),
   );
+  return createInstance(root, selected, mode);
+}
+
+async function createInstance(root: string, selected = nativeModel, mode: "tui" | "rpc" = "rpc") {
+  const { default: extension } = await import("../src/usage.js");
+  const runtime = createUsageSettingsRuntime(join(root, "pi-usage.json"));
   await runtime.reload();
   const mock = createMockPi();
   let companion: typeof codex | undefined = codex;
@@ -132,6 +137,7 @@ async function setup(mode: "tui" | "rpc" = "rpc", selected = nativeModel, obsole
   assert.ok(command);
   const run = () => command.handler("", context.ctx);
   return {
+    root,
     mock,
     context,
     runtime,
@@ -275,9 +281,165 @@ test("removing the companion drops numerical cache and restores web-only guidanc
     assert.match(state.titles.at(-1) ?? "", /login openai-codex/);
     state.companion(codex);
     await state.run();
-    assert.equal(calls.length, 4);
+    assert.equal(calls.length, 2, "the same companion reuses its shared report");
+    assert.match(state.titles.at(-1) ?? "", /Plan limits/);
   } finally {
     await state.emit("session_shutdown");
+  }
+});
+
+test("a Codex reset also discards earlier companion reports", async () => {
+  const state = await setup("rpc", codexModel);
+  let appRequests = 0;
+  vi.stubGlobal("fetch", async (url: string) => {
+    if (url.endsWith("/consume")) return Response.json({ code: "reset", windows_reset: 1 });
+    if (url.endsWith("/rate-limit-reset-credits")) return Response.json({ available_count: 1 });
+    if (!url.endsWith("/chatpass/apps")) {
+      return Response.json({ ...plan, rate_limit_reset_credits: { available_count: 1 } });
+    }
+    appRequests += 1;
+    return Response.json(apps);
+  });
+  const viewCompanion = async () => {
+    state.queue(["View another configured provider…", "OpenAI", "Close"]);
+    await state.run();
+  };
+  try {
+    await viewCompanion();
+    await viewCompanion();
+    assert.equal(appRequests, 1);
+    state.queue(["Redeem usage limit reset…", "Full reset", "Yes, use reset", "Close"]);
+    await state.run();
+    await viewCompanion();
+    assert.equal(appRequests, 2);
+  } finally {
+    await state.emit("session_shutdown");
+  }
+});
+
+test("Codex resumes sharing after a failed reset marker write and a later successful reset", async () => {
+  const state = await setup("rpc", codexModel);
+  const hash = createHash("sha256").update(codex.accountId).digest("hex");
+  const marker = join(state.root, `pi-usage.cache.json.${hash}.reset`);
+  let resets = 0;
+  let requests = 0;
+  vi.stubGlobal("fetch", async (url: string) => {
+    if (url.endsWith("/consume")) {
+      resets += 1;
+      if (resets === 1) await mkdir(marker);
+      return Response.json({ code: "reset", windows_reset: 1 });
+    }
+    if (url.endsWith("/rate-limit-reset-credits")) return Response.json({ available_count: 1 });
+    requests += 1;
+    return Response.json({
+      rate_limit: { primary_window: { ...plan.rate_limit.primary_window, used_percent: 80 - resets * 40 } },
+      rate_limit_reset_credits: { available_count: 1 },
+    });
+  });
+  const reset = async () => {
+    state.queue(["Redeem usage limit reset…", "Full reset", "Yes, use reset", "Close"]);
+    await state.run();
+  };
+  let restarted: typeof state | undefined;
+  try {
+    await reset();
+    assert.match(state.context.statuses.get("usage") ?? "", /60%/);
+    await rm(marker, { recursive: true });
+    await reset();
+    assert.match(state.context.statuses.get("usage") ?? "", /100%/);
+    const afterReset = requests;
+    restarted = await createInstance(state.root, codexModel);
+    await restarted.run();
+    assert.match(restarted.titles.join("\n"), /100% left/);
+    assert.equal(requests, afterReset, "a new instance reuses the post-reset report");
+  } finally {
+    await state.emit("session_shutdown");
+    await restarted?.emit("session_shutdown");
+  }
+});
+
+test("a Codex reset leaves another account's shared companion report intact", async () => {
+  const reset = await setup("rpc", codexModel);
+  const other = { ...codex, access: access("other-account"), accountId: "other-account" };
+  let appRequests = 0;
+  vi.stubGlobal("fetch", async (url: string) => {
+    if (url.endsWith("/consume")) return Response.json({ code: "reset", windows_reset: 1 });
+    if (url.endsWith("/rate-limit-reset-credits")) return Response.json({ available_count: 1 });
+    if (url.endsWith("/chatpass/apps")) {
+      appRequests += 1;
+      return Response.json(apps);
+    }
+    return Response.json({ ...plan, rate_limit_reset_credits: { available_count: 1 } });
+  });
+  const readOther = async () => {
+    const state = await createInstance(reset.root);
+    state.companion(other);
+    try {
+      await state.run();
+      assert.match(state.titles.join("\n"), /80% left/);
+    } finally {
+      await state.emit("session_shutdown");
+    }
+  };
+  try {
+    await readOther();
+    reset.queue(["Redeem usage limit reset…", "Full reset", "Yes, use reset", "Close"]);
+    await reset.run();
+    assert.match(reset.titles.join("\n"), /Usage reset\./);
+    await readOther();
+    assert.equal(appRequests, 1);
+  } finally {
+    await reset.emit("session_shutdown");
+  }
+});
+
+test("a late companion response cannot restore the pre-reset plan for a new instance", async () => {
+  const companion = await setup();
+  const reset = await createInstance(companion.root, codexModel);
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  let redeemed = false;
+  let firstPlan = true;
+  vi.stubGlobal("fetch", async (url: string) => {
+    if (url.endsWith("/chatpass/apps")) return Response.json(apps);
+    if (url.endsWith("/rate-limit-reset-credits")) return Response.json({ available_count: 1 });
+    if (url.endsWith("/consume")) {
+      redeemed = true;
+      return Response.json({ code: "reset", windows_reset: 1 });
+    }
+    const snapshot = redeemed
+      ? { rate_limit: { primary_window: { ...plan.rate_limit.primary_window, used_percent: 0 } } }
+      : { ...plan, rate_limit_reset_credits: { available_count: 1 } };
+    if (firstPlan) {
+      firstPlan = false;
+      started.resolve();
+      await release.promise;
+    }
+    return Response.json(snapshot);
+  });
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const pending = companion.run();
+  let restarted: typeof companion | undefined;
+  try {
+    await started.promise;
+    vi.setSystemTime(Date.now() + 1_000);
+    reset.queue(["Redeem usage limit reset…", "Full reset", "Yes, use reset", "Close"]);
+    await reset.run();
+    assert.match(reset.context.statuses.get("usage") ?? "", /100%/);
+
+    vi.setSystemTime(Date.now() + 1_000);
+    release.resolve();
+    await pending;
+    restarted = await createInstance(companion.root);
+    await restarted.run();
+    assert.match(restarted.titles.join("\n"), /Plan limits:[\s\S]*100% left/);
+    assert.doesNotMatch(restarted.titles.join("\n"), /80% left/);
+  } finally {
+    release.resolve();
+    await pending;
+    await companion.emit("session_shutdown");
+    await reset.emit("session_shutdown");
+    await restarted?.emit("session_shutdown");
   }
 });
 
@@ -298,7 +460,7 @@ for (const failure of ["missing", "invalid"] as const) {
       assert.equal(calls.length, 2);
       state.companion(codex);
       await query();
-      assert.equal(calls.length, 4);
+      assert.equal(calls.length, 2, "the same companion reuses its shared report");
       assert.match(state.titles.at(-1) ?? "", /Plan limits/);
     } finally {
       await state.emit("session_shutdown");

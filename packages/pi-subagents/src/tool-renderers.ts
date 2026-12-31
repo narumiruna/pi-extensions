@@ -11,6 +11,7 @@ import {
   displayJson,
   displayLabel,
   displayLine,
+  displayQuote,
   expansionHint,
   jobBody,
   jobPayload,
@@ -86,14 +87,18 @@ export function subagentToolRenderers(action: SubagentToolAction): ToolRenderers
             const accepted = payload.accepted === true;
             const args = asRecord(context.args);
             const reply = typeof args?.requestId === "string";
+            const duplicate = payload.duplicate === true;
             const status =
-              !accepted && payload.duplicate === true
+              !accepted && duplicate
                 ? "duplicate rejected"
-                : `${reply ? "Reply" : "Request"} ${accepted ? "accepted" : "not accepted"}${payload.duplicate === true ? " · duplicate" : ""}`;
-            children.push(displayLine(theme, `Main → Subagent · ${status}`, accepted ? "success" : "warning"));
-            if (!expanded) {
-              if (reply) children.push(displayExcerpt(theme, "Q: ", display?.question, context.outputPad, "muted"));
-              children.push(displayExcerpt(theme, reply ? "A: " : "Q: ", args?.message, context.outputPad));
+                : `${reply ? "Reply" : "Message"} ${accepted ? "accepted" : "not accepted"}${duplicate ? " · duplicate" : ""}`;
+            const role = accepted ? "success" : "warning";
+            if (expanded) {
+              children.unshift(displayLine(theme, `Main → Subagent · ${status}`, role));
+            } else {
+              children.push(displayLine(theme, status, role));
+              if (reply) children.push(displayQuote(theme, display?.question));
+              children.push(displayExcerpt(theme, "", args?.message, context.outputPad));
             }
           } else if (!expanded || action !== "wait") {
             const job = jobPayload(payload);

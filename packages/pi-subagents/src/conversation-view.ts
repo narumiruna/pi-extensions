@@ -1,5 +1,12 @@
 import { getMarkdownTheme, type KeybindingHints, type Theme, type ThemeColor } from "@earendil-works/pi-coding-agent";
-import { type Component, Markdown, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import {
+  type Component,
+  Markdown,
+  sliceByColumn,
+  truncateToWidth,
+  visibleWidth,
+  wrapTextWithAnsi,
+} from "@earendil-works/pi-tui";
 import { hardWrapTerminalDocument, sanitizeTerminalDocument } from "@narumitw/pi-tui-kit/terminal-document";
 import { previewText } from "./display-snapshot.js";
 import { fitLabel, formatDuration } from "./display-text.js";
@@ -33,6 +40,18 @@ export function conversationView(children: Component[]): Component {
       for (const child of children) child.invalidate();
     },
   );
+}
+
+export function displayQuote(theme: Theme, value: unknown): Component {
+  const text = typeof value === "string" ? previewText(value) : "";
+  const prefix = "│ ";
+  return boundedView((width) => {
+    const room = width - visibleWidth(prefix);
+    const clipped = visibleWidth(text) > room;
+    const body = clipped ? sliceByColumn(text, 0, room - 1, true) : text;
+    if (!visibleWidth(body.replace(/\s/gu, ""))) return [];
+    return [theme.fg("muted", `${prefix}${body}${clipped ? "…" : ""}`)];
+  });
 }
 
 export function displayExcerpt(

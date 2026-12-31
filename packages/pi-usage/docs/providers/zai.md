@@ -29,6 +29,7 @@ The monitor's top-level `code: 500` is not a documented business code and is not
 Error classification never matches or echoes provider `msg` or `error.message` text, which may contain credentials.
 Quota errors and missing or malformed quota data show a statusline error hint and pause scheduled checks. For 30 seconds, ordinary checks return the failure without another quota request. To retry immediately, choose **Refresh current usage** in `/usage`.
 An accepted Z.AI query failure discards the matching cached report, so the next turn after backoff expires retries instead of restoring stale usage.
+If the credential changes during a query for a non-virtual model, the statusline and `/usage` can retry once with the new credential. An API refresh returns `stale-context` instead.
 
 The plan endpoint only contributes the plan name and renewal date. An out-of-range renewal timestamp on a past plan does not hide the active plan. If the active plan has an invalid timestamp, `/usage` omits only the renewal date.
 If the endpoint fails or returns no eligible plan, the quota windows remain available and the plan note falls back to the quota response's plan level.

@@ -15,6 +15,7 @@ import {
   actionMenuUnavailableDescription,
   handleSearchInput,
   renderFrameLayout,
+  restoreSearchInput,
   safeMenuText,
 } from "./rendering.js";
 import { createSaveQueue } from "./save-queue.js";
@@ -35,18 +36,26 @@ export function createMultiSelectComponent<ScreenId extends string, ActionId ext
     kind: "action",
     item,
   }));
+  const pinnedAction = actionRows.find(({ item }) => item.id === options.screen.pinnedActionId);
   const searchableRows = toggleRows.map((row) => ({
     row,
     text: [safeMenuText(row.item.label), safeMenuText(row.item.searchText ?? "")].filter(Boolean).join(" "),
   }));
   let rows: MultiSelectRow<ScreenId, ActionId>[] = [...toggleRows, ...actionRows];
-  const selected = new Map(options.screen.items.map((item) => [item.id, item.selected]));
-  const committedSelected = new Map(selected);
+  const selected = new Set(options.screen.items.filter((item) => item.selected).map((item) => item.id));
+  const committedSelected = new Map<string, boolean>();
+  const setSelected = (id: string, value: boolean) => {
+    if (value) selected.add(id);
+    else selected.delete(id);
+  };
   const revisions = new Map<string, number>();
   let selectedIndex = Math.max(
     0,
     rows.findIndex(({ item }) => item.id === options.selectedItemId),
   );
+  if (pinnedAction && (toggleRows.length === 0 || rows[selectedIndex] === pinnedAction)) {
+    selectedIndex = toggleRows.length ? 0 : -1;
+  }
   let restoreItemId: string | undefined;
   const saves = createSaveQueue(options);
   const mouse = createListMouseRouter(options.tui, searchInput);
@@ -65,18 +74,20 @@ export function createMultiSelectComponent<ScreenId extends string, ActionId ext
   const selectIndex = (index: number) => setSelectedIndex(index, true);
   const move = (delta: number) => {
     if (rows.length === 0) return;
-    selectIndex((selectedIndex + delta + rows.length) % rows.length);
+    if (selectedIndex < 0) selectIndex(delta < 0 ? rows.length - 1 : 0);
+    else selectIndex((selectedIndex + delta + rows.length) % rows.length);
   };
   const applyFilter = () => {
     if (!options.screen.enableSearch) return;
-    const previouslySelectedId = selectedRow()?.item.id;
+    const previous = selectedRow();
+    const previouslySelectedId = pinnedAction && previous?.kind === "action" ? undefined : previous?.item.id;
     const filteredRows = fuzzyFilter(searchableRows, searchInput.getValue(), (candidate) => candidate.text).map(
       (candidate) => candidate.row,
     );
     rows = [...filteredRows, ...actionRows];
-    if (rows.length === 0) {
+    if (rows.length === 0 || (pinnedAction && filteredRows.length === 0)) {
       if (previouslySelectedId) restoreItemId ??= previouslySelectedId;
-      selectedIndex = 0;
+      selectedIndex = -1;
       return;
     }
     const previousIndex = rows.findIndex((row) => row.item.id === previouslySelectedId);
@@ -86,6 +97,10 @@ export function createMultiSelectComponent<ScreenId extends string, ActionId ext
     if (restoreIndex >= 0) restoreItemId = undefined;
     setSelectedIndex(nextIndex, false);
   };
+  if (pinnedAction && options.screen.enableSearch && options.searchQuery) {
+    restoreSearchInput(searchInput, options.searchQuery);
+    applyFilter();
+  }
   const activate = () => {
     const row = selectedRow();
     if (!row || row.item.disabled) return;
@@ -95,16 +110,18 @@ export function createMultiSelectComponent<ScreenId extends string, ActionId ext
       return;
     }
     const item = row.item;
-    const previousSelected = selected.get(item.id) ?? false;
+    const previousSelected = selected.has(item.id);
     const nextSelected = !previousSelected;
-    selected.set(item.id, nextSelected);
+    setSelected(item.id, nextSelected);
     const revision = (revisions.get(item.id) ?? 0) + 1;
     revisions.set(item.id, revision);
     saves.enqueue(
       () => options.onMultiSelectChange?.({ itemId: item.id, selected: nextSelected, previousSelected }),
       (accepted) => {
         if (accepted) committedSelected.set(item.id, nextSelected);
-        else if (revisions.get(item.id) === revision) selected.set(item.id, committedSelected.get(item.id) ?? false);
+        else if (revisions.get(item.id) === revision) {
+          setSelected(item.id, committedSelected.get(item.id) ?? item.selected);
+        }
       },
     );
   };
@@ -112,28 +129,34 @@ export function createMultiSelectComponent<ScreenId extends string, ActionId ext
     render(width) {
       const safeWidth = Math.max(1, width);
       const requestedViewport = options.screen.viewportSize ?? 13;
-      const viewportSize = Math.min(requestedViewport, rows.length);
-      const viewportStart = Math.max(
-        0,
-        Math.min(selectedIndex - Math.floor(viewportSize / 2), rows.length - viewportSize),
-      );
-      const visibleRows = rows.slice(viewportStart, viewportStart + viewportSize);
-      const rowContent = visibleRows.map((row, offset) => {
-        const index = viewportStart + offset;
+      const pinnedIndex = pinnedAction ? rows.indexOf(pinnedAction) : -1;
+      const scrolling = pinnedAction ? rows.filter((row) => row !== pinnedAction) : rows;
+      const cursor = pinnedAction && selectedIndex > pinnedIndex ? selectedIndex - 1 : selectedIndex;
+      const capacity = pinnedAction ? Math.max(1, requestedViewport - 1) : requestedViewport;
+      const viewportSize = Math.min(capacity, scrolling.length);
+      const start = Math.max(0, Math.min(cursor - Math.floor(viewportSize / 2), scrolling.length - viewportSize));
+      const visibleRows = scrolling.slice(start, start + viewportSize).map((row, offset) => {
+        const index = start + offset;
+        return { row, index: pinnedAction && index >= pinnedIndex ? index + 1 : index };
+      });
+      if (pinnedAction) visibleRows.push({ row: pinnedAction, index: pinnedIndex });
+      const rowContent = visibleRows.map(({ row, index }) => {
         const isSelected = index === selectedIndex;
         const prefix = isSelected ? "› " : "  ";
-        const label =
-          row.kind === "action"
-            ? `${prefix}${actionMenuItemPresentation(row.item).label}`
-            : `${prefix}${
-                row.item.disabled ? "[-]" : selected.get(row.item.id) ? "[x]" : "[ ]"
-              } ${safeMenuText(row.item.label)}${row.item.disabled ? " (unavailable)" : ""}`;
-        const boundedLabel =
-          row.kind === "action" ? truncateToWidth(label, safeWidth, safeWidth > 1 ? "…" : "") : label;
-        if (isSelected) return options.theme.fg("accent", boundedLabel);
-        return row.item.disabled ? options.theme.fg("dim", boundedLabel) : boundedLabel;
+        let label: string;
+        if (row.kind === "action") {
+          const suffix = ` (${selected.size})`;
+          const count = row === pinnedAction && safeWidth >= prefix.length + 2 + suffix.length ? suffix : "";
+          const text = `${prefix}${actionMenuItemPresentation(row.item).label}`;
+          label = truncateToWidth(text, safeWidth - count.length, safeWidth > 1 ? "…" : "") + count;
+        } else {
+          const mark = row.item.disabled ? "[-]" : selected.has(row.item.id) ? "[x]" : "[ ]";
+          label = `${prefix}${mark} ${safeMenuText(row.item.label)}${row.item.disabled ? " (unavailable)" : ""}`;
+        }
+        if (isSelected) return options.theme.fg("accent", label);
+        return row.item.disabled ? options.theme.fg("dim", label) : label;
       });
-      if (viewportSize < rows.length) {
+      if (visibleRows.length < rows.length && selectedIndex >= 0) {
         rowContent.push(options.theme.fg("dim", `  (${selectedIndex + 1}/${rows.length})`));
       }
       const row = selectedRow();
@@ -171,6 +194,7 @@ export function createMultiSelectComponent<ScreenId extends string, ActionId ext
             ...(hasMatchingItems ? [options.theme.fg("dim", "Type to search")] : []),
           ]
         : rowContent;
+      const rowContentStart = options.screen.enableSearch ? 2 + searchEmptyStateRows : 0;
       const frame = renderFrameLayout(
         options.screen.title,
         options.screen.lines ?? [],
@@ -179,24 +203,24 @@ export function createMultiSelectComponent<ScreenId extends string, ActionId ext
         width,
         options,
         {
-          compactOverflowText: rows.length > 1 ? `  (${selectedIndex + 1}/${rows.length})` : undefined,
-          confirmAction: row?.kind === "action" ? "select" : "toggle",
+          compactOverflowText: rows.length > 1 && row ? `  (${selectedIndex + 1}/${rows.length})` : undefined,
+          confirmAction: pinnedAction && !row ? "" : row?.kind === "action" ? "select" : "toggle",
+          pinnedActionRow: pinnedAction ? rowContentStart + viewportSize : undefined,
           pinnedContentRows: options.screen.enableSearch ? (hasMatchingItems ? 1 : 2) : 0,
           priorityTailRows: descriptionRows.length + (options.screen.enableSearch && hasMatchingItems ? 1 : 0),
         },
       );
-      const rowContentStart = options.screen.enableSearch ? 2 + searchEmptyStateRows : 0;
       mouse.setLayout({
         width: safeWidth,
         inputFrameRow: options.screen.enableSearch
           ? frame.contentRows.find(({ contentIndex }) => contentIndex === 0)?.frameIndex
           : undefined,
         itemByFrameRow: new Map(
-          visibleRows.flatMap((_, offset) => {
+          visibleRows.flatMap(({ index }, offset) => {
             const frameRow = frame.contentRows.find(
               ({ contentIndex }) => contentIndex === rowContentStart + offset,
             )?.frameIndex;
-            return frameRow === undefined ? [] : [[frameRow, viewportStart + offset] as const];
+            return frameRow === undefined ? [] : [[frameRow, index] as const];
           }),
         ),
       });
@@ -221,8 +245,11 @@ export function createMultiSelectComponent<ScreenId extends string, ActionId ext
       } else if (options.keybindings.matches(data, "tui.select.confirm") || data === " ") {
         activate();
       } else if (options.screen.enableSearch) {
+        const previousQuery = searchInput.getValue();
         handleSearchInput(searchInput, data);
-        applyFilter();
+        const query = searchInput.getValue();
+        if (pinnedAction && query !== previousQuery) options.onSearchQueryChange?.(query);
+        if (!pinnedAction || query !== previousQuery) applyFilter();
       }
       options.tui.requestRender();
     },
@@ -231,7 +258,10 @@ export function createMultiSelectComponent<ScreenId extends string, ActionId ext
       return mouse.handleMouse(event, {
         selectedIndex,
         itemCount: rows.length,
-        onSelect: selectIndex,
+        onSelect(index) {
+          if (event.type === "press" && pinnedAction && rows[index] === pinnedAction) return;
+          selectIndex(index);
+        },
         onActivate: () => {
           activate();
           return { handled: true };

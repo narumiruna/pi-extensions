@@ -194,7 +194,7 @@ for (const source of ["structured", "legacy"] as const) {
       assert.equal(f.state().awaitingAction, true);
       assert.equal(f.state().latestPlan, PLAN);
       assert.match(f.context.statuses.get("plan-mode") ?? "", /ready/u);
-      assert.match(renderMockWidget(f.context.widgets.get("plan-mode-plan")).join("\n"), /discussion/u);
+      assert.match(renderMockWidget(f.context.widgets.get("plan-mode-plan")).join("\n"), /Discussion/u);
       assert.equal(f.tui.openCount, 0);
       if (source === "legacy") {
         assert.ok(
@@ -442,7 +442,7 @@ for (const reason of ["reload", "resume", "fork"] as const) {
       await f.emit("session_start", { reason });
       await f.emit("agent_settled");
       assert.match(f.context.statuses.get("plan-mode") ?? "", /ready/u);
-      assert.match(renderMockWidget(f.context.widgets.get("plan-mode-plan")).join("\n"), /discussion/u);
+      assert.match(renderMockWidget(f.context.widgets.get("plan-mode-plan")).join("\n"), /Discussion/u);
       assert.equal(f.tui.openCount, 0);
       assert.equal(
         (await f.execute("plan_mode_question", "restored", { questions })).details.reason,

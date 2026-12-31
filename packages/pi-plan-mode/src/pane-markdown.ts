@@ -1,5 +1,6 @@
 import { getMarkdownTheme } from "@earendil-works/pi-coding-agent";
 import { Markdown } from "@earendil-works/pi-tui";
+import { capturePosition, type PanePosition, positionRow } from "./pane-position.js";
 
 interface PaneLayout {
   columns: number;
@@ -12,12 +13,22 @@ export class PaneMarkdown {
   private readonly markdown: Markdown;
   private layout?: PaneLayout;
 
-  constructor(text: string) {
+  constructor(private readonly text: string) {
     this.markdown = new Markdown(text, 0, 0, getMarkdownTheme());
   }
 
   render(columns: number) {
     return this.markdown.render(columns);
+  }
+
+  positionAt(top: number, height: number) {
+    if (!this.layout || top < 0) return;
+    return capturePosition(this.text, this.layout.lines, top, height);
+  }
+
+  rowOf(position: PanePosition) {
+    if (!this.layout) return;
+    return positionRow(this.text, this.layout.lines, position);
   }
 
   measure(columns: number, rows: number): PaneLayout {

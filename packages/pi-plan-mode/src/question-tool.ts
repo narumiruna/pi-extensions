@@ -242,6 +242,7 @@ export async function askPlanModeQuestions(
     blocked: { kind: "question", message: "Answer Plan mode questions" },
     questions: runnerQuestions,
     allowNotes: true,
+    confirmNoteDiscard: true,
     maxTextLength: MAX_PLAN_MODE_RESPONSE_LENGTH,
     signal,
     isCurrent: shouldContinue,

@@ -37,9 +37,14 @@ async function completePlan(mock: ReturnType<typeof createMockPi>, ctx: unknown)
 const IMPLEMENTATION_CHOICES = ["Implement here", "Start fresh and implement"];
 const MISSING_SETTINGS = { readSettings: async () => ({ kind: "missing" as const }) };
 
-function assertImplementationChoiceCopy(title: string, options: string[]) {
-  assert.match(title, /Implement here keeps this planning conversation/i);
-  assert.match(title, /Start fresh transfers only the approved plan/i);
+function assertImplementationChoiceCopy(title: string, options: string[], automatic = false) {
+  if (automatic) {
+    assert.match(title, /Implement here\s+Chat \+ results/u);
+    assert.match(title, /Start fresh and implement\s+Plan only → setup/u);
+  } else {
+    assert.match(title, /Implement here keeps this planning conversation/i);
+    assert.match(title, /Start fresh transfers only the approved plan/i);
+  }
   assert.deepEqual(
     options.filter((option) => IMPLEMENTATION_CHOICES.includes(option)),
     IMPLEMENTATION_CHOICES,
@@ -66,7 +71,7 @@ test("automatic and manual ready menus present both implementation contexts in o
     if (automatic) await mock.events.get("agent_settled")?.[0]?.({}, context.ctx);
     else await mock.commands.get("plan")?.handler("", context.ctx);
     assert.ok(observedMenu);
-    assertImplementationChoiceCopy(observedMenu.title, observedMenu.options);
+    assertImplementationChoiceCopy(observedMenu.title, observedMenu.options, automatic);
     assert.equal(observedMenu.options.includes("Show latest proposed plan"), !automatic);
     assert.ok(observedMenu.options.includes("Discard plan and exit"));
   }
@@ -76,19 +81,14 @@ test("ready choice descriptions stay bounded and cancellation has no side effect
   for (const cancel of ["tui.select.cancel", "\u0003"] as const) {
     const owner = new AbortController();
     let actionCalls = 0;
+    const frames = new Map<number, string[]>();
     const context = createMockContext({
       mode: "tui",
       hasUI: true,
       custom: async (factory: unknown) => {
         const harness = createCustomSelectorHarness(factory, 80);
-        for (const width of [24, 40, 80]) {
-          const lines = harness.render(width);
-          assert.ok(lines.every((line) => visibleWidth(line) <= width));
-        }
-        assert.match(harness.render().join("\n"), /Continue in this session/i);
         harness.handleInput("tui.select.down");
-        assert.match(harness.render(40).join("\n"), /Open a new linked session/i);
-        assert.match(harness.render(24).join("\n"), /Start fresh and implement/i);
+        for (const width of [24, 40, 80]) frames.set(width, harness.render(width));
         harness.handleInput(cancel);
         return harness.resultPromise;
       },
@@ -119,6 +119,14 @@ test("ready choice descriptions stay bounded and cancellation has no side effect
         actionCalls += 1;
       },
     });
+    assert.equal(frames.size, 3);
+    for (const [width, lines] of frames) {
+      assert.ok(lines.every((line) => visibleWidth(line) <= width));
+      const text = lines.join(" ").replace(/\s+/gu, " ");
+      assert.match(text, /Start fresh and implement/u);
+      assert.match(text, /Plan only → setup/u);
+      assert.equal(text.includes("\u001b]8;;unsafe"), false);
+    }
     assert.equal(actionCalls, 0);
   }
 });

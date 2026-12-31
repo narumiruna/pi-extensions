@@ -402,7 +402,7 @@ function strings(value: unknown): string[] {
   return Array.from(value, text);
 }
 
-function copyReport(report: UsageReportV1, resetMultiplier: number): UsageReportV1 {
+export function copyValidatedReport(report: UsageReportV1, resetMultiplier: 1 | 1_000): UsageReportV1 {
   const kind = report.semantics.kind;
   if (!["consumer-subscription", "api-key", "project"].includes(kind)) throw new Error("Invalid usage semantics.");
   if (!Array.isArray(report.buckets) || !Array.isArray(report.metrics)) throw new Error("Invalid usage arrays.");
@@ -442,7 +442,7 @@ function copyReport(report: UsageReportV1, resetMultiplier: number): UsageReport
 }
 
 export function copyUsageReportForApi(report: UsageReport): UsageReportV1 {
-  return copyReport(report, 1_000);
+  return copyValidatedReport(report, 1_000);
 }
 
 function copyRefreshResult(result: UsageQueryResultV1, providerId: string): UsageQueryResultV1 {
@@ -466,6 +466,6 @@ function copyRefreshResult(result: UsageQueryResultV1, providerId: string): Usag
     providerId,
     source: "refresh",
     expiresAt: result.expiresAt,
-    report: copyReport(result.report, 1),
+    report: copyValidatedReport(result.report, 1),
   };
 }
