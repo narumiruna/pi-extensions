@@ -69,6 +69,15 @@ test("question calls show readable headers instead of serialized arguments", () 
   }
 });
 
+test("the omitted answer range remains visible after an oversized result is restored", () => {
+  const saved = { ...result, details: { ...result.details, shownAnswers: 1 } };
+  for (const state of [collapsed, expanded]) {
+    const text = renderPlanModeQuestionResult(saved, state, theme).render(90).join("\n");
+    assert.match(text, /did not receive answers to question 2/u);
+    assert.match(text, /Only unit tests/u);
+  }
+});
+
 test("collapsed answers keep choices, custom answers, and note indicators visible without JSON", () => {
   assert.deepEqual(renderPlanModeQuestionResult(result, collapsed, theme, hints).render(120), [
     "✓ Scope: Small",

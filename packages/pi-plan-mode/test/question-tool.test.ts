@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { stripVTControlCharacters } from "node:util";
+import { truncateHead } from "@earendil-works/pi-coding-agent";
 import * as kit from "@narumitw/pi-tui-kit";
 import { createTuiHarness } from "@narumitw/pi-tui-kit/testing";
 import { test, vi } from "vitest";
@@ -10,6 +11,7 @@ import {
   MAX_PLAN_MODE_RESPONSE_LENGTH,
   PLAN_MODE_QUESTION_PARAMS,
   type PlanModeQuestion,
+  planModeQuestionAnswered,
 } from "../src/question-tool.js";
 import { createMockContext, createMockPi } from "./support.js";
 
@@ -88,6 +90,84 @@ test.each([
     assert.equal(result.details?.reason, "ui_unavailable");
   },
 );
+
+test("large submissions fit Pi's tool budget without losing answer order or notes", () => {
+  const answers = Array.from({ length: 250 }, (_, index) => ({
+    id: `id_${index}`,
+    header: "Format",
+    question: "Choose a format?",
+    answer: "Plain text",
+    wasCustom: false,
+    optionIndex: 1,
+  }));
+  const result = planModeQuestionAnswered([], answers);
+  const text = result.content[0].text;
+  assert.equal(truncateHead(text).truncated, false);
+  assert.deepEqual(JSON.parse(text).answers, answers);
+  assert.deepEqual(result.details.answers, answers);
+  const long = answers.map((a, index) => ({ ...a, question: "Format".repeat(100), note: `note_${index}` }));
+  const compact = planModeQuestionAnswered([], long);
+  const reply = compact.content[0].text;
+  assert.equal(truncateHead(reply).truncated, false);
+  assert.deepEqual(
+    JSON.parse(reply).answers,
+    long.map(({ optionIndex, note }) => ({ optionIndex, note })),
+  );
+  assert.deepEqual(compact.details.answers, long);
+  assert.equal("terminate" in compact, false);
+});
+
+test.each(["a", "漢"])(
+  "oversized %s responses retain every answer and report the first omitted decision",
+  async (unit) => {
+    const base = questions[0];
+    assert.ok(base);
+    const batch = Array.from({ length: 13 }, (_, i) => ({ ...base, id: `id_${i}` }));
+    const answer = unit.repeat(MAX_PLAN_MODE_RESPONSE_LENGTH);
+    const f = createMockContext({
+      mode: "rpc",
+      hasUI: true,
+      select: async () => "3. Other (free-form)",
+      editor: async () => answer,
+    });
+    const result = await answerPlanModeQuestions(batch, f.ctx, active);
+    const text = result.content[0].text;
+    assert.equal(truncateHead(text).truncated, false);
+    const payload = JSON.parse(text);
+    const shown = payload.answers.length;
+    assert.ok(shown > 0 && shown < batch.length);
+    assert.equal(payload.truncated, true);
+    assert.equal(payload.totalAnswers, batch.length);
+    assert.deepEqual(payload.answers, Array(shown).fill({ answer }));
+    assert.match(payload.message, /tool result details.*do not (?:guess|finalize)/iu);
+    assert.ok("terminate" in result && result.terminate);
+    assert.ok("answers" in result.details);
+    assert.deepEqual(
+      result.details.answers?.map((a) => [a.id, a.answer]),
+      batch.map((q) => [q.id, answer]),
+    );
+    const missing = shown === 12 ? "question 13" : `questions ${shown + 1}–13`;
+    assert.ok(f.notifications.some(({ message }) => message.includes(missing)));
+  },
+);
+
+test("an interrupted or wrong-session question cannot authorize plain-text fallback", async () => {
+  const mock = createMockPi();
+  planMode(mock.pi);
+  const { ctx } = createMockContext({ mode: "print", hasUI: true });
+  await mock.commands.get("plan")?.handler("start", ctx);
+  const execute = mock.tools.find((t) => t.name === "plan_mode_question")?.execute as (
+    ...args: unknown[]
+  ) => Promise<{ details: { reason?: string } }>;
+  const other = createMockContext({ mode: "print", hasUI: true });
+  for (const [context, signal] of [
+    [ctx, AbortSignal.abort()],
+    [other.ctx, undefined],
+  ] as const) {
+    const result = await execute("old", { questions }, signal, undefined, context);
+    assert.equal(result.details.reason, "stale");
+  }
+});
 
 test("normalizePlanModeQuestionParams accepts original numbered labels", () => {
   assert.deepEqual(normalizePlanModeQuestionParams({ questions: [numberedQuestion] }), {

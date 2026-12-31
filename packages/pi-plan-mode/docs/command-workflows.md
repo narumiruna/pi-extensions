@@ -48,6 +48,9 @@ Before each model request, Plan mode checks whether the current client can show 
 
 The planner should group questions in one call only if no answer changes the need, options, or recommendation for another question. For example, if you already chose scheduled exports, it can ask about file format and frequency together. If scheduling is undecided, it should first ask whether to schedule exports and wait for your answer before asking about frequency.
 
+Pi limits each tool reply to 50 KiB and 2,000 lines. Plan mode sends a single line of JSON. If needed, it omits repeated question text and represents choices by their one-based option numbers in question order. It keeps all answers and notes in the tool result details.
+If the compact reply still exceeds the limit, Plan mode sends only complete answers that fit and warns you which answers the planner did not receive. Expand the tool result or inspect the RPC result details, then send a short summary of the missing answers to continue. The planner is instructed not to guess those decisions.
+
 In TUI, Ctrl+Shift+S switches the active workflow between questionnaires and free discussion by default. It works while the main editor is idle or that workflow's questionnaire is open.
 It does not leave Plan mode or change its tool policy, including whether the model can edit a managed draft.
 To change the key, use [Interaction shortcut](settings.md#interaction-shortcut). The separate `toggleShortcut` setting still controls entry to and exit from Plan mode.
@@ -72,7 +75,7 @@ Further discussion uses the existing plan revision flow.
 `/plan finalize` asks the planner to complete the plan or resolve any remaining decisions using the current interaction mode. With questionnaires enabled and interactive UI available, Plan mode retries once if a normal response neither asks through the tool nor completes the plan. It does not retry a plain-text question in free discussion or without interactive UI.
 
 An active workflow restores its own interaction mode after reload, resume, branch navigation, or compaction. Old workflows without this state use questionnaires.
-Restoring, leaving, saving, or handing off a workflow does not update the remembered choice.
+Restoring, leaving, saving, or handing off a workflow does not update the remembered choice. If Plan mode cannot recover the interaction state, run `/reload` before continuing or using `/plan finalize`.
 
 RPC uses the same active `/plan` menu while idle; it does not receive the TUI shortcut.
 Other running work and unrelated dialogs do not accept the toggle.

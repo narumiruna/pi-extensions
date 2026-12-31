@@ -54,7 +54,7 @@ import {
   implementationRetentionPreview,
 } from "./implementation-retention.js";
 import { INTERACTION_CONTRACT_MESSAGE_TYPE, type PlanInteractionMode } from "./interaction-contract.js";
-import { createInteractionCoordinator } from "./interaction-coordinator.js";
+import { createInteractionCoordinator, INTERACTION_BLOCKED } from "./interaction-coordinator.js";
 import {
   invalidPlanMessage,
   latestAssistantStopReason,
@@ -342,7 +342,7 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
     name: PLAN_MODE_QUESTION_TOOL_NAME,
     label: "Plan question",
     description:
-      "Ask structured questions only when the latest effective Plan contract explicitly says /plan mode is active. Tool visibility alone does not activate Plan mode. Never call for ordinary planning requests, the writing-plans skill, roadmaps, checklists, or plan-file work.",
+      "Ask structured questions only when the latest effective Plan contract explicitly says /plan mode is active. Results use up to 50 KiB; full answers remain in tool result details. Tool visibility alone does not activate Plan mode. Never call for ordinary planning requests, the writing-plans skill, roadmaps, checklists, or plan-file work.",
     parameters: PLAN_MODE_QUESTION_PARAMS,
     renderCall: renderPlanModeQuestionCall,
     renderResult: renderPlanModeQuestionResult,
@@ -359,7 +359,13 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
       if (!parsed.ok) {
         return planModeQuestionCancelled([], "invalid_input", `Error: ${parsed.error}`);
       }
+      if (currentSession !== ctx.sessionManager || shutdownStarted) {
+        return planModeQuestionCancelled(parsed.questions, "stale", "Plan-mode question expired.");
+      }
       finalizationRequest.satisfy();
+      if (signal?.aborted || ctx.signal?.aborted) {
+        return planModeQuestionCancelled(parsed.questions, "stale", "Plan-mode question interrupted.");
+      }
 
       if (interaction.questionsPaused()) return interaction.answer(toolCallId, parsed.questions, ctx, signal);
       if (interaction.route(ctx) !== "questions") {
@@ -1431,6 +1437,10 @@ export default function planMode(pi: ExtensionAPI, dependencies: PlanModeDepende
       return;
     }
     const route = interaction.route(ctx);
+    if (!route) {
+      ctx.ui.notify(INTERACTION_BLOCKED, "error");
+      return;
+    }
     const prompt = route === "discussion" ? DISCUSSION_FINALIZE_PLAN_PROMPT : FINALIZE_PLAN_PROMPT;
     if (route === "questions" && ctx.isIdle()) finalizationRequest.request(workflowGeneration);
     else finalizationRequest.reset();

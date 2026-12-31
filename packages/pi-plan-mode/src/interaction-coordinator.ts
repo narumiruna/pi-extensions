@@ -44,6 +44,9 @@ interface QuestionInteraction {
 
 type Contract = ReturnType<typeof createInteractionContractMessage>;
 
+export const INTERACTION_BLOCKED =
+  "Plan interaction state could not be recovered. Questionnaires are blocked; run /reload before continuing.";
+
 export function interactionShortcutAvailable(
   bindings: Record<string, unknown>,
   shortcut: KeyId = DEFAULT_INTERACTION_SHORTCUT,
@@ -88,11 +91,13 @@ export function createInteractionCoordinator(pi: ExtensionAPI, dependencies: Int
   }
 
   function route(ctx: ExtensionContext) {
-    return interactionRoute(mode(), ctx);
+    return failed ? undefined : interactionRoute(mode(), ctx);
   }
 
   function publish(ctx: ExtensionContext) {
-    const { role: _role, timestamp: _timestamp, ...message } = createInteractionContractMessage(route(ctx));
+    const expected = route(ctx);
+    if (!expected) throw new Error(INTERACTION_BLOCKED);
+    const { role: _role, timestamp: _timestamp, ...message } = createInteractionContractMessage(expected);
     pi.sendMessage(message, { triggerTurn: false });
   }
 
@@ -122,10 +127,8 @@ export function createInteractionCoordinator(pi: ExtensionAPI, dependencies: Int
     dependencies.clearReadyIntent();
     cancelQuestions();
     ctx.abort();
-    report(
-      ctx,
-      "Plan interaction state could not be recovered. Questionnaires are blocked; run /reload before continuing.",
-    );
+    report(ctx, INTERACTION_BLOCKED);
+    return new Error(INTERACTION_BLOCKED);
   }
 
   function toggle(ctx: ExtensionContext): boolean {
@@ -237,7 +240,9 @@ export function createInteractionCoordinator(pi: ExtensionAPI, dependencies: Int
         return planModeQuestionCancelled(
           values,
           "questions_paused",
-          "Questionnaires are paused. Continue in plain text; only the user can enable questionnaires.",
+          failed
+            ? INTERACTION_BLOCKED
+            : "Questionnaires are paused. Continue in plain text; only the user can enable questionnaires.",
         );
       }
       const isCurrent = dependencies.captureCurrent(ctx);
@@ -298,6 +303,8 @@ export function createInteractionCoordinator(pi: ExtensionAPI, dependencies: Int
       );
       if (!dependencies.getState().enabled) return anchored;
       const expected = route(ctx);
+      if (!expected) throw failClosed(ctx);
+      if (expected !== "questions") dependencies.resetFinalization();
       if (latestInteractionContract(anchored)?.route === expected) return anchored;
       const boundary = createContextBoundary(anchored, fullTranscript);
       const canonical = createInteractionContractMessage(expected, 0);
@@ -316,7 +323,7 @@ export function createInteractionCoordinator(pi: ExtensionAPI, dependencies: Int
         pi.sendMessage(persisted, { triggerTurn: false });
       } catch {
         dependencies.setState(previousState);
-        failClosed(ctx);
+        throw failClosed(ctx);
       }
       return [...anchored, message];
     },

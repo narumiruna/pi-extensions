@@ -321,6 +321,26 @@ for (const failure of ["persist", "publish"] as const) {
   });
 }
 
+test("failed route publication blocks further requests and finalization until reset", async () => {
+  await withDiscussion(async (f) => {
+    await f.command("start");
+    const publish = f.mock.rawPi.sendMessage;
+    f.mock.rawPi.sendMessage = () => {
+      throw new Error("publication unavailable");
+    };
+    await assert.rejects(f.emit("context_with_system", { messages: [] }), /reload/u);
+    f.mock.rawPi.sendMessage = publish;
+    await f.command("finalize");
+    assert.equal(f.mock.sentUserMessages.length, 0);
+    assert.match(f.context.notifications.at(-1)?.message ?? "", /reload/u);
+    await assert.rejects(f.emit("context_with_system", { messages: [] }), /reload/u);
+    await f.emit("session_start", { reason: "reload" });
+    await f.command("start");
+    await f.command("finalize");
+    assert.equal(f.mock.sentUserMessages.length, 1);
+  });
+});
+
 test("rollback failure closes the questionnaire, aborts, and blocks new questionnaires until lifecycle reset", async () => {
   await withDiscussion(async (f) => {
     await f.command("start");

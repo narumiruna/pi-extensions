@@ -1,4 +1,4 @@
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { DEFAULT_MAX_BYTES, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import type { QuestionnaireAnswer, QuestionnaireQuestion, RunQuestionnaireResult } from "@narumitw/pi-tui-kit";
 
@@ -205,8 +205,18 @@ export async function answerPlanModeQuestions(
   if (signal?.aborted) return planModeQuestionCancelled(questions, "stale", "Plan-mode question interrupted.");
 
   switch (outcome.kind) {
-    case "submitted":
-      return planModeQuestionAnswered(questions, outcome.answers);
+    case "submitted": {
+      const result = planModeQuestionAnswered(questions, outcome.answers);
+      const shown = result.details.shownAnswers;
+      if (shown !== undefined) {
+        try {
+          ctx.ui.notify(answerOverflowMessage(shown, questions.length), "warning");
+        } catch {
+          return result;
+        }
+      }
+      return result;
+    }
     case "closed":
       return planModeQuestionCancelled(questions, "cancelled", "The Plan-mode questionnaire closed without answers.");
     case "stale":
@@ -334,10 +344,40 @@ function answerFor(
   return result;
 }
 
-export function planModeQuestionAnswered(questions: PlanModeQuestion[], answers: PlanModeQuestionAnswer[]) {
+export function answerOverflowMessage(shown: number, total: number) {
+  const missing = shown + 1 === total ? `question ${total}` : `questions ${shown + 1}–${total}`;
+  return `The model did not receive answers to ${missing}. Review the full tool result and send a short summary of those answers to continue.`;
+}
+
+function answerOutput(answers: PlanModeQuestionAnswer[]) {
+  const text = JSON.stringify({ cancelled: false, answers });
+  if (Buffer.byteLength(text) <= DEFAULT_MAX_BYTES) return { text };
+
+  const compact: { answer?: string; optionIndex?: number; note?: string }[] = [];
+  const message = "Answers in question order. optionIndex is one-based. Full answers are in the tool result details.";
+  const warning = " Do not finalize or guess omitted decisions. Wait for the user to summarize the remaining answers.";
+  const envelope = { cancelled: false, totalAnswers: answers.length, answers: compact, truncated: false, message };
+  let remaining = DEFAULT_MAX_BYTES - Buffer.byteLength(JSON.stringify({ ...envelope, message: message + warning }));
+  for (const { answer, optionIndex, note } of answers) {
+    const item = optionIndex === undefined ? { answer, note } : { optionIndex, note };
+    const bytes = Buffer.byteLength(JSON.stringify(item)) + (compact.length ? 1 : 0);
+    if (bytes > remaining) break;
+    compact.push(item);
+    remaining -= bytes;
+  }
+  if (compact.length === answers.length) return { text: JSON.stringify(envelope) };
   return {
-    content: questionContent({ cancelled: false, answers }),
-    details: { cancelled: false, questions, answers } satisfies PlanModeQuestionDetails,
+    text: JSON.stringify({ ...envelope, truncated: true, message: message + warning }),
+    shownAnswers: compact.length,
+  };
+}
+
+export function planModeQuestionAnswered(questions: PlanModeQuestion[], answers: PlanModeQuestionAnswer[]) {
+  const { text, shownAnswers } = answerOutput(answers);
+  return {
+    content: [{ type: "text" as const, text }],
+    details: { cancelled: false as const, questions, answers, ...(shownAnswers === undefined ? {} : { shownAnswers }) },
+    ...(shownAnswers === undefined ? {} : { terminate: true }),
   };
 }
 
@@ -366,7 +406,6 @@ function planModeQuestionFailed(questions: PlanModeQuestion[], reason: QuestionF
 
 function questionContent(
   payload:
-    | { cancelled: false; answers: PlanModeQuestionAnswer[] }
     | { cancelled: true; reason: PlanModeQuestionReason; message: string }
     | { reason: QuestionFailure; message: string },
 ) {

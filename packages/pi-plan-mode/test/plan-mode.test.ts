@@ -797,6 +797,29 @@ test.each([
   },
 );
 
+test("losing UI only during context assembly cancels the pending structured retry", async () => {
+  const mock = createMockPi({ activeTools: ["read"] });
+  planMode(mock.pi);
+  const { ctx } = createMockContext({ mode: "rpc", hasUI: true });
+  const command = mock.commands.get("plan");
+  assert.ok(command);
+  await command.handler("start", ctx);
+  await command.handler("finalize", ctx);
+  await mock.events.get("message_start")?.[0]?.({ message: { role: "user", content: FINALIZE_PLAN_PROMPT } }, ctx);
+  Object.assign(ctx, { hasUI: false });
+  const result = (await mock.events.get("context_with_system")?.[0]?.({ messages: [] }, ctx)) as {
+    messages: unknown[];
+  };
+  assert.equal(interactionContractFromMessage(result.messages.at(-1)), "text");
+  Object.assign(ctx, { hasUI: true });
+  await mock.events.get("agent_end")?.[0]?.(
+    { messages: [{ role: "assistant", content: "Which format?", stopReason: "stop" }] },
+    ctx,
+  );
+  await mock.events.get("agent_settled")?.[0]?.({}, ctx);
+  assert.equal(mock.sentUserMessages.length, 1);
+});
+
 test("explicit finalization retries once after settlement and then fails visibly", async () => {
   const mock = createMockPi({ activeTools: ["read"] });
   planMode(mock.pi);
