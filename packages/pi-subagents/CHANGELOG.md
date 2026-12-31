@@ -1,5 +1,13 @@
 # @narumitw/pi-subagents
 
+## 4.5.1
+
+### Patch Changes
+
+- [#2449](https://github.com/narumiruna/pi-extensions/pull/2449) [`913a6d2`](https://github.com/narumiruna/pi-extensions/commit/913a6d2db0a4ff3e5cd46d6df778031d840b021e) Thanks [@narumiruna](https://github.com/narumiruna)! - Show a short status for subagent messages and replies instead of labeling them as questions and answers. Replies quote the original message on one line when available. Expand an entry to see the direction and full details.
+- Updated dependencies [[`a071dad`](https://github.com/narumiruna/pi-extensions/commit/a071dade1708934ecba24b1f9cd080da6806b42c)]:
+  - @narumitw/pi-tui-kit@0.81.0
+
 ## 4.5.0
 
 ### Minor Changes

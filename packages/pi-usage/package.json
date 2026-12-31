@@ -1,6 +1,6 @@
 {
   "name": "@narumitw/pi-usage",
-  "version": "0.74.0",
+  "version": "0.75.0",
   "description": "Pi extension for provider usage, limits, reset times, API balances, and Codex Fast mode.",
   "type": "module",
   "license": "MIT",
@@ -73,7 +73,7 @@
     "directory": "packages/pi-usage"
   },
   "dependencies": {
-    "@narumitw/pi-tui-kit": "^0.80.1",
+    "@narumitw/pi-tui-kit": "^0.81.0",
     "proper-lockfile": "^4.1.2"
   }
 }

@@ -1,5 +1,21 @@
 # @narumitw/pi-usage
 
+## 0.75.0
+
+### Minor Changes
+
+- [#2453](https://github.com/narumiruna/pi-extensions/pull/2453) [`0bd2921`](https://github.com/narumiruna/pi-extensions/commit/0bd29217c9a3f644d0163200bcb75a1a319b3f6f) Thanks [@narumiruna](https://github.com/narumiruna)! - Add usage quota support for the built-in `google-ai-ultra` OAuth provider, including statusline countdowns and per-model usage breakdown in `/usage`.
+
+- [#2431](https://github.com/narumiruna/pi-extensions/pull/2431) [`be0f647`](https://github.com/narumiruna/pi-extensions/commit/be0f647a574a794b495bd145cee4a9c9412128bd) Thanks [@chenwei791129](https://github.com/chenwei791129)! - Show Claude five-hour and weekly plan limits for Claude subscription logins. `/usage` lists both windows with reset times, and the statusline mirrors Codex, for example `claude 85% ↻ 2h53m · 98% ↻ 4d4h`. The new `claudePlanLimits` setting is On by default, so pi-usage now calls Anthropic's undocumented usage endpoint for these logins. Set it to `false` and leave `anthropicExtraUsage` Off to stop these requests. Existing files with `"anthropicExtraUsage": false` and no `claudePlanLimits` stay Off. The new `claudeStatusPercentage` and `claudeStatusResetCountdown` settings work like their Codex counterparts. `anthropicExtraUsage` still controls only extra-usage spending and stays Off by default; when both are On, the statusline shows plan limits if the account has them.
+
+- [#2448](https://github.com/narumiruna/pi-extensions/pull/2448) [`9e04c77`](https://github.com/narumiruna/pi-extensions/commit/9e04c771e791e1c34938109fc2a8393e2ecfffd6) Thanks [@chenwei791129](https://github.com/chenwei791129)! - Share usage reports between Pi processes to avoid duplicate requests and 429 errors. Except for Antigravity and native OpenAI without a companion login, reports are reused for five minutes from `pi-usage.cache.json`, next to `pi-usage.json`, also after a restart. When several processes need the same report, one sends the request and the others wait for it. After a 429, automatic checks for that account stop in every process until the provider's `Retry-After` time, or for five minutes if there is none. **Refresh current usage** still ignores earlier reports.
+
+### Patch Changes
+
+- [#2452](https://github.com/narumiruna/pi-extensions/pull/2452) [`cdb0440`](https://github.com/narumiruna/pi-extensions/commit/cdb0440fd665edf3fb04e810ad4892d2cd85030d) Thanks [@narumiruna](https://github.com/narumiruna)! - Keep shared usage reports current across Codex resets, account changes, and menu visits. Ignore malformed entries, keep known credentials out of reports on disk, and honor rate limits across Claude settings and optional usage requests.
+- Updated dependencies [[`a071dad`](https://github.com/narumiruna/pi-extensions/commit/a071dade1708934ecba24b1f9cd080da6806b42c)]:
+  - @narumitw/pi-tui-kit@0.81.0
+
 ## 0.74.0
 
 ### Minor Changes
