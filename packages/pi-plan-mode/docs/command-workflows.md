@@ -38,6 +38,10 @@ Revisions reuse the same draft. Reload, resume, and tree navigation restore acce
 
 ## Questionnaires and free discussion
 
+With questionnaires enabled, Plan mode instructs the agent to call `plan_mode_question` for unresolved material decisions.
+The agent can ask one plain-text question instead only if the tool returns `ui_unavailable` or `cancelled`.
+Resuming an existing workflow preserves earlier instructions, including those restored after compaction.
+
 New Plan workflows use the last saved interaction mode by default, even in a new session. With no saved choice, or with [Remember interaction mode](settings.md#remember-interaction-mode) off, new workflows start with questionnaires.
 In TUI, Ctrl+Shift+S switches the active workflow between questionnaires and free discussion by default. It works while the main editor is idle or that workflow's questionnaire is open.
 It does not leave Plan mode or change its tool policy, including whether the model can edit a managed draft.

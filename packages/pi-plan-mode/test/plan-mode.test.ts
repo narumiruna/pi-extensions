@@ -30,7 +30,7 @@ function assertPlanMessages(mock: ReturnType<typeof createMockPi>, presentationT
     [MODE_CONTRACT_MESSAGE_TYPE, INTERACTION_CONTRACT_MESSAGE_TYPE, ...presentationTypes],
   );
   assert.match(JSON.stringify(mock.sentMessages[0]?.message), /CONTRACT v1: PLAN/u);
-  assert.match(JSON.stringify(mock.sentMessages[1]?.message), /INTERACTION CONTRACT v1: QUESTIONS/u);
+  assert.match(JSON.stringify(mock.sentMessages[1]?.message), /INTERACTION CONTRACT v2: QUESTIONS/u);
   assert.ok(mock.sentMessages.every(({ options }) => (options as { triggerTurn?: boolean }).triggerTurn === false));
 }
 

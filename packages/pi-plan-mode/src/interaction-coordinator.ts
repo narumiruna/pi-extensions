@@ -300,7 +300,7 @@ export function createInteractionCoordinator(pi: ExtensionAPI, dependencies: Int
           ...previousState,
           interactionRestorations: [
             ...(previousState.interactionRestorations ?? []),
-            { version: 1, mode: expected, boundary },
+            { version: canonical.details.version, mode: expected, boundary },
           ],
         });
         dependencies.persistState();
@@ -324,7 +324,7 @@ function restorationFromMessage(value: unknown): PlanInteractionRestoration | un
   if (!mode) return undefined;
   const message = value as Contract & { details: { contextBoundary?: ContextBoundary } };
   const boundary = parseContextBoundary(message.details?.contextBoundary);
-  return boundary ? { version: 1, mode, boundary } : undefined;
+  return boundary ? { version: message.details.version, mode, boundary } : undefined;
 }
 
 function restorationKey(value: PlanInteractionRestoration): string {
@@ -349,7 +349,7 @@ function restoreInteractionHistory(
     });
     const index = locate(remaining, restored.boundary);
     if (index === undefined) continue;
-    const canonical = createInteractionContractMessage(restored.mode, 0);
+    const canonical = createInteractionContractMessage(restored.mode, 0, restored.version);
     const message = { ...canonical, details: { ...canonical.details, contextBoundary: restored.boundary } };
     result = insertAtBoundary(remaining, message, index);
   }

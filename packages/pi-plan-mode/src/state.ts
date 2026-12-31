@@ -48,7 +48,7 @@ export interface PlanModeWorkflowToolPolicy {
 }
 
 export interface PlanInteractionRestoration {
-  version: 1;
+  version: 1 | 2;
   mode: PlanInteractionMode;
   boundary: ContextBoundary;
 }
@@ -137,11 +137,10 @@ export function restorePlanModeState(entries: unknown[], stateEntryType: string)
 }
 
 function normalizeInteractionRestoration(value: unknown): PlanInteractionRestoration | undefined {
-  if (!isRecord(value) || value.version !== 1 || (value.mode !== "questions" && value.mode !== "discussion")) {
-    return undefined;
-  }
+  if (!isRecord(value) || (value.mode !== "questions" && value.mode !== "discussion")) return undefined;
+  if (value.version !== 1 && !(value.version === 2 && value.mode === "questions")) return undefined;
   const boundary = parseContextBoundary(value.boundary);
-  return boundary ? { version: 1, mode: value.mode, boundary } : undefined;
+  return boundary ? { version: value.version, mode: value.mode, boundary } : undefined;
 }
 
 function normalizeWorkflowToolPolicy(value: unknown): PlanModeWorkflowToolPolicy | undefined {

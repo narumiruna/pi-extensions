@@ -236,6 +236,17 @@ for (const published of [true, false]) {
   });
 }
 
+test("new questionnaire restorations keep the tool-first instructions without a published copy", () => {
+  const f = fixture({ enabled: true, awaitingAction: false, interactionMode: "questions" });
+  const prefix = [createModeContractMessage("plan", 0)];
+  const first = f.coordinator.transformContext(prefix, f.context.ctx);
+  assert.match(JSON.stringify(first.at(-1)), /Only if plan_mode_question reports ui_unavailable or cancelled/u);
+  const reloaded = fixture(restorePlanModeState([{ type: "custom", customType: "state", data: f.state() }], "state"));
+  const next = { role: "user", content: "Continue" };
+  assert.deepEqual(reloaded.coordinator.transformContext([...prefix, next], reloaded.context.ctx), [...first, next]);
+  assert.equal(reloaded.writes(), 0);
+});
+
 test("inactive state does not inject an interaction contract", () => {
   const f = fixture({ enabled: false, awaitingAction: false });
   const messages = [{ role: "user", content: "Normal" }];

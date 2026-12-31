@@ -4,6 +4,9 @@ import { createRequire } from "node:module";
 const templatePath = createRequire(import.meta.url).resolve("#plan-template");
 const PLAN_TEMPLATE = readFileSync(templatePath, "utf8").replace(/\r\n/g, "\n").trimEnd();
 
+export const QUESTION_FALLBACK =
+  "Only if plan_mode_question reports ui_unavailable or cancelled, ask one concise plain-text question instead.";
+
 const PLAN_CONTEXT_MARKER = "[CODEX-LIKE PLAN MODE ACTIVE]";
 
 export function buildPlanModePrompt() {
@@ -44,7 +47,7 @@ You are in Plan Mode, a Codex-like collaboration mode for producing a decision-c
 
 Every Plan-mode turn that advances or finalizes the plan must end in exactly one of these ways:
 
-- If a material decision remains, call plan_mode_question instead of ending your reply with a plain-text question. Only if plan_mode_question reports ui_unavailable or cancelled, ask one concise plain-text question instead.
+- If a material decision remains, call plan_mode_question instead of ending your reply with a plain-text question. ${QUESTION_FALLBACK}
 - If the implementation plan is decision-complete, call plan_mode_complete alone as your final action. Do not call other tools in the same batch and do not emit a normal assistant response after it.
 
 If a follow-up asks only for clarification and does not change or challenge the plan, answer it directly, then call plan_mode_complete alone as the final action with the complete unchanged plan so it remains available for implementation.

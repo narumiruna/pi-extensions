@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { convertToLlm } from "@earendil-works/pi-coding-agent";
 import { test } from "vitest";
+import { createContextBoundary } from "../src/context-boundary.js";
 import {
   CONTEXT_RESTORATION_TYPE,
   contextRestorations,
@@ -8,6 +11,7 @@ import {
 } from "../src/context-restoration.js";
 import { formatImplementationHandoff } from "../src/fresh-implementation.js";
 import { createImplementationRetentionCoordinator } from "../src/implementation-retention.js";
+import { createInteractionContractMessage } from "../src/interaction-contract.js";
 import { createImplementationContextMessage } from "../src/message-transform.js";
 import { createModeContractMessage, modeContractFromMessage, type PlanModeContract } from "../src/mode-contract.js";
 import planMode from "../src/plan-mode.js";
@@ -56,6 +60,59 @@ test("a reloaded branch replays both first tail placements from independently re
   assert.deepEqual(hReloaded.project(raw).slice(2), [...first.slice(2), next]);
   assert.equal(hReloaded.branch.length, 2);
   assert.deepEqual(hReloaded.project(raw), hReloaded.project(raw));
+});
+
+test("resume preserves the v1 Plan and questionnaire prefix at a saved compaction boundary", async () => {
+  const branch: unknown[] = [];
+  const fresh = branchHarness(branch).mode(retained, "plan", "first-mode");
+  const record = contextRestorations(branch)[0];
+  assert.ok(record?.kind === "mode" && record.version === 2);
+  const planMessage = {
+    ...createModeContractMessage("plan", 0, "first-mode"),
+    content: readFileSync(new URL("../templates/pre-tool-question-plan-contract.txt", import.meta.url), "utf8").replace(
+      /\r\n/g,
+      "\n",
+    ),
+  };
+  const restoredPlan = { ...planMessage, details: { ...planMessage.details, restorationHash: record.boundary.hash } };
+  const before = [...retained, restoredPlan];
+  const boundary = createContextBoundary(before, true);
+  const questions = createInteractionContractMessage("questions", 0, 1);
+  const interaction = { ...questions, details: { ...questions.details, contextBoundary: boundary } };
+  const next = user("Another turn");
+  const normalized = (messages: unknown[]) =>
+    convertToLlm(messages as never).map(({ role, content }) => ({ role, content }));
+  const current = branchHarness(structuredClone(branch)).mode([...retained, next], "plan", "first-mode");
+  assert.deepEqual(normalized(current), normalized([...fresh, next]));
+
+  const legacyBranch = [
+    { type: "custom", customType: CONTEXT_RESTORATION_TYPE, data: { ...record, version: 1 } },
+    {
+      type: "custom",
+      customType: "plan-mode-state",
+      data: {
+        enabled: true,
+        awaitingAction: false,
+        interactionMode: "questions",
+        interactionRestorations: [{ version: 1, mode: "questions", boundary }],
+      },
+    },
+  ];
+  const mock = createMockPi({ activeTools: ["read"] });
+  const { ctx } = createMockContext({ sessionManager: { getBranch: () => legacyBranch } });
+  planMode(mock.pi, { readSettings: async () => ({ kind: "missing" }) });
+  await mock.events.get("session_start")?.[0]?.({ reason: "resume" }, ctx);
+  try {
+    const transform = mock.events.get("context_with_system")?.[0];
+    assert.ok(transform);
+    for (const late of [[], [planMessage, interaction]]) {
+      const result = (await transform({ messages: [...retained, next, ...late] }, ctx)) as { messages: unknown[] };
+      assert.deepEqual(normalized(result.messages), normalized([...before, interaction, next]));
+    }
+    assert.equal(mock.sentMessages.length, 0);
+  } finally {
+    await mock.events.get("session_shutdown")?.[0]?.({ reason: "quit" }, ctx);
+  }
 });
 
 test("same-mode publications from newer transitions and changed branch prefixes do not use a stale anchor", () => {

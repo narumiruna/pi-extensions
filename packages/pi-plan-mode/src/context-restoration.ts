@@ -12,6 +12,7 @@ import {
   modeContractPublicationId,
   modeContractRestorationHash,
   type PlanModeContract,
+  previousPlanContract,
 } from "./mode-contract.js";
 import type { ActiveImplementationPlan } from "./state.js";
 
@@ -22,9 +23,9 @@ interface Boundary {
   hash: string;
 }
 
-type Restoration = { version: 1; boundary: Boundary } & (
-  | { kind: "mode"; mode: PlanModeContract; publicationId?: string }
-  | { kind: "implementation"; implementationId: string }
+type Restoration = { boundary: Boundary } & (
+  | { version: 1 | 2; kind: "mode"; mode: PlanModeContract; publicationId?: string }
+  | { version: 1; kind: "implementation"; implementationId: string }
 );
 
 type Persist = (record: Restoration) => void;
@@ -37,7 +38,7 @@ export function contextRestorations(branch: readonly unknown[]): Restoration[] {
     if (
       candidate?.type !== "custom" ||
       candidate.customType !== CONTEXT_RESTORATION_TYPE ||
-      data?.version !== 1 ||
+      (data?.version !== 1 && !(data?.version === 2 && data.kind === "mode" && data.mode === "plan")) ||
       !boundary ||
       !Number.isSafeInteger(boundary.length) ||
       boundary.length < 0 ||
@@ -95,6 +96,7 @@ function replayAtBoundary(
 
 function restoredModeMessage(record: Extract<Restoration, { kind: "mode" }>) {
   const canonical = createModeContractMessage(record.mode, 0, record.publicationId);
+  if (record.mode === "plan" && record.version === 1) canonical.content = previousPlanContract();
   return { ...canonical, details: { ...canonical.details, restorationHash: record.boundary.hash } };
 }
 
@@ -119,7 +121,13 @@ export function restoreModeContext(
     );
   }
   if (latestModeContract(result)?.mode === expected) return result;
-  const record = { version: 1, kind: "mode", mode: expected, publicationId, boundary: boundaryAtTail(result) } as const;
+  const record = {
+    version: expected === "plan" ? 2 : 1,
+    kind: "mode",
+    mode: expected,
+    publicationId,
+    boundary: boundaryAtTail(result),
+  } as const;
   persist(record);
   return [...result, restoredModeMessage(record)];
 }

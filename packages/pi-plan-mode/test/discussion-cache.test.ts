@@ -60,24 +60,32 @@ test("question/discussion transitions preserve normalized prompt, tools, and the
       messages: convertToLlm(result.messages as never).map(({ role, content }) => ({ role, content })),
     };
   };
+  const assertToolFirst = (message: unknown) => {
+    const text = JSON.stringify(message);
+    assert.match(text, /Only if plan_mode_question reports ui_unavailable or cancelled/u);
+    assert.doesNotMatch(text, /If interactive UI is unavailable, ask/u);
+  };
   try {
     const normal = await snapshot();
     await mock.commands.get("plan")?.handler("start", context.ctx);
     flushContracts();
     const first = await snapshot();
     assert.deepEqual(first.messages.slice(0, normal.messages.length), normal.messages);
+    assertToolFirst(first.messages.at(-2));
+    assertToolFirst(first.messages.at(-1));
     const toggle = mock.shortcuts.get("shift+ctrl+s");
     assert.ok(toggle);
     let previous = first;
     for (const mode of ["discussion", "discussion", "questions", "questions"] as const) {
       if (mode === "discussion" && context.statuses.get("plan-mode") !== "plan discussion")
         await toggle.handler(context.ctx);
-      if (mode === "questions" && context.statuses.get("plan-mode") === "plan discussion")
-        await toggle.handler(context.ctx);
+      const resuming = mode === "questions" && context.statuses.get("plan-mode") === "plan discussion";
+      if (resuming) await toggle.handler(context.ctx);
       flushContracts();
       messages.push({ role: "user", content: `${mode} follow-up ${messages.length}`, timestamp: messages.length });
       const beforeCount = mock.sentMessages.length;
       const next = await snapshot();
+      if (resuming) assertToolFirst(next.messages.at(-2));
       assert.equal(next.system, normal.system);
       assert.deepEqual(next.active, normal.active);
       assert.deepEqual(next.definitions, normal.definitions);

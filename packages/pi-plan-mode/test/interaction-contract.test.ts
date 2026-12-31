@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { convertToLlm, SessionManager } from "@earendil-works/pi-coding-agent";
 import { test } from "vitest";
@@ -27,11 +28,12 @@ test("interaction contracts are hidden, bounded, versioned, and have stable cont
     assert.equal(message.role, "custom");
     assert.equal(message.customType, INTERACTION_CONTRACT_MESSAGE_TYPE);
     assert.equal(message.display, false);
-    assert.deepEqual(message.details, { version: 1, mode });
+    const version = mode === "questions" ? 2 : 1;
+    assert.deepEqual(message.details, { version, mode });
     assert.equal(message.timestamp, 42);
     assert.match(
       message.content,
-      new RegExp(`^\\[PI PLAN MODE INTERACTION CONTRACT v1: ${mode.toUpperCase()}\\]\\n`, "u"),
+      new RegExp(`^\\[PI PLAN MODE INTERACTION CONTRACT v${version}: ${mode.toUpperCase()}\\]\\n`, "u"),
     );
     assert.ok(message.content.length < 4_000);
     assert.equal(createInteractionContractMessage(mode, 999).content, message.content);
@@ -64,7 +66,7 @@ test("questions restores original endings and re-evaluates discussion instead of
   assert.match(content, /Restore the original Plan-mode rule/u);
   assert.match(content, /must end with plan_mode_question/u);
   assert.match(content, /plan_mode_complete alone as the final action/u);
-  assert.match(content, /interactive UI is unavailable, ask one concise plain-text question/u);
+  assert.match(content, /Only if plan_mode_question reports ui_unavailable or cancelled/u);
   assert.match(content, /Re-evaluate the current discussion after the next user message/u);
   assert.match(content, /Do not replay stale questions or reopen an earlier questionnaire/u);
   assert.match(content, /does not itself start a model turn or open a questionnaire/u);
@@ -75,6 +77,20 @@ test("questions restores original endings and re-evaluates discussion instead of
       /Do not edit files, perform mutating actions, or implement/u,
     );
   }
+});
+
+test("only the exact v1 questionnaire remains effective in a retained prefix", () => {
+  const legacy = createInteractionContractMessage("questions", 0, 1);
+  assert.equal(
+    createHash("sha256").update(legacy.content).digest("hex"),
+    "e8e1ba296563dd8d4ab7b7b3140e1dd4fef4b0e539b7da442291c60dacc825a5",
+  );
+  const messages = [createModeContractMessage("plan"), legacy, user("Continue")];
+  assert.equal(reconcileInteractionContract(messages, "questions"), messages);
+  assert.equal(interactionContractFromMessage({ ...legacy, content: `${legacy.content} extra` }), undefined);
+  const current = createInteractionContractMessage("questions");
+  assert.equal(interactionContractFromMessage({ ...legacy, details: current.details }), undefined);
+  assert.equal(interactionContractFromMessage({ ...current, details: legacy.details }), undefined);
 });
 
 test("recognition accepts only exact custom contracts with matching version and mode", () => {

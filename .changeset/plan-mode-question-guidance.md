@@ -2,4 +2,4 @@
 "@narumitw/pi-plan-mode": patch
 ---
 
-Clarify that Plan mode must call `plan_mode_question` when a material decision remains instead of ending with a plain-text question, falling back to plain text only when the tool reports unavailable UI or cancellation.
+When questionnaires are enabled, instruct the planner to call `plan_mode_question` for unresolved decisions before asking in plain text. Allow that fallback only when the tool reports unavailable UI or cancellation. Preserve earlier instructions when replaying a compacted session.

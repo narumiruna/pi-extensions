@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { buildPlanModePrompt } from "./prompt.js";
 
 export const MODE_CONTRACT_MESSAGE_TYPE = "plan-mode-transition";
@@ -23,6 +25,16 @@ interface ContractMessage {
   customType?: string;
   content?: unknown;
   details?: unknown;
+}
+
+let historicalPlan: string | undefined;
+
+export function previousPlanContract() {
+  if (historicalPlan === undefined) {
+    const path = createRequire(import.meta.url).resolve("#pre-tool-question-plan-contract");
+    historicalPlan = readFileSync(path, "utf8").replace(/\r\n/g, "\n");
+  }
+  return historicalPlan;
 }
 
 export function modeContractContent(mode: PlanModeContract) {
