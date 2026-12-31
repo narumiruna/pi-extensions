@@ -19,7 +19,14 @@ import {
   resetOptionExpiration,
   resolveCodexResetAuth,
 } from "./codex-resets.js";
-import { abortError, awaitWithDeadline, errorMessage, runWithConcurrency, UsageCache } from "./core.js";
+import {
+  abortError,
+  awaitWithDeadline,
+  errorMessage,
+  runWithConcurrency,
+  UsageCache,
+  UsageRateLimitError,
+} from "./core.js";
 import { formatProviderStates, formatUsageStatuslineWithCountdown } from "./format.js";
 import { collectOAuthCredentialCandidates, createOAuthCredentialCandidateReader } from "./oauth-credential-source.js";
 import { googleGrantRevision } from "./providers/google-ai-ultra.js";
@@ -873,6 +880,9 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
           !checkedBeforeWrite &&
           !guardFailed &&
           requiresRequestBoundaryGuard &&
+          (apiRequest ||
+            adapter.id === "google-ai-ultra" ||
+            (canShareReport && error instanceof UsageRateLimitError)) &&
           !isAbortError(error) &&
           !isStaleExtensionContextError(error) &&
           !(error instanceof Error && error.name === "UsageStaleContextError")
@@ -1523,7 +1533,6 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
           configuredAntigravity = outcome;
           replaceVisibleAntigravity(outcome.state);
         }
-        if (adapter.id === "google-ai-ultra" && displayState === "configured") configuredGoogle = outcome;
         return outcome;
       };
       const revalidateCurrent = async (force = false) => {
@@ -1536,10 +1545,13 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
         return next;
       };
       const showConfiguredProvider = (revalidated: StableCurrent, outcome: QueryOutcome) => {
+        if (controller.signal.aborted || statusGeneration !== menuGeneration) return;
         if (revalidated.model?.provider !== "antigravity") {
           stableCurrent = revalidated;
           current = revalidated.outcome;
+          if (revalidated.model?.provider === "google-ai-ultra") publishStableCurrent(ctx, revalidated);
         }
+        configuredGoogle = outcome.state.providerId === "google-ai-ultra" ? outcome : undefined;
         visibleStates = [
           usageStateIdentity(outcome.state) === usageStateIdentity(current.state)
             ? current.state
@@ -2355,6 +2367,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
               publishStableCurrent(ctx, stableCurrent);
             }
             current = stableCurrent.outcome;
+            configuredGoogle = currentProviderId === "google-ai-ultra" ? undefined : publishable.get("google-ai-ultra");
             visibleStates = [
               current.state,
               ...queriedStates

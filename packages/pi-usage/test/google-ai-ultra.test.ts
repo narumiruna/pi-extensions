@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createTuiHarness } from "@narumitw/pi-tui-kit/testing";
 import { test, vi } from "vitest";
 import { createMockContext, createMockPi } from "../../../test/support.js";
 import usageExtension, {
@@ -13,6 +14,7 @@ import usageExtension, {
 } from "../src/index.js";
 import { resolveUsageAdapter } from "../src/query.js";
 import { DEFAULT_USAGE_SETTINGS, type UsageSettingsRuntime, type UsageSettingsState } from "../src/settings.js";
+import { openRouterModel, routerResponse, usageApiRuntime } from "./fixtures/usage-api-runtime.js";
 
 const GOOGLE_MODEL = {
   id: "gemini-4-neon",
@@ -804,6 +806,87 @@ test("Google AI Ultra View all confirms Google after sibling confirmation settle
       await handler({}, ctx);
     }
     fetchMock.mockRestore();
+  }
+});
+
+test("cancelling View all cannot validate the previous configured Google quota with the new account", async () => {
+  const runtime = await usageApiRuntime({ mode: "tui", model: GOOGLE_MODEL, source: "OAuth" });
+  const tui = createTuiHarness({ width: 120, rows: 40 });
+  const screens: string[] = [];
+  let token = "ya29.menu-a";
+  let googleFetches = 0;
+  let cancelled = false;
+  try {
+    Object.assign(runtime.currentModel, openRouterModel);
+    runtime.key(token);
+    runtime.readCredential.mockImplementation(() => googleGrant(token));
+    runtime.onFetch(async (url) => {
+      if (url !== QUOTA_URL) return routerResponse();
+      googleFetches++;
+      return Response.json({ remainingPercentage: googleFetches === 1 ? 98 : 42 });
+    });
+    const custom: typeof tui.custom = async (factory, options) => {
+      const running = tui.custom(factory, options);
+      await tui.waitForOpen();
+      const frame = tui.render().join("\n");
+      if (frame.includes("Provider usage")) {
+        screens.push(frame);
+        if (screens.length === 1) {
+          tui.press("tui.select.down");
+          tui.press("tui.select.down");
+          tui.press("tui.select.confirm");
+        } else if (screens.length === 2) {
+          token = "ya29.menu-b";
+          runtime.key(token);
+          tui.press("tui.select.down");
+          tui.press("tui.select.confirm");
+        } else tui.press("ctrl+c");
+      } else if (frame.includes("Select a configured provider")) {
+        tui.press("tui.select.confirm");
+      } else if (screens.length === 2 && frame.includes("Revalidating current usage")) {
+        tui.press("ctrl+c");
+        cancelled = true;
+      }
+      return running;
+    };
+    Object.assign(runtime.ctx.ui, { custom });
+    await runtime.mock.commands.get("usage")?.handler("", runtime.ctx);
+    assert.equal(cancelled, true);
+    assert.equal(googleFetches, 2);
+    assert.match(screens[1] ?? "", /98% left/u);
+    assert.doesNotMatch(screens.at(-1) ?? "", /98% left|42% left/u);
+    assert.match(screens.at(-1) ?? "", /account changed/u);
+  } finally {
+    tui.dispose();
+    await runtime.close();
+  }
+});
+
+test("viewing another provider publishes the revalidated Google status", async () => {
+  const runtime = await usageApiRuntime({ mode: "rpc", model: openRouterModel, source: "OAuth" });
+  let token = "ya29.current-a";
+  const statuses: Array<string | undefined> = [];
+  const selections = ["View another configured provider…", "openrouter", "Close"];
+  try {
+    Object.assign(runtime.currentModel, GOOGLE_MODEL);
+    runtime.key(token);
+    runtime.readCredential.mockImplementation(() => googleGrant(token));
+    runtime.onFetch(async (url) => {
+      if (url === QUOTA_URL) return Response.json({ remainingPercentage: token === "ya29.current-a" ? 98 : 42 });
+      token = "ya29.current-b";
+      runtime.key(token);
+      return routerResponse();
+    });
+    runtime.ctx.ui.select = async () => {
+      statuses.push(runtime.context.statuses.get("usage"));
+      return selections.shift();
+    };
+    await runtime.mock.commands.get("usage")?.handler("", runtime.ctx);
+    assert.equal(statuses[0], "google quota:98%");
+    assert.equal(statuses.at(-1), "google quota:42%");
+    assert.equal(runtime.context.statuses.get("usage"), "google quota:42%");
+  } finally {
+    await runtime.close();
   }
 });
 

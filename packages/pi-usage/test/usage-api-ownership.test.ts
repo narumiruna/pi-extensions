@@ -317,6 +317,26 @@ test("API waits for target discovery failure and preserves its backoff before re
   }
 });
 
+test("Baseten status recovers when credentials rotate during a failed request", async () => {
+  const model = { id: "test-model", name: "Test", provider: "baseten", baseUrl: "https://inference.baseten.co/v1" };
+  const runtime = await usageApiRuntime({ mode: "rpc", model });
+  try {
+    Object.assign(runtime.currentModel, model);
+    runtime.onFetch(async () => {
+      if (runtime.fetches.length === 1) {
+        runtime.key("new-baseten-key");
+        return new Response("unavailable", { status: 503 });
+      }
+      return Response.json({ model_apis_usage: { total: "1", credits_used: 0, subtotal: "1" } });
+    });
+    await runtime.emit("turn_start");
+    await vi.waitFor(() => assert.match(runtime.context.statuses.get("usage") ?? "", /^baseten USD/u));
+    assert.equal(runtime.fetches.length, 2);
+  } finally {
+    await runtime.close();
+  }
+});
+
 const guardedModels = [
   ["baseten", "https://inference.baseten.co/v1"],
   ["vercel-ai-gateway", "https://ai-gateway.vercel.sh"],
