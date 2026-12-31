@@ -43,7 +43,7 @@ test("warns and leaves an unrecognized Pi layout untouched", async () => {
   expect(document.children).toEqual([]);
 });
 
-async function createApp(tuiMode: (typeof modes)[number]) {
+async function createApp(tuiMode: (typeof modes)[number], commandOutput = "short result\n") {
   const cwd = process.env.PI_CODING_AGENT_DIR;
   if (!cwd) throw new Error("Expected the Vitest temporary agent directory");
   vi.stubEnv("PI_OFFLINE", "1");
@@ -92,7 +92,7 @@ async function createApp(tuiMode: (typeof modes)[number]) {
                 return {
                   operations: {
                     async exec(_command, _cwd, { onData }) {
-                      onData(Buffer.from("short result\n"));
+                      onData(Buffer.from(commandOutput));
                       await commandGate.promise;
                       return { exitCode: 0 };
                     },
@@ -272,6 +272,32 @@ test.each(modes)("updates the last five visible lines as %s output streams and w
       running.setComplete(0, false);
     }
   } finally {
+    app.stop("resume-hint");
+    await runtime.dispose();
+    vi.unstubAllEnvs();
+  }
+});
+
+test("preserves trailing blank lines when reloading truncated output", async () => {
+  const output = `${"line\n".repeat(pi.DEFAULT_MAX_LINES - 1)}last text\n${"\n".repeat(5)}`;
+  const { app, runtime, terminal, transcript, commandGate } = await createApp("regular", output);
+  try {
+    await app.init();
+    terminal.input("!pwd");
+    terminal.input("\r");
+    commandGate.resolve();
+    await vi.waitFor(() => expect(transcript()).toContain("▸ $ pwd (truncated)"));
+    const preview = () =>
+      transcript()
+        .split("▸ $ pwd (truncated)")[1]
+        ?.split("\n")
+        .slice(1, 6)
+        .map((line) => line.trim());
+    expect(preview()).toEqual(["", "", "", "", ""]);
+    await Reflect.get(app, "handleReloadCommand").call(app);
+    expect(preview()).toEqual(["", "", "", "", ""]);
+  } finally {
+    commandGate.resolve();
     app.stop("resume-hint");
     await runtime.dispose();
     vi.unstubAllEnvs();

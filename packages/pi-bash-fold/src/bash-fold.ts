@@ -136,10 +136,12 @@ class BashRow implements Component {
     const label = truncateToWidth(title, room, "…") + status;
     const summary = visibleWidth(title + hint) <= room ? label + hint : truncateToWidth(label, width, "…");
     const border = theme.fg(state.colorKey, "─".repeat(width));
-    const { content, outputLines } = truncateTail(this.bash.getOutput(), { maxLines: PREVIEW_LINES });
-    const tail = content.split("\n", outputLines).join("\n");
-    const { visualLines } = truncateToVisualLines(tail, PREVIEW_LINES, width, state.outputPad);
-    const rows = visualLines.length ? visualLines : Array<string>(outputLines).fill("");
+    const { content, truncated } = truncateTail(this.bash.getOutput());
+    const lines = content ? content.split("\n") : [];
+    if (!truncated && !state.truncationResult?.truncated && lines.at(-1) === "") lines.pop();
+    const tail = lines.slice(-PREVIEW_LINES);
+    const { visualLines } = truncateToVisualLines(tail.join("\n"), PREVIEW_LINES, width, state.outputPad);
+    const rows = visualLines.length ? visualLines : Array<string>(tail.length).fill("");
     const preview = rows.map((line) => theme.fg("muted", truncateToWidth(line, width, "")));
     return [border, summary, ...preview, border];
   }
