@@ -1,5 +1,11 @@
 # @narumitw/pi-bash-fold
 
+## 0.2.0
+
+### Minor Changes
+
+- [#2458](https://github.com/narumiruna/pi-extensions/pull/2458) [`27a358d`](https://github.com/narumiruna/pi-extensions/commit/27a358d2d04bc029fdbbb829795c1f8acdc760b2) Thanks [@narumiruna](https://github.com/narumiruna)! - Show the last five lines of output from manual `!` and `!!` commands when collapsed. The preview updates as output arrives and counts wrapped lines.
+
 ## 0.1.0
 
 ### Minor Changes
