@@ -363,6 +363,9 @@ export function registerUsageApi(pi: Pick<ExtensionAPI, "events">, callbacks: Us
     observeRegistration(ctx, providerId) {
       if (active && matches(active, ctx)) active.refreshes.get(providerId)?.checkRegistration?.();
     },
+    cancelStaleRefresh(ctx, providerId) {
+      if (active && matches(active, ctx)) active.refreshes.get(providerId)?.cancel("stale-context");
+    },
     stop(ctx) {
       if (!active || ctx.sessionManager !== active.session) return;
       const previous = active;

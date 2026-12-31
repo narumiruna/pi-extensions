@@ -16,7 +16,9 @@ Equivalent duplicate grants are accepted. Missing or conflicting grants, API key
 Requests go only to `https://generativelanguage.googleapis.com` without following redirects, and custom or proxy base URLs fail closed.
 
 If the account changes during a status request, `pi-usage` retries at most once.
-An API refresh checks the active account after cache notifications and returns `stale-context` instead of the previous account’s quota if it changed.
+An API refresh checks the active account after cache notifications.
+If the account changes or Pi commits a selection before the refresh finishes, the API returns `stale-context` instead of the previous account’s quota.
+The next countdown update discards a report that the API identified as stale.
 “View all” confirms Google after other subscription checks. Before displaying a report, `pi-usage` checks the matching grants and any account selection events.
 Removing an unrelated stored login does not affect a named account’s quota.
 If a countdown detects that the active grant changed, `pi-usage` clears the stale report and notifies [usage API consumers](../api/usage-v1.md#notifications-usagechangedv1).

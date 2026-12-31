@@ -1094,7 +1094,8 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       }
       if (latestQueries.get(accountKey(providerId, fingerprint)) !== outcome.queryId) throw staleUsageQuery();
       if (!accountCurrent) {
-        cache.delete(providerId, fingerprint);
+        const observed = outcome.accountObservation?.identity;
+        if (observed && providerIdentities.get(providerId) === observed) invalidateObservedAccount(providerId);
         throw staleUsageQuery();
       }
       return {
@@ -1305,7 +1306,10 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       )
         return;
 
-      if (providerId === "google-ai-ultra") invalidateObservedAccount(providerId);
+      if (providerId === "google-ai-ultra") {
+        usageApi?.cancelStaleRefresh(ctx, providerId);
+        invalidateObservedAccount(providerId);
+      }
       if (providerId !== ctx.model?.provider) return;
       clearStatus(ctx);
       const generation = sessionGeneration;
