@@ -119,7 +119,6 @@ const READ_ONLY_COMMANDS = new Set([
   "free",
   "nproc",
   "md5sum",
-  "test",
   "objdump",
   "findmnt",
 ]);
@@ -451,6 +450,7 @@ function isSafeSegment(
   if (!command || MUTATING_COMMANDS.has(command)) return false;
   const args = tokens.slice(1);
   if (!hasSafeArguments(command, args)) return false;
+  if (command === "test") return /^test[ \t]+-f[ \t]+(?:[\w./-]+|'[^']+'|"[^"\\]+")$/u.test(segment);
   if (command === "hostname") return args.length === 0;
   if (command === "tasklist") return platform === "win32" && isSafeTasklistArguments(args);
   if (READ_ONLY_COMMANDS.has(command)) return true;

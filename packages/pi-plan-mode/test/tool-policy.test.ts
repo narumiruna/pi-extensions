@@ -147,6 +147,24 @@ test("read-only system diagnostics are allowed without weakening shell guards", 
   }
 });
 
+test("Bash test accepts only a single regular-file check by default", () => {
+  for (const command of ["test -f 'file name'", 'test -f "file name"', "test -f file && readlink -f file"]) {
+    assert.equal(isSafeCommand(command), true, command);
+  }
+  for (const command of [
+    "test",
+    "test -f",
+    "test -f file ''",
+    'test -f "$file"',
+    "test -d dir",
+    "test -v name",
+    "test -v 'items[0]'",
+    "test -f file -o -v name",
+  ]) {
+    assert.equal(isSafeCommand(command), false, command);
+  }
+});
+
 test("Bash policy permits only conservative local system diagnostics", () => {
   assert.equal(isSafeCommand("hostname"), true);
   for (const command of ["hostname changed-host", "hostname -F hostname.txt"]) {

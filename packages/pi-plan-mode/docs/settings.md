@@ -273,6 +273,12 @@ A built-in-policy `git -C <path>` inspection is accepted only when the path keep
 The default policy reduces accidental mutation and cross-repository executable configuration; configured `safeSubcommands` bypass command and argument protection only within matching segments.
 A non-object `safeSubcommands`, empty command or subcommand string, non-array value, or non-string entry invalidates the entire settings file and triggers the normal warning/default fallback on session start.
 
+#### Bash diagnostics
+
+The default policy allows `true`, `readlink`, `cut`, `nl`, `fgrep`, `free`, `nproc`, `md5sum`, `objdump`, and `findmnt`. Of these commands, `nl`, `fgrep`, `objdump`, and `findmnt` accept the separate `-i` flag.
+
+Use `test -f <path>` to check for a regular file. Supply one literal path. Use ASCII letters, digits, underscores, dots, slashes, or hyphens for an unquoted path. Quote other paths, for example `test -f 'release notes.md'`. The default policy blocks other `test` expressions, including variable checks.
+
 #### Fixed file lists in `rg`
 
 When Plan mode permits native `bash`, it can rewrite a fixed file list such as `rg -n 'entry' src/{index,tools}.ts` to `rg -n 'entry' 'src/index.ts' 'src/tools.ts'`. You do not need `safeSubcommands` for this form.
