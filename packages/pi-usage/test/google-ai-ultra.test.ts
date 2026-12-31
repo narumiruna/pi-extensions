@@ -890,7 +890,7 @@ test("viewing another provider publishes the revalidated Google status", async (
   }
 });
 
-for (const change of ["active grant", "runtime selection", "other grant expiry"] as const) {
+for (const change of ["active grant", "runtime selection", "other grant expiry", "other grant removal"] as const) {
   test(`Google AI Ultra API checks the selected account after cache notification: ${change}`, async () => {
     const runtime = await usageApiRuntime({ model: GOOGLE_MODEL, source: "OAuth" });
     const active = googleGrant("ya29.api-active");
@@ -906,6 +906,7 @@ for (const change of ["active grant", "runtime selection", "other grant expiry"]
       runtime.pi.events.on("usage:changed:v1", (value) => {
         if ((value as { reason: string }).reason !== "updated") return;
         if (change === "other grant expiry") other.expires = Date.now() - 1;
+        else if (change === "other grant removal") runtime.readCredential.mockReturnValue(undefined);
         else {
           runtime.key(other.access);
           if (change === "active grant") active.access = other.access;
@@ -915,7 +916,7 @@ for (const change of ["active grant", "runtime selection", "other grant expiry"]
       const result = await runtime.query({ refresh: true });
       assert.equal(runtime.fetches.length, 1);
       assert.equal(runtime.changes[0]?.reason, "updated");
-      if (change === "other grant expiry") {
+      if (change === "other grant expiry" || change === "other grant removal") {
         assert.equal(result.status, "ready");
         assert.equal(runtime.changes.length, 1);
       } else {
@@ -927,6 +928,115 @@ for (const change of ["active grant", "runtime selection", "other grant expiry"]
     }
   });
 }
+
+test("a selection during final Google grant collection invalidates the API result", async () => {
+  const grant = googleGrant("ya29.selection");
+  const runtime = await usageApiRuntime({ model: GOOGLE_MODEL, source: "OAuth", credential: grant });
+  try {
+    runtime.key(grant.access);
+    runtime.onFetch(async () => Response.json({ remainingPercentage: 98 }));
+    runtime.pi.events.on("usage:changed:v1", (value) => {
+      if ((value as { reason: string }).reason !== "updated") return;
+      runtime.readCredential.mockReturnValueOnce(grant).mockImplementationOnce(() => {
+        const session = runtime.ctx.sessionManager;
+        runtime.pi.events.emit("accounts:selection-committed:v1", {
+          session,
+          sessionId: session.getSessionId(),
+          providerId: GOOGLE_MODEL.provider,
+        });
+        return grant;
+      });
+    });
+
+    const result = await runtime.query({ refresh: true });
+    assert.deepEqual(
+      runtime.changes.map((event) => event.reason),
+      ["updated", "invalidated"],
+    );
+    assert.deepEqual(result, { status: "unavailable", providerId: GOOGLE_MODEL.provider, reason: "stale-context" });
+  } finally {
+    await runtime.close();
+  }
+});
+
+test("Google API revalidates runtime selection after another provider expires on cache lookup", async () => {
+  const grant = googleGrant("ya29.sweep-a");
+  const other = googleGrant("ya29.sweep-b");
+  const runtime = await usageApiRuntime({ model: GOOGLE_MODEL, source: "OAuth", credential: other });
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    Object.assign(runtime.currentModel, openRouterModel);
+    runtime.onFetch(async (url) => (url === QUOTA_URL ? Response.json({ remainingPercentage: 98 }) : routerResponse()));
+    runtime.pi.events.on("oauth:credential-source:v1", (value) => {
+      const request = value as { provider: string; offer: (credential: unknown) => void };
+      if (request.provider === GOOGLE_MODEL.provider) request.offer(grant);
+    });
+    const router = await runtime.query({ providerId: "openrouter", refresh: true });
+    assert.equal(router.status, "ready");
+    vi.setSystemTime(router.expiresAt - 100);
+    runtime.key(grant.access);
+    runtime.pi.events.on("usage:changed:v1", (value) => {
+      const { providerId, reason } = value as { providerId: string; reason: string };
+      if (providerId === GOOGLE_MODEL.provider && reason === "updated") vi.setSystemTime(router.expiresAt + 100);
+      if (providerId === "openrouter" && reason === "invalidated") runtime.key(other.access);
+    });
+
+    const result = await runtime.query({ refresh: true });
+    assert.deepEqual(
+      runtime.changes.slice(1, 3).map((event) => [event.providerId, event.reason]),
+      [
+        [GOOGLE_MODEL.provider, "updated"],
+        ["openrouter", "invalidated"],
+      ],
+    );
+    assert.deepEqual(result, { status: "unavailable", providerId: GOOGLE_MODEL.provider, reason: "stale-context" });
+    assert.equal(runtime.changes.at(-1)?.providerId, GOOGLE_MODEL.provider);
+    assert.equal(runtime.changes.at(-1)?.reason, "invalidated");
+  } finally {
+    vi.useRealTimers();
+    await runtime.close();
+  }
+});
+
+test.each(["silent switch", "newer report"])(
+  "Google countdown invalidation respects cache ownership: %s",
+  async (scenario) => {
+    const grant = googleGrant("ya29.countdown-a");
+    const runtime = await usageApiRuntime({ mode: "rpc", model: GOOGLE_MODEL, source: "OAuth", credential: grant });
+    vi.useFakeTimers();
+    try {
+      Object.assign(runtime.currentModel, GOOGLE_MODEL);
+      runtime.key(grant.access);
+      runtime.onFetch(async () =>
+        Response.json({
+          remainingPercentage: 98,
+          resetTime: new Date(Date.now() + 120_000).toISOString(),
+        }),
+      );
+      await runtime.emit("turn_start");
+      await vi.waitFor(() => assert.match(runtime.context.statuses.get("usage") ?? "", /^google 98%/u));
+      assert.equal((await runtime.query({ refresh: true })).status, "ready");
+      if (scenario === "newer report") {
+        runtime.readCredential.mockReturnValue({ ...grant, refresh: "new-refresh" });
+        assert.equal((await runtime.query({ refresh: true })).status, "ready");
+      } else {
+        const replacement = googleGrant("ya29.countdown-b");
+        runtime.key(replacement.access);
+        runtime.readCredential.mockReturnValue(replacement);
+      }
+      runtime.changes.length = 0;
+      await vi.advanceTimersByTimeAsync(120_000);
+      assert.equal(runtime.context.statuses.get("usage"), undefined);
+      assert.deepEqual(
+        runtime.changes.map((event) => [event.providerId, event.reason]),
+        scenario === "newer report" ? [] : [[GOOGLE_MODEL.provider, "invalidated"]],
+      );
+    } finally {
+      vi.useRealTimers();
+      await runtime.close();
+    }
+  },
+);
 
 test("Google AI Ultra retries a changed account once and preserves unchanged failures", async () => {
   for (const scenario of ["rotated", "unchanged", "rotated-twice", "rotated-twice-503"] as const) {

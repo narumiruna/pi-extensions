@@ -472,8 +472,8 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     return Object.hasOwn(targets, providerId) ? targets[providerId] : undefined;
   };
 
-  const invalidateAntigravityRegistration = (providerId: string) => {
-    if (providerId !== "antigravity") return;
+  const invalidateObservedAccount = (providerId: string) => {
+    if (providerId !== "antigravity" && providerId !== "google-ai-ultra") return;
     providerIdentities.delete(providerId);
     invalidateProviderState(providerId);
   };
@@ -484,8 +484,10 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
     const observation = outcome.accountObservation;
     if (observation) {
       if (!observation.identity || providerIdentities.get(accountId) !== observation.identity) return false;
-      if (!observation.isCurrent()) {
-        invalidateAntigravityRegistration(accountId);
+      const current = observation.isCurrent();
+      if (providerIdentities.get(accountId) !== observation.identity) return false;
+      if (!current) {
+        invalidateObservedAccount(accountId);
         return false;
       }
     }
@@ -534,7 +536,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       if (displayState === "current" || aliasRegistration) {
         const model = ctx.model;
         if (aliasRegistration?.isCurrent() === false && modelIdentity(model) === expectedModelIdentity) {
-          invalidateAntigravityRegistration(identityProviderId);
+          invalidateObservedAccount(identityProviderId);
           throw new UsageAliasRegistrationChangedError("Usage alias registration changed.");
         }
         if (JSON.stringify(model) !== expectedModel) {
@@ -659,6 +661,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       adapter.id,
       JSON.stringify({
         auth: auth.fingerprint,
+        grant: auth.googleGrant?.revision,
         target: expectedTargetId,
         policy: expectedPolicy,
         registration: adapter.id === "antigravity" ? aliasRegistration?.baseUrl : undefined,
@@ -1076,20 +1079,22 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       if (state.status !== "ready") {
         return { status: "unavailable", providerId, reason: state.status };
       }
-      const google = adapter.id === "google-ai-ultra";
-      const authCurrent = !google || (await outcomeStillCurrent(ctx, ctx.model, undefined, outcome, signal));
-      if (google) checkCurrent();
-      const entry = outcome.cacheFingerprint ? cache.getEntry(providerId, outcome.cacheFingerprint) : undefined;
-      if (
-        !entry ||
-        entry.report !== state.report ||
-        latestQueries.get(accountKey(providerId, outcome.cacheFingerprint)) !== outcome.queryId
-      ) {
-        throw staleUsageQuery();
-      }
+      const fingerprint = outcome.cacheFingerprint;
+      if (!fingerprint) throw staleUsageQuery();
+      const entry = cache.getEntry(providerId, fingerprint);
       checkCurrent();
-      if (google && (!authCurrent || !reportStillCurrent(outcome))) {
-        if (outcome.cacheFingerprint) cache.delete(providerId, outcome.cacheFingerprint);
+      if (!entry || entry.report !== state.report) throw staleUsageQuery();
+      let accountCurrent = true;
+      if (adapter.id === "google-ai-ultra") {
+        const authCurrent = await outcomeStillCurrent(ctx, ctx.model, undefined, outcome, signal);
+        checkCurrent();
+        accountCurrent = authCurrent && reportStillCurrent(outcome);
+        checkCurrent();
+        if (!cache.hasReport(providerId, fingerprint, state.report)) throw staleUsageQuery();
+      }
+      if (latestQueries.get(accountKey(providerId, fingerprint)) !== outcome.queryId) throw staleUsageQuery();
+      if (!accountCurrent) {
+        cache.delete(providerId, fingerprint);
         throw staleUsageQuery();
       }
       return {
@@ -1300,10 +1305,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       )
         return;
 
-      if (providerId === "google-ai-ultra") {
-        providerIdentities.delete(providerId);
-        invalidateProviderState(providerId);
-      }
+      if (providerId === "google-ai-ultra") invalidateObservedAccount(providerId);
       if (providerId !== ctx.model?.provider) return;
       clearStatus(ctx);
       const generation = sessionGeneration;

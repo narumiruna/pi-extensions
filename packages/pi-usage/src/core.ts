@@ -52,6 +52,11 @@ export class UsageCache {
     return entry ? { report: entry.report, expiresAt: entry.createdAt + this.ttlMs } : undefined;
   }
 
+  hasReport(providerId: string, fingerprint: string, report: UsageReport, now = Date.now()): boolean {
+    const entry = this.entries.get(cacheKey(providerId, fingerprint));
+    return entry !== undefined && entry.report === report && now < entry.createdAt + this.ttlMs;
+  }
+
   set(providerId: string, fingerprint: string, report: UsageReport, now = Date.now()): void {
     const invalidated = this.sweepExpired(now);
     const key = cacheKey(providerId, fingerprint);

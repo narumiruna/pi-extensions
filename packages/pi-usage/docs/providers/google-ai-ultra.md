@@ -17,7 +17,9 @@ Requests go only to `https://generativelanguage.googleapis.com` without followin
 
 If the account changes during a status request, `pi-usage` retries at most once.
 An API refresh checks the active account after cache notifications and returns `stale-context` instead of the previous account’s quota if it changed.
-“View all” confirms Google after other subscription checks. Before displaying a report, `pi-usage` checks the available grants and any account selection events.
+“View all” confirms Google after other subscription checks. Before displaying a report, `pi-usage` checks the matching grants and any account selection events.
+Removing an unrelated stored login does not affect a named account’s quota.
+If a countdown detects that the active grant changed, `pi-usage` clears the stale report and notifies [usage API consumers](../api/usage-v1.md#notifications-usagechangedv1).
 Pi does not expose a revision for runtime header overrides. A silent change to an override after the last runtime check is detected on the next refresh.
 
 ## Reported data and statusline

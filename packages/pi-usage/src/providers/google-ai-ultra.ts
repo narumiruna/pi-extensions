@@ -26,8 +26,8 @@ function digest(value: string): string {
 
 function googleGrantRevision(offered: Extract<OAuthCredentialCandidates, { ok: true }>, accessHash: string): string {
   const now = Date.now();
-  const matches = offered.candidates.map(({ access, refresh, expires }) =>
-    digest(access) === accessHash ? [refresh, expires > now] : null,
+  const matches = offered.candidates.flatMap(({ access, refresh, expires }, index) =>
+    digest(access) === accessHash ? [[index, refresh, expires > now]] : [],
   );
   return digest(JSON.stringify([offered.offeredCount, matches]));
 }
