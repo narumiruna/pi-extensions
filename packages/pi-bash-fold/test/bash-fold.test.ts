@@ -253,10 +253,16 @@ test.each(modes)("updates the last five visible lines as %s output streams and w
       expect(preview(80)).toEqual(["one", "two", "three", "four", "five"]);
       running.appendOutput("abcdef");
       expect(preview(80)).toEqual(["two", "three", "four", "five", "abcdef"]);
-      running.appendOutput("ghijkl\n");
+      running.appendOutput("ghijkl");
       expect(preview(80)).toEqual(["two", "three", "four", "five", "abcdefghijkl"]);
       expect(preview(8)).toEqual(["three", "four", "five", "abcdef", "ghijkl"]);
       expect(preview(80)).toEqual(["two", "three", "four", "five", "abcdefghijkl"]);
+
+      const getOutput = vi.spyOn(running, "getOutput");
+      row.render(80);
+      expect.soft(getOutput).not.toHaveBeenCalled();
+      running.appendOutput(`\noutside limit\n${"\n".repeat(pi.DEFAULT_MAX_LINES)}`);
+      expect(preview(80)).toEqual([]);
     } finally {
       running.setComplete(0, false);
     }
