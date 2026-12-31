@@ -457,6 +457,9 @@ for (const route of ["another", "all"] as const) {
 }
 
 test("Google AI Ultra View all replaces a stale current Google report when the account changes during subscription revalidation", async () => {
+  const nowMs = Date.parse("2026-04-20T03:19:18Z");
+  vi.useFakeTimers();
+  vi.setSystemTime(nowMs);
   const anthropicModel = {
     id: "claude-sonnet-4-5",
     name: "Claude Sonnet",
@@ -500,7 +503,7 @@ test("Google AI Ultra View all replaces a stale current Google report when the a
     type: "oauth" as const,
     access: "sk-ant-oat01-synthetic-token",
     refresh: "synthetic-refresh",
-    expires: Date.now() + 3_600_000,
+    expires: nowMs + 3_600_000,
   };
   let anthropicAuthReadsAfterFetch = 0;
   const mock = createMockPi();
@@ -512,6 +515,7 @@ test("Google AI Ultra View all replaces a stale current Google report when the a
   assert.ok(command);
 
   const titles: string[] = [];
+  const statusesAtSelect: Array<string | undefined> = [];
   const selections = ["View all configured providers…", "Close"];
   const { ctx, statuses } = createMockContext({
     mode: "rpc",
@@ -519,6 +523,7 @@ test("Google AI Ultra View all replaces a stale current Google report when the a
     model: GOOGLE_MODEL,
     select: async (title: string) => {
       titles.push(title);
+      statusesAtSelect.push(statuses.get("usage"));
       return selections.shift();
     },
     modelRegistry: {
@@ -555,9 +560,139 @@ test("Google AI Ultra View all replaces a stale current Google report when the a
     for (const handler of mock.events.get("session_start") ?? []) {
       await handler({}, ctx);
     }
-    await vi.waitFor(() => assert.match(statuses.get("usage") ?? "", /^google (?:quota:)?98%/));
+    await vi.waitFor(() => assert.equal(statuses.get("usage"), "google 98% ↻ 2h30m"));
     await command.handler("", ctx);
     assert.equal(rotated, true);
+    assert.equal(googleAccountBFetches, 0);
+    assert.deepEqual(statusesAtSelect, ["google 98% ↻ 2h30m", undefined]);
+    assert.equal(statuses.get("usage"), undefined);
+    const finalTitle = titles.at(-1) ?? "";
+    assert.doesNotMatch(finalTitle, /98% left/);
+    assert.doesNotMatch(finalTitle, /42% left/);
+    assert.match(finalTitle, /The account changed while checking usage\. Refresh to try again\./);
+    assert.match(finalTitle, /\$12\.00/);
+    // Ensure cleared countdown and refresh timers do not re-publish the stale account's statusline.
+    await vi.advanceTimersByTimeAsync(305_000);
+    assert.equal(statuses.get("usage"), undefined);
+  } finally {
+    for (const handler of mock.events.get("session_shutdown") ?? []) {
+      await handler({}, ctx);
+    }
+    fetchMock.mockRestore();
+    vi.useRealTimers();
+  }
+});
+
+test("Google AI Ultra View all confirms Google after sibling confirmation settles", async () => {
+  const anthropicModel = {
+    id: "claude-sonnet-4-5",
+    name: "Claude Sonnet",
+    provider: "anthropic",
+    baseUrl: "https://api.anthropic.com",
+  };
+  let googleToken = "ya29.account-a";
+  let googleAccountBFetches = 0;
+  let anthropicFetches = 0;
+  let anthropicAuthReadsAfterViewAllFetch = 0;
+  let siblingConfirmPending = false;
+  let googleReadDuringSiblingConfirm = false;
+  let rotatedDuringSiblingConfirm = false;
+  const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = String(input);
+    if (url.includes("anthropic.com")) {
+      anthropicFetches += 1;
+      return jsonResponse({
+        extra_usage: { is_enabled: true, currency: "USD", decimal_places: 2, used_credits: 1200, monthly_limit: 10000 },
+      });
+    }
+    assert.equal(url, QUOTA_URL);
+    const auth = new Headers(init?.headers).get("Authorization");
+    if (auth === "Bearer ya29.account-b") {
+      googleAccountBFetches += 1;
+      return jsonResponse({ ...SAMPLE_PAYLOAD, remainingPercentage: 42 });
+    }
+    return jsonResponse(SAMPLE_PAYLOAD);
+  });
+  const settingsState: UsageSettingsState = {
+    kind: "loaded",
+    path: "/tmp/pi-usage-google-test.json",
+    settings: { ...DEFAULT_USAGE_SETTINGS, claudePlanLimits: false, anthropicExtraUsage: true },
+    document: { claudePlanLimits: false, anthropicExtraUsage: true },
+  };
+  const settingsRuntime: UsageSettingsRuntime = {
+    get: () => structuredClone(settingsState),
+    reload: async () => structuredClone(settingsState),
+    update: async () => structuredClone(settingsState),
+    updateSelectedTarget: async () => structuredClone(settingsState),
+    flush: async () => undefined,
+  };
+  const anthropicGrant = {
+    type: "oauth" as const,
+    access: "sk-ant-oat01-synthetic-token",
+    refresh: "synthetic-refresh",
+    expires: Date.now() + 3_600_000,
+  };
+  const mock = createMockPi();
+  usageExtension(mock.pi, {
+    settingsRuntime,
+    credentialReader: (providerId) => (providerId === "anthropic" ? anthropicGrant : undefined),
+  });
+  const command = mock.commands.get("usage");
+  assert.ok(command);
+
+  const titles: string[] = [];
+  const selections = ["View all configured providers…", "Close"];
+  const { ctx } = createMockContext({
+    mode: "rpc",
+    hasUI: true,
+    model: anthropicModel,
+    select: async (title: string) => {
+      titles.push(title);
+      return selections.shift();
+    },
+    modelRegistry: {
+      getApiKeyAndHeaders: async (model: { provider: string }) => {
+        if (model.provider === "anthropic") return { ok: true, apiKey: "sk-ant-oat01-synthetic-token" };
+        return { ok: true, apiKey: googleToken };
+      },
+      getProviderAuth: async (provider: string) => {
+        if (provider === "anthropic") {
+          if (anthropicFetches >= 2) {
+            anthropicAuthReadsAfterViewAllFetch += 1;
+            // Calls 1-3: settled; 4-5: revalidateCurrent; 6-7: gated; 8: confirmForPublication(anthropic).
+            if (anthropicAuthReadsAfterViewAllFetch === 8 && !rotatedDuringSiblingConfirm) {
+              siblingConfirmPending = true;
+              await Promise.resolve();
+              await Promise.resolve();
+              rotatedDuringSiblingConfirm = true;
+              googleToken = "ya29.account-b";
+              siblingConfirmPending = false;
+            }
+          }
+          return { auth: { apiKey: "sk-ant-oat01-synthetic-token" }, source: "OAuth" };
+        }
+        if (siblingConfirmPending) googleReadDuringSiblingConfirm = true;
+        return { auth: { apiKey: googleToken }, source: "OAuth" };
+      },
+      getProviderAuthStatus: (provider: string) => ({
+        configured: provider === "anthropic" || provider === "google-ai-ultra",
+        source: "OAuth",
+      }),
+      getProviderDisplayName: (provider: string) => (provider === "google-ai-ultra" ? "Google AI Ultra" : provider),
+      getAvailable: () => [anthropicModel, GOOGLE_MODEL],
+      getAll: () => [anthropicModel, GOOGLE_MODEL],
+    },
+  });
+
+  try {
+    for (const handler of mock.events.get("session_start") ?? []) {
+      await handler({}, ctx);
+    }
+    await vi.waitFor(() => assert.equal(anthropicFetches, 1));
+    await command.handler("", ctx);
+    assert.equal(anthropicAuthReadsAfterViewAllFetch, 8);
+    assert.equal(rotatedDuringSiblingConfirm, true);
+    assert.equal(googleReadDuringSiblingConfirm, false);
     assert.equal(googleAccountBFetches, 0);
     const finalTitle = titles.at(-1) ?? "";
     assert.doesNotMatch(finalTitle, /98% left/);

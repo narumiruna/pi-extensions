@@ -2288,16 +2288,29 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
                     (result): result is PromiseFulfilledResult<QueryOutcome> =>
                       result.status === "fulfilled" && result.value.state.providerId === "google-ai-ultra",
                   )?.value;
-            const toConfirm = googleOutcome ? [...gated, googleOutcome] : gated;
             const confirmed =
-              toConfirm.length === 0
+              gated.length === 0 && !googleOutcome
                 ? []
-                : await runMenuOperation(ctx, "Confirming subscription accounts…", controller.signal, (signal) =>
-                    Promise.all(
-                      toConfirm.map((outcome) =>
-                        confirmForPublication(ctx, revalidated.model, menuGeneration, outcome, signal),
-                      ),
-                    ),
+                : await runMenuOperation(
+                    ctx,
+                    "Confirming subscription accounts…",
+                    controller.signal,
+                    async (signal) => {
+                      const results = await Promise.all(
+                        gated.map((outcome) =>
+                          confirmForPublication(ctx, revalidated.model, menuGeneration, outcome, signal),
+                        ),
+                      );
+                      if (googleOutcome) {
+                        // Confirm Google after sibling checks settle so credential changes during sibling
+                        // confirmations are caught before publication. A small residual window remains if an
+                        // external auth source changes after this final read without invalidating the menu.
+                        results.push(
+                          await confirmForPublication(ctx, revalidated.model, menuGeneration, googleOutcome, signal),
+                        );
+                      }
+                      return results;
+                    },
                   );
             if (
               !confirmed ||
@@ -2308,10 +2321,14 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
               return { kind: "stay" };
             }
             let rejectedAliasIdentity: ProviderIdentity | undefined;
+            let rejectedCurrentGoogle = false;
             const publishable = new Map(
               confirmed.map(({ accountId, outcome, canPublish }) => {
                 if (canPublish()) return [accountId, outcome] as const;
                 if (outcome.aliasObservation) rejectedAliasIdentity = outcome.aliasObservation.identity;
+                if (accountId === currentProviderId && outcome.state.providerId === "google-ai-ultra") {
+                  rejectedCurrentGoogle = true;
+                }
                 return [accountId, changedAccountOutcome(outcome)] as const;
               }),
             );
@@ -2321,6 +2338,10 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
               latestCurrent ??
               (previous.usagePolicy || !reportStillCurrent(previous) ? changedAccountOutcome(previous) : previous);
             clearStaleAliasStatus(ctx, rejectedAliasIdentity);
+            if (rejectedCurrentGoogle) {
+              resume = undefined;
+              clearStatusValue(ctx, currentProviderId);
+            }
             stableCurrent = { outcome: currentOutcome, model: revalidated.model };
             current = stableCurrent.outcome;
             visibleStates = [
