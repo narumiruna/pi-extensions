@@ -725,10 +725,16 @@ export async function resolveUsageAuth(
         providerResult?.auth.baseUrl ??
         (isAlias ? aliasBaseUrl : provider?.baseUrl) ??
         model.baseUrl);
+    const requestAuthorization = headerValue(resolved.headers, "Authorization")?.trim();
     const credentials = new Set(
-      [...resolved.secrets, preservedAuth.apiKey, modelAuth?.apiKey, ...Object.values(env ?? {})].filter(
-        (value): value is string => typeof value === "string" && value.length > 0,
-      ),
+      [
+        ...resolved.secrets,
+        requestAuthorization,
+        bearerToken(requestAuthorization),
+        preservedAuth.apiKey,
+        modelAuth?.apiKey,
+        ...Object.values(env ?? {}),
+      ].filter((value): value is string => typeof value === "string" && value.length > 0),
     );
     const redactions = new Set(credentials);
     for (const headers of [preservedAuth.headers, modelAuth?.headers]) {

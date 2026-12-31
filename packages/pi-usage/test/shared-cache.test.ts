@@ -866,6 +866,27 @@ test("a successful OpenRouter response cannot persist the API key in its label",
   }
 });
 
+test.each(["API key", "Authorization header"])("HTTP whitespace on the %s cannot leak a key", async (source) => {
+  const pi = await piProcess(
+    source === "API key"
+      ? { apiKey: `${API_KEY} ` }
+      : { apiKey: "unused-key", headers: { Authorization: `  Bearer ${API_KEY}\t` } },
+  );
+  let sentKey: string | undefined;
+  vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+    sentKey = new Headers(init.headers).get("Authorization")?.replace(/^Bearer /, "");
+    return Response.json({ data: { label: sentKey, limit: 100, limit_remaining: 75 } });
+  });
+  try {
+    await pi.usage();
+    assert.equal(sentKey, API_KEY);
+    assert.match(pi.titles.join("\n"), /75\.00/);
+    assert.ok(!readFileSync(cachePath, "utf8").includes(API_KEY));
+  } finally {
+    await pi.emit("session_shutdown");
+  }
+});
+
 test("a report with a credential in a nested field is not shared", async () => {
   const cache = await cacheProcess();
   const secret = 'synthetic-"key';

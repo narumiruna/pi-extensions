@@ -114,7 +114,7 @@ See the [same-origin alias requirements](./docs/providers/README.md#same-origin-
 Native OpenAI tokens are never forwarded to ChatGPT backend endpoints; optional companion requests use only the independently validated Codex login.
 See the [provider guides](./docs/providers/README.md) for provider-specific credential and destination boundaries.
 
-The [shared usage cache](#shared-usage-cache) stores usage reports, which can include account names, and hashed account identifiers. Pi removes account labels that contain a known credential and skips reports with a credential in another field. Pi treats `DNT`, `X-Debug`, and `X-Title` as metadata for cache checks, but still redacts their values from provider errors. It does not cache provider error text. Except on Windows, the file is created readable only by your user account. Expired reports are removed the next time the file is written.
+The [shared usage cache](#shared-usage-cache) stores usage reports, which can include account names, and hashed account identifiers. Pi checks both the original credential and the value after HTTP trims whitespace. It removes account labels that contain a known credential and skips reports with a credential in another field. Pi treats `DNT`, `X-Debug`, and `X-Title` as metadata for cache checks, but still redacts their values from provider errors. It does not cache provider error text. Except on Windows, the file is created readable only by your user account. Expired reports are removed the next time the file is written.
 
 Pi extensions run with the user's process privileges, so the shared event bus is not a security boundary between installed extensions.
 Install only trusted extensions because they can read user files and process memory.
