@@ -77,6 +77,16 @@ export async function resolveOpenAICompanionAuth(
   }
   if (matches.size !== 1) throw new Error("Companion Codex OAuth must uniquely match the fresh runtime credential.");
   const headers = { Authorization: `Bearer ${access}`, "ChatGPT-Account-Id": accountId };
+  const combinedSecrets = (field: "secrets" | "cacheSecrets") => [
+    ...new Set([
+      ...(native[field] ?? native.secrets),
+      ...(companion[field] ?? companion.secrets),
+      ...matches,
+      access,
+      accountId,
+      headers.Authorization,
+    ]),
+  ];
   return {
     ...native,
     openaiCompanion: { headers },
@@ -84,9 +94,8 @@ export async function resolveOpenAICompanionAuth(
       { apiKey: JSON.stringify([native.fingerprint, native.openaiClientId, companion.fingerprint, headers]) },
       salt,
     ),
-    secrets: [
-      ...new Set([...native.secrets, ...companion.secrets, ...matches, access, accountId, headers.Authorization]),
-    ],
+    secrets: combinedSecrets("secrets"),
+    cacheSecrets: combinedSecrets("cacheSecrets"),
   };
 }
 

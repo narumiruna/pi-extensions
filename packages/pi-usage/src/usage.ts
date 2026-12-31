@@ -668,6 +668,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
       registrationIsCurrent,
       identity: providerIdentities.get(identityProviderId),
     };
+    const directZai = (adapter.id === "zai" || adapter.id === "zai-coding-cn") && auth.model.api !== "pi-virtual";
     let retryableAuthChanged = false;
     const guard = async () => {
       checkOwnership();
@@ -697,7 +698,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
           invalidateProviderState(identityProviderId);
           throw staleUsageQuery();
         }
-        if (alias || ["deepseek", "minimax", "minimax-cn"].includes(adapter.id)) {
+        if (alias || directZai || ["deepseek", "minimax", "minimax-cn"].includes(adapter.id)) {
           retryableAuthChanged = true;
           throw new Error(`${providerName} runtime credential changed during the usage query.`);
         }
@@ -842,10 +843,10 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
               .update(JSON.stringify([adapter.id, identityProviderId, queryFingerprint, expectedPolicy?.claudeUsage]))
               .digest("hex"),
             accountKey: createHash("sha256")
-              .update(JSON.stringify([adapter.id, auth.fingerprint]))
+              .update(JSON.stringify([adapter.id, auth.openaiCompanion?.headers ?? auth.headers]))
               .digest("hex"),
             providerId: adapter.id,
-            secrets: auth.secrets,
+            secrets: auth.cacheSecrets ?? auth.secrets,
             validate: requiresRequestBoundaryGuard ? guard : undefined,
             checkCurrent: () => {
               checkPublication();
@@ -954,7 +955,7 @@ export default function usageExtension(pi: ExtensionAPI, dependencies: UsageExte
           status: "query-failed",
           message,
         },
-        fingerprint: alias && retryableAuthChanged ? undefined : auth.fingerprint,
+        fingerprint: (alias || directZai) && retryableAuthChanged ? undefined : auth.fingerprint,
         rememberedTargetId: expectedTargetId,
       };
     }

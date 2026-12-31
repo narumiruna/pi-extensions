@@ -67,6 +67,7 @@ export interface ResolvedUsageAuth {
   headers: Record<string, string>;
   fingerprint: string;
   secrets: string[];
+  cacheSecrets?: string[];
   model: PiModel;
   auth?: {
     apiKey?: string;

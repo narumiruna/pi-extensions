@@ -27,6 +27,7 @@ const openRouterModel = {
   provider: "openrouter",
   baseUrl: "https://openrouter.ai/api/v1",
 };
+const zaiModel = { id: "glm", name: "GLM", provider: "zai", baseUrl: "https://api.z.ai/api/coding/paas/v4" };
 let directory: string;
 let cachePath: string;
 
@@ -77,7 +78,7 @@ async function cacheProcess() {
   };
 }
 
-async function piProcess({ apiKey = API_KEY, model = openRouterModel, selectDelayMs = 0 } = {}) {
+async function piProcess({ apiKey = API_KEY, headers = {}, model = openRouterModel, selectDelayMs = 0 } = {}) {
   vi.resetModules();
   const { default: extension } = await import("../src/usage.js");
   const mock = createMockPi();
@@ -96,7 +97,8 @@ async function piProcess({ apiKey = API_KEY, model = openRouterModel, selectDela
     modelRegistry: {
       getAll: () => [model],
       getAvailable: () => [model],
-      getProviderAuth: async () => ({ source: "API key", auth: { apiKey } }),
+      getProvider: () => ({ baseUrl: model.baseUrl }),
+      getProviderAuth: async () => ({ source: "API key", auth: { apiKey, headers } }),
       getProviderAuthStatus: () => ({ configured: true }),
       getProviderDisplayName: () => "OpenRouter",
     },
@@ -328,6 +330,21 @@ function retryAfterTenMinutes() {
   return new Response("", { status: 429, headers: { "Retry-After": "600" } });
 }
 
+test("an OpenRouter alias with a trailing slash shares the sending credential's 429", async () => {
+  const model = { ...openRouterModel, provider: "team-router", baseUrl: `${openRouterModel.baseUrl}/` };
+  const fetch = vi.fn(async () => retryAfterTenMinutes());
+  vi.stubGlobal("fetch", fetch);
+  const first = await piProcess();
+  const alias = await piProcess({ model });
+  const other = await piProcess({ model, apiKey: "different-key" });
+  for (const pi of [first, alias, other]) {
+    await pi.usage();
+    assert.match(pi.titles.join("\n"), /429/);
+    assert.equal(fetch.mock.calls.length, pi === other ? 2 : 1);
+    await pi.emit("session_shutdown");
+  }
+});
+
 test("an account change rejects the API report but preserves the sending account's 429", async () => {
   const runtime = await usageApiRuntime();
   try {
@@ -483,6 +500,24 @@ test("noncredential headers matching a numeric metric do not prevent reuse", asy
   assert.equal((await second.query(async () => report(2))).report.metrics[0]?.value, 1);
 });
 
+test("metadata headers can match report strings without disabling sharing or storing private headers", async () => {
+  const headers = { "X-Title": "pi", DNT: "1", "X-Proxy-Secret": "synthetic-private-header" };
+  const fetch = vi.fn(async () =>
+    Response.json({
+      data: { limit: 100, limit_remaining: 75, limit_reset: "1d", label: headers["X-Proxy-Secret"] },
+    }),
+  );
+  vi.stubGlobal("fetch", fetch);
+  for (let i = 0; i < 2; i++) {
+    const pi = await piProcess({ headers });
+    await pi.usage();
+    assert.match(pi.titles.join("\n"), /75\.00/);
+    await pi.emit("session_shutdown");
+  }
+  assert.equal(fetch.mock.calls.length, 1);
+  assert.ok(!readFileSync(cachePath, "utf8").includes(headers["X-Proxy-Secret"]));
+});
+
 test("a Claude 429 still applies when the same account toggles extra usage", async () => {
   vi.stubEnv("ANTHROPIC_CUSTOM_HEADERS", "");
   const access = "sk-ant-oat-synthetic-current";
@@ -515,7 +550,6 @@ test("a Claude 429 still applies when the same account toggles extra usage", asy
 
 test("a Z.AI plan 429 keeps the quota report and pauses both requests until Retry-After", async () => {
   vi.useFakeTimers();
-  const model = { id: "glm", name: "GLM", provider: "zai", baseUrl: "https://api.z.ai/api/coding/paas/v4" };
   const limits = [{ type: "TOKENS_LIMIT", unit: 3, percentage: 10 }];
   const requests: string[] = [];
   vi.stubGlobal("fetch", async (url: string) => {
@@ -524,7 +558,7 @@ test("a Z.AI plan 429 keeps the quota report and pauses both requests until Retr
     return plan ? retryAfterTenMinutes() : Response.json({ data: { limits } });
   });
   const check = async () => {
-    const pi = await piProcess({ model });
+    const pi = await piProcess({ model: zaiModel });
     await pi.emit("session_start");
     await vi.advanceTimersByTimeAsync(0);
     const status = pi.status();
@@ -539,6 +573,61 @@ test("a Z.AI plan 429 keeps the quota report and pauses both requests until Retr
   await vi.advanceTimersByTimeAsync(300_000);
   assert.equal(await check(), "zai 5h:90%");
   assert.deepEqual(requests, ["quota", "plan", "quota", "plan"]);
+});
+
+test.each(["status", "menu", "api"])("a Z.AI 503 revalidates the %s after credential rotation", async (view) => {
+  const runtime = await usageApiRuntime({ mode: "rpc", model: zaiModel });
+  vi.useFakeTimers();
+  try {
+    Object.assign(runtime.currentModel, zaiModel);
+    runtime.onFetch(async (url) => {
+      if (runtime.fetches.length === 1) {
+        runtime.key("replacement-key");
+        return new Response("", { status: 503 });
+      }
+      if (url.endsWith("/subscription/list")) return Response.json({ data: [] });
+      return Response.json({ data: { limits: [{ type: "TOKENS_LIMIT", unit: 3, percentage: 10 }] } });
+    });
+    if (view === "api") {
+      assert.deepEqual(await runtime.query({ refresh: true }), {
+        status: "unavailable",
+        providerId: "zai",
+        reason: "stale-context",
+      });
+      assert.equal(runtime.fetches.length, 1);
+      return;
+    }
+    if (view === "menu") await runtime.mock.commands.get("usage")?.handler("", runtime.context.ctx);
+    else await runtime.emit("turn_start");
+    await vi.advanceTimersByTimeAsync(0);
+    assert.equal(runtime.context.statuses.get("usage"), "zai 5h:90%");
+    assert.deepEqual(
+      runtime.fetches.map(({ init }) => new Headers(init.headers).get("Authorization")),
+      ["synthetic-api-key", "replacement-key", "replacement-key"],
+    );
+  } finally {
+    vi.useRealTimers();
+    await runtime.close();
+  }
+});
+
+test("a second Z.AI credential change stops the status retry", async () => {
+  const runtime = await usageApiRuntime({ mode: "rpc", model: zaiModel });
+  vi.useFakeTimers();
+  try {
+    Object.assign(runtime.currentModel, zaiModel);
+    runtime.onFetch(async () => {
+      if (runtime.fetches.length <= 2) runtime.key(`replacement-${runtime.fetches.length}`);
+      return new Response("", { status: 503 });
+    });
+    await runtime.emit("turn_start");
+    await vi.advanceTimersByTimeAsync(0);
+    assert.equal(runtime.fetches.length, 2);
+    assert.match(runtime.context.statuses.get("usage") ?? "", /credential changed/);
+  } finally {
+    vi.useRealTimers();
+    await runtime.close();
+  }
 });
 
 test("an automatic retry after a credential change respects the new account's 429", async () => {
