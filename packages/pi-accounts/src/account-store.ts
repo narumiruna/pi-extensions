@@ -510,10 +510,11 @@ function readPrivateRegularFile(filePath: string): string {
   let descriptor: number | undefined;
   try {
     descriptor = openSync(filePath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
-    if (!fstatSync(descriptor).isFile()) {
+    const stat = fstatSync(descriptor);
+    if (!stat.isFile()) {
       throw new Error(`Accounts path must be a regular file: ${filePath}`);
     }
-    fchmodSync(descriptor, 0o600);
+    if ((stat.mode & 0o7777) !== 0o600) fchmodSync(descriptor, 0o600);
     return readFileSync(descriptor, "utf8");
   } finally {
     if (descriptor !== undefined) closeSync(descriptor);
