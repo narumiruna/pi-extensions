@@ -136,8 +136,16 @@ type RequestOptions = {
   stillCurrent: () => boolean;
   attempt: Attempt;
   fetch?: typeof globalThis.fetch;
-  background?: { onUsage: (usage: Usage) => void; acceptsEndpoint: (url: string) => boolean };
+  background?: { imageSocket: boolean; onUsage: (usage: Usage) => void; acceptsEndpoint: (url: string) => boolean };
 };
+
+export function isChatGPTCodex(model: Model<Api>): boolean {
+  return (
+    model.api === "openai-codex-responses" &&
+    model.provider === "openai-codex" &&
+    model.baseUrl === "https://chatgpt.com/backend-api"
+  );
+}
 
 export function requiresImageSocket(
   model: Model<Api>,
@@ -147,9 +155,7 @@ export function requiresImageSocket(
 ): boolean {
   return (
     route.protocol === "remote-v2" &&
-    model.api === "openai-codex-responses" &&
-    model.provider === "openai-codex" &&
-    model.baseUrl === "https://chatgpt.com/backend-api" &&
+    isChatGPTCodex(model) &&
     model.id === compressedImageModel &&
     messages.some((message) => message.role === "toolResult" && message.content.some((part) => part.type === "image"))
   );
@@ -218,8 +224,8 @@ export async function requestCheckpoint(options: RequestOptions) {
     } else {
       context = { messages };
     }
-    const useSocket = (!fetch || background) && requiresImageSocket(model, route, compressedImageModel, messages);
-    if (useSocket && background) throw new Error("Background compaction requires HTTP");
+    const useSocket = !fetch && requiresImageSocket(model, route, compressedImageModel, messages);
+    if (background && useSocket !== background.imageSocket) throw new Error("Background image transport changed");
     if (useSocket) {
       attempt.paused = rejected.isPaused(publicRouteKey);
       if (attempt.paused) throw new Error("Remote compaction route is paused after an OAuth operation rejection");
@@ -229,7 +235,7 @@ export async function requestCheckpoint(options: RequestOptions) {
       model,
       context,
       sessionId: codexV2 ? sessionId : undefined,
-      transport: useSocket ? "websocket" : "sse",
+      transport: useSocket ? (background ? "isolated-websocket" : "websocket") : "sse",
       protocol: route.protocol,
       profile: route.profile,
       thinkingLevel,

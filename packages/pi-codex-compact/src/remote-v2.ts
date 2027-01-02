@@ -17,12 +17,16 @@ import {
   type RemoteCompactionResponse,
 } from "./remote-types.js";
 
+const CODEX_PROMPT_CACHE_KEY_MAX_LENGTH = 64;
+
 export async function requestRemoteCompactionV2(request: RemoteCompactionRequest): Promise<RemoteCompactionResponse> {
   if (request.signal.aborted) throw abortError();
+  const isolated = request.transport === "isolated-websocket";
   let sentInput: ReturnType<typeof assertPreparedInput> | undefined;
   const inspections: Promise<{ ok: true; value: CollectedCompaction } | { ok: false; error: unknown }>[] = [];
   const baseFetch = request.fetch ?? globalThis.fetch;
   const inspectedFetch: typeof globalThis.fetch = async (input, init) => {
+    if (isolated) throw new CodexCompactionProtocolError("Background image compaction cannot fall back to HTTP");
     const response = await baseFetch(input, init);
     if (!response.ok || !response.body) return response;
     const [providerBody, inspectionBody] = response.body.tee();
@@ -38,7 +42,7 @@ export async function requestRemoteCompactionV2(request: RemoteCompactionRequest
     });
   };
 
-  const socket = request.transport === "websocket" ? createCompactionCollector() : undefined;
+  const socket = isolated || request.transport === "websocket" ? createCompactionCollector() : undefined;
   let socketBytes = 0;
   const context = normalizeContext(request.context);
   const reasoningEffort = codexReasoningEffort(request);
@@ -49,11 +53,11 @@ export async function requestRemoteCompactionV2(request: RemoteCompactionRequest
     env: request.env,
     signal: request.signal,
     reasoningEffort,
-    transport: request.transport ?? "sse",
-    sessionId: request.sessionId,
-    cacheRetention: request.sessionId ? undefined : "none",
+    transport: socket ? "websocket" : "sse",
+    sessionId: isolated ? undefined : request.sessionId,
+    cacheRetention: isolated || !request.sessionId ? "none" : undefined,
     timeoutMs: request.requestTimeoutMs ?? 5 * 60 * 1000,
-    maxRetries: request.maxRetries ?? 2,
+    maxRetries: isolated ? 0 : (request.maxRetries ?? 2),
     fetch: inspectedFetch,
     onProviderStreamEvent(event) {
       request.onProviderStreamEvent?.(event);
@@ -67,6 +71,8 @@ export async function requestRemoteCompactionV2(request: RemoteCompactionRequest
     },
     onPayload: (payload) => {
       const prepared = prepareRemoteCompactionPayload(payload, request.priorCheckpoint);
+      if (isolated && request.sessionId)
+        prepared.prompt_cache_key = Array.from(request.sessionId).slice(0, CODEX_PROMPT_CACHE_KEY_MAX_LENGTH).join("");
       sentInput = assertPreparedInput(prepared).slice(0, -1);
       return prepared;
     },
@@ -76,7 +82,12 @@ export async function requestRemoteCompactionV2(request: RemoteCompactionRequest
   if (!sentInput) {
     throw new CodexCompactionProtocolError("Provider did not expose a request payload");
   }
-  if (socket && inspections.length === 0) return { item: socket.finish().item, promptInput: sentInput, usage };
+  if (socket && inspections.length === 0) {
+    const { item, completedResponse } = socket.finish();
+    if (isolated && completedResponse?.status !== "completed")
+      throw new CodexCompactionProtocolError("Background image compaction did not complete");
+    return { item, promptInput: sentInput, usage };
+  }
   if (inspections.length !== 1) {
     throw new CodexCompactionProtocolError(
       `Provider exposed ${inspections.length} successful SSE responses; expected exactly one`,

@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import { setImmediate } from "node:timers/promises";
 import {
   type AssistantMessage,
+  cleanupSessionResources,
   InMemoryCredentialStore,
   type Model,
   type Provider,
   type ToolResultMessage,
 } from "@earendil-works/pi-ai";
 import {
+  estimateTokens,
   ModelRegistry,
   ModelRuntime,
   type SessionBeforeCompactEvent,
@@ -19,6 +21,7 @@ import { createMockContext, createMockPi } from "../../../test/support.js";
 import { createCheckpointDetails, fallbackSummary, parseCheckpointDetails } from "../src/checkpoint.js";
 import { createCodexCompactExtension } from "../src/codex-compact.js";
 import { type CodexCompactSettingsState, DEFAULT_CODEX_COMPACT_SETTINGS } from "../src/settings.js";
+import { interceptCodexSockets } from "./codex-socket.js";
 
 const specifier = "@earendil-works/pi-ai/providers/openai";
 const { openaiProvider } = (await import(specifier)) as { openaiProvider(): Provider };
@@ -35,7 +38,7 @@ const model: Model<"openai-responses"> = {
   cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 };
 
-function completed(
+function completionEvents(
   opaque?: string,
   usage: Record<string, number> = { input_tokens: 9, output_tokens: 1, total_tokens: 10 },
 ) {
@@ -48,7 +51,7 @@ function completed(
         status: "completed",
         content: [{ type: "output_text", text: "recovered", annotations: [] }],
       };
-  const events = [
+  return [
     { type: "response.output_item.done", output_index: 0, item },
     {
       type: "response.completed",
@@ -60,12 +63,16 @@ function completed(
       },
     },
   ];
+}
+
+function completed(opaque?: string, usage?: Record<string, number>) {
+  const events = completionEvents(opaque, usage);
   return new Response(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""), {
     headers: { "content-type": "text/event-stream" },
   });
 }
 
-function fixture() {
+function fixture(socket = false) {
   const mock = createMockPi();
   const manager = SessionManager.inMemory();
   const usage = { tokens: 176_800 as number | null, contextWindow: model.contextWindow };
@@ -117,7 +124,7 @@ function fixture() {
     modelRegistry: { getApiKeyAndHeaders, getProvider: () => provider },
   });
   createCodexCompactExtension({
-    fetch,
+    fetch: socket ? undefined : fetch,
     settingsRuntime: {
       get: () => structuredClone(state),
       reload: async () => state,
@@ -245,6 +252,7 @@ function sizedSuffix(
   bytes: number,
   metadataBytes: number,
   pairing: "valid" | "aborted" | "orphan" = "valid",
+  image = false,
 ) {
   const history = [
     { role: "user", content: [{ type: "input_text", text: "question" }] },
@@ -270,6 +278,8 @@ function sizedSuffix(
     timestamp: 4,
     content: [{ type: "text", text: "資料" }],
   };
+  const block = { type: "image" as const, mimeType: "image/png", data: "" };
+  if (image) result.content.push(block);
   const size = () =>
     Buffer.byteLength(JSON.stringify([history, "prompt", [], pairing === "orphan" ? [result] : [call, result]]));
   const part = result.content[0];
@@ -278,6 +288,7 @@ function sizedSuffix(
   assert.equal(size(), bytes);
   result.details = "y".repeat(metadataBytes - Buffer.byteLength(',"details":""'));
   assert.equal(size(), bytes + metadataBytes);
+  if (image) block.data = "A".repeat(1_225_680);
   const id = pairing === "orphan" ? undefined : f.manager.appendMessage(call);
   f.manager.appendMessage(Object.freeze(result));
   return { id, history };
@@ -481,25 +492,88 @@ test("unverifiable credentials or unexpected endpoint cannot send a background r
   assert.equal(other.appendUsage.mock.calls.length, 0);
 });
 
-test("the built-in Codex registry also discounts only tool result metadata", async () => {
-  const f = fixture();
-  selectCodex(f);
-  await useRegistry(f, "builtin");
+function codexAuth(f: Fixture, baseUrl?: string) {
   const claims = { "https://api.openai.com/auth": { chatgpt_account_id: "fixture" } };
   f.getApiKeyAndHeaders.mockResolvedValue({
     ok: true,
     apiKey: `header.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.signature`,
+    ...(baseUrl && { baseUrl }),
   });
   f.compaction.reserveTokens = 32_768;
+}
+
+test("the built-in Codex registry also discounts only tool result metadata", async () => {
+  const f = fixture();
+  selectCodex(f);
+  await useRegistry(f, "builtin");
+  codexAuth(f);
   await f.ready();
   sizedSuffix(f, 830_793, 226_484);
   assert.equal(decision(await f.compact()), "ready");
   assert.equal(f.fetch.mock.calls.length, 1);
 });
 
+for (const delta of [0, 1, 5]) {
+  test(`Codex adoption charges tool images like Pi, ${delta} bytes past the last fitting byte`, async () => {
+    const f = fixture();
+    selectCodex(f);
+    await useRegistry(f, "builtin");
+    codexAuth(f);
+    await f.ready();
+    f.fetch.mockResolvedValueOnce(completed("foreground"));
+    const imageTokens = estimateTokens({
+      role: "toolResult",
+      toolCallId: "read",
+      toolName: "read",
+      isError: false,
+      timestamp: 4,
+      content: [{ type: "image", data: "AQ==", mimeType: "image/png" }],
+    });
+    sizedSuffix(f, 956_924 - 4 * imageTokens + delta, 128, "valid", true);
+    const original = structuredClone(f.manager.getBranch());
+    assert.equal(decision(await f.compact()), delta === 0 ? "ready" : "foreground_budget");
+    assert.deepEqual(f.manager.getBranch(), original);
+    assert.equal(f.fetch.mock.calls.length, delta === 0 ? 1 : 2);
+  });
+}
+
+for (const kind of ["user", "invalid data", "unknown MIME", "text-only model", "native override"] as const) {
+  test(`Codex retains the full byte estimate for ${kind}`, async () => {
+    const f = fixture();
+    const codex = selectCodex(f);
+    if (kind === "text-only model") codex.input = ["text"];
+    await useRegistry(f, kind === "native override" ? "native" : "builtin");
+    codexAuth(f);
+    await f.ready();
+    f.fetch.mockResolvedValueOnce(completed("foreground"));
+    const image = {
+      type: "image" as const,
+      mimeType: kind === "unknown MIME" ? "image/example" : "image/png",
+      data: (kind === "invalid data" ? "!" : "A").repeat(1_225_680),
+    };
+    if (kind === "user") f.manager.appendMessage({ role: "user", timestamp: 3, content: [image] });
+    else {
+      f.manager.appendMessage({
+        ...f.assistant,
+        content: [{ type: "toolCall", id: "read", name: "read", arguments: {} }],
+      });
+      f.manager.appendMessage({
+        role: "toolResult",
+        toolCallId: "read",
+        toolName: "read",
+        isError: false,
+        timestamp: 4,
+        content: [image],
+      });
+    }
+    assert.equal(decision(await f.compact()), "foreground_budget");
+  });
+}
+
 function selectCodex(f: Fixture) {
   const codex = {
     ...model,
+    input: ["text", "image"],
     provider: "openai-codex",
     api: "openai-codex-responses",
     baseUrl: "https://chatgpt.com/backend-api",
@@ -509,8 +583,8 @@ function selectCodex(f: Fixture) {
   return codex;
 }
 
-async function imageFixture(kind: "tool" | "user" | "none", mode = "enabled", modelId = model.id) {
-  const f = fixture();
+async function imageFixture(kind: "tool" | "user" | "none", mode = "enabled", modelId = model.id, socket = false) {
+  const f = fixture(socket);
   const codex = selectCodex(f);
   const image = { type: "image", data: "AQ==", mimeType: "image/png" } as const;
   if (kind === "tool") {
@@ -537,7 +611,135 @@ async function imageFixture(kind: "tool" | "user" | "none", mode = "enabled", mo
   return f;
 }
 
-test("compressed Codex tool images skip background projection retries, auth, timers and SSE", async () => {
+for (const adapter of ["native", "custom", "unknown", "unavailable", "no socket"] as const) {
+  test(`compressed tool images with ${adapter} skip background dispatch`, async () => {
+    const wire = interceptCodexSockets();
+    const f = await imageFixture("tool", "enabled", model.id, true);
+    if (adapter !== "unknown") {
+      const registry = await useRegistry(f, adapter === "native" || adapter === "custom" ? adapter : "builtin");
+      if (adapter === "unavailable")
+        registry.getRegisteredProviderIds = () => {
+          throw new Error("registry unavailable");
+        };
+      if (adapter === "no socket") vi.stubGlobal("WebSocket", undefined);
+    }
+    f.turn();
+    await setImmediate();
+    assert.equal(f.getApiKeyAndHeaders.mock.calls.length, 0);
+    assert.equal(wire.requests.length, 0);
+    assert.equal(wire.http.mock.calls.length, 0);
+  });
+}
+
+test("background image auth cannot redirect the Codex socket", async () => {
+  const wire = interceptCodexSockets();
+  const f = await imageFixture("tool", "enabled", model.id, true);
+  await useRegistry(f, "builtin");
+  codexAuth(f, "https://other.invalid");
+  f.turn();
+  await setImmediate();
+  assert.equal(wire.requests.length, 0);
+  assert.equal(wire.http.mock.calls.length, 0);
+});
+
+async function pendingImage() {
+  const wire = interceptCodexSockets(({ socket }) => {
+    if (wire.requests.length > 1) socket.reply(...completionEvents("foreground"));
+  });
+  const f = await imageFixture("tool", "enabled", model.id, true);
+  await useRegistry(f, "builtin");
+  codexAuth(f);
+  onTestFinished(() => cleanupSessionResources(f.manager.getSessionId()));
+  f.turn();
+  const { socket } = await wire.first;
+  return { f, wire, socket };
+}
+
+test("the ready image socket offers v3 once without a suffix", async () => {
+  const { f, wire, socket } = await pendingImage();
+  socket.reply(...completionEvents("background"));
+  await f.billed;
+  await setImmediate();
+  const result = await f.compact();
+  assert.equal(decision(result), "ready");
+  assert.equal(parseCheckpointDetails(result?.compaction?.details)?.version, 3);
+  assert.equal(socket.readyState, 3);
+  await f.emit("session_compact_failed");
+  f.turn();
+  await setImmediate();
+  assert.equal(wire.requests.length, 1);
+  assert.equal(f.appendUsage.mock.calls.length, 1);
+});
+
+for (const event of ["session_tree", "session_shutdown", "session_start", "model_select"] as const) {
+  test(`${event} closes the pending image socket, ignoring a late reply`, async () => {
+    const { f, wire, socket } = await pendingImage();
+    await f.emit(event, { model });
+    await setImmediate();
+    assert.equal(socket.readyState, 3);
+    socket.reply(...completionEvents("late"));
+    await setImmediate();
+    assert.equal(f.appendUsage.mock.calls.length, 0);
+    assert.equal(wire.requests.length, 1);
+    assert.equal(wire.http.mock.calls.length, 0);
+  });
+}
+
+for (const change of ["account", "settings", "history"] as const) {
+  test(`a change of ${change} at threshold cancels the pending image socket`, async () => {
+    const { f, wire, socket } = await pendingImage();
+    if (change === "settings") f.settings.modelAsyncCompactThresholdPercent = 80;
+    if (change === "account") f.getApiKeyAndHeaders.mockResolvedValueOnce({ ok: true, apiKey: "other" });
+    if (change === "history") f.manager.appendContextEdit(f.first, { content: "changed" });
+    assert.equal(decision(await f.compact()), "foreground_invalid");
+    assert.equal(socket.readyState, 3);
+    assert.equal(wire.requests.length, 2);
+    assert.equal(wire.requests[1].socket.headers.get("session-id"), f.manager.getSessionId());
+    assert.equal(wire.http.mock.calls.length, 0);
+  });
+}
+
+for (const failure of ["transport", "timeout", "invalid", "incomplete", "partial"] as const) {
+  test(`image socket ${failure}: no HTTP retry and one foreground fallback at threshold`, async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { f, wire, socket } = await pendingImage();
+    if (failure === "transport") socket.dispatchEvent(new Event("error"));
+    if (failure === "timeout") await vi.advanceTimersByTimeAsync(f.settings.requestTimeoutMs);
+    if (failure === "invalid") socket.reply(...completionEvents());
+    if (failure === "incomplete" || failure === "partial") {
+      const [item, end] = completionEvents("incomplete");
+      socket.reply(item, {
+        ...end,
+        type: failure === "partial" ? "response.done" : "response.incomplete",
+        response: { ...end.response, status: "incomplete" },
+      });
+    }
+    await setImmediate();
+    assert.equal(socket.readyState, 3);
+    f.turn();
+    await setImmediate();
+    assert.equal(wire.requests.length, 1);
+    assert.equal(decision(await f.compact()), "foreground_failed");
+    assert.equal(wire.requests.length, 2);
+    assert.equal(wire.http.mock.calls.length, 0);
+    assert.equal(f.appendUsage.mock.calls.length, failure === "timeout" || failure === "transport" ? 0 : 1);
+  });
+}
+
+test("a rejected background image request pauses the foreground route too", async () => {
+  const { f, wire, socket } = await pendingImage();
+  socket.reply({
+    type: "error",
+    error: { code: "hardened_oauth_rule_missing", type: "rejected_by_hardened_oauth_boundary" },
+  });
+  await setImmediate();
+  assert.equal(socket.readyState, 3);
+  assert.equal(await f.compact(), undefined);
+  assert.equal(wire.requests.length, 1);
+  assert.equal(wire.http.mock.calls.length, 0);
+});
+
+test("unverified compressed Codex tool images skip background projection retries, auth, timers and SSE", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   const f = await imageFixture("tool");
   const clone = vi.spyOn(globalThis, "structuredClone");

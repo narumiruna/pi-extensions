@@ -19,6 +19,7 @@ import { latestCheckpoint } from "../src/checkpoint.js";
 import { createCodexCompactExtension } from "../src/codex-compact.js";
 import type { JsonObject } from "../src/protocol.js";
 import { DEFAULT_CODEX_COMPACT_SETTINGS } from "../src/settings.js";
+import { interceptCodexSockets, type SocketRequest } from "./codex-socket.js";
 
 const model: Model<"openai-codex-responses"> = {
   id: "codex-async-fixture",
@@ -78,15 +79,15 @@ function assistant(id: string) {
   };
 }
 
-function response(id: string, total: number, kind: "tool" | "text" | "compact", release?: Promise<void>) {
+function frames(id: string, total: number, kind: "tool" | "text" | "compact", call = tool) {
   const item = assistant(id);
   const output_index = kind === "compact" ? 1 : 0;
   const events =
     kind === "tool"
       ? [
-          { type: "response.output_item.added", output_index, item: { ...tool, arguments: "" } },
-          { type: "response.function_call_arguments.delta", output_index, delta: tool.arguments },
-          { type: "response.output_item.done", output_index, item: tool },
+          { type: "response.output_item.added", output_index, item: { ...call, arguments: "" } },
+          { type: "response.function_call_arguments.delta", output_index, delta: call.arguments },
+          { type: "response.output_item.done", output_index, item: call },
         ]
       : [
           ...(kind === "compact" ? [{ type: "response.output_item.done", output_index: 0, item: checkpoint(id) }] : []),
@@ -103,6 +104,11 @@ function response(id: string, total: number, kind: "tool" | "text" | "compact", 
       usage: { input_tokens: total - 3, output_tokens: 3, total_tokens: total },
     },
   };
+  return { events, completed };
+}
+
+function response(id: string, total: number, kind: "tool" | "text" | "compact", release?: Promise<void>) {
+  const { events, completed } = frames(id, total, kind);
   // The HTTP response is already open. Receiving an item is not sufficient to
   // install a checkpoint: the stream must finish and report its usage first.
   const stream = new ReadableStream({
@@ -116,7 +122,7 @@ function response(id: string, total: number, kind: "tool" | "text" | "compact", 
   return new Response(stream, { headers: { "content-type": "text/event-stream" } });
 }
 
-async function runtime(directory: string, fixtureFetch: typeof fetch) {
+async function codexRuntime(directory: string) {
   const credentials = new InMemoryCredentialStore();
   await credentials.modify(model.provider, async () => ({
     type: "oauth",
@@ -125,12 +131,16 @@ async function runtime(directory: string, fixtureFetch: typeof fetch) {
     expires: Date.now() + 60 * 60 * 1000,
     accountId: "fixture-account",
   }));
-  const modelRuntime = await ModelRuntime.create({
+  return ModelRuntime.create({
     credentials,
     modelsPath: null,
     modelsStorePath: join(directory, "models-store.json"),
     refreshOnCreate: false,
   });
+}
+
+async function runtime(directory: string, fixtureFetch: typeof fetch) {
+  const modelRuntime = await codexRuntime(directory);
   const specifier = "@earendil-works/pi-ai/providers/openai-codex";
   const { openaiCodexProvider } = (await import(specifier)) as { openaiCodexProvider(): Provider };
   const native = openaiCodexProvider();
@@ -438,4 +448,214 @@ for (const [scenario, decision] of [
       await rm(directory, { recursive: true, force: true });
     }
   });
+}
+
+for (const bridge of [false, true]) {
+  for (const decision of ["ready", "waited"]) {
+    test(`real Pi compressed images: ${bridge ? "API-key bridge" : "builtin"}, ${decision}`, async () => {
+      const directory = await mkdtemp(join(tmpdir(), "pi-codex-images-"));
+      const ordinary: SocketRequest[] = [];
+      const compactions: SocketRequest[] = [];
+      let atThreshold = false;
+      const before = Promise.withResolvers<void>();
+      const usage = Promise.withResolvers<void>();
+      const start = Promise.withResolvers<void>();
+      const totals = [126_000, 190_627, 210_000, 230_000, 242_738, 20, 30];
+      const firstCall = { ...tool, id: "fc_first", call_id: "call_first" };
+      const wire = interceptCodexSockets((request) => {
+        const { body, socket } = request;
+        if (body.input.at(-1)?.type === "compaction_trigger") {
+          compactions.push(request);
+          if (atThreshold || compactions.length > 1) {
+            const { events, completed } = frames("foreground", 41, "compact");
+            socket.reply(...events, completed);
+          } else start.resolve();
+          return;
+        }
+        const n = ordinary.push(request);
+        const { events, completed } = frames(
+          String(n),
+          totals[n - 1],
+          n === 1 || n === 3 ? "tool" : "text",
+          n === 1 ? firstCall : tool,
+        );
+        socket.reply(...events, {
+          ...completed,
+          response: { ...completed.response, image: { context_compression: "enabled" } },
+        });
+      });
+      const images = (sizes: number[]) =>
+        sizes.map((size, i) => ({
+          type: "image" as const,
+          mimeType: "image/png",
+          data: String.fromCharCode(65 + i).repeat(size),
+        }));
+      const early = images(Array(8).fill(12));
+      const later = images([264_064, 392_516, 1_225_680]);
+      let calls = 0;
+      let session: AgentSession | undefined;
+      const modelRuntime = await codexRuntime(directory);
+      try {
+        if (bridge) modelRuntime.registerProvider(model.provider, { apiKey });
+        const settingsManager = SettingsManager.inMemory({
+          compaction: { enabled: true, reserveTokens: 32_768, keepRecentTokens: 40_000 },
+          transport: "websocket",
+          images: { autoResize: false },
+          retry: { enabled: false, provider: { maxRetries: 0 } },
+        });
+        const sessionManager = SessionManager.inMemory(directory);
+        const state = {
+          kind: "loaded" as const,
+          path: join(directory, "pi-codex-compact.json"),
+          document: {},
+          settings: {
+            ...DEFAULT_CODEX_COMPACT_SETTINGS,
+            asyncCompaction: true,
+            modelAsyncCompactThresholdPercent: 70,
+            maxRetries: 0,
+          },
+        };
+        const resourceLoader = new DefaultResourceLoader({
+          cwd: directory,
+          agentDir: directory,
+          settingsManager,
+          noExtensions: true,
+          noSkills: true,
+          noPromptTemplates: true,
+          noThemes: true,
+          agentsFilesOverride: () => ({ agentsFiles: [] }),
+          extensionFactories: [
+            (pi) => {
+              pi.registerTool({
+                name: tool.name,
+                label: "Inspect",
+                description: "Inspect",
+                parameters: Type.Object({}),
+                async execute() {
+                  return {
+                    content: calls++ === 0 ? [{ type: "text", text: "a".repeat(160_000) }, ...early] : later,
+                    details: {},
+                  };
+                },
+              });
+              pi.on("session_before_compact", async () => {
+                atThreshold = true;
+                await session?.followUp(queued);
+                before.resolve();
+              });
+            },
+            createCodexCompactExtension({
+              settingsRuntime: {
+                get: () => state,
+                reload: async () => state,
+                update: async () => state,
+                flush: async () => {},
+              },
+            }),
+          ],
+        });
+        await resourceLoader.reload();
+        ({ session } = await createAgentSession({
+          cwd: directory,
+          agentDir: directory,
+          modelRuntime,
+          resourceLoader,
+          settingsManager,
+          sessionManager,
+          model: { ...model, input: ["text", "image"], baseUrl: "https://chatgpt.com/backend-api" },
+          tools: [tool.name],
+        }));
+        await session.bindExtensions({ mode: "print" });
+        session.subscribe((event) => {
+          if (event.type === "entry_appended" && event.entry.type === "usage") usage.resolve();
+        });
+        await session.prompt(prefix);
+        await start.promise;
+        assert.equal(ordinary.length, 2);
+        await session.prompt(suffix);
+        assert.equal(ordinary.length, 4);
+        assert.equal(calls, 2);
+        const background = compactions[0];
+        assert.equal(background.socket.readyState, 1);
+        const finish = () => {
+          const { events, completed } = frames("background", 23, "compact");
+          background.socket.reply(...events, completed);
+        };
+        if (decision === "ready") {
+          finish();
+          await usage.promise;
+          await setImmediate();
+        }
+        const threshold = session.prompt(last);
+        if (decision === "waited") {
+          await Promise.race([before.promise, threshold]);
+          await setImmediate();
+          assert.equal(session.isCompacting, true);
+          assert.equal(compactions.length, 1);
+          finish();
+        }
+        await threshold;
+        const branch = sessionManager.getBranch();
+        const installed = latestCheckpoint(branch);
+        assert.ok(installed);
+        const { entry } = installed;
+        assert.ok(entry.details);
+        assert.equal(entry.details.asyncDecision, decision);
+        assert.equal(entry.tokensBefore, 242_738);
+        assert.equal(entry.details.version, 4);
+        assert.equal(branch.filter((e) => e.type === "compaction").length, 1);
+        assert.deepEqual(
+          branch.filter((e) => e.type === "usage").map((e) => [e.kind, e.usage.totalTokens]),
+          [["codex-compact:async", 23]],
+        );
+        assert.equal(entry.usage, undefined);
+        assert.equal(background.socket.url, "wss://chatgpt.com/backend-api/codex/responses");
+        assert.equal(ordinary[0].socket.headers.get("session-id"), sessionManager.getSessionId());
+        assert.ok(background.socket.headers.has("session-id"));
+        assert.notEqual(background.socket.headers.get("session-id"), sessionManager.getSessionId());
+        assert.equal(background.socket.readyState, 3);
+        assert.ok(ordinary.every(({ socket }) => socket === ordinary[0].socket && socket !== background.socket));
+        assert.equal(background.body.prompt_cache_key, sessionManager.getSessionId());
+        assert.equal(background.body.previous_response_id, undefined);
+        assert.deepEqual(background.body.tools, ordinary[2].body.tools);
+        assert.deepEqual(background.body.input, [
+          ...ordinary[2].body.input.slice(0, -1),
+          { type: "compaction_trigger" },
+        ]);
+        assert.equal(JSON.stringify(background.body.input).match(/input_image/g)?.length, 8);
+        await session.reload();
+        await session.prompt("After reload");
+        for (const index of [5, 6]) {
+          const input = ordinary[index].body.input;
+          assert.equal(input.filter((i) => i.type === "compaction").length, 1);
+          const outputs = input.filter((i) => i.type === "function_call_output");
+          assert.deepEqual(
+            outputs.map((i) => i.call_id),
+            [tool.call_id],
+          );
+          assert.deepEqual(
+            input.filter((i) => i.type === "function_call").map((i) => i.call_id),
+            [tool.call_id],
+          );
+          assert.deepEqual(
+            (outputs[0].output as JsonObject[]).map((i) => i.image_url),
+            later.map((i) => `data:image/png;base64,${i.data}`),
+          );
+          assert.deepEqual(
+            input
+              .filter((i) => i.role === "user")
+              .slice(1)
+              .map((i) => (i.content as JsonObject[])[0].text),
+            [suffix, last, queued, ...(index === 6 ? ["After reload"] : [])],
+          );
+        }
+        assert.equal(compactions.length, 1);
+        assert.equal(wire.http.mock.calls.length, 0);
+      } finally {
+        session?.dispose();
+        modelRuntime.dispose();
+        await rm(directory, { recursive: true, force: true });
+      }
+    });
+  }
 }
