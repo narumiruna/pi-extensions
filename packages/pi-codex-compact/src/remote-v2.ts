@@ -19,6 +19,18 @@ import {
 
 const CODEX_PROMPT_CACHE_KEY_MAX_LENGTH = 64;
 
+function triggersSocketRetry(event: unknown): boolean {
+  if (!isJsonObject(event) || (event.type !== "error" && event.type !== "response.failed")) return false;
+  const error = event.type === "response.failed" && isJsonObject(event.response) ? event.response.error : event.error;
+  const code =
+    event.type === "error" && typeof event.code === "string"
+      ? event.code
+      : isJsonObject(error)
+        ? error.code
+        : undefined;
+  return code === "websocket_connection_limit_reached" || code === "previous_response_not_found";
+}
+
 export async function requestRemoteCompactionV2(request: RemoteCompactionRequest): Promise<RemoteCompactionResponse> {
   if (request.signal.aborted) throw abortError();
   const isolated = request.transport === "isolated-websocket";
@@ -61,6 +73,8 @@ export async function requestRemoteCompactionV2(request: RemoteCompactionRequest
     fetch: inspectedFetch,
     onProviderStreamEvent(event) {
       request.onProviderStreamEvent?.(event);
+      if (isolated && triggersSocketRetry(event))
+        throw new CodexCompactionProtocolError("Background image compaction cannot retry the socket");
       if (!socket || inspections.length) return;
       socketBytes += Buffer.byteLength(JSON.stringify(event));
       if (socketBytes > MAX_SSE_BYTES)

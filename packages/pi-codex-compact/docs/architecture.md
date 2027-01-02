@@ -57,7 +57,7 @@ sequenceDiagram
 
 For background preparation of these images, require the standard ChatGPT endpoint, an image-capable model and the built-in Codex stream. An API-key-only registration, such as the Pi Accounts bridge, still uses that stream. Skip preparation if the runtime lacks WebSocket, the registry cannot verify the adapter, or a replacement provider or injected HTTP transport is in use.
 
-Use a one-request socket without a stream session ID. This prevents the job from borrowing the work socket or switching later work to HTTP after a failure. Preserve the ordinary `prompt_cache_key` in the payload, not the connection headers. Refuse an automatic retry over HTTP before transmission. A failed job can still lead to a billable foreground request at Pi's threshold.
+Use a one-request socket without a stream session ID. This prevents the job from borrowing the work socket or switching later work to HTTP after a failure. Preserve the ordinary `prompt_cache_key` in the payload, not the connection headers. Stop the SDK from resending the snapshot on a connection-limit or missing-continuation error, even when it retries independently of `maxRetries`. Refuse an automatic retry over HTTP before transmission. A failed job can still lead to a billable foreground request at Pi's threshold.
 
 **Adoption budget.** Measure the UTF-8 JSON bytes of the replacement history, system prompt, active tools and messages after the snapshot as one array. Require `ceil(bytes / 4) + imageTokens < contextWindow - reserveTokens`. This is an estimate, not a provider token count.
 

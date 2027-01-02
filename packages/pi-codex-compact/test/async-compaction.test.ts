@@ -726,6 +726,24 @@ for (const failure of ["transport", "timeout", "invalid", "incomplete", "partial
   });
 }
 
+for (const event of [
+  { type: "error", code: "websocket_connection_limit_reached" },
+  { type: "error", error: { code: "previous_response_not_found" } },
+  { type: "response.failed", response: { error: { code: "websocket_connection_limit_reached" } } },
+]) {
+  test(`an isolated socket does not resend the snapshot on ${JSON.stringify(event)}`, async () => {
+    const { f, wire, socket } = await pendingImage();
+    socket.reply(event);
+    await setImmediate();
+    assert.equal(socket.readyState, 3);
+    assert.equal(wire.requests.length, 1);
+    assert.equal(decision(await f.compact()), "foreground_failed");
+    assert.equal(wire.requests.length, 2);
+    assert.equal(wire.requests[1].socket.headers.get("session-id"), f.manager.getSessionId());
+    assert.equal(wire.http.mock.calls.length, 0);
+  });
+}
+
 test("a rejected background image request pauses the foreground route too", async () => {
   const { f, wire, socket } = await pendingImage();
   socket.reply({
