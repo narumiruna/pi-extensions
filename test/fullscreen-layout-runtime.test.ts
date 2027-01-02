@@ -7,7 +7,14 @@ import { createPlanPaneController } from "../packages/pi-plan-mode/src/plan-pane
 import { createPlanPaneHost } from "../packages/pi-plan-mode/test/plan-pane-support.js";
 import { createMockContext } from "./support.js";
 
-test.each(["kept", "removed", "requested", "moved"])("Plan pane %s while BTW owns fullscreen", async (scenario) => {
+test.each([
+  ["kept", false],
+  ["hidden", false],
+  ["removed", false],
+  ["requested", true],
+  ["moved", false],
+  ["moved", true],
+] as const)("Plan pane %s while BTW owns fullscreen (render between pages: %s)", async (scenario, delayed) => {
   initTheme("dark");
   const terminal = createPlanPaneHost();
   const ctx: ExtensionCommandContext = createMockContext({ mode: "tui", custom: terminal.custom }).ctx;
@@ -26,6 +33,10 @@ test.each(["kept", "removed", "requested", "moved"])("Plan pane %s while BTW own
       show();
       await Promise.resolve();
       assert.match(frame(), /Project plan/u);
+      if (scenario === "hidden") {
+        plan.toggle(ctx.sessionManager);
+        assert.doesNotMatch(frame(), /Project plan/u);
+      }
     }
     running = runBtwFullscreen(
       ctx,
@@ -36,7 +47,12 @@ test.each(["kept", "removed", "requested", "moved"])("Plan pane %s while BTW own
             return new Text(label, 0, 0);
           });
         await page("Side question");
-        if (scenario === "removed" || scenario === "moved") {
+        if (delayed) {
+          assert.match(frame(), /main draft/u);
+          await Promise.resolve();
+          assert.doesNotMatch(frame(), /Project plan|Moved plan/u);
+        }
+        if (scenario !== "kept") {
           const answer = page("Side answer");
           second.resolve();
           await answer;
@@ -46,6 +62,7 @@ test.each(["kept", "removed", "requested", "moved"])("Plan pane %s while BTW own
     );
     await Promise.race([ready.promise, running]);
     assert.match(frame(), /Side question/u);
+    if (scenario === "hidden") plan.toggle(ctx.sessionManager);
     if (scenario === "removed") plan.reset();
     if (scenario === "requested") show();
     if (scenario === "moved") plan.update(ctx, "right", "# Moved plan");
@@ -55,10 +72,12 @@ test.each(["kept", "removed", "requested", "moved"])("Plan pane %s while BTW own
     if (scenario !== "kept") assert.doesNotMatch(nested, /Project plan/u);
     assert.ok(close);
     close();
-    if (scenario === "removed" || scenario === "moved") {
+    if (scenario !== "kept") {
       await Promise.race([second.promise, running]);
-      await new Promise<void>((resolve) => setImmediate(resolve));
-      assert.match(frame(), /Side answer/u);
+      await Promise.race([new Promise<void>((resolve) => setImmediate(resolve)), running]);
+      const answer = frame();
+      assert.match(answer, /Side answer/u);
+      assert.doesNotMatch(answer, /Project plan|Moved plan/u);
       close();
     }
     await running;
@@ -66,7 +85,11 @@ test.each(["kept", "removed", "requested", "moved"])("Plan pane %s while BTW own
     const restored = frame();
     assert.doesNotMatch(restored, /Side question|Side answer/u);
     if (scenario === "moved") assert.match(restored, /Moved plan/u);
-    else if (scenario === "removed") assert.doesNotMatch(restored, /Project plan/u);
+    else if (scenario === "hidden") {
+      assert.doesNotMatch(restored, /Project plan/u);
+      plan.toggle(ctx.sessionManager);
+      assert.match(frame(), /Project plan/u);
+    } else if (scenario === "removed") assert.doesNotMatch(restored, /Project plan/u);
     else assert.match(restored, /Project plan/u);
     assert.equal(terminal.host.getFocusedComponent(), terminal.editor);
     assert.equal(terminal.editor.getExpandedText(), "main draft");
@@ -78,6 +101,40 @@ test.each(["kept", "removed", "requested", "moved"])("Plan pane %s while BTW own
     close?.();
     await running?.catch(() => {});
     plan.reset();
+    terminal.stop();
+  }
+});
+
+test("a foreign root installed between BTW pages keeps its layout and focus", async () => {
+  initTheme("dark");
+  const terminal = createPlanPaneHost();
+  const ctx = createMockContext({ mode: "tui", custom: terminal.custom }).ctx;
+  const replacement = new Text("Other layout", 0, 0);
+  const ready = Promise.withResolvers<void>();
+  let close!: () => void;
+  const running = runBtwFullscreen(
+    ctx,
+    async (side) => {
+      const page = () =>
+        side.ui.custom<void>((_tui, _theme, _keys, done) => {
+          close = done;
+          return new Text("Side", 0, 0);
+        });
+      await page();
+      terminal.fullscreen.setLayoutRoot(replacement);
+      terminal.host.setFocus(replacement);
+      await page();
+    },
+    { layout: "right-pane", onSplitReady: ready.resolve },
+  );
+  try {
+    await Promise.race([ready.promise, running]);
+    close();
+    await assert.rejects(running, /Pi replaced the main layout/u);
+    assert.equal(Reflect.get(terminal.host, "layoutRoot"), replacement);
+    assert.equal(terminal.host.getFocusedComponent(), replacement);
+  } finally {
+    close?.();
     terminal.stop();
   }
 });

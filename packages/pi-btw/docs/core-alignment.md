@@ -8,7 +8,7 @@ The upstream Pi contracts below are proposals, not available Pi APIs. No externa
 
 ## Native fullscreen splits
 
-On compatible Pi fullscreen hosts, BTW hides its own command overlay and uses Kit's `mountFullscreenLayout()` to put the live main layout beside the side thread. Closing the split restores the last active layout and viewport without clearing the screen or switching terminal modes. If Plan Mode removed a pane while BTW was open, returning to Main or changing BTW pages does not bring it back. An explicit external edit still pauses the terminal.
+On compatible Pi fullscreen hosts, BTW hides its own command overlay and uses Kit's `mountFullscreenLayout()` to put the live main layout beside the side thread. BTW keeps a temporary layout for the whole split session. Between pages it displays Main at full width without letting a new or moved Plan pane attach until BTW closes. Closing the split restores the last active layout and viewport without clearing the screen or switching terminal modes. A removed Plan pane stays closed. An explicit external edit still pauses the terminal.
 
 Pi 1.12.0 registers viewport input before extensions. A normal extension listener misses mouse presses and cannot reserve overlapping keys. BTW puts one scoped listener first, preserving the relative order of Pi's listeners. It routes cancellation, manual copy, and pane input before Pi handles navigation. On exit BTW removes its listener, closes split search, restores copy settings, and redirects any return focus from the retired pane to Main. Cleanup does not replace a newer layout.
 
